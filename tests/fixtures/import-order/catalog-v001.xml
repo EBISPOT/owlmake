@@ -1,0 +1,7 @@
+<?xml version="1.0"?>
+<catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+  <uri name="http://purl.obolibrary.org/obo/cl/components/2DFTU.owl" uri="2DFTU.ofn"/>
+  <uri name="http://purl.obolibrary.org/obo/cl/components/PNS.owl" uri="PNS.ofn"/>
+  <uri name="http://purl.obolibrary.org/obo/cl/components/blood.owl" uri="blood.ofn"/>
+  <uri name="http://purl.obolibrary.org/obo/cl/imports/a.owl" uri="a.ofn"/>
+</catalog>

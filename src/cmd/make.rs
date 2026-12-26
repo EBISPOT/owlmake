@@ -241,7 +241,7 @@ enum Kind {
     AllImports,
     /// `update_repo` — bring the repository's files into step with its options.
     UpdateRepo,
-    /// `patterns` / `dosdp` — regenerate `definitions.owl` from the DOSDP patterns.
+    /// A pattern product, made by owlmake's own engine.
     Patterns,
     /// One mirror, by file (`mirror/<id>.owl`) or by the phony that fetches it
     /// (`mirror-<id>`). The payload is the import id.
@@ -267,6 +267,12 @@ enum Kind {
     /// No matching artefact, special target, or plan rule: a file, where there is
     /// one when its turn comes.
     Unknown,
+}
+
+/// Whether `name` is a phony name the plan has no target for: nothing is to be done
+/// for one.
+fn is_a_name_alone(plan: &Plan, name: &str) -> bool {
+    plan.is_phony(name) && !plan.artefacts.iter().chain(&plan.prerequisites).any(|a| a.target == name)
 }
 
 /// Every mirror target, in the two spellings [`mirror_target_id`] accepts. Named
@@ -306,6 +312,10 @@ fn pattern_product_targets(plan: &Plan) -> Vec<String> {
             out.push(data.with_extension(ext).to_string_lossy().into_owned());
         }
     }
+    // The pattern half of the import seed, where the build has a rule for it: the
+    // plan's `native_targets` hold each path owlmake makes by none of its own.
+    let native = plan.native_targets.iter();
+    out.extend(native.filter(|t| crate::build::PatternSeed::named(t).is_some()).cloned());
     out
 }
 
@@ -373,8 +383,9 @@ fn classify(plan: &Plan, target: &str) -> Kind {
     // The mirrors are the same shape as the pattern products: the executor builds
     // each from its import's `source` and `mirror_steps`, so they carry no plan
     // rule — and a target that cannot be named cannot be run. `om make
-    // mirror/envo.owl` and `om make mirror-envo` both fetch that one mirror,
-    // which is what makes a single mirror replayable on its own.
+    // mirror-envo` fetches that one mirror and leaves the copy it is made from,
+    // and `om make mirror/envo.owl` puts that in place too, which is what makes a
+    // single mirror replayable on its own.
     if let Some(id) = mirror_target_id(plan, target) {
         return Kind::Mirror(id);
     }
@@ -420,7 +431,6 @@ fn classify(plan: &Plan, target: &str) -> Kind {
         "refresh_imports" if spelled_target(plan, target) => Kind::RefreshImports { exclude_large: false },
         "refresh_imports_excluding_large" if spelled_target(plan, target) => Kind::RefreshImports { exclude_large: true },
         "all_imports" if spelled_target(plan, target) => Kind::AllImports,
-        "patterns" | "dosdp" => Kind::Patterns,
         "update_repo" => Kind::UpdateRepo,
         // `clean` runs from its recorded recipe like any other target: the
         // recipe's own realpath guard keeps the removals inside the repo.
@@ -646,10 +656,13 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         None if make_vars.mir == Some(true) => None,
         None => flag_imports,
     };
-    // `MIR=true` and `--rebuild mirrors` imply that the import path runs: a
-    // re-fetched mirror is a new input to the module built from it.
+    // Mirrors fetched again imply that the import path runs: each is a new input to
+    // the module built from it. `MIR=true` fetches them where the configuration leaves
+    // them alone. Where it has `MIR = true` itself the assignment says what the plan
+    // is written under, and the rules there are decide as they do without it.
+    let turns_mirrors_on = make_vars.mir == Some(true) && mirrors_left_off;
     let imports_mode = said_of_imports.unwrap_or(
-        if make_vars.mir == Some(true) || options.rebuilds("mirrors") || plan_rebuilds_imports {
+        if turns_mirrors_on || options.rebuilds("mirrors") || plan_rebuilds_imports {
             ImportsMode::Fresh
         } else {
             ImportsMode::Cached
@@ -684,7 +697,11 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         None if options.keeps("mirrors") || mirrors_left_off => Some(false),
         None => None,
     };
-    let refresh_mirrors = said_of_mirrors.unwrap_or(plan_refreshes_mirrors);
+    let refresh_mirrors = match said_of_mirrors {
+        Some(true) => turns_mirrors_on || options.rebuilds("mirrors") || plan_refreshes_mirrors,
+        Some(false) => false,
+        None => plan_refreshes_mirrors,
+    };
     // `PAT=` is the assignment spelling, `--rebuild patterns` / `--keep
     // patterns` the group spelling and `--patterns` the older one.
     let said_of_patterns = match make_vars.patterns {
@@ -871,8 +888,11 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     };
     // A goal that is neither a target nor a file fails when its turn comes: what
     // is named before it is built, as is what comes after it under `-k`. One
-    // owlmake does not run is refused before anything is.
-    let is_file = |t: &String| files_are_goals && targets.contains(t) && repo.dir.join(t).exists();
+    // owlmake does not run is refused before anything is. There is nothing to be
+    // done for a phony name with no rule, as for a file.
+    let is_file = |t: &String| {
+        files_are_goals && targets.contains(t) && (repo.dir.join(t).exists() || is_a_name_alone(&full_plan, t))
+    };
     let kinds: Vec<(String, Kind)> = selection
         .iter()
         .map(|g| match g {
@@ -1026,7 +1046,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
                 build::refresh_imports(repo, plan, t, *exclude_large, &run_opts)
             }
             // What an engine of owlmake's own makes is left as it stands too.
-            Kind::Mirror(_) | Kind::ImportModule(_) | Kind::AllImports | Kind::Patterns
+            Kind::Mirror(_) | Kind::ImportModule(_) | Kind::AllImports
                 if assume_new.iter().any(|file| file == t) =>
             {
                 status!("make: `{t}` is taken as new: nothing to be done");
@@ -1047,11 +1067,11 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
                 }
                 Ok(())
             }
-            Kind::Mirror(id) => build::refresh_one_mirror(repo, plan, id, &run_opts),
+            Kind::Mirror(id) => build::refresh_one_mirror(repo, plan, t, id, &run_opts),
             Kind::ImportModule(id) => build::build_import_module(repo, plan, id, &run_opts),
             Kind::Recipe => build::run_target_recipe(repo, plan, t, &run_opts),
             Kind::Steps { .. } => build::run_target_steps(repo, plan, t, &run_opts),
-            Kind::Source if there(t) => {
+            Kind::Source if there(t) || is_a_name_alone(&full_plan, t) => {
                 if !defaulted {
                     status!("make: nothing to be done for `{t}`");
                 }
@@ -2498,7 +2518,7 @@ fn splice(
     }
     if let Some(by) = needed_by {
         if matches!(classify(plan, t), Kind::Unknown) {
-            if repo.dir.join(t).exists() {
+            if repo.dir.join(t).exists() || is_a_name_alone(plan, t) {
                 return Ok(());
             }
             add(out, Goal::File(t.to_string(), by.to_string()));

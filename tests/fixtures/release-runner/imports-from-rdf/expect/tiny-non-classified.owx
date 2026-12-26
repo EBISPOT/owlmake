@@ -82,6 +82,11 @@
         <Class IRI="http://purl.obolibrary.org/obo/TINY_0000001"/>
         <NamedIndividual IRI="http://purl.obolibrary.org/obo/OTHER_0000005"/>
     </ClassAssertion>
+    <DataPropertyAssertion>
+        <DataProperty IRI="http://purl.obolibrary.org/obo/OTHER_0000009"/>
+        <NamedIndividual IRI="http://purl.obolibrary.org/obo/OTHER_0000005"/>
+        <Literal datatypeIRI="http://www.w3.org/2001/XMLSchema#integer">3</Literal>
+    </DataPropertyAssertion>
     <SubObjectPropertyOf>
         <ObjectPropertyChain>
             <ObjectProperty IRI="http://purl.obolibrary.org/obo/RO_0000001"/>
@@ -89,6 +94,10 @@
         </ObjectPropertyChain>
         <ObjectProperty IRI="http://purl.obolibrary.org/obo/RO_0000001"/>
     </SubObjectPropertyOf>
+    <DataPropertyRange>
+        <DataProperty IRI="http://purl.obolibrary.org/obo/OTHER_0000009"/>
+        <Datatype IRI="http://purl.obolibrary.org/obo/OTHER_0000007"/>
+    </DataPropertyRange>
     <AnnotationAssertion>
         <AnnotationProperty abbreviatedIRI="rdfs:label"/>
         <IRI>http://purl.obolibrary.org/obo/OTHER_0000002</IRI>

@@ -1902,6 +1902,7 @@ dependencies = [
  "regex-syntax",
  "rusqlite",
  "rustc-hash 2.1.2",
+ "saphyr-parser",
  "schemars",
  "sed",
  "serde",

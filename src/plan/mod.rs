@@ -668,6 +668,43 @@ const CLOCK_REF_OPEN: &str = "{clock:";
 /// The format of a day: `2026-10-07`.
 const DAY_FORMAT: &str = "%Y-%m-%d";
 
+/// Where `sought` stands in `text`, a name or a pattern, the first time it is none of
+/// the format of a date the run computes (`{clock:%Y%m%d}`).
+pub(crate) fn outside_dates(text: &str, sought: char) -> Option<usize> {
+    let first = text.find(sought)?;
+    if !text[..first + sought.len_utf8()].contains(CLOCK_REF_OPEN) {
+        return Some(first);
+    }
+    let mut at = 0;
+    while let Some(next) = text[at..].find([sought, '{']) {
+        at += next;
+        match text[at..].strip_prefix(CLOCK_REF_OPEN).and_then(|format| format.find('}')) {
+            Some(closes) => at += CLOCK_REF_OPEN.len() + closes + 1,
+            None if text[at..].starts_with(sought) => return Some(at),
+            None => at += 1,
+        }
+    }
+    None
+}
+
+/// Whether `text` holds the `%` of a pattern.
+pub(crate) fn is_pattern(text: &str) -> bool {
+    outside_dates(text, '%').is_some()
+}
+
+/// What stands before the `%` of `pattern`, and what after it.
+pub(crate) fn around_the_percent(pattern: &str) -> Option<(&str, &str)> {
+    outside_dates(pattern, '%').map(|at| (&pattern[..at], &pattern[at + 1..]))
+}
+
+/// `pattern` with `with` in the place of its `%`.
+pub(crate) fn percent_replaced(pattern: &str, with: &str) -> String {
+    match around_the_percent(pattern) {
+        Some((before, after)) => format!("{before}{with}{after}"),
+        None => pattern.to_string(),
+    }
+}
+
 /// The time a run builds at: the time `CLOCK=` names, a day (`2026-10-07`,
 /// at midnight) or a day and a time (`2026-10-07T03:41`), in the local time
 /// zone; the time the run starts when it names none.
@@ -714,6 +751,26 @@ pub fn bind_clock(text: &str, at: &jiff::Zoned) -> anyhow::Result<String> {
     }
     out.push_str(rest);
     Ok(out)
+}
+
+/// The references to the clock that `text` holds, each as it is written and with its
+/// format.
+pub fn clock_refs(text: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut add = |reference: &str, format: &str| {
+        if !out.iter().any(|(known, _)| known == reference) {
+            out.push((reference.to_string(), format.to_string()));
+        }
+    };
+    if text.contains(VERSION_CLOCK) {
+        add(VERSION_CLOCK, DAY_FORMAT);
+    }
+    for (open, _) in text.match_indices(CLOCK_REF_OPEN) {
+        if let Some((format, _)) = text[open + CLOCK_REF_OPEN.len()..].split_once('}') {
+            add(&format!("{CLOCK_REF_OPEN}{format}}}"), format);
+        }
+    }
+    out
 }
 
 /// How a string in a plan refers to what a repository file holds when the

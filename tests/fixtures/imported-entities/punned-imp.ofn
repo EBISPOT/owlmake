@@ -1,0 +1,10 @@
+Prefix(x:=<http://example.org/x#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/punned-imp.owl>
+Declaration(ObjectProperty(x:op))
+Declaration(ObjectProperty(x:op2))
+Declaration(DataProperty(x:dp))
+Declaration(AnnotationProperty(x:ap))
+Declaration(Class(x:C))
+Declaration(Datatype(x:C2))
+)
