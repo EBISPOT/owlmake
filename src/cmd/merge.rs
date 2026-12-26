@@ -126,10 +126,6 @@ pub fn step(piped: Option<Model>, args: &Args) -> anyhow::Result<Option<Model>> 
     if let Some(pattern) = args.input_globs.first() {
         sources.extend(expand_glob(pattern, Path::new(""))?.into_iter().map(Source::File));
     }
-    // Drop empty *stamp* inputs (e.g. UBERON's `tmp/bridges`, a `touch`ed marker
-    // listed among a `merge`'s prerequisites): they carry no axioms, so merging
-    // them is a no-op — but `io::load` would fail to determine a format.
-    sources.retain(|s| !matches!(s, Source::File(p) if io::is_empty_ontology_file(p)));
     let fmt = args.common.input_format.as_deref();
     let catalog = args.common.catalog.as_deref();
     let iri_catalog = match catalog {
@@ -706,7 +702,8 @@ impl MergedAxioms {
 /// Merge `other`'s contents into `merged` honoring `opts`: keep only the primary
 /// ontology's identity (the OFN writer rejects multiple ontology IRIs);
 /// ontology-level annotations from secondaries are dropped unless
-/// `include_annotations` is set.
+/// `include_annotations` is set. The result is written with the primary's
+/// prefixes: those of the others say how their own documents are written.
 pub fn merge_into(merged: &mut Model, other: &Model, opts: &MergeOptions) {
     let mut present = MergedAxioms::of(merged);
 
@@ -737,17 +734,6 @@ pub fn merge_into(merged: &mut Model, other: &Model, opts: &MergeOptions) {
         }
     }
 
-
-    // Carry over any prefixes declared by the additional inputs — both the
-    // formal prefix map and the `xmlns:` bindings an RDF/XML input surfaces in
-    // `idspaces` (a component's non-OBO prefix, e.g. a brain-atlas taxonomy).
-    for (prefix, value) in other.prefixes.mappings() {
-        let _ = merged.prefixes.add_prefix(prefix, value);
-    }
-    for (prefix, ns) in &other.idspaces {
-        let _ = merged.prefixes.add_prefix(prefix, ns);
-    }
-
     carry_shared_anon(merged, other);
 }
 
@@ -762,9 +748,9 @@ pub fn merge_into(merged: &mut Model, other: &Model, opts: &MergeOptions) {
 ///
 /// Public because the BUILD merges by a different route (`build::merge_loaded_into`,
 /// which streams a file's axioms into the threaded model rather than building a
-/// merge result). That route must carry this alongside prefixes and idspaces, or a
-/// product like EFO's `build/efo.owl` loses MONDO's shared relax nodes and shifts
-/// every blank-node id after the first of them.
+/// merge result). That route must carry this too, or a product like EFO's
+/// `build/efo.owl` loses MONDO's shared relax nodes and shifts every blank-node id
+/// after the first of them.
 pub(crate) fn carry_shared_anon(merged: &mut Model, other: &Model) {
     for (owner, keys) in &other.owl_shared_owners {
         merged.owl_shared_owners.entry(owner.clone()).or_default().extend(keys.iter().cloned());

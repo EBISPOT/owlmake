@@ -451,6 +451,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
         i += 1;
     }
 
+    let _strings_apart = crate::io::turtle::tell_strings_apart();
     let (first, rest) = inputs.split_first().context("owltools: no input ontology given")?;
     let input = std::path::Path::new(first);
     let mut model = crate::cmd::load_before_imports(None, Some(input), || crate::io::load(input))
@@ -541,16 +542,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
             Some(f) => crate::io::Format::from_name(f)?,
             None => crate::io::Format::RdfXml,
         };
-        // This command saves under the inline-anonymous-node RDF/XML profile:
-        // every anonymous class expression is rendered in full at each reference
-        // and the document carries no `rdf:nodeID` — see `Model::owlapi_456`.
-        model.owlapi_456 = true;
-        // A document is written with a prefix map of its own and not the one of
-        // the file the ontology was read from, but for functional syntax, which
-        // has that file's, its default prefix included.
-        if fmt != crate::io::Format::Functional {
-            model.new_document_format();
-        }
+        take_profile(&mut model, fmt);
         // `--no-check` writes an OBO file from its own frames alone: they are not
         // checked, and nothing but them names what a clause is about.
         model.obo_structure_check = checked;
@@ -569,6 +561,18 @@ fn owltools_run(args: &[String]) -> Result<i32> {
         crate::io::save_as(&mut model, &path, fmt)?;
     }
     Ok(0)
+}
+
+/// Make `model` ready to be written in `format` as this command writes: in the
+/// profile of [`Model::owlapi_456`], where every anonymous class expression is
+/// rendered in full at each reference and the document carries no `rdf:nodeID`.
+/// Functional syntax alone keeps the prefixes of the source. RDF/XML has one made of
+/// each namespace an element is named in, so a source's `oio:` is `oboInOwl:`.
+fn take_profile(model: &mut Model, format: crate::io::Format) {
+    model.owlapi_456 = true;
+    if format != crate::io::Format::Functional {
+        model.new_document_format();
+    }
 }
 
 /// `owltools --merge-imports-closure`: what `model`'s imports lent it becomes
@@ -1680,10 +1684,9 @@ fn run_reasoner(
             for ac in ids {
                 m.ont.remove(&ac);
             }
-            // Modules this command writes use the same inline-anonymous-node
-            // RDF/XML profile as its `-o` saves — see `Model::owlapi_456`.
-            m.owlapi_456 = true;
-            crate::io::save(&mut m, std::path::Path::new(path))?;
+            let path = std::path::Path::new(path);
+            take_profile(&mut m, crate::io::Format::from_path(path)?);
+            crate::io::save(&mut m, path)?;
         }
         if list_unsat && !unsats.is_empty() {
             if !remove_unsat {

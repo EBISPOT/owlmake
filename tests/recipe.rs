@@ -544,6 +544,62 @@ fn a_robot_line_opens_over_its_input_file_before_an_input_iri() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// What a merge writes has the identity of its first input and the prefixes that one
+/// declares, and none of the others': as commands, and as a build's steps from the plan
+/// alone. An empty file, whatever its name, is an ontology with neither, first or on
+/// its own, and only an empty JSON file is refused. As ROBOT 1.9.10 writes them
+/// (`scripts/gen_merge_first_input_fixture.sh`).
+#[test]
+fn a_merge_is_written_as_its_first_input() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/merge-first-input");
+    let dir = workdir("merge-first-input");
+    for file in std::fs::read_dir(&fixtures).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_file()) {
+        std::fs::copy(&file, dir.join(file.file_name().unwrap())).unwrap();
+    }
+    let mut merges: Vec<(String, String, String)> = Vec::new();
+    for first in ["empty.ttl", "bare.ofn"] {
+        for format in ["ttl", "ofn", "owl", "obo", "owx"] {
+            merges.push((format!("{first} second.ttl"), format!("{first}.{format}"), format!("{first}.{format}")));
+        }
+    }
+    for first in ["stamp", "blank.ofn"] {
+        merges.push((format!("{first} second.ttl"), format!("{first}.ttl"), "empty.ttl.ttl".to_string()));
+    }
+    merges.push(("empty.ttl stamp".to_string(), "nothing.ttl".to_string(), "nothing.ttl".to_string()));
+
+    let same = |by: &str| {
+        for (inputs, wrote, robot) in &merges {
+            let read = |path: std::path::PathBuf| std::fs::read_to_string(path).unwrap_or_default();
+            assert_eq!(read(dir.join(by).join(wrote)), read(fixtures.join("robot").join(robot)), "{by}: {inputs} -> {wrote}");
+        }
+    };
+    let named = |inputs: &str| inputs.split(' ').map(|i| format!("-i {i}")).collect::<Vec<_>>().join(" ");
+    let om = |line: &str| {
+        let args: Vec<&str> = line.split(' ').collect();
+        std::process::Command::new(BIN).args(args).current_dir(&dir).output().unwrap()
+    };
+    for (inputs, wrote, _) in &merges {
+        std::fs::create_dir_all(dir.join("command")).unwrap();
+        let out = om(&format!("merge {} -o command/{wrote}", named(inputs)));
+        assert!(out.status.success(), "{inputs}: {}", String::from_utf8_lossy(&out.stderr));
+    }
+    same("command");
+    assert!(!om("merge -i empty.json -i second.ttl -o none.ttl").status.success());
+
+    let targets: Vec<String> = merges.iter().map(|(_, wrote, _)| format!("build/{wrote}")).collect();
+    let mut makefile = format!("all: {}\n", targets.join(" "));
+    for ((inputs, _, _), target) in merges.iter().zip(&targets) {
+        makefile += &format!("\n{target}: {inputs}\n\tmkdir -p build && robot merge {} -o $@\n", named(inputs));
+    }
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    assert!(om("make --plan-only --regenerate").status.success());
+    std::fs::remove_file(dir.join("Makefile")).unwrap();
+    let built = om("make all");
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    same("build");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A merge reads each input once for each time the command names it. The input
 /// the recipe opens on is the one reading the pipeline made of it: an IRI at the
 /// start of the first line or of a later one brings its anonymous individuals
@@ -700,6 +756,84 @@ fn a_step_that_reads_its_own_target_reads_it_as_it_stands() {
             }
         }
     }
+}
+
+/// `-B` runs the recipe of a file the run takes as new (`-W`) as it runs any other,
+/// and so is a file made again that such a recipe is made from. As GNU Make 4.3
+/// builds each, from the Makefile and from the plan alone.
+#[test]
+fn a_file_taken_as_new_is_made_again_under_always_make() {
+    let makefile = "a.txt:\n\techo a $(TAKE) > $@\nb.txt: a.txt\n\techo b $(TAKE) > $@\nTAKE = 1\n";
+    for alone in [false, true] {
+        let dir = workdir(&format!("new-under-always-{alone}"));
+        let (ok, said) = make_from_makefile(&dir, makefile, &["b.txt"]);
+        assert!(ok, "{said}");
+        if alone {
+            let written = std::process::Command::new(BIN)
+                .args(["make", "--regenerate", "--plan-only"])
+                .current_dir(&dir)
+                .output()
+                .unwrap();
+            assert!(written.status.success(), "{}", String::from_utf8_lossy(&written.stderr));
+            std::fs::remove_file(dir.join("Makefile")).unwrap();
+        }
+        for (args, a, b) in [
+            (["-W", "b.txt", "b.txt", "TAKE=2"].as_slice(), 1, 1),
+            (&["-B", "-W", "b.txt", "b.txt", "TAKE=3"], 3, 3),
+            (&["-B", "-W", "a.txt", "b.txt", "TAKE=4"], 4, 4),
+            (&["-W", "a.txt", "b.txt", "TAKE=5"], 4, 5),
+        ] {
+            let out = std::process::Command::new(BIN).arg("make").args(args).current_dir(&dir).output().unwrap();
+            assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+            let holds = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap();
+            assert_eq!((holds("a.txt"), holds("b.txt")), (format!("a {a}\n"), format!("b {b}\n")), "{args:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// A merged import the run takes as new is left as it is, there or not, and its mirror
+/// and its term list are brought up to date, as make does for any file.
+#[test]
+fn a_merged_import_taken_as_new_is_left_and_what_it_is_made_from_is_made() {
+    let dir = workdir("new-merged-import");
+    for (file, text) in [
+        (
+            "owlmake.yaml",
+            "use_builtin_rules: false\nid: x\nversion: '1'\nedit_file: x-edit.ofn\nontology_iri: http://e.org/x.owl\n\
+             gating_flags: {IMP: 'true'}\nuse_base_merging: true\nmerged_import: imports/merged_import.owl\nimports:\n\
+             - id: a\n  source: http://e.org/a.owl\n  output: imports/a_import.owl\n\
+             \x20 steps: [{op: extract, method: BOT, term_files: [terms.txt]}]\n\
+             \x20 product: {id: a, mirror_from: 'http://e.org/a.owl'}\n\
+             \x20 mirror_steps: [{op: shell, command: 'mkdir -p tmp && cp a.ofn tmp/mirror-a.owl'}]\n\
+             targets:\n- target: terms.txt\n  needs: [a.txt]\n  steps: [{op: shell, command: 'cp a.txt terms.txt'}]\n\
+             refresh_groups:\n- {name: mirrors, flag: MIR, targets: [mirror/a.owl], default: keep}\n\
+             - {name: imports, flag: IMP, targets: [imports/merged_import.owl], default: keep}\n",
+        ),
+        ("x-edit.ofn", "Ontology(<http://e.org/x.owl>)\n"),
+        ("a.ofn", "Ontology(<http://e.org/a.owl>\nDeclaration(Class(<http://e.org/A>))\n)\n"),
+        ("a.txt", "http://e.org/A\n"),
+    ] {
+        std::fs::write(dir.join(file), text).unwrap();
+    }
+    let build = |args: &[&str]| {
+        let out = std::process::Command::new(BIN).arg("make").args(args).current_dir(&dir).output().unwrap();
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    };
+    let module = dir.join("imports/merged_import.owl");
+    build(&["IMP=false", "-W", "imports/merged_import.owl", "imports/merged_import.owl"]);
+    assert!(!dir.join("mirror/a.owl").exists() && !dir.join("terms.txt").exists());
+    build(&["-W", "imports/merged_import.owl", "imports/merged_import.owl"]);
+    assert!(!module.exists());
+    for (made, from) in [("mirror/a.owl", "a.ofn"), ("terms.txt", "a.txt")] {
+        assert_eq!(std::fs::read(dir.join(made)).ok(), std::fs::read(dir.join(from)).ok(), "{made}");
+    }
+    build(&["imports/merged_import.owl"]);
+    assert!(std::fs::read_to_string(&module).unwrap().contains("http://e.org/A"));
+    std::fs::write(&module, "kept").unwrap();
+    build(&["-W", "imports/merged_import.owl", "imports/merged_import.owl"]);
+    assert_eq!(std::fs::read_to_string(&module).unwrap(), "kept");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A prerequisite whose build is under way for the target that needs it is

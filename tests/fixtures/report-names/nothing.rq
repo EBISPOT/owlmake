@@ -1,0 +1,4 @@
+PREFIX obo: <http://purl.obolibrary.org/obo/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX oio: <http://www.geneontology.org/formats/oboInOwl#>
+SELECT ?entity ?property ?value WHERE { ?entity obo:nothing ?value . BIND(rdfs:label AS ?property) }
