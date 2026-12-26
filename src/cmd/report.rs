@@ -9,7 +9,6 @@ use clap::Args as ClapArgs;
 
 use crate::build::console_line;
 use crate::report::{self, ReportRule, Severity};
-use crate::sparql::Queryable;
 
 #[derive(ClapArgs)]
 pub struct Args {
@@ -260,19 +259,23 @@ fn render_html_report(
     sb
 }
 
-/// Build an IRI -> label map from the model (for --labels).
-fn label_map(model: &crate::model::Model) -> anyhow::Result<HashMap<String, String>> {
-    let q = Queryable::from_model(model)?;
-    let table = q.query_table(
-        "SELECT ?e ?l WHERE { ?e <http://www.w3.org/2000/01/rdf-schema#label> ?l }",
-    )?;
-    let mut map = HashMap::new();
-    for row in &table.rows {
-        if row.len() >= 2 {
-            map.insert(row[0].clone(), row[1].clone());
+/// The label of each entity that has one, for `--labels`: among the ontology and
+/// those it imports, as the comments of a functional-syntax document name it
+/// ([`crate::cmd::closure_labels`]). A label is written on one line, a run of
+/// spaces in it as one.
+fn label_map(model: &crate::model::Model) -> HashMap<String, String> {
+    let mut labels = crate::cmd::closure_labels(model);
+    for label in labels.values_mut() {
+        if label.contains('\n') || label.contains("  ") {
+            *label = spaces().replace_all(&label.replace('\n', ""), " ").into_owned();
         }
     }
-    Ok(map)
+    labels
+}
+
+fn spaces() -> &'static regex::Regex {
+    static SPACES: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    SPACES.get_or_init(|| regex::Regex::new(" +").expect("a run of spaces"))
 }
 
 /// Print `n` violation rows, one per line, joined by the format's separator, under
@@ -383,7 +386,7 @@ pub fn step(
 
     // Render entities LAST: `--base-iri` above keys on the full IRI, and the HTML
     // renderer needs it for each cell's link.
-    let labels = if args.labels.unwrap_or(false) { Some(label_map(&model)?) } else { None };
+    let labels = if args.labels.unwrap_or(false) { Some(label_map(&model)) } else { None };
     let given: Vec<(String, String)> =
         args.common.given_prefixes()?;
     let short = ShortForm::new(&model, given, labels);
@@ -392,7 +395,9 @@ pub fn step(
         let link = |v: &str| {
             (v.starts_with("http://") || v.starts_with("https://")).then(|| v.to_string())
         };
-        links.push([link(&row.subject), row.property.as_deref().and_then(link), link(&row.value)]);
+        // The ontology itself is named in full and leads nowhere.
+        let subject = link(&row.subject).filter(|_| Some(row.subject.as_str()) != short.ontology_iri.as_deref());
+        links.push([subject, row.property.as_deref().and_then(link), link(&row.value)]);
         row.subject = short.subject(&row.subject);
         row.property = row.property.as_deref().map(|p| short.cell(p));
         row.value = short.cell(&row.value);

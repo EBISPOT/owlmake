@@ -1017,14 +1017,18 @@ pub(crate) fn fold_banner_docs(
 }
 
 /// The label each entity has among `model` and the documents opened with it, as
-/// they stand when `model` is written: folded over those documents, or the
-/// labels gathered for a model that holds none of them.
+/// they stand when `model` is written: folded over those documents, or over the
+/// ontologies of its imports closure for a model that holds none of them.
 pub(crate) fn closure_labels(model: &Model) -> std::collections::HashMap<String, String> {
-    if model.banner_docs.is_empty() {
+    if model.banner_docs.is_empty() && !model.banner_labels.is_empty() {
         return model.banner_labels.clone();
     }
     let (iri, version) = crate::build::model_ontology_id(model);
-    fold_banner_docs(&model.banner_docs, iri.as_deref(), version.as_deref(), &doc_labels(model))
+    let docs = match &model.imports_closure {
+        Some(closure) if model.banner_docs.is_empty() => &closure.labels,
+        _ => &model.banner_docs,
+    };
+    fold_banner_docs(docs, iri.as_deref(), version.as_deref(), &doc_labels(model))
 }
 
 /// Resolve the `owl:imports` closure with no catalog named on the command line.
