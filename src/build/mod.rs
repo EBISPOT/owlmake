@@ -7456,7 +7456,7 @@ fn closure_for_rendering(
 /// is settled everywhere else here.
 fn closure_labels(
     model: &crate::model::Model,
-) -> std::collections::HashMap<String, String> {
+) -> std::collections::HashMap<String, crate::model::DocLabel> {
     use horned_owl::model::{AnnotationSubject, AnnotationValue, Component, Literal};
     const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
     let mut labels = std::collections::HashMap::new();
@@ -7473,7 +7473,7 @@ fn closure_labels(
                     | Literal::Language { literal, .. }
                     | Literal::Datatype { literal, .. } => literal.clone(),
                 };
-                labels.entry(subj.as_ref().to_string()).or_insert(text);
+                labels.entry(subj.as_ref().to_string()).or_insert(crate::model::DocLabel::Literal(text));
             }
         }
     }
@@ -8266,14 +8266,7 @@ fn run_op(
                 collapse_import_closure: Some(*collapse_import_closure),
                 common: Default::default(),
             };
-            let mut out = cmd::template::step(Some(model), &targs)?.unwrap_or_else(crate::model::Model::new);
-            // Unmerged, the generated axioms are a new document, on its own: a
-            // functional write of it banners each entity from its own labels.
-            if !*merge {
-                out.banner_docs = vec![crate::cmd::banner_doc_of(&out, true)];
-                out.banner_labels.clear();
-            }
-            out
+            cmd::template::step(Some(model), &targs)?.unwrap_or_else(crate::model::Model::new)
         }
         Op::Rename { mappings, mapping, prefix_mappings, allow_missing, allow_duplicates } => {
             let rp = |s: &String| repo.dir.join(s);
@@ -8328,12 +8321,7 @@ fn run_op(
                 output_iri: None,
                 common: Default::default(),
             };
-            let mut out = cmd::extract::step(Some(model), &eargs)?.unwrap_or_else(crate::model::Model::new);
-            // The extracted module is a new document, on its own: a functional
-            // write of it banners each entity from the module's own labels.
-            out.banner_docs = vec![crate::cmd::banner_doc_of(&out, true)];
-            out.banner_labels.clear();
-            out
+            cmd::extract::step(Some(model), &eargs)?.unwrap_or_else(crate::model::Model::new)
         }
         Op::ExtractUphenoRelations { relations, terms, term_files, roots, root_files } => {
             crate::cmd::extract_upheno_relations::apply(
@@ -8813,12 +8801,13 @@ fn stages_functional_syntax(steps: &[Step]) -> bool {
     })
 }
 
-/// Does a step of this recipe name entities by their labels: a `report --labels`?
+/// Does a step of this recipe name entities by their labels: an `export`, or a
+/// `report --labels`?
 fn names_by_labels(steps: &[Step]) -> bool {
     Step::flattened(steps).any(|step| match step {
         Step::Branch { then_steps, else_steps, .. } => names_by_labels(then_steps) || names_by_labels(else_steps),
         Step::OwlmakeCli { name, args } => {
-            name == "report" && args.iter().any(|arg| ["-l", "--labels"].contains(&arg.as_str()))
+            name == "export" || name == "report" && args.iter().any(|arg| ["-l", "--labels"].contains(&arg.as_str()))
         }
         _ => false,
     })

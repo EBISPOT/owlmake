@@ -864,7 +864,11 @@ fn extract_properties(model: &Model, names: &[NamedProperty], subproperties: boo
     crate::dosdp::declare_signature(&mut ont, &model.build);
     let mut out = Model::from_parts(ont, Default::default());
     out.new_document_format();
-    out.banner_labels = labels.into_iter().filter(|(iri, _)| properties.contains(iri)).collect();
+    out.banner_labels = labels
+        .into_iter()
+        .filter(|(iri, _)| properties.contains(iri))
+        .map(|(iri, label)| (iri, crate::model::DocLabel::Literal(label)))
+        .collect();
     set_ontology_id(&mut out, EXTRACTED_PROPERTIES, None);
     Ok(out)
 }
@@ -1405,7 +1409,10 @@ pub fn extract_mingraph(mut model: Model, idspace: Option<&str>, keep_annotation
     // obsolete; the graph is of the ontology's own axioms.
     let obsolete = obsolete_classes(&model);
     let labels = owltools_labels(&model);
-    let banner_labels = crate::io::comment_labels(&model);
+    let banner_labels = crate::io::comment_labels(&model)
+        .into_iter()
+        .map(|(iri, label)| (iri, crate::model::DocLabel::Literal(label)))
+        .collect();
     crate::cmd::set_imports_apart(&mut model);
     let own_obsolete = obsolete_classes(&model);
 

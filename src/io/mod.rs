@@ -2960,7 +2960,7 @@ fn write_to_with<W: Write>(
                 // The labels of what the ontology imported are out of reach of the
                 // command once it imports nothing.
                 if model.banner_docs.len() > 1 && order.is_empty() {
-                    mk.labels = labels.clone();
+                    mk.labels = crate::cmd::closure_doc_labels(model);
                 }
                 PENDING_MARKERS.with(|c| *c.borrow_mut() = Some(mk));
             }
