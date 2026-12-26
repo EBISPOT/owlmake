@@ -1,0 +1,9 @@
+exit 0
+cp -t kept in/a.txt in/deep/b.txt
+cp -b in/a.txt kept/b.txt
+mv -u kept/a.txt kept/c.txt
+mkdir -m 755 made
+cat kept/b.txt kept/c.txt kept/k.txt > made/all.txt
+rm -f 
+mkdir -p new/in ./new/out.txt
+echo ". out.txt in a.txt in in/deep a.txt b.txt" > out.txt

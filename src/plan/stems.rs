@@ -712,12 +712,16 @@ fn target_of<'p>(plan: &'p Plan, name: &str) -> Option<&'p ArtefactPlan> {
 }
 
 /// Whether `name` is one no pattern target is for: a phony name, or a path
-/// owlmake builds itself. An import module the plan states a target for is that
-/// target's: whether there is a rule for it depends on what the target needs.
+/// owlmake builds itself. An import module the plan states a target for, or that a
+/// pattern target makes, is that target's: whether there is a rule for it depends
+/// on what the target needs, and one made on the way to another file is an
+/// intermediate as any file is.
 fn built_otherwise(plan: &Plan, name: &str) -> bool {
     plan.phony.iter().any(|p| p == name)
         || plan.native_targets.iter().any(|t| t == name)
-        || (plan.imports.iter().any(|i| i.output == name) && target_of(plan, name).is_none())
+        || (plan.imports.iter().any(|i| i.output == name)
+            && target_of(plan, name).is_none()
+            && fits(&plan.pattern_targets, name).is_empty())
         || plan.merged_import.as_deref() == Some(name)
 }
 
@@ -827,7 +831,9 @@ impl PatternMade {
         }
         found.provided.extend(plan.phony.iter().chain(&plan.native_targets).chain(&plan.merged_import).cloned());
         // A module a pattern target makes is made while there is a rule for it.
-        let of_products = plan.imports.iter().map(|i| &i.output).filter(|o| !found.made.contains_key(*o));
+        let by_a_pattern = |o: &str| target_of(plan, o).is_none() && !fits(&plan.pattern_targets, o).is_empty();
+        let of_products =
+            plan.imports.iter().map(|i| &i.output).filter(|o| !found.made.contains_key(*o) && !by_a_pattern(o));
         found.provided.extend(of_products.cloned().collect::<Vec<_>>());
         found.provided.retain(|name| !found.ruleless.contains(name));
         Ok(found)

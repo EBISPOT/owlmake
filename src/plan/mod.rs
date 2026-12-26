@@ -6,6 +6,7 @@
 //! `owlmake.yaml` ([`crate::spec`]) — and once it exists nothing else is consulted:
 //! the executor ([`crate::build`]) has no route back to whatever produced it.
 
+pub(crate) mod command;
 pub mod gaps;
 pub mod listing;
 pub mod made;
@@ -288,6 +289,13 @@ impl ExportCase {
 }
 
 impl Plan {
+    /// The release artefacts that are published from the root of the repository. One
+    /// in a folder of the build directory (`subsets/…`, `reports/…`) stays there:
+    /// the root has no folder for it.
+    pub fn published(&self) -> impl Iterator<Item = &ArtefactPlan> {
+        self.artefacts.iter().filter(|a| !a.missing_rule && !a.target.contains('/'))
+    }
+
     /// Export what the cases that `selects` a run by say in place of what the
     /// plan exports otherwise, and drop every case `of_its_kind` with them.
     pub fn take_exports(
@@ -513,9 +521,10 @@ pub struct ImportPlan {
     /// from `mondo_mirror_version.txt`, the address of the release it fetches,
     /// so a build after that file is edited fetches the release it now names.
     pub mirror_inputs: Vec<String>,
-    /// The targets the mirror's rule needs made before it and is not made from:
-    /// its order-only prerequisites that another rule makes, the folder its steps
-    /// write in among them (`mirror-ro: | tmp`). None of them dates the mirror.
+    /// What has to be there before the mirror's steps run and is not what the mirror
+    /// is made from (`mirror-<id>: | tmp`): made first where it is missing and a rule
+    /// makes it, and never what dates the mirror. The directory the mirrors are in is
+    /// none of these where its rule only makes it, since the build does.
     pub mirror_order_only: Vec<String>,
 }
 
@@ -535,6 +544,17 @@ impl ImportPlan {
     /// never fetches it, and has no target of its name.
     pub fn has_no_mirror_rule(&self) -> bool {
         self.source == "<custom mirror script>" && self.mirror_steps.is_empty()
+    }
+
+    /// The file the first command of the module's pipeline opens, where that is not
+    /// the mirror: MONDO's rule for `imports/%_import.owl` reads
+    /// `mirror/merged.owl`, every mirror in one.
+    pub fn opens(&self) -> Option<&str> {
+        let first = self.steps.iter().find(|s| matches!(s, Step::Boundary { .. } | Step::Op(_) | Step::MayFail(_)))?;
+        match first {
+            Step::Boundary { input } => input.as_deref(),
+            _ => None,
+        }
     }
 
     /// The seed term-file path(s) this import extracts over — the `--term-file`

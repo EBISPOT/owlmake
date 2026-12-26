@@ -1,0 +1,2 @@
+exit 0
+robot annotate -i x.ofn -O http://example.org/x/x.owl -V http://example.org/x/releases/v`cat version.txt`/x.owl -a owl:versionInfo `cat version.txt` -o x.owl

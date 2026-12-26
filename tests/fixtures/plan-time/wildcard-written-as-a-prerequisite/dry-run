@@ -1,0 +1,6 @@
+exit 0
+cat k.in src/one.txt src/two.txt > joined.txt
+echo "[k.in src/one.txt src/two.txt] [k.in]" >> joined.txt
+cat k.in src/one.txt src/two.txt > k.out
+echo "[k.in] [src/one.txt src/two.txt]" > order.txt
+echo "[parts/p.tsv parts/sub]" > folder.txt

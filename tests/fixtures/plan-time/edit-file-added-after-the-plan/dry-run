@@ -1,0 +1,2 @@
+exit 0
+robot merge -i t-edit.ofn -o t.owl

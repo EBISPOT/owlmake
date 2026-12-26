@@ -1,0 +1,4 @@
+exit 0
+if [ "parts/a.txt" ]; then echo some > out.txt; else echo none > out.txt; fi
+if [ "" ]; then echo some > none.txt; else echo none > none.txt; fi
+if [ "" ] || [ "parts/a.txt" ] && [ true = true ]; then echo some > both.txt; else echo none > both.txt; fi

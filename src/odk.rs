@@ -139,6 +139,8 @@ pub struct OdkRepo {
     /// for the first rather than racing it or taking a half-written file for a
     /// finished one. See [`crate::build::Claims`].
     pub claims: crate::build::Claims,
+    /// What a run that only says what it would do has taken for made.
+    pub pretended: crate::build::Pretended,
     /// The `src/ontology` directory.
     pub dir: PathBuf,
     /// The repository root — where `owlmake.json` lives (the nearest `.git`
@@ -469,6 +471,7 @@ impl OdkRepo {
             built: Default::default(),
             captured: Default::default(),
             claims: Default::default(),
+            pretended: Default::default(),
             failed: Default::default(),
             dir,
             root,
@@ -545,6 +548,7 @@ impl OdkRepo {
                     built: Default::default(),
                     captured: Default::default(),
             claims: Default::default(),
+            pretended: Default::default(),
                     failed: Default::default(),
                     dir,
                     root,
@@ -584,6 +588,7 @@ impl OdkRepo {
                     built: Default::default(),
                     captured: Default::default(),
             claims: Default::default(),
+            pretended: Default::default(),
                     failed: Default::default(),
                     dir,
                     root,
@@ -647,6 +652,7 @@ impl OdkRepo {
             built: Default::default(),
             captured: Default::default(),
             claims: Default::default(),
+            pretended: Default::default(),
             failed: Default::default(),
             dir,
             root,
@@ -747,6 +753,7 @@ impl OdkRepo {
             built: Default::default(),
             captured: Default::default(),
             claims: Default::default(),
+            pretended: Default::default(),
             failed: Default::default(),
             dir,
             root,
@@ -1072,6 +1079,7 @@ impl OdkRepo {
             captured: Default::default(),
             failed: Default::default(),
             claims: Default::default(),
+            pretended: Default::default(),
             dir: self.dir.clone(),
             root: self.root.clone(),
             yaml: self.yaml.clone(),
@@ -1095,6 +1103,7 @@ impl OdkRepo {
             captured: Default::default(),
             failed: Default::default(),
             claims: Default::default(),
+            pretended: Default::default(),
             dir: self.dir.clone(),
             root: self.root.clone(),
             yaml: self.yaml.clone(),
@@ -1143,6 +1152,7 @@ impl OdkRepo {
             captured: Default::default(),
             failed: Default::default(),
             claims: Default::default(),
+            pretended: Default::default(),
             dir: self.dir.clone(),
             root: self.root.clone(),
             yaml: self.yaml.clone(),

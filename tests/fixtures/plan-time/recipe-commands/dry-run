@@ -1,0 +1,4 @@
+exit 0
+echo hi > out.txt
+echo `touch ran-in-recipe-backticks.txt; echo there` >> out.txt
+echo v >> out.txt

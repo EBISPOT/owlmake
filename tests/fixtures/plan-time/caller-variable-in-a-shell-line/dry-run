@@ -1,0 +1,3 @@
+exit 0
+cp b.txt out.txt
+if [ -n "two words" ]; then echo "two words" >> out.txt; fi
