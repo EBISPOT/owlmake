@@ -414,12 +414,6 @@ pub struct MakeModel {
     /// the up-to-date rule to real file targets without treating a phony
     /// aggregate as satisfied by a same-named file.
     pub phony: std::collections::HashSet<String>,
-    /// The repo's default goal: the first explicit, non-pattern target the
-    /// Makefile declares, and so the target a bare build makes. EFO's is
-    /// `all: all_imports all_gwas all_components release qc` — a release AND its
-    /// QC — so a bare build that stopped at the release artefacts would quietly
-    /// stop running the checks.
-    pub default_goal: Option<String>,
     /// Variables this Makefile's CONDITIONALS consult (`ifeq ($(IMP),true)`),
     /// each with the value in force when the first conditional consulted it.
     ///
@@ -634,6 +628,10 @@ pub struct MakeModel {
     /// Whether a half of a conditional this resolution does not take includes a file whose
     /// name only the other resolution tells: what it assigns is not known here.
     leaves_a_file_unread: bool,
+    /// Whether a line of the configuration assigns `.DEFAULT_GOAL`.
+    assigns_the_goal: bool,
+    /// What `$(.DEFAULT_GOAL)` holds in each place the configuration reads it.
+    goals_read: std::cell::RefCell<std::collections::BTreeSet<String>>,
     /// Those, and the variables it exports, once asked for
     /// ([`MakeModel::names_a_process_has`]).
     names_a_process_has: std::cell::OnceCell<std::collections::BTreeSet<String>>,
@@ -1103,6 +1101,8 @@ impl MakeModel {
         // The shell a recipe line is handed to, unless the configuration names
         // another: never the one of whoever runs the build.
         m.vars.insert("SHELL".to_string(), Variable::recursive("/bin/sh"));
+        // It has a value from the start, so that a default (`?=`) gives it none.
+        m.vars.insert(crate::plan::DEFAULT_GOAL.to_string(), Variable::simple(""));
         // How many makes a run is under: a run says so itself, by what the make that
         // started it left in its environment, and one that none started is under none.
         // An assignment of the configuration's replaces it, and a default does not.
@@ -1376,6 +1376,19 @@ impl MakeModel {
                     }
                     g
                 };
+                // The target list is expanded here, as it rarely depends on
+                // automatic variables, and before the recipe is collected: a
+                // conditional among its lines may read the goal this rule names.
+                let kept_for_managing = !targets_s.is_empty() && targets_s.split_whitespace().all(inert_target);
+                let targets: Vec<String> = match kept_for_managing {
+                    true => Vec::new(),
+                    false => self
+                        .expand_words_for(&targets_s, &|| super::gate::Structural::target_names(&targets_s))
+                        .split_whitespace()
+                        .map(|name| crate::plan::plain_name(name).to_string())
+                        .collect(),
+                };
+                self.take_the_goal_from(&targets);
                 let mut recipe: Vec<String> =
                     own_recipe.map(|at| before_comment(raw[at + 1..].trim_start()).to_string()).into_iter().collect();
                 while i < logical.len() {
@@ -1402,17 +1415,10 @@ impl MakeModel {
                 }
                 // A rule only for targets the configuration keeps for managing
                 // itself is read no further, so nothing it names is read.
-                if !targets_s.is_empty() && targets_s.split_whitespace().all(inert_target) {
+                if kept_for_managing {
                     self.read_to_manage.extend(recipe.iter().flat_map(|line| environment_references(line)));
                     continue;
                 }
-                // Expand the target/prereq lists now (they rarely depend on
-                // automatic variables).
-                let targets: Vec<String> = self
-                    .expand_words_for(&targets_s, &|| super::gate::Structural::target_names(&targets_s))
-                    .split_whitespace()
-                    .map(|name| crate::plan::plain_name(name).to_string())
-                    .collect();
                 // `target: normal… | order-only…` — split on the separator
                 // token. `|` is punctuation, never a filename.
                 let mut needs =
@@ -1464,6 +1470,45 @@ impl MakeModel {
         Ok(cond.len() == outer)
     }
 
+    /// Take the default goal from a rule for `targets`, where nothing names one yet: the
+    /// first of them. A dot-target is skipped only when it ALSO contains no slash, so
+    /// `.PHONY` is skipped but `../patterns/foo.owl` is not.
+    fn take_the_goal_from(&mut self, targets: &[String]) {
+        let named = self.vars.get(crate::plan::DEFAULT_GOAL).is_some_and(|goal| !goal.value.is_empty());
+        if named || targets.iter().any(|t| is_pattern(t)) {
+            return;
+        }
+        if let Some(t) = targets.iter().find(|t| !t.starts_with('.') || t.contains('/')) {
+            let goal = self.ruled_name(t).unwrap_or_else(|| t.clone());
+            self.vars.insert(crate::plan::DEFAULT_GOAL.to_string(), Variable::simple(goal));
+        }
+    }
+
+    /// The repo's default goal: the target a bare build makes, which the
+    /// configuration names itself (`.DEFAULT_GOAL := all`) or which is the first
+    /// explicit, non-pattern target it has a rule for. EFO's is
+    /// `all: all_imports all_gwas all_components release qc` — a release AND its
+    /// QC — so a bare build that stopped at the release artefacts would quietly
+    /// stop running the checks.
+    ///
+    /// The name is empty where the configuration leaves it no one target: a bare build
+    /// then has nothing to make. `None` where neither the configuration nor a rule of it
+    /// says anything of one.
+    pub(super) fn default_goal(&self) -> Option<String> {
+        let goal = self.vars.get(crate::plan::DEFAULT_GOAL)?;
+        if goal.value.is_empty() && !self.assigns_the_goal {
+            return None;
+        }
+        let why = super::gate::Structural::default_goal;
+        let names = match goal.simple {
+            true => self.settle(&goal.value, &why),
+            false => self.expand_for(&goal.value, &why),
+        };
+        let mut names = names.split_whitespace().map(crate::plan::plain_name);
+        let goal = names.next().filter(|_| names.next().is_none());
+        Some(goal.unwrap_or_default().to_string())
+    }
+
     /// Put `rule`, of a pattern, in the place of the first there is for its target.
     pub(super) fn replace_pattern_rule(&mut self, rule: Rule) {
         let of_its_pattern = |there: &Rule| rule.targets.iter().any(|t| there.targets.contains(t));
@@ -1512,6 +1557,7 @@ impl MakeModel {
             }
             self.pattern_rules.push(rule);
         } else {
+            self.take_the_goal_from(&rule.targets);
             if rule.grouped {
                 if let Some((lead, others)) = rule.targets.split_first() {
                     for t in others {
@@ -1520,15 +1566,6 @@ impl MakeModel {
                 }
             }
             for t in &rule.targets.clone() {
-                // The default goal is the first target of the first
-                // explicit rule. A dot-target is skipped only when it
-                // ALSO contains no slash, so `.PHONY` is skipped but
-                // `../patterns/foo.owl` is not.
-                if self.default_goal.is_none()
-                    && !(t.starts_with('.') && !t.contains('/'))
-                {
-                    self.default_goal = Some(t.clone());
-                }
                 // MERGE, do not replace. Prerequisites accumulate across
                 // every explicit rule for a target, and a single recipe
                 // is kept ("last one wins", with a warning). Every ODK
@@ -1919,6 +1956,7 @@ impl MakeModel {
         if self.command_line_vars.contains(name) {
             return;
         }
+        self.assigns_the_goal |= name == crate::plan::DEFAULT_GOAL;
         // `OWLTOOLS` names owlmake's own owltools, which runs no JVM, so a heap
         // size set in front of it sets nothing and is no part of its value.
         let val = if name == "OWLTOOLS" { without_heap_size(val) } else { val };
@@ -3095,6 +3133,9 @@ impl MakeModel {
             Some(var) => {
                 if !self.reads.borrow().contains(name) {
                     self.reads.borrow_mut().insert(name.to_string());
+                }
+                if name == crate::plan::DEFAULT_GOAL {
+                    self.goals_read.borrow_mut().insert(var.value.clone());
                 }
                 let among = |names: &std::cell::RefCell<Vec<String>>| names.borrow().iter().any(|n| n == name);
                 let compared = among(&self.comparing);
@@ -8331,6 +8372,13 @@ impl MakeModel {
             let Some(var) = self.vars.get(&name) else { continue };
             let value = self.stated_value(&self.read_bare(|| self.value_of(var, &autos, 0)));
             out.insert(name, value);
+        }
+        // The goal is one where something reads it, with the value it has everywhere it
+        // is read. One the configuration keeps from a command line is another.
+        let goals = self.goals_read.borrow();
+        if (!goals.is_empty() || self.overriding.contains(crate::plan::DEFAULT_GOAL)) && wanted(crate::plan::DEFAULT_GOAL) {
+            let everywhere = self.default_goal().filter(|goal| goals.iter().all(|read| read == goal));
+            out.insert(crate::plan::DEFAULT_GOAL.to_string(), everywhere);
         }
         // One a recipe assigns holds that in the recipe, and would hold a command
         // line's in its place. Of one that passes between recipes each target says so.

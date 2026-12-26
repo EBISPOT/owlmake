@@ -1547,6 +1547,9 @@ pub fn same_value(stated: &str, given: &str) -> bool {
     stated.trim() == given.trim() && (!ends_with_one(stated) || ends_with_one(given.trim_start()))
 }
 
+/// The variable whose value is the target a build given none makes.
+pub const DEFAULT_GOAL: &str = ".DEFAULT_GOAL";
+
 /// Whether `name` can be a parameter: a name a command line can assign.
 pub fn is_parameter_name(name: &str) -> bool {
     name.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')

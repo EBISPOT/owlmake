@@ -1,0 +1,2 @@
+exit 0
+echo "none yet, then the first" > out.txt

@@ -525,7 +525,10 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         .chain(args.targets.iter().cloned())
         .collect();
     let (targets, mut make_vars) = partition_make_args(&given);
-    let targets: Vec<String> = targets.iter().map(|t| crate::plan::plain_name(t).to_string()).collect();
+    let mut targets: Vec<String> = targets.iter().map(|t| crate::plan::plain_name(t).to_string()).collect();
+    if targets.is_empty() && args.artefacts.is_empty() {
+        targets.extend(make_vars.goal()?);
+    }
     for said in [&options, &handed_down.options] {
         let groups = said.rebuild.iter().map(|g| (g, true)).chain(said.keep.iter().map(|g| (g, false)));
         make_vars.groups.extend(groups.map(|(group, on)| (group.clone(), on)));
@@ -844,7 +847,9 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             make_vars.all.iter().any(|(named, _)| named == name)
         });
         let ruleless = crate::build::ruleless(&plan, mirrors_pinned, imports_pinned, &kept_groups(&plan));
-        crate::plan::stems::choose_for_the_files(&mut plan, &repo.dir, ruleless, &goals)?;
+        // A run asked for nothing is asked for what the plan names.
+        let asked_for = if goals.is_empty() { plan.default_targets.clone() } else { goals.clone() };
+        crate::plan::stems::choose_for_the_files(&mut plan, &repo.dir, ruleless, &asked_for)?;
         if rebuild_what_is_read {
             crate::odk::planner::closure_module_needs(&repo.dir, &mut plan);
         }
@@ -2466,6 +2471,18 @@ impl MakeVars {
             .or_else(|| in_environment().map(|value| (value, "the environment")))
     }
 
+    /// The target a run that asks for none builds, where its command line names it
+    /// (`.DEFAULT_GOAL=all`).
+    fn goal(&self) -> Result<Option<String>> {
+        let Some((name, value)) = self.all.iter().rev().find(|(name, _)| name == crate::plan::DEFAULT_GOAL) else {
+            return Ok(None);
+        };
+        match value.split_whitespace().collect::<Vec<_>>()[..] {
+            [goal] => Ok(Some(crate::plan::plain_name(goal).to_string())),
+            _ => bail!("`{name}={value}` names no one target, and none was asked for"),
+        }
+    }
+
     /// How many makes this run is under: what its command line gives `MAKELEVEL`, else
     /// what the make that started it left in its environment.
     fn level(&self) -> u32 {
@@ -2496,10 +2513,10 @@ impl MakeVars {
 }
 
 /// Whether a command line can assign the variable `name`: an identifier (leading
-/// letter or `_`, then alphanumerics/`_`), or the one that holds the options of the
-/// shell the recipes run in.
+/// letter or `_`, then alphanumerics/`_`), the one that holds the options of the
+/// shell the recipes run in, or the one that names what a run asked for nothing builds.
 fn is_assignable(name: &str) -> bool {
-    crate::plan::is_parameter_name(name) || name == crate::plan::shell::FLAGS_NAME
+    crate::plan::is_parameter_name(name) || name == crate::plan::shell::FLAGS_NAME || name == crate::plan::DEFAULT_GOAL
 }
 
 /// Split `VAR=value` tokens out of the positional arguments, returning the real

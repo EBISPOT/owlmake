@@ -1,0 +1,1 @@
+.DEFAULT_GOAL=a.txt b.txt :: .DEFAULT_GOAL=a.txt b.txt

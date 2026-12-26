@@ -73,6 +73,15 @@ impl Structural {
         }
     }
 
+    /// The output names the target a build given none makes.
+    pub(crate) fn default_goal() -> Structural {
+        Structural {
+            decides: format!("`{}` names the target a bare build makes", crate::plan::DEFAULT_GOAL),
+            tests: true,
+            is_a_name: false,
+        }
+    }
+
     /// A function takes the output apart, and what it makes of it is part of
     /// the plan: a list walked word by word, a pattern applied to each name. One
     /// that gives back a word as it was given, with or without text beside it,

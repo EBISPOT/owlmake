@@ -3263,7 +3263,8 @@ fn given_to_what_it_needs(
 ///
 /// Falls back to the release artefacts when the repo declares no goal, or a goal
 /// with no recipe that names nothing the plan runs on its own, and to that goal
-/// where there are none.
+/// where there are none. There are none at all where the configuration leaves the
+/// goal no one target (`.DEFAULT_GOAL :=` below every rule).
 fn default_targets(
     repo: &OdkRepo,
     make: &super::makefile::MakeModel,
@@ -3274,7 +3275,10 @@ fn default_targets(
     use std::collections::HashSet;
 
     let release: Vec<String> = artefacts.iter().map(|a| a.target.clone()).collect();
-    let Some(mut goal) = make.default_goal.clone() else { return release };
+    let Some(mut goal) = make.default_goal() else { return release };
+    if goal.is_empty() {
+        return Vec::new();
+    }
     // Follow a pure ALIAS to the goal that actually lists the work: ODK's
     // `all: all_odk`, whose own prerequisites are the ordered phases
     // (`odkversion config_check test custom_reports all_assets`). Stopping at
@@ -3289,7 +3293,9 @@ fn default_targets(
         }
         goal = next.clone();
     }
-    let Some(rule) = make.rules.get(&goal) else { return release };
+    // A goal the configuration names and has no rule of its own for: a file a pattern
+    // rule makes, a source file, or a name nothing makes, which the run says.
+    let Some(rule) = make.rules.get(&goal) else { return vec![goal] };
 
     // Targets the release build already covers, so a default build must not run
     // them a second time (or, worse, run them FIRST and rebuild the world).
@@ -4212,7 +4218,7 @@ fn attach_joint_branches(
             // One in which every target, the goal and every variable is as the cases of
             // fewer switches say has nothing to be stated.
             let states_more = found || goals_meet || exports_meet || !meeting.variables.is_empty();
-            if states_more || half.repo.make.default_goal != make.default_goal {
+            if states_more || half.repo.make.default_goal() != make.default_goal() {
                 drop(meeting);
                 joint.push(half);
             }
@@ -4319,7 +4325,7 @@ impl Reach {
                 fitting: fitting.map(str::to_string).collect(),
                 patterns,
                 ruled: make.rules.len() != there.rules.len() || !make.rules.keys().all(|t| there.rules.contains_key(t)),
-                goal: make.default_goal != there.default_goal,
+                goal: make.default_goal() != there.default_goal(),
                 changes,
                 reads,
             }
@@ -4393,7 +4399,7 @@ impl<'a> Meeting<'a> {
 
     /// Whether they meet anywhere.
     fn anywhere(&self, make: &MakeModel) -> bool {
-        let goal = |make: &MakeModel| make.default_goal.clone();
+        let goal = |make: &MakeModel| make.default_goal();
         let goals = self.alone.iter().filter(|(_, reach)| reach.goal).count();
         let models = || std::iter::once(make).chain(self.alone.iter().map(|(half, _)| &half.repo.make)).chain([self.together]);
         let targets: std::collections::BTreeSet<&String> = models().flat_map(|make| make.rules.keys()).collect();
