@@ -1,0 +1,8 @@
+exit 0
+WHO=me make below.txt
+echo "[given] [$WHO] [the build] [$TEAM]" > below.txt
+cp below.txt first.txt
+rm below.txt
+WHO='some one' TEAM=mine make below.txt
+echo "[given] [$WHO] [the build] [$TEAM]" > below.txt
+cat first.txt below.txt > out.txt
