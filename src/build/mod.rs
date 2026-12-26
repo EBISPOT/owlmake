@@ -6521,7 +6521,6 @@ fn run_artefact_steps(
     let mut first_command_fails = false;
     if input_path.is_none() {
         if let Some(i) = input {
-            let names_ontology = is_an_ontology(i);
             // …unless the input IS the target, which is not a prerequisite at all
             // but a file this recipe's own earlier step writes (`wget … -O $@` /
             // `git show … > $@`, then `merge -i $@`). Nothing has built it yet
@@ -6534,15 +6533,27 @@ fn run_artefact_steps(
             // and carrying on from an empty model would bury the failure. What the
             // target does not say it needs is made for it by neither.
             let undeclared = undeclared(repo, i);
-            let buildable = undeclared.is_none() && (repo.target(i).is_some() || mirror_import_for(repo, i).is_some());
+            let mirror = mirror_import_for(repo, i).is_some();
+            let buildable = undeclared.is_none() && (repo.target(i).is_some() || mirror);
+            // Any other target the input names has been brought up to date and is
+            // no file: a grouping of other targets, which has no recipe, or a check
+            // whose recipe writes none. Only a recipe whose first ontology command
+            // works on the input wants the file. One that stamps, copies or starts a
+            // make goes on, and so does one that lets that command fail (`|| true`).
+            let wanted = if mirror {
+                is_an_ontology(i)
+            } else {
+                let tolerated = matches!(a.steps.iter().find(|s| works_on_model(s)), Some(Step::MayFail(_)));
+                works_on_the_input(&a.steps, i) && !tolerated
+            };
             // An input whose build waits for this one, a target this one is
             // built on the way to, is read as it stands: nothing makes it before
             // the recipe reads it.
             let circular = circular(repo, i).filter(|_| !self_input);
-            if names_ontology && !self_input && !not_built_this_run && buildable && circular.is_none() {
+            if wanted && !self_input && !not_built_this_run && buildable && circular.is_none() {
                 bail!(
-                    "input `{i}` of `{}` was not built — its rule failed or was skipped, \
-                     so there is nothing to build `{}` from",
+                    "input `{i}` of `{}` was not built — its rule failed, was skipped or writes no file \
+                     of that name, so there is nothing to build `{}` from",
                     a.target,
                     a.target
                 );
@@ -6578,8 +6589,8 @@ fn run_artefact_steps(
             }
         }
     }
-    // The file read is the input itself or a copy of it in a format of
-    // owlmake's own, whose name says so.
+    // The file read is the input itself, or the mirror the input stands for,
+    // whose own name says what it holds.
     let input_is_ontology = input_path.as_deref().is_some_and(|p| {
         crate::io::Format::from_path(p).is_ok() || a.input.as_deref().is_some_and(is_an_ontology)
     });
@@ -8906,28 +8917,15 @@ fn run_op(
     })
 }
 
-/// Resolve a recipe file token to a concrete path (ontology dir, with a `.ofn`
-/// fallback for built intermediates, then the ontology dir by basename).
+/// Resolve a recipe file token to a concrete path (ontology dir, then the
+/// ontology dir by basename).
 fn resolve_repo_file(repo: &Repo, rel: &str) -> Option<PathBuf> {
     let p = repo.dir.join(rel);
     if p.exists() {
         return Some(p);
     }
-    let ofn = p.with_extension("ofn");
-    if ofn.exists() {
-        return Some(ofn);
-    }
-    if let Some(name) = Path::new(rel).file_name() {
-        let q = repo.dir.join(name);
-        if q.exists() {
-            return Some(q);
-        }
-        let ofn = repo.dir.join(Path::new(name).with_extension("ofn"));
-        if ofn.exists() {
-            return Some(ofn);
-        }
-    }
-    None
+    let by_name = repo.dir.join(Path::new(rel).file_name()?);
+    by_name.exists().then_some(by_name)
 }
 
 /// The file a step reads as `name` (a `what`, for messages): made first where it
@@ -9197,8 +9195,8 @@ pub(crate) fn merge_loaded_into_as(
     Ok(())
 }
 
-/// Resolve a recipe input token to a concrete file, building it from its rule
-/// if it is a (convert-only) intermediate such as `EDIT_PREPROCESSED`.
+/// Resolve a recipe input token to a concrete file, building it by its rule where
+/// it is absent.
 fn resolve_input(
     repo: &Repo,
     input: Option<&str>,
@@ -9221,16 +9219,6 @@ fn resolve_input(
     if let Some(p) = found() {
         return Ok(p);
     }
-    // A planned intermediate (e.g. tmp/<id>-preprocess.owl): build it from the
-    // plan's entry. Anything but a pure `convert` has to run its own steps —
-    // converting the input verbatim writes a file that is wrong AND newer than
-    // its input, so the target's real step later finds it up to date and skips
-    // it. `tmp/merged-hp-edit.ofn` is `remove --select imports` + `merge`: taken
-    // as a convert it would keep the two `owl:imports` the recipe exists to drop,
-    // and an import-bearing ontology is exactly the case where a referenced entity
-    // is left to its import to declare — so the file would lose the 2192
-    // declarations the merged one carries, leaving every seed and artefact drawn
-    // from it short by the imported properties.
     // A recipe whose input IS its own target names a file the recipe itself
     // creates, not a prerequisite: EFO's
     //
@@ -9264,11 +9252,10 @@ fn resolve_input(
         if assumed_new(repo, inp) || skip_missing_intermediate(repo, target, inp) {
             bail!("input `{inp}` is not built for this run (assume-new or unneeded intermediate)");
         }
-        let pure_convert = planned
-            .steps
-            .iter()
-            .all(|s| matches!(s, Step::Op(Op::Convert { .. })));
-        if !pure_convert {
+        // Only the target's own steps write a file of its name. One that has none,
+        // a grouping of other targets (`all_assets: $(ASSETS)`), is its
+        // prerequisites and no file.
+        if !planned.steps.is_empty() {
             // A target's recipe runs at most once in an invocation, and one
             // another builder is running is waited for. One that has run and
             // left no file of this name (a phony target never does) is nothing
@@ -9287,29 +9274,8 @@ fn resolve_input(
             let catalog = load_catalog(&repo.dir);
             build_prerequisite(repo, planned, &catalog, work, out_dir)
                 .with_context(|| format!("building pipeline input `{inp}`"))?;
-            if cand_dir.exists() {
-                return Ok(cand_dir);
-            }
-        }
-        if let Some(src) = planned.input.as_ref() {
-            let src_path = repo.dir.join(src);
-            if src_path.exists() {
-                let out = cand_dir;
-                if let Some(parent) = out.parent() {
-                    std::fs::create_dir_all(parent).ok();
-                }
-                // Convert preserves content; format from the rule's --format or
-                // the output extension. We use OFN for fidelity/speed.
-                let tmp_ofn = out.with_extension("ofn");
-                cmd::convert::run(cmd::convert::Args {
-                    input: Some(src_path),
-                    output: Some(tmp_ofn.clone()),
-                    format: Some("ofn".into()),
-                    check: None,
-                    clean_obo: None,
-                    common: Default::default(),
-                })?;
-                return Ok(tmp_ofn);
+            if let Some(p) = found() {
+                return Ok(p);
             }
         }
     }
