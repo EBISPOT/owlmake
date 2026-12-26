@@ -1,0 +1,1 @@
+SELECT (GROUP_CONCAT(DISTINCT ?v ; separator="|") AS ?d) WHERE { ?s <http://example.org/p> ?v }

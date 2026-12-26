@@ -1,0 +1,109 @@
+?p	?o	?n
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C027>	2
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C003>	4
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 39"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 27"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 15"	1
+<http://example.org/r>	"c"	5
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 54"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 42"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 30"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 14"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 0"	1
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C031>	1
+<http://example.org/q>	"0"	17
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C055>	5
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 8"	1
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C043>	2
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C026>	4
+<http://example.org/q>	"1"	10
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 28"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 16"	1
+<http://example.org/r>	"b"	3
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 43"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 31"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 55"	1
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C042>	1
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C002>	2
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 7"	1
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C017>	4
+<http://example.org/q>	"6"	13
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C029>	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 29"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 17"	1
+<http://example.org/r>	"a"	6
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 32"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 2"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 20"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 56"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 44"	1
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C033>	3
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C021>	9
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C028>	6
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C004>	1
+<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	60
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 18"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 21"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 57"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 45"	1
+<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Ontology>	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 33"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 1"	1
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C020>	2
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C056>	2
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C044>	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 9"	1
+<http://example.org/q>	"4"	12
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C059>	1
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C019>	3
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C007>	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 59"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 19"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 10"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 4"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 58"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 46"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 34"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 22"	1
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C035>	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 50"	1
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C011>	1
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C006>	8
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C058>	1
+<http://example.org/q>	"5"	15
+<http://example.org/r>	"f"	5
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 48"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 3"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 51"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 47"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 35"	1
+<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#AnnotationProperty>	2
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 23"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 11"	1
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C046>	1
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C022>	2
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C010>	1
+<http://example.org/q>	"2"	13
+<http://example.org/r>	"e"	10
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 49"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 37"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 52"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 40"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 36"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 24"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 12"	1
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C013>	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 6"	1
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C001>	4
+<http://example.org/q>	"3"	12
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C036>	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 38"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 26"	1
+<http://example.org/r>	"d"	8
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 53"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 41"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 5"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 25"	1
+<http://www.w3.org/2000/01/rdf-schema#label>	"c 13"	1
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C052>	3
+<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C024>	2

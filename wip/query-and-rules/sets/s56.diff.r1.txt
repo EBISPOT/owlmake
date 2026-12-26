@@ -1,0 +1,7 @@
+2 axioms in left ontology but not in right ontology:
+- DisjointObjectProperties(<http://e.org/s#p> <http://e.org/s#s>)
+- OntologyID(OntologyIRI(<http://e.org/s56a>) VersionIRI(<null>))
+
+2 axioms in right ontology but not in left ontology:
++ EquivalentClasses(<http://e.org/s#A> ObjectUnionOf(<http://e.org/s#D> ObjectIntersectionOf(<http://e.org/s#B> <http://e.org/s#C>)))
++ OntologyID(OntologyIRI(<http://e.org/s56b>) VersionIRI(<null>))

@@ -1,0 +1,212 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://e.org/s24a#"
+     xml:base="http://e.org/s24a"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://e.org/s24a"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Object Properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://e.org/s#p -->
+
+    <owl:ObjectProperty rdf:about="http://e.org/s#p">
+        <owl:equivalentProperty rdf:resource="http://e.org/s#r"/>
+        <owl:inverseOf rdf:resource="http://e.org/s#r"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://e.org/s#q -->
+
+    <owl:ObjectProperty rdf:about="http://e.org/s#q">
+        <owl:inverseOf rdf:resource="http://e.org/s#r"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://e.org/s#r -->
+
+    <owl:ObjectProperty rdf:about="http://e.org/s#r"/>
+    
+
+
+    <!-- http://e.org/s#s -->
+
+    <owl:ObjectProperty rdf:about="http://e.org/s#s"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Data properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://e.org/s#d -->
+
+    <owl:DatatypeProperty rdf:about="http://e.org/s#d"/>
+    
+
+
+    <!-- http://e.org/s#e -->
+
+    <owl:DatatypeProperty rdf:about="http://e.org/s#e"/>
+    
+
+
+    <!-- http://e.org/s#f -->
+
+    <owl:DatatypeProperty rdf:about="http://e.org/s#f"/>
+    
+
+
+    <!-- http://e.org/s#g -->
+
+    <owl:DatatypeProperty rdf:about="http://e.org/s#g"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://e.org/s#A -->
+
+    <owl:Class rdf:about="http://e.org/s#A"/>
+    
+
+
+    <!-- http://e.org/s#B -->
+
+    <owl:Class rdf:about="http://e.org/s#B"/>
+    
+
+
+    <!-- http://e.org/s#C -->
+
+    <owl:Class rdf:about="http://e.org/s#C">
+        <rdfs:subClassOf rdf:resource="http://e.org/s#D"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://e.org/s#C"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:resource="http://e.org/s#D"/>
+        <rdfs:comment>one</rdfs:comment>
+        <rdfs:label>two</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://e.org/s#D -->
+
+    <owl:Class rdf:about="http://e.org/s#D"/>
+    
+
+
+    <!-- http://e.org/s#E -->
+
+    <owl:Class rdf:about="http://e.org/s#E"/>
+    
+
+
+    <!-- http://e.org/s#F -->
+
+    <owl:Class rdf:about="http://e.org/s#F"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Individuals
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://e.org/s#i -->
+
+    <owl:NamedIndividual rdf:about="http://e.org/s#i"/>
+    
+
+
+    <!-- http://e.org/s#j -->
+
+    <owl:NamedIndividual rdf:about="http://e.org/s#j"/>
+    
+
+
+    <!-- http://e.org/s#k -->
+
+    <owl:NamedIndividual rdf:about="http://e.org/s#k"/>
+    
+
+
+    <!-- http://e.org/s#l -->
+
+    <owl:NamedIndividual rdf:about="http://e.org/s#l"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // General axioms
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    <owl:Class>
+        <owl:intersectionOf rdf:parseType="Collection">
+            <rdf:Description rdf:about="http://e.org/s#E"/>
+            <rdf:Description rdf:about="http://e.org/s#F"/>
+        </owl:intersectionOf>
+        <owl:equivalentClass>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://e.org/s#r"/>
+                <owl:someValuesFrom rdf:resource="http://e.org/s#B"/>
+            </owl:Restriction>
+        </owl:equivalentClass>
+    </owl:Class>
+    <rdf:Description>
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#AllDifferent"/>
+        <owl:distinctMembers rdf:parseType="Collection">
+            <rdf:Description rdf:about="http://e.org/s#i"/>
+            <rdf:Description rdf:about="http://e.org/s#k"/>
+            <rdf:Description rdf:about="http://e.org/s#l"/>
+        </owl:distinctMembers>
+    </rdf:Description>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+

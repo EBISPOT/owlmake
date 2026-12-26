@@ -1,0 +1,11 @@
+Prefix(:=<http://e.org/s#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Ontology(<http://e.org/k12>
+Import(<http://e.org/k12a>)
+Import(<http://e.org/k12b>)
+Declaration(Class(:A))
+Declaration(Class(:B))
+Declaration(Class(:C))
+Declaration(ObjectProperty(:p))
+Declaration(ObjectProperty(:q))
+)

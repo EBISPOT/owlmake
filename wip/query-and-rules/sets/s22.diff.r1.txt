@@ -1,0 +1,7 @@
+2 axioms in left ontology but not in right ontology:
+- EquivalentObjectProperties(<http://e.org/s#q> <http://e.org/s#s>)
+- OntologyID(OntologyIRI(<http://e.org/s22a>) VersionIRI(<null>))
+
+2 axioms in right ontology but not in left ontology:
++ HasKey(<http://e.org/s#A> (<http://e.org/s#q> <http://e.org/s#s>) ())
++ OntologyID(OntologyIRI(<http://e.org/s22b>) VersionIRI(<null>))

@@ -1,0 +1,30 @@
+Prefix(:=<http://e.org/s13a#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/s13a>
+
+Declaration(Class(<http://e.org/s#A>))
+Declaration(Class(<http://e.org/s#C>))
+Declaration(Class(<http://e.org/s#D>))
+Declaration(Class(<http://e.org/s#E>))
+Declaration(ObjectProperty(<http://e.org/s#p>))
+Declaration(ObjectProperty(<http://e.org/s#s>))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://e.org/s#p> (<http://e.org/s#p>)
+
+InverseObjectProperties(<http://e.org/s#p> <http://e.org/s#s>)
+
+
+
+
+DLSafeRule(Annotation(rdfs:comment "one") Annotation(rdfs:label "two") Body(ClassAtom(ObjectIntersectionOf(<http://e.org/s#A> <http://e.org/s#E>) Variable(<urn:swrl#x>)) ClassAtom(<http://e.org/s#D> Variable(<urn:swrl#x>)))Head(ClassAtom(ObjectUnionOf(<http://e.org/s#C> <http://e.org/s#D>) Variable(<urn:swrl#x>))))
+)

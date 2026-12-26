@@ -1,0 +1,34 @@
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix ex: <http://example.org/> .
+ex:o a owl:Ontology .
+ex:C30 a owl:Class ; rdfs:label "class 30" .
+ex:C29 a owl:Class ; rdfs:label "class 29" .
+ex:C28 a owl:Class ; rdfs:label "class 28" .
+ex:C27 a owl:Class ; rdfs:label "class 27" .
+ex:C26 a owl:Class ; rdfs:label "class 26" .
+ex:C25 a owl:Class ; rdfs:label "class 25" .
+ex:C24 a owl:Class ; rdfs:label "class 24" .
+ex:C23 a owl:Class ; rdfs:label "class 23" .
+ex:C22 a owl:Class ; rdfs:label "class 22" .
+ex:C21 a owl:Class ; rdfs:label "class 21" .
+ex:C20 a owl:Class ; rdfs:label "class 20" .
+ex:C19 a owl:Class ; rdfs:label "class 19" .
+ex:C18 a owl:Class ; rdfs:label "class 18" .
+ex:C17 a owl:Class ; rdfs:label "class 17" .
+ex:C16 a owl:Class ; rdfs:label "class 16" .
+ex:C15 a owl:Class ; rdfs:label "class 15" .
+ex:C14 a owl:Class ; rdfs:label "class 14" .
+ex:C13 a owl:Class ; rdfs:label "class 13" .
+ex:C12 a owl:Class ; rdfs:label "class 12" .
+ex:C11 a owl:Class ; rdfs:label "class 11" .
+ex:C10 a owl:Class ; rdfs:label "class 10" .
+ex:C09 a owl:Class ; rdfs:label "class 09" .
+ex:C08 a owl:Class ; rdfs:label "class 08" .
+ex:C07 a owl:Class ; rdfs:label "class 07" .
+ex:C06 a owl:Class ; rdfs:label "class 06" .
+ex:C05 a owl:Class ; rdfs:label "class 05" .
+ex:C04 a owl:Class ; rdfs:label "class 04" .
+ex:C03 a owl:Class ; rdfs:label "class 03" .
+ex:C02 a owl:Class ; rdfs:label "class 02" .
+ex:C01 a owl:Class ; rdfs:label "class 01" .

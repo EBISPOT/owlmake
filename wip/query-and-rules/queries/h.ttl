@@ -1,0 +1,183 @@
+@prefix : <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+<http://example.org/o> a owl:Ontology .
+:q a owl:AnnotationProperty . :r a owl:AnnotationProperty .
+:C021 a owl:Class ; rdfs:label "c 21" ; :q "4" .
+:C021 :q "2" ; :r "f" .
+:C017 a owl:Class ; rdfs:label "c 17" ; :q "0" .
+:C017 rdfs:subClassOf :C021 .
+:C039 a owl:Class ; rdfs:label "c 39" ; :q "4" .
+:C039 rdfs:subClassOf :C021 .
+:C028 a owl:Class ; rdfs:label "c 28" ; :q "5" .
+:C028 rdfs:subClassOf :C017 .
+:C055 a owl:Class ; rdfs:label "c 55" ; :q "0" .
+:C055 :q "6" ; :r "f" .
+:C055 rdfs:subClassOf :C021 .
+:C022 a owl:Class ; rdfs:label "c 22" ; :q "2" .
+:C022 rdfs:subClassOf :C017 .
+:C010 a owl:Class ; rdfs:label "c 10" ; :q "0" .
+:C010 :q "6" ; :r "d" .
+:C010 rdfs:subClassOf :C021 .
+:C026 a owl:Class ; rdfs:label "c 26" ; :q "4" .
+:C026 rdfs:subClassOf :C028 .
+:C006 a owl:Class ; rdfs:label "c 6" ; :q "5" .
+:C006 :q "4" ; :r "c" .
+:C006 rdfs:subClassOf :C028 .
+:C006 rdfs:subClassOf :C021 .
+:C046 a owl:Class ; rdfs:label "c 46" ; :q "2" .
+:C046 :q "0" ; :r "e" .
+:C046 rdfs:subClassOf :C028 .
+:C046 rdfs:subClassOf :C021 .
+:C003 a owl:Class ; rdfs:label "c 3" ; :q "3" .
+:C003 :q "2" ; :r "b" .
+:C003 rdfs:subClassOf :C021 .
+:C003 rdfs:subClassOf :C022 .
+:C007 a owl:Class ; rdfs:label "c 7" ; :q "2" .
+:C007 :q "1" ; :r "d" .
+:C007 rdfs:subClassOf :C026 .
+:C002 a owl:Class ; rdfs:label "c 2" ; :q "6" .
+:C002 :q "5" ; :r "e" .
+:C002 rdfs:subClassOf :C017 .
+:C002 rdfs:subClassOf :C006 .
+:C049 a owl:Class ; rdfs:label "c 49" ; :q "4" .
+:C049 rdfs:subClassOf :C010 .
+:C049 rdfs:subClassOf :C055 .
+:C027 a owl:Class ; rdfs:label "c 27" ; :q "5" .
+:C027 rdfs:subClassOf :C055 .
+:C011 a owl:Class ; rdfs:label "c 11" ; :q "3" .
+:C011 rdfs:subClassOf :C006 .
+:C011 rdfs:subClassOf :C055 .
+:C031 a owl:Class ; rdfs:label "c 31" ; :q "2" .
+:C031 :q "3" ; :r "e" .
+:C031 rdfs:subClassOf :C021 .
+:C036 a owl:Class ; rdfs:label "c 36" ; :q "3" .
+:C036 rdfs:subClassOf :C017 .
+:C036 rdfs:subClassOf :C055 .
+:C020 a owl:Class ; rdfs:label "c 20" ; :q "5" .
+:C020 rdfs:subClassOf :C007 .
+:C013 a owl:Class ; rdfs:label "c 13" ; :q "5" .
+:C013 rdfs:subClassOf :C011 .
+:C013 rdfs:subClassOf :C006 .
+:C043 a owl:Class ; rdfs:label "c 43" ; :q "0" .
+:C043 :q "5" ; :r "a" .
+:C043 rdfs:subClassOf :C006 .
+:C019 a owl:Class ; rdfs:label "c 19" ; :q "5" .
+:C019 :q "4" ; :r "e" .
+:C019 rdfs:subClassOf :C022 .
+:C059 a owl:Class ; rdfs:label "c 59" ; :q "2" .
+:C059 :q "6" ; :r "c" .
+:C059 rdfs:subClassOf :C046 .
+:C059 rdfs:subClassOf :C006 .
+:C056 a owl:Class ; rdfs:label "c 56" ; :q "6" .
+:C056 :q "6" ; :r "a" .
+:C056 rdfs:subClassOf :C019 .
+:C056 rdfs:subClassOf :C055 .
+:C032 a owl:Class ; rdfs:label "c 32" ; :q "2" .
+:C032 :q "5" ; :r "c" .
+:C032 rdfs:subClassOf :C003 .
+:C029 a owl:Class ; rdfs:label "c 29" ; :q "1" .
+:C029 rdfs:subClassOf :C059 .
+:C029 rdfs:subClassOf :C028 .
+:C052 a owl:Class ; rdfs:label "c 52" ; :q "0" .
+:C052 rdfs:subClassOf :C019 .
+:C001 a owl:Class ; rdfs:label "c 1" ; :q "6" .
+:C001 :q "6" ; :r "b" .
+:C001 rdfs:subClassOf :C003 .
+:C018 a owl:Class ; rdfs:label "c 18" ; :q "5" .
+:C018 rdfs:subClassOf :C027 .
+:C018 rdfs:subClassOf :C006 .
+:C041 a owl:Class ; rdfs:label "c 41" ; :q "1" .
+:C041 rdfs:subClassOf :C031 .
+:C005 a owl:Class ; rdfs:label "c 5" ; :q "1" .
+:C005 :q "6" ; :r "e" .
+:C005 rdfs:subClassOf :C001 .
+:C050 a owl:Class ; rdfs:label "c 50" ; :q "2" .
+:C050 :q "6" ; :r "f" .
+:C050 rdfs:subClassOf :C029 .
+:C048 a owl:Class ; rdfs:label "c 48" ; :q "4" .
+:C048 :q "1" ; :r "d" .
+:C048 rdfs:subClassOf :C036 .
+:C024 a owl:Class ; rdfs:label "c 24" ; :q "3" .
+:C024 :q "3" ; :r "c" .
+:C024 rdfs:subClassOf :C052 .
+:C033 a owl:Class ; rdfs:label "c 33" ; :q "0" .
+:C033 rdfs:subClassOf :C002 .
+:C051 a owl:Class ; rdfs:label "c 51" ; :q "0" .
+:C051 :q "6" ; :r "e" .
+:C051 rdfs:subClassOf :C001 .
+:C051 rdfs:subClassOf :C027 .
+:C044 a owl:Class ; rdfs:label "c 44" ; :q "0" .
+:C044 rdfs:subClassOf :C024 .
+:C044 rdfs:subClassOf :C020 .
+:C009 a owl:Class ; rdfs:label "c 9" ; :q "4" .
+:C009 :q "1" ; :r "a" .
+:C009 rdfs:subClassOf :C026 .
+:C009 rdfs:subClassOf :C020 .
+:C025 a owl:Class ; rdfs:label "c 25" ; :q "6" .
+:C025 :q "0" ; :r "f" .
+:C025 rdfs:subClassOf :C001 .
+:C025 rdfs:subClassOf :C002 .
+:C042 a owl:Class ; rdfs:label "c 42" ; :q "4" .
+:C042 :q "3" ; :r "f" .
+:C042 rdfs:subClassOf :C003 .
+:C045 a owl:Class ; rdfs:label "c 45" ; :q "4" .
+:C045 :q "5" ; :r "a" .
+:C045 rdfs:subClassOf :C033 .
+:C045 rdfs:subClassOf :C052 .
+:C057 a owl:Class ; rdfs:label "c 57" ; :q "0" .
+:C057 rdfs:subClassOf :C026 .
+:C057 rdfs:subClassOf :C019 .
+:C047 a owl:Class ; rdfs:label "c 47" ; :q "1" .
+:C047 :q "6" ; :r "e" .
+:C047 rdfs:subClassOf :C028 .
+:C012 a owl:Class ; rdfs:label "c 12" ; :q "2" .
+:C012 :q "0" ; :r "e" .
+:C012 rdfs:subClassOf :C003 .
+:C014 a owl:Class ; rdfs:label "c 14" ; :q "1" .
+:C014 rdfs:subClassOf :C021 .
+:C035 a owl:Class ; rdfs:label "c 35" ; :q "3" .
+:C035 rdfs:subClassOf :C028 .
+:C016 a owl:Class ; rdfs:label "c 16" ; :q "6" .
+:C016 :q "2" ; :r "e" .
+:C016 rdfs:subClassOf :C024 .
+:C016 rdfs:subClassOf :C001 .
+:C053 a owl:Class ; rdfs:label "c 53" ; :q "0" .
+:C053 :q "6" ; :r "a" .
+:C053 rdfs:subClassOf :C006 .
+:C000 a owl:Class ; rdfs:label "c 0" ; :q "0" .
+:C000 :q "0" ; :r "d" .
+:C000 rdfs:subClassOf :C035 .
+:C054 a owl:Class ; rdfs:label "c 54" ; :q "0" .
+:C054 :q "3" ; :r "c" .
+:C054 rdfs:subClassOf :C043 .
+:C004 a owl:Class ; rdfs:label "c 4" ; :q "0" .
+:C004 :q "5" ; :r "d" .
+:C004 rdfs:subClassOf :C056 .
+:C004 rdfs:subClassOf :C013 .
+:C058 a owl:Class ; rdfs:label "c 58" ; :q "2" .
+:C058 :q "2" ; :r "d" .
+:C058 rdfs:subClassOf :C006 .
+:C040 a owl:Class ; rdfs:label "c 40" ; :q "4" .
+:C040 :q "5" ; :r "d" .
+:C040 rdfs:subClassOf :C044 .
+:C030 a owl:Class ; rdfs:label "c 30" ; :q "1" .
+:C030 :q "3" ; :r "e" .
+:C030 rdfs:subClassOf :C033 .
+:C030 rdfs:subClassOf :C004 .
+:C038 a owl:Class ; rdfs:label "c 38" ; :q "3" .
+:C038 rdfs:subClassOf :C042 .
+:C023 a owl:Class ; rdfs:label "c 23" ; :q "3" .
+:C023 :q "5" ; :r "d" .
+:C023 rdfs:subClassOf :C043 .
+:C023 rdfs:subClassOf :C052 .
+:C008 a owl:Class ; rdfs:label "c 8" ; :q "5" .
+:C008 :q "0" ; :r "b" .
+:C008 rdfs:subClassOf :C033 .
+:C034 a owl:Class ; rdfs:label "c 34" ; :q "2" .
+:C034 rdfs:subClassOf :C058 .
+:C037 a owl:Class ; rdfs:label "c 37" ; :q "3" .
+:C037 :q "1" ; :r "a" .
+:C037 rdfs:subClassOf :C056 .
+:C015 a owl:Class ; rdfs:label "c 15" ; :q "4" .
+:C015 rdfs:subClassOf :C026 .

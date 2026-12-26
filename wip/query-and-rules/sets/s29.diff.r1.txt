@@ -1,0 +1,7 @@
+1 axioms in left ontology but not in right ontology:
+- OntologyID(OntologyIRI(<http://e.org/s29a>) VersionIRI(<null>))
+
+3 axioms in right ontology but not in left ontology:
++ HasKey(<http://e.org/s#A> (<http://e.org/s#r> <http://e.org/s#s>) ())
++ OntologyID(OntologyIRI(<http://e.org/s29b>) VersionIRI(<null>))
++ SameIndividual(<http://e.org/s#i> <http://e.org/s#k> <http://e.org/s#l>)

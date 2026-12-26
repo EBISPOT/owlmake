@@ -1,0 +1,334 @@
+?s	?p	?o	?n
+<http://example.org/C031>	<http://example.org/r>	"e"	1
+<http://example.org/C046>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C032>	<http://example.org/q>	"5"	1
+<http://example.org/C030>	<http://example.org/q>	"3"	1
+<http://example.org/C042>	<http://example.org/q>	"3"	1
+<http://example.org/C034>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C031>	<http://example.org/q>	"2"	1
+<http://example.org/C022>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C010>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C051>	<http://example.org/q>	"6"	1
+<http://example.org/C045>	<http://example.org/q>	"4"	1
+<http://example.org/C054>	<http://example.org/q>	"3"	1
+<http://example.org/C020>	<http://example.org/q>	"5"	1
+<http://example.org/C025>	<http://example.org/q>	"0"	1
+<http://example.org/C049>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C055>	1
+<http://example.org/C021>	<http://example.org/q>	"4"	1
+<http://example.org/C006>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C028>	1
+<http://example.org/C048>	<http://example.org/q>	"1"	1
+<http://example.org/C058>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C001>	<http://example.org/r>	"b"	1
+<http://example.org/C030>	<http://example.org/r>	"e"	1
+<http://example.org/C024>	<http://example.org/r>	"c"	1
+<http://example.org/C021>	<http://example.org/r>	"f"	1
+<http://example.org/C008>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 8"	1
+<http://example.org/C035>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C031>	<http://example.org/q>	"3"	1
+<http://example.org/C023>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C045>	<http://example.org/q>	"5"	1
+<http://example.org/C011>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C050>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C029>	1
+<http://example.org/C036>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C055>	1
+<http://example.org/C050>	<http://example.org/q>	"6"	1
+<http://example.org/C010>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C021>	1
+<http://example.org/C012>	<http://example.org/q>	"0"	1
+<http://example.org/C037>	<http://example.org/q>	"1"	1
+<http://example.org/C000>	<http://example.org/q>	"0"	1
+<http://example.org/C046>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C021>	1
+<http://example.org/o>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Ontology>	1
+<http://example.org/C059>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C009>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C026>	1
+<http://example.org/C047>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C000>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 0"	1
+<http://example.org/C042>	<http://example.org/r>	"f"	1
+<http://example.org/C024>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C012>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C000>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C051>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C027>	1
+<http://example.org/C002>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C006>	1
+<http://example.org/C021>	<http://example.org/q>	"2"	1
+<http://example.org/C053>	<http://example.org/q>	"6"	1
+<http://example.org/C011>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C055>	1
+<http://example.org/C044>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C024>	1
+<http://example.org/C023>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C043>	1
+<http://example.org/C048>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C036>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C059>	<http://example.org/r>	"c"	1
+<http://example.org/C037>	<http://example.org/r>	"a"	1
+<http://example.org/C055>	<http://example.org/r>	"f"	1
+<http://example.org/C013>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C043>	<http://example.org/q>	"5"	1
+<http://example.org/C042>	<http://example.org/q>	"4"	1
+<http://example.org/C001>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C009>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 9"	1
+<http://example.org/C007>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 7"	1
+<http://example.org/C032>	<http://example.org/q>	"2"	1
+<http://example.org/C037>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C056>	1
+<http://example.org/C046>	<http://example.org/q>	"0"	1
+<http://example.org/C047>	<http://example.org/q>	"1"	1
+<http://example.org/C010>	<http://example.org/q>	"0"	1
+<http://example.org/C049>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C007>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C026>	1
+<http://example.org/C018>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C027>	1
+<http://example.org/C037>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C025>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C001>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 1"	1
+<http://example.org/C051>	<http://example.org/r>	"e"	1
+<http://example.org/C002>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C055>	<http://example.org/q>	"6"	1
+<http://example.org/r>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#AnnotationProperty>	1
+<http://example.org/C030>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C004>	1
+<http://example.org/C017>	<http://example.org/q>	"0"	1
+<http://example.org/C003>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C021>	1
+<http://example.org/C040>	<http://example.org/q>	"5"	1
+<http://example.org/C039>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C021>	1
+<http://example.org/C008>	<http://example.org/q>	"5"	1
+<http://example.org/C038>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C009>	<http://example.org/q>	"4"	1
+<http://example.org/C007>	<http://example.org/q>	"2"	1
+<http://example.org/C026>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C051>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C001>	1
+<http://example.org/C014>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C028>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 28"	1
+<http://example.org/C016>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 16"	1
+<http://example.org/C019>	<http://example.org/r>	"e"	1
+<http://example.org/C050>	<http://example.org/q>	"2"	1
+<http://example.org/C040>	<http://example.org/q>	"4"	1
+<http://example.org/C013>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C006>	1
+<http://example.org/C032>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C003>	1
+<http://example.org/C014>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C021>	1
+<http://example.org/C006>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 6"	1
+<http://example.org/C004>	<http://example.org/q>	"0"	1
+<http://example.org/C057>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C026>	1
+<http://example.org/C033>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C002>	1
+<http://example.org/C005>	<http://example.org/q>	"1"	1
+<http://example.org/C039>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C029>	<http://example.org/q>	"1"	1
+<http://example.org/C023>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C052>	1
+<http://example.org/C027>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/q>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#AnnotationProperty>	1
+<http://example.org/C015>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C003>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C007>	<http://example.org/r>	"d"	1
+<http://example.org/C002>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 2"	1
+<http://example.org/C050>	<http://example.org/r>	"f"	1
+<http://example.org/C040>	<http://example.org/r>	"d"	1
+<http://example.org/C038>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C042>	1
+<http://example.org/C004>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C056>	1
+<http://example.org/C017>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C021>	1
+<http://example.org/C027>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C055>	1
+<http://example.org/C018>	<http://example.org/q>	"5"	1
+<http://example.org/C014>	<http://example.org/q>	"1"	1
+<http://example.org/C058>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C006>	1
+<http://example.org/C028>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C024>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C052>	1
+<http://example.org/C016>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C004>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C019>	<http://example.org/q>	"4"	1
+<http://example.org/C006>	<http://example.org/q>	"5"	1
+<http://example.org/C039>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 39"	1
+<http://example.org/C017>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 17"	1
+<http://example.org/C015>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 15"	1
+<http://example.org/C027>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 27"	1
+<http://example.org/C029>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 29"	1
+<http://example.org/C014>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 14"	1
+<http://example.org/C019>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C022>	1
+<http://example.org/C056>	<http://example.org/q>	"6"	1
+<http://example.org/C042>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C003>	1
+<http://example.org/C011>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C006>	1
+<http://example.org/C006>	<http://example.org/q>	"4"	1
+<http://example.org/C019>	<http://example.org/q>	"5"	1
+<http://example.org/C059>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C006>	1
+<http://example.org/C029>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C017>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C005>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C033>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 33"	1
+<http://example.org/C020>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 20"	1
+<http://example.org/C057>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 57"	1
+<http://example.org/C031>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 31"	1
+<http://example.org/C044>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 44"	1
+<http://example.org/C042>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 42"	1
+<http://example.org/C055>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 55"	1
+<http://example.org/C045>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 45"	1
+<http://example.org/C030>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 30"	1
+<http://example.org/C056>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 56"	1
+<http://example.org/C003>	<http://example.org/r>	"b"	1
+<http://example.org/C054>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 54"	1
+<http://example.org/C032>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 32"	1
+<http://example.org/C043>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 43"	1
+<http://example.org/C021>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 21"	1
+<http://example.org/C057>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C019>	1
+<http://example.org/C046>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C028>	1
+<http://example.org/C001>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C003>	1
+<http://example.org/C050>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C038>	<http://example.org/q>	"3"	1
+<http://example.org/C041>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C031>	1
+<http://example.org/C003>	<http://example.org/q>	"2"	1
+<http://example.org/C018>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C059>	<http://example.org/q>	"6"	1
+<http://example.org/C053>	<http://example.org/q>	"0"	1
+<http://example.org/C006>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C004>	<http://example.org/q>	"5"	1
+<http://example.org/C029>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C059>	1
+<http://example.org/C047>	<http://example.org/q>	"6"	1
+<http://example.org/C028>	<http://example.org/q>	"5"	1
+<http://example.org/C026>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 26"	1
+<http://example.org/C038>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 38"	1
+<http://example.org/C008>	<http://example.org/r>	"b"	1
+<http://example.org/C018>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 18"	1
+<http://example.org/C004>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 4"	1
+<http://example.org/C002>	<http://example.org/r>	"e"	1
+<http://example.org/C010>	<http://example.org/q>	"6"	1
+<http://example.org/C041>	<http://example.org/q>	"1"	1
+<http://example.org/C008>	<http://example.org/q>	"0"	1
+<http://example.org/C056>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C019>	1
+<http://example.org/C035>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C028>	1
+<http://example.org/C012>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C003>	1
+<http://example.org/C051>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C022>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C017>	1
+<http://example.org/C020>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C007>	1
+<http://example.org/C025>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C002>	1
+<http://example.org/C006>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C021>	1
+<http://example.org/C003>	<http://example.org/q>	"3"	1
+<http://example.org/C019>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C007>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C047>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C028>	1
+<http://example.org/C052>	<http://example.org/q>	"0"	1
+<http://example.org/C009>	<http://example.org/q>	"1"	1
+<http://example.org/C053>	<http://example.org/r>	"a"	1
+<http://example.org/C002>	<http://example.org/q>	"5"	1
+<http://example.org/C001>	<http://example.org/q>	"6"	1
+<http://example.org/C005>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C001>	1
+<http://example.org/C052>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C016>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C024>	1
+<http://example.org/C040>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C039>	<http://example.org/q>	"4"	1
+<http://example.org/C008>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C015>	<http://example.org/q>	"4"	1
+<http://example.org/C040>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C044>	1
+<http://example.org/C025>	<http://example.org/q>	"6"	1
+<http://example.org/C051>	<http://example.org/q>	"0"	1
+<http://example.org/C005>	<http://example.org/r>	"e"	1
+<http://example.org/C009>	<http://example.org/r>	"a"	1
+<http://example.org/C004>	<http://example.org/r>	"d"	1
+<http://example.org/C005>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 5"	1
+<http://example.org/C003>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 3"	1
+<http://example.org/C008>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C033>	1
+<http://example.org/C053>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C016>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C001>	1
+<http://example.org/C041>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C009>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C020>	1
+<http://example.org/C003>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C022>	1
+<http://example.org/C004>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C013>	1
+<http://example.org/C043>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C006>	1
+<http://example.org/C009>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C026>	<http://example.org/q>	"4"	1
+<http://example.org/C016>	<http://example.org/q>	"2"	1
+<http://example.org/C036>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C017>	1
+<http://example.org/C045>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C052>	1
+<http://example.org/C007>	<http://example.org/q>	"1"	1
+<http://example.org/C027>	<http://example.org/q>	"5"	1
+<http://example.org/C016>	<http://example.org/r>	"e"	1
+<http://example.org/C006>	<http://example.org/r>	"c"	1
+<http://example.org/C010>	<http://example.org/r>	"d"	1
+<http://example.org/C043>	<http://example.org/r>	"a"	1
+<http://example.org/C054>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C042>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C030>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C059>	<http://example.org/q>	"2"	1
+<http://example.org/C057>	<http://example.org/q>	"0"	1
+<http://example.org/C049>	<http://example.org/q>	"4"	1
+<http://example.org/C055>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C021>	1
+<http://example.org/C013>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C011>	1
+<http://example.org/C026>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C028>	1
+<http://example.org/C033>	<http://example.org/q>	"0"	1
+<http://example.org/C031>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C021>	1
+<http://example.org/C048>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 48"	1
+<http://example.org/C047>	<http://example.org/r>	"e"	1
+<http://example.org/C058>	<http://example.org/r>	"d"	1
+<http://example.org/C032>	<http://example.org/r>	"c"	1
+<http://example.org/C023>	<http://example.org/r>	"d"	1
+<http://example.org/C046>	<http://example.org/r>	"e"	1
+<http://example.org/C053>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C006>	1
+<http://example.org/C002>	<http://example.org/q>	"6"	1
+<http://example.org/C055>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C013>	<http://example.org/q>	"5"	1
+<http://example.org/C043>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C031>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C023>	<http://example.org/q>	"3"	1
+<http://example.org/C002>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C017>	1
+<http://example.org/C022>	<http://example.org/q>	"2"	1
+<http://example.org/C035>	<http://example.org/q>	"3"	1
+<http://example.org/C046>	<http://example.org/q>	"2"	1
+<http://example.org/C049>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C010>	1
+<http://example.org/C011>	<http://example.org/q>	"3"	1
+<http://example.org/C052>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C019>	1
+<http://example.org/C034>	<http://example.org/q>	"2"	1
+<http://example.org/C058>	<http://example.org/q>	"2"	1
+<http://example.org/C000>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C035>	1
+<http://example.org/C044>	<http://example.org/q>	"0"	1
+<http://example.org/C048>	<http://example.org/q>	"4"	1
+<http://example.org/C056>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C055>	1
+<http://example.org/C030>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C033>	1
+<http://example.org/C025>	<http://example.org/r>	"f"	1
+<http://example.org/C000>	<http://example.org/r>	"d"	1
+<http://example.org/C045>	<http://example.org/r>	"a"	1
+<http://example.org/C056>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C044>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C030>	<http://example.org/q>	"1"	1
+<http://example.org/C032>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C020>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C024>	<http://example.org/q>	"3"	1
+<http://example.org/C025>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C001>	1
+<http://example.org/C034>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C058>	1
+<http://example.org/C048>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C036>	1
+<http://example.org/C036>	<http://example.org/q>	"3"	1
+<http://example.org/C055>	<http://example.org/q>	"0"	1
+<http://example.org/C045>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C033>	1
+<http://example.org/C043>	<http://example.org/q>	"0"	1
+<http://example.org/C044>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C020>	1
+<http://example.org/C005>	<http://example.org/q>	"6"	1
+<http://example.org/C018>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C006>	1
+<http://example.org/C059>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 59"	1
+<http://example.org/C037>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 37"	1
+<http://example.org/C019>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 19"	1
+<http://example.org/C049>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 49"	1
+<http://example.org/C048>	<http://example.org/r>	"d"	1
+<http://example.org/C054>	<http://example.org/r>	"c"	1
+<http://example.org/C056>	<http://example.org/r>	"a"	1
+<http://example.org/C012>	<http://example.org/r>	"e"	1
+<http://example.org/C025>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 25"	1
+<http://example.org/C058>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 58"	1
+<http://example.org/C036>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 36"	1
+<http://example.org/C047>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 47"	1
+<http://example.org/C057>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C045>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C033>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C023>	<http://example.org/q>	"5"	1
+<http://example.org/C021>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#Class>	1
+<http://example.org/C059>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C046>	1
+<http://example.org/C012>	<http://example.org/q>	"2"	1
+<http://example.org/C054>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C043>	1
+<http://example.org/C015>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C026>	1
+<http://example.org/C028>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C017>	1
+<http://example.org/C054>	<http://example.org/q>	"0"	1
+<http://example.org/C037>	<http://example.org/q>	"3"	1
+<http://example.org/C016>	<http://example.org/q>	"6"	1
+<http://example.org/C029>	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	<http://example.org/C028>	1
+<http://example.org/C050>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 50"	1
+<http://example.org/C040>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 40"	1
+<http://example.org/C046>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 46"	1
+<http://example.org/C013>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 13"	1
+<http://example.org/C035>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 35"	1
+<http://example.org/C051>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 51"	1
+<http://example.org/C053>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 53"	1
+<http://example.org/C011>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 11"	1
+<http://example.org/C024>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 24"	1
+<http://example.org/C022>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 22"	1
+<http://example.org/C041>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 41"	1
+<http://example.org/C012>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 12"	1
+<http://example.org/C052>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 52"	1
+<http://example.org/C023>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 23"	1
+<http://example.org/C034>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 34"	1
+<http://example.org/C010>	<http://www.w3.org/2000/01/rdf-schema#label>	"c 10"	1

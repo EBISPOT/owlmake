@@ -1,0 +1,5 @@
+1 axioms in left ontology but not in right ontology:
+- OntologyID(OntologyIRI(<http://e.org/s18a>) VersionIRI(<null>))
+
+1 axioms in right ontology but not in left ontology:
++ OntologyID(OntologyIRI(<http://e.org/s18b>) VersionIRI(<null>))

@@ -1,0 +1,10 @@
+@prefix : <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+<http://example.org/o> a owl:Ontology .
+:n a owl:AnnotationProperty .
+:A a owl:Class ; rdfs:label "amount of X in Y" .
+:B a owl:Class ; rdfs:label "X amount" .
+:C a owl:Class ; rdfs:label "abcdefghijklm" .
+:H a owl:Class ; rdfs:label "École" .
+:L a owl:Class ; rdfs:label "tab\there " ; :n 42 .

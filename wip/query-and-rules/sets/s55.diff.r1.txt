@@ -1,0 +1,8 @@
+2 axioms in left ontology but not in right ontology:
+- DLSafeRule(Annotation(rdfs:comment "one") Annotation(rdfs:label "two") Body(ClassAtom(ObjectSomeValuesFrom(<http://e.org/s#p> <http://e.org/s#F>) Variable(<urn:swrl#x>)) ClassAtom(<http://e.org/s#C> Variable(<urn:swrl#y>)) SameAsAtom(Variable(<urn:swrl#z>) Variable(<urn:swrl#x>)) DataPropertyAtom(<http://e.org/s#d> Variable(<urn:swrl#z>) Variable(<urn:swrl#y>))) Head(SameAsAtom(Variable(<urn:swrl#z>) Variable(<urn:swrl#x>))))
+- OntologyID(OntologyIRI(<http://e.org/s55a>) VersionIRI(<null>))
+
+3 axioms in right ontology but not in left ontology:
++ DisjointUnion(<http://e.org/s#A> <http://e.org/s#C> <http://e.org/s#D> <http://e.org/s#E>)
++ EquivalentClasses(ObjectUnionOf(<http://e.org/s#D> <http://e.org/s#F>) ObjectOneOf(<http://e.org/s#i> <http://e.org/s#j>))
++ OntologyID(OntologyIRI(<http://e.org/s55b>) VersionIRI(<null>))

@@ -1,0 +1,31 @@
+@prefix :      <http://example.org/> .
+@prefix owl:   <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+
+:C000   :q      :C035 .
+
+:C053   :q      :C006 .
+
+:C058   :q      :C006 .
+
+:C043   :q      :C006 .
+
+:C059   :q      :C006 , :C046 .
+
+:C015   :q      :C026 .
+
+:C009   :q      :C026 .
+
+:C057   :q      :C026 .
+
+:C002   :q      :C006 .
+
+:C013   :q      :C006 .
+
+:C018   :q      :C006 .
+
+:C007   :q      :C026 .
+
+:C050   :q      :C029 .
+
+:C011   :q      :C006 .

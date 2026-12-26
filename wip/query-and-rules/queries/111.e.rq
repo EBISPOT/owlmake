@@ -1,0 +1,1 @@
+SELECT ?s (GROUP_CONCAT(DISTINCT ?v ; separator=";") AS ?d) (COUNT(DISTINCT ?v) AS ?n) (SAMPLE(?v) AS ?x) WHERE { ?s <http://example.org/p> ?v } GROUP BY ?s

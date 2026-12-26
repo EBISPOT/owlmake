@@ -1,0 +1,89 @@
+Prefix: owl: <http://www.w3.org/2002/07/owl#>
+Prefix: rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+Prefix: xml: <http://www.w3.org/XML/1998/namespace>
+Prefix: xsd: <http://www.w3.org/2001/XMLSchema#>
+Prefix: : <http://e.org/s26a>
+
+
+
+Ontology: <http://e.org/s26a>
+
+
+ObjectProperty: <http://e.org/s#p>
+
+    DisjointWith: 
+        <http://e.org/s#s>
+    
+    
+ObjectProperty: <http://e.org/s#q>
+
+    DisjointWith: 
+        <http://e.org/s#s>
+    
+    
+ObjectProperty: <http://e.org/s#r>
+
+    
+ObjectProperty: <http://e.org/s#s>
+
+    DisjointWith: 
+        <http://e.org/s#p>,
+        <http://e.org/s#q>
+    
+    
+DataProperty: <http://e.org/s#d>
+
+    
+DataProperty: <http://e.org/s#e>
+
+    
+DataProperty: <http://e.org/s#f>
+
+    
+DataProperty: <http://e.org/s#g>
+
+    
+Class: <http://e.org/s#A>
+
+    HasKey: 
+        <http://e.org/s#r>, 
+        <http://e.org/s#s>
+    
+    
+Class: <http://e.org/s#B>
+
+    
+Class: <http://e.org/s#C>
+
+    EquivalentTo: 
+        <http://e.org/s#F> or (<http://e.org/s#C> or <http://e.org/s#E>)
+    
+    
+Class: <http://e.org/s#D>
+
+    
+Class: <http://e.org/s#E>
+
+    
+Class: <http://e.org/s#F>
+
+    
+Individual: <http://e.org/s#i>
+
+    
+Individual: <http://e.org/s#j>
+
+    
+Individual: <http://e.org/s#k>
+
+    
+Individual: <http://e.org/s#l>
+
+    
+Rule: 
+    <http://e.org/s#e>(?x, ?x), <http://e.org/s#D>(?z), <http://e.org/s#B>(?x),  DifferentFrom (?y, <http://e.org/s#i>) -> <http://e.org/s#p>(?x, ?z), (<http://e.org/s#A> or <http://e.org/s#E>)(?y)
+
+Rule: 
+    <http://e.org/s#C>(?z) -> <http://e.org/s#p>(?y, ?z)
+

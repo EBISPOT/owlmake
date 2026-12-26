@@ -1,0 +1,21 @@
+@prefix :      <http://example.org/> .
+@prefix owl:   <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+
+:C031   :q      "c 31" .
+
+:C014   :q      "c 14" .
+
+:C003   :q      "c 3" .
+
+:C039   :q      "c 39" .
+
+:C017   :q      "c 17" .
+
+:C006   :q      "c 6" .
+
+:C010   :q      "c 10" .
+
+:C046   :q      "c 46" .
+
+:C055   :q      "c 55" .

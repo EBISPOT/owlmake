@@ -1,0 +1,8 @@
+2 axioms in left ontology but not in right ontology:
+- DisjointObjectProperties(<http://e.org/s#r> <http://e.org/s#s>)
+- OntologyID(OntologyIRI(<http://e.org/s5a>) VersionIRI(<null>))
+
+3 axioms in right ontology but not in left ontology:
++ HasKey(<http://e.org/s#A> (<http://e.org/s#p> <http://e.org/s#s>) ())
++ OntologyID(OntologyIRI(<http://e.org/s5b>) VersionIRI(<null>))
++ SameIndividual(<http://e.org/s#j> <http://e.org/s#k> <http://e.org/s#l>)

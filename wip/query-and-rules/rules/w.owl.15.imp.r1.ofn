@@ -1,0 +1,20 @@
+Prefix(:=<http://e.org/k15#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/k15>
+
+Declaration(Class(<http://e.org/s#A>))
+Declaration(Class(<http://e.org/s#B>))
+Declaration(Class(<http://e.org/s#C>))
+Declaration(ObjectProperty(<http://e.org/s#p>))
+Declaration(ObjectProperty(<http://e.org/s#q>))
+
+
+DLSafeRule(Body(ClassAtom(<http://e.org/s#A> Variable(<urn:swrl#z>)) ClassAtom(<http://e.org/s#A> Variable(<urn:swrl#y>)))Head(ObjectPropertyAtom(<http://e.org/s#q> Variable(<urn:swrl#x>) Variable(<urn:swrl#z>))))
+DLSafeRule(Body(ObjectPropertyAtom(<http://e.org/s#q> Variable(<urn:swrl#z>) Variable(<urn:swrl#z>)) ClassAtom(<http://e.org/s#C> Variable(<urn:swrl#x>)) ClassAtom(<http://e.org/s#B> Variable(<urn:swrl#x>)))Head(ObjectPropertyAtom(<http://e.org/s#q> Variable(<urn:swrl#y>) Variable(<urn:swrl#y>))))
+)

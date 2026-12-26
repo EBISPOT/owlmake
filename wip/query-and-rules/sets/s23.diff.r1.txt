@@ -1,0 +1,6 @@
+2 axioms in left ontology but not in right ontology:
+- DLSafeRule(Body(ObjectPropertyAtom(<http://e.org/s#q> Variable(<urn:swrl#y>) Variable(<urn:swrl#y>)) ObjectPropertyAtom(<http://e.org/s#p> Variable(<urn:swrl#z>) Variable(<urn:swrl#z>)) SameAsAtom(Variable(<urn:swrl#y>) Variable(<urn:swrl#y>))) Head(ObjectPropertyAtom(<http://e.org/s#p> Variable(<urn:swrl#x>) Variable(<urn:swrl#y>))))
+- OntologyID(OntologyIRI(<http://e.org/s23a>) VersionIRI(<null>))
+
+1 axioms in right ontology but not in left ontology:
++ OntologyID(OntologyIRI(<http://e.org/s23b>) VersionIRI(<null>))

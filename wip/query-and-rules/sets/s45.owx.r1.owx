@@ -1,0 +1,170 @@
+<?xml version="1.0"?>
+<Ontology xmlns="http://www.w3.org/2002/07/owl#"
+     xml:base="http://e.org/s45a"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+     ontologyIRI="http://e.org/s45a">
+    <Prefix name="owl" IRI="http://www.w3.org/2002/07/owl#"/>
+    <Prefix name="rdf" IRI="http://www.w3.org/1999/02/22-rdf-syntax-ns#"/>
+    <Prefix name="xml" IRI="http://www.w3.org/XML/1998/namespace"/>
+    <Prefix name="xsd" IRI="http://www.w3.org/2001/XMLSchema#"/>
+    <Prefix name="rdfs" IRI="http://www.w3.org/2000/01/rdf-schema#"/>
+    <Declaration>
+        <Class IRI="http://e.org/s#A"/>
+    </Declaration>
+    <Declaration>
+        <Class IRI="http://e.org/s#B"/>
+    </Declaration>
+    <Declaration>
+        <Class IRI="http://e.org/s#C"/>
+    </Declaration>
+    <Declaration>
+        <Class IRI="http://e.org/s#D"/>
+    </Declaration>
+    <Declaration>
+        <Class IRI="http://e.org/s#E"/>
+    </Declaration>
+    <Declaration>
+        <Class IRI="http://e.org/s#F"/>
+    </Declaration>
+    <Declaration>
+        <ObjectProperty IRI="http://e.org/s#p"/>
+    </Declaration>
+    <Declaration>
+        <ObjectProperty IRI="http://e.org/s#q"/>
+    </Declaration>
+    <Declaration>
+        <ObjectProperty IRI="http://e.org/s#r"/>
+    </Declaration>
+    <Declaration>
+        <ObjectProperty IRI="http://e.org/s#s"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty IRI="http://e.org/s#d"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty IRI="http://e.org/s#e"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty IRI="http://e.org/s#f"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty IRI="http://e.org/s#g"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual IRI="http://e.org/s#i"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual IRI="http://e.org/s#j"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual IRI="http://e.org/s#k"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual IRI="http://e.org/s#l"/>
+    </Declaration>
+    <EquivalentClasses>
+        <Class IRI="http://e.org/s#B"/>
+        <ObjectIntersectionOf>
+            <ObjectIntersectionOf>
+                <Class IRI="http://e.org/s#D"/>
+                <Class IRI="http://e.org/s#F"/>
+            </ObjectIntersectionOf>
+            <ObjectSomeValuesFrom>
+                <ObjectProperty IRI="http://e.org/s#r"/>
+                <Class IRI="http://e.org/s#A"/>
+            </ObjectSomeValuesFrom>
+        </ObjectIntersectionOf>
+    </EquivalentClasses>
+    <DisjointClasses>
+        <ObjectUnionOf>
+            <Class IRI="http://e.org/s#D"/>
+            <Class IRI="http://e.org/s#E"/>
+        </ObjectUnionOf>
+        <ObjectSomeValuesFrom>
+            <ObjectProperty IRI="http://e.org/s#p"/>
+            <Class IRI="http://e.org/s#C"/>
+        </ObjectSomeValuesFrom>
+    </DisjointClasses>
+    <DisjointUnion>
+        <Class IRI="http://e.org/s#A"/>
+        <Class IRI="http://e.org/s#D"/>
+        <Class IRI="http://e.org/s#E"/>
+        <Class IRI="http://e.org/s#F"/>
+    </DisjointUnion>
+    <SameIndividual>
+        <NamedIndividual IRI="http://e.org/s#i"/>
+        <NamedIndividual IRI="http://e.org/s#j"/>
+        <NamedIndividual IRI="http://e.org/s#k"/>
+    </SameIndividual>
+    <DLSafeRule>
+        <Body>
+            <ObjectPropertyAtom>
+                <ObjectProperty IRI="http://e.org/s#q"/>
+                <Variable IRI="urn:swrl:var#z"/>
+                <Variable IRI="urn:swrl:var#z"/>
+            </ObjectPropertyAtom>
+            <ClassAtom>
+                <Class IRI="http://e.org/s#B"/>
+                <Variable IRI="urn:swrl:var#x"/>
+            </ClassAtom>
+            <ObjectPropertyAtom>
+                <ObjectProperty IRI="http://e.org/s#p"/>
+                <Variable IRI="urn:swrl:var#y"/>
+                <Variable IRI="urn:swrl:var#y"/>
+            </ObjectPropertyAtom>
+            <ClassAtom>
+                <ObjectOneOf>
+                    <NamedIndividual IRI="http://e.org/s#i"/>
+                    <NamedIndividual IRI="http://e.org/s#l"/>
+                </ObjectOneOf>
+                <Variable IRI="urn:swrl:var#x"/>
+            </ClassAtom>
+        </Body>
+        <Head>
+            <SameIndividualAtom>
+                <Variable IRI="urn:swrl:var#y"/>
+                <Variable IRI="urn:swrl:var#x"/>
+            </SameIndividualAtom>
+            <SameIndividualAtom>
+                <Variable IRI="urn:swrl:var#y"/>
+                <Variable IRI="urn:swrl:var#z"/>
+            </SameIndividualAtom>
+        </Head>
+    </DLSafeRule>
+    <DLSafeRule>
+        <Annotation>
+            <AnnotationProperty abbreviatedIRI="rdfs:comment"/>
+            <Literal>one</Literal>
+        </Annotation>
+        <Annotation>
+            <AnnotationProperty abbreviatedIRI="rdfs:label"/>
+            <Literal>two</Literal>
+        </Annotation>
+        <Body>
+            <DataPropertyAtom>
+                <DataProperty IRI="http://e.org/s#d"/>
+                <Variable IRI="urn:swrl:var#z"/>
+                <Variable IRI="urn:swrl:var#x"/>
+            </DataPropertyAtom>
+        </Body>
+        <Head>
+            <ClassAtom>
+                <Class IRI="http://e.org/s#F"/>
+                <Variable IRI="urn:swrl:var#y"/>
+            </ClassAtom>
+            <DataPropertyAtom>
+                <DataProperty IRI="http://e.org/s#e"/>
+                <Variable IRI="urn:swrl:var#x"/>
+                <Variable IRI="urn:swrl:var#x"/>
+            </DataPropertyAtom>
+        </Head>
+    </DLSafeRule>
+</Ontology>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+

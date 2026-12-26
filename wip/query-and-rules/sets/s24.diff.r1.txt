@@ -1,0 +1,7 @@
+2 axioms in left ontology but not in right ontology:
+- EquivalentObjectProperties(<http://e.org/s#p> <http://e.org/s#r>)
+- OntologyID(OntologyIRI(<http://e.org/s24a>) VersionIRI(<null>))
+
+2 axioms in right ontology but not in left ontology:
++ InverseObjectProperties(<http://e.org/s#p> <http://e.org/s#r>)
++ OntologyID(OntologyIRI(<http://e.org/s24b>) VersionIRI(<null>))

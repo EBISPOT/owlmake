@@ -1,0 +1,66 @@
+Prefix(:=<http://e.org/s39a#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/s39a>
+
+Declaration(Class(<http://e.org/s#A>))
+Declaration(Class(<http://e.org/s#B>))
+Declaration(Class(<http://e.org/s#C>))
+Declaration(Class(<http://e.org/s#D>))
+Declaration(Class(<http://e.org/s#E>))
+Declaration(Class(<http://e.org/s#F>))
+Declaration(ObjectProperty(<http://e.org/s#p>))
+Declaration(ObjectProperty(<http://e.org/s#q>))
+Declaration(ObjectProperty(<http://e.org/s#r>))
+Declaration(ObjectProperty(<http://e.org/s#s>))
+Declaration(DataProperty(<http://e.org/s#d>))
+Declaration(DataProperty(<http://e.org/s#e>))
+Declaration(DataProperty(<http://e.org/s#f>))
+Declaration(DataProperty(<http://e.org/s#g>))
+Declaration(NamedIndividual(<http://e.org/s#i>))
+Declaration(NamedIndividual(<http://e.org/s#j>))
+Declaration(NamedIndividual(<http://e.org/s#k>))
+Declaration(NamedIndividual(<http://e.org/s#l>))
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://e.org/s#p> (<http://e.org/s#p>)
+
+EquivalentObjectProperties(<http://e.org/s#p> <http://e.org/s#s>)
+DisjointObjectProperties(<http://e.org/s#p> <http://e.org/s#q>)
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://e.org/s#A> (<http://e.org/s#A>)
+
+DisjointUnion(<http://e.org/s#A> <http://e.org/s#C> <http://e.org/s#D> <http://e.org/s#E>)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://e.org/s#j> (<http://e.org/s#j>)
+
+
+# Individual: <http://e.org/s#k> (<http://e.org/s#k>)
+
+SameIndividual(<http://e.org/s#k> <http://e.org/s#l>)
+
+# Individual: <http://e.org/s#l> (<http://e.org/s#l>)
+
+
+
+DifferentIndividuals(<http://e.org/s#j> <http://e.org/s#l>)
+HasKey(<http://e.org/s#A> (<http://e.org/s#p> <http://e.org/s#s>) ())
+)

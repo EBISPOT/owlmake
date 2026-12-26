@@ -1,0 +1,26 @@
+Prefix(:=<http://e.org/s37a#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/s37a>
+
+Declaration(Class(<http://e.org/s#A>))
+Declaration(ObjectProperty(<http://e.org/s#r>))
+Declaration(NamedIndividual(<http://e.org/s#j>))
+Declaration(NamedIndividual(<http://e.org/s#l>))
+
+############################
+#   Classes
+############################
+
+# Class: <http://e.org/s#A> (<http://e.org/s#A>)
+
+SubClassOf(<http://e.org/s#A> ObjectSomeValuesFrom(<http://e.org/s#r> ObjectOneOf(<http://e.org/s#j> <http://e.org/s#l>)))
+
+
+
+)

@@ -1,0 +1,40 @@
+Prefix(:=<http://e.org/s20a#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/s20a>
+
+Declaration(Class(<http://e.org/s#B>))
+Declaration(Class(<http://e.org/s#E>))
+Declaration(NamedIndividual(<http://e.org/s#j>))
+Declaration(NamedIndividual(<http://e.org/s#k>))
+Declaration(NamedIndividual(<http://e.org/s#l>))
+############################
+#   Classes
+############################
+
+# Class: <http://e.org/s#E> (<http://e.org/s#E>)
+
+DisjointClasses(<http://e.org/s#E> ObjectUnionOf(<http://e.org/s#B> ObjectOneOf(<http://e.org/s#k> <http://e.org/s#l>)))
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://e.org/s#j> (<http://e.org/s#j>)
+
+
+# Individual: <http://e.org/s#k> (<http://e.org/s#k>)
+
+
+# Individual: <http://e.org/s#l> (<http://e.org/s#l>)
+
+
+
+DifferentIndividuals(<http://e.org/s#j> <http://e.org/s#k> <http://e.org/s#l>)
+)

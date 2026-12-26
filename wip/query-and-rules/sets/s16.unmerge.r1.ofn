@@ -1,0 +1,30 @@
+Prefix(:=<http://e.org/s16a#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/s16a>
+
+Declaration(Class(<http://e.org/s#A>))
+Declaration(Class(<http://e.org/s#B>))
+Declaration(Class(<http://e.org/s#E>))
+Declaration(Class(<http://e.org/s#F>))
+Declaration(ObjectProperty(<http://e.org/s#s>))
+Declaration(NamedIndividual(<http://e.org/s#k>))
+Declaration(NamedIndividual(<http://e.org/s#l>))
+
+############################
+#   Classes
+############################
+
+# Class: <http://e.org/s#A> (<http://e.org/s#A>)
+
+DisjointClasses(<http://e.org/s#A> ObjectUnionOf(<http://e.org/s#B> <http://e.org/s#F>))
+
+
+
+EquivalentClasses(ObjectOneOf(<http://e.org/s#k> <http://e.org/s#l>) ObjectSomeValuesFrom(<http://e.org/s#s> ObjectSomeValuesFrom(<http://e.org/s#s> <http://e.org/s#E>)))
+)

@@ -1,0 +1,73 @@
+{
+  "graphs" : [ {
+    "id" : "http://e.org/s33a",
+    "nodes" : [ {
+      "id" : "http://e.org/s#A",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://e.org/s#B",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://e.org/s#C",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://e.org/s#D",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://e.org/s#E",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://e.org/s#F",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://e.org/s#p",
+      "type" : "PROPERTY",
+      "propertyType" : "OBJECT"
+    }, {
+      "id" : "http://e.org/s#q",
+      "type" : "PROPERTY",
+      "propertyType" : "OBJECT"
+    }, {
+      "id" : "http://e.org/s#r",
+      "type" : "PROPERTY",
+      "propertyType" : "OBJECT"
+    }, {
+      "id" : "http://e.org/s#s",
+      "type" : "PROPERTY",
+      "propertyType" : "OBJECT"
+    }, {
+      "id" : "http://e.org/s#d",
+      "type" : "PROPERTY",
+      "propertyType" : "DATA"
+    }, {
+      "id" : "http://e.org/s#e",
+      "type" : "PROPERTY",
+      "propertyType" : "DATA"
+    }, {
+      "id" : "http://e.org/s#f",
+      "type" : "PROPERTY",
+      "propertyType" : "DATA"
+    }, {
+      "id" : "http://e.org/s#g",
+      "type" : "PROPERTY",
+      "propertyType" : "DATA"
+    }, {
+      "id" : "http://e.org/s#i",
+      "type" : "INDIVIDUAL"
+    }, {
+      "id" : "http://e.org/s#j",
+      "type" : "INDIVIDUAL"
+    }, {
+      "id" : "http://e.org/s#k",
+      "type" : "INDIVIDUAL"
+    }, {
+      "id" : "http://e.org/s#l",
+      "type" : "INDIVIDUAL"
+    } ],
+    "edges" : [ {
+      "sub" : "http://e.org/s#A",
+      "pred" : "is_a",
+      "obj" : "http://e.org/s#A"
+    } ]
+  } ]
+}

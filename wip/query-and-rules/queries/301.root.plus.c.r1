@@ -1,0 +1,162 @@
+@prefix :      <http://example.org/> .
+@prefix owl:   <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+
+:C000   a       owl:Class ;
+        :r      "c 0" .
+
+:C041   a       owl:Class ;
+        :r      "c 41" .
+
+:C013   a       owl:Class ;
+        :r      "c 13" .
+
+:C054   a       owl:Class ;
+        :r      "c 54" .
+
+:C026   a       owl:Class ;
+        :r      "c 26" .
+
+:C020   a       owl:Class ;
+        :r      "c 20" .
+
+:C033   a       owl:Class ;
+        :r      "c 33" .
+
+:C005   a       owl:Class ;
+        :r      "c 5" .
+
+:C046   a       owl:Class ;
+        :r      "c 46" .
+
+:C018   a       owl:Class ;
+        :r      "c 18" .
+
+:C059   a       owl:Class ;
+        :r      "c 59" .
+
+:C040   a       owl:Class ;
+        :r      "c 40" .
+
+:C012   a       owl:Class ;
+        :r      "c 12" .
+
+:C053   a       owl:Class ;
+        :r      "c 53" .
+
+:C025   a       owl:Class ;
+        :r      "c 25" .
+
+:C038   a       owl:Class ;
+        :r      "c 38" .
+
+:C032   a       owl:Class ;
+        :r      "c 32" .
+
+:C004   a       owl:Class ;
+        :r      "c 4" .
+
+:C045   a       owl:Class ;
+        :r      "c 45" .
+
+:C058   a       owl:Class ;
+        :r      "c 58" .
+
+:C011   a       owl:Class ;
+        :r      "c 11" .
+
+:C052   a       owl:Class ;
+        :r      "c 52" .
+
+:C024   a       owl:Class ;
+        :r      "c 24" .
+
+:C037   a       owl:Class ;
+        :r      "c 37" .
+
+:C009   a       owl:Class ;
+        :r      "c 9" .
+
+:C003   a       owl:Class ;
+        :r      "c 3" .
+
+:C044   a       owl:Class ;
+        :r      "c 44" .
+
+:C016   a       owl:Class ;
+        :r      "c 16" .
+
+:C057   a       owl:Class ;
+        :r      "c 57" .
+
+:C029   a       owl:Class ;
+        :r      "c 29" .
+
+:C051   a       owl:Class ;
+        :r      "c 51" .
+
+:C023   a       owl:Class ;
+        :r      "c 23" .
+
+:C036   a       owl:Class ;
+        :r      "c 36" .
+
+:C008   a       owl:Class ;
+        :r      "c 8" .
+
+:C049   a       owl:Class ;
+        :r      "c 49" .
+
+:C030   a       owl:Class ;
+        :r      "c 30" .
+
+:C002   a       owl:Class ;
+        :r      "c 2" .
+
+:C043   a       owl:Class ;
+        :r      "c 43" .
+
+:C015   a       owl:Class ;
+        :r      "c 15" .
+
+:C056   a       owl:Class ;
+        :r      "c 56" .
+
+:C028   a       owl:Class ;
+        :r      "c 28" .
+
+:C050   a       owl:Class ;
+        :r      "c 50" .
+
+:C022   a       owl:Class ;
+        :r      "c 22" .
+
+:C035   a       owl:Class ;
+        :r      "c 35" .
+
+:C007   a       owl:Class ;
+        :r      "c 7" .
+
+:C048   a       owl:Class ;
+        :r      "c 48" .
+
+:C001   a       owl:Class ;
+        :r      "c 1" .
+
+:C042   a       owl:Class ;
+        :r      "c 42" .
+
+:C027   a       owl:Class ;
+        :r      "c 27" .
+
+:C034   a       owl:Class ;
+        :r      "c 34" .
+
+:C006   a       owl:Class ;
+        :r      "c 6" .
+
+:C047   a       owl:Class ;
+        :r      "c 47" .
+
+:C019   a       owl:Class ;
+        :r      "c 19" .

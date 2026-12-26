@@ -1,0 +1,1 @@
+SELECT ?s (GROUP_CONCAT(?v ; separator="|") AS ?g) (GROUP_CONCAT(DISTINCT ?v) AS ?d) WHERE { ?s <http://example.org/p> ?v } GROUP BY ?s

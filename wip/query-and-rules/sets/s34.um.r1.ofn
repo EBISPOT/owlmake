@@ -1,0 +1,23 @@
+Prefix(:=<http://e.org/s34a#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/s34a>
+
+Declaration(NamedIndividual(<http://e.org/s#i>))
+Declaration(NamedIndividual(<http://e.org/s#k>))
+Declaration(NamedIndividual(<http://e.org/s#l>))
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://e.org/s#i> (<http://e.org/s#i>)
+
+SameIndividual(<http://e.org/s#i> <http://e.org/s#k> <http://e.org/s#l>)
+
+
+)

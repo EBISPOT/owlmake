@@ -1,0 +1,45 @@
+@prefix :      <http://example.org/> .
+@prefix owl:   <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+
+:C000   a       owl:Class ;
+        :r      "c 0" .
+
+:C053   a       owl:Class ;
+        :r      "c 53" .
+
+:C058   a       owl:Class ;
+        :r      "c 58" .
+
+:C043   a       owl:Class ;
+        :r      "c 43" .
+
+:C059   a       owl:Class ;
+        :r      "c 59" .
+
+:C015   a       owl:Class ;
+        :r      "c 15" .
+
+:C009   a       owl:Class ;
+        :r      "c 9" .
+
+:C057   a       owl:Class ;
+        :r      "c 57" .
+
+:C002   a       owl:Class ;
+        :r      "c 2" .
+
+:C013   a       owl:Class ;
+        :r      "c 13" .
+
+:C018   a       owl:Class ;
+        :r      "c 18" .
+
+:C007   a       owl:Class ;
+        :r      "c 7" .
+
+:C050   a       owl:Class ;
+        :r      "c 50" .
+
+:C011   a       owl:Class ;
+        :r      "c 11" .

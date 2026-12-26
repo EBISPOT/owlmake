@@ -1,0 +1,35 @@
+<?xml version="1.0"?>
+<catalog prefix="public" xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+<uri name="http://e.org/k0a" uri="k0a.owl"/>
+<uri name="http://e.org/k0b" uri="k0b.owl"/>
+<uri name="http://e.org/k1a" uri="k1a.owl"/>
+<uri name="http://e.org/k1b" uri="k1b.owl"/>
+<uri name="http://e.org/k2a" uri="k2a.owl"/>
+<uri name="http://e.org/k2b" uri="k2b.owl"/>
+<uri name="http://e.org/k3a" uri="k3a.owl"/>
+<uri name="http://e.org/k3b" uri="k3b.owl"/>
+<uri name="http://e.org/k4a" uri="k4a.owl"/>
+<uri name="http://e.org/k4b" uri="k4b.owl"/>
+<uri name="http://e.org/k5a" uri="k5a.owl"/>
+<uri name="http://e.org/k5b" uri="k5b.owl"/>
+<uri name="http://e.org/k6a" uri="k6a.owl"/>
+<uri name="http://e.org/k6b" uri="k6b.owl"/>
+<uri name="http://e.org/k7a" uri="k7a.owl"/>
+<uri name="http://e.org/k7b" uri="k7b.owl"/>
+<uri name="http://e.org/k8a" uri="k8a.owl"/>
+<uri name="http://e.org/k8b" uri="k8b.owl"/>
+<uri name="http://e.org/k9a" uri="k9a.owl"/>
+<uri name="http://e.org/k9b" uri="k9b.owl"/>
+<uri name="http://e.org/k10a" uri="k10a.owl"/>
+<uri name="http://e.org/k10b" uri="k10b.owl"/>
+<uri name="http://e.org/k11a" uri="k11a.owl"/>
+<uri name="http://e.org/k11b" uri="k11b.owl"/>
+<uri name="http://e.org/k12a" uri="k12a.owl"/>
+<uri name="http://e.org/k12b" uri="k12b.owl"/>
+<uri name="http://e.org/k13a" uri="k13a.owl"/>
+<uri name="http://e.org/k13b" uri="k13b.owl"/>
+<uri name="http://e.org/k14a" uri="k14a.owl"/>
+<uri name="http://e.org/k14b" uri="k14b.owl"/>
+<uri name="http://e.org/k15a" uri="k15a.owl"/>
+<uri name="http://e.org/k15b" uri="k15b.owl"/>
+</catalog>

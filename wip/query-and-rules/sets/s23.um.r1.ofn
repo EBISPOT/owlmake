@@ -1,0 +1,31 @@
+Prefix(:=<http://e.org/s23a#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/s23a>
+
+Declaration(ObjectProperty(<http://e.org/s#p>))
+Declaration(ObjectProperty(<http://e.org/s#r>))
+Declaration(ObjectProperty(<http://e.org/s#s>))
+Declaration(DataProperty(<http://e.org/s#d>))
+Declaration(NamedIndividual(<http://e.org/s#i>))
+Declaration(NamedIndividual(<http://e.org/s#l>))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://e.org/s#r> (<http://e.org/s#r>)
+
+InverseObjectProperties(<http://e.org/s#r> <http://e.org/s#s>)
+
+
+
+
+
+DLSafeRule(Annotation(rdfs:comment "one") Annotation(rdfs:label "two") Body(ObjectPropertyAtom(<http://e.org/s#p> Variable(<urn:swrl#y>) Variable(<urn:swrl#x>)) DataPropertyAtom(<http://e.org/s#d> Variable(<urn:swrl#z>) Variable(<urn:swrl#z>)) ClassAtom(ObjectOneOf(<http://e.org/s#i> <http://e.org/s#l>) Variable(<urn:swrl#x>)))Head(DataPropertyAtom(<http://e.org/s#d> Variable(<urn:swrl#x>) Variable(<urn:swrl#z>))))
+)

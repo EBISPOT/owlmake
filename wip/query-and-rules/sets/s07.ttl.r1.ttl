@@ -1,0 +1,216 @@
+@prefix : <http://e.org/s7a#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xml: <http://www.w3.org/XML/1998/namespace> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@base <http://e.org/s7a> .
+
+<http://e.org/s7a> rdf:type owl:Ontology .
+
+#################################################################
+#    Object Properties
+#################################################################
+
+###  http://e.org/s#p
+<http://e.org/s#p> rdf:type owl:ObjectProperty ;
+                   owl:propertyDisjointWith <http://e.org/s#q> .
+
+
+###  http://e.org/s#q
+<http://e.org/s#q> rdf:type owl:ObjectProperty .
+
+
+###  http://e.org/s#r
+<http://e.org/s#r> rdf:type owl:ObjectProperty .
+
+
+###  http://e.org/s#s
+<http://e.org/s#s> rdf:type owl:ObjectProperty .
+
+
+#################################################################
+#    Data properties
+#################################################################
+
+###  http://e.org/s#d
+<http://e.org/s#d> rdf:type owl:DatatypeProperty .
+
+
+###  http://e.org/s#e
+<http://e.org/s#e> rdf:type owl:DatatypeProperty .
+
+
+###  http://e.org/s#f
+<http://e.org/s#f> rdf:type owl:DatatypeProperty .
+
+
+###  http://e.org/s#g
+<http://e.org/s#g> rdf:type owl:DatatypeProperty .
+
+
+#################################################################
+#    Classes
+#################################################################
+
+###  http://e.org/s#A
+<http://e.org/s#A> rdf:type owl:Class ;
+                   rdfs:subClassOf <http://e.org/s#D> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://e.org/s#A> ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget <http://e.org/s#D> ;
+   rdfs:comment "one" ;
+   rdfs:label "two"
+ ] .
+
+
+###  http://e.org/s#B
+<http://e.org/s#B> rdf:type owl:Class .
+
+
+###  http://e.org/s#C
+<http://e.org/s#C> rdf:type owl:Class ;
+                   rdfs:subClassOf <http://e.org/s#D> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://e.org/s#C> ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget <http://e.org/s#D> ;
+   rdfs:comment "one" ;
+   rdfs:label "two"
+ ] .
+
+
+###  http://e.org/s#D
+<http://e.org/s#D> rdf:type owl:Class .
+
+
+###  http://e.org/s#E
+<http://e.org/s#E> rdf:type owl:Class .
+
+
+###  http://e.org/s#F
+<http://e.org/s#F> rdf:type owl:Class .
+
+
+#################################################################
+#    Individuals
+#################################################################
+
+###  http://e.org/s#i
+<http://e.org/s#i> rdf:type owl:NamedIndividual .
+
+
+###  http://e.org/s#j
+<http://e.org/s#j> rdf:type owl:NamedIndividual .
+
+
+###  http://e.org/s#k
+<http://e.org/s#k> rdf:type owl:NamedIndividual .
+
+
+###  http://e.org/s#l
+<http://e.org/s#l> rdf:type owl:NamedIndividual .
+
+
+#################################################################
+#    General axioms
+#################################################################
+
+[ rdf:type owl:Restriction ;
+  owl:onProperty <http://e.org/s#r> ;
+  owl:someValuesFrom [ rdf:type owl:Class ;
+                       owl:oneOf ( <http://e.org/s#i>
+                                   <http://e.org/s#l>
+                                 )
+                     ] ;
+  owl:disjointWith [ rdf:type owl:Restriction ;
+                     owl:onProperty <http://e.org/s#s> ;
+                     owl:someValuesFrom <http://e.org/s#D>
+                   ]
+] .
+
+
+#################################################################
+#    Rules
+#################################################################
+
+<urn:swrl#y> rdf:type <http://www.w3.org/2003/11/swrl#Variable> .
+
+<urn:swrl#z> rdf:type <http://www.w3.org/2003/11/swrl#Variable> .
+
+<urn:swrl#x> rdf:type <http://www.w3.org/2003/11/swrl#Variable> .
+
+[ rdf:type <http://www.w3.org/2003/11/swrl#Imp> ;
+   <http://www.w3.org/2003/11/swrl#body> [ rdf:type <http://www.w3.org/2003/11/swrl#AtomList> ;
+                                           rdf:first [ rdf:type <http://www.w3.org/2003/11/swrl#IndividualPropertyAtom> ;
+                                                       <http://www.w3.org/2003/11/swrl#propertyPredicate> <http://e.org/s#q> ;
+                                                       <http://www.w3.org/2003/11/swrl#argument1> <urn:swrl#x> ;
+                                                       <http://www.w3.org/2003/11/swrl#argument2> <urn:swrl#y>
+                                                     ] ;
+                                           rdf:rest rdf:nil
+                                         ] ;
+   <http://www.w3.org/2003/11/swrl#head> [ rdf:type <http://www.w3.org/2003/11/swrl#AtomList> ;
+                                           rdf:first [ rdf:type <http://www.w3.org/2003/11/swrl#IndividualPropertyAtom> ;
+                                                       <http://www.w3.org/2003/11/swrl#propertyPredicate> <http://e.org/s#p> ;
+                                                       <http://www.w3.org/2003/11/swrl#argument1> <urn:swrl#x> ;
+                                                       <http://www.w3.org/2003/11/swrl#argument2> <urn:swrl#y>
+                                                     ] ;
+                                           rdf:rest [ rdf:type <http://www.w3.org/2003/11/swrl#AtomList> ;
+                                                      rdf:first [ rdf:type <http://www.w3.org/2003/11/swrl#DatavaluedPropertyAtom> ;
+                                                                  <http://www.w3.org/2003/11/swrl#propertyPredicate> <http://e.org/s#d> ;
+                                                                  <http://www.w3.org/2003/11/swrl#argument1> <urn:swrl#y> ;
+                                                                  <http://www.w3.org/2003/11/swrl#argument2> <urn:swrl#y>
+                                                                ] ;
+                                                      rdf:rest rdf:nil
+                                                    ]
+                                         ]
+ ] .
+
+[ rdf:type <http://www.w3.org/2003/11/swrl#Imp> ;
+   <http://www.w3.org/2003/11/swrl#body> [ rdf:type <http://www.w3.org/2003/11/swrl#AtomList> ;
+                                           rdf:first [ rdf:type <http://www.w3.org/2003/11/swrl#ClassAtom> ;
+                                                       <http://www.w3.org/2003/11/swrl#classPredicate> [ rdf:type owl:Class ;
+                                                                                                         owl:oneOf ( <http://e.org/s#j>
+                                                                                                                     <http://e.org/s#k>
+                                                                                                                   )
+                                                                                                       ] ;
+                                                       <http://www.w3.org/2003/11/swrl#argument1> <urn:swrl#y>
+                                                     ] ;
+                                           rdf:rest [ rdf:type <http://www.w3.org/2003/11/swrl#AtomList> ;
+                                                      rdf:first [ rdf:type <http://www.w3.org/2003/11/swrl#ClassAtom> ;
+                                                                  <http://www.w3.org/2003/11/swrl#classPredicate> <http://e.org/s#B> ;
+                                                                  <http://www.w3.org/2003/11/swrl#argument1> <urn:swrl#y>
+                                                                ] ;
+                                                      rdf:rest [ rdf:type <http://www.w3.org/2003/11/swrl#AtomList> ;
+                                                                 rdf:first [ rdf:type <http://www.w3.org/2003/11/swrl#IndividualPropertyAtom> ;
+                                                                             <http://www.w3.org/2003/11/swrl#propertyPredicate> <http://e.org/s#q> ;
+                                                                             <http://www.w3.org/2003/11/swrl#argument1> <urn:swrl#y> ;
+                                                                             <http://www.w3.org/2003/11/swrl#argument2> <urn:swrl#z>
+                                                                           ] ;
+                                                                 rdf:rest rdf:nil
+                                                               ]
+                                                    ]
+                                         ] ;
+   <http://www.w3.org/2003/11/swrl#head> [ rdf:type <http://www.w3.org/2003/11/swrl#AtomList> ;
+                                           rdf:first [ rdf:type <http://www.w3.org/2003/11/swrl#SameIndividualAtom> ;
+                                                       <http://www.w3.org/2003/11/swrl#argument1> <urn:swrl#x> ;
+                                                       <http://www.w3.org/2003/11/swrl#argument2> <urn:swrl#y>
+                                                     ] ;
+                                           rdf:rest [ rdf:type <http://www.w3.org/2003/11/swrl#AtomList> ;
+                                                      rdf:first [ rdf:type <http://www.w3.org/2003/11/swrl#ClassAtom> ;
+                                                                  <http://www.w3.org/2003/11/swrl#classPredicate> [ owl:intersectionOf ( <http://e.org/s#A>
+                                                                                                                                         <http://e.org/s#E>
+                                                                                                                                       ) ;
+                                                                                                                    rdf:type owl:Class
+                                                                                                                  ] ;
+                                                                  <http://www.w3.org/2003/11/swrl#argument1> <urn:swrl#x>
+                                                                ] ;
+                                                      rdf:rest rdf:nil
+                                                    ]
+                                         ]
+ ] .
+
+###  Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi

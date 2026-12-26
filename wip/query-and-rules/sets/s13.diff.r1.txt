@@ -1,0 +1,8 @@
+3 axioms in left ontology but not in right ontology:
+- DLSafeRule(Annotation(rdfs:comment "one") Annotation(rdfs:label "two") Body(ClassAtom(<http://e.org/s#D> Variable(<urn:swrl#x>)) ClassAtom(ObjectIntersectionOf(<http://e.org/s#A> <http://e.org/s#E>) Variable(<urn:swrl#x>))) Head(ClassAtom(ObjectUnionOf(<http://e.org/s#C> <http://e.org/s#D>) Variable(<urn:swrl#x>))))
+- InverseObjectProperties(<http://e.org/s#p> <http://e.org/s#s>)
+- OntologyID(OntologyIRI(<http://e.org/s13a>) VersionIRI(<null>))
+
+2 axioms in right ontology but not in left ontology:
++ OntologyID(OntologyIRI(<http://e.org/s13b>) VersionIRI(<null>))
++ SubClassOf(Annotation(rdfs:comment "one") Annotation(rdfs:label "two") <http://e.org/s#A> <http://e.org/s#D>)

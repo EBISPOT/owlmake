@@ -1,0 +1,58 @@
+Prefix(:=<http://e.org/s10a#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/s10a>
+
+Declaration(Class(<http://e.org/s#A>))
+Declaration(Class(<http://e.org/s#B>))
+Declaration(Class(<http://e.org/s#C>))
+Declaration(Class(<http://e.org/s#D>))
+Declaration(Class(<http://e.org/s#E>))
+Declaration(Class(<http://e.org/s#F>))
+Declaration(ObjectProperty(<http://e.org/s#p>))
+Declaration(ObjectProperty(<http://e.org/s#q>))
+Declaration(ObjectProperty(<http://e.org/s#r>))
+Declaration(ObjectProperty(<http://e.org/s#s>))
+Declaration(DataProperty(<http://e.org/s#d>))
+Declaration(DataProperty(<http://e.org/s#e>))
+Declaration(DataProperty(<http://e.org/s#f>))
+Declaration(DataProperty(<http://e.org/s#g>))
+Declaration(NamedIndividual(<http://e.org/s#i>))
+Declaration(NamedIndividual(<http://e.org/s#j>))
+Declaration(NamedIndividual(<http://e.org/s#k>))
+Declaration(NamedIndividual(<http://e.org/s#l>))
+
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://e.org/s#A> (<http://e.org/s#A>)
+
+SubClassOf(<http://e.org/s#A> ObjectIntersectionOf(<http://e.org/s#E> ObjectOneOf(<http://e.org/s#i> <http://e.org/s#j>)))
+
+# Class: <http://e.org/s#C> (<http://e.org/s#C>)
+
+SubClassOf(Annotation(rdfs:comment "one") Annotation(rdfs:label "two") <http://e.org/s#C> <http://e.org/s#D>)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://e.org/s#i> (<http://e.org/s#i>)
+
+SameIndividual(<http://e.org/s#i> <http://e.org/s#l>)
+
+
+DisjointClasses(ObjectIntersectionOf(<http://e.org/s#C> ObjectOneOf(<http://e.org/s#i> <http://e.org/s#j>)) ObjectIntersectionOf(ObjectUnionOf(<http://e.org/s#A> <http://e.org/s#D>) ObjectUnionOf(<http://e.org/s#B> <http://e.org/s#C>)))
+DLSafeRule(Body(ClassAtom(ObjectSomeValuesFrom(<http://e.org/s#q> <http://e.org/s#A>) Variable(<urn:swrl#y>)) ClassAtom(<http://e.org/s#C> Variable(<urn:swrl#x>)) DifferentIndividualsAtom(Variable(<urn:swrl#y>) <http://e.org/s#j>) DifferentIndividualsAtom(Variable(<urn:swrl#x>) <http://e.org/s#j>))Head(ClassAtom(ObjectIntersectionOf(<http://e.org/s#D> <http://e.org/s#E>) Variable(<urn:swrl#y>)) ObjectPropertyAtom(<http://e.org/s#q> Variable(<urn:swrl#y>) Variable(<urn:swrl#z>))))
+DLSafeRule(Body(ObjectPropertyAtom(<http://e.org/s#q> Variable(<urn:swrl#z>) Variable(<urn:swrl#z>)) ObjectPropertyAtom(<http://e.org/s#p> Variable(<urn:swrl#y>) Variable(<urn:swrl#z>)) ObjectPropertyAtom(<http://e.org/s#q> Variable(<urn:swrl#y>) Variable(<urn:swrl#y>)) ObjectPropertyAtom(<http://e.org/s#p> Variable(<urn:swrl#z>) Variable(<urn:swrl#y>)))Head(DataPropertyAtom(<http://e.org/s#e> Variable(<urn:swrl#y>) Variable(<urn:swrl#z>)) ObjectPropertyAtom(<http://e.org/s#p> Variable(<urn:swrl#y>) Variable(<urn:swrl#z>))))
+)

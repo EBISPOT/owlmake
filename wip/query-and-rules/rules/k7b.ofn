@@ -1,0 +1,11 @@
+Prefix(:=<http://e.org/s#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Ontology(<http://e.org/k7b>
+Declaration(Class(:A))
+Declaration(Class(:B))
+Declaration(Class(:C))
+Declaration(ObjectProperty(:p))
+Declaration(ObjectProperty(:q))
+DLSafeRule(Body(ObjectPropertyAtom(:p Variable(<urn:swrl#y>) Variable(<urn:swrl#y>)) ObjectPropertyAtom(:p Variable(<urn:swrl#z>) Variable(<urn:swrl#x>)) ObjectPropertyAtom(:p Variable(<urn:swrl#x>) Variable(<urn:swrl#z>))) Head(ObjectPropertyAtom(:p Variable(<urn:swrl#y>) Variable(<urn:swrl#x>))))
+DLSafeRule(Body(ObjectPropertyAtom(:p Variable(<urn:swrl#x>) Variable(<urn:swrl#y>)) ObjectPropertyAtom(:q Variable(<urn:swrl#x>) Variable(<urn:swrl#y>))) Head(ClassAtom(:B Variable(<urn:swrl#z>))))
+)
