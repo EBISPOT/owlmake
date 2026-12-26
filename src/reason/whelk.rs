@@ -71,10 +71,10 @@ pub(crate) fn translate(model: &Model) -> whelk::whelk::model::TranslatedOntolog
     translated
 }
 
-/// `model`'s axioms without what the reasoner does not read: an axiom with an
-/// expression it does not read — a minimum or an exact cardinality, an inverse
-/// property — is left out whole, and of a set of equivalent classes only such a
-/// member is. Borrowed when it reads them all.
+/// `model`'s axioms without what the reasoner does not read: a disjoint union, and an
+/// axiom with an expression it does not read — a minimum or an exact cardinality, an
+/// inverse property — are left out whole, and of a set of equivalent classes only such
+/// a member is. Borrowed when it reads them all.
 pub(crate) fn axioms_read(model: &Model) -> Cow<'_, crate::model::Onto> {
     use horned_owl::model::EquivalentClasses;
     let reads = |ce: &CE<RcStr>| convertible(&read(ce));
@@ -84,6 +84,7 @@ pub(crate) fn axioms_read(model: &Model) -> Cow<'_, crate::model::Onto> {
         Component::ObjectPropertyDomain(ax) => reads(&ax.ce),
         Component::ObjectPropertyRange(ax) => reads(&ax.ce),
         Component::ClassAssertion(ax) => reads(&ax.ce),
+        Component::DisjointUnion(_) => false,
         _ => true,
     };
     let axioms = crate::reason::owl_axioms(model);
