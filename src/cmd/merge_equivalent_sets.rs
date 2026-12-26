@@ -328,26 +328,15 @@ pub fn merge_equivalent_sets(
             ann: Default::default(),
         });
     }
-    let mut out = Model::from_parts(ont, renamed.prefixes);
-    // The merge rewrites axioms but the untouched majority keeps its blank-node
-    // identity: the source-scan and provenance evidence travels with the model,
-    // exactly as `filter` carries it. Rebuilding without these renders every
-    // shared anonymous node split back into per-owner copies.
-    out.banner_labels = renamed.banner_labels;
-    out.import_order = renamed.import_order;
-    out.explicit_prefixes = renamed.explicit_prefixes;
-    out.owl_genid_refs = renamed.owl_genid_refs;
-    out.owl_label_order = renamed.owl_label_order;
-    out.imports_closure = renamed.imports_closure;
-    out.shared_anon = renamed.shared_anon;
-    out.span_shared = renamed.span_shared;
-    out.cross_shared = renamed.cross_shared;
-    out.shared_occurrences = renamed.shared_occurrences;
-    out.owl_shared_owners = renamed.owl_shared_owners;
+    // The merge rewrites axioms, but the document keeps its prefixes, and the
+    // untouched majority its blank-node identity: what a source records of either
+    // travels with the model.
+    let mut out = Model::from_parts(ont, crate::model::clone_prefixes(&renamed.prefixes));
+    out.carry_meta_from(&renamed);
     // The sets are merged over the ontology and what its imports lent it, and
     // the result holds both.
-    if renamed.closure_lent {
-        out.drop_imports();
+    if out.closure_lent {
+        out.detach_import_closure();
     }
     Ok(out)
 }

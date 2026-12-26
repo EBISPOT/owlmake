@@ -1902,27 +1902,28 @@ fn species_and_equivalent_set_merges_keep_axiom_annotations() {
 /// class kept has every label and definition of the one member they are taken
 /// from, and without a priority for them those of every member. A value that is a
 /// merged class is renamed in an assertion about a merged class, and in no other.
-/// Recorded by `scripts/gen_uberon_plugin_fixture.sh`.
+/// The document keeps the prefixes it declares. Recorded by `scripts/gen_uberon_plugin_fixture.sh`.
 #[test]
 fn equivalent_sets_are_merged_as_uberons_plugin_merges_them() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/uberon-plugin");
     let out = tmp("equivalent-sets.owl");
     let scored = ["UBERON=10", "CL=9"].map(|p| ["-l", p, "-d", p]).concat();
     let cases = [
-        ("scored", [&["-s", "UBERON=10", "-s", "CL=9", "-s", "CARO=5"][..], &scored].concat()),
-        ("leader-only", vec!["-s", "CL=9"]),
+        ("equivalent-sets.ofn", "equivalent-sets.scored", [&["-s", "UBERON=10", "-s", "CL=9", "-s", "CARO=5"][..], &scored].concat()),
+        ("equivalent-sets.ofn", "equivalent-sets.leader-only", vec!["-s", "CL=9"]),
+        ("prefixes.owl", "prefixes", vec!["-s", "CL=9", "-l", "CL=9"]),
     ];
-    for (name, args) in cases {
+    for (input, name, args) in cases {
         let run = bin()
             .args(["uberon:merge-equivalent-sets", "-i"])
-            .arg(fixtures.join("equivalent-sets.ofn"))
+            .arg(fixtures.join(input))
             .args(args)
             .arg("-o")
             .arg(&out)
             .output()
             .unwrap();
         assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
-        let expected = std::fs::read_to_string(fixtures.join(format!("equivalent-sets.{name}.robot.owl"))).unwrap();
+        let expected = std::fs::read_to_string(fixtures.join(format!("{name}.robot.owl"))).unwrap();
         assert_eq!(std::fs::read_to_string(&out).unwrap(), expected, "{name}");
     }
 }

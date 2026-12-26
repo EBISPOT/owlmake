@@ -21,3 +21,5 @@ robot uberon:merge-equivalent-sets -i equivalent-sets.ofn \
   -o equivalent-sets.scored.robot.owl
 robot uberon:merge-equivalent-sets -i equivalent-sets.ofn -s CL=9 \
   -o equivalent-sets.leader-only.robot.owl
+robot uberon:merge-equivalent-sets -i prefixes.owl -s CL=9 -l CL=9 \
+  -o prefixes.robot.owl
