@@ -7438,6 +7438,92 @@ fn an_imports_mirror_made_from_a_file_goes_by_its_age() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A module goes by its age once its mirror is up to date, whichever goal reaches it: a
+/// run that fetches the mirror cuts the module again where what came differs from the
+/// mirror there was, and leaves it otherwise, also where `MIR=true` turns on a rule that
+/// finds the mirror up to date. The module each build leaves is GNU Make 4.3's.
+#[test]
+fn a_module_is_cut_again_only_where_its_mirror_is_new() {
+    let fetched = "mirror/%.owl: mirror-%\n\tif cmp -s tmp/mirror-$*.owl $@; then echo same; else cp tmp/mirror-$*.owl $@; fi\n\
+                   mirror-a:\n\tmkdir -p tmp\n\tcp pin tmp/$@.owl\n";
+    let of_a_file = "ifeq ($(MIR),true)\nmirror/a.owl: pin\n\tcp $< $@\nmirror-a: pin\n\t@:\nendif\n";
+    let root = scratch("module_by_its_mirror");
+    let ont = root.join("src/ontology");
+    let holds = |name: &str| format!("Ontology(<http://x.org/{name}>)\n");
+    for (mirrors, rules, upstream, args, module) in [
+        ("true", fetched, "mirror", &["imports/a_import.owl"][..], "module"),
+        ("true", fetched, "mirror", &["x.owl"], "module"),
+        ("true", fetched, "new", &["thing.txt"], "new"),
+        ("true", fetched, "new", &["x.owl"], "new"),
+        ("false", of_a_file, "new", &["all", "MIR=true"], "module"),
+    ] {
+        let _ = std::fs::remove_dir_all(&root);
+        write(
+            &ont.join("Makefile"),
+            &format!(
+                "ONT = x\nSRC = x-edit.owl\nMIRRORDIR = mirror\nMIR = {mirrors}\nIMP = true\n\
+                 ASSETS = imports/a_import.owl x.owl\nRELEASE_ASSETS = x.owl\n.PHONY: mirror-a all\n\
+                 .PRECIOUS: mirror/%.owl\nall: imports/a_import.owl\nimports/a_import.owl: mirror/a.owl\n\tcp $< $@\n\
+                 thing.txt: imports/a_import.owl\n\tcp $< $@\nx.owl: x-edit.owl imports/a_import.owl\n\tcp $< $@\n{rules}"
+            ),
+        );
+        write(&ont.join("x-odk.yaml"), "id: x\nimport_group:\n  products:\n    - id: a\n      mirror_type: custom\n");
+        let om = |args: &[&str], how: &str| {
+            let out = bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+            assert!(out.status.success(), "`om make {args:?}` {how}:\n{}", String::from_utf8_lossy(&out.stderr));
+        };
+        om(&["--regenerate", "--plan-only"], "to write the plan");
+        for how in ["with the build configuration", "from the plan alone"] {
+            let files = [("x-edit.owl", "edit"), ("pin", upstream), ("mirror/a.owl", "mirror"), ("imports/a_import.owl", "module")];
+            for (seconds, (file, name)) in (1..=4).rev().zip(files) {
+                write(&ont.join(file), &holds(name));
+                age(&ont.join(file), seconds * 10);
+            }
+            om(args, how);
+            let left = std::fs::read_to_string(ont.join("imports/a_import.owl")).unwrap();
+            assert_eq!(left, holds(module), "MIR = {mirrors}, upstream holds `{upstream}`, {args:?} {how}");
+            for made in ["Makefile", "x-odk.yaml", "thing.txt", "x.owl"] {
+                let _ = std::fs::remove_file(ont.join(made));
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A module the file states by its import alone, with no target of its name, is made from
+/// the import's mirror: it is made again where the mirror is, and stands otherwise.
+#[test]
+fn a_module_without_a_rule_of_its_own_follows_its_mirror() {
+    let root = scratch("module_stated_by_its_import");
+    let ont = root.join("src/ontology");
+    let holds = |name: &str| format!("Ontology(<http://x.org/{name}>)\n");
+    for (oldest_first, module) in [
+        (["x-edit.owl", "pin", "mirror/a.owl", "imports/a_import.owl"], "a_import.owl"),
+        (["x-edit.owl", "mirror/a.owl", "imports/a_import.owl", "pin"], "pin"),
+    ] {
+        let _ = std::fs::remove_dir_all(&root);
+        write(
+            &root.join("owlmake.yaml"),
+            "use_builtin_rules: false\nid: x\nversion: '{today}'\nedit_file: src/ontology/x-edit.owl\n\
+             default_targets: [src/ontology/imports/a_import.owl]\nimports:\n- id: a\n\
+             \u{20} source: <custom mirror script>\n\u{20} output: src/ontology/imports/a_import.owl\n\u{20} steps:\n\
+             \u{20} - {op: copy-file, src: [src/ontology/mirror/a.owl], dst: src/ontology/imports/a_import.owl}\n\
+             \u{20} product: {id: a, mirror_type: custom}\n\u{20} mirror_inputs: [src/ontology/pin]\n\u{20} mirror_steps:\n\
+             \u{20} - {op: copy-file, src: [src/ontology/pin], dst: src/ontology/mirror/a.owl}\n",
+        );
+        for (seconds, file) in (1..=4).rev().zip(oldest_first) {
+            write(&ont.join(file), &holds(file.rsplit('/').next().unwrap()));
+            age(&ont.join(file), seconds * 10);
+        }
+        let out = bin().args(["make", "imports/a_import.owl", "-C"]).arg(&ont).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{said}");
+        let left = std::fs::read_to_string(ont.join("imports/a_import.owl")).unwrap();
+        assert_eq!(left, holds(module), "oldest first: {oldest_first:?}\n{said}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// **The acceptance test applied to the switches an engine's recipes test.**
 ///
 /// A build whose mirror, module and pattern recipes test `MIR`, `IMP` and `PAT`
