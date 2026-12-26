@@ -1309,10 +1309,61 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // what it makes on the way to something else, are found as for the targets
     // made from it.
     let with_patterns: Vec<ArtefactPlan> = prerequisites.iter().chain(&pattern_targets).cloned().collect();
+    // What the plan says of the configuration as a whole is read before the plan
+    // says which switches, parameters and commands were met on the way: a recipe read
+    // for one of these may test a switch nothing else does, as the pattern products'
+    // do `PAT` (`if [ $(PAT) = true ]`).
+    //
+    // `$(SRC)` when the configuration sets it, else the file its rules
+    // read under an edit file's name.
+    let edit_file = {
+        // One file: a `$(SRC)` that lists the files of a pattern names no edit file.
+        let src = make.expand("$(SRC)").trim().to_string();
+        if !src.is_empty() && !crate::plan::listing::holds_stand_in(&src) {
+            Some(src)
+        } else if repo.own_build() {
+            None
+        } else {
+            edit_file_in_use(artefacts.iter().chain(&with_patterns))
+        }
+    };
+    // The catalog the rules read, as the configuration names it (`CATALOG`,
+    // which the standard build sets from the `catalog_file` option). A
+    // configuration that names none has the conventional catalog; a build of
+    // the repository's own names its own or has none.
+    let catalog_file = {
+        let named = make.expand("$(CATALOG)").trim().to_string();
+        if !named.is_empty() {
+            Some(named)
+        } else if repo.own_build() {
+            None
+        } else {
+            Some(CONVENTIONAL_CATALOG.to_string())
+        }
+    };
+    // What the repo itself states. A repo running the image's own tool names
+    // its ODK release and nothing else; one shipping its own names the tool.
+    let emulate_odk_version = odk_declared_version(repo, make);
+    let emulate_robot_version = emulate_robot_version(repo, make);
+    // The global `--strict` / `-x` flags, as the repo's own `$(ROBOT)` launcher
+    // declares them: they change which axioms survive a parse and the bytes
+    // of every RDF/XML artefact, so they are recorded rather than left to
+    // whoever invokes the build.
+    let strict = robot_global_flag(make, &["--strict"]);
+    let xml_entities = robot_global_flag(make, &["-x", "--xml-entities"]);
+    // The pattern products the repository records as built its own way are
+    // taken as written.
+    let dosdp = if let Some(own) = repo.own_dosdp() {
+        Some(own.clone())
+    } else if repo.own_build() {
+        None
+    } else {
+        pattern_pipeline_dir(make)
+            .map(|dir| plan_dosdp(&repo.dir, &dir, Some(make), Some(repo), &ontbase, version))
+    };
+    let variables = exec_variables(repo);
     let mut plan = Plan {
-        // What the repo itself states. A repo running the image's own tool names
-        // its ODK release and nothing else; one shipping its own names the tool.
-        emulate_odk_version: odk_declared_version(repo, make),
+        emulate_odk_version,
         native_targets,
         // What a bare `owlmake` builds: the repo's default goal, RESOLVED to the
         // targets it names — because after the Makefile is deleted nothing else
@@ -1359,50 +1410,12 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         pattern_targets: stated_patterns,
         captures: make.plan_captures(),
         parameters: make.parameters(),
-        // `$(SRC)` when the configuration sets it, else the file its rules
-        // read under an edit file's name.
-        edit_file: {
-            // One file: a `$(SRC)` that lists the files of a pattern names no edit file.
-            let src = make.expand("$(SRC)").trim().to_string();
-            if !src.is_empty() && !crate::plan::listing::holds_stand_in(&src) {
-                Some(src)
-            } else if repo.own_build() {
-                None
-            } else {
-                edit_file_in_use(artefacts.iter().chain(&with_patterns))
-            }
-        },
-        // The catalog the rules read, as the configuration names it (`CATALOG`,
-        // which the standard build sets from the `catalog_file` option). A
-        // configuration that names none has the conventional catalog; a build of
-        // the repository's own names its own or has none.
-        catalog_file: {
-            let named = make.expand("$(CATALOG)").trim().to_string();
-            if !named.is_empty() {
-                Some(named)
-            } else if repo.own_build() {
-                None
-            } else {
-                Some(CONVENTIONAL_CATALOG.to_string())
-            }
-        },
-        emulate_robot_version: emulate_robot_version(repo, make),
-        // The global `--strict` / `-x` flags, as the repo's own `$(ROBOT)` launcher
-        // declares them: they change which axioms survive a parse and the bytes
-        // of every RDF/XML artefact, so they are recorded rather than left to
-        // whoever invokes the build.
-        strict: robot_global_flag(make, &["--strict"]),
-        xml_entities: robot_global_flag(make, &["-x", "--xml-entities"]),
-        // The pattern products the repository records as built its own way are
-        // taken as written.
-        dosdp: if let Some(own) = repo.own_dosdp() {
-            Some(own.clone())
-        } else if repo.own_build() {
-            None
-        } else {
-            pattern_pipeline_dir(make)
-                .map(|dir| plan_dosdp(&repo.dir, &dir, Some(make), Some(repo), &ontbase, version))
-        },
+        edit_file,
+        catalog_file,
+        emulate_robot_version,
+        strict,
+        xml_entities,
+        dosdp,
         id,
         // The DEFAULT release version. Every other string that needs it holds
         // `{version}`, a reference to this field, so the run can supply a
@@ -1420,7 +1433,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         merged_import_iri: None,
         merged_import_shards: None,
             merged_import_shard_bytes: None,
-        variables: exec_variables(repo),
+        variables,
         component_gaps: Vec::new(),
         prerequisites,
         artefacts,
