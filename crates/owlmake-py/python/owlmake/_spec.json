@@ -16911,7 +16911,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Rebuild these target groups even where their outputs are present, e.g. `--rebuild imports --rebuild mirrors`"
+          "help": "Rebuild these target groups even where their outputs are present, e.g. `--rebuild imports --rebuild mirrors`: every target of the group that what the run builds needs is made again, and so is what is made from it"
         },
         {
           "id": "keep",

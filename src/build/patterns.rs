@@ -199,8 +199,8 @@ fn once(repo: &Repo, stage: &str, make: impl FnOnce() -> Result<bool>) -> Result
 }
 
 /// Whether the file at `path` is made again from `needs`, each a path of the plan:
-/// it is not there, `-B` makes everything, or one of them is newer than it or is
-/// taken to be new. One that is itself taken to be new is made by `-B` alone, there or
+/// it is not there, one of them is newer than it or is taken to be new, or the run
+/// makes it again whatever its age ([`made_again_anyway`]). One that is itself taken to be new is made by `-B` alone, there or
 /// not: what it needs is made and the file is left.
 fn out_of_date<'n>(repo: &Repo, path: &str, needs: impl IntoIterator<Item = &'n str>) -> bool {
     if assumed_new(repo, path) && !repo.always_make {
@@ -209,7 +209,7 @@ fn out_of_date<'n>(repo: &Repo, path: &str, needs: impl IntoIterator<Item = &'n 
     let needs: Vec<&str> = needs.into_iter().collect();
     let files: Vec<PathBuf> =
         needs.iter().map(|n| repo.target_file(n).unwrap_or_else(|| repo.dir.join(n))).collect();
-    repo.always_make
+    made_again_anyway(repo, path)
         || needs.iter().any(|need| assumed_new(repo, need))
         || !is_newer_than_all(repo, &repo.dir.join(path), &files)
 }
