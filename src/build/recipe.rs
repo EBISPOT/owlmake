@@ -1238,7 +1238,7 @@ pub fn run_line(
     dir: &Path,
     exe: &Path,
     robot_prefix: &str,
-    env: &[(String, String)],
+    env: &Environment,
 ) -> Result<()> {
     let line = &serve_image_assets(robot::before_comment(line), dir);
     // The per-line recipe prefixes `@` (silent) and `+` (always run) come off. A
@@ -1291,7 +1291,7 @@ pub fn run_line(
 }
 
 /// Execute one `;`/`&&`/`||`-delimited command.
-fn run_sub(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &[(String, String)]) -> Result<()> {
+fn run_sub(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &Environment) -> Result<()> {
     // Pipelines, shell control constructs and whatever else is no simple
     // command keep shell semantics; run them through `sh` with owlmake's own
     // implementations substituted by explicit path. Single text-processing
@@ -1376,7 +1376,7 @@ const CHILD_ENV_ALLOWED: &[&str] = &[
 /// It runs under this run's emulation, which its arguments name ahead of the
 /// command (`build::emulation_args`), as every owlmake process a build starts
 /// does.
-fn run_tool(exe: &Path, args: &[String], shown: &str, dir: &Path, redir: &Redirects, env: &[(String, String)]) -> Result<()> {
+fn run_tool(exe: &Path, args: &[String], shown: &str, dir: &Path, redir: &Redirects, env: &Environment) -> Result<()> {
     // As in `run_shell`: the child writes to the inherited stderr.
     let _quiet = crate::progress::Suspend::new();
     let mut cmd = Command::new(exe);
@@ -1395,7 +1395,7 @@ fn run_tool(exe: &Path, args: &[String], shown: &str, dir: &Path, redir: &Redire
     // This run's `VAR=value` assignments are an explicit run input, so they DO
     // reach the child: a variable given on the command line is exported into
     // every recipe environment it parameterises.
-    cmd.envs(env.iter().map(|(k, v)| (k, v)));
+    give(&mut cmd, env.iter().cloned());
     // A replayed command needs no signal about how to write RDF/XML: every file
     // owlmake writes gets the same serialisation, in this process or a child.
     if let Some(infile) = &redir.stdin {
@@ -1462,7 +1462,7 @@ const SHELL: &str = "sh";
 /// A recipe line, a captured command and a condition a shell decides all start
 /// here, so no command of a step reaches a program of the machine's under a
 /// name owlmake serves.
-fn step_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &[(String, String)]) -> Result<(Command, String)> {
+fn step_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &Environment) -> Result<(Command, String)> {
     let shims = shim_dir(exe)?;
     let rewritten = served_in_assignments(&rewrite_tools(sub, exe, robot_prefix), dir, &shims)?;
     let om = format!("'{}'", shims.join("om").display().to_string().replace('\'', r"'\''"));
@@ -1471,19 +1471,20 @@ fn step_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &[(Str
     cmd.arg("-c").arg(&rewritten).current_dir(dir);
     // The shim directory leads whichever `PATH` the shell is to have: the
     // run's own assignment of it, or this process's.
-    let given = env.iter().rev().find(|(name, _)| name == "PATH").map(|(_, value)| std::ffi::OsString::from(value));
+    let given = env.iter().rev().find(|(name, _)| name == "PATH");
+    let given = given.map(|(_, value)| std::ffi::OsString::from(value.as_deref().unwrap_or_default()));
     let mut path = std::ffi::OsString::from(&shims);
     if let Some(existing) = given.or_else(|| std::env::var_os("PATH")).filter(|p| !p.is_empty()) {
         path.push(":");
         path.push(&existing);
     }
-    cmd.envs(exported(env, dir, &shims));
+    give(&mut cmd, exported(env, dir, &shims));
     cmd.env("PATH", path);
     Ok((cmd, rewritten))
 }
 
 /// Run a command line of a step through the step's shell ([`step_shell`]).
-fn run_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &[(String, String)]) -> Result<()> {
+fn run_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &Environment) -> Result<()> {
     // The child inherits stderr; stop the stage spinner redrawing while it writes.
     let _quiet = crate::progress::Suspend::new();
     let (mut cmd, rewritten) = step_shell(sub, dir, exe, robot_prefix, env)?;
@@ -1498,7 +1499,7 @@ fn run_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &[(Stri
 
 /// Whether the command line `test` succeeds, run through the step's shell
 /// ([`step_shell`]): the condition of a branch that a shell decides.
-pub fn shell_test(test: &str, dir: &Path, robot_prefix: &str, env: &[(String, String)]) -> Result<bool> {
+pub fn shell_test(test: &str, dir: &Path, robot_prefix: &str, env: &Environment) -> Result<bool> {
     let _quiet = crate::progress::Suspend::new();
     let (mut cmd, rewritten) = step_shell(test, dir, &owlmake_exe(), robot_prefix, env)?;
     let status = cmd.status().with_context(|| format!("spawning the test of a branch: {rewritten}"))?;
@@ -1510,7 +1511,7 @@ pub fn shell_test(test: &str, dir: &Path, robot_prefix: &str, env: &[(String, St
 /// ends with dropped, every other newline a space. A command that exits with a
 /// failure has still printed what it printed; that it failed is said, and the
 /// build goes on with the text.
-pub fn capture_command(sub: &str, dir: &Path, robot_prefix: &str, env: &[(String, String)]) -> Result<String> {
+pub fn capture_command(sub: &str, dir: &Path, robot_prefix: &str, env: &Environment) -> Result<String> {
     let _quiet = crate::progress::Suspend::new();
     let (mut cmd, rewritten) = step_shell(sub, dir, &owlmake_exe(), robot_prefix, env)?;
     cmd.stdin(Stdio::null()).stderr(Stdio::inherit());
@@ -1846,19 +1847,42 @@ fn shell_word(path: &Path) -> Result<String> {
     Ok(text)
 }
 
+/// What the environment of a process a step starts is given beside owlmake's own:
+/// variables with their values, the last of a name standing, and those it has none
+/// of, whatever owlmake's own holds.
+pub type Environment = [(String, Option<String>)];
+
+/// The assignments of a run as an environment.
+pub fn given(assignments: &[(String, String)]) -> Vec<(String, Option<String>)> {
+    assignments.iter().map(|(name, value)| (name.clone(), Some(value.clone()))).collect()
+}
+
+/// Give `cmd` the variables of `env`, and take from it those that have no value.
+fn give(cmd: &mut Command, env: impl IntoIterator<Item = (String, Option<String>)>) {
+    for (name, value) in env {
+        match value {
+            Some(value) => cmd.env(name, value),
+            None => cmd.env_remove(name),
+        };
+    }
+}
+
 /// The run's assignments as a process a step starts has them in its
 /// environment: each as given, but that a value opening with a path to a
 /// program owlmake serves under any path ([`SERVED_BY_PATH`]) opens with the
 /// shim of that name in `shims`. A script that runs what the variable names
 /// then runs this binary.
-fn exported(env: &[(String, String)], dir: &Path, shims: &Path) -> Vec<(String, String)> {
+fn exported(env: &Environment, dir: &Path, shims: &Path) -> Vec<(String, Option<String>)> {
     env.iter()
         .map(|(name, value)| {
+            let Some(value) = value else { return (name.clone(), None) };
             let opens = value.trim_start();
             let program = opens.split_whitespace().next().unwrap_or("");
             match served_by_path(program, dir) {
-                Some(served) => (name.clone(), format!("{}{}", shims.join(served).display(), &opens[program.len()..])),
-                None => (name.clone(), value.clone()),
+                Some(served) => {
+                    (name.clone(), Some(format!("{}{}", shims.join(served).display(), &opens[program.len()..])))
+                }
+                None => (name.clone(), Some(value.clone())),
             }
         })
         .collect()
@@ -2219,14 +2243,14 @@ pub fn owlmake_exe() -> PathBuf {
 /// build, so no recipe text has to travel alongside it. `env` is the run's
 /// command-line `VAR=value` assignments, which every command the line spawns
 /// has in its environment.
-pub fn run_step_command(cmd: &str, dir: &Path, robot_prefix: &str, env: &[(String, String)]) -> Result<()> {
+pub fn run_step_command(cmd: &str, dir: &Path, robot_prefix: &str, env: &Environment) -> Result<()> {
     run_line(cmd, dir, &owlmake_exe(), robot_prefix, env)
 }
 
 /// Invoke the owlmake binary directly with `args` in argv order (no shell, no
 /// redirection), for steps that recorded their tokens rather than a line:
 /// `Jq`, `Sssom`, `OwlmakeCli`.
-pub fn run_owlmake_args(args: &[String], dir: &Path, env: &[(String, String)]) -> Result<()> {
+pub fn run_owlmake_args(args: &[String], dir: &Path, env: &Environment) -> Result<()> {
     run_owlmake_args_printing_to(args, dir, env, None)
 }
 
@@ -2235,7 +2259,7 @@ pub fn run_owlmake_args(args: &[String], dir: &Path, env: &[(String, String)]) -
 pub(crate) fn run_owlmake_args_printing_to(
     args: &[String],
     dir: &Path,
-    env: &[(String, String)],
+    env: &Environment,
     file: Option<PathBuf>,
 ) -> Result<()> {
     let printed = file.map(|f| (f.display().to_string(), true));
@@ -2753,7 +2777,7 @@ mod tests {
         }
         let unwritable = served_in_assignments("ROBOT=bin/robot sh x.sh", &dir, Path::new("/my shims"));
         assert!(format!("{:#}", unwritable.unwrap_err()).contains("cannot be written in a command line"));
-        let given = |value: &str| exported(&[("ROBOT".to_string(), value.to_string())], &dir, shims)[0].1.clone();
+        let given = |value: &str| exported(&[("ROBOT".to_string(), Some(value.to_string()))], &dir, shims)[0].1.clone().unwrap();
         assert_eq!(given("../../bin/robot"), "/shims/robot");
         assert_eq!(given("../../bin/owltools"), "/shims/owltools");
         assert_eq!(given("bin/ontology-release-runner"), "/shims/ontology-release-runner");

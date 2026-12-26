@@ -179,6 +179,16 @@ of other variables refers to them as a step does, and one made of what a command
 prints has the command run when a target's recipe is about to, once for each
 target. A run that assigns the variable gives its own value.
 
+A value made of the target being built (`export AT = $@`), and one a line gives a
+single target (`x.txt: NAME = own`), is stated by that target, as a step that leads
+its recipe (`op: export`). A variable the configuration marks `unexport` is stated
+as `false`: no step's process has it, whatever a run gives it. One that it assigns
+and does not export has its value in a step's environment only where the run's
+environment has the variable, as make has it; the plan states that (`replaces`) for
+the variables a recipe has its shell read (`$$NAME`), and for the ones shells and
+other programs read by themselves (`PATH`, `HOME`, `TZ`, a proxy). A script that
+reads any other one from its environment is given the run's.
+
 The standard build's switches (`IMP`, `MIR`, `PAT`, `COMP`, `IMP_LARGE`) are
 switches only where a conditional tests them. One that only recipes test is a
 variable like any other, so MONDO's `if [ $(IMP) = true ]` is a branch of the
@@ -186,6 +196,26 @@ plan. The recipes of what owlmake builds with an engine of its own — a mirror,
 import module, the pattern products — are read with their switches on, and the
 plan says under `gating_flags` which they test: whether the engine runs is what a
 run says of the switch.
+
+A run may give any switch either value, and several of them at once. Ingest reads
+the configuration under the other value of each switch, and under those of two or
+more together where they have a part in one thing: two variables of one
+prerequisite list, a conditional inside another. A branch, a goal and a case of
+what is exported name the switches they are for (`group`, or `groups` for several),
+and a run is built by the one that names the most of its own. What the variables of
+the configuration are under those values is stated as well (`switch_variables`), so
+a run is held to the value a variable has in the half it builds: with `X = false`
+and `extra.txt: $(EXTRA)` inside `ifeq ($(X),true)`, `X=true EXTRA=a.txt` is
+refused by the name of `EXTRA`. A switch nothing depends on, `IMP` in a repository
+that imports nothing, is no switch of the plan, and a run may name it with any
+value.
+
+A value selects the half make takes for it, which is told by the text it is compared
+with and not by what it sounds like: `QUICK=yes` is off under `ifeq ($(QUICK),true)`,
+and `KEEP=no` is on under `ifneq ($(KEEP),false)`. The plan states the texts under
+`switch_words` where they are not `true` alone. A value the configuration tells from
+both of the ones the plan is stated under is refused by name, and so is one whose own
+text a step would hold in place of the stated one's.
 
 A variable the configuration also reads where it does not assign it is both:
 MONDO's `OTHER_SRC` stands in a prerequisite list above its assignment, and
