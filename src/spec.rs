@@ -7285,7 +7285,7 @@ mod format_floor_tests {
         // A target may have several rules, each opened by a `rule` step that says what
         // the rule needs. An older build knows no such step and refuses the file, so the
         // floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "425bf073051a530c";
+        const PLAN_SCHEMA_DIGEST: &str = "7d37cd17aada9d29";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
