@@ -301,6 +301,22 @@ pub fn root_signature(model: &Model) -> BTreeSet<(Kind, String)> {
     signature_of(model, model.ont.iter().filter(|ac| !model.imported_components.contains(*ac)))
 }
 
+/// The entities one axiom of `model` and its annotations name. The datatype of
+/// the value an annotation assertion gives is not one of them.
+pub(crate) fn axiom_signature(model: &Model, ax: &horned_owl::model::AnnotatedComponent<RcStr>) -> BTreeSet<(Kind, String)> {
+    let mut collect =
+        Collect { plain_typed: model.plain_literals_typed, met: Default::default(), out: BTreeSet::new() };
+    if let Component::AnnotationAssertion(assertion) = &ax.component {
+        collect.note(Kind::AnnotationProperty, assertion.ann.ap.0.as_ref());
+    }
+    let mut walk = Walk::new(collect);
+    match &ax.component {
+        Component::AnnotationAssertion(_) => walk.annotation_set(&ax.ann),
+        _ => walk.annotated_component(ax),
+    }
+    walk.into_visit().out
+}
+
 fn signature_of<'a>(
     model: &Model,
     components: impl Iterator<Item = &'a horned_owl::model::AnnotatedComponent<RcStr>>,

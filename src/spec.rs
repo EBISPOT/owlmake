@@ -1270,6 +1270,26 @@ pub enum ExtractMethod {
     },
 }
 
+/// The reasoner of a `reason`: its name, or that and what else it is asked. An
+/// owlmake that reads a name alone there refuses the file rather than leave the
+/// rest out.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum ReasonerChoice {
+    Named(String),
+    With {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        /// Assert every superclass and type, not the direct ones alone.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        include_indirect: Option<bool>,
+        /// The file a module of the unsatisfiable classes is written to where there
+        /// are any.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dump_unsatisfiable: Option<String>,
+    },
+}
+
 /// One step of an artefact's pipeline. Most variants are owlmake's own ops,
 /// applied to the model in memory; `shell` carries a command line run
 /// outside the pipeline, and `unsupported-subcommand` records an ontology subcommand
@@ -1314,7 +1334,7 @@ pub enum StepSpec {
     /// Classify and assert inferred subsumptions.
     Reason {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        reasoner: Option<String>,
+        reasoner: Option<ReasonerChoice>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         equivalent_classes_allowed: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3007,7 +3027,7 @@ const DATA_FIELDS: [&str; 10] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 104] = [
+const STATED_FIELDS: [&str; 105] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -3031,6 +3051,7 @@ const STATED_FIELDS: [&str; 104] = [
     "datatype",
     "definition_prefix",
     "dst",
+    "dump_unsatisfiable",
     "each",
     "equivalent_classes_allowed",
     "except",
@@ -3381,10 +3402,19 @@ impl StepSpec {
                 create_new_ontology,
                 create_new_ontology_with_annotations,
                 exclude_duplicate_axioms,
+                include_indirect,
+                dump_unsatisfiable,
                 axiom_generators,
                 properties,
             } => StepSpec::Reason {
-                reasoner: reasoner.clone(),
+                reasoner: match (include_indirect, dump_unsatisfiable) {
+                    (None, None) => reasoner.clone().map(ReasonerChoice::Named),
+                    (include_indirect, dump_unsatisfiable) => Some(ReasonerChoice::With {
+                        name: reasoner.clone(),
+                        include_indirect: *include_indirect,
+                        dump_unsatisfiable: dump_unsatisfiable.clone(),
+                    }),
+                },
                 equivalent_classes_allowed: equivalent_classes_allowed.clone(),
                 exclude_tautologies: exclude_tautologies.clone(),
                 annotate_inferred_axioms: *annotate_inferred_axioms,
@@ -3693,21 +3723,32 @@ impl StepSpec {
                 exclude_duplicate_axioms,
                 axiom_generators,
                 properties,
-            } => Step::Op(Op::Reason {
-                reasoner,
-                equivalent_classes_allowed,
-                exclude_tautologies,
-                annotate_inferred_axioms,
-                allow_incoherent,
-                exclude_external_entities,
-                exclude_owl_thing,
-                remove_redundant_subclass_axioms,
-                create_new_ontology,
-                create_new_ontology_with_annotations,
-                exclude_duplicate_axioms,
-                axiom_generators,
-                properties,
-            }),
+            } => {
+                let (reasoner, include_indirect, dump_unsatisfiable) = match reasoner {
+                    None => (None, None, None),
+                    Some(ReasonerChoice::Named(name)) => (Some(name), None, None),
+                    Some(ReasonerChoice::With { name, include_indirect, dump_unsatisfiable }) => {
+                        (name, include_indirect, dump_unsatisfiable)
+                    }
+                };
+                Step::Op(Op::Reason {
+                    reasoner,
+                    include_indirect,
+                    dump_unsatisfiable,
+                    equivalent_classes_allowed,
+                    exclude_tautologies,
+                    annotate_inferred_axioms,
+                    allow_incoherent,
+                    exclude_external_entities,
+                    exclude_owl_thing,
+                    remove_redundant_subclass_axioms,
+                    create_new_ontology,
+                    create_new_ontology_with_annotations,
+                    exclude_duplicate_axioms,
+                    axiom_generators,
+                    properties,
+                })
+            }
             StepSpec::Relax { include_subclass_of } => {
                 Step::Op(Op::Relax { include_subclass_of })
             }
@@ -6795,7 +6836,12 @@ mod format_floor_tests {
         // The file says how a build tells the values of a switch apart, where it is not
         // by the word `true` alone (`switch_words`). An older build does not know the key
         // and refuses a file that states it, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "a6483af8ea467e95";
+        //
+        // A `reason`'s `reasoner` may say, besides its name, that every superclass is
+        // asserted and not the direct ones alone, and which file a module of the
+        // unsatisfiable classes is written to. An older build takes a text there and
+        // refuses the file, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "e46d1557cf2849f0";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -7257,7 +7303,7 @@ mod round_trip_tests {
             }),
             Step::UnsupportedOptions {
                 command: "reason".into(),
-                options: vec!["--include-indirect true".into(), "--dump-unsatisfiable unsat.txt".into()],
+                options: vec!["--preserve-annotated-axioms true".into()],
             },
             Step::Refused { message: "UNKNOWN ARG ERROR unknown command or option: --no-check".into() },
         ];

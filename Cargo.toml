@@ -50,6 +50,9 @@ oxigraph = { version = "=0.5.8", default-features = false }
 # a feature oxigraph builds it with: it adds the LATERAL join, which the routing
 # walks like every other pattern.
 spargebra = { version = "=0.4.6", features = ["sep-0006"] }
+# The evaluator oxigraph hands a query to (the vendored copy below). An `ORDER BY` of
+# the query's own is sorted here with its comparisons (src/sparql/sorted.rs).
+spareval = "=0.2.6"
 serde = { version = "=1.0.228", features = ["derive"] }
 # `preserve_order` keeps a serialized plan in struct-declaration order (`id`,
 # `version`, … then `steps`) rather than alphabetical: the plan is written to be
@@ -314,7 +317,7 @@ sparopt = { path = "deps/sparopt" }
 # deps/spargebra/src/parser.rs.
 spargebra = { path = "deps/spargebra" }
 # spareval (the SPARQL evaluator) — vendored for three things. The order `ORDER BY`, `MIN` and `MAX` put terms in
-# (`cmp_terms` in deps/spareval/src/eval.rs): by value within one kind of
+# (`cmp_terms` in deps/spareval/src/eval.rs, which src/sparql/sorted.rs uses too): by value within one kind of
 # literal, as written across kinds (a plain string before a language-tagged one
 # before a typed one), sorted by a merge sort that takes a comparison which is
 # not a total order. `GROUP_CONCAT` (`GroupConcatAccumulator`, there too), which
