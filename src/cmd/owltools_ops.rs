@@ -110,7 +110,7 @@ enum OwltoolsAct {
     /// and the member its labels, comments and definitions are kept of, by
     /// prefix; the prefixes two classes of which are not merged; and whether the
     /// cross-references between annotated classes go.
-    MergeEquivalenceSets(crate::cmd::merge_equivalent_sets::Merge),
+    MergeEquivalenceSets(crate::cmd::merge_equivalent_sets::Options),
     /// `--remove-dangling`.
     RemoveDangling,
     /// `--list-cycles [-f|--fail-on-cycle]`.
@@ -247,21 +247,23 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                 continue;
             }
             "--merge-equivalence-sets" => {
-                let mut merge = crate::cmd::merge_equivalent_sets::Merge::default();
+                use crate::cmd::merge_equivalent_sets::{Options, Scores};
+                let (mut iri, mut label, mut comment, mut definition) = (vec![], vec![], vec![], vec![]);
+                let (mut preserve, mut drop_xrefs) = (vec![], false);
                 let mut j = i + 1;
                 while j < args.len() {
-                    let property = match args[j].as_str() {
-                        "-s" => None,
-                        "-l" => Some("http://www.w3.org/2000/01/rdf-schema#label"),
-                        "-c" => Some("http://www.w3.org/2000/01/rdf-schema#comment"),
-                        "-d" => Some("http://purl.obolibrary.org/obo/IAO_0000115"),
+                    let scores = match args[j].as_str() {
+                        "-s" => &mut iri,
+                        "-l" => &mut label,
+                        "-c" => &mut comment,
+                        "-d" => &mut definition,
                         "-P" | "--preserve" => {
-                            merge.apart.push(args.get(j + 1).context("owltools: -P names no prefix")?.clone());
+                            preserve.push(args.get(j + 1).context("owltools: -P names no prefix")?.clone());
                             j += 2;
                             continue;
                         }
                         "-x" => {
-                            merge.drop_xrefs = true;
+                            drop_xrefs = true;
                             j += 1;
                             continue;
                         }
@@ -272,19 +274,18 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                     };
                     let score: f64 =
                         score.parse().with_context(|| format!("owltools: {score} is no score of {prefix}"))?;
-                    let priorities = match property {
-                        None => &mut merge.leaders,
-                        Some(property) => {
-                            let at = merge.sources.iter().position(|(p, _)| *p == property).unwrap_or_else(|| {
-                                merge.sources.push((property, Default::default()));
-                                merge.sources.len() - 1
-                            });
-                            &mut merge.sources[at].1
-                        }
-                    };
-                    priorities.insert(prefix.clone(), score);
+                    scores.push((prefix.clone(), score));
                     j += 3;
                 }
+                let merge = Options {
+                    iri: Scores::of_prefixes(iri),
+                    label: Scores::of_prefixes(label),
+                    comment: Scores::of_prefixes(comment),
+                    definition: Scores::of_prefixes(definition),
+                    preserve,
+                    reasoner: crate::cmd::reason::ReasonerKind::Elk,
+                    drop_xrefs,
+                };
                 acts.push(OwltoolsAct::MergeEquivalenceSets(merge));
                 i = j;
                 continue;
@@ -544,7 +545,10 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                 }
             }
             OwltoolsAct::MergeEquivalenceSets(merge) => {
-                crate::cmd::merge_equivalent_sets::merge_equivalent_sets(model, &merge)?
+                let mut merged = crate::cmd::merge_equivalent_sets::merge_equivalent_sets(model, &merge)?;
+                // The operations after it work on the imports as well.
+                crate::cmd::take_imports_back(&mut merged);
+                merged
             }
         };
     }

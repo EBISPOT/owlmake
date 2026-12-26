@@ -415,6 +415,46 @@ fn make_from_makefile(dir: &Path, makefile: &str, goals: &[&str]) -> (bool, Stri
     (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
 }
 
+/// A recipe merges the equivalent classes of an ontology that imports another as
+/// the command does: over what it imports, writing its own axioms and the import,
+/// and leaving the classes renamed in the import for the commands after it. As
+/// UBERON's plugin for ROBOT does (`scripts/gen_uberon_plugin_fixture.sh`).
+#[test]
+fn a_recipe_merges_equivalent_sets_across_an_import() {
+    let dir = workdir("equivalent-sets-import");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/uberon-plugin");
+    for file in ["imports.ofn", "imports-leaf.ofn", "catalog-v001.xml"] {
+        std::fs::copy(fixtures.join(file), dir.join(file)).unwrap();
+    }
+    let recipes = [
+        ("imports", "-s UBERON=10 -s CL=9 -l UBERON=10 -l CL=9"),
+        ("imports.merged", "-s UBERON=10 -s CL=9 merge"),
+        ("imports.reasoned", "-s UBERON=10 -s CL=9 -l UBERON=10 reason -r ELK reduce relax"),
+        ("imports.module", "-s UBERON=10 -s CL=9 extract -m BOT --term http://purl.obolibrary.org/obo/UBERON_1"),
+        (
+            "imports.climbed",
+            "-s UBERON=10 -s CL=9 extract -m MIREOT --lower-term http://purl.obolibrary.org/obo/UBERON_3",
+        ),
+        (
+            "imports.options",
+            "--iri-priority UBERON --iri-priority CL --comment-priority CL --preserve ZFA --reasoner hermit",
+        ),
+    ];
+    let makefile: String = recipes
+        .iter()
+        .map(|(name, options)| {
+            format!("{name}.owl: imports.ofn\n\trobot uberon:merge-equivalent-sets -i $< {options} -o $@\n\n")
+        })
+        .collect();
+    let goals: Vec<String> = recipes.iter().map(|(name, _)| format!("{name}.owl")).collect();
+    let (built, said) = make_from_makefile(&dir, &makefile, &goals.iter().map(String::as_str).collect::<Vec<_>>());
+    assert!(built, "{said}");
+    for (name, _) in recipes {
+        let expected = std::fs::read_to_string(fixtures.join(format!("{name}.robot.owl"))).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join(format!("{name}.owl"))).unwrap(), expected, "{name}");
+    }
+}
+
 /// A command that copies, moves, makes or removes files and is given too few
 /// names to do it is run, and fails its target: `cp $(SRCFILE) $@` where
 /// `SRCFILE` is empty. As GNU Make 4.3 runs each recipe, from the Makefile and
@@ -2284,6 +2324,26 @@ tolerated.txt:
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A step that states a key it does not have is refused, whatever it would have
+/// done without it, and nothing is built.
+#[test]
+fn a_step_with_a_key_it_does_not_have_is_refused() {
+    let dir = workdir("step-key");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/uberon-plugin");
+    std::fs::copy(fixtures.join("equivalent-sets.ofn"), dir.join("sets.ofn")).unwrap();
+    for (key, taken) in [("iri_priority", true), ("set_prefix", false)] {
+        let target = format!(
+            "- target: merged.ofn\n  input: sets.ofn\n  needs: [sets.ofn]\n  steps:\n  \
+             - {{op: merge-equivalent-sets, {key}: [CL=9]}}\n"
+        );
+        let (ok, err) = make_own_plan_stating(&dir, "default_targets: [merged.ofn]\n", &target, &["merged.ofn"]);
+        assert_eq!(ok, taken, "{key}:\n{err}");
+        assert_eq!(dir.join("merged.ofn").exists(), taken, "{key}:\n{err}");
+        assert!(taken || err.contains(key), "{key}:\n{err}");
+        let _ = std::fs::remove_file(dir.join("merged.ofn"));
+    }
+}
+
 /// A file no rule makes, and that a recipe may write before it is needed, is
 /// asked for when the turn of the target that needs it comes. A release starts
 /// without it, says so, and makes the product once the file is there; where no
@@ -2294,7 +2354,7 @@ fn a_release_asks_for_a_file_a_recipe_may_write_when_its_turn_comes() {
     let release = |writes: &str| {
         format!(
             "- target: first.txt\n  artefact: true\n  steps:\n  - {{op: shell, command: '{writes}'}}\n  \
-             - {{op: print, message: made, dst: first.txt, newline: true}}\n\
+             - {{op: print, message: made, dst: first.txt}}\n\
              - target: second.ofn\n  artefact: true\n  input: side.ofn\n  needs: [side.ofn, first.txt]\n  \
              steps:\n  - {{op: annotate, ontology_iri: 'http://example.org/second.owl'}}\n"
         )

@@ -4947,7 +4947,8 @@ impl OpenedBy {
 struct Closure(Option<Option<crate::model::Model>>);
 
 impl Closure {
-    /// What `model` imports, in one model; `None` when it imports nothing.
+    /// What `model` imports, in one model, as the steps so far have left it;
+    /// `None` when it imports nothing.
     fn of(
         &mut self,
         repo: &Repo,
@@ -4956,6 +4957,14 @@ impl Closure {
     ) -> Result<Option<&crate::model::Model>> {
         if self.0.is_none() {
             self.0 = Some(load_closure(repo, model, catalog)?);
+        }
+        // A merge of equivalent classes renames them in the imports as well, and
+        // leaves those with the model.
+        if let (Some(Some(closure)), Some(apart)) = (&mut self.0, &model.imports_apart) {
+            closure.ont = apart.components.iter().cloned().collect();
+            if let Some(read) = &model.imports_closure {
+                closure.banner_docs = read.labels.clone();
+            }
         }
         Ok(self.0.as_ref().and_then(Option::as_ref))
     }
@@ -4970,7 +4979,11 @@ impl Closure {
         catalog: &BTreeMap<String, PathBuf>,
     ) -> Result<Option<&crate::model::Model>> {
         match op {
-            Op::Reason { .. } | Op::Reduce { .. } | Op::Materialize { .. } if model_has_imports(model) => self.of(repo, model, catalog),
+            Op::Reason { .. } | Op::Reduce { .. } | Op::Materialize { .. } | Op::MergeEquivalentSets { .. }
+                if model_has_imports(model) =>
+            {
+                self.of(repo, model, catalog)
+            }
             _ => Ok(None),
         }
     }
@@ -7588,39 +7601,70 @@ pub(crate) fn load_closure(
         eprintln!("[import] load_closure: building the closure for entity typing");
     }
     let mut seen: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
+    let direct = direct_imports(model, dir, catalog)?;
     let mut closure = empty_model();
     for f in import_closure_of_model(model, dir, catalog, &mut seen)? {
         let imported = crate::io::load_import(&f)?;
         // Where each document was read from, for a writer that renders each
         // ontology of the closure on its own.
-        closure.import_sources.push(crate::model::ImportSource {
-            iri: crate::cmd::merge::ontology_iri(&imported).unwrap_or_default(),
-            path: Some(f),
-            direct: false,
-        });
+        closure.import_sources.push(import_source(&direct, f, &imported));
         closure.banner_docs.push(crate::cmd::banner_doc_of(&imported, false));
         merge_loaded_into_as(&mut closure, &imported, MergeRole::Input)?;
     }
     Ok(Some(closure))
 }
 
-/// Lend `model` the content of everything it imports, resolved via the catalog,
-/// for a command that works on the closure as a whole.
+/// The files of the ontologies `model` itself imports, each with the IRI it
+/// imports it by.
+fn direct_imports(
+    model: &crate::model::Model,
+    dir: &Path,
+    catalog: &BTreeMap<String, PathBuf>,
+) -> Result<std::collections::HashMap<PathBuf, String>> {
+    model.imports().into_iter().map(|iri| Ok((resolve_import(&iri, dir, catalog)?, iri))).collect()
+}
+
+/// Where `imported`, an ontology of an imports closure, was read from: `file`. One
+/// among the `direct` imports has the IRI it is imported by, any other its own.
+fn import_source(
+    direct: &std::collections::HashMap<PathBuf, String>,
+    file: PathBuf,
+    imported: &crate::model::Model,
+) -> crate::model::ImportSource {
+    let named = direct.get(&file).cloned();
+    crate::model::ImportSource {
+        direct: named.is_some(),
+        iri: named.or_else(|| crate::cmd::merge::ontology_iri(imported)).unwrap_or_default(),
+        path: Some(file),
+    }
+}
+
+/// Lend `model` the content of everything it imports, for a command that works on
+/// the closure as a whole: what a step before left with it, or else the documents,
+/// resolved via the catalog.
 fn lend_closure(repo: &Repo, model: &mut crate::model::Model, catalog: &BTreeMap<String, PathBuf>) -> Result<()> {
-    if model.closure_lent || !model_has_imports(model) {
+    if model.closure_lent || cmd::take_imports_back(model) || !model_has_imports(model) {
         return Ok(());
     }
+    let direct = direct_imports(model, &repo.dir, catalog)?;
     for file in import_closure_of_model(model, &repo.dir, catalog, &mut std::collections::HashSet::new())? {
         let imported = crate::io::load_import(&file)?;
-        let source = crate::model::ImportSource {
-            iri: crate::cmd::merge::ontology_iri(&imported).unwrap_or_default(),
-            path: Some(file),
-            direct: false,
-        };
-        cmd::lend_import(model, source, &imported);
+        cmd::lend_import(model, import_source(&direct, file, &imported), &imported);
     }
     cmd::finish_lending(model);
     Ok(())
+}
+
+/// `model` with what it imports, `closure`, lent to it.
+fn with_closure(mut model: crate::model::Model, closure: &crate::model::Model) -> crate::model::Model {
+    if !model.closure_lent {
+        let whole = crate::model::ImportSource { iri: String::new(), path: None, direct: false };
+        cmd::lend_import(&mut model, whole, closure);
+        model.import_sources = closure.import_sources.clone();
+        model.imports_closure = Some(crate::model::ImportsClosure::of(closure));
+        model.closure_lent = true;
+    }
+    model
 }
 
 /// Run `op`, which reasons, over `root` and what it imports, `closure`, as over
@@ -7631,18 +7675,14 @@ fn over_closure(
     closure: &crate::model::Model,
     op: impl FnOnce(crate::model::Model) -> Result<crate::model::Model>,
 ) -> Result<crate::model::Model> {
-    let mut model = root;
-    if !model.closure_lent {
-        let whole = crate::model::ImportSource { iri: String::new(), path: None, direct: false };
-        cmd::lend_import(&mut model, whole, closure);
-        model.import_sources = closure.import_sources.clone();
-        model.imports_closure = Some(crate::model::ImportsClosure::of(closure));
-        model.closure_lent = true;
-    }
-    let mut out = op(model)?;
+    let held = root.imports_apart.is_some();
+    let mut out = op(with_closure(root, closure))?;
     cmd::set_imports_apart(&mut out);
-    // The next step that needs the closure is given it anew.
-    out.imports_apart = None;
+    // The next step that needs the closure is given it anew, unless a step before
+    // left it with the model.
+    if !held {
+        out.imports_apart = None;
+    }
     Ok(out)
 }
 
@@ -8118,6 +8158,11 @@ fn run_op(
                     }
                     Ok(())
                 };
+                // What a step before this one did to the imports is held with the
+                // model.
+                if crate::cmd::take_imports_back(&mut model) {
+                    model.detach_import_closure();
+                }
                 let files = closure_of(&model)?;
                 merge_closure(&mut model, files)?;
                 for source in &sources {
@@ -8679,9 +8724,31 @@ fn run_op(
             };
             cmd::rewrite_def::rewrite_with_maps(model, &maps, &opts)
         }
-        Op::MergeEquivalentSets { set_prefix, label_prefix, definition_prefix } => {
-            use crate::cmd::merge_equivalent_sets as mes;
-            mes::merge_equivalent_sets(model, &mes::Merge::of(set_prefix, label_prefix, definition_prefix))?
+        Op::MergeEquivalentSets {
+            iri_priority,
+            label_priority,
+            comment_priority,
+            definition_priority,
+            preserve,
+            reasoner,
+        } => {
+            use crate::cmd::merge_equivalent_sets::{merge_equivalent_sets, Options, Scores};
+            let options = Options {
+                iri: Scores::read(iri_priority)?,
+                label: Scores::read(label_priority)?,
+                comment: Scores::read(comment_priority)?,
+                definition: Scores::read(definition_priority)?,
+                preserve: preserve.clone(),
+                reasoner: cmd::reason::ReasonerKind::parse_without_emr(reasoner.as_deref().unwrap_or("elk"))?,
+                drop_xrefs: false,
+            };
+            // The merged classes are renamed in the imports too, which stay with the
+            // model for the steps after this one.
+            let model = match closure {
+                None => model,
+                Some(c) => with_closure(model, c),
+            };
+            merge_equivalent_sets(model, &options)?
         }
         Op::Query { updates, selects, constructs, queries, output_dir, format, use_graphs, tdb } => {
             // Recipe paths are relative to the ontology dir.

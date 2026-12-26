@@ -2,32 +2,39 @@
 //! single representative, so an ontology that asserts equivalences across sources
 //! releases one class per concept instead of a mutually-equivalent set.
 //!
-//! Cliques are *inferred*: the ontology is classified with the EL reasoner and
+//! Cliques are *inferred*: the ontology is classified, with what it imports, and
 //! two classes belong to one clique when each is entailed to subsume the other.
 //! This is broader than the asserted `EquivalentClasses` links (mutual
 //! subsumption can arise through complex axioms) and narrower where an asserted
 //! equivalence has an anonymous side that entails only one direction. For each
-//! clique a *leader* is chosen by IRI-prefix priority (`-s PREFIX=SCORE`); all
-//! other members are rewritten to the leader, and the leader gains an
-//! `oboInOwl:hasDbXref` naming each merged member's OBO id. With `-l` the leader
-//! has the labels of one member alone, all of them: the member with a label whose
-//! prefix has the highest priority. `-d` does the same for definitions; without
-//! the option every member's are kept. Nothing here is ontology-specific — the
-//! priorities are supplied as arguments.
+//! clique with a class the ontology itself names, a *leader* is chosen by
+//! IRI-prefix priority (`-s PREFIX=SCORE`); all other members are rewritten to the
+//! leader, and the leader gains an `oboInOwl:hasDbXref` naming each merged
+//! member's OBO id. With `-l` the leader has the labels of one member alone, all
+//! of them: the member with a label whose prefix has the highest priority. `-d`
+//! does the same for definitions and `-c` for comments; without the option every
+//! member's are kept. Nothing here is ontology-specific — the priorities are
+//! supplied as arguments.
+//!
+//! The ontology's own axioms are what the merge rewrites and what is written; it
+//! goes on importing what it imported. The next command of a chain finds the
+//! merged classes renamed in the imports too.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
-use anyhow::Result;
+use anyhow::{anyhow, Result};
 use clap::Args as ClapArgs;
 use horned_owl::model::{
     AnnotationSubject, AnnotationValue, ClassExpression as CE, Component, Literal, MutableOntology,
 };
 use horned_owl::ontology::set::SetOntology;
 
+use crate::cmd::reason::ReasonerKind;
 use crate::model::Model;
 
 const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
+const RDFS_COMMENT: &str = "http://www.w3.org/2000/01/rdf-schema#comment";
 const IAO_DEF: &str = "http://purl.obolibrary.org/obo/IAO_0000115";
 const XREF: &str = "http://www.geneontology.org/formats/oboInOwl#hasDbXref";
 const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
@@ -40,15 +47,27 @@ pub struct Args {
     pub output: Option<PathBuf>,
     #[arg(short, long)]
     pub format: Option<String>,
-    /// Leader-selection priority `PREFIX=SCORE` (repeatable). Highest wins.
-    #[arg(short = 's', long = "set-prefix")]
-    pub set_prefix: Vec<String>,
-    /// Label-source priority `PREFIX=SCORE` (repeatable).
-    #[arg(short = 'l', long = "label-prefix")]
-    pub label_prefix: Vec<String>,
-    /// Definition-source priority `PREFIX=SCORE` (repeatable).
-    #[arg(short = 'd', long = "definition-prefix")]
-    pub definition_prefix: Vec<String>,
+    /// Priority of the classes whose IRI has a prefix to be the one a set is
+    /// merged into: `PREFIX=SCORE`, the highest first, or `PREFIX` alone, each
+    /// before the next. Repeatable.
+    #[arg(short = 's', long)]
+    pub iri_priority: Vec<String>,
+    /// Priority of the classes the labels are taken from, as `--iri-priority`.
+    #[arg(short = 'l', long)]
+    pub label_priority: Vec<String>,
+    /// Priority of the classes the comments are taken from, as `--iri-priority`.
+    #[arg(short = 'c', long)]
+    pub comment_priority: Vec<String>,
+    /// Priority of the classes the definitions are taken from, as
+    /// `--iri-priority`.
+    #[arg(short = 'd', long)]
+    pub definition_priority: Vec<String>,
+    /// Refuse to merge two classes whose IRIs both have this prefix. Repeatable.
+    #[arg(short = 'p', long)]
+    pub preserve: Vec<String>,
+    /// Reasoner that finds the equivalent classes, as in `reason`.
+    #[arg(short = 'r', long, default_value = "elk")]
+    pub reasoner: String,
 
     #[command(flatten)]
     pub common: crate::cmd::CommonArgs,
@@ -65,58 +84,91 @@ pub fn step(
 ) -> anyhow::Result<Option<crate::model::Model>> {
     let mut model = crate::cmd::take_or_load(piped, args.input.as_deref(), &args.common)?;
     args.common.apply(&mut model)?;
-    let mut merged =
-        merge_equivalent_sets(model, &Merge::of(&args.set_prefix, &args.label_prefix, &args.definition_prefix))?;
+    let options = Options {
+        iri: Scores::read(&args.iri_priority)?,
+        label: Scores::read(&args.label_priority)?,
+        comment: Scores::read(&args.comment_priority)?,
+        definition: Scores::read(&args.definition_priority)?,
+        preserve: args.preserve.clone(),
+        reasoner: ReasonerKind::parse_without_emr(&args.reasoner)?,
+        drop_xrefs: false,
+    };
+    let mut merged = merge_equivalent_sets(model, &options)?;
     crate::cmd::maybe_save(&mut merged, args.output.as_deref(), args.format.as_deref())?;
     Ok(Some(merged))
 }
 
-/// The score of each IRI prefix that has one.
-pub type Priorities = HashMap<String, f64>;
-
 /// How equivalent classes are merged.
-#[derive(Default)]
-pub struct Merge {
-    /// The priorities a set's leader is chosen by.
-    pub leaders: Priorities,
-    /// The properties one member's annotations with are kept, and the priorities
-    /// that member is chosen by.
-    pub sources: Vec<(&'static str, Priorities)>,
-    /// The prefixes a merge of two classes that both have one is refused for.
-    pub apart: Vec<String>,
-    /// Whether a member loses its cross-references to an annotated class.
+pub struct Options {
+    /// Which member a clique is merged into.
+    pub iri: Scores,
+    /// Which member the labels, the comments and the definitions are taken from.
+    pub label: Scores,
+    pub comment: Scores,
+    pub definition: Scores,
+    /// Prefixes no two classes of which are merged.
+    pub preserve: Vec<String>,
+    pub reasoner: ReasonerKind,
+    /// Whether the merged classes lose their cross-references to an annotated class.
     pub drop_xrefs: bool,
 }
 
-impl Merge {
-    /// The merge `PREFIX=SCORE` arguments ask for: the priorities of the leader,
-    /// of the labels and of the definitions.
-    pub fn of(set: &[String], label: &[String], definition: &[String]) -> Merge {
-        Merge {
-            leaders: parse_prio(set),
-            sources: vec![(RDFS_LABEL, parse_prio(label)), (IAO_DEF, parse_prio(definition))],
-            ..Merge::default()
+/// The scores of IRI prefixes. An IRI that has several of the prefixes has the
+/// score of the first, in the order of a hash table of them.
+#[derive(Default)]
+pub struct Scores(Vec<(String, f64)>);
+
+impl Scores {
+    /// Read the values of a priority option, each a prefix with a score,
+    /// `PREFIX=SCORE`, or without one: the last of them then scores 1, and each
+    /// one more than the next.
+    pub fn read(given: &[String]) -> Result<Scores> {
+        let mut scores: Vec<(String, f64)> = Vec::new();
+        for (i, one) in given.iter().enumerate() {
+            let (prefix, score) = match one.split_once('=') {
+                Some((prefix, score)) => {
+                    let read = crate::java_number::parse_double(score);
+                    (prefix, read.ok_or_else(|| anyhow!("Invalid score value for prefix {prefix}: {score}"))?)
+                }
+                None => (one.as_str(), (given.len() - i) as f64),
+            };
+            scores.push((prefix.to_string(), score));
         }
+        Ok(Scores::of_prefixes(scores))
+    }
+
+    /// The score of each prefix, the last where one is given several.
+    pub fn of_prefixes(given: Vec<(String, f64)>) -> Scores {
+        let mut scores: Vec<(String, f64)> = Vec::new();
+        for (prefix, score) in given {
+            match scores.iter_mut().find(|(p, _)| *p == prefix) {
+                Some(stated) => stated.1 = score,
+                None => scores.push((prefix, score)),
+            }
+        }
+        let hashes: Vec<i32> = scores.iter().map(|(p, _)| crate::owlapi_hash::java_string_hash(p)).collect();
+        Scores(crate::owlapi_hash::hashset_order(&hashes).into_iter().map(|i| scores[i].clone()).collect())
+    }
+
+    fn of(&self, iri: &str) -> Option<f64> {
+        self.0.iter().find(|(prefix, _)| has_prefix(iri, prefix)).map(|(_, score)| *score)
     }
 }
 
-/// Parse `PREFIX=SCORE` priority arguments into a map.
-fn parse_prio(args: &[String]) -> Priorities {
-    args.iter()
-        .filter_map(|s| s.split_once('='))
-        .filter_map(|(p, v)| v.trim().parse::<i64>().ok().map(|n| (p.trim().to_string(), n as f64)))
-        .collect()
+/// Whether an IRI has a prefix: `http…` at its start, any other after a `/` or a
+/// `#`, so `CL` covers `…/CL_0000814` wherever the class lives.
+fn has_prefix(iri: &str, prefix: &str) -> bool {
+    if prefix.starts_with("http") {
+        return iri.starts_with(prefix);
+    }
+    iri.contains(&format!("/{prefix}")) || iri.contains(&format!("#{prefix}"))
 }
 
-/// Merge the sets of equivalent named classes. Pure core.
-pub fn merge_equivalent_sets(model: Model, merge: &Merge) -> Result<Model> {
+/// Merge cliques of equivalent named classes.
+pub fn merge_equivalent_sets(mut model: Model, options: &Options) -> Result<Model> {
     // 1. Classify and take the inferred equivalence cliques. An unsatisfiable
     //    class means the merge would conflate everything below it — refuse.
-    let _unions = crate::reason::el::eliminate_unions(false);
-    let (equiv_pairs, unsat) = {
-        let r = crate::reason::el::Reasoner::classify(&model);
-        (r.equivalent_class_pairs(), r.unsatisfiable())
-    };
+    let (equiv_pairs, unsat) = crate::cmd::reason::equivalences(&model, options.reasoner)?;
     if !unsat.is_empty() {
         anyhow::bail!(
             "merge-equivalent-sets: ontology contains {} unsatisfiable class(es), e.g. {}",
@@ -128,6 +180,9 @@ pub fn merge_equivalent_sets(model: Model, merge: &Merge) -> Result<Model> {
     for (a, b) in &equiv_pairs {
         uf.union(a, b);
     }
+    // What follows is about the ontology's own axioms.
+    crate::cmd::set_imports_apart(&mut model);
+    let named: HashSet<String> = crate::cmd::select::signature_entities(&model).classes;
     // 2. Group members by component, each clique in NODE order — the member
     //    iteration order of the reasoner node the election walks (see
     //    `owlapi_hash::class_node_order`). The leader election is
@@ -135,6 +190,10 @@ pub fn merge_equivalent_sets(model: Model, merge: &Merge) -> Result<Model> {
     let mut cliques: HashMap<String, Vec<String>> = HashMap::new();
     for m in uf.members() {
         cliques.entry(uf.find(&m)).or_default().push(m);
+    }
+    cliques.retain(|_, members| members.iter().any(|m| named.contains(m)));
+    if options.reasoner == ReasonerKind::Whelk {
+        leave_one_out(&mut cliques, &named);
     }
     for members in cliques.values_mut() {
         members.sort();
@@ -145,47 +204,47 @@ pub fn merge_equivalent_sets(model: Model, merge: &Merge) -> Result<Model> {
 
     // 3. For each non-trivial clique, choose a leader, and the member each
     //    property with priorities is taken from.
-    let sourced: Vec<(&str, &Priorities, HashSet<String>)> = merge
-        .sources
-        .iter()
-        .filter(|(_, prio)| !prio.is_empty())
-        .map(|(property, prio)| (*property, prio, annotated_with(&model, property)))
-        .collect();
+    let sourced: Vec<(&str, &Scores, HashSet<String>)> =
+        [(RDFS_LABEL, &options.label), (RDFS_COMMENT, &options.comment), (IAO_DEF, &options.definition)]
+            .into_iter()
+            .filter(|(_, scores)| !scores.0.is_empty())
+            .map(|(property, scores)| (property, scores, annotated_with(&model, property)))
+            .collect();
     let mut rename: HashMap<String, String> = HashMap::new();
     // The members that lose their annotations with a property, by property.
     let mut stripped: HashMap<&str, HashSet<String>> = HashMap::new();
     let mut leaders: Vec<String> = Vec::new();
-    // The merges of two classes with a prefix that keeps them apart.
-    let mut refused: std::collections::BTreeSet<String> = Default::default();
+    let mut preserved: Vec<String> = Vec::new();
     for members in cliques.values() {
         if members.len() < 2 {
             continue;
         }
-        let leader = pick(members, &merge.leaders);
+        let leader = pick(members, &options.iri);
         leaders.push(leader.clone());
         for m in members {
             if *m != leader {
                 rename.insert(m.clone(), leader.clone());
-                if merge.apart.iter().any(|p| has_prefix(m, p) && has_prefix(&leader, p)) {
-                    refused.insert(format!("{m} into {leader}"));
+                if options.preserve.iter().any(|p| has_prefix(m, p) && has_prefix(&leader, p)) {
+                    preserved.push(m.clone());
                 }
             }
         }
-        for (property, prio, annotated) in &sourced {
+        for (property, scores, annotated) in &sourced {
             let having: Vec<String> = members.iter().filter(|m| annotated.contains(*m)).cloned().collect();
             if having.is_empty() {
                 continue;
             }
-            let source = pick(&having, prio);
+            let source = pick(&having, scores);
             stripped.entry(property).or_default().extend(having.into_iter().filter(|m| *m != source));
         }
     }
 
-    if !refused.is_empty() {
-        anyhow::bail!(
-            "merge-equivalent-sets: classes that must stay apart would be merged: {}",
-            refused.into_iter().collect::<Vec<_>>().join(", ")
-        );
+    if !preserved.is_empty() {
+        preserved.sort();
+        let hashes: Vec<i32> = preserved.iter().map(|c| crate::owlapi_hash::class_hash(c)).collect();
+        let listed: Vec<&str> =
+            crate::owlapi_hash::hashset_order(&hashes).into_iter().map(|i| preserved[i].as_str()).collect();
+        anyhow::bail!("Some preserved classes would be merged: {}", listed.join(" "));
     }
 
     status!(
@@ -194,11 +253,7 @@ pub fn merge_equivalent_sets(model: Model, merge: &Merge) -> Result<Model> {
         leaders.len()
     );
 
-    // 4. Rewrite all members → their leader, in every axiom that names one as an
-    //    entity or is an assertion about one. An assertion about anything else
-    //    whose VALUE is a merged class is neither, and keeps pointing at the old
-    //    IRI.
-    let mut model = model;
+    // 4. Rewrite all members → their leader.
     let gone: Vec<_> = model
         .ont
         .iter()
@@ -216,28 +271,12 @@ pub fn merge_equivalent_sets(model: Model, merge: &Merge) -> Result<Model> {
     for ac in &gone {
         model.ont.remove(ac);
     }
-    if merge.drop_xrefs {
+
+    if options.drop_xrefs {
         drop_axiomatized_xrefs(&mut model, &rename);
     }
-
-    let mut value_holders: Vec<horned_owl::model::AnnotatedComponent<horned_owl::model::RcStr>> =
-        Vec::new();
-    for ac in model.ont.iter() {
-        if let Component::AnnotationAssertion(aa) = &ac.component {
-            let merged = |iri: &str| rename.contains_key(iri);
-            let about_one = matches!(&aa.subject, AnnotationSubject::IRI(s) if merged(s.as_ref()));
-            if matches!(&aa.ann.av, AnnotationValue::IRI(v) if merged(v.as_ref())) && !about_one {
-                value_holders.push(ac.clone());
-            }
-        }
-    }
-    for ac in &value_holders {
-        model.ont.remove(ac);
-    }
-    let mut renamed = crate::cmd::rename::rename_model(model, &rename)?;
-    for ac in value_holders {
-        renamed.ont.insert(ac);
-    }
+    let mut renamed = rename_merged(model, &rename)?;
+    rename_in_imports(&mut renamed, &rename)?;
 
     // 5. Drop reflexive axioms produced by the merge.
     let mut ont = SetOntology::new();
@@ -306,17 +345,111 @@ pub fn merge_equivalent_sets(model: Model, merge: &Merge) -> Result<Model> {
             ann: Default::default(),
         });
     }
-    // The merge rewrites axioms, but the document keeps its prefixes, and the
-    // untouched majority its blank-node identity: what a source records of either
-    // travels with the model.
-    let mut out = Model::from_parts(ont, crate::model::clone_prefixes(&renamed.prefixes));
-    out.carry_meta_from(&renamed);
-    // The sets are merged over the ontology and what its imports lent it, and
-    // the result holds both.
-    if out.closure_lent {
-        out.detach_import_closure();
+    renamed.ont = ont;
+    Ok(renamed)
+}
+
+/// Take out of each clique the member it is reached by. Under `whelk` a class's
+/// node is the other classes equivalent to it, so a clique is merged but for that
+/// one, and a pair is not merged at all. The nodes of `named`, the classes the
+/// ontology names, are taken in the order of a hash set of them; one that shares a
+/// member with a node before it is passed over.
+fn leave_one_out(cliques: &mut HashMap<String, Vec<String>>, named: &HashSet<String>) {
+    use crate::owlapi_hash::{class_hash, hashset_order};
+    let mut classes: Vec<&String> = named.iter().collect();
+    classes.sort();
+    let hashes: Vec<i32> = classes.iter().map(|c| class_hash(c)).collect();
+    let clique_of: HashMap<&String, &String> =
+        cliques.iter().flat_map(|(root, members)| members.iter().map(move |m| (m, root))).collect();
+    let mut nodes: Vec<(i32, String, String)> = Vec::new();
+    for i in hashset_order(&hashes) {
+        let Some(root) = clique_of.get(classes[i]) else { continue };
+        let others = cliques[*root].iter().filter(|m| *m != classes[i]);
+        if cliques[*root].len() > 2 {
+            let hash = others.fold(0i32, |sum, m| sum.wrapping_add(class_hash(m)));
+            nodes.push((hash, (*root).clone(), classes[i].clone()));
+        }
     }
-    Ok(out)
+    let hashes: Vec<i32> = nodes.iter().map(|(hash, ..)| *hash).collect();
+    let mut reached: HashMap<&String, &String> = HashMap::new();
+    for i in hashset_order(&hashes) {
+        reached.entry(&nodes[i].1).or_insert(&nodes[i].2);
+    }
+    cliques.retain(|root, members| {
+        let Some(by) = reached.get(root) else { return false };
+        members.retain(|m| m != *by);
+        true
+    });
+}
+
+/// Rewrite the classes `rename` maps in every axiom that names one as an entity or
+/// is an assertion about one. An assertion about anything else whose VALUE is a
+/// merged class is neither, and keeps pointing at the old IRI.
+fn rename_merged(mut model: Model, rename: &HashMap<String, String>) -> Result<Model> {
+    let merged = |iri: &str| rename.contains_key(iri);
+    let value_holders: Vec<_> = model
+        .ont
+        .iter()
+        .filter(|ac| match &ac.component {
+            Component::AnnotationAssertion(aa) => {
+                matches!(&aa.ann.av, AnnotationValue::IRI(v) if merged(v.as_ref()))
+                    && !matches!(&aa.subject, AnnotationSubject::IRI(s) if merged(s.as_ref()))
+            }
+            _ => false,
+        })
+        .cloned()
+        .collect();
+    for ac in &value_holders {
+        model.ont.remove(ac);
+    }
+    let mut renamed = crate::cmd::rename::rename_model(model, rename)?;
+    for ac in value_holders {
+        renamed.ont.insert(ac);
+    }
+    Ok(renamed)
+}
+
+/// Rename the merged classes in what `model` holds of its imports: their content,
+/// for the next command that works on it, and what they say of an entity, which
+/// decides how the ontology is written.
+fn rename_in_imports(model: &mut Model, rename: &HashMap<String, String>) -> Result<()> {
+    if let Some(apart) = &mut model.imports_apart {
+        let mut content = SetOntology::new();
+        for ac in std::mem::take(&mut apart.components) {
+            content.insert(ac);
+        }
+        let content = rename_merged(Model::from_parts(content, Default::default()), rename)?;
+        apart.components = content.ont.iter().cloned().collect();
+    }
+    let labels_renamed = |doc: &mut crate::model::BannerDoc| {
+        if doc.root || !doc.labels.keys().any(|iri| rename.contains_key(iri)) {
+            return;
+        }
+        let mut labels = (*doc.labels).clone();
+        let mut members: Vec<&String> = doc.labels.keys().filter(|iri| rename.contains_key(*iri)).collect();
+        members.sort();
+        for member in members {
+            if let Some(label) = labels.remove(member) {
+                labels.entry(rename[member].clone()).or_insert(label);
+            }
+        }
+        doc.labels = std::sync::Arc::new(labels);
+    };
+    model.banner_docs.iter_mut().for_each(labels_renamed);
+    if let Some(closure) = &mut model.imports_closure {
+        // Each entity stands under its kind and its IRI.
+        for entities in [&mut closure.signature, &mut closure.declared] {
+            *entities = std::mem::take(entities)
+                .into_iter()
+                .map(|entity| match entity.split_once('\u{0}') {
+                    Some((kind, iri)) if rename.contains_key(iri) => format!("{kind}\u{0}{}", rename[iri]),
+                    _ => entity,
+                })
+                .collect();
+        }
+        closure.labels.iter_mut().for_each(labels_renamed);
+    }
+    Ok(())
 }
 
 fn ann_assert(
@@ -339,41 +472,22 @@ fn ann_assert(
 /// ends with its last member); once a member scores, only a strictly higher
 /// score displaces it. Net effect for a scored clique: the first member, in that
 /// order, holding the maximal score.
-fn pick(members: &[String], prio: &Priorities) -> String {
+fn pick(members: &[String], scores: &Scores) -> String {
     let mut leader = &members[0];
     let mut best: Option<f64> = None;
     for m in members {
-        let s = score(m, prio);
-        let wins = match (s, best) {
+        let score = scores.of(m);
+        let wins = match (score, best) {
             (_, None) => true,
-            (Some(s), Some(b)) => s > b,
+            (Some(score), Some(best)) => score > best,
             (None, Some(_)) => false,
         };
         if wins {
             leader = m;
-            best = s;
+            best = score;
         }
     }
     leader.clone()
-}
-
-/// The priority score of the first configured prefix (in sorted order — at most
-/// one can match an OBO IRI) the IRI has.
-fn score(iri: &str, prio: &Priorities) -> Option<f64> {
-    let mut keys: Vec<&String> = prio.keys().collect();
-    keys.sort();
-    keys.into_iter().find(|p| has_prefix(iri, p)).map(|p| prio[p])
-}
-
-/// Whether `iri` has the prefix `prefix`. A `http…` prefix matches from the
-/// start; a bare prefix matches after a `/` or `#`, so `CL` covers
-/// `…/CL_0000814` wherever the class lives.
-fn has_prefix(iri: &str, prefix: &str) -> bool {
-    if prefix.starts_with("http") {
-        iri.starts_with(prefix)
-    } else {
-        iri.contains(&format!("/{prefix}")) || iri.contains(&format!("#{prefix}"))
-    }
 }
 
 /// Take from every class `rename` merges, and from every leader, the

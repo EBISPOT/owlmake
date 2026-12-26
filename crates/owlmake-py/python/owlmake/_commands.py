@@ -191,16 +191,19 @@ def _chain_merge(self, *, input: Optional[Sequence[StrOrPath]] = None, inputs: O
 Chain.merge = _chain_merge
 
 
-def merge_equivalent_sets(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, set_prefix: Optional[Sequence[StrOrPath]] = None, label_prefix: Optional[Sequence[StrOrPath]] = None, definition_prefix: Optional[Sequence[StrOrPath]] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+def merge_equivalent_sets(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, iri_priority: Optional[Sequence[StrOrPath]] = None, label_priority: Optional[Sequence[StrOrPath]] = None, comment_priority: Optional[Sequence[StrOrPath]] = None, definition_priority: Optional[Sequence[StrOrPath]] = None, preserve: Optional[Sequence[StrOrPath]] = None, reasoner: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Collapse cliques of equivalent classes into a prefix-priority leader
 
     Flags:
     input: (--input / -i)
     output: (--output / -o)
     format: (--format / -f)
-    set_prefix: (--set-prefix / -s) Leader-selection priority `PREFIX=SCORE` (repeatable). Highest wins
-    label_prefix: (--label-prefix / -l) Label-source priority `PREFIX=SCORE` (repeatable)
-    definition_prefix: (--definition-prefix / -d) Definition-source priority `PREFIX=SCORE` (repeatable)
+    iri_priority: (--iri-priority / -s) Priority of the classes whose IRI has a prefix to be the one a set is merged into: `PREFIX=SCORE`, the highest first, or `PREFIX` alone, each before the next. Repeatable
+    label_priority: (--label-priority / -l) Priority of the classes the labels are taken from, as `--iri-priority`
+    comment_priority: (--comment-priority / -c) Priority of the classes the comments are taken from, as `--iri-priority`
+    definition_priority: (--definition-priority / -d) Priority of the classes the definitions are taken from, as `--iri-priority`
+    preserve: (--preserve / -p) Refuse to merge two classes whose IRIs both have this prefix. Repeatable
+    reasoner: (--reasoner / -r) Reasoner that finds the equivalent classes, as in `reason`
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -217,9 +220,12 @@ def merge_equivalent_sets(*, input: Optional[StrOrPath] = None, output: Optional
         "input": input,
         "output": output,
         "format": format,
-        "set_prefix": set_prefix,
-        "label_prefix": label_prefix,
-        "definition_prefix": definition_prefix,
+        "iri_priority": iri_priority,
+        "label_priority": label_priority,
+        "comment_priority": comment_priority,
+        "definition_priority": definition_priority,
+        "preserve": preserve,
+        "reasoner": reasoner,
         "input_iri": input_iri,
         "input_format": input_format,
         "prefixes": prefixes,
@@ -234,16 +240,19 @@ def merge_equivalent_sets(*, input: Optional[StrOrPath] = None, output: Optional
     }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
-def _chain_merge_equivalent_sets(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, set_prefix: Optional[Sequence[StrOrPath]] = None, label_prefix: Optional[Sequence[StrOrPath]] = None, definition_prefix: Optional[Sequence[StrOrPath]] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+def _chain_merge_equivalent_sets(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, iri_priority: Optional[Sequence[StrOrPath]] = None, label_priority: Optional[Sequence[StrOrPath]] = None, comment_priority: Optional[Sequence[StrOrPath]] = None, definition_priority: Optional[Sequence[StrOrPath]] = None, preserve: Optional[Sequence[StrOrPath]] = None, reasoner: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
     """Collapse cliques of equivalent classes into a prefix-priority leader
 
     Flags:
     input: (--input / -i)
     output: (--output / -o)
     format: (--format / -f)
-    set_prefix: (--set-prefix / -s) Leader-selection priority `PREFIX=SCORE` (repeatable). Highest wins
-    label_prefix: (--label-prefix / -l) Label-source priority `PREFIX=SCORE` (repeatable)
-    definition_prefix: (--definition-prefix / -d) Definition-source priority `PREFIX=SCORE` (repeatable)
+    iri_priority: (--iri-priority / -s) Priority of the classes whose IRI has a prefix to be the one a set is merged into: `PREFIX=SCORE`, the highest first, or `PREFIX` alone, each before the next. Repeatable
+    label_priority: (--label-priority / -l) Priority of the classes the labels are taken from, as `--iri-priority`
+    comment_priority: (--comment-priority / -c) Priority of the classes the comments are taken from, as `--iri-priority`
+    definition_priority: (--definition-priority / -d) Priority of the classes the definitions are taken from, as `--iri-priority`
+    preserve: (--preserve / -p) Refuse to merge two classes whose IRIs both have this prefix. Repeatable
+    reasoner: (--reasoner / -r) Reasoner that finds the equivalent classes, as in `reason`
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -260,9 +269,12 @@ def _chain_merge_equivalent_sets(self, *, input: Optional[StrOrPath] = None, out
         "input": input,
         "output": output,
         "format": format,
-        "set_prefix": set_prefix,
-        "label_prefix": label_prefix,
-        "definition_prefix": definition_prefix,
+        "iri_priority": iri_priority,
+        "label_priority": label_priority,
+        "comment_priority": comment_priority,
+        "definition_priority": definition_priority,
+        "preserve": preserve,
+        "reasoner": reasoner,
         "input_iri": input_iri,
         "input_format": input_format,
         "prefixes": prefixes,
