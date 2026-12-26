@@ -227,7 +227,7 @@ fn redundant_over_expressions(model: &Model, opts: &ReduceOptions) -> Result<Has
     }
     status!("reduce: classifying the hierarchy of {} axiom(s)", tested.len());
     let classified =
-        Classification::of(&Model::from_parts(ont, crate::model::clone_prefixes(&model.prefixes)), opts.reasoner)?;
+        Classification::of(&Model::of_axioms(ont, &model), opts.reasoner)?;
     if !classified.consistent() {
         status!("reduce: the ontology is inconsistent; no axiom is removed");
         return Ok(HashSet::new());
