@@ -19,7 +19,7 @@ use horned_owl::model::{
 };
 
 use crate::model::Model;
-use crate::reason::{Datatypes, Reasoner, Rules};
+use crate::reason::{Datatypes, Reading, Reasoner};
 
 const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
 const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
@@ -245,20 +245,23 @@ impl ReasonerKind {
         }
     }
 
-    /// What the reasoner does with a SWRL rule: `jfact` reads past every
-    /// rule, and `hermit` takes each as DL-safe.
-    pub(crate) fn rules(self) -> Rules {
+    /// How the reasoner reads a SWRL rule and an anonymous individual: `jfact`
+    /// reads past every rule and takes an anonymous individual anywhere, and
+    /// `hermit` takes each rule as DL-safe and an anonymous individual where OWL 2
+    /// DL allows one.
+    pub(crate) fn reading(self) -> Reading {
         if self == ReasonerKind::JFact {
-            Rules::Ignored
+            Reading::JFact
         } else {
-            Rules::DlSafe
+            Reading::Hermit
         }
     }
 
     /// The DL reasoner this kind names over `model`, reading datatypes as it
-    /// does everywhere but materialization, and rules as it does.
+    /// does everywhere but materialization, and rules and anonymous individuals as
+    /// it does.
     pub(crate) fn dl_reasoner(self, model: &Model) -> crate::reason::DlReasoner {
-        crate::reason::DlReasoner::classify_with(model, self.datatypes(false), self.rules())
+        crate::reason::DlReasoner::classify_with(model, self.datatypes(false), self.reading())
     }
 
     /// Whether classification runs on the built-in EL engine, which can take
@@ -1301,7 +1304,7 @@ fn classify(
         // `jfact`/`whelk` all work in the browser too (see src/reason/mod.rs).
         ReasonerKind::Hermit | ReasonerKind::JFact => {
             status!("reason: using hermit-rs, the HermiT OWL 2 DL reasoner ('{kind:?}')");
-            let r = crate::reason::DlReasoner::classify_with(model, datatypes, kind.rules());
+            let r = crate::reason::DlReasoner::classify_with(model, datatypes, kind.reading());
             r.try_classify().map_err(anyhow::Error::msg)?;
             let direct = r.direct_subsumptions();
             let all = if need_all { r.all_subsumptions() } else { Vec::new() };
@@ -1539,12 +1542,12 @@ impl Unmet {
         if kind != ReasonerKind::JFact {
             return Unmet::default();
         }
-        let rules = kind.rules();
+        let reading = kind.reading();
         let mut met = HashSet::new();
         let mut named = std::collections::BTreeSet::new();
         let mut classes = std::collections::BTreeSet::from([OWL_THING.to_string(), OWL_NOTHING.to_string()]);
         for ac in model.ont.iter() {
-            let reads = rules.reads(&ac.component);
+            let reads = reading.reads(&ac.component);
             for (k, iri) in crate::sig::typed_signature(&ac.component) {
                 match k {
                     crate::sig::kind::NAMED_INDIVIDUAL if reads => {

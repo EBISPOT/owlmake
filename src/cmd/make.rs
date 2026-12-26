@@ -585,7 +585,10 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // disk, and what `MIR=true` alone implies for the modules is decided where the
     // mode is resolved. `PAT`: whether the pattern products are generated.
     let assigned = |flag: &str| make_vars.assigns(&full_plan, flag).filter(|_| has_switch(flag));
-    let imports = assigned("IMP").map(|on| if on { ImportsMode::Fresh } else { ImportsMode::Cached });
+    // `--imports` says of the modules what an environment's `IMP` would.
+    let by_environment = |flag: &str| make_vars.gives(&full_plan, flag).is_some_and(|(_, from)| from != "the command line");
+    let imports = assigned("IMP").filter(|_| options.imports.is_none() || !by_environment("IMP"));
+    let imports = imports.map(|on| if on { ImportsMode::Fresh } else { ImportsMode::Cached });
     let mir = assigned("MIR");
     let patterns = assigned("PAT").map(|on| if on { PatternsMode::Regenerate } else { PatternsMode::Cached });
     // What the make that started this one said of a switch by an option holds
@@ -732,7 +735,8 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
                 Some(on) => on,
                 None if options.rebuilds(&g.name) => true,
                 None if options.keeps(&g.name) => false,
-                None => matches!(g.default, crate::plan::Freshness::Rebuild),
+                // One the switches this run gives turn off has no rule to build it by.
+                None => matches!(g.default, crate::plan::Freshness::Rebuild) && full_plan.written_on(&g.flag) != Some(false),
             };
             v.push((g.flag.clone(), on));
         }
@@ -855,14 +859,10 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // copied to the repository root but by a recipe that says so: a build given no
     // target leaves what it makes where it makes it.
     let mut publish = false;
-    // Which of the goals named each entry of the selection is of. What a bare build
-    // makes is one.
-    let mut goal_of: Vec<usize> = Vec::new();
     let selection: Vec<Goal> = {
         let mut spliced = Vec::with_capacity(selection.len());
-        for (at, t) in selection.iter().enumerate() {
+        for t in &selection {
             splice(&repo, &full_plan, t, None, &mut spliced, &mut publish, &mut Vec::new())?;
-            goal_of.resize(spliced.len(), if defaulted { 0 } else { at });
         }
         spliced
     };
@@ -1073,16 +1073,10 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         }
     };
 
-    // A goal the run names that fails ends it: what is named after it is not made,
-    // unless the run keeps going (`-k`).
-    //
-    // Within what one goal makes, or a bare build, a QC failure is REPORTED and the
-    // build carries on to the artefacts, exiting non-zero at the end. The phase
-    // order still matters — HPO's `test` writes `hp.obo` as a side effect and must
-    // precede `all_assets` — but a check that fails is not evidence that the RELEASE
-    // cannot be built, and aborting on one would leave `om make` unable to produce
-    // any artefact on a repo with a single failing check (HPO: `hp_error`,
-    // `fastobo`; OBA: `check_children_oba`).
+    // The first that fails ends the run, a check like any other: what comes after it is
+    // not made, unless the run keeps going (`-k`), which exits non-zero at the end. A
+    // repository with one failing check (HPO: `hp_error`, `fastobo`; OBA:
+    // `check_children_oba`) has its release built under `-k`.
     let mut failures: Vec<String> = Vec::new();
     // A file that is there before anything is built is not one the build made on
     // its way to something else, whatever the plan says of its name.
@@ -1110,13 +1104,8 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             .iter()
             .filter(|a| !a.missing_rule)
             .all(|a| kinds.iter().any(|(t, _)| *t == a.target));
-    let mut failed_goal: Option<usize> = None;
     let mut i = 0usize;
     while i < kinds.len() {
-        if failed_goal.is_some_and(|failed| goal_of[i] > failed) {
-            status!("make: stopping here: what comes after it is not made (`-k` goes on)");
-            break;
-        }
         let (t, kind) = &kinds[i];
         if !matches!(kind, Kind::Artefact) {
             i += 1;
@@ -1140,12 +1129,6 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
                 }
                 failures.push(t.to_string());
                 if !keep_going {
-                    failed_goal.get_or_insert(goal_of[i - 1]);
-                }
-                // A check that fails says nothing of whether the release can be
-                // built. A target there is no rule for does: the build is not
-                // made as the plan states it, and nothing after it is.
-                if !keep_going && (matches!(kind, Kind::Source) || build::lacks_a_rule(&e)) {
                     if i < kinds.len() {
                         status!("make: stopping here: what comes after it is not made (`-k` goes on)");
                     }
@@ -1436,16 +1419,16 @@ fn add_pattern_goals(repo: &OdkRepo, plan: &mut Plan, goals: &[String]) -> Resul
 /// ([`crate::plan::stems::choose_for_the_files`]): the pattern targets are bound
 /// here as the targets they make are.
 fn bind_run_inputs(repo: &OdkRepo, mut plan: Plan, run: &MakeVars) -> Result<Plan> {
-    refuse_values_not_stated(&plan, &run.all)?;
+    refuse_values_not_stated(&plan, run)?;
     crate::plan::stems::take_switched(&mut plan, &|plan, flag| run.turns_on(plan, flag));
     // A variable is what the configuration makes it under this run's switches.
     let on: std::collections::BTreeMap<String, bool> =
         plan.switches().into_iter().map(|flag| (flag.to_string(), run.turns_on(&plan, flag))).collect();
     plan.take_variables(&|flag| on.get(flag) == Some(&true));
-    let values = run_parameters(&plan, &run.all)?;
+    let (values, named) = run_parameters(&plan, &run.all)?;
     // Which recipe a target has is settled by the case of each value before
     // the value itself is given to the steps of that recipe.
-    let plan = spec::bind_cases(plan, &values);
+    let plan = spec::bind_cases(plan, &values, &named);
     let plan = spec::bind_parameters(plan, &values, &repo.dir)?;
     let plan = bind_run_version(repo, &plan, run.version.as_deref(), run.today.as_deref(), run.clock.as_deref())?;
     // The values a recipe gives may be made of the version, which is now the
@@ -1474,22 +1457,21 @@ fn refuse_another_build(files: &[PathBuf], from: &std::path::Path, dir: &std::pa
 /// Refuse a value this run gives a switch that is not as good, to the build, as one of
 /// the two the plan states it under ([`crate::plan::SwitchWords::alike`]): one the
 /// configuration tells from both, or one whose text a step would hold.
-fn refuse_values_not_stated(plan: &Plan, assigned: &[(String, String)]) -> Result<()> {
+fn refuse_values_not_stated(plan: &Plan, run: &MakeVars) -> Result<()> {
     for name in plan.switches() {
-        // The one named last is the one a run takes.
-        let Some((_, value)) = assigned.iter().rev().find(|(given, _)| given == name) else { continue };
+        let Some((value, from)) = run.gives(plan, name) else { continue };
         let words = plan.words_of(name);
         let stated = plan.stated_values(name);
-        let half = stated.iter().find(|stated| words.turned_on_by(stated) == words.turned_on_by(value));
-        if half.is_some_and(|half| words.alike(half, value)) {
+        let half = stated.iter().find(|stated| words.turned_on_by(stated) == words.turned_on_by(&value));
+        if half.is_some_and(|half| words.alike(half, &value)) {
             continue;
         }
         let named = |texts: &mut dyn Iterator<Item = &String>| {
             texts.map(|text| if text.is_empty() { "nothing".to_string() } else { format!("`{text}`") }).collect::<Vec<_>>().join(" and ")
         };
         bail!(
-            "`{name}={value}` asks for a build this plan does not describe: the build {} with {}, and the plan is \
-             written under {}.",
+            "`{name}={value}`, from {from}, asks for a build this plan does not describe: the build {} with {}, and \
+             the plan is written under {}.",
             match half.is_some_and(|half| words.held.contains(half)) {
                 true => format!("writes the value of `{name}` into its steps, beside comparing it"),
                 false => format!("compares `{name}`"),
@@ -1769,6 +1751,9 @@ fn differing_assignments(plan: &Plan, given: &[(String, String)]) -> std::collec
             fixed.map(|p| Some(p.default.clone()))
         };
         let Some(planned) = plan.assigned.get(name).cloned().or_else(of_a_parameter) else { continue };
+        if plan.parameters.get(name).is_some_and(crate::plan::Parameter::is_told_by_name) {
+            continue;
+        }
         let same = match &planned {
             _ if read_first_otherwise(plan, name, value) => false,
             Some(planned) if planned.trim() == value.trim() => true,
@@ -1787,18 +1772,22 @@ fn differing_assignments(plan: &Plan, given: &[(String, String)]) -> std::collec
 /// Whether `name` is a switch that a command line may give `value`: the plan states
 /// what is built under the half that selects, wherever the configuration reads the
 /// switch. That is the half it is not written under, or `value` is as good as what the
-/// plan was written under where the configuration assigns the switch nothing.
+/// plan was written under where the configuration assigns the switch nothing. Where that
+/// is what the switch is in all of this run's plan, its other half is stated nowhere.
 fn states_the_half(plan: &Plan, name: &str, value: &str) -> bool {
     let default = plan.parameters.get(name).map_or("", |parameter| parameter.default.as_str());
+    let written = plan.written_on(name);
+    let assigned_nowhere = written == Some(plan.turned_on(name, default));
     plan.switches().contains(name)
-        && (plan.written_on(name).is_some_and(|on| on != plan.turned_on(name, value))
+        && ((!assigned_nowhere && written.is_some_and(|on| on != plan.turned_on(name, value)))
             || plan.words_of(name).alike(value, default))
 }
 
 /// Whether the configuration reads `name` where it does not assign it, and part of
 /// the plan was decided there under something other than `value`.
 fn read_first_otherwise(plan: &Plan, name: &str, value: &str) -> bool {
-    plan.parameters.get(name).is_some_and(|parameter| parameter.fixed && parameter.default.trim() != value.trim())
+    let otherwise = |p: &crate::plan::Parameter| p.fixed && (p.computed || p.default.trim() != value.trim());
+    plan.parameters.get(name).is_some_and(otherwise)
 }
 
 /// `plan` as a run builds it under what the run gives the variables the
@@ -1907,7 +1896,11 @@ fn decided_under_another(name: &str, value: &str, from: &str, parameter: &crate:
     anyhow::anyhow!(
         "`{name}={value}`, from {from}, asks for a build this plan does not describe: the plan \
          was written with `{name}` {}, and part of its shape was decided under that.",
-        if parameter.default.is_empty() { "unset".to_string() } else { format!("as `{}`", parameter.default) },
+        match parameter.default.as_str() {
+            _ if parameter.computed => "as the value the build works out for it".to_string(),
+            "" => "unset".to_string(),
+            default => format!("as `{default}`"),
+        },
     )
 }
 
@@ -1915,21 +1908,36 @@ fn decided_under_another(name: &str, value: &str, from: &str, parameter: &crate:
 /// the command line, else the one the run's environment holds, else the
 /// parameter's default. A parameter the build gives its default itself takes
 /// no value from the environment ([`crate::plan::Parameter::command_line_only`]).
+/// With them come the parameters the run names a value for: in either place, or on the
+/// command line alone for a variable the build also assigns, which stands over the
+/// environment.
 ///
 /// A parameter the plan's shape was decided under describes the build under
 /// its default, and under each value a recipe of the build gives it
 /// ([`Plan::recipe_assignments`]). A run that gives it another value is refused:
 /// here, but for one named on the command line that such an entry may hold,
 /// which [`bind_assigned`] decides once the entries hold the run's version.
-fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(String, String)>> {
+fn run_parameters(
+    plan: &Plan,
+    assigned: &[(String, String)],
+) -> Result<(Vec<(String, String)>, std::collections::BTreeSet<String>)> {
     let mut values = Vec::with_capacity(plan.parameters.len());
+    let mut given = std::collections::BTreeSet::new();
     for (name, parameter) in &plan.parameters {
         let named = assigned.iter().rev().find(|(n, _)| n == name).map(|(_, v)| (v.clone(), "the command line"));
         let in_environment = || match parameter.command_line_only {
             true => None,
             false => parameter_in_environment(name).map(|v| (v, "the environment")),
         };
-        let (value, from) = named.or_else(in_environment).unwrap_or_else(|| (parameter.default.clone(), "the plan"));
+        let assigned_as_well = plan.assigned.contains_key(name);
+        if named.is_some() {
+            given.insert(name.clone());
+        }
+        let named = named.or_else(in_environment);
+        if named.is_some() && !assigned_as_well {
+            given.insert(name.clone());
+        }
+        let (value, from) = named.unwrap_or_else(|| (parameter.default.clone(), "the plan"));
         // What a command line gives a variable the build also assigns is held to
         // both of its values, and one a recipe gives too to the values recipes
         // give, where the plan is bound to them ([`bind_assigned`]).
@@ -1937,7 +1945,10 @@ fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(Str
             && (plan.assigned.contains_key(name)
                 || plan.recipe_assignments.iter().any(|entry| entry.contains_key(name)));
         let stated = from == "the command line" && states_the_half(plan, name, &value);
-        if parameter.fixed && value.trim() != parameter.default.trim() && !settled_there && !stated {
+        // What the configuration makes is worked out as a build runs, and no value is
+        // known to be the same.
+        let differs = value.trim() != parameter.default.trim() || (parameter.computed && from != "the plan");
+        if parameter.fixed && differs && !settled_there && !stated {
             return Err(decided_under_another(name, &value, from, parameter));
         }
         values.push((name.clone(), value));
@@ -1946,12 +1957,12 @@ fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(Str
     // parameter of it, and a value the run names for it is no step's to take.
     let case = |name: &str| -> Option<crate::plan::Case> {
         let value = &values.iter().find(|(n, _)| n == name)?.1;
-        Some(crate::plan::Case::of(value, &plan.parameters.get(name)?.cases))
+        Some(plan.parameters.get(name)?.case(value, given.contains(name)))
     };
     for (name, parameter) in &plan.parameters {
         let Some((_, value)) = assigned.iter().rev().find(|(n, _)| n == name) else { continue };
-        for given in &parameter.assigned_given {
-            let cases = crate::plan::Given::cases(given.clone());
+        for given_case in &parameter.assigned_given {
+            let cases = crate::plan::Given::cases(given_case.clone());
             if cases.iter().all(|(n, c)| case(n).as_ref() == Some(c)) {
                 bail!(
                     "`{name}={value}` names nothing this build takes from this run: with {}, the build \
@@ -1965,6 +1976,7 @@ fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(Str
                                 crate::plan::Case::Is(text) if text.is_empty() => format!("`{n}` unset"),
                                 crate::plan::Case::Is(text) => format!("`{n}={text}`"),
                                 crate::plan::Case::Other => format!("`{n}` as this run gives it"),
+                                crate::plan::Case::Unnamed => format!("`{n}` as the build makes it"),
                             })
                             .collect::<Vec<_>>()
                             .join(", ")
@@ -1973,7 +1985,7 @@ fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(Str
             }
         }
     }
-    Ok(values)
+    Ok((values, given))
 }
 
 /// What the environment of this run holds for the parameter `name` the plan
@@ -2230,17 +2242,37 @@ struct MakeVars {
 }
 
 impl MakeVars {
-    /// Whether the value this run assigns the switch `flag` of `plan` turns it on.
-    fn assigns(&self, plan: &Plan, flag: &str) -> Option<bool> {
-        self.all.iter().rev().find(|(name, _)| name == flag).map(|(_, value)| plan.turned_on(flag, value))
+    /// The value this run gives the switch `flag` of `plan`, with where it does: the one
+    /// its command line assigns, else, where the plan leaves the switch to the run
+    /// ([`crate::plan::Parameter::switch`]) and no option names its group, the one its
+    /// environment holds.
+    fn gives(&self, plan: &Plan, flag: &str) -> Option<(String, &'static str)> {
+        let assigned = self.all.iter().rev().find(|(name, _)| name == flag);
+        let of_the_run = || plan.parameters.get(flag).is_some_and(|parameter| parameter.switch) && self.option(flag).is_none();
+        let in_environment = || parameter_in_environment(flag).filter(|_| of_the_run());
+        assigned
+            .map(|(_, value)| (value.clone(), "the command line"))
+            .or_else(|| in_environment().map(|value| (value, "the environment")))
     }
 
-    /// Whether this run has the switch `flag` of `plan` on: as it assigns it, else as an
-    /// option says of the group, else as the plan is written.
-    fn turns_on(&self, plan: &Plan, flag: &str) -> bool {
+    /// What an option of this run says of the group of the switch `flag`: whether it is
+    /// built again.
+    fn option(&self, flag: &str) -> Option<bool> {
         let group = crate::plan::switch_group_name(flag);
-        let named = || self.groups.iter().find(|(name, _)| *name == group).map(|(_, on)| *on);
-        self.assigns(plan, flag).or_else(named).unwrap_or_else(|| plan.written_on(flag) == Some(true))
+        self.groups.iter().find(|(name, _)| *name == group).map(|(_, on)| *on)
+    }
+
+    /// Whether the value this run gives the switch `flag` of `plan` turns it on.
+    fn assigns(&self, plan: &Plan, flag: &str) -> Option<bool> {
+        self.gives(plan, flag).map(|(value, _)| plan.turned_on(flag, &value))
+    }
+
+    /// Whether this run has the switch `flag` of `plan` on: as the value it gives says,
+    /// else as an option says of the group, else as the plan is written under what the
+    /// run says of the other switches ([`Plan::on_by_default`]).
+    fn turns_on(&self, plan: &Plan, flag: &str) -> bool {
+        let said = |flag: &str| self.assigns(plan, flag).or_else(|| self.option(flag));
+        said(flag).unwrap_or_else(|| plan.on_by_default(flag, &said))
     }
 }
 

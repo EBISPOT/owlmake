@@ -1,0 +1,8 @@
+exit 0
+echo "modules kept: no" > kept.txt
+echo "mirrors fetched" > mir.txt
+echo "large imports" > imp-large.txt
+echo "no patterns" > pat.txt
+echo "components" > comp.txt
+cat kept.txt mir.txt imp-large.txt pat.txt comp.txt > out.txt
+echo "in the environment: [$IMP] [$MIR]" >> out.txt
