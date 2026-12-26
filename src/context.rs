@@ -86,7 +86,8 @@ impl Context {
     /// What comes out names an IRI only when a URL can be made of it — a scheme
     /// the platform reads (`http`, `https`, `ftp`, `file`, `mailto`, `jrt`, and
     /// `jar` with its `!/`), or a well-formed `urn:` — so an unbound `ex:A`
-    /// names nothing.
+    /// names nothing. The space around a URL is no part of it, and the IRI is
+    /// without what stands before it.
     pub fn iri(&self, term: &str) -> Option<String> {
         let iri = match term.split_once(':') {
             Some((prefix, rest)) if prefix == "_" || rest.starts_with("//") => term.to_string(),
@@ -96,12 +97,18 @@ impl Context {
             },
             None => self.namespace(term)?.to_string(),
         };
-        is_url(&iri).then_some(iri)
+        is_url(&iri).then(|| iri.trim_start_matches(|c| c <= ' ').to_string())
     }
 }
 
-/// Whether a URL can be made of `iri`.
+/// Whether a URL can be made of `iri`. One may be written `url:`, before its
+/// scheme.
 fn is_url(iri: &str) -> bool {
+    let iri = iri.trim_matches(|c| c <= ' ');
+    let iri = match iri.get(..4) {
+        Some(prefix) if prefix.eq_ignore_ascii_case("url:") => &iri[4..],
+        _ => iri,
+    };
     let Some((scheme, rest)) = iri.split_once(':') else { return false };
     let scheme = scheme.to_ascii_lowercase();
     if scheme == "urn" {
@@ -165,6 +172,9 @@ mod tests {
         assert_eq!(c.iri("ex:A"), None);
         assert_eq!(c.iri("A"), None);
         assert_eq!(c.iri("urn:x"), None);
+        assert_eq!(c.iri(" https://example.org/x ").as_deref(), Some("https://example.org/x "));
+        assert_eq!(c.iri(" GO:0000001"), None);
+        assert_eq!(c.iri("url:http://example.org/x").as_deref(), Some("url:http://example.org/x"));
         c.bind("ex", "http://example.org/ex#");
         assert_eq!(c.iri("ex:A").as_deref(), Some("http://example.org/ex#A"));
         c.bind("GO", "http://example.org/go/");

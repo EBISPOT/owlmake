@@ -1,0 +1,311 @@
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://e.org/C01>))
+Declaration(Class(<http://e.org/C02>))
+Declaration(Class(<http://e.org/C03>))
+Declaration(Class(<http://e.org/C04>))
+Declaration(Class(<http://e.org/C05>))
+Declaration(Class(<http://e.org/C06>))
+Declaration(Class(<http://e.org/C07>))
+Declaration(Class(<http://e.org/C08>))
+Declaration(Class(<http://e.org/C09>))
+Declaration(Class(<http://e.org/C10>))
+Declaration(Class(<http://e.org/C11>))
+Declaration(Class(<http://e.org/C12>))
+Declaration(Class(<http://e.org/C13>))
+Declaration(Class(<http://e.org/C14>))
+Declaration(Class(<http://e.org/C15>))
+Declaration(Class(<http://e.org/C16>))
+Declaration(Class(<http://e.org/C17>))
+Declaration(Class(<http://e.org/C18>))
+Declaration(Class(<http://e.org/C19>))
+Declaration(Class(<http://e.org/C20>))
+Declaration(Class(<http://e.org/C21>))
+Declaration(Class(<http://e.org/C22>))
+Declaration(Class(<http://e.org/C23>))
+Declaration(Class(<http://e.org/C24>))
+Declaration(Class(<http://e.org/C25>))
+Declaration(Class(<http://e.org/C26>))
+Declaration(Class(<http://e.org/C27>))
+Declaration(Class(<http://e.org/C28>))
+Declaration(Class(<http://e.org/C29>))
+Declaration(Class(<http://e.org/C30>))
+Declaration(Class(<http://e.org/C31>))
+Declaration(Class(<http://e.org/C32>))
+Declaration(Class(<http://e.org/C33>))
+Declaration(Class(<http://e.org/C34>))
+Declaration(Class(<http://e.org/C35>))
+Declaration(Class(<http://e.org/C36>))
+Declaration(Class(<http://e.org/C37>))
+Declaration(Class(<http://e.org/C38>))
+Declaration(Class(<http://e.org/C39>))
+Declaration(Class(<http://e.org/C40>))
+Declaration(Class(<http://e.org/C41>))
+Declaration(Class(<http://e.org/C42>))
+Declaration(Class(<http://e.org/C43>))
+Declaration(Class(<http://e.org/C44>))
+Declaration(Class(<http://e.org/C45>))
+Declaration(Class(<http://e.org/C46>))
+Declaration(Class(<http://e.org/C47>))
+Declaration(Class(<http://e.org/C49>))
+Declaration(Class(<http://e.org/C50>))
+Declaration(Class(<http://e.org/C51>))
+Declaration(Class(<http://e.org/C52>))
+Declaration(Class(<http://e.org/C53>))
+Declaration(Class(<http://e.org/C54>))
+Declaration(Class(<http://e.org/C55>))
+Declaration(Class(<http://e.org/C56>))
+Declaration(Class(<http://e.org/C57>))
+Declaration(Class(<http://e.org/C58>))
+Declaration(Class(<http://e.org/C59>))
+Declaration(DataProperty(<http://e.org/d>))
+Declaration(Datatype(<http://e.org/dt>))
+Declaration(Datatype(xsd:anyType))
+Declaration(Datatype(xsd:date))
+Declaration(Datatype(xsd:gMonth))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://e.org/C01> (<http://e.org/C01>)
+
+SubClassOf(<http://e.org/C01> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:long xsd:minInclusive "5"^^xsd:long)))
+
+# Class: <http://e.org/C02> (<http://e.org/C02>)
+
+SubClassOf(<http://e.org/C02> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:integer xsd:minInclusive "05"^^xsd:integer)))
+
+# Class: <http://e.org/C03> (<http://e.org/C03>)
+
+SubClassOf(<http://e.org/C03> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:double xsd:maxExclusive "1.5"^^xsd:double)))
+
+# Class: <http://e.org/C04> (<http://e.org/C04>)
+
+SubClassOf(<http://e.org/C04> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:float xsd:maxExclusive "1.5"^^xsd:float)))
+
+# Class: <http://e.org/C05> (<http://e.org/C05>)
+
+SubClassOf(<http://e.org/C05> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:float xsd:maxExclusive "1.5"^^xsd:float)))
+
+# Class: <http://e.org/C06> (<http://e.org/C06>)
+
+SubClassOf(<http://e.org/C06> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:decimal xsd:minInclusive "5"^^xsd:decimal)))
+
+# Class: <http://e.org/C07> (<http://e.org/C07>)
+
+SubClassOf(<http://e.org/C07> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:string xsd:length "5")))
+
+# Class: <http://e.org/C08> (<http://e.org/C08>)
+
+SubClassOf(<http://e.org/C08> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:string xsd:pattern "abc")))
+
+# Class: <http://e.org/C09> (<http://e.org/C09>)
+
+SubClassOf(<http://e.org/C09> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:boolean xsd:minInclusive "true"^^xsd:boolean)))
+
+# Class: <http://e.org/C10> (<http://e.org/C10>)
+
+SubClassOf(<http://e.org/C10> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:double xsd:minInclusive "5.0"^^xsd:double)))
+
+# Class: <http://e.org/C11> (<http://e.org/C11>)
+
+SubClassOf(<http://e.org/C11> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:dateTime xsd:minInclusive "2000-01-01T00:00:00"^^xsd:dateTime)))
+
+# Class: <http://e.org/C12> (<http://e.org/C12>)
+
+SubClassOf(<http://e.org/C12> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:long xsd:minInclusive "5")))
+
+# Class: <http://e.org/C13> (<http://e.org/C13>)
+
+SubClassOf(<http://e.org/C13> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:long xsd:minInclusive "5"^^xsd:long xsd:maxExclusive "10"^^xsd:long)))
+
+# Class: <http://e.org/C14> (<http://e.org/C14>)
+
+SubClassOf(<http://e.org/C14> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:long xsd:minExclusive "5"^^xsd:long)))
+
+# Class: <http://e.org/C15> (<http://e.org/C15>)
+
+SubClassOf(<http://e.org/C15> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:long xsd:minInclusive "-5"^^xsd:long)))
+
+# Class: <http://e.org/C16> (<http://e.org/C16>)
+
+SubClassOf(<http://e.org/C16> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:long xsd:minInclusive "+5"^^xsd:long)))
+
+# Class: <http://e.org/C17> (<http://e.org/C17>)
+
+SubClassOf(<http://e.org/C17> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:long xsd:minInclusive "5.0"^^xsd:long)))
+
+# Class: <http://e.org/C18> (<http://e.org/C18>)
+
+SubClassOf(<http://e.org/C18> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:long xsd:minInclusive "5"^^xsd:long xsd:maxInclusive "7"^^xsd:long)))
+
+# Class: <http://e.org/C19> (<http://e.org/C19>)
+
+SubClassOf(<http://e.org/C19> DataSomeValuesFrom(<http://e.org/d> DataUnionOf(DatatypeRestriction(xsd:byte xsd:minInclusive "5"^^xsd:byte) DatatypeRestriction(xsd:short xsd:minInclusive "6"^^xsd:short))))
+
+# Class: <http://e.org/C20> (<http://e.org/C20>)
+
+SubClassOf(<http://e.org/C20> DataSomeValuesFrom(<http://e.org/d> DataComplementOf(DatatypeRestriction(xsd:long xsd:minInclusive "5"^^xsd:long))))
+
+# Class: <http://e.org/C21> (<http://e.org/C21>)
+
+SubClassOf(<http://e.org/C21> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:string rdf:langRange "en")))
+
+# Class: <http://e.org/C22> (<http://e.org/C22>)
+
+SubClassOf(<http://e.org/C22> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:string xsd:minLength "1" xsd:maxLength "3")))
+
+# Class: <http://e.org/C23> (<http://e.org/C23>)
+
+SubClassOf(<http://e.org/C23> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:long xsd:totalDigits "3"^^xsd:long)))
+
+# Class: <http://e.org/C24> (<http://e.org/C24>)
+
+SubClassOf(<http://e.org/C24> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:decimal xsd:fractionDigits "2"^^xsd:decimal)))
+
+# Class: <http://e.org/C25> (<http://e.org/C25>)
+
+SubClassOf(<http://e.org/C25> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(<http://e.org/dt> xsd:minInclusive "5"^^<http://e.org/dt>)))
+
+# Class: <http://e.org/C26> (<http://e.org/C26>)
+
+SubClassOf(<http://e.org/C26> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:integer xsd:minInclusive "99999999999"^^xsd:integer)))
+
+# Class: <http://e.org/C27> (<http://e.org/C27>)
+
+SubClassOf(<http://e.org/C27> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:long xsd:minInclusive "1e5"^^xsd:long)))
+
+# Class: <http://e.org/C28> (<http://e.org/C28>)
+
+SubClassOf(<http://e.org/C28> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:date xsd:minInclusive "2000-01-01"^^xsd:date)))
+
+# Class: <http://e.org/C29> (<http://e.org/C29>)
+
+SubClassOf(<http://e.org/C29> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:long xsd:minInclusive "5f"^^xsd:long)))
+
+# Class: <http://e.org/C30> (<http://e.org/C30>)
+
+SubClassOf(<http://e.org/C30> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:string xsd:pattern "a b"@en)))
+
+# Class: <http://e.org/C31> (<http://e.org/C31>)
+
+SubClassOf(<http://e.org/C31> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:double xsd:minInclusive "INF"^^xsd:double)))
+
+# Class: <http://e.org/C32> (<http://e.org/C32>)
+
+SubClassOf(<http://e.org/C32> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:float xsd:minInclusive "5.0"^^xsd:float)))
+
+# Class: <http://e.org/C33> (<http://e.org/C33>)
+
+SubClassOf(<http://e.org/C33> DataSomeValuesFrom(<http://e.org/d> DataOneOf("x" "true"^^xsd:boolean "6.5"^^xsd:decimal "2.5"^^xsd:float "5"^^xsd:integer)))
+
+# Class: <http://e.org/C34> (<http://e.org/C34>)
+
+SubClassOf(<http://e.org/C34> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:nonNegativeInteger xsd:minInclusive "007"^^xsd:nonNegativeInteger)))
+
+# Class: <http://e.org/C35> (<http://e.org/C35>)
+
+SubClassOf(<http://e.org/C35> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:long xsd:maxExclusive "1.50"^^xsd:long)))
+
+# Class: <http://e.org/C36> (<http://e.org/C36>)
+
+SubClassOf(<http://e.org/C36> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:decimal xsd:maxExclusive "1.50"^^xsd:decimal)))
+
+# Class: <http://e.org/C37> (<http://e.org/C37>)
+
+SubClassOf(<http://e.org/C37> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:integer xsd:maxExclusive "05"^^xsd:integer)))
+
+# Class: <http://e.org/C38> (<http://e.org/C38>)
+
+SubClassOf(<http://e.org/C38> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(rdfs:Literal xsd:minInclusive "5"^^rdfs:Literal)))
+
+# Class: <http://e.org/C39> (<http://e.org/C39>)
+
+SubClassOf(<http://e.org/C39> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:integer xsd:length "cell"^^xsd:integer)))
+
+# Class: <http://e.org/C40> (<http://e.org/C40>)
+
+SubClassOf(<http://e.org/C40> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:string xsd:pattern "'a b'")))
+
+# Class: <http://e.org/C41> (<http://e.org/C41>)
+
+SubClassOf(<http://e.org/C41> DataHasValue(<http://e.org/d> "99999999999"^^xsd:decimal))
+
+# Class: <http://e.org/C42> (<http://e.org/C42>)
+
+SubClassOf(<http://e.org/C42> DataHasValue(<http://e.org/d> "1e5"^^xsd:decimal))
+
+# Class: <http://e.org/C43> (<http://e.org/C43>)
+
+SubClassOf(<http://e.org/C43> DataHasValue(<http://e.org/d> "5"^^xsd:integer))
+
+# Class: <http://e.org/C44> (<http://e.org/C44>)
+
+SubClassOf(<http://e.org/C44> DataHasValue(<http://e.org/d> "5"^^xsd:integer))
+
+# Class: <http://e.org/C45> (<http://e.org/C45>)
+
+SubClassOf(<http://e.org/C45> DataHasValue(<http://e.org/d> "-5"^^xsd:integer))
+
+# Class: <http://e.org/C46> (<http://e.org/C46>)
+
+SubClassOf(<http://e.org/C46> DataHasValue(<http://e.org/d> "1.5"^^xsd:float))
+
+# Class: <http://e.org/C47> (<http://e.org/C47>)
+
+SubClassOf(<http://e.org/C47> DataHasValue(<http://e.org/d> "INF"^^xsd:float))
+
+# Class: <http://e.org/C49> (<http://e.org/C49>)
+
+SubClassOf(<http://e.org/C49> DataHasValue(<http://e.org/d> "NaN"^^xsd:decimal))
+
+# Class: <http://e.org/C50> (<http://e.org/C50>)
+
+SubClassOf(<http://e.org/C50> DataHasValue(<http://e.org/d> "true"^^xsd:boolean))
+
+# Class: <http://e.org/C51> (<http://e.org/C51>)
+
+SubClassOf(<http://e.org/C51> DataHasValue(<http://e.org/d> "-0.0"^^xsd:float))
+
+# Class: <http://e.org/C52> (<http://e.org/C52>)
+
+SubClassOf(<http://e.org/C52> DataHasValue(<http://e.org/d> ".5"^^xsd:decimal))
+
+# Class: <http://e.org/C53> (<http://e.org/C53>)
+
+SubClassOf(<http://e.org/C53> DataSomeValuesFrom(<http://e.org/d> xsd:long))
+
+# Class: <http://e.org/C54> (<http://e.org/C54>)
+
+SubClassOf(<http://e.org/C54> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:long xsd:minInclusive "5"^^xsd:long)))
+
+# Class: <http://e.org/C55> (<http://e.org/C55>)
+
+SubClassOf(<http://e.org/C55> DataMinCardinality(1 <http://e.org/d> DataUnionOf(xsd:gMonth DataComplementOf(xsd:anyType))))
+
+# Class: <http://e.org/C56> (<http://e.org/C56>)
+
+SubClassOf(<http://e.org/C56> DataHasValue(<http://e.org/d> "5"^^xsd:long))
+
+# Class: <http://e.org/C57> (<http://e.org/C57>)
+
+SubClassOf(<http://e.org/C57> DataSomeValuesFrom(<http://e.org/d> rdfs:Literal))
+
+# Class: <http://e.org/C58> (<http://e.org/C58>)
+
+SubClassOf(<http://e.org/C58> DataSomeValuesFrom(<http://e.org/d> rdf:langString))
+
+# Class: <http://e.org/C59> (<http://e.org/C59>)
+
+SubClassOf(<http://e.org/C59> DataSomeValuesFrom(<http://e.org/d> owl:real))
+
+
+)

@@ -1,0 +1,13 @@
+Makefile
+greeting.txt
+kind.txt
+large.txt
+mode.txt
+out.txt
+part.txt
+small.txt
+stamp.txt
+stamp.txt.out
+tables.txt
+tables/a.tsv
+tables/b.tsv
