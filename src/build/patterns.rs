@@ -121,7 +121,7 @@ pub fn build_pattern_product(repo: &OdkRepo, plan: &Plan, target: &str, opts: &E
 /// Bring the pattern product `target`, which something needs, up to date.
 pub(super) fn ensure_product(repo: &Repo, target: &str) -> Result<()> {
     let Some(dosdp) = repo.plan.dosdp.as_ref() else { return Ok(()) };
-    make_product(repo, dosdp, target).map(|_| ())
+    super::passed_over(repo, target, make_product(repo, dosdp, target).map(|_| ()))
 }
 
 /// Make the pattern product `target` by its rule, and say whether it was made now.
@@ -168,7 +168,8 @@ fn make_product(repo: &Repo, dosdp: &DosdpSpec, target: &str) -> Result<bool> {
 /// products are made as a target needs them.
 pub(super) fn ensure_definitions(repo: &Repo) -> Result<()> {
     let dosdp = repo.plan.dosdp.as_ref().filter(|_| repo.regenerate_patterns);
-    dosdp.map_or(Ok(()), |dosdp| make_definitions(repo, dosdp).map(|_| ()))
+    let Some(dosdp) = dosdp else { return Ok(()) };
+    super::passed_over(repo, "the pattern definitions", make_definitions(repo, dosdp).map(|_| ()))
 }
 
 /// Do `make` once in a run, under the name `stage`, whoever comes to it first, and
