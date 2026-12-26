@@ -7252,7 +7252,7 @@ fn complete_document(
     // names, so a property the closure declares gets no declaration of its own.
     if model_has_imports(model) && writes_among_imports(format) {
         if let Some(cl) = closure.of(repo, model, catalog)? {
-            model.imports_closure = Some(crate::model::ImportsClosure::of(cl));
+            model.imports_closure = cl.imports_closure.clone();
             // A functional document names each entity's section after its label,
             // and an entity the root only REFERENCES is labelled by the ontology
             // that declares it. `oba-edit.obo` gives `OBA:0000003` no `name:` at
@@ -7268,7 +7268,7 @@ fn complete_document(
     // comments come from the closure.
     if a.target.ends_with(".obo") && model_has_imports(model) {
         if let Some(cl) = closure.of(repo, model, catalog)? {
-            model.imports_closure = Some(crate::model::ImportsClosure::of(cl));
+            model.imports_closure = cl.imports_closure.clone();
         }
     }
 
@@ -7801,9 +7801,9 @@ fn closure_for_rendering(
         return Ok(());
     }
     if let Some(cl) = closure {
-        model.imports_closure = Some(crate::model::ImportsClosure::of(cl));
+        model.imports_closure = cl.imports_closure.clone();
     } else if let Some(cl) = load_closure(repo, model, catalog)? {
-        model.imports_closure = Some(crate::model::ImportsClosure::of(&cl));
+        model.imports_closure = cl.imports_closure.clone();
     }
     Ok(())
 }
@@ -7840,7 +7840,8 @@ fn closure_labels(
 }
 
 /// Load the model's import closure (resolved via the catalog) into one model,
-/// to be used as a read-only reasoning context. None when no imports are declared.
+/// to be used as a read-only reasoning context, whose `imports_closure` is what a
+/// document that has these imports is written by. None when no imports are declared.
 pub(crate) fn load_closure(
     repo: &Repo,
     model: &crate::model::Model,
@@ -7864,16 +7865,23 @@ pub(crate) fn load_closure(
     let mut seen: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
     let mut closure = empty_model();
     let mut held = Held::default();
+    let mut entities = crate::model::ImportsClosure::default();
     for (iri, f) in import_closure_of_model(model, dir, catalog, &mut seen)? {
         let mut imported = crate::io::load_import(&f)?;
         // Where each document was read from, for a writer that renders each
         // ontology of the closure on its own.
         let source = crate::model::ImportSource { iri, path: Some(f), direct: false };
         model.imports_gained.give(&source, &mut imported);
-        closure.import_sources.push(source);
-        closure.banner_docs.push(crate::cmd::banner_doc_of(&imported, false));
+        let labels = crate::cmd::banner_doc_of(&imported, false);
+        closure.import_sources.push(source.clone());
+        closure.banner_docs.push(labels.clone());
         merge_loaded_into(&mut closure, &mut held, &imported);
+        // The entities are each document's own: those its annotations of itself
+        // name are of its signature, and the merged model has no such annotation.
+        entities.add(source, &imported);
+        entities.labels.push(labels);
     }
+    closure.imports_closure = Some(entities);
     Ok(Some(closure))
 }
 
@@ -7908,7 +7916,7 @@ fn over_closure(
         let mut held = Held::of(model.ont.iter());
         cmd::lend_import(&mut model, &mut held, whole, closure);
         model.import_sources = closure.import_sources.clone();
-        model.imports_closure = Some(crate::model::ImportsClosure::of(closure));
+        model.imports_closure = closure.imports_closure.clone();
         model.closure_lent = true;
     }
     let mut out = op(model)?;
@@ -8124,7 +8132,7 @@ fn write_part_way(
     if writes_among_imports(fmt) && model_has_imports(model) {
         let catalog = load_catalog_planned(repo);
         if let Some(cl) = load_closure(repo, model, &catalog)? {
-            model.imports_closure = Some(crate::model::ImportsClosure::of(&cl));
+            model.imports_closure = cl.imports_closure.clone();
         }
     }
     // An OBO write comments every clause target that has a label, and a target
@@ -8134,7 +8142,7 @@ fn write_part_way(
     if matches!(fmt, Some(crate::io::Format::Obo)) && model_has_imports(model) {
         let catalog = load_catalog_planned(repo);
         if let Some(cl) = load_closure(repo, model, &catalog)? {
-            model.imports_closure = Some(crate::model::ImportsClosure::of(&cl));
+            model.imports_closure = cl.imports_closure.clone();
         }
     }
     match fmt {
@@ -8715,9 +8723,9 @@ fn run_op(
             // standalone command does the same from its own `-i`, which a threaded
             // model does not have.
             if let Some(cl) = closure {
-                model.imports_closure = Some(crate::model::ImportsClosure::of(cl));
+                model.imports_closure = cl.imports_closure.clone();
             } else if let Some(cl) = load_closure(repo, &model, catalog)? {
-                model.imports_closure = Some(crate::model::ImportsClosure::of(&cl));
+                model.imports_closure = cl.imports_closure.clone();
             }
             // The plan NAMES the ID-range file, and execution never looks for
             // one: a plan that names none, or several, does not say which IDs to

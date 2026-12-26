@@ -758,6 +758,28 @@ fn a_materialization_leaves_an_import_what_it_entails() {
     let _ = std::fs::remove_dir_all(written_as_robot_writes("materialize-imports", &commands));
 }
 
+/// What an import names in the annotations of itself is of its signature, though none of
+/// its axioms names it: the ontology that has the import states no type for it, and in
+/// functional syntax declares it where no ontology does. As ROBOT 1.9.11 writes them
+/// (`scripts/gen_undeclared_in_imports_fixture.sh`).
+#[test]
+fn an_import_has_the_entities_its_own_annotations_name() {
+    let commands = [
+        ("convert -i edit.ofn", "kept.owl", "kept.owl"),
+        ("convert -i edit.ofn", "kept.ttl", "kept.ttl"),
+        ("convert -i edit.ofn", "kept.ofn", "kept.ofn"),
+        ("reason -i edit.ofn", "reasoned.owl", "reasoned.owl"),
+        ("query -i edit.ofn --update insert.ru", "updated.owl", "updated.owl"),
+        ("convert -i edit.ofn -o part-way.owl convert", "after.ofn", "kept.ofn"),
+    ];
+    let commands = commands.map(|(command, wrote, robot)| (command.to_string(), wrote.to_string(), robot.to_string()));
+    let dir = written_as_robot_writes("undeclared-in-imports", &commands);
+    let kept = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/undeclared-in-imports/robot/kept.owl");
+    let read = |path: &Path| std::fs::read_to_string(path).unwrap();
+    assert_eq!(read(&dir.join("part-way.owl")), read(&kept), "what the build writes part way through a chain");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `extract --method subset` takes the options of every module: the ontology's
 /// annotations copied, the ontology IRI given, and the ontology that defines each entity
 /// stated, which it is not of a property only the copied annotations name. As ROBOT 1.9.10
