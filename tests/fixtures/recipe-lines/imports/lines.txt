@@ -56,3 +56,6 @@ t57.txt	annotate -i bare.ofn --version-iri http://e.org/2 validate-profile --pro
 t58.txt	validate-profile -i bare.ofn --profile Full -o t58.txt
 t59.csv	reason -i x.ofn export --header ID --export t59.csv
 t60.csv	merge -i bare.ofn export --header ID --include classes --export t60.csv
+t61.ofn	reason -i x.ofn --include-indirect true -o t61.ofn
+t62.csv	reason -i x.ofn --include-indirect true -r hermit query --query graph.rq t62.csv
+t63.csv	reason -i x.ofn --include-indirect true --axiom-generators ClassAssertion --exclude-owl-thing true export --header ID --export t63.csv

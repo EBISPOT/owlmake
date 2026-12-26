@@ -1,0 +1,2 @@
+OWL 2 DL Profile Report: Ontology and imports closure NOT in profile. The following violations are present:
+Use of undeclared data property: <http://e.org/x#d2> [DisjointDataProperties(<http://e.org/x#d1> <http://e.org/x#d2>) in OntologyID(OntologyIRI(<http://e.org/twice.owl>) VersionIRI(<null>))]

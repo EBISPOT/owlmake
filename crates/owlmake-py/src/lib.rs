@@ -240,9 +240,10 @@ impl Ontology {
         api::diff(&self.model, &other.model)
     }
 
-    /// Ontology metrics (`om measure`) as tab-separated `metric\tvalue` rows.
-    fn measure(&self) -> String {
-        api::measure(&self.model)
+    /// Ontology metrics (`om measure`) as the tab-separated table the command
+    /// writes: a row of `metric`, `metric_value` and `metric_type` for each.
+    fn measure(&self) -> PyResult<String> {
+        Ok(api::measure(&self.model).map_err(pyerr)?)
     }
 
     /// Run a SPARQL SELECT/ASK query over the ontology (`om query`), returning

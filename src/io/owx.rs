@@ -851,6 +851,8 @@ pub(crate) struct Normalised {
     pub(crate) text: String,
     /// The prefixes it declared: name → namespace, in document order.
     pub(crate) prefixes: Vec<(String, String)>,
+    /// Its `xml:base`, as written.
+    pub(crate) base: Option<String>,
 }
 
 /// Rewrite an OWL/XML document so that every IRI in it is absolute and written
@@ -989,7 +991,7 @@ pub(crate) fn normalise(text: &str) -> Result<Normalised> {
         }
     }
     let rewritten = String::from_utf8(out.into_inner()).context("OWL/XML is not UTF-8")?;
-    Ok(Normalised { text: rewritten, prefixes })
+    Ok(Normalised { text: rewritten, prefixes, base })
 }
 
 /// The numbers an OWL/XML document's anonymous individuals are read under, by

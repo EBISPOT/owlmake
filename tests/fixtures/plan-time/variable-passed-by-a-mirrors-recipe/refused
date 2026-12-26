@@ -1,0 +1,1 @@
+the recipe of `out.txt` reads `$(FROM)`, which the recipe of `mirror/ro.owl` assigns

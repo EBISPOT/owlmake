@@ -1,0 +1,7 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://other.org/ns#" xml:base="http://purl.obolibrary.org/obo/a.owl" xmlns:owl="http://www.w3.org/2002/07/owl#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+<owl:Ontology rdf:about="http://purl.obolibrary.org/obo/a.owl"/>
+<owl:Class rdf:about="http://purl.obolibrary.org/obo/X_1"/>
+<owl:Class rdf:about="http://purl.obolibrary.org/obo/a.owl#Y"/>
+<owl:Class rdf:about="http://other.org/ns#Z"/>
+</rdf:RDF>

@@ -300,8 +300,16 @@ pub fn remarked(text: &str, change: &mut dyn FnMut(&mut Mark)) -> String {
 /// each reading: the text as another place of a configuration takes it, where
 /// what it lists is listed again.
 pub fn read_again(text: &str, fresh: &mut dyn FnMut() -> usize) -> String {
+    read_again_but(text, &[], fresh)
+}
+
+/// [`read_again`], but for the readings `kept`, which stay the ones they are.
+pub fn read_again_but(text: &str, kept: &[usize], fresh: &mut dyn FnMut() -> usize) -> String {
     let mut given: Vec<(usize, usize)> = Vec::new();
     remarked(text, &mut |mark| {
+        if kept.contains(&mark.reading) {
+            return;
+        }
         let new = match given.iter().find(|(old, _)| *old == mark.reading) {
             Some((_, new)) => *new,
             None => {
