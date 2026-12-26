@@ -826,6 +826,18 @@ impl Model {
         self.imports_closure.as_ref().is_some_and(|closure| closure.outlives_imports)
     }
 
+    /// Have the ontology itself state `ac`, which an import may state as well. False
+    /// when it stated it already.
+    pub fn assert_own(&mut self, ac: impl Into<AnnotatedComponent<RcStr>>) -> bool {
+        use horned_owl::model::MutableOntology;
+        let ac = ac.into();
+        let imported = self.imported_components.remove(&ac);
+        if imported {
+            self.also_imported.insert(ac.clone());
+        }
+        self.ont.insert(ac) || imported
+    }
+
     /// Take out what this ontology says it imports, and give it back.
     pub fn drop_imports(&mut self) -> Vec<AnnotatedComponent<RcStr>> {
         use horned_owl::model::{Component, MutableOntology};

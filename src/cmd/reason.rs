@@ -1093,7 +1093,9 @@ pub fn reason_with(model: Model, reasoner: &str, opts: &ReasonOptions) -> Result
             } else {
                 // An inference the root's imports assert is asserted in the root as
                 // well.
-                target.imported_components.remove(&plain);
+                if imported {
+                    target.assert_own(plain);
+                }
                 Default::default()
             };
             if restrictions.assert(&mut target, &c, &r, &d, ann) || imported {
@@ -1184,12 +1186,13 @@ pub fn reason_with(model: Model, reasoner: &str, opts: &ReasonOptions) -> Result
     // to C, which survives as the EquivalentClasses axiom rather than as a
     // subsumption. Anonymous superclasses are left to the explicit `reduce` step;
     // this pass is named-only. Uses the already-computed `direct` set, so it adds
-    // no reasoning.
+    // no reasoning. What an import states stays the import's, redundant or not.
     // Under `emr` no subclass axiom is redundant.
     if opts.remove_redundant_subclass_axioms && kind != ReasonerKind::Emr {
         let to_remove: Vec<AnnotatedComponent<crate::model::Str>> = target
             .ont
             .iter()
+            .filter(|ac| !target.imported_components.contains(*ac))
             .filter(|ac| {
                 // An ANNOTATED asserted axiom is never removed, whatever
                 // `--preserve-annotated-axioms` says: the guard immediately below
@@ -1261,8 +1264,10 @@ pub fn reason_with(model: Model, reasoner: &str, opts: &ReasonOptions) -> Result
     // The axioms the imports lent are still theirs, but for those an inference
     // asserted in the root ([`insert_axiom`]).
     let imported = std::mem::take(&mut target.imported_components);
+    let asserted_as_well = std::mem::take(&mut target.also_imported);
     target.carry_meta_from(&meta_src);
     target.imported_components = imported;
+    target.also_imported.extend(asserted_as_well);
     if target.outlives_imports() {
         crate::cmd::end_outliving_closure(&mut target);
     } else if fresh {
@@ -2053,8 +2058,7 @@ fn insert_axiom(
     let plain = AnnotatedComponent { component, ann: Default::default() };
     if !annotate {
         // An inference the root's imports assert is asserted in the root as well.
-        let promoted = model.imported_components.remove(&plain);
-        return Ok(model.ont.insert(plain) || promoted);
+        return Ok(model.assert_own(plain));
     }
     let component = plain.component;
     if !matches!(component, Component::SubClassOf(_)) {

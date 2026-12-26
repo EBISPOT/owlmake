@@ -910,6 +910,27 @@ fn a_merge_finds_the_closure_a_new_ontology_was_made_over() {
     let _ = std::fs::remove_dir_all(written_as_robot_writes("undeclared-in-imports", &commands));
 }
 
+/// A command changes the ontology and leaves its imports as they are, for the last command
+/// of a chain to find: an axiom of an import is still the import's where a reasoner finds
+/// it redundant, and where the ontology came to state it too and then lost it. As ROBOT
+/// 1.9.11 writes them (`scripts/gen_imports_in_a_chain_fixture.sh`).
+#[test]
+fn an_import_keeps_its_axioms_through_a_chain() {
+    let removed = "remove --term http://example.org/B";
+    let commands = [
+        ("reason -i edit.ofn merge".to_string(), "reasoned.ofn"),
+        (format!("reason -i edit.ofn {removed} merge"), "reasoned-removed.ofn"),
+        (
+            "reason -i edit.ofn rename --mapping http://example.org/B http://example.org/BB merge".to_string(),
+            "reasoned-renamed.ofn",
+        ),
+        (format!("reason -i edit.ofn --reasoner emr {removed} merge"), "expressions-removed.ofn"),
+        ("remove -i edit.ofn --term http://example.org/B merge".to_string(), "removed.ofn"),
+    ];
+    let commands = commands.map(|(command, name)| (command, name.to_string(), name.to_string()));
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("imports-in-a-chain", &commands));
+}
+
 /// `extract --method subset` takes the options of every module: the ontology's
 /// annotations copied, the ontology IRI given, and the ontology that defines each entity
 /// stated, which it is not of a property only the copied annotations name. As ROBOT 1.9.10

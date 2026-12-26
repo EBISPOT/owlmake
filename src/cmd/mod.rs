@@ -649,7 +649,7 @@ pub(crate) fn end_outliving_closure(model: &mut Model) {
 /// one that has come to import something else, the closure read from where the
 /// document's imports are found.
 pub(crate) fn hold_imports(model: &mut Model) -> Result<()> {
-    if model.closure_lent || take_imports_back(model) || imports_of(model).is_empty() {
+    if take_imports_back(model) || imports_of(model).is_empty() {
         return Ok(());
     }
     let Some(from) = model.imports_from.clone() else { return Ok(()) };
@@ -659,10 +659,27 @@ pub(crate) fn hold_imports(model: &mut Model) -> Result<()> {
     common.apply_catalog(model, from.input.as_deref())
 }
 
-/// Give `model` the content of its imports closure that is held apart from it.
-/// False when it holds none, or no longer imports what the content stands for and
-/// has no closure that outlives its imports.
+/// Give `model` the content of its imports closure that is held apart from it, or,
+/// where the closure is lent to it still, the axioms of the closure that the
+/// ontology stated as well and has dropped ([`Model::also_imported`]). False when it
+/// holds none, or no longer imports what the content stands for and has no closure
+/// that outlives its imports.
 pub(crate) fn take_imports_back(model: &mut Model) -> bool {
+    if model.closure_lent {
+        let ont = &model.ont;
+        let dropped: Vec<_> = model.also_imported.extract_if(|ac| !ont.i().contains(ac)).collect();
+        if !dropped.is_empty() {
+            let mut held = crate::identity::Held::of(model.ont.iter());
+            for ac in dropped {
+                if held.insert(&mut model.ont, ac.clone()) {
+                    model.imported_components.insert(ac);
+                } else {
+                    model.also_imported.insert(ac);
+                }
+            }
+        }
+        return true;
+    }
     let Some(apart) = model.imports_apart.take() else { return false };
     let declared: std::collections::BTreeSet<String> = imports_of(model).into_iter().collect();
     let direct = apart.sources.iter().filter(|s| s.direct).map(|s| s.iri.clone()).collect();
