@@ -7,6 +7,8 @@
 //! and every folder the run leaves in its output directory. A fixture added
 //! there is held to that without a line written here.
 
+mod scratch;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -125,7 +127,7 @@ fn a_release_is_the_real_runners_file_for_file() {
         std::fs::read_dir(&root).unwrap().flatten().map(|e| e.path()).filter(|p| p.join("args").is_file()).collect();
     fixtures.sort();
     assert!(fixtures.len() > 30, "only {} fixtures under {}", fixtures.len(), root.display());
-    let work = std::env::temp_dir().join(format!("owlmake_release_runner_{}", std::process::id()));
+    let work = scratch::dir().join("release_runner");
     let next = std::sync::atomic::AtomicUsize::new(0);
     let failed = std::sync::Mutex::new(Vec::new());
     std::thread::scope(|scope| {
@@ -149,7 +151,7 @@ fn a_release_is_the_real_runners_file_for_file() {
 /// written.
 #[test]
 fn what_the_release_runner_does_not_implement_is_refused_by_name() {
-    let dir = std::env::temp_dir().join(format!("owlmake_release_runner_refused_{}", std::process::id()));
+    let dir = scratch::dir().join("release_runner_refused");
     std::fs::create_dir_all(&dir).unwrap();
     for (args, refusal) in [
         (&["--makeEL", "a.obo", "--justify"][..], "owlmake does not implement `--makeEL`, `--justify`"),

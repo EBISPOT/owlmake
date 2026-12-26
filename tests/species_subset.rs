@@ -3,6 +3,8 @@
 //! and optionally remove the rest. These tests take the tag-only path:
 //! `--no-remove` with `--write-tags-to`, so the tags are the observable result.
 
+mod scratch;
+
 use std::io::Write;
 
 use owlmake::cmd::create_species_subset::{self, Args};
@@ -46,19 +48,7 @@ SubClassOf(obo:CL_0000002 ObjectSomeValuesFrom(obo:RO_0002162 obo:NCBITaxon_1009
 "#;
 
 fn tags_for(strategy: &str, taxon: &str) -> Vec<String> {
-    // A unique, per-call directory. Both tests probe ("precise", 9606/10090)
-    // concurrently in the same process, so keying on pid+strategy+taxon alone
-    // would hand two threads the same path, and one's `remove_dir_all` would blow
-    // away the other's `tags.ofn` mid-run. The atomic nonce keeps them disjoint.
-    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "owlmake_sss_{}_{}_{}_{}",
-        std::process::id(),
-        seq,
-        strategy,
-        taxon.replace(':', "_")
-    ));
+    let dir = scratch::dir().join(format!("{strategy}_{}", taxon.replace(':', "_")));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let input = dir.join("in.ofn");
@@ -143,7 +133,7 @@ fn default_strategy_agrees_with_precise_here() {
 /// reference — having no IRI — writes `<Class>`.
 #[test]
 fn odk_subset_starts_a_new_ontology_header() {
-    let dir = std::env::temp_dir().join(format!("om_subhdr_{}", std::process::id()));
+    let dir = scratch::dir().join("subhdr");
     std::fs::create_dir_all(&dir).unwrap();
     let obo = "http://purl.obolibrary.org/obo";
     let src = dir.join("in.ofn");
@@ -203,8 +193,7 @@ SubClassOf(obo:NCBITaxon_2 obo:NCBITaxon_131567)
 
 /// The NCBITaxon ids the human subset of [`TAXA`] declares.
 fn taxa_kept(prune: bool) -> Vec<String> {
-    let dir = std::env::temp_dir()
-        .join(format!("owlmake_sss_prune_{}_{prune}", std::process::id()));
+    let dir = scratch::dir().join(format!("prune_{prune}"));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let (input, output) = (dir.join("in.ofn"), dir.join("out.ofn"));

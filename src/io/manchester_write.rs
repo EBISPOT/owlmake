@@ -24,6 +24,13 @@
 //! `DisjointUnionOf:`, an annotation property's `SubPropertyOf:`/`Domain:`/
 //! `Range:`, a datatype's `EquivalentTo:`, `SameAs:`/`DifferentFrom:`). What a
 //! write leaves out is reported.
+//!
+//! The OWL API 4.5.6 profile ([`Model::owlapi_456`]) declares no default prefix of
+//! its own, writes the datatype of a literal that states `xsd:string`, and has other
+//! places for some axioms: a frame's `SameAs:` holds every sameness of its individual
+//! and its `DifferentFrom:` every difference of two, both without annotations; a class
+//! frame's `Individuals:` holds its anonymous individuals; and the annotations of a
+//! declaration and the general class axioms have none.
 
 use std::collections::{BTreeSet, HashMap};
 use std::io::Write;
@@ -407,7 +414,12 @@ impl<'m> Index<'m> {
                 C::DataPropertyRange(ax) => ix.data.entry(ax.dp.0.as_ref()).or_default().push(ac),
                 C::FunctionalDataProperty(ax) => ix.data.entry(ax.0 .0.as_ref()).or_default().push(ac),
                 C::DatatypeDefinition(ax) => ix.datatype.entry(ax.kind.0.as_ref()).or_default().push(ac),
-                C::ClassAssertion(ax) => ix.individual.entry(ind_key(&ax.i)).or_default().push(ac),
+                C::ClassAssertion(ax) => {
+                    ix.individual.entry(ind_key(&ax.i)).or_default().push(ac);
+                    if let (CE::Class(c), Individual::Anonymous(_)) = (&ax.ce, &ax.i) {
+                        ix.class.entry(c.0.as_ref()).or_default().push(ac);
+                    }
+                }
                 C::ObjectPropertyAssertion(ax) => ix.individual.entry(ind_key(&ax.from)).or_default().push(ac),
                 C::NegativeObjectPropertyAssertion(ax) => {
                     ix.individual.entry(ind_key(&ax.from)).or_default().push(ac)
@@ -488,15 +500,30 @@ enum Item<'m> {
     Rule(&'m AC),
 }
 
-/// The items of a section, each with the axioms that state it.
-struct Entries<'m>(Vec<(Item<'m>, Vec<&'m AC>)>);
+impl Item<'_> {
+    /// Whether `other` is the same thing, however either is stated: what `order`
+    /// does not tell apart is one item.
+    fn is(&self, other: &Item<'_>, order: NaturalOrder) -> bool {
+        match (self, other) {
+            (Item::Ce(a), Item::Ce(b)) => order.ce(a, b).is_eq(),
+            (Item::Dr(a), Item::Dr(b)) => order.dr(a, b).is_eq(),
+            (Item::Ann(a), Item::Ann(b)) => a.ann == b.ann && order.annotation(a, b).is_eq(),
+            _ => self == other,
+        }
+    }
+}
+
+/// The items of a section, each as the first of the axioms that state it does, with
+/// those axioms.
+struct Entries<'m>(Vec<(Item<'m>, Vec<&'m AC>)>, NaturalOrder);
 
 impl<'m> Entries<'m> {
-    fn new() -> Entries<'m> {
-        Entries(Vec::new())
+    fn new(order: NaturalOrder) -> Entries<'m> {
+        Entries(Vec::new(), order)
     }
     fn put(&mut self, item: Item<'m>, ax: &'m AC) {
-        match self.0.iter_mut().find(|(i, _)| *i == item) {
+        let order = self.1;
+        match self.0.iter_mut().find(|(i, _)| i.is(&item, order)) {
             Some((_, axs)) => {
                 if !axs.iter().any(|a| std::ptr::eq(*a, ax)) {
                     axs.push(ax);
@@ -541,6 +568,9 @@ struct Objects<'o> {
     out: &'o mut Out,
     order: NaturalOrder,
     names: &'o dyn Names,
+    /// Whether they are written as [`Model::owlapi_456`] has them: `xsd:string` where
+    /// a literal states it, and `some Self` for `Self`.
+    owlapi_456: bool,
 }
 
 /// The Manchester syntax for a facet: `>=` for `xsd:minInclusive`, `length` for
@@ -624,7 +654,7 @@ impl Objects<'_> {
                 self.out.write(lang);
             }
             _ => {
-                if dt != RDF_PLAIN_LITERAL && dt != XSD_STRING {
+                if dt != RDF_PLAIN_LITERAL && (dt != XSD_STRING || self.owlapi_456) {
                     self.out.write("^^");
                     self.entity(&dt);
                 }
@@ -687,6 +717,9 @@ impl Objects<'_> {
             }
             CE::ObjectHasSelf(ope) => {
                 self.ope(ope);
+                if self.owlapi_456 {
+                    self.out.keyword("some");
+                }
                 self.out.keyword("Self");
             }
             CE::ObjectMinCardinality { n, ope, bce } => self.object_cardinality(ope, "min", *n, bce),
@@ -855,7 +888,7 @@ pub(crate) fn object_text(object: Object<'_>, order: NaturalOrder, names: &dyn N
         out.tabbing = false;
         out.wrapping = false;
     }
-    let mut o = Objects { out: &mut out, order, names };
+    let mut o = Objects { out: &mut out, order, names, owlapi_456: false };
     match object {
         Object::Ce(ce) => o.ce(ce),
         Object::Ope(ope) => o.ope(ope),
@@ -879,7 +912,7 @@ pub(crate) fn axiom_text(c: &Component<RcStr>, order: NaturalOrder, names: &dyn 
     let mut out = Out::new();
     out.tabbing = false;
     out.wrapping = false;
-    let mut o = Objects { out: &mut out, order, names };
+    let mut o = Objects { out: &mut out, order, names, owlapi_456: false };
     let dp_cmp = |a: &DataProperty<RcStr>, b: &DataProperty<RcStr>| crate::io::natural_order::iri_cmp(a.0.as_ref(), b.0.as_ref());
     fn binary_or_list<'t, T>(
         o: &mut Objects<'_>,
@@ -1131,7 +1164,7 @@ impl<'m> Renderer<'m> {
     /// The object writer over this document's text, naming entities by its
     /// prefixes.
     fn objects(&mut self) -> Objects<'_> {
-        Objects { out: &mut self.out, order: self.order, names: &self.sf }
+        Objects { out: &mut self.out, order: self.order, names: &self.sf, owlapi_456: self.model.owlapi_456 }
     }
 
     fn entity(&mut self, iri: &str) {
@@ -1465,7 +1498,10 @@ impl<'m> Renderer<'m> {
             let decls = self.ix.declarations.get(&(kind, iri)).cloned().unwrap_or_default();
             let mut anns: Vec<&'m Annotation<RcStr>> = Vec::new();
             for d in &decls {
-                self.mark(d, true);
+                self.mark(d, !self.model.owlapi_456);
+                if self.model.owlapi_456 {
+                    continue;
+                }
                 for a in d.ann.iter() {
                     if !anns.contains(&a) {
                         anns.push(a);
@@ -1508,7 +1544,7 @@ impl<'m> Renderer<'m> {
     /// The annotation assertions on a subject.
     fn annotations_of(&mut self, key: IndKey<'m>) {
         let axs = self.select(self.ix.annotations.get(&key), |_| true);
-        let mut entries = Entries::new();
+        let mut entries = Entries::new(self.order);
         for ax in axs {
             if let Component::AnnotationAssertion(a) = &ax.component {
                 entries.put(Item::Ann(&a.ann), ax);
@@ -1530,7 +1566,7 @@ impl<'m> Renderer<'m> {
         let is_cls = |c: &CE<RcStr>| matches!(c, CE::Class(x) if x.0.as_ref() == iri);
         let axs = self.ix.class.get(iri).cloned();
 
-        let mut entries = Entries::new();
+        let mut entries = Entries::new(self.order);
         for ax in self.select(axs.as_ref(), |c| matches!(c, C::EquivalentClasses(e) if distinct_ces(&e.0) == 2)) {
             let C::EquivalentClasses(e) = &ax.component else { continue };
             for other in sorted_set(e.0.iter().filter(|c| !is_cls(c)), |a, b| order.ce(a, b)) {
@@ -1539,7 +1575,7 @@ impl<'m> Renderer<'m> {
         }
         self.section("EquivalentTo", entries, ",", true);
 
-        let mut entries = Entries::new();
+        let mut entries = Entries::new(self.order);
         for ax in self.select(axs.as_ref(), |c| matches!(c, C::SubClassOf(s) if is_cls(&s.sub))) {
             let C::SubClassOf(s) = &ax.component else { continue };
             entries.put(Item::Ce(&s.sup), ax);
@@ -1553,7 +1589,7 @@ impl<'m> Renderer<'m> {
             self.list("DisjointUnionOf", items, ", ", false);
         }
 
-        let mut entries = Entries::new();
+        let mut entries = Entries::new(self.order);
         // Disjointness of more than two classes is written among the n-ary axioms.
         for ax in self.select(axs.as_ref(), |c| matches!(c, C::DisjointClasses(d) if distinct_ces(&d.0) == 2)) {
             let C::DisjointClasses(d) = &ax.component else { continue };
@@ -1566,9 +1602,20 @@ impl<'m> Renderer<'m> {
         for ax in self.select(axs.as_ref(), |c| matches!(c, C::HasKey(k) if is_cls(&k.ce))) {
             let C::HasKey(k) = &ax.component else { continue };
             let keys = sorted_set(&k.vpe, |a, b| order.property_expression(a, b));
-            let mut entries = Entries::new();
+            let mut entries = Entries::new(self.order);
             entries.put(Item::Keys(keys), ax);
             self.section("HasKey", entries, ", ", true);
+        }
+
+        if self.model.owlapi_456 {
+            let mut entries = Entries::new(self.order);
+            for ax in self.select(axs.as_ref(), |c| {
+                matches!(c, C::ClassAssertion(a) if is_cls(&a.ce) && matches!(a.i, Individual::Anonymous(_)))
+            }) {
+                let C::ClassAssertion(a) = &ax.component else { continue };
+                entries.put(Item::Ind(&a.i), ax);
+            }
+            self.section("Individuals", entries, ",", true);
         }
         self.frame_end();
     }
@@ -1594,7 +1641,7 @@ impl<'m> Renderer<'m> {
         let is_p = |o: &OPE<RcStr>| ope_key(o) == key;
         let axs = self.ix.object.get(&key).cloned();
 
-        let mut entries = Entries::new();
+        let mut entries = Entries::new(self.order);
         for ax in self.select(axs.as_ref(), |c| {
             matches!(c, C::SubObjectPropertyOf(s) if matches!(&s.sub, SOPE::ObjectPropertyExpression(o) if is_p(o)))
         }) {
@@ -1603,7 +1650,7 @@ impl<'m> Renderer<'m> {
         }
         self.section("SubPropertyOf", entries, ",", true);
 
-        let mut entries = Entries::new();
+        let mut entries = Entries::new(self.order);
         for ax in self.select(axs.as_ref(), |c| matches!(c, C::EquivalentObjectProperties(e) if distinct_opes(&e.0) == 2)) {
             let C::EquivalentObjectProperties(e) = &ax.component else { continue };
             if let Some(other) = sorted_set(e.0.iter().filter(|o| !is_p(o)), |a, b| order.ope(a, b)).first() {
@@ -1612,7 +1659,7 @@ impl<'m> Renderer<'m> {
         }
         self.section("EquivalentTo", entries, ",", true);
 
-        let mut entries = Entries::new();
+        let mut entries = Entries::new(self.order);
         for ax in self.select(axs.as_ref(), |c| matches!(c, C::DisjointObjectProperties(e) if distinct_opes(&e.0) == 2)) {
             let C::DisjointObjectProperties(e) = &ax.component else { continue };
             if let Some(other) = sorted_set(e.0.iter().filter(|o| !is_p(o)), |a, b| order.ope(a, b)).first() {
@@ -1625,12 +1672,12 @@ impl<'m> Renderer<'m> {
         for ax in self.select(chains.as_ref(), |_| true) {
             let C::SubObjectPropertyOf(s) = &ax.component else { continue };
             let SOPE::ObjectPropertyChain(chain) = &s.sub else { continue };
-            let mut entries = Entries::new();
+            let mut entries = Entries::new(self.order);
             entries.put(Item::Opes(chain.iter().collect()), ax);
             self.section("SubPropertyChain", entries, " o ", false);
         }
 
-        let mut entries = Entries::new();
+        let mut entries = Entries::new(self.order);
         let kinds: [Accept<Component<RcStr>>; 7] = [
             ("Functional", |c| matches!(c, C::FunctionalObjectProperty(_))),
             ("InverseFunctional", |c| matches!(c, C::InverseFunctionalObjectProperty(_))),
@@ -1647,14 +1694,14 @@ impl<'m> Renderer<'m> {
         }
         self.section("Characteristics", entries, ",", true);
 
-        let mut entries = Entries::new();
+        let mut entries = Entries::new(self.order);
         for ax in self.select(axs.as_ref(), |c| matches!(c, C::ObjectPropertyDomain(d) if is_p(&d.ope))) {
             let C::ObjectPropertyDomain(d) = &ax.component else { continue };
             entries.put(Item::Ce(&d.ce), ax);
         }
         self.section("Domain", entries, ",", true);
 
-        let mut entries = Entries::new();
+        let mut entries = Entries::new(self.order);
         for ax in self.select(axs.as_ref(), |c| matches!(c, C::ObjectPropertyRange(d) if is_p(&d.ope))) {
             let C::ObjectPropertyRange(d) = &ax.component else { continue };
             entries.put(Item::Ce(&d.ce), ax);
@@ -1679,27 +1726,27 @@ impl<'m> Renderer<'m> {
         let axs = self.ix.data.get(iri).cloned();
         let is_p = |d: &horned_owl::model::DataProperty<RcStr>| d.0.as_ref() == iri;
 
-        let mut entries = Entries::new();
+        let mut entries = Entries::new(self.order);
         for ax in self.select(axs.as_ref(), |c| matches!(c, C::FunctionalDataProperty(_))) {
             entries.put(Item::Text("Functional"), ax);
         }
         self.section("Characteristics", entries, ",", true);
 
-        let mut entries = Entries::new();
+        let mut entries = Entries::new(self.order);
         for ax in self.select(axs.as_ref(), |c| matches!(c, C::DataPropertyDomain(_))) {
             let C::DataPropertyDomain(d) = &ax.component else { continue };
             entries.put(Item::Ce(&d.ce), ax);
         }
         self.section("Domain", entries, ",", true);
 
-        let mut entries = Entries::new();
+        let mut entries = Entries::new(self.order);
         for ax in self.select(axs.as_ref(), |c| matches!(c, C::DataPropertyRange(_))) {
             let C::DataPropertyRange(d) = &ax.component else { continue };
             entries.put(Item::Dr(&d.dr), ax);
         }
         self.section("Range", entries, ",", true);
 
-        let mut entries = Entries::new();
+        let mut entries = Entries::new(self.order);
         for ax in self.select(axs.as_ref(), |c| matches!(c, C::SubDataPropertyOf(s) if is_p(&s.sub))) {
             let C::SubDataPropertyOf(s) = &ax.component else { continue };
             entries.put(Item::Dp(s.sup.0.as_ref()), ax);
@@ -1707,7 +1754,7 @@ impl<'m> Renderer<'m> {
         self.section("SubPropertyOf", entries, ",", true);
 
         for (kw, equivalent) in [("EquivalentTo", true), ("DisjointWith", false)] {
-            let mut entries = Entries::new();
+            let mut entries = Entries::new(self.order);
             for ax in self.select(axs.as_ref(), |c| match c {
                 C::EquivalentDataProperties(e) if equivalent => distinct_dps(&e.0) == 2,
                 C::DisjointDataProperties(e) if !equivalent => distinct_dps(&e.0) == 2,
@@ -1744,7 +1791,7 @@ impl<'m> Renderer<'m> {
         let order = self.order;
         let axs = self.ix.individual.get(&key).cloned();
 
-        let mut entries = Entries::new();
+        let mut entries = Entries::new(self.order);
         for ax in self.select(axs.as_ref(), |c| matches!(c, C::ClassAssertion(a) if ind_key(&a.i) == key)) {
             let C::ClassAssertion(a) = &ax.component else { continue };
             entries.put(Item::Ce(&a.ce), ax);
@@ -1833,8 +1880,10 @@ impl<'m> Renderer<'m> {
                     C::DifferentIndividuals(s) => &s.0,
                     _ => continue,
                 };
-                if distinct_inds(members) == 2 && ax.ann.is_empty() {
-                    self.mark(ax, true);
+                let two = distinct_inds(members) == 2;
+                let held = if self.model.owlapi_456 { same || two } else { two && ax.ann.is_empty() };
+                if held {
+                    self.mark(ax, false);
                     inds.extend(members.iter());
                 }
             }
@@ -1897,7 +1946,7 @@ impl<'m> Renderer<'m> {
     fn prefixes(&mut self, ontology_iri: Option<&str>) {
         let mut names = self.sf.names.clone();
         names.sort_by(|a, b| str_cmp(&a.0, &b.0));
-        let has_default = names.iter().any(|(n, _)| n == ":");
+        let has_default = self.model.owlapi_456 || names.iter().any(|(n, _)| n == ":");
         for (name, ns) in &names {
             self.out.write("Prefix: ");
             self.out.write(name);
@@ -1967,6 +2016,14 @@ impl<'m> Renderer<'m> {
         let order = self.order;
         let mut nary = self.ix.nary.clone();
         self.sort(&mut nary);
+        if self.model.owlapi_456 {
+            // The individuals' own frames hold these.
+            nary.retain(|ac| match &ac.component {
+                C::SameIndividual(_) => false,
+                C::DifferentIndividuals(d) => distinct_inds(&d.0) > 2,
+                _ => true,
+            });
+        }
         let sections: [Accept<AC>; 8] = [
             ("DisjointClasses", |ac| matches!(&ac.component, C::DisjointClasses(d) if distinct_ces(&d.0) > 2)),
             ("EquivalentClasses", |ac| matches!(&ac.component, C::EquivalentClasses(d) if distinct_ces(&d.0) > 2)),
@@ -2002,7 +2059,7 @@ impl<'m> Renderer<'m> {
                     C::SameIndividual(d) => Item::Inds(sorted_set(&d.0, |a, b| order.individual(a, b))),
                     _ => continue,
                 };
-                let mut entries = Entries::new();
+                let mut entries = Entries::new(self.order);
                 entries.put(item, ax);
                 self.section(kw, entries, ",", false);
             }
@@ -2046,7 +2103,7 @@ impl<'m> Renderer<'m> {
             let (sub, axs) = &groups[i];
             let sub = *sub;
             self.frame_start("Class", None, &|r| r.ce(sub));
-            let mut entries = Entries::new();
+            let mut entries = Entries::new(self.order);
             let mut axs = axs.clone();
             axs.sort_by(|a, b| order.axiom(a, b));
             for ax in axs {
@@ -2110,7 +2167,9 @@ impl<'m> Renderer<'m> {
         }
         self.nary();
         self.rules();
-        self.gcis();
+        if !self.model.owlapi_456 {
+            self.gcis();
+        }
     }
 
     /// Report what the document could not hold.

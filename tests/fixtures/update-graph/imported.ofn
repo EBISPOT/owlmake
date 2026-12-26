@@ -1,0 +1,8 @@
+Prefix(:=<http://e.org/i#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://e.org/imp>
+Declaration(Class(:A)) Declaration(ObjectProperty(:p)) Declaration(NamedIndividual(:i))
+ClassAssertion(:A _:x)
+ObjectPropertyAssertion(:p :i _:x)
+ObjectPropertyAssertion(:p _:x _:y)
+)

@@ -18,7 +18,7 @@ use horned_owl::ontology::set::SetOntology;
 use crate::cmd::reduce;
 use crate::extract::{self, Method};
 use crate::io::{self, Format};
-use crate::model::{clone_prefixes, Model};
+use crate::model::Model;
 use crate::reason::Reasoner;
 use crate::{dosdp, report, sig};
 
@@ -416,7 +416,7 @@ fn make_basic(model: &Model, base_prefix: &str) -> Model {
             ont.insert(ac.clone());
         }
     }
-    Model::from_parts(ont, clone_prefixes(&model.prefixes))
+    Model::of_axioms(ont, &model)
 }
 
 /// The `-base` product: keep axioms that mention at least one internal term.
@@ -435,7 +435,7 @@ fn make_base(model: &Model, base_prefix: &str) -> Model {
             ont.insert(ac.clone());
         }
     }
-    Model::from_parts(ont, clone_prefixes(&model.prefixes))
+    Model::of_axioms(ont, &model)
 }
 
 /// The `-simple` product: SubClassOf (named ⊑ named) over internal terms, plus
@@ -458,5 +458,5 @@ fn make_simple(model: &Model, base_prefix: &str) -> Model {
             ont.insert(ac.clone());
         }
     }
-    Model::from_parts(ont, clone_prefixes(&model.prefixes))
+    Model::of_axioms(ont, &model)
 }

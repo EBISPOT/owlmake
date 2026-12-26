@@ -1,6 +1,8 @@
 //! Correctness tests for the EL reasoner against hand-built ontologies whose
 //! entailments are known from the description-logic literature.
 
+mod scratch;
+
 use horned_owl::model::{
     Build, ClassExpression as CE, Component, ObjectPropertyExpression as OPE,
     SubObjectPropertyExpression as SOPE,
@@ -392,7 +394,7 @@ fn elk_mode_drops_non_el_conjunct_owlmake_salvages() {
 /// none; a `reason` with no flags at all keeps them.
 #[test]
 fn owl_thing_subsumptions_follow_the_exclusion_flags() {
-    let dir = std::env::temp_dir().join(format!("om_thing_{}", std::process::id()));
+    let dir = scratch::dir().join("thing");
     std::fs::create_dir_all(&dir).unwrap();
     let src = dir.join("in.ofn");
     std::fs::write(
@@ -473,7 +475,7 @@ SubClassOf(<http://x.org/Child> <http://x.org/Root>)\n\
 /// `tmp/uberon.owl`, across all three properties the recipe materializes.
 #[test]
 fn materialize_states_the_requested_property_over_a_subproperty() {
-    let dir = std::env::temp_dir().join(format!("om_subrole_{}", std::process::id()));
+    let dir = scratch::dir().join("subrole");
     std::fs::create_dir_all(&dir).unwrap();
     let src = dir.join("in.ofn");
     std::fs::write(

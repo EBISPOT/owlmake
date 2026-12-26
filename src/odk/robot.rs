@@ -183,8 +183,7 @@ pub(crate) fn shell_step(command: String) -> Step {
 /// owlmake does not read. owlmake answers those two command words itself when
 /// the line runs, so what it would not read then is refused here, by name.
 fn unread_fetch(line: &str) -> Option<Step> {
-    let commands: Vec<Vec<String>> = split_commands(line).iter().map(|c| tokenize(c)).collect();
-    let (tool, options) = crate::build::fetch::unread_in_shell_line(&commands)?;
+    let (tool, options) = crate::build::fetch::unread_in_shell_line(&split_commands(line))?;
     Some(Step::UnsupportedOptions { command: tool.name().to_string(), options })
 }
 
@@ -192,12 +191,12 @@ fn unread_fetch(line: &str) -> Option<Step> {
 /// options owlmake does not implement.
 fn unread_release_runner(line: &str) -> Option<Step> {
     split_commands(line).iter().find_map(|command| {
-        let words = tokenize(command);
+        let words = SimpleCommand::read_loosely(command).words;
         let (word, args) = crate::build::fetch::command_of(&words)?;
         if word.rsplit('/').next() != Some(crate::cmd::release_runner::NAME) {
             return None;
         }
-        let options = crate::cmd::release_runner::unread(&args);
+        let options = crate::cmd::release_runner::unread(args);
         (!options.is_empty())
             .then(|| Step::UnsupportedOptions { command: crate::cmd::release_runner::NAME.to_string(), options })
     })
@@ -247,7 +246,14 @@ fn unvouched_tools(line: &str) -> Vec<String> {
         let base = word.rsplit('/').next().unwrap_or(word);
         // A word that opens with an expansion names its program only when the
         // line runs.
+        // `amm` runs the check of a repository's ID ranges, which owlmake answers, or
+        // a script of the repository's, which takes the machine's `amm`.
+        let runs_the_id_range_check = || {
+            let program = words.iter().skip_while(|t| t.as_str() != word).skip(1).find(|t| !t.starts_with('-'));
+            program.is_some_and(|p| p.rsplit('/').next() == Some(crate::cmd::validate_id_ranges::SCRIPT))
+        };
         if base.is_empty()
+            || (word == "amm" && runs_the_id_range_check())
             || word.starts_with(['$', '`'])
             || base.starts_with('$')
             || BUNDLED.contains(&base)
@@ -752,16 +758,15 @@ fn parse_lists(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
         // `OWLTOOLS_MEMORY=20G owltools …`), so the command word that
         // follows is what gets classified. The original `sub` string is kept for
         // any RunShell/Shell step that needs to be replayed verbatim.
-        let toks: Vec<String> = {
-            let toks = command.words;
-            let skip = toks
-                .iter()
-                .take_while(|t| is_env_assignment(t))
-                .count();
-            if skip > 0 && skip < toks.len() {
-                toks[skip..].to_vec()
-            } else {
-                toks
+        let (environment, toks): (Vec<String>, Vec<String>) = {
+            let mut toks = command.words;
+            let skip = toks.iter().take_while(|t| is_env_assignment(t)).count();
+            match skip < toks.len() {
+                true => {
+                    let named = toks.split_off(skip);
+                    (toks, named)
+                }
+                false => (Vec::new(), toks),
             }
         };
         // A pipeline (`a | b`) keeps shell semantics and is executed through the
@@ -866,7 +871,7 @@ fn parse_lists(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
             // reports/x.txt -B`. Exactly the `robot`→om rewrite, for the other tool a
             // recipe can invoke.
             let args = make_args(&toks[1..]);
-            steps.push(Step::OwlmakeCli { name: "make".to_string(), args });
+            steps.push(Step::OwlmakeCli { name: "make".to_string(), args, environment });
         } else if only_prints(&toks) {
             steps.push(Step::Inert(sub.to_string()));
         } else {
@@ -1723,7 +1728,7 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
                 add_annotation_iri: all("--add-annotation-iri"),
             })),
             "create-species-subset" => {
-                Step::OwlmakeCli { name: name.to_string(), args: argv() }
+                Step::OwlmakeCli { name: name.to_string(), args: argv(), environment: Vec::new() }
             }
             // `kgcl:mint` is a pipeline op rather than a CLI re-invocation: EFO's
             // `allocate-definitive-ids` chains it into `convert`, so it has to
@@ -1741,7 +1746,7 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             // its own output — a command that THREADS a model (`mint`) must be a
             // real op instead, or the chain it sits in loses the model.
             name if TERMINAL_COMMANDS.contains(&name) => {
-                Step::OwlmakeCli { name: name.to_string(), args: argv() }
+                Step::OwlmakeCli { name: name.to_string(), args: argv(), environment: Vec::new() }
             }
             _ => Step::UnsupportedSubcommand(name.to_string()),
         };
@@ -2076,7 +2081,7 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
         // the ontology untouched — so dispatching a fresh `om` subcommand IS the
         // operation, and no model has to thread through.
         name if TERMINAL_COMMANDS.contains(&name) => {
-            Step::OwlmakeCli { name: name.to_string(), args: argv() }
+            Step::OwlmakeCli { name: name.to_string(), args: argv(), environment: Vec::new() }
         }
         other => Step::UnsupportedSubcommand(other.to_string()),
     };
@@ -3374,7 +3379,7 @@ mod tests {
     /// file of each form.
     #[test]
     fn a_query_is_planned_whatever_its_file_holds() {
-        let file = std::env::temp_dir().join(format!("owlmake_form_{}.sparql", std::process::id()));
+        let file = crate::scratch::dir().join("form.sparql");
         let stem = file.file_stem().unwrap().to_string_lossy().into_owned();
         for (format, written) in [
             (" -f ttl", vec![format!("tmp/{stem}.ttl")]),
@@ -4660,6 +4665,17 @@ mod requires_tests {
         assert_eq!(requires("git show HEAD:x.owl | robot convert -o y.owl"), vec!["git"]);
         assert_eq!(requires("rsync a b && gzip -d a; docker ps"), vec!["rsync", "docker"]);
         assert_eq!(requires("FOO=1 ./run.sh | sort"), vec!["./run.sh"]);
+    }
+
+    /// The script that checks a repository's ID ranges is one owlmake answers, so a line
+    /// that hands it to `amm` asks the machine for nothing. Any other script takes the
+    /// machine's `amm`.
+    #[test]
+    fn the_id_range_script_asks_for_no_amm() {
+        assert!(requires("amm ../scripts/validate_id_ranges.sc x-idranges.owl").is_empty());
+        assert!(requires("amm --silent validate_id_ranges.sc x-idranges.owl && touch x").is_empty());
+        assert_eq!(requires("amm ../scripts/other.sc validate_id_ranges.sc"), vec!["amm"]);
+        assert_eq!(requires("cat amm; amm"), vec!["amm"]);
     }
 
     /// A `curl` or `wget` in a command line is one owlmake answers, so the

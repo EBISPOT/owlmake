@@ -20,6 +20,6 @@ fn main() {
     // The large-stack worker, command interception, and command chaining all
     // live in `owlmake::cli::run_argv_main`; the binary just supplies argv and
     // propagates the exit code.
-    let argv: Vec<String> = std::env::args().skip(1).collect();
+    let argv = owlmake::cli::program_argv(std::env::args().collect());
     std::process::exit(owlmake::cli::run_argv_main(argv));
 }

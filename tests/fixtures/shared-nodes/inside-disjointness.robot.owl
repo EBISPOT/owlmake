@@ -1,0 +1,253 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://e.org/s#"
+     xml:base="http://e.org/s"
+     xmlns:s="http://e.org/s#"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://e.org/s"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Annotation properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://e.org/s#src -->
+
+    <owl:AnnotationProperty rdf:about="http://e.org/s#src"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Object Properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://e.org/s#p0 -->
+
+    <owl:ObjectProperty rdf:about="http://e.org/s#p0">
+        <rdfs:range>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://e.org/s#p0"/>
+                <owl:someValuesFrom rdf:resource="http://e.org/s#C1"/>
+            </owl:Restriction>
+        </rdfs:range>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://e.org/s#p1 -->
+
+    <owl:ObjectProperty rdf:about="http://e.org/s#p1"/>
+    
+
+
+    <!-- http://e.org/s#p2 -->
+
+    <owl:ObjectProperty rdf:about="http://e.org/s#p2"/>
+    
+
+
+    <!-- http://e.org/s#p3 -->
+
+    <owl:ObjectProperty rdf:about="http://e.org/s#p3"/>
+    
+
+
+    <!-- http://e.org/s#p4 -->
+
+    <owl:ObjectProperty rdf:about="http://e.org/s#p4"/>
+    
+
+
+    <!-- http://e.org/s#p5 -->
+
+    <owl:ObjectProperty rdf:about="http://e.org/s#p5"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://e.org/s#C0 -->
+
+    <owl:Class rdf:about="http://e.org/s#C0">
+        <rdfs:subClassOf rdf:nodeID="genid1"/>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://e.org/s#p2"/>
+                <owl:someValuesFrom rdf:nodeID="genid1"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid1">
+        <owl:onProperty rdf:resource="http://e.org/s#p0"/>
+        <owl:someValuesFrom rdf:resource="http://e.org/s#C1"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://e.org/s#C0"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid1"/>
+        <src>9</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://e.org/s#C1 -->
+
+    <owl:Class rdf:about="http://e.org/s#C1"/>
+    
+
+
+    <!-- http://e.org/s#C2 -->
+
+    <owl:Class rdf:about="http://e.org/s#C2"/>
+    
+
+
+    <!-- http://e.org/s#C3 -->
+
+    <owl:Class rdf:about="http://e.org/s#C3">
+        <owl:equivalentClass rdf:nodeID="genid4"/>
+        <rdfs:subClassOf rdf:nodeID="genid4"/>
+        <rdfs:subClassOf rdf:nodeID="genid3"/>
+    </owl:Class>
+    <owl:Class rdf:nodeID="genid4">
+        <owl:unionOf rdf:parseType="Collection">
+            <rdf:Description rdf:about="http://e.org/s#C3"/>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://e.org/s#p0"/>
+                <owl:someValuesFrom rdf:resource="http://e.org/s#C1"/>
+            </owl:Restriction>
+        </owl:unionOf>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid3">
+        <owl:onProperty rdf:resource="http://e.org/s#p2"/>
+        <owl:someValuesFrom>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://e.org/s#p0"/>
+                <owl:someValuesFrom rdf:resource="http://e.org/s#C1"/>
+            </owl:Restriction>
+        </owl:someValuesFrom>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://e.org/s#C3"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid3"/>
+        <src>8</src>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://e.org/s#C3"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:nodeID="genid4"/>
+        <src>3</src>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://e.org/s#C3"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:nodeID="genid4"/>
+        <src>7</src>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://e.org/s#C3"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid4"/>
+        <src>1</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://e.org/s#C4 -->
+
+    <owl:Class rdf:about="http://e.org/s#C4">
+        <rdfs:subClassOf rdf:nodeID="genid1"/>
+        <owl:disjointWith>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://e.org/s#p2"/>
+                <owl:someValuesFrom rdf:nodeID="genid1"/>
+            </owl:Restriction>
+        </owl:disjointWith>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://e.org/s#C4"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid1"/>
+        <src>9</src>
+    </owl:Axiom>
+    
+
+
+    <!-- http://e.org/s#C5 -->
+
+    <owl:Class rdf:about="http://e.org/s#C5">
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://e.org/s#p2"/>
+                <owl:someValuesFrom>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://e.org/s#p0"/>
+                        <owl:someValuesFrom rdf:resource="http://e.org/s#C1"/>
+                    </owl:Restriction>
+                </owl:someValuesFrom>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+    </owl:Class>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Individuals
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://e.org/s#i -->
+
+    <owl:NamedIndividual rdf:about="http://e.org/s#i"/>
+    
+
+
+    <!-- http://e.org/s#j -->
+
+    <owl:NamedIndividual rdf:about="http://e.org/s#j"/>
+    
+
+
+    <!-- http://e.org/s#k -->
+
+    <owl:NamedIndividual rdf:about="http://e.org/s#k"/>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+

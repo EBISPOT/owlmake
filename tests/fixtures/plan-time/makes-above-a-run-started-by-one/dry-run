@@ -1,0 +1,4 @@
+exit 0
+echo "below, level 2" > below.txt
+echo "under 2 makes" > out.txt
+cat below.txt >> out.txt

@@ -413,13 +413,14 @@ fn rename_merged(mut model: Model, rename: &HashMap<String, String>) -> Result<M
 /// for the next command that works on it, and what they say of an entity, which
 /// decides how the ontology is written.
 fn rename_in_imports(model: &mut Model, rename: &HashMap<String, String>) -> Result<()> {
-    if let Some(apart) = &mut model.imports_apart {
+    if let Some(mut apart) = model.imports_apart.take() {
         let mut content = SetOntology::new();
         for ac in std::mem::take(&mut apart.components) {
             content.insert(ac);
         }
-        let content = rename_merged(Model::from_parts(content, Default::default()), rename)?;
+        let content = rename_merged(Model::of_axioms(content, model), rename)?;
         apart.components = content.ont.iter().cloned().collect();
+        model.imports_apart = Some(apart);
     }
     let labels_renamed = |doc: &mut crate::model::BannerDoc| {
         if doc.root || !doc.labels.keys().any(|iri| rename.contains_key(iri)) {

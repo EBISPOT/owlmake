@@ -1,0 +1,45 @@
+Prefix(:=<http://example.org/n.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/n.owl>
+
+Declaration(Class(<http://example.org/A>))
+Declaration(Class(<http://example.org/B>))
+Declaration(Class(<http://example.org/C>))
+Declaration(AnnotationProperty(<http://example.org/note>))
+Declaration(AnnotationProperty(rdfs:label))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/A> (a label)
+
+AnnotationAssertion(<http://example.org/note> <http://example.org/A> "tagged"@en)
+AnnotationAssertion(<http://example.org/note> <http://example.org/A> "http://example.org/u"^^xsd:anyURI)
+AnnotationAssertion(<http://example.org/note> <http://example.org/A> "5"^^xsd:integer)
+AnnotationAssertion(<http://example.org/note> <http://example.org/A> "m text")
+AnnotationAssertion(rdfs:label <http://example.org/A> "a label")
+
+# Class: <http://example.org/B> (b label)
+
+AnnotationAssertion(<http://example.org/note> <http://example.org/B> "z"@en)
+AnnotationAssertion(<http://example.org/note> <http://example.org/B> "6"^^xsd:integer)
+AnnotationAssertion(<http://example.org/note> <http://example.org/B> "n text")
+AnnotationAssertion(rdfs:label <http://example.org/B> "b label")
+SubClassOf(<http://example.org/B> <http://example.org/A>)
+
+# Class: <http://example.org/C> (<http://example.org/C>)
+
+AnnotationAssertion(<http://example.org/note> <http://example.org/C> "1"^^xsd:integer)
+AnnotationAssertion(<http://example.org/note> <http://example.org/C> "c text")
+SubClassOf(<http://example.org/C> <http://example.org/B>)
+
+
+)

@@ -1,4 +1,5 @@
 Makefile
 bin/greet
 out.txt
+own-absent.txt
 own.txt

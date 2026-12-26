@@ -863,10 +863,10 @@ pub(crate) fn lend_import(model: &mut Model, source: crate::model::ImportSource,
     use horned_owl::model::HigherKinded;
     let state = crate::strings::agree(model, imported);
     let (mut stated, mut borrowed) = (Vec::new(), Vec::new());
-    for c in imported.ont.iter() {
-        match crate::strings::as_held(c, |c| model.ont.i().contains(c)) {
-            Some(held) => stated.push(held.into_owned()),
-            None => borrowed.push(state(c).into_owned()),
+    for c in imported.ont.iter().map(state) {
+        match crate::strings::as_held(&c, |c| model.ont.i().contains(c)).map(std::borrow::Cow::into_owned) {
+            Some(held) => stated.push(held),
+            None => borrowed.push(c.into_owned()),
         }
     }
     model.also_imported.extend(stated.into_iter().filter(|c| !c.is_meta() && !model.imported_components.contains(c)));
@@ -1138,6 +1138,25 @@ pub(crate) fn load_before_imports(
     }
 }
 
+/// Read `turtle`, a graph a command made of `model`, as the document that takes
+/// its place: what it imports is found where the imports of `model` are, and is
+/// numbered anew where the graph names it.
+pub(crate) fn read_graph_of(model: &Model, turtle: Vec<u8>) -> Result<Model> {
+    let from = model.imports_from.clone();
+    let input = from.as_ref().and_then(|from| from.input.clone());
+    let read = || {
+        io::imports::forget();
+        let open = io::imports::alone(input.as_deref().unwrap_or(Path::new("")));
+        let mut read = io::load_graph(turtle)?;
+        open.settle(&mut read);
+        Ok(read)
+    };
+    match &from {
+        Some(from) => load_before_imports(from.catalog.as_deref(), input.as_deref(), read),
+        None => read(),
+    }
+}
+
 /// An on-disk dataset [`materialize_tdb`] wrote, and exactly which of its paths
 /// belong to owlmake. Cleanup removes those and nothing else, so a directory the
 /// caller pointed at keeps whatever else it held.
@@ -1406,7 +1425,7 @@ mod catalog_tests {
     /// `café_import.owl`.
     #[test]
     fn a_catalog_uri_decodes_to_the_file_it_names() {
-        let dir = std::env::temp_dir().join(format!("om-catalog-uri-{}", std::process::id()));
+        let dir = crate::scratch::dir().join("catalog-uri");
         std::fs::create_dir_all(&dir).unwrap();
         let catalog = dir.join("catalog-v001.xml");
         std::fs::write(

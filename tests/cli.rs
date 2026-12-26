@@ -1,5 +1,7 @@
 //! End-to-end CLI tests driving the built `owlmake` binary.
 
+mod scratch;
+
 use std::process::Command;
 
 fn bin() -> Command {
@@ -7,9 +9,7 @@ fn bin() -> Command {
 }
 
 fn tmp(name: &str) -> std::path::PathBuf {
-    let mut p = std::env::temp_dir();
-    p.push(format!("owlmake_cli_{}_{name}", std::process::id()));
-    p
+    scratch::dir().join(name)
 }
 
 /// `--select` entity selectors: `remove --select "<pat>" --select classes` drops
@@ -3692,6 +3692,33 @@ fn tsvalid_lints_a_table_as_the_tool_does() {
     let err = String::from_utf8_lossy(&out.stderr).into_owned();
     assert_eq!(err.lines().count(), 2, "{err}");
     assert!(err.contains("tsvalid: Validation failed: {'line_number': 2, 'column': 0, "), "{err}");
+}
+
+/// In a build that emulates ODK 1.5 the findings of `tsvalid` are on standard output, as
+/// the tool of that release (0.0.3) prints them, so the standard `validate-tsv`, which
+/// fails where there is any output, fails for a table whose lines end in a carriage
+/// return. Under a later release they are on standard error, and it passes.
+#[test]
+fn validate_tsv_fails_for_a_finding_under_odk_1_5() {
+    let dir = tmp("validate-tsv");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("crlf.tsv"), "a\tb\r\n1\t2\r\n").unwrap();
+    std::fs::write(dir.join("good.tsv"), "a\tb\n1\t2\n").unwrap();
+    let check = |release: &str, table: &str| {
+        let plan = format!(
+            "id: ex\nversion: '2026-10-05'\nuse_builtin_rules: false\nemulate_odk_version: {release}\ntargets:\n\
+             - target: validate-tsv\n  steps:\n  - op: shell\n    command: tsvalid {table} > said.txt; \
+             if [ -s said.txt ]; then cat said.txt && exit 1; fi\n"
+        );
+        std::fs::write(dir.join("owlmake.yaml"), plan).unwrap();
+        let out = bin().args(["make", "validate-tsv"]).current_dir(&dir).output().unwrap();
+        (out.status.success(), std::fs::read_to_string(dir.join("said.txt")).unwrap())
+    };
+    let found = "crlf.tsv:1:0: E1: Invalid line break in line 1.\ncrlf.tsv:2:0: E1: Invalid line break in line 2.\n";
+    assert_eq!(check("1.5.4", "crlf.tsv"), (false, found.to_string()));
+    assert_eq!(check("1.5.4", "good.tsv"), (true, String::new()));
+    assert_eq!(check("1.6.1", "crlf.tsv"), (true, String::new()));
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// `context2csv` — a JSON-LD context as the prefix table the SQL export reads.
@@ -11882,6 +11909,51 @@ fn a_command_line_that_cannot_be_read_fails_with_robots_status() {
     }
 }
 
+/// A link to owlmake that is named `robot` is the ontology command and one named
+/// `owltools` is `owltools`, called by a path, found on the `PATH` or started by a
+/// script: a word that is no command is an error of the command, with its status,
+/// and not a target to build. The commands a build starts are owlmake's own.
+#[cfg(unix)]
+#[test]
+fn a_link_named_for_a_command_is_that_command() {
+    let dir = tmp("links");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("bin")).unwrap();
+    for name in ["robot", "owltools"] {
+        std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_om"), dir.join("bin").join(name)).unwrap();
+    }
+    std::fs::write(
+        dir.join("in.ofn"),
+        "Prefix(:=<http://e.org/#>)\nOntology(<http://e.org/o>\nDeclaration(Class(:A))\n)\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("Makefile"),
+        "all: out.txt\n\nout.txt:\n\techo '{\"v\":42}' | jq .v > $@\n\trobot nosuch > /dev/null 2>&1; echo $$? >> $@\n",
+    )
+    .unwrap();
+    let path = format!("{}:{}", dir.join("bin").display(), std::env::var("PATH").unwrap());
+    let sh = |line: &str| {
+        let run = Command::new("sh").args(["-c", line]).current_dir(&dir).env("PATH", &path).output().unwrap();
+        let said = String::from_utf8_lossy(&run.stdout).into_owned() + &String::from_utf8_lossy(&run.stderr);
+        (run.status.code(), said)
+    };
+    for line in ["robot nosuch", "bin/robot nosuch -i in.ofn", "./bin/robot -x", "robot convert -i in.ofn --nosuch"] {
+        let (status, said) = sh(line);
+        assert_eq!(status, Some(1), "{line}: {said}");
+    }
+    let (status, said) = sh("bin/robot convert -i in.ofn -o robot.owl && owltools in.ofn -o owltools.owl");
+    assert_eq!(status, Some(0), "{said}");
+    assert!(dir.join("robot.owl").exists() && dir.join("owltools.owl").exists());
+    // Alone it says how it is used, and builds nothing.
+    let (status, said) = sh("robot");
+    assert!(status == Some(0) && !dir.join("out.txt").exists(), "{status:?}: {said}");
+    let run = bin().arg("make").current_dir(&dir).env("PATH", &path).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read_to_string(dir.join("out.txt")).unwrap(), "42\n1\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Two axioms that name one blank node by `rdf:nodeID` hold one expression, and
 /// the node is written once with both naming it, whichever of the axioms is
 /// annotated, whatever the expression's form, and between two classes as within
@@ -11923,6 +11995,152 @@ fn a_blank_node_two_axioms_name_is_written_as_one_node() {
         }
         assert_eq!(written, expected, "{name}");
     }
+}
+
+/// Whatever a document looks like, a blank node that two of its statements have as
+/// their object is one node of what is written: in Turtle as in RDF/XML, between
+/// classes, properties and individuals, within one of them, inside another
+/// expression, and whatever form the expression has. It is defined once, by the
+/// first section that names it. As ROBOT 1.9.11 writes `by-hand.owl`, which is not
+/// laid out as it lays a document out, and `by-hand.ttl`.
+#[test]
+fn a_shared_blank_node_is_one_node_however_the_document_is_laid_out() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shared-nodes");
+    for (input, expected) in [
+        ("by-hand.owl", "by-hand.robot.owl"),
+        ("by-hand.ttl", "by-hand.ttl.robot.owl"),
+        ("inside-disjointness.owl", "inside-disjointness.robot.owl"),
+        ("inside-domain.owl", "inside-domain.robot.owl"),
+    ] {
+        let out = tmp(&format!("{input}.shared.owl"));
+        let run = bin().args(["convert", "-i"]).arg(fixtures.join(input)).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{input}: {}", String::from_utf8_lossy(&run.stderr));
+        let written = std::fs::read_to_string(&out).unwrap();
+        let _ = std::fs::remove_file(&out);
+        let robot = std::fs::read_to_string(fixtures.join(expected)).unwrap();
+        for (i, (got, want)) in written.lines().zip(robot.lines()).enumerate() {
+            assert_eq!(got, want, "{input}, line {}", i + 1);
+        }
+        assert_eq!(written, robot, "{input}");
+    }
+}
+
+/// Which expressions of an updated ontology are one node is what the updated graph
+/// says: `share-again.ru` gives each class's anonymous superclass to another class
+/// as well. As ROBOT 1.9.11 updates `by-hand.owl`.
+#[test]
+fn an_updated_graph_says_which_nodes_are_shared() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shared-nodes");
+    let out = tmp("by-hand.shared-again.owl");
+    let run = bin()
+        .args(["query", "-i"])
+        .arg(fixtures.join("by-hand.owl"))
+        .arg("--update")
+        .arg(fixtures.join("share-again.ru"))
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let robot = std::fs::read_to_string(fixtures.join("by-hand.shared-again.robot.owl")).unwrap();
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), robot);
+    let _ = std::fs::remove_file(&out);
+}
+
+/// A class expression a document defines twice in one way, as the graph of an
+/// ontology does whose axioms share a list's node, is read by one of the
+/// definitions. As ROBOT 1.9.11 converts `defined-twice.ttl`.
+#[test]
+fn a_node_defined_twice_is_read_by_one_definition() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shared-nodes");
+    let out = tmp("defined-twice.ofn");
+    let run = bin().args(["convert", "-i"]).arg(fixtures.join("defined-twice.ttl")).arg("-o").arg(&out).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let robot = std::fs::read_to_string(fixtures.join("defined-twice.robot.ofn")).unwrap();
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), robot);
+    let _ = std::fs::remove_file(&out);
+}
+
+/// A node that a document gives several forms, or one form twice, is read by one of
+/// them: an intersection before a union, and so on down the forms, but by the
+/// `owl:allValuesFrom` that completes a restriction where the others come after it. As
+/// ROBOT 1.9.11 converts `several-forms.owl`. The statements that say another form are
+/// named, one that holds a number among them.
+#[test]
+fn a_node_of_several_forms_is_read_by_one() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shared-nodes");
+    let out = tmp("several-forms.ofn");
+    let convert = |input: &std::path::Path| {
+        let run = bin().args(["convert", "-i"]).arg(input).arg("-o").arg(&out).output().unwrap();
+        let said = String::from_utf8_lossy(&run.stdout).into_owned() + &String::from_utf8_lossy(&run.stderr);
+        assert!(run.status.success(), "{said}");
+        (std::fs::read_to_string(&out).unwrap(), said)
+    };
+    let (written, said) = convert(&fixtures.join("several-forms.owl"));
+    assert_eq!(written, std::fs::read_to_string(fixtures.join("several-forms.robot.ofn")).unwrap());
+    assert!(said.contains("contains 5 triple(s) that could not be parsed"), "{said}");
+    let counted = tmp("counted.ttl");
+    std::fs::write(
+        &counted,
+        "@prefix : <http://e.org/t#> .\n@prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+         @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n\
+         <http://e.org/t> a owl:Ontology .\n:p a owl:ObjectProperty .\n:A a owl:Class .\n\
+         :B a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ;\n\
+         owl:minCardinality \"2\"^^xsd:nonNegativeInteger ; owl:someValuesFrom :A ] .\n",
+    )
+    .unwrap();
+    let (written, said) = convert(&counted);
+    assert!(written.contains("SubClassOf(:B ObjectSomeValuesFrom(:p :A))"), "{written}");
+    assert!(said.contains("<http://www.w3.org/2002/07/owl#minCardinality> 2."), "{said}");
+    for file in [&out, &counted] {
+        let _ = std::fs::remove_file(file);
+    }
+}
+
+/// An update's graph is read back as a document, in the order the graph is written
+/// in: the imports it names are numbered again where it names them, and its own
+/// anonymous individuals as it comes to them. As ROBOT 1.9.11 writes each after
+/// `label.ru`, with every anonymous individual the value of one named one's
+/// property, since it numbers any other by chance.
+#[test]
+fn an_updated_graph_numbers_its_anonymous_individuals_as_it_is_written() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/update-graph");
+    for name in ["alone", "importer"] {
+        let out = tmp(&format!("{name}.updated.ofn"));
+        let run = bin()
+            .args(["query", "-i"])
+            .arg(fixtures.join(format!("{name}.ofn")))
+            .arg("--update")
+            .arg(fixtures.join("label.ru"))
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        let expected = std::fs::read_to_string(fixtures.join(format!("{name}.robot.ofn"))).unwrap();
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), expected, "{name}");
+        let _ = std::fs::remove_file(&out);
+    }
+}
+
+/// The imports a Manchester document's header names are a set, and what they hold is
+/// numbered in the order a hash set of them is read in. `d.omn` imports `b` and
+/// then `c`, which imports `a`. As ROBOT 1.9.11 validates it.
+#[test]
+fn a_manchester_documents_imports_are_numbered_as_a_set() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/manchester-imports");
+    let out = tmp("manchester-imports.txt");
+    let run = bin()
+        .args(["validate-profile", "--profile", "DL", "-i"])
+        .arg(fixtures.join("d.omn"))
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert_eq!(run.status.code(), Some(1), "{}", String::from_utf8_lossy(&run.stderr));
+    let expected = std::fs::read_to_string(fixtures.join("d.robot.txt")).unwrap();
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), expected);
+    let _ = std::fs::remove_file(&out);
 }
 
 /// Merging classes copies the expressions of the axioms that name a merged one,
@@ -16315,8 +16533,9 @@ fn owltools_names_a_modules_elements_with_prefixes_of_its_own() {
 /// `owltools` writes the datatype of a literal that states `xsd:string` and of none
 /// that states no datatype, a Turtle document's included, and every syntax orders
 /// literals by their text, then by their datatype, then by their language. The plain
-/// literal of a text and the `xsd:string` one sort alike. The files are the real
-/// `owltools`'s (`owltools FILE -o -f FORMAT OUT`).
+/// literal of a text and the `xsd:string` one sort alike, and a section of a Manchester
+/// frame has what is stated with either once. The files are the real `owltools`'s
+/// (`owltools FILE -o -f FORMAT OUT`).
 #[test]
 fn owltools_tells_a_plain_literal_from_a_string() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-profile");
@@ -16325,6 +16544,10 @@ fn owltools_tells_a_plain_literal_from_a_string() {
         ("literals.ofn", "owl"),
         ("literals.ofn", "owx"),
         ("literals.ofn", "ttl"),
+        ("literals.ofn", "omn"),
+        ("literals.ofn", "obo"),
+        ("typings.ofn", "omn"),
+        ("operands.ofn", "ofn"),
         ("turtle.ttl", "ofn"),
         ("turtle.ttl", "owl"),
         ("turtle.ttl", "obo"),
@@ -16364,6 +16587,16 @@ fn owltools_in(folder: &str, args: &[&str]) -> String {
 fn fixture_in(folder: &str, name: &str) -> String {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(folder).join(name);
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// `owltools` writes a built-in entity in the section of its kind where something is
+/// stated of it, but a datatype that only the ontology's own annotations name is no
+/// entity to it, and is among the IRIs that are none. The file is the real
+/// `owltools`'s (`owltools FILE -o OUT`).
+#[test]
+fn owltools_writes_a_built_in_entity_in_the_section_of_its_kind() {
+    let written = "built-in.owltools.owl";
+    assert_eq!(owltools_in("owltools-profile", &["built-in.ofn", "-o", written]), fixture_in("owltools-profile", written));
 }
 
 /// `owltools` orders the `owl:Axiom` blocks of an entity's frame by the number of
@@ -16439,6 +16672,138 @@ fn owltools_names_each_support_ontology_it_merges() {
             "{written}"
         );
     }
+}
+
+/// `owltools` states individuals that are the same, or that differ, in RDF/XML as the
+/// real one does (`owltools individuals.ofn -o OUT`): a difference is an
+/// `owl:AllDifferent` among the general axioms, however many it names and without its
+/// annotations; a sameness is an `owl:sameAs` for each pair of its members, and an
+/// annotated one is one block in the frame of each.
+#[test]
+fn owltools_states_which_individuals_are_the_same_and_which_differ() {
+    assert_eq!(
+        owltools_in("owltools-profile", &["individuals.ofn", "-o", "individuals.owltools.owl"]),
+        fixture_in("owltools-profile", "individuals.owltools.owl")
+    );
+}
+
+/// An expression that a source names once for several annotated axioms is one
+/// statement of the frame, and each of their blocks names it. `one-target.owl` and
+/// `one-target.ttl` are ROBOT's of one ontology; the other is what the real `owltools`
+/// writes of either (`owltools FILE -o OUT`).
+#[test]
+fn owltools_states_once_what_several_annotated_axioms_name_as_one_node() {
+    for source in ["one-target.owl", "one-target.ttl"] {
+        assert_eq!(
+            owltools_in("owltools-profile", &[source, "-o", "one-target.owltools.owl"]),
+            fixture_in("owltools-profile", "one-target.owltools.owl"),
+            "{source}"
+        );
+    }
+}
+
+/// Each `-o FILE` of an `owltools` command line writes the ontology as the operations
+/// before it leave it, in the format it names; a support ontology is loaded where the
+/// command line names it. The files are the real `owltools`'s, of this command line.
+#[test]
+fn owltools_writes_each_file_where_the_command_line_names_it() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-outputs");
+    let out = tmp("owltools-outputs");
+    let _ = std::fs::remove_dir_all(&out);
+    std::fs::create_dir_all(&out).unwrap();
+    let files = ["first.owltools.owl", "before.owltools.ofn", "merged.owltools.obo", "last.owltools.ofn"];
+    let run = bin()
+        .current_dir(&dir)
+        .args(["owltools", "main.ofn", "-o"])
+        .arg(out.join(files[0]))
+        .args(["support.ofn", "-o", "-f", "ofn"])
+        .arg(out.join(files[1]))
+        .args(["--merge-support-ontologies", "-o", "-f", "obo", "--no-check"])
+        .arg(out.join(files[2]))
+        .args(["--remove-axiom-annotations", "--output", "-f", "ofn"])
+        .arg(out.join(files[3]))
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    for file in files {
+        let written = std::fs::read_to_string(out.join(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
+        assert_eq!(written, fixture_in("owltools-outputs", file), "{file}");
+    }
+    let _ = std::fs::remove_dir_all(&out);
+}
+
+/// An `-o` that names no file, and an option `owltools` does not have, fail the
+/// command.
+#[test]
+fn owltools_refuses_an_output_without_a_file_and_an_unknown_option() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-outputs");
+    let out = tmp("owltools-refused.owl");
+    let _ = std::fs::remove_file(&out);
+    let of = |args: &[&str]| {
+        let run = bin().current_dir(&dir).args(["owltools", "main.ofn"]).args(args).output().unwrap();
+        (run.status.success(), String::from_utf8_lossy(&run.stderr).into_owned())
+    };
+    let file = out.to_str().unwrap();
+    for (args, named) in [
+        (&["-o"][..], "-o"),
+        (&["-o", "-f", "ofn"], "-o"),
+        (&["-z", "-o", file], "-z"),
+        (&["-o", "-f", "nosuch", file], "nosuch"),
+    ] {
+        let (done, said) = of(args);
+        assert!(!done, "{args:?} passed");
+        assert!(said.contains(named), "{args:?}: {said}");
+    }
+    assert!(!out.exists());
+}
+
+/// In Manchester syntax `owltools` states a sameness of any size and a difference of
+/// two individuals in the frame of each, has no place for a general class axiom or for
+/// what annotates a declaration, a sameness or a difference, and declares no default
+/// prefix. The file is the real `owltools`'s (`owltools FILE -o -f omn OUT`).
+#[test]
+fn owltools_writes_manchester_syntax_in_its_own_profile() {
+    assert_eq!(
+        owltools_in("owltools-profile", &["manchester.ofn", "-o", "-f", "omn", "manchester.owltools.omn"]),
+        fixture_in("owltools-profile", "manchester.owltools.omn")
+    );
+}
+
+/// `owltools` writes the prefix `dc:` in functional syntax for any Manchester source.
+/// The file is the real `owltools`'s (`owltools FILE -o -f ofn OUT`).
+#[test]
+fn owltools_binds_dc_for_a_manchester_source() {
+    let written = "manchester-prefixes.owltools.ofn";
+    assert_eq!(
+        owltools_in("owltools-profile", &["manchester-prefixes.omn", "-o", "-f", "ofn", written]),
+        fixture_in("owltools-profile", written)
+    );
+}
+
+/// An OBO document has a header `property_value:` for each annotation, however many
+/// come to the same text; clauses of one text are in the order of the hashes of their
+/// axioms, to which the language of a literal belongs; a `union_of:` is qualified by
+/// what annotates its axiom; and the qualifiers of a property chain are in the order of
+/// their hashes. The files are ROBOT's (`robot convert --check false`) and the real
+/// `owltools`'s (`owltools FILE -o -f obo --no-check OUT`).
+#[test]
+fn an_obo_file_orders_and_qualifies_the_clauses_of_one_text() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-profile");
+    let out = tmp("clauses.robot.obo");
+    let run = bin()
+        .args(["convert", "--check", "false", "-i"])
+        .arg(fixtures.join("clauses.ofn"))
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_in("owltools-profile", "clauses.robot.obo"));
+    let _ = std::fs::remove_file(&out);
+    assert_eq!(
+        owltools_in("owltools-profile", &["clauses.ofn", "-o", "-f", "obo", "--no-check", "clauses.owltools.obo"]),
+        fixture_in("owltools-profile", "clauses.owltools.obo")
+    );
 }
 
 /// A property with several shorthands has the first of them as its OBO id, in the
@@ -16647,6 +17012,25 @@ fn owltools_removes_the_classes_and_the_annotations_of_an_ontology() {
         assert!(String::from_utf8_lossy(&ran.stderr).contains("--remove-annotation-assertions"), "{options:?}");
         assert!(!out.exists(), "{options:?}");
     }
+}
+
+/// The bar of the reasoner's first pass counts the axioms it has read.
+#[test]
+fn the_reasoners_normalize_bar_counts_axioms() {
+    let (input, output) = (tmp("normalize_bar.ofn"), tmp("normalize_bar.owl"));
+    std::fs::write(
+        &input,
+        "Ontology(<http://example.org/o.owl>\nDeclaration(Class(<http://example.org/A>))\n\
+         Declaration(Class(<http://example.org/B>))\nSubClassOf(<http://example.org/A> <http://example.org/B>)\n)\n",
+    )
+    .unwrap();
+    let out = bin().args(["reason", "--reasoner", "ELK", "-i"]).arg(&input).arg("-o").arg(&output).env_remove("OWLMAKE_PROGRESS").output().unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{said}");
+    let bar: Vec<&str> = said.lines().filter(|line| line.contains("normalize: [")).collect();
+    let last = bar.last().unwrap_or_else(|| panic!("no bar:\n{said}"));
+    assert!(last.contains("100%  4/4 axioms") && !last.contains("MB"), "{last}");
+    let _ = (std::fs::remove_file(&input), std::fs::remove_file(&output));
 }
 
 /// `measure --metrics all` gives the table ROBOT 1.9.11 gives, of an ontology with

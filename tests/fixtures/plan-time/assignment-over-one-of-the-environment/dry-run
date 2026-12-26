@@ -2,3 +2,4 @@ exit 0
 echo "[$NAME] [$ABSENT] [$YIELDS] [$PLACE] [$TZ]" > out.txt
 greet >> out.txt
 echo "[$NAME]" > own.txt
+echo "[$ABSENT]" > own-absent.txt

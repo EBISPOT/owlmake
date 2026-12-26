@@ -380,9 +380,20 @@ impl<'a> Repo<'a> {
 
     /// Refuse `a` where the run's command line gives a variable another value than
     /// the one its steps are written under for it alone
-    /// ([`ArtefactPlan::own_variables`]).
+    /// ([`ArtefactPlan::own_variables`]), or a recipe this run has run gives it one that
+    /// overrides what the recipe of `a` assigns.
     fn own_variables_hold(&self, a: &ArtefactPlan) -> Result<()> {
+        let overriding = self.claims.given();
         for (name, value) in &a.own_variables {
+            let given = overriding.get(name).filter(|given| given.overrides);
+            if let Some(given) = given.filter(|given| value.is_none() || given.value != *value) {
+                bail!(
+                    "no plan can state how `{}` is made after `{by}`: its steps are written under a value of its own for \
+                     `{name}`, and the recipe of `{by}`, which this run has run, overrides that (`$(eval override {name} …)`)",
+                    a.target,
+                    by = given.by,
+                );
+            }
             let Some((_, given)) = self.run_env.iter().rev().find(|(n, _)| n == name) else { continue };
             if value.as_deref().map(str::trim) == Some(given.trim()) {
                 continue;
@@ -398,6 +409,58 @@ impl<'a> Repo<'a> {
             );
         }
         Ok(())
+    }
+
+    /// `a` as its recipe runs now: each reference to a variable the recipes of the run
+    /// give a value ([`crate::plan::RecipeVariables::takes`]) replaced by the one the
+    /// last of them gave, or the one it has where none has. `None` where it refers to
+    /// none.
+    ///
+    /// The target fails where a recipe the run has run gave a variable its steps hold
+    /// another value of, or one no plan can state.
+    fn given_what_ran_before(&self, a: &ArtefactPlan) -> Result<Option<ArtefactPlan>> {
+        let variables = &a.recipe_variables;
+        if variables.takes.is_empty() && variables.holds.is_empty() {
+            return Ok(None);
+        }
+        let given = self.claims.given();
+        let held = variables.holds.iter().filter_map(|name| Some((name, given.get(name)?)));
+        // One that stands in the place of a variable the run's environment does not have is
+        // referred to nowhere.
+        let referred_to = crate::spec::variables_taken(a);
+        let unstated = referred_to.iter().filter_map(|name| Some((name, given.get(name)?)));
+        if let Some((name, given)) = held.chain(unstated.filter(|(_, given)| given.value.is_none())).next() {
+            bail!(
+                "no plan can state how `{}` is made after `{by}`: its recipe reads `$({name})`, and the recipe of \
+                 `{by}`, which this run has run, gives that another value for every recipe after it{}. In a run that \
+                 does not make `{by}`, it is made with the value the build configuration gives",
+                a.target,
+                match (&given.value, variables.holds.contains(name)) {
+                    (Some(value), true) => format!(", `{value}`, where the plan states the steps with it written in"),
+                    _ => ", one that is worked out where it is read".to_string(),
+                },
+                by = given.by,
+            );
+        }
+        let overriding: Vec<&String> = given.iter().filter(|(_, given)| given.overrides).map(|(name, _)| name).collect();
+        let mut a = a.clone();
+        // A value that overrides a command line's does in the environment too, where one
+        // that is not exported and stands in the place of none leaves no process any
+        // ([`Plan::replace_only_what_the_environment_has`]).
+        for step in &mut a.steps {
+            let Step::Export { exported } = step else { continue };
+            for (name, exported) in exported.iter_mut().filter(|(name, _)| overriding.contains(name)) {
+                use crate::plan::Exported;
+                match exported {
+                    Exported::Made { value, .. } if *value != crate::plan::given_ref(name, false) => {}
+                    Exported::Made { replaces: true, .. } => *exported = Exported::Withheld(crate::plan::Withheld),
+                    Exported::Made { overrides, .. } => *overrides = true,
+                    _ => {}
+                }
+            }
+        }
+        let given = given.iter().filter_map(|(name, given)| Some((name.clone(), given.value.clone()?))).collect();
+        crate::spec::bind_given_variables(&a, &given).map(Some)
     }
 
     /// The scratch directory the plan's `TMPDIR` names, resolved under the
@@ -827,7 +890,7 @@ fn is_past_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
                     if m > tm {
                         return true;
                     }
-                    let Some(pa) = repo.target(p).filter(|pa| !pa.steps.is_empty() && once.insert(&pa.target)) else {
+                    let Some(pa) = repo.target(p).filter(|pa| pa.has_a_recipe() && once.insert(&pa.target)) else {
                         continue;
                     };
                     // One that is an intermediate is made again only where what it
@@ -1205,7 +1268,7 @@ fn refresh_make(repo: &Repo, target: &str) -> Option<(Vec<String>, Vec<String>)>
         .iter()
         .find_map(|name| repo.target(name))?;
     Step::flattened(&entry.steps).find_map(|step| {
-        let Step::OwlmakeCli { name, args } = step else { return None };
+        let Step::OwlmakeCli { name, args, .. } = step else { return None };
         if name != "make" {
             return None;
         }
@@ -2685,7 +2748,7 @@ fn import_rule_prerequisites(
     let made_from = module_made_from(repo, imp, target, Prerequisites::All);
     let before = if made_again { made_from.iter().collect() } else { looked_at_before(repo, target, &made_from).0 };
     for pre in before {
-        let built_by_recipe = repo.target(pre).is_some_and(|a| !a.steps.is_empty() && !a.missing_rule);
+        let built_by_recipe = repo.target(pre).is_some_and(|a| a.has_a_recipe() && !a.missing_rule);
         if !built_by_recipe
             || import_module_for(repo.plan, pre).is_some()
             || mirror_import_for(repo, pre).is_some()
@@ -3086,7 +3149,7 @@ fn run_own_steps(repo: &Repo, target: &str, a: &ArtefactPlan, out_of_date: bool)
     // A phony target names no file and is always out of date; a file target is
     // skipped when it exists and is newer than every prerequisite that is itself
     // a file. `-B`/`--always-make` overrides that ([`remade`]).
-    if !a.steps.is_empty() && !out_of_date && !remade(repo, target, a) {
+    if a.has_a_recipe() && !out_of_date && !remade(repo, target, a) {
         status!("make: `{target}` is up to date");
         return Ok(());
     }
@@ -3107,7 +3170,7 @@ fn run_own_steps(repo: &Repo, target: &str, a: &ArtefactPlan, out_of_date: bool)
     // and any `$(eval)` are already resolved — so running them needs no further
     // variable expansion; what a command of theirs prints is put in when the
     // target's capture step has run (`steps_with_captures`).
-    if !a.steps.is_empty() {
+    if a.has_a_recipe() {
         if repo.builds() {
             status!("make: running target `{target}`");
         }
@@ -3857,7 +3920,7 @@ fn build_import_module_steps(
 
     // The commands whose output the module's steps take run now, and the files
     // they refer to are read, the mirror being there to read.
-    let captured = steps_with_captures(repo, &imp.output, &imp.steps)?;
+    let captured = steps_with_captures(repo, &imp.output, &imp.steps, &mut Default::default())?;
     let captured = steps_with_files(repo, captured.as_deref().unwrap_or(&imp.steps))?.or(captured);
     // The terms of an extract or a filter are the ones the step names, and none
     // come from anywhere else: a step that names none is judged as the command
@@ -4088,7 +4151,9 @@ fn is_output_flag(tok: &str) -> bool {
 
 fn run_shell_step(repo: &Repo, step: &Step) -> Result<()> {
     let robot_prefix = repo.var("ROBOT").to_string();
-    let args_run = |args: &[String]| recipe::run_owlmake_args(args, &repo.dir, &repo.environment()?);
+    let args_run = |args: &[String], given: &[String]| {
+        recipe::run_owlmake_args(args, &repo.dir, &repo.environment_with(given)?)
+    };
     match step {
         Step::Shell { command: cmd, .. } => {
             let cmd = &resolve_published_targets(repo, cmd);
@@ -4099,21 +4164,21 @@ fn run_shell_step(repo: &Repo, step: &Step) -> Result<()> {
         Step::Jq(args) => {
             let mut argv = vec!["jq".to_string()];
             argv.extend_from_slice(args);
-            args_run(&argv).with_context(|| format!("step: jq {}", args.join(" ")))
+            args_run(&argv, &[]).with_context(|| format!("step: jq {}", args.join(" ")))
         }
         // `Sssom` records its own launcher token (`sssom` / `sssom:<cmd>`).
         Step::Sssom(args) => {
-            args_run(args).with_context(|| format!("step: {}", args.join(" ")))
+            args_run(args, &[]).with_context(|| format!("step: {}", args.join(" ")))
         }
         // A `OwlmakeCli` outside a model pipeline (no ontology to thread) just runs.
-        Step::OwlmakeCli { name, args } => {
+        Step::OwlmakeCli { name, args, environment } => {
             let mut argv = vec![name.clone()];
             // What a make is given are the names of targets, wherever their files are.
             argv.extend(match is_sub_make(name) {
                 true => args.clone(),
                 false => resolve_published_argv(repo, args),
             });
-            args_run(&argv).with_context(|| format!("step: robot {name}"))
+            args_run(&argv, environment).with_context(|| format!("step: robot {name}"))
         }
         other => bail!("internal: {} is not an out-of-pipeline step", other.label()),
     }
@@ -4297,6 +4362,15 @@ impl Repo<'_> {
         Ok(environment)
     }
 
+    /// [`Repo::environment`], with each `NAME=value` of `given` over it, which a step
+    /// gives the command it starts itself.
+    fn environment_with(&self, given: &[String]) -> Result<Vec<(String, Option<String>)>> {
+        let mut environment = self.environment()?;
+        let given = given.iter().filter_map(|given| given.split_once('='));
+        environment.extend(given.map(|(name, value)| (name.to_string(), Some(value.to_string()))));
+        Ok(environment)
+    }
+
     /// The variables the plan exports, with their values as the recipe of
     /// `target` is about to run: the commands that make one run now. What the
     /// target exports itself, `own`, stands in the place of the plan's. One the run
@@ -4346,7 +4420,8 @@ impl Repo<'_> {
             return Ok(None);
         }
         let made = self.exports(target, own)?;
-        let overriding = own.iter().filter(|(_, exported)| exported.overrides()).map(|(name, _)| name.clone());
+        let stands = |exported: &crate::plan::Exported| exported.overrides() || exported.is_withheld();
+        let overriding = own.iter().filter(|(_, exported)| stands(exported)).map(|(name, _)| name.clone());
         let held = ExportsHeld(EXPORTS.with(|held| held.borrow_mut().replace((made, overriding.collect()))));
         crate::io::net::set_run_assignments(&self.environment()?);
         Ok(Some(held))
@@ -4376,7 +4451,15 @@ fn started<'a>(repo: &'a OdkRepo, plan: &'a Plan, opts: &ExecOpts) -> Result<Rep
 /// command that printed what a shell would have read otherwise — nothing, or
 /// several words where the capture stands unquoted, a quote or a `$` anywhere
 /// — fails the target and is named.
-fn steps_with_captures(repo: &Repo, target: &str, steps: &[Step]) -> Result<Option<Vec<Step>>> {
+///
+/// What the recipe `gives` to the recipes run after it takes what the commands printed
+/// as a command line does.
+fn steps_with_captures(
+    repo: &Repo,
+    target: &str,
+    steps: &[Step],
+    gives: &mut BTreeMap<String, Option<String>>,
+) -> Result<Option<Vec<Step>>> {
     use crate::plan::step::{bind_captures, capture_refs, Capture};
     let own: Vec<&Capture> = steps
         .iter()
@@ -4387,7 +4470,7 @@ fn steps_with_captures(repo: &Repo, target: &str, steps: &[Step]) -> Result<Opti
         .flatten()
         .collect();
     let rest: Vec<Step> = steps.iter().filter(|s| !matches!(s, Step::Capture { .. })).cloned().collect();
-    let mut refers = false;
+    let mut refers = gives.values().flatten().any(|text| !capture_refs(text).is_empty());
     crate::spec::rewrite_step_strings(&rest, &mut |_, _, text| {
         refers |= !capture_refs(text).is_empty();
         Ok(None)
@@ -4408,6 +4491,18 @@ fn steps_with_captures(repo: &Repo, target: &str, steps: &[Step]) -> Result<Opti
             }),
         }
     };
+    let no_such = |name: &str| {
+        anyhow::anyhow!(
+            "target `{target}`: a step refers to `{}`, and the plan names no such capture",
+            crate::plan::step::capture_ref(name)
+        )
+    };
+    for text in gives.values_mut().flatten() {
+        if let Some(name) = capture_refs(text).into_iter().find(|name| lookup(name).is_none()) {
+            return Err(no_such(name));
+        }
+        *text = bind_captures(text, &|n| lookup(n).map(|(v, _)| v));
+    }
     let exports = |step: &Step| matches!(step, Step::Export { .. });
     let (leading, rest): (Vec<Step>, Vec<Step>) = rest.into_iter().partition(exports);
     // The value of a variable is whatever text the command printed.
@@ -4420,12 +4515,7 @@ fn steps_with_captures(repo: &Repo, target: &str, steps: &[Step]) -> Result<Opti
             return Ok(None);
         }
         for name in names {
-            let Some((value, capture)) = lookup(name) else {
-                bail!(
-                    "target `{target}`: a step refers to `{}`, and the plan names no such capture",
-                    crate::plan::step::capture_ref(name)
-                );
-            };
+            let Some((value, capture)) = lookup(name) else { return Err(no_such(name)) };
             if position == crate::spec::StepText::ShellLine || !repo.builds() {
                 continue;
             }
@@ -4441,6 +4531,19 @@ fn steps_with_captures(repo: &Repo, target: &str, steps: &[Step]) -> Result<Opti
     })?;
     leading.extend(bound);
     Ok(Some(leading))
+}
+
+/// The steps of `a` as its recipe starts ([`steps_with_captures`]), and what it gives to
+/// the recipes run after it recorded ([`crate::plan::RecipeVariables::gives`]): it gives
+/// that whatever comes of its steps. A variable the command line names stays what it
+/// names it.
+fn steps_as_it_starts(repo: &Repo, a: &ArtefactPlan) -> Result<Option<Vec<Step>>> {
+    let mut gives = a.recipe_variables.gives.clone();
+    let captured = steps_with_captures(repo, &a.target, &a.steps, &mut gives)?;
+    let overrides = &a.recipe_variables.overrides;
+    gives.retain(|name, _| overrides.contains(name) || !repo.run_env.iter().any(|(named, _)| named == name));
+    repo.claims.give(&a.target, gives, overrides);
+    Ok(captured)
 }
 
 /// The steps of a recipe as they run, once each file whose contents they refer to
@@ -4581,6 +4684,7 @@ fn run_cli_robot_step(
     repo: &Repo,
     name: &str,
     args: &[String],
+    environment: &[String],
     model: crate::model::Model,
     work: &Path,
     // The file the threaded model was loaded from, if any. A recorded `-i` that
@@ -4692,7 +4796,7 @@ fn run_cli_robot_step(
         argv.push(arg_path(&piped_out));
     }
 
-    recipe::run_owlmake_args_printing_to(&argv, &repo.dir, &repo.environment()?, console_file())
+    recipe::run_owlmake_args_printing_to(&argv, &repo.dir, &repo.environment_with(environment)?, console_file())
         .with_context(|| format!("step: robot {name}"))?;
 
     if terminal || !piped_out.exists() {
@@ -4707,7 +4811,7 @@ fn step_command_text(step: &Step) -> Option<String> {
     match step {
         Step::Shell { command: c, .. } => Some(c.clone()),
         Step::Jq(args) | Step::Sssom(args) => Some(args.join(" ")),
-        Step::OwlmakeCli { name, args } => Some(format!("{name} {}", args.join(" "))),
+        Step::OwlmakeCli { name, args, .. } => Some(format!("{name} {}", args.join(" "))),
         _ => None,
     }
 }
@@ -4830,8 +4934,8 @@ fn run_shell_step_in_pipeline(
 ) -> Result<crate::model::Model> {
     let mut model = model;
     // A chained command step threads the model rather than touching files.
-    if let Step::OwlmakeCli { name, args } = step {
-        return run_cli_robot_step(repo, name, args, model, work, pipeline_input);
+    if let Step::OwlmakeCli { name, args, environment } = step {
+        return run_cli_robot_step(repo, name, args, environment, model, work, pipeline_input);
     }
     // A `test`/`[` command asks whether the target is there; handing it the
     // pipeline's model would answer by writing the file it asks about, and the
@@ -6341,11 +6445,17 @@ fn run_artefact_steps(
     out: &Path,
 ) -> Result<()> {
     repo.own_variables_hold(a)?;
+    let given = repo.given_what_ran_before(a)?;
+    let a = given.as_ref().unwrap_or(a);
     refuse_steps_without_a_version(repo, &a.target, &a.steps)?;
     // The commands whose output this target's steps take run first, now that
     // its prerequisites are made, and the files they refer to are read; the steps
     // run as they read with both.
-    let captured = steps_with_captures(repo, &a.target, &a.steps)?;
+    let captured = steps_as_it_starts(repo, a)?;
+    // A recipe that does no more than give a variable has no steps left.
+    if !a.recipe_variables.gives.is_empty() && captured.as_ref().unwrap_or(&a.steps).is_empty() {
+        return Ok(());
+    }
     let taken = steps_with_files(repo, captured.as_deref().unwrap_or(&a.steps))?.or(captured);
     let captured;
     let a = match taken {
@@ -7319,7 +7429,7 @@ fn build_prerequisite(
     // A grouping target has no steps: its prerequisites were built by the caller
     // and there is nothing else to do. Handing it to the artefact pipeline would
     // ask that pipeline to write a file named after a target that names no file.
-    if p.steps.is_empty() {
+    if !p.has_a_recipe() {
         return Ok(());
     }
     let out = repo.dir.join(&p.target);
@@ -8207,7 +8317,7 @@ fn run_op(
                 // opened — CL removes the taxon disjointness axioms this way.
                 Some(si) if si.starts_with("http://") || si.starts_with("https://") => {
                     let other = crate::cmd::load_iri_via_catalog(si, None, catalog)?;
-                    unmerge_model(model, &other)
+                    unmerge_model(model, other)
                 }
                 Some(si) => {
                     // An input that cannot be resolved is a HARD error, as for
@@ -8217,7 +8327,7 @@ fn run_op(
                         bail!("unmerge input `{si}` does not exist");
                     };
                     let other = crate::io::load(&p)?;
-                    unmerge_model(model, &other)
+                    unmerge_model(model, other)
                 }
             }
         }
@@ -8969,7 +9079,7 @@ fn stages_functional_syntax(steps: &[Step]) -> bool {
 fn names_by_labels(steps: &[Step]) -> bool {
     Step::flattened(steps).any(|step| match step {
         Step::Branch { then_steps, else_steps, .. } => names_by_labels(then_steps) || names_by_labels(else_steps),
-        Step::OwlmakeCli { name, args } => {
+        Step::OwlmakeCli { name, args, .. } => {
             name == "report" && args.iter().any(|arg| ["-l", "--labels"].contains(&arg.as_str()))
         }
         _ => false,
@@ -9105,9 +9215,9 @@ fn drop_imports(model: crate::model::Model) -> crate::model::Model {
 /// Defers to [`crate::cmd::unmerge::subtract`] so a plan step and `om unmerge`
 /// cannot drift apart: this was a second implementation, and it both subtracted
 /// the base's own ontology identity and matched on the bare component.
-fn unmerge_model(model: crate::model::Model, other: &crate::model::Model) -> crate::model::Model {
-    let rm: std::collections::HashSet<_> = other.ont.iter().cloned().collect();
-    crate::cmd::unmerge::subtract(model, &rm).0
+fn unmerge_model(model: crate::model::Model, mut other: crate::model::Model) -> crate::model::Model {
+    crate::strings::state(&mut other);
+    crate::cmd::unmerge::subtract(model, &other.ont.into_iter().collect()).0
 }
 
 /// What a merged file IS to the target, which decides whether it is one more
@@ -9143,12 +9253,12 @@ pub(crate) fn merge_loaded_into_as(
         ) {
             continue;
         }
-        if present.holds(model, ac) {
+        let ac = state(ac);
+        if present.holds(model, &ac) {
             continue;
         }
-        let ac = state(ac).into_owned();
         present.added(&ac);
-        model.ont.insert(ac);
+        model.ont.insert(ac.into_owned());
     }
     crate::cmd::merge::carry_shared_anon(model, other);
     Ok(())
@@ -9506,7 +9616,7 @@ fn build_srcmerged(repo: &Repo, work: &Path) -> Result<StepFile> {
 fn step_shell_text(step: &Step) -> Option<String> {
     match step {
         Step::Shell { command: c, .. } => Some(c.clone()),
-        Step::OwlmakeCli { name, args } => Some(format!("{name} {}", args.join(" "))),
+        Step::OwlmakeCli { name, args, .. } => Some(format!("{name} {}", args.join(" "))),
         _ => None,
     }
 }
@@ -9775,6 +9885,7 @@ mod aggregate_tests {
             always: false,
             terminal: false,
             own_variables: Default::default(),
+            recipe_variables: Default::default(),
             intermediate: false,
             branches: vec![],
         }
@@ -9918,6 +10029,7 @@ mod sequence_tests {
             always: false,
             terminal: false,
             own_variables: Default::default(),
+            recipe_variables: Default::default(),
             branches: Vec::new(),
         }
     }

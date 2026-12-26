@@ -1,0 +1,6 @@
+modules kept: no
+mirrors fetched
+large imports
+no patterns
+components
+in the environment: [no] [true]

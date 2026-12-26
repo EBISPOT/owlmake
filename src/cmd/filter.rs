@@ -272,7 +272,7 @@ pub fn filter_with(
         for b in bridges {
             ont.insert(b);
         }
-        let mut out = crate::model::Model::from_parts(ont, model.prefixes);
+        let mut out = crate::model::Model::of_axioms(ont, &model);
         // The banner labels are NOT carried: a filter keeps a subset, and a
         // label it dropped is not one the written document has. The writer
         // names each section from what it writes, and from the closure where
