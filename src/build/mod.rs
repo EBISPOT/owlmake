@@ -9039,10 +9039,13 @@ fn closure_banner_docs(
 ) -> Result<Vec<crate::model::BannerDoc>> {
     let mut docs = vec![crate::cmd::banner_doc_of(model, true)];
     let mut seen = std::collections::HashSet::new();
+    // Read for their labels, the documents spend no number of the run's.
+    let made = crate::io::made_entities();
     for f in &import_closure_of_model(model, dir, catalog, &mut seen)? {
         let m = crate::io::load_import(f).with_context(|| format!("loading import {}", f.display()))?;
         docs.push(crate::cmd::banner_doc_of(&m, false));
     }
+    crate::io::set_made_entities(made);
     Ok(docs)
 }
 

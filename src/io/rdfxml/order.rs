@@ -555,6 +555,26 @@ pub(crate) struct Names {
     /// The properties whose `rdfs:domain` alone says what they are: annotation
     /// properties.
     pub annotation_by_domain: Vec<Term>,
+    /// The `owl:equivalentProperty` and `owl:propertyDisjointWith` statements that
+    /// relate nothing, an annotation property at either end: two properties are
+    /// equivalent or disjoint as object or as data properties.
+    pub unrelated: HashSet<(Term, Term, Term)>,
+    /// The `owl:Axiom` nodes that annotate a statement of that kind.
+    pub unrelated_blocks: HashSet<Term>,
+    /// The nodes that restrict an annotation property, which no class expression
+    /// does.
+    pub annotation_restrictions: HashSet<Term>,
+    /// The class each of those nodes is read as where a class is wanted of it: one
+    /// of the reader's own making, by its number, from 0, among the entities it
+    /// made for this document.
+    pub made_classes: HashMap<Term, u64>,
+    /// How many entities the reader made for nodes it reads no class expression
+    /// and no data range from.
+    pub made: u64,
+    /// The cardinalities that annotate the node stating them: those of a node
+    /// that restricts an annotation property, and those no expression read from
+    /// the node has a use for.
+    pub cardinalities: HashSet<(Term, Term, Lit)>,
 }
 
 pub(crate) struct Order {
@@ -626,6 +646,13 @@ pub(crate) struct Order {
     /// The `owl:Axiom` block whose statement the reader is handling.
     block: Option<Term>,
     header_copies: Vec<HeaderCopy>,
+    /// [`Names::unrelated_blocks`], [`Names::annotation_restrictions`],
+    /// [`Names::made_classes`], [`Names::made`] and [`Names::cardinalities`].
+    unrelated_blocks: HashSet<Term>,
+    annotation_restrictions: HashSet<Term>,
+    made_classes: HashMap<Term, u64>,
+    made: u64,
+    cardinalities: HashSet<(Term, Term, Lit)>,
     trace: bool,
 }
 
@@ -689,6 +716,11 @@ impl Order {
             annotated_ontologies: HashSet::default(),
             block: None,
             header_copies: Vec::new(),
+            unrelated_blocks: HashSet::default(),
+            annotation_restrictions: HashSet::default(),
+            made_classes: HashMap::default(),
+            made: 0,
+            cardinalities: HashSet::default(),
             trace,
         };
         o.setup();
@@ -1531,6 +1563,37 @@ impl Order {
         self.annotation_properties.contains(&t) && !self.object_properties.contains(&t) && !self.data_properties.contains(&t)
     }
 
+    /// Whether `p` is a predicate that states a cardinality.
+    fn is_cardinality(&self, p: Term) -> bool {
+        self.object_cardinalities.iter().any(|(cardinality, ..)| *cardinality == p)
+    }
+
+    /// Whether a blank node a statement under `p` names, its subject or its object,
+    /// is an individual there and no class expression.
+    pub(crate) fn is_about_individuals(&self, p: Term) -> bool {
+        let v = &self.v;
+        p != v.swrl_classpredicate
+            && (self.is_general(p) || self.is_cardinality(p) || [v.owl_sameas, v.owl_differentfrom].contains(&p))
+    }
+
+    /// Whether the statement `s p` of `o` says what restriction the node `s` is:
+    /// a type of the built-in vocabulary, the property or the filler.
+    pub(crate) fn describes_restriction(&self, p: Term, o: Term) -> bool {
+        let v = &self.v;
+        [v.owl_onproperty, v.owl_onclass, v.owl_ondatarange].contains(&p)
+            || p == v.rdf_type && self.builtin_types.contains_key(&o)
+    }
+
+    /// Whether `s p o` would relate two properties and does not: a statement of
+    /// equivalent or disjoint properties, one of them for annotations, that are
+    /// neither both object properties nor both data properties.
+    fn relates_nothing(&self, s: Term, p: Term, o: Term) -> bool {
+        [self.v.owl_equivalentproperty, self.v.owl_propertydisjointwith].contains(&p)
+            && (self.is_annotation_property(s) || self.is_annotation_property(o))
+            && !(self.object_properties.contains(&s) && self.object_properties.contains(&o))
+            && !(self.data_properties.contains(&s) && self.data_properties.contains(&o))
+    }
+
     fn class_lax(&self, t: Term) -> bool {
         self.class_expressions.contains(&t) || (self.parsed_all && !self.data_ranges.contains(&t))
     }
@@ -1658,6 +1721,16 @@ impl Order {
                     None => HeaderCopy::Statement(s, p, l),
                 };
                 self.header_copies.push(copy);
+            }
+        }
+        if self.is_cardinality(p) && self.blank(s) {
+            let on = self.resource_object(s, self.v.owl_onproperty, false);
+            let annotates = on.is_some_and(|property| self.annotation_property_only(property));
+            if annotates {
+                self.annotation_restrictions.insert(s);
+            }
+            if annotates || on.is_none() {
+                self.cardinalities.insert((s, p, l));
             }
         }
         self.consume_literal(s, p, l);
@@ -1938,8 +2011,19 @@ impl Order {
             }
         });
         let unread = self.unread();
+        let unrelated = unread
+            .iter()
+            .filter_map(|(s, p, o)| Some((*s, *p, o.ok()?)))
+            .filter(|&(s, p, o)| self.relates_nothing(s, p, o))
+            .collect();
         Names {
             unread,
+            unrelated,
+            unrelated_blocks: std::mem::take(&mut self.unrelated_blocks),
+            annotation_restrictions: std::mem::take(&mut self.annotation_restrictions),
+            made_classes: std::mem::take(&mut self.made_classes),
+            made: self.made,
+            cardinalities: std::mem::take(&mut self.cardinalities),
             annotation_by_domain: std::mem::take(&mut self.annotation_by_domain),
             individuals: std::mem::take(&mut self.named),
             axiom_nodes: self.axiom_nodes.iter().map(|t| self.name(*t).to_string()).collect(),
@@ -2023,6 +2107,9 @@ impl Order {
                     self.translate_annotations(s);
                     if let Some(target) = target {
                         self.handle_resource(source, property, target);
+                        if self.relates_nothing(source, property, target) {
+                            self.unrelated_blocks.insert(s);
+                        }
                     } else if let Some(l) = target_literal {
                         self.block = Some(s);
                         self.handle_literal(source, property, l);
@@ -2253,6 +2340,11 @@ impl Order {
                 return;
             }
         }
+        if on.is_some_and(|p| self.annotation_property_only(p)) {
+            self.annotation_restrictions.insert(n);
+            self.made_classes.insert(n, self.made);
+        }
+        self.made += 1;
     }
 
     fn non_negative_integer(&mut self, n: Term, p: Term) -> bool {
@@ -2301,7 +2393,9 @@ impl Order {
                     }
                 }
             }
+            return;
         }
+        self.made += 1;
     }
 
     fn translate_class_list(&mut self, list: Term) {

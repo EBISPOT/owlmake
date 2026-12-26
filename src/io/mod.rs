@@ -402,7 +402,7 @@ fn number_import(origin: &imports::Origin, first: u64) -> Option<Numbered> {
         return Some(Numbered { count, imports: Vec::new(), own, read: None });
     }
     let open = imports::numbering(origin);
-    let (resume, unlabelled) = (anon_counter(), unlabelled_nodes());
+    let (resume, unlabelled, made) = (anon_counter(), unlabelled_nodes(), made_entities());
     set_anon_counter(first);
     let read = read_origin(origin);
     let next = anon_counter();
@@ -413,7 +413,9 @@ fn number_import(origin: &imports::Origin, first: u64) -> Option<Numbered> {
     let imports = open.imports();
     let count = next.checked_sub(first)?;
     let own = Arc::new(imports::Kinds::of(&read));
-    if let Some(file) = file.filter(|_| imports.is_empty()) {
+    // A document the reader made an entity for is not the same each time: the
+    // entity has the run's next number.
+    if let Some(file) = file.filter(|_| imports.is_empty() && made_entities() == made) {
         SEEN.lock().unwrap().insert(file, (count, own.clone()));
     }
     Some(Numbered { count, imports, own, read: Some(imports::Held { document: read, stamp }) })
@@ -1414,6 +1416,10 @@ thread_local! {
     /// document takes: such nodes are numbered from 1 across every document
     /// the span reads.
     static UNLABELLED_NODES: std::cell::Cell<u64> = const { std::cell::Cell::new(1) };
+    /// How many entities the RDF reader has made for nodes it can read none from
+    /// ([`rdfxml::Read::made_classes`]): they are numbered from 1 across every
+    /// document the span reads.
+    static MADE_ENTITIES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 /// Reserve `n` consecutive blank-node ids and return the first.
@@ -1455,6 +1461,7 @@ pub fn reset_anon_counter() {
     }
     ANON_COUNTER.with(|c| c.set(2_147_483_648));
     UNLABELLED_NODES.with(|c| c.set(1));
+    MADE_ENTITIES.with(|c| c.set(0));
     imports::forget();
 }
 
@@ -1467,6 +1474,16 @@ pub(crate) fn unlabelled_nodes() -> u64 {
 /// Carry the unlabelled-node count forward to where a parse left it.
 pub(crate) fn set_unlabelled_nodes(n: u64) {
     UNLABELLED_NODES.with(|c| c.set(n));
+}
+
+/// How many entities the RDF reader has made for nodes it can read none from.
+pub(crate) fn made_entities() -> u64 {
+    MADE_ENTITIES.with(|c| c.get())
+}
+
+/// Carry the count of made entities forward to where a parse left it.
+pub(crate) fn set_made_entities(n: u64) {
+    MADE_ENTITIES.with(|c| c.set(n));
 }
 
 /// The byte spans of the `_:label` node ids a functional-syntax document states,
@@ -1867,6 +1884,13 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str, ordere
         ont.insert(individual_annotation(&b, statement, *typed_string));
     }
     set_anon_counter(read.next);
+    set_made_entities(read.made);
+    for class in &read.made_classes {
+        crate::cmd::reason::log_error(
+            "org.semanticweb.owlapi.rdf.rdfxml.parser.OWLRDFConsumer",
+            &format!("Entity not properly recognized, missing triples in input? {class} for type Class"),
+        );
+    }
     version_iri_statement(&mut ont);
     let mut model = Model::from_parts(ont, crate::model::default_prefixes());
     Ok(model)

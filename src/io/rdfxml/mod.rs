@@ -25,6 +25,12 @@ const XSD_BOOLEAN: &str = "http://www.w3.org/2001/XMLSchema#boolean";
 const OWL_IMPORTS: &str = "http://www.w3.org/2002/07/owl#imports";
 const OWL_FUNCTIONAL: &str = "http://www.w3.org/2002/07/owl#FunctionalProperty";
 const OWL_DEPRECATED: &str = "http://www.w3.org/2002/07/owl#deprecated";
+const OWL_AXIOM_PARTS: [&str; 2] =
+    ["http://www.w3.org/2002/07/owl#annotatedSource", "http://www.w3.org/2002/07/owl#annotatedTarget"];
+const OWL_ANNOTATED_PROPERTY: &str = "http://www.w3.org/2002/07/owl#annotatedProperty";
+/// What the reader names an entity it makes for a node it can read none from,
+/// before its number.
+const MADE_ENTITY: &str = "http://org.semanticweb.owlapi/error#Error";
 /// The types that say a class or a property is deprecated.
 const DEPRECATED_TYPES: [&str; 2] =
     ["http://www.w3.org/2002/07/owl#DeprecatedClass", "http://www.w3.org/2002/07/owl#DeprecatedProperty"];
@@ -63,6 +69,11 @@ pub(crate) struct Read {
     pub annotation_by_domain: Vec<Term>,
     /// The statements nothing is read from.
     pub unread: Vec<Unread>,
+    /// The classes the reader made, in the order it made them: each stands where
+    /// the document has a restriction on an annotation property.
+    pub made_classes: Vec<String>,
+    /// How many entities the run has made after the document.
+    pub made: u64,
 }
 
 /// A statement of the document the reader reads nothing from: its nodes by name,
@@ -325,6 +336,21 @@ impl Statements {
             .map(|(s, _, _)| *s)
             .collect();
         let unread = self.unread(std::mem::take(&mut names.unread));
+        // Under `--strict` a restriction on an annotation property is an error, so
+        // none is taken for anything else.
+        let strict = crate::io::run_options().strict;
+        if strict {
+            names.annotation_restrictions.clear();
+            names.made_classes.clear();
+            names.cardinalities.clear();
+        }
+        let before = crate::io::made_entities();
+        let mut made_classes: Vec<(u64, Term)> = names.made_classes.iter().map(|(node, n)| (*n, *node)).collect();
+        made_classes.sort_unstable();
+        let made_classes: Vec<(Term, String)> =
+            made_classes.into_iter().map(|(n, node)| (node, format!("{MADE_ENTITY}{}", before + n + 1))).collect();
+        let class_of: FxHashMap<Term, Term> =
+            made_classes.iter().map(|(node, class)| (*node, self.order.term(class))).collect();
         // The reader holds a document's statements as a set: a statement made
         // twice is one statement.
         let mut seen = FxHashSet::with_capacity_and_hasher(self.statements.len(), Default::default());
@@ -345,8 +371,22 @@ impl Statements {
             {
                 continue;
             }
+            // Neither what relates two properties and cannot, nor an annotation of
+            // it, states anything.
+            if names.unrelated_blocks.contains(s)
+                || matches!(o, Object::Node(o) if names.unrelated.contains(&(*s, *p, *o)))
+            {
+                continue;
+            }
+            // Nor does what makes a node a restriction, on an annotation property.
+            if names.annotation_restrictions.contains(s)
+                && matches!(o, Object::Node(o) if self.order.describes_restriction(*p, *o))
+            {
+                continue;
+            }
+            let cardinality = matches!(o, Object::Literal(l, _) if names.cardinalities.contains(&(*s, *p, *l)));
             if !names.individuals.is_empty()
-                && OWL_ANNOTATION_PROPERTIES.contains(&self.order.name(*p))
+                && (cardinality || OWL_ANNOTATION_PROPERTIES.contains(&self.order.name(*p)))
                 && names.individuals.contains_key(s)
                 && !self.order.is_ontology(*s)
             {
@@ -370,6 +410,7 @@ impl Statements {
         let mut keep = kept.into_iter();
         self.statements.retain(|_| keep.next().unwrap_or(true));
         drop(keep);
+        self.name_made_classes(&class_of);
         let typed_strings = self
             .statements
             .iter()
@@ -420,6 +461,42 @@ impl Statements {
             lent,
             annotation_by_domain: names.annotation_by_domain,
             unread,
+            made_classes: made_classes.into_iter().map(|(_, class)| class).collect(),
+            made: before + names.made,
+        }
+    }
+
+    /// Name the class of each node of `class_of` where a statement wants a class of
+    /// the node. Where one is about individuals the node stays the individual it
+    /// is there, and so does the source or the target of an axiom node that
+    /// annotates such a statement.
+    fn name_made_classes(&mut self, class_of: &FxHashMap<Term, Term>) {
+        if class_of.is_empty() {
+            return;
+        }
+        let about_individuals: FxHashSet<Term> = self
+            .statements
+            .iter()
+            .filter(|(_, p, o)| {
+                self.order.name(*p) == OWL_ANNOTATED_PROPERTY
+                    && matches!(o, Object::Node(o) if self.order.is_about_individuals(*o))
+            })
+            .map(|(s, _, _)| *s)
+            .collect();
+        for (s, p, o) in &mut self.statements {
+            let part = OWL_AXIOM_PARTS.contains(&self.order.name(*p));
+            if self.order.is_about_individuals(*p) || part && about_individuals.contains(s) {
+                continue;
+            }
+            // A type a node still has here is a class it is an individual of.
+            if let Some(class) = class_of.get(s).filter(|_| self.order.name(*p) != RDF_TYPE) {
+                *s = *class;
+            }
+            if let Object::Node(o) = o {
+                if let Some(class) = class_of.get(o) {
+                    *o = *class;
+                }
+            }
         }
     }
 

@@ -9769,6 +9769,104 @@ fn a_statement_left_unread_is_named() {
     }
 }
 
+/// No axiom relates two annotation properties as equivalent or disjoint, and no
+/// class expression restricts one. A statement of the first kind is left unread and
+/// named on the console; a cardinality restriction is a class of the reader's own
+/// making, numbered on through the run and an import's before its importer's, and
+/// its cardinality annotates the node. Between properties that are both object or
+/// both data properties, whatever else they are, each is what it says. As ROBOT
+/// 1.9.11 reads and writes the document in every syntax, reads its own RDF/XML of it
+/// back, merges it into a document that imports it, and merges the two in one run;
+/// the same twice.
+#[test]
+fn an_axiom_or_restriction_on_annotation_properties_is_read_as_robot_reads_it() {
+    let name = "annotation-property-axioms";
+    let source = format!("{name}.owl");
+    for format in ["ofn", "owl", "ttl", "omn"] {
+        let made = convert_fixture(&source, &format!("{name}.{format}"), &[]);
+        assert_eq!(made, fixture_text(&format!("{name}.robot.{format}")), "{format}");
+    }
+    let reread = convert_fixture(&format!("{name}.robot.owl"), &format!("{name}.reread.ofn"), &[]);
+    assert_eq!(reread, fixture_text(&format!("{name}.reread.robot.ofn")), "read back");
+
+    let dir = tmp(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let importer = robot_fixture(&format!("{name}-importer.owl"));
+    let source = robot_fixture(&source);
+    let (catalog, out) = (dir.join("catalog-v001.xml"), dir.join("out.ofn"));
+    std::fs::write(
+        &catalog,
+        format!(
+            "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"><uri name=\"http://example.org/kinds\" uri=\"{}\"/></catalog>",
+            source.display()
+        ),
+    )
+    .unwrap();
+    // Merge the importer, after the commands `before` it.
+    let merge = |before: &[&std::ffi::OsStr], options: &[&str]| {
+        let mut run = bin();
+        run.args(before).args(["merge", "--catalog"]).arg(&catalog).arg("--input").arg(&importer);
+        run.args(options).arg("--output").arg(&out).output().unwrap()
+    };
+    let run = merge(&[], &[]);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(
+        std::fs::read_to_string(&out).unwrap(),
+        fixture_text(&format!("{name}-importer.merged.robot.ofn")),
+        "merged with its import"
+    );
+    let run = merge(&["merge".as_ref(), "--input".as_ref(), source.as_ref()], &["--include-annotations", "true"]);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text(&format!("{name}.chain.robot.ofn")), "in one run");
+
+    // What is named, and that `--strict` takes neither.
+    let convert = |options: &[&str]| {
+        bin().args(["convert", "--input"]).arg(&source).args(options).arg("--output").arg(&out).output().unwrap()
+    };
+    let run = convert(&[]);
+    let said = String::from_utf8_lossy(&run.stdout).to_string();
+    let (made, unread) = said.split_once(" ERROR org.obolibrary.robot.IOHelper - ").expect("nothing is named unread");
+    assert_eq!(unread, fixture_text(&format!("{name}.unread.txt")));
+    let classes = made.matches("Entity not properly recognized, missing triples in input?").count();
+    assert_eq!(classes, 7, "{made}");
+    assert!(!convert(&["--strict"]).status.success(), "--strict takes a restriction on an annotation property");
+
+    // An annotation of such a statement goes with it, and nothing else does.
+    let annotated = dir.join("annotated.ttl");
+    for property in ["equivalentProperty", "propertyDisjointWith"] {
+        std::fs::write(
+            &annotated,
+            format!(
+                "@prefix : <http://example.org/kinds#> .\n\
+                 @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+                 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+                 <http://example.org/kinds> a owl:Ontology .\n\
+                 :p a owl:AnnotationProperty ; rdfs:label \"p\" ; owl:{property} :q .\n\
+                 :q a owl:AnnotationProperty .\n\
+                 [ a owl:Axiom ; owl:annotatedSource :p ; owl:annotatedProperty owl:{property} ;\n\
+                 owl:annotatedTarget :q ; rdfs:comment \"why\" ] .\n"
+            ),
+        )
+        .unwrap();
+        let run = bin().args(["convert", "--input"]).arg(&annotated).arg("--output").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{property}: {}", String::from_utf8_lossy(&run.stderr));
+        let written = std::fs::read_to_string(&out).unwrap();
+        let axioms: Vec<&str> =
+            written.lines().filter(|l| l.contains('(') && !l.starts_with(['#', 'P', 'O'])).collect();
+        assert_eq!(
+            axioms,
+            [
+                "Declaration(AnnotationProperty(:p))",
+                "Declaration(AnnotationProperty(:q))",
+                "AnnotationAssertion(rdfs:label :p \"p\")"
+            ],
+            "{property}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A document that is not RDF leaves nothing unread, whatever the RDF document it
 /// imports does: `--strict` takes it, and nothing is named.
 #[test]
