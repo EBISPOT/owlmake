@@ -3365,7 +3365,8 @@ struct SubjData {
     // than one (RO's `overlaps` has two); one `def:` line is written for each,
     // sorted, identical ones collapsed.
     extra_defs: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
-    comments: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
+    /// Each `rdfs:comment`, with its axiom's annotations and hash.
+    comments: Vec<(String, BTreeSet<Annotation<RcStr>>, i32)>,
     /// (scope, text, language tag, axiom annotations).
     ///
     /// The LANGUAGE TAG is part of the axiom hash, and that hash is what buckets
@@ -3402,19 +3403,9 @@ struct SubjData {
     shorthand: Option<String>,
     is_metadata_tag: bool,
     is_class_level: bool,
-    // (predicate-obo, printed value, is_iri, datatype-curie, anns, predicate IRI,
-    // value IRI). Both IRIs are kept because the axiom hash that orders clauses
-    // tying on predicate AND value is over FULL IRIs, not the CURIEs the clause
-    // prints — two values that share a CURIE prefix hash nothing alike.
-    property_values: Vec<(
-        String,
-        String,
-        bool,
-        Option<String>,
-        BTreeSet<Annotation<RcStr>>,
-        String,
-        String,
-    )>,
+    // (predicate-obo, printed value, is_iri, datatype-curie, anns, the axiom's
+    // hash, which breaks ties between clauses of one predicate and value)
+    property_values: Vec<(String, String, bool, Option<String>, BTreeSet<Annotation<RcStr>>, i32)>,
     // (parent, anns, extra `{gci_*}` qualifiers from a General Class Inclusion,
     // source SubClassOf axiom's hash, which breaks ties between equal clauses)
     is_a: Vec<(String, BTreeSet<Annotation<RcStr>>, Vec<(String, String)>, i32)>,
@@ -3434,11 +3425,12 @@ struct SubjData {
     // Shorthand-property annotations with an IRI value whose routing
     // (`relationship:` in a [Term] vs `property_value:` in a [Typedef]) depends on
     // the subject's stanza type, which is only known at write time. (predicate-obo,
-    // value, anns)
-    rel_or_pv: Vec<(String, String, BTreeSet<Annotation<RcStr>>, String, String)>,
-    // each line's tokens, plus any clause qualifiers (a cardinality bound)
-    intersection_of: Vec<(Vec<String>, Vec<(String, String)>, BTreeSet<Annotation<RcStr>>)>,
-    union_of: Vec<String>,
+    // value, anns, the axiom's hash)
+    rel_or_pv: Vec<(String, String, BTreeSet<Annotation<RcStr>>, i32)>,
+    // each line's tokens, plus any clause qualifiers (a cardinality bound), and
+    // the annotations and hash of its axiom
+    intersection_of: Vec<(Vec<String>, Vec<(String, String)>, BTreeSet<Annotation<RcStr>>, i32)>,
+    union_of: Vec<(String, BTreeSet<Annotation<RcStr>>, i32)>,
     equivalent_to: Vec<(String, BTreeSet<Annotation<RcStr>>, i32)>,
     disjoint_from: Vec<(String, BTreeSet<Annotation<RcStr>>, i32)>,
     // Typedef-only property axioms, each with its axiom's hash, whose bucket
@@ -4284,7 +4276,7 @@ fn check_frame_structure<'a>(
         let counts = [
             ("name", distinct(sd.name.iter().chain(&sd.extra_names).filter(|(t, _)| !t.is_empty()))),
             ("def", distinct(sd.def.iter().chain(&sd.extra_defs))),
-            ("comment", distinct(sd.comments.iter())),
+            ("comment", distinct(sd.comments.iter().map(|(t, a, _)| (t, a)))),
             ("is_reflexive", characteristic("is_reflexive")),
             ("is_symmetric", characteristic("is_symmetric")),
             ("is_transitive", characteristic("is_transitive")),
@@ -4454,10 +4446,12 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
         crate::owlapi_hash::iri_cmp(a.ap.0.as_ref(), b.ap.0.as_ref())
             .then_with(|| a.av.cmp(&b.av))
     });
-    // A clause equal to one the header already holds is not added again.
+    // A tag's clause equal to one the header already holds is not added again; a
+    // `property_value:` is.
     for (ann, quals) in &header_anns {
         let Some(clause) = header_annotation_clause(&ctx, ann, quals, model.owlapi_456) else { continue };
-        if !header.iter().any(|c| c.tag == clause.tag && c.key == clause.key && c.text == clause.text) {
+        let held = |c: &HeaderClause| c.tag == clause.tag && c.key == clause.key && c.text == clause.text;
+        if clause.tag == "property_value" || !header.iter().any(held) {
             header.push(clause);
         }
     }
@@ -4703,7 +4697,7 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
     let mut syntypedefs: Vec<(String, String, Option<String>, String)> = Vec::new();
     for (iri, sd) in &data {
         if sd.subset_property {
-            let descr = sd.comments.first().map(|(t, _)| t.clone()).unwrap_or_default();
+            let descr = sd.comments.first().map(|(t, ..)| t.clone()).unwrap_or_default();
             subsetdefs.push((ctx.id(iri), descr, clause_quals(&ctx, &sd.header_def_anns)));
         } else if sd.synonymtype_property {
             let descr = sd.name.as_ref().map(|(t, _)| t.clone()).unwrap_or_default();
@@ -5546,6 +5540,7 @@ fn record_ac(
                 classes.insert(subj.clone());
                 let e = data.entry(subj).or_default();
                 e.framed = true;
+                let hash = crate::owlapi_hash::axiom_hash(comp, axanns, ctx.order).unwrap_or_default();
                 for m in &eq.0 {
                     match m {
                         CE::Class(_) => {} // handled as subject / equivalent_to below
@@ -5579,22 +5574,28 @@ fn record_ac(
                                 // `{xref="PMID:27565351"}` repeats on each
                                 // `intersection_of:` of CL:0000754.
                                 e.intersection_of.extend(
-                                    lines.into_iter().map(|(toks, q)| (toks, q, axanns.clone())),
+                                    lines.into_iter().map(|(toks, q)| (toks, q, axanns.clone(), hash)),
                                 );
                             }
                         }
+                        // A union with an operand that names no class has no
+                        // `union_of:` clause at all.
                         CE::ObjectUnionOf(parts) => {
-                            for p in parts {
-                                if let CE::Class(c) = p {
-                                    e.union_of.push(ctx.id(c.0.as_ref()));
-                                }
+                            let named: Option<Vec<&str>> = parts
+                                .iter()
+                                .map(|p| match p {
+                                    CE::Class(c) => Some(c.0.as_ref()),
+                                    _ => None,
+                                })
+                                .collect();
+                            for class in named.unwrap_or_default() {
+                                e.union_of.push((ctx.id(class), axanns.clone(), hash));
                             }
                         }
                         _ => {}
                     }
                 }
                 // Pairwise named equivalences (C ≡ D) → equivalent_to.
-                let hash = crate::owlapi_hash::axiom_hash(comp, axanns, ctx.order).unwrap_or_default();
                 for other in &named[1..] {
                     let e = data.entry(named[0].to_string()).or_default();
                     e.equivalent_to.push((ctx.id(other), axanns.clone(), hash));
@@ -5994,6 +5995,9 @@ fn record_annotation(
     }
     let oio = prop.strip_prefix(OIO);
     let (val, is_iri, dt) = ann_value_ctx(ctx, &ann.av);
+    let hash = || {
+        crate::owlapi_hash::annotation_assertion_hash(subj, ann.ap.0.as_ref(), &ann.av, axanns, ctx.order)
+    };
     // The value's language tag, kept for the synonym clauses: it is part of the
     // axiom hash that buckets tied clauses (see `SubjData::synonyms`).
     let val_lang: Option<String> = match &ann.av {
@@ -6022,7 +6026,7 @@ fn record_annotation(
                 e.extra_defs.push(old);
             }
         }
-        RDFS_COMMENT => e.comments.push((val, axanns.clone())),
+        RDFS_COMMENT => e.comments.push((val, axanns.clone(), hash())),
         OWL_DEPRECATED_W => {
             if val == "true" {
                 e.deprecated = true;
@@ -6093,11 +6097,11 @@ fn record_annotation(
                 // clause here is harmless there and correct everywhere else.
                 IAO_OBSOLESCENCE_REASON => {
                     e.obsolescence_reason = Some(val.clone());
-                    let (pv_val, val_iri) = match &ann.av {
-                        AnnotationValue::IRI(i) => (ctx.curie(i.as_ref()), i.as_ref().to_string()),
-                        _ => (val, String::new()),
+                    let val = match &ann.av {
+                        AnnotationValue::IRI(i) => ctx.curie(i.as_ref()),
+                        _ => val,
                     };
-                    e.property_values.push((ctx.id(prop), pv_val, is_iri, dt, axanns.clone(), prop.to_string(), val_iri));
+                    e.property_values.push((ctx.id(prop), val, is_iri, dt, axanns.clone(), hash()));
                 }
                 IAO_ANTISYMMETRIC if val == "true" || val == "false" => {
                     e.bool_tags.insert("is_anti_symmetric", val == "true");
@@ -6107,9 +6111,9 @@ fn record_annotation(
                 IAO_EXPAND_EXPRESSION_TO => e.expand_expression_to.push((val, axanns.clone())),
                 IAO_EXPAND_ASSERTION_TO => e.expand_assertion_to.push((val, axanns.clone())),
                 _ if is_iri && ctx.metadata_tags.contains(prop) => {
-                    let (val, val_iri) = match &ann.av {
-                        AnnotationValue::IRI(i) => (ctx.curie(i.as_ref()), i.as_ref().to_string()),
-                        _ => (val, String::new()),
+                    let val = match &ann.av {
+                        AnnotationValue::IRI(i) => ctx.curie(i.as_ref()),
+                        _ => val,
                     };
                     // An annotation assertion with an IRI value on a [Term] is a
                     // `relationship:` iff the property is a metadata tag (it
@@ -6119,17 +6123,17 @@ fn record_annotation(
                     // write time, so defer the routing. Note: a shorthand alone does
                     // NOT qualify — `rdfs:seeAlso` has a `seeAlso` shorthand but no
                     // `is_metadata_tag`, so it stays a `property_value:`.
-                    e.rel_or_pv.push((ctx.id(prop), val, axanns.clone(), prop.to_string(), val_iri));
+                    e.rel_or_pv.push((ctx.id(prop), val, axanns.clone(), hash()));
                 }
                 _ => {
                     // Everything else is an OBO `property_value:`. An IRI value is a
                     // plain CURIE, never a shorthand (`seeAlso UBPROP:0000113`, not
                     // `seeAlso dental_formula`).
-                    let (val, val_iri) = match &ann.av {
-                        AnnotationValue::IRI(i) => (ctx.curie(i.as_ref()), i.as_ref().to_string()),
-                        _ => (val, String::new()),
+                    let val = match &ann.av {
+                        AnnotationValue::IRI(i) => ctx.curie(i.as_ref()),
+                        _ => val,
                     };
-                    e.property_values.push((ctx.id(prop), val, is_iri, dt, axanns.clone(), prop.to_string(), val_iri));
+                    e.property_values.push((ctx.id(prop), val, is_iri, dt, axanns.clone(), hash()));
                 }
             },
         },
@@ -6931,7 +6935,8 @@ fn quals_with_xrefs(dbxrefs: &[DbXref], quals: &[Qual]) -> Vec<(String, String)>
 
 /// Like [`quals_with_xrefs`], but ordering the `{…}` block by hash bucket rather
 /// than by name. Used by the tags whose qualifiers pass through a hash set on the
-/// way out: `xref`, `comment`, `def`, `synonym`, `subset`.
+/// way out: `xref`, `comment`, `def`, `synonym`, `subset`, and the tags of a
+/// property chain.
 fn quals_with_xrefs_hashset(dbxrefs: &[DbXref], quals: &[Qual]) -> Vec<(String, String)> {
     let mut out: Vec<Qual> = quals.to_vec();
     for (raw, is_iri, spelled, rank) in dbxrefs {
@@ -7338,18 +7343,26 @@ fn write_stanza<W: Write>(
     // One `comment:` line per `rdfs:comment` axiom, each carrying its
     // own `{xref=…}`, sorted case-insensitively — CL:4033035's three NS-forest notes
     // and CL:0000055's "define using PATO…" / "Redundant grouping term" come out as
-    // separate lines, not one space-joined clause. Identical comments collapse.
-    if !sd.comments.is_empty() {
-        let mut items: Vec<&(String, BTreeSet<Annotation<RcStr>>)> =
-            sd.comments.iter().filter(|(t, _)| !t.is_empty()).collect();
-        items.sort_by(|a, b| fold(&a.0).cmp(&fold(&b.0)));
-        items.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
-        for (text, anns) in items {
+    // separate lines, not one space-joined clause. Those of one text are in the order
+    // of their axioms' set, by bucket, and identical lines collapse.
+    let mut comments: Vec<(String, String)> = sd
+        .comments
+        .iter()
+        .filter(|(text, ..)| !text.is_empty())
+        .map(|(text, anns, hash)| {
             let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
             let quals = quals_with_xrefs_hashset(&dbxrefs, &quals);
-            writeln!(writer, "comment: {}{}", escape_unquoted(text), render_quals(&quals))?;
-        }
-    }
+            let bucket = aa_set_key(*hash, aa_cap);
+            (
+                format!("{}\u{0}{text}\u{1}{bucket:020}", fold(text)),
+                format!("{}{}", escape_unquoted(text), render_quals(&quals)),
+            )
+        })
+        .collect();
+    comments.sort();
+    let mut written = std::collections::HashSet::new();
+    comments.retain(|(_, line)| written.insert(line.clone()));
+    write_sorted(writer, "comment", comments)?;
     write_sorted(writer, "subset", sd.subsets.iter().map(|(s, raw, is_iri, anns)| {
         let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
         // Two `subset:` clauses naming the same subset tie on (tag, value), so
@@ -7505,8 +7518,7 @@ fn write_stanza<W: Write>(
                     is_iri: bool,
                     dt: &Option<String>,
                     anns: &BTreeSet<Annotation<RcStr>>,
-                    prop_iri: &str,
-                    val_iri: &str| {
+                    hash: i32| {
         let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
         let quals = quals_with_xrefs(&dbxrefs, &quals);
         let line = if is_iri {
@@ -7525,31 +7537,9 @@ fn write_stanza<W: Write>(
         // "Verified"` twice, once sourced to a ROR id and once to an ORCID — and
         // the tie goes to the axiom-set bucket order, not to whichever qualifier
         // sorts first.
-        let coll = axiom_annotations_hash(anns, ctx.order);
-        // The value's DATATYPE is part of the axiom hash. A `property_value:` is the
-        // one clause whose main value is routinely typed — GSSO's Dewey numbers are
-        // `xsd:decimal` — and hashing them as if they were plain puts three clauses
-        // that differ only in a qualifier in the wrong order.
-        let dt_iri = dt.as_deref().map(expand_datatype);
-        // An IRI value hashes as its FULL IRI; `val` is only the CURIE the clause
-        // prints, and hashing that puts every IRI-valued clause in the wrong bucket.
-        let hash_val = if is_iri { val_iri } else { val.as_str() };
-        let bucket = aa_set_key(
-            owlapi_aa_axiom_hash_full(
-                iri,
-                prop_iri,
-                hash_val,
-                dt_iri.as_deref(),
-                None,
-                is_iri,
-                coll,
-            ), aa_cap);
+        let bucket = aa_set_key(hash, aa_cap);
         if std::env::var_os("OM_PV_DEBUG").is_some() {
-            eprintln!(
-                "[pv]\t{iri}\tcap={aa_cap}\tbucket={bucket}\thash={}\tcoll={coll}\tdt={:?}\t{line}",
-                owlapi_aa_axiom_hash_full(iri, prop_iri, hash_val, dt_iri.as_deref(), None, is_iri, coll),
-                dt_iri
-            );
+            eprintln!("[pv]\t{iri}\tcap={aa_cap}\tbucket={bucket}\thash={hash}\t{line}");
         }
         // Each of predicate and value compares case-INSENSITIVELY first and, when
         // that ties, case-SENSITIVELY — so `"Olof"` precedes `"olof"`. Only clauses
@@ -7566,9 +7556,7 @@ fn write_stanza<W: Write>(
     let mut property_values: Vec<(String, String)> = sd
         .property_values
         .iter()
-        .map(|(pred, val, is_iri, dt, anns, prop_iri, val_iri)| {
-            pv_entry(pred, val, *is_iri, dt, anns, prop_iri, val_iri)
-        })
+        .map(|(pred, val, is_iri, dt, anns, hash)| pv_entry(pred, val, *is_iri, dt, anns, *hash))
         .collect();
 
     if kind == Stanza2::Term {
@@ -7605,9 +7593,10 @@ fn write_stanza<W: Write>(
         // twice (eight EFO classes do). What prevents a spurious repeat is that the
         // axioms themselves live in a set, so one axiom can only ever contribute its
         // operands once.
-        let ii: Vec<&(Vec<String>, Vec<(String, String)>, BTreeSet<Annotation<RcStr>>)> =
-            sd.intersection_of.iter().collect();
-        write_sorted(writer, "intersection_of", ii.into_iter().map(|(toks, extra, anns)| {
+        // The clauses of two axioms that state one operand come in the order of the
+        // axioms' set, by bucket.
+        let cap = property_caps.get(EQUIVALENT_CLASSES).copied().unwrap_or(16);
+        write_sorted(writer, "intersection_of", sd.intersection_of.iter().map(|(toks, extra, anns, hash)| {
             let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
             // The clause's own qualifiers in the order they were added, then the
             // axiom's annotations.
@@ -7617,17 +7606,12 @@ fn write_stanza<W: Write>(
             let refs: Vec<&str> = toks.iter().map(|s| s.as_str()).collect();
             let value = toks.join(" ");
             (
-                format!("{}\u{0}{}\u{0}{value}", toks.len(), fold(&value)),
+                format!("{}\u{0}{}\u{0}{value}\u{1}{:020}", toks.len(), fold(&value), owlapi_aa_bucket(*hash, cap)),
                 format!("{}{}{}", escape_name(&value), render_quals(&quals), label_comment_pred(labels, &declared_prefixes, &refs)),
             )
         }).chain(tag_value_clauses(ctx, labels, sd, "intersection_of").into_iter().map(|(key, line)| (format!("1\u{0}{key}"), line))).collect())?;
-        let union_of: Vec<(String, String)> = sd
-            .union_of
-            .iter()
-            .filter(|_| sd.union_of.len() >= 2)
-            .map(|u| (fold(u), format!("{}{}", escape_name(u), label_comment(labels, &[u]))))
-            .chain(tag_value_clauses(ctx, labels, sd, "union_of"))
-            .collect();
+        let union_of = if sd.union_of.len() >= 2 { &sd.union_of[..] } else { &[] };
+        let union_of = relating("union_of", union_of, EQUIVALENT_CLASSES);
         write_sorted(writer, "union_of", union_of)?;
         write_sorted(writer, "equivalent_to", relating("equivalent_to", &sd.equivalent_to, EQUIVALENT_CLASSES))?;
         write_sorted(writer, "disjoint_from", relating("disjoint_from", &sd.disjoint_from, DISJOINT_CLASSES))?;
@@ -7636,7 +7620,7 @@ fn write_stanza<W: Write>(
             sd.relationships.clone();
         // These come from annotation assertions, not `SubClassOf`, so they carry no
         // subclass-axiom bucket; 0 is a stable placeholder (they do not tie on value).
-        for (pred, val, anns, _, _) in &sd.rel_or_pv {
+        for (pred, val, anns, _) in &sd.rel_or_pv {
             all_rels.push((pred.clone(), val.clone(), anns.clone(), Vec::new(), 0));
         }
         // As with `is_a`, there is one `relationship:` clause per axiom — an
@@ -7671,8 +7655,8 @@ fn write_stanza<W: Write>(
     } else if typedef {
         // In a [Typedef], the deferred shorthand-IRI annotations are `property_value:`s
         // — the same clause as any other, so they take the same key.
-        for (pred, val, anns, prop_iri, val_iri) in &sd.rel_or_pv {
-            property_values.push(pv_entry(pred, val, true, &None, anns, prop_iri, val_iri));
+        for (pred, val, anns, hash) in &sd.rel_or_pv {
+            property_values.push(pv_entry(pred, val, true, &None, anns, *hash));
         }
         write_sorted(writer, "property_value", property_values)?;
         write_sorted(writer, "domain", relating("domain", &sd.domain, "domain"))?;
@@ -7703,7 +7687,7 @@ fn write_stanza<W: Write>(
                 anns.remove(reversible);
             }
             let (dbxrefs, quals) = ax_ann_pieces(ctx, &anns);
-            let quals = render_quals(&quals_with_xrefs(&dbxrefs, &quals));
+            let quals = render_quals(&quals_with_xrefs_hashset(&dbxrefs, &quals));
             let bucket = owlapi_aa_bucket(*hash, chain_cap);
             if transitive {
                 transitive_over.push((
@@ -7766,8 +7750,8 @@ fn write_stanza<W: Write>(
         // `relationship:` in an [Instance] is an object property assertion, so the
         // IRI-valued metadata-tag annotations a [Term] writes there are
         // `property_value:`s here, as in a [Typedef].
-        for (pred, val, anns, prop_iri, val_iri) in &sd.rel_or_pv {
-            property_values.push(pv_entry(pred, val, true, &None, anns, prop_iri, val_iri));
+        for (pred, val, anns, hash) in &sd.rel_or_pv {
+            property_values.push(pv_entry(pred, val, true, &None, anns, *hash));
         }
         write_sorted(writer, "property_value", property_values)?;
     }

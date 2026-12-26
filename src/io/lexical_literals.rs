@@ -65,17 +65,12 @@ fn compared_among(c: &Component<RcStr>) -> Option<String> {
     }
 }
 
-/// Each literal of a walk, given to `0`, which may put another in its place. The
-/// members of a list of them are put in the order of their texts first.
+/// Each literal of a walk, given to `0`, which may put another in its place.
 struct Each<F: FnMut(&mut Literal<RcStr>)>(F);
 
 impl<F: FnMut(&mut Literal<RcStr>)> VisitMut<RcStr> for Each<F> {
     fn visit_literal(&mut self, l: &mut Literal<RcStr>) {
         (self.0)(l)
-    }
-
-    fn visit_literal_vec(&mut self, literals: &mut Vec<Literal<RcStr>>) {
-        literals.sort_by(|a, b| a.literal().cmp(b.literal()));
     }
 }
 
@@ -138,6 +133,10 @@ pub(crate) fn stand_in(of: &Onto, prefixes: &PrefixMapping) -> (Onto, Spelling) 
                 *l = Literal::Datatype { literal: fields.join(FIELD.encode_utf8(&mut [0; 4])), datatype_iri: build.iri(STAND_IN) };
             }));
             put.annotated_component(&mut made);
+            // The operands of a set are in the order of the literals they hold.
+            if let Some(component) = crate::io::canonical_component(&made.component) {
+                made.component = component;
+            }
             made
         };
         let made = stand_ins(false);
