@@ -811,7 +811,7 @@ components:
         .arg(&dir)
         // The import module is not committed in this fixture, so ask for it to be
         // built — `om make` defaults to reusing committed modules.
-        .args(["--imports", "fresh", "-o"])
+        .args(["--imports", "fresh", "--output-dir"])
         .arg(&out)
         .status()
         .unwrap();
@@ -975,7 +975,7 @@ fn odk_edit_only_default_release() {
         .arg("make")
         .arg("-C")
         .arg(&root)
-        .arg("-o")
+        .arg("--output-dir")
         .arg(&outdir)
         .output()
         .unwrap();

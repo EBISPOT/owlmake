@@ -9225,10 +9225,15 @@ fn a_release_is_made_in_the_order_its_prerequisites_reach_it() {
         let out = om(&["prepare_release"]);
         let log = err(&out);
         assert!(out.status.success() && ont.join("released.txt").is_file(), "{how}: the release failed:\n{log}");
-        let order: Vec<&str> = log
-            .lines()
-            .filter_map(|l| l.split_once("] Building ")?.1.split_whitespace().next())
-            .collect();
+        // A target the check has made is said again where the release comes to it.
+        let mut order: Vec<&str> = Vec::new();
+        for line in log.lines() {
+            let named = line.split_once("] Building ").or_else(|| line.split_once("make: running target `"));
+            let name = named.and_then(|(_, rest)| rest.split([' ', '`']).next()).unwrap_or_default();
+            if made.contains(&name) && !order.contains(&name) {
+                order.push(name);
+            }
+        }
         assert_eq!(order, made, "{how}:\n{log}");
     };
     release("with the Makefile");
