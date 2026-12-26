@@ -13532,6 +13532,138 @@ SELECT DISTINCT ?xref WHERE {
 ");
 }
 
+/// The ontology a chain works on is the one its first command names: `--input` on
+/// a command after it fails, and nothing that command would write is written.
+/// `merge` and `unmerge` take the ontologies they name besides, on any command.
+#[test]
+fn an_input_names_the_ontology_of_the_first_command_alone() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/chains");
+    let dir = tmp("chained-input");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for file in ["x.ofn", "shapes.ofn", "imp.ofn", "deep.ofn"] {
+        std::fs::copy(fixtures.join(file), dir.join(file)).unwrap();
+    }
+    std::fs::copy(fixtures.join("closure.xml"), dir.join("catalog-v001.xml")).unwrap();
+    for then in ["annotate --ontology-iri http://e.org/q", "relax", "reason -r ELK", "convert", "reduce -r ELK"] {
+        let run = bin()
+            .current_dir(&dir)
+            .args(["relax", "-i", "x.ofn"])
+            .args(then.split(' '))
+            .args(["-i", "imp.ofn", "-o", "out.ofn"])
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&run.stderr);
+        assert!(!run.status.success(), "{then}");
+        assert!(said.contains("CHAINED INPUT ERROR do not use an --input option for chained commands"), "{then}: {said}");
+        assert!(!dir.join("out.ofn").exists(), "{then}");
+    }
+    for then in ["merge", "unmerge"] {
+        let run = bin()
+            .current_dir(&dir)
+            .args(["relax", "-i", "x.ofn", then, "-i", "imp.ofn", "-o", "out.ofn"])
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{then}: {}", String::from_utf8_lossy(&run.stderr));
+        std::fs::remove_file(dir.join("out.ofn")).unwrap();
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A `--catalog` that names no file is no catalog: an import whose own IRI says
+/// where it is, is read from there, and the command goes on.
+#[test]
+fn a_catalog_that_is_not_there_maps_nothing() {
+    let dir = tmp("no-catalog");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let imported = dir.join("imp.ofn");
+    std::fs::write(
+        &imported,
+        "Prefix(:=<http://e.org/i#>)\nPrefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
+         Ontology(<http://e.org/imp.ofn>\nDeclaration(Class(:I))\nAnnotationAssertion(rdfs:label :I \"i\")\n)\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("x.ofn"),
+        format!(
+            "Prefix(:=<http://e.org/x#>)\nOntology(<http://e.org/x>\nImport(<file://{}>)\n\
+             Declaration(Class(:A))\nSubClassOf(:A <http://e.org/i#I>)\n)\n",
+            imported.display()
+        ),
+    )
+    .unwrap();
+    for command in ["relax", "merge", "reason -r ELK"] {
+        for (catalog, out) in [(&["--catalog", "missing.xml"][..], "with.ofn"), (&[], "without.ofn")] {
+            let run = bin()
+                .current_dir(&dir)
+                .args(command.split(' '))
+                .args(catalog)
+                .args(["-i", "x.ofn", "-o", out])
+                .output()
+                .unwrap();
+            assert!(run.status.success(), "{command}: {}", String::from_utf8_lossy(&run.stderr));
+        }
+        let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+        // A merge writes what the import states.
+        assert_eq!(read("with.ofn").contains("\"i\""), command == "merge", "{command}:\n{}", read("with.ofn"));
+        assert_eq!(read("with.ofn"), read("without.ofn"), "{command}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What `query` answers where a path has no step to take, where a query names the
+/// ontology's graph or, under `--use-graphs`, those of the ontologies it imports,
+/// where a `GROUP BY` names what nothing binds, where an `OPTIONAL` comes first, and
+/// for `SELECT *`, whose columns are the variables in the order the query names
+/// them. An empty text is written as one in CSV. `expected.txt` holds, for each
+/// query, the ontology, `--use-graphs`, `--format` and the query, then what ROBOT
+/// 1.9.11 writes for it in each of three runs.
+#[test]
+fn a_query_is_answered_from_its_paths_graphs_groups_and_optionals() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/queries");
+    let dir = tmp("queries");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for file in ["paths.ofn", "values.ofn", "graphs.ofn", "imp.ofn", "catalog-v001.xml"] {
+        std::fs::copy(fixtures.join(file), dir.join(file)).unwrap();
+    }
+    let expected = std::fs::read_to_string(fixtures.join("expected.txt")).unwrap();
+    let mut runs: std::collections::BTreeMap<[&str; 3], Vec<(usize, &str, &str)>> = Default::default();
+    for (at, block) in expected.split("### ").skip(1).enumerate() {
+        let (head, answer) = block.split_once('\n').unwrap();
+        let mut head = head.split('\t');
+        let [ontology, graphs, format, query] = std::array::from_fn(|_| head.next().unwrap());
+        runs.entry([ontology, graphs, format]).or_default().push((at, query, answer));
+    }
+    for ([ontology, graphs, format], queries) in runs {
+        let mut args = vec!["query".into(), "-i".into(), format!("{ontology}.ofn"), "--use-graphs".into(), graphs.into()];
+        if !format.is_empty() {
+            args.extend(["--format".into(), format.into()]);
+        }
+        for (at, query, _) in &queries {
+            let own = if ontology == "graphs" { "r" } else { "x" };
+            let query = format!(
+                "PREFIX : <http://e.org/{own}#>\nPREFIX i: <http://e.org/i#>\n\
+                 PREFIX owl: <http://www.w3.org/2002/07/owl#>\n\
+                 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\n{query}\n"
+            );
+            std::fs::write(dir.join(format!("{at}.rq")), query).unwrap();
+            args.extend(["--query".into(), format!("{at}.rq"), format!("{at}.out")]);
+        }
+        let run = bin().current_dir(&dir).args(&args).output().unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        for (at, query, answer) in queries {
+            let mut made = std::fs::read_to_string(dir.join(format!("{at}.out"))).unwrap().replace("\r\n", "\n");
+            if !made.is_empty() && !made.ends_with('\n') {
+                made.push('\n');
+            }
+            assert_eq!(made, answer, "{ontology} --use-graphs {graphs} --format {format:?}: {query}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `reason` lists unsatisfiable classes in the order the reasoner's bottom node
 /// iterates them. The node is a concurrent hash table keyed on each IRI's string
 /// hash and filled in the order the classes were queued, and the listing copies
@@ -15354,6 +15486,50 @@ fn a_query_writes_the_same_bytes_on_every_run() {
     for file in [&source, &query, &out] {
         let _ = std::fs::remove_file(file);
     }
+}
+
+/// A module holds the axioms that are not local to its terms, by the rule each
+/// form of axiom and expression has under each method, with the individuals and
+/// the intermediate classes `--individuals` and `--intermediates` leave in it.
+/// Each line of `modules.tsv` names what ROBOT 1.9.11 writes, the ontology it
+/// reads and the options it is given.
+#[test]
+fn extract_takes_the_axioms_that_are_not_local_to_the_terms() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/extract-modules");
+    let out = tmp("module.ofn");
+    let mut compared = 0;
+    for line in std::fs::read_to_string(fixtures.join("modules.tsv")).unwrap().lines() {
+        let mut fields = line.split('\t');
+        let (want, source) = (fields.next().unwrap(), fields.next().unwrap());
+        let run =
+            bin().args(["extract", "-i"]).arg(fixtures.join(source)).args(fields).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{want}: {}", String::from_utf8_lossy(&run.stderr));
+        let want_text = std::fs::read_to_string(fixtures.join(want)).unwrap();
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), want_text, "{want}");
+        compared += 1;
+    }
+    assert_eq!(compared, 24);
+    let _ = std::fs::remove_file(&out);
+}
+
+/// In a Manchester document a facet's value written without quotes is of the
+/// datatype it restricts, as it is written: `xsd:integer[<= 0099999]` keeps its
+/// zeros. Elsewhere such a number is an integer, and a decimal where it has more
+/// than 32 bits. The expected file is ROBOT 1.9.11's.
+#[test]
+fn a_facet_s_value_is_of_the_datatype_it_restricts() {
+    assert_eq!(convert_fixture("numbers.omn", "numbers.ofn", &[]), fixture_text("numbers.robot.ofn"));
+}
+
+/// OBO graphs JSON holds what an axiom's annotations say with the definition,
+/// cross-reference, synonym or property value the axiom states, for one that is
+/// also stated without any as for another. The expected file is ROBOT 1.9.11's.
+#[test]
+fn obo_graphs_json_holds_the_annotations_of_what_it_states() {
+    assert_eq!(
+        convert_fixture("annotated-twice.ofn", "annotated-twice.json", &[]),
+        fixture_text("annotated-twice.robot.json")
+    );
 }
 
 /// Every file in `dir` and below it, by its path from there.

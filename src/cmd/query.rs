@@ -52,9 +52,8 @@ pub struct Args {
     pub query_string: Option<String>,
     /// Run a SPARQL CONSTRUCT query (REPEATABLE), writing each constructed RDF
     /// graph to its OUTPUT (or, with a lone trailing FILE, to --output /
-    /// stdout). The serialization format follows --format when it names an RDF
-    /// syntax (ttl/turtle, nt/ntriples, rdfxml/owl, jsonld), else the OUTPUT
-    /// extension, else Turtle.
+    /// stdout). The serialization format follows --format (ttl, nt, nq, xml or
+    /// jsonld), else the OUTPUT extension, else Turtle.
     #[arg(short = 'c', long = "construct", value_names = ["FILE", "OUTPUT"], num_args = 1..=2)]
     pub construct: Vec<PathBuf>,
     /// Run a SPARQL SELECT query (REPEATABLE), writing each result table to its
@@ -84,9 +83,9 @@ pub struct Args {
     /// Directory for query outputs. Used by --queries.
     #[arg(short = 'O', long = "output-dir")]
     pub output_dir: Option<PathBuf>,
-    /// Result format: csv, tsv, sxml or json for a SELECT, and ttl, nt, nq, xml or
-    /// jsonld for a CONSTRUCT or a DESCRIBE; an ASK writes `true` or `false`
-    /// whatever it is. The default is EMPTY, meaning "not given": an absent
+    /// Result format: csv, tsv or sxml for a SELECT, and ttl, nt, nq, xml or jsonld
+    /// for a CONSTRUCT or a DESCRIBE; an ASK writes `true` or `false` whatever it
+    /// is. Any other name is csv for a SELECT and ttl for the triples of the others. The default is EMPTY, meaning "not given": an absent
     /// `--format` means "derive it", from the OUTPUT file's extension and then from
     /// the query form (see [`format_name`]). A hard `tsv` default would silently write TSV
     /// into every `.csv` output. `allow_hyphen_values`, because the next token is
@@ -216,8 +215,6 @@ enum Syntax {
     Tsv,
     /// SPARQL Query Results XML.
     ResultsXml,
-    /// owlmake's own addition: a JSON result table.
-    Json,
     Turtle,
     NTriples,
     /// N-Quads, which writes the triples of the default graph as N-Triples does.
@@ -245,11 +242,6 @@ fn syntax_named(name: &str, graph: bool) -> Syntax {
         "nq" => Syntax::NQuads,
         "xml" => Syntax::RdfXml,
         "jsonld" => Syntax::JsonLd,
-        "json" if graph => Syntax::JsonLd,
-        "json" => Syntax::Json,
-        "ntriples" | "n-triples" if graph => Syntax::NTriples,
-        "rdfxml" | "rdf/xml" if graph => Syntax::RdfXml,
-        "json-ld" if graph => Syntax::JsonLd,
         _ if graph => Syntax::Turtle,
         _ => Syntax::Csv,
     }
@@ -298,7 +290,7 @@ fn answer(
             let mut table = q.query_table(sparql)?;
             finish_table(&mut table, q, sparql, tdb_order);
             let syntax = syntax_named(name, false);
-            if table.rows.is_empty() && syntax != Syntax::Json {
+            if table.rows.is_empty() {
                 return Ok(Vec::new());
             }
             render_solutions(&table, syntax).map(String::into_bytes)
@@ -330,7 +322,6 @@ fn answer(
                 (Syntax::Csv, _) => bail!("No output format for Lang:CSV"),
                 (Syntax::Tsv, _) => bail!("No output format for Lang:TSV"),
                 (Syntax::ResultsXml, _) => bail!("No output format for Lang:SPARQL-Results-XML"),
-                (Syntax::Json, _) => unreachable!("`json` names JSON-LD for triples"),
             };
             match written {
                 Some(written) => Ok(written),
@@ -340,13 +331,11 @@ fn answer(
     }
 }
 
-/// Render a table of solutions, of which there is at least one, or none in JSON,
-/// whose object carries its own column list.
+/// Render a table of solutions, of which there is at least one.
 fn render_solutions(table: &QueryTable, syntax: Syntax) -> anyhow::Result<String> {
     let lang = match syntax {
         Syntax::Csv => return Ok(table.render(true)),
         Syntax::Tsv => return Ok(table.render(false)),
-        Syntax::Json => return Ok(render_json(table)),
         Syntax::ResultsXml => return Ok(render_results_xml(table)),
         Syntax::Turtle => "Turtle",
         Syntax::NTriples => "N-Triples",
@@ -768,44 +757,6 @@ pub(crate) fn order_by_tiebreak(
     Some(order)
 }
 
-/// Minimal JSON rendering of a result table (array of column->value objects).
-fn render_json(table: &crate::sparql::QueryTable) -> String {
-    let mut out = String::from("[\n");
-    for (ri, row) in table.rows.iter().enumerate() {
-        out.push_str("  {");
-        for (ci, col) in table.columns.iter().enumerate() {
-            if ci > 0 {
-                out.push(',');
-            }
-            let val = row.get(ci).map(String::as_str).unwrap_or("");
-            out.push_str(&format!("{}: {}", json_str(col), json_str(val)));
-        }
-        out.push('}');
-        if ri + 1 < table.rows.len() {
-            out.push(',');
-        }
-        out.push('\n');
-    }
-    out.push_str("]\n");
-    out
-}
-
-fn json_str(s: &str) -> String {
-    let mut out = String::from("\"");
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            _ => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
-
 pub fn step(
     piped: Option<crate::model::Model>,
     args: &Args,
@@ -835,10 +786,12 @@ pub fn step(
     // the model before the store is loaded, so the single graph the query sees is
     // the root ontology unioned with everything it imports. Without the flag the
     // root document is loaded on its own and only its own axioms are visible.
+    // An on-disk dataset is made from its own `--input`, whatever the chain holds.
+    let input = args.input.as_deref().filter(|_| piped.is_none() || !(on_disk || create_tdb));
     let mut model = if use_graphs {
-        crate::cmd::take_or_load(piped, args.input.as_deref(), &args.common)?
+        crate::cmd::take_or_load(piped, input, &args.common)?
     } else {
-        crate::cmd::take_or_load_no_imports(piped, args.input.as_deref(), &args.common)?
+        crate::cmd::take_or_load_no_imports(piped, input, &args.common)?
     };
     args.common.apply(&mut model)?;
 
@@ -1042,20 +995,13 @@ fn run_queries(
     use_graphs: bool,
     on_disk: bool,
 ) -> anyhow::Result<()> {
-    let mut q = Queryable::from_lent_model(model)?;
-    // `--use-graphs`: the root and each ontology it imports directly are graphs of
+    // `--use-graphs`: the root and each ontology of its imports closure are graphs of
     // their own, and the default graph is their union.
-    if use_graphs {
-        let direct: Vec<crate::model::ImportSource> =
-            model.import_sources.iter().filter(|s| s.direct).cloned().collect();
-        if !direct.is_empty() {
-            let mut root = model.clone();
-            crate::cmd::set_imports_apart(&mut root);
-            let mut docs = vec![crate::sparql::GraphDoc::Root(root)];
-            docs.extend(direct.into_iter().map(crate::sparql::GraphDoc::Import));
-            q.set_graph_docs(docs);
-        }
-    }
+    let q = if use_graphs && !model.import_sources.is_empty() {
+        Queryable::from_documents(crate::cmd::documents_among_imports(model)?)?
+    } else {
+        Queryable::from_lent_model(model)?
+    };
 
     // `--tdb true` puts a SELECT with no `ORDER BY` into DOCUMENT order rather than
     // the store's own order: rows sort on the first column's term, keyed by where

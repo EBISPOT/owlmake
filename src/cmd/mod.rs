@@ -269,6 +269,15 @@ fn single_input(input: Option<&Path>, common: &CommonArgs) -> Result<(Model, Str
     Ok((model, path.display().to_string()))
 }
 
+/// Refuse an `--input` given to a command that has the ontology of the command
+/// before it in the chain.
+fn no_chained_input(input: Option<&Path>) -> Result<()> {
+    if input.is_some() {
+        bail!("CHAINED INPUT ERROR do not use an --input option for chained commands");
+    }
+    Ok(())
+}
+
 /// Resolve the working model for a command: use the model piped from the previous
 /// chain step if present, with its imports closure ([`hold_imports`]), otherwise
 /// load `--input` (or `--input-iri`). Honors the global `--input-format` override.
@@ -276,6 +285,7 @@ fn single_input(input: Option<&Path>, common: &CommonArgs) -> Result<(Model, Str
 pub fn take_or_load(piped: Option<Model>, input: Option<&Path>, common: &CommonArgs) -> Result<Model> {
     common.activate();
     if let Some(mut model) = piped {
+        no_chained_input(input)?;
         hold_imports(&mut model)?;
         return Ok(model);
     }
@@ -298,6 +308,7 @@ pub(crate) fn take_or_load_documents(
     common.activate();
     let root = match piped {
         Some(mut model) => {
+            no_chained_input(input)?;
             set_imports_apart(&mut model);
             model
         }
@@ -396,6 +407,7 @@ pub fn take_or_load_no_imports(
 ) -> Result<Model> {
     common.activate();
     if let Some(mut model) = piped {
+        no_chained_input(input)?;
         set_imports_apart(&mut model);
         return Ok(model);
     }
@@ -870,6 +882,28 @@ pub(crate) fn lend_import(model: &mut Model, source: crate::model::ImportSource,
     }
 }
 
+/// The [`closure_documents`] of `model`, the ontology first, each knowing the
+/// closure of its own imports.
+pub(crate) fn documents_among_imports(model: &Model) -> Result<Vec<Model>> {
+    let (root, read) = closure_documents(model)?;
+    let mut documents = vec![root];
+    for (_, document) in &read {
+        let mut closure = crate::model::ImportsClosure::default();
+        let mut reached = std::collections::HashSet::new();
+        let mut next = imports_of(document);
+        while let Some(iri) = next.pop() {
+            if let Some((source, imported)) = read.iter().find(|(source, _)| source.iri == iri) {
+                if reached.insert(iri) {
+                    closure.add(source.clone(), imported);
+                    next.extend(imports_of(imported));
+                }
+            }
+        }
+        documents.push(Model { imports_closure: Some(closure), ..document.clone() });
+    }
+    Ok(documents)
+}
+
 /// Close the lending of a model's imports: its import declarations stand for
 /// content it now holds ([`Model::closure_lent`]), and the labels its imports
 /// give are gathered.
@@ -1189,6 +1223,10 @@ pub(crate) fn imports_of(model: &Model) -> Vec<String> {
 /// `<uri name="IRI" uri="PATH"/>` entries curators and Protégé write; relative
 /// `uri` paths resolve against the catalog file's directory.
 pub(crate) fn parse_catalog(path: &Path) -> Result<std::collections::BTreeMap<String, std::path::PathBuf>> {
+    if !path.is_file() {
+        status!("catalog {} is not a file: imports are read without a catalog", path.display());
+        return Ok(Default::default());
+    }
     let text = std::fs::read_to_string(path)?;
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     let mut map = std::collections::BTreeMap::new();

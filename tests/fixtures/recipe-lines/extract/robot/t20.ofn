@@ -1,0 +1,56 @@
+Prefix(:=<http://e.org/x.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/x.owl>
+
+Declaration(Class(<http://purl.obolibrary.org/obo/BB_3>))
+Declaration(Class(<http://purl.obolibrary.org/obo/BB_4>))
+Declaration(AnnotationProperty(<http://e.org/x#note>))
+############################
+#   Annotation Properties
+############################
+
+# Annotation Property: <http://e.org/x#note> (<http://e.org/x#note>)
+
+AnnotationAssertion(rdfs:isDefinedBy <http://e.org/x#note> <http://e.org/x.owl>)
+
+# Annotation Property: rdfs:label (rdfs:label)
+
+AnnotationAssertion(rdfs:isDefinedBy rdfs:label <http://www.w3.org/2000/01/rdf-schema.owl>)
+
+
+############################
+#   Datatypes
+############################
+
+# Datatype: rdf:PlainLiteral (rdf:PlainLiteral)
+
+AnnotationAssertion(rdfs:isDefinedBy rdf:PlainLiteral <http://www.w3.org/1999/02/22-rdf-syntax-ns.owl>)
+
+# Datatype: xsd:integer (xsd:integer)
+
+AnnotationAssertion(rdfs:isDefinedBy xsd:integer <http://www.w3.org/2001/xmlschema.owl>)
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://purl.obolibrary.org/obo/BB_3> (three)
+
+AnnotationAssertion(<http://e.org/x#note> <http://purl.obolibrary.org/obo/BB_3> "7"^^xsd:integer)
+AnnotationAssertion(rdfs:isDefinedBy <http://purl.obolibrary.org/obo/BB_3> <http://purl.obolibrary.org/obo/bb.owl>)
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/BB_3> "three"@en)
+
+# Class: <http://purl.obolibrary.org/obo/BB_4> (<http://purl.obolibrary.org/obo/BB_4>)
+
+AnnotationAssertion(rdfs:isDefinedBy <http://purl.obolibrary.org/obo/BB_4> <http://purl.obolibrary.org/obo/bb.owl>)
+SubClassOf(<http://purl.obolibrary.org/obo/BB_4> <http://purl.obolibrary.org/obo/BB_3>)
+
+
+)

@@ -1162,6 +1162,13 @@ mod tests {
             parse_kinds("'dee' some (xsd:string or xsd:integer)").unwrap(),
             CE::DataSomeValuesFrom { dr: DataRange::DataUnionOf(_), .. }
         ));
+        match parse_kinds("'dee' some xsd:integer[length cell, >= 007]").unwrap() {
+            CE::DataSomeValuesFrom { dr: DataRange::DatatypeRestriction(_, facets), .. } => {
+                let of_int = |text: &str| Literal::Datatype { literal: text.to_string(), datatype_iri: int.0.clone() };
+                assert_eq!(facets.iter().map(|f| f.l.clone()).collect::<Vec<_>>(), [of_int("cell"), of_int("007")]);
+            }
+            other => panic!("got {other:?}"),
+        }
     }
 
     #[test]
