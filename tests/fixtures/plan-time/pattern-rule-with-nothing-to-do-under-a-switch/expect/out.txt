@@ -1,0 +1,3 @@
+Ontology(<http://e.org/there>)
+Ontology(<http://e.org/there>)
+Ontology(<http://e.org/a>)

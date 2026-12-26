@@ -1,0 +1,14 @@
+imports:
+a_terms.txt
+b_import.owl
+b_terms.txt
+
+mirror:
+b.owl
+fetching mirror/a.owl
+# under -k
+fetching mirror/a.owl
+made imports/a_terms.txt
+fetching mirror/b.owl
+made imports/b_terms.txt
+made imports/b_import.owl
