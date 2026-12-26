@@ -1,0 +1,89 @@
+metric	metric_value	metric_type
+abox_axiom_count	1	single_value
+abox_axiom_count_incl	1	single_value
+annotation_property_count	0	single_value
+annotation_property_count_incl	0	single_value
+axiom_count	13	single_value
+axiom_count_incl	13	single_value
+axiom_type_count	Declaration 7	map_value
+axiom_type_count	DisjointUnion 1	map_value
+axiom_type_count	EquivalentClasses 1	map_value
+axiom_type_count	HasKey 1	map_value
+axiom_type_count	InverseObjectProperties 1	map_value
+axiom_type_count	Rule 1	map_value
+axiom_type_count	SameIndividual 1	map_value
+axiom_type_count_incl	Declaration 7	map_value
+axiom_type_count_incl	DisjointUnion 1	map_value
+axiom_type_count_incl	EquivalentClasses 1	map_value
+axiom_type_count_incl	HasKey 1	map_value
+axiom_type_count_incl	InverseObjectProperties 1	map_value
+axiom_type_count_incl	Rule 1	map_value
+axiom_type_count_incl	SameIndividual 1	map_value
+axiom_types	Declaration	list_value
+axiom_types	DisjointUnion	list_value
+axiom_types	EquivalentClasses	list_value
+axiom_types	HasKey	list_value
+axiom_types	InverseObjectProperties	list_value
+axiom_types	Rule	list_value
+axiom_types	SameIndividual	list_value
+axiom_types_incl	Declaration	list_value
+axiom_types_incl	DisjointUnion	list_value
+axiom_types_incl	EquivalentClasses	list_value
+axiom_types_incl	HasKey	list_value
+axiom_types_incl	InverseObjectProperties	list_value
+axiom_types_incl	Rule	list_value
+axiom_types_incl	SameIndividual	list_value
+class_count	3	single_value
+class_count_incl	3	single_value
+class_expression_count	Class 13	map_value
+class_expression_count	ObjectUnionOf 2	map_value
+class_expression_count_incl	Class 13	map_value
+class_expression_count_incl	ObjectUnionOf 2	map_value
+constructs	CONCEPT_COMPLEX_NEGATION	list_value
+constructs	CONCEPT_UNION	list_value
+constructs	NOMINALS	list_value
+constructs	ROLE_INVERSE	list_value
+constructs_incl	CONCEPT_COMPLEX_NEGATION	list_value
+constructs_incl	CONCEPT_UNION	list_value
+constructs_incl	NOMINALS	list_value
+constructs_incl	ROLE_INVERSE	list_value
+dataproperty_count	0	single_value
+dataproperty_count_incl	0	single_value
+datatypes_count	0	single_value
+datatypes_count_incl	0	single_value
+dt_builtin_count	0	single_value
+dt_builtin_count_incl	0	single_value
+dt_notbuiltin_count	0	single_value
+dt_notbuiltin_count_incl	0	single_value
+expressivity	CUOI	single_value
+expressivity_incl	CUOI	single_value
+individual_count	2	single_value
+individual_count_incl	2	single_value
+logical_axiom_count	5	single_value
+logical_axiom_count_incl	5	single_value
+namespace_axiom_count	prefix_unknown 24	map_value
+namespace_axiom_count_incl	prefix_unknown 24	map_value
+namespace_entity_count	prefix_unknown 7	map_value
+namespace_entity_count_incl	prefix_unknown 7	map_value
+obj_property_count	2	single_value
+obj_property_count_incl	2	single_value
+ontology_anno_count	0	single_value
+ontology_iri	http://example.org/twice.owl	single_value
+ontology_version_iri	no.iri	single_value
+owl2	true	single_value
+owl2_dl	true	single_value
+owl2_el	false	single_value
+owl2_ql	false	single_value
+owl2_rl	false	single_value
+rbox_axiom_count	1	single_value
+rbox_axiom_count_incl	1	single_value
+rdfs	false	single_value
+rule_count	0	single_value
+rule_count_incl	0	single_value
+signature_entity_count	7	single_value
+signature_entity_count_incl	7	single_value
+syntax	OWL Functional Syntax	single_value
+tbox_axiom_count	3	single_value
+tbox_axiom_count_incl	3	single_value
+tboxrbox_axiom_count	4	single_value
+tboxrbox_axiom_count_incl	4	single_value

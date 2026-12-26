@@ -12,6 +12,7 @@ use horned_owl::model::{
     Component, MutableOntology, RcStr,
 };
 
+use crate::identity::Held;
 use crate::io;
 use crate::model::Model;
 use crate::strings;
@@ -177,14 +178,13 @@ pub fn step(piped: Option<Model>, args: &Args) -> anyhow::Result<Option<Model>> 
         if merged.banner_docs.is_empty() {
             merged.banner_docs.push(crate::cmd::banner_doc_of(&merged, true));
         }
+        let mut held = Held::of(merged.ont.iter());
         for imp in imports {
-            crate::cmd::lend_import(&mut merged, imp.source, &imp.doc);
+            crate::cmd::lend_import(&mut merged, &mut held, imp.source, &imp.doc);
         }
         crate::cmd::finish_lending(&mut merged);
     }
     merged.mark_root_changed();
-
-    collapse_inverse_pairs(&mut merged);
 
     crate::cmd::maybe_save(&mut merged, args.output.as_deref(), args.format.as_deref())?;
     Ok(Some(merged))
@@ -385,7 +385,7 @@ fn reported_signature(doc: &Model, fresh: bool, imports: &[Imported]) -> BTreeSe
 /// The order an ontology's imports closure is walked in: by ontology ID, as
 /// the ID is spelled `OntologyID(OntologyIRI(<…>) VersionIRI(<…>))`, compared
 /// character by character, with an ontology that has no IRI first.
-fn closure_order(imports: &[Imported]) -> Vec<usize> {
+fn closure_order<'a>(closure: impl Iterator<Item = &'a Model>) -> Vec<usize> {
     let key = |m: &Model| -> Option<Vec<u16>> {
         let (iri, version) = crate::cmd::annotate::ontology_iris(m);
         iri.map(|iri| {
@@ -394,8 +394,8 @@ fn closure_order(imports: &[Imported]) -> Vec<usize> {
                 .collect()
         })
     };
-    let keys: Vec<Option<Vec<u16>>> = imports.iter().map(|i| key(&i.doc)).collect();
-    let mut order: Vec<usize> = (0..imports.len()).collect();
+    let keys: Vec<Option<Vec<u16>>> = closure.map(key).collect();
+    let mut order: Vec<usize> = (0..keys.len()).collect();
     order.sort_by(|&a, &b| keys[a].cmp(&keys[b]).then(a.cmp(&b)));
     order
 }
@@ -406,12 +406,7 @@ fn own_axioms(model: &Model) -> Vec<AnnotatedComponent<RcStr>> {
     model
         .ont
         .iter()
-        .filter(|ac| {
-            !matches!(
-                ac.component,
-                Component::OntologyID(_) | Component::DocIRI(_) | Component::OntologyAnnotation(_) | Component::Import(_)
-            ) && !model.imported_components.contains(*ac)
-        })
+        .filter(|ac| is_axiom(&ac.component) && !model.imported_components.contains(*ac))
         .cloned()
         .collect()
 }
@@ -469,8 +464,8 @@ fn provenance(model: &Model) -> anyhow::Result<String> {
 /// Put into `dst` each of `axioms` annotated `prov:wasDerivedFrom <source>`,
 /// in place of the axiom as it was. An axiom that already says what it was
 /// derived from is left out, and so is the property's own declaration, which
-/// `dst` gains as it is.
-fn derive(dst: &mut Model, axioms: Vec<AnnotatedComponent<RcStr>>, source: &str) {
+/// `dst` gains as it is. `held` is of the axioms of `dst`.
+fn derive(dst: &mut Model, held: &mut Held, axioms: Vec<AnnotatedComponent<RcStr>>, source: &str) {
     let ap = dst.build.annotation_property(PROV_WAS_DERIVED_FROM);
     let declaration = AnnotatedComponent {
         component: Component::DeclareAnnotationProperty(horned_owl::model::DeclareAnnotationProperty(ap.clone())),
@@ -483,14 +478,14 @@ fn derive(dst: &mut Model, axioms: Vec<AnnotatedComponent<RcStr>>, source: &str)
         }
         let mut derived = ax.clone();
         derived.ann.insert(annotation.clone());
-        dst.ont.insert(derived);
-        dst.ont.remove(&ax);
+        held.insert(&mut dst.ont, derived);
+        held.remove(&mut dst.ont, &ax);
     }
     dst.ont.insert(declaration);
 }
 
 /// Merge `rest` into `target`, as ROBOT's merge does, and hand back the result
-/// with the ontologies of the target's closure.
+/// with the ontologies of the target's closure, where they are not merged into it.
 ///
 /// Each input in turn, the target first:
 /// - collapsing the imports closure, `--annotate-defined-by` attributes the
@@ -517,9 +512,10 @@ pub(crate) fn merge_inputs(
     );
     let collapse = opts.collapse_import_closure;
     let Input { doc: mut t, imports: mut t_imports, fresh: mut t_fresh } = target;
+    let mut held = Held::of(t.ont.iter());
     if collapse {
         if opts.annotate_defined_by {
-            for i in closure_order(&t_imports) {
+            for i in closure_order(t_imports.iter().map(|i| &i.doc)) {
                 if let Some(iri) = ontology_iri(&t_imports[i].doc) {
                     t_fresh &= !define(&mut t, &imported_signature(&t_imports, i), &iri);
                 }
@@ -530,18 +526,16 @@ pub(crate) fn merge_inputs(
             }
         }
         if opts.annotate_derived_from {
-            for i in closure_order(&t_imports) {
+            for i in closure_order(t_imports.iter().map(|i| &i.doc)) {
                 let source = provenance(&t_imports[i].doc)?;
-                derive(&mut t, own_axioms(&t_imports[i].doc), &source);
+                derive(&mut t, &mut held, own_axioms(&t_imports[i].doc), &source);
                 clear_axioms(&mut t_imports[i].doc);
             }
             let source = provenance(&t)?;
             let axioms = own_axioms(&t);
-            derive(&mut t, axioms, &source);
+            derive(&mut t, &mut held, axioms, &source);
         }
-        for imp in &t_imports {
-            merge_into(&mut t, &imp.doc, &MergeOptions::default());
-        }
+        merge_closure(&mut t, &mut held, std::mem::take(&mut t_imports).into_iter().map(|i| i.doc).collect());
     } else {
         if opts.annotate_defined_by {
             if let Some(iri) = ontology_iri(&t) {
@@ -552,14 +546,14 @@ pub(crate) fn merge_inputs(
         if opts.annotate_derived_from {
             let source = provenance(&t)?;
             let axioms = own_axioms(&t);
-            derive(&mut t, axioms, &source);
+            derive(&mut t, &mut held, axioms, &source);
         }
     }
     for input in rest {
         let Input { mut doc, mut imports, mut fresh } = input;
         if collapse {
             if opts.annotate_defined_by {
-                for i in closure_order(&imports) {
+                for i in closure_order(imports.iter().map(|i| &i.doc)) {
                     if let Some(iri) = ontology_iri(&imports[i].doc) {
                         fresh &= !define(&mut doc, &imported_signature(&imports, i), &iri);
                     }
@@ -569,13 +563,14 @@ pub(crate) fn merge_inputs(
                 }
             }
             if opts.annotate_derived_from {
-                for i in closure_order(&imports) {
+                let mut held = Held::of(doc.ont.iter());
+                for i in closure_order(imports.iter().map(|i| &i.doc)) {
                     let source = provenance(&imports[i].doc)?;
-                    derive(&mut doc, own_axioms(&imports[i].doc), &source);
+                    derive(&mut doc, &mut held, own_axioms(&imports[i].doc), &source);
                     clear_axioms(&mut imports[i].doc);
                 }
                 let source = provenance(&doc)?;
-                derive(&mut t, own_axioms(&doc), &source);
+                derive(&mut t, &mut held, own_axioms(&doc), &source);
                 clear_axioms(&mut doc);
             }
         } else {
@@ -586,25 +581,32 @@ pub(crate) fn merge_inputs(
             }
             if opts.annotate_derived_from {
                 let source = provenance(&doc)?;
-                derive(&mut t, own_axioms(&doc), &source);
+                derive(&mut t, &mut held, own_axioms(&doc), &source);
                 clear_axioms(&mut doc);
             }
         }
-        // What an input states is the result's own, even where the target's
-        // lent closure states it too.
-        let own = own_axioms(&doc);
-        merge_into(&mut t, &doc, opts);
-        for ax in &own {
-            let lent = strings::as_held(ax, |ax| t.imported_components.contains(ax)).map(Cow::into_owned);
-            if let Some(lent) = lent {
+        // What an input states is the result's own, as the input states it, even
+        // where the target's lent closure states it too.
+        if !t.imported_components.is_empty() {
+            let lent = Held::of(&t.imported_components);
+            for ax in own_axioms(&doc) {
+                let Some(lent) = lent.find(&ax, |ax| t.imported_components.contains(ax)).map(Cow::into_owned) else {
+                    continue;
+                };
                 t.imported_components.remove(&lent);
+                if lent != ax {
+                    held.remove(&mut t.ont, &lent);
+                }
             }
         }
+        if opts.include_annotations {
+            add_annotations(&mut t, &mut held, &doc);
+        }
+        let mut closure = vec![doc];
         if collapse {
-            for imp in &imports {
-                merge_into(&mut t, &imp.doc, &MergeOptions::default());
-            }
+            closure.extend(imports.into_iter().map(|i| i.doc));
         }
+        merge_closure(&mut t, &mut held, closure);
     }
     if collapse {
         let imports: Vec<_> =
@@ -616,116 +618,86 @@ pub(crate) fn merge_inputs(
     Ok((t, t_imports))
 }
 
-/// Drop an `InverseObjectProperties(B, A)` when `(A, B)` is already present.
-///
-/// Being inverses is symmetric, so `InverseObjectProperties(A B)` and
-/// `InverseObjectProperties(B A)` assert the same thing: an import closure that
-/// states the inverse from both ends, or two merged documents that each state one
-/// direction, contribute ONE axiom and not two. horned-owl models the axiom as an
-/// ordered pair, so without this the merge of BFO's `(BFO_0000117 BFO_0000132)`
-/// and its mirror image leaves both in the output.
-///
-/// The first orientation encountered wins.
-fn collapse_inverse_pairs(model: &mut Model) {
-    use horned_owl::model::{Component as C, MutableOntology, ObjectPropertyExpression as OPE};
-    let named = |o: &OPE<horned_owl::model::RcStr>| match o {
-        OPE::ObjectProperty(p) => Some(p.0.to_string()),
-        OPE::InverseObjectProperty(_) => None,
-    };
-    let mut seen: std::collections::HashSet<(String, String)> = Default::default();
-    let mut drop: Vec<_> = Vec::new();
-    for ac in model.ont.iter() {
-        let C::InverseObjectProperties(ax) = &ac.component else { continue };
-        let (Some(a), Some(b)) = (named(&ax.0), named(&ax.1)) else { continue };
-        if seen.contains(&(b.clone(), a.clone())) {
-            drop.push(ac.clone());
-        } else {
-            seen.insert((a, b));
-        }
-    }
-    for ac in drop {
-        model.ont.remove(&ac);
-    }
-}
-
-/// The axioms already in a merge result, in the form two axioms are compared
-/// in: an incoming axiom that is already there under either typing of its
-/// strings is not added again.
-pub(crate) struct MergedAxioms {
-    untyped: HashSet<AnnotatedComponent<RcStr>>,
-}
-
-impl MergedAxioms {
-    pub(crate) fn of(merged: &Model) -> Self {
-        MergedAxioms { untyped: merged.ont.iter().filter_map(under_another_typing).collect() }
-    }
-
-    /// Whether `ac` is already in `merged`, under any typing of its strings.
-    pub(crate) fn holds(&self, merged: &Model, ac: &AnnotatedComponent<RcStr>) -> bool {
-        let compared = strings::compared(ac);
-        merged.ont.i().contains(&*compared) || self.untyped.contains(&*compared)
-    }
-
-    /// `ac` has been added to `merged`.
-    pub(crate) fn added(&mut self, ac: &AnnotatedComponent<RcStr>) {
-        self.untyped.extend(under_another_typing(ac));
-    }
-}
-
-/// `ac` in the form it is compared in, where that is not the one it has.
-fn under_another_typing(ac: &AnnotatedComponent<RcStr>) -> Option<AnnotatedComponent<RcStr>> {
-    match strings::compared(ac) {
-        Cow::Owned(untyped) => Some(untyped),
-        Cow::Borrowed(_) => None,
-    }
-}
-
 /// Merge `other`'s contents into `merged` honoring `opts`: keep only the primary
 /// ontology's identity (the OFN writer rejects multiple ontology IRIs);
 /// ontology-level annotations from secondaries are dropped unless
 /// `include_annotations` is set. The result is written with the primary's
 /// prefixes: those of the others say how their own documents are written.
 pub fn merge_into(merged: &mut Model, other: &Model, opts: &MergeOptions) {
-    let state = strings::agree(merged, other);
-    let mut present = MergedAxioms::of(merged);
-
-    // A merge keeps the primary's header: its identity, or none where the
-    // primary has none, as one a template made without an IRI. The other's
-    // ontology annotations are added under `--include-annotations`, as the
-    // ontology adds annotations, in the order the other's readers see them.
+    let mut held = Held::of(merged.ont.iter());
     if opts.include_annotations {
-        let held = crate::owlapi_annotations::held_by(&other.ont).into_iter().map(|a| {
-            let held = Component::OntologyAnnotation(horned_owl::model::OntologyAnnotation(a)).into();
-            state(&held).into_owned().component
-        });
-        let added = held.filter_map(|c| match c {
-            Component::OntologyAnnotation(a) => Some(a.0),
-            _ => None,
-        });
-        crate::owlapi_annotations::add(&mut merged.ont, added);
+        add_annotations(merged, &mut held, other);
     }
+    add_axioms(merged, &mut held, other);
+    carry_shared_anon(merged, other);
+}
 
-    for component in other.ont.iter() {
-        match &component.component {
-            // Never carry secondary identity/imports (single-identity result).
-            Component::OntologyID(_) | Component::DocIRI(_) => continue,
-            // Another ontology's imports are its own: a merge keeps the
-            // primary's alone, or none once the closure is collapsed.
-            Component::Import(_) => continue,
-            // Secondary ontology annotations are added above.
-            Component::OntologyAnnotation(_) => continue,
-            _ => {
-                let component = state(component);
-                if present.holds(merged, &component) {
-                    continue;
-                }
-                present.added(&component);
-                merged.ont.insert(component.into_owned());
-            }
+/// Make `merged`, whose axioms `held` is of, ready to be given what `other` holds, and
+/// return how that is to be stated in it ([`strings::agree`]).
+pub(crate) fn agree(
+    merged: &mut Model,
+    held: &mut Held,
+    other: &Model,
+) -> fn(&AnnotatedComponent<RcStr>) -> Cow<'_, AnnotatedComponent<RcStr>> {
+    let typed = merged.plain_literals_typed;
+    let state = strings::agree(merged, other);
+    if merged.plain_literals_typed != typed {
+        *held = Held::of(merged.ont.iter());
+    }
+    state
+}
+
+/// Add the ontology annotations of `other` to `merged`, as the ontology adds
+/// annotations, in the order `other`'s readers see them.
+fn add_annotations(merged: &mut Model, held: &mut Held, other: &Model) {
+    let state = agree(merged, held, other);
+    let annotations = crate::owlapi_annotations::held_by(&other.ont).into_iter().map(|a| {
+        let held = Component::OntologyAnnotation(horned_owl::model::OntologyAnnotation(a)).into();
+        state(&held).into_owned().component
+    });
+    let added = annotations.filter_map(|c| match c {
+        Component::OntologyAnnotation(a) => Some(a.0),
+        _ => None,
+    });
+    crate::owlapi_annotations::add(&mut merged.ont, added);
+}
+
+/// Add to `merged`, whose axioms `held` is of, each axiom of `other` that it does not
+/// hold. What `other` says of itself stays behind: its identity, its annotations and
+/// its imports, which are its own.
+pub(crate) fn add_axioms(merged: &mut Model, held: &mut Held, other: &Model) {
+    let state = agree(merged, held, other);
+    for ac in other.ont.iter() {
+        if is_axiom(&ac.component) {
+            held.insert(&mut merged.ont, state(ac).into_owned());
         }
     }
+}
 
-    carry_shared_anon(merged, other);
+/// Whether a component is an axiom, and not what an ontology says of itself.
+fn is_axiom(c: &Component<RcStr>) -> bool {
+    !matches!(
+        c,
+        Component::OntologyID(_) | Component::DocIRI(_) | Component::OntologyAnnotation(_) | Component::Import(_)
+    )
+}
+
+/// Merge into `merged`, whose axioms `held` is of, those of the ontologies of one
+/// imports closure, `closure`, which are in the order they were read. They are gone
+/// through in the order a closure is walked in ([`closure_order`]), so of one axiom
+/// that two of them state, the ontology whose ID comes first gives the one that is
+/// held.
+pub(crate) fn merge_closure(merged: &mut Model, held: &mut Held, closure: Vec<Model>) {
+    for doc in &closure {
+        carry_shared_anon(merged, doc);
+    }
+    let order = closure_order(closure.iter());
+    let mut closure: Vec<Option<Model>> = closure.into_iter().map(Some).collect();
+    for i in order {
+        if let Some(doc) = closure[i].take() {
+            add_axioms(merged, held, &doc);
+        }
+    }
 }
 
 /// Union a secondary input's blank-node sharing evidence into the merge result.

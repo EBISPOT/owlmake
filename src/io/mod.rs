@@ -22,6 +22,7 @@ use horned_owl::curie::PrefixMapping;
 
 use horned_owl::io::ParserConfiguration;
 
+use crate::identity::Stated;
 use crate::model::{CmOnto, Model, Onto};
 
 /// The two global switches that change what a run PRODUCES, held for the run
@@ -1633,7 +1634,7 @@ fn loaded(fmt: Format, parse: impl FnOnce() -> Result<Model>) -> Result<Model> {
     let mut model = guard_parse(fmt, parse)?;
     ontology_id_as_made(&mut model)?;
     literals_as_made(&mut model.ont);
-    canonicalize_rules(&mut model);
+    crate::identity::one_of_each(&mut model.ont);
     as_read(&mut model);
     // A file one command of a build hands another names the syntax of the document
     // the ontology was read from.
@@ -1669,7 +1670,7 @@ fn ontology_id_as_made(model: &mut Model) -> Result<()> {
 /// and stay as they are.
 pub(crate) fn reload<R: BufRead>(reader: R, fmt: Format) -> Result<Model> {
     let mut model = guard_parse(fmt, move || load_from_raw(reader, fmt))?;
-    canonicalize_rules(&mut model);
+    crate::identity::one_of_each(&mut model.ont);
     Ok(model)
 }
 
@@ -1775,43 +1776,6 @@ fn guard_parse<F: FnOnce() -> Result<Model>>(fmt: Format, parse: F) -> Result<Mo
              that format (use --input-format to override the auto-detected format) [panic: {detail}]"
         )
     })
-}
-
-/// Collapse SWRL rules that differ only in the order of their atoms.
-///
-/// A `DLSafeRule`'s body and head are *sets* for the purpose of axiom identity, so
-/// the same rule serialized with its atoms in a different order (as ECTO's
-/// RO/PATO/UBERON imports each do for the shared RO property-chain rules) is ONE
-/// axiom and a merge must collapse the variants. owlmake's model keys a rule on the
-/// atom `Vec`s in order, so without this they survive as distinct rules — 53 of them
-/// in ECTO where the ontology has 28.
-///
-/// Deduplicate, but do NOT reorder the survivor's atoms: the winning instance keeps
-/// the order it was parsed in, and that is the order it is rendered in. Sorting the
-/// atoms here instead makes every rendered rule come out atom-sorted, when OBA's
-/// first rule is `ObjectPropertyAtom(RO_0002180 …) ClassAtom(BFO_0000015 …)
-/// ClassAtom(…)` in `imports/merged_import.owl` and in the released `oba-full.owl`
-/// — property atom first, class atoms after.
-fn canonicalize_rules(model: &mut Model) {
-    use horned_owl::model::{Component, MutableOntology};
-    use std::collections::HashSet;
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut dups = Vec::new();
-    for ac in model.ont.iter() {
-        if let Component::Rule(r) = &ac.component {
-            let mut body = r.body.clone();
-            let mut head = r.head.clone();
-            body.sort();
-            head.sort();
-            let key = format!("{:?}\u{1}{:?}\u{1}{:?}", body, head, ac.ann);
-            if !seen.insert(key) {
-                dups.push(ac.clone());
-            }
-        }
-    }
-    for ac in dups {
-        model.ont.remove(&ac);
-    }
 }
 
 /// The model a document's statements translate to, its anonymous individuals
@@ -2198,9 +2162,10 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             let mut text = String::new();
             reader.read_to_string(&mut text)?;
             let owx::Normalised { text, prefixes: declared, base } = owx::normalise(&text)?;
-            let (ont, _): (Onto, PrefixMapping) =
+            let (ont, _): (Stated, PrefixMapping) =
                 horned_owl::io::owx::reader::read(&mut text.as_bytes(), cfg)
                     .map_err(|e| anyhow::anyhow!("OWL/XML parse error: {e}"))?;
+            let ont = ont.into_ontology();
             let mut prefixes = PrefixMapping::default();
             for (name, ns) in &declared {
                 let _ = prefixes.add_prefix(name, ns);
@@ -2319,9 +2284,10 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             // them, so what those import is numbered first.
             imports::named_first(functional_imports(&original_text));
             let text = remint_anon_labels(&text);
-            let (mut ont, prefixes): (Onto, PrefixMapping) =
+            let (ont, prefixes): (Stated, PrefixMapping) =
                 horned_owl::io::ofn::reader::read(&mut text.as_bytes(), cfg)
                     .map_err(|e| anyhow::anyhow!("Functional Syntax parse error: {e}"))?;
+            let mut ont = ont.into_ontology();
             if matches!(text, std::borrow::Cow::Owned(_)) {
                 bare_labels(&mut ont);
             }
@@ -2487,8 +2453,26 @@ pub(crate) fn canonical_component(
             kind: ax.kind.clone(),
             range: canonical_dr(&ax.range),
         }),
+        Component::Rule(rule) => {
+            Component::Rule(m::Rule { head: canonical_atoms(&rule.head), body: canonical_atoms(&rule.body) })
+        }
         _ => return None,
     })
+}
+
+/// A rule's atoms, each once, where it is first stated, and with its own
+/// operands in canonical order. The atoms are a set, but the rule is written by
+/// the order it states them in, which is kept.
+fn canonical_atoms(
+    atoms: &[horned_owl::model::Atom<horned_owl::model::RcStr>],
+) -> Vec<horned_owl::model::Atom<horned_owl::model::RcStr>> {
+    let mut once: Vec<_> = Vec::with_capacity(atoms.len());
+    for atom in atoms.iter().map(canonical_atom) {
+        if !once.contains(&atom) {
+            once.push(atom);
+        }
+    }
+    once
 }
 
 fn sorted_by<T: Clone + PartialEq>(v: &[T], cmp: impl Fn(&T, &T) -> std::cmp::Ordering) -> Vec<T> {
@@ -2565,6 +2549,18 @@ fn canonical_ce(
             CE::DataExactCardinality { n: *n, dp: dp.clone(), dr: canonical_dr(dr) }
         }
         other => other.clone(),
+    }
+}
+
+/// A rule's atom with the set-valued operands of what it is about in canonical order.
+fn canonical_atom(
+    atom: &horned_owl::model::Atom<horned_owl::model::RcStr>,
+) -> horned_owl::model::Atom<horned_owl::model::RcStr> {
+    use horned_owl::model::Atom;
+    match atom {
+        Atom::ClassAtom { pred, arg } => Atom::ClassAtom { pred: canonical_ce(pred), arg: arg.clone() },
+        Atom::DataRangeAtom { pred, arg } => Atom::DataRangeAtom { pred: canonical_dr(pred), arg: arg.clone() },
+        _ => atom.clone(),
     }
 }
 

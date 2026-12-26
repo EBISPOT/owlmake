@@ -39,10 +39,10 @@ pub fn load<R: BufRead>(mut reader: R, cfg: ParserConfiguration<RcStr>) -> Resul
     // first.
     let imported = super::imports::named_first(imports(&text));
     let text = remint_node_ids(&text);
-    let (ont, prefixes): (Onto, horned_owl::curie::PrefixMapping) =
+    let (ont, prefixes): (crate::identity::Stated, horned_owl::curie::PrefixMapping) =
         horned_owl::io::omn::read(with_bare_classes_apart(&text).as_bytes(), cfg)
             .map_err(|e| anyhow::anyhow!("Manchester syntax parse error: {e}"))?;
-    let ont = give_bare_classes(ont, &prefixes)?;
+    let ont = give_bare_classes(ont.into_ontology(), &prefixes)?;
     let declared: Vec<(String, String)> = prefixes.mappings().map(|(p, ns)| (p.clone(), ns.clone())).collect();
     let mut model = Model::from_parts(normalise(ont), prefixes);
     // The document's `Prefix:` declarations are its format prefixes, which a

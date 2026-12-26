@@ -5,8 +5,9 @@
 //! ([`Model::plain_literals_typed`]). Both are written bare and are one literal, so two
 //! axioms that differ in nothing else are one axiom. The order of literals tells them
 //! apart: that of the datatypes comes before that of the texts. The members of a set,
-//! such as an axiom's annotations, are compared in their order, so where the typing of
-//! a string moves one of them ([`reorders`]) there are two axioms.
+//! such as an axiom's annotations, are compared in that order, so where the typing of
+//! a string moves one of them ([`reorders`]) there are two axioms. When two axioms are
+//! one is for [`crate::identity`] to say.
 //!
 //! An ontology that holds strings of both states the `xsd:string` ones, and its untyped
 //! ones are the others.
@@ -14,7 +15,7 @@
 use std::borrow::Cow;
 
 use horned_owl::model::{
-    AnnotatedComponent, Annotation, Atom, Build, ClassExpression, DataRange, Literal, MutableOntology, RcStr, IRI,
+    AnnotatedComponent, Annotation, Build, ClassExpression, DataRange, Literal, MutableOntology, RcStr, IRI,
 };
 use horned_owl::visitor::immutable::{Visit, Walk};
 use horned_owl::visitor::mutable::{VisitMut, WalkMut};
@@ -104,26 +105,20 @@ impl Visit<RcStr> for Reordered {
     fn visit_literal_vec(&mut self, members: &Vec<Literal<RcStr>>) {
         self.look(members, NaturalOrder::literal);
     }
-    fn visit_atom_vec(&mut self, members: &Vec<Atom<RcStr>>) {
-        self.look(members, NaturalOrder::atom);
-    }
 }
 
 /// Whether the typing of its strings puts the members of a set of `ac` in another
-/// order, so that `ac` is one axiom under one typing and another under the other.
-fn reorders(ac: &Axiom) -> bool {
+/// order, so that `ac` is one axiom under one typing and another under the other. The
+/// atoms of a rule are compared in no order.
+pub(crate) fn reorders(ac: &Axiom) -> bool {
     let mut walk = Walk::new(Reordered(false));
     walk.annotated_component(&untyped(ac));
     walk.into_visit().0
 }
 
-/// The form in which `ac` is compared with an axiom whose strings may be typed
-/// otherwise.
-pub(crate) fn compared(ac: &Axiom) -> Cow<'_, Axiom> {
-    match untyped(ac) {
-        Cow::Owned(_) if reorders(ac) => Cow::Borrowed(ac),
-        form => form,
-    }
+/// Whether `ac` has a string that does not state its datatype.
+pub(crate) fn has_untyped(ac: &Axiom) -> bool {
+    any(ac, |l| matches!(l, Literal::Simple { .. }))
 }
 
 /// `ac` with each string that states its datatype untyped.
@@ -138,21 +133,12 @@ pub(crate) fn untyped(ac: &Axiom) -> Cow<'_, Axiom> {
 
 /// `ac` with each untyped string stated to be an `xsd:string`.
 pub(crate) fn typed(ac: &Axiom) -> Cow<'_, Axiom> {
-    if !any(ac, |l| matches!(l, Literal::Simple { .. })) {
+    if !has_untyped(ac) {
         return Cow::Borrowed(ac);
     }
     let mut ac = ac.clone();
     WalkMut::new(Type(Build::new().iri(XSD_STRING))).annotated_component(&mut ac);
     Cow::Owned(ac)
-}
-
-/// The form in which `ac` is one of the axioms `held` says there are, under either
-/// typing of its strings; none where it is not among them.
-pub(crate) fn as_held(ac: &Axiom, held: impl Fn(&Axiom) -> bool) -> Option<Cow<'_, Axiom>> {
-    if held(ac) {
-        return Some(Cow::Borrowed(ac));
-    }
-    [untyped(ac), typed(ac)].into_iter().find(|form| matches!(form, Cow::Owned(other) if held(other) && !reorders(ac)))
 }
 
 /// State the datatype of the strings `model` leaves untyped, where that is
@@ -167,6 +153,9 @@ pub(crate) fn state(model: &mut Model) {
     let apart = model.imports_apart.as_mut().map(|apart| &mut apart.components);
     for lent in [&mut model.imported_components, &mut model.also_imported].into_iter().chain(apart) {
         *lent = lent.drain().map(|ac| typed(&ac).into_owned()).collect();
+    }
+    if let Some(closure) = &mut model.imports_closure {
+        closure.rules = closure.rules.drain().map(|(ac, lender)| (typed(&ac).into_owned(), lender)).collect();
     }
 }
 

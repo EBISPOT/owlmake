@@ -13,6 +13,7 @@ use horned_owl::model::{
     ObjectPropertyExpression as OPE, SubObjectPropertyExpression as SubOPE,
 };
 
+use crate::identity::compared;
 use crate::io::entities::{self, is_builtin, Kind};
 use crate::model::{ImportSource, Model, Str};
 use crate::owlapi_hash::{hashset_order, java_string_hash};
@@ -252,11 +253,11 @@ impl<'d> Scope<'d> {
     fn closure(docs: &'d [Doc<'d>]) -> Scope<'d> {
         let mut sorted: Vec<usize> = (0..docs.len()).collect();
         sorted.sort_by(|&a, &b| docs[a].id.encode_utf16().cmp(docs[b].id.encode_utf16()));
-        let mut seen: HashSet<&Ax> = HashSet::new();
+        let mut seen = HashSet::new();
         Scope {
             suffix: "_incl",
             docs: sorted,
-            axioms: by_axiom_hash(docs.iter().flat_map(Doc::held).filter(|held| seen.insert(held.ax)).collect()),
+            axioms: by_axiom_hash(docs.iter().flat_map(Doc::held).filter(|held| seen.insert(compared(held.ax))).collect()),
             signature: docs.iter().flat_map(|d| d.signature.iter().cloned()).collect(),
         }
     }

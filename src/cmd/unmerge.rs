@@ -54,16 +54,16 @@ pub fn run(args: Args) -> anyhow::Result<()> {
 ///
 /// Matching is on the WHOLE annotated component, not the bare component: in OWL
 /// an axiom and the same axiom carrying different annotations are different
-/// axioms, and only the one actually present in the subtrahend goes. The strings of
-/// `to_remove` state their datatype where it is `xsd:string` ([`crate::strings`]), and
-/// an axiom is the same under either typing unless that reorders it.
+/// axioms, and only the one actually present in the subtrahend goes. When two are one
+/// is for [`crate::identity`] to say, so the strings of `to_remove` state their
+/// datatype where it is `xsd:string` ([`crate::strings`]).
 pub(crate) fn subtract(
     mut base: Model,
     to_remove: &HashSet<AnnotatedComponent<RcStr>>,
 ) -> (Model, usize) {
     use horned_owl::model::Component;
     crate::strings::state(&mut base);
-    let to_remove: HashSet<_> = to_remove.iter().map(crate::strings::compared).collect();
+    let to_remove: HashSet<_> = to_remove.iter().map(crate::identity::compared).collect();
     let mut ont = SetOntology::new();
     let mut removed = 0usize;
     for ac in base.ont.iter() {
@@ -71,7 +71,7 @@ pub(crate) fn subtract(
             ac.component,
             Component::OntologyID(_) | Component::DocIRI(_) | Component::OntologyAnnotation(_) | Component::Import(_)
         );
-        if axiom && to_remove.contains(&crate::strings::compared(ac)) {
+        if axiom && to_remove.contains(&crate::identity::compared(ac)) {
             removed += 1;
             continue;
         }

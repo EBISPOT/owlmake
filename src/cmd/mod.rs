@@ -651,14 +651,14 @@ pub(crate) fn hold_imports(model: &mut Model) -> Result<()> {
 /// Give `model` the content of its imports closure that is held apart from it.
 /// False when it holds none, or no longer imports what the content stands for.
 pub(crate) fn take_imports_back(model: &mut Model) -> bool {
-    use horned_owl::model::MutableOntology;
     let Some(apart) = model.imports_apart.take() else { return false };
     let declared: std::collections::BTreeSet<String> = imports_of(model).into_iter().collect();
     if declared != apart.sources.iter().filter(|s| s.direct).map(|s| s.iri.clone()).collect() {
         return false;
     }
+    let mut held = crate::identity::Held::of(model.ont.iter());
     for ac in apart.components {
-        if model.ont.insert(ac.clone()) {
+        if held.insert(&mut model.ont, ac.clone()) {
             model.imported_components.insert(ac);
         } else {
             model.also_imported.insert(ac);
@@ -706,9 +706,10 @@ pub(crate) fn resolve_import_closure(model: &mut Model, resolve: &ImportRule) ->
         model.banner_docs.push(crate::cmd::banner_doc_of(model, true));
     }
     let mut merged_any = false;
+    let mut held = crate::identity::Held::of(model.ont.iter());
     for_each_import(queue, resolve, |source, imported, from| {
         let iri = source.iri.clone();
-        lend_import(model, source, &imported);
+        lend_import(model, &mut held, source, &imported);
         merged_any = true;
         if crate::progress::verbosity() >= 1 {
             status!("imports: merged import <{iri}> from {from}");
@@ -851,22 +852,42 @@ pub(crate) fn closure_documents(model: &Model) -> Result<(Model, Vec<(crate::mod
 }
 
 /// Lend `model` the content of an ontology it imports, read from `source`,
-/// recording what was lent so that a save of the root can take it back out.
-pub(crate) fn lend_import(model: &mut Model, source: crate::model::ImportSource, imported: &Model) {
+/// recording what was lent so that a save of the root can take it back out. `held` is
+/// of the axioms of `model`.
+pub(crate) fn lend_import(
+    model: &mut Model,
+    held: &mut crate::identity::Held,
+    source: crate::model::ImportSource,
+    imported: &Model,
+) {
     // What this import LENDS the root: the components the merge is about to
     // add and the root does not already assert. Taken as the difference the
     // merge actually makes — candidates checked for membership before and
-    // after — so which components a merge carries stays `merge_into`'s
-    // business alone (it drops the secondary's identity and imports, and
-    // gates its ontology annotations), and this cannot fall out of step with
-    // it. An axiom the root asserts itself is not borrowed and stays.
-    use horned_owl::model::HigherKinded;
-    let state = crate::strings::agree(model, imported);
-    let (mut stated, mut borrowed) = (Vec::new(), Vec::new());
+    // after — so which components a merge carries stays `merge::add_axioms`'s
+    // business alone (it leaves the import's identity, annotations and
+    // imports behind), and this cannot fall out of step with it. An axiom the
+    // root asserts itself is not borrowed and stays.
+    use horned_owl::model::{Component, HigherKinded};
+    let state = crate::cmd::merge::agree(model, held, imported);
+    let labels = banner_doc_of(imported, false);
+    let identity = crate::model::identity_key(labels.iri.as_deref(), labels.version.as_deref());
+    let mut rules = model.imports_closure.as_mut().map(|closure| std::mem::take(&mut closure.rules)).unwrap_or_default();
+    let (mut stated, mut borrowed, mut replaced) = (Vec::new(), Vec::new(), Vec::new());
     for c in imported.ont.iter().map(state) {
-        match crate::strings::as_held(&c, |c| model.ont.i().contains(c)).map(std::borrow::Cow::into_owned) {
-            Some(held) => stated.push(held),
-            None => borrowed.push(c.into_owned()),
+        let found = held.find(&c, |c| model.ont.i().contains(c)).map(std::borrow::Cow::into_owned);
+        match found {
+            Some(lent) if rules.get(&lent).is_some_and(|lender| identity < *lender) => {
+                rules.remove(&lent);
+                rules.insert(c.clone().into_owned(), identity.clone());
+                replaced.push((lent, c.into_owned()));
+            }
+            Some(there) => stated.push(there),
+            None => {
+                if matches!(c.component, Component::Rule(_)) {
+                    rules.insert(c.clone().into_owned(), identity.clone());
+                }
+                borrowed.push(c.into_owned());
+            }
         }
     }
     model.also_imported.extend(stated.into_iter().filter(|c| !c.is_meta() && !model.imported_components.contains(c)));
@@ -875,16 +896,23 @@ pub(crate) fn lend_import(model: &mut Model, source: crate::model::ImportSource,
     // borrowed axioms again, which is exactly when this record is the only
     // thing left that knows.
     model.import_sources.push(source.clone());
-    let labels = banner_doc_of(imported, false);
     let closure = model.imports_closure.get_or_insert_with(Default::default);
     closure.add(source, imported);
     closure.labels.push(labels.clone());
+    closure.rules = rules;
     model.banner_docs.push(labels);
-    crate::cmd::merge::merge_into(model, imported, &crate::cmd::merge::MergeOptions::default());
+    crate::cmd::merge::add_axioms(model, held, imported);
+    crate::cmd::merge::carry_shared_anon(model, imported);
     for c in borrowed {
         if model.ont.i().contains(&c) {
             model.imported_components.insert(c);
         }
+    }
+    for (lent, copy) in replaced {
+        held.remove(&mut model.ont, &lent);
+        model.imported_components.remove(&lent);
+        held.insert(&mut model.ont, copy.clone());
+        model.imported_components.insert(copy);
     }
 }
 

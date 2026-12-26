@@ -1234,8 +1234,9 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
         let mut cfg = horned_owl::io::ParserConfiguration::default();
         cfg.lax = true;
         let oa = super::remint_anon_labels(oa);
-        let (mut parsed, _): (SetOntology<RcStr>, _) = horned_owl::io::ofn::reader::read(&mut oa.as_bytes(), cfg)
+        let (parsed, _): (crate::identity::Stated, _) = horned_owl::io::ofn::reader::read(&mut oa.as_bytes(), cfg)
             .map_err(|e| anyhow::anyhow!("the owl-axioms header clause is not an ontology in functional syntax: {e}"))?;
+        let mut parsed = parsed.into_ontology();
         super::bare_labels(&mut parsed);
         for ac in parsed {
             if matches!(ac.component, Component::OntologyID(_) | Component::OntologyAnnotation(_)) {

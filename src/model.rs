@@ -113,6 +113,11 @@ pub struct ImportsClosure {
     /// document that names only what it labels itself, as those of a release
     /// `ontology-release-runner` writes do.
     pub labels: Vec<BannerDoc>,
+    /// The rules it lends, each with the identity of the ontology whose copy it
+    /// is ([`identity_key`]). Imported ontologies may state one rule with its
+    /// atoms in different orders ([`crate::identity`]); the copy lent is that of
+    /// the first of them in the order of their identities.
+    pub(crate) rules: std::collections::HashMap<AnnotatedComponent<RcStr>, Vec<u16>>,
 }
 
 impl ImportsClosure {
