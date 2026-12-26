@@ -67,6 +67,10 @@ pub(crate) struct Read {
     /// ontology ([`stood_for_iri`]): the document says something else of its
     /// own, as that it is an individual of a class.
     pub ontologies_apart: bool,
+    /// The properties of the OWL, RDF, RDFS and XSD vocabularies that `statements` use
+    /// as they do the document's own. A triple names a stand-in for each as it is read
+    /// ([`Ordinary::named`]).
+    pub ordinary: Ordinary,
     /// The kinds the document's statements read an IRI under that only an
     /// ontology it imports gives it: the statements are translated as though it
     /// declared each, which it does not ([`crate::io::model_from_statements`]).
@@ -146,6 +150,48 @@ const CLASS_STAND_IN: &str = "urn:owlmake:names-a-class:";
 /// where [`Triples::declare_properties_last`] named a class.
 pub(crate) fn stood_for_iri(iri: &str) -> Option<&str> {
     iri.strip_prefix(ONTOLOGY_STAND_IN).or_else(|| iri.strip_prefix(CLASS_STAND_IN))
+}
+
+/// What an IRI that stands for a property's starts with, before the property's, where
+/// the property is one of [`Read::ordinary`].
+const PROPERTY_STAND_IN: &str = "urn:owlmake:names-a-property:";
+
+/// The property that `iri` stands for in a triple [`Ordinary::named`] gave.
+pub(crate) fn property_stood_for(iri: &str) -> Option<&str> {
+    iri.strip_prefix(PROPERTY_STAND_IN)
+}
+
+/// The names of a document's properties of [`order::Order::is_ordinary`], as
+/// `rdf:value`: those of its statements and of the ones its axiom nodes annotate.
+#[derive(Default)]
+pub(crate) struct Ordinary(FxHashSet<String>);
+
+impl Ordinary {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// `triple` with a stand-in for each of these properties ([`property_stood_for`]):
+    /// the reader takes a property of the OWL, RDF, RDFS or XSD vocabulary that it does
+    /// not know for none that says anything of an individual.
+    pub(crate) fn named(&self, mut triple: Triple) -> Triple {
+        if self.0.is_empty() {
+            return triple;
+        }
+        let name = |node: &mut NamedNode| {
+            if self.0.contains(node.as_str()) {
+                *node = NamedNode::new_unchecked(format!("{PROPERTY_STAND_IN}{}", node.as_str()));
+            }
+        };
+        if let NamedOrBlankNode::NamedNode(s) = &mut triple.subject {
+            name(s);
+        }
+        name(&mut triple.predicate);
+        if let oxigraph::model::Term::NamedNode(o) = &mut triple.object {
+            name(o);
+        }
+        triple
+    }
 }
 
 /// The label of the anonymous individual numbered `n`.
@@ -613,11 +659,13 @@ impl Statements {
             {
                 continue;
             }
-            // Neither what relates two properties and cannot, nor an annotation of
-            // it, states anything.
-            if names.unrelated_blocks.contains(s)
-                || matches!(o, Object::Node(o) if names.unrelated.contains(&(*s, *p, *o)))
-            {
+            // Neither what has the form of an axiom or an annotation and is none, nor
+            // what annotates it, states anything.
+            let filed = match o {
+                Object::Node(o) => Ok(*o),
+                Object::Literal(l, _) => Err(*l),
+            };
+            if names.idle_blocks.contains(s) || names.idle.contains(&(*s, *p, filed)) {
                 continue;
             }
             // Nor does what makes a node a restriction, on an annotation property.
@@ -684,6 +732,14 @@ impl Statements {
             header_copies,
         };
         let lent = self.lent();
+        let annotated = self.order.term(OWL_ANNOTATED_PROPERTY);
+        let mut properties: FxHashSet<Term> = self.statements.iter().map(|(_, p, _)| *p).collect();
+        properties.extend(self.statements.iter().filter(|(_, p, _)| *p == annotated).filter_map(|(_, _, o)| match o {
+            Object::Node(o) => Some(*o),
+            Object::Literal(..) => None,
+        }));
+        properties.retain(|p| self.order.is_ordinary(*p));
+        let ordinary = Ordinary(properties.iter().map(|p| self.order.name(*p).to_string()).collect());
         let (term_names, texts) = self.order.into_names();
         let statements = Triples {
             statements: self.statements,
@@ -699,6 +755,7 @@ impl Statements {
             prefixes: self.prefixes,
             stand_ins,
             ontologies_apart,
+            ordinary,
             lent,
             annotation_by_domain: names.annotation_by_domain,
             by_range: names.by_range,

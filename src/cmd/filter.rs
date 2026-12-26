@@ -293,7 +293,12 @@ pub fn filter_with(
         out.added_prefixes = model.added_prefixes;
         out.owl_genid_refs = model.owl_genid_refs;
         out.owl_label_order = model.owl_label_order;
-        out.imports_closure = model.imports_closure;
+        // What the new ontology says it imports is a declaration it is given, and no
+        // document has been read for it.
+        if keep_imports {
+            out.leave_imports_unread();
+            out.imports_from = model.imports_from;
+        }
         out.shared_anon = model.shared_anon;
         // The `spanGaps` groups computed above: without them the rebuilt model
         // loses the fact that a set of re-links is one object, and the numbering
