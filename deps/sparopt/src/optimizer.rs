@@ -669,7 +669,7 @@ impl Optimizer {
                 output_cartesian_product_joins
                     .into_iter()
                     .reduce(|left, right| {
-                        let keys = join_key_variables(
+                        let keys = lookup_variables(
                             &infer_graph_pattern_types(&left, input_types.clone()),
                             &infer_graph_pattern_types(&right, input_types.clone()),
                             input_types,
@@ -742,7 +742,7 @@ impl Optimizer {
                     right,
                     expression,
                     LeftJoinAlgorithm::HashBuildRightProbeLeft {
-                        keys: join_key_variables(&left_types, &right_types, input_types),
+                        keys: lookup_variables(&left_types, &right_types, input_types),
                     },
                 )
             }
@@ -755,7 +755,7 @@ impl Optimizer {
                     left,
                     right,
                     MinusAlgorithm::HashBuildRightProbeLeft {
-                        keys: join_key_variables(&left_types, &right_types, input_types),
+                        keys: lookup_variables(&left_types, &right_types, input_types),
                     },
                 )
             }
@@ -1008,6 +1008,34 @@ fn join_key_variables(
         })
         .map(|(variable, _)| variable.clone())
         .collect()
+}
+
+/// The variables to find the solutions of one side that match a solution of the
+/// other by: the ones both sides always bind, else the ones one side always binds
+/// and the other may, else the ones either may bind.
+fn lookup_variables(
+    left: &VariableTypes,
+    right: &VariableTypes,
+    input_types: &VariableTypes,
+) -> Vec<Variable> {
+    let keys = join_key_variables(left, right, input_types);
+    if !keys.is_empty() {
+        return keys;
+    }
+    let shared = |fits: fn(bool, bool) -> bool| -> Vec<Variable> {
+        left.iter()
+            .filter(|(variable, left_type)| {
+                let right_type = right.get(variable);
+                **left_type != VariableType::UNDEF
+                    && right_type != VariableType::UNDEF
+                    && input_types.get(variable).undef
+                    && fits(left_type.undef, right_type.undef)
+            })
+            .map(|(variable, _)| variable.clone())
+            .collect()
+    };
+    let keys = shared(|left, right| !left || !right);
+    if keys.is_empty() { shared(|_, _| true) } else { keys }
 }
 
 fn estimate_graph_pattern_size(pattern: &GraphPattern, input_types: &VariableTypes) -> usize {
