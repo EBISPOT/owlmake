@@ -1,0 +1,2 @@
+exit 0
+echo "early [caller], now [kept]" > out.txt
