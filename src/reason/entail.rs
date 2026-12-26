@@ -128,7 +128,7 @@ fn consistent_after(premise: &Model, extra: &[Component<RcStr>]) -> Option<bool>
         ont.insert(c.clone());
     }
     let model = Model::from_parts(ont, clone_prefixes(&premise.prefixes));
-    DlReasoner::classify(&model).try_is_consistent().ok()
+    DlReasoner::classify(&model).try_consistent().ok()
 }
 
 /// Fresh-individual generator (`urn:owlmake:entail:iN`), used to build the

@@ -1,0 +1,11 @@
+Prefix(:=<http://e.org/i#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://e.org/i>
+Declaration(Class(:A)) Declaration(Class(:B)) Declaration(Class(:C)) Declaration(Class(:D)) Declaration(Class(:E)) Declaration(NamedIndividual(:i))
+SubClassOf(:A :E)
+SubClassOf(:E :B)
+DisjointClasses(:C :D)
+ClassAssertion(:C :i)
+ClassAssertion(:D :i)
+)

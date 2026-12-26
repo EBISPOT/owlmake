@@ -558,8 +558,8 @@ pub fn dl_query(model: &Model, expression: &str, kind: &str, reasoner: &str) -> 
         let dl = crate::cmd::reason::ReasonerKind::parse(&lc).expect("hermit and jfact are reasoner names");
         // The ontology as the reasoner reads it, over which it answers instance
         // membership by full entailment.
-        let rules = dl.rules();
-        clone.ont = clone.ont.iter().filter(|ac| rules.reads(&ac.component)).cloned().collect();
+        let reading = dl.reading();
+        clone.ont = clone.ont.iter().filter(|ac| reading.reads(&ac.component)).cloned().collect();
         let r = dl.dl_reasoner(&clone);
         let instances = crate::reason::instances(&clone, DL_QUERY_IRI);
         return Ok(dl_select(&r.all_subsumptions(), &r.direct_subsumptions(), kind, &instances));

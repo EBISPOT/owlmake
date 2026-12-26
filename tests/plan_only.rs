@@ -5424,8 +5424,8 @@ fn a_pattern_rule_only_the_off_half_has_makes_nothing_with_the_switch_on() {
 
 /// What make does with a rule and no plan states is refused by name, for the
 /// target it is about: nothing is made on the way to it, it is refused however new
-/// a file of its name is, and every other target is made. With the Makefile and
-/// from the file alone.
+/// a file of its name is, and under `-k` every other target is made. With the
+/// Makefile and from the file alone.
 #[test]
 fn a_target_no_plan_can_state_is_refused_and_the_others_are_made() {
     let root = scratch("refused_target");
