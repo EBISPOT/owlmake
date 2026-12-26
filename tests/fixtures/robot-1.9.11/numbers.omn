@@ -1,0 +1,39 @@
+Prefix: : <http://example.org/x#>
+Prefix: xsd: <http://www.w3.org/2001/XMLSchema#>
+Prefix: owl: <http://www.w3.org/2002/07/owl#>
+Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+
+Ontology: <http://example.org/x>
+
+AnnotationProperty: rdfs:label
+Datatype: xsd:integer
+Datatype: xsd:decimal
+Datatype: xsd:string
+Datatype: xsd:float
+Datatype: Range
+    Annotations:
+        rdfs:label "not [>= 007] a facet"
+    EquivalentTo:
+        xsd:integer[>= 0 , <= 0099999]
+Datatype: Big
+    EquivalentTo:
+        xsd:integer[>=3000000000,<4000000000]
+Datatype: Short
+    EquivalentTo:
+        xsd:string[length 05]
+Datatype: Quoted
+    EquivalentTo:
+        xsd:integer[> "007"^^xsd:integer]
+
+DataProperty: d
+
+Class: A
+    SubClassOf:
+        d value 7 ,
+        d value 007 ,
+        d value 3000000000 ,
+        d value 1.50 ,
+        d value 1.5f ,
+        d some xsd:decimal[<= 1.50] ,
+        d some <http://www.w3.org/2001/XMLSchema#float>[< 2.50f] ,
+        d some xsd:integer[> -05]

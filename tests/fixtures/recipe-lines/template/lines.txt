@@ -1,0 +1,24 @@
+t1.ofn	template -i r.ofn --template t.tsv -o t1.ofn
+t2.ofn	template -i r.ofn --template t.tsv --merge-before -o t2.ofn
+t3.owl	template -i r.ofn --template t.tsv --merge-before -o t3.owl
+t4.ofn	template -i r.ofn --template t.tsv --ancestors --merge-before -o t4.ofn
+t5.ofn	template -i r.ofn --template t.tsv --ancestors -o t5.ofn
+t6.ofn	annotate -i r.ofn --ontology-iri http://e.org/q template --template t.tsv --merge-before -o t6.ofn
+t7.ofn	annotate -i r.ofn --ontology-iri http://e.org/q template --template t.tsv --merge-before reason -r ELK -o t7.ofn
+t8.ofn	merge -i r.ofn template --template t.tsv --merge-before -o t8.ofn
+t9.ofn	relax -i r.ofn template --template t.tsv --ancestors -o t9.ofn
+t10.csv	template -i r.ofn --template t.tsv --merge-before query --query cnt.rq t10.csv
+t11.csv	template -i r.ofn --template t.tsv query --query cnt.rq t11.csv
+t12.ofn	template -i r.ofn --template t.tsv --merge-after -o t12.ofn
+t13.ofn	template -i r.ofn --template t.tsv --merge-after -o t13.x.ofn -o t13.ofn
+t14.ofn	template -i r.ofn --template t.tsv --merge-before --collapse-import-closure true -o t14.ofn
+t15.ofn	template -i r.ofn --template t.tsv --collapse-import-closure true -o t15.ofn
+t16.ofn	template -i r.ofn --template t.tsv --merge-after annotate --ontology-iri http://e.org/q -o t16.ofn
+t17.ofn	template -i r.ofn --template t.tsv -o t17.y.ofn merge -i r.ofn -o t17.ofn
+t18.ofn	template --template t.tsv merge -i r.ofn -o t18.ofn
+t19.ofn	template --template t2.tsv merge -i r.ofn -o t19.ofn
+t20.owl	template --template t2.tsv merge -i r.ofn -i imp.ofn -o t20.owl
+t21.ofn	template --template t2.tsv -o t21.z.ofn merge -i an.ofn -i r.ofn -o t21.ofn
+t22.ofn	template -i r.ofn --template t.tsv --merge-after -o t22.x.ofn -o t22.q.owl annotate --ontology-iri http://e.org/q -o t22.ofn	refused
+t23.ofn	template -i r.ofn --template t.tsv --merge-before -o t23.x.ofn -o t23.q.owl annotate --ontology-iri http://e.org/q -o t23.ofn
+t24.owl	template -i r.ofn --template t.tsv -o t24.x.ofn -o t24.owl

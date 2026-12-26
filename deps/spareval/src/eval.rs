@@ -1399,7 +1399,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                                 }
                                 Box::new(left(from).filter(move |left_tuple| {
                                     if let Ok(left_tuple) = left_tuple {
-                                        !right_values.get(left_tuple).iter().any(|right_tuple| {
+                                        !right_values.get(left_tuple).any(|right_tuple| {
                                             are_compatible_and_not_disjointed(
                                                 left_tuple,
                                                 right_tuple,
@@ -3094,16 +3094,14 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
                 self.eval_closed_in_graph(a, start, end, graph_name)?
                     || self.eval_closed_in_graph(b, start, end, graph_name)?
             }
+            // A path of no steps leads from any term to itself, in the graph or not.
             PropertyPath::ZeroOrMore(p) => {
-                if start == end {
-                    self.is_subject_or_object_in_graph(start, graph_name)?
-                } else {
-                    look_in_transitive_closure(
+                start == end
+                    || look_in_transitive_closure(
                         self.eval_from_in_graph(p, start, graph_name),
                         move |e| self.eval_from_in_graph(p, &e, graph_name),
                         end,
                     )?
-                }
             }
             PropertyPath::OneOrMore(p) => look_in_transitive_closure(
                 self.eval_from_in_graph(p, start, graph_name),
@@ -3111,11 +3109,7 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
                 end,
             )?,
             PropertyPath::ZeroOrOne(p) => {
-                if start == end {
-                    self.is_subject_or_object_in_graph(start, graph_name)
-                } else {
-                    self.eval_closed_in_graph(p, start, end, graph_name)
-                }?
+                start == end || self.eval_closed_in_graph(p, start, end, graph_name)?
             }
             PropertyPath::NegatedPropertySet(ps) => self
                 .dataset
@@ -3262,14 +3256,12 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
                     .chain(self.eval_from_in_graph(b, start, graph_name)),
             )),
             PropertyPath::ZeroOrMore(p) => {
-                self.run_if_term_is_a_graph_node(start, graph_name, || {
-                    let eval = self.clone();
-                    let p = Rc::clone(p);
-                    let graph_name2 = graph_name.cloned();
-                    transitive_closure(Some(Ok(start.clone())), move |e| {
-                        eval.eval_from_in_graph(&p, &e, graph_name2.as_ref())
-                    })
-                })
+                let eval = self.clone();
+                let p = Rc::clone(p);
+                let graph_name2 = graph_name.cloned();
+                Box::new(transitive_closure(Some(Ok(start.clone())), move |e| {
+                    eval.eval_from_in_graph(&p, &e, graph_name2.as_ref())
+                }))
             }
             PropertyPath::OneOrMore(p) => {
                 let eval = self.clone();
@@ -3280,14 +3272,9 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
                     move |e| eval.eval_from_in_graph(&p, &e, graph_name2.as_ref()),
                 ))
             }
-            PropertyPath::ZeroOrOne(p) => {
-                self.run_if_term_is_a_graph_node(start, graph_name, || {
-                    hash_deduplicate(
-                        once(Ok(start.clone()))
-                            .chain(self.eval_from_in_graph(p, start, graph_name)),
-                    )
-                })
-            }
+            PropertyPath::ZeroOrOne(p) => Box::new(hash_deduplicate(
+                once(Ok(start.clone())).chain(self.eval_from_in_graph(p, start, graph_name)),
+            )),
             PropertyPath::NegatedPropertySet(ps) => {
                 let ps = Rc::clone(ps);
                 Box::new(
@@ -3428,14 +3415,12 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
                     .chain(self.eval_to_in_graph(b, end, graph_name)),
             )),
             PropertyPath::ZeroOrMore(p) => {
-                self.run_if_term_is_a_graph_node(end, graph_name, || {
-                    let eval = self.clone();
-                    let p = Rc::clone(p);
-                    let graph_name2 = graph_name.cloned();
-                    transitive_closure(Some(Ok(end.clone())), move |e| {
-                        eval.eval_to_in_graph(&p, &e, graph_name2.as_ref())
-                    })
-                })
+                let eval = self.clone();
+                let p = Rc::clone(p);
+                let graph_name2 = graph_name.cloned();
+                Box::new(transitive_closure(Some(Ok(end.clone())), move |e| {
+                    eval.eval_to_in_graph(&p, &e, graph_name2.as_ref())
+                }))
             }
             PropertyPath::OneOrMore(p) => {
                 let eval = self.clone();
@@ -3446,11 +3431,9 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
                     move |e| eval.eval_to_in_graph(&p, &e, graph_name2.as_ref()),
                 ))
             }
-            PropertyPath::ZeroOrOne(p) => self.run_if_term_is_a_graph_node(end, graph_name, || {
-                hash_deduplicate(
-                    once(Ok(end.clone())).chain(self.eval_to_in_graph(p, end, graph_name)),
-                )
-            }),
+            PropertyPath::ZeroOrOne(p) => Box::new(hash_deduplicate(
+                once(Ok(end.clone())).chain(self.eval_to_in_graph(p, end, graph_name)),
+            )),
             PropertyPath::NegatedPropertySet(ps) => {
                 let ps = Rc::clone(ps);
                 Box::new(
@@ -3762,43 +3745,6 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
             })
     }
 
-    fn run_if_term_is_a_graph_node<
-        T: 'a,
-        I: Iterator<Item = Result<T, QueryEvaluationError>> + 'a,
-    >(
-        &self,
-        term: &D::InternalTerm,
-        graph_name: Option<&D::InternalTerm>,
-        f: impl FnOnce() -> I,
-    ) -> Box<dyn Iterator<Item = Result<T, QueryEvaluationError>> + 'a> {
-        match self.is_subject_or_object_in_graph(term, graph_name) {
-            Ok(true) => Box::new(f()),
-            Ok(false) => {
-                Box::new(empty()) // Not in the database
-            }
-            Err(error) => Box::new(once(Err(error))),
-        }
-    }
-
-    fn is_subject_or_object_in_graph(
-        &self,
-        term: &D::InternalTerm,
-        graph_name: Option<&D::InternalTerm>,
-    ) -> Result<bool, QueryEvaluationError> {
-        Ok(self
-            .dataset
-            .internal_quads_for_pattern(Some(term), None, None, Some(graph_name))
-            .next()
-            .transpose()?
-            .is_some()
-            || self
-                .dataset
-                .internal_quads_for_pattern(None, None, Some(term), Some(graph_name))
-                .next()
-                .transpose()?
-                .is_some())
-    }
-
     fn run_if_term_is_a_dataset_node<
         T: 'a,
         I: IntoIterator<Item = Result<T, QueryEvaluationError>> + 'a,
@@ -3895,7 +3841,6 @@ impl<T: Clone + Eq + Hash> Iterator for HashJoinIterator<'_, T> {
             self.buffered_results.extend(
                 self.built
                     .get(&probe_tuple)
-                    .iter()
                     .filter_map(|built_tuple| probe_tuple.combine_with(built_tuple).map(Ok)),
             )
         }
@@ -3934,7 +3879,6 @@ impl<T: Clone + Eq + Hash> Iterator for HashLeftJoinIterator<'_, T> {
             self.buffered_results.extend(
                 self.right
                     .get(&left_tuple)
-                    .iter()
                     .filter_map(|right_tuple| left_tuple.combine_with(right_tuple))
                     .filter(|tuple| (self.expression)(tuple).unwrap_or(false))
                     .map(Ok),
@@ -4446,6 +4390,9 @@ enum ComparatorFunction<'a, T> {
 struct InternalTupleSet<T> {
     key: Vec<usize>,
     map: FxHashMap<u64, Vec<InternalTuple<T>>>,
+    /// The tuples that leave a variable of the key unbound: one can match a tuple
+    /// whatever that has for the key.
+    loose: Vec<InternalTuple<T>>,
     len: usize,
 }
 
@@ -4454,6 +4401,7 @@ impl<T> InternalTupleSet<T> {
         Self {
             key,
             map: FxHashMap::default(),
+            loose: Vec::new(),
             len: 0,
         }
     }
@@ -4469,25 +4417,29 @@ impl<T> InternalTupleSet<T> {
 
 impl<T: Hash> InternalTupleSet<T> {
     fn insert(&mut self, tuple: InternalTuple<T>) {
-        self.map
-            .entry(self.tuple_key(&tuple))
-            .or_default()
-            .push(tuple);
+        match self.tuple_key(&tuple) {
+            Some(key) => self.map.entry(key).or_default().push(tuple),
+            None => self.loose.push(tuple),
+        }
         self.len += 1;
     }
 
-    fn get(&self, tuple: &InternalTuple<T>) -> &[InternalTuple<T>] {
-        self.map.get(&self.tuple_key(tuple)).map_or(&[], |v| v)
+    /// The tuples that can match `tuple`: every one when it leaves a variable of
+    /// the key unbound.
+    fn get(&self, tuple: &InternalTuple<T>) -> impl Iterator<Item = &InternalTuple<T>> {
+        let key = self.tuple_key(tuple);
+        let found = key.and_then(|key| self.map.get(&key));
+        let every = key.is_none().then(|| self.map.values().flatten());
+        found.into_iter().flatten().chain(every.into_iter().flatten()).chain(&self.loose)
     }
 
-    fn tuple_key(&self, tuple: &InternalTuple<T>) -> u64 {
+    /// `None` for a tuple that leaves a variable of the key unbound.
+    fn tuple_key(&self, tuple: &InternalTuple<T>) -> Option<u64> {
         let mut hasher = FxHasher::default();
         for v in &self.key {
-            if let Some(val) = tuple.get(*v) {
-                val.hash(&mut hasher);
-            }
+            tuple.get(*v)?.hash(&mut hasher);
         }
-        hasher.finish()
+        Some(hasher.finish())
     }
 }
 

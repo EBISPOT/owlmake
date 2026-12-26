@@ -6,7 +6,7 @@
 //! excluded, since they carry no logical content — this is the signature
 //! `filter`, `remove` and `extract` select on.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use horned_owl::model::{
     AnnotatedComponent, Annotation, AnnotationProperty, Class, Component, DataProperty, Datatype, NamedIndividual,
@@ -165,8 +165,8 @@ pub fn annotation_properties(comp: &Component<RcStr>) -> HashSet<String> {
     walk.into_visit().iris.into_iter().collect()
 }
 
-/// Every annotation property `ont`'s axioms use, each axiom's own annotations
-/// among them.
+/// Every annotation property `ont`'s axioms and its ontology annotations use, those
+/// of the annotations on each and on those annotations among them.
 pub fn annotation_properties_of<'a>(ont: impl Iterator<Item = &'a AnnotatedComponent<RcStr>>) -> HashSet<String> {
     #[derive(Default)]
     struct V {
@@ -179,6 +179,12 @@ pub fn annotation_properties_of<'a>(ont: impl Iterator<Item = &'a AnnotatedCompo
                 self.iris.insert(p.0.as_ref().to_string());
             }
         }
+        fn note_all(&mut self, anns: &BTreeSet<Annotation<RcStr>>) {
+            for a in anns {
+                self.note(&a.ap);
+                self.note_all(&a.ann);
+            }
+        }
     }
     impl Visit<RcStr> for V {
         fn visit_annotation_property(&mut self, p: &AnnotationProperty<RcStr>) {
@@ -188,9 +194,7 @@ pub fn annotation_properties_of<'a>(ont: impl Iterator<Item = &'a AnnotatedCompo
     let mut walk = Walk::new(V::default());
     for ac in ont {
         walk.component(&ac.component);
-        for a in &ac.ann {
-            walk.as_mut_visit().note(&a.ap);
-        }
+        walk.as_mut_visit().note_all(&ac.ann);
     }
     walk.into_visit().iris
 }

@@ -1,0 +1,63 @@
+Prefix(:=<http://e.org/x#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/x>
+
+Declaration(Class(:C1))
+Declaration(Class(:C6))
+Declaration(ObjectProperty(:p0))
+Declaration(ObjectProperty(:p1))
+Declaration(ObjectProperty(:p2))
+Declaration(ObjectProperty(:p3))
+Declaration(DataProperty(:d1))
+Declaration(NamedIndividual(:a1))
+Declaration(NamedIndividual(:a2))
+############################
+#   Object Properties
+############################
+
+# Object Property: :p0 (:p0)
+
+ReflexiveObjectProperty(:p0)
+
+# Object Property: :p1 (:p1)
+
+InverseObjectProperties(:p1 :p3)
+
+# Object Property: :p3 (:p3)
+
+InverseFunctionalObjectProperty(:p3)
+ReflexiveObjectProperty(:p3)
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: :d1 (:d1)
+
+FunctionalDataProperty(:d1)
+
+
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: :a1 (:a1)
+
+NegativeObjectPropertyAssertion(:p2 :a1 :a2)
+
+# Individual: :a2 (:a2)
+
+
+
+DisjointClasses(ObjectSomeValuesFrom(ObjectInverseOf(:p1) DataMaxCardinality(1 :d1 xsd:float)) ObjectMinCardinality(0 :p0 ObjectAllValuesFrom(:p2 ObjectMinCardinality(2 :p1 :C1))))
+DifferentIndividuals(:a1 :a2)
+)
