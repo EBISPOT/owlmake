@@ -25,7 +25,10 @@ const XSD_BOOLEAN: &str = "http://www.w3.org/2001/XMLSchema#boolean";
 const OWL_IMPORTS: &str = "http://www.w3.org/2002/07/owl#imports";
 const OWL_FUNCTIONAL: &str = "http://www.w3.org/2002/07/owl#FunctionalProperty";
 const OWL_CLASS: &str = "http://www.w3.org/2002/07/owl#Class";
+const OWL_ON_PROPERTY: &str = "http://www.w3.org/2002/07/owl#onProperty";
+const OWL_RESTRICTION: &str = "http://www.w3.org/2002/07/owl#Restriction";
 const RDFS_CLASS: &str = "http://www.w3.org/2000/01/rdf-schema#Class";
+const RDFS_DATATYPE: &str = "http://www.w3.org/2000/01/rdf-schema#Datatype";
 const OWL_DEPRECATED: &str = "http://www.w3.org/2002/07/owl#deprecated";
 const OWL_AXIOM_PARTS: [&str; 2] =
     ["http://www.w3.org/2002/07/owl#annotatedSource", "http://www.w3.org/2002/07/owl#annotatedTarget"];
@@ -372,6 +375,27 @@ impl Statements {
         }
     }
 
+    /// Have each blank node that `definitions` reads by an `owl:onProperty` say that it
+    /// is a restriction where it says that it is a class or a data range.
+    fn type_restrictions(&mut self, definitions: &[order::Definition]) {
+        let nodes: FxHashSet<Term> = definitions
+            .iter()
+            .filter(|(_, p, _)| self.order.name(*p) == OWL_ON_PROPERTY)
+            .map(|(node, _, _)| *node)
+            .collect();
+        if nodes.is_empty() {
+            return;
+        }
+        let rdf_type = self.order.term(RDF_TYPE);
+        let less = [OWL_CLASS, RDFS_DATATYPE].map(|name| Object::Node(self.order.term(name)));
+        let restriction = Object::Node(self.order.term(OWL_RESTRICTION));
+        for (s, p, o) in &mut self.statements {
+            if *p == rdf_type && less.contains(o) && nodes.contains(s) {
+                *o = restriction;
+            }
+        }
+    }
+
     /// The document read: its statements, each once where the document first
     /// makes it, each anonymous individual labelled with the name it takes.
     pub(crate) fn finish(mut self) -> Read {
@@ -396,6 +420,8 @@ impl Statements {
             names.annotation_restrictions.clear();
             names.made_classes.clear();
             names.cardinalities.clear();
+        } else {
+            self.type_restrictions(&names.definitions);
         }
         let before = crate::io::made_entities();
         let mut made_classes: Vec<(u64, Term)> = names.made_classes.iter().map(|(node, n)| (*n, *node)).collect();

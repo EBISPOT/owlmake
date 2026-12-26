@@ -9916,6 +9916,17 @@ fn a_property_without_a_kind_has_that_of_its_range() {
     let _ = std::fs::remove_file(&output);
 }
 
+/// A blank node with an `owl:onProperty` is the restriction it describes, whether the
+/// document types it a restriction, a class or a data range, and one that is an
+/// intersection too is read as that. As ROBOT 1.9.11 writes the document.
+#[test]
+fn a_restriction_typed_as_a_class_is_a_restriction() {
+    for format in ["ofn", "owl"] {
+        let made = convert_fixture("restriction-typed-as-class.owl", &format!("restriction-as-class.{format}"), &[]);
+        assert_eq!(made, fixture_text(&format!("restriction-typed-as-class.robot.{format}")), "{format}");
+    }
+}
+
 /// A document that is not RDF leaves nothing unread, whatever the RDF document it
 /// imports does: `--strict` takes it, and nothing is named.
 #[test]
