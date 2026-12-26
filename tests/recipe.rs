@@ -575,6 +575,62 @@ fn a_robot_line_opens_over_its_input_file_before_an_input_iri() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// What a merge writes has the identity of its first input and the prefixes that one
+/// declares, and none of the others': as commands, and as a build's steps from the plan
+/// alone. An empty file, whatever its name, is an ontology with neither, first or on
+/// its own, and only an empty JSON file is refused. As ROBOT 1.9.10 writes them
+/// (`scripts/gen_merge_first_input_fixture.sh`).
+#[test]
+fn a_merge_is_written_as_its_first_input() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/merge-first-input");
+    let dir = workdir("merge-first-input");
+    for file in std::fs::read_dir(&fixtures).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_file()) {
+        std::fs::copy(&file, dir.join(file.file_name().unwrap())).unwrap();
+    }
+    let mut merges: Vec<(String, String, String)> = Vec::new();
+    for first in ["empty.ttl", "bare.ofn"] {
+        for format in ["ttl", "ofn", "owl", "obo", "owx"] {
+            merges.push((format!("{first} second.ttl"), format!("{first}.{format}"), format!("{first}.{format}")));
+        }
+    }
+    for first in ["stamp", "blank.ofn"] {
+        merges.push((format!("{first} second.ttl"), format!("{first}.ttl"), "empty.ttl.ttl".to_string()));
+    }
+    merges.push(("empty.ttl stamp".to_string(), "nothing.ttl".to_string(), "nothing.ttl".to_string()));
+
+    let same = |by: &str| {
+        for (inputs, wrote, robot) in &merges {
+            let read = |path: std::path::PathBuf| std::fs::read_to_string(path).unwrap_or_default();
+            assert_eq!(read(dir.join(by).join(wrote)), read(fixtures.join("robot").join(robot)), "{by}: {inputs} -> {wrote}");
+        }
+    };
+    let named = |inputs: &str| inputs.split(' ').map(|i| format!("-i {i}")).collect::<Vec<_>>().join(" ");
+    let om = |line: &str| {
+        let args: Vec<&str> = line.split(' ').collect();
+        std::process::Command::new(BIN).args(args).current_dir(&dir).output().unwrap()
+    };
+    for (inputs, wrote, _) in &merges {
+        std::fs::create_dir_all(dir.join("command")).unwrap();
+        let out = om(&format!("merge {} -o command/{wrote}", named(inputs)));
+        assert!(out.status.success(), "{inputs}: {}", String::from_utf8_lossy(&out.stderr));
+    }
+    same("command");
+    assert!(!om("merge -i empty.json -i second.ttl -o none.ttl").status.success());
+
+    let targets: Vec<String> = merges.iter().map(|(_, wrote, _)| format!("build/{wrote}")).collect();
+    let mut makefile = format!("all: {}\n", targets.join(" "));
+    for ((inputs, _, _), target) in merges.iter().zip(&targets) {
+        makefile += &format!("\n{target}: {inputs}\n\tmkdir -p build && robot merge {} -o $@\n", named(inputs));
+    }
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    assert!(om("make --plan-only --regenerate").status.success());
+    std::fs::remove_file(dir.join("Makefile")).unwrap();
+    let built = om("make all");
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    same("build");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A merge reads each input once for each time the command names it. The input
 /// the recipe opens on is the one reading the pipeline made of it: an IRI at the
 /// start of the first line or of a later one brings its anonymous individuals
