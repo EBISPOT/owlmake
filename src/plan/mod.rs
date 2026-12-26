@@ -2117,10 +2117,11 @@ pub fn release_path<'a>(artefacts: &'a [ArtefactPlan], prerequisites: &'a [Artef
 }
 
 /// The release artefacts by name, in the order a build of `goals` one target at a
-/// time makes them: the goals in the order given, each after what it needs, and
-/// what it needs in the order it lists it. An artefact no goal reaches follows,
-/// by name. `needs_of` gives what a target needs.
-pub fn artefacts_as_made(
+/// time comes to them: the goals in the order given, each ahead of what it needs, and
+/// what it needs in the order it lists it. So a build that takes them as its goals makes
+/// what stands before one of them among those needs first. An artefact no goal reaches
+/// follows, by name. `needs_of` gives what a target needs.
+pub fn artefacts_as_reached(
     artefacts: &[ArtefactPlan],
     goals: &[String],
     needs_of: &dyn Fn(&str) -> Vec<String>,
@@ -2129,17 +2130,14 @@ pub fn artefacts_as_made(
     let released: HashSet<&str> = artefacts.iter().map(|a| a.target.as_str()).collect();
     let mut out: Vec<String> = Vec::new();
     let mut reached: HashSet<String> = HashSet::new();
-    // Each target with whether what it needs has been looked at, the next one last.
-    let mut todo: Vec<(String, bool)> = goals.iter().rev().map(|g| (g.clone(), false)).collect();
-    while let Some((target, made)) = todo.pop() {
-        if made {
+    // What is still to be looked at, the next one last.
+    let mut todo: Vec<String> = goals.iter().rev().cloned().collect();
+    while let Some(target) = todo.pop() {
+        if reached.insert(target.clone()) {
+            todo.extend(needs_of(&target).into_iter().rev());
             if released.contains(target.as_str()) {
                 out.push(target);
             }
-        } else if reached.insert(target.clone()) {
-            let needs = needs_of(&target);
-            todo.push((target, true));
-            todo.extend(needs.into_iter().rev().map(|n| (n, false)));
         }
     }
     let mut unreached: Vec<&str> = released.into_iter().filter(|t| !reached.contains(*t)).collect();

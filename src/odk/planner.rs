@@ -3308,8 +3308,8 @@ fn default_targets(
     if crate::plan::reaches(std::slice::from_ref(&goal), &needs_of, &|t| make.gives_a_variable(t)) {
         return vec![goal];
     }
-    // The release in the order a build of the goal makes it.
-    let release = crate::plan::artefacts_as_made(artefacts, &members, &needs_of);
+    // The release in the order a build of the goal comes to it.
+    let release = crate::plan::artefacts_as_reached(artefacts, &members, &needs_of);
     // Whether the goal is the release. Only then does the release pipeline run,
     // so only then are the targets it covers left to it.
     let reaches_release = {
