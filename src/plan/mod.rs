@@ -1082,6 +1082,10 @@ pub struct Parameter {
     /// (`NAME ?= $(OTHER)`), or by the case of another parameter. The steps of such a run
     /// hold what makes it where it is not the [`default`](Parameter::default), and each
     /// target built from the parameter says how it is built in a run that names a value.
+    ///
+    /// Of a variable the configuration assigns below a line that reads it, which is among
+    /// [`Plan::assigned`] too, a run names a value on its command line alone: that is the
+    /// value in both places. What its environment holds is the value above the assignment.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub computed: bool,
     /// Part of the plan's shape was decided under the default: a target's
@@ -1126,6 +1130,12 @@ pub struct Parameter {
 }
 
 impl Parameter {
+    /// Whether the plan says how the build is made in a run that names a value, whatever
+    /// that is, beside how it is in one that names none.
+    pub fn is_told_by_name(&self) -> bool {
+        self.computed && !self.fixed
+    }
+
     /// The case `value` is of, in a run that names it, or names none.
     pub fn case(&self, value: &str, named: bool) -> Case {
         match self.computed && !named {

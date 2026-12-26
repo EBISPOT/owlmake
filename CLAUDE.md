@@ -231,8 +231,10 @@ MONDO's `OTHER_SRC` stands in a prerequisite list above its assignment, and
 uPheno assigns `DOSDP_OWL_FILES_DEFAULT` only where `PAT` is on. There it is a
 parameter, unset unless the environment gives it a value; elsewhere it has the
 assigned value. The plan states it under `parameters`
-and under `assigned`, and a command line, which replaces it in both places, gives
-the one value both have or is refused by name.
+and under `assigned`. A command line replaces it in both places, and each target
+that reads it says how it is built then (`computed`), as one that a line gives a
+value of its own does (`x: NAME = own`). Where the plan's shape depends on it, a
+command line gives the one value both have or is refused by name.
 
 A make a recipe starts runs under the command line of the make that started it.
 Every process a step starts has `MAKEFLAGS` in its environment as make writes

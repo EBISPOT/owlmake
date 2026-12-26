@@ -6730,7 +6730,7 @@ mod format_floor_tests {
         // (`computed`), and a case that it is the one of a run that names no value
         // (`unnamed`). Neither takes a key an older build does not know, so that build
         // refuses the file, and the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "b322beafc1aa6800";
+        const PLAN_SCHEMA_DIGEST: &str = "81794d617289ee04";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

@@ -1777,6 +1777,9 @@ fn differing_assignments(plan: &Plan, given: &[(String, String)]) -> std::collec
             fixed.map(|p| Some(p.default.clone()))
         };
         let Some(planned) = plan.assigned.get(name).cloned().or_else(of_a_parameter) else { continue };
+        if plan.parameters.get(name).is_some_and(crate::plan::Parameter::is_told_by_name) {
+            continue;
+        }
         let same = match &planned {
             _ if read_first_otherwise(plan, name, value) => false,
             Some(planned) if planned.trim() == value.trim() => true,
@@ -1928,7 +1931,9 @@ fn decided_under_another(name: &str, value: &str, from: &str, parameter: &crate:
 /// the command line, else the one the run's environment holds, else the
 /// parameter's default. A parameter the build gives its default itself takes
 /// no value from the environment ([`crate::plan::Parameter::command_line_only`]).
-/// With them come the parameters the run names a value for in either place.
+/// With them come the parameters the run names a value for: in either place, or on the
+/// command line alone for a variable the build also assigns, which stands over the
+/// environment.
 ///
 /// A parameter the plan's shape was decided under describes the build under
 /// its default, and under each value a recipe of the build gives it
@@ -1947,8 +1952,12 @@ fn run_parameters(
             true => None,
             false => parameter_in_environment(name).map(|v| (v, "the environment")),
         };
-        let named = named.or_else(in_environment);
+        let assigned_as_well = plan.assigned.contains_key(name);
         if named.is_some() {
+            given.insert(name.clone());
+        }
+        let named = named.or_else(in_environment);
+        if named.is_some() && !assigned_as_well {
             given.insert(name.clone());
         }
         let (value, from) = named.unwrap_or_else(|| (parameter.default.clone(), "the plan"));

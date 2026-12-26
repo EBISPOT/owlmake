@@ -90,6 +90,33 @@ const MOST_READINGS: usize = 128;
 /// and where there are more combinations than [`MOST_CASE_COMBINATIONS`], or, of the
 /// ones with a default the configuration makes, than [`MOST_READINGS`].
 fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Result<()> {
+    let first = repo.make.parameters();
+    tell_parameters_apart(repo, only, plan)?;
+    // A variable the configuration assigns that the plan does not tell a run that names
+    // it by is stated as it was read: each target's own value of it holds for that
+    // target, and one read above its assignment is a parameter there.
+    let assigned = |name: &String, parameter: &crate::plan::Parameter| {
+        parameter.computed && (parameter.command_line_only || repo.make.assigns(name))
+    };
+    let untold = plan.parameters.iter().filter(|(name, p)| p.fixed && assigned(name, p));
+    let untold: Vec<String> = untold.map(|(name, _)| name.clone()).collect();
+    for name in untold {
+        repo.make.leave_untold(&name, first.get(&name));
+        plan.parameters.remove(&name);
+        plan.parameters.extend(first.get(&name).map(|read| (name, crate::plan::Parameter { computed: false, ..read.clone() })));
+    }
+    // One it does tell such a run by has no target of its own value to hold it to.
+    let told: std::collections::BTreeSet<&String> =
+        plan.parameters.iter().filter(|(_, p)| p.is_told_by_name()).map(|(name, _)| name).collect();
+    for a in plan.artefacts.iter_mut().chain(&mut plan.prerequisites).chain(&mut plan.pattern_targets) {
+        a.own_variables.retain(|name, _| !told.contains(name));
+        a.branches.iter_mut().for_each(|b| b.own_variables.retain(|name, _| !told.contains(name)));
+    }
+    Ok(())
+}
+
+/// [`record_parameter_cases`], for the parameters as `plan` comes to state them.
+fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Result<()> {
     use crate::plan::{Branch, BranchOf, Case};
     let make = &repo.make;
     // What a plan says besides its targets and its parameters, and each target
@@ -486,10 +513,12 @@ fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -
     // What a make started with `args` by a make given `under` is given of
     // those variables, where it differs from what the plan is written under,
     // and the goals it names.
+    // One the plan says the build of a run that names it for needs no set of its own.
+    let told_by_name = |name: &str| parameters.get(name).is_some_and(crate::plan::Parameter::is_told_by_name);
     let started = |args: &[String], under: &Values| -> (Values, Vec<String>) {
         let mut values = under.clone();
         for (name, value) in args.iter().filter_map(|a| command_line_assignment(a)) {
-            if !assigned.contains_key(name) {
+            if !assigned.contains_key(name) || told_by_name(name) {
                 continue;
             }
             match own(name, value) {
@@ -2796,7 +2825,7 @@ fn not_stated(repo: &OdkRepo, make: &MakeModel, robot_prefix: &str, planned: &Ar
     let read = |name: &String| planned.own_variables.contains_key(name);
     for (name, variable) in &own {
         let line = format!("the line `{shown}: … {name} = …`");
-        if variable.how.yields && (read(name) || exported.contains_key(name)) {
+        if variable.how.yields && !variable.yields_alone() && (read(name) || exported.contains_key(name)) {
             why.push(format!("{line} gives it a value only where the run has none (`?=`), its environment included"));
         }
         if MakeModel::is_run_input(name) && read(name) && make.gives_another_value(target, name) {

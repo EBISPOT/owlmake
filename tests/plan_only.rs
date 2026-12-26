@@ -5439,7 +5439,7 @@ fn a_target_no_plan_can_state_is_refused_and_the_others_are_made() {
             "gives `V` to all it needs as well, and the recipe of `need.txt` starts `./script.sh`, which may read it",
         ),
         (
-            "x.txt: V ?= one\nx.txt: need.txt\n\techo $(V) > $@\nneed.txt:\n\techo need > $@\n",
+            "x.txt: V ?= one\nx.txt: V += two\nx.txt: need.txt\n\techo $(V) > $@\nneed.txt:\n\techo need > $@\n",
             "gives it a value only where the run has none (`?=`)",
         ),
         (
@@ -5476,14 +5476,14 @@ fn a_target_no_plan_can_state_is_refused_and_the_others_are_made() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// A variable a line gives one target is not what a run's command line gives
-/// every target: a run that gives it another value is refused where it would make
-/// that target, by the variable, and makes any other with the run's value. One
-/// that gives the value the target has, one whose environment gives another, and
-/// one that gives a variable the line marks `override`, make what make makes.
-/// With the Makefile and from the file alone.
+/// What a run's command line gives a variable stands in the place of what a line
+/// gives one target, as it does in the place of what every other target has. What the
+/// run's environment gives does not, and nor does a command line where the line says
+/// `override`. A variable nothing gives the other targets is the environment's for them
+/// and not for this one, so a run whose command line gives it is refused where it would
+/// make the target, by the variable. With the Makefile and from the file alone.
 #[test]
-fn a_variable_of_one_target_is_not_the_runs_to_give() {
+fn a_command_line_gives_a_variable_of_one_target_as_it_does_any() {
     let root = scratch("own_variable_given");
     let makefile = "V = of the build\n\
                     own.txt: V = its own\n\
@@ -5493,16 +5493,21 @@ fn a_variable_of_one_target_is_not_the_runs_to_give() {
                     kept.txt:\n\
                     \techo \"$(V)\" > $@\n\
                     other.txt:\n\
-                    \techo \"$(V)\" > $@\n";
+                    \techo \"$(V)\" > $@\n\
+                    alone.txt: W = its own\n\
+                    alone.txt:\n\
+                    \techo \"$(W)\" > $@\n";
     let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
     // The target, what the run gives it, and what it then holds.
     for (target, given, holds) in [
-        ("own.txt", "V=given", None),
+        ("own.txt", "V=given", Some("given\n")),
         ("own.txt", "V=its own", Some("its own\n")),
-        ("own.txt", "V=of the build", None),
+        ("own.txt", "V=of the build", Some("of the build\n")),
         ("own.txt", "env", Some("its own\n")),
         ("kept.txt", "V=given", Some("its own\n")),
         ("other.txt", "V=given", Some("given\n")),
+        ("alone.txt", "W=its own", Some("its own\n")),
+        ("alone.txt", "W=given", None),
     ] {
         for how in ["with the Makefile", "from the file alone"] {
             let _ = std::fs::remove_dir_all(&root);
@@ -5523,7 +5528,7 @@ fn a_variable_of_one_target_is_not_the_runs_to_give() {
             let told = format!("{target} {given}, {how}:\n{}", err(&out));
             assert_eq!(out.status.success(), holds.is_some(), "{told}");
             assert_eq!(std::fs::read_to_string(root.join(target)).ok().as_deref(), holds, "{told}");
-            let refused = format!("`{given}` asks for a build of `own.txt` this plan does not describe");
+            let refused = format!("`{given}` asks for a build of `{target}` this plan does not describe");
             assert_eq!(err(&out).contains(&refused), holds.is_none(), "{told}");
         }
     }

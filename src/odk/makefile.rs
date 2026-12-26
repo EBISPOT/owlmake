@@ -332,6 +332,13 @@ pub struct OwnVariable {
     pub how: Given,
 }
 
+impl OwnVariable {
+    /// Whether one line alone gives it, and only where the run has none (`?=`).
+    pub fn yields_alone(&self) -> bool {
+        self.how.yields && !self.after_the_builds && self.parts.len() == 1
+    }
+}
+
 /// While it stands, a variable the lines for its target give a value is read as
 /// that ([`MakeModel::reading_for`]).
 pub struct ReadingFor<'a> {
@@ -600,6 +607,9 @@ pub struct MakeModel {
     /// The parameters whose default the configuration makes of something else
     /// ([`crate::plan::Parameter::computed`]). Shared as `tests` is.
     computed: std::rc::Rc<std::cell::RefCell<std::collections::BTreeSet<String>>>,
+    /// The variables the configuration assigns that no plan tells a run that names them
+    /// by ([`MakeModel::leave_untold`]). Shared as `tests` is.
+    untold: std::rc::Rc<std::cell::RefCell<std::collections::BTreeSet<String>>>,
     /// The case this resolution takes each parameter named here to be of. A
     /// conditional that tests the parameter answers as that case does; one
     /// not named answers as its default does. Everywhere else the parameter
@@ -866,7 +876,9 @@ impl MakeModel {
         let mut m = MakeModel::default();
         m.assumed = under.cases.iter().cloned().collect();
         m.recipe_only = under.recipe_only.unwrap_or_default().iter().cloned().collect();
-        m.defaults = under.first.map(|first| first.defaults.clone()).unwrap_or_default();
+        if let Some(first) = under.first {
+            (m.defaults, m.computed, m.untold) = (first.defaults.clone(), first.computed.clone(), first.untold.clone());
+        }
         // A value a resolution asks for has to WIN over the file's own
         // `PAT = true`, which is an ordinary assignment and would otherwise
         // overwrite it as the parse reaches it, so it is bound as a command
@@ -2456,7 +2468,28 @@ impl MakeModel {
         let parts = own.parts.iter().map(|part| {
             crate::plan::listing::read_again(&self.value_of(part, autos, depth + 1), &mut || self.next_reading())
         });
-        Some(first.into_iter().chain(parts).filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" "))
+        let value = first.into_iter().chain(parts).filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ");
+        Some(match self.yields_to_a_run(name, &own) {
+            true => self.told_by_name(name, value),
+            false => value,
+        })
+    }
+
+    /// Whether a run that names a value for the variable `name`, as the plan tells such
+    /// a run ([`crate::plan::Parameter::computed`]), puts it in the place of `own`: of
+    /// one the target has only where the run has none, and of one the configuration
+    /// assigns for every other target, whose value a command line alone replaces. One it
+    /// gives only a default, or none, has the environment's value for the others and its
+    /// own for this one, which no one telling says.
+    fn yields_to_a_run(&self, name: &str, own: &OwnVariable) -> bool {
+        let assigned = self.vars.contains_key(name)
+            && !self.defaulted.contains(name)
+            && !self.command_line_vars.contains(name)
+            && !self.cond_vars.contains_key(name)
+            && crate::plan::is_parameter_name(name)
+            && !Self::is_run_input(name)
+            && !matches!(name, crate::plan::LAUNCHER | "MAKE" | "SHELL");
+        own.yields_alone() || (assigned && !own.how.overriding && !self.untold.borrow().contains(name))
     }
 
     /// What the variable `name` is for a target no line gives one of its own.
@@ -2483,8 +2516,11 @@ impl MakeModel {
                 if self.command_line_vars.contains(name) && unheld_stand_in(&value) {
                     return hold(HeldKind::Computed, &format!("$({name})"), &value);
                 }
-                match self.left_to_the_run(name) {
-                    true => self.read_parameter(name, value, Some(var)),
+                if self.left_to_the_run(name) {
+                    return self.read_parameter(name, value, Some(var));
+                }
+                match self.replaced_by_a_command_line(name) {
+                    true => self.told_by_name(name, value),
                     false => value,
                 }
             }
@@ -2504,12 +2540,41 @@ impl MakeModel {
         if !made && self.defaults.borrow_mut().entry(name.to_string()).or_insert_with(|| text.to_string()) == text {
             return hold(HeldKind::Param, name, "");
         }
+        self.told_by_name(name, value)
+    }
+
+    /// What a reading of the parameter `name` gives where only a run that names no value
+    /// has `value` there: that, or the reference to the parameter, by which this
+    /// resolution is of ([`crate::plan::Parameter::computed`]).
+    fn told_by_name(&self, name: &str, value: String) -> String {
         self.computed.borrow_mut().insert(name.to_string());
         self.tests.borrow_mut().entry(name.to_string()).or_default();
-        match self.assumed.get(name) {
-            Some(crate::plan::Case::Is(_) | crate::plan::Case::Other) => hold(HeldKind::Param, name, ""),
-            Some(crate::plan::Case::Unnamed) | None => value,
+        match self.is_given_a_value(name) {
+            true => hold(HeldKind::Param, name, ""),
+            false => value,
         }
+    }
+
+    /// Whether this resolution is of a run that names a value for the parameter `name`.
+    fn is_given_a_value(&self, name: &str) -> bool {
+        matches!(self.assumed.get(name), Some(crate::plan::Case::Is(_) | crate::plan::Case::Other))
+    }
+
+    /// Whether the plan tells a run whose command line gives the variable `name`, which
+    /// the configuration assigns, a value: one that has another value for some target
+    /// ([`MakeModel::yields_to_a_run`]), and one read above the line that assigns it. That
+    /// is the run's there, and a command line gives it one value in both places, where
+    /// the environment gives it one there alone. One a conditional reads there is not
+    /// told: which half a run takes is said by the value it has there, the environment's
+    /// among them.
+    fn replaced_by_a_command_line(&self, name: &str) -> bool {
+        !self.command_line_vars.contains(name)
+            && name != crate::plan::LAUNCHER
+            && !self.cond_vars.contains_key(name)
+            && !self.untold.borrow().contains(name)
+            && (self.computed(name)
+                || (self.read_unassigned.borrow().contains(name)
+                    && self.tests.borrow().get(name).is_none_or(|texts| texts.is_empty())))
     }
 
     /// Whether `value`, which a reading of the default `var` gave, is none it has
@@ -2525,6 +2590,18 @@ impl MakeModel {
         let value = self.value_of(var, &Autos::default(), 0);
         *self.own.borrow_mut() = own;
         value
+    }
+
+    /// Take the variable `name`, which the configuration assigns, for one the plan does
+    /// not tell a run that names it by: it is the parameter `read`, or none, and what a
+    /// target has of its own holds for that target.
+    pub(super) fn leave_untold(&self, name: &str, read: Option<&crate::plan::Parameter>) {
+        self.untold.borrow_mut().insert(name.to_string());
+        self.computed.borrow_mut().remove(name);
+        self.tests.borrow_mut().remove(name);
+        let mut params = self.params.borrow_mut();
+        params.remove(name);
+        params.extend(read.map(|read| (name.to_string(), read.clone())));
     }
 
     /// Whether the configuration makes the default of the parameter `name`
@@ -6540,7 +6617,7 @@ impl MakeModel {
         let own = self.own.borrow().clone();
         self.read_of_its_own()
             .into_iter()
-            .filter(|name| own.get(name).is_some_and(|own| !own.how.overriding))
+            .filter(|name| own.get(name).is_some_and(|own| !own.how.overriding && !own.yields_alone()))
             .map(|name| {
                 let value = self.stated_value(&self.own_value(&name, &Autos::bound(), 0).unwrap_or_default());
                 (name, value)
@@ -6750,8 +6827,6 @@ impl MakeModel {
                 }
             }
         }
-        first.computed.borrow_mut().extend(self.computed.borrow().iter().cloned());
-        self.computed = first.computed.clone();
         self.params = first.params.clone();
         self.tests = first.tests.clone();
         // A variable only this resolution read is read by the build.
@@ -6812,8 +6887,10 @@ impl MakeModel {
     pub fn parameters(&self) -> std::collections::BTreeMap<String, crate::plan::Parameter> {
         let mut parameters = self.params.borrow().clone();
         for (name, parameter) in parameters.iter_mut() {
-            parameter.command_line_only = self.recipe_only.contains(name);
             parameter.computed = self.computed(name);
+            // One the configuration assigns, and reads nowhere else, has its value there.
+            let assigned = parameter.computed && self.assigns(name) && !self.read_unassigned.borrow().contains(name);
+            parameter.command_line_only = assigned || self.recipe_only.contains(name);
         }
         parameters
     }
