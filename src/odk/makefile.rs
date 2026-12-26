@@ -631,10 +631,7 @@ impl MakeModel {
     /// build would re-mirror all twenty of OBA's imports when the run's own
     /// switches ask for none.
     ///
-    /// ODK's own workflow-control flags are the exception: see [`WORKFLOW_FLAGS`].
-    ///
     /// [`parse_file`]: MakeModel::parse_file
-    /// [`WORKFLOW_FLAGS`]: MakeModel::WORKFLOW_FLAGS
     pub fn parse_file_with(path: &Path, overrides: &[(String, String)]) -> Result<MakeModel> {
         Self::parse_impl(path, overrides, Under::default())
     }
@@ -650,21 +647,17 @@ impl MakeModel {
         Self::parse_impl(path, overrides, under)
     }
 
-    /// The workflow switches, on in every resolution that names no other value
-    /// for one: what a conditional tests is TRUE unless the configuration
-    /// itself assigns it something else ([`MakeModel::switched`]).
+    /// The workflow switches, by their variables: what owlmake builds with an engine
+    /// of its own — the mirrors, the import modules, the pattern products — is built or
+    /// left alone by what a run says of them.
     ///
     /// They gate whole rule sets (`ifeq ($(IMP),true)`), so the value in force
-    /// during the parse decides which rules EXIST. Seeding them from the command
-    /// line would make the plan a function of the invocation: `om make test
-    /// IMP=false` would generate a plan with the import rules deleted — and
-    /// `--regenerate` WRITES the plan it generates to `owlmake.yaml`, which would
-    /// turn one run's switches into repo configuration.
-    ///
-    /// Bound true unconditionally, ingest is a pure function of the repo's
-    /// committed files, and `om make IMP=false` and `om make` produce a
-    /// byte-identical plan. Whether to BUILD a gated target is then a run
-    /// decision, taken from `refresh_groups` (see `crate::plan::RefreshGroup`).
+    /// during the parse decides which rules EXIST. Ingest reads the configuration under
+    /// the value it gives each itself, and again under the other
+    /// ([`MakeModel::other_value`]), and never under one of the command line or of the
+    /// environment: `om make --regenerate IMP=false` would write a plan with the import
+    /// rules deleted, and turn one run's switches into repo configuration. Which half a
+    /// run builds is the run's to say.
     ///
     /// One that no conditional tests is no switch: it decides no rule, and is a
     /// variable like any other — a parameter where the configuration leaves it to
@@ -695,11 +688,12 @@ impl MakeModel {
     }
 
     /// Take `name` for a switch, which a conditional tests: a workflow switch the
-    /// configuration gives no value is on, and one it gives a default
-    /// (`PAT ?= true`) is the switch's value here and no parameter.
+    /// configuration gives no value is off, as any variable without one compares, and
+    /// one it gives a default (`PAT ?= true`) is the switch's value here and no
+    /// parameter.
     pub(super) fn take_for_a_switch(&mut self, name: &str) {
         if Self::WORKFLOW_FLAGS.contains(&name) {
-            self.vars.entry(name.to_string()).or_insert_with(|| Variable::recursive("true"));
+            self.vars.entry(name.to_string()).or_insert_with(|| Variable::recursive(""));
             self.defaulted.remove(name);
         }
     }

@@ -3194,11 +3194,11 @@ fn robot_global_flag(make: &super::makefile::MakeModel, names: &[&str]) -> bool 
 
 /// The rebuild switches this repo exposes, and the plan targets each covers.
 ///
-/// ODK gates whole rule sets on `IMP`, `MIR` and `PAT`. Ingest resolves the
-/// Makefile with all three TRUE (see `MakeModel::WORKFLOW_FLAGS`) so the plan is
-/// a pure function of the repo, and records here what each switch would have
-/// covered — because after the Makefile is deleted nothing else knows that `IMP`
-/// existed, let alone which targets it gated.
+/// The configuration gates whole rule sets on `IMP`, `MIR` and `PAT`. Ingest reads
+/// it under the value it gives each itself (see `MakeModel::WORKFLOW_FLAGS`), so the
+/// plan is a pure function of the repo, and records here what each switch covers —
+/// because after the Makefile is deleted nothing else knows that `IMP` existed, let
+/// alone which targets it gated.
 ///
 /// A group with no targets is not recorded: a switch that gates nothing is inert
 /// plan content.
