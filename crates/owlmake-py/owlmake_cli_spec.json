@@ -11493,11 +11493,9 @@
           "variadic": false,
           "required": false,
           "possible_values": [],
-          "defaults": [
-            "tsv"
-          ],
+          "defaults": [],
           "hidden": false,
-          "help": "Output format: tsv (default), csv, yaml, or json"
+          "help": "Output format: `tsv`, `csv`, `yaml`, `json` or `html`. By default the one the output file's extension names, and `tsv` where it names none"
         },
         {
           "id": "metrics",
@@ -11520,7 +11518,7 @@
             "essential"
           ],
           "hidden": false,
-          "help": "Which metric set to compute: `essential` (default, entity/axiom counts), `extended`, or `all` (also include the per-axiom-kind breakdown)"
+          "help": "What to measure: `essential` (entity and axiom counts, OWL 2 profiles), `extended` (also counts by kind, the expressivity, the namespaces used) or `all` (also the shape of the class hierarchy). Each with `-reasoner` behind it adds whether the ontology is consistent, and how many of its classes are unsatisfiable"
         },
         {
           "id": "reasoner",
@@ -11543,7 +11541,7 @@
             "elk"
           ],
           "hidden": false,
-          "help": "Reasoner to use for reasoned metrics: `elk` (default), `structural`, `emr`, `owlmake`, `whelk`, `hermit`, `jfact`. Only the `extended`/`all` metric sets use the reasoner; they add an `inferred_subclass_axioms` count (the total number of inferred SubClassOf edges from classification)"
+          "help": "The reasoner a `-reasoner` set of metrics asks: `elk`, `structural`, `emr`, `owlmake`, `whelk`, `hermit` or `jfact`"
         },
         {
           "id": "input_iri",

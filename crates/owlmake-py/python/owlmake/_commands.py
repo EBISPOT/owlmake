@@ -2747,9 +2747,9 @@ def measure(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = 
     Flags:
     input: (--input / -i)
     output: (--output / -o) Output file (defaults to stdout)
-    format: (--format / -f) Output format: tsv (default), csv, yaml, or json
-    metrics: (--metrics / -m) Which metric set to compute: `essential` (default, entity/axiom counts), `extended`, or `all` (also include the per-axiom-kind breakdown)
-    reasoner: (--reasoner / -r) Reasoner to use for reasoned metrics: `elk` (default), `structural`, `emr`, `owlmake`, `whelk`, `hermit`, `jfact`. Only the `extended`/`all` metric sets use the reasoner; they add an `inferred_subclass_axioms` count (the total number of inferred SubClassOf edges from classification)
+    format: (--format / -f) Output format: `tsv`, `csv`, `yaml`, `json` or `html`. By default the one the output file's extension names, and `tsv` where it names none
+    metrics: (--metrics / -m) What to measure: `essential` (entity and axiom counts, OWL 2 profiles), `extended` (also counts by kind, the expressivity, the namespaces used) or `all` (also the shape of the class hierarchy). Each with `-reasoner` behind it adds whether the ontology is consistent, and how many of its classes are unsatisfiable
+    reasoner: (--reasoner / -r) The reasoner a `-reasoner` set of metrics asks: `elk`, `structural`, `emr`, `owlmake`, `whelk`, `hermit` or `jfact`
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -2788,9 +2788,9 @@ def _chain_measure(self, *, input: Optional[StrOrPath] = None, output: Optional[
     Flags:
     input: (--input / -i)
     output: (--output / -o) Output file (defaults to stdout)
-    format: (--format / -f) Output format: tsv (default), csv, yaml, or json
-    metrics: (--metrics / -m) Which metric set to compute: `essential` (default, entity/axiom counts), `extended`, or `all` (also include the per-axiom-kind breakdown)
-    reasoner: (--reasoner / -r) Reasoner to use for reasoned metrics: `elk` (default), `structural`, `emr`, `owlmake`, `whelk`, `hermit`, `jfact`. Only the `extended`/`all` metric sets use the reasoner; they add an `inferred_subclass_axioms` count (the total number of inferred SubClassOf edges from classification)
+    format: (--format / -f) Output format: `tsv`, `csv`, `yaml`, `json` or `html`. By default the one the output file's extension names, and `tsv` where it names none
+    metrics: (--metrics / -m) What to measure: `essential` (entity and axiom counts, OWL 2 profiles), `extended` (also counts by kind, the expressivity, the namespaces used) or `all` (also the shape of the class hierarchy). Each with `-reasoner` behind it adds whether the ontology is consistent, and how many of its classes are unsatisfiable
+    reasoner: (--reasoner / -r) The reasoner a `-reasoner` set of metrics asks: `elk`, `structural`, `emr`, `owlmake`, `whelk`, `hermit` or `jfact`
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
