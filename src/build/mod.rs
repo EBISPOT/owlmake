@@ -1562,7 +1562,6 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
 
     // Build artefacts source-fed first, then those fed by another artefact (e.g.
     // `<id>.owl` ⟵ `<id>-full.owl`), so inputs exist when needed.
-    set_planned_targets(plan);
     // A target of a kept group is not made, so its prerequisites order nothing.
     let stands = |t: &str| pinned_by(repo, t).is_some_and(|pin| pin.explicit || repo.is_file(&repo.dir.join(t)));
     let makers = artefact_makers(plan, &stands);
@@ -1972,9 +1971,12 @@ fn needed(a: &ArtefactPlan) -> impl DoubleEndedIterator<Item = &str> {
 /// The build order among `buildable` artefacts (plan indices, in build order)
 /// as a graph for the scheduler: an artefact depends on every other one that
 /// makes something it needs (`makers`, from [`artefact_makers`]), so the two are never built
-/// side by side.
+/// side by side. Neither are two of which one writes the other's file, or a file made on
+/// the way to it, as each target of `a.owl b.ofn: src.owl` does: the one that comes first
+/// in the sequence is built first, and the other then finds the file as it left it.
 fn artefact_graph(plan: &Plan, makers: &[Vec<usize>], buildable: &[usize]) -> schedule::Graph {
-    let deps = buildable
+    use std::collections::HashMap;
+    let mut deps: Vec<Vec<usize>> = buildable
         .iter()
         .map(|&i| {
             let mut v: Vec<usize> = makers[i]
@@ -1985,7 +1987,52 @@ fn artefact_graph(plan: &Plan, makers: &[Vec<usize>], buildable: &[usize]) -> sc
             v
         })
         .collect();
+    let written: Vec<Vec<String>> = buildable.iter().map(|&i| files_written(&plan.artefacts[i].steps)).collect();
+    if written.iter().any(|files| !files.is_empty()) {
+        let on_the_way: HashMap<&str, &ArtefactPlan> =
+            plan.prerequisites.iter().filter(|p| !p.missing_rule).map(|p| (p.target.as_str(), p)).collect();
+        let made: Vec<_> = buildable.iter().map(|&i| made_for(&plan.artefacts[i], &on_the_way)).collect();
+        let writes_for = |a: usize, b: usize| written[a].iter().any(|file| made[b].contains(file.as_str()));
+        for later in 1..buildable.len() {
+            for earlier in 0..later {
+                let joined = deps[later].contains(&earlier) || deps[earlier].contains(&later);
+                if !joined && (writes_for(earlier, later) || writes_for(later, earlier)) {
+                    deps[later].push(earlier);
+                }
+            }
+        }
+    }
     schedule::Graph { names: buildable.iter().map(|&i| plan.artefacts[i].target.clone()).collect(), deps }
+}
+
+/// What the steps write, whether by building it or by copying or moving it there.
+fn files_written(steps: &[Step]) -> Vec<String> {
+    let converted = Step::flattened(steps).filter_map(|step| match step {
+        Step::Op(Op::Convert { output: Some(path), .. }) | Step::Partial { op: Op::Convert { output: Some(path), .. }, .. } => {
+            Some(path.clone())
+        }
+        _ => None,
+    });
+    converted.chain(step_built_paths(steps)).chain(crate::plan::gaps::recipe_outputs(steps)).collect()
+}
+
+/// The targets made for the artefact `a`: its own, and each on the way to it that is no
+/// artefact itself (`others`, by name).
+fn made_for<'p>(
+    a: &'p ArtefactPlan,
+    others: &std::collections::HashMap<&'p str, &'p ArtefactPlan>,
+) -> std::collections::HashSet<&'p str> {
+    use std::collections::HashSet;
+    let mut made: HashSet<&str> = std::iter::once(a.target.as_str()).collect();
+    let mut todo = vec![a];
+    while let Some(next) = todo.pop() {
+        for rule in next.needs.iter().filter_map(|need| others.get(need.as_str())) {
+            if made.insert(&rule.target) {
+                todo.push(rule);
+            }
+        }
+    }
+    made
 }
 
 /// The sequence the artefacts of `plan` are built in, one at a time, for
@@ -7858,45 +7905,18 @@ fn clear_staging_of(repo: &Repo, target: &str, steps: &[Step]) {
     }
 }
 
-/// Every target the plan builds as an artefact of its own. A step's `-o` that
-/// names one of these must NOT be written here: it is a CO-TARGET of a
-/// multi-output rule (MONDO's `$(ONT).owl tmp/mondo.owl.ofn: reasoned.owl`),
-/// and writing it early makes it newer than its prerequisites, so the artefact
-/// that would have built it properly is skipped as up to date. Set once per run,
-/// read by every builder thread.
-static PLANNED_TARGETS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<String>>> =
-    std::sync::LazyLock::new(Default::default);
-
-/// Record the plan's own artefact targets for [`write_step_output`].
-fn set_planned_targets(plan: &Plan) {
-    let names: std::collections::HashSet<String> = plan
-        .artefacts
-        .iter()
-        .map(|a| a.target.clone())
-        .chain(plan.prerequisites.iter().map(|p| p.target.clone()))
-        .collect();
-    *PLANNED_TARGETS.lock().unwrap() = names;
-}
-
-fn is_planned_target(path: &str) -> bool {
-    let t = PLANNED_TARGETS.lock().unwrap();
-    t.contains(path)
-        || Path::new(path)
-            .file_name()
-            .and_then(|f| f.to_str())
-            .is_some_and(|base| t.iter().any(|p| p == base || p.ends_with(&format!("/{base}"))))
-}
-
 /// Write a step's own `-o/--output` when it names a file OTHER than the artefact.
 ///
 /// A rule can produce more than one file. MONDO's `mondo.obo` recipe is
 /// `annotate … convert -f obo -o $@.tmp.obo && grep -v ^owl-axioms $@.tmp.obo > $@`
 /// — the `convert` writes a temp file and the shell filters it into the target —
-/// and its `$(ONT).owl tmp/mondo.owl.ofn` rule writes two artefacts outright. So a
+/// and its `$(ONT).owl tmp/mondo.owl.ofn` rule writes two targets outright. So a
 /// step's recorded `output` names a file to WRITE, not merely a hint about the
 /// artefact's FORMAT: nothing else creates it, and without this write the `grep`
 /// exits 2 on a file that was never written, failing the release build at
-/// `mondo.obo` and again at `subsets/mondo-rare.obo`.
+/// `mondo.obo` and again at `subsets/mondo-rare.obo`. Where the file is another
+/// target of the plan, it is up to date when that target's turn comes, and the
+/// recipe that made both has run once ([`artefact_graph`]).
 ///
 /// Where the artefact's own write happens at the end of the pipeline
 /// (`closing_write_follows`), a step naming the target itself is left to it —
@@ -7916,11 +7936,8 @@ fn write_step_output(
         return Ok(());
     };
     let same_file = |a: &str, b: &str| Path::new(a).file_name() == Path::new(b).file_name();
-    match target.filter(|t| same_file(t, path)) {
-        Some(t) if closing_write_follows || repo.plan.is_phony(t) => return Ok(()),
-        Some(_) => {}
-        None if is_planned_target(path) => return Ok(()),
-        None => {}
+    if target.is_some_and(|t| same_file(t, path) && (closing_write_follows || repo.plan.is_phony(t))) {
+        return Ok(());
     }
     let format = format.as_deref().and_then(|f| crate::io::Format::from_name(f).ok());
     write_part_way(repo, model, path, format)
