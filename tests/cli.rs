@@ -10020,6 +10020,21 @@ fn a_property_with_an_inverse_is_an_object_property() {
     }
 }
 
+/// A property of the RDF or RDFS vocabulary that says nothing of what a node is, as
+/// `rdf:value`, says of an anonymous individual what a property of the document's own
+/// does: an annotation, or an assertion where it is declared an object or a data
+/// property, and the individual keeps all else that is said of it. An IRI under one that
+/// is no object property, and what annotates an axiom under one that is not declared, are
+/// left unread. As ROBOT 1.9.11 writes the document.
+#[test]
+fn a_reserved_property_with_no_meaning_of_its_own_annotates_an_individual() {
+    for format in ["ofn", "owl"] {
+        let to = format!("individuals-by-reserved-properties.{format}");
+        let made = convert_fixture("individuals-by-reserved-properties.owl", &to, &[]);
+        assert_eq!(made, fixture_text(&format!("individuals-by-reserved-properties.robot.{format}")), "{format}");
+    }
+}
+
 /// A document that is not RDF leaves nothing unread, whatever the RDF document it
 /// imports does: `--strict` takes it, and nothing is named.
 #[test]
