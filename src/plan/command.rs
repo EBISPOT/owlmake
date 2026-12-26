@@ -288,8 +288,9 @@ impl<'a> Lines<'a, '_> {
             Step::UnsupportedSubcommand(_) | Step::UnsupportedOptions { .. } => {
                 self.line(format!("# {}", step.label()), step);
             }
-            // What a capture prints stands where the steps take it.
-            Step::Capture { .. } | Step::Inert(_) => {}
+            // What a capture prints stands where the steps take it, and what a recipe
+            // exports is in no line of it.
+            Step::Capture { .. } | Step::Export { .. } | Step::Inert(_) => {}
         }
     }
 

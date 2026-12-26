@@ -163,7 +163,7 @@ pub(super) fn say_recipe(repo: &Repo, a: &ArtefactPlan, out: &Path) -> Result<()
     // What the plan exports is made for the programs a recipe starts, and the
     // makes are the only ones started here.
     let _exports = match steps.iter().any(starts_a_make) {
-        true => repo.exports_made(&a.target)?,
+        true => repo.exports_made(&a.target, &super::exported_by(steps))?,
         false => None,
     };
     for line in &lines {

@@ -1,0 +1,10 @@
+exit 0
+if [ *.txt = one.txt ]; then echo one > a.md; else echo not one > a.md; fi
+if [ one.txt != on?.txt ]; then echo another > b.md; else echo the same > b.md; fi
+if [ -f *.txt ]; then echo a file > c.md; else echo no file > c.md; fi
+if [ -s new*.csv ]; then echo filled > d.md; else echo empty > d.md; fi
+if [ ! -f *.none ]; then echo none > e.md; else echo some > e.md; fi
+if [ "*.txt" = one.txt ]; then echo quoted > f.md; else echo its text > f.md; fi
+if [ -f *.txt ]; then echo a file > g.md; else echo no file > g.md; fi
+if [ -d di[r] ]; then echo a folder > h.md; else echo no folder > h.md; fi
+[ new*.csv = new.csv ] && echo came > i.md || echo is not there > i.md

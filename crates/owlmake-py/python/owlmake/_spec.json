@@ -16895,6 +16895,28 @@
           "help": "Directory of the ontology repo to build (its root, the `src/ontology` directory, or the `<id>-odk.yaml` file). Defaults to the current directory"
         },
         {
+          "id": "build_files",
+          "longs": [
+            "file",
+            "makefile"
+          ],
+          "shorts": [
+            "f"
+          ],
+          "action": "append",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "The build configuration to read, as `make` takes it. The one of the repository says nothing, since that is the build the plan states; any other file is a build of its own and is refused"
+        },
+        {
           "id": "rebuild",
           "longs": [
             "rebuild"

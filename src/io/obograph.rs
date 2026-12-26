@@ -652,7 +652,7 @@ fn generate_graph(model: &Model) -> Graph {
         }
     }
     let order = model.natural_order();
-    axioms.sort_by(|a, b| order.axiom(a, b));
+    let axioms = crate::io::frame_twins::in_sorted_order(axioms, order);
 
     let mut g = GraphBuilder { order, ..GraphBuilder::default() };
     for ac in axioms {
