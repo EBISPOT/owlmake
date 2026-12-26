@@ -92,7 +92,7 @@ fn egrep_and_fgrep_are_grep_with_its_syntax() {
     }
     let path = format!("{}:{}", machines.display(), std::env::var("PATH").unwrap());
     let run = |line: &str| {
-        let environment = [("PATH".to_string(), path.clone())];
+        let environment = [("PATH".to_string(), Some(path.clone()))];
         recipe::run_line(line, &dir, Path::new(BIN), "robot", &environment).expect(line);
     };
     run("egrep '^(id|name):' in.txt > line.txt; fgrep 'a|b' in.txt >> line.txt");
