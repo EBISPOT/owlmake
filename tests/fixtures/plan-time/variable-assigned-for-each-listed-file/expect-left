@@ -1,0 +1,6 @@
+Makefile
+in/a.txt
+in/b.txt
+out.txt
+out/a.txt
+out/b.txt
