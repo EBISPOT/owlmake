@@ -636,7 +636,7 @@ fn command_pipeline_smoke() {
     // measure: 4 classes.
     let (ok, out) = run(&["measure", "-i", &ont_s]);
     assert!(ok);
-    assert!(out.contains("classes\t4"), "expected 4 classes:\n{out}");
+    assert!(out.contains("\nclass_count\t4\tsingle_value\n"), "expected 4 classes:\n{out}");
 
     // validate-profile EL: clean.
     let (ok, _) = run(&["validate-profile", "-i", &ont_s, "--profile", "EL"]);
@@ -918,7 +918,7 @@ fn side_output_command_midchain_passes_through() {
     assert!(res.status.success(), "midchain side-output pipeline failed");
     // measure printed its metrics on stdout …
     let stdout = String::from_utf8_lossy(&res.stdout);
-    assert!(stdout.contains("classes\t2"), "measure should report 2 classes:\n{stdout}");
+    assert!(stdout.contains("\nclass_count\t3\tsingle_value\n"), "the two classes and owl:Thing, which reasoning names:\n{stdout}");
     // … and the pipe continued: reduce wrote the final ontology.
     let txt = std::fs::read_to_string(&out).unwrap();
     // Anonymous ontology, so the output format is left with no default prefix at
@@ -15880,5 +15880,47 @@ fn owltools_removes_the_classes_and_the_annotations_of_an_ontology() {
         assert_eq!(ran.status.code(), Some(1), "{options:?}");
         assert!(String::from_utf8_lossy(&ran.stderr).contains("--remove-annotation-assertions"), "{options:?}");
         assert!(!out.exists(), "{options:?}");
+    }
+}
+
+/// `measure --metrics all` gives the table ROBOT 1.9.11 gives, of an ontology with
+/// every kind of axiom and of one that imports. Two things ROBOT does not count as
+/// they stand are set apart here: the entities of an ontology that imports, to
+/// which it adds those of its imports, and the class most often named by a
+/// superclass, whose uses it does not add up.
+#[test]
+fn measure_gives_every_metric() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/measure");
+    for (name, own) in [
+        ("full", &[("most_freq_concept", "http://purl.obolibrary.org/obo/GO_3")][..]),
+        (
+            "x",
+            &[
+                ("most_freq_concept", ""),
+                ("signature_entity_count", "16"),
+                ("undecl_entity_count", "5"),
+                ("namespace_entity_count", "RO 1|obo 4|prefix_unknown 6|rdf 1|rdfs 3|xsd 1"),
+            ][..],
+        ),
+    ] {
+        let out = bin()
+            .args(["measure", "-i", &format!("{name}.ofn"), "--metrics", "all"])
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let (ours, robot) =
+            (String::from_utf8(out.stdout).unwrap(), std::fs::read_to_string(dir.join(format!("{name}.tsv"))).unwrap());
+        let metric = |line: &str| line.split('\t').next().unwrap().to_string();
+        let apart = |line: &&str| {
+            own.iter().any(|(m, _)| *m == metric(line)) || metric(line).starts_with("most_freq_concept")
+        };
+        let rest = |text: &str| text.lines().filter(|l| !apart(l)).map(str::to_string).collect::<Vec<_>>();
+        assert_eq!(rest(&ours), rest(&robot), "{name}");
+        for (m, value) in own.iter().filter(|(_, value)| !value.is_empty()) {
+            let values: Vec<&str> =
+                ours.lines().filter(|l| metric(l) == *m).map(|l| l.split('\t').nth(1).unwrap()).collect();
+            assert_eq!(values.join("|"), *value, "{name}: {m}");
+        }
     }
 }

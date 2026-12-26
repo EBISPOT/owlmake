@@ -85,8 +85,8 @@ class Ontology:
         """A human-readable diff against another ontology (ROBOT ``diff``)."""
 
     def measure(self) -> str:
-        """Ontology metrics (ROBOT ``measure``) as tab-separated ``metric\\tvalue``
-        rows."""
+        """Ontology metrics (ROBOT ``measure``) as a tab-separated table: a row of
+        ``metric``, ``metric_value`` and ``metric_type`` for each."""
     def query(self, sparql: str) -> str: ...
     def query_records(self, sparql: str, reasoner: Optional[str] = ...) -> List[Dict[str, str]]:
         """SPARQL SELECT rows as ``{column: value}`` dicts (for DataFrames). With

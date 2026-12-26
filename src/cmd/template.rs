@@ -75,7 +75,6 @@ use horned_owl::model::{
 use horned_owl::ontology::set::SetOntology;
 use regex::Regex;
 
-use crate::io;
 use crate::io::manchester_parse::{self, Lookup};
 use crate::model::{default_prefixes, literal_as_made, Model};
 use crate::owlapi_hash::iri_short_form;

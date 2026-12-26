@@ -238,10 +238,11 @@ impl Ontology {
         api::diff(&self.model, &other.model)
     }
 
-    /// Ontology metrics as tab-separated `metric\tvalue` rows with a header.
+    /// Ontology metrics as a tab-separated table: a header, and a row of
+    /// `metric`, `metric_value` and `metric_type` for each.
     #[wasm_bindgen(js_name = measure)]
-    pub fn measure(&self) -> String {
-        api::measure(&self.model)
+    pub fn measure(&self) -> Result<String, JsError> {
+        api::measure(&self.model).map_err(js_err)
     }
 
     /// Run a SPARQL SELECT/ASK query over the ontology, returning the result

@@ -3,8 +3,8 @@
 //! document's own bytes.
 //!
 //! Such a file has to carry things the syntax cannot say: the xmlns block of the
-//! RDF/XML the ontology was read from, which anonymous expressions were ONE
-//! blank node, whether the prefix map was cleared.
+//! RDF/XML the ontology was read from, the syntax it was read in, which anonymous
+//! expressions were ONE blank node, whether the prefix map was cleared.
 //!
 //! Only a file of the run's own has a companion ([`companion_path`]): one in the
 //! directory the run works in, which is removed when the run ends. A file a step
@@ -29,6 +29,9 @@ use std::path::{Path, PathBuf};
 /// The state a companion carries.
 #[derive(Default, Debug, Clone)]
 pub struct Markers {
+    /// The syntax of the document the ontology was read from, where that is not
+    /// the functional one this file is in.
+    pub syntax: Option<crate::io::Format>,
     pub prefixes_cleared: bool,
     pub rdf_prefixes: Vec<(String, String)>,
     pub explicit_prefixes: Vec<(String, String)>,
@@ -41,7 +44,8 @@ pub struct Markers {
 
 impl Markers {
     pub fn is_empty(&self) -> bool {
-        !self.prefixes_cleared
+        self.syntax.is_none()
+            && !self.prefixes_cleared
             && self.rdf_prefixes.is_empty()
             && self.explicit_prefixes.is_empty()
             && self.idspaces.is_empty()
@@ -102,6 +106,9 @@ pub fn write(doc_path: &Path, doc: &[u8], m: &Markers) {
     let mut out = String::new();
     out.push_str("#omcache 1\n");
     out.push_str(&format!("#doc {}\n", fingerprint(doc)));
+    if let Some(syntax) = m.syntax {
+        out.push_str(&format!("#syntax {syntax}\n"));
+    }
     if m.prefixes_cleared {
         out.push_str("#prefixes-cleared\n");
     }
@@ -168,6 +175,8 @@ pub fn read(doc_path: &Path, doc: &[u8]) -> Option<Markers> {
     for l in text.lines() {
         if l.trim_end() == "#prefixes-cleared" {
             m.prefixes_cleared = true;
+        } else if let Some(r) = l.strip_prefix("#syntax ") {
+            m.syntax = crate::io::Format::from_name(r.trim()).ok();
         } else if let Some(r) = l.strip_prefix("#rdfxmlns ") {
             m.rdf_prefixes = dec(r);
         } else if let Some(r) = l.strip_prefix("#explicit-prefixes ") {
@@ -211,7 +220,7 @@ mod tests {
     }
 
     fn sample() -> Markers {
-        let mut m = Markers { prefixes_cleared: true, ..Default::default() };
+        let mut m = Markers { prefixes_cleared: true, syntax: Some(crate::io::Format::Obo), ..Default::default() };
         m.rdf_prefixes = vec![("obo".into(), "http://purl.obolibrary.org/obo/".into())];
         m.anonshare.insert("http://x/A".into(), [1u64, 2].into_iter().collect());
         m.sharedowner.insert("http://x/B".into(), ["k1\u{1}k2".to_string()].into_iter().collect());
@@ -227,6 +236,7 @@ mod tests {
         write(&doc, bytes, &sample());
         let back = read(&doc, bytes).expect("companion describes these bytes");
         assert!(back.prefixes_cleared);
+        assert_eq!(back.syntax, Some(crate::io::Format::Obo));
         assert_eq!(back.rdf_prefixes.len(), 1);
         assert_eq!(back.anonshare["http://x/A"].len(), 2);
         assert_eq!(back.sharedowner["http://x/B"].iter().next().unwrap(), "k1\u{1}k2");
