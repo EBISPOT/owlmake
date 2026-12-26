@@ -2745,21 +2745,15 @@ fn ensure_import_module(
         };
         and_the_rest(repo, mirror, || import_rule_prerequisites(repo, imp, name, seen, false))?;
     }
-    if present && !repo.refresh_imports && !(follows_its_rule && import_module_is_stale(repo, imp, name)) {
-        return Ok(false);
-    }
-    if present && !repo.refresh_imports {
-        status!("make: `{name}` is kept by default (IMP) but older than what it is made from — rebuilding it");
-    }
     // A module on disk is rebuilt when an input of its pipeline — its mirror,
     // a seed — is newer than it, as any target is; only `-B` and `--rebuild
     // imports` rebuild one that is current.
-    if present
-        && repo.refresh_imports
-        && !made_again_anyway(repo, name)
-        && !import_module_is_stale(repo, imp, name)
-    {
+    let anyway = made_again_anyway(repo, name);
+    if present && !(looked_at && (anyway || import_module_is_stale(repo, imp, name))) {
         return Ok(false);
+    }
+    if present && !repo.refresh_imports && !anyway {
+        status!("make: `{name}` is kept by default (IMP) but older than what it is made from — rebuilding it");
     }
     if !present && repo.imports_pinned {
         bail!(
@@ -5416,6 +5410,11 @@ fn mirror_claim(id: &str) -> String {
 /// `refresh` is this run's `MIR`: false pins whatever is on disk, true re-runs the
 /// pipeline. Each mirror is built at most once per run.
 fn ensure_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> Result<PathBuf> {
+    // One a rule of the plan makes is made again under `-B`, as any file is. One the
+    // plan has only an address for is fetched where the run asks for the mirrors.
+    let has_a_rule = !imp.mirror_steps.is_empty() || imp.source == "<custom mirror script>";
+    let anyway = has_a_rule && !repo.mirrors_pinned && made_again_anyway(repo, &mirror_file(repo.plan, imp));
+    let refresh = refresh || anyway;
     let mirror_dir = mirror_dir(repo);
     let dest = mirror_dir.join(format!("{}.owl", imp.id));
     // A mirror nothing in the build makes is a file the repository holds, read as
