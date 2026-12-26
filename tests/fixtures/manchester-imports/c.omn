@@ -1,0 +1,49 @@
+Prefix: owl: <http://www.w3.org/2002/07/owl#>
+Prefix: rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+Prefix: xml: <http://www.w3.org/XML/1998/namespace>
+Prefix: xsd: <http://www.w3.org/2001/XMLSchema#>
+Prefix: : <http://e.org/c>
+
+
+
+Ontology: <http://e.org/c>
+
+Import: <http://e.org/a>
+
+ObjectProperty: <http://e.org/c#t>
+
+    Characteristics: 
+        Transitive
+    
+    
+Class: <http://e.org/c#A>
+
+    
+Class: owl:Thing
+
+    
+Individual: <http://e.org/c#i>
+
+    Facts:  
+     <http://e.org/c#t>  _:genid2147483651
+    
+    
+Individual: _:genid2147483651
+
+    Types: 
+        <http://e.org/c#A>
+    
+    
+Individual: _:genid2147483652
+
+    Types: 
+        <http://e.org/c#t> max 1 owl:Thing
+    
+    
+Individual: _:genid2147483653
+
+    Types: 
+        <http://e.org/c#t> max 2 owl:Thing
+    
+    

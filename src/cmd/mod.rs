@@ -1166,6 +1166,25 @@ pub(crate) fn load_before_imports(
     }
 }
 
+/// Read `turtle`, a graph a command made of `model`, as the document that takes
+/// its place: what it imports is found where the imports of `model` are, and is
+/// numbered anew where the graph names it.
+pub(crate) fn read_graph_of(model: &Model, turtle: Vec<u8>) -> Result<Model> {
+    let from = model.imports_from.clone();
+    let input = from.as_ref().and_then(|from| from.input.clone());
+    let read = || {
+        io::imports::forget();
+        let open = io::imports::alone(input.as_deref().unwrap_or(Path::new("")));
+        let mut read = io::load_graph(turtle)?;
+        open.settle(&mut read);
+        Ok(read)
+    };
+    match &from {
+        Some(from) => load_before_imports(from.catalog.as_deref(), input.as_deref(), read),
+        None => read(),
+    }
+}
+
 /// An on-disk dataset [`materialize_tdb`] wrote, and exactly which of its paths
 /// belong to owlmake. Cleanup removes those and nothing else, so a directory the
 /// caller pointed at keeps whatever else it held.

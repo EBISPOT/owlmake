@@ -3475,40 +3475,73 @@ struct Statement {
     reifs: String,
 }
 
+/// The anonymous class expressions of an expression, itself first.
+#[derive(Default)]
+struct Expressions(Vec<CE<RcStr>>);
+
+impl horned_owl::visitor::immutable::Visit<RcStr> for Expressions {
+    fn visit_class_expression(&mut self, ce: &CE<RcStr>) {
+        if !matches!(ce, CE::Class(_)) {
+            self.0.push(ce.clone());
+        }
+    }
+}
+
 /// The statement `tag` of a class expression that axioms of one kind make of
 /// `subject`: its edge, the definition it names, and a reification (`prop`)
 /// for each annotated axiom. An annotated anonymous expression
 /// is a node of its own: named by the id the numbering pass gave it (recorded
 /// once for each annotated axiom, and taken as [`shared_node_id`] takes it) in
-/// the edge and in each reification, and defined once. An inline-anon document
+/// the edge and in each reification, and defined once. So is one that
+/// an annotated axiom of the subject names from another place (`reused`, with its id
+/// in `by_sig`), itself or inside this expression. A node an earlier section defined
+/// (`defined`) is not defined again. An inline-anon document
 /// numbers nothing: each axiom nests a copy in its edge and in its reification.
+#[allow(clippy::too_many_arguments)]
 fn class_statement(
     subject: &str,
     (tag, prop): (&str, &str),
     t: &Twins<'_, CE<RcStr>>,
     seq: Option<&Vec<(String, u64)>>,
     by_sig: Option<&std::collections::HashMap<String, u64>>,
+    reused: Option<&std::collections::HashSet<String>>,
+    defined: &mut std::collections::HashSet<String>,
     pos: &mut usize,
     prefixes: &[(String, String)],
 ) -> Statement {
-    let no_g = Genids::new();
     let ce = t.value;
-    let edge = render_prop_ce(tag, ce, &no_g);
+    let named_elsewhere = |ce: &CE<RcStr>| {
+        let sig = crate::io::genid::ce_sig(ce);
+        by_sig.and_then(|m| m.get(&sig)).copied().filter(|_| reused.is_some_and(|r| r.contains(&sig)))
+    };
+    let mut inside = Genids::new();
+    if reused.is_some_and(|r| !r.is_empty()) && !inline_anon() {
+        let mut found = horned_owl::visitor::immutable::Walk::new(Expressions::default());
+        found.class_expression(ce);
+        for inner in found.into_visit().0.iter().skip(1) {
+            if let Some(id) = named_elsewhere(inner) {
+                inside.insert(ce_sig(inner), format!("genid{id}"));
+            }
+        }
+    }
+    let edge = render_prop_ce(tag, ce, &inside);
     let mut out = Statement::default();
     let target = match ce {
         CE::Class(c) => format!("        <owl:annotatedTarget rdf:resource=\"{}\"/>\n", esc_attr(c.0.as_ref())),
         _ if inline_anon() => {
             out.edges = edge.repeat(usize::from(t.plain) + t.annotated.len());
-            format!("        <owl:annotatedTarget>\n{}        </owl:annotatedTarget>\n", render_ce(ce, 12, &no_g))
+            format!("        <owl:annotatedTarget>\n{}        </owl:annotatedTarget>\n", render_ce(ce, 12, &inside))
         }
-        _ if t.annotated.is_empty() => String::new(),
+        _ if t.annotated.is_empty() && named_elsewhere(ce).is_none() => String::new(),
         _ => {
-            let mut id = String::new();
-            for _ in &t.annotated {
-                id = shared_node_id(seq, by_sig, ce, pos);
-            }
+            let id = match t.annotated.len() {
+                0 => shared_node_id(None, by_sig, ce, pos),
+                n => (0..n).map(|_| shared_node_id(seq, by_sig, ce, pos)).last().unwrap_or_default(),
+            };
             out.edges = format!("        <{tag} rdf:nodeID=\"{id}\"/>\n");
-            out.defs = inject_nodeid(&render_ce(ce, 4, &no_g), &id);
+            if defined.insert(id.clone()) {
+                out.defs = inject_nodeid(&render_ce(ce, 4, &inside), &id);
+            }
             format!("        <owl:annotatedTarget rdf:nodeID=\"{id}\"/>\n")
         }
     };
@@ -6061,14 +6094,15 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     // exactly those two stubs. Union the signature in here (declarations already
     // listed above are deduped by the per-section `sort`/`dedup`).
     //
-    // Built-in datatypes are the one exclusion: every plain literal carries
-    // `xsd:string`, so the signature always contains it, yet released artefacts
-    // have no Datatypes section at all — built-ins are never rendered.
+    // Built-in entities are the one exclusion, unless something is stated of them:
+    // every plain literal carries a datatype, so the signature always contains it,
+    // yet released artefacts have no Datatypes section at all.
     // The root-block members whose type the document must state where their
     // host's graph names them.
     let declared_entities = crate::io::entities::declared(model);
     // In the OWL API 4.5.6 profile a document does not state the type of an
-    // entity that only the ontology's own annotations name.
+    // entity that only the ontology's own annotations name, and a datatype that
+    // only they name is no entity of the document.
     let header_only = if model.owlapi_456 { crate::io::entities::header_only(model) } else { HashSet::new() };
     let states_type = |kind: Kind, iri: &str| {
         crate::io::entities::missing_type(model, &declared_entities, kind, iri)
@@ -6104,23 +6138,12 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     //
     // Punned = an IRI the ontology's signature has under two or more of the six
     // entity kinds, whether it declares it as each or only uses it as one.
+    let signature = crate::io::entities::signature(model);
     let mut punned: std::collections::HashSet<String> = std::collections::HashSet::new();
-    {
-        let dec = crate::cmd::select::signature_entities(model);
-        let mut seen: std::collections::HashSet<&String> = std::collections::HashSet::new();
-        for kind in [
-            &dec.classes,
-            &dec.data_properties,
-            &dec.object_properties,
-            &dec.annotation_properties,
-            &dec.datatypes,
-            &dec.individuals,
-        ] {
-            for iri in kind.iter() {
-                if !seen.insert(iri) {
-                    punned.insert(iri.clone());
-                }
-            }
+    let mut seen: std::collections::HashSet<&String> = std::collections::HashSet::new();
+    for (_, iri) in &signature {
+        if !seen.insert(iri) {
+            punned.insert(iri.clone());
         }
     }
     let punned = &punned;
@@ -6138,12 +6161,6 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         // defines and the datatypes of its datatype map. `xsd:string` used as a
         // class is a class like any other, and gets one.
         use crate::io::entities::{is_builtin, Kind};
-        // A DATATYPE is built-in only if it is one of the datatypes the language
-        // itself defines, which is a LIST and not a namespace: `xsd:date`,
-        // `xsd:time` and `xsd:gYear` all sit in the XSD namespace and none of them
-        // is one. OBI states a creation date that way, so `xsd:date` is in its
-        // signature and its module renders the `rdfs:Datatype` stub for it.
-        let builtin_dt = |iri: &str| is_builtin_datatype(iri);
         // …except where the IMPORT CLOSURE already declares the entity: adding an
         // (uncollapsed) import that declares `BFO_0000050` makes the stub
         // disappear. This is what keeps `filtered.owl`/`reasoned.owl` stub-free
@@ -6213,41 +6230,45 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         // any kind: a document cannot declare it as both. A restriction read as an
         // object restriction over a declared data property leaves that property
         // declared once, as a data property.
-        let illegal = crate::io::entities::illegal_punnings(&crate::io::entities::signature(model));
+        let illegal = crate::io::entities::illegal_punnings(&signature);
         let stub = |kind: &str, i: &String| undeclared(kind, i) && !illegal.contains(i);
-        let keep = |kind: &str, k: Kind, i: &String| (stub(kind, i) || bodied(k, i)) && !is_builtin(k, i);
-        // …with one relaxation, for annotation properties only. A built-in never
-        // gets a STUB, but one that carries a body still gets a section: the
-        // sections are driven off the signature, and `rdfs:seeAlso` is in
-        // `subsets/mondo-rare.owl`'s annotation-property signature (used 462
-        // times) while also carrying six annotation assertions of its own, so it
-        // belongs in the Annotation Properties section, not the trailing
-        // catch-all. Section membership and element choice are INDEPENDENT: the
-        // element is `rdf:Description` (see below) because no type triple is
-        // synthesised for a built-in — conflating the two gets `mondo-base.owl`
-        // wrong.
-        let keep_ap =
-            |i: &String| bodied(Kind::AnnotationProperty, i) || (stub("ap", i) && !is_builtin(Kind::AnnotationProperty, i));
-        ann_props.extend(sig.annotation_properties.iter().filter(|i| keep_ap(i)).cloned());
+        // A built-in never gets a STUB, but one that carries a body still gets a
+        // section: the sections are driven off the signature. `rdfs:seeAlso` is in
+        // `subsets/mondo-rare.owl`'s annotation-property signature (used 462 times)
+        // while also carrying six annotation assertions of its own, so it belongs in
+        // the Annotation Properties section, not the trailing catch-all.
+        // `owl:Nothing` acquires `owl:Nothing ⊑ owl:Nothing` when the ontology
+        // mentions it, and `xsd:integer` with a label belongs among the datatypes of
+        // a document that has an integer. Section membership and element choice are
+        // INDEPENDENT: the element is `rdf:Description` (see below) because no type
+        // triple is synthesised for a built-in — conflating the two gets
+        // `mondo-base.owl` wrong.
+        //
+        // A DATATYPE is built-in only if it is one of the datatypes the language
+        // itself defines, which is a LIST and not a namespace: `xsd:date`,
+        // `xsd:time` and `xsd:gYear` all sit in the XSD namespace and none of them
+        // is one. OBI states a creation date that way, so `xsd:date` is in its
+        // signature and its module renders the `rdfs:Datatype` stub for it.
+        let built_in = |k: Kind, i: &str| match k {
+            Kind::Datatype => is_builtin_datatype(i),
+            _ => is_builtin(k, i),
+        };
+        let keep = |kind: &str, k: Kind, i: &String| bodied(k, i) || (stub(kind, i) && !built_in(k, i));
+        ann_props.extend(sig.annotation_properties.iter().filter(|i| keep("ap", Kind::AnnotationProperty, i)).cloned());
         obj_props.extend(sig.object_properties.iter().filter(|i| keep("op", Kind::ObjectProperty, i)).cloned());
         data_props.extend(sig.data_properties.iter().filter(|i| keep("dp", Kind::DataProperty, i)).cloned());
-        // Same relaxation as annotation properties, for the same reason: a built-in
-        // never gets a STUB, but one carrying a BODY still gets a section.
-        // `owl:Nothing` acquires `owl:Nothing ⊑ owl:Nothing` when the ontology
-        // mentions it, and the reference writes that as an untyped
-        // `rdf:Description` block (see the element choice below).
-        let keep_class = |i: &String| bodied(Kind::Class, i) || (stub("class", i) && !is_builtin(Kind::Class, i));
-        classes.extend(sig.classes.iter().filter(|i| keep_class(i)).cloned());
+        classes.extend(sig.classes.iter().filter(|i| keep("class", Kind::Class, i)).cloned());
         individuals.extend(sig.individuals.iter().filter(|i| keep("ni", Kind::NamedIndividual, i)).cloned());
         // A datatype the document only ever names as a literal's type is in its
         // signature just the same, and gets the same stub: OBI types a creation date
-        // `^^xsd:date` and nowhere declares it.
+        // `^^xsd:date` and nowhere declares it. So is the datatype of a string that
+        // states none.
+        let in_header = |i: &str| header_only.contains(&crate::io::entities::closure_key(Kind::Datatype, i));
         datatypes.extend(
-            sig.datatypes
+            signature
                 .iter()
-                .chain(sig.literal_datatypes.iter())
-                .filter(|d| !builtin_dt(d) && (stub("dt", d) || bodied(Kind::Datatype, d)))
-                .cloned(),
+                .filter(|(k, i)| *k == Kind::Datatype && keep("dt", Kind::Datatype, i) && !in_header(i))
+                .map(|(_, i)| i.clone()),
         );
     }
 
@@ -6395,6 +6416,10 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     // A datatype's block uses the `rdfs:Datatype` element, not an `owl:` one; it
     // is passed to `write_entity` as the element name, like every other section's.
 
+    // A blank node several entities name is defined once, after the first of them,
+    // so the definitions made are tracked across every section.
+    let mut emitted_defs: std::collections::HashSet<String> = std::collections::HashSet::new();
+
     // Object Properties.
     obj_props.sort_by(|a, b| iri_key(a).cmp(&iri_key(b)));
     obj_props.dedup();
@@ -6487,6 +6512,8 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     &t,
                     shared_seq.get(iri),
                     shared_genids.get(iri),
+                    genid_pass.reused.get(iri),
+                    &mut emitted_defs,
                     &mut seq_pos,
                     prefixes,
                 );
@@ -6602,6 +6629,8 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     &t,
                     shared_seq.get(iri),
                     shared_genids.get(iri),
+                    genid_pass.reused.get(iri),
+                    &mut emitted_defs,
                     &mut seq_pos,
                     prefixes,
                 );
@@ -6653,9 +6682,6 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     let no_eq: Vec<SubSup> = Vec::new();
     let no_sub: Vec<SubSup> = Vec::new();
     let no_genids: Vec<String> = Vec::new();
-    // A blank node the source shared between SEVERAL classes is defined ONCE and
-    // referenced from each of them, so track definitions across the whole render.
-    let mut emitted_defs: std::collections::HashSet<String> = std::collections::HashSet::new();
     for iri in &classes {
         let mut body = String::new();
         let mut anon_defs = String::new();
@@ -6994,7 +7020,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             }
             match shared_node(dj, &map) {
                 Some(gid) => body.push_str(&format!("        <owl:disjointWith rdf:nodeID=\"{gid}\"/>\n")),
-                None => body.push_str(&render_prop_ce("owl:disjointWith", dj, &no_g)),
+                None => body.push_str(&render_prop_ce("owl:disjointWith", dj, &operand_map)),
             }
         }
         // An annotated disjoint union is reified with its collection as the
@@ -7162,6 +7188,8 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     &t,
                     shared_seq.get(iri.as_str()),
                     shared_genids.get(iri.as_str()),
+                    genid_pass.reused.get(iri.as_str()),
+                    &mut emitted_defs,
                     &mut seq_pos,
                     prefixes,
                 );
@@ -7362,17 +7390,31 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 && !(k.as_str() == OWL_THING && classes.iter().any(|c| c == OWL_THING))
         })
         .collect();
+    // A datatype that only the ontology's own annotations name is in no axiom's
+    // signature, so it is among these too. Its annotations are written with the
+    // datatypes, and nothing is left to say of it here.
+    let mut described: Vec<&String> = datatypes.iter().filter(|d| ann_assertions.contains_key(*d)).collect();
+    if !described.is_empty() {
+        let header_only = crate::io::entities::header_only(model);
+        described.retain(|d| header_only.contains(&crate::io::entities::closure_key(Kind::Datatype, d)));
+        untyped.extend(&described);
+    }
     untyped.sort_by(|a, b| iri_key(a).cmp(&iri_key(b)));
     if !untyped.is_empty() {
         write_banner(w, "Annotations")?;
         let held = if model.owlapi_456 { held_annotations(model, &untyped) } else { HashMap::new() };
         for iri in &untyped {
-            let (body, after) = annotation_body(iri, ann_assertions.get(*iri), held.get(*iri), prefixes);
+            let annotations = ann_assertions.get(*iri).filter(|_| !described.contains(iri));
+            let (body, after) = annotation_body(iri, annotations, held.get(*iri), prefixes);
             let (after, root_defs) =
                 order_roots(iri, &after, reif_genids.get(*iri), &genid_pass.nested, &mut stated_nested, prefixes);
             let after = place_defs(&after, Some(&root_defs));
             // rdf:Description block, no per-entity comment or separators.
-            let block = format!("    <rdf:Description rdf:about=\"{}\">\n{body}    </rdf:Description>\n", esc_attr(iri));
+            let about = esc_attr(iri);
+            let block = match body.as_str() {
+                "" => format!("    <rdf:Description rdf:about=\"{about}\"/>\n"),
+                _ => format!("    <rdf:Description rdf:about=\"{about}\">\n{body}    </rdf:Description>\n"),
+            };
             write!(w, "{}", resolve_anon(iri, &format!("{block}{after}")))?;
             end_object(w)?;
         }

@@ -1,0 +1,84 @@
+Prefix(:=<http://example.org/unions.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/unions.owl>
+
+Declaration(Class(<http://example.org/A>))
+Declaration(Class(<http://example.org/B>))
+Declaration(Class(<http://example.org/F>))
+Declaration(Class(<http://example.org/S>))
+Declaration(Class(<http://example.org/T>))
+Declaration(Class(<http://example.org/T1>))
+Declaration(Class(<http://example.org/T2>))
+Declaration(Class(<http://example.org/U>))
+Declaration(Class(<http://example.org/V>))
+Declaration(Class(<http://example.org/W>))
+Declaration(Class(<http://example.org/X>))
+Declaration(Class(<http://example.org/X1>))
+Declaration(Class(<http://example.org/X2>))
+Declaration(Class(<http://example.org/Z>))
+Declaration(ObjectProperty(<http://example.org/p>))
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/A> (<http://example.org/A>)
+
+SubClassOf(<http://example.org/A> <http://example.org/V>)
+
+# Class: <http://example.org/B> (<http://example.org/B>)
+
+SubClassOf(<http://example.org/B> <http://example.org/V>)
+
+# Class: <http://example.org/S> (<http://example.org/S>)
+
+SubClassOf(<http://example.org/S> ObjectUnionOf(<http://example.org/T1> <http://example.org/T2>))
+SubClassOf(<http://example.org/S> ObjectSomeValuesFrom(<http://example.org/p> <http://example.org/F>))
+
+# Class: <http://example.org/T> (<http://example.org/T>)
+
+SubClassOf(<http://example.org/T> ObjectSomeValuesFrom(<http://example.org/p> <http://example.org/F>))
+
+# Class: <http://example.org/T1> (<http://example.org/T1>)
+
+SubClassOf(<http://example.org/T1> <http://example.org/T>)
+
+# Class: <http://example.org/T2> (<http://example.org/T2>)
+
+SubClassOf(<http://example.org/T2> ObjectSomeValuesFrom(<http://example.org/p> <http://example.org/F>))
+
+# Class: <http://example.org/U> (<http://example.org/U>)
+
+SubClassOf(<http://example.org/U> <http://example.org/V>)
+SubClassOf(<http://example.org/U> ObjectUnionOf(<http://example.org/A> <http://example.org/B>))
+
+# Class: <http://example.org/V> (<http://example.org/V>)
+
+EquivalentClasses(<http://example.org/V> ObjectUnionOf(<http://example.org/A> <http://example.org/B>))
+SubClassOf(<http://example.org/V> <http://example.org/Z>)
+
+# Class: <http://example.org/W> (<http://example.org/W>)
+
+SubClassOf(<http://example.org/W> ObjectSomeValuesFrom(<http://example.org/p> <http://example.org/V>))
+SubClassOf(<http://example.org/W> ObjectSomeValuesFrom(<http://example.org/p> ObjectUnionOf(<http://example.org/A> <http://example.org/B>)))
+
+# Class: <http://example.org/X> (<http://example.org/X>)
+
+SubClassOf(<http://example.org/X> ObjectUnionOf(<http://example.org/X1> <http://example.org/X2>))
+
+# Class: <http://example.org/X1> (<http://example.org/X1>)
+
+SubClassOf(<http://example.org/X1> ObjectSomeValuesFrom(<http://example.org/p> <http://example.org/A>))
+
+# Class: <http://example.org/X2> (<http://example.org/X2>)
+
+SubClassOf(<http://example.org/X2> ObjectSomeValuesFrom(<http://example.org/p> <http://example.org/B>))
+
+
+)
