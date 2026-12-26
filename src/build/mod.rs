@@ -4801,7 +4801,7 @@ impl OpenedBy {
     /// The catalog `file`. One that is not there names nothing.
     fn catalog(repo: &Repo, file: &str) -> OpenedBy {
         let path = repo.dir.join(file);
-        if !path.is_file() {
+        if !repo.is_file(&path) {
             status!("catalog {file} is not a file: imports are read without a catalog");
         }
         let catalog = read_catalog(path.parent().unwrap_or(&repo.dir), &path);

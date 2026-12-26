@@ -6664,7 +6664,7 @@ mod format_floor_tests {
         // an invocation's `input` may name the catalog it finds imports by. An older
         // build takes a text in both places and refuses the file, so the floor stays;
         // as keys of the step they would have been ignored.
-        const PLAN_SCHEMA_DIGEST: &str = "0";
+        const PLAN_SCHEMA_DIGEST: &str = "65a10567da64e068";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
