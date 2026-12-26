@@ -34,10 +34,9 @@ use crate::ubergraph::{iri, IriTriple};
 /// from an axiom it does not read whole
 /// ([`axioms_read`](crate::reason::whelk::axioms_read)).
 pub fn classify(model: &Model) -> Reasoner {
-    let _unions = crate::reason::el::eliminate_unions(true);
     match crate::reason::whelk::axioms_read(model) {
-        Cow::Borrowed(_) => Reasoner::classify_linked(model),
-        Cow::Owned(ont) => Reasoner::classify_linked(&Model { ont, ..Model::default() }),
+        Cow::Borrowed(_) => Reasoner::classify_graph(model),
+        Cow::Owned(ont) => Reasoner::classify_graph(&Model { ont, ..Model::default() }),
     }
 }
 
