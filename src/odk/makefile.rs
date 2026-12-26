@@ -6867,6 +6867,12 @@ impl MakeModel {
         self.parameter_default(name, &|| super::gate::Structural::plan_value(&format!("$({name})")))
     }
 
+    /// What the configuration assigns the variable `name`, with each parameter in it at
+    /// its default and nothing said of them.
+    pub(super) fn default_of_assigned(&self, name: &str) -> String {
+        self.vars.get(name).map_or(String::new(), |var| self.at_defaults(&self.value_anywhere(var)).trim().to_string())
+    }
+
     /// Whether this resolution of the configuration assigns `name` a value
     /// of its own, other than a default a run may replace.
     pub fn assigns(&self, name: &str) -> bool {

@@ -215,7 +215,10 @@ and a run is built by the one that names the most of its own. What the variables
 the configuration are under those values is stated as well (`switch_variables`), so
 a run is held to the value a variable has in the half it builds: with `X = false`
 and `extra.txt: $(EXTRA)` inside `ifeq ($(X),true)`, `X=true EXTRA=a.txt` is
-refused by the name of `EXTRA`. A switch nothing depends on, `IMP` in a repository
+refused by the name of `EXTRA`. That holds for another switch too: with
+`PAT = $(IMP)`, a run given `IMP=false` has `PAT` off, and one given
+`IMP=false PAT=true` has it on, so ingest reads the configuration under the two as
+well. A switch nothing depends on, `IMP` in a repository
 that imports nothing, is no switch of the plan, and a run may name it with any
 value.
 

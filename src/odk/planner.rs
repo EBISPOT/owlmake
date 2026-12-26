@@ -3746,6 +3746,12 @@ fn attach_branches(
 /// Three switches or more are read together where each has a part with another of
 /// them in some target.
 ///
+/// A switch may have another value under the other half of another one, where the
+/// configuration makes the first of the second (`PAT = $(IMP)`) or assigns it inside a
+/// conditional on that. The half says how such a run is built, and a run may still give
+/// the first the value the plan is written under, so the configuration is read under
+/// the two of those as well.
+///
 /// Returns each of these resolutions, with the targets the plan has no rule for but
 /// under several values together.
 #[allow(clippy::too_many_arguments)]
@@ -3765,6 +3771,29 @@ fn attach_joint_branches(
     // A switch the plan does not describe the other value of is none a run gives.
     let halves: Vec<&OtherHalf> = halves.iter().filter(|half| half.described || !half.turns_one_on()).collect();
     let (mut joint, mut only_there): (Vec<OtherHalf>, Vec<OnlyThere>) = Default::default();
+    // The switches with another value under another one, each held to the value the
+    // plan is written under, and the pairs of the two.
+    let changed_by = |half: &OtherHalf, flag: &String| {
+        // One no conditional tests there is what the configuration makes it, or nothing.
+        let there = &half.repo.make;
+        let value = there.cond_vars.get(flag).cloned().unwrap_or_else(|| match there.vars.contains_key(flag) {
+            true => there.default_of_assigned(flag),
+            false => String::new(),
+        });
+        !half.values.contains_key(flag) && make.turned_on(flag, &value) != make.has_on(flag)
+    };
+    let held: Vec<OtherHalf> = make
+        .switch_vars
+        .iter()
+        .filter(|flag| halves.iter().any(|half| changed_by(half, flag)))
+        .filter_map(|flag| {
+            let values: SwitchValues = [(flag.clone(), make.cond_vars.get(flag)?.clone())].into();
+            Some(OtherHalf::of(make, values.clone(), repo.under(&values)?))
+        })
+        .collect();
+    let first_held = halves.len();
+    let halves: Vec<&OtherHalf> = halves.into_iter().chain(&held).collect();
+    let undone = |a: usize, b: usize| b >= first_held && halves[b].values.keys().all(|flag| changed_by(halves[a], flag));
     // The pairs of switches that have a part in one target.
     let mut meet: std::collections::BTreeSet<(usize, usize)> = Default::default();
     // Reading the configuration under two values is most of the work, and most
@@ -3775,7 +3804,10 @@ fn attach_joint_branches(
         halves.iter().map(|half| goal.under(half, &[], goal.targets, artefacts, prerequisites).is_some()).collect();
     let mut sets: Vec<Vec<usize>> = (0..halves.len())
         .flat_map(|a| (a + 1..halves.len()).map(move |b| (a, b)))
-        .filter(|(a, b)| (another_goal[*a] && another_goal[*b]) || reach[*a].may_meet(&reach[*b]))
+        .filter(|(a, b)| match *b >= first_held {
+            true => *a < first_held && undone(*a, *b),
+            false => (another_goal[*a] && another_goal[*b]) || reach[*a].may_meet(&reach[*b]),
+        })
         .map(|(a, b)| vec![a, b])
         .collect();
     while !sets.is_empty() {
@@ -3802,14 +3834,16 @@ fn attach_joint_branches(
             }
             let alone = set.iter().map(|at| (halves[*at], &reach[*at])).collect();
             let meeting = Meeting::of(make, alone, &half);
-            let goals_meet = set.iter().all(|at| another_goal[*at]);
+            // One held to the value the plan is written under is not what another makes it.
+            let held = set.iter().any(|b| set.iter().any(|a| undone(*a, *b)));
+            let goals_meet = held || set.iter().all(|at| another_goal[*at]);
             // One of them says whether a variable is exported, and another its value.
             let exports_meet =
                 set.iter().any(|a| set.iter().any(|b| !reach[*a].exports.is_disjoint(&reach[*b].changes) && a != b));
             if !goals_meet && !exports_meet && !meeting.anywhere(make) {
                 continue;
             }
-            let patterns_meet = meeting.in_a_pattern_rule(make);
+            let patterns_meet = held || meeting.in_a_pattern_rule(make);
             if patterns_meet {
                 half.read_patterns(robot_prefix);
             }
@@ -3847,7 +3881,7 @@ fn attach_joint_branches(
             // makes it.
             let stated = |target: &str| repo.own_targets().iter().any(|t| t.target == target && !t.extends);
             for a in artefacts.iter_mut().chain(prerequisites.iter_mut()) {
-                if stated(&a.target) || !meeting.in_target(make, &a.target) {
+                if stated(&a.target) || !(held || meeting.in_target(make, &a.target)) {
                     continue;
                 }
                 let there = match half.makes(make, robot_prefix, a) {
@@ -4712,8 +4746,15 @@ fn switch_variables(make: &MakeModel, under_other_values: &[OtherHalf]) -> Vec<c
         let stated = |(name, value): &(String, Option<String>)| differs(name, value) || fixed.contains_key(name);
         // One that is the same variable in both is what the plan states already.
         let another = |name: &str| half.changed.contains(name) || fixed.contains_key(name) || !there.declares_as(make, name);
-        let assigned: std::collections::BTreeMap<String, Option<String>> =
+        let mut assigned: std::collections::BTreeMap<String, Option<String>> =
             there.assigned_among(&another).into_iter().filter(stated).collect();
+        // Another switch has another value there where the configuration makes it of the
+        // ones of this half (`PAT = $(IMP)`), or assigns it under one of them.
+        let of_switches = make.switch_vars.iter().filter_map(|flag| {
+            let value = Some(there.cond_vars.get(flag)?.trim().to_string());
+            differs(flag, &value).then(|| (flag.clone(), value))
+        });
+        assigned.extend(of_switches);
         // What the cases of fewer switches come to, of the variables that are no
         // switch of this half.
         let said = crate::plan::answering(&cases, |case| &case.of, &|flag| half.has_on(flag));
@@ -4722,7 +4763,16 @@ fn switch_variables(make: &MakeModel, under_other_values: &[OtherHalf]) -> Vec<c
             said.iter().flat_map(|c| c.assigned.clone()).filter(|(name, _)| no_switch(name)).collect();
         let said_fixed: std::collections::BTreeMap<_, _> =
             said.iter().flat_map(|c| c.fixed.clone()).filter(|(name, _)| no_switch(name)).collect();
-        if assigned != said_assigned || fixed != said_fixed {
+        // A switch of this half that the case of another of them gives another value
+        // (`PAT = $(IMP)`, in a run that gives `PAT` the value the plan is written under).
+        let given_here = |name: &String, value: &str| {
+            half.values.get(name).is_some_and(|given| make.turned_on(name, given) != make.turned_on(name, value))
+        };
+        let undone = said.iter().any(|case| {
+            let assigned = case.assigned.iter().filter_map(|(name, value)| Some((name, value.as_ref()?)));
+            case.fixed.iter().chain(assigned).any(|(name, value)| given_here(name, value))
+        });
+        if assigned != said_assigned || fixed != said_fixed || undone {
             cases.push(SwitchVariables { of: half.this_value(), assigned, fixed });
         }
     }

@@ -2310,13 +2310,11 @@ fn differences_under(
     use owlmake::plan::{ArtefactPlan, Plan};
     let Some(repo_there) = repo.under(values) else { return Ok(Vec::new()) };
     let there = repo_there.plan(&[])?;
+    let said = |flag: &str| values.get(flag).map(|value| plan.turned_on(flag, value));
     let given: BTreeMap<String, bool> = plan
         .switches()
         .into_iter()
-        .map(|flag| {
-            let value = values.get(flag).or(plan.gating_flags.get(flag));
-            (flag.to_string(), value.is_some_and(|value| plan.turned_on(flag, value)))
-        })
+        .map(|flag| (flag.to_string(), said(flag).unwrap_or_else(|| plan.on_by_default(flag, &said))))
         .collect();
     let resolved: Vec<(String, bool)> = given.clone().into_iter().collect();
     // The targets a run of the switches makes, each with how, and what else the plan
@@ -2449,8 +2447,15 @@ fn a_plan_builds_under_each_switch_what_the_configuration_does() {
             .into_iter()
             .filter_map(|flag| Some((flag.to_string(), plan.stated_values(flag).pop()?)))
             .collect();
+        // A switch that another turns the other way may be given what it is written under.
+        let turned_by = |one: &(String, String), flag: &str| {
+            let said = |given: &str| (given == one.0).then(|| plan.turned_on(given, &one.1));
+            flag != one.0 && Some(plan.on_by_default(flag, &said)) != plan.written_on(flag)
+        };
         for (at, one) in switches.iter().enumerate() {
-            for two in switches[at..].iter() {
+            let held = switches.iter().filter(|(flag, _)| turned_by(one, flag));
+            let held: Vec<(String, String)> = held.map(|(flag, _)| (flag.clone(), plan.gating_flags[flag].clone())).collect();
+            for two in switches[at..].iter().chain(&held) {
                 let values: BTreeMap<String, String> = [one.clone(), two.clone()].into();
                 let shown = values.iter().map(|(flag, value)| format!("{flag}={value}")).collect::<Vec<_>>().join(" ");
                 match differences_under(&repo, &plan, &values) {

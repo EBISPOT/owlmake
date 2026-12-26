@@ -734,7 +734,8 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
                 Some(on) => on,
                 None if options.rebuilds(&g.name) => true,
                 None if options.keeps(&g.name) => false,
-                None => matches!(g.default, crate::plan::Freshness::Rebuild),
+                // One the switches this run gives turn off has no rule to build it by.
+                None => matches!(g.default, crate::plan::Freshness::Rebuild) && full_plan.written_on(&g.flag) != Some(false),
             };
             v.push((g.flag.clone(), on));
         }
@@ -1798,11 +1799,14 @@ fn differing_assignments(plan: &Plan, given: &[(String, String)]) -> std::collec
 /// Whether `name` is a switch that a command line may give `value`: the plan states
 /// what is built under the half that selects, wherever the configuration reads the
 /// switch. That is the half it is not written under, or `value` is as good as what the
-/// plan was written under where the configuration assigns the switch nothing.
+/// plan was written under where the configuration assigns the switch nothing. Where that
+/// is what the switch is in all of this run's plan, its other half is stated nowhere.
 fn states_the_half(plan: &Plan, name: &str, value: &str) -> bool {
     let default = plan.parameters.get(name).map_or("", |parameter| parameter.default.as_str());
+    let written = plan.written_on(name);
+    let assigned_nowhere = written == Some(plan.turned_on(name, default));
     plan.switches().contains(name)
-        && (plan.written_on(name).is_some_and(|on| on != plan.turned_on(name, value))
+        && ((!assigned_nowhere && written.is_some_and(|on| on != plan.turned_on(name, value)))
             || plan.words_of(name).alike(value, default))
 }
 
@@ -2291,9 +2295,11 @@ impl MakeVars {
     }
 
     /// Whether this run has the switch `flag` of `plan` on: as the value it gives says,
-    /// else as an option says of the group, else as the plan is written.
+    /// else as an option says of the group, else as the plan is written under what the
+    /// run says of the other switches ([`Plan::on_by_default`]).
     fn turns_on(&self, plan: &Plan, flag: &str) -> bool {
-        self.assigns(plan, flag).or_else(|| self.option(flag)).unwrap_or_else(|| plan.written_on(flag) == Some(true))
+        let said = |flag: &str| self.assigns(plan, flag).or_else(|| self.option(flag));
+        said(flag).unwrap_or_else(|| plan.on_by_default(flag, &said))
     }
 }
 

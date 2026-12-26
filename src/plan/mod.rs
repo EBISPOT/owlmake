@@ -414,6 +414,13 @@ impl Plan {
     pub fn take_variables(&mut self, on: &dyn Fn(&str) -> bool) {
         let cases = std::mem::take(&mut self.switch_variables);
         for case in answering(&cases, |case| &case.of, on) {
+            // A switch another one gives another value has that one here.
+            let values = case.fixed.iter().map(|(name, value)| (name, Some(value)));
+            for (name, value) in values.chain(case.assigned.iter().map(|(name, value)| (name, value.as_ref()))) {
+                if let (Some(written), Some(value)) = (self.gating_flags.get_mut(name), value) {
+                    written.clone_from(value);
+                }
+            }
             for (name, default) in &case.fixed {
                 self.assigned.remove(name);
                 let parameter = self.parameters.entry(name.clone()).or_default();
@@ -1668,6 +1675,21 @@ impl Plan {
         self.gating_flags.get(flag).map(|value| self.turned_on(flag, value))
     }
 
+    /// Whether the switch `flag` is on in a run that says nothing of it: as the plan is
+    /// written, or, where the switches the run does say something of (`given`) give it
+    /// another value (`PAT = $(IMP)`), as that is ([`Plan::switch_variables`]).
+    pub fn on_by_default(&self, flag: &str, given: &dyn Fn(&str) -> Option<bool>) -> bool {
+        let said = |case: &&SwitchVariables| {
+            case.of.switches().is_some_and(|of| of.iter().all(|(flag, value)| given(flag) == Some(is_on(value))))
+        };
+        let values = self.switch_variables.iter().filter(said).filter_map(|case| {
+            let value = case.fixed.get(flag).or_else(|| case.assigned.get(flag)?.as_ref())?;
+            Some((case.of.switches().map_or(0, |of| of.len()), value))
+        });
+        let there = values.max_by_key(|(named, _)| *named).map(|(_, value)| self.turned_on(flag, value));
+        there.unwrap_or_else(|| self.written_on(flag) == Some(true))
+    }
+
     /// How the build tells the values of the switch `flag` apart.
     pub fn words_of(&self, flag: &str) -> std::borrow::Cow<'_, SwitchWords> {
         self.switch_words.get(flag).map_or_else(Default::default, std::borrow::Cow::Borrowed)
@@ -1677,7 +1699,9 @@ impl Plan {
     /// written with, and the one of its other half.
     pub fn stated_values(&self, flag: &str) -> Vec<String> {
         let written = self.gating_flags.get(flag).cloned().unwrap_or_default();
-        let mut stated: Vec<String> = self.switch_values(flag).into_iter().map(str::to_string).collect();
+        let on = self.turned_on(flag, &written);
+        let others = self.switch_values(flag).into_iter().filter(|value| self.turned_on(flag, value) != on);
+        let mut stated: Vec<String> = others.map(str::to_string).collect();
         if stated.is_empty() {
             stated.push(self.words_of(flag).other(&written));
         }
