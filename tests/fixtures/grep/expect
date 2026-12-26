@@ -1125,3 +1125,19 @@ $ grep -nP '^\w+(?=:)' text.txt
  35:xref: X:1
  36:is_a: Y ! z
 exit 0
+$ grep '\(a\1\)' lines.txt
+!grep: Invalid back reference
+exit 2
+$ grep '\(a\)\|b\1' lines.txt
+!grep: Invalid back reference
+exit 2
+$ grep -E '(a(b)\1)' lines.txt
+!grep: Invalid back reference
+exit 2
+$ grep -E '(a)|(b)\2' lines.txt
+ ab 1
+ ab 2
+ ab 3
+exit 0
+$ grep -E '((a)|(b))\3' lines.txt
+exit 1
