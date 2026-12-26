@@ -1,0 +1,66 @@
+Prefix(:=<http://example.org/itself.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/itself.owl>
+
+Declaration(Class(<http://example.org/A>))
+Declaration(Class(<http://example.org/B>))
+Declaration(Class(<http://example.org/C>))
+Declaration(Class(<http://example.org/D>))
+Declaration(Class(<http://example.org/E>))
+Declaration(Class(<http://example.org/F>))
+Declaration(Class(<http://example.org/G>))
+Declaration(ObjectProperty(<http://example.org/p>))
+Declaration(ObjectProperty(<http://example.org/r>))
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://example.org/r> (<http://example.org/r>)
+
+ReflexiveObjectProperty(<http://example.org/r>)
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/A> (<http://example.org/A>)
+
+SubClassOf(<http://example.org/A> ObjectSomeValuesFrom(<http://example.org/p> <http://example.org/A>))
+SubClassOf(<http://example.org/A> ObjectSomeValuesFrom(<http://example.org/r> <http://example.org/A>))
+
+# Class: <http://example.org/B> (<http://example.org/B>)
+
+SubClassOf(<http://example.org/B> <http://example.org/A>)
+SubClassOf(<http://example.org/B> ObjectSomeValuesFrom(<http://example.org/r> <http://example.org/B>))
+
+# Class: <http://example.org/C> (<http://example.org/C>)
+
+EquivalentClasses(<http://example.org/C> ObjectUnionOf(<http://example.org/D> <http://example.org/E>))
+SubClassOf(<http://example.org/C> ObjectSomeValuesFrom(<http://example.org/p> <http://example.org/C>))
+SubClassOf(<http://example.org/C> ObjectSomeValuesFrom(<http://example.org/r> <http://example.org/C>))
+
+# Class: <http://example.org/D> (<http://example.org/D>)
+
+SubClassOf(<http://example.org/D> <http://example.org/C>)
+SubClassOf(<http://example.org/D> ObjectSomeValuesFrom(<http://example.org/r> <http://example.org/D>))
+
+# Class: <http://example.org/E> (<http://example.org/E>)
+
+SubClassOf(<http://example.org/E> <http://example.org/C>)
+SubClassOf(<http://example.org/E> ObjectSomeValuesFrom(<http://example.org/r> <http://example.org/E>))
+
+# Class: <http://example.org/G> (<http://example.org/G>)
+
+SubClassOf(<http://example.org/G> ObjectSomeValuesFrom(<http://example.org/p> <http://example.org/G>))
+SubClassOf(<http://example.org/G> ObjectSomeValuesFrom(<http://example.org/r> <http://example.org/G>))
+SubClassOf(<http://example.org/G> ObjectHasSelf(<http://example.org/p>))
+
+
+)

@@ -236,16 +236,29 @@ uPheno assigns `DOSDP_OWL_FILES_DEFAULT` only where `PAT` is on. There it is a
 parameter, unset unless the environment gives it a value; elsewhere it has the
 assigned value. The plan states it under `parameters`
 and under `assigned`. A command line replaces it in both places, and each target
-that reads it says how it is built then (`computed`), as one that a line gives a
-value of its own does (`x: NAME = own`). Where the plan's shape depends on it, a
-command line gives the one value both have or is refused by name.
+that reads it says how it is built then (`replaced_by_command_line`), as one that a
+line gives a value of its own does (`x: NAME = own`). So the environment and a
+command line build two things of `ifeq ($(MODE),fast)` above `MODE = plain`: each
+has the half for `fast`, and only the second gives `fast` to a recipe that reads
+`$(MODE)`. Where the plan's shape depends on it, a command line gives the one value
+both have or is refused by name.
+
+`NAME += VALUE` where nothing has assigned `NAME` adds to what the environment gives
+it, so such a variable is both as well.
+
+One the configuration marks `override` has the assigned value whatever a run gives it,
+below the line that does; a run may name it with any value, and no process a step starts
+finds that value.
 
 A make a recipe starts runs under the command line of the make that started it.
 Every process a step starts has `MAKEFLAGS` in its environment as make writes
 it — the flags, then each assignment — and `om make` takes what it finds there
 as its own: the assignments, which its own command line overrides, and `-B` and
 `-k`. A switch, a parameter or a branched-on variable that a workflow line sets
-therefore reaches every `$(MAKE)` beneath it.
+therefore reaches every `$(MAKE)` beneath it. `MFLAGS`, `MAKEOVERRIDES` and
+`MAKELEVEL` are there too, and `$(MAKELEVEL)` is a parameter whose default is 0.
+An option the configuration gives every run itself (`MAKEFLAGS += -k`) is
+declared (`run_options`), and one owlmake has not is refused by name.
 
 A recipe may give such a make another value for a variable the configuration
 assigns: `$(MAKE) check TSV=data.tsv`, UBERON's `CLEANFILES=…`. The value is
