@@ -283,16 +283,18 @@ pub struct Variable {
     /// (`=`, `?=`, a `define` that names no operator): it holds its value as
     /// written, and each reference expands it where it is read.
     pub simple: bool,
-    /// The text without the blanks that the values it was made of end with, or that it
-    /// ended with itself ahead of what a line adds, where it holds one
-    /// ([`MakeModel::without_blanks`]).
+    /// The text without the blank it was written with at its end, ahead of a comment, of the
+    /// end of the line or of what a later line adds, and without those of the values it was
+    /// made of, where it holds one ([`MakeModel::without_blanks`]).
     bare: Option<String>,
 }
 
 impl Variable {
     /// A recursive variable holding `value` as written.
     pub fn recursive(value: impl Into<String>) -> Variable {
-        Variable { value: value.into(), simple: false, bare: None }
+        let value = value.into();
+        let bare = without_its_blank(&value).map(str::to_string);
+        Variable { value, simple: false, bare }
     }
 
     /// A simply expanded variable holding `value`, already expanded.
@@ -306,13 +308,12 @@ impl Variable {
         if text.value.is_empty() {
             return;
         }
-        let bare = self.bare.as_deref().unwrap_or(&self.value).trim_end_matches([' ', '\t']);
-        if !self.value.is_empty() && (bare.len() < self.value.len() || text.bare.is_some()) {
-            self.bare = Some(format!("{bare} {}", text.bare.as_ref().unwrap_or(&text.value)));
+        let parting = if self.value.is_empty() { "" } else { " " };
+        if self.bare.is_some() || text.bare.is_some() {
+            let [before, after] = [&*self, text].map(|of| of.bare.as_ref().unwrap_or(&of.value));
+            self.bare = Some(format!("{before}{parting}{after}"));
         }
-        if !self.value.is_empty() {
-            self.value.push(' ');
-        }
+        self.value.push_str(parting);
         self.value.push_str(&text.value);
     }
 }
@@ -1916,39 +1917,64 @@ impl MakeModel {
 
     /// [`MakeModel::expanded_once`], as the simply expanded variable that holds it.
     fn expanded_variable(&self, name: &str, val: &str) -> Variable {
+        self.simple_variable(val, &|text| self.expanded_once(name, text))
+    }
+
+    /// The simply expanded variable that holds what `expand` makes of `val`.
+    fn simple_variable(&self, val: &str, expand: &dyn Fn(&str) -> String) -> Variable {
         let before = self.blanks_read.get();
-        let mut variable = Variable::simple(self.expanded_once(name, val));
-        // A command has its name from the reading above.
-        if self.blanks_read.get() != before && !variable.value.contains(HELD_OPEN) {
-            variable.bare = Some(self.read_bare(|| self.expand_inner(val, &Autos::default(), 0)));
+        let mut variable = Variable::simple(expand(val));
+        let written = without_its_blank(val);
+        if self.blanks_read.get() != before || written.is_some() {
+            // What a command it holds is called by is given once.
+            variable.bare = match variable.value.contains(HELD_OPEN) {
+                true => without_its_blank(&variable.value).filter(|_| written.is_some()).map(str::to_string),
+                false => Some(self.read_bare(|| expand(written.unwrap_or(val)))),
+            };
         }
         variable
     }
 
     /// What a reference to `var` gives: a simply expanded variable's value as
     /// it stands, and a recursive one's expanded where it is read, with
-    /// `autos` bound.
+    /// `autos` bound. A value that is a blank and nothing else is that however it is read.
     fn value_of(&self, var: &Variable, autos: &Autos, depth: usize) -> String {
-        let text = match &var.bare {
-            Some(bare) if self.bare.get() => bare,
-            Some(_) => {
-                self.blanks_read.set(self.blanks_read.get() + 1);
-                &var.value
-            }
-            None => &var.value,
+        let read = |text: &str| match var.simple {
+            true => text.to_string(),
+            false => self.expand_inner(text, autos, depth),
         };
-        if var.simple {
-            text.clone()
-        } else {
-            self.expand_inner(text, autos, depth)
+        let Some(bare) = &var.bare else { return read(&var.value) };
+        if self.bare.get() {
+            let value = read(bare);
+            if !value.trim().is_empty() {
+                return value;
+            }
         }
+        let value = read(&var.value);
+        if !value.trim().is_empty() {
+            self.blanks_read.set(self.blanks_read.get() + 1);
+        }
+        value
     }
 
-    /// What `read` gives with every value it reads without the blank that ends with.
+    /// What `read` gives with every value it reads without the blank it was written with
+    /// ([`Variable::bare`]).
     fn read_bare<T>(&self, read: impl FnOnce() -> T) -> T {
         let before = self.bare.replace(true);
         let made = read();
         self.bare.set(before);
+        made
+    }
+
+    /// What `read` gives with every value it reads as it was written, inside of
+    /// [`MakeModel::read_bare`] too, where the blanks it reads are none of what that gives.
+    fn read_whole<T>(&self, read: impl FnOnce() -> T) -> T {
+        let (bare, blanks) = (self.bare.replace(false), self.blanks_read.get());
+        let made = read();
+        if bare {
+            self.bare.set(true);
+            self.blanks_read.set(blanks);
+        }
         made
     }
 
@@ -2464,15 +2490,15 @@ impl MakeModel {
                             false => Variable::recursive(self.settle_parameters(&self.unassigned(name), &why)),
                         }
                     });
-                    let added = if variable.simple { now(&value) } else { value };
-                    if !variable.value.is_empty() && !added.is_empty() {
-                        variable.value.push(' ');
-                    }
-                    variable.value.push_str(&added);
+                    let added = match variable.simple {
+                        true => self.simple_variable(&value, &now),
+                        false => Variable::recursive(value),
+                    };
+                    variable.add(&added);
                     variable
                 }
                 "=" => Variable::recursive(value),
-                _ => Variable::simple(now(&value)),
+                _ => self.simple_variable(&value, &now),
             };
             self.assigned_by_the_recipe(name, overrides, autos);
             table.borrow_mut().insert(name.to_string(), AssignedInARecipe { variable, overrides });
@@ -2949,10 +2975,7 @@ impl MakeModel {
             // A line that adds no text adds no blank either. One is between the value of
             // the build and what the lines give, though they give nothing.
             let parts = own.parts.iter().filter(|part| !part.value.is_empty()).map(|part| {
-                let read = || self.value_of(part, autos, depth + 1);
-                // An `override` has its blank whatever a run gives the variable.
-                let value = if own.how.overriding { read() } else { self.with_its_blanks(name, read) };
-                crate::plan::listing::read_again(&value, &mut || self.next_reading())
+                crate::plan::listing::read_again(&self.value_of(part, autos, depth + 1), &mut || self.next_reading())
             });
             let given = parts.collect::<Vec<_>>().join(" ");
             match first.filter(|first| !first.is_empty()) {
@@ -2960,6 +2983,7 @@ impl MakeModel {
                 None => given,
             }
         };
+        // An `override` has its blank whatever a run gives the variable.
         let value = if own.how.overriding { read() } else { self.with_its_blanks(name, read) };
         Some(match own.yields_alone() {
             true => self.told_by_name(name, value),
@@ -3011,7 +3035,7 @@ impl MakeModel {
                 let compared = among(&self.comparing);
                 let read = || self.value_of(var, autos, depth + 1);
                 let value = match compared || self.left_to_the_run(name) {
-                    true => read(),
+                    true => self.read_whole(read),
                     false => self.with_its_blanks(name, read),
                 };
                 let tested = depth == 0 && among(&self.tested);
@@ -3029,7 +3053,10 @@ impl MakeModel {
                     return hold(HeldKind::Computed, &format!("$({name})"), &value);
                 }
                 if self.left_to_the_run(name) {
-                    return self.read_parameter(name, value, Some(var));
+                    // What its default is, and whether one stands for each reading, is so
+                    // of the whole value.
+                    let given = self.read_whole(|| self.read_parameter(name, value.clone(), Some(var)));
+                    return if self.bare.get() && given == value { read() } else { given };
                 }
                 match self.replaced_by_a_command_line(name) {
                     true => self.told_by_a_command_line(name, value),
@@ -3042,24 +3069,15 @@ impl MakeModel {
 
     /// What `read` gives, the value of the variable `name`, which a step is given and a
     /// command line that names the variable replaces: recorded where it holds a blank that a
-    /// value ends with and that may show ([`MakeModel::ending_blanks`]), and without each
-    /// where this resolution reads the variable so ([`Under::without_blanks`]).
+    /// value was written with and that may show ([`MakeModel::ending_blanks`]), and without
+    /// each where this resolution reads the variable so ([`Under::without_blanks`]).
     fn with_its_blanks(&self, name: &str, read: impl Fn() -> String) -> String {
-        let bare = |value: &str| match value.trim_end_matches([' ', '\t']) {
-            text if text.trim().is_empty() => value.len(),
-            text => text.len(),
-        };
         let stands = self.command_line_vars.contains(name) || self.overriding.contains(name);
         if self.bare.get() || (!stands && self.without_blanks.contains(name)) {
-            let mut value = self.read_bare(read);
-            value.truncate(bare(&value));
-            return value;
+            return self.read_bare(read);
         }
         let before = self.blanks_read.get();
         let value = read();
-        if bare(&value) < value.len() {
-            self.blanks_read.set(self.blanks_read.get() + 1);
-        }
         if self.blanks_read.get() != before && !stands && !self.as_words.get() {
             self.ending_blanks.borrow_mut().insert(name.to_string());
         }
@@ -3098,7 +3116,7 @@ impl MakeModel {
         self.tests.borrow_mut().entry(name.to_string()).or_default();
         match self.assumed.get(name) {
             Some(Case::Is(_) | Case::Other | Case::Replaced(_)) => hold(HeldKind::Param, name, ""),
-            Some(Case::Unnamed) | None => self.with_its_blanks(name, || value.clone()),
+            Some(Case::Unnamed) | None => value,
         }
     }
 
@@ -4703,6 +4721,13 @@ fn pieces(text: &str) -> Vec<Piece<'_>> {
         out.push(Piece::Text(rest));
     }
     out
+}
+
+/// `value`, what a line assigns, without the blank it is written with at its end, where it
+/// has one and is more than that.
+fn without_its_blank(value: &str) -> Option<&str> {
+    let text = value.trim_end_matches([' ', '\t']);
+    (text.len() < value.len() && !text.is_empty()).then_some(text)
 }
 
 /// Whether the last argument of the function `name` is a list of words, however many
@@ -7448,8 +7473,14 @@ impl MakeModel {
     /// it assigns only after it was read (`PATH := tools:$(PATH)`) was unset where it
     /// was read.
     fn parameter_default(&self, name: &str, why: &dyn Fn() -> super::gate::Structural) -> String {
-        if let Some(default) = self.defaults.borrow().get(name).filter(|_| !self.bare.get()) {
-            return default.clone();
+        let known = self.defaults.borrow().get(name).filter(|_| !self.bare.get()).cloned();
+        if let Some(default) = known {
+            if self.vars.get(name).is_some_and(|var| var.value.contains('$') || var.bare.is_some())
+                && self.read_bare(|| self.parameter_default(name, why)) != default
+            {
+                self.blanks_read.set(self.blanks_read.get() + 1);
+            }
+            return default;
         }
         match self.vars.get(name).filter(|_| self.left_to_the_run(name) || self.run_switches.contains_key(name)) {
             Some(var) => {
@@ -7475,14 +7506,7 @@ impl MakeModel {
             return String::new();
         }
         let default = || self.parameter_default(name, &|| super::gate::Structural::plan_value(&format!("$({name})")));
-        let read = || {
-            let value = default();
-            if !self.bare.get() && self.read_bare(default) != value {
-                self.blanks_read.set(self.blanks_read.get() + 1);
-            }
-            value
-        };
-        let value = self.with_its_blanks(name, read);
+        let value = self.with_its_blanks(name, default);
         if let Some(held) = &self.held_by_its_steps {
             held.borrow_mut().insert(name.to_string(), default());
             return value;
