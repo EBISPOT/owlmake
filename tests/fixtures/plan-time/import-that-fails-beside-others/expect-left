@@ -1,0 +1,8 @@
+Makefile
+a.ofn
+imports/a_import.owl
+kept/a_import.owl
+kept/c_import.owl
+mirror/a.owl
+mirror/c.owl
+out.txt

@@ -72,6 +72,37 @@ fn external_script_resolves_bundled_tool_via_shim() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `egrep` and `fgrep` are owlmake's `grep -E` and `grep -F`, on a recipe's line and in a
+/// script it runs, whether or not the machine has either.
+#[test]
+fn egrep_and_fgrep_are_grep_with_its_syntax() {
+    let dir = workdir("egrep");
+    std::fs::write(dir.join("in.txt"), "id: X:1\nname: a\nxref: a|b\n").unwrap();
+    std::fs::write(dir.join("nested.sh"), "#!/bin/sh\negrep '^(id|name):' in.txt\nfgrep 'a|b' in.txt\n").unwrap();
+    // An `egrep` of the machine's, which would say so.
+    let machines = dir.join("bin");
+    std::fs::create_dir_all(&machines).unwrap();
+    for name in ["egrep", "fgrep"] {
+        std::fs::write(machines.join(name), "#!/bin/sh\necho the machine\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(machines.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+    let path = format!("{}:{}", machines.display(), std::env::var("PATH").unwrap());
+    let run = |line: &str| {
+        let environment = [("PATH".to_string(), Some(path.clone()))];
+        recipe::run_line(line, &dir, Path::new(BIN), "robot", &environment).expect(line);
+    };
+    run("egrep '^(id|name):' in.txt > line.txt; fgrep 'a|b' in.txt >> line.txt");
+    run("sh nested.sh > script.txt");
+    for out in ["line.txt", "script.txt"] {
+        assert_eq!(std::fs::read_to_string(dir.join(out)).unwrap(), "id: X:1\nname: a\nxref: a|b\n", "{out}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `&&`/`;`-separated commands run in sequence, and a line that fails is an error.
 #[test]
 fn commands_run_in_sequence_and_a_line_that_fails_is_an_error() {
@@ -3348,7 +3379,7 @@ fn a_build_that_fails_exits_2() {
 }
 
 /// A target that failed is reported failed by every path that reaches it in the
-/// same run, and is not built again. `broken.obo` is made by the recipe of
+/// same run, which goes on past it (`-k`), and is not built again. `broken.obo` is made by the recipe of
 /// `broken.txt` (`made_by`), as chebi_obo_slim's `chebi_slim.obo` is by that of
 /// `chebi_slim.owl`, so `all` reaches `broken.txt` once as its own prerequisite
 /// and again through `broken.obo`. The second is the same failure, not a pass.
@@ -3358,7 +3389,7 @@ fn a_target_that_failed_is_reported_failed_wherever_it_is_reached_again() {
     let targets = "  - target: broken.txt\n    steps:\n      - op: shell\n        command: echo tried >> tries.txt && exit 3\n\
                    \x20 - target: broken.obo\n    needs: [broken.txt]\n    made_by: broken.txt\n\
                    \x20 - target: all\n    needs: [broken.txt, broken.obo]\n";
-    let (ok, err) = make_own_plan_stating(&root, "phony: [all]\n", targets, &["all"]);
+    let (ok, err) = make_own_plan_stating(&root, "phony: [all]\n", targets, &["-k", "all"]);
     assert!(!ok, "the build succeeded:\n{err}");
     assert!(!err.contains("[PASS] broken.txt"), "a target that failed was reported passed:\n{err}");
     assert!(err.contains("[FAIL] broken.txt: `broken.txt` failed earlier in this run"), "the second path to the target that failed did not report it:\n{err}");

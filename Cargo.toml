@@ -225,7 +225,10 @@ rayon = "=1.12.0"
 sed = "=0.1.1"
 uu_comm = "=0.9.0"
 uucore = "=0.9.0"
-grep = { version = "=0.4.1", default-features = false }
+# The regex engine's own parts, for how far a match of `grep -o` goes, and the search
+# for a byte that ends a line.
+regex-automata = "=0.4.14"
+memchr = "=2.8.1"
 
 [target.'cfg(unix)'.dependencies]
 # `touch` dates a file with the time the system dates the files it writes with
