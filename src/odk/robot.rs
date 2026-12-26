@@ -1491,7 +1491,8 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
         };
         let opens = named(["--input", "-i"]).or_else(|| named(["--input-iri", "-I"]));
         let is_op = matches!(step, Step::Op(_) | Step::Partial { .. });
-        let catalog_is_read = is_op && (ahead.is_some() || first_command || opens.is_none());
+        let opens_nothing = opens.is_none() && !opts.iter().any(|(k, _)| k == "--inputs");
+        let catalog_is_read = is_op && (ahead.is_some() || first_command || opens_nothing);
         let own = named(["--catalog", "--catalog"]);
         let own_document = opened_by(own.clone());
         if first_command {
@@ -4525,6 +4526,24 @@ mod tests {
             matches!(steps.as_slice(), [Step::Shell { command, .. }] if command.ends_with("|| true")),
             "expected one tolerated shell command, got {steps:?}"
         );
+    }
+
+    /// A command later in a chain opens the documents it names by the catalog it names, which
+    /// no step states, so it is refused by name, whether it names files or a pattern. One
+    /// that opens nothing reads the option and does nothing with it.
+    #[test]
+    fn a_later_command_that_opens_documents_by_a_catalog_of_its_own_is_refused() {
+        let gaps = |line: &str| -> Vec<String> { parse_command(line, "robot").iter().flat_map(Step::unrunnable_gaps).collect() };
+        for command in ["merge", "unmerge"] {
+            for opened in ["-i b.owl", "--inputs 'b*.owl'"] {
+                let line = format!("robot merge -i a.owl {command} --catalog c.xml {opened} -o out.owl");
+                let gaps = gaps(&line);
+                assert!(gaps.len() == 1 && gaps[0].contains("--catalog c.xml"), "{line}: {gaps:?}");
+            }
+            let line = format!("robot {command} --catalog c.xml --inputs 'b*.owl' -o out.owl");
+            assert!(gaps(&line).is_empty(), "{line}");
+        }
+        assert!(gaps("robot merge -i a.owl reduce --catalog c.xml -o out.owl").is_empty());
     }
 
     /// `unmerge` subtracts each ontology it is given, one step for each, and
