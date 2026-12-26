@@ -10049,6 +10049,19 @@ fn an_entity_in_a_comment_of_the_doctype_is_none() {
     }
 }
 
+/// A text of several lines is written as it is wherever it stands: its lines are not
+/// the layout's to indent, nor to tell where an element begins or ends. As ROBOT 1.9.11
+/// writes the document, and again from what it wrote.
+#[test]
+fn the_lines_of_a_text_are_written_as_they_are() {
+    for (from, format) in [("", "owl"), ("", "ttl"), (".robot", "owl")] {
+        let stem = format!("lines-of-a-nested-text{from}");
+        let source = if from.is_empty() { "ofn" } else { "owl" };
+        let made = convert_fixture(&format!("{stem}.{source}"), &format!("{stem}.made.{format}"), &[]);
+        assert_eq!(made, fixture_text(&format!("{stem}.robot.{format}")), "{stem}.{format}");
+    }
+}
+
 /// A document that is not RDF leaves nothing unread, whatever the RDF document it
 /// imports does: `--strict` takes it, and nothing is named.
 #[test]

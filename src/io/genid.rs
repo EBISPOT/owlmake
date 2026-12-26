@@ -64,7 +64,7 @@ const RDF_LIST: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#List";
 
 /// annotatedTarget signature for an annotation value, matching the target part of
 /// `owlrdf::reif_signature` applied to a rendered reification block: a named IRI
-/// becomes `R⊕esc_attr(iri)`, any literal `L⊕esc(lexical)` (datatype/lang dropped,
+/// becomes `R⊕esc_attr(iri)`, any literal `L⊕text(lexical)` (datatype/lang dropped,
 /// as reif_signature keeps only the text).
 fn ann_value_tsig(av: &AnnotationValue<RcStr>) -> String {
     match av {
@@ -72,7 +72,7 @@ fn ann_value_tsig(av: &AnnotationValue<RcStr>) -> String {
         AnnotationValue::Literal(Literal::Simple { literal })
         | AnnotationValue::Literal(Literal::Language { literal, .. })
         | AnnotationValue::Literal(Literal::Datatype { literal, .. }) => {
-            format!("L\u{1}{}", crate::io::owlrdf::esc(literal))
+            format!("L\u{1}{}", crate::io::owlrdf::text(literal))
         }
         AnnotationValue::AnonymousIndividual(_) => String::new(),
     }
@@ -2907,7 +2907,7 @@ impl Genids {
                         let sig = format!(
                             "{}\u{1}L\u{1}{}",
                             crate::io::owlrdf::esc_attr(ax.dp.0.as_ref()),
-                            crate::io::owlrdf::esc(ax.to.literal())
+                            crate::io::owlrdf::text(ax.to.literal())
                         );
                         self.reif.entry(self.cur_owner.clone()).or_default().push((sig, rid));
                     }
@@ -2939,7 +2939,7 @@ impl Genids {
                     let sig = format!(
                         "NPA\u{1}{}\u{1}L\u{1}{}",
                         crate::io::owlrdf::esc_attr(ax.dp.0.as_ref()),
-                        crate::io::owlrdf::esc(ax.to.literal())
+                        crate::io::owlrdf::text(ax.to.literal())
                     );
                     self.reif.entry(self.cur_owner.clone()).or_default().push((sig, id));
                 }
