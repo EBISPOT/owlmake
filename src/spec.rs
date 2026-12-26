@@ -6826,7 +6826,7 @@ mod format_floor_tests {
         // A `reason`'s `reasoner` may say, besides its name, that every superclass is
         // asserted and not the direct ones alone. An older build takes a text there and
         // refuses the file, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "";
+        const PLAN_SCHEMA_DIGEST: &str = "a5c6dcb614132e01";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
