@@ -719,6 +719,7 @@ impl FileOp {
                 }
             }
             FileOp::Copy { src, dst, recursive, relative, rsync } => {
+                self.finds_its_directory(dir)?;
                 let dest = p(dst);
                 let copied = src.iter().map(|s| -> Result<()> {
                     // A `cp` whose source is an image asset reads owlmake's bytes.
@@ -747,6 +748,7 @@ impl FileOp {
                 every_operand(copied)?;
             }
             FileOp::Move { src, dst } => {
+                self.finds_its_directory(dir)?;
                 let dest = p(dst);
                 let moved = src.iter().map(|s| -> Result<()> {
                     let from = p(s);
@@ -1099,6 +1101,29 @@ fn opened_by_a_redirection(path: &Path, append: bool) -> Result<std::fs::File> {
         open.truncate(true);
     }
     open.open(path).with_context(|| format!("{} {}", if append { "append to" } else { "write" }, path.display()))
+}
+
+impl FileOp {
+    /// What a copy or a move asks of the place it puts things in, before it touches
+    /// any of them: several files go into a directory, and `cp` and `mv` fail where
+    /// there is none. `rsync` makes it, as it does the one a name that ends in `/` is.
+    pub(crate) fn finds_its_directory(&self, dir: &Path) -> Result<()> {
+        let (command, src, dst) = match self {
+            FileOp::Copy { relative: true, .. } => return Ok(()),
+            FileOp::Copy { src, dst, rsync, .. } => (if *rsync { "rsync" } else { "cp" }, src, dst),
+            FileOp::Move { src, dst } => ("mv", src, dst),
+            _ => return Ok(()),
+        };
+        let place = dir.join(dst);
+        if place.is_dir() {
+            return Ok(());
+        }
+        if command == "rsync" && !place.exists() && (src.len() > 1 || dst.ends_with('/')) {
+            return std::fs::create_dir(&place).with_context(|| format!("rsync: making '{dst}'"));
+        }
+        anyhow::ensure!(src.len() < 2, "{command}: target '{dst}' is not a directory");
+        Ok(())
+    }
 }
 
 /// A command over several operands does every one it can: it goes on past an
@@ -2663,6 +2688,47 @@ mod tests {
             assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "hello\n", "{line}");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Several files go into a directory. `cp` and `mv` touch none of them where there is
+    /// none, and `rsync` makes it, as it does for a name that ends in `/`, but not in the
+    /// place of a file.
+    #[test]
+    fn several_files_go_into_a_directory() {
+        for (line, left) in [
+            ("cp a.txt b.txt nowhere", Err("cp: target 'nowhere' is not a directory")),
+            ("mv a.txt b.txt nowhere", Err("mv: target 'nowhere' is not a directory")),
+            ("mv a.txt b.txt c.txt", Err("mv: target 'c.txt' is not a directory")),
+            ("rsync a.txt b.txt c.txt", Err("rsync: target 'c.txt' is not a directory")),
+            ("rsync a.txt b.txt nowhere", Ok(["nowhere/a.txt", "nowhere/b.txt"])),
+            ("rsync -a a.txt nowhere/", Ok(["nowhere/a.txt", "a.txt"])),
+            ("mv a.txt b.txt there", Ok(["there/a.txt", "there/b.txt"])),
+        ] {
+            let dir = crate::scratch::dir().join("several-files");
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(dir.join("there")).unwrap();
+            for name in ["a.txt", "b.txt", "c.txt"] {
+                std::fs::write(dir.join(name), name).unwrap();
+            }
+            let ran = FileOp::parse(&tok(line)).unwrap().run(&dir);
+            let holds = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap_or_default();
+            match left {
+                Ok(files) => {
+                    ran.unwrap();
+                    for file in files {
+                        assert_eq!(holds(file), file.rsplit('/').next().unwrap(), "{line}: {file}");
+                    }
+                }
+                Err(why) => {
+                    assert_eq!(ran.unwrap_err().to_string(), why, "{line}");
+                    for name in ["a.txt", "b.txt", "c.txt"] {
+                        assert_eq!(holds(name), name, "{line}: {name}");
+                    }
+                    assert!(!dir.join("nowhere").exists(), "{line}");
+                }
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     #[test]

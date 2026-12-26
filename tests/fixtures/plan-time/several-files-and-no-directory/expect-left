@@ -1,0 +1,16 @@
+Makefile
+a.in
+b.in
+c.in
+d.in
+e.in
+f.in
+here.log
+ignored.txt
+in/g.in
+in/h.in
+into-a-directory.txt
+or.txt
+out/g.in
+out/h.in
+there.log
