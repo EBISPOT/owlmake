@@ -1031,6 +1031,11 @@ impl MakeModel {
         // The shell a recipe line is handed to, unless the configuration names
         // another: never the one of whoever runs the build.
         m.vars.insert("SHELL".to_string(), Variable::recursive("/bin/sh"));
+        // How many makes a run is under: a run says so itself, by what the make that
+        // started it left in its environment, and one that none started is under none.
+        // An assignment of the configuration's replaces it, and a default does not.
+        m.vars.insert(crate::plan::MAKELEVEL.to_string(), Variable::simple("0"));
+        m.defaulted.insert(crate::plan::MAKELEVEL.to_string());
         // A Makefile's relative paths are relative to its own directory, and the
         // parse itself resolves some: `ifeq` conditionals, and the `$(wildcard …)`
         // in a rule's prerequisite list. Bind the base directory BEFORE reading
@@ -6894,9 +6899,9 @@ mod oba_shape_tests {
 /// asked of this run of make, the files it read, the commands of its own
 /// rules for compiling programs. One the configuration assigns is the
 /// configuration's own variable; `MAKE` and `SHELL` are bound, and `CURDIR`
-/// is the directory the build runs in.
-const MAKES_OWN: [&str; 43] = [
-    "MAKECMDGOALS", "MAKEFILE_LIST", "MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "MAKELEVEL", "MAKEOVERRIDES",
+/// is the directory the build runs in. `MAKELEVEL` is a parameter.
+const MAKES_OWN: [&str; 42] = [
+    "MAKECMDGOALS", "MAKEFILE_LIST", "MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "MAKEOVERRIDES",
     "MAKEFILES", "MAKE_VERSION", "MAKE_HOST", "MAKE_COMMAND", "MAKE_RESTARTS", "MAKE_TERMOUT",
     "MAKE_TERMERR", "VPATH", "SUFFIXES", "OUTPUT_OPTION", "AR", "ARFLAGS", "AS", "CC", "CXX", "CPP", "FC",
     "F77", "PC", "CO", "GET", "LEX", "YACC", "LINT", "M2C", "MAKEINFO", "TEX", "TEXI2DVI", "WEAVE",
@@ -7495,6 +7500,9 @@ impl MakeModel {
                         && self.run_switches.get(*name) != Some(&false)
                 }
             })
+            // Whatever the configuration says of it, a process has the number of makes
+            // it is under.
+            .filter(|name| *name != crate::plan::MAKELEVEL)
             .filter(|name| {
                 !self.read_to_manage.contains(*name)
                     || recipes().any(|line| environment_references(line).iter().any(|read| read == name))

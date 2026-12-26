@@ -246,7 +246,7 @@ it — the flags, then each assignment — and `om make` takes what it finds the
 as its own: the assignments, which its own command line overrides, and `-B` and
 `-k`. A switch, a parameter or a branched-on variable that a workflow line sets
 therefore reaches every `$(MAKE)` beneath it. `MFLAGS`, `MAKEOVERRIDES` and
-`MAKELEVEL` are there too.
+`MAKELEVEL` are there too, and `$(MAKELEVEL)` is a parameter whose default is 0.
 
 A recipe may give such a make another value for a variable the configuration
 assigns: `$(MAKE) check TSV=data.tsv`, UBERON's `CLEANFILES=…`. The value is

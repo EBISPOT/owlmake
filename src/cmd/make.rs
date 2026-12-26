@@ -2040,7 +2040,8 @@ fn run_parameters(
 /// declares. The one place a build reads a variable of its environment by a
 /// name it was given, and the name is always a parameter of the plan.
 fn parameter_in_environment(name: &str) -> Option<String> {
-    std::env::var(name).ok()
+    let value = std::env::var(name).ok()?;
+    Some(if name == MAKELEVEL { level_of(&value).to_string() } else { value })
 }
 
 /// The variable make tells every command a recipe starts its own command line
