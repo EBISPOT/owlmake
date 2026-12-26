@@ -115,7 +115,9 @@ const MOST_READINGS: usize = 128;
 /// A parameter whose default the configuration makes of something else
 /// ([`crate::plan::Parameter::computed`]) has a case more, the one of a run that names
 /// no value: the steps then hold what makes the default, and refer to the parameter in
-/// a run that names one.
+/// a run that names one. One the configuration gives a value of its own somewhere
+/// ([`crate::plan::Parameter::replaced_by_command_line`]) has each case once more, for a
+/// value a command line gives, which stands there too.
 ///
 /// A parameter stays held to its default where the plan cannot say what
 /// another case of it builds: where something other than a target differs —
@@ -124,28 +126,14 @@ const MOST_READINGS: usize = 128;
 /// and where there are more combinations than [`MOST_CASE_COMBINATIONS`], or, of the
 /// ones with a default the configuration makes, than [`MOST_READINGS`].
 fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Result<()> {
-    let first = repo.make.parameters();
     tell_parameters_apart(repo, only, plan)?;
-    // A variable the configuration assigns that the plan does not tell a run that names
-    // it by is stated as it was read: each target's own value of it holds for that
-    // target, and one read above its assignment is a parameter there.
-    let assigned = |name: &String, parameter: &crate::plan::Parameter| {
-        parameter.computed && (parameter.command_line_only || repo.make.assigns(name))
-    };
-    let untold = plan.parameters.iter().filter(|(name, p)| p.fixed && assigned(name, p));
-    let untold: Vec<String> = untold.map(|(name, _)| name.clone()).collect();
-    for name in untold {
-        repo.make.leave_untold(&name, first.get(&name));
-        plan.parameters.remove(&name);
-        plan.parameters.extend(first.get(&name).map(|read| (name, crate::plan::Parameter { computed: false, ..read.clone() })));
-    }
-    // Where such a run's value stands in the place of the one a target has of its own, no
-    // run is held to that.
+    // Where a run's value stands in the place of the one a target has of its own, no run is
+    // held to that.
     let told: std::collections::BTreeSet<&String> =
         plan.parameters.iter().filter(|(_, p)| p.is_told_by_name()).map(|(name, _)| name).collect();
     for a in plan.artefacts.iter_mut().chain(&mut plan.prerequisites).chain(&mut plan.pattern_targets) {
         let own = repo.make.own_variables(&a.target);
-        let is_told = |name: &String| told.contains(name) && own.get(name).is_some_and(|own| repo.make.yields_to_a_run(name, own));
+        let is_told = |name: &String| told.contains(name) && own.get(name).is_some_and(|own| repo.make.yields_to_a_command_line(name, own));
         a.own_variables.retain(|name, _| !is_told(name));
         a.branches.iter_mut().for_each(|b| b.own_variables.retain(|name, _| !is_told(name)));
     }
@@ -189,7 +177,13 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
     let assigned_by = |make: &super::makefile::MakeModel| -> std::collections::BTreeSet<String> {
         make.parameters().into_keys().filter(|name| make.assigns(name)).collect()
     };
+    let first = make.parameters();
     'cases: loop {
+        // Where the plan cannot tell a value a command line gives a variable the
+        // configuration gives one of its own, it still tells one of the environment.
+        for name in make.all_replaced_by_command_line().iter().filter(|name| make.holds_to_its_default(name)) {
+            make.leave_to_the_configuration(name, first.get(name));
+        }
         let tested = make.tested_parameters();
         if tested.is_empty() {
             break;
@@ -205,14 +199,16 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
                     false => Case::of(&make.default_of(name), texts),
                 };
                 let others = texts.iter().map(|t| Case::Is(t.clone())).chain([Case::Other]).filter(|c| *c != default);
-                std::iter::once(default.clone()).chain(others).collect()
+                let replaced = texts.iter().map(|t| Case::Replaced(Some(t.clone()))).chain([Case::Replaced(None)]);
+                let replaced = replaced.filter(|_| make.replaced_by_command_line(name));
+                std::iter::once(default.clone()).chain(others).chain(replaced).collect()
             })
             .collect();
         // A parameter no conditional tests is told apart by whether a run names it. That
         // changes the text of what reads it and nothing else, so what it comes to with
         // another such parameter is for the targets that read both to say.
         let (named, compared): (Vec<usize>, Vec<usize>) =
-            (0..names.len()).partition(|p| cases[*p] == [Case::Unnamed, Case::Other]);
+            (0..names.len()).partition(|p| tested[names[*p]].is_empty());
         let hold = |which: &[usize]| which.iter().for_each(|p| make.fix_parameter(names[*p]));
         let Some(mut wanted) = choices_among(&cases, &compared) else {
             hold(&compared);
@@ -220,7 +216,14 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
         };
         let with_one_named: Vec<Vec<usize>> = wanted
             .iter()
-            .flat_map(|choice| named.iter().map(|p| choice.iter().enumerate().map(|(q, case)| if q == *p { 1 } else { *case }).collect()))
+            .flat_map(|choice| {
+                let each = named.iter().flat_map(|p| (1..cases[*p].len()).map(move |case| (*p, case)));
+                each.map(|(p, case)| {
+                    let mut choice = choice.clone();
+                    choice[p] = case;
+                    choice
+                })
+            })
             .collect();
         wanted.extend(with_one_named);
         let mut readings: Vec<Reading> = Vec::new();
@@ -375,6 +378,9 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
         for name in deciding {
             if make.computed(&name) {
                 plan.parameters.entry(name.clone()).or_default().computed = true;
+            }
+            if make.replaced_by_command_line(&name) {
+                plan.parameters.entry(name.clone()).or_default().replaced_by_command_line = true;
             }
             if let Some(parameter) = plan.parameters.get_mut(&name) {
                 parameter.cases = tested[&name].clone();
@@ -756,7 +762,7 @@ fn started_makes(plan: &Plan, goals: Option<&[String]>) -> Vec<Vec<String>> {
         for step in steps {
             match step {
                 Step::Capture { commands } => capture = Some(commands),
-                Step::OwlmakeCli { name, args } if name == "make" => {
+                Step::OwlmakeCli { name, args, .. } if name == "make" => {
                     let elsewhere = args.iter().any(|a| {
                         ["-C", "-f", "--directory", "--file", "--makefile"]
                             .iter()
@@ -1421,6 +1427,10 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         switch_goals(&under_other_values, &goal, &artefacts, &prerequisites);
     let exported = make.exported();
     let exported_cases = switch_exports(&under_other_values, &exported)?;
+    let run_options = make.run_options();
+    for half in under_other_values.iter().filter(|half| half.repo.make.run_options() != run_options) {
+        make.refuse(format!("options in `MAKEFLAGS` that a run has under `{}` alone, or has not there", half.shown()));
+    }
     let switch_variables = switch_variables(make, &under_other_values);
     // The targets whose rule stands under a switch in its other half, with the
     // switch.
@@ -1584,6 +1594,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         recipe_assignments: Vec::new(),
         exported,
         exported_cases,
+        run_options,
         switch_variables,
         default_targets,
         default_target_cases,
@@ -2817,12 +2828,15 @@ fn plan_rule_read(
     // `$(MAKE) t IMP=false` starts a build under that value: a conditional may
     // test it, and every process a recipe of `t` starts has it in its environment,
     // a script of the repository's among them. And `$(MAKE) t -B` runs the recipe
-    // of a `t` that is there. So the line stays the step that starts it. Nor where a
-    // variable passes between recipes: a make that is started has none of what the
-    // recipes before it gave.
+    // of a `t` that is there. So the line stays the step that starts it, as it does
+    // where the build asks how many makes it is under. Nor where a variable passes
+    // between recipes: a make that is started has none of what the recipes before it gave.
     let all_make = !steps.is_empty()
+        && !make.asks_its_level
         && make.handed.is_empty()
-        && steps.iter().all(|s| matches!(s, Step::OwlmakeCli { name, .. } if name == "make"));
+        && steps.iter().all(|s| {
+            matches!(s, Step::OwlmakeCli { name, environment, .. } if name == "make" && environment.is_empty())
+        });
     if all_make {
         let args: Vec<&String> = steps
             .iter()
@@ -5977,6 +5991,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         assigned: Default::default(),
         exported: Default::default(),
         exported_cases: Vec::new(),
+        run_options: Vec::new(),
         switch_variables: Vec::new(),
         recipe_assignments: Vec::new(),
         default_targets: artefacts.iter().map(|a| a.target.clone()).collect(),

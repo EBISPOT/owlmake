@@ -247,6 +247,10 @@ pub enum Case {
     /// The run names no value, and the configuration makes one
     /// ([`Parameter::computed`]).
     Unnamed,
+    /// The run's command line gives the value, of a variable the configuration gives one
+    /// of its own ([`Parameter::replaced_by_command_line`]): this text, or none of those the
+    /// conditionals compare it with.
+    Replaced(Option<String>),
 }
 
 impl Case {
@@ -260,6 +264,19 @@ impl Case {
             Case::Other
         }
     }
+}
+
+/// An option a build configuration gives every run of its build
+/// ([`Plan::run_options`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum RunOption {
+    /// `-B`: every target is made, up to date or not.
+    AlwaysMake,
+    /// `-n`: the recipes are said and not run.
+    DryRun,
+    /// `-k`: what does not need a target that failed is still made.
+    KeepGoing,
 }
 
 /// The value of a variable the build configuration exports
@@ -1174,12 +1191,14 @@ pub struct Parameter {
     /// (`NAME ?= $(OTHER)`), or by the case of another parameter. The steps of such a run
     /// hold what makes it where it is not the [`default`](Parameter::default), and each
     /// target built from the parameter says how it is built in a run that names a value.
-    ///
-    /// Of a variable the configuration assigns below a line that reads it, which is among
-    /// [`Plan::assigned`] too, a run names a value on its command line alone: that is the
-    /// value in both places. What its environment holds is the value above the assignment.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub computed: bool,
+    /// The build configuration gives the variable a value of its own somewhere: below a
+    /// line that reads it, where [`Plan::assigned`] has the value, or for one target. A
+    /// value from a run's command line stands there too, and one from its environment
+    /// does not, so each target that differs says how it is built by a value from either.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub replaced_by_command_line: bool,
     /// Part of the plan's shape was decided under the default: a target's
     /// name, a prerequisite, which rules exist, a path a step names. The plan
     /// then describes the build under that value, and under each a recipe of
@@ -1222,19 +1241,31 @@ pub struct Parameter {
 }
 
 impl Parameter {
-    /// Whether the plan says how the build is made in a run that names a value, whatever
-    /// that is, beside how it is in one that names none.
+    /// Whether the plan says how the build is made in a run whose command line gives a
+    /// value, whatever that is, beside how it is in one that names none.
     pub fn is_told_by_name(&self) -> bool {
-        self.computed && !self.fixed
+        (self.computed || self.replaced_by_command_line) && !self.fixed
     }
 
-    /// The case `value` is of, in a run that names it, or names none.
-    pub fn case(&self, value: &str, named: bool) -> Case {
-        match self.computed && !named {
-            true => Case::Unnamed,
-            false => Case::of(value, &self.cases),
+    /// The case `value` is of, which `named` says where the run gives, where it does.
+    pub fn case(&self, value: &str, named: Option<Named>) -> Case {
+        let replaced = self.replaced_by_command_line && named == Some(Named::OnTheCommandLine);
+        match Case::of(value, &self.cases) {
+            _ if self.computed && named.is_none() => Case::Unnamed,
+            Case::Is(text) if replaced => Case::Replaced(Some(text)),
+            Case::Other if replaced => Case::Replaced(None),
+            case => case,
         }
     }
+}
+
+/// Where a run gives a parameter its value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Named {
+    OnTheCommandLine,
+    /// In its environment, of a variable the configuration does not assign: the value of
+    /// one it does stands over what the environment has.
+    InTheEnvironment,
 }
 
 /// One parameter's case, in what selects a branch of the plan.
@@ -1250,6 +1281,10 @@ pub struct Given {
     /// ([`Parameter::computed`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unnamed: bool,
+    /// The value is one the run's command line gives, of a variable the configuration
+    /// gives one of its own ([`Parameter::replaced_by_command_line`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub command_line: bool,
 }
 
 impl Given {
@@ -1260,20 +1295,23 @@ impl Given {
                 parameter: name.clone(),
                 value: match case {
                     Case::Is(text) => Some(text.clone()),
+                    Case::Replaced(text) => text.clone(),
                     Case::Other | Case::Unnamed => None,
                 },
                 unnamed: *case == Case::Unnamed,
+                command_line: matches!(case, Case::Replaced(_)),
             })
             .collect()
     }
 
     pub fn cases(given: Vec<Given>) -> Vec<(String, Case)> {
-        let case = |value: Option<String>, unnamed: bool| match (unnamed, value) {
-            (true, _) => Case::Unnamed,
-            (false, Some(text)) => Case::Is(text),
-            (false, None) => Case::Other,
+        let case = |g: Given| match g.value {
+            _ if g.unnamed => Case::Unnamed,
+            value if g.command_line => Case::Replaced(value),
+            Some(text) => Case::Is(text),
+            None => Case::Other,
         };
-        given.into_iter().map(|g| (g.parameter, case(g.value, g.unnamed))).collect()
+        given.into_iter().map(|g| (g.parameter.clone(), case(g))).collect()
     }
 }
 
@@ -1358,6 +1396,10 @@ fn bind_refs_opened_by(
 /// program its recipe lines open with, and the options every chain of
 /// commands opens with.
 pub const LAUNCHER: &str = "ROBOT";
+
+/// The variable that says how many makes a run is under: none for the one a person runs,
+/// and one more for each make a recipe starts beneath it.
+pub const MAKELEVEL: &str = "MAKELEVEL";
 
 /// `name` as the name of a target or of a file one needs: without the `./` it opens
 /// with, which names the same file. A `./` that nothing follows is the directory itself.
@@ -1741,6 +1783,9 @@ pub struct Plan {
     /// What is exported otherwise under the other value of a switch, under
     /// other cases of parameters, or under values a recipe gives.
     pub exported_cases: Vec<ExportCase>,
+    /// The options every run of the build has beside its own: the build configuration
+    /// gives them itself (`MAKEFLAGS += -k`).
+    pub run_options: Vec<RunOption>,
     /// What the variables of the configuration are otherwise under other values of
     /// the switches. A run is held to these as it is to
     /// [`assigned`](Self::assigned): it gives a variable the value stated for its

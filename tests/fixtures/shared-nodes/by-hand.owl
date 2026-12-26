@@ -1,0 +1,115 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/shared#" xml:base="http://example.org/shared" xmlns:s="http://example.org/shared#" xmlns:owl="http://www.w3.org/2002/07/owl#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+<owl:Ontology rdf:about="http://example.org/shared"/>
+<owl:AnnotationProperty rdf:about="http://example.org/shared#src"/>
+<owl:ObjectProperty rdf:about="http://example.org/shared#p"/>
+<owl:ObjectProperty rdf:about="http://example.org/shared#q"/>
+<owl:Class rdf:about="http://example.org/shared#F"/>
+<owl:Class rdf:about="http://example.org/shared#operand-G"/>
+<!-- across -->
+<owl:Class rdf:about="http://example.org/shared#across-A"><rdfs:subClassOf rdf:nodeID="across-n"/></owl:Class>
+<owl:Class rdf:about="http://example.org/shared#across-B"><rdfs:subClassOf rdf:nodeID="across-n"/></owl:Class>
+<owl:Class rdf:about="http://example.org/shared#across-C"><rdfs:subClassOf rdf:nodeID="across-n"/></owl:Class>
+<owl:Restriction rdf:nodeID="across-n"><owl:onProperty rdf:resource="http://example.org/shared#p"/><owl:someValuesFrom rdf:resource="http://example.org/shared#F"/></owl:Restriction>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#across-A"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/><owl:annotatedTarget rdf:nodeID="across-n"/><s:src>1</s:src></owl:Axiom>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#across-B"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/><owl:annotatedTarget rdf:nodeID="across-n"/><s:src>2</s:src></owl:Axiom>
+<!-- within -->
+<owl:Class rdf:about="http://example.org/shared#within-A"><rdfs:subClassOf rdf:nodeID="within-n"/><owl:equivalentClass rdf:nodeID="within-n"/></owl:Class>
+<owl:Restriction rdf:nodeID="within-n"><owl:onProperty rdf:resource="http://example.org/shared#p"/><owl:someValuesFrom rdf:resource="http://example.org/shared#F"/></owl:Restriction>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#within-A"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/><owl:annotatedTarget rdf:nodeID="within-n"/><s:src>1</s:src></owl:Axiom>
+<!-- nested -->
+<owl:Class rdf:about="http://example.org/shared#nested-A"><rdfs:subClassOf rdf:nodeID="nested-k1"/></owl:Class>
+<owl:Class rdf:about="http://example.org/shared#nested-B"><rdfs:subClassOf rdf:nodeID="nested-k2"/></owl:Class>
+<owl:Restriction rdf:nodeID="nested-k1"><owl:onProperty rdf:resource="http://example.org/shared#p"/><owl:someValuesFrom rdf:nodeID="nested-n"/></owl:Restriction>
+<owl:Restriction rdf:nodeID="nested-k2"><owl:onProperty rdf:resource="http://example.org/shared#q"/><owl:someValuesFrom rdf:nodeID="nested-n"/></owl:Restriction>
+<owl:Restriction rdf:nodeID="nested-n"><owl:onProperty rdf:resource="http://example.org/shared#p"/><owl:someValuesFrom rdf:resource="http://example.org/shared#F"/></owl:Restriction>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#nested-A"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/><owl:annotatedTarget rdf:nodeID="nested-k1"/><s:src>1</s:src></owl:Axiom>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#nested-B"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/><owl:annotatedTarget rdf:nodeID="nested-k2"/><s:src>2</s:src></owl:Axiom>
+<!-- domain -->
+<owl:ObjectProperty rdf:about="http://example.org/shared#domain-r"><rdfs:domain rdf:nodeID="domain-n"/><rdfs:range rdf:nodeID="domain-n"/></owl:ObjectProperty>
+<owl:ObjectProperty rdf:about="http://example.org/shared#domain-t"><rdfs:domain rdf:nodeID="domain-n"/></owl:ObjectProperty>
+<owl:Class rdf:about="http://example.org/shared#domain-A"><rdfs:subClassOf rdf:nodeID="domain-n"/></owl:Class>
+<owl:Restriction rdf:nodeID="domain-n"><owl:onProperty rdf:resource="http://example.org/shared#p"/><owl:someValuesFrom rdf:resource="http://example.org/shared#F"/></owl:Restriction>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#domain-A"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/><owl:annotatedTarget rdf:nodeID="domain-n"/><s:src>1</s:src></owl:Axiom>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#domain-r"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#domain"/><owl:annotatedTarget rdf:nodeID="domain-n"/><s:src>2</s:src></owl:Axiom>
+<!-- types -->
+<owl:NamedIndividual rdf:about="http://example.org/shared#types-i"><rdf:type rdf:nodeID="types-n"/></owl:NamedIndividual>
+<owl:NamedIndividual rdf:about="http://example.org/shared#types-j"><rdf:type rdf:nodeID="types-n"/></owl:NamedIndividual>
+<owl:Class rdf:about="http://example.org/shared#types-A"><rdfs:subClassOf rdf:nodeID="types-n"/></owl:Class>
+<owl:Restriction rdf:nodeID="types-n"><owl:onProperty rdf:resource="http://example.org/shared#p"/><owl:someValuesFrom rdf:resource="http://example.org/shared#F"/></owl:Restriction>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#types-A"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/><owl:annotatedTarget rdf:nodeID="types-n"/><s:src>1</s:src></owl:Axiom>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#types-i"/><owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/><owl:annotatedTarget rdf:nodeID="types-n"/><s:src>2</s:src></owl:Axiom>
+<!-- operand -->
+<owl:Class rdf:about="http://example.org/shared#operand-A"><owl:equivalentClass><owl:Class><owl:intersectionOf rdf:parseType="Collection"><rdf:Description rdf:about="http://example.org/shared#operand-G"/><rdf:Description rdf:nodeID="operand-n"/></owl:intersectionOf></owl:Class></owl:equivalentClass><rdfs:subClassOf rdf:nodeID="operand-n"/></owl:Class>
+<owl:Class rdf:about="http://example.org/shared#operand-B"><rdfs:subClassOf rdf:nodeID="operand-n"/></owl:Class>
+<owl:Restriction rdf:nodeID="operand-n"><owl:onProperty rdf:resource="http://example.org/shared#p"/><owl:someValuesFrom rdf:resource="http://example.org/shared#F"/></owl:Restriction>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#operand-A"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/><owl:annotatedTarget rdf:nodeID="operand-n"/><s:src>1</s:src></owl:Axiom>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#operand-B"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/><owl:annotatedTarget rdf:nodeID="operand-n"/><s:src>2</s:src></owl:Axiom>
+<!-- card -->
+<owl:Class rdf:about="http://example.org/shared#card-A"><rdfs:subClassOf rdf:nodeID="card-n"/><owl:equivalentClass rdf:nodeID="card-n"/></owl:Class>
+<owl:Class rdf:about="http://example.org/shared#card-B"><rdfs:subClassOf rdf:nodeID="card-n"/></owl:Class>
+<owl:Restriction rdf:nodeID="card-n"><owl:onProperty rdf:resource="http://example.org/shared#p"/><owl:minQualifiedCardinality rdf:datatype="http://www.w3.org/2001/XMLSchema#nonNegativeInteger">2</owl:minQualifiedCardinality><owl:onClass rdf:resource="http://example.org/shared#F"/></owl:Restriction>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#card-A"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/><owl:annotatedTarget rdf:nodeID="card-n"/><s:src>1</s:src></owl:Axiom>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#card-B"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/><owl:annotatedTarget rdf:nodeID="card-n"/><s:src>2</s:src></owl:Axiom>
+<!-- disjoint -->
+<owl:Class rdf:about="http://example.org/shared#disjoint-A"><owl:disjointWith rdf:nodeID="disjoint-n"/></owl:Class>
+<owl:Class rdf:about="http://example.org/shared#disjoint-B"><rdfs:subClassOf rdf:nodeID="disjoint-n"/></owl:Class>
+<owl:Restriction rdf:nodeID="disjoint-n"><owl:onProperty rdf:resource="http://example.org/shared#p"/><owl:someValuesFrom rdf:resource="http://example.org/shared#F"/></owl:Restriction>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#disjoint-B"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/><owl:annotatedTarget rdf:nodeID="disjoint-n"/><s:src>2</s:src></owl:Axiom>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#disjoint-A"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#disjointWith"/><owl:annotatedTarget rdf:nodeID="disjoint-n"/><s:src>2</s:src></owl:Axiom>
+<!-- ddomain -->
+<owl:DatatypeProperty rdf:about="http://example.org/shared#ddomain-u"><rdfs:domain rdf:nodeID="ddomain-n"/></owl:DatatypeProperty>
+<owl:DatatypeProperty rdf:about="http://example.org/shared#ddomain-v"><rdfs:domain rdf:nodeID="ddomain-n"/></owl:DatatypeProperty>
+<owl:Class rdf:about="http://example.org/shared#ddomain-A"><rdfs:subClassOf rdf:nodeID="ddomain-n"/></owl:Class>
+<owl:Restriction rdf:nodeID="ddomain-n"><owl:onProperty rdf:resource="http://example.org/shared#p"/><owl:someValuesFrom rdf:resource="http://example.org/shared#F"/></owl:Restriction>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#ddomain-u"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#domain"/><owl:annotatedTarget rdf:nodeID="ddomain-n"/><s:src>2</s:src></owl:Axiom>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#ddomain-v"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#domain"/><owl:annotatedTarget rdf:nodeID="ddomain-n"/><s:src>3</s:src></owl:Axiom>
+<!-- everything -->
+<owl:ObjectProperty rdf:about="http://example.org/shared#everything-r"><rdfs:domain rdf:nodeID="everything-n"/></owl:ObjectProperty>
+<owl:DatatypeProperty rdf:about="http://example.org/shared#everything-u"><rdfs:domain rdf:nodeID="everything-n"/></owl:DatatypeProperty>
+<owl:NamedIndividual rdf:about="http://example.org/shared#everything-i"><rdf:type rdf:nodeID="everything-n"/></owl:NamedIndividual>
+<owl:Class rdf:about="http://example.org/shared#everything-A"><rdfs:subClassOf rdf:nodeID="everything-n"/></owl:Class>
+<owl:Class rdf:about="http://example.org/shared#everything-B"><owl:equivalentClass rdf:nodeID="everything-n"/></owl:Class>
+<owl:Restriction rdf:nodeID="everything-n"><owl:onProperty rdf:resource="http://example.org/shared#p"/><owl:someValuesFrom rdf:resource="http://example.org/shared#F"/></owl:Restriction>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#everything-r"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#domain"/><owl:annotatedTarget rdf:nodeID="everything-n"/><s:src>1</s:src></owl:Axiom>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#everything-u"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#domain"/><owl:annotatedTarget rdf:nodeID="everything-n"/><s:src>2</s:src></owl:Axiom>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#everything-i"/><owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/><owl:annotatedTarget rdf:nodeID="everything-n"/><s:src>3</s:src></owl:Axiom>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#everything-A"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/><owl:annotatedTarget rdf:nodeID="everything-n"/><s:src>4</s:src></owl:Axiom>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#everything-B"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/><owl:annotatedTarget rdf:nodeID="everything-n"/><s:src>5</s:src></owl:Axiom>
+<!-- union -->
+<owl:Class rdf:about="http://example.org/shared#union-A"><rdfs:subClassOf rdf:nodeID="union-m"/></owl:Class>
+<owl:Class rdf:about="http://example.org/shared#union-B"><rdfs:subClassOf rdf:nodeID="union-m"/></owl:Class>
+<owl:Class rdf:nodeID="union-m"><owl:unionOf rdf:parseType="Collection"><rdf:Description rdf:about="http://example.org/shared#F"/><rdf:Description rdf:nodeID="union-n"/></owl:unionOf></owl:Class>
+<owl:Restriction rdf:nodeID="union-n"><owl:onProperty rdf:resource="http://example.org/shared#p"/><owl:someValuesFrom rdf:resource="http://example.org/shared#F"/></owl:Restriction>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#union-A"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/><owl:annotatedTarget rdf:nodeID="union-m"/><s:src>1</s:src></owl:Axiom>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#union-B"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/><owl:annotatedTarget rdf:nodeID="union-m"/><s:src>2</s:src></owl:Axiom>
+<!-- value -->
+<owl:NamedIndividual rdf:about="http://example.org/shared#value-i"></owl:NamedIndividual>
+<owl:Class rdf:about="http://example.org/shared#value-A"><rdfs:subClassOf rdf:nodeID="value-m"/></owl:Class>
+<owl:Class rdf:about="http://example.org/shared#value-B"><rdfs:subClassOf rdf:nodeID="value-m"/></owl:Class>
+<owl:Restriction rdf:nodeID="value-m"><owl:onProperty rdf:resource="http://example.org/shared#p"/><owl:hasValue rdf:resource="http://example.org/shared#value-i"/></owl:Restriction>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#value-A"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/><owl:annotatedTarget rdf:nodeID="value-m"/><s:src>1</s:src></owl:Axiom>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#value-B"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/><owl:annotatedTarget rdf:nodeID="value-m"/><s:src>2</s:src></owl:Axiom>
+<!-- oneof -->
+<owl:NamedIndividual rdf:about="http://example.org/shared#oneof-i"></owl:NamedIndividual>
+<owl:NamedIndividual rdf:about="http://example.org/shared#oneof-j"></owl:NamedIndividual>
+<owl:Class rdf:about="http://example.org/shared#oneof-A"><rdfs:subClassOf rdf:nodeID="oneof-m"/></owl:Class>
+<owl:Class rdf:about="http://example.org/shared#oneof-B"><rdfs:subClassOf rdf:nodeID="oneof-m"/></owl:Class>
+<owl:Class rdf:nodeID="oneof-m"><owl:oneOf rdf:parseType="Collection"><rdf:Description rdf:about="http://example.org/shared#oneof-i"/><rdf:Description rdf:about="http://example.org/shared#oneof-j"/></owl:oneOf></owl:Class>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#oneof-A"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/><owl:annotatedTarget rdf:nodeID="oneof-m"/><s:src>1</s:src></owl:Axiom>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#oneof-B"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/><owl:annotatedTarget rdf:nodeID="oneof-m"/><s:src>2</s:src></owl:Axiom>
+<!-- self -->
+<owl:Class rdf:about="http://example.org/shared#self-A"><rdfs:subClassOf rdf:nodeID="self-m"/></owl:Class>
+<owl:Class rdf:about="http://example.org/shared#self-B"><rdfs:subClassOf rdf:nodeID="self-m"/></owl:Class>
+<owl:Restriction rdf:nodeID="self-m"><owl:onProperty rdf:resource="http://example.org/shared#p"/><owl:hasSelf rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">true</owl:hasSelf></owl:Restriction>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#self-A"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/><owl:annotatedTarget rdf:nodeID="self-m"/><s:src>1</s:src></owl:Axiom>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#self-B"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/><owl:annotatedTarget rdf:nodeID="self-m"/><s:src>2</s:src></owl:Axiom>
+<!-- bigcard -->
+<owl:Class rdf:about="http://example.org/shared#bigcard-A"><rdfs:subClassOf rdf:nodeID="bigcard-m"/></owl:Class>
+<owl:Class rdf:about="http://example.org/shared#bigcard-B"><rdfs:subClassOf rdf:nodeID="bigcard-m"/><rdfs:subClassOf rdf:nodeID="bigcard-n"/></owl:Class>
+<owl:Restriction rdf:nodeID="bigcard-m"><owl:onProperty rdf:resource="http://example.org/shared#p"/><owl:maxCardinality rdf:datatype="http://www.w3.org/2001/XMLSchema#nonNegativeInteger">3</owl:maxCardinality></owl:Restriction>
+<owl:Restriction rdf:nodeID="bigcard-n"><owl:onProperty rdf:resource="http://example.org/shared#p"/><owl:qualifiedCardinality rdf:datatype="http://www.w3.org/2001/XMLSchema#nonNegativeInteger">1</owl:qualifiedCardinality><owl:onClass rdf:nodeID="bigcard-m"/></owl:Restriction>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#bigcard-A"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/><owl:annotatedTarget rdf:nodeID="bigcard-m"/><s:src>1</s:src></owl:Axiom>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#bigcard-B"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/><owl:annotatedTarget rdf:nodeID="bigcard-m"/><s:src>2</s:src></owl:Axiom>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://example.org/shared#bigcard-B"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/><owl:annotatedTarget rdf:nodeID="bigcard-n"/><s:src>3</s:src></owl:Axiom>
+</rdf:RDF>

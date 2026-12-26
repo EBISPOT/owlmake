@@ -1,0 +1,5 @@
+exit 0
+make every || true
+false
+echo made > after.txt
+if [ -f after.txt ]; then echo "went on past the one that failed" > out.txt; else echo "stopped" > out.txt; fi
