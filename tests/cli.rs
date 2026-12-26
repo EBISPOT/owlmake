@@ -812,7 +812,7 @@ components:
         .arg(&dir)
         // The import module is not committed in this fixture, so ask for it to be
         // built — `om make` defaults to reusing committed modules.
-        .args(["--imports", "fresh", "-o"])
+        .args(["--imports", "fresh", "--output-dir"])
         .arg(&out)
         .status()
         .unwrap();
@@ -976,7 +976,7 @@ fn odk_edit_only_default_release() {
         .arg("make")
         .arg("-C")
         .arg(&root)
-        .arg("-o")
+        .arg("--output-dir")
         .arg(&outdir)
         .output()
         .unwrap();
@@ -1293,7 +1293,7 @@ Declaration(Class(<http://purl.obolibrary.org/obo/GEN_1>))\\n)\\n')\n",
     .unwrap();
 
     let outdir = root.join("out");
-    let out = bin().arg("make").arg("-C").arg(&root).arg("-o").arg(&outdir).output().unwrap();
+    let out = bin().arg("make").arg("-C").arg(&root).arg("--output-dir").arg(&outdir).output().unwrap();
     assert!(
         out.status.success(),
         "odk python build failed: {}",
@@ -1644,7 +1644,7 @@ fn a_rule_merging_its_own_input_reads_it_once() {
     .unwrap();
 
     let outdir = root.join("out");
-    let out = bin().arg("make").arg("-C").arg(&root).arg("-o").arg(&outdir).output().unwrap();
+    let out = bin().arg("make").arg("-C").arg(&root).arg("--output-dir").arg(&outdir).output().unwrap();
     assert!(out.status.success(), "build failed: {}", String::from_utf8_lossy(&out.stderr));
 
     let direct = root.join("direct.owl");
@@ -11059,6 +11059,42 @@ fn unmerge_keeps_the_ontologys_own_annotations_and_imports() {
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text("unmerge-header.robot.ofn"));
     let _ = std::fs::remove_file(&out);
+}
+
+/// `unmerge --inputs` removes the axioms of each file its pattern names, after those of
+/// every `--input`. Where the command names no other ontology, the first of the files is
+/// the one it works on, and an ontology with nothing to remove from it is written as it is.
+/// As ROBOT 1.9.10 (ODK v1.6.1) runs the same lines.
+#[test]
+fn unmerge_removes_the_files_of_a_pattern() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plan-time/unmerge-inputs-pattern");
+    let dir = tmp("unmerge-inputs");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("parts")).unwrap();
+    std::fs::create_dir_all(dir.join("made")).unwrap();
+    for (from, to) in [("a.ofn", "a.ofn"), ("b.ofn", "b.ofn"), ("parts/p2.ofn", "parts/p2.ofn"), ("a.ofn", "made/q1.ofn")] {
+        std::fs::copy(fixture.join("tree").join(from), dir.join(to)).unwrap();
+    }
+    let written = |args: &[&str]| -> String {
+        let run = bin().current_dir(&dir).args(args).args(["-o", "out.ofn"]).output().unwrap();
+        assert!(run.status.success(), "{args:?}: {}", String::from_utf8_lossy(&run.stderr));
+        std::fs::read_to_string(dir.join("out.ofn")).unwrap()
+    };
+    let parts = ["--inputs", "parts/p*.ofn"];
+    for (line, robot) in [
+        (vec!["unmerge", "-i", "a.ofn", parts[0], parts[1]], "out.ofn"),
+        (vec!["unmerge", parts[0], parts[1], "-i", "a.ofn"], "out.ofn"),
+        (vec!["merge", "-i", "a.ofn", "unmerge", "-i", "b.ofn", parts[0], parts[1]], "both.ofn"),
+        (vec!["unmerge", "-i", "a.ofn", parts[0], parts[1], "-i", "b.ofn"], "both.ofn"),
+        (vec!["unmerge", "--inputs", "made/*.ofn", "annotate", "--ontology-iri", "http://example.org/only.owl"], "only.ofn"),
+    ] {
+        assert_eq!(written(&line), std::fs::read_to_string(fixture.join("expect-gone").join(robot)).unwrap(), "{line:?}");
+    }
+    let whole = written(&["convert", "-i", "a.ofn"]);
+    for line in [&["unmerge", "-i", "a.ofn"][..], &["unmerge", "-i", "a.ofn", "--inputs", "none/*.ofn"]] {
+        assert_eq!(written(line), whole, "{line:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// `merge` and `unmerge` read every `--input` before any `--input-iri`, in

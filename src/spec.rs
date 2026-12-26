@@ -841,16 +841,16 @@ impl ImportSpec {
             output: self.output,
             steps: self.steps.into_iter().map(StepSpec::into_step).collect(),
             cached: false,
-            gaps: Vec::new(),
+            absent: None,
             product: self.product,
             mirror_steps: self.mirror_steps.into_iter().map(StepSpec::into_step).collect(),
             mirror_inputs: self.mirror_inputs,
             mirror_order_only: self.mirror_order_only,
             mirror_intermediate: self.mirror_intermediate,
         };
-        let (cached, gaps) = crate::plan::gaps::import_state(dir, mirror_dir, &plan, merged_cached);
+        let (cached, absent) = crate::plan::gaps::import_state(dir, mirror_dir, &plan, merged_cached);
         plan.cached = cached;
-        plan.gaps = gaps;
+        plan.absent = absent;
         plan
     }
 }
@@ -865,6 +865,7 @@ impl ArtefactSpec {
             order_only: Vec::new(),
             steps: Vec::new(),
             gaps: Vec::new(),
+            absent: Vec::new(),
             missing_rule: false,
             intermediate: false,
             side_effect_only: false,
@@ -891,6 +892,7 @@ impl ArtefactSpec {
             order_only: self.order_only,
             steps,
             gaps,
+            absent: Vec::new(),
             missing_rule: self.missing_rule,
             side_effect_only: self.side_effect_only,
             stdout_file: self.stdout_file,
@@ -1257,7 +1259,7 @@ impl SwitchVariablesSpec {
 /// One parameter's case, in what selects a branch. See [`crate::plan::Given`].
 pub type GivenSpec = crate::plan::Given;
 
-/// An input of a `merge`: a file or an IRI, or the files of a pattern.
+/// An input of a `merge` or an `unmerge`: a file or an IRI, or the files of a pattern.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum MergeInput {
@@ -1366,6 +1368,10 @@ pub enum StepSpec {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         input: Option<InvocationInput>,
     },
+    /// The line of the recipe that the steps before are of ends here. A run given
+    /// `-i` leaves the rest of a line that fails undone and goes on with the next;
+    /// any other stops there. Stated where another line follows one that can fail.
+    NextLine,
     /// Merge `--input` files (and their import closures) into the ontology.
     Merge {
         /// The files and IRIs in the order given, then the files `matching` each
@@ -1387,10 +1393,11 @@ pub enum StepSpec {
         #[serde(default, skip_serializing_if = "is_false")]
         annotate_derived_from: bool,
     },
-    /// Remove a second ontology's axioms from the current one.
+    /// Remove a second ontology's axioms from the current one, or those of each file
+    /// `matching` a pattern.
     Unmerge {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        second_input: Option<String>,
+        second_input: Option<MergeInput>,
     },
     /// Classify and assert inferred subsumptions.
     Reason {
@@ -2310,8 +2317,8 @@ impl OwlmakeSpec {
                 imports.iter().filter(|i| !i.steps.is_empty()).map(|i| i.output.clone()).collect();
             let recipes = crate::plan::gaps::Recipes::of(artefacts.iter().chain(prerequisites.iter()));
             for a in artefacts.iter_mut().chain(prerequisites.iter_mut()) {
-                a.gaps.extend(crate::plan::gaps::term_file_gaps(dir, &a.steps, &planned, &recipes));
-                a.gaps.extend(crate::plan::gaps::prerequisite_gaps(
+                a.absent.extend(crate::plan::gaps::absent_term_files(dir, &a.steps, &planned, &recipes));
+                a.absent.extend(crate::plan::gaps::absent_prerequisites(
                     dir, &a.target, &a.needs, &planned, &phony, &products, &recipes,
                 ));
             }
@@ -3513,6 +3520,7 @@ impl StepSpec {
                     None => input.clone().map(InvocationInput::Named),
                 },
             },
+            Step::NextLine => StepSpec::NextLine,
             // `Inert` never reaches a plan (the planner drops it); mapped for
             // exhaustiveness only.
             Step::Inert(c) => StepSpec::Shell { command: c.clone(), requires: vec![] },
@@ -3667,7 +3675,10 @@ impl StepSpec {
                 annotate_defined_by: *annotate_defined_by,
                 annotate_derived_from: *annotate_derived_from,
             },
-            Op::Unmerge { second_input } => StepSpec::Unmerge { second_input: second_input.clone() },
+            Op::Unmerge { second_input, matching } => {
+                let matching = matching.clone().map(|matching| MergeInput::Matching { matching });
+                StepSpec::Unmerge { second_input: second_input.clone().map(MergeInput::Named).or(matching) }
+            }
             Op::Reason {
                 reasoner,
                 equivalent_classes_allowed,
@@ -3972,6 +3983,7 @@ impl StepSpec {
                 };
                 Step::Boundary { input, catalog }
             }
+            StepSpec::NextLine => Step::NextLine,
             StepSpec::Merge {
                 inputs,
                 collapse_import_closure,
@@ -3986,7 +3998,10 @@ impl StepSpec {
                 annotate_defined_by,
                 annotate_derived_from,
             }),
-            StepSpec::Unmerge { second_input } => Step::Op(Op::Unmerge { second_input }),
+            StepSpec::Unmerge { second_input } => Step::Op(Op::Unmerge {
+                second_input: second_input.as_ref().and_then(MergeInput::named),
+                matching: second_input.as_ref().and_then(MergeInput::pattern),
+            }),
             StepSpec::Reason {
                 reasoner,
                 equivalent_classes_allowed,
@@ -5805,6 +5820,7 @@ mod tests {
             order_only: vec![],
             steps,
             gaps: vec![],
+            absent: Vec::new(),
             missing_rule: false,
             side_effect_only: false,
             stdout_file: None,
@@ -5911,9 +5927,10 @@ mod tests {
             command: command.to_string(),
             words: Vec::new(),
             requires: Vec::new(),
-            as_assignment: false,
+            as_assignment: None,
             strip: false,
             word: false,
+            single_quoted: false,
         };
         plan.captures = vec![("REL".into(), capture("cat version.txt")), ("ID".into(), capture("cat id.txt"))];
         let line = "echo {capture:1} {capture:2} {capture:3} {capture:REL} {capture:ID} `cat version.txt` '`cat version.txt`'";
@@ -5945,8 +5962,8 @@ mod tests {
         std::fs::create_dir_all(dir.join("src/ontology")).unwrap();
         let headers = vec!["Accept: text/turtle".to_string()];
         let form = vec![
-            FormField { name: "query".into(), value: None, file: Some("tmp/q.sparql".into()), join_lines: true },
-            FormField { name: "data.ttl".into(), value: Some("g/data.ttl".into()), file: None, join_lines: false },
+            FormField { name: "query".into(), value: None, file: Some("tmp/q.sparql".into()) },
+            FormField { name: "data.ttl".into(), value: Some("g/data.ttl".into()), file: None },
         ];
         let mut plan = plan_reading_two_files();
         plan.prerequisites[0].steps = vec![Step::File(FileOp::Fetch {
@@ -6321,6 +6338,7 @@ imports:
                 Step::Op(Op::Remove(remove.clone())),
             ],
             gaps: vec![],
+            absent: Vec::new(),
             missing_rule: false,
             side_effect_only: false,
             stdout_file: None,
@@ -6347,6 +6365,7 @@ imports:
                 rsync: false,
             })],
             gaps: vec![],
+            absent: Vec::new(),
             missing_rule: false,
             side_effect_only: false,
             stdout_file: None,
@@ -7243,6 +7262,10 @@ mod format_floor_tests {
         // by the word `true` alone (`switch_words`). An older build does not know the key
         // and refuses a file that states it, so the floor stays.
         //
+        // The steps of a target say where a line of its recipe ends (`next-line`). An
+        // older build knows no step of that name and refuses the file, so the floor
+        // stays.
+        //
         // A `reason`'s `reasoner` may say, besides its name, that every superclass is
         // asserted and not the direct ones alone, and which file a module of the
         // unsatisfiable classes is written to. An older build takes a text there and
@@ -7293,7 +7316,17 @@ mod format_floor_tests {
         // An invocation that opens no ontology may name the catalog the documents its
         // steps read find their imports by (`input: {catalog: FILE}`). An older build
         // wants a `file` beside it and refuses the file, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "9b3e4a77725c7c7b";
+        //
+        // What a command prints is read as the text of an assignment, with what stands before
+        // and after it there (`as_assignment`), and a form field has no file that is sent on
+        // one line (`join_lines`): it has the text its recipe's own command prints. Each
+        // build refuses the other's form of the first, and this one refuses the second. An
+        // older build passes over a capture's `single_quoted` and stops, by name, at a text
+        // that holds a `"`, a `$`, a backtick or a backslash, so the floor stays.
+        //
+        // An `unmerge` may name the files a pattern does, as a `merge` does. An older build
+        // takes a text there and refuses the file, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "07f4759b8d7d5164";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -7336,7 +7369,7 @@ mod round_trip_tests {
                 output: "imports/hp_import.owl".into(),
                 steps: vec![Step::Op(Op::plain_merge(vec!["mirror/hp.owl".into()]))],
                 cached: false,
-                gaps: vec![],
+                absent: None,
                 product: None,
                 mirror_steps: vec![Step::File(crate::build::recipe::FileOp::Touch { paths: vec!["mirror/hp.owl".into()] })],
                 mirror_inputs: vec!["hp_version.txt".into()],
@@ -7360,6 +7393,7 @@ mod round_trip_tests {
                     paths: vec!["tmp/seed.txt".into()],
                 })],
                 gaps: vec![],
+                absent: Vec::new(),
                 missing_rule: false,
                 side_effect_only: false,
                 stdout_file: None,
@@ -7406,6 +7440,7 @@ mod round_trip_tests {
                 order_only: vec![],
                 steps: vec![Step::Op(Op::plain_merge(vec!["tiny-edit.ofn".into()]))],
                 gaps: vec![],
+                absent: Vec::new(),
                 missing_rule: false,
                 side_effect_only: false,
                 stdout_file: None,
@@ -7530,9 +7565,13 @@ mod round_trip_tests {
                             command: "wc -l < a.txt".into(),
                             words: vec![],
                             requires: vec!["wc".into()],
-                            as_assignment: false,
+                            as_assignment: Some(crate::plan::step::Assigned {
+                                before: crate::plan::step::Beside::Text,
+                                after: crate::plan::step::Beside::Nothing,
+                            }),
                             strip: false,
                             word: false,
+                            single_quoted: true,
                         }],
                         overrides: true,
                         replaces: false,
@@ -7804,6 +7843,8 @@ mod round_trip_tests {
                 annotate_defined_by: true,
                 annotate_derived_from: true,
             }),
+            Step::Op(Op::Unmerge { second_input: Some("a.owl".into()), matching: None }),
+            Step::Op(Op::Unmerge { second_input: None, matching: Some("parts/*.owl".into()) }),
             Step::Op(Op::Template {
                 templates: vec!["t.tsv".into()],
                 merge: true,

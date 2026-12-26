@@ -6681,9 +6681,9 @@ fn serve_endpoint() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<Sent>>>) {
 /// **The acceptance test applied to a mirror a SPARQL endpoint answers.**
 ///
 /// The rule that asks the endpoint is a step of the plan: a fetch that POSTs
-/// the form field `query`, read from the query file when the step runs, with
-/// the `accept` header the recipe gives. The plan names the query file and
-/// holds none of the query, and with the build configuration gone the mirror
+/// the form field `query`, what the recipe's own command prints of the query file when
+/// the recipe runs, with the `accept` header the recipe gives. The plan states the command
+/// and holds none of the query, and with the build configuration gone the mirror
 /// is built: the query file from the term list, the endpoint asked with the
 /// bytes curl sends for the recipe, and the mirror from the answer.
 #[test]
@@ -6712,7 +6712,10 @@ fn a_plan_only_repo_builds_a_mirror_a_sparql_endpoint_answers() {
         "op: fetch",
         url.as_str(),
         "accept:text/turtle",
-        "- {name: query, file: src/ontology/tmp/q_sub.sparql, join_lines: true}",
+        "- command: tr '\\n' ' ' < tmp/q_sub.sparql | sed 's/\\#/\\\\#/g'\n",
+        "as_assignment: {before: nothing, after: nothing}\n",
+        "single_quoted: true\n",
+        "- {name: query, value: \"{capture:1}\"}",
     ] {
         assert!(ttl.contains(expected), "the endpoint's answer is not fetched as the rule asks for it ({expected}):\n{ttl}");
     }
@@ -8966,7 +8969,7 @@ fn an_import_is_cut_from_a_mirror_the_repository_holds() {
         std::fs::rename(root.join("x.stash"), ont.join("upstream/x.owl")).unwrap();
         let log = err(&out);
         assert!(
-            !out.status.success() && log.contains("upstream/x.owl` is absent and has no rule to build"),
+            !out.status.success() && log.contains("made from `upstream/x.owl`, which is not there and which nothing makes"),
             "{how}: a release with no mirror was not refused by the file it lacks:\n{log}"
         );
         assert!(!ont.join("tiny.owl").exists(), "{how}: a release was made without its import:\n{log}");
@@ -9221,13 +9224,13 @@ fn what_a_release_artefact_is_made_from_is_built_and_not_released() {
             );
         }
 
-        // With nothing to make `prep.owl` from, the release is refused before
-        // anything is built.
+        // With nothing to make `prep.owl` from, the release fails at it, by the name of
+        // the file it needs.
         std::fs::remove_file(ont.join("source.ofn")).unwrap();
         let out = om(&["prepare_release"]);
         let log = err(&out);
         assert!(
-            !out.status.success() && log.contains("prep.owl: needs `source.ofn`, which is absent"),
+            !out.status.success() && log.contains("no rule to make target `source.ofn`, needed by `prep.owl`"),
             "{how}: a release that cannot make its input was not refused:\n{log}"
         );
     };
@@ -9459,10 +9462,15 @@ fn a_release_is_made_in_the_order_its_prerequisites_reach_it() {
         let out = om(&["prepare_release"]);
         let log = err(&out);
         assert!(out.status.success() && ont.join("released.txt").is_file(), "{how}: the release failed:\n{log}");
-        let order: Vec<&str> = log
-            .lines()
-            .filter_map(|l| l.split_once("] Building ")?.1.split_whitespace().next())
-            .collect();
+        // A target the check has made is said again where the release comes to it.
+        let mut order: Vec<&str> = Vec::new();
+        for line in log.lines() {
+            let named = line.split_once("] Building ").or_else(|| line.split_once("make: running target `"));
+            let name = named.and_then(|(_, rest)| rest.split([' ', '`']).next()).unwrap_or_default();
+            if made.contains(&name) && !order.contains(&name) {
+                order.push(name);
+            }
+        }
         assert_eq!(order, made, "{how}:\n{log}");
     };
     release("with the Makefile");
