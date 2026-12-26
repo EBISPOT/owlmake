@@ -1,0 +1,244 @@
+[
+  {
+    "level": "ERROR",
+    "violations": [
+      {
+        "file:statements": [
+          {
+            "subject": "obo:Q_0000002"
+          },
+          {
+            "subject": "obo:Q_0000002",
+            "property": "obo:Q_1000002",
+            "values": [
+              "http://other.org/x"
+            ]
+          },
+          {
+            "subject": "obo:Q_0000002",
+            "property": "obo:Q_1000002",
+            "values": [
+              "obo:IMP_1"
+            ]
+          },
+          {
+            "subject": "obo:Q_0000002",
+            "property": "obo:Q_1000002",
+            "values": [
+              "obo:Q_0000003"
+            ]
+          },
+          {
+            "subject": "obo:Q_0000002",
+            "property": "obo:Q_1000002",
+            "values": [
+              "http://a.org/tagged@en"
+            ]
+          },
+          {
+            "subject": "obo:Q_0000002",
+            "property": "obo:Q_1000002",
+            "values": [
+              "http://a.org/typed^^http://www.w3.org/2001/XMLSchema#anyURI"
+            ]
+          },
+          {
+            "subject": "obo:Q_0000004"
+          },
+          {
+            "subject": "obo:Q_0000004",
+            "property": "obo:Q_1000001",
+            "values": [
+              "https://a.org/lead"
+            ]
+          },
+          {
+            "subject": "obo:Q_0000004",
+            "property": "obo:Q_1000001",
+            "values": [
+              "GO:"
+            ]
+          },
+          {
+            "subject": "obo:Q_0000004",
+            "property": "obo:Q_1000001",
+            "values": [
+              "GO:0008150"
+            ]
+          },
+          {
+            "subject": "obo:Q_0000004",
+            "property": "obo:Q_1000001",
+            "values": [
+              "GO:0008150 "
+            ]
+          },
+          {
+            "subject": "obo:Q_0000004",
+            "property": "obo:Q_1000001",
+            "values": [
+              "HTTP://UPPER.org/x"
+            ]
+          },
+          {
+            "subject": "obo:Q_0000004",
+            "property": "obo:Q_1000001",
+            "values": [
+              "MF:"
+            ]
+          },
+          {
+            "subject": "obo:Q_0000004"
+          },
+          {
+            "subject": "obo:Q_0000004"
+          },
+          {
+            "subject": "obo:Q_0000004",
+            "property": "obo:Q_1000001",
+            "values": [
+              "dc:title"
+            ]
+          },
+          {
+            "subject": "obo:Q_0000004"
+          },
+          {
+            "subject": "obo:Q_0000004",
+            "property": "obo:Q_1000001",
+            "values": [
+              "file:x"
+            ]
+          },
+          {
+            "subject": "obo:Q_0000004",
+            "property": "obo:Q_1000001",
+            "values": [
+              "ftp://x.org/y"
+            ]
+          },
+          {
+            "subject": "obo:Q_0000004",
+            "property": "obo:Q_1000001",
+            "values": [
+              "http:"
+            ]
+          },
+          {
+            "subject": "obo:Q_0000004",
+            "property": "obo:Q_1000001",
+            "values": [
+              "obo:IMP_1"
+            ]
+          },
+          {
+            "subject": "obo:Q_0000004",
+            "property": "obo:Q_1000001",
+            "values": [
+              "obo:Q_0000003"
+            ]
+          },
+          {
+            "subject": "obo:Q_0000004",
+            "property": "obo:Q_1000001",
+            "values": [
+              "obo:Q_0000003 and more"
+            ]
+          },
+          {
+            "subject": "obo:Q_0000004",
+            "property": "obo:Q_1000001",
+            "values": [
+              "http:x"
+            ]
+          },
+          {
+            "subject": "obo:Q_0000004",
+            "property": "obo:Q_1000001",
+            "values": [
+              "https://a.org/newline"
+            ]
+          },
+          {
+            "subject": "obo:Q_0000004",
+            "property": "obo:Q_1000001",
+            "values": [
+              "https://a.org/trail "
+            ]
+          },
+          {
+            "subject": "obo:Q_0000004",
+            "property": "obo:Q_1000001",
+            "values": [
+              "https://a.org/two spaces here"
+            ]
+          },
+          {
+            "subject": "obo:Q_0000004"
+          },
+          {
+            "subject": "obo:Q_0000004",
+            "property": "obo:Q_1000001",
+            "values": [
+              "jar:file:x!/y"
+            ]
+          },
+          {
+            "subject": "obo:Q_0000004",
+            "property": "obo:Q_1000001",
+            "values": [
+              "mailto:a@b.c"
+            ]
+          },
+          {
+            "subject": "obo:Q_0000004",
+            "property": "obo:Q_1000001",
+            "values": [
+              "GO:0008150"
+            ]
+          },
+          {
+            "subject": "obo:Q_0000004",
+            "property": "obo:Q_1000001",
+            "values": [
+              "obo:Q_0000002"
+            ]
+          },
+          {
+            "subject": "obo:Q_0000004"
+          },
+          {
+            "subject": "obo:Q_0000004",
+            "property": "obo:Q_1000001",
+            "values": [
+              "url:http://a.org/x"
+            ]
+          },
+          {
+            "subject": "obo:Q_0000004"
+          },
+          {
+            "subject": "obo:Q_0000004",
+            "property": "obo:Q_1000001",
+            "values": [
+              "urn:isbn:0451450523"
+            ]
+          },
+          {
+            "subject": "obo:q.owl",
+            "property": "obo:Q_1000001",
+            "values": [
+              "http://a.org/ont"
+            ]
+          },
+          {
+            "subject": "obo:q.owl"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "level": "WARN"
+  }
+]

@@ -994,6 +994,15 @@ pub(crate) fn closure_labels(model: &Model) -> std::collections::HashMap<String,
     fold_banner_docs(&model.banner_docs, iri.as_deref(), version.as_deref(), &doc_labels(model))
 }
 
+/// The label each entity has among `model` and the ontologies it imports, as a
+/// command that names entities by their labels calls them ([`fold_banner_docs`]).
+pub(crate) fn loaded_labels(model: &Model) -> std::collections::HashMap<String, String> {
+    match model.banner_docs.is_empty() {
+        true => doc_labels(model).into_iter().map(|(iri, label)| (iri, label.short_form())).collect(),
+        false => closure_labels(model),
+    }
+}
+
 /// Resolve the `owl:imports` closure with no catalog named on the command line.
 ///
 /// Resolution order is the same wherever imports are followed: an explicit

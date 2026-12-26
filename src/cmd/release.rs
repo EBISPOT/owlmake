@@ -242,13 +242,13 @@ pub fn step(
     status!("  wrote {}, {}, {}", main_owl.display(), obo_path.display(), json_path.display());
 
     // QC report.
-    let qc = report::run_report(&full)?;
+    let qc = report::run_report(&full)?.named(&report::Names::new(&full, false));
     let report_path = artefact(&args.output_dir, &format!("{id}-report"), "", "tsv");
     std::fs::write(&report_path, qc.to_tsv())?;
     let errors = qc.count_at_least(report::Severity::Error);
     status!(
         "  report: {} violation(s), {} ERROR → {}",
-        qc.rows.len(),
+        qc.violations.len(),
         errors,
         report_path.display()
     );

@@ -4334,6 +4334,69 @@ fn a_report_escapes_the_quotes_of_a_literal_value() {
     assert_eq!(report(&[], None), expected("printed.txt"));
 }
 
+/// What a rule's query binds is an entity when its text names an IRI, whatever kind
+/// of term it is: the literals `"GO:0008150"`, `"MF"` and `" https://a.org/lead"`
+/// are entities, called by label or CURIE and linked in HTML, and a subject that
+/// names none is "blank node". An entity with several labels, here or in an
+/// import, has the one the ontologies hold first. YAML and JSON give a statement
+/// when its value is an entity, and list every level the profile has a rule at. As
+/// ROBOT 1.9.10 writes each file (`scripts/gen_report_names_fixture.sh`).
+#[test]
+fn a_report_names_the_entities_its_rules_find() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/report-names");
+    let expected = |name: &str| std::fs::read_to_string(fixture.join(name)).unwrap();
+    let report = |profile: &str, labels: &str, format: &str, print: &str| {
+        let out = tmp(&format!("report-names.{profile}.{labels}.{format}"));
+        let run = bin()
+            .current_dir(&fixture)
+            .args(["__emulate-robot-version=1.9.10", "--catalog", "catalog-v001.xml", "report", "-i", "names.ofn"])
+            .args(["--fail-on", "none", "--profile", &format!("{profile}.txt"), "--print", print])
+            .args(["--labels", if labels == "labels" { "true" } else { "false" }, "-o"])
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        let written = std::fs::read_to_string(&out).unwrap();
+        let _ = std::fs::remove_file(&out);
+        (written, String::from_utf8(run.stdout).unwrap())
+    };
+    for (profile, formats) in [("entities", &["tsv", "html", "yaml", "json"][..]), ("anything", &["tsv", "html"])] {
+        for labels in ["labels", "curies"] {
+            for format in formats {
+                let name = format!("{profile}.{labels}.{format}");
+                assert_eq!(report(profile, labels, format, "0").0, expected(&name), "{name}");
+            }
+        }
+    }
+    assert_eq!(report("entities", "curies", "html", "7").1, expected("printed.txt"));
+}
+
+/// A quote in a label is escaped in YAML and in JSON, so that either reads back as
+/// the label.
+#[test]
+fn a_report_reads_back_a_label_with_quotes() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/report-quotes");
+    for format in ["yaml", "json"] {
+        let out = tmp(&format!("report-quoted-label.{format}"));
+        let run = bin()
+            .current_dir(&fixture)
+            .args(["report", "-i", "quotes.ofn", "--profile", "profile.txt", "--fail-on", "none"])
+            .args(["--labels", "true", "-o"])
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        // JSON is YAML.
+        let report: serde_yaml::Value = serde_yaml::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
+        let violations = report[0]["violations"][0]["file:annotations"].as_sequence().unwrap();
+        assert_eq!(violations[0]["subject"].as_str(), Some("one \"quoted\" label"), "{format}");
+        let stated = violations.iter().find(|v| v.get("values").is_some()).unwrap();
+        assert_eq!(stated["property"].as_str(), Some("a \"quoted\" property"), "{format}");
+        assert_eq!(stated["values"][0].as_str(), Some("one \"quoted\" label"), "{format}");
+        let _ = std::fs::remove_file(&out);
+    }
+}
+
 /// A query that does not project `?entity` is warned about like any other
 /// missing variable. It stops the report only when one of its rows comes back,
 /// as such a row names nothing to report.
