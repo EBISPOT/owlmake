@@ -636,7 +636,7 @@ fn command_pipeline_smoke() {
     // measure: 4 classes.
     let (ok, out) = run(&["measure", "-i", &ont_s]);
     assert!(ok);
-    assert!(out.contains("classes\t4"), "expected 4 classes:\n{out}");
+    assert!(out.contains("\nclass_count\t4\tsingle_value\n"), "expected 4 classes:\n{out}");
 
     // validate-profile EL: clean.
     let (ok, _) = run(&["validate-profile", "-i", &ont_s, "--profile", "EL"]);
@@ -918,7 +918,7 @@ fn side_output_command_midchain_passes_through() {
     assert!(res.status.success(), "midchain side-output pipeline failed");
     // measure printed its metrics on stdout …
     let stdout = String::from_utf8_lossy(&res.stdout);
-    assert!(stdout.contains("classes\t2"), "measure should report 2 classes:\n{stdout}");
+    assert!(stdout.contains("\nclass_count\t3\tsingle_value\n"), "the two classes and owl:Thing, which reasoning names:\n{stdout}");
     // … and the pipe continued: reduce wrote the final ontology.
     let txt = std::fs::read_to_string(&out).unwrap();
     // Anonymous ontology, so the output format is left with no default prefix at
@@ -12834,6 +12834,119 @@ fn arq_keeps_the_spelling_of_a_number_and_matches_the_term() {
     }
 }
 
+/// Solutions an `ORDER BY` leaves equal go by every variable of the solution, in the
+/// order of the variables' names: the ones the query does not show, a blank node of
+/// its pattern and what an aggregate comes to among them. With `DISTINCT` and
+/// conditions on what is shown alone, only what is shown is left to go by. Each
+/// table is ROBOT 1.9.11's, the same three times over.
+#[test]
+fn query_orders_the_rows_an_order_by_leaves_equal() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-order");
+    for name in [
+        "aggregate", "blank-node", "distinct", "distinct-hidden", "expression", "group", "hidden-key",
+        "hidden-variable", "limit", "numbers", "optional", "path", "unbound-key",
+    ] {
+        let out = tmp(&format!("ties-{name}.tsv"));
+        let run = bin()
+            .args(["query", "-i"])
+            .arg(fixtures.join("ties.ttl"))
+            .arg("--query")
+            .arg(fixtures.join(format!("ties-{name}.sparql")))
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            std::fs::read_to_string(fixtures.join(format!("ties-{name}.robot.tsv"))).unwrap(),
+            "{name}"
+        );
+    }
+}
+
+/// `verify` and `report` give a query's rows in the order `query` does, and a report
+/// writes a number with its datatype. Each file is ROBOT 1.9.11's, the same three
+/// times over.
+#[test]
+fn verify_and_report_give_a_querys_rows_in_its_order() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-order");
+    let dir = tmp("verified-rows");
+    let run = bin()
+        .args(["verify", "--fail-on-violation", "false", "-i"])
+        .arg(fixtures.join("ties.ttl"))
+        .arg("--queries")
+        .args([fixtures.join("verified-rows.sparql"), fixtures.join("verified-groups.sparql")])
+        .arg("--output-dir")
+        .arg(&dir)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    for name in ["verified-rows", "verified-groups"] {
+        assert_eq!(
+            std::fs::read_to_string(dir.join(format!("{name}.csv"))).unwrap(),
+            std::fs::read_to_string(fixtures.join(format!("{name}.robot.csv"))).unwrap(),
+            "{name}"
+        );
+    }
+
+    let (profile, report) = (tmp("reported-profile.txt"), tmp("reported.tsv"));
+    std::fs::write(&profile, format!("ERROR\tfile:{}\n", fixtures.join("reported.sparql").display())).unwrap();
+    let run = bin()
+        .args(["report", "--fail-on", "none", "-i"])
+        .arg(fixtures.join("ties.ttl"))
+        .arg("--profile")
+        .arg(&profile)
+        .arg("--output")
+        .arg(&report)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(
+        std::fs::read_to_string(&report).unwrap(),
+        std::fs::read_to_string(fixtures.join("reported.robot.tsv")).unwrap()
+    );
+}
+
+/// `verify` counts the rows of a query, which only a `SELECT` gives: any other query
+/// stops it, whether or not it finds anything, with what the queries before it
+/// said. A `report` rule that is no `SELECT` stops the report. The messages are
+/// ROBOT 1.9.11's.
+#[test]
+fn a_check_that_gives_no_rows_stops_verify_and_report() {
+    let dir = tmp("no-rows");
+    std::fs::create_dir_all(&dir).unwrap();
+    let input = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-order/ties.ttl");
+    std::fs::copy(input, dir.join("x.ttl")).unwrap();
+    for (name, query) in [
+        ("passes", "SELECT ?s WHERE { ?s a <http://nowhere> }"),
+        ("CONSTRUCT", "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o . ?s a <http://nowhere> }"),
+        ("ASK", "ASK { ?s ?p ?o }"),
+        ("DESCRIBE", "DESCRIBE <http://nowhere>"),
+    ] {
+        std::fs::write(dir.join(format!("{name}.rq")), query).unwrap();
+        std::fs::write(dir.join(format!("{name}.txt")), format!("ERROR\tfile:{}/{name}.rq\n", dir.display())).unwrap();
+    }
+    for form in ["CONSTRUCT", "ASK", "DESCRIBE"] {
+        let query = format!("{form}.rq");
+        let run = bin().args(["verify", "-i", "x.ttl", "--queries", "passes.rq", &query]).current_dir(&dir).output().unwrap();
+        let said = format!("{}{}", String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr));
+        assert!(!run.status.success(), "{form}: {said}");
+        assert!(said.contains("PASS Rule passes.rq: 0 violation(s)"), "{form}: {said}");
+        assert!(said.contains(&format!("Attempt to have ResultSet from a {form} query")), "{form}: {said}");
+        assert!(!said.contains(&format!("Rule {query}")), "{form}: {said}");
+
+        let profile = format!("{form}.txt");
+        let run = bin()
+            .args(["report", "-i", "x.ttl", "--fail-on", "none", "--output", "out.tsv", "--profile", &profile])
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&run.stderr);
+        assert!(!run.status.success() && !dir.join("out.tsv").exists(), "{form}: {said}");
+        assert!(said.contains(&format!("MISSING ENTITY BINDING query '{form}'")), "{form}: {said}");
+    }
+}
+
 /// Numbers sort by value among themselves and as written against a string, so
 /// over values of several kinds the comparison is no total order: `2` comes
 /// before `10`, `10` before `"1x"`, and `"1x"` before `2`. Such a query is
@@ -16309,9 +16422,19 @@ fn owltools_reads_and_writes_in_its_own_profile() {
 
 /// The module `owltools --run-reasoner -u -m FILE` writes of an ontology's
 /// unsatisfiable classes has none of the ontology's prefixes either: its `oio:` is
-/// `oboInOwl:`. The file is the real `owltools`'s.
+/// `oboInOwl:`. It imports nothing, and declares no prefix for a property that only
+/// what the ontology imports has. The files are the real `owltools`'s.
 #[test]
 fn owltools_names_a_modules_elements_with_prefixes_of_its_own() {
+    let module = "unsatisfiable-with-import.module.owltools.owl";
+    let source = "unsatisfiable-with-import.ofn";
+    assert_eq!(
+        owltools_in(
+            "owltools-merge",
+            &["--use-catalog", source, "--run-reasoner", "-r", "elk", "-u", "-m", module]
+        ),
+        fixture_in("owltools-merge", module)
+    );
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-profile");
     let out = tmp("owltools-module.owl");
     let run = bin()
@@ -16327,14 +16450,22 @@ fn owltools_names_a_modules_elements_with_prefixes_of_its_own() {
 }
 
 /// `owltools` writes the datatype of a literal that states `xsd:string` and of none
-/// that states no datatype, a Turtle document's included, and functional syntax
-/// orders literals by their text before their datatype. The plain literal of a text
-/// and the `xsd:string` one sort alike. The files are the real `owltools`'s
-/// (`owltools FILE -o -f FORMAT OUT`).
+/// that states no datatype, a Turtle document's included, and every syntax orders
+/// literals by their text, then by their datatype, then by their language. The plain
+/// literal of a text and the `xsd:string` one sort alike. The files are the real
+/// `owltools`'s (`owltools FILE -o -f FORMAT OUT`).
 #[test]
 fn owltools_tells_a_plain_literal_from_a_string() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-profile");
-    for (source, format) in [("literals.ofn", "ofn"), ("turtle.ttl", "ofn"), ("turtle.ttl", "owl"), ("turtle.ttl", "obo")] {
+    for (source, format) in [
+        ("literals.ofn", "ofn"),
+        ("literals.ofn", "owl"),
+        ("literals.ofn", "owx"),
+        ("literals.ofn", "ttl"),
+        ("turtle.ttl", "ofn"),
+        ("turtle.ttl", "owl"),
+        ("turtle.ttl", "obo"),
+    ] {
         let out = tmp(&format!("owltools-literals-{source}.{format}"));
         let run =
             bin().arg("owltools").arg(fixtures.join(source)).args(["-o", "-f", format]).arg(&out).output().unwrap();
@@ -16346,6 +16477,104 @@ fn owltools_tells_a_plain_literal_from_a_string() {
             "{source} as {format}"
         );
         let _ = std::fs::remove_file(&out);
+    }
+}
+
+/// What `owltools` writes with `args`, run in `tests/fixtures/FOLDER`, the name of the
+/// file it writes being the last of them.
+fn owltools_in(folder: &str, args: &[&str]) -> String {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(folder);
+    let out = tmp(&format!("{folder}-{}", args.last().unwrap()));
+    let run = bin()
+        .current_dir(fixtures)
+        .arg("owltools")
+        .args(&args[..args.len() - 1])
+        .arg(&out)
+        .output()
+        .unwrap();
+    let written = std::fs::read_to_string(&out);
+    let _ = std::fs::remove_file(&out);
+    written.unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&run.stderr)))
+}
+
+/// The text of the file `name` in `tests/fixtures/FOLDER`.
+fn fixture_in(folder: &str, name: &str) -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(folder).join(name);
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// `owltools` orders the `owl:Axiom` blocks of an entity's frame by the number of
+/// each one's node, as text: the block numbered 100 comes before the one numbered
+/// 99. Every anonymous expression counts, in each axiom and in each frame that
+/// states it, and an annotated axiom about two entities has a block in the frame of
+/// each. The files are the real `owltools`'s (`owltools FILE -o OUT`), the last of
+/// what it reads of the first it wrote.
+#[test]
+fn owltools_orders_the_blocks_of_a_frame_by_their_nodes() {
+    for (source, written) in [
+        ("frames.ofn", "frames.owltools.owl"),
+        ("pairs.ofn", "pairs.owltools.owl"),
+        ("frames.owltools.owl", "frames-again.owltools.owl"),
+    ] {
+        assert_eq!(
+            owltools_in("owltools-profile", &[source, "-o", written]),
+            fixture_in("owltools-profile", written),
+            "{source}"
+        );
+    }
+}
+
+/// The blocks of two axioms that differ only in their annotations are in the order of
+/// those annotations, whichever of them the source states first. The file is ROBOT's
+/// (`robot convert`).
+#[test]
+fn blocks_of_axioms_that_differ_in_their_annotations_are_in_the_order_of_those() {
+    let out = tmp("frames.robot.owl");
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-profile");
+    let run = bin().args(["convert", "-i"]).arg(fixtures.join("frames.ofn")).arg("-o").arg(&out).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_in("owltools-profile", "frames.robot.owl"));
+    let _ = std::fs::remove_file(&out);
+}
+
+/// In functional syntax `owltools` gives the default prefix the namespace the source
+/// states, as it states it: the `xmlns` of RDF/XML; the base of OWL/XML, with no `#`
+/// added to it, or the document's own IRI where it has no base. The files are the real
+/// `owltools`'s (`owltools FILE -o -f ofn OUT`), `DOCUMENT` in the last standing for
+/// that IRI.
+#[test]
+fn owltools_keeps_the_default_namespace_of_its_source() {
+    for source in ["default-prefix.owx", "default-prefix.owl", "no-base.owx"] {
+        let written = format!("{}.owltools.ofn", source.strip_suffix("base.owx").map_or(source, |_| "no-base"));
+        let document = format!("file:{}/tests/fixtures/owltools-profile/{source}", env!("CARGO_MANIFEST_DIR"));
+        assert_eq!(
+            owltools_in("owltools-profile", &[source, "-o", "-f", "ofn", &written]),
+            fixture_in("owltools-profile", &written).replace("DOCUMENT", &document),
+            "{source}"
+        );
+    }
+}
+
+/// `owltools --merge-support-ontologies` adds the axioms and the imports of each
+/// support ontology, and a comment on the ontology that names each and counts its
+/// axioms: by its IRI and version IRI, or by a number where it has no IRI. An axiom
+/// both state stays as the source states it, a string of it plain or `xsd:string`.
+/// With `-l`, what the source labels has no other label. The files are the real
+/// `owltools`'s.
+#[test]
+fn owltools_names_each_support_ontology_it_merges() {
+    let all = ["--use-catalog", "main.ofn", "support.ofn", "anonymous.ofn", "anonymous.omn", "--merge-support-ontologies"];
+    let labels = ["--use-catalog", "main.ofn", "support.ofn", "--merge-support-ontologies", "-l"];
+    for (args, written) in [
+        ([&all[..], &["-o", "-f", "ofn"]].concat(), "merged.owltools.ofn"),
+        ([&all[..], &["-o"]].concat(), "merged.owltools.owl"),
+        ([&labels[..], &["-o", "-f", "ofn"]].concat(), "merged-labels.owltools.ofn"),
+    ] {
+        assert_eq!(
+            owltools_in("owltools-merge", &[&args[..], &[written]].concat()),
+            fixture_in("owltools-merge", written),
+            "{written}"
+        );
     }
 }
 
@@ -16554,5 +16783,47 @@ fn owltools_removes_the_classes_and_the_annotations_of_an_ontology() {
         assert_eq!(ran.status.code(), Some(1), "{options:?}");
         assert!(String::from_utf8_lossy(&ran.stderr).contains("--remove-annotation-assertions"), "{options:?}");
         assert!(!out.exists(), "{options:?}");
+    }
+}
+
+/// `measure --metrics all` gives the table ROBOT 1.9.11 gives, of an ontology with
+/// every kind of axiom and of one that imports. Two things ROBOT does not count as
+/// they stand are set apart here: the entities of an ontology that imports, to
+/// which it adds those of its imports, and the class most often named by a
+/// superclass, whose uses it does not add up.
+#[test]
+fn measure_gives_every_metric() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/measure");
+    for (name, own) in [
+        ("full", &[("most_freq_concept", "http://purl.obolibrary.org/obo/GO_3")][..]),
+        (
+            "x",
+            &[
+                ("most_freq_concept", ""),
+                ("signature_entity_count", "16"),
+                ("undecl_entity_count", "5"),
+                ("namespace_entity_count", "RO 1|obo 4|prefix_unknown 6|rdf 1|rdfs 3|xsd 1"),
+            ][..],
+        ),
+    ] {
+        let out = bin()
+            .args(["measure", "-i", &format!("{name}.ofn"), "--metrics", "all"])
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let (ours, robot) =
+            (String::from_utf8(out.stdout).unwrap(), std::fs::read_to_string(dir.join(format!("{name}.tsv"))).unwrap());
+        let metric = |line: &str| line.split('\t').next().unwrap().to_string();
+        let apart = |line: &&str| {
+            own.iter().any(|(m, _)| *m == metric(line)) || metric(line).starts_with("most_freq_concept")
+        };
+        let rest = |text: &str| text.lines().filter(|l| !apart(l)).map(str::to_string).collect::<Vec<_>>();
+        assert_eq!(rest(&ours), rest(&robot), "{name}");
+        for (m, value) in own.iter().filter(|(_, value)| !value.is_empty()) {
+            let values: Vec<&str> =
+                ours.lines().filter(|l| metric(l) == *m).map(|l| l.split('\t').nth(1).unwrap()).collect();
+            assert_eq!(values.join("|"), *value, "{name}: {m}");
+        }
     }
 }
