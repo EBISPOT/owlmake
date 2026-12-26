@@ -1,0 +1,33 @@
+Prefix(:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/counts.owl>
+
+# A property and two above it, one over the other.
+Declaration(Class(:finger))
+Declaration(Class(:thumb))
+Declaration(Class(:hand))
+Declaration(Class(:arm))
+Declaration(ObjectProperty(:part_of))
+Declaration(ObjectProperty(:overlaps))
+Declaration(ObjectProperty(:related_to))
+SubObjectPropertyOf(:part_of :overlaps)
+SubObjectPropertyOf(:overlaps :related_to)
+TransitiveObjectProperty(:part_of)
+SubClassOf(:thumb :finger)
+SubClassOf(:finger ObjectSomeValuesFrom(:part_of :hand))
+SubClassOf(:hand ObjectSomeValuesFrom(:part_of :arm))
+
+# Two properties that have nothing to do with each other.
+Declaration(Class(:nerve))
+Declaration(ObjectProperty(:serves))
+SubClassOf(:nerve ObjectSomeValuesFrom(:serves :hand))
+SubClassOf(:nerve ObjectSomeValuesFrom(:part_of :hand))
+
+# A class below another and linked to it, and one linked to itself.
+Declaration(Class(:tissue))
+Declaration(Class(:layer))
+SubClassOf(:layer :tissue)
+SubClassOf(:layer ObjectSomeValuesFrom(:part_of :tissue))
+SubClassOf(:tissue ObjectSomeValuesFrom(:overlaps :tissue))
+)
