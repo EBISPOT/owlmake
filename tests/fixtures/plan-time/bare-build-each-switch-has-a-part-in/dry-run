@@ -1,0 +1,5 @@
+exit 0
+make
+echo a.out > a.out
+echo b.out > b.out
+cat *.out > out.txt

@@ -1183,14 +1183,17 @@ impl Build<'_> {
     /// Whether a switch is on for this run, recording that the rules consult it.
     fn switch(&mut self, name: &str) -> bool {
         self.m.take_for_a_switch(name);
-        let value = self.m.expand(&format!("$({name})")).trim().to_string();
-        self.m.switch_vars.insert(name.to_string());
+        let value = self.m.value_compared(name);
+        self.m.compare_switch_with(name, "true");
         self.m.cond_vars.entry(name.to_string()).or_insert_with(|| value.clone());
-        let on = crate::plan::is_on(&value);
-        if !on {
-            self.m.other_halves.insert(name.to_string());
-        }
-        on
+        value == "true"
+    }
+
+    /// Whether the switch `name` is on, asked for rules that are there only while
+    /// the switch `outer` is on.
+    fn switch_within(&mut self, outer: &str, name: &str) -> bool {
+        self.m.inside_conditionals.entry(outer.to_string()).or_default().insert(name.to_string());
+        self.switch(name)
     }
 }
 
@@ -2068,7 +2071,7 @@ fn imports(b: &mut Build, c: &Config) {
             // …and a rule of its own for each product that is not.
             for p in g.products.iter().filter(|p| g.is_special(p)) {
                 let large = p.is_large;
-                if large && !b.switch("IMP_LARGE") {
+                if large && !b.switch_within("IMP", "IMP_LARGE") {
                     continue;
                 }
                 let guards: &[&str] = if large { &["IMP", "IMP_LARGE"] } else { &["IMP"] };
@@ -2207,7 +2210,7 @@ fn components(b: &mut Build, c: &Config) {
         let stamp = format!("$(TMPDIR)/stamp-component-{file}");
         if let Some(source) = &p.source {
             // Fetched, and replaced only when what was fetched has changed.
-            if !b.switch("MIR") {
+            if !b.switch_within("COMP", "MIR") {
                 continue;
             }
             let guards = &["COMP", "MIR"];
@@ -2299,7 +2302,7 @@ fn mirrors(b: &mut Build, c: &Config) {
     for p in &g.products {
         let id = p.id.as_str();
         let large = p.is_large;
-        if large && !b.switch("IMP_LARGE") {
+        if large && !b.switch_within("MIR", "IMP_LARGE") {
             continue;
         }
         let guards: &[&str] = if large { &["MIR", "IMP_LARGE"] } else { &["MIR"] };
@@ -2385,7 +2388,7 @@ fn mirrors(b: &mut Build, c: &Config) {
         };
         // Switched off, the merged mirror is whatever its own `mirror-merged`
         // rule makes it: a repository that assembles it some other way.
-        if b.switch("MERGE_MIRRORS") {
+        if b.switch_within("MIR", "MERGE_MIRRORS") {
             b.rule(
                 "$(MIRRORDIR)/merged.owl",
                 "$(ALL_MIRRORS)",

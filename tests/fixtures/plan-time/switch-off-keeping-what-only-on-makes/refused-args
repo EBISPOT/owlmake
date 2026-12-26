@@ -1,2 +1,0 @@
-X=1 :: turns `X` on with `X=true`
-WORD=true :: turns `WORD` on with `WORD=yes`

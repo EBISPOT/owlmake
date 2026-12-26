@@ -1,0 +1,177 @@
+Prefix(:=<http://purl.obolibrary.org/obo/escaped.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/escaped.owl>
+Annotation(<http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion> "1.2")
+
+Declaration(Class(<http://e.org/alt{9}>))
+Declaration(Class(<http://e.org/a{1}>))
+Declaration(Class(<http://e.org/a{2}>))
+Declaration(Class(<http://e.org/b{1}>))
+Declaration(Class(<http://e.org/c{2}>))
+Declaration(Class(<http://e.org/t{1}>))
+Declaration(Class(<http://purl.obolibrary.org/obo/X_1>))
+Declaration(ObjectProperty(<http://e.org/q>))
+Declaration(ObjectProperty(<http://e.org/p{3}>))
+Declaration(AnnotationProperty(<http://e.org/ap{5}>))
+Declaration(AnnotationProperty(<http://e.org/m{3}>))
+Declaration(AnnotationProperty(<http://e.org/st{7}>))
+Declaration(AnnotationProperty(<http://e.org/sub{8}>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/IAO_0000231>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/IAO_0100001>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#SubsetProperty>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#SynonymTypeProperty>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#consider>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#domain>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasAlternativeId>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasDbXref>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasExactSynonym>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasScope>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasSynonymType>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#id>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#inSubset>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#is_metadata_tag>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#source>))
+Declaration(AnnotationProperty(rdfs:comment))
+Declaration(AnnotationProperty(rdfs:label))
+Declaration(AnnotationProperty(owl:deprecated))
+############################
+#   Annotation Properties
+############################
+
+# Annotation Property: <http://e.org/m{3}> (metadata)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#domain> <http://e.org/m{3}> "http://e.org/a{1}")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://e.org/m{3}> "http://e.org/m{3}")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#is_metadata_tag> <http://e.org/m{3}> "true"^^xsd:boolean)
+AnnotationAssertion(rdfs:label <http://e.org/m{3}> "metadata")
+
+# Annotation Property: <http://e.org/st{7}> (seven)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasScope> <http://e.org/st{7}> <http://www.geneontology.org/formats/oboInOwl#hasExactSynonym>)
+AnnotationAssertion(rdfs:label <http://e.org/st{7}> "seven")
+SubAnnotationPropertyOf(<http://e.org/st{7}> <http://www.geneontology.org/formats/oboInOwl#SynonymTypeProperty>)
+
+# Annotation Property: <http://e.org/sub{8}> (<http://e.org/sub{8}>)
+
+AnnotationAssertion(rdfs:comment <http://e.org/sub{8}> "eight")
+SubAnnotationPropertyOf(<http://e.org/sub{8}> <http://www.geneontology.org/formats/oboInOwl#SubsetProperty>)
+
+# Annotation Property: <http://purl.obolibrary.org/obo/IAO_0100001> (term replaced by)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/IAO_0100001> "term replaced by")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#SubsetProperty> (subset_property)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#SubsetProperty> "subset_property")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#SynonymTypeProperty> (synonym_type_property)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#SynonymTypeProperty> "synonym_type_property")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#consider> (consider)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#consider> "consider")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#hasAlternativeId> (has_alternative_id)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#hasAlternativeId> "has_alternative_id")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#hasDbXref> (database_cross_reference)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#hasDbXref> "database_cross_reference")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#hasExactSynonym> (has_exact_synonym)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#hasExactSynonym> "has_exact_synonym")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion> (has_obo_format_version)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion> "has_obo_format_version")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#hasScope> (has_scope)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#hasScope> "has_scope")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#hasSynonymType> (has_synonym_type)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#hasSynonymType> "has_synonym_type")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#id> (id)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#id> "id")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#inSubset> (in_subset)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#inSubset> "in_subset")
+
+
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://e.org/q> (<http://e.org/q>)
+
+AnnotationAssertion(Annotation(<http://www.geneontology.org/formats/oboInOwl#source> "j") <http://www.geneontology.org/formats/oboInOwl#id> <http://e.org/q> "http://e.org/q")
+EquivalentObjectProperties(<http://e.org/q> <http://e.org/p{3}>)
+SubObjectPropertyOf(<http://e.org/q> <http://e.org/p{3}>)
+InverseObjectProperties(<http://e.org/q> <http://e.org/p{3}>)
+ObjectPropertyDomain(<http://e.org/q> <http://e.org/a{1}>)
+ObjectPropertyRange(<http://e.org/q> <http://e.org/a{1}>)
+DisjointObjectProperties(<http://e.org/q> <http://e.org/p{3}>)
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://e.org/alt{9}> (<http://e.org/alt{9}>)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0000231> <http://e.org/alt{9}> <http://purl.obolibrary.org/obo/IAO_0000227>)
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://e.org/alt{9}> <http://purl.obolibrary.org/obo/X_1>)
+AnnotationAssertion(owl:deprecated <http://e.org/alt{9}> "true"^^xsd:boolean)
+
+# Class: <http://e.org/c{2}> (<http://e.org/c{2}>)
+
+EquivalentClasses(<http://e.org/c{2}> <http://purl.obolibrary.org/obo/X_1>)
+DisjointClasses(<http://e.org/c{2}> <http://purl.obolibrary.org/obo/X_1>)
+
+# Class: <http://e.org/t{1}> (t1)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0100001> <http://e.org/t{1}> <http://e.org/a{1}>)
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#consider> <http://e.org/t{1}> <http://e.org/a{2}>)
+AnnotationAssertion(Annotation(<http://www.geneontology.org/formats/oboInOwl#source> "i") <http://www.geneontology.org/formats/oboInOwl#id> <http://e.org/t{1}> "http://e.org/t{1}")
+AnnotationAssertion(rdfs:label <http://e.org/t{1}> "t1")
+AnnotationAssertion(owl:deprecated <http://e.org/t{1}> "true"^^xsd:boolean)
+EquivalentClasses(<http://e.org/t{1}> ObjectIntersectionOf(<http://e.org/a{1}> ObjectSomeValuesFrom(<http://e.org/p{3}> <http://e.org/a{1}>)))
+
+# Class: <http://purl.obolibrary.org/obo/X_1> (a {one})
+
+AnnotationAssertion(<http://e.org/ap{5}> <http://purl.obolibrary.org/obo/X_1> <http://e.org/v{6}>)
+AnnotationAssertion(Annotation(<http://www.geneontology.org/formats/oboInOwl#source> "q") <http://e.org/ap{5}> <http://purl.obolibrary.org/obo/X_1> <http://e.org/v{7}>)
+AnnotationAssertion(<http://e.org/ap{5}> <http://purl.obolibrary.org/obo/X_1> "v")
+AnnotationAssertion(<http://e.org/ap{5}> <http://purl.obolibrary.org/obo/X_1> "w{6}")
+AnnotationAssertion(<http://e.org/m{3}> <http://purl.obolibrary.org/obo/X_1> <http://e.org/a{2}>)
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasAlternativeId> <http://purl.obolibrary.org/obo/X_1> "http://e.org/alt{9}")
+AnnotationAssertion(Annotation(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> "X:3{a}") Annotation(<http://www.geneontology.org/formats/oboInOwl#hasSynonymType> <http://e.org/st{7}>) <http://www.geneontology.org/formats/oboInOwl#hasExactSynonym> <http://purl.obolibrary.org/obo/X_1> "s")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/X_1> "X:1")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#inSubset> <http://purl.obolibrary.org/obo/X_1> <http://e.org/sub{8}>)
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_1> "a {one}")
+EquivalentClasses(<http://purl.obolibrary.org/obo/X_1> ObjectUnionOf(<http://e.org/a{1}> <http://e.org/c{2}>))
+SubClassOf(<http://purl.obolibrary.org/obo/X_1> <http://e.org/a{1}>)
+SubClassOf(Annotation(<http://www.geneontology.org/formats/oboInOwl#source> "s") <http://purl.obolibrary.org/obo/X_1> <http://e.org/b{1}>)
+SubClassOf(Annotation(<http://www.geneontology.org/formats/oboInOwl#source> "a") <http://purl.obolibrary.org/obo/X_1> <http://e.org/c{2}>)
+SubClassOf(<http://purl.obolibrary.org/obo/X_1> ObjectSomeValuesFrom(<http://e.org/p{3}> <http://e.org/a{1}>))
+SubClassOf(Annotation(<http://www.geneontology.org/formats/oboInOwl#source> "t") <http://purl.obolibrary.org/obo/X_1> ObjectSomeValuesFrom(<http://e.org/p{3}> <http://e.org/a{2}>))
+
+
+SubObjectPropertyOf(ObjectPropertyChain(<http://e.org/q> <http://e.org/p{3}>) <http://e.org/q>)
+SubObjectPropertyOf(ObjectPropertyChain(<http://e.org/p{3}> <http://e.org/q>) <http://e.org/q>)
+)
