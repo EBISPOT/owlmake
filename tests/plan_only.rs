@@ -4044,6 +4044,83 @@ fn a_misspelled_key_of_a_step_is_refused() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `filter --select "self imports"` makes a new ontology that says what it imports, and
+/// nothing is read for that: a command after it finds no label, no axiom and no entity of
+/// an import, however the chain is run. An update reads its result back as a document is
+/// read, its imports with it (#703).
+#[test]
+fn what_a_filter_says_it_imports_is_not_read() {
+    let dir = scratch("filtered_imports");
+    let head = "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\nPrefix(x:=<http://x.org/>)\n";
+    let laid_out = |makefile: &str| {
+        let _ = std::fs::remove_dir_all(&dir);
+        write(&dir.join("Makefile"), makefile);
+        write(
+            &dir.join("root.ofn"),
+            &format!(
+                "{head}Ontology(<http://x.org/root.owl>\nImport(<http://x.org/imp.owl>)\nDeclaration(Class(x:A))\n\
+                 AnnotationAssertion(rdfs:label x:A \"a root\")\nSubClassOf(x:A x:C)\n\
+                 AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0000115> x:C \" c \")\n)\n"
+            ),
+        );
+        write(
+            &dir.join("imp.ofn"),
+            &format!(
+                "{head}Ontology(<http://x.org/imp.owl>\nDeclaration(Class(x:C))\nDeclaration(Class(x:D))\n\
+                 AnnotationAssertion(rdfs:label x:C \"c imported\")\nSubClassOf(x:C x:D)\n)\n"
+            ),
+        );
+        write(
+            &dir.join("catalog-v001.xml"),
+            "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"><uri name=\"http://x.org/imp.owl\" uri=\"imp.ofn\"/></catalog>\n",
+        );
+        write(&dir.join("labels.rq"), "SELECT ?l WHERE { ?s <http://www.w3.org/2000/01/rdf-schema#label> ?l }\n");
+        write(&dir.join("up.ru"), "INSERT DATA { <http://x.org/A> <http://www.w3.org/2000/01/rdf-schema#comment> \"up\" }\n");
+    };
+    let filter = "filter -i root.ofn --select \"self imports\"";
+    let annotate = "annotate -i root.ofn -a rdfs:comment x";
+    let export = "export --header \"ID|LABEL|SubClass Of\" --export out.csv";
+    // The commands, the file they write, a text of the import's it holds where the import
+    // is read, and whether it is.
+    let cases = [
+        (format!("{annotate} {export}"), "out.csv", "c imported", true),
+        (format!("{filter} {export}"), "out.csv", "c imported", false),
+        (format!("{filter} annotate -a rdfs:comment x {export}"), "out.csv", "c imported", false),
+        (format!("{filter} reason -r ELK {export}"), "out.csv", "x.org/D", false),
+        (format!("{filter} -o mid.owl {export}"), "out.csv", "c imported", false),
+        (format!("{annotate} report --labels true --fail-on none -o out.tsv"), "out.tsv", "c imported", true),
+        (format!("{filter} report --labels true --fail-on none -o out.tsv"), "out.tsv", "c imported", false),
+        (format!("{filter} query --use-graphs true --query labels.rq out.csv"), "out.csv", "c imported", false),
+        (format!("{filter} convert --check false -o out.obo"), "out.obo", "c imported", false),
+        (format!("{filter} convert -o out.json"), "out.json", "c imported", false),
+        (format!("{filter} query --update up.ru {export}"), "out.csv", "c imported", true),
+        (format!("{filter} query --update up.ru -o out.ofn"), "out.ofn", "c imported", true),
+        (format!("{filter} -o out.ofn"), "out.ofn", "c imported", false),
+    ];
+    for (commands, file, imported, read) in &cases {
+        for how in ["as a command", "with the Makefile", "from the file alone"] {
+            laid_out(&format!("{file}: root.ofn\n\trobot {commands}\n"));
+            let run = if how == "as a command" {
+                let om = env!("CARGO_BIN_EXE_om");
+                std::process::Command::new("sh").arg("-c").arg(format!("\"{om}\" {commands}")).current_dir(&dir).output().unwrap()
+            } else {
+                if how == "from the file alone" {
+                    let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&dir).output().unwrap();
+                    assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+                    std::fs::remove_file(dir.join("Makefile")).unwrap();
+                }
+                bin().args(["make", file, "-C"]).arg(&dir).output().unwrap()
+            };
+            let said = String::from_utf8_lossy(&run.stderr);
+            assert!(run.status.success(), "{how}: {commands}\n{said}");
+            let made = std::fs::read_to_string(dir.join(file)).unwrap();
+            assert!(made.contains("a root"), "{how}: {commands}\n{made}");
+            assert_eq!(made.contains(imported), *read, "{how}: {commands}\n{made}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A recipe reads the file it names or none. Where that is not there the command
 /// fails and says which file it wanted, whatever another folder holds under the same
 /// name: as what the recipe opens with, what it merges or takes away, and what a later

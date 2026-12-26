@@ -2117,8 +2117,10 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             // that a `.ofn` written by an older binary — or by a build already in
             // flight — keeps working.
             let mut banner_labels = std::collections::HashMap::new();
+            let mut imports_unread = false;
             if let Some(mk) = in_path().and_then(|p| ofncache::read(&p, text.as_bytes())) {
                 banner_labels = mk.labels;
+                imports_unread = mk.imports_unread;
                 syntax = mk.syntax;
                 prefixes_cleared = mk.prefixes_cleared;
                 rdf_prefixes = mk.rdf_prefixes;
@@ -2167,6 +2169,9 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             }
             let mut model = Model::from_parts(ont, prefixes);
             model.banner_labels = banner_labels;
+            if imports_unread {
+                model.leave_imports_unread();
+            }
             model.idspaces = idspaces;
             // A document owlmake wrote carries its source's xmlns in `#rdfxmlns`.
             // A GENUINE Functional document (HPO edits `hp-edit.owl` in OFN) has no
@@ -2478,14 +2483,7 @@ fn sorted_ces(
 /// imports and whose closure was never read has none to give, and that is an
 /// error, `consequence` saying what cannot be done without them.
 pub(crate) fn closure_documents(model: &Model, consequence: &str) -> Result<Vec<Model>> {
-    let imports: Vec<String> = model
-        .ont
-        .iter()
-        .filter_map(|ac| match &ac.component {
-            horned_owl::model::Component::Import(i) => Some(i.0.to_string()),
-            _ => None,
-        })
-        .collect();
+    let imports = crate::cmd::imports_of(model);
     if imports.is_empty() {
         return Ok(Vec::new());
     }
@@ -2813,6 +2811,7 @@ fn write_to_with<W: Write>(
                 let mut mk = ofncache::Markers {
                     syntax: Some(model.syntax.unwrap_or(Format::RdfXml)).filter(|syntax| *syntax != Format::Functional),
                     prefixes_cleared: model.format_prefixes_cleared,
+                    imports_unread: model.imports_unread,
                     rdf_prefixes: with_added_prefixes(&model.rdf_prefixes, &model.added_prefixes, |_| true),
                     explicit_prefixes: model.explicit_prefixes.clone(),
                     idspaces: with_added_prefixes(&model.idspaces, &model.added_prefixes, idspace_namespace),
