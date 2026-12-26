@@ -247,7 +247,14 @@ fn unvouched_tools(line: &str) -> Vec<String> {
         let base = word.rsplit('/').next().unwrap_or(word);
         // A word that opens with an expansion names its program only when the
         // line runs.
+        // `amm` runs the check of a repository's ID ranges, which owlmake answers, or
+        // a script of the repository's, which takes the machine's `amm`.
+        let runs_the_id_range_check = || {
+            let program = words.iter().skip_while(|t| t.as_str() != word).skip(1).find(|t| !t.starts_with('-'));
+            program.is_some_and(|p| p.rsplit('/').next() == Some(crate::cmd::validate_id_ranges::SCRIPT))
+        };
         if base.is_empty()
+            || (word == "amm" && runs_the_id_range_check())
             || word.starts_with(['$', '`'])
             || base.starts_with('$')
             || BUNDLED.contains(&base)
@@ -4653,6 +4660,17 @@ mod requires_tests {
         assert_eq!(requires("git show HEAD:x.owl | robot convert -o y.owl"), vec!["git"]);
         assert_eq!(requires("rsync a b && gzip -d a; docker ps"), vec!["rsync", "docker"]);
         assert_eq!(requires("FOO=1 ./run.sh | sort"), vec!["./run.sh"]);
+    }
+
+    /// The script that checks a repository's ID ranges is one owlmake answers, so a line
+    /// that hands it to `amm` asks the machine for nothing. Any other script takes the
+    /// machine's `amm`.
+    #[test]
+    fn the_id_range_script_asks_for_no_amm() {
+        assert!(requires("amm ../scripts/validate_id_ranges.sc x-idranges.owl").is_empty());
+        assert!(requires("amm --silent validate_id_ranges.sc x-idranges.owl && touch x").is_empty());
+        assert_eq!(requires("amm ../scripts/other.sc validate_id_ranges.sc"), vec!["amm"]);
+        assert_eq!(requires("cat amm; amm"), vec!["amm"]);
     }
 
     /// A `curl` or `wget` in a command line is one owlmake answers, so the
