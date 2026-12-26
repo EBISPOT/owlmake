@@ -1236,64 +1236,139 @@ fn count_classes(ce: &CE<Str>, uses: &mut Tally) {
     }
 }
 
-/// Whether an interpretation in which every property and every class but one is
-/// empty shows the axiom to say something: one that is false in it is no
-/// tautology. The class left is the one the axiom is about.
+/// Whether the axiom is seen to be no tautology without asking a reasoner: it is
+/// false in one of a few interpretations of a single element ([`World`]), or it
+/// has a form that no property but a built-in one makes true of itself.
 fn is_plain(c: &Component<Str>) -> bool {
-    fn name(ce: &CE<Str>) -> Option<&str> {
-        match ce {
-            CE::Class(c) if !c.0.as_ref().starts_with(OWL) => Some(c.0.as_ref()),
-            _ => None,
-        }
-    }
+    use Component as C;
+    let own = |p: &OPE<Str>| !property_name(p).starts_with(OWL);
+    let own_data = |p: &horned_owl::model::DataProperty<Str>| !p.0.as_ref().starts_with(OWL);
+    let falsified = |ces: &[&CE<Str>], says: &dyn Fn(&[bool]) -> bool| {
+        World::about(ces).iter().any(|world| {
+            ces.iter().map(|ce| world.holds(ce)).collect::<Option<Vec<bool>>>().is_some_and(|values| !says(&values))
+        })
+    };
     match c {
-        Component::SubClassOf(ax) => {
-            let full = name(&ax.sub);
-            holds_of_all(&ax.sub, full) == Some(true) && holds_of_all(&ax.sup, full) == Some(false)
+        C::SubClassOf(ax) => falsified(&[&ax.sub, &ax.sup], &|v| !v[0] || v[1]),
+        C::EquivalentClasses(ax) => {
+            falsified(&ax.0.iter().collect::<Vec<_>>(), &|v| v.iter().all(|value| *value == v[0]))
         }
-        Component::EquivalentClasses(ax) => {
-            let full = ax.0.iter().find_map(name);
-            let values: Vec<Option<bool>> = ax.0.iter().map(|ce| holds_of_all(ce, full)).collect();
-            values.contains(&Some(true)) && values.contains(&Some(false))
+        C::DisjointClasses(ax) => {
+            falsified(&ax.0.iter().collect::<Vec<_>>(), &|v| v.iter().filter(|value| **value).count() < 2)
         }
-        Component::ClassAssertion(ax) => holds_of_all(&ax.ce, None) == Some(false),
-        Component::ObjectPropertyAssertion(ax) => empty(&ax.ope),
-        Component::DataPropertyAssertion(ax) => !ax.dp.0.as_ref().starts_with(OWL),
+        C::ObjectPropertyDomain(ax) => own(&ax.ope) && World::FULL.holds(&ax.ce) == Some(false),
+        C::ObjectPropertyRange(ax) => own(&ax.ope) && World::FULL.holds(&ax.ce) == Some(false),
+        C::SubObjectPropertyOf(ax) => {
+            own(&ax.sup)
+                && match &ax.sub {
+                    SubOPE::ObjectPropertyExpression(sub) => own(sub) && *sub != ax.sup,
+                    SubOPE::ObjectPropertyChain(chain) => chain.len() > 1 && chain.iter().all(own),
+                }
+        }
+        C::EquivalentObjectProperties(ax) => {
+            ax.0.iter().all(own) && ax.0.iter().any(|p| property_name(p) != property_name(&ax.0[0]))
+        }
+        C::DisjointObjectProperties(ax) => ax.0.iter().all(own) && ax.0.len() > 1,
+        C::InverseObjectProperties(ax) => own(&ax.0) && own(&ax.1),
+        C::TransitiveObjectProperty(ax) => own(&ax.0),
+        C::SymmetricObjectProperty(ax) => own(&ax.0),
+        C::AsymmetricObjectProperty(ax) => own(&ax.0),
+        C::ReflexiveObjectProperty(ax) => own(&ax.0),
+        C::IrreflexiveObjectProperty(ax) => own(&ax.0),
+        C::FunctionalObjectProperty(ax) => own(&ax.0),
+        C::InverseFunctionalObjectProperty(ax) => own(&ax.0),
+        C::SubDataPropertyOf(ax) => own_data(&ax.sub) && own_data(&ax.sup) && ax.sub != ax.sup,
+        C::FunctionalDataProperty(ax) => own_data(&ax.0),
+        C::DataPropertyRange(ax) => {
+            own_data(&ax.dp) && matches!(ax.dr, DR::Datatype(_)) && !is_literal(&ax.dr)
+        }
+        C::ClassAssertion(ax) => falsified(&[&ax.ce], &|v| v[0]),
+        C::ObjectPropertyAssertion(ax) => own(&ax.ope),
+        C::NegativeObjectPropertyAssertion(ax) => own(&ax.ope),
+        C::DataPropertyAssertion(ax) => own_data(&ax.dp),
+        C::NegativeDataPropertyAssertion(ax) => own_data(&ax.dp),
         _ => false,
     }
 }
 
-/// Whether the property is no built-in one, and so can hold of nothing.
-fn empty(p: &OPE<Str>) -> bool {
+fn property_name(p: &OPE<Str>) -> &str {
     let (OPE::ObjectProperty(p) | OPE::InverseObjectProperty(p)) = p;
-    !p.0.as_ref().starts_with(OWL)
+    p.0.as_ref()
 }
 
-/// Whether everything is in `ce` (`true`) or nothing is (`false`), where only
-/// the class `full` has any members, which everything is, and no property holds
-/// of anything. `None` when that does not say.
-fn holds_of_all(ce: &CE<Str>, full: Option<&str>) -> Option<bool> {
-    match ce {
-        CE::Class(c) => match c.0.as_ref().strip_prefix(OWL) {
-            Some("Thing") => Some(true),
-            Some("Nothing") => Some(false),
-            _ => Some(full == Some(c.0.as_ref())),
-        },
-        CE::ObjectIntersectionOf(v) => v.iter().try_fold(true, |all, ce| Some(all && holds_of_all(ce, full)?)),
-        CE::ObjectUnionOf(v) => v.iter().try_fold(false, |any, ce| Some(any || holds_of_all(ce, full)?)),
-        CE::ObjectComplementOf(ce) => holds_of_all(ce, full).map(|all| !all),
-        CE::ObjectSomeValuesFrom { ope, .. } | CE::ObjectHasValue { ope, .. } | CE::ObjectHasSelf(ope)
-            if empty(ope) =>
-        {
-            Some(false)
-        }
-        CE::ObjectAllValuesFrom { ope, .. } | CE::ObjectMaxCardinality { ope, .. } if empty(ope) => Some(true),
-        CE::ObjectMinCardinality { n, ope, .. } | CE::ObjectExactCardinality { n, ope, .. } if empty(ope) => {
-            Some(*n == 0)
-        }
-        CE::DataSomeValuesFrom { dp, .. } if !dp.0.as_ref().starts_with(OWL) => Some(false),
-        CE::DataHasValue { dp, .. } if !dp.0.as_ref().starts_with(OWL) => Some(false),
-        _ => None,
+/// An interpretation of one element, which every individual is. Every object
+/// property holds of it or none does, and no data property does.
+struct World<'a> {
+    members: Members<'a>,
+    properties: bool,
+}
+
+/// The classes the element is in.
+#[derive(Clone, Copy)]
+enum Members<'a> {
+    None,
+    All,
+    Only(&'a str),
+    AllBut(&'a str),
+}
+
+impl World<'static> {
+    /// The one where every property holds and every class is empty.
+    const FULL: World<'static> = World { members: Members::None, properties: true };
+}
+
+impl<'a> World<'a> {
+    /// Those that may tell an axiom over `ces` false.
+    fn about(ces: &[&'a CE<Str>]) -> Vec<World<'a>> {
+        let named = ces.iter().filter_map(|ce| match ce {
+            CE::Class(c) if !c.0.as_ref().starts_with(OWL) => Some(c.0.as_ref()),
+            _ => None,
+        });
+        let members = [Members::None, Members::All]
+            .into_iter()
+            .chain(named.flat_map(|name| [Members::Only(name), Members::AllBut(name)]));
+        members
+            .flat_map(|members| [false, true].map(|properties| World { members, properties }))
+            .collect()
+    }
+
+    /// Whether the element is in `ce`. `None` where a data property that holds of
+    /// everything would say.
+    fn holds(&self, ce: &CE<Str>) -> Option<bool> {
+        let property = |p: &OPE<Str>| match property_name(p).strip_prefix(OWL) {
+            Some("topObjectProperty") => true,
+            Some("bottomObjectProperty") => false,
+            _ => self.properties,
+        };
+        // How many things of `bce` the element is related to by `p`.
+        let related = |p: &OPE<Str>, bce: &CE<Str>| Some(u32::from(property(p) && self.holds(bce)?));
+        let none = |dp: &horned_owl::model::DataProperty<Str>| {
+            (dp.0.as_ref().strip_prefix(OWL) != Some("topDataProperty")).then_some(0u32)
+        };
+        Some(match ce {
+            CE::Class(c) => match (c.0.as_ref().strip_prefix(OWL), self.members) {
+                (Some("Thing"), _) => true,
+                (Some("Nothing"), _) | (_, Members::None) => false,
+                (_, Members::All) => true,
+                (_, Members::Only(name)) => name == c.0.as_ref(),
+                (_, Members::AllBut(name)) => name != c.0.as_ref(),
+            },
+            CE::ObjectIntersectionOf(v) => v.iter().try_fold(true, |all, ce| Some(self.holds(ce)? && all))?,
+            CE::ObjectUnionOf(v) => v.iter().try_fold(false, |any, ce| Some(self.holds(ce)? || any))?,
+            CE::ObjectComplementOf(ce) => !self.holds(ce)?,
+            CE::ObjectOneOf(v) => !v.is_empty(),
+            CE::ObjectSomeValuesFrom { ope, bce } => related(ope, bce)? > 0,
+            CE::ObjectAllValuesFrom { ope, bce } => !property(ope) || self.holds(bce)?,
+            CE::ObjectHasValue { ope, .. } | CE::ObjectHasSelf(ope) => property(ope),
+            CE::ObjectMinCardinality { n, ope, bce } => related(ope, bce)? >= *n,
+            CE::ObjectMaxCardinality { n, ope, bce } => related(ope, bce)? <= *n,
+            CE::ObjectExactCardinality { n, ope, bce } => related(ope, bce)? == *n,
+            CE::DataSomeValuesFrom { dp, .. } | CE::DataHasValue { dp, .. } => none(dp)? > 0,
+            CE::DataAllValuesFrom { dp, .. } => none(dp)? == 0,
+            CE::DataMinCardinality { n, dp, .. } => none(dp)? >= *n,
+            CE::DataMaxCardinality { n, dp, .. } => none(dp)? <= *n,
+            CE::DataExactCardinality { n, dp, .. } => none(dp)? == *n,
+        })
     }
 }
 

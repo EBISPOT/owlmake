@@ -4341,8 +4341,10 @@ fn a_test_that_makes_no_ontology_fails_for_what_an_import_says() {
 /// An ontology command does the same on the command line and as the line of a
 /// recipe: `extract` with its options over an ontology that imports, under the
 /// catalog beside it or the one the line names, `template` with the names its
-/// input's imports give, and every command that reasons over an ontology with what
-/// that imports, whether the line writes an ontology or something else. `robot/`
+/// input's imports give, every command that reasons over an ontology with what
+/// that imports, whether the line writes an ontology or something else, and
+/// `report --labels`, which names an entity by the label an import gives, and
+/// `measure`, alone and at the end of a chain. `robot/`
 /// holds every file ROBOT 1.9.11 writes for the lines of `lines.txt`, each after
 /// the file it is for; a line that writes no such file fails, and one marked
 /// `fails` fails having written it. A line marked `refused` is one no plan can
@@ -4359,7 +4361,7 @@ fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
             })
             .collect()
     }
-    for set in ["extract", "template", "imports"] {
+    for set in ["extract", "template", "imports", "report"] {
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recipe-lines").join(set);
         let (inputs, robot) = (files(&fixture), files(&fixture.join("robot")));
         let lines: Vec<(&str, &str, &str)> = inputs["lines.txt"]
