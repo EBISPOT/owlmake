@@ -1,0 +1,4 @@
+Makefile
+bin/greet
+out.txt
+own.txt
