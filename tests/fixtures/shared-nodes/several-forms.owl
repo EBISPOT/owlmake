@@ -1,0 +1,59 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/forms#"
+     xml:base="http://example.org/forms"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+  <owl:Ontology rdf:about="http://example.org/forms"/>
+  <owl:ObjectProperty rdf:about="#p"/>
+  <owl:DatatypeProperty rdf:about="#d">
+    <rdfs:range><rdfs:Datatype>
+      <owl:datatypeComplementOf rdf:resource="http://www.w3.org/2001/XMLSchema#string"/>
+      <owl:unionOf rdf:parseType="Collection">
+        <rdf:Description rdf:about="http://www.w3.org/2001/XMLSchema#integer"/>
+        <rdf:Description rdf:about="http://www.w3.org/2001/XMLSchema#string"/>
+      </owl:unionOf>
+    </rdfs:Datatype></rdfs:range>
+  </owl:DatatypeProperty>
+  <owl:Class rdf:about="#A"/>
+  <owl:Class rdf:about="#B"/>
+  <owl:Class rdf:about="#C"/>
+  <owl:NamedIndividual rdf:about="#i"/>
+  <owl:Class rdf:about="#UnionThenIntersection"><rdfs:subClassOf><owl:Class>
+    <owl:unionOf rdf:parseType="Collection"><owl:Class rdf:about="#C"/><owl:Class rdf:about="#A"/></owl:unionOf>
+    <owl:intersectionOf rdf:parseType="Collection"><owl:Class rdf:about="#A"/><owl:Class rdf:about="#B"/></owl:intersectionOf>
+  </owl:Class></rdfs:subClassOf></owl:Class>
+  <owl:Class rdf:about="#OneOfThenComplement"><rdfs:subClassOf><owl:Class>
+    <owl:oneOf rdf:parseType="Collection"><rdf:Description rdf:about="#i"/></owl:oneOf>
+    <owl:complementOf rdf:resource="#B"/>
+  </owl:Class></rdfs:subClassOf></owl:Class>
+  <owl:Class rdf:about="#ValueThenSome"><rdfs:subClassOf><owl:Restriction>
+    <owl:onProperty rdf:resource="#p"/>
+    <owl:hasValue rdf:resource="#i"/>
+    <owl:someValuesFrom rdf:resource="#A"/>
+  </owl:Restriction></rdfs:subClassOf></owl:Class>
+  <owl:Class rdf:about="#AllThenSome"><rdfs:subClassOf><owl:Restriction>
+    <owl:onProperty rdf:resource="#p"/>
+    <owl:allValuesFrom rdf:resource="#B"/>
+    <owl:someValuesFrom rdf:resource="#A"/>
+  </owl:Restriction></rdfs:subClassOf></owl:Class>
+  <owl:Class rdf:about="#AllThenSomeThenProperty"><rdfs:subClassOf><owl:Restriction>
+    <owl:allValuesFrom rdf:resource="#B"/>
+    <owl:someValuesFrom rdf:resource="#A"/>
+    <owl:onProperty rdf:resource="#p"/>
+  </owl:Restriction></rdfs:subClassOf></owl:Class>
+  <owl:Class rdf:about="#SomeAndIntersection"><rdfs:subClassOf><owl:Restriction>
+    <owl:onProperty rdf:resource="#p"/>
+    <owl:someValuesFrom rdf:resource="#C"/>
+    <owl:intersectionOf rdf:parseType="Collection"><owl:Class rdf:about="#A"/><owl:Class rdf:about="#C"/></owl:intersectionOf>
+  </owl:Restriction></rdfs:subClassOf></owl:Class>
+  <owl:Class rdf:about="#TwoIntersections"><rdfs:subClassOf><owl:Class>
+    <owl:intersectionOf rdf:parseType="Collection"><owl:Class rdf:about="#A"/><owl:Class rdf:about="#B"/></owl:intersectionOf>
+    <owl:intersectionOf rdf:parseType="Collection"><owl:Class rdf:about="#B"/><owl:Class rdf:about="#C"/></owl:intersectionOf>
+  </owl:Class></rdfs:subClassOf></owl:Class>
+  <owl:Class rdf:about="#TwoFillers"><rdfs:subClassOf><owl:Restriction>
+    <owl:onProperty rdf:resource="#p"/>
+    <owl:someValuesFrom rdf:resource="#A"/>
+    <owl:someValuesFrom rdf:resource="#B"/>
+  </owl:Restriction></rdfs:subClassOf></owl:Class>
+</rdf:RDF>

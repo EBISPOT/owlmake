@@ -63,6 +63,8 @@ pub(crate) struct Read {
     pub annotation_by_domain: Vec<Term>,
     /// The statements nothing is read from.
     pub unread: Vec<Unread>,
+    /// The statements each blank node is read by as an expression.
+    pub definitions: Vec<order::Definition>,
 }
 
 /// A statement of the document the reader reads nothing from: its nodes by name,
@@ -437,6 +439,7 @@ impl Statements {
             lent,
             annotation_by_domain: names.annotation_by_domain,
             unread,
+            definitions: names.definitions,
         }
     }
 

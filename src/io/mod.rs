@@ -1671,7 +1671,13 @@ fn canonicalize_rules(model: &mut Model) {
 /// named as [`rdfxml::Statements`] named them; the run's counter goes on after
 /// them. `syntax` names the document's syntax in an error.
 pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Result<Model> {
-    shared_key::define_once(&mut read.statements);
+    let undefining = shared_key::define_once(&mut read.statements, &read.definitions);
+    read.unread.extend(undefining.into_iter().map(|(subject, predicate, object)| rdfxml::Unread {
+        subject,
+        predicate,
+        object,
+        literal: true,
+    }));
     UNREAD.with(|u| *u.borrow_mut() = std::mem::take(&mut read.unread));
     let b = horned_owl::model::Build::new_rc();
     let mut rdf_cfg = ParserConfiguration::new(&b);

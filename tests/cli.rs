@@ -11980,6 +11980,42 @@ fn a_node_defined_twice_is_read_by_one_definition() {
     let _ = std::fs::remove_file(&out);
 }
 
+/// A node that a document gives several forms, or one form twice, is read by one of
+/// them: an intersection before a union, and so on down the forms, but by the
+/// `owl:allValuesFrom` that completes a restriction where the others come after it. As
+/// ROBOT 1.9.11 converts `several-forms.owl`. The statements that say another form are
+/// named, one that holds a number among them.
+#[test]
+fn a_node_of_several_forms_is_read_by_one() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shared-nodes");
+    let out = tmp("several-forms.ofn");
+    let convert = |input: &std::path::Path| {
+        let run = bin().args(["convert", "-i"]).arg(input).arg("-o").arg(&out).output().unwrap();
+        let said = String::from_utf8_lossy(&run.stdout).into_owned() + &String::from_utf8_lossy(&run.stderr);
+        assert!(run.status.success(), "{said}");
+        (std::fs::read_to_string(&out).unwrap(), said)
+    };
+    let (written, said) = convert(&fixtures.join("several-forms.owl"));
+    assert_eq!(written, std::fs::read_to_string(fixtures.join("several-forms.robot.ofn")).unwrap());
+    assert!(said.contains("contains 5 triple(s) that could not be parsed"), "{said}");
+    let counted = tmp("counted.ttl");
+    std::fs::write(
+        &counted,
+        "@prefix : <http://e.org/t#> .\n@prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+         @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n\
+         <http://e.org/t> a owl:Ontology .\n:p a owl:ObjectProperty .\n:A a owl:Class .\n\
+         :B a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ;\n\
+         owl:minCardinality \"2\"^^xsd:nonNegativeInteger ; owl:someValuesFrom :A ] .\n",
+    )
+    .unwrap();
+    let (written, said) = convert(&counted);
+    assert!(written.contains("SubClassOf(:B ObjectSomeValuesFrom(:p :A))"), "{written}");
+    assert!(said.contains("<http://www.w3.org/2002/07/owl#minCardinality> 2."), "{said}");
+    for file in [&out, &counted] {
+        let _ = std::fs::remove_file(file);
+    }
+}
+
 /// An update's graph is read back as a document, in the order the graph is written
 /// in: the imports it names are numbered again where it names them, and its own
 /// anonymous individuals as it comes to them. As ROBOT 1.9.11 writes each after

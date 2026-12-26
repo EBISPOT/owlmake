@@ -31,7 +31,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use horned_owl::model::{ClassExpression as CE, DataRange, Individual, ObjectPropertyExpression as OPE, RcStr};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::io::rdfxml::order::Term;
 use crate::io::rdfxml::{Object, Triples};
@@ -203,40 +203,93 @@ pub(crate) fn of_entry(entry: &str) -> &str {
     entry.strip_prefix(INSIDE).unwrap_or(entry)
 }
 
-/// Leave a class expression one definition of each kind, where the document gives it
-/// several: a node with two `owl:intersectionOf` lists is the intersection of the one
-/// stated last. What only the others hold goes with them.
+/// The predicates that make a blank node an expression, each a form of its own.
+const FORMS: [&str; 16] = [
+    "http://www.w3.org/2002/07/owl#intersectionOf",
+    "http://www.w3.org/2002/07/owl#unionOf",
+    "http://www.w3.org/2002/07/owl#complementOf",
+    "http://www.w3.org/2002/07/owl#datatypeComplementOf",
+    "http://www.w3.org/2002/07/owl#oneOf",
+    "http://www.w3.org/2002/07/owl#onDatatype",
+    "http://www.w3.org/2002/07/owl#someValuesFrom",
+    "http://www.w3.org/2002/07/owl#allValuesFrom",
+    "http://www.w3.org/2002/07/owl#hasValue",
+    "http://www.w3.org/2002/07/owl#hasSelf",
+    "http://www.w3.org/2002/07/owl#minCardinality",
+    "http://www.w3.org/2002/07/owl#minQualifiedCardinality",
+    "http://www.w3.org/2002/07/owl#maxCardinality",
+    "http://www.w3.org/2002/07/owl#maxQualifiedCardinality",
+    "http://www.w3.org/2002/07/owl#cardinality",
+    "http://www.w3.org/2002/07/owl#qualifiedCardinality",
+];
+
+/// The predicates that state the rest of a form.
+const PARTS: [&str; 4] = [
+    "http://www.w3.org/2002/07/owl#onProperty",
+    "http://www.w3.org/2002/07/owl#onClass",
+    "http://www.w3.org/2002/07/owl#onDataRange",
+    "http://www.w3.org/2002/07/owl#withRestrictions",
+];
+
+/// Leave an expression one definition, where the document gives it several: the one
+/// it is read by (`read`), as a node with an `owl:intersectionOf` and an `owl:unionOf`
+/// is by the intersection. What only the others hold goes with them. The statements
+/// that go and hold a literal are returned, by subject, predicate and literal: those
+/// that hold a node are already among the statements nothing is read from.
 ///
 /// The graph of an ontology gives a node that several axioms share a list for each.
-pub(crate) fn define_once(statements: &mut Triples) {
-    let definitions = Definitions::new(statements);
-    let mut out: HashSet<usize> = HashSet::new();
-    let several = |defined: &Vec<(Defines, Object)>| {
-        defined.iter().enumerate().any(|(i, (d, _))| defined[..i].iter().any(|(e, _)| e == d))
-    };
-    if !definitions.of.values().any(several) {
-        return;
-    }
-    let mut last: FxHashMap<(Term, Term), usize> = FxHashMap::default();
-    let mut about: FxHashMap<Term, Vec<usize>> = FxHashMap::default();
-    let stated: Vec<(Term, Term, Object)> = statements.stated().collect();
-    let defining: HashSet<Term> = DEFINES.iter().filter_map(|(name, _)| statements.term(name)).collect();
-    for (at, (s, p, _)) in stated.iter().enumerate() {
-        if statements.is_blank(*s) {
-            about.entry(*s).or_default().push(at);
-            if defining.contains(p) {
-                last.insert((*s, *p), at);
-            }
+pub(crate) fn define_once(
+    statements: &mut Triples,
+    read: &[super::rdfxml::order::Definition],
+) -> Vec<(String, String, String)> {
+    let terms = |names: &[&str]| -> HashSet<Term> { names.iter().filter_map(|name| statements.term(name)).collect() };
+    let (forms, parts) = (terms(&FORMS), terms(&PARTS));
+    // The nodes of several forms, or with one part stated twice.
+    let mut seen: FxHashSet<(Term, Option<Term>)> = FxHashSet::default();
+    let mut several: HashSet<Term> = HashSet::new();
+    for (s, p, _) in statements.stated() {
+        let part = parts.contains(&p).then_some(p);
+        if (part.is_some() || forms.contains(&p)) && !seen.insert((s, part)) && statements.is_blank(s) {
+            several.insert(s);
         }
     }
-    // The nodes a definition that goes was the only one to name.
-    let mut uses: FxHashMap<Term, usize> = definitions.uses.iter().map(|(node, uses)| (*node, uses.len())).collect();
-    let mut gone: Vec<usize> = stated
-        .iter()
-        .enumerate()
-        .filter(|(at, (s, p, _))| last.get(&(*s, *p)).is_some_and(|last| last != at))
-        .map(|(at, _)| at)
-        .collect();
+    if several.is_empty() {
+        return Vec::new();
+    }
+    let mut by: FxHashMap<Term, HashSet<(Term, Result<Term, u32>)>> = FxHashMap::default();
+    for (node, p, o) in read.iter().filter(|(node, _, _)| several.contains(node)) {
+        by.entry(*node).or_default().insert((*p, *o));
+    }
+    let kind = statements.term("http://www.w3.org/1999/02/22-rdf-syntax-ns#type");
+    let restriction = statements.term("http://www.w3.org/2002/07/owl#Restriction");
+    let on_property = statements.term("http://www.w3.org/2002/07/owl#onProperty");
+    let mut about: FxHashMap<Term, Vec<usize>> = FxHashMap::default();
+    let mut uses: FxHashMap<Term, usize> = FxHashMap::default();
+    let mut gone: Vec<usize> = Vec::new();
+    let stated: Vec<(Term, Term, Object)> = statements.stated().collect();
+    for (at, (s, p, o)) in stated.iter().enumerate() {
+        if statements.is_blank(*s) {
+            about.entry(*s).or_default().push(at);
+        }
+        if let Object::Node(node) = o {
+            *uses.entry(*node).or_default() += 1;
+        }
+        let object = match o {
+            Object::Node(node) => Ok(*node),
+            Object::Literal(l, _) => Err(*l),
+        };
+        let Some(by) = by.get(s) else { continue };
+        let goes = if Some(*p) == kind {
+            // What is read by no property is no restriction.
+            object.ok() == restriction && !by.iter().any(|(p, _)| Some(*p) == on_property)
+        } else {
+            (forms.contains(p) || parts.contains(p)) && !by.contains(&(*p, object))
+        };
+        if goes {
+            gone.push(at);
+        }
+    }
+    let mut out: HashSet<usize> = HashSet::new();
     while let Some(at) = gone.pop() {
         if !out.insert(at) {
             continue;
@@ -244,11 +297,22 @@ pub(crate) fn define_once(statements: &mut Triples) {
         let Object::Node(node) = stated[at].2 else { continue };
         let Some(left) = uses.get_mut(&node) else { continue };
         *left = left.saturating_sub(1);
-        if *left == 0 {
+        // An expression only a definition that goes names goes with it.
+        if *left == 0 && !statements.is_individual(node) {
             gone.extend(about.get(&node).into_iter().flatten());
         }
     }
+    let mut at: Vec<usize> = out.iter().copied().collect();
+    at.sort_unstable();
+    let literals = at
+        .into_iter()
+        .filter_map(|at| {
+            let (s, p, o) = stated[at];
+            Some((statements.name(s).to_string(), statements.name(p).to_string(), statements.text(o)?.to_string()))
+        })
+        .collect();
     statements.leave_out(&out);
+    literals
 }
 
 /// The groups of a document's own shared nodes are numbered after this, apart from
