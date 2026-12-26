@@ -6973,6 +6973,17 @@ fn twin_property_axioms_are_written_in_robots_order_in_obo() {
     assert_eq!(written, expected);
 }
 
+/// Axioms that relate one entity to another and differ only in their annotations are
+/// each an `is_a:`, `equivalent_to:`, `disjoint_from:` or `inverse_of:` clause, in the
+/// order of the hash set of the axioms of their kind. The expected file is ROBOT
+/// 1.9.10's (ODK v1.6.1), the same in six runs.
+#[test]
+fn twin_relating_axioms_are_written_in_robots_order_in_obo() {
+    let written = convert_obo_from_owl_fixture("relating-axioms.ofn");
+    let expected = std::fs::read_to_string(obo_from_owl_fixture("relating-axioms.robot.obo")).unwrap();
+    assert_eq!(written, expected);
+}
+
 /// Every annotation of an axiom is in its OBO clause. An
 /// `oboInOwl:hasSynonymType` is a qualifier of any clause but a `synonym:`,
 /// whose type it is when it names one by IRI and which has no type when it is a
