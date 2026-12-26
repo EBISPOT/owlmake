@@ -20,15 +20,28 @@
 //!   stay defined. Equivalent classes appear as subsumptions in both
 //!   directions.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use crate::model::Model;
 use crate::reason::Reasoner;
 use crate::ubergraph::{iri, IriTriple};
 
+/// Classify `model` for its relation graph. The graph follows a union to what each
+/// of its members is: where a limb is an arm or a leg, and an arm and a leg are both
+/// part of a body, a limb is part of a body. It takes nothing from an axiom it does
+/// not read whole ([`axioms_read`](crate::reason::whelk::axioms_read)).
+pub fn classify(model: &Model) -> Reasoner {
+    let _unions = crate::reason::el::eliminate_unions(true);
+    match crate::reason::whelk::axioms_read(model) {
+        Cow::Borrowed(_) => Reasoner::classify_linked(model),
+        Cow::Owned(ont) => Reasoner::classify_linked(&Model { ont, ..Model::default() }),
+    }
+}
+
 /// Build the redundant graph (property edges + subclass closure) of `model` from
-/// its classification. `props` restricts the object properties materialized
-/// over; an empty set materializes over all of them.
+/// its classification ([`classify`]). `props` restricts the object properties
+/// materialized over; an empty set materializes over all of them.
 pub fn redundant_graph(model: &Model, reasoner: &Reasoner, props: &HashSet<String>) -> Vec<IriTriple> {
     let mut out: Vec<IriTriple> = Vec::new();
 

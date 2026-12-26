@@ -15828,25 +15828,65 @@ fn validate_id_ranges_prints_the_policy_as_json() {
     assert!(out.stdout.is_empty(), "{}", String::from_utf8_lossy(&out.stdout));
 }
 
+/// Run `om ubergraph` over an ontology of tests/fixtures/relation-graph and hold the
+/// redundant graph it writes to the relation graph recorded for it, which
+/// scripts/gen_relation_graph_fixture.sh writes. Gives the folder of the run's output.
+fn ubergraph_matches_the_relation_graph_of(name: &str) -> std::path::PathBuf {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/relation-graph");
+    let out = tmp(&format!("ubergraph-{name}"));
+    let input = fixtures.join(format!("{name}.ofn"));
+    let ran = bin().args(["ubergraph", "--offline", "-i"]).arg(&input).arg("-o").arg(&out).output().unwrap();
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    let graph = std::fs::read_to_string(out.join("properties-redundant.nt")).unwrap();
+    let expected = std::fs::read_to_string(fixtures.join(format!("{name}.nt"))).unwrap();
+    let missing: Vec<&str> = expected.lines().filter(|l| !graph.lines().any(|g| g == *l)).collect();
+    let extra: Vec<&str> = graph.lines().filter(|l| !expected.lines().any(|e| e == *l)).collect();
+    assert!(missing.is_empty() && extra.is_empty(), "{name}: missing {missing:#?}, extra {extra:#?}");
+    assert_eq!(graph, expected, "{name}");
+    out
+}
+
 /// The redundant graph `om ubergraph` writes is the relation graph of the ontology,
 /// each link of a class to itself in it: from a restriction on the class, a cycle, a
 /// property chain, a filler below the class, a range, a self restriction, an
 /// unsatisfiable class, and a reflexive property, which gives none to a class no axiom
-/// names. scripts/gen_relation_graph_fixture.sh records the expected graphs.
+/// names.
 #[test]
 fn ubergraph_writes_the_links_of_a_class_to_itself() {
-    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/relation-graph");
     for name in ["self-links", "reflexive"] {
-        let out = tmp(&format!("ubergraph-{name}"));
-        let input = fixtures.join(format!("{name}.ofn"));
-        let ran = bin().args(["ubergraph", "--offline", "-i"]).arg(&input).arg("-o").arg(&out).output().unwrap();
-        assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
-        let graph = std::fs::read_to_string(out.join("properties-redundant.nt")).unwrap();
-        let expected = std::fs::read_to_string(fixtures.join(format!("{name}.nt"))).unwrap();
-        let missing: Vec<&str> = expected.lines().filter(|l| !graph.lines().any(|g| g == *l)).collect();
-        let extra: Vec<&str> = graph.lines().filter(|l| !expected.lines().any(|e| e == *l)).collect();
-        assert!(missing.is_empty() && extra.is_empty(), "{name}: missing {missing:#?}, extra {extra:#?}");
-        assert_eq!(graph, expected, "{name}");
+        ubergraph_matches_the_relation_graph_of(name);
+    }
+}
+
+/// What every member of a union is, the union is in the relation graph, and so is a
+/// class defined as the union or stated below it. An axiom with a minimum or an exact
+/// cardinality or an inverse property in it gives the graph nothing, not even by its
+/// other parts. The merged ontology states none of what the graph takes from a union,
+/// and `om information-content --relations` scores each class over the same graph.
+#[test]
+fn ubergraph_follows_a_union_to_what_its_members_are() {
+    let out = ubergraph_matches_the_relation_graph_of("unions");
+    let merged = std::fs::read_to_string(out.join("ontologies-merged.ofn")).unwrap();
+    let stated = |sub: &str, sup: &str| {
+        merged.contains(&format!("SubClassOf(<http://example.org/{sub}> <http://example.org/{sup}>)"))
+    };
+    assert!(stated("arm", "limb"), "{merged}");
+    assert!(!stated("limb", "appendage"), "{merged}");
+
+    let input = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/relation-graph/unions.ofn");
+    let scored = tmp("ubergraph-unions.scored.ofn");
+    let ran = bin().args(["information-content", "--relations", "-i", input, "-o"]).arg(&scored).output().unwrap();
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    let scored = std::fs::read_to_string(&scored).unwrap();
+    let scores = std::fs::read_to_string(out.join("information-content.nt")).unwrap();
+    let scores: Vec<(&str, &str)> = scores
+        .lines()
+        .filter(|l| l.contains("/normalizedInformationContent>"))
+        .map(|l| (l.split(' ').next().unwrap(), l.split('"').nth(1).unwrap()))
+        .collect();
+    assert!(!scores.is_empty());
+    for (class, score) in scores {
+        assert!(scored.contains(&format!("{class} \"{score}\"^^")), "{class} {score}\n{scored}");
     }
 }
 

@@ -71,6 +71,39 @@ pub(crate) fn translate(model: &Model) -> whelk::whelk::model::TranslatedOntolog
     translated
 }
 
+/// `model`'s axioms without what the reasoner does not read: an axiom with an
+/// expression it does not read — a minimum or an exact cardinality, an inverse
+/// property — is left out whole, and of a set of equivalent classes only such a
+/// member is. Borrowed when it reads them all.
+pub(crate) fn axioms_read(model: &Model) -> Cow<'_, crate::model::Onto> {
+    use horned_owl::model::EquivalentClasses;
+    let reads = |ce: &CE<RcStr>| convertible(&read(ce));
+    let whole = |c: &Component<RcStr>| match c {
+        Component::SubClassOf(ax) => reads(&ax.sub) && reads(&ax.sup),
+        Component::EquivalentClasses(ax) => ax.0.iter().all(reads),
+        Component::ObjectPropertyDomain(ax) => reads(&ax.ce),
+        Component::ObjectPropertyRange(ax) => reads(&ax.ce),
+        Component::ClassAssertion(ax) => reads(&ax.ce),
+        _ => true,
+    };
+    let axioms = crate::reason::owl_axioms(model);
+    if axioms.iter().all(|ac| whole(&ac.component)) {
+        return axioms;
+    }
+    let part = |ac: &AnnotatedComponent<RcStr>| match &ac.component {
+        c if whole(c) => Some(ac.clone()),
+        Component::EquivalentClasses(ax) => {
+            let members = ax.0.iter().filter(|ce| reads(ce)).cloned().collect();
+            Some(AnnotatedComponent {
+                component: Component::EquivalentClasses(EquivalentClasses(members)),
+                ann: ac.ann.clone(),
+            })
+        }
+        _ => None,
+    };
+    Cow::Owned(axioms.iter().filter_map(part).collect())
+}
+
 /// The named classes the reasoner holds: those an axiom it reads names. A class
 /// that is only declared, or only annotated, is not one of them.
 pub(crate) fn held_classes(model: &Model) -> HashSet<String> {
