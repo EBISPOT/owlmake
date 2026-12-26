@@ -203,6 +203,12 @@ What a plan cannot state is refused by name: a shell for one target alone, one k
 only when the build runs, `.ONESHELL`. So is a run whose shell is a program that is no
 shell: `ODK_DEBUG=yes` has every line run by `run-command.sh`, and the plan says so.
 
+A target whose recipe does not finish is left as make leaves it. A run that is
+interrupted takes the file it was making with it, in every build. A recipe that fails
+does where the configuration has `.DELETE_ON_ERROR`, which the plan states
+(`delete_on_error`). Neither touches a file the recipe had not changed, or one of a
+target the plan lists as `precious`: the names and patterns of `.PRECIOUS`.
+
 The standard build's switches (`IMP`, `MIR`, `PAT`, `COMP`, `IMP_LARGE`) are
 switches only where a conditional tests them. One that only recipes test is a
 variable like any other, so MONDO's `if [ $(IMP) = true ]` is a branch of the
