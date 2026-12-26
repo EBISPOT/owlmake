@@ -1,0 +1,7 @@
+QUICK=yes
+KEEP=no
+SLOW=true
+FINE=true
+BOTH=false
+HELD=false
+TESTED=FALSE

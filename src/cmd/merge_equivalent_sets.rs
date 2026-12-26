@@ -9,12 +9,13 @@
 //! equivalence has an anonymous side that entails only one direction. For each
 //! clique a *leader* is chosen by IRI-prefix priority (`-s PREFIX=SCORE`); all
 //! other members are rewritten to the leader, and the leader gains an
-//! `oboInOwl:hasDbXref` naming each merged member's OBO id. The leader's label
-//! and definition are taken from the member whose prefix has the highest
-//! `-l`/`-d` priority. Nothing here is ontology-specific — the priorities are
-//! supplied as arguments.
+//! `oboInOwl:hasDbXref` naming each merged member's OBO id. With `-l` the leader
+//! has the labels of one member alone, all of them: the member with a label whose
+//! prefix has the highest priority. `-d` does the same for definitions; without
+//! the option every member's are kept. Nothing here is ontology-specific — the
+//! priorities are supplied as arguments.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use anyhow::Result;
@@ -90,7 +91,7 @@ pub fn merge_equivalent_sets(
 ) -> Result<Model> {
     // 1. Classify and take the inferred equivalence cliques. An unsatisfiable
     //    class means the merge would conflate everything below it — refuse.
-    crate::reason::el::set_whelk_mode(false);
+    let _unions = crate::reason::el::eliminate_unions(false);
     let (equiv_pairs, unsat) = {
         let r = crate::reason::el::Reasoner::classify(&model);
         (r.equivalent_class_pairs(), r.unsatisfiable())
@@ -121,13 +122,16 @@ pub fn merge_equivalent_sets(
         *members = reordered;
     }
 
-    // Per-class label/definition from the original model.
-    let (labels, defs) = annotation_index(&model);
-
-    // 3. For each non-trivial clique, choose a leader and label/def source.
+    // 3. For each non-trivial clique, choose a leader, and the member each
+    //    property with priorities is taken from.
+    let sourced: Vec<(&str, &HashMap<String, i64>, HashSet<String>)> = [(RDFS_LABEL, label_prio), (IAO_DEF, def_prio)]
+        .into_iter()
+        .filter(|(_, prio)| !prio.is_empty())
+        .map(|(property, prio)| (property, prio, annotated_with(&model, property)))
+        .collect();
     let mut rename: HashMap<String, String> = HashMap::new();
-    let mut leader_label: HashMap<String, Annotated> = HashMap::new();
-    let mut leader_def: HashMap<String, Annotated> = HashMap::new();
+    // The members that lose their annotations with a property, by property.
+    let mut stripped: HashMap<&str, HashSet<String>> = HashMap::new();
     let mut leaders: Vec<String> = Vec::new();
     for members in cliques.values() {
         if members.len() < 2 {
@@ -140,12 +144,13 @@ pub fn merge_equivalent_sets(
                 rename.insert(m.clone(), leader.clone());
             }
         }
-        // Label/def from the highest-priority member that actually has one.
-        if let Some(l) = pick_annotation(members, label_prio, &labels) {
-            leader_label.insert(leader.clone(), l);
-        }
-        if let Some(d) = pick_annotation(members, def_prio, &defs) {
-            leader_def.insert(leader.clone(), d);
+        for (property, prio, annotated) in &sourced {
+            let having: Vec<String> = members.iter().filter(|m| annotated.contains(*m)).cloned().collect();
+            if having.is_empty() {
+                continue;
+            }
+            let source = pick(&having, prio);
+            stripped.entry(property).or_default().extend(having.into_iter().filter(|m| *m != source));
         }
     }
 
@@ -155,10 +160,28 @@ pub fn merge_equivalent_sets(
         leaders.len()
     );
 
-    // 4. Rewrite all members → their leader. The rename rewrites ENTITY
-    //    references, not annotation IRI VALUES: an assertion pointing AT a
-    //    merged class keeps pointing at the old IRI (its subject still moves).
+    // 4. Rewrite all members → their leader, in every axiom that names one as an
+    //    entity or is an assertion about one. An assertion about anything else
+    //    whose VALUE is a merged class is neither, and keeps pointing at the old
+    //    IRI.
     let mut model = model;
+    let gone: Vec<_> = model
+        .ont
+        .iter()
+        .filter(|ac| match &ac.component {
+            Component::AnnotationAssertion(aa) => match &aa.subject {
+                AnnotationSubject::IRI(s) => {
+                    stripped.get(aa.ann.ap.0.as_ref()).is_some_and(|members| members.contains(s.as_ref()))
+                }
+                _ => false,
+            },
+            _ => false,
+        })
+        .cloned()
+        .collect();
+    for ac in &gone {
+        model.ont.remove(ac);
+    }
 
     // A document-shared node dies where the merge folds a PARALLEL edge onto
     // it: when a merged member of the node's owner asserts `member ⊑ ∃p.F'`
@@ -171,8 +194,8 @@ pub fn merge_equivalent_sets(
         for (member, leader) in &rename {
             partners.entry(leader.as_str()).or_default().push(member.as_str());
         }
-        let mut edges: std::collections::HashSet<(String, String, String)> =
-            std::collections::HashSet::new();
+        let mut edges: HashSet<(String, String, String)> =
+            HashSet::new();
         for ac in model.ont.iter() {
             if let Component::SubClassOf(sc) = &ac.component {
                 if let (CE::Class(sub), CE::ObjectSomeValuesFrom { ope, bce }) =
@@ -222,10 +245,10 @@ pub fn merge_equivalent_sets(
         Vec::new();
     for ac in model.ont.iter() {
         if let Component::AnnotationAssertion(aa) = &ac.component {
-            if let AnnotationValue::IRI(v) = &aa.ann.av {
-                if rename.contains_key(v.as_ref()) {
-                    value_holders.push(ac.clone());
-                }
+            let merged = |iri: &str| rename.contains_key(iri);
+            let about_one = matches!(&aa.subject, AnnotationSubject::IRI(s) if merged(s.as_ref()));
+            if matches!(&aa.ann.av, AnnotationValue::IRI(v) if merged(v.as_ref())) && !about_one {
+                value_holders.push(ac.clone());
             }
         }
     }
@@ -233,31 +256,11 @@ pub fn merge_equivalent_sets(
         model.ont.remove(ac);
     }
     let mut renamed = crate::cmd::rename::rename_model(model, &rename)?;
-    {
-        let b: horned_owl::model::Build<horned_owl::model::RcStr> =
-            horned_owl::model::Build::new();
-        for ac in value_holders {
-            let Component::AnnotationAssertion(aa) = &ac.component else { unreachable!() };
-            let subject = match &aa.subject {
-                AnnotationSubject::IRI(s) => AnnotationSubject::IRI(
-                    b.iri(rename.get(s.as_ref()).map(|x| x.as_str()).unwrap_or(s.as_ref())),
-                ),
-                other => other.clone(),
-            };
-            renamed.ont.insert(horned_owl::model::AnnotatedComponent {
-                component: Component::AnnotationAssertion(
-                    horned_owl::model::AnnotationAssertion {
-                        subject,
-                        ann: aa.ann.clone(),
-                    },
-                ),
-                ann: ac.ann.clone(),
-            });
-        }
+    for ac in value_holders {
+        renamed.ont.insert(ac);
     }
 
-    // 5. Drop reflexive axioms produced by the merge, and fix up leader
-    //    labels/definitions to the chosen source.
+    // 5. Drop reflexive axioms produced by the merge.
     let mut ont = SetOntology::new();
     for ac in renamed.ont.iter() {
         match &ac.component {
@@ -266,14 +269,6 @@ pub fn merge_equivalent_sets(
             Component::EquivalentClasses(eq) if distinct_count(&eq.0) < 2 => continue,
             // Reflexive subsumptions, over any expression shape.
             Component::SubClassOf(sc) if sc.sub == sc.sup => continue,
-            // Remove leader label/def assertions; the chosen ones are re-added
-            // below CARRYING THEIR OWN ANNOTATIONS. Re-stating them bare instead
-            // stripped the provenance off every definition and label the merge
-            // touched — `composite-metazoan.owl` lost 37,046 annotated
-            // `IAO_0000115` assertions and 29,004 annotated `hasExactSynonym`,
-            // keeping the text and dropping the `oboInOwl:hasDbXref` that says
-            // where it came from. The assertion count was right, so only the
-            // reified-axiom count showed it.
             Component::AnnotationAssertion(aa) => {
                 // Every `oboInOwl:id` assertion goes — the merge invalidates the
                 // OBO ids of collapsed cliques, and the cleanup removes the lot
@@ -281,15 +276,6 @@ pub fn merge_equivalent_sets(
                 // composite chain's diff were exactly these).
                 if aa.ann.ap.0.as_ref() == "http://www.geneontology.org/formats/oboInOwl#id" {
                     continue;
-                }
-                if let AnnotationSubject::IRI(iri) = &aa.subject {
-                    let s = iri.to_string();
-                    let p = aa.ann.ap.0.as_ref();
-                    if (p == RDFS_LABEL && leader_label.contains_key(&s))
-                        || (p == IAO_DEF && leader_def.contains_key(&s))
-                    {
-                        continue;
-                    }
                 }
             }
             _ => {}
@@ -303,8 +289,8 @@ pub fn merge_equivalent_sets(
     // existing assertion — parsed, so a plain literal — stands, and only a
     // genuinely new id enters as a constructed `xsd:string` one (which is why
     // the two sort into different places in a frame).
-    let mut existing_xrefs: std::collections::HashSet<(String, String)> =
-        std::collections::HashSet::new();
+    let mut existing_xrefs: HashSet<(String, String)> =
+        HashSet::new();
     for ac in renamed.ont.iter() {
         if let Component::AnnotationAssertion(aa) = &ac.component {
             if aa.ann.ap.0.as_ref() == XREF {
@@ -342,40 +328,15 @@ pub fn merge_equivalent_sets(
             ann: Default::default(),
         });
     }
-    // Re-add the chosen label/definition for each leader.
-    for (iri, (label, anns)) in &leader_label {
-        ont.insert(horned_owl::model::AnnotatedComponent {
-            component: Component::AnnotationAssertion(ann_assert(b, iri, RDFS_LABEL, label)),
-            ann: anns.clone(),
-        });
-    }
-    for (iri, (def, anns)) in &leader_def {
-        ont.insert(horned_owl::model::AnnotatedComponent {
-            component: Component::AnnotationAssertion(ann_assert(b, iri, IAO_DEF, def)),
-            ann: anns.clone(),
-        });
-    }
-
-    let mut out = Model::from_parts(ont, renamed.prefixes);
-    // The merge rewrites axioms but the untouched majority keeps its blank-node
-    // identity: the source-scan and provenance evidence travels with the model,
-    // exactly as `filter` carries it. Rebuilding without these renders every
-    // shared anonymous node split back into per-owner copies.
-    out.banner_labels = renamed.banner_labels;
-    out.import_order = renamed.import_order;
-    out.explicit_prefixes = renamed.explicit_prefixes;
-    out.owl_genid_refs = renamed.owl_genid_refs;
-    out.owl_label_order = renamed.owl_label_order;
-    out.imports_closure = renamed.imports_closure;
-    out.shared_anon = renamed.shared_anon;
-    out.span_shared = renamed.span_shared;
-    out.cross_shared = renamed.cross_shared;
-    out.shared_occurrences = renamed.shared_occurrences;
-    out.owl_shared_owners = renamed.owl_shared_owners;
+    // The merge rewrites axioms, but the document keeps its prefixes, and the
+    // untouched majority its blank-node identity: what a source records of either
+    // travels with the model.
+    let mut out = Model::from_parts(ont, crate::model::clone_prefixes(&renamed.prefixes));
+    out.carry_meta_from(&renamed);
     // The sets are merged over the ontology and what its imports lent it, and
     // the result holds both.
-    if renamed.closure_lent {
-        out.drop_imports();
+    if out.closure_lent {
+        out.detach_import_closure();
     }
     Ok(out)
 }
@@ -395,10 +356,10 @@ fn ann_assert(
     }
 }
 
-/// Choose the clique leader. Walking members in IRI order: while no member has
-/// scored yet, each member in turn takes the lead (so an all-unscored clique
+/// Choose the clique leader. Walking members in the order given: while no member
+/// has scored yet, each member in turn takes the lead (so an all-unscored clique
 /// ends with its last member); once a member scores, only a strictly higher
-/// score displaces it. Net effect for a scored clique: the first member, in IRI
+/// score displaces it. Net effect for a scored clique: the first member, in that
 /// order, holding the maximal score.
 fn pick(members: &[String], prio: &HashMap<String, i64>) -> String {
     let mut leader = &members[0];
@@ -416,21 +377,6 @@ fn pick(members: &[String], prio: &HashMap<String, i64>) -> String {
         }
     }
     leader.clone()
-}
-
-/// The label/definition of the leading member that has one, elected by the same
-/// walk as `pick` but only over members carrying the annotation.
-fn pick_annotation(
-    members: &[String],
-    prio: &HashMap<String, i64>,
-    index: &HashMap<String, Annotated>,
-) -> Option<Annotated> {
-    let annotated: Vec<String> =
-        members.iter().filter(|m| index.contains_key(*m)).cloned().collect();
-    if annotated.is_empty() {
-        return None;
-    }
-    index.get(&pick(&annotated, prio)).cloned()
 }
 
 /// The priority score of the first configured prefix (in sorted order — at most
@@ -473,36 +419,19 @@ fn distinct_count(v: &[CE<horned_owl::model::RcStr>]) -> usize {
     seen.len()
 }
 
-/// The text of an annotation together with the annotations ON that assertion —
-/// a definition's `oboInOwl:hasDbXref` provenance, a synonym's type. Carrying the
-/// pair is what lets the chosen assertion be re-stated without being stripped.
-type Annotated = (
-    Literal<horned_owl::model::RcStr>,
-    std::collections::BTreeSet<horned_owl::model::Annotation<horned_owl::model::RcStr>>,
-);
-
-/// Build `iri → label` and `iri → definition` maps from the model.
-fn annotation_index(model: &Model) -> (HashMap<String, Annotated>, HashMap<String, Annotated>) {
-    let mut labels = HashMap::new();
-    let mut defs = HashMap::new();
-    for ac in model.ont.iter() {
-        if let Component::AnnotationAssertion(aa) = &ac.component {
-            if let (AnnotationSubject::IRI(iri), AnnotationValue::Literal(lit)) =
-                (&aa.subject, &aa.ann.av)
-            {
-                match aa.ann.ap.0.as_ref() {
-                    RDFS_LABEL => {
-                        labels.insert(iri.to_string(), (lit.clone(), ac.ann.clone()));
-                    }
-                    IAO_DEF => {
-                        defs.insert(iri.to_string(), (lit.clone(), ac.ann.clone()));
-                    }
-                    _ => {}
-                }
-            }
-        }
-    }
-    (labels, defs)
+/// The entities `model` annotates with `property`, whatever with.
+fn annotated_with(model: &Model, property: &str) -> HashSet<String> {
+    model
+        .ont
+        .iter()
+        .filter_map(|ac| match &ac.component {
+            Component::AnnotationAssertion(aa) if aa.ann.ap.0.as_ref() == property => match &aa.subject {
+                AnnotationSubject::IRI(s) => Some(s.to_string()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
 }
 
 /// Minimal union-find over string keys.

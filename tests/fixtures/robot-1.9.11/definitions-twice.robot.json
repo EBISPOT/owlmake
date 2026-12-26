@@ -1,0 +1,526 @@
+{
+  "graphs" : [ {
+    "id" : "http://purl.obolibrary.org/obo/definitions-twice.owl",
+    "nodes" : [ {
+      "id" : "http://purl.obolibrary.org/obo/X_1",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d"
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_109",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "xrefs" : [ "PMID:1" ]
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_121",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "meta" : {
+            "basicPropertyValues" : [ {
+              "pred" : "http://www.geneontology.org/formats/oboInOwl#source",
+              "val" : "s"
+            } ]
+          }
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_13",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d"
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_133",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "xrefs" : [ "PMID:1" ]
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_145",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "xrefs" : [ "PMID:1" ]
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_157",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "xrefs" : [ "PMID:1" ]
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_169",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "xrefs" : [ "PMID:1" ]
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_181",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "xrefs" : [ "PMID:1" ],
+          "meta" : {
+            "basicPropertyValues" : [ {
+              "pred" : "http://www.w3.org/2000/01/rdf-schema#comment",
+              "val" : "z"
+            } ]
+          }
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_193",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "xrefs" : [ "PMID:1" ]
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_205",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "xrefs" : [ "PMID:1" ]
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_217",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "meta" : {
+            "basicPropertyValues" : [ {
+              "pred" : "http://www.w3.org/2000/01/rdf-schema#comment",
+              "val" : "c"
+            } ]
+          }
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_229",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "meta" : {
+            "basicPropertyValues" : [ {
+              "pred" : "http://www.w3.org/2000/01/rdf-schema#comment",
+              "val" : "c"
+            } ]
+          }
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_241",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "meta" : {
+            "basicPropertyValues" : [ {
+              "pred" : "http://www.w3.org/2000/01/rdf-schema#comment",
+              "val" : "c"
+            } ]
+          }
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_25",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "meta" : {
+            "basicPropertyValues" : [ {
+              "pred" : "http://www.w3.org/2000/01/rdf-schema#comment",
+              "val" : "c"
+            } ]
+          }
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_253",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "meta" : {
+            "basicPropertyValues" : [ {
+              "pred" : "http://www.w3.org/2000/01/rdf-schema#comment",
+              "val" : "c"
+            } ]
+          }
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_265",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "meta" : {
+            "basicPropertyValues" : [ {
+              "pred" : "http://www.w3.org/2000/01/rdf-schema#comment",
+              "val" : "c"
+            } ]
+          }
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_277",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "xrefs" : [ "http://e.org/x" ]
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_289",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "xrefs" : [ "PMID:1" ]
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_301",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "xrefs" : [ "http://e.org/x" ]
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_313",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "xrefs" : [ "http://e.org/x" ]
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_325",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "xrefs" : [ "http://e.org/x" ]
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_337",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "xrefs" : [ "a@b" ]
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_349",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "xrefs" : [ "PMID:1" ],
+          "meta" : {
+            "basicPropertyValues" : [ {
+              "pred" : "http://www.w3.org/2000/01/rdf-schema#comment",
+              "val" : "z"
+            } ]
+          }
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_361",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "xrefs" : [ "PMID:1" ],
+          "meta" : {
+            "basicPropertyValues" : [ {
+              "pred" : "http://www.w3.org/2000/01/rdf-schema#comment",
+              "val" : "z"
+            } ]
+          }
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_37",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "xrefs" : [ "http://e.org/x" ]
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_373",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "meta" : {
+            "basicPropertyValues" : [ {
+              "pred" : "http://www.w3.org/2000/01/rdf-schema#comment",
+              "val" : "c"
+            } ]
+          }
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_385",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "xrefs" : [ "PMID:1" ],
+          "meta" : {
+            "basicPropertyValues" : [ {
+              "pred" : "http://www.w3.org/2000/01/rdf-schema#comment",
+              "val" : "z"
+            } ]
+          }
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_397",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "meta" : {
+            "basicPropertyValues" : [ {
+              "pred" : "http://www.geneontology.org/formats/oboInOwl#source",
+              "val" : "s"
+            } ]
+          }
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_409",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "xrefs" : [ "a@b" ]
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_421",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "meta" : {
+            "basicPropertyValues" : [ {
+              "pred" : "http://www.geneontology.org/formats/oboInOwl#source",
+              "val" : "s"
+            } ]
+          }
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_433",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "meta" : {
+            "basicPropertyValues" : [ {
+              "pred" : "http://www.geneontology.org/formats/oboInOwl#source",
+              "val" : "s"
+            } ]
+          }
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_445",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "meta" : {
+            "basicPropertyValues" : [ {
+              "pred" : "http://www.w3.org/2000/01/rdf-schema#comment",
+              "val" : "c"
+            } ]
+          }
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_457",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "meta" : {
+            "basicPropertyValues" : [ {
+              "pred" : "http://www.geneontology.org/formats/oboInOwl#source",
+              "val" : "s"
+            } ]
+          }
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_469",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "meta" : {
+            "basicPropertyValues" : [ {
+              "pred" : "http://www.geneontology.org/formats/oboInOwl#source",
+              "val" : "s"
+            } ]
+          }
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_481",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "meta" : {
+            "basicPropertyValues" : [ {
+              "pred" : "http://www.geneontology.org/formats/oboInOwl#source",
+              "val" : "s"
+            } ]
+          }
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_49",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d"
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_493",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "xrefs" : [ "a@b" ]
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_505",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "xrefs" : [ "a@b" ]
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_517",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "xrefs" : [ "a@b" ]
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_529",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "xrefs" : [ "a@b" ]
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_541",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "meta" : {
+            "basicPropertyValues" : [ {
+              "pred" : "http://www.geneontology.org/formats/oboInOwl#source",
+              "val" : "s"
+            } ]
+          }
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_61",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "xrefs" : [ "a@b" ]
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_73",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "xrefs" : [ "PMID:1" ]
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_85",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "xrefs" : [ "PMID:1" ]
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_97",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "d",
+          "meta" : {
+            "basicPropertyValues" : [ {
+              "pred" : "http://www.w3.org/2000/01/rdf-schema#comment",
+              "val" : "c"
+            } ]
+          }
+        }
+      }
+    } ]
+  } ]
+}

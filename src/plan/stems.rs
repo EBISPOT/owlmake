@@ -75,12 +75,25 @@ pub struct Stem {
     pub text: String,
 }
 
+/// `pattern` around the word `any`: `%` in a rule, [`STEM`] in a plan.
+fn around<'p>(pattern: &'p str, any: &str) -> Option<(&'p str, &'p str)> {
+    match any {
+        "%" => crate::plan::around_the_percent(pattern),
+        _ => pattern.split_once(any),
+    }
+}
+
 impl Stem {
     /// The stem of `name` under `pattern`, in which `any` is the word any text
     /// stands for: `%` in a rule, [`STEM`] in a plan. The text is what is left
     /// once the text around the word is taken off each end, and is never empty.
     pub fn of(pattern: &str, any: &str, name: &str) -> Option<Stem> {
-        let (opens, closes) = pattern.split_once(any)?;
+        // Asked of every pattern for every name, and most end another way.
+        let last = |text: &str| text.bytes().next_back();
+        if last(pattern) != last(any) && last(pattern) != last(name) {
+            return None;
+        }
+        let (opens, closes) = around(pattern, any)?;
         let within = if pattern.contains('/') { 0 } else { name.rfind('/').map_or(0, |slash| slash + 1) };
         let (folder, last) = name.split_at(within);
         let fits = last.len() > opens.len() + closes.len() && last.starts_with(opens) && last.ends_with(closes);
@@ -105,7 +118,7 @@ impl Stem {
     /// The name `pattern`, a prerequisite, gives for it: the text in place of
     /// the word `any`, and the folder in front. One without the word is a name.
     pub fn names(&self, pattern: &str, any: &str) -> String {
-        match pattern.split_once(any) {
+        match around(pattern, any) {
             Some((opens, closes)) => format!("{}{opens}{}{closes}", self.folder, self.text),
             None => pattern.to_string(),
         }
@@ -285,10 +298,11 @@ fn read_in(value: &mut serde_json::Value, read: &dyn Fn(&str) -> String) {
 ///
 /// Returns the names added, or `None` where no pattern target builds `goal`
 /// and the plan is as it was. A name the plan already holds a target for,
-/// whether or not it has a rule, is the plan's to build and gets none. `goals` is
-/// what the run was asked for by name ([`PatternMade::of`]).
+/// whether or not it has a rule, is the plan's to build and gets none, and no
+/// pattern target is for a phony name. `goals` is what the run was asked for by
+/// name ([`PatternMade::of`]).
 pub fn add_targets_for(plan: &mut Plan, goal: &str, goals: &[String], dir: &Path) -> Result<Option<Vec<String>>> {
-    if target_of(plan, goal).is_some() || fits(&plan.pattern_targets, goal).is_empty() {
+    if target_of(plan, goal).is_some() || plan.is_phony(goal) || fits(&plan.pattern_targets, goal).is_empty() {
         return Ok(None);
     }
     let known = PatternMade::of(plan, HashSet::new(), goals)?;
@@ -328,10 +342,8 @@ fn add_files_needed(plan: &mut Plan, names: &[String], goals: &[String], dir: &P
 pub fn take_switched(plan: &mut Plan, on: &dyn Fn(&Plan, &str) -> bool) {
     let mut targets = std::mem::take(&mut plan.pattern_targets);
     for target in targets.iter_mut().filter(|t| t.missing_rule) {
-        let gives = |b: &super::Branch| {
-            !b.missing_rule && b.switch().is_some_and(|(flag, value)| on(plan, flag) == super::is_on(value))
-        };
-        if let Some(branch) = target.branches.iter().find(|b| gives(b)).cloned() {
+        let chosen = super::chosen_by_switches(&target.branches, |b| &b.of, &|flag| on(plan, flag));
+        if let Some(branch) = chosen.filter(|b| !b.missing_rule).cloned() {
             target.take(branch);
         }
     }
@@ -1069,7 +1081,7 @@ mod tests {
         assert_eq!((made.needs, made.order_only), (vec!["a.y".to_string(), "s".into(), "b.y".into()], vec!["b.y".to_string()]));
         let named = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
         let mut under = target("{stem}.o", &["s"], "cat s > {stem}.o");
-        under.branches = vec![crate::plan::Branch::of(crate::plan::BranchOf::Switch { flag: "X".into(), value: "false".into() }, &both)];
+        under.branches = vec![crate::plan::Branch::of(crate::plan::BranchOf::switch("X", "false"), &both)];
         let made = made_for(&under, &stem("", "a")).unwrap();
         assert!(!is_refused(&made));
         assert_eq!(made.branches[0].needs, named(&["a.y", "s"]));
@@ -1200,7 +1212,7 @@ mod tests {
         // What its own rule names and nothing makes is missing all the same.
         assert_eq!(chosen(&stated, &["dir"]), is("", "extra dir", 1));
         // What a run with a switch turned builds it by stays with it.
-        let of = crate::plan::BranchOf::Switch { flag: "MIR".into(), value: "false".into() };
+        let of = crate::plan::BranchOf::switch("MIR", "false");
         let branches = vec![crate::plan::Branch::of(of, &target("a.res", &["extra"], "kept"))];
         for files in [&["extra", "dir"][..], &["a.two", "extra", "dir"][..]] {
             let dir = empty_dir("beside-switch");

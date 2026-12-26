@@ -117,7 +117,7 @@ pub fn step(
     // `owlmake` changes how the EL engine itself runs (union-elimination), and
     // that is set before any classification below.
     let kind = ReasonerKind::parse(&args.reasoner)?;
-    crate::reason::el::set_whelk_mode(kind == ReasonerKind::Owlmake);
+    let _unions = crate::reason::el::eliminate_unions(kind == ReasonerKind::Owlmake);
     let backend = Backend::of(kind);
     if backend == Backend::Whelk {
         WhelkClassification::classify(&model)?;

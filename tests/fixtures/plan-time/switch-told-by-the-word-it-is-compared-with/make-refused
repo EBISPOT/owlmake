@@ -1,0 +1,4 @@
+SLOW=true ; HELD=no :: exit 0 :: 
+SLOW=true ; HELD= :: exit 0 :: 
+SLOW=true ; BOTH=maybe :: exit 0 :: 
+SLOW=true ; BOTH= :: exit 0 :: 

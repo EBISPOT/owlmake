@@ -1,0 +1,6 @@
+not quick, none
+keep
+not slow
+quick
+drop
+slow

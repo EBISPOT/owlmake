@@ -92,7 +92,7 @@ pub fn step(
         include_subproperties: args.include_subproperties.unwrap_or(false),
     };
     let mut reduced = if args.exact.unwrap_or(false) {
-        crate::reason::el::set_whelk_mode(kind == ReasonerKind::Owlmake);
+        let _unions = crate::reason::el::eliminate_unions(kind == ReasonerKind::Owlmake);
         reduce_exact(&model, opts.preserve_annotated, opts.named_classes_only, opts.include_subproperties)
     } else {
         reduce_with_options(&model, &opts)?
@@ -139,7 +139,7 @@ pub fn reduce(model: &Model) -> Result<Model> {
 /// Remove the redundant `SubClassOf` axioms of `model`'s root ontology, as
 /// `opts` asks.
 pub fn reduce_with_options(model: &Model, opts: &ReduceOptions) -> Result<Model> {
-    crate::reason::el::set_whelk_mode(opts.reasoner == ReasonerKind::Owlmake);
+    let _unions = crate::reason::el::eliminate_unions(opts.reasoner == ReasonerKind::Owlmake);
     let redundant = if opts.named_classes_only {
         redundant_between_named_classes(model, opts)?
     } else {

@@ -221,8 +221,10 @@ pub struct OwnRule {
 /// What selects a [`Branch`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BranchOf {
-    /// One value of a rebuild switch (`BRI`, `false`).
-    Switch { flag: String, value: String },
+    /// Values of rebuild switches, by the name of each (`BRI`, `false`): one
+    /// switch, or several where what is built under them together is not what
+    /// it is under each of them. See [`chosen_by_switches`].
+    Switches(std::collections::BTreeMap<String, String>),
     /// One case of each parameter the target depends on: every one of them,
     /// those at the case of their default included, so that exactly one
     /// branch, or none, answers to a run.
@@ -265,6 +267,9 @@ pub enum Exported {
     /// The text. It may refer to what a run gives and to what the plan's own
     /// captures printed, as a step does.
     Text(String),
+    /// `false`: no process a step starts has the variable in its environment, though
+    /// the run's own environment has it or its command line gives it (`unexport`).
+    Withheld(#[schemars(with = "bool")] Withheld),
     /// A text with more to say of it.
     Made {
         value: String,
@@ -277,14 +282,53 @@ pub enum Exported {
         /// whatever a run's command line gives the variable.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         overrides: bool,
+        /// The configuration assigns the variable and does not export it. It
+        /// stands in the place of the value the run's environment has for it, and
+        /// where the environment has none no process a step starts has it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        replaces: bool,
     },
+}
+
+/// That a variable is in the environment of no process a step starts, which a file
+/// states as `false` ([`Exported::Withheld`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "bool", into = "bool")]
+pub struct Withheld;
+
+impl TryFrom<bool> for Withheld {
+    type Error = &'static str;
+
+    fn try_from(exported: bool) -> Result<Withheld, &'static str> {
+        match exported {
+            false => Ok(Withheld),
+            true => Err("an exported variable is stated with its value"),
+        }
+    }
+}
+
+impl From<Withheld> for bool {
+    fn from(_: Withheld) -> bool {
+        false
+    }
 }
 
 impl Exported {
     pub fn value(&self) -> &str {
         match self {
             Exported::Text(value) | Exported::Made { value, .. } => value,
+            Exported::Withheld(_) => "",
         }
+    }
+
+    /// Whether the value only stands in the place of one the run's environment has.
+    pub fn replaces(&self) -> bool {
+        matches!(self, Exported::Made { replaces: true, .. })
+    }
+
+    /// Whether no process a step starts has the variable, whatever the run gives it.
+    pub fn is_withheld(&self) -> bool {
+        matches!(self, Exported::Withheld(_))
     }
 
     /// Whether the value stands over one a run's command line gives.
@@ -294,8 +338,8 @@ impl Exported {
 
     pub fn commands(&self) -> &[step::Capture] {
         match self {
-            Exported::Text(_) => &[],
             Exported::Made { commands, .. } => commands,
+            _ => &[],
         }
     }
 }
@@ -341,7 +385,35 @@ impl ExportCase {
     }
 }
 
+/// What the variables of the build configuration are for a run other than the
+/// default one ([`Plan::switch_variables`]): under other values of the switches.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SwitchVariables {
+    /// The values of the switches a run gives that select these.
+    pub of: BranchOf,
+    /// Each variable the configuration assigns there and the build reads, where
+    /// its value is another than [`Plan::assigned`] states, or it is not assigned
+    /// otherwise. The build is written under the value stated here.
+    pub assigned: std::collections::BTreeMap<String, Option<String>>,
+    /// Each variable that decides part of the build there and that a run could
+    /// give a value, none being assigned but a default: it is held to that
+    /// default, which this gives, as [`Parameter::fixed`] says of one in every run.
+    /// One that is read there before it is assigned is stated under both.
+    pub fixed: std::collections::BTreeMap<String, String>,
+}
+
 impl Plan {
+    /// Export what the `cases` a run is under say in place of what the plan
+    /// exports otherwise.
+    fn export_as(&mut self, cases: Vec<ExportCase>) {
+        for (name, value) in cases.into_iter().flat_map(|case| case.exported) {
+            match value {
+                Some(value) => self.exported.insert(name, value),
+                None => self.exported.remove(&name),
+            };
+        }
+    }
+
     /// The release artefacts that are published from the root of the repository. One
     /// in a folder of the build directory (`subsets/…`, `reports/…`) stays there:
     /// the root has no folder for it.
@@ -359,21 +431,53 @@ impl Plan {
         let (cases, others): (Vec<_>, Vec<_>) =
             std::mem::take(&mut self.exported_cases).into_iter().partition(|case| of_its_kind(&case.of));
         self.exported_cases = others;
-        for case in cases.into_iter().filter(|case| selects(&case.of)) {
-            for (name, value) in case.exported {
-                match value {
-                    Some(value) => self.exported.insert(name, value),
-                    None => self.exported.remove(&name),
-                };
+        self.export_as(cases.into_iter().filter(|case| selects(&case.of)).collect());
+    }
+
+    /// Export what the build exports in a run that turns on the switches `on`
+    /// says, and drop every case a switch selects.
+    pub fn take_exports_of_switches(&mut self, on: &dyn Fn(&str) -> bool) {
+        let (cases, others): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut self.exported_cases).into_iter().partition(|case| case.of.switches().is_some());
+        self.exported_cases = others;
+        let selected = answering(&cases, |case| &case.of, on).into_iter().cloned().collect();
+        self.export_as(selected);
+    }
+
+    /// Leave out each value that only stands in the place of one the run's
+    /// environment has, where it has none (`has`): of what every target is given, and
+    /// of what one is given itself.
+    pub fn replace_only_what_the_environment_has(&mut self, has: &dyn Fn(&str) -> bool) {
+        let stands = |name: &String, exported: &mut Exported| !exported.replaces() || has(name);
+        self.exported.retain(stands);
+        for a in self.artefacts.iter_mut().chain(&mut self.prerequisites).chain(&mut self.pattern_targets) {
+            for step in &mut a.steps {
+                if let step::Step::Export { exported } = step {
+                    exported.retain(stands);
+                }
             }
+        }
+    }
+
+    /// Take the variables of the configuration as they are in a run that turns
+    /// on the switches `on` says ([`Plan::switch_variables`]).
+    pub fn take_variables(&mut self, on: &dyn Fn(&str) -> bool) {
+        let cases = std::mem::take(&mut self.switch_variables);
+        for case in answering(&cases, |case| &case.of, on) {
+            for (name, default) in &case.fixed {
+                self.assigned.remove(name);
+                let parameter = self.parameters.entry(name.clone()).or_default();
+                (parameter.fixed, parameter.default) = (true, default.clone());
+            }
+            self.assigned.extend(case.assigned.iter().map(|(name, value)| (name.clone(), value.clone())));
         }
     }
 }
 
 impl GoalCase {
-    /// The switch this goal is one value of.
-    pub fn switch(&self) -> Option<(&str, &str)> {
-        self.of.switch()
+    /// The values of switches that select this goal.
+    pub fn switches(&self) -> Option<&std::collections::BTreeMap<String, String>> {
+        self.of.switches()
     }
 
     /// The parameter cases this goal answers to.
@@ -382,13 +486,115 @@ impl GoalCase {
     }
 }
 
+/// What a switch's group is CALLED. The abbreviations are the build
+/// configuration's; the group name is what a person types, so the three whose
+/// meaning is established are spelled out and anything else keeps its own name,
+/// lowercased. (`MIR` and `IMP` never reach here — their groups are built above,
+/// from more than the guards alone.)
+///
+/// A name in this table is not a promise that the group EXISTS. A switch earns a
+/// group by gating a rule, and `IMP_LARGE` is the case where none is earned:
+/// UBERON assigns it and passes it to sub-makes, but no conditional consults it
+/// and no recipe expands it, so there is nothing in that repository for a group
+/// to cover and none is recorded. `IMP_LARGE=false` there reaches recipe
+/// environments and changes nothing owlmake does — which is what it changes for
+/// the reference build too, whose meaning lives in the NAME of
+/// `refresh-imports-excluding-large` and reaches owlmake that way. A repository
+/// that does gate rules on it gets a `large-imports` group like any other switch.
+pub fn switch_group_name(flag: &str) -> String {
+    match flag {
+        "MIR" => "mirrors".to_string(),
+        "IMP" => "imports".to_string(),
+        "PAT" => "patterns".to_string(),
+        "BRI" => "bridges".to_string(),
+        "COMP" => "components".to_string(),
+        "IMP_LARGE" => "large-imports".to_string(),
+        other => other.to_ascii_lowercase(),
+    }
+}
+
+/// The switch a group answers to: the inverse of [`switch_group_name`], which is
+/// how a file's `when` — written as group names — reaches the rule model as the
+/// guard its own conditional was.
+pub fn switch_flag(group: &str) -> String {
+    match group {
+        "mirrors" => "MIR".to_string(),
+        "imports" => "IMP".to_string(),
+        "patterns" => "PAT".to_string(),
+        "bridges" => "BRI".to_string(),
+        "components" => "COMP".to_string(),
+        "large-imports" => "IMP_LARGE".to_string(),
+        other => other.to_ascii_uppercase(),
+    }
+}
+
+/// The switch of the build the group name `group` means: the one of `known` that
+/// is called that, else the variable [`switch_flag`] makes of the name.
+pub fn switch_named<'a>(known: impl IntoIterator<Item = &'a String>, group: &str) -> String {
+    let flag = switch_flag(group);
+    let mut called: Vec<&String> = known.into_iter().filter(|name| switch_group_name(name) == group).collect();
+    called.sort_by_key(|name| **name != flag);
+    called.first().map_or(flag, |name| (*name).clone())
+}
+
+/// The one of `cases` that a run is built by, for the switches it turns on
+/// (`on`): of those whose every switch has the value it names (`of`), the one
+/// that names the most.
+///
+/// What is built under two switches together is stated as such wherever it is
+/// not what the case of one of them says, so no two that name as many answer
+/// to one run.
+pub fn chosen_by_switches<'a, T>(
+    cases: &'a [T],
+    of: impl Fn(&T) -> &BranchOf,
+    on: &dyn Fn(&str) -> bool,
+) -> Option<&'a T> {
+    let named = |case: &T| of(case).switches().map_or(0, |switches| switches.len());
+    // The first of those that name the most.
+    cases.iter().filter(|case| of(case).answers(on)).rev().max_by_key(|case| named(case))
+}
+
+/// The switches a branch of `branches` says how the target is built under the value
+/// of, in a run that turns on the switches `on` says. None of them keeps the
+/// target's file, whichever of the branches the run is built by.
+pub fn stated_under<'a>(branches: &'a [Branch], on: &dyn Fn(&str) -> bool) -> std::collections::BTreeSet<&'a str> {
+    let answering = branches.iter().filter(|branch| branch.of.answers(on));
+    answering.filter_map(Branch::switches).flat_map(|switches| switches.keys().map(String::as_str)).collect()
+}
+
+/// Those of `cases` that a run which turns the switches on that `on` says is
+/// under, without any that says less of the run than another of them does.
+pub fn answering<'a, T>(
+    cases: &'a [T],
+    of: impl Fn(&T) -> &BranchOf,
+    on: &dyn Fn(&str) -> bool,
+) -> Vec<&'a T> {
+    let answer: Vec<&T> = cases.iter().filter(|case| of(case).answers(on)).collect();
+    let within = |a: &BranchOf, b: &BranchOf| match (a.switches(), b.switches()) {
+        (Some(a), Some(b)) => a.len() < b.len() && a.iter().all(|(flag, value)| b.get(flag) == Some(value)),
+        _ => false,
+    };
+    answer.iter().copied().filter(|case| !answer.iter().any(|other| within(of(case), of(other)))).collect()
+}
+
 impl BranchOf {
-    /// The switch this is one value of.
-    pub fn switch(&self) -> Option<(&str, &str)> {
+    /// One value of one switch.
+    pub fn switch(flag: &str, value: &str) -> BranchOf {
+        BranchOf::Switches([(flag.to_string(), value.to_string())].into())
+    }
+
+    /// The values of switches this is.
+    pub fn switches(&self) -> Option<&std::collections::BTreeMap<String, String>> {
         match self {
-            BranchOf::Switch { flag, value } => Some((flag, value)),
+            BranchOf::Switches(values) => Some(values),
             _ => None,
         }
+    }
+
+    /// Whether this is values of switches that a run has, where `on` says which
+    /// switches it turns on.
+    pub fn answers(&self, on: &dyn Fn(&str) -> bool) -> bool {
+        self.switches().is_some_and(|values| values.iter().all(|(flag, value)| on(flag) == is_on(value)))
     }
 
     /// The parameter cases this answers to.
@@ -462,9 +668,9 @@ impl Branch {
         }
     }
 
-    /// The switch this branch is one value of.
-    pub fn switch(&self) -> Option<(&str, &str)> {
-        self.of.switch()
+    /// The values of switches that select this branch.
+    pub fn switches(&self) -> Option<&std::collections::BTreeMap<String, String>> {
+        self.of.switches()
     }
 
     /// The parameter cases this branch answers to.
@@ -731,6 +937,43 @@ const CLOCK_REF_OPEN: &str = "{clock:";
 /// The format of a day: `2026-10-07`.
 const DAY_FORMAT: &str = "%Y-%m-%d";
 
+/// Where `sought` stands in `text`, a name or a pattern, the first time it is none of
+/// the format of a date the run computes (`{clock:%Y%m%d}`).
+pub(crate) fn outside_dates(text: &str, sought: char) -> Option<usize> {
+    let first = text.find(sought)?;
+    if !text[..first + sought.len_utf8()].contains(CLOCK_REF_OPEN) {
+        return Some(first);
+    }
+    let mut at = 0;
+    while let Some(next) = text[at..].find([sought, '{']) {
+        at += next;
+        match text[at..].strip_prefix(CLOCK_REF_OPEN).and_then(|format| format.find('}')) {
+            Some(closes) => at += CLOCK_REF_OPEN.len() + closes + 1,
+            None if text[at..].starts_with(sought) => return Some(at),
+            None => at += 1,
+        }
+    }
+    None
+}
+
+/// Whether `text` holds the `%` of a pattern.
+pub(crate) fn is_pattern(text: &str) -> bool {
+    outside_dates(text, '%').is_some()
+}
+
+/// What stands before the `%` of `pattern`, and what after it.
+pub(crate) fn around_the_percent(pattern: &str) -> Option<(&str, &str)> {
+    outside_dates(pattern, '%').map(|at| (&pattern[..at], &pattern[at + 1..]))
+}
+
+/// `pattern` with `with` in the place of its `%`.
+pub(crate) fn percent_replaced(pattern: &str, with: &str) -> String {
+    match around_the_percent(pattern) {
+        Some((before, after)) => format!("{before}{with}{after}"),
+        None => pattern.to_string(),
+    }
+}
+
 /// The time a run builds at: the time `CLOCK=` names, a day (`2026-10-07`,
 /// at midnight) or a day and a time (`2026-10-07T03:41`), in the local time
 /// zone; the time the run starts when it names none.
@@ -777,6 +1020,26 @@ pub fn bind_clock(text: &str, at: &jiff::Zoned) -> anyhow::Result<String> {
     }
     out.push_str(rest);
     Ok(out)
+}
+
+/// The references to the clock that `text` holds, each as it is written and with its
+/// format.
+pub fn clock_refs(text: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut add = |reference: &str, format: &str| {
+        if !out.iter().any(|(known, _)| known == reference) {
+            out.push((reference.to_string(), format.to_string()));
+        }
+    };
+    if text.contains(VERSION_CLOCK) {
+        add(VERSION_CLOCK, DAY_FORMAT);
+    }
+    for (open, _) in text.match_indices(CLOCK_REF_OPEN) {
+        if let Some((format, _)) = text[open + CLOCK_REF_OPEN.len()..].split_once('}') {
+            add(&format!("{CLOCK_REF_OPEN}{format}}}"), format);
+        }
+    }
+    out
 }
 
 /// How a string in a plan refers to what a repository file holds when the
@@ -1075,11 +1338,80 @@ pub fn is_parameter_name(name: &str) -> bool {
 /// How a step refers to the directory the build runs in, as an absolute path.
 pub const BUILD_DIR_REF: &str = "{curdir}";
 
-/// Whether a switch's value reads as ON. The spellings a build configuration and
-/// a command line use between them, in one place, so a `BRI=1` means what a
-/// `BRI=true` means wherever the question is asked.
+/// Whether the word `value` says ON. Whether a value turns a switch on is what the
+/// configuration compares the switch with to say ([`SwitchWords::turned_on_by`]).
 pub fn is_on(value: &str) -> bool {
     matches!(value.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes" | "on")
+}
+
+/// How a build tells the values of a switch apart.
+///
+/// A conditional compares a switch with a text: under `ifeq ($(QUICK),true)` the
+/// value `yes` is as good as `false`, and under `ifneq ($(KEEP),false)` the value
+/// `no` is as good as `true`. So a run has the half of the build its value selects,
+/// and not the one the value sounds like.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SwitchWords {
+    /// The texts the configuration compares the switch with, `true` alone where a file
+    /// does not say. The values that are none of them all select the same.
+    #[serde(default = "SwitchWords::true_alone", skip_serializing_if = "SwitchWords::is_true_alone")]
+    pub compared_with: std::collections::BTreeSet<String>,
+    /// The values the build is stated under whose own text it holds, in a step or in
+    /// what a target needs. A run that selects the half stated under one of these
+    /// gives this value, and no other that would select it.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub held: std::collections::BTreeSet<String>,
+}
+
+impl Default for SwitchWords {
+    fn default() -> SwitchWords {
+        SwitchWords { compared_with: SwitchWords::true_alone(), held: Default::default() }
+    }
+}
+
+impl SwitchWords {
+    fn true_alone() -> std::collections::BTreeSet<String> {
+        ["true".to_string()].into()
+    }
+
+    fn is_true_alone(words: &std::collections::BTreeSet<String>) -> bool {
+        words.len() == 1 && words.contains("true")
+    }
+
+    /// Whether `value` turns the switch on. One of the texts it is compared with does
+    /// where it says so ([`is_on`]). Any other value is what none of them is: on where
+    /// they all say off, and off where one says on.
+    pub fn turned_on_by(&self, value: &str) -> bool {
+        let compared = self.compared_with.contains(value.trim()) || self.compared_with.is_empty();
+        if compared { is_on(value) } else { !self.compared_with.iter().any(|word| is_on(word)) }
+    }
+
+    /// Whether the build is the same under the values `a` and `b`.
+    pub fn alike(&self, a: &str, b: &str) -> bool {
+        let (a, b) = (a.trim(), b.trim());
+        let told = |value: &str| self.compared_with.contains(value) || self.held.contains(value);
+        a == b || !(self.compared_with.is_empty() || told(a) || told(b))
+    }
+
+    /// The value a build is stated under for the other half of what `value` selects: the
+    /// boolean word it is compared with that says the opposite, else `true` or `false`,
+    /// else any text that turns the switch the other way.
+    pub fn other(&self, value: &str) -> String {
+        let on = self.turned_on_by(value);
+        let boolean = |word: &&String| is_boolean_word(word) && is_on(word) != on;
+        let plain = (!on).to_string();
+        match self.compared_with.iter().find(boolean) {
+            Some(word) => word.clone(),
+            None if self.turned_on_by(&plain) != on => plain,
+            None => self.compared_with.iter().find(|word| is_on(word) != on).cloned().unwrap_or(plain),
+        }
+    }
+}
+
+/// Whether `text` is a word that says on or off.
+pub fn is_boolean_word(text: &str) -> bool {
+    is_on(text) || matches!(text.trim().to_ascii_lowercase().as_str(), "false" | "no" | "off" | "0")
 }
 
 /// Today's date in the local time zone, `YYYY-MM-DD`.
@@ -1284,6 +1616,9 @@ pub struct Plan {
     /// plan names these, so without them a repo with no build configuration
     /// could not tell an unhonourable switch from a typo.
     pub gating_flags: std::collections::BTreeMap<String, String>,
+    /// How the build tells the values of a switch of `gating_flags` apart, where it is
+    /// not by comparing it with `true` alone.
+    pub switch_words: std::collections::BTreeMap<String, SwitchWords>,
     /// The variables the build configuration assigns and the build reads,
     /// each with the value this plan is written under.
     ///
@@ -1334,6 +1669,11 @@ pub struct Plan {
     /// What is exported otherwise under the other value of a switch, under
     /// other cases of parameters, or under values a recipe gives.
     pub exported_cases: Vec<ExportCase>,
+    /// What the variables of the configuration are otherwise under other values of
+    /// the switches. A run is held to these as it is to
+    /// [`assigned`](Self::assigned): it gives a variable the value stated for its
+    /// switches, or is refused.
+    pub switch_variables: Vec<SwitchVariables>,
     /// Targets declared `.PHONY` by the repo: they name no file and are always
     /// out of date. Carried so execution can apply the up-to-date rule to real
     /// file targets without ever treating a phony aggregate as satisfied.
@@ -1384,16 +1724,79 @@ impl Plan {
             )
     }
 
-    /// The values of the switch `flag` the plan has a branch of a target, or of
-    /// what a bare build makes, for.
-    pub fn switch_values(&self, flag: &str) -> std::collections::BTreeSet<&str> {
+    /// The values of switches the plan states a case for: a branch of a target, of
+    /// what a bare build makes, of what is exported, or of what the variables are.
+    fn switch_cases(&self) -> impl Iterator<Item = (&String, &String)> {
         let targets = self.artefacts.iter().chain(&self.prerequisites).chain(&self.pattern_targets);
         targets
-            .flat_map(|a| a.branches.iter().filter_map(Branch::switch))
-            .chain(self.default_target_cases.iter().filter_map(GoalCase::switch))
-            .filter(|(name, _)| *name == flag)
-            .map(|(_, value)| value)
-            .collect()
+            .flat_map(|a| a.branches.iter().map(|branch| &branch.of))
+            .chain(self.default_target_cases.iter().map(|case| &case.of))
+            .chain(self.exported_cases.iter().map(|case| &case.of))
+            .chain(self.switch_variables.iter().map(|case| &case.of))
+            .filter_map(BranchOf::switches)
+            .flatten()
+    }
+
+    /// The values of the switch `flag` the plan states a case for.
+    pub fn switch_values(&self, flag: &str) -> std::collections::BTreeSet<&str> {
+        self.switch_cases().filter(|(name, _)| *name == flag).map(|(_, value)| value.as_str()).collect()
+    }
+
+    /// Whether the value `value` turns the switch `flag` on.
+    pub fn turned_on(&self, flag: &str, value: &str) -> bool {
+        self.words_of(flag).turned_on_by(value)
+    }
+
+    /// Whether the plan is written with the switch `flag` on; `None` where the
+    /// configuration gives it no value.
+    pub fn written_on(&self, flag: &str) -> Option<bool> {
+        self.gating_flags.get(flag).map(|value| self.turned_on(flag, value))
+    }
+
+    /// How the build tells the values of the switch `flag` apart.
+    pub fn words_of(&self, flag: &str) -> std::borrow::Cow<'_, SwitchWords> {
+        self.switch_words.get(flag).map_or_else(Default::default, std::borrow::Cow::Borrowed)
+    }
+
+    /// The values the plan states the build under for the switch `flag`: the one it is
+    /// written with, and the one of its other half.
+    pub fn stated_values(&self, flag: &str) -> Vec<String> {
+        let written = self.gating_flags.get(flag).cloned().unwrap_or_default();
+        let mut stated: Vec<String> = self.switch_values(flag).into_iter().map(str::to_string).collect();
+        if stated.is_empty() {
+            stated.push(self.words_of(flag).other(&written));
+        }
+        stated.insert(0, written);
+        stated
+    }
+
+    /// The switches a run may give either value, by their variables: each that
+    /// covers a group of targets, and each the plan states a case for.
+    pub fn switches(&self) -> std::collections::BTreeSet<&str> {
+        let groups = self.refresh_groups.iter().map(|group| group.flag.as_str()).filter(|flag| !flag.is_empty());
+        groups.chain(self.switch_cases().map(|(flag, _)| flag.as_str())).collect()
+    }
+
+    /// Call each switch a case names by the variable of the configuration it is.
+    ///
+    /// A file names a switch as a person types it, in lower case, and most
+    /// variables are written in capitals. One that is not is told by
+    /// `gating_flags`, which holds each under its own name.
+    pub fn name_switches(&mut self) {
+        let known: Vec<String> = self.gating_flags.keys().cloned().collect();
+        let targets = self.artefacts.iter_mut().chain(&mut self.prerequisites).chain(&mut self.pattern_targets);
+        let cases = targets
+            .flat_map(|a| a.branches.iter_mut().map(|branch| &mut branch.of))
+            .chain(self.default_target_cases.iter_mut().map(|case| &mut case.of))
+            .chain(self.exported_cases.iter_mut().map(|case| &mut case.of))
+            .chain(self.switch_variables.iter_mut().map(|case| &mut case.of));
+        for case in cases {
+            let BranchOf::Switches(values) = case else { continue };
+            *values = std::mem::take(values)
+                .into_iter()
+                .map(|(flag, value)| (switch_named(&known, &switch_group_name(&flag)), value))
+                .collect();
+        }
     }
 
     /// Whether `target` names a file on disk, as opposed to being a phony name
@@ -1899,6 +2302,39 @@ impl fmt::Display for Plan {
 
 #[cfg(test)]
 mod tests {
+    /// A value turns a switch on by the text it is, among those the build compares the
+    /// switch with, and the other half is stated under a value that selects it.
+    #[test]
+    fn a_switch_is_told_by_the_texts_it_is_compared_with() {
+        let words = |compared_with: &[&str], held: &[&str]| {
+            let of = |texts: &[&str]| texts.iter().map(|text| text.to_string()).collect();
+            SwitchWords { compared_with: of(compared_with), held: of(held) }
+        };
+        // Compared with, the values that turn it on, and those that do not, then a value
+        // and the one its other half is stated under.
+        let cases: [(&[&str], &[&str], &[&str], &[(&str, &str)]); 6] = [
+            (&["true"], &["true"], &["yes", "TRUE", "1", "", "false"], &[("true", "false"), ("yes", "true"), ("", "true")]),
+            (&["false"], &["true", "no", "", "maybe"], &["false"], &[("true", "false"), ("no", "false"), ("false", "true")]),
+            (&["yes"], &["yes"], &["true", "no"], &[("yes", "false"), ("true", "yes")]),
+            (&["true", "false"], &["true"], &["false", "", "yes"], &[("true", "false"), ("", "true")]),
+            (&["true", "fast"], &["true"], &["fast", "no"], &[("true", "false"), ("fast", "true")]),
+            (&["fast"], &["true", "slow"], &["fast"], &[("true", "fast"), ("fast", "true")]),
+        ];
+        for (compared_with, on, off, other) in cases {
+            let words = words(compared_with, &[]);
+            assert!(on.iter().all(|value| words.turned_on_by(value)), "{compared_with:?} {on:?}");
+            assert!(!off.iter().any(|value| words.turned_on_by(value)), "{compared_with:?} {off:?}");
+            for (value, there) in other {
+                assert_eq!(words.other(value), *there, "{compared_with:?} {value}");
+                assert_ne!(words.turned_on_by(value), words.turned_on_by(there), "{compared_with:?} {value}");
+            }
+        }
+        assert!(words(&["true"], &[]).alike("no", "false") && !words(&["true"], &[]).alike("true", "yes"));
+        assert!(!words(&["true", "false"], &[]).alike("no", "false"));
+        // A step that holds the text of `false` is not the step a run given `no` has.
+        assert!(!words(&["true"], &["false"]).alike("no", "false") && words(&["true"], &["false"]).alike(" false", "false"));
+    }
+
     /// As GNU Make 4.3 reads each of these as a goal.
     #[test]
     fn a_name_is_read_without_the_folder_it_is_in_anyway() {
