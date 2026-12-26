@@ -369,14 +369,14 @@ pub(crate) fn read_imports(
 ) -> Result<Option<Model>> {
     use horned_owl::model::MutableOntology;
 
+    if imports_of(model).is_empty() {
+        return Ok(None);
+    }
     let mut imports = Model::new();
     for ac in model.ont.iter() {
         if matches!(ac.component, horned_owl::model::Component::Import(_)) {
             imports.ont.insert(ac.clone());
         }
-    }
-    if imports.ont.iter().next().is_none() {
-        return Ok(None);
     }
     match catalog {
         Some(catalog) => merge_import_closure(&mut imports, catalog, input)?,
@@ -1282,9 +1282,13 @@ pub(crate) fn cleanup_tdb(tdb: Option<Tdb>, keep: bool) {
     }
 }
 
-/// Collect the `owl:imports` IRIs declared by `model`.
+/// The IRIs `model` imports ontologies by, whose content is read with it: none where it
+/// only says what it imports ([`Model::imports_unread`]).
 pub(crate) fn imports_of(model: &Model) -> Vec<String> {
-    model.imports()
+    match model.imports_unread {
+        true => Vec::new(),
+        false => model.imports(),
+    }
 }
 
 /// Parse an XML catalog file into an import-IRI → local-path map. Recognizes the
