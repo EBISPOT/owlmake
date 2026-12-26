@@ -1033,6 +1033,16 @@ impl Order {
         self.ontologies.contains(&t)
     }
 
+    /// Whether the statement `p o` of an ontology says something of an entity its IRI,
+    /// or its node, names beside the ontology: a type but `owl:Ontology`, or what
+    /// relates classes, properties or individuals.
+    pub(crate) fn describes_an_entity(&self, p: Term, o: Term) -> bool {
+        if p == self.v.rdf_type {
+            return o != self.v.owl_ontology;
+        }
+        self.predicates.get(&p).is_some_and(|kind| !matches!(kind, PredKind::Imports | PredKind::VersionIri))
+    }
+
     /// The term the reader takes `t` as: a term of an older vocabulary — OWL
     /// 1.1, DAML+OIL, deprecated OWL 2 names — as the current one.
     pub(crate) fn synonym(&self, t: Term) -> Term {

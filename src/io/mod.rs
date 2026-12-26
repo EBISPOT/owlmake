@@ -1658,7 +1658,8 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     let b = horned_owl::model::Build::new_rc();
     let mut rdf_cfg = ParserConfiguration::new(&b);
     rdf_cfg.lax = !run_options().strict;
-    rdf_cfg.hold_ontology_annotations = Some(crate::owlapi_annotations::hold);
+    rdf_cfg.hold_ontology_annotations =
+        Some(if read.ontologies_apart { hold_with_ontologies_named } else { crate::owlapi_annotations::hold });
     // The kinds the document's imports give an IRI, and its sub-property
     // statements a property, are stated for the translation and taken back out of
     // what it makes.
@@ -1703,6 +1704,9 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     several.restate(&b, &mut ont);
     if !read.stand_ins.is_empty() {
         name_individuals_annotated(&b, &mut ont);
+    }
+    if read.ontologies_apart {
+        name_ontologies(&mut ont);
     }
     set_anon_counter(read.next);
     set_made_entities(read.made);
@@ -1973,6 +1977,44 @@ fn name_individuals_annotated(b: &horned_owl::model::Build<horned_owl::model::Rc
     for (stand_in, named) in read {
         ont.remove(&stand_in);
         ont.insert(named);
+    }
+}
+
+/// Puts the IRI of an ontology where one stands for it ([`rdfxml::ontology_stood_for`]).
+struct OntologyNames(horned_owl::model::Build<horned_owl::model::RcStr>);
+
+impl horned_owl::visitor::mutable::VisitMut<horned_owl::model::RcStr> for OntologyNames {
+    fn visit_iri(&mut self, iri: &mut horned_owl::model::IRI<horned_owl::model::RcStr>) {
+        if let Some(named) = rdfxml::ontology_stood_for(iri.as_ref()) {
+            *iri = self.0.iri(named);
+        }
+    }
+}
+
+/// [`crate::owlapi_annotations::hold`], of the annotations of a document read with
+/// [`rdfxml::Read::ontologies_apart`].
+fn hold_with_ontologies_named(
+    mut added: Vec<horned_owl::model::Annotation<horned_owl::model::RcStr>>,
+) -> Vec<horned_owl::model::Annotation<horned_owl::model::RcStr>> {
+    let mut walk = horned_owl::visitor::mutable::WalkMut::new(OntologyNames(horned_owl::model::Build::new_rc()));
+    added.iter_mut().for_each(|a| walk.annotation(a));
+    crate::owlapi_annotations::hold(added)
+}
+
+/// Have the ID of `ont` and its imports name each ontology by its own IRI, where they
+/// were read with [`rdfxml::Read::ontologies_apart`].
+fn name_ontologies(ont: &mut Onto) {
+    use horned_owl::model::{Component, MutableOntology};
+    let read: Vec<_> = ont
+        .iter()
+        .filter(|ac| matches!(ac.component, Component::OntologyID(_) | Component::Import(_)))
+        .cloned()
+        .collect();
+    let mut walk = horned_owl::visitor::mutable::WalkMut::new(OntologyNames(horned_owl::model::Build::new_rc()));
+    for mut ac in read {
+        ont.remove(&ac);
+        walk.annotated_component(&mut ac);
+        ont.insert(ac);
     }
 }
 

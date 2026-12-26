@@ -9952,6 +9952,24 @@ fn an_owl_annotation_of_an_anonymous_individual_keeps_its_annotations() {
     }
 }
 
+/// An ontology whose document says more of its IRI, or of its node, is an entity beside
+/// its header: an individual of the classes it is typed with, by a statement or by an
+/// axiom node alone, and the same as another. What annotates the ontology stays in the
+/// header, with its annotations. As ROBOT 1.9.11 writes the documents, the one without
+/// annotated axioms under `--strict` too.
+#[test]
+fn an_ontology_is_an_individual_of_the_classes_it_is_typed_with() {
+    for format in ["ofn", "owl"] {
+        for document in ["ontology-described.owl", "ontology-node-described.ttl"] {
+            let (stem, _) = document.split_once('.').unwrap();
+            let made = convert_fixture(document, &format!("{stem}.{format}"), &[]);
+            assert_eq!(made, fixture_text(&format!("{stem}.robot.{format}")), "{document} {format}");
+        }
+    }
+    let strict = convert_fixture("ontology-node-described.ttl", "ontology-node-strict.ofn", &["--strict"]);
+    assert_eq!(strict, fixture_text("ontology-node-described.robot.ofn"));
+}
+
 /// A document that is not RDF leaves nothing unread, whatever the RDF document it
 /// imports does: `--strict` takes it, and nothing is named.
 #[test]

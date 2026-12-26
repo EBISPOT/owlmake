@@ -62,6 +62,10 @@ pub(crate) struct Read {
     /// annotation properties ([`OWL_ANNOTATION_PROPERTIES`]) and a cardinality. A
     /// statement under one is about a node of its own ([`stood_for`]).
     pub stand_ins: Vec<Term>,
+    /// Whether an ontology goes by another IRI in what `statements` say of the
+    /// ontology ([`ontology_stood_for`]): the document says something else of its
+    /// own, as that it is an individual of a class.
+    pub ontologies_apart: bool,
     /// The kinds the document's statements read an IRI under that only an
     /// ontology it imports gives it: the statements are translated as though it
     /// declared each, which it does not ([`crate::io::model_from_statements`]).
@@ -125,6 +129,15 @@ const STOOD_IN: char = '~';
 /// annotation assertion read from statements with [`Read::stand_ins`], stand for.
 pub(crate) fn stood_for<'a>(property: &'a str, node: &'a str) -> Option<(&'a str, &'a str)> {
     Some((property.strip_prefix(STAND_IN)?, node.trim_end_matches(STOOD_IN)))
+}
+
+/// What an IRI that stands for an ontology's starts with, before the ontology's.
+const ONTOLOGY_STAND_IN: &str = "urn:owlmake:names-an-ontology:";
+
+/// The IRI of the ontology that `iri` stands for in statements with
+/// [`Read::ontologies_apart`].
+pub(crate) fn ontology_stood_for(iri: &str) -> Option<&str> {
+    iri.strip_prefix(ONTOLOGY_STAND_IN)
 }
 
 /// The label of the anonymous individual numbered `n`.
@@ -508,6 +521,7 @@ impl Statements {
         self.statements.retain(|_| keep.next().unwrap_or(true));
         drop(keep);
         self.name_made_classes(&class_of);
+        let ontologies_apart = self.name_ontologies_apart(&names.individuals);
         let typed_strings = self
             .statements
             .iter()
@@ -551,6 +565,7 @@ impl Statements {
             next: names.next,
             prefixes: self.prefixes,
             stand_ins,
+            ontologies_apart,
             lent,
             annotation_by_domain: names.annotation_by_domain,
             by_range: names.by_range,
@@ -630,6 +645,78 @@ impl Statements {
             }
         }
         stand_ins
+    }
+
+    /// Where the document says of an ontology's IRI, or of its node, what is no
+    /// annotation of the ontology, as that it is an individual of a class or a class
+    /// below another, have what it says of the ontology name a stand-in: the header's
+    /// statements, and the axiom nodes that annotate one of them. Whether it does.
+    fn name_ontologies_apart(&mut self, individuals: &FxHashMap<Term, u64>) -> bool {
+        let [source, target] = OWL_AXIOM_PARTS.map(|part| self.order.term(part));
+        let property = self.order.term(OWL_ANNOTATED_PROPERTY);
+        let mut described: FxHashSet<Term> = FxHashSet::default();
+        // The axiom nodes about an ontology, with the property and the target each names.
+        let mut nodes: FxHashMap<Term, (Term, Option<Term>, Option<Term>)> = FxHashMap::default();
+        for &(s, p, o) in &self.statements {
+            let Object::Node(o) = o else { continue };
+            if self.order.is_ontology(s) && self.order.describes_an_entity(p, o) {
+                described.insert(s);
+            }
+            if p == source && self.order.is_ontology(o) {
+                nodes.insert(s, (o, None, None));
+            }
+        }
+        if !nodes.is_empty() {
+            for (s, p, o) in &self.statements {
+                let Object::Node(o) = o else { continue };
+                let Some((_, of, to)) = nodes.get_mut(s) else { continue };
+                if *p == property {
+                    *of = Some(*o);
+                } else if *p == target {
+                    *to = Some(*o);
+                }
+            }
+        }
+        nodes.retain(|_, (ontology, of, to)| {
+            let of_an_entity = of.zip(*to).is_some_and(|(p, o)| self.order.describes_an_entity(p, o));
+            if of_an_entity {
+                described.insert(*ontology);
+            }
+            !of_an_entity
+        });
+        let stand_ins: FxHashMap<Term, Term> = described
+            .into_iter()
+            .map(|t| {
+                let name = match (self.order.name(t), individuals.get(&t)) {
+                    (_, Some(n)) => format!("_:{}{STOOD_IN}", individual_label(*n)),
+                    (name, None) if name.starts_with("_:") => format!("{name}{STOOD_IN}"),
+                    (name, None) => format!("{ONTOLOGY_STAND_IN}{name}"),
+                };
+                (t, self.order.term(&name))
+            })
+            .collect();
+        if stand_ins.is_empty() {
+            return false;
+        }
+        for (s, p, o) in &mut self.statements {
+            let object = match o {
+                Object::Node(o) => Some(*o),
+                Object::Literal(..) => None,
+            };
+            let of_an_ontology =
+                self.order.is_ontology(*s) && !object.is_some_and(|o| self.order.describes_an_entity(*p, o));
+            if of_an_ontology || nodes.contains_key(s) && [source, target].contains(p) {
+                if let Some(stand_in) = object.and_then(|o| stand_ins.get(&o)) {
+                    *o = Object::Node(*stand_in);
+                }
+            }
+            if of_an_ontology {
+                if let Some(stand_in) = stand_ins.get(s) {
+                    *s = *stand_in;
+                }
+            }
+        }
+        true
     }
 
     /// Name the class of each node of `class_of` where a statement wants a class of
