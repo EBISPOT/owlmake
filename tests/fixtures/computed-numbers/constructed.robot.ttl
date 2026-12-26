@@ -1,0 +1,30 @@
+@prefix :      <http://ex.org/> .
+@prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .
+
+:e      :v      2.0 .
+
+:j      :v      4 .
+
+:c      :v      14 .
+
+:h      :v      9.0 .
+
+:m      :v      "0.4"^^xsd:float .
+
+:a      :v      3.0 .
+
+:f      :v      5.0e0 .
+
+:k      :v      8 .
+
+:d      :v      6 .
+
+:i      :v      2 .
+
+:n      :v      0.2e0 .
+
+:o1     :v      0.4e0 .
+
+:b      :v      4.5 .
+
+:l      :v      "0.2"^^xsd:float .

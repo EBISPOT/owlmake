@@ -1002,6 +1002,14 @@ pub(crate) fn banner_doc_of(model: &Model, root: bool) -> crate::model::BannerDo
     }
 }
 
+/// Make `model`, which a command has built afresh, a document on its own: whatever
+/// names its entities calls each by a label of the document's own, and by none that
+/// what it was built from or its imports give.
+pub(crate) fn stand_alone(model: &mut Model) {
+    model.banner_docs = vec![banner_doc_of(model, true)];
+    model.banner_labels.clear();
+}
+
 /// The label a functional write banners each entity with, over every loaded
 /// document. The documents stand in the order a set of them is iterated in, keyed
 /// on each one's identity, and each gives the labels of all it reaches by its
@@ -1016,7 +1024,7 @@ pub(crate) fn banner_doc_of(model: &Model, root: bool) -> crate::model::BannerDo
 pub(crate) fn fold_banner_docs(
     docs: &[crate::model::BannerDoc],
     root: &crate::model::BannerDoc,
-) -> std::collections::HashMap<String, String> {
+) -> std::collections::HashMap<String, crate::model::DocLabel> {
     use crate::model::{BannerDoc, DocLabel};
     let mut seen: std::collections::HashSet<(Option<&str>, Option<&str>)> = Default::default();
     seen.insert((root.iri.as_deref(), root.version.as_deref()));
@@ -1059,18 +1067,24 @@ pub(crate) fn fold_banner_docs(
         !std::mem::replace(&mut given[i], true) || opened[i].labels.values().any(|l| matches!(l, DocLabel::Iri(_)))
     });
     let labels: Vec<_> = ordered.map(|i| &*opened[i].labels).collect();
-    fold_labels(labels).into_iter().map(|(subj, label)| (subj, label.short_form())).collect()
+    fold_labels(labels)
 }
 
 /// The label each entity has among `model` and the documents opened with it, as
 /// they stand when `model` is written: folded over those documents, or over the
-/// ontologies of its imports closure for a model that holds none of them.
+/// ontologies of its imports closure for a model that holds none of them and still
+/// imports them.
 pub(crate) fn closure_labels(model: &Model) -> std::collections::HashMap<String, String> {
+    closure_doc_labels(model).into_iter().map(|(subj, label)| (subj, label.short_form())).collect()
+}
+
+/// [`closure_labels`], each label as its document gives it.
+pub(crate) fn closure_doc_labels(model: &Model) -> std::collections::HashMap<String, crate::model::DocLabel> {
     if model.banner_docs.is_empty() && !model.banner_labels.is_empty() {
         return model.banner_labels.clone();
     }
     let docs = match &model.imports_closure {
-        Some(closure) if model.banner_docs.is_empty() => &closure.labels,
+        Some(closure) if model.banner_docs.is_empty() && !imports_of(model).is_empty() => &closure.labels,
         _ => &model.banner_docs,
     };
     fold_banner_docs(docs, &banner_doc_of(model, true))

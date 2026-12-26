@@ -948,19 +948,6 @@ fn enumerated_iri(value: &str) -> Option<&'static str> {
     })
 }
 
-/// A number as Java's `Double.toString` writes it: always with a fraction, and in
-/// scientific notation below a thousandth and from ten million up.
-fn java_double(n: f64) -> String {
-    if n == 0.0 || (1e-3..1e7).contains(&n.abs()) {
-        return if n.fract() == 0.0 { format!("{n:.1}") } else { n.to_string() };
-    }
-    let text = format!("{n:E}");
-    match text.split_once('E') {
-        Some((mantissa, exponent)) if !mantissa.contains('.') => format!("{mantissa}.0E{exponent}"),
-        _ => text,
-    }
-}
-
 /// The annotation property a slot is written with.
 fn slot_property(slot: &str) -> String {
     let curie = super::slot_predicate(slot);
@@ -999,7 +986,7 @@ fn slot_annotations(
             } else if super::URI_SLOTS.contains(&slot) {
                 AnnotationValue::Literal(typed(v.clone(), "anyURI"))
             } else if super::NUMERIC_SLOTS.contains(&slot) {
-                let text = v.parse::<f64>().map(java_double).unwrap_or_else(|_| v.clone());
+                let text = v.parse::<f64>().map(crate::java_number::double_to_string).unwrap_or_else(|_| v.clone());
                 AnnotationValue::Literal(typed(text, "double"))
             } else if matches!(slot, "mapping_date" | "publication_date" | "review_date") {
                 AnnotationValue::Literal(typed(v.clone(), "date"))

@@ -57,7 +57,8 @@ use horned_owl::model::{
     Individual, Literal, ObjectPropertyExpression as OPE, RcStr,
 };
 
-use crate::io::entities::{held_labels, HeldLabel, Kind};
+use crate::io::entities::Kind;
+use crate::model::DocLabel;
 use crate::io::manchester_write::{object_text, Layout, Names, Object, ShortForms};
 use crate::io::natural_order::{iri_cmp, str_cmp, NaturalOrder};
 use crate::model::Model;
@@ -399,7 +400,7 @@ struct Ctx<'m> {
     builtin_names: ShortForms,
     /// The prefixes a header's CURIE is expanded with, in the order given.
     terms: Vec<(String, String)>,
-    labels: HashMap<&'m str, HeldLabel<'m>>,
+    labels: HashMap<String, DocLabel>,
     /// The root document's labels, by label: the IRI a header names.
     label_iris: HashMap<&'m str, &'m str>,
     /// Property names — short form and labels — by kind, over the whole
@@ -625,7 +626,9 @@ impl<'m> Ctx<'m> {
         let prefix_manager = ShortForms::new(&terms);
         let builtin_names = ShortForms::new(&[]);
 
-        let labels = held_labels(model);
+        // An entity is called by its label in any document loaded with this one, an
+        // import the ontology no longer has among them.
+        let labels = crate::cmd::closure_doc_labels(model);
 
         // The root document's labels by label; of two entities with one label,
         // the one held later wins.
@@ -717,8 +720,8 @@ impl<'m> Ctx<'m> {
             Provider::Iri => iri.to_string(),
             Provider::Name => {
                 let name = match self.labels.get(iri) {
-                    Some(HeldLabel::Literal(l)) => l.to_string(),
-                    Some(HeldLabel::Iri(i)) => self.prefix_manager.prefixed_or_quoted(i),
+                    Some(DocLabel::Literal(l)) => l.clone(),
+                    Some(DocLabel::Iri(i)) => self.prefix_manager.prefixed_or_quoted(i),
                     None => self.curie(iri),
                 };
                 if quoting && name.contains(' ') {
@@ -728,7 +731,7 @@ impl<'m> Ctx<'m> {
                 }
             }
             Provider::Label => match self.labels.get(iri) {
-                Some(HeldLabel::Literal(l)) => l.to_string(),
+                Some(DocLabel::Literal(l)) => l.clone(),
                 _ => String::new(),
             },
         }

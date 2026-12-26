@@ -185,9 +185,7 @@ pub fn step(
     // `owl:imports` of its own. The whole point of extracting from an import is
     // that the module can be consumed WITHOUT that import.
     result.detach_import_closure();
-    // A functional write of it banners each entity from the module's own labels.
-    result.banner_docs.clear();
-    result.banner_labels.clear();
+    crate::cmd::stand_alone(&mut result);
 
     crate::cmd::maybe_save(&mut result, args.output.as_deref(), args.format.as_deref())?;
     Ok(Some(result))
@@ -199,7 +197,7 @@ pub fn step(
 ///
 /// 1. `relations` = the seed terms that are object properties in the input;
 /// 2. `materialize` the relation graph over just those relations, on top of every
-///    axiom the input already has;
+///    axiom the input document itself has;
 /// 3. `filter` that to the seed entities with a COMPLETE signature match — an axiom
 ///    survives only when every named entity it mentions is a seed term — then add
 ///    the annotation axioms on those entities and copy the import declarations;
@@ -245,6 +243,8 @@ fn subset_module(
         const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
         let reasoner = crate::reason::el::Reasoner::classify_linked(&model);
         let mut m = model;
+        // What the imports say decides what is entailed. None of it is in the subset.
+        crate::cmd::set_imports_apart(&mut m);
         let b: Build<crate::model::Str> = Build::new();
         for (c, r, d) in reasoner.materialize_all(&relations) {
             m.ont.insert(Component::SubClassOf(SubClassOf {
@@ -316,8 +316,8 @@ fn subset_module(
     Ok(out)
 }
 
-/// Every `AnnotationAssertion` in `model` whose subject is an object, annotation or
-/// data property — the candidate set for the property-annotation copy in
+/// Every `AnnotationAssertion` of `model`'s own whose subject is an object, annotation
+/// or data property — the candidate set for the property-annotation copy in
 /// `subset_module`.
 fn property_annotation_axioms(
     model: &crate::model::Model,
@@ -334,6 +334,7 @@ fn property_annotation_axioms(
             },
             _ => false,
         })
+        .filter(|ac| !model.imported_components.contains(*ac))
         .cloned()
         .collect()
 }

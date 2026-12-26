@@ -1,0 +1,9 @@
+ID,LABEL,SubClass Of
+obo:AA_1,one,three|two
+obo:AA_2,two,obo:CC_1
+obo:AA_3,three,RO:1 some two
+obo:AA_4,three,
+obo:AA_5,it  is  five,
+obo:AA_7,,
+obo:AA_8,,
+obo:CC_1,,

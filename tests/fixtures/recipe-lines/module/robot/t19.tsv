@@ -1,0 +1,7 @@
+Level	Rule Name	Subject	Property	Value
+ERROR	missing_ontology_description	http://e.org/x.owl	dc:description	
+ERROR	missing_ontology_license	http://e.org/x.owl	dc:license	
+ERROR	missing_ontology_title	http://e.org/x.owl	dc:title	
+WARN	annotation_whitespace	obo:AA_3	IAO:0000115	 lower
+INFO	lowercase_definition	obo:AA_3	IAO:0000115	 lower
+INFO	missing_superclass	obo:AA_3	rdfs:subClassOf	

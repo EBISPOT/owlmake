@@ -1,0 +1,3 @@
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+PREFIX : <http://ex.org/>
+SELECT (1/0 AS ?x0) (1.0/0 AS ?x1) (0.1+0.2 AS ?x2) (0.1e0+0.2e0 AS ?x3) (100.0*10 AS ?x4) (0.001*0.001 AS ?x5) (123456789.123456789*987654321.987654321 AS ?x6) (1.0-1.0 AS ?x7) (1.0-3.0 AS ?x8) WHERE {}

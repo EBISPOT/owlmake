@@ -1,0 +1,6 @@
+Level	Rule Name	Subject	Property	Value
+ERROR	missing_ontology_description	http://e.org/x.owl	dc:description	
+ERROR	missing_ontology_license	http://e.org/x.owl	dc:license	
+ERROR	missing_ontology_title	http://e.org/x.owl	dc:title	
+ERROR	multiple_definitions	one	IAO:0000115	Def one
+ERROR	multiple_definitions	one	IAO:0000115	Def one again

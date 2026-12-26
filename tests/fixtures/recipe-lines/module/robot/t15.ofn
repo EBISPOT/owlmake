@@ -1,0 +1,53 @@
+Prefix(:=<http://e.org/x.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/x.owl>
+
+Declaration(Class(<http://purl.obolibrary.org/obo/AA_2>))
+Declaration(Class(<http://purl.obolibrary.org/obo/AA_3>))
+Declaration(Class(<http://purl.obolibrary.org/obo/CC_1>))
+Declaration(Class(<http://purl.obolibrary.org/obo/CC_2>))
+Declaration(Class(<http://purl.obolibrary.org/obo/CC_3>))
+Declaration(Class(<http://purl.obolibrary.org/obo/CC_4>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/IAO_0000115>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasExactSynonym>))
+############################
+#   Annotation Properties
+############################
+
+# Annotation Property: <http://purl.obolibrary.org/obo/IAO_0000115> (definition)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/IAO_0000115> "definition")
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://purl.obolibrary.org/obo/AA_2> (two)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/AA_2> "two")
+SubClassOf(<http://purl.obolibrary.org/obo/AA_2> <http://purl.obolibrary.org/obo/CC_1>)
+
+# Class: <http://purl.obolibrary.org/obo/AA_3> (three)
+
+AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0000115> <http://purl.obolibrary.org/obo/AA_3> " lower")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasExactSynonym> <http://purl.obolibrary.org/obo/AA_3> "syn")
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/AA_3> "three")
+
+# Class: <http://purl.obolibrary.org/obo/CC_2> (see see two)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/CC_2> "see see two")
+
+# Class: <http://purl.obolibrary.org/obo/CC_3> (see see two)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/CC_3> "see see two")
+
+
+)

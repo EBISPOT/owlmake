@@ -1,0 +1,4 @@
+ID	LABEL	SubClass Of
+obo:AA_2	two	obo:CC_1
+obo:AA_3	three	RO:1 some two
+obo:CC_1		

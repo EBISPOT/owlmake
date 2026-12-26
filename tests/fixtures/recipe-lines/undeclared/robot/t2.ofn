@@ -1,0 +1,87 @@
+Prefix(:=<http://e.org/x.owl#>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/x.owl>
+
+Declaration(Class(obo:AA_1))
+Declaration(Class(obo:AA_2))
+Declaration(Class(obo:AA_3))
+Declaration(Class(obo:AA_4))
+Declaration(Class(obo:AA_5))
+Declaration(Class(obo:CC_1))
+Declaration(Class(obo:CC_2))
+Declaration(Class(obo:CC_3))
+Declaration(Class(obo:CC_4))
+Declaration(AnnotationProperty(<http://ex.org/link>))
+Declaration(AnnotationProperty(<http://ex.org/note>))
+Declaration(AnnotationProperty(obo:IAO_0000115))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasExactSynonym>))
+Declaration(AnnotationProperty(<http://www.w3.org/2004/02/skos/core#broadMatch>))
+Declaration(AnnotationProperty(<http://www.w3.org/2004/02/skos/core#closeMatch>))
+Declaration(AnnotationProperty(<http://www.w3.org/2004/02/skos/core#exactMatch>))
+Declaration(AnnotationProperty(<http://www.w3.org/2004/02/skos/core#notation>))
+############################
+#   Annotation Properties
+############################
+
+# Annotation Property: obo:IAO_0000115 (definition)
+
+AnnotationAssertion(rdfs:label obo:IAO_0000115 "definition")
+
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:AA_1 (one)
+
+AnnotationAssertion(<http://ex.org/link> obo:AA_1 <http://ex.org/three>)
+AnnotationAssertion(<http://ex.org/note> obo:AA_1 "n")
+AnnotationAssertion(obo:IAO_0000115 obo:AA_1 "Def one")
+AnnotationAssertion(obo:IAO_0000115 obo:AA_1 "Def one again")
+AnnotationAssertion(rdfs:label obo:AA_1 "one")
+AnnotationAssertion(<http://www.w3.org/2004/02/skos/core#closeMatch> obo:AA_1 <http://ex.org/two>)
+AnnotationAssertion(<http://www.w3.org/2004/02/skos/core#exactMatch> obo:AA_1 <http://ex.org/one>)
+AnnotationAssertion(<http://www.w3.org/2004/02/skos/core#notation> obo:AA_1 "1")
+SubClassOf(obo:AA_1 obo:AA_4)
+
+# Class: obo:AA_2 (two)
+
+AnnotationAssertion(rdfs:label obo:AA_2 "two")
+AnnotationAssertion(<http://www.w3.org/2004/02/skos/core#broadMatch> obo:AA_2 obo:AA_1)
+SubClassOf(obo:AA_2 obo:CC_1)
+
+# Class: obo:AA_3 (three)
+
+AnnotationAssertion(obo:IAO_0000115 obo:AA_3 " lower")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasExactSynonym> obo:AA_3 "syn")
+AnnotationAssertion(rdfs:label obo:AA_3 "three")
+
+# Class: obo:AA_4 (three)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasExactSynonym> obo:AA_4 "syn")
+AnnotationAssertion(rdfs:label obo:AA_4 "three")
+AnnotationAssertion(owl:deprecated obo:AA_4 "true"^^xsd:boolean)
+
+# Class: obo:AA_5 (it  is  five)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasExactSynonym> obo:AA_5 "syn")
+AnnotationAssertion(rdfs:label obo:AA_5 "it  is  five")
+
+# Class: obo:CC_2 (see see two)
+
+AnnotationAssertion(rdfs:label obo:CC_2 "see see two")
+
+# Class: obo:CC_3 (see see two)
+
+AnnotationAssertion(rdfs:label obo:CC_3 "see see two")
+
+
+)

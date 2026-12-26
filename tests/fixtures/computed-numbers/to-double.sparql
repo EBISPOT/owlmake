@@ -1,0 +1,3 @@
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+PREFIX : <http://ex.org/>
+SELECT (xsd:double("7") AS ?x0) (xsd:double(7) AS ?x1) (xsd:double(1.50) AS ?x2) (xsd:double(1.0+0.5) AS ?x3) (xsd:double(true) AS ?x4) (xsd:double(false) AS ?x5) (xsd:double("INF") AS ?x6) (xsd:double("-INF") AS ?x7) (xsd:double("NaN") AS ?x8) (xsd:double("inf") AS ?x9) (xsd:double("+INF") AS ?x10) (xsd:double("1E5") AS ?x11) (xsd:double("x") AS ?x12) (xsd:double(".5") AS ?x13) (xsd:double("5.") AS ?x14) (xsd:float(2.5e0) AS ?x15) (xsd:float("1.10") AS ?x16) (xsd:float(7) AS ?x17) WHERE {}

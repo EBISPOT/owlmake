@@ -9,7 +9,8 @@ use oxrdf::{BaseDirection, NamedOrBlankNode};
 use oxrdf::{BlankNode, Literal, NamedNode, Term, Variable};
 #[cfg(feature = "sep-0002")]
 use oxsdatatypes::{Date, DayTimeDuration, Duration, Time, TimezoneOffset, YearMonthDuration};
-use oxsdatatypes::{DateTime, Decimal, Double, Float, Integer};
+use crate::number::{self, Decimal};
+use oxsdatatypes::{DateTime, Double, Float, Integer};
 use rand::random;
 use regex::{Regex, RegexBuilder};
 use sha1::Sha1;
@@ -221,7 +222,7 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                         ExpressionTerm::IntegerLiteral(v1.checked_add(v2)?)
                     }
                     NumericBinaryOperands::Decimal(v1, v2) => {
-                        ExpressionTerm::DecimalLiteral(v1.checked_add(v2)?)
+                        ExpressionTerm::DecimalLiteral(v1.add(&v2))
                     }
                     #[cfg(feature = "sep-0002")]
                     NumericBinaryOperands::Duration(v1, v2) => {
@@ -285,7 +286,7 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                         ExpressionTerm::IntegerLiteral(v1.checked_sub(v2)?)
                     }
                     NumericBinaryOperands::Decimal(v1, v2) => {
-                        ExpressionTerm::DecimalLiteral(v1.checked_sub(v2)?)
+                        ExpressionTerm::DecimalLiteral(v1.sub(&v2))
                     }
                     #[cfg(feature = "sep-0002")]
                     NumericBinaryOperands::DateTime(v1, v2) => {
@@ -357,7 +358,7 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                         ExpressionTerm::IntegerLiteral(v1.checked_mul(v2)?)
                     }
                     NumericBinaryOperands::Decimal(v1, v2) => {
-                        ExpressionTerm::DecimalLiteral(v1.checked_mul(v2)?)
+                        ExpressionTerm::DecimalLiteral(v1.mul(&v2))
                     }
                     #[cfg(feature = "sep-0002")]
                     _ => return None,
@@ -372,10 +373,10 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                     NumericBinaryOperands::Float(v1, v2) => ExpressionTerm::FloatLiteral(v1 / v2),
                     NumericBinaryOperands::Double(v1, v2) => ExpressionTerm::DoubleLiteral(v1 / v2),
                     NumericBinaryOperands::Integer(v1, v2) => {
-                        ExpressionTerm::DecimalLiteral(Decimal::from(v1).checked_div(v2)?)
+                        ExpressionTerm::DecimalLiteral(Decimal::from(v1).checked_div(&v2.into())?)
                     }
                     NumericBinaryOperands::Decimal(v1, v2) => {
-                        ExpressionTerm::DecimalLiteral(v1.checked_div(v2)?)
+                        ExpressionTerm::DecimalLiteral(v1.checked_div(&v2)?)
                     }
                     #[cfg(feature = "sep-0002")]
                     _ => return None,
@@ -416,7 +417,7 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                         ExpressionTerm::IntegerLiteral(value.checked_neg()?)
                     }
                     ExpressionTerm::DecimalLiteral(value) => {
-                        ExpressionTerm::DecimalLiteral(value.checked_neg()?)
+                        ExpressionTerm::DecimalLiteral(value.neg())
                     }
                     #[cfg(feature = "sep-0002")]
                     ExpressionTerm::DurationLiteral(value) => {
@@ -590,7 +591,7 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                         Some(ExpressionTerm::IntegerLiteral(value.checked_abs()?))
                     }
                     ExpressionTerm::DecimalLiteral(value) => {
-                        Some(ExpressionTerm::DecimalLiteral(value.checked_abs()?))
+                        Some(ExpressionTerm::DecimalLiteral(value.abs()))
                     }
                     ExpressionTerm::FloatLiteral(value) => {
                         Some(ExpressionTerm::FloatLiteral(value.abs()))
@@ -608,7 +609,7 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                         Some(ExpressionTerm::IntegerLiteral(value))
                     }
                     ExpressionTerm::DecimalLiteral(value) => {
-                        Some(ExpressionTerm::DecimalLiteral(value.checked_ceil()?))
+                        Some(ExpressionTerm::DecimalLiteral(value.ceil()))
                     }
                     ExpressionTerm::FloatLiteral(value) => {
                         Some(ExpressionTerm::FloatLiteral(value.ceil()))
@@ -626,7 +627,7 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                         Some(ExpressionTerm::IntegerLiteral(value))
                     }
                     ExpressionTerm::DecimalLiteral(value) => {
-                        Some(ExpressionTerm::DecimalLiteral(value.checked_floor()?))
+                        Some(ExpressionTerm::DecimalLiteral(value.floor()))
                     }
                     ExpressionTerm::FloatLiteral(value) => {
                         Some(ExpressionTerm::FloatLiteral(value.floor()))
@@ -644,13 +645,15 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                         Some(ExpressionTerm::IntegerLiteral(value))
                     }
                     ExpressionTerm::DecimalLiteral(value) => {
-                        Some(ExpressionTerm::DecimalLiteral(value.checked_round()?))
+                        Some(ExpressionTerm::DecimalLiteral(value.round()))
                     }
                     ExpressionTerm::FloatLiteral(value) => {
-                        Some(ExpressionTerm::FloatLiteral(value.round()))
+                        Some(ExpressionTerm::FloatLiteral(
+                            (number::round(f64::from(f32::from(value))) as f32).into(),
+                        ))
                     }
                     ExpressionTerm::DoubleLiteral(value) => {
-                        Some(ExpressionTerm::DoubleLiteral(value.round()))
+                        Some(ExpressionTerm::DoubleLiteral(number::round(value.into()).into()))
                     }
                     _ => None,
                 })
@@ -973,9 +976,9 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                 let e = build_expression_evaluator(&parameters[0], context)?;
                 Rc::new(move |tuple| {
                     Some(ExpressionTerm::DecimalLiteral(match e(tuple)? {
-                        ExpressionTerm::DateTimeLiteral(date_time) => date_time.second(),
+                        ExpressionTerm::DateTimeLiteral(date_time) => date_time.second().into(),
                         #[cfg(feature = "sep-0002")]
-                        ExpressionTerm::TimeLiteral(time) => time.second(),
+                        ExpressionTerm::TimeLiteral(time) => time.second().into(),
                         _ => return None,
                     }))
                 })
@@ -1316,6 +1319,11 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                     }));
                 }
 
+                if number::is_cast(function_name.as_ref()) {
+                    let cast = build_term_evaluator(expression, context)?;
+                    return Ok(Rc::new(move |tuple| Some(cast(tuple)?.into())));
+                }
+
                 macro_rules! cast_fn {
                     ($eval:expr) => {{
                         if parameters.len() != 1 {
@@ -1333,17 +1341,6 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                 }
 
                 match function_name.as_ref() {
-                    xsd::STRING => {
-                        cast_fn!(|t: ExpressionTerm| Some(ExpressionTerm::StringLiteral(
-                            match t.into() {
-                                Term::NamedNode(term) => term.into_string(),
-                                Term::BlankNode(_) => return None,
-                                Term::Literal(term) => term.destruct().0,
-                                #[cfg(feature = "sparql-12")]
-                                Term::Triple(_) => return None,
-                            }
-                        )))
-                    }
                     xsd::BOOLEAN => {
                         cast_fn!(|t: ExpressionTerm| Some(ExpressionTerm::BooleanLiteral(
                             match t {
@@ -1351,59 +1348,7 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                                 ExpressionTerm::FloatLiteral(value) => value.into(),
                                 ExpressionTerm::DoubleLiteral(value) => value.into(),
                                 ExpressionTerm::IntegerLiteral(value) => value.into(),
-                                ExpressionTerm::DecimalLiteral(value) => value.into(),
-                                ExpressionTerm::StringLiteral(value) => value.parse().ok()?,
-                                _ => return None,
-                            }
-                        )))
-                    }
-                    xsd::DOUBLE => {
-                        cast_fn!(
-                            |t: ExpressionTerm| Some(ExpressionTerm::DoubleLiteral(match t {
-                                ExpressionTerm::FloatLiteral(value) => value.into(),
-                                ExpressionTerm::DoubleLiteral(value) => value,
-                                ExpressionTerm::IntegerLiteral(value) => value.into(),
-                                ExpressionTerm::DecimalLiteral(value) => value.into(),
-                                ExpressionTerm::BooleanLiteral(value) => value.into(),
-                                ExpressionTerm::StringLiteral(value) => value.parse().ok()?,
-                                _ => return None,
-                            }))
-                        )
-                    }
-                    xsd::FLOAT => {
-                        cast_fn!(
-                            |t: ExpressionTerm| Some(ExpressionTerm::FloatLiteral(match t {
-                                ExpressionTerm::FloatLiteral(value) => value,
-                                ExpressionTerm::DoubleLiteral(value) => value.into(),
-                                ExpressionTerm::IntegerLiteral(value) => value.into(),
-                                ExpressionTerm::DecimalLiteral(value) => value.into(),
-                                ExpressionTerm::BooleanLiteral(value) => value.into(),
-                                ExpressionTerm::StringLiteral(value) => value.parse().ok()?,
-                                _ => return None,
-                            }))
-                        )
-                    }
-                    xsd::INTEGER => {
-                        cast_fn!(|t: ExpressionTerm| Some(ExpressionTerm::IntegerLiteral(
-                            match t {
-                                ExpressionTerm::FloatLiteral(value) => value.try_into().ok()?,
-                                ExpressionTerm::DoubleLiteral(value) => value.try_into().ok()?,
-                                ExpressionTerm::IntegerLiteral(value) => value,
-                                ExpressionTerm::DecimalLiteral(value) => value.try_into().ok()?,
-                                ExpressionTerm::BooleanLiteral(value) => value.into(),
-                                ExpressionTerm::StringLiteral(value) => value.parse().ok()?,
-                                _ => return None,
-                            }
-                        )))
-                    }
-                    xsd::DECIMAL => {
-                        cast_fn!(|t: ExpressionTerm| Some(ExpressionTerm::DecimalLiteral(
-                            match t {
-                                ExpressionTerm::FloatLiteral(value) => value.try_into().ok()?,
-                                ExpressionTerm::DoubleLiteral(value) => value.try_into().ok()?,
-                                ExpressionTerm::IntegerLiteral(value) => value.into(),
-                                ExpressionTerm::DecimalLiteral(value) => value,
-                                ExpressionTerm::BooleanLiteral(value) => value.into(),
+                                ExpressionTerm::DecimalLiteral(value) => (!value.is_zero()).into(),
                                 ExpressionTerm::StringLiteral(value) => value.parse().ok()?,
                                 _ => return None,
                             }
@@ -1619,10 +1564,82 @@ pub fn build_term_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
                 Some(Literal::new_typed_literal(value, datatype).into())
             })
         }
+        Expression::FunctionCall(
+            function @ (Function::Year
+            | Function::Month
+            | Function::Day
+            | Function::Hours
+            | Function::Minutes
+            | Function::Seconds),
+            parameters,
+        ) => {
+            let value = build_expression_evaluator(expression, context)?;
+            let e = build_term_evaluator(&parameters[0], context)?;
+            let function = function.clone();
+            Rc::new(move |tuple| {
+                let value = value(tuple)?;
+                let written = match e(tuple)? {
+                    Term::Literal(date) => date_part(&function, &date),
+                    _ => None,
+                };
+                Some(written.map_or_else(|| value.into(), Into::into))
+            })
+        }
+        Expression::FunctionCall(Function::Custom(datatype), parameters)
+            if number::is_cast(datatype.as_ref())
+                && context.custom_functions().get(datatype).is_none() =>
+        {
+            let [parameter] = parameters.as_slice() else {
+                return Err(ExpressionEvaluationError::UnsupportedCustomFunctionArity {
+                    name: datatype.clone(),
+                    expected: 1..=1,
+                    actual: parameters.len(),
+                });
+            };
+            let e = build_term_evaluator(parameter, context)?;
+            let datatype = datatype.clone();
+            Rc::new(move |tuple| Some(number::cast(&e(tuple)?, datatype.as_ref())?.into()))
+        }
         _ => {
             let e = build_expression_evaluator(expression, context)?;
             Rc::new(move |tuple| Some(e(tuple)?.into()))
         }
+    })
+}
+
+/// The part of a date or a time that `function` takes, as the literal has it:
+/// `05` of the fifth minute.
+fn date_part(function: &Function, date: &Literal) -> Option<Literal> {
+    let parts: &[Function] = match date.datatype() {
+        xsd::DATE_TIME | xsd::DATE_TIME_STAMP => &[
+            Function::Year,
+            Function::Month,
+            Function::Day,
+            Function::Hours,
+            Function::Minutes,
+            Function::Seconds,
+        ],
+        xsd::DATE => &[Function::Year, Function::Month, Function::Day],
+        xsd::TIME => &[Function::Hours, Function::Minutes, Function::Seconds],
+        xsd::G_YEAR => &[Function::Year],
+        xsd::G_YEAR_MONTH => &[Function::Year, Function::Month],
+        xsd::G_MONTH => &[Function::Month],
+        xsd::G_MONTH_DAY => &[Function::Month, Function::Day],
+        xsd::G_DAY => &[Function::Day],
+        _ => return None,
+    };
+    let part = parts.iter().position(|part| part == function)?;
+    let digits = date
+        .value()
+        .split(|c: char| !c.is_ascii_digit() && c != '.')
+        .filter(|digits| !digits.is_empty())
+        .nth(part)?;
+    Some(match function {
+        Function::Seconds => Literal::new_typed_literal(digits, xsd::DECIMAL),
+        Function::Year if date.value().starts_with('-') => {
+            Literal::new_typed_literal(format!("-{digits}"), xsd::INTEGER)
+        }
+        _ => Literal::new_typed_literal(digits, xsd::INTEGER),
     })
 }
 
@@ -1862,7 +1879,7 @@ fn equals(a: &ExpressionTerm, b: &ExpressionTerm) -> Option<bool> {
             ExpressionTerm::FloatLiteral(b) => Some(a == b),
             ExpressionTerm::DoubleLiteral(b) => Some(Double::from(*a) == *b),
             ExpressionTerm::IntegerLiteral(b) => Some(*a == (*b).into()),
-            ExpressionTerm::DecimalLiteral(b) => Some(*a == (*b).into()),
+            ExpressionTerm::DecimalLiteral(b) => Some(*a == b.into()),
             ExpressionTerm::OtherTypedLiteral { .. } => None,
             _ => Some(false),
         },
@@ -1870,7 +1887,7 @@ fn equals(a: &ExpressionTerm, b: &ExpressionTerm) -> Option<bool> {
             ExpressionTerm::FloatLiteral(b) => Some(*a == (*b).into()),
             ExpressionTerm::DoubleLiteral(b) => Some(a == b),
             ExpressionTerm::IntegerLiteral(b) => Some(*a == (*b).into()),
-            ExpressionTerm::DecimalLiteral(b) => Some(*a == (*b).into()),
+            ExpressionTerm::DecimalLiteral(b) => Some(*a == b.into()),
             ExpressionTerm::OtherTypedLiteral { .. } => None,
             _ => Some(false),
         },
@@ -1883,8 +1900,8 @@ fn equals(a: &ExpressionTerm, b: &ExpressionTerm) -> Option<bool> {
             _ => Some(false),
         },
         ExpressionTerm::DecimalLiteral(a) => match b {
-            ExpressionTerm::FloatLiteral(b) => Some(Float::from(*a) == *b),
-            ExpressionTerm::DoubleLiteral(b) => Some(Double::from(*a) == *b),
+            ExpressionTerm::FloatLiteral(b) => Some(Float::from(a) == *b),
+            ExpressionTerm::DoubleLiteral(b) => Some(Double::from(a) == *b),
             ExpressionTerm::IntegerLiteral(b) => Some(*a == (*b).into()),
             ExpressionTerm::DecimalLiteral(b) => Some(a == b),
             ExpressionTerm::OtherTypedLiteral { .. } => None,
@@ -2041,14 +2058,14 @@ pub fn partial_cmp_literals(a: &ExpressionTerm, b: &ExpressionTerm) -> Option<Or
             ExpressionTerm::FloatLiteral(b) => a.partial_cmp(b),
             ExpressionTerm::DoubleLiteral(b) => Double::from(*a).partial_cmp(b),
             ExpressionTerm::IntegerLiteral(b) => a.partial_cmp(&Float::from(*b)),
-            ExpressionTerm::DecimalLiteral(b) => a.partial_cmp(&(*b).into()),
+            ExpressionTerm::DecimalLiteral(b) => a.partial_cmp(&b.into()),
             _ => None,
         },
         ExpressionTerm::DoubleLiteral(a) => match b {
             ExpressionTerm::FloatLiteral(b) => a.partial_cmp(&(*b).into()),
             ExpressionTerm::DoubleLiteral(b) => a.partial_cmp(b),
             ExpressionTerm::IntegerLiteral(b) => a.partial_cmp(&Double::from(*b)),
-            ExpressionTerm::DecimalLiteral(b) => a.partial_cmp(&(*b).into()),
+            ExpressionTerm::DecimalLiteral(b) => a.partial_cmp(&b.into()),
             _ => None,
         },
         ExpressionTerm::IntegerLiteral(a) => match b {
@@ -2059,8 +2076,8 @@ pub fn partial_cmp_literals(a: &ExpressionTerm, b: &ExpressionTerm) -> Option<Or
             _ => None,
         },
         ExpressionTerm::DecimalLiteral(a) => match b {
-            ExpressionTerm::FloatLiteral(b) => Float::from(*a).partial_cmp(b),
-            ExpressionTerm::DoubleLiteral(b) => Double::from(*a).partial_cmp(b),
+            ExpressionTerm::FloatLiteral(b) => Float::from(a).partial_cmp(b),
+            ExpressionTerm::DoubleLiteral(b) => Double::from(a).partial_cmp(b),
             ExpressionTerm::IntegerLiteral(b) => a.partial_cmp(&Decimal::from(*b)),
             ExpressionTerm::DecimalLiteral(b) => a.partial_cmp(b),
             _ => None,
@@ -2223,7 +2240,7 @@ impl NumericBinaryOperands {
                 Some(Self::Float(v1, v2.into()))
             }
             (ExpressionTerm::FloatLiteral(v1), ExpressionTerm::DecimalLiteral(v2)) => {
-                Some(Self::Float(v1, v2.into()))
+                Some(Self::Float(v1, (&v2).into()))
             }
             (ExpressionTerm::DoubleLiteral(v1), ExpressionTerm::FloatLiteral(v2)) => {
                 Some(Self::Double(v1, v2.into()))
@@ -2235,7 +2252,7 @@ impl NumericBinaryOperands {
                 Some(Self::Double(v1, v2.into()))
             }
             (ExpressionTerm::DoubleLiteral(v1), ExpressionTerm::DecimalLiteral(v2)) => {
-                Some(Self::Double(v1, v2.into()))
+                Some(Self::Double(v1, (&v2).into()))
             }
             (ExpressionTerm::IntegerLiteral(v1), ExpressionTerm::FloatLiteral(v2)) => {
                 Some(Self::Float(v1.into(), v2))
@@ -2250,10 +2267,10 @@ impl NumericBinaryOperands {
                 Some(Self::Decimal(v1.into(), v2))
             }
             (ExpressionTerm::DecimalLiteral(v1), ExpressionTerm::FloatLiteral(v2)) => {
-                Some(Self::Float(v1.into(), v2))
+                Some(Self::Float((&v1).into(), v2))
             }
             (ExpressionTerm::DecimalLiteral(v1), ExpressionTerm::DoubleLiteral(v2)) => {
-                Some(Self::Double(v1.into(), v2))
+                Some(Self::Double((&v1).into(), v2))
             }
             (ExpressionTerm::DecimalLiteral(v1), ExpressionTerm::IntegerLiteral(v2)) => {
                 Some(Self::Decimal(v1, v2.into()))

@@ -976,12 +976,12 @@ fn jena_bare_literal<'a>(lex: &'a str, datatype: &str) -> Option<&'a str> {
             let digits = lex.strip_prefix(['+', '-']).unwrap_or(lex);
             (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())).then_some(lex)
         }
-        // `xsd:decimal` abbreviates only WITH a '.' — bare `2` would read back as
-        // an integer, so the dot has to be there before the datatype is dropped.
+        // `xsd:decimal` abbreviates only with a '.' and a digit after it: bare `2`
+        // would read back as an integer, and `2.` ends a sentence.
         "decimal" => {
             let body = lex.strip_prefix(['+', '-']).unwrap_or(lex);
             let Some((int, frac)) = body.split_once('.') else { return None };
-            let ok = !(int.is_empty() && frac.is_empty())
+            let ok = !frac.is_empty()
                 && int.bytes().chain(frac.bytes()).all(|b| b.is_ascii_digit());
             ok.then_some(lex)
         }

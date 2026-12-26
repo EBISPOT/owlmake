@@ -1,0 +1,1055 @@
+Prefix(:=<http://ex.org/o#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex.org/o>
+
+Declaration(Class(<http://ex.org/C>))
+Declaration(Class(<http://ex.org/C2>))
+Declaration(Class(<http://ex.org/U>))
+Declaration(Annotation(rdfs:comment "x") ObjectProperty(<http://ex.org/da_adeco>))
+Declaration(ObjectProperty(<http://ex.org/da_ifn>))
+Declaration(ObjectProperty(<http://ex.org/da_tra>))
+Declaration(ObjectProperty(<http://ex.org/oa_aal>))
+Declaration(ObjectProperty(<http://ex.org/oa_aao>))
+Declaration(ObjectProperty(<http://ex.org/oa_acal>))
+Declaration(ObjectProperty(<http://ex.org/oa_acl>))
+Declaration(ObjectProperty(<http://ex.org/oa_aco>))
+Declaration(ObjectProperty(<http://ex.org/oa_ad>))
+Declaration(ObjectProperty(<http://ex.org/oa_adecd>))
+Declaration(Annotation(rdfs:comment "x") ObjectProperty(<http://ex.org/oa_adeco>))
+Declaration(ObjectProperty(<http://ex.org/oa_afun>))
+Declaration(ObjectProperty(<http://ex.org/oa_al>))
+Declaration(ObjectProperty(<http://ex.org/oa_all>))
+Declaration(ObjectProperty(<http://ex.org/oa_alld>))
+Declaration(ObjectProperty(<http://ex.org/oa_allu>))
+Declaration(ObjectProperty(<http://ex.org/oa_ao>))
+Declaration(ObjectProperty(<http://ex.org/oa_ar>))
+Declaration(ObjectProperty(<http://ex.org/oa_both>))
+Declaration(ObjectProperty(<http://ex.org/oa_both2>))
+Declaration(ObjectProperty(<http://ex.org/oa_card>))
+Declaration(ObjectProperty(<http://ex.org/oa_chain>))
+Declaration(ObjectProperty(<http://ex.org/oa_dis>))
+Declaration(ObjectProperty(<http://ex.org/oa_domain_anonc>))
+Declaration(ObjectProperty(<http://ex.org/oa_domain_cls>))
+Declaration(ObjectProperty(<http://ex.org/oa_domain_thing>))
+Declaration(ObjectProperty(<http://ex.org/oa_domain_und>))
+Declaration(ObjectProperty(<http://ex.org/oa_eq>))
+Declaration(ObjectProperty(<http://ex.org/oa_fun>))
+Declaration(ObjectProperty(<http://ex.org/oa_hv>))
+Declaration(ObjectProperty(<http://ex.org/oa_hvi>))
+Declaration(ObjectProperty(<http://ex.org/oa_ifn>))
+Declaration(ObjectProperty(<http://ex.org/oa_inv>))
+Declaration(ObjectProperty(<http://ex.org/oa_key>))
+Declaration(ObjectProperty(<http://ex.org/oa_max>))
+Declaration(ObjectProperty(<http://ex.org/oa_min>))
+Declaration(ObjectProperty(<http://ex.org/oa_negd>))
+Declaration(ObjectProperty(<http://ex.org/oa_nego>))
+Declaration(ObjectProperty(<http://ex.org/oa_qmin>))
+Declaration(ObjectProperty(<http://ex.org/oa_range_anonc>))
+Declaration(ObjectProperty(<http://ex.org/oa_range_anond>))
+Declaration(ObjectProperty(<http://ex.org/oa_range_cls>))
+Declaration(ObjectProperty(<http://ex.org/oa_range_dt>))
+Declaration(ObjectProperty(<http://ex.org/oa_range_lit>))
+Declaration(ObjectProperty(<http://ex.org/oa_range_mydt>))
+Declaration(ObjectProperty(<http://ex.org/oa_range_thing>))
+Declaration(ObjectProperty(<http://ex.org/oa_range_und>))
+Declaration(ObjectProperty(<http://ex.org/oa_self>))
+Declaration(ObjectProperty(<http://ex.org/oa_some>))
+Declaration(ObjectProperty(<http://ex.org/oa_somed>))
+Declaration(ObjectProperty(<http://ex.org/oa_sub>))
+Declaration(ObjectProperty(<http://ex.org/oa_sup>))
+Declaration(ObjectProperty(<http://ex.org/oa_tra>))
+Declaration(ObjectProperty(<http://ex.org/od_aal>))
+Declaration(ObjectProperty(<http://ex.org/od_aao>))
+Declaration(ObjectProperty(<http://ex.org/od_acal>))
+Declaration(ObjectProperty(<http://ex.org/od_acl>))
+Declaration(ObjectProperty(<http://ex.org/od_aco>))
+Declaration(ObjectProperty(<http://ex.org/od_ad>))
+Declaration(ObjectProperty(<http://ex.org/od_adecd>))
+Declaration(Annotation(rdfs:comment "x") ObjectProperty(<http://ex.org/od_adeco>))
+Declaration(ObjectProperty(<http://ex.org/od_afun>))
+Declaration(ObjectProperty(<http://ex.org/od_al>))
+Declaration(ObjectProperty(<http://ex.org/od_all>))
+Declaration(ObjectProperty(<http://ex.org/od_alld>))
+Declaration(ObjectProperty(<http://ex.org/od_allu>))
+Declaration(ObjectProperty(<http://ex.org/od_ao>))
+Declaration(ObjectProperty(<http://ex.org/od_ar>))
+Declaration(ObjectProperty(<http://ex.org/od_both>))
+Declaration(ObjectProperty(<http://ex.org/od_both2>))
+Declaration(ObjectProperty(<http://ex.org/od_card>))
+Declaration(ObjectProperty(<http://ex.org/od_chain>))
+Declaration(ObjectProperty(<http://ex.org/od_dis>))
+Declaration(ObjectProperty(<http://ex.org/od_domain_anonc>))
+Declaration(ObjectProperty(<http://ex.org/od_domain_cls>))
+Declaration(ObjectProperty(<http://ex.org/od_domain_thing>))
+Declaration(ObjectProperty(<http://ex.org/od_domain_und>))
+Declaration(ObjectProperty(<http://ex.org/od_eq>))
+Declaration(ObjectProperty(<http://ex.org/od_fun>))
+Declaration(ObjectProperty(<http://ex.org/od_hv>))
+Declaration(ObjectProperty(<http://ex.org/od_hvi>))
+Declaration(ObjectProperty(<http://ex.org/od_ifn>))
+Declaration(ObjectProperty(<http://ex.org/od_inv>))
+Declaration(ObjectProperty(<http://ex.org/od_key>))
+Declaration(ObjectProperty(<http://ex.org/od_max>))
+Declaration(ObjectProperty(<http://ex.org/od_min>))
+Declaration(ObjectProperty(<http://ex.org/od_negd>))
+Declaration(ObjectProperty(<http://ex.org/od_nego>))
+Declaration(ObjectProperty(<http://ex.org/od_qmin>))
+Declaration(ObjectProperty(<http://ex.org/od_qmind>))
+Declaration(ObjectProperty(<http://ex.org/od_range_anonc>))
+Declaration(ObjectProperty(<http://ex.org/od_range_anond>))
+Declaration(ObjectProperty(<http://ex.org/od_range_cls>))
+Declaration(ObjectProperty(<http://ex.org/od_range_dt>))
+Declaration(ObjectProperty(<http://ex.org/od_range_lit>))
+Declaration(ObjectProperty(<http://ex.org/od_range_mydt>))
+Declaration(ObjectProperty(<http://ex.org/od_range_thing>))
+Declaration(ObjectProperty(<http://ex.org/od_range_und>))
+Declaration(ObjectProperty(<http://ex.org/od_self>))
+Declaration(ObjectProperty(<http://ex.org/od_some>))
+Declaration(ObjectProperty(<http://ex.org/od_somed>))
+Declaration(ObjectProperty(<http://ex.org/od_sub>))
+Declaration(ObjectProperty(<http://ex.org/od_sup>))
+Declaration(ObjectProperty(<http://ex.org/od_tra>))
+Declaration(ObjectProperty(<http://ex.org/oda_aal>))
+Declaration(ObjectProperty(<http://ex.org/oda_aao>))
+Declaration(ObjectProperty(<http://ex.org/oda_acal>))
+Declaration(ObjectProperty(<http://ex.org/oda_acl>))
+Declaration(ObjectProperty(<http://ex.org/oda_aco>))
+Declaration(ObjectProperty(<http://ex.org/oda_ad>))
+Declaration(ObjectProperty(<http://ex.org/oda_adecd>))
+Declaration(Annotation(rdfs:comment "x") ObjectProperty(<http://ex.org/oda_adeco>))
+Declaration(ObjectProperty(<http://ex.org/oda_afun>))
+Declaration(ObjectProperty(<http://ex.org/oda_al>))
+Declaration(ObjectProperty(<http://ex.org/oda_all>))
+Declaration(ObjectProperty(<http://ex.org/oda_alld>))
+Declaration(ObjectProperty(<http://ex.org/oda_allu>))
+Declaration(ObjectProperty(<http://ex.org/oda_ao>))
+Declaration(ObjectProperty(<http://ex.org/oda_ar>))
+Declaration(ObjectProperty(<http://ex.org/oda_both>))
+Declaration(ObjectProperty(<http://ex.org/oda_both2>))
+Declaration(ObjectProperty(<http://ex.org/oda_card>))
+Declaration(ObjectProperty(<http://ex.org/oda_chain>))
+Declaration(ObjectProperty(<http://ex.org/oda_dis>))
+Declaration(ObjectProperty(<http://ex.org/oda_domain_anonc>))
+Declaration(ObjectProperty(<http://ex.org/oda_domain_cls>))
+Declaration(ObjectProperty(<http://ex.org/oda_domain_thing>))
+Declaration(ObjectProperty(<http://ex.org/oda_domain_und>))
+Declaration(ObjectProperty(<http://ex.org/oda_eq>))
+Declaration(ObjectProperty(<http://ex.org/oda_fun>))
+Declaration(ObjectProperty(<http://ex.org/oda_hv>))
+Declaration(ObjectProperty(<http://ex.org/oda_hvi>))
+Declaration(ObjectProperty(<http://ex.org/oda_ifn>))
+Declaration(ObjectProperty(<http://ex.org/oda_inv>))
+Declaration(ObjectProperty(<http://ex.org/oda_key>))
+Declaration(ObjectProperty(<http://ex.org/oda_max>))
+Declaration(ObjectProperty(<http://ex.org/oda_min>))
+Declaration(ObjectProperty(<http://ex.org/oda_negd>))
+Declaration(ObjectProperty(<http://ex.org/oda_nego>))
+Declaration(ObjectProperty(<http://ex.org/oda_qmin>))
+Declaration(ObjectProperty(<http://ex.org/oda_qmind>))
+Declaration(ObjectProperty(<http://ex.org/oda_range_anonc>))
+Declaration(ObjectProperty(<http://ex.org/oda_range_anond>))
+Declaration(ObjectProperty(<http://ex.org/oda_range_cls>))
+Declaration(ObjectProperty(<http://ex.org/oda_range_dt>))
+Declaration(ObjectProperty(<http://ex.org/oda_range_lit>))
+Declaration(ObjectProperty(<http://ex.org/oda_range_mydt>))
+Declaration(ObjectProperty(<http://ex.org/oda_range_thing>))
+Declaration(ObjectProperty(<http://ex.org/oda_range_und>))
+Declaration(ObjectProperty(<http://ex.org/oda_self>))
+Declaration(ObjectProperty(<http://ex.org/oda_some>))
+Declaration(ObjectProperty(<http://ex.org/oda_somed>))
+Declaration(ObjectProperty(<http://ex.org/oda_sub>))
+Declaration(ObjectProperty(<http://ex.org/oda_sup>))
+Declaration(ObjectProperty(<http://ex.org/oda_tra>))
+Declaration(ObjectProperty(<http://ex.org/q_da>))
+Declaration(ObjectProperty(<http://ex.org/q_oa>))
+Declaration(ObjectProperty(<http://ex.org/q_od>))
+Declaration(ObjectProperty(<http://ex.org/q_oda>))
+Declaration(DataProperty(<http://ex.org/d_both>))
+Declaration(DataProperty(<http://ex.org/da_aal>))
+Declaration(DataProperty(<http://ex.org/da_aao>))
+Declaration(DataProperty(<http://ex.org/da_acal>))
+Declaration(DataProperty(<http://ex.org/da_acl>))
+Declaration(DataProperty(<http://ex.org/da_aco>))
+Declaration(DataProperty(<http://ex.org/da_ad>))
+Declaration(Annotation(rdfs:comment "x") DataProperty(<http://ex.org/da_adecd>))
+Declaration(DataProperty(<http://ex.org/da_adeco>))
+Declaration(DataProperty(<http://ex.org/da_afun>))
+Declaration(DataProperty(<http://ex.org/da_al>))
+Declaration(DataProperty(<http://ex.org/da_all>))
+Declaration(DataProperty(<http://ex.org/da_alld>))
+Declaration(DataProperty(<http://ex.org/da_allu>))
+Declaration(DataProperty(<http://ex.org/da_ao>))
+Declaration(DataProperty(<http://ex.org/da_ar>))
+Declaration(DataProperty(<http://ex.org/da_both>))
+Declaration(DataProperty(<http://ex.org/da_both2>))
+Declaration(DataProperty(<http://ex.org/da_card>))
+Declaration(DataProperty(<http://ex.org/da_chain>))
+Declaration(DataProperty(<http://ex.org/da_dis>))
+Declaration(DataProperty(<http://ex.org/da_domain_anonc>))
+Declaration(DataProperty(<http://ex.org/da_domain_cls>))
+Declaration(DataProperty(<http://ex.org/da_domain_thing>))
+Declaration(DataProperty(<http://ex.org/da_domain_und>))
+Declaration(DataProperty(<http://ex.org/da_eq>))
+Declaration(DataProperty(<http://ex.org/da_fun>))
+Declaration(DataProperty(<http://ex.org/da_hv>))
+Declaration(DataProperty(<http://ex.org/da_hvi>))
+Declaration(DataProperty(<http://ex.org/da_ifn>))
+Declaration(DataProperty(<http://ex.org/da_inv>))
+Declaration(DataProperty(<http://ex.org/da_key>))
+Declaration(DataProperty(<http://ex.org/da_max>))
+Declaration(DataProperty(<http://ex.org/da_min>))
+Declaration(DataProperty(<http://ex.org/da_negd>))
+Declaration(DataProperty(<http://ex.org/da_nego>))
+Declaration(DataProperty(<http://ex.org/da_qmind>))
+Declaration(DataProperty(<http://ex.org/da_range_anonc>))
+Declaration(DataProperty(<http://ex.org/da_range_anond>))
+Declaration(DataProperty(<http://ex.org/da_range_cls>))
+Declaration(DataProperty(<http://ex.org/da_range_dt>))
+Declaration(DataProperty(<http://ex.org/da_range_lit>))
+Declaration(DataProperty(<http://ex.org/da_range_mydt>))
+Declaration(DataProperty(<http://ex.org/da_range_thing>))
+Declaration(DataProperty(<http://ex.org/da_range_und>))
+Declaration(DataProperty(<http://ex.org/da_self>))
+Declaration(DataProperty(<http://ex.org/da_some>))
+Declaration(DataProperty(<http://ex.org/da_somed>))
+Declaration(DataProperty(<http://ex.org/da_sub>))
+Declaration(DataProperty(<http://ex.org/da_sup>))
+Declaration(DataProperty(<http://ex.org/da_tra>))
+Declaration(Annotation(rdfs:comment "x") DataProperty(<http://ex.org/oa_adecd>))
+Declaration(DataProperty(<http://ex.org/od_aal>))
+Declaration(DataProperty(<http://ex.org/od_aao>))
+Declaration(DataProperty(<http://ex.org/od_acal>))
+Declaration(DataProperty(<http://ex.org/od_acl>))
+Declaration(DataProperty(<http://ex.org/od_aco>))
+Declaration(DataProperty(<http://ex.org/od_ad>))
+Declaration(Annotation(rdfs:comment "x") DataProperty(<http://ex.org/od_adecd>))
+Declaration(DataProperty(<http://ex.org/od_adeco>))
+Declaration(DataProperty(<http://ex.org/od_afun>))
+Declaration(DataProperty(<http://ex.org/od_al>))
+Declaration(DataProperty(<http://ex.org/od_all>))
+Declaration(DataProperty(<http://ex.org/od_alld>))
+Declaration(DataProperty(<http://ex.org/od_allu>))
+Declaration(DataProperty(<http://ex.org/od_ao>))
+Declaration(DataProperty(<http://ex.org/od_ar>))
+Declaration(DataProperty(<http://ex.org/od_both>))
+Declaration(DataProperty(<http://ex.org/od_both2>))
+Declaration(DataProperty(<http://ex.org/od_card>))
+Declaration(DataProperty(<http://ex.org/od_chain>))
+Declaration(DataProperty(<http://ex.org/od_dis>))
+Declaration(DataProperty(<http://ex.org/od_domain_anonc>))
+Declaration(DataProperty(<http://ex.org/od_domain_cls>))
+Declaration(DataProperty(<http://ex.org/od_domain_thing>))
+Declaration(DataProperty(<http://ex.org/od_domain_und>))
+Declaration(DataProperty(<http://ex.org/od_eq>))
+Declaration(DataProperty(<http://ex.org/od_fun>))
+Declaration(DataProperty(<http://ex.org/od_hv>))
+Declaration(DataProperty(<http://ex.org/od_hvi>))
+Declaration(DataProperty(<http://ex.org/od_ifn>))
+Declaration(DataProperty(<http://ex.org/od_inv>))
+Declaration(DataProperty(<http://ex.org/od_key>))
+Declaration(DataProperty(<http://ex.org/od_max>))
+Declaration(DataProperty(<http://ex.org/od_min>))
+Declaration(DataProperty(<http://ex.org/od_negd>))
+Declaration(DataProperty(<http://ex.org/od_nego>))
+Declaration(DataProperty(<http://ex.org/od_qmin>))
+Declaration(DataProperty(<http://ex.org/od_qmind>))
+Declaration(DataProperty(<http://ex.org/od_range_anonc>))
+Declaration(DataProperty(<http://ex.org/od_range_anond>))
+Declaration(DataProperty(<http://ex.org/od_range_cls>))
+Declaration(DataProperty(<http://ex.org/od_range_dt>))
+Declaration(DataProperty(<http://ex.org/od_range_lit>))
+Declaration(DataProperty(<http://ex.org/od_range_mydt>))
+Declaration(DataProperty(<http://ex.org/od_range_thing>))
+Declaration(DataProperty(<http://ex.org/od_range_und>))
+Declaration(DataProperty(<http://ex.org/od_self>))
+Declaration(DataProperty(<http://ex.org/od_some>))
+Declaration(DataProperty(<http://ex.org/od_somed>))
+Declaration(DataProperty(<http://ex.org/od_sub>))
+Declaration(DataProperty(<http://ex.org/od_sup>))
+Declaration(DataProperty(<http://ex.org/od_tra>))
+Declaration(DataProperty(<http://ex.org/oda_aal>))
+Declaration(DataProperty(<http://ex.org/oda_aao>))
+Declaration(DataProperty(<http://ex.org/oda_acal>))
+Declaration(DataProperty(<http://ex.org/oda_acl>))
+Declaration(DataProperty(<http://ex.org/oda_aco>))
+Declaration(DataProperty(<http://ex.org/oda_ad>))
+Declaration(Annotation(rdfs:comment "x") DataProperty(<http://ex.org/oda_adecd>))
+Declaration(DataProperty(<http://ex.org/oda_adeco>))
+Declaration(DataProperty(<http://ex.org/oda_afun>))
+Declaration(DataProperty(<http://ex.org/oda_al>))
+Declaration(DataProperty(<http://ex.org/oda_all>))
+Declaration(DataProperty(<http://ex.org/oda_alld>))
+Declaration(DataProperty(<http://ex.org/oda_allu>))
+Declaration(DataProperty(<http://ex.org/oda_ao>))
+Declaration(DataProperty(<http://ex.org/oda_ar>))
+Declaration(DataProperty(<http://ex.org/oda_both>))
+Declaration(DataProperty(<http://ex.org/oda_both2>))
+Declaration(DataProperty(<http://ex.org/oda_card>))
+Declaration(DataProperty(<http://ex.org/oda_chain>))
+Declaration(DataProperty(<http://ex.org/oda_dis>))
+Declaration(DataProperty(<http://ex.org/oda_domain_anonc>))
+Declaration(DataProperty(<http://ex.org/oda_domain_cls>))
+Declaration(DataProperty(<http://ex.org/oda_domain_thing>))
+Declaration(DataProperty(<http://ex.org/oda_domain_und>))
+Declaration(DataProperty(<http://ex.org/oda_eq>))
+Declaration(DataProperty(<http://ex.org/oda_fun>))
+Declaration(DataProperty(<http://ex.org/oda_hv>))
+Declaration(DataProperty(<http://ex.org/oda_hvi>))
+Declaration(DataProperty(<http://ex.org/oda_ifn>))
+Declaration(DataProperty(<http://ex.org/oda_inv>))
+Declaration(DataProperty(<http://ex.org/oda_key>))
+Declaration(DataProperty(<http://ex.org/oda_max>))
+Declaration(DataProperty(<http://ex.org/oda_min>))
+Declaration(DataProperty(<http://ex.org/oda_negd>))
+Declaration(DataProperty(<http://ex.org/oda_nego>))
+Declaration(DataProperty(<http://ex.org/oda_qmin>))
+Declaration(DataProperty(<http://ex.org/oda_qmind>))
+Declaration(DataProperty(<http://ex.org/oda_range_anonc>))
+Declaration(DataProperty(<http://ex.org/oda_range_anond>))
+Declaration(DataProperty(<http://ex.org/oda_range_cls>))
+Declaration(DataProperty(<http://ex.org/oda_range_dt>))
+Declaration(DataProperty(<http://ex.org/oda_range_lit>))
+Declaration(DataProperty(<http://ex.org/oda_range_mydt>))
+Declaration(DataProperty(<http://ex.org/oda_range_thing>))
+Declaration(DataProperty(<http://ex.org/oda_range_und>))
+Declaration(DataProperty(<http://ex.org/oda_self>))
+Declaration(DataProperty(<http://ex.org/oda_some>))
+Declaration(DataProperty(<http://ex.org/oda_somed>))
+Declaration(DataProperty(<http://ex.org/oda_sub>))
+Declaration(DataProperty(<http://ex.org/oda_sup>))
+Declaration(DataProperty(<http://ex.org/oda_tra>))
+Declaration(DataProperty(<http://ex.org/q_da>))
+Declaration(NamedIndividual(<http://ex.org/C>))
+Declaration(NamedIndividual(<http://ex.org/C2>))
+Declaration(NamedIndividual(<http://ex.org/i>))
+Declaration(NamedIndividual(<http://ex.org/j>))
+Declaration(AnnotationProperty(<http://ex.org/da_aal>))
+Declaration(AnnotationProperty(<http://ex.org/da_aao>))
+Declaration(AnnotationProperty(<http://ex.org/da_acal>))
+Declaration(AnnotationProperty(<http://ex.org/da_acl>))
+Declaration(AnnotationProperty(<http://ex.org/da_aco>))
+Declaration(AnnotationProperty(<http://ex.org/da_ad>))
+Declaration(AnnotationProperty(<http://ex.org/da_adecd>))
+Declaration(AnnotationProperty(<http://ex.org/da_adeco>))
+Declaration(AnnotationProperty(<http://ex.org/da_afun>))
+Declaration(AnnotationProperty(<http://ex.org/da_al>))
+Declaration(AnnotationProperty(<http://ex.org/da_all>))
+Declaration(AnnotationProperty(<http://ex.org/da_alld>))
+Declaration(AnnotationProperty(<http://ex.org/da_allu>))
+Declaration(AnnotationProperty(<http://ex.org/da_ao>))
+Declaration(AnnotationProperty(<http://ex.org/da_ar>))
+Declaration(AnnotationProperty(<http://ex.org/da_both>))
+Declaration(AnnotationProperty(<http://ex.org/da_both2>))
+Declaration(AnnotationProperty(<http://ex.org/da_card>))
+Declaration(AnnotationProperty(<http://ex.org/da_chain>))
+Declaration(AnnotationProperty(<http://ex.org/da_dis>))
+Declaration(AnnotationProperty(<http://ex.org/da_domain_anonc>))
+Declaration(AnnotationProperty(<http://ex.org/da_domain_cls>))
+Declaration(AnnotationProperty(<http://ex.org/da_domain_thing>))
+Declaration(AnnotationProperty(<http://ex.org/da_domain_und>))
+Declaration(AnnotationProperty(<http://ex.org/da_eq>))
+Declaration(AnnotationProperty(<http://ex.org/da_fun>))
+Declaration(AnnotationProperty(<http://ex.org/da_hv>))
+Declaration(AnnotationProperty(<http://ex.org/da_hvi>))
+Declaration(AnnotationProperty(<http://ex.org/da_ifn>))
+Declaration(AnnotationProperty(<http://ex.org/da_inv>))
+Declaration(AnnotationProperty(<http://ex.org/da_key>))
+Declaration(AnnotationProperty(<http://ex.org/da_max>))
+Declaration(AnnotationProperty(<http://ex.org/da_min>))
+Declaration(AnnotationProperty(<http://ex.org/da_negd>))
+Declaration(AnnotationProperty(<http://ex.org/da_nego>))
+Declaration(AnnotationProperty(<http://ex.org/da_qmind>))
+Declaration(AnnotationProperty(<http://ex.org/da_range_anonc>))
+Declaration(AnnotationProperty(<http://ex.org/da_range_anond>))
+Declaration(AnnotationProperty(<http://ex.org/da_range_cls>))
+Declaration(AnnotationProperty(<http://ex.org/da_range_dt>))
+Declaration(AnnotationProperty(<http://ex.org/da_range_lit>))
+Declaration(AnnotationProperty(<http://ex.org/da_range_mydt>))
+Declaration(AnnotationProperty(<http://ex.org/da_range_thing>))
+Declaration(AnnotationProperty(<http://ex.org/da_range_und>))
+Declaration(AnnotationProperty(<http://ex.org/da_self>))
+Declaration(AnnotationProperty(<http://ex.org/da_some>))
+Declaration(AnnotationProperty(<http://ex.org/da_somed>))
+Declaration(AnnotationProperty(<http://ex.org/da_sub>))
+Declaration(AnnotationProperty(<http://ex.org/da_sup>))
+Declaration(AnnotationProperty(<http://ex.org/da_tra>))
+Declaration(AnnotationProperty(<http://ex.org/oa_aal>))
+Declaration(AnnotationProperty(<http://ex.org/oa_aao>))
+Declaration(AnnotationProperty(<http://ex.org/oa_acal>))
+Declaration(AnnotationProperty(<http://ex.org/oa_acl>))
+Declaration(AnnotationProperty(<http://ex.org/oa_aco>))
+Declaration(AnnotationProperty(<http://ex.org/oa_ad>))
+Declaration(AnnotationProperty(<http://ex.org/oa_adecd>))
+Declaration(AnnotationProperty(<http://ex.org/oa_adeco>))
+Declaration(AnnotationProperty(<http://ex.org/oa_afun>))
+Declaration(AnnotationProperty(<http://ex.org/oa_al>))
+Declaration(AnnotationProperty(<http://ex.org/oa_all>))
+Declaration(AnnotationProperty(<http://ex.org/oa_alld>))
+Declaration(AnnotationProperty(<http://ex.org/oa_allu>))
+Declaration(AnnotationProperty(<http://ex.org/oa_ao>))
+Declaration(AnnotationProperty(<http://ex.org/oa_ar>))
+Declaration(AnnotationProperty(<http://ex.org/oa_both>))
+Declaration(AnnotationProperty(<http://ex.org/oa_both2>))
+Declaration(AnnotationProperty(<http://ex.org/oa_card>))
+Declaration(AnnotationProperty(<http://ex.org/oa_chain>))
+Declaration(AnnotationProperty(<http://ex.org/oa_dis>))
+Declaration(AnnotationProperty(<http://ex.org/oa_domain_anonc>))
+Declaration(AnnotationProperty(<http://ex.org/oa_domain_cls>))
+Declaration(AnnotationProperty(<http://ex.org/oa_domain_thing>))
+Declaration(AnnotationProperty(<http://ex.org/oa_domain_und>))
+Declaration(AnnotationProperty(<http://ex.org/oa_eq>))
+Declaration(AnnotationProperty(<http://ex.org/oa_fun>))
+Declaration(AnnotationProperty(<http://ex.org/oa_hv>))
+Declaration(AnnotationProperty(<http://ex.org/oa_hvi>))
+Declaration(AnnotationProperty(<http://ex.org/oa_ifn>))
+Declaration(AnnotationProperty(<http://ex.org/oa_inv>))
+Declaration(AnnotationProperty(<http://ex.org/oa_key>))
+Declaration(AnnotationProperty(<http://ex.org/oa_max>))
+Declaration(AnnotationProperty(<http://ex.org/oa_min>))
+Declaration(AnnotationProperty(<http://ex.org/oa_negd>))
+Declaration(AnnotationProperty(<http://ex.org/oa_nego>))
+Declaration(AnnotationProperty(<http://ex.org/oa_qmin>))
+Declaration(AnnotationProperty(<http://ex.org/oa_range_anonc>))
+Declaration(AnnotationProperty(<http://ex.org/oa_range_anond>))
+Declaration(AnnotationProperty(<http://ex.org/oa_range_cls>))
+Declaration(AnnotationProperty(<http://ex.org/oa_range_dt>))
+Declaration(AnnotationProperty(<http://ex.org/oa_range_lit>))
+Declaration(AnnotationProperty(<http://ex.org/oa_range_mydt>))
+Declaration(AnnotationProperty(<http://ex.org/oa_range_thing>))
+Declaration(AnnotationProperty(<http://ex.org/oa_range_und>))
+Declaration(AnnotationProperty(<http://ex.org/oa_self>))
+Declaration(AnnotationProperty(<http://ex.org/oa_some>))
+Declaration(AnnotationProperty(<http://ex.org/oa_somed>))
+Declaration(AnnotationProperty(<http://ex.org/oa_sub>))
+Declaration(AnnotationProperty(<http://ex.org/oa_sup>))
+Declaration(AnnotationProperty(<http://ex.org/oa_tra>))
+Declaration(AnnotationProperty(<http://ex.org/oda_aal>))
+Declaration(AnnotationProperty(<http://ex.org/oda_aao>))
+Declaration(AnnotationProperty(<http://ex.org/oda_acal>))
+Declaration(AnnotationProperty(<http://ex.org/oda_acl>))
+Declaration(AnnotationProperty(<http://ex.org/oda_aco>))
+Declaration(AnnotationProperty(<http://ex.org/oda_ad>))
+Declaration(AnnotationProperty(<http://ex.org/oda_adecd>))
+Declaration(AnnotationProperty(<http://ex.org/oda_adeco>))
+Declaration(AnnotationProperty(<http://ex.org/oda_afun>))
+Declaration(AnnotationProperty(<http://ex.org/oda_al>))
+Declaration(AnnotationProperty(<http://ex.org/oda_all>))
+Declaration(AnnotationProperty(<http://ex.org/oda_alld>))
+Declaration(AnnotationProperty(<http://ex.org/oda_allu>))
+Declaration(AnnotationProperty(<http://ex.org/oda_ao>))
+Declaration(AnnotationProperty(<http://ex.org/oda_ar>))
+Declaration(AnnotationProperty(<http://ex.org/oda_both>))
+Declaration(AnnotationProperty(<http://ex.org/oda_both2>))
+Declaration(AnnotationProperty(<http://ex.org/oda_card>))
+Declaration(AnnotationProperty(<http://ex.org/oda_chain>))
+Declaration(AnnotationProperty(<http://ex.org/oda_dis>))
+Declaration(AnnotationProperty(<http://ex.org/oda_domain_anonc>))
+Declaration(AnnotationProperty(<http://ex.org/oda_domain_cls>))
+Declaration(AnnotationProperty(<http://ex.org/oda_domain_thing>))
+Declaration(AnnotationProperty(<http://ex.org/oda_domain_und>))
+Declaration(AnnotationProperty(<http://ex.org/oda_eq>))
+Declaration(AnnotationProperty(<http://ex.org/oda_fun>))
+Declaration(AnnotationProperty(<http://ex.org/oda_hv>))
+Declaration(AnnotationProperty(<http://ex.org/oda_hvi>))
+Declaration(AnnotationProperty(<http://ex.org/oda_ifn>))
+Declaration(AnnotationProperty(<http://ex.org/oda_inv>))
+Declaration(AnnotationProperty(<http://ex.org/oda_key>))
+Declaration(AnnotationProperty(<http://ex.org/oda_max>))
+Declaration(AnnotationProperty(<http://ex.org/oda_min>))
+Declaration(AnnotationProperty(<http://ex.org/oda_negd>))
+Declaration(AnnotationProperty(<http://ex.org/oda_nego>))
+Declaration(AnnotationProperty(<http://ex.org/oda_qmin>))
+Declaration(AnnotationProperty(<http://ex.org/oda_qmind>))
+Declaration(AnnotationProperty(<http://ex.org/oda_range_anonc>))
+Declaration(AnnotationProperty(<http://ex.org/oda_range_anond>))
+Declaration(AnnotationProperty(<http://ex.org/oda_range_cls>))
+Declaration(AnnotationProperty(<http://ex.org/oda_range_dt>))
+Declaration(AnnotationProperty(<http://ex.org/oda_range_lit>))
+Declaration(AnnotationProperty(<http://ex.org/oda_range_mydt>))
+Declaration(AnnotationProperty(<http://ex.org/oda_range_thing>))
+Declaration(AnnotationProperty(<http://ex.org/oda_range_und>))
+Declaration(AnnotationProperty(<http://ex.org/oda_self>))
+Declaration(AnnotationProperty(<http://ex.org/oda_some>))
+Declaration(AnnotationProperty(<http://ex.org/oda_somed>))
+Declaration(AnnotationProperty(<http://ex.org/oda_sub>))
+Declaration(AnnotationProperty(<http://ex.org/oda_sup>))
+Declaration(AnnotationProperty(<http://ex.org/oda_tra>))
+Declaration(Datatype(<http://ex.org/D>))
+############################
+#   Annotation Properties
+############################
+
+# Annotation Property: <http://ex.org/da_ar> (<http://ex.org/da_ar>)
+
+AnnotationPropertyRange(Annotation(rdfs:comment "x") <http://ex.org/da_ar> rdfs:Literal)
+
+# Annotation Property: <http://ex.org/da_both> (<http://ex.org/da_both>)
+
+AnnotationPropertyRange(<http://ex.org/da_both> <http://ex.org/C>)
+
+# Annotation Property: <http://ex.org/da_both2> (<http://ex.org/da_both2>)
+
+AnnotationPropertyRange(<http://ex.org/da_both2> xsd:string)
+
+# Annotation Property: <http://ex.org/da_range_cls> (<http://ex.org/da_range_cls>)
+
+AnnotationPropertyRange(<http://ex.org/da_range_cls> <http://ex.org/C>)
+
+# Annotation Property: <http://ex.org/da_range_dt> (<http://ex.org/da_range_dt>)
+
+AnnotationPropertyRange(<http://ex.org/da_range_dt> xsd:string)
+
+# Annotation Property: <http://ex.org/da_range_lit> (<http://ex.org/da_range_lit>)
+
+AnnotationPropertyRange(<http://ex.org/da_range_lit> rdfs:Literal)
+
+# Annotation Property: <http://ex.org/da_range_mydt> (<http://ex.org/da_range_mydt>)
+
+AnnotationPropertyRange(<http://ex.org/da_range_mydt> <http://ex.org/D>)
+
+# Annotation Property: <http://ex.org/da_range_thing> (<http://ex.org/da_range_thing>)
+
+AnnotationPropertyRange(<http://ex.org/da_range_thing> owl:Thing)
+
+# Annotation Property: <http://ex.org/da_range_und> (<http://ex.org/da_range_und>)
+
+AnnotationPropertyRange(<http://ex.org/da_range_und> <http://ex.org/U>)
+
+# Annotation Property: <http://ex.org/oa_ar> (<http://ex.org/oa_ar>)
+
+AnnotationPropertyRange(Annotation(rdfs:comment "x") <http://ex.org/oa_ar> rdfs:Literal)
+
+# Annotation Property: <http://ex.org/oa_both> (<http://ex.org/oa_both>)
+
+AnnotationPropertyRange(<http://ex.org/oa_both> <http://ex.org/C>)
+
+# Annotation Property: <http://ex.org/oa_both2> (<http://ex.org/oa_both2>)
+
+AnnotationPropertyRange(<http://ex.org/oa_both2> xsd:string)
+
+# Annotation Property: <http://ex.org/oa_range_cls> (<http://ex.org/oa_range_cls>)
+
+AnnotationPropertyRange(<http://ex.org/oa_range_cls> <http://ex.org/C>)
+
+# Annotation Property: <http://ex.org/oa_range_dt> (<http://ex.org/oa_range_dt>)
+
+AnnotationPropertyRange(<http://ex.org/oa_range_dt> xsd:string)
+
+# Annotation Property: <http://ex.org/oa_range_lit> (<http://ex.org/oa_range_lit>)
+
+AnnotationPropertyRange(<http://ex.org/oa_range_lit> rdfs:Literal)
+
+# Annotation Property: <http://ex.org/oa_range_mydt> (<http://ex.org/oa_range_mydt>)
+
+AnnotationPropertyRange(<http://ex.org/oa_range_mydt> <http://ex.org/D>)
+
+# Annotation Property: <http://ex.org/oa_range_thing> (<http://ex.org/oa_range_thing>)
+
+AnnotationPropertyRange(<http://ex.org/oa_range_thing> owl:Thing)
+
+# Annotation Property: <http://ex.org/oa_range_und> (<http://ex.org/oa_range_und>)
+
+AnnotationPropertyRange(<http://ex.org/oa_range_und> <http://ex.org/U>)
+
+# Annotation Property: <http://ex.org/oda_ar> (<http://ex.org/oda_ar>)
+
+AnnotationPropertyRange(Annotation(rdfs:comment "x") <http://ex.org/oda_ar> rdfs:Literal)
+
+# Annotation Property: <http://ex.org/oda_both> (<http://ex.org/oda_both>)
+
+AnnotationPropertyRange(<http://ex.org/oda_both> <http://ex.org/C>)
+
+# Annotation Property: <http://ex.org/oda_both2> (<http://ex.org/oda_both2>)
+
+AnnotationPropertyRange(<http://ex.org/oda_both2> xsd:string)
+
+# Annotation Property: <http://ex.org/oda_range_cls> (<http://ex.org/oda_range_cls>)
+
+AnnotationPropertyRange(<http://ex.org/oda_range_cls> <http://ex.org/C>)
+
+# Annotation Property: <http://ex.org/oda_range_dt> (<http://ex.org/oda_range_dt>)
+
+AnnotationPropertyRange(<http://ex.org/oda_range_dt> xsd:string)
+
+# Annotation Property: <http://ex.org/oda_range_lit> (<http://ex.org/oda_range_lit>)
+
+AnnotationPropertyRange(<http://ex.org/oda_range_lit> rdfs:Literal)
+
+# Annotation Property: <http://ex.org/oda_range_mydt> (<http://ex.org/oda_range_mydt>)
+
+AnnotationPropertyRange(<http://ex.org/oda_range_mydt> <http://ex.org/D>)
+
+# Annotation Property: <http://ex.org/oda_range_thing> (<http://ex.org/oda_range_thing>)
+
+AnnotationPropertyRange(<http://ex.org/oda_range_thing> owl:Thing)
+
+# Annotation Property: <http://ex.org/oda_range_und> (<http://ex.org/oda_range_und>)
+
+AnnotationPropertyRange(<http://ex.org/oda_range_und> <http://ex.org/U>)
+
+
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://ex.org/d_both> (<http://ex.org/d_both>)
+
+ObjectPropertyDomain(<http://ex.org/d_both> <http://ex.org/C>)
+ObjectPropertyRange(<http://ex.org/d_both> <http://ex.org/C>)
+
+# Object Property: <http://ex.org/da_ifn> (<http://ex.org/da_ifn>)
+
+InverseFunctionalObjectProperty(<http://ex.org/da_ifn>)
+
+# Object Property: <http://ex.org/da_inv> (<http://ex.org/da_inv>)
+
+InverseObjectProperties(<http://ex.org/da_inv> <http://ex.org/q_da>)
+
+# Object Property: <http://ex.org/da_range_anonc> (<http://ex.org/da_range_anonc>)
+
+ObjectPropertyRange(<http://ex.org/da_range_anonc> ObjectUnionOf(<http://ex.org/C> <http://ex.org/C2>))
+
+# Object Property: <http://ex.org/da_sub> (<http://ex.org/da_sub>)
+
+SubObjectPropertyOf(<http://ex.org/da_sub> <http://ex.org/q_da>)
+
+# Object Property: <http://ex.org/da_tra> (<http://ex.org/da_tra>)
+
+TransitiveObjectProperty(<http://ex.org/da_tra>)
+
+# Object Property: <http://ex.org/oa_ad> (<http://ex.org/oa_ad>)
+
+ObjectPropertyDomain(Annotation(rdfs:comment "x") <http://ex.org/oa_ad> <http://ex.org/C>)
+
+# Object Property: <http://ex.org/oa_afun> (<http://ex.org/oa_afun>)
+
+FunctionalObjectProperty(Annotation(rdfs:comment "x") <http://ex.org/oa_afun>)
+
+# Object Property: <http://ex.org/oa_both> (<http://ex.org/oa_both>)
+
+ObjectPropertyDomain(<http://ex.org/oa_both> <http://ex.org/C>)
+
+# Object Property: <http://ex.org/oa_both2> (<http://ex.org/oa_both2>)
+
+ObjectPropertyDomain(<http://ex.org/oa_both2> <http://ex.org/C>)
+
+# Object Property: <http://ex.org/oa_dis> (<http://ex.org/oa_dis>)
+
+DisjointObjectProperties(<http://ex.org/oa_dis> <http://ex.org/q_oa>)
+
+# Object Property: <http://ex.org/oa_domain_anonc> (<http://ex.org/oa_domain_anonc>)
+
+ObjectPropertyDomain(<http://ex.org/oa_domain_anonc> ObjectUnionOf(<http://ex.org/C> <http://ex.org/C2>))
+
+# Object Property: <http://ex.org/oa_domain_cls> (<http://ex.org/oa_domain_cls>)
+
+ObjectPropertyDomain(<http://ex.org/oa_domain_cls> <http://ex.org/C>)
+
+# Object Property: <http://ex.org/oa_domain_thing> (<http://ex.org/oa_domain_thing>)
+
+ObjectPropertyDomain(<http://ex.org/oa_domain_thing> owl:Thing)
+
+# Object Property: <http://ex.org/oa_domain_und> (<http://ex.org/oa_domain_und>)
+
+ObjectPropertyDomain(<http://ex.org/oa_domain_und> <http://ex.org/U>)
+
+# Object Property: <http://ex.org/oa_eq> (<http://ex.org/oa_eq>)
+
+EquivalentObjectProperties(<http://ex.org/oa_eq> <http://ex.org/q_oa>)
+
+# Object Property: <http://ex.org/oa_fun> (<http://ex.org/oa_fun>)
+
+FunctionalObjectProperty(<http://ex.org/oa_fun>)
+
+# Object Property: <http://ex.org/oa_ifn> (<http://ex.org/oa_ifn>)
+
+InverseFunctionalObjectProperty(<http://ex.org/oa_ifn>)
+
+# Object Property: <http://ex.org/oa_inv> (<http://ex.org/oa_inv>)
+
+InverseObjectProperties(<http://ex.org/oa_inv> <http://ex.org/q_oa>)
+
+# Object Property: <http://ex.org/oa_range_anonc> (<http://ex.org/oa_range_anonc>)
+
+ObjectPropertyRange(<http://ex.org/oa_range_anonc> ObjectUnionOf(<http://ex.org/C> <http://ex.org/C2>))
+
+# Object Property: <http://ex.org/oa_sub> (<http://ex.org/oa_sub>)
+
+SubObjectPropertyOf(<http://ex.org/oa_sub> <http://ex.org/q_oa>)
+
+# Object Property: <http://ex.org/oa_tra> (<http://ex.org/oa_tra>)
+
+TransitiveObjectProperty(<http://ex.org/oa_tra>)
+
+# Object Property: <http://ex.org/od_ad> (<http://ex.org/od_ad>)
+
+ObjectPropertyDomain(Annotation(rdfs:comment "x") <http://ex.org/od_ad> <http://ex.org/C>)
+
+# Object Property: <http://ex.org/od_afun> (<http://ex.org/od_afun>)
+
+FunctionalObjectProperty(Annotation(rdfs:comment "x") <http://ex.org/od_afun>)
+
+# Object Property: <http://ex.org/od_both> (<http://ex.org/od_both>)
+
+ObjectPropertyDomain(<http://ex.org/od_both> <http://ex.org/C>)
+ObjectPropertyRange(<http://ex.org/od_both> <http://ex.org/C>)
+
+# Object Property: <http://ex.org/od_both2> (<http://ex.org/od_both2>)
+
+ObjectPropertyDomain(<http://ex.org/od_both2> <http://ex.org/C>)
+
+# Object Property: <http://ex.org/od_dis> (<http://ex.org/od_dis>)
+
+DisjointObjectProperties(<http://ex.org/od_dis> <http://ex.org/q_od>)
+
+# Object Property: <http://ex.org/od_domain_anonc> (<http://ex.org/od_domain_anonc>)
+
+ObjectPropertyDomain(<http://ex.org/od_domain_anonc> ObjectUnionOf(<http://ex.org/C> <http://ex.org/C2>))
+
+# Object Property: <http://ex.org/od_domain_cls> (<http://ex.org/od_domain_cls>)
+
+ObjectPropertyDomain(<http://ex.org/od_domain_cls> <http://ex.org/C>)
+
+# Object Property: <http://ex.org/od_domain_thing> (<http://ex.org/od_domain_thing>)
+
+ObjectPropertyDomain(<http://ex.org/od_domain_thing> owl:Thing)
+
+# Object Property: <http://ex.org/od_domain_und> (<http://ex.org/od_domain_und>)
+
+ObjectPropertyDomain(<http://ex.org/od_domain_und> <http://ex.org/U>)
+
+# Object Property: <http://ex.org/od_eq> (<http://ex.org/od_eq>)
+
+EquivalentObjectProperties(<http://ex.org/od_eq> <http://ex.org/q_od>)
+
+# Object Property: <http://ex.org/od_fun> (<http://ex.org/od_fun>)
+
+FunctionalObjectProperty(<http://ex.org/od_fun>)
+
+# Object Property: <http://ex.org/od_ifn> (<http://ex.org/od_ifn>)
+
+InverseFunctionalObjectProperty(<http://ex.org/od_ifn>)
+
+# Object Property: <http://ex.org/od_inv> (<http://ex.org/od_inv>)
+
+InverseObjectProperties(<http://ex.org/od_inv> <http://ex.org/q_od>)
+
+# Object Property: <http://ex.org/od_range_anonc> (<http://ex.org/od_range_anonc>)
+
+ObjectPropertyRange(<http://ex.org/od_range_anonc> ObjectUnionOf(<http://ex.org/C> <http://ex.org/C2>))
+
+# Object Property: <http://ex.org/od_range_cls> (<http://ex.org/od_range_cls>)
+
+ObjectPropertyRange(<http://ex.org/od_range_cls> <http://ex.org/C>)
+
+# Object Property: <http://ex.org/od_range_thing> (<http://ex.org/od_range_thing>)
+
+ObjectPropertyRange(<http://ex.org/od_range_thing> owl:Thing)
+
+# Object Property: <http://ex.org/od_range_und> (<http://ex.org/od_range_und>)
+
+ObjectPropertyRange(<http://ex.org/od_range_und> <http://ex.org/U>)
+
+# Object Property: <http://ex.org/od_sub> (<http://ex.org/od_sub>)
+
+SubObjectPropertyOf(<http://ex.org/od_sub> <http://ex.org/q_od>)
+
+# Object Property: <http://ex.org/od_tra> (<http://ex.org/od_tra>)
+
+TransitiveObjectProperty(<http://ex.org/od_tra>)
+
+# Object Property: <http://ex.org/oda_ad> (<http://ex.org/oda_ad>)
+
+ObjectPropertyDomain(Annotation(rdfs:comment "x") <http://ex.org/oda_ad> <http://ex.org/C>)
+
+# Object Property: <http://ex.org/oda_afun> (<http://ex.org/oda_afun>)
+
+FunctionalObjectProperty(Annotation(rdfs:comment "x") <http://ex.org/oda_afun>)
+
+# Object Property: <http://ex.org/oda_both> (<http://ex.org/oda_both>)
+
+ObjectPropertyDomain(<http://ex.org/oda_both> <http://ex.org/C>)
+
+# Object Property: <http://ex.org/oda_both2> (<http://ex.org/oda_both2>)
+
+ObjectPropertyDomain(<http://ex.org/oda_both2> <http://ex.org/C>)
+
+# Object Property: <http://ex.org/oda_dis> (<http://ex.org/oda_dis>)
+
+DisjointObjectProperties(<http://ex.org/oda_dis> <http://ex.org/q_oda>)
+
+# Object Property: <http://ex.org/oda_domain_anonc> (<http://ex.org/oda_domain_anonc>)
+
+ObjectPropertyDomain(<http://ex.org/oda_domain_anonc> ObjectUnionOf(<http://ex.org/C> <http://ex.org/C2>))
+
+# Object Property: <http://ex.org/oda_domain_cls> (<http://ex.org/oda_domain_cls>)
+
+ObjectPropertyDomain(<http://ex.org/oda_domain_cls> <http://ex.org/C>)
+
+# Object Property: <http://ex.org/oda_domain_thing> (<http://ex.org/oda_domain_thing>)
+
+ObjectPropertyDomain(<http://ex.org/oda_domain_thing> owl:Thing)
+
+# Object Property: <http://ex.org/oda_domain_und> (<http://ex.org/oda_domain_und>)
+
+ObjectPropertyDomain(<http://ex.org/oda_domain_und> <http://ex.org/U>)
+
+# Object Property: <http://ex.org/oda_eq> (<http://ex.org/oda_eq>)
+
+EquivalentObjectProperties(<http://ex.org/oda_eq> <http://ex.org/q_oda>)
+
+# Object Property: <http://ex.org/oda_fun> (<http://ex.org/oda_fun>)
+
+FunctionalObjectProperty(<http://ex.org/oda_fun>)
+
+# Object Property: <http://ex.org/oda_ifn> (<http://ex.org/oda_ifn>)
+
+InverseFunctionalObjectProperty(<http://ex.org/oda_ifn>)
+
+# Object Property: <http://ex.org/oda_inv> (<http://ex.org/oda_inv>)
+
+InverseObjectProperties(<http://ex.org/oda_inv> <http://ex.org/q_oda>)
+
+# Object Property: <http://ex.org/oda_range_anonc> (<http://ex.org/oda_range_anonc>)
+
+ObjectPropertyRange(<http://ex.org/oda_range_anonc> ObjectUnionOf(<http://ex.org/C> <http://ex.org/C2>))
+
+# Object Property: <http://ex.org/oda_sub> (<http://ex.org/oda_sub>)
+
+SubObjectPropertyOf(<http://ex.org/oda_sub> <http://ex.org/q_oda>)
+
+# Object Property: <http://ex.org/oda_tra> (<http://ex.org/oda_tra>)
+
+TransitiveObjectProperty(<http://ex.org/oda_tra>)
+
+# Object Property: <http://ex.org/q_oa> (<http://ex.org/q_oa>)
+
+SubObjectPropertyOf(<http://ex.org/q_oa> <http://ex.org/oa_sup>)
+
+# Object Property: <http://ex.org/q_od> (<http://ex.org/q_od>)
+
+SubObjectPropertyOf(<http://ex.org/q_od> <http://ex.org/od_sup>)
+
+# Object Property: <http://ex.org/q_oda> (<http://ex.org/q_oda>)
+
+SubObjectPropertyOf(<http://ex.org/q_oda> <http://ex.org/oda_sup>)
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: <http://ex.org/da_ad> (<http://ex.org/da_ad>)
+
+DataPropertyDomain(Annotation(rdfs:comment "x") <http://ex.org/da_ad> <http://ex.org/C>)
+
+# Data Property: <http://ex.org/da_afun> (<http://ex.org/da_afun>)
+
+FunctionalDataProperty(Annotation(rdfs:comment "x") <http://ex.org/da_afun>)
+
+# Data Property: <http://ex.org/da_both> (<http://ex.org/da_both>)
+
+DataPropertyDomain(<http://ex.org/da_both> <http://ex.org/C>)
+
+# Data Property: <http://ex.org/da_both2> (<http://ex.org/da_both2>)
+
+DataPropertyDomain(<http://ex.org/da_both2> <http://ex.org/C>)
+
+# Data Property: <http://ex.org/da_dis> (<http://ex.org/da_dis>)
+
+DisjointDataProperties(<http://ex.org/da_dis> <http://ex.org/q_da>)
+
+# Data Property: <http://ex.org/da_domain_anonc> (<http://ex.org/da_domain_anonc>)
+
+DataPropertyDomain(<http://ex.org/da_domain_anonc> ObjectUnionOf(<http://ex.org/C> <http://ex.org/C2>))
+
+# Data Property: <http://ex.org/da_domain_cls> (<http://ex.org/da_domain_cls>)
+
+DataPropertyDomain(<http://ex.org/da_domain_cls> <http://ex.org/C>)
+
+# Data Property: <http://ex.org/da_domain_thing> (<http://ex.org/da_domain_thing>)
+
+DataPropertyDomain(<http://ex.org/da_domain_thing> owl:Thing)
+
+# Data Property: <http://ex.org/da_domain_und> (<http://ex.org/da_domain_und>)
+
+DataPropertyDomain(<http://ex.org/da_domain_und> <http://ex.org/U>)
+
+# Data Property: <http://ex.org/da_eq> (<http://ex.org/da_eq>)
+
+EquivalentDataProperties(<http://ex.org/da_eq> <http://ex.org/q_da>)
+
+# Data Property: <http://ex.org/da_fun> (<http://ex.org/da_fun>)
+
+FunctionalDataProperty(<http://ex.org/da_fun>)
+
+# Data Property: <http://ex.org/da_range_anond> (<http://ex.org/da_range_anond>)
+
+DataPropertyRange(<http://ex.org/da_range_anond> DataOneOf("a" "b"))
+
+# Data Property: <http://ex.org/oa_range_anond> (<http://ex.org/oa_range_anond>)
+
+DataPropertyRange(<http://ex.org/oa_range_anond> DataOneOf("a" "b"))
+
+# Data Property: <http://ex.org/od_ar> (<http://ex.org/od_ar>)
+
+DataPropertyRange(Annotation(rdfs:comment "x") <http://ex.org/od_ar> rdfs:Literal)
+
+# Data Property: <http://ex.org/od_both2> (<http://ex.org/od_both2>)
+
+DataPropertyRange(<http://ex.org/od_both2> xsd:string)
+
+# Data Property: <http://ex.org/od_fun> (<http://ex.org/od_fun>)
+
+FunctionalDataProperty(<http://ex.org/od_fun>)
+
+# Data Property: <http://ex.org/od_range_anond> (<http://ex.org/od_range_anond>)
+
+DataPropertyRange(<http://ex.org/od_range_anond> DataOneOf("a" "b"))
+
+# Data Property: <http://ex.org/od_range_dt> (<http://ex.org/od_range_dt>)
+
+DataPropertyRange(<http://ex.org/od_range_dt> xsd:string)
+
+# Data Property: <http://ex.org/od_range_lit> (<http://ex.org/od_range_lit>)
+
+DataPropertyRange(<http://ex.org/od_range_lit> rdfs:Literal)
+
+# Data Property: <http://ex.org/od_range_mydt> (<http://ex.org/od_range_mydt>)
+
+DataPropertyRange(<http://ex.org/od_range_mydt> <http://ex.org/D>)
+
+# Data Property: <http://ex.org/oda_fun> (<http://ex.org/oda_fun>)
+
+FunctionalDataProperty(<http://ex.org/oda_fun>)
+
+# Data Property: <http://ex.org/oda_range_anond> (<http://ex.org/oda_range_anond>)
+
+DataPropertyRange(<http://ex.org/oda_range_anond> DataOneOf("a" "b"))
+
+# Data Property: <http://ex.org/q_da> (<http://ex.org/q_da>)
+
+SubDataPropertyOf(<http://ex.org/q_da> <http://ex.org/da_sup>)
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex.org/C> (<http://ex.org/C>)
+
+AnnotationAssertion(Annotation(rdfs:comment "x") <http://ex.org/da_acal> <http://ex.org/C> "x")
+AnnotationAssertion(<http://ex.org/da_acl> <http://ex.org/C> "x")
+AnnotationAssertion(<http://ex.org/da_aco> <http://ex.org/C> <http://ex.org/C2>)
+AnnotationAssertion(Annotation(rdfs:comment "x") <http://ex.org/oa_acal> <http://ex.org/C> "x")
+AnnotationAssertion(<http://ex.org/oa_acl> <http://ex.org/C> "x")
+AnnotationAssertion(Annotation(rdfs:comment "x") <http://ex.org/oda_acal> <http://ex.org/C> "x")
+AnnotationAssertion(<http://ex.org/oda_acl> <http://ex.org/C> "x")
+SubClassOf(<http://ex.org/C> ObjectSomeValuesFrom(<http://ex.org/da_some> <http://ex.org/C2>))
+SubClassOf(<http://ex.org/C> ObjectSomeValuesFrom(<http://ex.org/oa_some> <http://ex.org/C2>))
+SubClassOf(<http://ex.org/C> ObjectSomeValuesFrom(<http://ex.org/od_some> <http://ex.org/C2>))
+SubClassOf(<http://ex.org/C> ObjectSomeValuesFrom(<http://ex.org/oda_some> <http://ex.org/C2>))
+SubClassOf(<http://ex.org/C> ObjectAllValuesFrom(<http://ex.org/da_all> <http://ex.org/C2>))
+SubClassOf(<http://ex.org/C> ObjectAllValuesFrom(<http://ex.org/da_allu> <http://ex.org/U>))
+SubClassOf(<http://ex.org/C> ObjectAllValuesFrom(<http://ex.org/oa_all> <http://ex.org/C2>))
+SubClassOf(<http://ex.org/C> ObjectAllValuesFrom(<http://ex.org/oa_allu> <http://ex.org/U>))
+SubClassOf(<http://ex.org/C> ObjectAllValuesFrom(<http://ex.org/od_all> <http://ex.org/C2>))
+SubClassOf(<http://ex.org/C> ObjectAllValuesFrom(<http://ex.org/od_allu> <http://ex.org/U>))
+SubClassOf(<http://ex.org/C> ObjectAllValuesFrom(<http://ex.org/oda_all> <http://ex.org/C2>))
+SubClassOf(<http://ex.org/C> ObjectAllValuesFrom(<http://ex.org/oda_allu> <http://ex.org/U>))
+SubClassOf(<http://ex.org/C> ObjectHasValue(<http://ex.org/da_hvi> <http://ex.org/i>))
+SubClassOf(<http://ex.org/C> ObjectHasValue(<http://ex.org/oa_hvi> <http://ex.org/i>))
+SubClassOf(<http://ex.org/C> ObjectHasValue(<http://ex.org/od_hvi> <http://ex.org/i>))
+SubClassOf(<http://ex.org/C> ObjectHasValue(<http://ex.org/oda_hvi> <http://ex.org/i>))
+SubClassOf(<http://ex.org/C> ObjectMinCardinality(1 <http://ex.org/oa_min>))
+SubClassOf(<http://ex.org/C> ObjectMinCardinality(1 <http://ex.org/oa_qmin> <http://ex.org/C2>))
+SubClassOf(<http://ex.org/C> ObjectMinCardinality(1 <http://ex.org/od_min>))
+SubClassOf(<http://ex.org/C> ObjectMinCardinality(1 <http://ex.org/od_qmin> <http://ex.org/C2>))
+SubClassOf(<http://ex.org/C> ObjectMinCardinality(1 <http://ex.org/oda_min>))
+SubClassOf(<http://ex.org/C> ObjectMinCardinality(1 <http://ex.org/oda_qmin> <http://ex.org/C2>))
+SubClassOf(<http://ex.org/C> ObjectExactCardinality(1 <http://ex.org/oa_card>))
+SubClassOf(<http://ex.org/C> ObjectExactCardinality(1 <http://ex.org/od_card>))
+SubClassOf(<http://ex.org/C> ObjectExactCardinality(1 <http://ex.org/oda_card>))
+SubClassOf(<http://ex.org/C> ObjectMaxCardinality(1 <http://ex.org/oa_max>))
+SubClassOf(<http://ex.org/C> ObjectMaxCardinality(1 <http://ex.org/od_max>))
+SubClassOf(<http://ex.org/C> ObjectMaxCardinality(1 <http://ex.org/oda_max>))
+SubClassOf(<http://ex.org/C> ObjectHasSelf(<http://ex.org/da_self>))
+SubClassOf(<http://ex.org/C> ObjectHasSelf(<http://ex.org/oa_self>))
+SubClassOf(<http://ex.org/C> ObjectHasSelf(<http://ex.org/od_self>))
+SubClassOf(<http://ex.org/C> ObjectHasSelf(<http://ex.org/oda_self>))
+SubClassOf(<http://ex.org/C> DataSomeValuesFrom(<http://ex.org/da_somed> xsd:string))
+SubClassOf(<http://ex.org/C> DataSomeValuesFrom(<http://ex.org/oa_somed> xsd:string))
+SubClassOf(<http://ex.org/C> DataSomeValuesFrom(<http://ex.org/od_somed> xsd:string))
+SubClassOf(<http://ex.org/C> DataSomeValuesFrom(<http://ex.org/oda_somed> xsd:string))
+SubClassOf(<http://ex.org/C> DataAllValuesFrom(<http://ex.org/da_alld> xsd:string))
+SubClassOf(<http://ex.org/C> DataAllValuesFrom(<http://ex.org/oa_alld> xsd:string))
+SubClassOf(<http://ex.org/C> DataAllValuesFrom(<http://ex.org/od_alld> xsd:string))
+SubClassOf(<http://ex.org/C> DataAllValuesFrom(<http://ex.org/oda_alld> xsd:string))
+SubClassOf(<http://ex.org/C> DataHasValue(<http://ex.org/da_hv> "x"))
+SubClassOf(<http://ex.org/C> DataHasValue(<http://ex.org/oa_hv> "x"))
+SubClassOf(<http://ex.org/C> DataHasValue(<http://ex.org/od_hv> "x"))
+SubClassOf(<http://ex.org/C> DataHasValue(<http://ex.org/oda_hv> "x"))
+SubClassOf(<http://ex.org/C> DataMinCardinality(1 <http://ex.org/da_min>))
+SubClassOf(<http://ex.org/C> DataMinCardinality(1 <http://ex.org/da_qmind> xsd:string))
+SubClassOf(<http://ex.org/C> DataMinCardinality(1 <http://ex.org/od_qmind> xsd:string))
+SubClassOf(<http://ex.org/C> DataMinCardinality(1 <http://ex.org/oda_qmind> xsd:string))
+SubClassOf(<http://ex.org/C> DataExactCardinality(1 <http://ex.org/da_card>))
+SubClassOf(<http://ex.org/C> DataMaxCardinality(1 <http://ex.org/da_max>))
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://ex.org/C> (<http://ex.org/C>)
+
+ObjectPropertyAssertion(<http://ex.org/oa_aco> <http://ex.org/C> <http://ex.org/C2>)
+ObjectPropertyAssertion(<http://ex.org/od_aco> <http://ex.org/C> <http://ex.org/C2>)
+ObjectPropertyAssertion(<http://ex.org/oda_aco> <http://ex.org/C> <http://ex.org/C2>)
+DataPropertyAssertion(Annotation(rdfs:comment "x") <http://ex.org/od_acal> <http://ex.org/C> "x")
+DataPropertyAssertion(<http://ex.org/od_acl> <http://ex.org/C> "x")
+
+# Individual: <http://ex.org/i> (<http://ex.org/i>)
+
+AnnotationAssertion(Annotation(rdfs:comment "x") <http://ex.org/da_aal> <http://ex.org/i> "x")
+AnnotationAssertion(Annotation(rdfs:comment "x") <http://ex.org/da_aao> <http://ex.org/i> <http://ex.org/j>)
+AnnotationAssertion(<http://ex.org/da_al> <http://ex.org/i> "x")
+AnnotationAssertion(<http://ex.org/da_ao> <http://ex.org/i> <http://ex.org/j>)
+AnnotationAssertion(Annotation(rdfs:comment "x") <http://ex.org/oa_aal> <http://ex.org/i> "x")
+AnnotationAssertion(<http://ex.org/oa_al> <http://ex.org/i> "x")
+AnnotationAssertion(Annotation(rdfs:comment "x") <http://ex.org/oda_aal> <http://ex.org/i> "x")
+AnnotationAssertion(<http://ex.org/oda_al> <http://ex.org/i> "x")
+ObjectPropertyAssertion(Annotation(rdfs:comment "x") <http://ex.org/oa_aao> <http://ex.org/i> <http://ex.org/j>)
+ObjectPropertyAssertion(<http://ex.org/oa_ao> <http://ex.org/i> <http://ex.org/j>)
+ObjectPropertyAssertion(Annotation(rdfs:comment "x") <http://ex.org/od_aao> <http://ex.org/i> <http://ex.org/j>)
+ObjectPropertyAssertion(<http://ex.org/od_ao> <http://ex.org/i> <http://ex.org/j>)
+ObjectPropertyAssertion(Annotation(rdfs:comment "x") <http://ex.org/oda_aao> <http://ex.org/i> <http://ex.org/j>)
+ObjectPropertyAssertion(<http://ex.org/oda_ao> <http://ex.org/i> <http://ex.org/j>)
+NegativeObjectPropertyAssertion(<http://ex.org/da_nego> <http://ex.org/i> <http://ex.org/j>)
+NegativeObjectPropertyAssertion(<http://ex.org/oa_nego> <http://ex.org/i> <http://ex.org/j>)
+NegativeObjectPropertyAssertion(<http://ex.org/od_nego> <http://ex.org/i> <http://ex.org/j>)
+NegativeObjectPropertyAssertion(<http://ex.org/oda_nego> <http://ex.org/i> <http://ex.org/j>)
+DataPropertyAssertion(Annotation(rdfs:comment "x") <http://ex.org/od_aal> <http://ex.org/i> "x")
+DataPropertyAssertion(<http://ex.org/od_al> <http://ex.org/i> "x")
+NegativeDataPropertyAssertion(<http://ex.org/da_negd> <http://ex.org/i> "x")
+NegativeDataPropertyAssertion(<http://ex.org/oa_negd> <http://ex.org/i> "x")
+NegativeDataPropertyAssertion(<http://ex.org/od_negd> <http://ex.org/i> "x")
+NegativeDataPropertyAssertion(<http://ex.org/oda_negd> <http://ex.org/i> "x")
+
+
+SubObjectPropertyOf(ObjectPropertyChain(<http://ex.org/da_chain> <http://ex.org/da_chain>) <http://ex.org/q_da>)
+SubObjectPropertyOf(ObjectPropertyChain(<http://ex.org/oa_chain> <http://ex.org/oa_chain>) <http://ex.org/q_oa>)
+SubObjectPropertyOf(ObjectPropertyChain(<http://ex.org/od_chain> <http://ex.org/od_chain>) <http://ex.org/q_od>)
+SubObjectPropertyOf(ObjectPropertyChain(<http://ex.org/oda_chain> <http://ex.org/oda_chain>) <http://ex.org/q_oda>)
+HasKey(<http://ex.org/C> (<http://ex.org/oa_key>) ())
+HasKey(<http://ex.org/C> (<http://ex.org/od_key>) ())
+HasKey(<http://ex.org/C> (<http://ex.org/oda_key>) ())
+HasKey(<http://ex.org/C> () (<http://ex.org/da_key>))
+)

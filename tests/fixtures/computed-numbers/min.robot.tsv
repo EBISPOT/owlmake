@@ -1,0 +1,8 @@
+?g	?x	?y
+"dbl"	"0.1"^^<http://www.w3.org/2001/XMLSchema#double>	"0.1"^^<http://www.w3.org/2001/XMLSchema#double>
+"dec"	1.50	1.50
+"flt"	"0.1"^^<http://www.w3.org/2001/XMLSchema#float>	"0.1"^^<http://www.w3.org/2001/XMLSchema#float>
+"int"	07	07
+"ints"	1	1
+"mix"	1.0	1.0
+"one"	4.500	4.500

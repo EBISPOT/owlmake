@@ -7018,9 +7018,6 @@ fn complete_document(
         }
     }
 
-    // Every referenced entity is declared: an annotation property a merged non-OBO
-    // file introduced (skos:exactMatch …) must get a Declaration.
-    declare_used_annotation_properties(model);
     Ok(())
 }
 
@@ -7511,89 +7508,6 @@ fn is_up_to_date(
     true
 }
 
-/// Whether the model carries (uncollapsed) `owl:imports` declarations.
-/// Declare every annotation property used (in an assertion, axiom/ontology
-/// annotation, or sub-property axiom) but not yet declared — a released ontology
-/// carries a Declaration for every signature entity. owlmake's OBO reader already
-/// does this for OBO inputs, but properties introduced by a merged non-OBO file
-/// (MONDO's `skos.ttl`: skos:exactMatch/closeMatch/…) would otherwise stay
-/// undeclared.
-fn declare_used_annotation_properties(model: &mut crate::model::Model) {
-    use horned_owl::model::{Component, DeclareAnnotationProperty, MutableOntology};
-    // Well-known annotation properties that owlmake's RDF/Turtle reader otherwise
-    // types as object properties when they appear in a plain `s p o` triple with an
-    // IRI object (MONDO's skos.ttl uses skos:exactMatch/closeMatch/…). They are
-    // annotation properties and need an AnnotationProperty declaration, without
-    // which the assertion triples do not round-trip.
-    const KNOWN_ANN: &[&str] = &[
-        "http://www.w3.org/2004/02/skos/core#exactMatch",
-        "http://www.w3.org/2004/02/skos/core#closeMatch",
-        "http://www.w3.org/2004/02/skos/core#broadMatch",
-        "http://www.w3.org/2004/02/skos/core#narrowMatch",
-        "http://www.w3.org/2004/02/skos/core#relatedMatch",
-    ];
-    let mut used: std::collections::BTreeSet<String> = Default::default();
-    let mut declared: std::collections::BTreeSet<String> = Default::default();
-    for ac in model.ont.iter() {
-        for a in ac.ann.iter() {
-            used.insert(a.ap.0.to_string());
-        }
-        match &ac.component {
-            Component::AnnotationAssertion(ax) => {
-                used.insert(ax.ann.ap.0.to_string());
-            }
-            Component::SubAnnotationPropertyOf(s) => {
-                used.insert(s.sub.0.to_string());
-                used.insert(s.sup.0.to_string());
-            }
-            Component::DeclareAnnotationProperty(d) => {
-                declared.insert(d.0 .0.to_string());
-            }
-            Component::ObjectPropertyAssertion(opa) => {
-                if let horned_owl::model::ObjectPropertyExpression::ObjectProperty(p) = &opa.ope {
-                    let iri = p.0.to_string();
-                    if KNOWN_ANN.contains(&iri.as_str()) {
-                        used.insert(iri);
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    // The OWL 2 built-in annotation properties are part of the reserved
-    // vocabulary, so no declaration is emitted for them even when they are used
-    // (otherwise ECTO gains spurious rdfs:seeAlso / rdfs:isDefinedBy /
-    // owl:deprecated declarations that belong in no release).
-    const BUILTIN_ANN: &[&str] = &[
-        "http://www.w3.org/2000/01/rdf-schema#label",
-        "http://www.w3.org/2000/01/rdf-schema#comment",
-        "http://www.w3.org/2000/01/rdf-schema#seeAlso",
-        "http://www.w3.org/2000/01/rdf-schema#isDefinedBy",
-        "http://www.w3.org/2002/07/owl#deprecated",
-        "http://www.w3.org/2002/07/owl#versionInfo",
-        "http://www.w3.org/2002/07/owl#priorVersion",
-        "http://www.w3.org/2002/07/owl#backwardCompatibleWith",
-        "http://www.w3.org/2002/07/owl#incompatibleWith",
-    ];
-    let b: horned_owl::model::Build<horned_owl::model::RcStr> = horned_owl::model::Build::new();
-    for ap in used.difference(&declared) {
-        if BUILTIN_ANN.contains(&ap.as_str()) {
-            continue;
-        }
-        // Nor when the IMPORT CLOSURE already declares it. An ontology is read
-        // together with its imports, so an `IAO_0000231` declared in
-        // `omo_import.owl` needs no declaration in `filtered.owl`; adding one puts
-        // a bare `<owl:AnnotationProperty rdf:about="…"/>` stub in every
-        // intermediate.
-        if model.imports_have(&format!("ap\u{0}{ap}")) {
-            continue;
-        }
-        model.ont.insert(Component::DeclareAnnotationProperty(DeclareAnnotationProperty(
-            b.annotation_property(ap.as_str()),
-        )));
-    }
-}
-
 /// Whether a document written in `fmt` (`None`: RDF/XML, the default) depends
 /// on the ontologies it imports: RDF/XML and Turtle state an entity's type, and
 /// functional syntax and OWL/XML its declaration, according to them, and OBO
@@ -7606,6 +7520,7 @@ fn writes_among_imports(fmt: Option<crate::io::Format>) -> bool {
     )
 }
 
+/// Whether the model carries (uncollapsed) `owl:imports` declarations.
 fn model_has_imports(model: &crate::model::Model) -> bool {
     use horned_owl::model::Component;
     model.ont.iter().any(|ac| matches!(ac.component, Component::Import(_)))
@@ -7639,7 +7554,7 @@ fn closure_for_rendering(
 /// is settled everywhere else here.
 fn closure_labels(
     model: &crate::model::Model,
-) -> std::collections::HashMap<String, String> {
+) -> std::collections::HashMap<String, crate::model::DocLabel> {
     use horned_owl::model::{AnnotationSubject, AnnotationValue, Component, Literal};
     const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
     let mut labels = std::collections::HashMap::new();
@@ -7656,7 +7571,7 @@ fn closure_labels(
                     | Literal::Language { literal, .. }
                     | Literal::Datatype { literal, .. } => literal.clone(),
                 };
-                labels.entry(subj.as_ref().to_string()).or_insert(text);
+                labels.entry(subj.as_ref().to_string()).or_insert(crate::model::DocLabel::Literal(text));
             }
         }
     }
@@ -8449,14 +8364,7 @@ fn run_op(
                 collapse_import_closure: Some(*collapse_import_closure),
                 common: Default::default(),
             };
-            let mut out = cmd::template::step(Some(model), &targs)?.unwrap_or_else(crate::model::Model::new);
-            // Unmerged, the generated axioms are a new document, on its own: a
-            // functional write of it banners each entity from its own labels.
-            if !*merge {
-                out.banner_docs = vec![crate::cmd::banner_doc_of(&out, true)];
-                out.banner_labels.clear();
-            }
-            out
+            cmd::template::step(Some(model), &targs)?.unwrap_or_else(crate::model::Model::new)
         }
         Op::Rename { mappings, mapping, prefix_mappings, allow_missing, allow_duplicates } => {
             let rp = |s: &String| repo.dir.join(s);
@@ -8511,12 +8419,7 @@ fn run_op(
                 output_iri: None,
                 common: Default::default(),
             };
-            let mut out = cmd::extract::step(Some(model), &eargs)?.unwrap_or_else(crate::model::Model::new);
-            // The extracted module is a new document, on its own: a functional
-            // write of it banners each entity from the module's own labels.
-            out.banner_docs = vec![crate::cmd::banner_doc_of(&out, true)];
-            out.banner_labels.clear();
-            out
+            cmd::extract::step(Some(model), &eargs)?.unwrap_or_else(crate::model::Model::new)
         }
         Op::ExtractUphenoRelations { relations, terms, term_files, roots, root_files } => {
             crate::cmd::extract_upheno_relations::apply(
@@ -8996,12 +8899,13 @@ fn stages_functional_syntax(steps: &[Step]) -> bool {
     })
 }
 
-/// Does a step of this recipe name entities by their labels: a `report --labels`?
+/// Does a step of this recipe name entities by their labels: an `export`, or a
+/// `report --labels`?
 fn names_by_labels(steps: &[Step]) -> bool {
     Step::flattened(steps).any(|step| match step {
         Step::Branch { then_steps, else_steps, .. } => names_by_labels(then_steps) || names_by_labels(else_steps),
         Step::OwlmakeCli { name, args } => {
-            name == "report" && args.iter().any(|arg| ["-l", "--labels"].contains(&arg.as_str()))
+            name == "export" || name == "report" && args.iter().any(|arg| ["-l", "--labels"].contains(&arg.as_str()))
         }
         _ => false,
     })

@@ -6,7 +6,8 @@ use oxrdf::{
 };
 #[cfg(feature = "sparql-12")]
 use oxrdf::{NamedOrBlankNode, Triple};
-use oxsdatatypes::{Boolean, DateTime, Decimal, Double, Float, Integer};
+use crate::number::{Decimal, decimal_literal, double_literal, float_literal};
+use oxsdatatypes::{Boolean, DateTime, Double, Float, Integer};
 #[cfg(feature = "sep-0002")]
 use oxsdatatypes::{Date, DayTimeDuration, Duration, Time, YearMonthDuration};
 #[cfg(feature = "calendar-ext")]
@@ -482,9 +483,9 @@ impl From<ExpressionTerm> for Term {
             .into(),
             ExpressionTerm::BooleanLiteral(value) => Literal::from(value).into(),
             ExpressionTerm::IntegerLiteral(value) => Literal::from(value).into(),
-            ExpressionTerm::DecimalLiteral(value) => Literal::from(value).into(),
-            ExpressionTerm::FloatLiteral(value) => Literal::from(value).into(),
-            ExpressionTerm::DoubleLiteral(value) => Literal::from(value).into(),
+            ExpressionTerm::DecimalLiteral(value) => decimal_literal(&value).into(),
+            ExpressionTerm::FloatLiteral(value) => float_literal(value).into(),
+            ExpressionTerm::DoubleLiteral(value) => double_literal(value).into(),
             ExpressionTerm::DateTimeLiteral(value) => Literal::from(value).into(),
             #[cfg(feature = "sep-0002")]
             ExpressionTerm::DateLiteral(value) => Literal::from(value).into(),
@@ -536,7 +537,7 @@ impl ExpressionTerm {
             ExpressionTerm::FloatLiteral(value) => Some(Boolean::from(*value).into()),
             ExpressionTerm::DoubleLiteral(value) => Some(Boolean::from(*value).into()),
             ExpressionTerm::IntegerLiteral(value) => Some(Boolean::from(*value).into()),
-            ExpressionTerm::DecimalLiteral(value) => Some(Boolean::from(*value).into()),
+            ExpressionTerm::DecimalLiteral(value) => Some(!value.is_zero()),
             _ => None,
         }
     }

@@ -1,0 +1,3 @@
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+PREFIX : <http://ex.org/>
+SELECT (1.0+1 AS ?x0) (1.50+0.50 AS ?x1) (1.50+0.25 AS ?x2) (3.0*2.0 AS ?x3) (7/2 AS ?x4) (6/2 AS ?x5) (1/3 AS ?x6) (2/3 AS ?x7) (-2/3 AS ?x8) (1/7.0 AS ?x9) (10/4.0 AS ?x10) (1.0/8 AS ?x11) (ABS(-2.50) AS ?x12) (-(2.50) AS ?x13) (-(0.0) AS ?x14) (1.5e0+1 AS ?x15) (1e0/3 AS ?x16) (1e10*1 AS ?x17) (1e6+1 AS ?x18) (9999999e0+1 AS ?x19) (1e-3*1 AS ?x20) (1e-4*1 AS ?x21) (0e0*-1 AS ?x22) (1e0/0 AS ?x23) (-1e0/0 AS ?x24) (0e0/0 AS ?x25) (1e300*1e10 AS ?x26) (5e-324*1 AS ?x27) WHERE {}

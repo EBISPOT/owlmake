@@ -1,0 +1,23 @@
+t1.txt	extract -i x.ofn --method BOT --term obo:AA_3 validate-profile --profile DL -o t1.txt	fails
+t2.txt	extract -i x.ofn --method MIREOT --lower-term obo:AA_3 validate-profile --profile DL -o t2.txt
+t3.tsv	extract -i x.ofn --method BOT --term obo:AA_3 measure --metrics all -o t3.tsv
+t4.tsv	extract -i x.ofn --method MIREOT --lower-term obo:AA_3 measure --metrics all -o t4.tsv
+t5.tsv	extract -i x.ofn --method subset --term obo:AA_3 --term obo:AA_1 measure --metrics all -o t5.tsv
+t6.ofn	extract -i x.ofn --method BOT --term obo:AA_3 -o t6.ofn
+t7.owl	extract -i x.ofn --method BOT --term obo:AA_3 -o t7.owl
+t8.ttl	extract -i x.ofn --method BOT --term obo:AA_3 -o t8.ttl
+t9.omn	extract -i x.ofn --method BOT --term obo:AA_3 -o t9.omn
+t10.owx	extract -i x.ofn --method BOT --term obo:AA_3 -o t10.owx
+t11.obo	extract -i x.ofn --method BOT --term obo:AA_3 -o t11.obo
+t12.json	extract -i x.ofn --method BOT --term obo:AA_3 -o t12.json
+t13.txt	extract -i x.ofn --method BOT --term obo:AA_3 --annotate-with-source true validate-profile --profile DL -o t13.txt	fails
+t14.ofn	extract -i x.ofn --method BOT --term obo:AA_3 --annotate-with-source true -o t14.ofn
+t15.ofn	extract -i x.ofn --method BOT --term obo:AA_3 merge -i imp.ofn -o t15.ofn
+t16.tsv	extract -i x.ofn --method BOT --term obo:AA_3 merge -i imp.ofn measure --metrics all -o t16.tsv
+t17.txt	extract -i x.ofn --method BOT --term obo:AA_3 annotate --annotation rdfs:comment c validate-profile --profile Full -o t17.txt
+t18.tsv	extract -i x.ofn --method BOT --term obo:AA_3 export --header "ID|Type|LABEL" --export t18.tsv
+t19.tsv	extract -i x.ofn --method BOT --term obo:AA_3 report --fail-on none -o t19.tsv
+t20.csv	extract -i x.ofn --method BOT --term obo:AA_3 query --query cnt.rq t20.csv
+t21.ofn	extract -i x.ofn --method BOT --term obo:AA_3 remove --select annotation-properties -o t21.ofn
+t22.ofn	extract -i x.ofn --method BOT --term obo:AA_3 filter --select annotation-properties -o t22.ofn
+t23.ofn	extract -i x.ofn --method subset --term obo:AA_3 --term obo:AA_1 -o t23.ofn

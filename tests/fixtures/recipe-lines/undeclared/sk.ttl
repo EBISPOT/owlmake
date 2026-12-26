@@ -1,0 +1,5 @@
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix obo: <http://purl.obolibrary.org/obo/> .
+@prefix ex: <http://ex.org/> .
+obo:AA_1 skos:exactMatch ex:one ; skos:closeMatch ex:two ; ex:note "n" ; ex:link ex:three ; skos:notation "1" .
+obo:AA_2 skos:broadMatch obo:AA_1 .
