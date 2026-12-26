@@ -1,0 +1,9 @@
+exit 0
+make first.owl lacks.owl last.owl
+cp a.txt first.owl
+cp a.txt before.txt
+make -k kept-first.owl kept-lacks.owl kept-last.owl
+cp a.txt kept-first.owl
+cp a.txt kept-after.txt
+cp a.txt kept-last.owl
+cp a.txt out.txt

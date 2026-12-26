@@ -1,0 +1,8 @@
+exit 0
+test -f nowhere && echo not reached > not-reached.txt
+echo reached > after-fails.txt
+test -f nowhere
+case "$MAKEFLAGS" in *i*) echo told > out.txt ;; esac
+make beneath.txt
+test -f nowhere
+echo made > beneath.txt

@@ -812,7 +812,7 @@ components:
         .arg(&dir)
         // The import module is not committed in this fixture, so ask for it to be
         // built — `om make` defaults to reusing committed modules.
-        .args(["--imports", "fresh", "-o"])
+        .args(["--imports", "fresh", "--output-dir"])
         .arg(&out)
         .status()
         .unwrap();
@@ -976,7 +976,7 @@ fn odk_edit_only_default_release() {
         .arg("make")
         .arg("-C")
         .arg(&root)
-        .arg("-o")
+        .arg("--output-dir")
         .arg(&outdir)
         .output()
         .unwrap();
@@ -1293,7 +1293,7 @@ Declaration(Class(<http://purl.obolibrary.org/obo/GEN_1>))\\n)\\n')\n",
     .unwrap();
 
     let outdir = root.join("out");
-    let out = bin().arg("make").arg("-C").arg(&root).arg("-o").arg(&outdir).output().unwrap();
+    let out = bin().arg("make").arg("-C").arg(&root).arg("--output-dir").arg(&outdir).output().unwrap();
     assert!(
         out.status.success(),
         "odk python build failed: {}",
@@ -1644,7 +1644,7 @@ fn a_rule_merging_its_own_input_reads_it_once() {
     .unwrap();
 
     let outdir = root.join("out");
-    let out = bin().arg("make").arg("-C").arg(&root).arg("-o").arg(&outdir).output().unwrap();
+    let out = bin().arg("make").arg("-C").arg(&root).arg("--output-dir").arg(&outdir).output().unwrap();
     assert!(out.status.success(), "build failed: {}", String::from_utf8_lossy(&out.stderr));
 
     let direct = root.join("direct.owl");

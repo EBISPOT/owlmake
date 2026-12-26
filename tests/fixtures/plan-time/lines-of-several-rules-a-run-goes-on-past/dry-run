@@ -1,0 +1,22 @@
+exit 0
+make -i each.txt log.txt art.owl
+cp nowhere.txt left.txt && cp a.txt each-left.txt
+cat a.txt >> each.txt
+cp nowhere.txt left.txt
+cat b.txt >> each.txt
+cp nowhere.txt each.txt.last
+cp b.txt each-after.txt
+cp nowhere.txt log.txt
+echo one >> log.txt
+cp nowhere.txt log.txt
+echo two >> log.txt
+cp nowhere.owl art.owl
+cp a.txt art.owl
+cp nowhere.owl art.owl
+cat b.txt >> art.owl
+make stops.txt
+cp a.txt stops-before.txt
+cp nowhere.txt left.txt
+cp a.txt stops-after.txt
+cp b.txt stops-second.txt
+cat each.txt log.txt art.owl > out.txt
