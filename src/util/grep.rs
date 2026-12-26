@@ -285,6 +285,8 @@ fn run(o: &Options) -> Result<bool> {
         let mut printer = SummaryBuilder::new()
             .kind(kind)
             .path(summary_path)
+            // A file with no such line has a count too, and it is 0.
+            .exclude_zero(false)
             .build_no_color(&mut out);
         if inputs.is_empty() {
             let mut sink = printer.sink(&matcher);

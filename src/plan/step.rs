@@ -286,6 +286,13 @@ pub enum Op {
         /// `--force true`: extract even when the ontology names none of the
         /// terms, which otherwise fails the step.
         force: bool,
+        /// `--imports exclude`: the module is of the ontology's own axioms.
+        exclude_imports: bool,
+        /// `--annotate-with-source true`: the module says which ontology defines
+        /// each entity.
+        annotate_with_source: bool,
+        /// `--sources`: the table that gives an entity the ontology that defines it.
+        sources: Option<String>,
     },
     /// Write the in-flight model to `path`, in the format the path's extension
     /// names, and go on with it: a command's `-o` part way through a chain. What
@@ -771,7 +778,10 @@ pub enum Step {
     /// `input` is the invocation's own `--input`, and the model is re-established
     /// from it. `None` means the invocation names no input of its own and starts
     /// empty; the steps that follow build the model themselves.
-    Boundary { input: Option<String> },
+    ///
+    /// `catalog` is the file the invocation finds its documents' imports by, where
+    /// it names one that is not the plan's.
+    Boundary { input: Option<String>, catalog: Option<String> },
     /// A fully-mapped, executable operation.
     Op(Op),
     /// A mapped operation that uses options owlmake can't execute yet.
@@ -798,6 +808,13 @@ pub enum Step {
     /// uses it, each time, and the plan holds the command and never what it
     /// printed on some earlier day.
     Capture { commands: Vec<Capture> },
+    /// What the environment of this target's recipe holds that another's does not:
+    /// a variable the build exports with a value made of the target, or one the
+    /// target has a value of its own for. Each stands in the place of the plan's
+    /// ([`crate::plan::Plan::exported`]) for every process the target's steps start.
+    ///
+    /// It leads a target's steps, after what they capture.
+    Export { exported: std::collections::BTreeMap<String, crate::plan::Exported> },
     /// A subcommand owlmake implements as a CLI command but does not model
     /// as a pipeline [`Op`] — `uberon:create-species-subset`, which writes two
     /// products (the tag set and the pruned view) rather than threading one model
@@ -914,7 +931,7 @@ impl Step {
     /// recipe lets fail or in either body of a branch.
     pub fn opens(&self, is_file: &dyn Fn(&str) -> bool) -> bool {
         match self {
-            Step::Boundary { input: Some(input) } => is_file(input),
+            Step::Boundary { input: Some(input), .. } => is_file(input),
             Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter().any(|s| s.opens(is_file)),
             Step::Branch { then_steps, else_steps, .. } => {
                 then_steps.iter().chain(else_steps).any(|s| s.opens(is_file))
@@ -935,7 +952,7 @@ impl Step {
             Step::UnsupportedOptions { command, options } => unsupported_options(command, options),
             // A refusal is the command's own failure, run when the step is.
             Step::Refused { .. } => vec![],
-            Step::Capture { .. } => vec![],
+            Step::Capture { .. } | Step::Export { .. } => vec![],
             Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter().flat_map(|s| s.gaps()).collect(),
 
             // A branch is covered exactly when both of its bodies are.
@@ -971,10 +988,11 @@ impl Step {
     pub fn label(&self) -> String {
         match self {
             Step::Op(op) | Step::Partial { op, .. } => op_label(op),
-            Step::Boundary { input } => match input {
-                Some(i) => format!("── new invocation, from {i}"),
-                None => "── new invocation".to_string(),
-            },
+            Step::Boundary { input, catalog } => {
+                let from = input.as_ref().map(|i| format!(", from {i}")).unwrap_or_default();
+                let by = catalog.as_ref().map(|c| format!(", imports by {c}")).unwrap_or_default();
+                format!("── new invocation{from}{by}")
+            }
             Step::UnsupportedSubcommand(n) => format!("{n} (UNSUPPORTED)"),
             Step::UnsupportedOptions { command, options } => format!("{command} {} (UNSUPPORTED)", options.join(" ")),
             Step::Refused { message } => format!("refused: {message}"),
@@ -982,6 +1000,9 @@ impl Step {
                 "capture: {}",
                 commands.iter().map(|c| c.command.as_str()).collect::<Vec<_>>().join(" ; ")
             ),
+            Step::Export { exported } => {
+                format!("export {}", exported.keys().map(String::as_str).collect::<Vec<_>>().join(" "))
+            }
             Step::OwlmakeCli { name, .. } => format!("om {name}"),
             Step::File(f) => f.label(),
             Step::Jq(args) => format!("jq {}", args.join(" ")),
@@ -1335,6 +1356,22 @@ fn shell_words(s: &str) -> Option<Vec<String>> {
     })
 }
 
+/// Whether a shell makes something else of a word of `s` than its text as it runs: the
+/// names of the files a pattern outside quotes fits, or a home directory (`~`).
+fn read_by_the_shell(s: &str) -> bool {
+    let (mut quote, mut starts) = (None, true);
+    s.chars().any(|c| {
+        let read = quote.is_none() && (matches!(c, '*' | '?' | '[') || (c == '~' && starts));
+        starts = quote.is_none() && c.is_whitespace();
+        match quote {
+            Some(q) if c == q => quote = None,
+            None if matches!(c, '"' | '\'') => quote = Some(c),
+            _ => {}
+        }
+        read
+    })
+}
+
 impl Condition {
     /// Parse a shell test (`[ -s foo.tsv ]`, `test -f foo`, …) into a typed
     /// condition, falling back to [`Condition::Shell`] for anything unrecognised.
@@ -1350,7 +1387,7 @@ impl Condition {
         // A path in quotes is what stands between them. One the shell still works
         // something out in is the shell's to read.
         let quoted = inner.contains(['"', '\'']);
-        if quoted && inner.contains(['$', '`', '\\', '*', '?', '[']) {
+        if (quoted && inner.contains(['$', '`', '\\', '*', '?', '['])) || read_by_the_shell(inner) {
             return Condition::Shell(raw.to_string());
         }
         let unquoted = if quoted { shell_words(inner) } else { None };
@@ -1391,8 +1428,9 @@ impl Condition {
                 .and_then(|s| s.strip_suffix(']'))
                 .map(str::trim)
                 .or_else(|| t.strip_prefix("test ").map(str::trim))?;
-            // A backslash quotes too, which `shell_words` does not follow.
-            if inner.contains('\\') {
+            // A backslash quotes too, which `shell_words` does not follow, and which
+            // files a pattern names is known when the recipe runs.
+            if inner.contains('\\') || read_by_the_shell(inner) {
                 return None;
             }
             // What is compared is what the shell makes of the words, `yes` of `"yes"`.
@@ -1489,6 +1527,12 @@ mod tests {
         assert_eq!(decided("[ \"\" = yes ]"), Some(false));
         assert_eq!(decided("[ a\\ b = ab ]"), None);
         assert_eq!(decided("[ a == a ]"), None);
+        // What a shell makes of a pattern, or of `~`, it makes as the recipe runs.
+        for test in ["[ *.txt = a.txt ]", "[ a.txt != ?.txt ]", "[ -n [ab].txt ]", "[ ~ = /root ]", "test *.txt = a.txt"] {
+            assert_eq!(decided(test), None, "{test}");
+        }
+        assert_eq!(decided("[ \"*.txt\" = a.txt ]"), Some(false));
+        assert_eq!(decided("[ a~ = 'a~' ]"), Some(true));
         assert_eq!(decided("[ \"some names\" ]"), Some(true));
         assert_eq!(decided("[ \"\" ]"), Some(false));
         assert_eq!(decided("[ -z \"\" ]"), Some(true));
@@ -1508,6 +1552,9 @@ mod tests {
             ("test -s \"a\".txt", Condition::FileNonEmpty("a.txt".into())),
             ("[ -d \"$D\" ]", Condition::Shell("[ -d \"$D\" ]".into())),
             ("[ -f \"*.txt\" ]", Condition::Shell("[ -f \"*.txt\" ]".into())),
+            ("[ -f *.txt ]", Condition::Shell("[ -f *.txt ]".into())),
+            ("test -d ~/data", Condition::Shell("test -d ~/data".into())),
+            ("[ -f a~ ]", Condition::FileExists("a~".into())),
         ] {
             assert_eq!(Condition::parse(test), read, "{test}");
         }

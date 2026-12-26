@@ -1,0 +1,4 @@
+X=true ; EXTRA=yes :: exit 0 :: 
+X=true ; env EXTRA=yes :: exit 0 :: 
+X=true ; NAME=out :: exit 0 :: 
+X=true ; NAME=other :: exit 0 :: 

@@ -1828,11 +1828,14 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str, ordere
     // what it makes.
     let sub_properties =
         if rdf_cfg.lax { sub_property_kinds(&read.statements, &read.lent, ordered) } else { Default::default() };
+    let by_domain = read.annotation_by_domain.iter().map(|&t| (entities::Kind::AnnotationProperty, t));
     let lent: Vec<(entities::Kind, String)> = read
         .lent
         .iter()
         .chain(&sub_properties.lent)
-        .map(|&(kind, t)| (kind, read.statements.name(t).to_string()))
+        .copied()
+        .chain(by_domain)
+        .map(|(kind, t)| (kind, read.statements.name(t).to_string()))
         .collect();
     let statements = read.statements.into_iter().chain(lent.iter().map(|(kind, iri)| {
         use oxigraph::model::{NamedNode, Triple};
@@ -2947,11 +2950,13 @@ fn write_to_with<W: Write>(
                 PENDING_MARKERS.with(|c| *c.borrow_mut() = Some(mk));
             }
             // The entities the document declares although the ontology does
-            // not, the same ones an OWL/XML document declares.
-            let declare: Vec<(horned_owl::model::NamedOWLEntityKind, String)> = entities::missing_declarations(model)
-                .into_iter()
-                .map(|(kind, iri)| (kind.named(), iri))
-                .collect();
+            // not, the same ones an OWL/XML document declares. A file one
+            // command of a build hands another declares none of them: it stands
+            // for the ontology, and a check of what the ontology leaves
+            // undeclared reads it.
+            let undeclared = if ofn_cache() { Vec::new() } else { entities::missing_declarations(model) };
+            let declare: Vec<(horned_owl::model::NamedOWLEntityKind, String)> =
+                undeclared.into_iter().map(|(kind, iri)| (kind.named(), iri)).collect();
             let cm = take_cm(model);
             // Which class this document's untyped literals take, which decides where
             // they sort against `xsd:anyURI` — see `Model::plain_literals_typed`.

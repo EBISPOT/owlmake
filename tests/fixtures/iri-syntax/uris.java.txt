@@ -1,0 +1,700 @@
+ok
+Illegal character in path at index 19
+Illegal character in path at index 20
+ok
+Malformed escape pair at index 20
+Malformed escape pair at index 20
+Illegal character in fragment at index 21
+ok
+ok
+ok
+Expected scheme-specific part at index 2
+Expected scheme-specific part at index 2
+Expected scheme name at index 0
+Illegal character in scheme name at index 0
+ok
+Expected authority at index 7
+ok
+ok
+ok
+ok
+ok
+ok
+Illegal character in path at index 14
+ok
+ok
+ok
+ok
+Illegal character in port number at index 14
+Expected closing bracket for IPv6 address at index 11
+Expected closing bracket for IPv6 address at index 8
+Expected hex digits or IPv4 address at index 10
+ok
+Illegal character in authority at index 8
+ok
+scope id expected at index -1
+Expected port number at index 12
+ok
+ok
+Illegal character in authority at index 8
+ok
+ok
+Illegal character in path at index 13
+Illegal character in path at index 13
+Illegal character in path at index 13
+ok
+Illegal character in path at index 15
+ok
+Illegal character in opaque part at index 6
+ok
+ok
+ok
+ok
+ok
+Expected authority at index 2
+ok
+ok
+ok
+Illegal character in query at index 2
+Illegal character in path at index 13
+Illegal character in path at index 14
+Illegal character in path at index 14
+Illegal character in path at index 14
+Illegal character in path at index 14
+Illegal character in path at index 13
+Malformed escape pair at index 13
+Malformed escape pair at index 13
+Illegal character in scheme name at index 1
+ok
+Illegal character in hostname at index 8
+Illegal character in hostname at index 8
+Illegal character in hostname at index 8
+ok
+Malformed escape pair at index 8
+Malformed IPv6 address at index 8
+ok
+ok
+IPv6 address too long at index 8
+Expected hex digits or IPv4 address at index 13
+Malformed IPv4 address at index 21
+IPv6 hexadecimal digit sequence too long at index 10
+Illegal character in path at index 18
+Expected closing bracket for IPv6 address at index 21
+ok
+Illegal character in authority at index 11
+Expected closing bracket for IPv6 address at index 11
+Illegal character in authority at index 7
+Illegal character in path at index 27
+Illegal character in path at index 16
+Illegal character in authority at index 7
+Illegal character in authority at index 7
+Expected port number at index 11
+Illegal character in authority at index 7
+ok
+Illegal character in authority at index 7
+Illegal character in path at index 20
+Expected closing bracket for IPv6 address at index 15
+Expected closing bracket for IPv6 address at index 15
+Illegal character in authority at index 10
+ok
+ok
+Illegal character in path at index 0
+ok
+Illegal character in scheme name at index 0
+ok
+Malformed escape pair at index 7
+Illegal character in path at index 2
+Illegal character in authority at index 8
+Malformed escape pair at index 0
+ok
+Malformed escape pair at index 1
+Illegal character in authority at index 7
+ok
+ok
+Illegal character in path at index 2
+Illegal character in authority at index 12
+Illegal character in authority at index 7
+Illegal character in path at index 0
+Expected closing bracket for IPv6 address at index 13
+Malformed escape pair at index 8
+Illegal character in fragment at index 3
+Illegal character in authority at index 7
+Expected port number at index 12
+Illegal character in path at index 20
+Illegal character in path at index 2
+Illegal character in authority at index 11
+Expected port number at index 12
+Illegal character in scheme name at index 0
+Illegal character in opaque part at index 4
+Malformed escape pair at index 9
+ok
+Illegal character in authority at index 8
+Illegal character in authority at index 8
+Illegal character in path at index 5
+Illegal character in path at index 0
+Illegal character in path at index 0
+Illegal character in authority at index 10
+ok
+Illegal character in authority at index 10
+Illegal character in opaque part at index 3
+Expected port number at index 12
+Illegal character in authority at index 8
+Expected port number at index 12
+Illegal character in scheme name at index 0
+Illegal character in opaque part at index 3
+ok
+Illegal character in authority at index 7
+Illegal character in opaque part at index 3
+Illegal character in path at index 0
+Illegal character in path at index 0
+Illegal character in path at index 1
+Illegal character in user info at index 7
+Illegal character in authority at index 9
+ok
+Illegal character in path at index 3
+Illegal character in path at index 3
+Illegal character in path at index 0
+ok
+Illegal character in path at index 11
+Illegal character in hostname at index 8
+Illegal character in path at index 5
+Illegal character in path at index 1
+Illegal character in opaque part at index 2
+Illegal character in user info at index 7
+Illegal character in path at index 5
+Illegal character in authority at index 7
+Illegal character in authority at index 7
+ok
+Illegal character in authority at index 10
+Illegal character in authority at index 7
+ok
+Illegal character in authority at index 7
+Illegal character in authority at index 7
+Illegal character in authority at index 7
+ok
+Illegal character in authority at index 8
+Illegal character in path at index 1
+Illegal character in path at index 0
+ok
+Illegal character in hostname at index 7
+Expected closing bracket for IPv6 address at index 11
+Expected closing bracket for IPv6 address at index 15
+Illegal character in opaque part at index 8
+Illegal character in authority at index 7
+Illegal character in path at index 8
+Expected port number at index 12
+Illegal character in path at index 20
+Illegal character in opaque part at index 10
+ok
+ok
+ok
+ok
+Illegal character in opaque part at index 9
+Illegal character in path at index 20
+Illegal character in fragment at index 9
+Illegal character in authority at index 7
+Malformed escape pair at index 8
+Illegal character in authority at index 7
+ok
+Illegal character in authority at index 8
+Illegal character in authority at index 7
+Expected closing bracket for IPv6 address at index 15
+Expected closing bracket for IPv6 address at index 15
+Illegal character in authority at index 11
+Expected port number at index 12
+Illegal character in authority at index 8
+Illegal character in path at index 0
+Expected scheme name at index 0
+Illegal character in path at index 1
+ok
+Illegal character in fragment at index 11
+ok
+Expected closing bracket for IPv6 address at index 15
+ok
+Expected port number at index 12
+ok
+ok
+Expected port number at index 12
+Illegal character in scheme name at index 0
+Expected closing bracket for IPv6 address at index 8
+Expected port number at index 12
+ok
+Illegal character in authority at index 7
+Expected port number at index 12
+Expected closing bracket for IPv6 address at index 15
+Illegal character in authority at index 7
+ok
+ok
+Illegal character in opaque part at index 2
+ok
+Illegal character in path at index 6
+Illegal character in opaque part at index 11
+Illegal character in scheme name at index 0
+Illegal character in authority at index 11
+Illegal character in authority at index 8
+Illegal character in authority at index 8
+Illegal character in path at index 20
+Illegal character in authority at index 7
+Illegal character in authority at index 8
+ok
+ok
+Illegal character in path at index 0
+Illegal character in path at index 10
+ok
+Expected closing bracket for IPv6 address at index 15
+Illegal character in path at index 0
+Illegal character in path at index 0
+Illegal character in authority at index 7
+Illegal character in authority at index 7
+Malformed escape pair at index 3
+Illegal character in authority at index 8
+Illegal character in opaque part at index 10
+ok
+Illegal character in path at index 0
+Illegal character in scheme name at index 0
+ok
+Illegal character in authority at index 7
+Illegal character in authority at index 8
+Malformed escape pair at index 5
+ok
+Expected closing bracket for IPv6 address at index 15
+Illegal character in path at index 3
+Illegal character in path at index 0
+Illegal character in scheme name at index 0
+Illegal character in authority at index 7
+Illegal character in path at index 20
+Illegal character in opaque part at index 10
+Expected closing bracket for IPv6 address at index 15
+ok
+Illegal character in path at index 0
+Illegal character in path at index 1
+Illegal character in authority at index 7
+ok
+ok
+Illegal character in scheme name at index 0
+Illegal character in scheme name at index 0
+Illegal character in path at index 3
+Expected port number at index 12
+Illegal character in path at index 0
+Illegal character in path at index 0
+Illegal character in authority at index 7
+Illegal character in path at index 2
+Illegal character in path at index 0
+Expected closing bracket for IPv6 address at index 15
+Illegal character in path at index 1
+ok
+Illegal character in path at index 3
+Illegal character in path at index 3
+Illegal character in opaque part at index 9
+Illegal character in opaque part at index 9
+ok
+Expected scheme name at index 0
+Illegal character in path at index 2
+Illegal character in port number at index 13
+Illegal character in hostname at index 7
+ok
+ok
+ok
+Illegal character in path at index 0
+Illegal character in authority at index 9
+Illegal character in path at index 0
+Illegal character in authority at index 7
+ok
+ok
+ok
+Illegal character in path at index 0
+Malformed escape pair at index 1
+Illegal character in authority at index 8
+ok
+Malformed escape pair at index 13
+Illegal character in authority at index 7
+Illegal character in authority at index 10
+Expected closing bracket for IPv6 address at index 15
+Illegal character in authority at index 8
+Illegal character in path at index 4
+Illegal character in path at index 4
+Illegal character in authority at index 7
+ok
+ok
+Illegal character in path at index 14
+ok
+Illegal character in authority at index 7
+ok
+Illegal character in authority at index 7
+Expected closing bracket for IPv6 address at index 10
+ok
+Illegal character in path at index 0
+Illegal character in path at index 21
+Illegal character in query at index 4
+Expected port number at index 12
+Illegal character in authority at index 7
+Malformed escape pair at index 0
+Illegal character in path at index 15
+Illegal character in opaque part at index 14
+Malformed escape pair at index 0
+Malformed escape pair at index 4
+Illegal character in authority at index 10
+Illegal character in scheme name at index 0
+Illegal character in path at index 0
+ok
+Expected closing bracket for IPv6 address at index 15
+Illegal character in path at index 0
+Illegal character in authority at index 9
+Illegal character in opaque part at index 11
+Malformed escape pair at index 11
+ok
+Illegal character in path at index 20
+Illegal character in path at index 0
+ok
+Illegal character in path at index 21
+Expected closing bracket for IPv6 address at index 15
+ok
+Illegal character in scheme name at index 0
+ok
+Illegal character in authority at index 7
+Illegal character in path at index 0
+Illegal character in path at index 0
+Illegal character in opaque part at index 6
+Illegal character in authority at index 7
+Illegal character in path at index 10
+Expected closing bracket for IPv6 address at index 15
+Malformed escape pair at index 0
+Illegal character in path at index 0
+Illegal character in authority at index 8
+Illegal character in authority at index 7
+Illegal character in query at index 20
+Illegal character in path at index 1
+ok
+Illegal character in scheme name at index 0
+Illegal character in authority at index 7
+Illegal character in authority at index 7
+Illegal character in authority at index 7
+ok
+ok
+Expected closing bracket for IPv6 address at index 15
+Illegal character in hostname at index 9
+Illegal character in path at index 8
+ok
+Illegal character in path at index 0
+ok
+Expected closing bracket for IPv6 address at index 15
+ok
+Illegal character in scheme name at index 1
+Malformed escape pair at index 11
+Illegal character in authority at index 7
+ok
+Illegal character in path at index 1
+Illegal character in authority at index 10
+Expected closing bracket for IPv6 address at index 16
+Illegal character in path at index 0
+Malformed escape pair at index 3
+ok
+ok
+ok
+Illegal character in authority at index 7
+Illegal character in path at index 1
+Illegal character in path at index 0
+Illegal character in path at index 1
+Illegal character in path at index 21
+Illegal character in path at index 0
+Illegal character in path at index 0
+Illegal character in scheme name at index 0
+Illegal character in authority at index 7
+Illegal character in path at index 3
+Malformed escape pair at index 7
+Expected closing bracket for IPv6 address at index 15
+Illegal character in opaque part at index 3
+Illegal character in path at index 2
+Illegal character in authority at index 7
+Illegal character in path at index 2
+Illegal character in fragment at index 4
+Illegal character in authority at index 7
+Expected closing bracket for IPv6 address at index 15
+Illegal character in scheme name at index 0
+Illegal character in hostname at index 9
+Illegal character in scheme name at index 0
+Illegal character in path at index 0
+Illegal character in path at index 1
+ok
+ok
+Illegal character in path at index 0
+ok
+Illegal character in hostname at index 7
+Malformed escape pair at index 11
+Illegal character in path at index 5
+Expected port number at index 12
+Illegal character in authority at index 7
+Illegal character in authority at index 7
+Illegal character in query at index 11
+Illegal character in path at index 0
+Illegal character in opaque part at index 4
+Expected port number at index 12
+Illegal character in authority at index 7
+Illegal character in opaque part at index 2
+Illegal character in opaque part at index 11
+Illegal character in authority at index 7
+Expected closing bracket for IPv6 address at index 15
+ok
+Illegal character in authority at index 7
+Illegal character in path at index 13
+Illegal character in authority at index 7
+Illegal character in path at index 1
+ok
+ok
+Illegal character in authority at index 9
+Illegal character in path at index 0
+Illegal character in authority at index 11
+Illegal character in authority at index 7
+Illegal character in scheme name at index 0
+Illegal character in scheme name at index 0
+Illegal character in authority at index 7
+Illegal character in authority at index 7
+Malformed escape pair at index 7
+Illegal character in authority at index 7
+Malformed escape pair at index 3
+ok
+ok
+Expected closing bracket for IPv6 address at index 14
+Malformed escape pair at index 0
+Illegal character in path at index 13
+ok
+ok
+Illegal character in scheme name at index 0
+ok
+Illegal character in path at index 1
+ok
+Illegal character in scheme name at index 0
+Illegal character in path at index 17
+Expected port number at index 12
+Illegal character in path at index 1
+Illegal character in authority at index 8
+Illegal character in path at index 20
+Illegal character in user info at index 7
+Illegal character in path at index 2
+Illegal character in opaque part at index 9
+Malformed escape pair at index 7
+Illegal character in hostname at index 8
+Illegal character in authority at index 8
+Expected port number at index 12
+Illegal character in path at index 11
+Illegal character in authority at index 7
+Expected port number at index 12
+Illegal character in query at index 10
+ok
+Expected closing bracket for IPv6 address at index 15
+Illegal character in scheme name at index 0
+Malformed escape pair at index 9
+ok
+Illegal character in opaque part at index 3
+ok
+Illegal character in authority at index 7
+Expected port number at index 12
+Illegal character in opaque part at index 2
+Illegal character in authority at index 7
+Illegal character in path at index 0
+Illegal character in authority at index 8
+Illegal character in path at index 17
+Illegal character in authority at index 7
+ok
+Illegal character in path at index 0
+Malformed escape pair at index 5
+Illegal character in authority at index 11
+Illegal character in hostname at index 8
+Malformed escape pair at index 7
+Illegal character in query at index 13
+Illegal character in path at index 14
+Malformed escape pair at index 8
+Illegal character in authority at index 7
+Illegal character in scheme name at index 0
+ok
+ok
+Expected closing bracket for IPv6 address at index 15
+Illegal character in path at index 20
+Expected scheme name at index 0
+Illegal character in path at index 0
+Illegal character in fragment at index 2
+Malformed escape pair at index 2
+Illegal character in path at index 4
+Illegal character in authority at index 11
+Expected port number at index 12
+Illegal character in path at index 0
+Illegal character in path at index 0
+ok
+Malformed escape pair at index 3
+Illegal character in hostname at index 10
+Illegal character in path at index 0
+ok
+Malformed escape pair at index 7
+ok
+ok
+Illegal character in authority at index 7
+ok
+Illegal character in path at index 0
+Illegal character in path at index 4
+Illegal character in authority at index 10
+Illegal character in authority at index 7
+Illegal character in path at index 0
+ok
+Illegal character in fragment at index 8
+Illegal character in authority at index 7
+ok
+Expected closing bracket for IPv6 address at index 15
+Illegal character in authority at index 8
+ok
+ok
+Illegal character in path at index 2
+ok
+Illegal character in authority at index 7
+Illegal character in path at index 4
+ok
+ok
+Expected closing bracket for IPv6 address at index 15
+ok
+Illegal character in authority at index 8
+Illegal character in authority at index 8
+ok
+Illegal character in path at index 4
+Illegal character in path at index 0
+ok
+Expected closing bracket for IPv6 address at index 15
+Illegal character in path at index 0
+Illegal character in authority at index 7
+ok
+Illegal character in path at index 2
+Illegal character in authority at index 7
+Illegal character in authority at index 8
+Illegal character in fragment at index 3
+Illegal character in scheme name at index 0
+Illegal character in opaque part at index 2
+Malformed escape pair at index 20
+Illegal character in fragment at index 15
+Illegal character in authority at index 7
+Illegal character in path at index 15
+Illegal character in path at index 22
+Expected port number at index 12
+ok
+Illegal character in authority at index 7
+Expected closing bracket for IPv6 address at index 15
+Expected closing bracket for IPv6 address at index 15
+Expected port number at index 12
+ok
+Expected closing bracket for IPv6 address at index 15
+ok
+Illegal character in path at index 1
+Illegal character in path at index 0
+Illegal character in path at index 0
+Illegal character in authority at index 7
+Expected port number at index 12
+Malformed escape pair at index 7
+Illegal character in authority at index 10
+ok
+ok
+Illegal character in authority at index 7
+Illegal character in path at index 0
+Illegal character in path at index 1
+Illegal character in authority at index 7
+Illegal character in path at index 2
+Illegal character in opaque part at index 2
+ok
+Expected port number at index 12
+Illegal character in opaque part at index 10
+ok
+ok
+Illegal character in authority at index 7
+Malformed escape pair at index 7
+Malformed escape pair at index 13
+Illegal character in path at index 3
+Illegal character in hostname at index 9
+Illegal character in query at index 9
+Illegal character in path at index 20
+Malformed escape pair at index 7
+Illegal character in authority at index 7
+Illegal character in authority at index 7
+Illegal character in path at index 20
+Illegal character in opaque part at index 11
+Illegal character in query at index 4
+Illegal character in authority at index 7
+ok
+Illegal character in authority at index 8
+Illegal character in opaque part at index 8
+Illegal character in authority at index 9
+Illegal character in authority at index 9
+Illegal character in scheme name at index 0
+Illegal character in opaque part at index 4
+Expected closing bracket for IPv6 address at index 15
+Illegal character in scheme name at index 0
+ok
+Illegal character in opaque part at index 3
+Illegal character in path at index 0
+ok
+ok
+Illegal character in authority at index 2
+Illegal character in authority at index 15
+ok
+ok
+Expected closing bracket for IPv6 address at index 11
+Illegal character in scheme name at index 1
+Expected port number at index 12
+Illegal character in opaque part at index 6
+ok
+Malformed escape pair at index 12
+Expected port number at index 12
+Expected closing bracket for IPv6 address at index 15
+Illegal character in authority at index 7
+Illegal character in authority at index 7
+Illegal character in path at index 9
+Illegal character in authority at index 8
+ok
+Illegal character in authority at index 7
+Illegal character in authority at index 7
+Illegal character in path at index 3
+Illegal character in path at index 20
+Illegal character in path at index 0
+Illegal character in path at index 7
+Illegal character in hostname at index 12
+ok
+Expected port number at index 12
+Malformed escape pair at index 9
+ok
+ok
+ok
+Illegal character in path at index 1
+Illegal character in path at index 1
+Illegal character in authority at index 10
+Illegal character in authority at index 7
+Expected scheme name at index 0
+Illegal character in path at index 20
+Expected closing bracket for IPv6 address at index 15
+Illegal character in opaque part at index 10
+Illegal character in path at index 0
+ok
+Illegal character in path at index 0
+ok
+Illegal character in path at index 4
+Illegal character in path at index 0
+Illegal character in path at index 9
+ok
+Malformed escape pair at index 8
+Illegal character in scheme name at index 0
+Illegal character in hostname at index 7
+ok
+Illegal character in authority at index 9
+Illegal character in opaque part at index 16
+Illegal character in authority at index 7
+Illegal character in path at index 20
+Illegal character in authority at index 7
+Illegal character in authority at index 7
+Illegal character in authority at index 7
+Illegal character in path at index 0
+Illegal character in fragment at index 8
+Illegal character in authority at index 8
+ok
+Illegal character in path at index 15
+Expected port number at index 12
+ok
+Illegal character in authority at index 8
+Illegal character in path at index 20
+Expected port number at index 12
+Illegal character in authority at index 14
+Expected port number at index 12
+Illegal character in path at index 0

@@ -1,0 +1,46 @@
+Prefix(:=<http://e.org/x#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/x>
+
+Declaration(Class(:C0))
+Declaration(Class(:C1))
+Declaration(Class(:C2))
+Declaration(ObjectProperty(:p0))
+Declaration(ObjectProperty(:p3))
+Declaration(NamedIndividual(:a1))
+Declaration(NamedIndividual(:a2))
+############################
+#   Object Properties
+############################
+
+# Object Property: :p0 (:p0)
+
+InverseObjectProperties(:p0 :p3)
+
+# Object Property: :p3 (:p3)
+
+SymmetricObjectProperty(:p3)
+AsymmetricObjectProperty(:p3)
+
+
+############################
+#   Classes
+############################
+
+# Class: :C0 (:C0)
+
+SubClassOf(:C0 ObjectSomeValuesFrom(:p0 ObjectSomeValuesFrom(:p0 ObjectHasValue(owl:bottomObjectProperty :a2))))
+
+# Class: owl:Thing (owl:Thing)
+
+SubClassOf(owl:Thing ObjectOneOf(:a1))
+
+
+
+)

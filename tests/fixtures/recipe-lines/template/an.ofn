@@ -1,0 +1,7 @@
+Prefix(:=<http://e.org/a#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://e.org/an.ofn>
+Declaration(Class(:A))
+ClassAssertion(:A _:x)
+AnnotationAssertion(rdfs:seeAlso :A _:x)
+)
