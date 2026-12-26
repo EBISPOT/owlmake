@@ -1,0 +1,3 @@
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+PREFIX : <http://ex.org/>
+SELECT (SECONDS("2020-01-01T10:20:05Z"^^xsd:dateTime) AS ?x0) (SECONDS("2020-01-01T10:20:05.50Z"^^xsd:dateTime) AS ?x1) (MINUTES("2020-01-01T10:05:05Z"^^xsd:dateTime) AS ?x2) (HOURS("2020-01-01T10:20:05Z"^^xsd:dateTime) AS ?x3) (MONTH("2020-01-01T10:20:05Z"^^xsd:dateTime) AS ?x4) (DAY("2020-01-09T10:20:05Z"^^xsd:dateTime) AS ?x5) (YEAR("2020-01-01T10:20:05Z"^^xsd:dateTime) AS ?x6) WHERE {}

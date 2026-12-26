@@ -1,0 +1,67 @@
+Prefix(:=<http://ex.org/a.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex.org/a.owl>
+
+Declaration(Class(<http://ex.org/A>))
+Declaration(Class(<http://ex.org/B>))
+Declaration(Class(<http://ex.org/C>))
+Declaration(Class(<http://ex.org/G>))
+Declaration(Class(<http://ex.org/X>))
+Declaration(Class(<http://ex.org/Y>))
+Declaration(Class(<http://ex.org/Z>))
+Declaration(ObjectProperty(<http://ex.org/p>))
+Declaration(NamedIndividual(<http://ex.org/i>))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://ex.org/p> (<http://ex.org/p>)
+
+ObjectPropertyDomain(<http://ex.org/p> <http://ex.org/G>)
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex.org/A> (a)
+
+AnnotationAssertion(rdfs:label <http://ex.org/A> "a")
+SubClassOf(<http://ex.org/A> <http://ex.org/B>)
+SubClassOf(Annotation(rdfs:comment "why") <http://ex.org/A> <http://ex.org/C>)
+
+# Class: <http://ex.org/B> (<http://ex.org/B>)
+
+DisjointClasses(<http://ex.org/B> <http://ex.org/C>)
+
+# Class: <http://ex.org/X> (<http://ex.org/X>)
+
+SubClassOf(<http://ex.org/X> ObjectSomeValuesFrom(<http://ex.org/p> <http://ex.org/A>))
+
+# Class: <http://ex.org/Y> (<http://ex.org/Y>)
+
+SubClassOf(<http://ex.org/Y> <http://ex.org/X>)
+
+# Class: <http://ex.org/Z> (<http://ex.org/Z>)
+
+SubClassOf(<http://ex.org/Z> <http://ex.org/A>)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://ex.org/i> (<http://ex.org/i>)
+
+ClassAssertion(<http://ex.org/B> <http://ex.org/i>)
+
+
+)

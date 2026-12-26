@@ -1,0 +1,163 @@
+<head>
+  <link rel="stylesheet" href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css">
+</head>
+<body>
+<table class="table table-bordered table-striped">
+<thead class="bg-dark text-white header-row">
+<tr>
+  <th>Level</th>
+  <th>Rule Name</th>
+  <th>Subject</th>
+  <th>Property</th>
+  <th>Value</th>
+</tr>
+</thead>
+	<tr class="table-danger">
+		<td>ERROR</td>
+		<td><a href="http://robot.obolibrary.org/report_queries/deprecated_class_reference">deprecated_class_reference</a></td>
+		<td><a href="http://purl.obolibrary.org/obo/AA_4">three</a></td>
+		<td><a href="http://www.w3.org/2000/01/rdf-schema#subClassOf">rdfs:subClassOf</a></td>
+		<td><a href="http://purl.obolibrary.org/obo/AA_1">one</a></td>
+	</tr>
+	<tr class="table-danger">
+		<td>ERROR</td>
+		<td><a href="http://robot.obolibrary.org/report_queries/duplicate_label">duplicate_label</a></td>
+		<td><a href="http://purl.obolibrary.org/obo/AA_3">three</a></td>
+		<td><a href="http://www.w3.org/2000/01/rdf-schema#label">rdfs:label</a></td>
+		<td>three</td>
+	</tr>
+	<tr class="table-danger">
+		<td>ERROR</td>
+		<td><a href="http://robot.obolibrary.org/report_queries/duplicate_label">duplicate_label</a></td>
+		<td><a href="http://purl.obolibrary.org/obo/AA_4">three</a></td>
+		<td><a href="http://www.w3.org/2000/01/rdf-schema#label">rdfs:label</a></td>
+		<td>three</td>
+	</tr>
+	<tr class="table-danger">
+		<td>ERROR</td>
+		<td><a href="http://robot.obolibrary.org/report_queries/missing_label">missing_label</a></td>
+		<td><a href="http://purl.obolibrary.org/obo/AA_2">two</a></td>
+		<td><a href="http://www.w3.org/2000/01/rdf-schema#label">rdfs:label</a></td>
+		<td></td>
+	</tr>
+	<tr class="table-danger">
+		<td>ERROR</td>
+		<td><a href="http://robot.obolibrary.org/report_queries/missing_ontology_description">missing_ontology_description</a></td>
+		<td>http://e.org/x.owl</td>
+		<td><a href="http://purl.org/dc/terms/description">dc:description</a></td>
+		<td></td>
+	</tr>
+	<tr class="table-danger">
+		<td>ERROR</td>
+		<td><a href="http://robot.obolibrary.org/report_queries/missing_ontology_license">missing_ontology_license</a></td>
+		<td>http://e.org/x.owl</td>
+		<td><a href="http://purl.org/dc/terms/license">dc:license</a></td>
+		<td></td>
+	</tr>
+	<tr class="table-danger">
+		<td>ERROR</td>
+		<td><a href="http://robot.obolibrary.org/report_queries/missing_ontology_title">missing_ontology_title</a></td>
+		<td>http://e.org/x.owl</td>
+		<td><a href="http://purl.org/dc/terms/title">dc:title</a></td>
+		<td></td>
+	</tr>
+	<tr class="table-danger">
+		<td>ERROR</td>
+		<td><a href="http://robot.obolibrary.org/report_queries/multiple_definitions">multiple_definitions</a></td>
+		<td><a href="http://purl.obolibrary.org/obo/AA_1">one</a></td>
+		<td><a href="http://purl.obolibrary.org/obo/IAO_0000115">definition</a></td>
+		<td>Def one</td>
+	</tr>
+	<tr class="table-danger">
+		<td>ERROR</td>
+		<td><a href="http://robot.obolibrary.org/report_queries/multiple_definitions">multiple_definitions</a></td>
+		<td><a href="http://purl.obolibrary.org/obo/AA_1">one</a></td>
+		<td><a href="http://purl.obolibrary.org/obo/IAO_0000115">definition</a></td>
+		<td>Def one again</td>
+	</tr>
+	<tr class="table-warning">
+		<td>WARN</td>
+		<td><a href="http://robot.obolibrary.org/report_queries/annotation_whitespace">annotation_whitespace</a></td>
+		<td><a href="http://purl.obolibrary.org/obo/AA_3">three</a></td>
+		<td><a href="http://purl.obolibrary.org/obo/IAO_0000115">definition</a></td>
+		<td> lower</td>
+	</tr>
+	<tr class="table-warning">
+		<td>WARN</td>
+		<td><a href="http://robot.obolibrary.org/report_queries/duplicate_exact_synonym">duplicate_exact_synonym</a></td>
+		<td><a href="http://purl.obolibrary.org/obo/AA_3">three</a></td>
+		<td><a href="http://www.geneontology.org/formats/oboInOwl#hasExactSynonym">oboInOwl:hasExactSynonym</a></td>
+		<td>syn</td>
+	</tr>
+	<tr class="table-warning">
+		<td>WARN</td>
+		<td><a href="http://robot.obolibrary.org/report_queries/duplicate_exact_synonym">duplicate_exact_synonym</a></td>
+		<td><a href="http://purl.obolibrary.org/obo/AA_5">it is five</a></td>
+		<td><a href="http://www.geneontology.org/formats/oboInOwl#hasExactSynonym">oboInOwl:hasExactSynonym</a></td>
+		<td>syn</td>
+	</tr>
+	<tr class="table-warning">
+		<td>WARN</td>
+		<td><a href="http://robot.obolibrary.org/report_queries/missing_definition">missing_definition</a></td>
+		<td><a href="http://purl.obolibrary.org/obo/AA_2">two</a></td>
+		<td><a href="http://purl.obolibrary.org/obo/IAO_0000115">definition</a></td>
+		<td></td>
+	</tr>
+	<tr class="table-warning">
+		<td>WARN</td>
+		<td><a href="http://robot.obolibrary.org/report_queries/missing_definition">missing_definition</a></td>
+		<td><a href="http://purl.obolibrary.org/obo/AA_5">it is five</a></td>
+		<td><a href="http://purl.obolibrary.org/obo/IAO_0000115">definition</a></td>
+		<td></td>
+	</tr>
+	<tr class="table-warning">
+		<td>WARN</td>
+		<td><a href="http://robot.obolibrary.org/report_queries/missing_definition">missing_definition</a></td>
+		<td><a href="http://purl.obolibrary.org/obo/AA_7">obo:BFO_7</a></td>
+		<td><a href="http://purl.obolibrary.org/obo/IAO_0000115">definition</a></td>
+		<td></td>
+	</tr>
+	<tr class="table-warning">
+		<td>WARN</td>
+		<td><a href="http://robot.obolibrary.org/report_queries/missing_definition">missing_definition</a></td>
+		<td><a href="http://purl.obolibrary.org/obo/AA_8">owl:x</a></td>
+		<td><a href="http://purl.obolibrary.org/obo/IAO_0000115">definition</a></td>
+		<td></td>
+	</tr>
+	<tr class="table-warning">
+		<td>WARN</td>
+		<td><a href="http://robot.obolibrary.org/report_queries/missing_obsolete_label">missing_obsolete_label</a></td>
+		<td><a href="http://purl.obolibrary.org/obo/AA_4">three</a></td>
+		<td><a href="http://www.w3.org/2000/01/rdf-schema#label">rdfs:label</a></td>
+		<td>three</td>
+	</tr>
+	<tr class="table-info">
+		<td>INFO</td>
+		<td><a href="http://robot.obolibrary.org/report_queries/lowercase_definition">lowercase_definition</a></td>
+		<td><a href="http://purl.obolibrary.org/obo/AA_3">three</a></td>
+		<td><a href="http://purl.obolibrary.org/obo/IAO_0000115">definition</a></td>
+		<td> lower</td>
+	</tr>
+	<tr class="table-info">
+		<td>INFO</td>
+		<td><a href="http://robot.obolibrary.org/report_queries/missing_superclass">missing_superclass</a></td>
+		<td><a href="http://purl.obolibrary.org/obo/AA_5">it is five</a></td>
+		<td><a href="http://www.w3.org/2000/01/rdf-schema#subClassOf">rdfs:subClassOf</a></td>
+		<td></td>
+	</tr>
+	<tr class="table-info">
+		<td>INFO</td>
+		<td><a href="http://robot.obolibrary.org/report_queries/missing_superclass">missing_superclass</a></td>
+		<td><a href="http://purl.obolibrary.org/obo/AA_7">obo:BFO_7</a></td>
+		<td><a href="http://www.w3.org/2000/01/rdf-schema#subClassOf">rdfs:subClassOf</a></td>
+		<td></td>
+	</tr>
+	<tr class="table-info">
+		<td>INFO</td>
+		<td><a href="http://robot.obolibrary.org/report_queries/missing_superclass">missing_superclass</a></td>
+		<td><a href="http://purl.obolibrary.org/obo/AA_8">owl:x</a></td>
+		<td><a href="http://www.w3.org/2000/01/rdf-schema#subClassOf">rdfs:subClassOf</a></td>
+		<td></td>
+	</tr>
+</table>
+</body>
