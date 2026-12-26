@@ -980,8 +980,8 @@ fn programs_started(line: &str) -> Vec<&str> {
     line.match_indices("Command::new(").filter_map(|(at, call)| line[at + call.len()..].split(')').next()).collect()
 }
 
-/// Whether the source names a shell so: by the constant, as the one a build names, or
-/// by its name or a path.
+/// Whether the source names a shell so: as the one a build's lines run in, or by its
+/// name or a path.
 fn names_a_shell(program: &str) -> bool {
     let name = program.trim_matches('"').rsplit('/').next().unwrap_or("");
     matches!(program, "SHELL" | "shell") || matches!(name, "sh" | "bash" | "dash" | "zsh")
@@ -1019,8 +1019,11 @@ fn no_process_is_started_by_copying_this_one() {
                 let body = lines[head..tail.unwrap_or(lines.len())].join("\n");
                 let environment_changed = [".env(", ".envs(", ".env_clear("].iter().any(|changes| body.contains(changes));
                 // Named by a literal, by a constant of the file, `exe`: this binary, by its path,
-                // or `shell`: the one a build names, by the path it is found at.
-                let found = program == "shell" && body.contains("let shell = program_on(");
+                // or `shell`: the one a build's lines run in, by its path or the one it is found at.
+                let found = program == "shell"
+                    && body.contains("[] => (PathBuf::from(SHELL),")
+                    && body.contains("(program_on(")
+                    && text.contains("const SHELL: &str = \"/");
                 let constant = format!("const {program}: &str = \"");
                 assert!(program.starts_with('"') || program == "exe" || found || text.contains(&constant), "what program is it? {}", place(n));
                 let by_path = program == "exe" || found || program.starts_with("\"/") || text.contains(&format!("{constant}/"));

@@ -1483,20 +1483,14 @@ fn step_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &Envir
     let given = env.variables.iter().rev().find(|(name, _)| name == "PATH");
     let given = given.map(|(_, value)| std::ffi::OsString::from(value.as_deref().unwrap_or_default()));
     let existing = given.or_else(|| std::env::var_os("PATH")).filter(|p| !p.is_empty());
-    let mut cmd = match env.shell.words() {
-        [] => {
-            let mut cmd = Command::new(SHELL);
-            cmd.arg("-c");
-            cmd
-        }
+    let (shell, options) = match env.shell.words() {
+        [] => (PathBuf::from(SHELL), vec!["-c"]),
         [program, options @ ..] => {
-            let shell = program_on(program, existing.as_deref())?;
-            let mut cmd = Command::new(shell);
-            cmd.args(options);
-            cmd
+            (program_on(program, existing.as_deref())?, options.iter().map(String::as_str).collect())
         }
     };
-    cmd.arg(&rewritten).current_dir(dir);
+    let mut cmd = Command::new(shell);
+    cmd.args(options).arg(&rewritten).current_dir(dir);
     let mut path = std::ffi::OsString::from(&shims);
     if let Some(existing) = existing {
         path.push(":");

@@ -20,7 +20,7 @@ fn workdir(name: &str) -> PathBuf {
 }
 
 fn run(line: &str, dir: &Path) {
-    recipe::run_line(line, dir, Path::new(BIN), "robot", &[]).expect(line);
+    recipe::run_line(line, dir, Path::new(BIN), "robot", &Default::default()).expect(line);
 }
 
 /// A small mixed recipe: a `robot` chain (dispatched to the owlmake binary), a
@@ -80,7 +80,7 @@ fn commands_run_in_sequence_and_a_line_that_fails_is_an_error() {
     assert!(dir.join("a/b/c.txt").exists());
     assert!(dir.join("a/d.txt").exists());
 
-    assert!(recipe::run_line("rm does-not-exist", &dir, Path::new(BIN), "robot", &[]).is_err());
+    assert!(recipe::run_line("rm does-not-exist", &dir, Path::new(BIN), "robot", &Default::default()).is_err());
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -256,13 +256,14 @@ fn the_parts_of_a_line_share_one_shell() {
     run("false; echo status=$? > status.txt", &dir);
     assert_eq!(std::fs::read_to_string(dir.join("status.txt")).unwrap().trim(), "status=1");
     // A parameter is expanded where it stands, as the shell expands it.
-    recipe::run_line("echo x=$X > x.txt", &dir, Path::new(BIN), "robot", &[("X".into(), Some("1".into()))])
+    let with_x = recipe::Environment { variables: vec![("X".into(), Some("1".into()))], ..Default::default() };
+    recipe::run_line("echo x=$X > x.txt", &dir, Path::new(BIN), "robot", &with_x)
         .unwrap();
     assert_eq!(std::fs::read_to_string(dir.join("x.txt")).unwrap().trim(), "x=1");
     run("echo '$X' > literal.txt", &dir);
     assert_eq!(std::fs::read_to_string(dir.join("literal.txt")).unwrap().trim(), "$X");
     // A part that fails still fails the line.
-    assert!(recipe::run_line("cd a && ls not-in-a", &dir, Path::new(BIN), "robot", &[]).is_err());
+    assert!(recipe::run_line("cd a && ls not-in-a", &dir, Path::new(BIN), "robot", &Default::default()).is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
