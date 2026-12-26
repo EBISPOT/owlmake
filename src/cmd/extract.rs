@@ -59,8 +59,8 @@ pub struct Args {
     #[arg(short = 'c', long, num_args = 1, default_missing_value = "true", value_parser = crate::cmd::BoolParser)]
     pub copy_ontology_annotations: Option<bool>,
 
-    /// Annotate extracted terms with rdfs:isDefinedBy / oboInOwl:source = their
-    /// source ontology IRI (`true` or `yes` in any case; default false).
+    /// State with rdfs:isDefinedBy which ontology defines each entity of the
+    /// module, by its IRI (`true` or `yes` in any case; default false).
     #[arg(short = 'a', long, num_args = 1, default_missing_value = "true", value_parser = crate::cmd::parse_option_true)]
     pub annotate_with_source: Option<bool>,
 
@@ -77,8 +77,8 @@ pub struct Args {
     #[arg(short = 'N', long, default_value = "all")]
     pub intermediates: String,
 
-    /// Mapping file of term→source ontology IRI, one
-    /// `TERM<tab/space>SOURCE_IRI` per line, used by --annotate-with-source.
+    /// A .tsv or .csv table with a header, of entities and the ontology that
+    /// defines each, a prefix or an IRI, for --annotate-with-source.
     #[arg(short = 's', long, value_name = "FILE")]
     pub sources: Option<PathBuf>,
 
@@ -160,7 +160,11 @@ pub fn step(
         }
         let opts = build_options(&model, args)?;
         if args.method.eq_ignore_ascii_case("subset") {
-            subset_module(model, &seed)?
+            let mut module = subset_module(model, &seed)?;
+            if opts.annotate_with_source {
+                extract::annotate_with_source(&mut module, &opts.sources);
+            }
+            module
         } else {
             let method = Method::parse(&args.method)
                 .ok_or_else(|| anyhow::anyhow!("unknown extract method: {}", args.method))?;
@@ -376,23 +380,10 @@ fn build_options(model: &crate::model::Model, args: &Args) -> anyhow::Result<Ext
     let intermediates = Intermediates::parse(&args.intermediates)
         .ok_or_else(|| anyhow::anyhow!("unknown --intermediates value: {}", args.intermediates))?;
 
-    // -s,--sources: a `TERM SOURCE_IRI` per line (CURIEs expanded against the
-    // model's prefix map). Used only by --annotate-with-source.
-    let mut sources: HashMap<String, String> = HashMap::new();
-    if let Some(path) = &args.sources {
-        let text = std::fs::read_to_string(path)
-            .map_err(|e| anyhow::anyhow!("reading --sources {}: {e}", path.display()))?;
-        for line in text.lines() {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
-                continue;
-            }
-            let mut it = line.split_whitespace();
-            if let (Some(term), Some(src)) = (it.next(), it.next()) {
-                sources.insert(select::expand(model, term), select::expand(model, src));
-            }
-        }
-    }
+    let sources = match &args.sources {
+        Some(path) => read_sources(model, path)?,
+        None => HashMap::new(),
+    };
 
     Ok(ExtractOptions {
         copy_ontology_annotations: args.copy_ontology_annotations.unwrap_or(false),
@@ -402,4 +393,36 @@ fn build_options(model: &crate::model::Model, args: &Args) -> anyhow::Result<Ext
         output_iri: args.output_iri.clone(),
         sources,
     })
+}
+
+/// The ontology that defines each entity a `--sources` table names. The table, a
+/// `.tsv` or a `.csv` whose first line is its header, gives an entity and either a
+/// prefix, whose namespace is the ontology's IRI in lower case without `.owl`, or
+/// the ontology's IRI.
+fn read_sources(model: &crate::model::Model, path: &std::path::Path) -> anyhow::Result<HashMap<String, String>> {
+    let shown = path.display().to_string();
+    if !path.exists() {
+        anyhow::bail!("MISSING FILE ERROR file '{shown}' for '--sources' does not exist");
+    }
+    let separator = match shown.rsplit_once('.').map(|(_, extension)| extension) {
+        Some("tsv") => '\t',
+        Some("csv") => ',',
+        _ => anyhow::bail!("INVALID SOURCE MAP ERROR --sources input must be .tsv or .csv"),
+    };
+    let mut sources = HashMap::new();
+    for row in crate::table::read(&std::fs::read_to_string(path)?, separator).into_iter().skip(1) {
+        let [entity, source, ..] = row.as_slice() else {
+            anyhow::bail!("--sources {shown}: a line gives an entity and its source");
+        };
+        let Some(entity) = model.context.iri(entity) else { continue };
+        let source = match model.context.namespace(source) {
+            Some(namespace) => {
+                let namespace = namespace.strip_suffix(['_', '#', '/']).unwrap_or(namespace);
+                format!("{}.owl", namespace.to_lowercase())
+            }
+            None => source.clone(),
+        };
+        sources.insert(entity, source);
+    }
+    Ok(sources)
 }
