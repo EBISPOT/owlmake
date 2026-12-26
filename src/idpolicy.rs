@@ -313,7 +313,8 @@ impl std::fmt::Display for Interval {
 /// `path`: whether the restrictions of two of its datatypes have a number in common.
 /// Each definition is told to `tested` before it is held against the ones before it, and
 /// the first that overlaps one of those is the error. Nothing else about the file is
-/// looked at: neither who a range is allocated to, nor whether it has an end.
+/// looked at: neither who a range is allocated to, nor whether it has an end. A
+/// Manchester document that uses a name it does not declare is not read, as for [`read`].
 pub fn overlap(path: &Path, tested: &mut dyn FnMut(&str)) -> Result<()> {
     let bytes = std::fs::read(path).with_context(|| format!("reading ID-ranges file {}", path.display()))?;
     let format = io::document_format(path, &bytes)?;
@@ -329,6 +330,11 @@ pub fn overlap(path: &Path, tested: &mut dyn FnMut(&str)) -> Result<()> {
     defined.sort_by(|(a, _), (b, _)| (a.len(), a).cmp(&(b.len(), b)));
     // An import that cannot be read fails the check, and its datatypes are not the file's.
     crate::cmd::read_imports(&mut model, Some(path), None, &Default::default())?;
+    if format == io::Format::Manchester {
+        if let Some(undeclared) = undeclared_entities(&model).first() {
+            anyhow::bail!("{}: {undeclared}", path.display());
+        }
+    }
     for (iri, range) in defined {
         let mut interval = Interval { iri, min: 0, max: 0 };
         let facets = match &range {
@@ -456,6 +462,31 @@ mod tests {
         let (first, second) = (range(1, 1, 1000), range(2, 900, 2000));
         assert_eq!(said, Err(format!("{second} overlaps with {first}!")));
         assert_eq!(tested, [format!("Testing range: {first}"), format!("Testing range: {second}")]);
+    }
+
+    /// Over the same files [`overlap`] fails for what no reader takes (`Cannot read
+    /// policy file` in `verdicts`) and passes every policy that passes there, but for
+    /// two: it holds a range below 0, and one of a datatype that is not
+    /// `xsd:integer`, against the others, and a policy allocates neither.
+    #[test]
+    fn the_overlap_check_agrees_with_the_policy_check_on_what_both_ask() {
+        let verdicts = std::fs::read_to_string(fixtures().join("verdicts")).unwrap();
+        let (mut unread, mut passed, mut wrong) = (0, 0, Vec::new());
+        for line in verdicts.lines() {
+            let [file, verdict, said] = line.split('\t').collect::<Vec<_>>()[..] else { panic!("{line}") };
+            let ok = overlap(&fixtures().join(file), &mut |_| {}).is_ok();
+            let expected = match (verdict, said) {
+                ("fail", "Cannot read policy file") => false,
+                ("pass", _) => !matches!(file, "negative-overlap.owl" | "other-datatype.owl"),
+                _ => continue,
+            };
+            (unread, passed) = (unread + usize::from(!expected), passed + usize::from(expected));
+            if ok != expected {
+                wrong.push(format!("{file}: {verdict} {said}"));
+            }
+        }
+        assert!(unread > 6 && passed > 20, "{unread} and {passed} files were held to a verdict");
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
     fn said(file: &str) -> (Vec<String>, Vec<String>) {
