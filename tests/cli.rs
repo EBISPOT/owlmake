@@ -15381,3 +15381,22 @@ fn owltools_removes_the_classes_and_the_annotations_of_an_ontology() {
         assert!(!out.exists(), "{options:?}");
     }
 }
+
+/// The bar of the reasoner's first pass counts the axioms it has read.
+#[test]
+fn the_reasoners_normalize_bar_counts_axioms() {
+    let (input, output) = (tmp("normalize_bar.ofn"), tmp("normalize_bar.owl"));
+    std::fs::write(
+        &input,
+        "Ontology(<http://example.org/o.owl>\nDeclaration(Class(<http://example.org/A>))\n\
+         Declaration(Class(<http://example.org/B>))\nSubClassOf(<http://example.org/A> <http://example.org/B>)\n)\n",
+    )
+    .unwrap();
+    let out = bin().args(["reason", "--reasoner", "ELK", "-i"]).arg(&input).arg("-o").arg(&output).env_remove("OWLMAKE_PROGRESS").output().unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{said}");
+    let bar: Vec<&str> = said.lines().filter(|line| line.contains("normalize: [")).collect();
+    let last = bar.last().unwrap_or_else(|| panic!("no bar:\n{said}"));
+    assert!(last.contains("100%  4/4 axioms") && !last.contains("MB"), "{last}");
+    let _ = (std::fs::remove_file(&input), std::fs::remove_file(&output));
+}
