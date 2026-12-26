@@ -1,0 +1,6 @@
+`*.mk`, where `include *.mk` includes the files it names
+`$(wildcard [ab].mk)`, where `-include parts/$(wildcard [ab].mk)` includes the files it names
+`cat which.txt` is no listing owlmake reads itself
+the file `not-there.mk`, which it includes (`include not-there.mk`) and which is not there
+the file `~/settings.mk`
+the file `open.inc`, which it includes (`include open.inc`) and which opens a conditional it does not close

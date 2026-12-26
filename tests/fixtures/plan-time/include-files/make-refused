@@ -1,0 +1,1 @@
+PART=other :: exit 2 :: Makefile:4: other/names.mk: No such file or directory make: *** No rule to make target 'other/names.mk'.  Stop.

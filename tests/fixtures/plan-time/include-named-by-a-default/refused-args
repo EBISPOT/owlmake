@@ -1,0 +1,2 @@
+SETTINGS=two.mk :: SETTINGS=two.mk
+env SETTINGS=two.mk :: SETTINGS=two.mk

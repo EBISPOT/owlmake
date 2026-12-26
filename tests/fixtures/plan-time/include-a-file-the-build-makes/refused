@@ -1,0 +1,3 @@
+the file `made.mk`, which it includes (`include made.mk`) and a rule of it makes
+the file `there.mk`, which it includes (`-include there.mk`) and a rule of it makes
+the file `by-a-pattern.mk`, which it includes (`sinclude by-a-pattern.mk`) and a rule of it makes

@@ -901,15 +901,17 @@ fn ingest_reads_of_the_tree_are_counted() {
         "canonicalize(",
         "try_exists(",
     ];
-    const COUNTED: [(&str, usize); 6] = [
+    const COUNTED: [(&str, usize); 7] = [
         // Where the repository, its configuration and its plan file are; the
         // configuration; a seeded ontology's IRI.
-        ("odk.rs", 23),
+        ("odk.rs", 21),
         // The configuration file's digest.
         ("odk/gate.rs", 1),
-        // The Makefile and what it includes; whether a pattern rule's
-        // prerequisite is there to build from.
-        ("odk/makefile.rs", 4),
+        // The Makefile; whether a pattern rule's prerequisite is there to build
+        // from.
+        ("odk/makefile.rs", 3),
+        // The files it includes, and whether one named under `$(wildcard …)` is there.
+        ("odk/makefile/included.rs", 2),
         ("odk/planner.rs", 10),
         // `update_repo`, which writes the repository's files, reads them first.
         ("odk/update.rs", 6),
