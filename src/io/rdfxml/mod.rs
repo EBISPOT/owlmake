@@ -522,6 +522,7 @@ impl Statements {
         drop(keep);
         self.name_made_classes(&class_of);
         let ontologies_apart = self.name_ontologies_apart(&names.individuals);
+        self.name_expressions_apart(&mut names);
         let typed_strings = self
             .statements
             .iter()
@@ -717,6 +718,104 @@ impl Statements {
             }
         }
         true
+    }
+
+    /// Where a blank node is both an anonymous individual and an expression, a cell of a
+    /// list, or what a built-in type says, as a restriction with a label is, have it go by
+    /// a label of its own as the second. A statement is about the one or the other by its
+    /// predicate, and an axiom node's part by what the node annotates.
+    fn name_expressions_apart(&mut self, names: &mut order::Names) {
+        // One that a document only types owl:NamedIndividual is an individual nothing is
+        // said of, and takes no name.
+        let mut individuals: FxHashSet<Term> = names.individuals.keys().copied().collect();
+        individuals.extend(
+            self.statements
+                .iter()
+                .filter(|(s, p, o)| {
+                    matches!(o, Object::Node(o) if self.order.is_named_individual(*p, *o))
+                        && self.order.name(*s).starts_with("_:")
+                })
+                .map(|(s, _, _)| *s),
+        );
+        if individuals.is_empty() {
+            return;
+        }
+        let cardinalities = &names.cardinalities;
+        let of_an_expression = |order: &order::Order, (s, p, o): Statement| match o {
+            Object::Node(o) => order.describes_an_expression(p, Some(o)),
+            Object::Literal(l, _) => order.describes_an_expression(p, None) && !cardinalities.contains(&(s, p, l)),
+        };
+        let nodes: FxHashSet<Term> = self
+            .statements
+            .iter()
+            .filter(|(s, p, o)| {
+                individuals.contains(s)
+                    && !self.order.is_ontology(*s)
+                    && of_an_expression(&self.order, (*s, *p, *o))
+            })
+            .map(|(s, _, _)| *s)
+            .collect();
+        if nodes.is_empty() {
+            return;
+        }
+        let expressions: FxHashMap<Term, Term> = nodes
+            .into_iter()
+            .map(|node| (node, self.order.term(&format!("{}{STOOD_IN}", self.order.name(node)))))
+            .collect();
+        let [source, target] = OWL_AXIOM_PARTS.map(|part| self.order.term(part));
+        let property = self.order.term(OWL_ANNOTATED_PROPERTY);
+        // What each axiom node about one of them annotates: its property and its target.
+        let mut annotated: FxHashMap<Term, (Option<Term>, Option<Term>)> = self
+            .statements
+            .iter()
+            .filter(|(_, p, o)| {
+                [source, target].contains(p) && matches!(o, Object::Node(o) if expressions.contains_key(o))
+            })
+            .map(|(s, _, _)| (*s, (None, None)))
+            .collect();
+        if !annotated.is_empty() {
+            for (s, p, o) in &self.statements {
+                let Object::Node(o) = o else { continue };
+                let Some((of, to)) = annotated.get_mut(s) else { continue };
+                if *p == property {
+                    *of = Some(*o);
+                } else if *p == target {
+                    *to = Some(*o);
+                }
+            }
+        }
+        for (s, p, o) in &mut self.statements {
+            let as_expression = of_an_expression(&self.order, (*s, *p, *o));
+            if let Object::Node(node) = o {
+                if let Some(expression) = expressions.get(node) {
+                    let individual = match annotated.get(s) {
+                        Some((of, to)) if *p == source => {
+                            of.is_some_and(|of| !self.order.describes_an_expression(of, *to))
+                        }
+                        Some((of, _)) if *p == target => of.is_some_and(|of| self.order.has_an_individual(of)),
+                        _ => self.order.has_an_individual(*p),
+                    };
+                    if !individual {
+                        *node = *expression;
+                    }
+                }
+            }
+            if let Some(expression) = expressions.get(s).filter(|_| as_expression) {
+                *s = *expression;
+            }
+        }
+        for (node, p, o) in &mut names.definitions {
+            *node = expressions.get(node).copied().unwrap_or(*node);
+            if let Ok(o) = o {
+                if !self.order.has_an_individual(*p) {
+                    *o = expressions.get(o).copied().unwrap_or(*o);
+                }
+            }
+        }
+        names.cardinalities = std::mem::take(&mut names.cardinalities)
+            .into_iter()
+            .map(|(node, p, l)| (expressions.get(&node).copied().unwrap_or(node), p, l))
+            .collect();
     }
 
     /// Name the class of each node of `class_of` where a statement wants a class of

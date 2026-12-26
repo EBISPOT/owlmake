@@ -1649,6 +1649,53 @@ impl Order {
             || p == v.rdf_type && self.builtin_types.contains_key(&o)
     }
 
+    /// Whether the statement `p` of `o`, or of a literal, says of a blank node what
+    /// expression, cell of a list, class, property or datatype it is, or relates it as one.
+    pub(crate) fn describes_an_expression(&self, p: Term, o: Option<Term>) -> bool {
+        let v = &self.v;
+        if p == v.rdf_type {
+            return o.and_then(|o| self.builtin_types.get(&o)).is_some_and(|kind| {
+                use TypeKind::*;
+                matches!(
+                    kind,
+                    Class | RdfsClass | DeprecatedClass | Restriction | SelfRestriction | Datatype | List | Property
+                        | ObjectProperty | DataProperty | AnnotationProperty | OntologyProperty | DeprecatedProperty
+                        | Functional | InverseFunctional | Transitive | Symmetric | Asymmetric | Reflexive | Irreflexive
+                )
+            });
+        }
+        [v.owl_hasvalue, v.owl_hasself, v.owl_ondatatype, v.owl_withrestrictions].contains(&p)
+            || self.is_cardinality(p)
+            || self.facets.contains(&p)
+            || self.predicates.get(&p).is_some_and(|kind| {
+                use PredKind::*;
+                !matches!(kind, SameAs | DifferentFrom | Imports | VersionIri | DeclaredAs | Annotated)
+            })
+    }
+
+    /// Whether the statement `p o` types its subject `owl:NamedIndividual`.
+    pub(crate) fn is_named_individual(&self, p: Term, o: Term) -> bool {
+        p == self.v.rdf_type && o == self.v.owl_namedindividual
+    }
+
+    /// Whether the object of a statement under `p` is an individual where it is a blank
+    /// node, and no expression.
+    pub(crate) fn has_an_individual(&self, p: Term) -> bool {
+        let v = &self.v;
+        let of_a_rule = [SWRL, SWRLB].iter().any(|ns| self.name(p).starts_with(ns));
+        self.is_general(p) && !of_a_rule
+            || [
+                v.owl_sameas,
+                v.owl_differentfrom,
+                v.owl_hasvalue,
+                v.owl_sourceindividual,
+                v.owl_targetindividual,
+                v.swrl_argument1,
+                v.swrl_argument2,
+            ]
+            .contains(&p)
+    }
+
     /// Whether `s p o` would relate two properties and does not: a statement of
     /// equivalent or disjoint properties, one of them for annotations or of a kind
     /// its range alone says, that are neither both object properties nor both data

@@ -9970,6 +9970,19 @@ fn an_ontology_is_an_individual_of_the_classes_it_is_typed_with() {
     assert_eq!(strict, fixture_text("ontology-node-described.robot.ofn"));
 }
 
+/// A blank node that is a class expression, a data range, a property or a cell of a list,
+/// and that also has a label, a class or an assertion of its own, is read as both: the
+/// axiom it stands in is about the expression, and the rest is about an anonymous
+/// individual, whose name an annotation that names the node has as its value. An axiom
+/// node annotates the one or the other. As ROBOT 1.9.11 writes the document.
+#[test]
+fn an_expression_with_a_label_is_an_expression_and_an_individual() {
+    for format in ["ofn", "owl"] {
+        let made = convert_fixture("labelled-expressions.owl", &format!("labelled-expressions.{format}"), &[]);
+        assert_eq!(made, fixture_text(&format!("labelled-expressions.robot.{format}")), "{format}");
+    }
+}
+
 /// A document that is not RDF leaves nothing unread, whatever the RDF document it
 /// imports does: `--strict` takes it, and nothing is named.
 #[test]
