@@ -6805,7 +6805,7 @@ mod format_floor_tests {
         // The steps of a target say where a line of its recipe ends (`next-line`). An
         // older build knows no step of that name and refuses the file, so the floor
         // stays.
-        const PLAN_SCHEMA_DIGEST: &str = "a6483af8ea467e95";
+        const PLAN_SCHEMA_DIGEST: &str = "aadf23dcfbf3cb4d";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
