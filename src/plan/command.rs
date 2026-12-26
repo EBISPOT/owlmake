@@ -284,7 +284,7 @@ impl<'a> Lines<'a, '_> {
                 self.line(format!("# {}", step.label()), step);
             }
             // What a capture prints stands where the steps take it.
-            Step::Capture { .. } | Step::Inert(_) => {}
+            Step::Capture { .. } | Step::Inert(_) | Step::NextLine => {}
         }
     }
 

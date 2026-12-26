@@ -8,6 +8,7 @@
 
 pub(crate) mod command;
 pub mod gaps;
+pub mod lines;
 pub mod listing;
 pub mod made;
 pub mod names;

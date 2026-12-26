@@ -1162,6 +1162,10 @@ pub enum StepSpec {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         input: Option<String>,
     },
+    /// The line of the recipe that the steps before are of ends here. A run given
+    /// `-i` leaves the rest of a line that fails undone and goes on with the next;
+    /// any other stops there. Stated where another line follows one that can fail.
+    NextLine,
     /// Merge `--input` files (and their import closures) into the ontology.
     Merge {
         /// The files and IRIs in the order given, then the files `matching` each
@@ -3092,6 +3096,7 @@ impl StepSpec {
             Step::Op(op) | Step::Partial { op, .. } => Self::from_op(op),
             Step::MayFail(cmd) => StepSpec::MayFail { steps: cmd.iter().map(StepSpec::from_step).collect() },
             Step::Boundary { input } => StepSpec::Boundary { input: input.clone() },
+            Step::NextLine => StepSpec::NextLine,
             // `Inert` never reaches a plan (the planner drops it); mapped for
             // exhaustiveness only.
             Step::Inert(c) => StepSpec::Shell { command: c.clone(), requires: vec![] },
@@ -3513,6 +3518,7 @@ impl StepSpec {
     pub(crate) fn into_step(self) -> Step {
         match self {
             StepSpec::Boundary { input } => Step::Boundary { input },
+            StepSpec::NextLine => Step::NextLine,
             StepSpec::Merge {
                 inputs,
                 collapse_import_closure,
@@ -6596,7 +6602,11 @@ mod format_floor_tests {
         // An entry of `recipe_assignments` may name a parameter that is `fixed`.
         // An older build reads the entry and refuses, by name, a run that gives the
         // parameter a value, as it does without the entry, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "492e30b28ba1f895";
+        //
+        // The steps of a target say where a line of its recipe ends (`next-line`). An
+        // older build knows no step of that name and refuses the file, so the floor
+        // stays.
+        const PLAN_SCHEMA_DIGEST: &str = "72a943a4add1e78d";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

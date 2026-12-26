@@ -1,0 +1,9 @@
+Makefile
+a.ofn
+imports/a_import.owl
+imports/c_import.owl
+mirror/a.owl
+mirror/c.owl
+needs-the-import.txt
+out.txt
+reads-the-import.txt.after

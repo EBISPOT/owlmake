@@ -42,6 +42,12 @@ pub struct Args {
     #[arg(short = 'k', long = "keep-going")]
     pub keep_going: bool,
 
+    /// `-i`/`--ignore-errors`: go on past a line of a recipe that fails, with the next
+    /// line, and take the target for made. What is left undone is said. A target no rule
+    /// makes still ends the run.
+    #[arg(short = 'i', long = "ignore-errors")]
+    pub ignore_errors: bool,
+
     /// `-n`/`--dry-run`: print the recipes this run would carry out, in the order
     /// it would, and carry out none. What a target is made from is looked at as a
     /// build looks at it, taking each target whose recipe is printed for made, and
@@ -482,9 +488,10 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     let flags = Flags {
         always_make: args.always_make || handed_down.flags.always_make,
         keep_going: args.keep_going || handed_down.flags.keep_going,
+        ignore_errors: args.ignore_errors || handed_down.flags.ignore_errors,
         dry_run: args.dry_run || handed_down.flags.dry_run,
     };
-    let Flags { always_make, keep_going, dry_run } = flags;
+    let Flags { always_make, keep_going, ignore_errors, dry_run } = flags;
     let given: Vec<String> = handed_down
         .assignments
         .iter()
@@ -814,7 +821,12 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         build::assume_new(&mut plan, &assume_new, &repo.dir, &repo.root);
         Ok(plan)
     };
-    let full_plan = as_this_run_builds(full_plan)?;
+    let mut full_plan = as_this_run_builds(full_plan)?;
+    // Where the lines of a recipe part is said for a run that goes on past one that
+    // fails. What a run builds from no longer has it.
+    if !args.plan_only {
+        crate::plan::lines::settle(&mut full_plan, ignore_errors && !dry_run);
+    }
     let kept_groups = kept_groups(&full_plan);
 
     if args.list_targets || args.list_files {
@@ -938,7 +950,6 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         }
         return Ok(None);
     }
-
     // The resolved build-mode switches are NOT published to the process
     // environment. An environment variable that changes what a build produces is a
     // bypass channel around the plan, and a value re-derived for the environment
@@ -1027,6 +1038,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         always_make,
         dry_run,
         keep_going,
+        ignore_errors,
         jobs: args.jobs,
         assume_new: assume_new.clone(),
         asked_for: goals.clone(),
@@ -1183,7 +1195,8 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         let r = if whole_release {
             build_plan(&repo, &full_plan, &batch_opts, publish)
         } else {
-            let plan = as_this_run_builds(bind_run_inputs(&repo, repo.plan(&batch)?, &make_vars)?)?;
+            let mut plan = as_this_run_builds(bind_run_inputs(&repo, repo.plan(&batch)?, &make_vars)?)?;
+            crate::plan::lines::settle(&mut plan, ignore_errors && !dry_run);
             build_plan(&repo, &plan, &batch_opts, publish)
         };
         // Under `-k` an artefact failure is reported and the targets AFTER the
@@ -1248,6 +1261,7 @@ fn make_target(
         targets: std::iter::once(target.to_string()).chain(assignments.iter().cloned()).collect(),
         always_make: false,
         keep_going: false,
+        ignore_errors: false,
         dry_run: false,
         jobs: 1,
         file: Vec::new(),
@@ -1982,6 +1996,8 @@ struct Flags {
     always_make: bool,
     /// `-k`.
     keep_going: bool,
+    /// `-i`.
+    ignore_errors: bool,
     /// `-n`.
     dry_run: bool,
 }
@@ -2058,6 +2074,7 @@ fn read_makeflags(flags: &str) -> HandedDown {
             "--" => flags_ended = true,
             "--always-make" => out.flags.always_make = true,
             "--keep-going" => out.flags.keep_going = true,
+            "--ignore-errors" => out.flags.ignore_errors = true,
             "--no-keep-going" | "--stop" => out.flags.keep_going = false,
             "--dry-run" | "--just-print" | "--recon" => out.flags.dry_run = true,
             long if long.starts_with("--") => match long.split_once('=') {
@@ -2078,6 +2095,7 @@ fn read_makeflags(flags: &str) -> HandedDown {
                 for letter in letters.chars() {
                     match letter {
                         'B' => out.flags.always_make = true,
+                        'i' => out.flags.ignore_errors = true,
                         'k' => out.flags.keep_going = true,
                         'S' => out.flags.keep_going = false,
                         'n' => out.flags.dry_run = true,
@@ -2113,7 +2131,8 @@ fn makeflags(flags: Flags, options: &GroupOptions, assignments: &[(String, Strin
         }
         out
     };
-    let letters = [('B', flags.always_make), ('k', flags.keep_going), ('n', flags.dry_run)];
+    let letters =
+        [('B', flags.always_make), ('i', flags.ignore_errors), ('k', flags.keep_going), ('n', flags.dry_run)];
     let mut flags: String = letters.iter().filter(|(_, on)| *on).map(|(letter, _)| letter).collect();
     for (option, names) in [("rebuild", &options.rebuild), ("keep", &options.keep)] {
         if !names.is_empty() {
@@ -2655,6 +2674,7 @@ mod tests {
         let flags = |letters: &str| Flags {
             always_make: letters.contains('B'),
             keep_going: letters.contains('k'),
+            ignore_errors: letters.contains('i'),
             dry_run: letters.contains('n'),
         };
         let handed = |assignments: &[(&str, &str)], letters: &str| HandedDown {
@@ -2673,6 +2693,11 @@ mod tests {
         // What `make -n -B -k show` and `make -n show X=1` hold.
         assert_eq!(read_makeflags("Bkn"), handed(&[], "Bkn"));
         assert_eq!(read_makeflags("n -- X=1"), handed(&[("X", "1")], "n"));
+        // What `make -k -B -i show` and `make -i show X=1` hold.
+        assert_eq!(read_makeflags("Bik"), handed(&[], "Bik"));
+        assert_eq!(read_makeflags("i -- X=1"), handed(&[("X", "1")], "i"));
+        assert_eq!(read_makeflags("--ignore-errors"), handed(&[], "i"));
+        assert_eq!(makeflags(flags("Bik"), &none, &[]), "Bik");
         // What a shell profile sets.
         assert_eq!(read_makeflags("-j8 -k"), handed(&[], "k"));
         assert_eq!(read_makeflags("--always-make --jobs=4"), handed(&[], "B"));

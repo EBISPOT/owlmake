@@ -85,16 +85,15 @@ pub(crate) fn is_make(tok: &str) -> bool {
 /// The words after a recipe's `make`, as `om make` takes them, wherever on the line
 /// each stands.
 ///
-/// What decides which recipes run stays: `-B` has every one of them run, and `-k`
-/// goes on past one that fails. What says how make reports and schedules is
-/// dropped, alone or among letters written together (`-sB`): silence, directory
-/// chatter, the rules make brings of its own, and the number of jobs, which is the
-/// run's to say.
+/// What decides which recipes run, and how far, stays: `-B` has every one of them run,
+/// `-k` goes on past one that fails, and `-i` past a line that does. What says how make
+/// reports and schedules is dropped, alone or among letters written together (`-sB`):
+/// silence, directory chatter, the rules make brings of its own, and the number of
+/// jobs, which is the run's to say.
 fn make_args(words: &[String]) -> Vec<String> {
     const DROPPED: &[&str] = &[
         "--silent",
         "--quiet",
-        "--ignore-errors",
         "--no-builtin-rules",
         "--no-builtin-variables",
         "--print-directory",
@@ -116,8 +115,8 @@ fn make_args(words: &[String]) -> Vec<String> {
         };
         let number = |text: &str| text.chars().all(|c| c.is_ascii_digit());
         match alone {
-            Some(alone) if alone.chars().all(|c| "BkisrRw".contains(c)) && jobs.is_none_or(number) => {
-                out.extend(alone.chars().filter(|c| matches!(c, 'B' | 'k')).map(|c| format!("-{c}")));
+            Some(alone) if alone.chars().all(|c| "BikrRsw".contains(c)) && jobs.is_none_or(number) => {
+                out.extend(alone.chars().filter(|c| matches!(c, 'B' | 'i' | 'k')).map(|c| format!("-{c}")));
                 if jobs == Some("") {
                     words.next_if(|word| number(word));
                 }
@@ -428,7 +427,7 @@ fn is_python(tok: &str) -> bool {
 /// decomposing costs the shell's own short-circuiting and redirection.
 fn runs_without_a_shell(s: &Step) -> bool {
     match s {
-        Step::Op(_) | Step::Partial { .. } | Step::Boundary { .. } => true,
+        Step::Op(_) | Step::Partial { .. } | Step::Boundary { .. } | Step::NextLine => true,
         Step::File(_) | Step::Jq(_) | Step::Sssom(_) | Step::OwlmakeCli { .. } => true,
         // ROBOT's refusal fails the step as the command line would, and an
         // option owlmake does not read refuses it in the plan; neither needs a
@@ -3193,7 +3192,8 @@ mod tests {
         assert_eq!(args("-B IMP=false a.txt"), "-B IMP=false a.txt");
         assert_eq!(args("a.txt --always-make --keep-going"), "a.txt --always-make --keep-going");
         assert_eq!(args("-sB a.txt -ks"), "-B a.txt -k");
-        assert_eq!(args("a.txt -s -i -r -R -w --no-print-directory --silent"), "a.txt");
+        assert_eq!(args("a.txt -s -r -R -w --no-print-directory --silent"), "a.txt");
+        assert_eq!(args("-i a.txt -si --ignore-errors"), "-i a.txt -i --ignore-errors");
         assert_eq!(args("a.txt -j 4 -B"), "a.txt -B");
         assert_eq!(args("-j4 a.txt -kj8 b.txt -j -B --jobs=2"), "a.txt -k b.txt -B");
         // The number of `-j` is told from a target by being one.

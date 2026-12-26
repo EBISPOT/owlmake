@@ -2320,6 +2320,8 @@ fn plan_rule_read(
     // `--input`, so a `merge` that leads such a line REPLACES the model rather
     // than adding to it.
     let mut command_lines = 0usize;
+    // Whether something since the end of a line was last stated can fail.
+    let mut can_fail = false;
     // The commands whose output the steps take, run before the first of them.
     let mut captures = super::makefile::Captures::default();
     // Whether any recipe line names the target as something it writes: `$@`
@@ -2496,6 +2498,11 @@ fn plan_rule_read(
         if !line_steps.is_empty() {
             command_lines += 1;
         }
+        if can_fail && !line_steps.iter().all(|s| matches!(s, Step::Inert(_))) {
+            steps.push(Step::NextLine);
+            can_fail = false;
+        }
+        can_fail |= !line_steps.iter().all(crate::plan::lines::cannot_fail);
         steps.extend(line_steps);
     }
     let mut input = recipe_input.or(prereq_input);
@@ -2520,7 +2527,7 @@ fn plan_rule_read(
     // a script of the repository's among them. And `$(MAKE) t -B` runs the recipe
     // of a `t` that is there. So the line stays the step that starts it.
     let all_make = !steps.is_empty()
-        && steps.iter().all(|s| matches!(s, Step::OwlmakeCli { name, .. } if name == "make"));
+        && steps.iter().all(|s| matches!(s, Step::NextLine) || matches!(s, Step::OwlmakeCli { name, .. } if name == "make"));
     if all_make {
         let args: Vec<&String> = steps
             .iter()
@@ -2536,6 +2543,7 @@ fn plan_rule_read(
         }
     }
     resolve_build_config_branches(&mut steps, repo);
+    crate::plan::lines::tidy(&mut steps);
     if !steps.is_empty() && !captures.commands.is_empty() {
         steps.insert(0, Step::Capture { commands: captures.commands });
     }
@@ -6265,6 +6273,19 @@ fn changes_model(step: &Step) -> bool {
 /// the same IRI — there the order is the meaning.
 fn fold_output_bookkeeping(steps: &mut Vec<Step>, target: &str, is_target: &dyn Fn(&str) -> bool) {
     use crate::build::recipe::FileOp;
+    // Where a line ends says nothing of what its steps do. Each end is taken out as the
+    // place of the step after it, and put back there while there is one.
+    let mut ends: Vec<usize> = Vec::new();
+    let mut at = 0;
+    steps.retain(|s| {
+        let is_end = matches!(s, Step::NextLine);
+        if is_end {
+            ends.push(at);
+        } else {
+            at += 1;
+        }
+        !is_end
+    });
     let same_file = |a: &str, b: &str| {
         std::path::Path::new(a).file_name() == std::path::Path::new(b).file_name()
     };
@@ -6345,6 +6366,8 @@ fn fold_output_bookkeeping(steps: &mut Vec<Step>, target: &str, is_target: &dyn 
             continue;
         }
         let Step::Op(robot::Op::Annotate(b)) = steps.remove(i + 1) else { unreachable!() };
+        ends.retain(|end| *end != i + 1);
+        ends.iter_mut().filter(|end| **end > i + 1).for_each(|end| *end -= 1);
         let Step::Op(robot::Op::Annotate(a)) = &mut steps[i] else { unreachable!() };
         a.ontology_iri = a.ontology_iri.take().or(b.ontology_iri);
         a.version_iri = a.version_iri.take().or(b.version_iri);
@@ -6352,6 +6375,10 @@ fn fold_output_bookkeeping(steps: &mut Vec<Step>, target: &str, is_target: &dyn 
         a.link_annotations.extend(b.link_annotations);
         a.language_annotations.extend(b.language_annotations);
         a.typed_annotations.extend(b.typed_annotations);
+    }
+    let held = steps.len();
+    for end in ends.into_iter().rev().filter(|end| (1..held).contains(end)) {
+        steps.insert(end, Step::NextLine);
     }
 }
 
