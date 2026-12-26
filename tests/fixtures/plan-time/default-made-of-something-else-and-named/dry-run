@@ -1,0 +1,11 @@
+exit 0
+echo "good day" > greeting.txt
+echo "in the environment [$GREETING]" >> greeting.txt
+echo "special" > kind.txt
+echo "stamped" > stamp.txt.out
+echo "none" > tables.txt
+echo "whole" > part.txt
+echo "as it is" > small.txt
+echo "as it is" > large.txt
+echo "in a hurry" > mode.txt
+cat greeting.txt kind.txt stamp.txt.out tables.txt part.txt small.txt large.txt mode.txt > out.txt

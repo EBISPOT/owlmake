@@ -654,6 +654,51 @@ fn a_file_states_a_listing_added_to_a_standard_target_as_what_it_adds() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A repository read once gives one plan each time it is planned, over every fixture: what
+/// a switch, a parameter or a command of a recipe adds to the plan is there the first time,
+/// whichever part of the plan the recipe is read for.
+#[test]
+fn a_repository_planned_again_gives_the_plan_it_gave() {
+    let mut differing = Vec::new();
+    for release in ["odk-1.5.4", "odk-1.6", "odk-1.6.1"] {
+        for fixture in fixtures_of(release) {
+            let root = repository_for(&fixture, "again");
+            let repo = OdkRepo::load(&root).expect("loading");
+            let plan = || {
+                let spec = owlmake::spec::OwlmakeSpec::from_plan(&repo.plan(&[]).expect("planning"));
+                serde_json::to_value(spec).unwrap().as_object().unwrap().clone()
+            };
+            let (first, second) = (plan(), plan());
+            let keys: std::collections::BTreeSet<&String> = first.keys().chain(second.keys()).collect();
+            for key in keys.into_iter().filter(|key| first.get(*key) != second.get(*key)) {
+                differing.push(format!("{}: {key}", fixture.display()));
+            }
+            let _ = std::fs::remove_dir_all(&root);
+        }
+    }
+    assert!(differing.is_empty(), "{}", differing.join("\n"));
+}
+
+/// The pattern recipes of an ODK 1.5 repository test `PAT` themselves, and one starts a
+/// make that checks the tables a pattern names (`$(MAKE) validate-tsv TSV="$^"`). The plan
+/// says that `PAT` is tested there and what the recipe gives `TSV`, so the check runs from
+/// the plan alone.
+#[test]
+fn the_pattern_recipes_of_odk_1_5_may_give_the_tables_to_check() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.5.4/spelled");
+    let root = repository_for(&fixture, "tables-to-check");
+    let repo = OdkRepo::load(&root).expect("loading");
+    let file = repo.plan_file(&repo.plan(&[]).expect("planning")).expect("the file");
+    owlmake::spec::save(&file, &root.join("owlmake.yaml")).expect("writing the file");
+    remove_build_files(&root);
+    let given = |plan: &owlmake::plan::Plan| {
+        plan.recipe_assignments.iter().flat_map(|a| a.keys().cloned()).collect::<Vec<String>>()
+    };
+    let plan = OdkRepo::load(&root).expect("loading from the file alone").plan(&[]).expect("planning");
+    assert!(given(&plan).contains(&"TSV".to_string()), "{:?}", plan.recipe_assignments);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// Whether a repository holds a pattern yet decides nothing its file states:
 /// the file written without the pattern folder is the file written with it,
 /// for a file that keeps the standard build and for one that states every
@@ -2310,13 +2355,11 @@ fn differences_under(
     use owlmake::plan::{ArtefactPlan, Plan};
     let Some(repo_there) = repo.under(values) else { return Ok(Vec::new()) };
     let there = repo_there.plan(&[])?;
+    let said = |flag: &str| values.get(flag).map(|value| plan.turned_on(flag, value));
     let given: BTreeMap<String, bool> = plan
         .switches()
         .into_iter()
-        .map(|flag| {
-            let value = values.get(flag).or(plan.gating_flags.get(flag));
-            (flag.to_string(), value.is_some_and(|value| plan.turned_on(flag, value)))
-        })
+        .map(|flag| (flag.to_string(), said(flag).unwrap_or_else(|| plan.on_by_default(flag, &said))))
         .collect();
     let resolved: Vec<(String, bool)> = given.clone().into_iter().collect();
     // The targets a run of the switches makes, each with how, and what else the plan
@@ -2397,6 +2440,44 @@ fn differences_under(
     Ok(out)
 }
 
+/// A standard build whose switches have only a default (`IMP ?= true`) is the one
+/// that assigns them, and its plan says besides that the environment of a run gives
+/// each switch that decides something a value.
+#[test]
+fn a_switch_with_a_default_is_the_switch_the_standard_build_assigns() {
+    let odk = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1");
+    for name in ["minimal", "imports-kinds", "dosdp-default", "components-all"] {
+        let planned = |defaults: bool| {
+            let root = repository_for(&odk.join(name), if defaults { "switch_defaults" } else { "switches_assigned" });
+            let makefile = root.join("src/ontology/Makefile");
+            let mut text = std::fs::read_to_string(&makefile).unwrap();
+            for flag in ["MIR", "IMP", "PAT", "COMP", "IMP_LARGE"].iter().filter(|_| defaults) {
+                let assigned = format!("\n{flag} = true\n");
+                assert!(text.contains(&assigned), "{name}: {flag}");
+                text = text.replace(&assigned, &format!("\n{flag} ?= true\n"));
+            }
+            std::fs::write(&makefile, text).unwrap();
+            let plan = OdkRepo::load(&root).unwrap().plan(&[]).unwrap();
+            let _ = std::fs::remove_dir_all(&root);
+            plan
+        };
+        let assigned = planned(false);
+        let mut with_defaults = planned(true);
+        let of_the_run: Vec<String> =
+            with_defaults.parameters.iter().filter(|(_, p)| p.switch).map(|(flag, _)| flag.clone()).collect();
+        assert_eq!(of_the_run, assigned.switches().into_iter().map(str::to_string).collect::<Vec<_>>(), "{name}");
+        with_defaults.parameters.retain(|_, parameter| !parameter.switch);
+        let stated = |plan| serde_json::to_string_pretty(&owlmake::spec::OwlmakeSpec::from_plan(plan)).unwrap();
+        assert!(stated(&assigned) == stated(&with_defaults), "{name}: {}", first_difference(&stated(&assigned), &stated(&with_defaults)));
+    }
+}
+
+/// The first line two texts differ in, as each has it.
+fn first_difference(one: &str, other: &str) -> String {
+    let lines = one.lines().zip(other.lines()).find(|(a, b)| a != b);
+    lines.map_or("one ends before the other".to_string(), |(a, b)| format!("`{}` and `{}`", a.trim(), b.trim()))
+}
+
 /// A plan bound for a run that changes a switch, or two of them, builds each target
 /// as the configuration read under those values does. Over the fixtures, and with
 /// `OM_ORACLE_REPOS` over working repositories.
@@ -2411,8 +2492,15 @@ fn a_plan_builds_under_each_switch_what_the_configuration_does() {
             .into_iter()
             .filter_map(|flag| Some((flag.to_string(), plan.stated_values(flag).pop()?)))
             .collect();
+        // A switch that another turns the other way may be given what it is written under.
+        let turned_by = |one: &(String, String), flag: &str| {
+            let said = |given: &str| (given == one.0).then(|| plan.turned_on(given, &one.1));
+            flag != one.0 && plan.written_on(flag).is_some_and(|on| on != plan.on_by_default(flag, &said))
+        };
         for (at, one) in switches.iter().enumerate() {
-            for two in switches[at..].iter() {
+            let held = switches.iter().filter(|(flag, _)| turned_by(one, flag));
+            let held: Vec<(String, String)> = held.map(|(flag, _)| (flag.clone(), plan.gating_flags[flag].clone())).collect();
+            for two in switches[at..].iter().chain(&held) {
                 let values: BTreeMap<String, String> = [one.clone(), two.clone()].into();
                 let shown = values.iter().map(|(flag, value)| format!("{flag}={value}")).collect::<Vec<_>>().join(" ");
                 match differences_under(&repo, &plan, &values) {

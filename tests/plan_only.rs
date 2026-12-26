@@ -5457,7 +5457,7 @@ fn a_target_no_plan_can_state_is_refused_and_the_others_are_made() {
             "gives `V` to all it needs as well, and the recipe of `need.txt` starts `./script.sh`, which may read it",
         ),
         (
-            "x.txt: V ?= one\nx.txt: need.txt\n\techo $(V) > $@\nneed.txt:\n\techo need > $@\n",
+            "x.txt: V ?= one\nx.txt: V += two\nx.txt: need.txt\n\techo $(V) > $@\nneed.txt:\n\techo need > $@\n",
             "gives it a value only where the run has none (`?=`)",
         ),
         (
@@ -5494,14 +5494,15 @@ fn a_target_no_plan_can_state_is_refused_and_the_others_are_made() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// A variable a line gives one target is not what a run's command line gives
-/// every target: a run that gives it another value is refused where it would make
-/// that target, by the variable, and makes any other with the run's value. One
-/// that gives the value the target has, one whose environment gives another, and
-/// one that gives a variable the line marks `override`, make what make makes.
-/// With the Makefile and from the file alone.
+/// What a run's command line gives a variable stands in the place of what a line
+/// gives one target, as it does in the place of what every other target has. What the
+/// run's environment gives does not, and nor does a command line where the line says
+/// `override`. A variable nothing gives the other targets, or that they have only a
+/// default of, is the environment's for them and not for this one, so a run whose command
+/// line gives it is refused where it would make the target, by the variable. With the
+/// Makefile and from the file alone.
 #[test]
-fn a_variable_of_one_target_is_not_the_runs_to_give() {
+fn a_command_line_gives_a_variable_of_one_target_as_it_does_any() {
     let root = scratch("own_variable_given");
     let makefile = "V = of the build\n\
                     own.txt: V = its own\n\
@@ -5511,16 +5512,31 @@ fn a_variable_of_one_target_is_not_the_runs_to_give() {
                     kept.txt:\n\
                     \techo \"$(V)\" > $@\n\
                     other.txt:\n\
-                    \techo \"$(V)\" > $@\n";
+                    \techo \"$(V)\" > $@\n\
+                    alone.txt: W = its own\n\
+                    alone.txt:\n\
+                    \techo \"$(W)\" > $@\n\
+                    PART ?= one\n\
+                    D ?= $(PART)-made\n\
+                    made.txt: D = its own\n\
+                    made.txt:\n\
+                    \techo \"$(D)\" > $@\n\
+                    rest.txt:\n\
+                    \techo \"$(D)\" > $@\n";
     let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
     // The target, what the run gives it, and what it then holds.
     for (target, given, holds) in [
-        ("own.txt", "V=given", None),
+        ("own.txt", "V=given", Some("given\n")),
         ("own.txt", "V=its own", Some("its own\n")),
-        ("own.txt", "V=of the build", None),
+        ("own.txt", "V=of the build", Some("of the build\n")),
         ("own.txt", "env", Some("its own\n")),
         ("kept.txt", "V=given", Some("its own\n")),
         ("other.txt", "V=given", Some("given\n")),
+        ("alone.txt", "W=its own", Some("its own\n")),
+        ("alone.txt", "W=given", None),
+        ("made.txt", "D=its own", Some("its own\n")),
+        ("made.txt", "D=given", None),
+        ("rest.txt", "D=given", Some("given\n")),
     ] {
         for how in ["with the Makefile", "from the file alone"] {
             let _ = std::fs::remove_dir_all(&root);
@@ -5541,7 +5557,7 @@ fn a_variable_of_one_target_is_not_the_runs_to_give() {
             let told = format!("{target} {given}, {how}:\n{}", err(&out));
             assert_eq!(out.status.success(), holds.is_some(), "{told}");
             assert_eq!(std::fs::read_to_string(root.join(target)).ok().as_deref(), holds, "{told}");
-            let refused = format!("`{given}` asks for a build of `own.txt` this plan does not describe");
+            let refused = format!("`{given}` asks for a build of `{target}` this plan does not describe");
             assert_eq!(err(&out).contains(&refused), holds.is_none(), "{told}");
         }
     }
@@ -7450,8 +7466,9 @@ fn an_imports_mirror_made_from_a_file_goes_by_its_age() {
 /// configuration around them, is told by the same switches whether owlmake's
 /// engines run: the mirror is fetched again only under `MIR` and `IMP`, the
 /// module cut again only under `IMP`, and the pattern products made only under
-/// `PAT`, whatever the configuration gives each switch when a run says nothing.
-/// As GNU Make builds each from the same tree.
+/// `PAT`, whatever the configuration gives each switch when a run says nothing. The
+/// environment of a run says it where the configuration assigns the switch nothing,
+/// or only a default. As GNU Make builds each from the same tree.
 #[test]
 fn a_switch_only_an_engines_recipes_test_decides_whether_it_runs() {
     let upstream = format!("http://127.0.0.1:{}/a.owl", serve(
@@ -7485,10 +7502,11 @@ fn a_switch_only_an_engines_recipes_test_decides_whether_it_runs() {
     };
     let on = "IMP = true\nMIR = true\nPAT = true\n";
     let mirrors_off = "IMP = true\nMIR = false\nPAT = false\n";
+    let on_by_default = "IMP ?= true\nMIR ?= true\nPAT ?= true\n";
     // What the module is cut from — the mirror fetched, the one there was, or
     // nothing — and whether the definitions are made.
     // A switch is on for the word the recipes test, and for no other that says so.
-    let cases: [(&str, &[&str], &str, bool); 13] = [
+    let cases: [(&str, &[&str], &str, bool); 18] = [
         (on, &[], "fetched", true),
         (on, &["MIR=yes", "PAT=1"], "there", false),
         ("", &["IMP=yes", "MIR=true"], "kept", false),
@@ -7502,6 +7520,11 @@ fn a_switch_only_an_engines_recipes_test_decides_whether_it_runs() {
         ("", &[], "kept", false),
         ("", &["IMP=true"], "there", false),
         ("", &["IMP=true", "MIR=true", "PAT=true"], "fetched", true),
+        ("", &["env IMP=true", "env PAT=true"], "there", true),
+        (on_by_default, &[], "fetched", true),
+        (on_by_default, &["env MIR=false", "env PAT=false"], "there", false),
+        (on_by_default, &["env IMP=false", "IMP=true"], "fetched", true),
+        (on, &["env IMP=false", "env PAT=false"], "fetched", true),
     ];
     let root = scratch("engine_switches");
     let ont = root.join("src/ontology");
@@ -7538,7 +7561,9 @@ fn a_switch_only_an_engines_recipes_test_decides_whether_it_runs() {
              subClassOf:\n  text: \"'cell'\"\n",
         );
         let om = |args: &[&str]| {
-            let out = bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+            let (environment, args): (Vec<&str>, Vec<&str>) = args.iter().partition(|arg| arg.starts_with("env "));
+            let environment = environment.iter().filter_map(|given| given["env ".len()..].split_once('='));
+            let out = bin().envs(environment).arg("make").args(&args).arg("-C").arg(&ont).output().unwrap();
             let said = String::from_utf8_lossy(&out.stderr).to_string();
             assert!(out.status.success(), "`om make {}` under\n{assigned}\n{said}", args.join(" "));
             said

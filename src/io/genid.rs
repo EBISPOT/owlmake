@@ -385,12 +385,6 @@ pub struct Genids {
     /// [`crate::model::Model::owl_shared_owners`]. Without that evidence an
     /// annotated axiom gets its own blank node.
     owner_shared_in_source: std::collections::HashSet<String>,
-    /// Whether the model carries ANY source evidence about shared blank nodes.
-    /// When it does, absence of evidence for a class means its structurally-equal
-    /// expressions really are separate nodes. When it does not — an OBO or
-    /// functional-syntax source, which records no blank-node identity at all —
-    /// there is nothing to infer from, so the permissive rule stands.
-    have_scan_evidence: bool,
     /// The `equivalentClass` and `disjointWith` analogue of `sub_sigs`: the node
     /// of each anonymous object an equivalence or disjointness stated, keyed by
     /// predicate, subject and object. An equal statement names that node; an
@@ -1827,7 +1821,6 @@ fn walk_in(
         reused: Default::default(),
         operand_minted: Default::default(),
         owner_shared_in_source: Default::default(),
-        have_scan_evidence: false,
         carried_shared: Default::default(),
         eq_sigs: Default::default(),
         desharded_sigs: Default::default(),
@@ -2106,14 +2099,6 @@ fn walk_in(
                     model.shared_anon.get(iri).cloned().unwrap_or_default();
                 g.owner_shared_in_source =
                     model.owl_shared_owners.get(iri).cloned().unwrap_or_default();
-                // Evidence exists when the SOURCE could express blank-node
-                // identity, not merely when some owner happened to use it — an
-                // RDF/XML module that shares nothing still says every occurrence
-                // is its own node. The `owl_shared_owners` fallback keeps models
-                // that acquired sharing facts without the flag (a hand-over in OFN
-                // restores `shared_anon`/`#sharedowner` but parses as OFN).
-                g.have_scan_evidence =
-                    model.rdf_blank_node_identity || !model.owl_shared_owners.is_empty();
                 // An entity nothing but annotations state is declared where it is
                 // named and declared nowhere.
                 if axioms.iter().all(assertion) && !illegal.contains(iri) {

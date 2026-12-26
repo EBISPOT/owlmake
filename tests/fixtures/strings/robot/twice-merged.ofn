@@ -1,0 +1,58 @@
+Prefix(:=<http://example.org/twice.owl#>)
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/twice.owl>
+
+Declaration(Class(ex:A))
+Declaration(Class(ex:B))
+Declaration(Class(ex:C))
+Declaration(Class(ex:D))
+Declaration(Class(ex:E))
+Declaration(Class(ex:F))
+Declaration(DataProperty(ex:d))
+Declaration(AnnotationProperty(ex:m))
+Declaration(AnnotationProperty(ex:n))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:A (ex:A)
+
+AnnotationAssertion(Annotation(ex:m "a") Annotation(ex:m "z"@en) ex:n ex:A "a note")
+AnnotationAssertion(Annotation(ex:m "a"@en) Annotation(ex:m "z") ex:n ex:A "z note")
+AnnotationAssertion(Annotation(ex:m "z"@en) Annotation(ex:m "a") ex:n ex:A "a note")
+
+# Class: ex:B (ex:B)
+
+SubClassOf(Annotation(ex:m "text") Annotation(ex:m "5"^^xsd:integer) ex:B ex:A)
+SubClassOf(Annotation(ex:m "5"^^xsd:integer) Annotation(ex:m "text") ex:B ex:A)
+
+# Class: ex:C (ex:C)
+
+SubClassOf(Annotation(ex:m "text") Annotation(ex:n "5"^^xsd:integer) ex:C ex:A)
+
+# Class: ex:D (ex:D)
+
+SubClassOf(Annotation(ex:m "text") Annotation(ex:m "u") ex:D ex:A)
+
+# Class: ex:E (ex:E)
+
+SubClassOf(ex:E DataSomeValuesFrom(ex:d DataOneOf("text" "5"^^xsd:integer)))
+SubClassOf(ex:E DataSomeValuesFrom(ex:d DataOneOf("5"^^xsd:integer "text")))
+
+# Class: ex:F (ex:F)
+
+SubClassOf(ex:F ObjectIntersectionOf(DataHasValue(ex:d "text") DataHasValue(ex:d "5"^^xsd:integer)))
+SubClassOf(ex:F ObjectIntersectionOf(DataHasValue(ex:d "5"^^xsd:integer) DataHasValue(ex:d "text")))
+
+
+)
