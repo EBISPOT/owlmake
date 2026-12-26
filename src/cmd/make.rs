@@ -1770,7 +1770,10 @@ fn differing_assignments(plan: &Plan, given: &[(String, String)]) -> std::collec
         if is_run_input(name) {
             continue;
         }
-        let of_a_parameter = || plan.parameters.get(name).filter(|p| p.fixed).map(|p| Some(p.default.clone()));
+        let of_a_parameter = || {
+            let fixed = plan.parameters.get(name).filter(|p| p.fixed && !states_the_half(plan, name, value));
+            fixed.map(|p| Some(p.default.clone()))
+        };
         let Some(planned) = plan.assigned.get(name).cloned().or_else(of_a_parameter) else { continue };
         let same = match &planned {
             _ if read_first_otherwise(plan, name, value) => false,
@@ -1785,6 +1788,17 @@ fn differing_assignments(plan: &Plan, given: &[(String, String)]) -> std::collec
         }
     }
     out
+}
+
+/// Whether `name` is a switch that a command line may give `value`: the plan states
+/// what is built under the half that selects, wherever the configuration reads the
+/// switch. That is the half it is not written under, or `value` is as good as what the
+/// plan was written under where the configuration assigns the switch nothing.
+fn states_the_half(plan: &Plan, name: &str, value: &str) -> bool {
+    let default = plan.parameters.get(name).map_or("", |parameter| parameter.default.as_str());
+    plan.switches().contains(name)
+        && (plan.written_on(name).is_some_and(|on| on != plan.turned_on(name, value))
+            || plan.words_of(name).alike(value, default))
 }
 
 /// Whether the configuration reads `name` where it does not assign it, and part of
@@ -1928,13 +1942,8 @@ fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(Str
         let settled_there = from == "the command line"
             && (plan.assigned.contains_key(name)
                 || plan.recipe_assignments.iter().any(|entry| entry.contains_key(name)));
-        // One that is also a switch may be given its other value: the plan states
-        // what is built under that, wherever the configuration reads it.
-        let is_a_switch = from == "the command line" && plan.switches().contains(name.as_str());
-        let its_other_half = is_a_switch && plan.written_on(name).is_some_and(|on| on != plan.turned_on(name, &value));
-        let as_good = is_a_switch && plan.words_of(name).alike(&value, &parameter.default);
-        let differs = value.trim() != parameter.default.trim() && !as_good;
-        if parameter.fixed && differs && !settled_there && !its_other_half {
+        let stated = from == "the command line" && states_the_half(plan, name, &value);
+        if parameter.fixed && value.trim() != parameter.default.trim() && !settled_there && !stated {
             return Err(decided_under_another(name, &value, from, parameter));
         }
         values.push((name.clone(), value));
