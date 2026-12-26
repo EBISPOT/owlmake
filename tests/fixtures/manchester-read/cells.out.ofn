@@ -57,9 +57,18 @@ Declaration(Class(<http://e.org/C49>))
 Declaration(Class(<http://e.org/C50>))
 Declaration(Class(<http://e.org/C51>))
 Declaration(Class(<http://e.org/C52>))
+Declaration(Class(<http://e.org/C53>))
+Declaration(Class(<http://e.org/C54>))
+Declaration(Class(<http://e.org/C55>))
+Declaration(Class(<http://e.org/C56>))
+Declaration(Class(<http://e.org/C57>))
+Declaration(Class(<http://e.org/C58>))
+Declaration(Class(<http://e.org/C59>))
 Declaration(DataProperty(<http://e.org/d>))
 Declaration(Datatype(<http://e.org/dt>))
+Declaration(Datatype(xsd:anyType))
 Declaration(Datatype(xsd:date))
+Declaration(Datatype(xsd:gMonth))
 
 
 ############################
@@ -269,6 +278,34 @@ SubClassOf(<http://e.org/C51> DataHasValue(<http://e.org/d> "-0.0"^^xsd:float))
 # Class: <http://e.org/C52> (<http://e.org/C52>)
 
 SubClassOf(<http://e.org/C52> DataHasValue(<http://e.org/d> ".5"^^xsd:decimal))
+
+# Class: <http://e.org/C53> (<http://e.org/C53>)
+
+SubClassOf(<http://e.org/C53> DataSomeValuesFrom(<http://e.org/d> xsd:long))
+
+# Class: <http://e.org/C54> (<http://e.org/C54>)
+
+SubClassOf(<http://e.org/C54> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:long xsd:minInclusive "5"^^xsd:long)))
+
+# Class: <http://e.org/C55> (<http://e.org/C55>)
+
+SubClassOf(<http://e.org/C55> DataMinCardinality(1 <http://e.org/d> DataUnionOf(xsd:gMonth DataComplementOf(xsd:anyType))))
+
+# Class: <http://e.org/C56> (<http://e.org/C56>)
+
+SubClassOf(<http://e.org/C56> DataHasValue(<http://e.org/d> "5"^^xsd:long))
+
+# Class: <http://e.org/C57> (<http://e.org/C57>)
+
+SubClassOf(<http://e.org/C57> DataSomeValuesFrom(<http://e.org/d> rdfs:Literal))
+
+# Class: <http://e.org/C58> (<http://e.org/C58>)
+
+SubClassOf(<http://e.org/C58> DataSomeValuesFrom(<http://e.org/d> rdf:langString))
+
+# Class: <http://e.org/C59> (<http://e.org/C59>)
+
+SubClassOf(<http://e.org/C59> DataSomeValuesFrom(<http://e.org/d> owl:real))
 
 
 )

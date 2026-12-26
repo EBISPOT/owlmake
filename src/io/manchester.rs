@@ -40,8 +40,9 @@ pub fn load<R: BufRead>(mut reader: R, cfg: ParserConfiguration<RcStr>) -> Resul
     let imported = super::imports::named_first(imports(&text));
     let text = remint_node_ids(&text);
     let (ont, prefixes): (Onto, horned_owl::curie::PrefixMapping) =
-        horned_owl::io::omn::read(text.as_bytes(), cfg)
+        horned_owl::io::omn::read(with_bare_classes_apart(&text).as_bytes(), cfg)
             .map_err(|e| anyhow::anyhow!("Manchester syntax parse error: {e}"))?;
+    let ont = give_bare_classes(ont, &prefixes)?;
     let declared: Vec<(String, String)> = prefixes.mappings().map(|(p, ns)| (p.clone(), ns.clone())).collect();
     let mut model = Model::from_parts(normalise(ont), prefixes);
     // The document's `Prefix:` declarations are its format prefixes, which a
@@ -87,7 +88,7 @@ fn refuse_undeclared(model: &Model, text: &str, imported: &[super::imports::Name
         line += text[counted..start].matches('\n').count();
         counted = start;
         if matches!(token, Token::Word | Token::FullIri) && !FRAMES.iter().any(|frame| before.eq_ignore_ascii_case(frame)) {
-            first.entry(resolve(&model.prefixes, name)).or_insert((line, name));
+            first.entry(resolve_name(&model.prefixes, name)).or_insert((line, name));
         }
         before = name;
     }
@@ -121,7 +122,6 @@ fn refuse_undeclared(model: &Model, text: &str, imported: &[super::imports::Name
 /// RDFS, or a datatype of XML Schema.
 fn needs_no_frame(kind: Kind, iri: &str) -> bool {
     let of = |ns: &str, names: &[&str]| iri.strip_prefix(ns).is_some_and(|name| names.contains(&name));
-    const OWL: &str = "http://www.w3.org/2002/07/owl#";
     const RDFS: &str = "http://www.w3.org/2000/01/rdf-schema#";
     match kind {
         Kind::Class => of(OWL, &["Thing", "Nothing"]),
@@ -132,18 +132,20 @@ fn needs_no_frame(kind: Kind, iri: &str) -> bool {
             of(RDFS, &["label", "comment", "seeAlso", "isDefinedBy"])
                 || of(OWL, &["versionInfo", "backwardCompatibleWith", "priorVersion", "incompatibleWith", "deprecated"])
         }
-        Kind::Datatype => {
-            crate::io::owlrdf::is_builtin_datatype(iri)
-                || iri == "http://www.w3.org/1999/02/22-rdf-syntax-ns#langString"
-                || of(
-                    "http://www.w3.org/2001/XMLSchema#",
-                    &[
-                        "anyType", "anySimpleType", "QName", "NOTATION", "ID", "IDREF", "IDREFS", "ENTITY", "ENTITIES",
-                        "duration", "time", "date", "gYearMonth", "gYear", "gMonthDay", "gDay", "gMonth",
-                    ],
-                )
-        }
+        Kind::Datatype => is_datatype_of_the_syntax(iri),
     }
+}
+
+/// Whether an IRI is a datatype Manchester syntax knows without being told: one of
+/// OWL, RDF, RDFS or XML Schema.
+pub(crate) fn is_datatype_of_the_syntax(iri: &str) -> bool {
+    const OF_XSD: [&str; 17] = [
+        "anyType", "anySimpleType", "QName", "NOTATION", "ID", "IDREF", "IDREFS", "ENTITY", "ENTITIES", "duration",
+        "time", "date", "gYearMonth", "gYear", "gMonthDay", "gDay", "gMonth",
+    ];
+    crate::io::owlrdf::is_builtin_datatype(iri)
+        || iri == "http://www.w3.org/1999/02/22-rdf-syntax-ns#langString"
+        || iri.strip_prefix("http://www.w3.org/2001/XMLSchema#").is_some_and(|name| OF_XSD.contains(&name))
 }
 
 /// The IRIs a Manchester document's `Import:` statements name, in document
@@ -312,6 +314,69 @@ fn with_typed_facets(text: &str) -> String {
     out
 }
 
+const OWL: &str = "http://www.w3.org/2002/07/owl#";
+
+/// The namespace `Thing` and `Nothing` standing alone are parsed in.
+const BARE: &str = "urn:owlmake:bare#";
+
+/// `text` with each `Thing` and `Nothing` that stands alone written as a name of
+/// [`BARE`], or as the class of OWL where it heads a `Class:` frame. Such a name is
+/// OWL's class where a class stands and a name of the default prefix anywhere else,
+/// which the parsed document tells ([`give_bare_classes`]).
+fn with_bare_classes_apart(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0usize;
+    let mut before = "";
+    for (token, start, end) in tokens(text) {
+        let name = &text[start..end];
+        if token == Token::Word && matches!(name, "Thing" | "Nothing") {
+            let namespace = if before.eq_ignore_ascii_case("Class:") { OWL } else { BARE };
+            out.push_str(&text[last..start]);
+            out.push_str(&format!("<{namespace}{name}>"));
+            last = end;
+        }
+        before = name;
+    }
+    out.push_str(&text[last..]);
+    out
+}
+
+/// `ont` with each name of [`BARE`] given the IRI it stands for: a class is OWL's, and
+/// anything else is of the default prefix, which `prefixes` must then declare.
+fn give_bare_classes(ont: Onto, prefixes: &horned_owl::curie::PrefixMapping) -> Result<Onto> {
+    use horned_owl::model::{Class, IRI};
+    use horned_owl::visitor::mutable::{VisitMut, WalkMut};
+    struct Give<'a> {
+        build: Build<RcStr>,
+        prefixes: &'a horned_owl::curie::PrefixMapping,
+        without_a_prefix: Option<String>,
+    }
+    impl VisitMut<RcStr> for Give<'_> {
+        fn visit_class(&mut self, class: &mut Class<RcStr>) {
+            if let Some(name) = class.0.strip_prefix(BARE) {
+                class.0 = self.build.iri(format!("{OWL}{name}"));
+            }
+        }
+        fn visit_iri(&mut self, iri: &mut IRI<RcStr>) {
+            let Some(name) = iri.strip_prefix(BARE) else { return };
+            match self.prefixes.expand_curie_string(&format!(":{name}")) {
+                Ok(named) => *iri = self.build.iri(named),
+                Err(_) => self.without_a_prefix = Some(name.to_string()),
+            }
+        }
+    }
+    let mut give = WalkMut::new(Give { build: Build::new_rc(), prefixes, without_a_prefix: None });
+    let mut out: Onto = SetOntology::new();
+    for mut ac in ont {
+        give.annotated_component(&mut ac);
+        out.insert(ac);
+    }
+    if let Some(name) = give.into_visit().without_a_prefix {
+        anyhow::bail!("Manchester syntax: `{name}` names no class here, and the document declares no default prefix it could be a name of");
+    }
+    Ok(out)
+}
+
 /// The line of the first `Datatype:` frame of each datatype `text` has one for,
 /// by IRI. `prefixes` are the document's.
 pub(crate) fn datatype_lines(
@@ -328,7 +393,7 @@ pub(crate) fn datatype_lines(
         }
         line += text[counted..start].matches('\n').count();
         counted = start;
-        lines.entry(resolve(prefixes, &text[name..name_end])).or_insert(line);
+        lines.entry(resolve_name(prefixes, &text[name..name_end])).or_insert(line);
     }
     lines
 }
@@ -631,6 +696,14 @@ fn resolve(prefixes: &horned_owl::curie::PrefixMapping, tok: &str) -> String {
     crate::io::obo::expand_id(tok)
 }
 
+/// The IRI a document's `name` names: one with no colon is of the default prefix.
+fn resolve_name(prefixes: &horned_owl::curie::PrefixMapping, name: &str) -> String {
+    if name.contains(':') || name.starts_with('<') {
+        return resolve(prefixes, name);
+    }
+    prefixes.expand_curie_string(&format!(":{name}")).unwrap_or_else(|_| resolve(prefixes, name))
+}
+
 #[cfg(test)]
 mod prefix_tests {
     use super::*;
@@ -673,5 +746,16 @@ mod prefix_tests {
             axioms(&format!("Ontology: <http://e.org/o>\nClass: {name}:Zed\n")).unwrap();
         }
         assert!(axioms("Ontology: <http://e.org/o>\nClass: skos:Zed\n").is_err());
+    }
+
+    /// A name of the default prefix that nothing declares is refused by the name and the
+    /// line it stands on.
+    #[test]
+    fn a_name_of_the_default_prefix_is_refused_where_it_stands() {
+        for name in ["B", "Thing"] {
+            let text = format!("Prefix: : <http://e.org/>\nOntology: <http://e.org/o>\nClass: A\nDataProperty: d\nClass: A\n  SubClassOf: d some {name}\n");
+            let said = axioms(&text).unwrap_err().to_string();
+            assert!(said.contains(&format!("line 6: `{name}` is used as a datatype")), "{said}");
+        }
     }
 }

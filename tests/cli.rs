@@ -4543,7 +4543,8 @@ fn written_in(dir: &std::path::Path, args: &[&str], name: &str) -> Result<String
 
 /// A literal that bounds a datatype and is not in quotes is of that datatype, in a
 /// document of Manchester syntax and in a template's cell: `xsd:long[>= 5]` is
-/// `"5"^^xsd:long`. Elsewhere it is an integer, a float, a decimal or a boolean.
+/// `"5"^^xsd:long`. Elsewhere it is an integer, a float, a decimal or a boolean. A cell
+/// may name a datatype of the syntax by its IRI in angle brackets, and no other.
 /// The documents are ROBOT's.
 #[test]
 fn a_bare_literal_is_of_the_datatype_it_bounds() {
@@ -4552,6 +4553,19 @@ fn a_bare_literal_is_of_the_datatype_it_bounds() {
     assert_eq!(written_in(&fixture, &["convert", "-i", "facets.omn"], "facets.ofn").unwrap(), expected("facets.out.ofn"));
     let template = ["--prefix", "e: http://e.org/", "template", "-i", "properties.ofn", "-t", "cells.csv"];
     assert_eq!(written_in(&fixture, &template, "cells.ofn").unwrap(), expected("cells.out.ofn"));
+    let refused = template.map(|arg| if arg == "cells.csv" { "refused-cell.csv" } else { arg });
+    assert!(written_in(&fixture, &refused, "refused-cell.ofn").is_err());
+}
+
+/// `Thing` and `Nothing` standing alone are the classes of OWL where a class stands, in
+/// a document of Manchester syntax, and names of its default prefix anywhere else: an
+/// individual, an annotation property, the value of an annotation. The document is
+/// ROBOT's.
+#[test]
+fn thing_and_nothing_are_the_classes_of_owl_where_a_class_stands() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/manchester-read");
+    let written = written_in(&fixture, &["convert", "-i", "bare-classes.omn"], "bare-classes.ofn").unwrap();
+    assert_eq!(written, std::fs::read_to_string(fixture.join("bare-classes.out.ofn")).unwrap());
 }
 
 /// A document of Manchester syntax has a frame for every name it uses as a class, a
@@ -4562,6 +4576,7 @@ fn a_manchester_document_declares_the_names_it_uses() {
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/manchester-read/names");
     let says = [
         ("annotation-property", "line 17: `skos:note` is used as an annotation property, and has no `AnnotationProperty:` frame"),
+        ("bare-individual", "`Thing` names no class here, and the document declares no default prefix"),
         ("class", "line 17: `e:B` is used as a class, and has no `Class:` frame"),
         ("data-property", "line 17: `e:r` is used as a data property, and has no `DataProperty:` frame"),
         ("datatype", "line 17: `e:u` is used as a datatype, and has no `Datatype:` frame"),
@@ -4572,7 +4587,7 @@ fn a_manchester_document_declares_the_names_it_uses() {
         ("rule", "line 17: `e:B` is used as a class, and has no `Class:` frame"),
     ];
     let read = std::fs::read_to_string(fixture.join("read.txt")).unwrap();
-    assert_eq!(read.lines().count(), says.len() + 3);
+    assert_eq!(read.lines().count(), says.len() + 4);
     for line in read.lines() {
         let (name, robot) = line.split_once(' ').unwrap();
         let converted = written_in(&fixture, &["convert", "-i", &format!("{name}.omn")], &format!("names.{name}.ofn"));

@@ -1,4 +1,6 @@
 annotation-property refused
+bare-class read
+bare-individual refused
 class refused
 data-property refused
 datatype refused
