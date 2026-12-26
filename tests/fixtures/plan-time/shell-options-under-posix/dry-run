@@ -1,0 +1,4 @@
+exit 0
+grep -q nothing in.txt; echo past a command >> out.txt
+echo "-ec" >> out.txt
+cat in.txt >> out.txt

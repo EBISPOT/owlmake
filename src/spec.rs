@@ -279,6 +279,15 @@ pub struct OwlmakeSpec {
     /// the chain that needed it is done. Joined to the standard build's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub transient_targets: Vec<String>,
+    /// A recipe that fails takes the file it was making with it. Without this the file
+    /// stays as the recipe left it, and a later run may take it for made.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub delete_on_error: bool,
+    /// Targets whose files stay as they are when their recipe fails or the run is
+    /// interrupted; `{stem}` in a name says it of what that pattern target makes.
+    /// Joined to the standard build's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub precious: Vec<String>,
     /// Commands a build runs once, when it starts: a step that writes
     /// `{capture:NAME}` gets what the command of that name printed, as one
     /// line. They run in the order listed, and one may refer to another before
@@ -384,6 +393,11 @@ pub struct OwlmakeSpec {
     /// standard build's, which has none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub run_options: Vec<crate::plan::RunOption>,
+    /// The shell the build's command lines run in, with the options that stand
+    /// between it and a line: `[bash, -eu, -o, pipefail, -c]`. Without it a line
+    /// runs in `/bin/sh -c`.
+    #[serde(default, skip_serializing_if = "crate::plan::RecipeShell::is_empty")]
+    pub shell: crate::plan::RecipeShell,
     /// What the variables of the configuration are otherwise for a run of other
     /// values of the rebuild switches (`group` and `value`, or `groups`): each it
     /// assigns another value there (`assigned`), and each that decides the build
@@ -1165,18 +1179,24 @@ pub struct ExportCaseSpec {
     /// The case of each parameter this depends on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub given: Vec<GivenSpec>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub exported: std::collections::BTreeMap<String, Option<crate::plan::Exported>>,
+    /// The shell the command lines run in there, where that is another.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell: Option<crate::plan::RecipeShell>,
 }
 
 impl ExportCaseSpec {
     fn from_case(case: &crate::plan::ExportCase) -> ExportCaseSpec {
         let Selects { group, value, groups, assigned, given } = Selects::of(&case.of);
-        ExportCaseSpec { group, value, groups, assigned, given, exported: case.exported.clone() }
+        let (exported, shell) = (case.exported.clone(), case.shell.clone());
+        ExportCaseSpec { group, value, groups, assigned, given, exported, shell }
     }
 
     fn into_case(self) -> crate::plan::ExportCase {
-        let Self { group, value, groups, assigned, given, exported } = self;
-        crate::plan::ExportCase { of: Selects { group, value, groups, assigned, given }.into_branch_of(), exported }
+        let Self { group, value, groups, assigned, given, exported, shell } = self;
+        let of = Selects { group, value, groups, assigned, given }.into_branch_of();
+        crate::plan::ExportCase { of, exported, shell }
     }
 }
 
@@ -2156,6 +2176,8 @@ impl OwlmakeSpec {
             default_target_cases: plan.default_target_cases.iter().map(GoalCaseSpec::from_case).collect(),
             phony: plan.phony.clone(),
             transient_targets: plan.transient_targets.clone(),
+            delete_on_error: plan.delete_on_error,
+            precious: plan.precious.clone(),
             captures: plan.captures.iter().map(PlanCapture::from_plan).collect(),
             parameters: plan.parameters.clone(),
             native_targets: plan.native_targets.clone(),
@@ -2179,6 +2201,7 @@ impl OwlmakeSpec {
             exported: plan.exported.iter().map(|(name, value)| (name.clone(), Some(value.clone()))).collect(),
             exported_cases: plan.exported_cases.iter().map(ExportCaseSpec::from_case).collect(),
             run_options: plan.run_options.clone(),
+            shell: plan.shell.clone(),
             switch_variables: plan.switch_variables.iter().map(SwitchVariablesSpec::from_case).collect(),
             // The FORMAT floor, not the generator's version. Stamping
             // `CARGO_PKG_VERSION` would make every plan claim a minimum it does
@@ -2292,6 +2315,8 @@ impl OwlmakeSpec {
             default_target_cases: self.default_target_cases.into_iter().map(GoalCaseSpec::into_case).collect(),
             phony: self.phony,
             transient_targets: self.transient_targets,
+            delete_on_error: self.delete_on_error,
+            precious: self.precious,
             captures: self.captures.into_iter().map(|c| (c.name, c.capture)).collect(),
             parameters: self.parameters,
             native_targets: self.native_targets,
@@ -2314,6 +2339,7 @@ impl OwlmakeSpec {
             exported: self.exported.into_iter().filter_map(|(name, value)| Some((name, value?))).collect(),
             exported_cases: self.exported_cases.into_iter().map(ExportCaseSpec::into_case).collect(),
             run_options: self.run_options,
+            shell: self.shell,
             switch_variables: self.switch_variables.into_iter().map(SwitchVariablesSpec::into_case).collect(),
             id: self.id,
             version: self.version,
@@ -2397,6 +2423,9 @@ impl OwlmakeSpec {
                 None => plan.exported.remove(name),
             };
         }
+        if !self.shell.is_empty() {
+            plan.shell = self.shell.clone();
+        }
         if !self.exported_cases.is_empty() {
             plan.exported_cases = self.exported_cases.iter().cloned().map(ExportCaseSpec::into_case).collect();
         }
@@ -2419,6 +2448,8 @@ impl OwlmakeSpec {
         plan.run_options.sort();
         plan.run_options.dedup();
         join(&mut plan.transient_targets, &self.transient_targets);
+        join(&mut plan.precious, &self.precious);
+        plan.delete_on_error |= self.delete_on_error;
         for c in &self.captures {
             if !plan.captures.iter().any(|(name, _)| *name == c.name) {
                 plan.captures.push((c.name.clone(), c.capture.clone()));
@@ -5390,6 +5421,8 @@ impl OwlmakeSpec {
             });
         }
         self.phony = mine.phony.iter().filter(|p| !base.phony.contains(p)).cloned().collect();
+        self.precious = mine.precious.iter().filter(|p| !base.precious.contains(p)).cloned().collect();
+        self.delete_on_error = mine.delete_on_error && !base.delete_on_error;
         // What its own rules decide beyond their targets: the switches they test,
         // with the values the repository gives them, and the targets they reach
         // only as intermediates.
@@ -5429,6 +5462,9 @@ impl OwlmakeSpec {
             .chain(base.exported.keys().filter(|k| !mine.exported.contains_key(*k)).map(|k| (k.clone(), None)))
             .collect();
         self.run_options = mine.run_options.iter().filter(|o| !base.run_options.contains(o)).copied().collect();
+        if mine.shell != base.shell {
+            self.shell = mine.shell.clone();
+        }
         if mine.exported_cases != base.exported_cases {
             self.exported_cases = mine.exported_cases.iter().map(ExportCaseSpec::from_case).collect();
         }
@@ -6262,6 +6298,8 @@ imports:
             default_target_cases: vec![],
             phony: vec!["release".into()],
             transient_targets: vec![],
+            delete_on_error: true,
+            precious: vec!["src/ontology/imports/{stem}_import.owl".into()],
             captures: vec![],
             parameters: Default::default(),
             native_targets: vec![],
@@ -6280,6 +6318,7 @@ imports:
             exported: Default::default(),
             exported_cases: Vec::new(),
             run_options: Vec::new(),
+            shell: Default::default(),
             switch_variables: Vec::new(),
         };
 
@@ -7150,7 +7189,15 @@ mod format_floor_tests {
         // A target may have several rules, each opened by a `rule` step that says what
         // the rule needs. An older build knows no such step and refuses the file, so the
         // floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "425bf073051a530c";
+        //
+        // The file names the shell its command lines run in (`shell`), for the plan and
+        // for a case of what it exports. An older build refuses the key, and the floor
+        // stays.
+        //
+        // The file says that a recipe which fails takes the file it was making with it
+        // (`delete_on_error`), and which targets' files stay (`precious`). An older build
+        // refuses either key, and the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "30a0f1a954aaacd0";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -7340,6 +7387,8 @@ mod round_trip_tests {
             ],
             phony: vec!["qc".into()],
             transient_targets: vec![],
+            delete_on_error: true,
+            precious: vec!["src/ontology/imports/{stem}_import.owl".into()],
             captures: vec![],
             parameters: [(
                 "QUICK".to_string(),
@@ -7406,10 +7455,12 @@ mod round_trip_tests {
                 crate::plan::ExportCase {
                     of: crate::plan::BranchOf::switch("BRI", "false"),
                     exported: [("http_proxy".to_string(), None)].into_iter().collect(),
+                    shell: Some(crate::plan::RecipeShell::of("scripts/wrap.sh", "-c")),
                 },
                 crate::plan::ExportCase {
                     of: crate::plan::BranchOf::Parameters(vec![("MODE".into(), crate::plan::Case::Other)]),
                     exported: [("MODE".to_string(), Some(Exported::Text("other".into())))].into_iter().collect(),
+                    shell: None,
                 },
                 crate::plan::ExportCase {
                     of: crate::plan::BranchOf::Parameters(vec![
@@ -7418,14 +7469,17 @@ mod round_trip_tests {
                         ("WHO".into(), crate::plan::Case::Replaced(Some("me".into()))),
                     ]),
                     exported: [("MODE".to_string(), Some(Exported::Text("{param:MODE}".into())))].into_iter().collect(),
+                    shell: None,
                 },
                 crate::plan::ExportCase {
                     of: crate::plan::BranchOf::Assigned(
                         [("TSV".to_string(), "data.tsv".to_string())].into_iter().collect(),
                     ),
                     exported: [("TABLE".to_string(), Some(Exported::Text("data.tsv".into())))].into_iter().collect(),
+                    shell: None,
                 },
             ],
+            shell: crate::plan::RecipeShell::of("bash", "-eu -o pipefail -c"),
             switch_variables: vec![
                 crate::plan::SwitchVariables {
                     of: crate::plan::BranchOf::switch("BRI", "false"),
@@ -7560,6 +7614,9 @@ mod round_trip_tests {
         assert_eq!(back.exported, plan.exported, "exported was dropped: no process a step starts would find it");
         assert_eq!(back.exported_cases, plan.exported_cases, "exported_cases was dropped");
         assert_eq!(back.run_options, plan.run_options, "run_options was dropped");
+        assert_eq!(back.shell, plan.shell, "shell was dropped");
+        assert_eq!(back.delete_on_error, plan.delete_on_error, "delete_on_error was dropped");
+        assert_eq!(back.precious, plan.precious, "precious was dropped");
         assert_eq!(
             back.switch_variables, plan.switch_variables,
             "switch_variables was dropped: a run could give a variable a value its switches do not have it take"
@@ -7814,6 +7871,8 @@ mod round_trip_tests {
             default_target_cases: vec![],
             phony: vec![],
             transient_targets: vec![],
+            delete_on_error: true,
+            precious: vec!["src/ontology/imports/{stem}_import.owl".into()],
             captures: vec![],
             parameters: Default::default(),
             native_targets: vec![],
@@ -7832,6 +7891,7 @@ mod round_trip_tests {
             exported: Default::default(),
             exported_cases: Vec::new(),
             run_options: Vec::new(),
+            shell: Default::default(),
             switch_variables: Vec::new(),
         });
         let _: Plan = spec.into_plan(std::path::Path::new("/nonexistent"));
