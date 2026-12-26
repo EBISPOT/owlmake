@@ -1,5 +1,5 @@
-# Two release files, each with an import module of its own, one of which cannot be made.
-# Under `-k` the other module and its file are made all the same.
+# Two release files and two import modules, one of which cannot be made. The first file
+# needs both. Under `-k` the other module and the file that needs it alone are made.
 ONT = x
 SRC = x-edit.ofn
 MIR = true
@@ -15,7 +15,7 @@ out.txt:
 	ls imports mirror > $@
 	cat runs.txt y.owl >> $@
 
-x.owl: $(SRC) imports/a_import.owl
+x.owl: $(SRC) imports/a_import.owl imports/b_import.owl
 	cat $^ > $@
 	echo made $@ >> runs.txt
 y.owl: $(SRC) imports/b_import.owl
