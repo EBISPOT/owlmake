@@ -1,0 +1,6 @@
+exit 0
+false
+echo made > made.x
+false && touch never.txt
+false
+echo made > out.txt

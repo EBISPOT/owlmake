@@ -17,6 +17,9 @@
 //! or is older than one of those. One the plan does state a target for, as uPheno
 //! does for `pattern.owl`, is made by that target.
 //!
+//! A run that builds nothing (`-n`) comes to the same rules, and where one would make
+//! its product it says the command that does and takes the product for made.
+//!
 //! With patterns kept (`PAT=false`) none of them has a rule but
 //! `all_pattern_terms.txt`, which is then the terms of the definitions as they stand.
 
@@ -62,18 +65,23 @@ enum Product<'p> {
 }
 
 impl<'p> Product<'p> {
-    fn named(dosdp: &'p DosdpSpec, target: &str) -> Option<Product<'p>> {
-        let beside = |ext: &str| dosdp.patterns.iter().find(|p| same_path(&beside_table(p, ext), target));
-        if same_path(&dosdp.output, target) {
+    /// The product `target` is the whole path of: a file of the same name in another
+    /// folder is another file.
+    fn named(repo: &Repo, dosdp: &'p DosdpSpec, target: &str) -> Option<Product<'p>> {
+        let file_name = |path: &str| Path::new(path).file_name().map(|name| name.to_os_string());
+        let is = |path: &str| file_name(path) == file_name(target) && names_one_file(repo, path, target);
+        if is(&dosdp.output) {
             return Some(Product::Definitions);
         }
-        if same_path(&pattern_owl(dosdp), target) {
+        if is(&pattern_owl(dosdp)) {
             return Some(Product::PatternOwl);
         }
-        PatternSeed::named(target)
-            .map(Product::Seed)
-            .or_else(|| beside("ofn").map(Product::Module))
-            .or_else(|| beside("txt").map(Product::Terms))
+        // The seed's files are where the plan says the build has them.
+        if let Some(seed) = PatternSeed::named(target) {
+            return repo.plan.native_targets.iter().any(|t| is(t)).then_some(Product::Seed(seed));
+        }
+        let beside = |ext: &str| dosdp.patterns.iter().find(|p| is(&beside_table(p, ext)));
+        beside("ofn").map(Product::Module).or_else(|| beside("txt").map(Product::Terms))
     }
 }
 
@@ -81,12 +89,12 @@ impl<'p> Product<'p> {
 /// make it. The modules and the term files are those of the tables the plan names, in
 /// whatever folders they are.
 pub(super) fn is_product(repo: &Repo, target: &str) -> bool {
-    repo.plan.dosdp.as_ref().is_some_and(|dosdp| Product::named(dosdp, target).is_some())
+    repo.plan.dosdp.as_ref().is_some_and(|dosdp| Product::named(repo, dosdp, target).is_some())
 }
 
 /// The file beside the table of `pattern` with the extension `ext`: its module
 /// (`ofn`) or its terms (`txt`), as a path of the plan.
-fn beside_table(pattern: &DosdpPattern, ext: &str) -> String {
+pub(super) fn beside_table(pattern: &DosdpPattern, ext: &str) -> String {
     Path::new(&pattern.data).with_extension(ext).to_string_lossy().into_owned()
 }
 
@@ -101,7 +109,7 @@ pub fn build_pattern_product(repo: &OdkRepo, plan: &Plan, target: &str, opts: &E
     let r = started(repo, plan, opts)?;
     let Some(dosdp) = plan.dosdp.as_ref() else { return Ok(false) };
     if !make_product(&r, dosdp, target)? && r.regenerate_patterns {
-        match r.dir.join(target).exists() {
+        match r.there(&r.dir.join(target)) {
             true => status!("make: `{target}` is up to date"),
             false => status!("make: no pattern has a table, so there is nothing to merge into `{target}`"),
         }
@@ -117,7 +125,7 @@ pub(super) fn ensure_product(repo: &Repo, target: &str) -> Result<()> {
 
 /// Make the pattern product `target` by its rule, and say whether it was made now.
 fn make_product(repo: &Repo, dosdp: &DosdpSpec, target: &str) -> Result<bool> {
-    let Some(product) = Product::named(dosdp, target) else {
+    let Some(product) = Product::named(repo, dosdp, target) else {
         bail!("no rule to make target `{target}`: no DOSDP pattern of the plan makes it");
     };
     let from_definitions =
@@ -126,7 +134,7 @@ fn make_product(repo: &Repo, dosdp: &DosdpSpec, target: &str) -> Result<bool> {
         // None of the rules exists: the file there is stands, and one that is absent
         // is an error, as for any target its switch keeps.
         let pin = Pin { flag: "PAT".into(), group: "patterns".into(), explicit: true };
-        if !repo.dir.join(target).exists() {
+        if !repo.there(&repo.dir.join(target)) {
             return Err(pin.absent(target));
         }
         status!("make: `{target}` pinned ({pin})");
@@ -190,7 +198,7 @@ fn out_of_date<'n>(repo: &Repo, path: &str, needs: impl IntoIterator<Item = &'n 
         needs.iter().map(|n| repo.target_file(n).unwrap_or_else(|| repo.dir.join(n))).collect();
     repo.always_make
         || needs.iter().any(|need| assumed_new(repo, need))
-        || !is_newer_than_all(&repo.dir.join(path), &files)
+        || !is_newer_than_all(repo, &repo.dir.join(path), &files)
 }
 
 /// The patterns by the folder their tables are in, each folder one run of the
@@ -231,7 +239,7 @@ fn make_modules(repo: &Repo, batch: &[&DosdpPattern], labels: &OnceCell<Labels>)
             if repo.target(need).is_some() {
                 run_target_recipe_inner(repo, need, &mut Default::default())
                     .with_context(|| format!("building `{need}`, which the pattern modules are made from"))?;
-            } else if !repo.dir.join(need).exists() {
+            } else if !repo.there(&repo.dir.join(need)) {
                 bail!("no rule to make target `{need}`, needed by the pattern modules");
             }
         }
@@ -241,6 +249,9 @@ fn make_modules(repo: &Repo, batch: &[&DosdpPattern], labels: &OnceCell<Labels>)
         };
         if batch.iter().all(|p| current(p)) {
             return Ok(false);
+        }
+        if !repo.builds() {
+            return dry_run::say_modules(repo, batch).map(|()| true);
         }
         status!("make: generating {} pattern module(s) in {folder}", batch.len());
         // Every table's template is read before any module is written: a table without
@@ -345,6 +356,9 @@ fn make_definitions(repo: &Repo, dosdp: &DosdpSpec) -> Result<bool> {
         if !out_of_date(repo, &dosdp.output, modules.iter().map(String::as_str)) {
             return Ok(false);
         }
+        if !repo.builds() {
+            return dry_run::say_definitions(repo, dosdp, &modules).map(|()| true);
+        }
         status!("make: merging {} pattern module(s) into {}", modules.len(), dosdp.output);
         let mut definitions = empty_model();
         for module in &modules {
@@ -358,7 +372,7 @@ fn make_definitions(repo: &Repo, dosdp: &DosdpSpec) -> Result<bool> {
         let steps: Vec<Step> = dosdp.steps.iter().cloned().map(crate::spec::StepSpec::into_step).collect();
         let steps = steps_with_files(repo, &steps)?.unwrap_or(steps);
         let catalog = load_catalog_planned(repo);
-        let work = made_work_dir(&repo.dir)?;
+        let work = repo.work_dir(&repo.dir)?;
         let output = Some(&dosdp.output);
         let mut definitions = as_the_recipe_of(None, || {
             run_steps(repo, &steps, definitions, &catalog, &work, output.map(|o| &**o), true, true, None, &mut Made::Nowhere)
@@ -406,6 +420,10 @@ fn make_pattern_owl(repo: &Repo, dosdp: &DosdpSpec) -> Result<bool> {
         if !out_of_date(repo, &target, templates.iter().copied()) {
             return Ok(false);
         }
+        if !repo.builds() {
+            dry_run::say_prototype(repo, dosdp, &target);
+            return Ok(true);
+        }
         let labels = HashMap::new();
         let mut patterns = Model::default();
         for template in templates {
@@ -427,6 +445,10 @@ fn make_terms(repo: &Repo, pattern: &DosdpPattern) -> Result<bool> {
     once(repo, &format!("terms:{target}"), || {
         if !out_of_date(repo, &target, [pattern.template.as_str(), &pattern.data]) {
             return Ok(false);
+        }
+        if !repo.builds() {
+            dry_run::say_terms(repo, pattern, &target);
+            return Ok(true);
         }
         let template = std::fs::read_to_string(repo.dir.join(&pattern.template))
             .with_context(|| format!("reading DOSDP template {}", pattern.template))?;
@@ -460,8 +482,7 @@ fn make_owl_seed(repo: &Repo, dosdp: &DosdpSpec, target: &str) -> Result<bool> {
             "" => "../sparql",
             dir => dir,
         };
-        let terms = terms_found(repo, &patterns, &format!("{sparql_dir}/terms.sparql"))?;
-        write_product(repo, target, &terms)?;
+        make_terms_found(repo, &patterns, &format!("{sparql_dir}/terms.sparql"), target)?;
         Ok(true)
     })
 }
@@ -473,13 +494,13 @@ fn make_owl_seed(repo: &Repo, dosdp: &DosdpSpec, target: &str) -> Result<bool> {
 fn make_all_terms(repo: &Repo, dosdp: &DosdpSpec, target: &str) -> Result<bool> {
     once(repo, &format!("terms:{target}"), || {
         if let (false, Some(query)) = (repo.regenerate_patterns, &dosdp.cached_seed_query) {
-            if !repo.dir.join(&dosdp.output).exists() {
+            if !repo.there(&repo.dir.join(&dosdp.output)) {
                 return Err(no_rule(&dosdp.output, target));
             }
             if !out_of_date(repo, target, [dosdp.output.as_str()]) {
                 return Ok(false);
             }
-            write_product(repo, target, &terms_found(repo, &dosdp.output, query)?)?;
+            make_terms_found(repo, &dosdp.output, query, target)?;
             return Ok(true);
         }
         let mut needs = Vec::new();
@@ -493,6 +514,10 @@ fn make_all_terms(repo: &Repo, dosdp: &DosdpSpec, target: &str) -> Result<bool> 
         if !out_of_date(repo, target, needs.iter().map(String::as_str)) {
             return Ok(false);
         }
+        if !repo.builds() {
+            dry_run::say_all_terms(repo, &needs, target);
+            return Ok(true);
+        }
         let mut text = String::new();
         for need in &needs {
             text += &std::fs::read_to_string(repo.dir.join(need)).with_context(|| format!("reading {need}"))?;
@@ -503,19 +528,21 @@ fn make_all_terms(repo: &Repo, dosdp: &DosdpSpec, target: &str) -> Result<bool> 
     })
 }
 
-/// The rows the query in the file `query` finds in the ontology `file`, as CSV with a
-/// `term` header and CRLF line endings: nothing, not a header either, where it finds
-/// none. It is the query that is run, and not the signature read: the rows are in the
-/// order the query engine gives them.
-fn terms_found(repo: &Repo, file: &str, query: &str) -> Result<String> {
+/// Write to `target` the rows the query in the file `query` finds in the ontology
+/// `file`, as CSV with a `term` header and CRLF line endings: nothing, not a header
+/// either, where it finds none. It is the query that is run, and not the signature
+/// read: the rows are in the order the query engine gives them.
+fn make_terms_found(repo: &Repo, file: &str, query: &str, target: &str) -> Result<()> {
+    if !repo.builds() {
+        dry_run::say_terms_found(repo, file, query, target);
+        return Ok(());
+    }
     let query = std::fs::read_to_string(repo.dir.join(query)).with_context(|| format!("reading {query}"))?;
     let model = crate::io::load(&repo.dir.join(file)).with_context(|| format!("reading {file}"))?;
     let table = crate::sparql::Queryable::from_model(&model)?.query_table(&query)?;
-    if table.rows.is_empty() {
-        return Ok(String::new());
-    }
     let terms = table.rows.iter().filter_map(|row| row.first());
-    Ok(std::iter::once("term").chain(terms.map(|t| t.as_ref())).map(|t| format!("{t}\r\n")).collect())
+    let lines = (!table.rows.is_empty()).then_some("term").into_iter().chain(terms.map(|t| t.as_ref()));
+    write_product(repo, target, &lines.map(|line| format!("{line}\r\n")).collect::<String>())
 }
 
 /// Write `text` to `target`, a path of the plan, in a folder that may not be there.

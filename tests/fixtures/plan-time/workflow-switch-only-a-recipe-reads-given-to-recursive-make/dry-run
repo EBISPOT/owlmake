@@ -1,0 +1,8 @@
+exit 0
+make inner.txt PAT=false
+echo "pat=false imp=true env=$PAT" > inner.txt
+if [ false = true ] && [ true = true ]; then echo "both" >> inner.txt; else echo "not both" >> inner.txt; fi
+make other.txt
+echo "pat=true imp=true env=$PAT" > other.txt
+if [ true = true ] && [ true = true ]; then echo "both" >> other.txt; else echo "not both" >> other.txt; fi
+cat inner.txt other.txt > out.txt

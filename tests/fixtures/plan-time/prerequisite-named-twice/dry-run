@@ -1,0 +1,9 @@
+exit 0
+echo "[src.d/a.in src.d/b.in src.d/c.in] [src.d/a.in src.d/b.in src.d/a.in src.d/c.in src.d/b.in] [src.d/a.in] 3 5" > out.txt
+cat src.d/a.in src.d/b.in src.d/c.in >> out.txt
+echo "[a.in] [a.in a.in] [src.d/b.in]" > parts.txt
+echo "[src.d/a.in] [src.d/a.in src.d/a.in]" > a.pair
+echo "[src.d/a.in src.d/b.in] [src.d/a.in src.d/b.in]" > b.pair
+echo "[src.d/b.in src.d/c.in src.d/a.in] [src.d/b.in src.d/c.in src.d/a.in src.d/b.in] [src.d/b.in]" > joined.txt
+echo "[src.d/b.in src.d/a.in src.d/c.in src.d/d.in] [src.d/b.in src.d/a.in src.d/b.in src.d/c.in src.d/d.in]" > listed.txt
+echo "./src.d/one src.d/two src.d/a.b/three ../four  five.x" > named.txt

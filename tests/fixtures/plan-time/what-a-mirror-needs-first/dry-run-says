@@ -1,0 +1,25 @@
+# `make -n` runs a line that starts a make, all of it: `make mirror/a.owl; echo … >> out.txt`
+# writes out.txt. A dry run of owlmake's runs no part of such a line, and says on standard
+# error that what its make would do is not printed. The folder the mirrors are in is made
+# before the first of them is begun, and not once it is staged.
+mkdir -p tmp
+mkdir -p mirror
+cp a.ofn tmp/mirror-a.owl
+cp tmp/mirror-a.owl mirror/a.owl
+mkdir -p imports
+cp mirror/a.owl imports/a_import.owl
+sed s/one/made/ a.ofn > made.ofn
+mkdir -p logs
+echo prep > logs/prep.txt
+cp made.ofn tmp/mirror-b.owl
+cp tmp/mirror-b.owl mirror/b.owl
+mkdir -p imports
+cp mirror/b.owl imports/b_import.owl
+mkdir -p cache
+cp a.ofn cache/d.owl
+cp cache/d.owl mirror/d.owl
+mkdir -p imports
+cp mirror/d.owl imports/d_import.owl
+cat imports/a_import.owl imports/b_import.owl imports/d_import.owl > out.txt
+make mirror/c.owl; echo "mirror/c.owl: $?" >> out.txt
+make mirror/a.owl; echo "mirror/a.owl: $?" >> out.txt

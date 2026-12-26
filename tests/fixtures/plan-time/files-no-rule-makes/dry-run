@@ -1,0 +1,9 @@
+exit 0
+mkdir -p made
+cat src/one.txt > made/one.txt
+echo "out.txt of made/one.txt src/two.txt" > out.txt
+make src/two.txt ./made/one.txt again.txt
+mkdir -p made
+cat src/one.txt > made/one.txt
+echo "again.txt of src/one.txt after src" > again.txt
+echo "src/two.copy of src/two.txt" > src/two.copy

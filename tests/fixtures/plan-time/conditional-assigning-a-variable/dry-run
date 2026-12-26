@@ -1,0 +1,2 @@
+exit 0
+echo notes --date "1st May" > out.txt

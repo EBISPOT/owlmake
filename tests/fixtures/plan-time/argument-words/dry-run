@@ -1,0 +1,2 @@
+exit 0
+printf "%s\n" -d pieces/a.txt -d pieces/b.txt > out.txt
