@@ -1,0 +1,1 @@
+ONT=other :: exit 2 :: Makefile:2: other.mk: No such file or directory make: *** No rule to make target 'other.mk'.  Stop.

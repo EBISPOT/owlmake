@@ -2,15 +2,17 @@
 //! release recipes faithfully — variables (`=`, `:=`, `?=`, `+=`), explicit and
 //! pattern rules, line continuations, and the handful of functions ODK
 //! Makefiles use (`patsubst`, `subst`, `foreach`, `addprefix`, `addsuffix`,
-//! `wildcard`, `shell`). The override file is overlaid last so its definitions
-//! win, which is the position `include <id>.Makefile` at the end of the standard
-//! Makefile gives it.
+//! `wildcard`, `shell`), and the files it includes, each read where its line stands
+//! ([`included`]).
 
 use crate::plan::{around_the_percent, is_pattern, outside_dates, percent_replaced};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
+
+mod included;
+pub(super) use included::including_line;
 
 use super::robot::before_comment;
 use crate::plan::listing::{first_prerequisite, names_a_listing_for};
@@ -622,6 +624,16 @@ pub struct MakeModel {
     /// (`$(MAKELEVEL)`, or `$$MAKELEVEL` in a recipe), whichever half of a conditional it
     /// stands in.
     pub(super) asks_its_level: bool,
+    /// The files its lines include, those of the half of a conditional this resolution
+    /// does not take left out ([`MakeModel::include`]).
+    included: Vec<included::Included>,
+    /// The files being read, each included by the one before it.
+    reading: Vec<String>,
+    /// The file it includes that is read by itself, and is left out where the line stands.
+    read_apart: Option<String>,
+    /// Whether a half of a conditional this resolution does not take includes a file whose
+    /// name only the other resolution tells: what it assigns is not known here.
+    leaves_a_file_unread: bool,
     /// Those, and the variables it exports, once asked for
     /// ([`MakeModel::names_a_process_has`]).
     names_a_process_has: std::cell::OnceCell<std::collections::BTreeSet<String>>,
@@ -1120,12 +1132,25 @@ impl MakeModel {
 
     fn parse_impl(path: &Path, overrides: &[(String, String)], under: Under) -> Result<MakeModel> {
         let mut m = Self::with_flags(path.parent().unwrap_or(Path::new("")), overrides, under);
-        m.ingest(&std::fs::read_to_string(path)?)?;
+        m.overlay_file(path)?;
+        Ok(m)
+    }
+
+    /// The configuration in the file at `path` without the file `own` it includes, which
+    /// is read by itself.
+    pub(super) fn parse_without(path: &Path, own: &str, overrides: &[(String, String)], under: Under) -> Result<MakeModel> {
+        let mut m = Self::with_flags(path.parent().unwrap_or(Path::new("")), overrides, under);
+        m.read_apart = Some(own.to_string());
+        m.overlay_file(path)?;
         Ok(m)
     }
 
     pub fn overlay_file(&mut self, path: &Path) -> Result<()> {
-        self.ingest(&std::fs::read_to_string(path)?)
+        let text = std::fs::read_to_string(path)?;
+        self.reading.extend(path.file_name().map(|name| name.to_string_lossy().into_owned()));
+        self.ingest(&text)?;
+        self.reading.pop();
+        Ok(())
     }
 
     /// Add rules and assignments a repository wrote itself and keeps somewhere
@@ -1138,13 +1163,14 @@ impl MakeModel {
     /// Note what the conditionals of `lines` hold ([`MakeModel::inside_conditionals`]):
     /// each line, whichever half of a conditional it is in and whether or not that
     /// is the half this resolution takes. So is noted whether one starts a make, and
-    /// whether one asks how many a run is under.
-    fn note_what_conditionals_hold(&mut self, lines: &[String]) {
+    /// whether one asks how many a run is under. The lines stand inside the conditional
+    /// `within` where there is one.
+    fn note_what_conditionals_hold(&mut self, lines: &[String], within: Option<&CondFrame>) {
         self.starts_a_make |= lines.iter().any(|line| {
             line.contains("(MAKE") || line.contains("{MAKE") || (line.starts_with('\t') && names_a_make(line))
         });
         self.asks_its_level |= lines.iter().any(|line| line.contains(crate::plan::MAKELEVEL));
-        let mut open: Vec<Vec<String>> = Vec::new();
+        let mut open: Vec<Vec<String>> = within.map(|frame| frame.flags.clone()).into_iter().collect();
         for line in lines {
             let directive = (!line.starts_with('\t')).then(|| parse_conditional(strip_comment(line).trim())).flatten();
             let mut names = read_in(line);
@@ -1165,8 +1191,14 @@ impl MakeModel {
     }
 
     fn ingest(&mut self, text: &str) -> Result<()> {
+        self.ingest_within(text, None).map(|_| ())
+    }
+
+    /// Read the lines of `text`, which stand inside the conditional `within` where there is
+    /// one. `false` where they open a conditional they do not close, or close that one.
+    fn ingest_within(&mut self, text: &str, within: Option<CondFrame>) -> Result<bool> {
         let logical = join_continuations(text);
-        self.note_what_conditionals_hold(&logical);
+        self.note_what_conditionals_hold(&logical, within.as_ref());
         // Makefile conditional directives (`ifeq`/`ifneq`/`ifdef`/`ifndef` …
         // `else` … `endif`) evaluated against the variable table as it stands at
         // that point in the file. ODK relies on this:
@@ -1175,7 +1207,8 @@ impl MakeModel {
         // `ifeq ($(ODK_DEBUG),yes)` block is inactive because `ODK_DEBUG` is
         // unset. Flattening both branches would wrongly ingest inactive rules
         // (and, "last wins", let them clobber the active ones).
-        let mut cond: Vec<CondFrame> = Vec::new();
+        let mut cond: Vec<CondFrame> = within.into_iter().collect();
+        let outer = cond.len();
         let mut i = 0;
         while i < logical.len() {
             let raw = &logical[i];
@@ -1245,12 +1278,11 @@ impl MakeModel {
                 }
                 continue;
             }
-            if !active {
+            if let Some((optional, names)) = included::included(trimmed) {
+                self.include(trimmed, optional, names, &cond)?;
                 continue;
             }
-            // include directives are resolved by the caller (override overlay);
-            // ignore here.
-            if trimmed.starts_with("include ") || trimmed.starts_with("-include ") {
+            if !active {
                 continue;
             }
             if let Some((name, op, val)) = parse_assignment(&line) {
@@ -1428,7 +1460,7 @@ impl MakeModel {
                 self.expand(line.trim());
             }
         }
-        Ok(())
+        Ok(cond.len() == outer)
     }
 
     /// Put `rule`, of a pattern, in the place of the first there is for its target.
@@ -7780,7 +7812,13 @@ impl MakeModel {
     /// A switch, a parameter, an input of every run and the ontology command
     /// are declared as what they are. Nor is one whose value a switch decides
     /// any of them: a parameter has one default, whatever the run's switches.
+    ///
+    /// None is one where a half of a conditional includes a file only another resolution
+    /// reads: that may assign any of them.
     fn recipe_only_candidates(&self) -> std::collections::BTreeMap<&str, &str> {
+        if self.leaves_a_file_unread {
+            return Default::default();
+        }
         let (reads, read_unassigned) = (self.reads.borrow(), self.read_unassigned.borrow());
         self.vars
             .iter()
