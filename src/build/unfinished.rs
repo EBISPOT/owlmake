@@ -95,14 +95,14 @@ impl Drop for Running {
 pub fn status(cmd: &mut std::process::Command) -> std::io::Result<std::process::ExitStatus> {
     let mut child = cmd.spawn()?;
     let _known = Child::of(child.id());
-    child.wait()
+    child.wait().inspect(|status| ended_with_the_run(*status))
 }
 
 /// Run `cmd` to its end and take what it prints, as [`status`] runs it.
 pub fn output(cmd: &mut std::process::Command) -> std::io::Result<std::process::Output> {
     let child = cmd.stdout(std::process::Stdio::piped()).spawn()?;
     let _known = Child::of(child.id());
-    child.wait_with_output()
+    child.wait_with_output().inspect(|output| ended_with_the_run(output.status))
 }
 
 struct Child(u32);
@@ -126,7 +126,7 @@ impl Drop for Child {
 #[cfg(all(unix, not(target_arch = "wasm32")))]
 pub use interrupts::{is_this_process, watch};
 #[cfg(all(unix, not(target_arch = "wasm32")))]
-use interrupts::wait_for_the_end;
+use interrupts::{ended_with_the_run, wait_for_the_end};
 
 #[cfg(not(all(unix, not(target_arch = "wasm32"))))]
 pub fn is_this_process() {}
@@ -134,6 +134,8 @@ pub fn is_this_process() {}
 pub fn watch() {}
 #[cfg(not(all(unix, not(target_arch = "wasm32"))))]
 fn wait_for_the_end() {}
+#[cfg(not(all(unix, not(target_arch = "wasm32"))))]
+fn ended_with_the_run(_: std::process::ExitStatus) {}
 
 /// A run that is interrupted. The signal is taken by a handler that does nothing but
 /// hand it to a thread of its own ([`watch`]), which removes what the running recipes
@@ -164,12 +166,33 @@ mod interrupts {
         }
     }
 
+    /// Go no further where a command failed because the run is being ended. A signal
+    /// sent to every process of a run may end a command before this process has taken it:
+    /// one that was ended by such a signal is given a while for that, and one that failed
+    /// otherwise, as a program may that catches it, a moment.
+    pub(super) fn ended_with_the_run(status: std::process::ExitStatus) {
+        use std::os::unix::process::ExitStatusExt;
+        if status.success() || TAKEN.load(Ordering::Relaxed) == -1 {
+            return;
+        }
+        let by_a_signal = status.signal().is_some_and(|signal| ENDING.contains(&signal));
+        for _ in 0..if by_a_signal { 100 } else { 2 } {
+            wait_for_the_end();
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        wait_for_the_end();
+    }
+
     pub fn is_this_process() {
         OWN.store(true, Ordering::Relaxed);
     }
 
     extern "C" fn take(signal: libc::c_int) {
-        ENDS.store(true, Ordering::Relaxed);
+        // One more while the first is seen to says nothing new: a make that is ended ends
+        // the makes it started, which the signal may have reached already.
+        if ENDS.swap(true, Ordering::Relaxed) {
+            return;
+        }
         let byte = signal as u8;
         // SAFETY: `write` is one of the calls a handler may make, and the byte outlives it.
         unsafe { libc::write(TAKEN.load(Ordering::Relaxed), (&byte as *const u8).cast(), 1) };
@@ -222,10 +245,8 @@ mod interrupts {
 
     /// End the process by `signal`, once what it was making is gone and the commands its
     /// recipes started have ended: one of them may be a make that has a file of its own to
-    /// remove. The same signal a second time ends it at once.
+    /// remove. The same signal again, once the files are gone, ends it at once.
     fn end(signal: libc::c_int) {
-        // SAFETY: the signal's own action is put back, and it is one that ends a process.
-        unsafe { libc::signal(signal, libc::SIG_DFL) };
         let state = locked();
         // A key pressed at a terminal reaches every process of the run. This signal is
         // sent to one.
@@ -236,6 +257,8 @@ mod interrupts {
             }
         }
         state.recipes.iter().flat_map(|(_, made)| made).for_each(Made::remove);
+        // SAFETY: the signal's own action is put back, and it is one that ends a process.
+        unsafe { libc::signal(signal, libc::SIG_DFL) };
         // A process that has ended is there until the thread that runs its recipe, which is
         // waiting for it, has been told.
         // SAFETY: no signal is sent by this one; it asks whether there is such a process.
