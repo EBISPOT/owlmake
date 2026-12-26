@@ -323,6 +323,9 @@ fn configuration_under(
                 let value = make.expand(&format!("$({name})")).trim().to_string();
                 make.cond_vars.entry(name.clone()).or_insert(value);
             }
+            for (name, words) in &spec.switch_words {
+                make.state_switch_words(name, words);
+            }
             for c in &spec.captures {
                 make.add_capture(&c.name, &c.capture);
             }
@@ -353,7 +356,8 @@ fn configuration_under(
                 // A target that exists only under a group's switch makes the
                 // switch one of the build's, as the conditional around its rule
                 // did.
-                let guards: Vec<String> = t.when.iter().map(|g| planner::switch_flag(g)).collect();
+                let guards: Vec<String> =
+                    t.when.iter().map(|g| crate::plan::switch_named(spec.gating_flags.keys(), g)).collect();
                 make.switch_vars.extend(guards.iter().cloned());
                 if crate::plan::stems::holds_stem(&t.target) {
                     let target = pattern(&t.target);
@@ -1099,10 +1103,11 @@ impl OdkRepo {
         })
     }
 
-    /// This repository as a run that gives the switch `flag` the value `value`
-    /// builds it: the same files, the configuration resolved under that value.
+    /// This repository as a run that gives each switch of `values` its value there
+    /// builds it: the same files, the configuration resolved under those values.
     /// `None` as for [`OdkRepo::configuration_under`].
-    pub fn under(&self, flag: &str, value: &str) -> Option<OdkRepo> {
+    pub fn under(&self, values: &std::collections::BTreeMap<String, String>) -> Option<OdkRepo> {
+        let flags: Vec<(&str, &str)> = values.iter().map(|(flag, value)| (flag.as_str(), value.as_str())).collect();
         Some(OdkRepo {
             built: Default::default(),
             captured: Default::default(),
@@ -1112,7 +1117,7 @@ impl OdkRepo {
             dir: self.dir.clone(),
             root: self.root.clone(),
             yaml: self.yaml.clone(),
-            make: self.configuration_under(flag, value)?,
+            make: self.resolved(makefile::Under::flags(&flags))?,
             edit_file: self.edit_file.clone(),
             seeded: self.seeded,
             spec: self.spec.clone(),
@@ -1129,6 +1134,7 @@ impl OdkRepo {
         // A variable only this repository's recipes read is read as a
         // parameter by every resolution of its configuration.
         let recipe_only = self.make.recipe_only();
+        let another_case = !under.cases.is_empty();
         let under = makefile::Under {
             flags: under.flags,
             cases: if under.cases.is_empty() { &self.assumed } else { under.cases },
@@ -1136,8 +1142,11 @@ impl OdkRepo {
         };
         // A parameter another resolution reads is a parameter of this build,
         // and a text one compares it with is one its values are told apart by.
+        // What the other value of a switch alone was read under is that value's
+        // to state ([`crate::plan::Plan::switch_variables`]).
         let mut make = self.resolved_under(under)?;
-        make.share_parameters(&self.make, !under.cases.is_empty());
+        make.note_what_it_was_read_under();
+        make.share_parameters(&self.make, another_case);
         Some(make)
     }
 
@@ -1501,6 +1510,13 @@ fn repo_root(dir: &Path) -> PathBuf {
         }
     }
     abs
+}
+
+/// Whether `file` is the build configuration of a build that runs in the directory it
+/// is named from. A command line may name it (`make -f FILE`), which says nothing: it is
+/// what a make reads by itself, and what the plan stands in for once it is gone.
+pub(crate) fn names_the_build_configuration(file: impl AsRef<Path>) -> bool {
+    crate::spec::normalize(file.as_ref()) == Path::new("Makefile")
 }
 
 /// Whether `path` (or its `src/ontology`) holds something owlmake can build — an ODK

@@ -785,16 +785,13 @@ fn a_target_a_switch_does_not_change_has_no_branch() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// A switch the plan cannot honour is refused, not ignored.
+/// A switch nothing of the build depends on is given either value.
 ///
-/// `DEBUG` selects between two values of a variable, so it guards no target and
-/// there is nothing for a run to pin — the plan holds the rules of one branch and
-/// can offer no other. Accepting `DEBUG=true` and building the recorded branch
-/// anyway would be the build quietly doing something other than what it was
-/// asked, and after the build configuration is gone the plan is the only thing
-/// that knows `DEBUG` was ever a switch at all.
+/// `DEBUG` selects between two values of a variable that no rule reads, so the
+/// build is the same under both. The plan was written after reading the
+/// configuration under each, and a run that gives either is built.
 #[test]
-fn a_switch_the_plan_cannot_vary_is_refused() {
+fn a_switch_nothing_depends_on_is_given_either_value() {
     let root = scratch("switches");
     fixture(&root);
     let ont = root.join("src/ontology");
@@ -805,22 +802,11 @@ fn a_switch_the_plan_cannot_vary_is_refused() {
     std::fs::rename(ont.join("Makefile"), stash.join("Makefile")).unwrap();
     std::fs::rename(ont.join("tiny.Makefile"), stash.join("tiny.Makefile")).unwrap();
 
-    let refused = bin().args(["make", "tiny.owl", "DEBUG=true", "-C"]).arg(&ont).output().unwrap();
-    assert!(
-        !refused.status.success(),
-        "`DEBUG=true` was accepted, and the build ran the branch the plan happens to hold"
-    );
-    let said = String::from_utf8_lossy(&refused.stderr).to_string()
-        + &String::from_utf8_lossy(&refused.stdout);
-    assert!(said.contains("DEBUG"), "the refusal must name the switch:\n{said}");
-
-    // The value the plan WAS resolved under is not a change, so it still builds.
-    let agreed = bin().args(["make", "tiny.owl", "DEBUG=false", "-C"]).arg(&ont).output().unwrap();
-    assert!(
-        agreed.status.success(),
-        "`DEBUG=false` is the value the plan describes and must be a no-op:\n{}",
-        String::from_utf8_lossy(&agreed.stderr)
-    );
+    for given in ["DEBUG=true", "DEBUG=false"] {
+        let built = bin().args(["make", "tiny.owl", given, "-C"]).arg(&ont).output().unwrap();
+        assert!(built.status.success(), "`{given}`:\n{}", String::from_utf8_lossy(&built.stderr));
+        std::fs::remove_file(ont.join("tiny.owl")).unwrap();
+    }
 
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&stash);
@@ -5356,7 +5342,7 @@ fn a_command_one_value_of_a_switch_starts_a_build_with_is_refused_where_it_is_us
 
     for how in ["with the Makefile", "from the file alone"] {
         for (args, refused, made) in
-            [(&["X=true", "dated.txt", "plain.txt"][..], true, "plain.txt"), (&["all"][..], false, "out.txt")]
+            [(&["-k", "X=true", "dated.txt", "plain.txt"][..], true, "plain.txt"), (&["all"][..], false, "out.txt")]
         {
             laid_out(Some(&plan));
             if how != "with the Makefile" {
@@ -5443,13 +5429,14 @@ fn a_target_no_plan_can_state_is_refused_and_the_others_are_made() {
             "`x.txt` has 2 double-colon rules",
         ),
         (
-            "x.txt: export V = one\nx.txt: need.txt\n\techo $$V > $@\nneed.txt:\n\techo need > $@\n",
-            "puts `V` in the environment of its recipe (`export`)",
+            "x.txt: export V = one\nx.txt: need.txt\n\techo $$V > $@\nneed.txt:\n\techo $$V > $@\n",
+            "gives `V` to all it needs as well, and the recipe of `need.txt` reads it from its environment",
         ),
-        // The build exports `V`, so the recipe of `x.txt` has the value given to it there.
+        // The build exports `V`, so whatever the recipe of `need.txt` starts has the value
+        // given to `x.txt` where that is what asks for it.
         (
-            "export V = all\nx.txt: V = one\nx.txt: need.txt\n\techo $$V > $@\nneed.txt:\n\techo need > $@\n",
-            "puts `V` in the environment of its recipe (`export`)",
+            "export V = all\nx.txt: V = one\nx.txt: need.txt\n\techo $$V > $@\nneed.txt:\n\t./script.sh > $@\n",
+            "gives `V` to all it needs as well, and the recipe of `need.txt` starts `./script.sh`, which may read it",
         ),
         (
             "x.txt: V ?= one\nx.txt: need.txt\n\techo $(V) > $@\nneed.txt:\n\techo need > $@\n",
@@ -5475,7 +5462,7 @@ fn a_target_no_plan_can_state_is_refused_and_the_others_are_made() {
                 if how != "with the Makefile" {
                     std::fs::remove_file(root.join("Makefile")).unwrap();
                 }
-                let out = om(&["x.txt", "other.txt"]);
+                let out = om(&["-k", "x.txt", "other.txt"]);
                 let told = format!("{rules}\n{how}, there {there}:\n{}", err(&out));
                 assert!(!out.status.success() && err(&out).contains(why), "{told}");
                 assert!(err(&out).contains("no plan can state how `x.txt` is made"), "{told}");
@@ -7615,8 +7602,11 @@ fn a_switch_only_an_engines_recipes_test_decides_whether_it_runs() {
     let mirrors_off = "IMP = true\nMIR = false\nPAT = false\n";
     // What the module is cut from — the mirror fetched, the one there was, or
     // nothing — and whether the definitions are made.
-    let cases: [(&str, &[&str], &str, bool); 11] = [
+    // A switch is on for the word the recipes test, and for no other that says so.
+    let cases: [(&str, &[&str], &str, bool); 13] = [
         (on, &[], "fetched", true),
+        (on, &["MIR=yes", "PAT=1"], "there", false),
+        ("", &["IMP=yes", "MIR=true"], "kept", false),
         (on, &["MIR=false"], "there", true),
         (on, &["IMP=false"], "kept", true),
         (on, &["IMP=false", "MIR=true", "PAT=false"], "kept", false),
@@ -7630,9 +7620,18 @@ fn a_switch_only_an_engines_recipes_test_decides_whether_it_runs() {
     ];
     let root = scratch("engine_switches");
     let ont = root.join("src/ontology");
-    for (assigned, args, module, definitions) in cases {
+    // A recipe may quote what it tests (`[ "$(MIR)" = true ]`), which says the same.
+    let spelled = |quoted: bool, makefile: String| match quoted {
+        true => ["IMP", "MIR", "PAT"]
+            .iter()
+            .fold(makefile, |text, name| text.replace(&format!("[ $({name}) "), &format!("[ \"$({name})\" "))),
+        false => makefile,
+    };
+    for (quoted, (assigned, args, module, definitions)) in
+        [false, true].into_iter().flat_map(|quoted| cases.into_iter().map(move |case| (quoted, case)))
+    {
         let _ = std::fs::remove_dir_all(&root);
-        write(&ont.join("Makefile"), &makefile(assigned));
+        write(&ont.join("Makefile"), &spelled(quoted, makefile(assigned)));
         write(&ont.join("x-edit.owl"), "Ontology(<http://x.org/x.owl>)\n");
         write(&ont.join("tmp/.keep"), "");
         write(&ont.join("imports/a_terms.txt"), "http://x.org/A\n");
@@ -7667,7 +7666,7 @@ fn a_switch_only_an_engines_recipes_test_decides_whether_it_runs() {
         let read = |path: &Path| std::fs::read_to_string(path).unwrap();
         let (imported, defined) = (read(&ont.join("imports/a_import.owl")), read(&patterns.join("definitions.owl")));
         let held: Vec<&str> = ["fetched", "there", "kept"].into_iter().filter(|text| imported.contains(text)).collect();
-        assert_eq!(held, [module], "the module under {args:?} and\n{assigned}\n{imported}\n{said}");
+        assert_eq!(held, [module], "the module, quoted {quoted}, under {args:?} and\n{assigned}\n{imported}\n{said}");
         assert_eq!(defined != "kept\n", definitions, "the definitions under {args:?} and\n{assigned}\n{defined}\n{said}");
     }
     let _ = std::fs::remove_dir_all(&root);

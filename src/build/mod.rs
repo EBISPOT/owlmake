@@ -1139,7 +1139,7 @@ pub fn refresh_imports(
                 .iter()
                 .rev()
                 .find_map(|a| a.strip_prefix(switch)?.strip_prefix('='))
-                .map(crate::plan::is_on)
+                .map(|value| plan.turned_on(switch, value))
         };
         if let Some(on) = assigned("IMP") {
             (r.refresh_imports, r.imports_pinned, r.imports_off) = (on, !on, !on);
@@ -4023,7 +4023,11 @@ fn run_shell_step(repo: &Repo, step: &Step) -> Result<()> {
         // A `OwlmakeCli` outside a model pipeline (no ontology to thread) just runs.
         Step::OwlmakeCli { name, args } => {
             let mut argv = vec![name.clone()];
-            argv.extend(resolve_published_argv(repo, args));
+            // What a make is given are the names of targets, wherever their files are.
+            argv.extend(match is_sub_make(name) {
+                true => args.clone(),
+                false => resolve_published_argv(repo, args),
+            });
             args_run(&argv).with_context(|| format!("step: robot {name}"))
         }
         other => bail!("internal: {} is not an out-of-pipeline step", other.label()),
@@ -4096,7 +4100,7 @@ fn plan_captures(repo: &Repo) -> Result<std::sync::Arc<Vec<(String, String)>>> {
         });
         let printed = match capture.words.is_empty() {
             true => capture.given(
-                recipe::capture_command(&command, &repo.dir, repo.launcher(&command)?, &repo.run_env)
+                recipe::capture_command(&command, &repo.dir, repo.launcher(&command)?, &recipe::given(&repo.run_env))
                     .with_context(|| format!("capture `{name}`"))?,
             ),
             false => capture.listed(&repo.dir, &|_| true).with_context(|| format!("capture `{name}`"))?,
@@ -4134,7 +4138,7 @@ fn run_captures(
             Err(_) => named.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone()),
         });
         let text = match capture.words.is_empty() {
-            true => match recipe::capture_command(&command, &repo.dir, repo.launcher(&command)?, &repo.run_env) {
+            true => match recipe::capture_command(&command, &repo.dir, repo.launcher(&command)?, &recipe::given(&repo.run_env)) {
                 Ok(text) => capture.given(text),
                 // What it reads may be what a recipe before this one makes, and in a
                 // dry run made nothing.
@@ -4162,11 +4166,27 @@ fn run_captures(
 thread_local! {
     /// What the plan exports while a target's recipe runs, where a command makes
     /// part of it ([`Repo::exports_made`]).
-    static EXPORTS: std::cell::RefCell<Option<Vec<(String, String)>>> = const { std::cell::RefCell::new(None) };
+    static EXPORTS: std::cell::RefCell<Option<TargetExports>> = const { std::cell::RefCell::new(None) };
 }
 
-/// Holds what the plan exports to one target's recipe for as long as it lives.
-struct ExportsHeld(Option<Vec<(String, String)>>);
+/// Variables a plan or one of its targets exports.
+type ExportedVariables = BTreeMap<String, crate::plan::Exported>;
+
+/// The variables the recipe of `steps` exports itself ([`Step::Export`]).
+fn exported_by(steps: &[Step]) -> ExportedVariables {
+    let exported = steps.iter().filter_map(|step| match step {
+        Step::Export { exported } => Some(exported.clone()),
+        _ => None,
+    });
+    exported.flatten().collect()
+}
+
+/// The environment of one target's recipe, and which of the target's own values in
+/// it stand over what the run's command line gives.
+type TargetExports = (Vec<(String, Option<String>)>, Vec<String>);
+
+/// Holds what is exported to one target's recipe for as long as it lives.
+struct ExportsHeld(Option<TargetExports>);
 
 impl Drop for ExportsHeld {
     fn drop(&mut self) {
@@ -4178,32 +4198,41 @@ impl Repo<'_> {
     /// The environment every process a step starts is given beside owlmake's
     /// own: the variables the plan exports and the run's assignments, which
     /// stand in the place of an exported variable they name unless its value
-    /// overrides them.
-    fn environment(&self) -> Result<Vec<(String, String)>> {
-        let mut environment = match EXPORTS.with(|held| held.borrow().clone()) {
+    /// overrides them; and, with no value, the variables no step has.
+    fn environment(&self) -> Result<Vec<(String, Option<String>)>> {
+        let (mut environment, own) = match EXPORTS.with(|held| held.borrow().clone()) {
             Some(made) => made,
-            None => self.exports("")?,
+            None => (self.exports("", &Default::default())?, Vec::new()),
         };
-        let overrides = |name: &str| self.plan.exported.get(name).is_some_and(|exported| exported.overrides());
-        environment.extend(self.run_env.iter().filter(|(name, _)| !overrides(name)).cloned());
+        let stands = |name: &String| {
+            own.contains(name) || self.plan.exported.get(name).is_some_and(|e| e.overrides() || e.is_withheld())
+        };
+        let given = self.run_env.iter().filter(|(name, _)| !stands(name));
+        environment.extend(given.map(|(name, value)| (name.clone(), Some(value.clone()))));
         Ok(environment)
     }
 
     /// The variables the plan exports, with their values as the recipe of
-    /// `target` is about to run: the commands that make one run now. One the run
+    /// `target` is about to run: the commands that make one run now. What the
+    /// target exports itself, `own`, stands in the place of the plan's. One the run
     /// assigns is left out, and its commands do not run.
     ///
     /// In a run that has no release version, a value made of it has nothing in its
     /// place. Which programs read a variable of their environment is not known, so
     /// no target is refused for one, as a target whose steps use the version is
     /// ([`refuse_without_a_version`]).
-    fn exports(&self, target: &str) -> Result<Vec<(String, String)>> {
+    fn exports(&self, target: &str, own: &ExportedVariables) -> Result<Vec<(String, Option<String>)>> {
         let versioned = |text: &str| match self.plan.version.is_empty() {
             true => text.replace(crate::plan::VERSION_REF, ""),
             false => text.to_string(),
         };
         let mut out = Vec::new();
-        for (name, exported) in &self.plan.exported {
+        let of_the_plan = self.plan.exported.iter().filter(|(name, _)| !own.contains_key(*name));
+        for (name, exported) in of_the_plan.chain(own) {
+            if exported.is_withheld() {
+                out.push((name.clone(), None));
+                continue;
+            }
             if !exported.overrides() && self.run_env.iter().any(|(given, _)| given == name) {
                 continue;
             }
@@ -4218,20 +4247,22 @@ impl Repo<'_> {
                 Ok(i) => printed.get(i.wrapping_sub(1)).cloned(),
                 Err(_) => named.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone()),
             });
-            out.push((name.clone(), value));
+            out.push((name.clone(), Some(value)));
         }
         Ok(out)
     }
 
     /// Run the commands that make what the plan exports, for the recipe of
-    /// `target`, and hold what they gave for every process it starts. `None`
-    /// where no command makes any of it.
-    fn exports_made(&self, target: &str) -> Result<Option<ExportsHeld>> {
-        if self.plan.exported.values().all(|exported| exported.commands().is_empty()) {
+    /// `target`, and hold what they gave for every process it starts, with what
+    /// the target exports itself (`own`). `None` where every target has the same
+    /// environment.
+    fn exports_made(&self, target: &str, own: &ExportedVariables) -> Result<Option<ExportsHeld>> {
+        if own.is_empty() && self.plan.exported.values().all(|exported| exported.commands().is_empty()) {
             return Ok(None);
         }
-        let made = self.exports(target)?;
-        let held = ExportsHeld(EXPORTS.with(|held| held.borrow_mut().replace(made)));
+        let made = self.exports(target, own)?;
+        let overriding = own.iter().filter(|(_, exported)| exported.overrides()).map(|(name, _)| name.clone());
+        let held = ExportsHeld(EXPORTS.with(|held| held.borrow_mut().replace((made, overriding.collect()))));
         crate::io::net::set_run_assignments(&self.environment()?);
         Ok(Some(held))
     }
@@ -4292,6 +4323,12 @@ fn steps_with_captures(repo: &Repo, target: &str, steps: &[Step]) -> Result<Opti
             }),
         }
     };
+    let exports = |step: &Step| matches!(step, Step::Export { .. });
+    let (leading, rest): (Vec<Step>, Vec<Step>) = rest.into_iter().partition(exports);
+    // The value of a variable is whatever text the command printed.
+    let mut leading = crate::spec::rewrite_step_strings(&leading, &mut |_, _, text| {
+        Ok(Some(bind_captures(text, &|n| lookup(n).map(|(v, _)| v))))
+    })?;
     let bound = crate::spec::rewrite_step_strings(&rest, &mut |position, field, text| {
         let names = capture_refs(text);
         if names.is_empty() {
@@ -4317,7 +4354,8 @@ fn steps_with_captures(repo: &Repo, target: &str, steps: &[Step]) -> Result<Opti
         }
         Ok(Some(bind_captures(text, &|n| lookup(n).map(|(v, _)| v))))
     })?;
-    Ok(Some(bound))
+    leading.extend(bound);
+    Ok(Some(leading))
 }
 
 /// The steps of a recipe as they run, once each file whose contents they refer to
@@ -5007,7 +5045,9 @@ fn run_steps(
             Step::Refused { message } => bail!("{message}"),
             // The commands a target captures have run, and its steps been
             // rewritten with what they printed, before any step is reached.
-            Step::Capture { .. } => bail!("internal: a capture step reached the steps it is run ahead of"),
+            Step::Capture { .. } | Step::Export { .. } => {
+                bail!("internal: a step that leads a recipe reached the steps it is run ahead of")
+            }
             s if is_shell_step(s) => {
                 model = run_shell_step_in_pipeline(
                     repo,
@@ -6130,8 +6170,6 @@ fn run_artefact_steps(
 ) -> Result<()> {
     repo.own_variables_hold(a)?;
     refuse_steps_without_a_version(repo, &a.target, &a.steps)?;
-    // What the plan exports is made for this target's recipe as it starts.
-    let _exports = repo.exports_made(&a.target)?;
     // The commands whose output this target's steps take run first, now that
     // its prerequisites are made, and the files they refer to are read; the steps
     // run as they read with both.
@@ -6144,6 +6182,18 @@ fn run_artefact_steps(
             &captured
         }
         None => a,
+    };
+    // What is exported is made for this target's recipe as it starts.
+    let own = exported_by(&a.steps);
+    let _exports = repo.exports_made(&a.target, &own)?;
+    let without;
+    let a = match own.is_empty() {
+        true => a,
+        false => {
+            let steps = a.steps.iter().filter(|step| !matches!(step, Step::Export { .. })).cloned().collect();
+            without = crate::plan::ArtefactPlan { steps, ..a.clone() };
+            &without
+        }
     };
     // A rule that threads no ontology runs its steps for their side effects alone.
     // Four shapes qualify, and none of them has a model to serialize at the end:
@@ -6683,7 +6733,9 @@ fn run_artefact_steps(
             Step::Refused { message } => bail!("{message}"),
             // The commands a target captures have run, and its steps been
             // rewritten with what they printed, before any step is reached.
-            Step::Capture { .. } => bail!("internal: a capture step reached the steps it is run ahead of"),
+            Step::Capture { .. } | Step::Export { .. } => {
+                bail!("internal: a step that leads a recipe reached the steps it is run ahead of")
+            }
             _ => bail!("internal: uncovered step reached executor: {}", step.label()),
         };
         // Use the import closure only when the model still carries uncollapsed
