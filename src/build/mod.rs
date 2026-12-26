@@ -8260,7 +8260,7 @@ fn run_op(
                 // opened — CL removes the taxon disjointness axioms this way.
                 Some(si) if si.starts_with("http://") || si.starts_with("https://") => {
                     let other = crate::cmd::load_iri_via_catalog(si, None, catalog)?;
-                    unmerge_model(model, &other)
+                    unmerge_model(model, other)
                 }
                 Some(si) => {
                     // An input that cannot be resolved is a HARD error, as for
@@ -8270,7 +8270,7 @@ fn run_op(
                         bail!("unmerge input `{si}` does not exist");
                     };
                     let other = crate::io::load(&p)?;
-                    unmerge_model(model, &other)
+                    unmerge_model(model, other)
                 }
             }
         }
@@ -9136,9 +9136,9 @@ fn drop_imports(model: crate::model::Model) -> crate::model::Model {
 /// Defers to [`crate::cmd::unmerge::subtract`] so a plan step and `om unmerge`
 /// cannot drift apart: this was a second implementation, and it both subtracted
 /// the base's own ontology identity and matched on the bare component.
-fn unmerge_model(model: crate::model::Model, other: &crate::model::Model) -> crate::model::Model {
-    let rm: std::collections::HashSet<_> = other.ont.iter().cloned().collect();
-    crate::cmd::unmerge::subtract(model, &rm).0
+fn unmerge_model(model: crate::model::Model, mut other: crate::model::Model) -> crate::model::Model {
+    crate::strings::state(&mut other);
+    crate::cmd::unmerge::subtract(model, &other.ont.into_iter().collect()).0
 }
 
 /// What a merged file IS to the target, which decides whether it is one more
@@ -9174,12 +9174,12 @@ pub(crate) fn merge_loaded_into_as(
         ) {
             continue;
         }
-        if present.holds(model, ac) {
+        let ac = state(ac);
+        if present.holds(model, &ac) {
             continue;
         }
-        let ac = state(ac).into_owned();
         present.added(&ac);
-        model.ont.insert(ac);
+        model.ont.insert(ac.into_owned());
     }
     crate::cmd::merge::carry_shared_anon(model, other);
     Ok(())
