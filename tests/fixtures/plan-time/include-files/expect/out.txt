@@ -1,0 +1,6 @@
+[before inside after] [from the run] [in a file a file includes ]
+its own in a file a file includes 
+other data
+TEXT
+one
+two
