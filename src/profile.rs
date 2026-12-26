@@ -242,7 +242,7 @@ fn is_absolute(iri: &str) -> bool {
 }
 
 /// Whether `iri` is in the vocabulary OWL reserves.
-fn is_reserved(iri: &str) -> bool {
+pub(crate) fn is_reserved(iri: &str) -> bool {
     [OWL, RDF, RDFS, XSD].contains(&owlapi_hash::iri_split(iri).0)
 }
 
