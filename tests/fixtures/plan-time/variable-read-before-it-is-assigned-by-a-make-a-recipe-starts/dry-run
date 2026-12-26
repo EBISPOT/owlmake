@@ -1,0 +1,9 @@
+exit 0
+echo "the fast half" > half.txt
+echo "early [caller], now [assigned]" > early.txt
+cat half.txt early.txt > out.txt
+rm half.txt early.txt
+make half.txt early.txt
+echo "the other half" > half.txt
+echo "early [assigned], now [assigned]" > early.txt
+cat half.txt early.txt >> out.txt

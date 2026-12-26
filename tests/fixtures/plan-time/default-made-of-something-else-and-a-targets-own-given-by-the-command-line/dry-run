@@ -1,0 +1,4 @@
+exit 0
+echo "own.txt [given]" > own.txt
+echo "other.txt [given]" > other.txt
+cat own.txt other.txt > out.txt

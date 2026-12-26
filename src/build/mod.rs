@@ -1269,7 +1269,7 @@ fn refresh_make(repo: &Repo, target: &str) -> Option<(Vec<String>, Vec<String>)>
         .iter()
         .find_map(|name| repo.target(name))?;
     Step::flattened(&entry.steps).find_map(|step| {
-        let Step::OwlmakeCli { name, args } = step else { return None };
+        let Step::OwlmakeCli { name, args, .. } = step else { return None };
         if name != "make" {
             return None;
         }
@@ -4152,7 +4152,9 @@ fn is_output_flag(tok: &str) -> bool {
 
 fn run_shell_step(repo: &Repo, step: &Step) -> Result<()> {
     let robot_prefix = repo.var("ROBOT").to_string();
-    let args_run = |args: &[String]| recipe::run_owlmake_args(args, &repo.dir, &repo.environment()?);
+    let args_run = |args: &[String], given: &[String]| {
+        recipe::run_owlmake_args(args, &repo.dir, &repo.environment_with(given)?)
+    };
     match step {
         Step::Shell { command: cmd, .. } => {
             let cmd = &resolve_published_targets(repo, cmd);
@@ -4163,21 +4165,21 @@ fn run_shell_step(repo: &Repo, step: &Step) -> Result<()> {
         Step::Jq(args) => {
             let mut argv = vec!["jq".to_string()];
             argv.extend_from_slice(args);
-            args_run(&argv).with_context(|| format!("step: jq {}", args.join(" ")))
+            args_run(&argv, &[]).with_context(|| format!("step: jq {}", args.join(" ")))
         }
         // `Sssom` records its own launcher token (`sssom` / `sssom:<cmd>`).
         Step::Sssom(args) => {
-            args_run(args).with_context(|| format!("step: {}", args.join(" ")))
+            args_run(args, &[]).with_context(|| format!("step: {}", args.join(" ")))
         }
         // A `OwlmakeCli` outside a model pipeline (no ontology to thread) just runs.
-        Step::OwlmakeCli { name, args } => {
+        Step::OwlmakeCli { name, args, environment } => {
             let mut argv = vec![name.clone()];
             // What a make is given are the names of targets, wherever their files are.
             argv.extend(match is_sub_make(name) {
                 true => args.clone(),
                 false => resolve_published_argv(repo, args),
             });
-            args_run(&argv).with_context(|| format!("step: robot {name}"))
+            args_run(&argv, environment).with_context(|| format!("step: robot {name}"))
         }
         other => bail!("internal: {} is not an out-of-pipeline step", other.label()),
     }
@@ -4358,6 +4360,15 @@ impl Repo<'_> {
         };
         let given = self.run_env.iter().filter(|(name, _)| !stands(name));
         environment.extend(given.map(|(name, value)| (name.clone(), Some(value.clone()))));
+        Ok(environment)
+    }
+
+    /// [`Repo::environment`], with each `NAME=value` of `given` over it, which a step
+    /// gives the command it starts itself.
+    fn environment_with(&self, given: &[String]) -> Result<Vec<(String, Option<String>)>> {
+        let mut environment = self.environment()?;
+        let given = given.iter().filter_map(|given| given.split_once('='));
+        environment.extend(given.map(|(name, value)| (name.to_string(), Some(value.to_string()))));
         Ok(environment)
     }
 
@@ -4674,6 +4685,7 @@ fn run_cli_robot_step(
     repo: &Repo,
     name: &str,
     args: &[String],
+    environment: &[String],
     model: crate::model::Model,
     work: &Path,
     // The file the threaded model was loaded from, if any. A recorded `-i` that
@@ -4785,7 +4797,7 @@ fn run_cli_robot_step(
         argv.push(arg_path(&piped_out));
     }
 
-    recipe::run_owlmake_args_printing_to(&argv, &repo.dir, &repo.environment()?, console_file())
+    recipe::run_owlmake_args_printing_to(&argv, &repo.dir, &repo.environment_with(environment)?, console_file())
         .with_context(|| format!("step: robot {name}"))?;
 
     if terminal || !piped_out.exists() {
@@ -4800,7 +4812,7 @@ fn step_command_text(step: &Step) -> Option<String> {
     match step {
         Step::Shell { command: c, .. } => Some(c.clone()),
         Step::Jq(args) | Step::Sssom(args) => Some(args.join(" ")),
-        Step::OwlmakeCli { name, args } => Some(format!("{name} {}", args.join(" "))),
+        Step::OwlmakeCli { name, args, .. } => Some(format!("{name} {}", args.join(" "))),
         _ => None,
     }
 }
@@ -4923,8 +4935,8 @@ fn run_shell_step_in_pipeline(
 ) -> Result<crate::model::Model> {
     let mut model = model;
     // A chained command step threads the model rather than touching files.
-    if let Step::OwlmakeCli { name, args } = step {
-        return run_cli_robot_step(repo, name, args, model, work, pipeline_input);
+    if let Step::OwlmakeCli { name, args, environment } = step {
+        return run_cli_robot_step(repo, name, args, environment, model, work, pipeline_input);
     }
     // A `test`/`[` command asks whether the target is there; handing it the
     // pipeline's model would answer by writing the file it asks about, and the
@@ -8261,7 +8273,7 @@ fn run_op(
                 // opened — CL removes the taxon disjointness axioms this way.
                 Some(si) if si.starts_with("http://") || si.starts_with("https://") => {
                     let other = crate::cmd::load_iri_via_catalog(si, None, catalog)?;
-                    unmerge_model(model, &other)
+                    unmerge_model(model, other)
                 }
                 Some(si) => {
                     // An input that cannot be resolved is a HARD error, as for
@@ -8271,7 +8283,7 @@ fn run_op(
                         bail!("unmerge input `{si}` does not exist");
                     };
                     let other = crate::io::load(&p)?;
-                    unmerge_model(model, &other)
+                    unmerge_model(model, other)
                 }
             }
         }
@@ -9001,7 +9013,7 @@ fn stages_functional_syntax(steps: &[Step]) -> bool {
 fn names_by_labels(steps: &[Step]) -> bool {
     Step::flattened(steps).any(|step| match step {
         Step::Branch { then_steps, else_steps, .. } => names_by_labels(then_steps) || names_by_labels(else_steps),
-        Step::OwlmakeCli { name, args } => {
+        Step::OwlmakeCli { name, args, .. } => {
             name == "report" && args.iter().any(|arg| ["-l", "--labels"].contains(&arg.as_str()))
         }
         _ => false,
@@ -9137,9 +9149,9 @@ fn drop_imports(model: crate::model::Model) -> crate::model::Model {
 /// Defers to [`crate::cmd::unmerge::subtract`] so a plan step and `om unmerge`
 /// cannot drift apart: this was a second implementation, and it both subtracted
 /// the base's own ontology identity and matched on the bare component.
-fn unmerge_model(model: crate::model::Model, other: &crate::model::Model) -> crate::model::Model {
-    let rm: std::collections::HashSet<_> = other.ont.iter().cloned().collect();
-    crate::cmd::unmerge::subtract(model, &rm).0
+fn unmerge_model(model: crate::model::Model, mut other: crate::model::Model) -> crate::model::Model {
+    crate::strings::state(&mut other);
+    crate::cmd::unmerge::subtract(model, &other.ont.into_iter().collect()).0
 }
 
 /// What a merged file IS to the target, which decides whether it is one more
@@ -9175,12 +9187,12 @@ pub(crate) fn merge_loaded_into_as(
         ) {
             continue;
         }
-        if present.holds(model, ac) {
+        let ac = state(ac);
+        if present.holds(model, &ac) {
             continue;
         }
-        let ac = state(ac).into_owned();
         present.added(&ac);
-        model.ont.insert(ac);
+        model.ont.insert(ac.into_owned());
     }
     crate::cmd::merge::carry_shared_anon(model, other);
     Ok(())
@@ -9538,7 +9550,7 @@ fn build_srcmerged(repo: &Repo, work: &Path) -> Result<StepFile> {
 fn step_shell_text(step: &Step) -> Option<String> {
     match step {
         Step::Shell { command: c, .. } => Some(c.clone()),
-        Step::OwlmakeCli { name, args } => Some(format!("{name} {}", args.join(" "))),
+        Step::OwlmakeCli { name, args, .. } => Some(format!("{name} {}", args.join(" "))),
         _ => None,
     }
 }

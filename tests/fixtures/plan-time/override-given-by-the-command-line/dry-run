@@ -1,0 +1,10 @@
+exit 0
+echo "the fast half" > half.txt
+echo "mode plain below, list [given more]" > below.txt
+echo "early [given], now [kept], in a shell [$WHO] [$MODE]" > out.txt
+cat half.txt below.txt >> out.txt
+rm half.txt below.txt
+make half.txt below.txt
+echo "the fast half" > half.txt
+echo "mode plain below, list [given more]" > below.txt
+cat half.txt below.txt >> out.txt

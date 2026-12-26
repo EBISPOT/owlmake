@@ -5,6 +5,8 @@
 //! merge, invert, dedupe, remove, diff, split), validation, and the JSON/OWL
 //! serialisations.
 
+mod scratch;
+
 use std::io::Write;
 use std::process::{Command, Stdio};
 
@@ -44,7 +46,7 @@ fn run(args: &[&str], input: Option<&str>) -> (String, String, i32) {
 
 /// Write a temp file, return its path.
 fn tmp(name: &str, content: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("owlmake-sssom-{}", std::process::id()));
+    let dir = scratch::dir().join("sssom");
     std::fs::create_dir_all(&dir).unwrap();
     let p = dir.join(name);
     std::fs::write(&p, content).unwrap();
@@ -220,9 +222,7 @@ HP:0000020\tskos:exactMatch\tMP:0000020\tsemapv:LexicalMatching
 #[test]
 fn split_writes_per_prefix_files() {
     let f = tmp("s1.sssom.tsv", SAMPLE);
-    let dir = std::env::temp_dir()
-        .join(format!("owlmake-sssom-split-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = scratch::dir().join("sssom-split");
     let (_out, err, rc) = run(
         &["sssom", "split", "-d", dir.to_str().unwrap(), f.to_str().unwrap()],
         None,
@@ -516,8 +516,7 @@ HP:0000030\tskos:exactMatch\tMP:0000030\tsemapv:LexicalMatching\t0.6
 fn partition_splits_into_components() {
     // SAMPLE's two disjoint pairs (HP:10↔MP:10, HP:20↔MP:20) are separate cliques.
     let f = tmp("part.sssom.tsv", SAMPLE);
-    let dir = std::env::temp_dir().join(format!("owlmake-sssom-part-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = scratch::dir().join("sssom-part");
     let (_o, err, rc) = run(
         &["sssom", "partition", "-d", dir.to_str().unwrap(), f.to_str().unwrap()],
         None,

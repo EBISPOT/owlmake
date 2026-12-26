@@ -12,7 +12,6 @@ use std::path::PathBuf;
 use anyhow::{anyhow, bail, Context};
 use clap::Args as ClapArgs;
 use oxigraph::io::RdfFormat;
-use oxigraph::model::GraphNameRef;
 
 use crate::cmd::Switch;
 use crate::sparql::{query_prefixes, QueryForm, QueryTable, Queryable};
@@ -679,13 +678,13 @@ pub fn step(
 
     // Apply any SPARQL UPDATE files to the model. This mutates the model that is
     // passed along the chain / saved by --output. We round-trip through an
-    // oxigraph store: load triples, apply updates, dump back, reparse.
+    // oxigraph store: load triples, apply updates, write the graph, read it back.
     if !args.update.is_empty() {
-        let store = crate::sparql::store_of(&mut model)?;
+        let updated = crate::sparql::Updated::of(&mut model)?;
         for upath in &args.update {
             let sparql = std::fs::read_to_string(upath)
                 .with_context(|| format!("reading update {}", upath.display()))?;
-            crate::sparql::update(&store, &sparql)
+            crate::sparql::update(&updated.store, &sparql)
                 .map_err(|e| anyhow!("SPARQL UPDATE error in {}: {e}", upath.display()))?;
         }
         // A STANDALONE `owl:Axiom` reification — one whose asserted triple is
@@ -707,7 +706,7 @@ pub fn step(
         // axiom. RO's eight annotated `owl:propertyChainAxiom` edges are exactly
         // this shape.
         crate::sparql::update(
-            &store,
+            &updated.store,
             "PREFIX owl: <http://www.w3.org/2002/07/owl#>\n\
              INSERT { ?s ?p ?t }\n\
              WHERE {\n\
@@ -720,21 +719,16 @@ pub fn step(
              }",
         )
         .map_err(|e| anyhow!("re-asserting orphan reifications: {e}"))?;
-        let mut dumped = Vec::new();
-        // RDF/XML is a graph (not dataset) format, so dump the default graph.
-        store
-            .dump_graph_to_writer(GraphNameRef::DefaultGraph, RdfFormat::RdfXml, &mut dumped)
-            .map_err(|e| anyhow!("dumping updated store: {e}"))?;
-        drop(store);
-        let updated = crate::io::load_graph(dumped)?;
+        let mut updated = crate::cmd::read_graph_of(&model, updated.turtle()?)?;
         // Preserve the original prefix map and document metadata for downstream
         // serialization — `from_parts` alone would drop the scanned xmlns/idspaces
         // the RDF/XML and OBO writers need.
         let mut out = crate::model::Model::from_parts(
-            updated.ont,
+            std::mem::take(&mut updated.ont),
             crate::model::clone_prefixes(&model.prefixes),
         );
         out.carry_meta_from(&model);
+        out.take_nodes_of(updated);
         // The updated ontology is read back, as a document is: it is as read.
         out.mark_root_as_read();
         // The round trip retypes every untyped literal: a literal with no datatype
@@ -986,29 +980,6 @@ fn result_graph(q: &Queryable, sparql: &str) -> anyhow::Result<Option<crate::io:
     constructed_graph(q, sparql)
 }
 
-/// A term as a graph holds it. A blank node among solutions in the graph's own
-/// order is an IRI whose name starts `_:`.
-fn graph_node(term: &oxigraph::model::Term) -> Option<crate::io::jena_ttl::JNode> {
-    use crate::io::jena_ttl::JNode;
-    use oxigraph::model::Term;
-    const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
-    Some(match term {
-        Term::NamedNode(n) => match n.as_str().strip_prefix("_:") {
-            Some(label) => JNode::Bnode(label.to_string()),
-            None => JNode::Iri(n.as_str().to_string()),
-        },
-        Term::BlankNode(b) => JNode::Bnode(b.as_str().to_string()),
-        Term::Literal(l) => JNode::Lit {
-            lex: l.value().to_string(),
-            lang: l.language().map(|s| s.to_string()),
-            dt: (l.language().is_none() && l.datatype().as_str() != XSD_STRING)
-                .then(|| l.datatype().as_str().to_string()),
-        },
-        #[allow(unreachable_patterns)]
-        _ => return None,
-    })
-}
-
 /// The graph a DESCRIBE gives: the statements about each node it describes, and
 /// about each blank node those name, at every depth.
 fn described_graph(q: &Queryable, sparql: &str) -> anyhow::Result<crate::io::jena_ttl::JenaGraph> {
@@ -1028,7 +999,7 @@ fn described_graph(q: &Queryable, sparql: &str) -> anyhow::Result<crate::io::jen
         };
         visited.insert(node.clone());
         for (predicate, object) in q.statements_about(&name)? {
-            let Some(object) = graph_node(&object) else { continue };
+            let Some(object) = crate::sparql::jena_node(&object) else { continue };
             graph.add(node.clone(), &predicate, object.clone());
             if matches!(object, JNode::Bnode(_)) && !visited.contains(&object) {
                 add_about(q, &object, graph, visited)?;
@@ -1038,7 +1009,7 @@ fn described_graph(q: &Queryable, sparql: &str) -> anyhow::Result<crate::io::jen
     }
 
     // The nodes are described in the order of a hash set of them.
-    let nodes: Vec<JNode> = q.described(sparql)?.iter().filter_map(graph_node).collect();
+    let nodes: Vec<JNode> = q.described(sparql)?.iter().filter_map(crate::sparql::jena_node).collect();
     let hashes: Vec<i32> = nodes
         .iter()
         .map(|n| match n {
@@ -1074,14 +1045,14 @@ fn constructed_graph(q: &Queryable, sparql: &str) -> anyhow::Result<Option<crate
     let mut graph = JenaGraph::default();
     for (r, row) in rows.iter().enumerate() {
         let bound = |v: &str| -> Option<JNode> {
-            vars.iter().position(|c| c == v).and_then(|col| row[col].as_ref()).and_then(graph_node)
+            vars.iter().position(|c| c == v).and_then(|col| row[col].as_ref()).and_then(crate::sparql::jena_node)
         };
         // `Err` is a term the graph cannot hold.
         let term_of = |t: &TermPattern| -> Result<Option<JNode>, ()> {
             Ok(match t {
                 TermPattern::Variable(v) => bound(v.as_str()),
-                TermPattern::NamedNode(n) => graph_node(&Term::NamedNode(n.clone())),
-                TermPattern::Literal(l) => graph_node(&Term::Literal(l.clone())),
+                TermPattern::NamedNode(n) => crate::sparql::jena_node(&Term::NamedNode(n.clone())),
+                TermPattern::Literal(l) => crate::sparql::jena_node(&Term::Literal(l.clone())),
                 TermPattern::BlankNode(b) => Some(JNode::Bnode(format!("r{r}{}", b.as_str()))),
                 #[allow(unreachable_patterns)]
                 _ => return Err(()),

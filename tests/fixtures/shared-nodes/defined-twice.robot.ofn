@@ -1,0 +1,43 @@
+Prefix(:=<http://example.org/twice#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/twice>
+
+Declaration(Class(:A))
+Declaration(Class(:B))
+Declaration(Class(:Both))
+Declaration(Class(:Either))
+Declaration(Class(:Listed))
+Declaration(Class(:Nested))
+Declaration(ObjectProperty(:p))
+Declaration(NamedIndividual(:i))
+Declaration(NamedIndividual(:j))
+
+############################
+#   Classes
+############################
+
+# Class: :Both (:Both)
+
+SubClassOf(:Both ObjectIntersectionOf(:A :B))
+
+# Class: :Either (:Either)
+
+SubClassOf(:Either ObjectUnionOf(:A :B))
+
+# Class: :Listed (:Listed)
+
+SubClassOf(:Listed ObjectOneOf(:i :j))
+
+# Class: :Nested (:Nested)
+
+SubClassOf(:Nested ObjectIntersectionOf(:A ObjectSomeValuesFrom(:p :B)))
+
+
+
+)

@@ -1,0 +1,11 @@
+@prefix ex: <http://example.org/> .
+@prefix obo: <http://purl.obolibrary.org/obo/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+<http://example.org/n.owl> a owl:Ontology ; rdfs:comment "said" , "gesagt"@de , 7 .
+ex:note a owl:AnnotationProperty . ex:meta a owl:AnnotationProperty . ex:d a owl:DatatypeProperty . ex:p a owl:ObjectProperty .
+ex:A a owl:Class ; rdfs:label "a label" ; ex:note "m text" , "tagged"@en , 5 , "http://example.org/u"^^xsd:anyURI .
+ex:B a owl:Class ; rdfs:label "b label" ; rdfs:subClassOf ex:A , [ a owl:Restriction ; owl:onProperty ex:p ; owl:someValuesFrom ex:C ] ; ex:note "n text" , 6 , "z"@en .
+ex:C a owl:Class ; rdfs:subClassOf ex:B , [ a owl:Restriction ; owl:onProperty ex:d ; owl:hasValue "value" ] , [ a owl:Restriction ; owl:onProperty ex:d ; owl:hasValue 9 ] ; ex:note "c text" , 1 .
+ex:i a owl:NamedIndividual , ex:A ; ex:d "data" , 3 ; ex:note "i text" , 2 .

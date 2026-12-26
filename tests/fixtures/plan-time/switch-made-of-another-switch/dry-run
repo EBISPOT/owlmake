@@ -1,0 +1,5 @@
+exit 0
+echo "no imports" > imp.txt
+echo "patterns" > pat.txt
+cat imp.txt pat.txt > out.txt
+if [ -f kept.txt ]; then cat kept.txt >> out.txt; fi

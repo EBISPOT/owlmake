@@ -62,9 +62,13 @@ pub struct JenaGraph {
 
 impl JenaGraph {
     pub fn add(&mut self, s: JNode, p: &str, o: JNode) {
-        if !self.seen.insert((s.clone(), p.to_string(), o.clone())) {
-            return;
+        if self.seen.insert((s.clone(), p.to_string(), o.clone())) {
+            self.add_new(s, p, o);
         }
+    }
+
+    /// [`Self::add`] of a triple the graph is known not to have.
+    pub fn add_new(&mut self, s: JNode, p: &str, o: JNode) {
         match self.clusters.entry(s.clone()) {
             std::collections::hash_map::Entry::Vacant(e) => {
                 self.subjects.push(s);

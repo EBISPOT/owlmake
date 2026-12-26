@@ -16,7 +16,7 @@ use clap::Args as ClapArgs;
 use crate::model::Model;
 use crate::build::{self, ExecOpts, ImportsMode, PatternsMode};
 use crate::odk::{OdkRepo, OwlmakeSpec};
-use crate::plan::Plan;
+use crate::plan::{Named, Plan, RunOption, MAKELEVEL};
 use crate::spec;
 
 #[derive(ClapArgs)]
@@ -499,12 +499,6 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // flags, and what its options said of the rebuild switches.
     let handed_down = handed_down();
     let mut options = GroupOptions::of(args)?;
-    let flags = Flags {
-        always_make: args.always_make || handed_down.flags.always_make,
-        keep_going: args.keep_going || handed_down.flags.keep_going,
-        dry_run: args.dry_run || handed_down.flags.dry_run,
-    };
-    let Flags { always_make, keep_going, dry_run } = flags;
     let given: Vec<String> = handed_down
         .assignments
         .iter()
@@ -533,6 +527,15 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     let (repo, full_plan) =
         obtain_plan(OdkRepo::load(&args.repo)?, plan_format, plan_write, &make_vars, &goals)?;
     refuse_another_build(&args.build_files, &args.repo, &repo.dir)?;
+    // The options of the run: its own, those of the make that started it, and those
+    // the build gives every run.
+    let of_every_run = |option: RunOption| full_plan.run_options.contains(&option);
+    let flags = Flags {
+        always_make: args.always_make || handed_down.flags.always_make || of_every_run(RunOption::AlwaysMake),
+        keep_going: args.keep_going || handed_down.flags.keep_going || of_every_run(RunOption::KeepGoing),
+        dry_run: args.dry_run || handed_down.flags.dry_run || of_every_run(RunOption::DryRun),
+    };
+    let Flags { always_make, keep_going, dry_run } = flags;
     // The plan's recorded `emulate_robot_version` selects the two version-dependent byte
     // behaviours — whether OBO Graphs JSON nests axiom-annotation `meta`, and
     // whether a SPARQL update inherits the document's prefixes — and, by being
@@ -603,7 +606,10 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // disk, and what `MIR=true` alone implies for the modules is decided where the
     // mode is resolved. `PAT`: whether the pattern products are generated.
     let assigned = |flag: &str| make_vars.assigns(&full_plan, flag).filter(|_| has_switch(flag));
-    let imports = assigned("IMP").map(|on| if on { ImportsMode::Fresh } else { ImportsMode::Cached });
+    // `--imports` says of the modules what an environment's `IMP` would.
+    let by_environment = |flag: &str| make_vars.gives(&full_plan, flag).is_some_and(|(_, from)| from != "the command line");
+    let imports = assigned("IMP").filter(|_| options.imports.is_none() || !by_environment("IMP"));
+    let imports = imports.map(|on| if on { ImportsMode::Fresh } else { ImportsMode::Cached });
     let mir = assigned("MIR");
     let patterns = assigned("PAT").map(|on| if on { PatternsMode::Regenerate } else { PatternsMode::Cached });
     // What the make that started this one said of a switch by an option holds
@@ -615,7 +621,8 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         };
         has_switch(&flag) && make_vars.all.iter().any(|(name, _)| *name == flag)
     });
-    make_vars.env.push((MAKEFLAGS.to_string(), makeflags(flags, &options, &make_vars.all)));
+    let of_this_make = told_to_recipes(makeflags(flags, &options, &make_vars.all), &make_vars.all, make_vars.level());
+    make_vars.env.extend(of_this_make);
 
     // An `IMP=`/`MIR=`/`PAT=` assignment overrides the flag default; otherwise the
     // `--imports`/`--patterns` flags apply.
@@ -750,7 +757,8 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
                 Some(on) => on,
                 None if options.rebuilds(&g.name) => true,
                 None if options.keeps(&g.name) => false,
-                None => matches!(g.default, crate::plan::Freshness::Rebuild),
+                // One the switches this run gives turn off has no rule to build it by.
+                None => matches!(g.default, crate::plan::Freshness::Rebuild) && full_plan.written_on(&g.flag) != Some(false),
             };
             v.push((g.flag.clone(), on));
         }
@@ -1462,16 +1470,16 @@ fn add_pattern_goals(repo: &OdkRepo, plan: &mut Plan, goals: &[String]) -> Resul
 /// ([`crate::plan::stems::choose_for_the_files`]): the pattern targets are bound
 /// here as the targets they make are.
 fn bind_run_inputs(repo: &OdkRepo, mut plan: Plan, run: &MakeVars) -> Result<Plan> {
-    refuse_values_not_stated(&plan, &run.all)?;
+    refuse_values_not_stated(&plan, run)?;
     crate::plan::stems::take_switched(&mut plan, &|plan, flag| run.turns_on(plan, flag));
     // A variable is what the configuration makes it under this run's switches.
     let on: std::collections::BTreeMap<String, bool> =
         plan.switches().into_iter().map(|flag| (flag.to_string(), run.turns_on(&plan, flag))).collect();
     plan.take_variables(&|flag| on.get(flag) == Some(&true));
-    let values = run_parameters(&plan, &run.all)?;
+    let (values, named) = run_parameters(&plan, &run.all)?;
     // Which recipe a target has is settled by the case of each value before
     // the value itself is given to the steps of that recipe.
-    let plan = spec::bind_cases(plan, &values);
+    let plan = spec::bind_cases(plan, &values, &named);
     let plan = spec::bind_parameters(plan, &values, &repo.dir)?;
     let plan = bind_run_version(repo, &plan, run.version.as_deref(), run.today.as_deref(), run.clock.as_deref())?;
     // The values a recipe gives may be made of the version, which is now the
@@ -1500,22 +1508,21 @@ fn refuse_another_build(files: &[PathBuf], from: &std::path::Path, dir: &std::pa
 /// Refuse a value this run gives a switch that is not as good, to the build, as one of
 /// the two the plan states it under ([`crate::plan::SwitchWords::alike`]): one the
 /// configuration tells from both, or one whose text a step would hold.
-fn refuse_values_not_stated(plan: &Plan, assigned: &[(String, String)]) -> Result<()> {
+fn refuse_values_not_stated(plan: &Plan, run: &MakeVars) -> Result<()> {
     for name in plan.switches() {
-        // The one named last is the one a run takes.
-        let Some((_, value)) = assigned.iter().rev().find(|(given, _)| given == name) else { continue };
+        let Some((value, from)) = run.gives(plan, name) else { continue };
         let words = plan.words_of(name);
         let stated = plan.stated_values(name);
-        let half = stated.iter().find(|stated| words.turned_on_by(stated) == words.turned_on_by(value));
-        if half.is_some_and(|half| words.alike(half, value)) {
+        let half = stated.iter().find(|stated| words.turned_on_by(stated) == words.turned_on_by(&value));
+        if half.is_some_and(|half| words.alike(half, &value)) {
             continue;
         }
         let named = |texts: &mut dyn Iterator<Item = &String>| {
             texts.map(|text| if text.is_empty() { "nothing".to_string() } else { format!("`{text}`") }).collect::<Vec<_>>().join(" and ")
         };
         bail!(
-            "`{name}={value}` asks for a build this plan does not describe: the build {} with {}, and the plan is \
-             written under {}.",
+            "`{name}={value}`, from {from}, asks for a build this plan does not describe: the build {} with {}, and \
+             the plan is written under {}.",
             match half.is_some_and(|half| words.held.contains(half)) {
                 true => format!("writes the value of `{name}` into its steps, beside comparing it"),
                 false => format!("compares `{name}`"),
@@ -1795,6 +1802,9 @@ fn differing_assignments(plan: &Plan, given: &[(String, String)]) -> std::collec
             fixed.map(|p| Some(p.default.clone()))
         };
         let Some(planned) = plan.assigned.get(name).cloned().or_else(of_a_parameter) else { continue };
+        if plan.parameters.get(name).is_some_and(crate::plan::Parameter::is_told_by_name) {
+            continue;
+        }
         let same = match &planned {
             _ if read_first_otherwise(plan, name, value) => false,
             Some(planned) if planned.trim() == value.trim() => true,
@@ -1813,18 +1823,22 @@ fn differing_assignments(plan: &Plan, given: &[(String, String)]) -> std::collec
 /// Whether `name` is a switch that a command line may give `value`: the plan states
 /// what is built under the half that selects, wherever the configuration reads the
 /// switch. That is the half it is not written under, or `value` is as good as what the
-/// plan was written under where the configuration assigns the switch nothing.
+/// plan was written under where the configuration assigns the switch nothing. Where that
+/// is what the switch is in all of this run's plan, its other half is stated nowhere.
 fn states_the_half(plan: &Plan, name: &str, value: &str) -> bool {
     let default = plan.parameters.get(name).map_or("", |parameter| parameter.default.as_str());
+    let written = plan.written_on(name);
+    let assigned_nowhere = written == Some(plan.turned_on(name, default));
     plan.switches().contains(name)
-        && (plan.written_on(name).is_some_and(|on| on != plan.turned_on(name, value))
+        && ((!assigned_nowhere && written.is_some_and(|on| on != plan.turned_on(name, value)))
             || plan.words_of(name).alike(value, default))
 }
 
 /// Whether the configuration reads `name` where it does not assign it, and part of
 /// the plan was decided there under something other than `value`.
 fn read_first_otherwise(plan: &Plan, name: &str, value: &str) -> bool {
-    plan.parameters.get(name).is_some_and(|parameter| parameter.fixed && parameter.default.trim() != value.trim())
+    let otherwise = |p: &crate::plan::Parameter| p.fixed && (p.computed || p.default.trim() != value.trim());
+    plan.parameters.get(name).is_some_and(otherwise)
 }
 
 /// `plan` as a run builds it under what the run gives the variables the
@@ -1933,7 +1947,11 @@ fn decided_under_another(name: &str, value: &str, from: &str, parameter: &crate:
     anyhow::anyhow!(
         "`{name}={value}`, from {from}, asks for a build this plan does not describe: the plan \
          was written with `{name}` {}, and part of its shape was decided under that.",
-        if parameter.default.is_empty() { "unset".to_string() } else { format!("as `{}`", parameter.default) },
+        match parameter.default.as_str() {
+            _ if parameter.computed => "as the value the build works out for it".to_string(),
+            "" => "unset".to_string(),
+            default => format!("as `{default}`"),
+        },
     )
 }
 
@@ -1941,21 +1959,36 @@ fn decided_under_another(name: &str, value: &str, from: &str, parameter: &crate:
 /// the command line, else the one the run's environment holds, else the
 /// parameter's default. A parameter the build gives its default itself takes
 /// no value from the environment ([`crate::plan::Parameter::command_line_only`]).
+/// With them come the parameters the run names a value for, each with where: in either
+/// place, or on the command line alone for a variable the build also assigns, which stands
+/// over the environment.
 ///
 /// A parameter the plan's shape was decided under describes the build under
 /// its default, and under each value a recipe of the build gives it
 /// ([`Plan::recipe_assignments`]). A run that gives it another value is refused:
 /// here, but for one named on the command line that such an entry may hold,
 /// which [`bind_assigned`] decides once the entries hold the run's version.
-fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(String, String)>> {
+fn run_parameters(
+    plan: &Plan,
+    assigned: &[(String, String)],
+) -> Result<(Vec<(String, String)>, std::collections::BTreeMap<String, Named>)> {
     let mut values = Vec::with_capacity(plan.parameters.len());
+    let mut given = std::collections::BTreeMap::new();
     for (name, parameter) in &plan.parameters {
         let named = assigned.iter().rev().find(|(n, _)| n == name).map(|(_, v)| (v.clone(), "the command line"));
         let in_environment = || match parameter.command_line_only {
             true => None,
             false => parameter_in_environment(name).map(|v| (v, "the environment")),
         };
-        let (value, from) = named.or_else(in_environment).unwrap_or_else(|| (parameter.default.clone(), "the plan"));
+        let assigned_as_well = plan.assigned.contains_key(name);
+        let on_the_command_line = named.is_some();
+        let named = named.or_else(in_environment);
+        if on_the_command_line {
+            given.insert(name.clone(), Named::OnTheCommandLine);
+        } else if named.is_some() && !assigned_as_well {
+            given.insert(name.clone(), Named::InTheEnvironment);
+        }
+        let (value, from) = named.unwrap_or_else(|| (parameter.default.clone(), "the plan"));
         // What a command line gives a variable the build also assigns is held to
         // both of its values, and one a recipe gives too to the values recipes
         // give, where the plan is bound to them ([`bind_assigned`]).
@@ -1963,7 +1996,10 @@ fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(Str
             && (plan.assigned.contains_key(name)
                 || plan.recipe_assignments.iter().any(|entry| entry.contains_key(name)));
         let stated = from == "the command line" && states_the_half(plan, name, &value);
-        if parameter.fixed && value.trim() != parameter.default.trim() && !settled_there && !stated {
+        // What the configuration makes is worked out as a build runs, and no value is
+        // known to be the same.
+        let differs = value.trim() != parameter.default.trim() || (parameter.computed && from != "the plan");
+        if parameter.fixed && differs && !settled_there && !stated {
             return Err(decided_under_another(name, &value, from, parameter));
         }
         values.push((name.clone(), value));
@@ -1972,12 +2008,12 @@ fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(Str
     // parameter of it, and a value the run names for it is no step's to take.
     let case = |name: &str| -> Option<crate::plan::Case> {
         let value = &values.iter().find(|(n, _)| n == name)?.1;
-        Some(crate::plan::Case::of(value, &plan.parameters.get(name)?.cases))
+        Some(plan.parameters.get(name)?.case(value, given.get(name).copied()))
     };
     for (name, parameter) in &plan.parameters {
         let Some((_, value)) = assigned.iter().rev().find(|(n, _)| n == name) else { continue };
-        for given in &parameter.assigned_given {
-            let cases = crate::plan::Given::cases(given.clone());
+        for given_case in &parameter.assigned_given {
+            let cases = crate::plan::Given::cases(given_case.clone());
             if cases.iter().all(|(n, c)| case(n).as_ref() == Some(c)) {
                 bail!(
                     "`{name}={value}` names nothing this build takes from this run: with {}, the build \
@@ -1990,7 +2026,10 @@ fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(Str
                             .map(|(n, c)| match c {
                                 crate::plan::Case::Is(text) if text.is_empty() => format!("`{n}` unset"),
                                 crate::plan::Case::Is(text) => format!("`{n}={text}`"),
+                                crate::plan::Case::Replaced(Some(text)) => format!("`{n}={text}` on the command line"),
+                                crate::plan::Case::Replaced(None) => format!("`{n}` as the command line gives it"),
                                 crate::plan::Case::Other => format!("`{n}` as this run gives it"),
+                                crate::plan::Case::Unnamed => format!("`{n}` as the build makes it"),
                             })
                             .collect::<Vec<_>>()
                             .join(", ")
@@ -1999,14 +2038,15 @@ fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(Str
             }
         }
     }
-    Ok(values)
+    Ok((values, given))
 }
 
 /// What the environment of this run holds for the parameter `name` the plan
 /// declares. The one place a build reads a variable of its environment by a
 /// name it was given, and the name is always a parameter of the plan.
 fn parameter_in_environment(name: &str) -> Option<String> {
-    std::env::var(name).ok()
+    let value = std::env::var(name).ok()?;
+    Some(if name == MAKELEVEL { level_of(&value).to_string() } else { value })
 }
 
 /// The variable make tells every command a recipe starts its own command line
@@ -2085,6 +2125,9 @@ struct HandedDown {
     /// What its options say of the rebuild switches, which holds here for
     /// each switch this run's own command line says nothing of.
     options: GroupOptions,
+    /// The options it was given that change what a build makes and that this command
+    /// has not, each as it was written.
+    without: Vec<String>,
 }
 
 /// What this run is handed down: what `MAKEFLAGS` holds in its environment.
@@ -2147,8 +2190,12 @@ fn read_makeflags(flags: &str) -> HandedDown {
             "--" => flags_ended = true,
             "--always-make" => out.flags.always_make = true,
             "--keep-going" => out.flags.keep_going = true,
-            "--no-keep-going" | "--stop" => out.flags.keep_going = false,
+            "--no-keep-going" | "--stop" => {
+                out.flags.keep_going = false;
+                out.without.push(word.clone());
+            }
             "--dry-run" | "--just-print" | "--recon" => out.flags.dry_run = true,
+            long if CHANGE_A_BUILD.iter().any(|name| long.split('=').next() == Some(name)) => out.without.push(word.clone()),
             long if long.starts_with("--") => match long.split_once('=') {
                 Some(("--rebuild", names)) => out.options.rebuild.extend(groups(names)),
                 Some(("--keep", names)) => out.options.keep.extend(groups(names)),
@@ -2161,14 +2208,22 @@ fn read_makeflags(flags: &str) -> HandedDown {
                     None if i == 0 => word,
                     None => continue,
                 };
-                if !letters.chars().all(|c| c.is_ascii_alphabetic()) {
-                    continue;
-                }
                 for letter in letters.chars() {
                     match letter {
+                        // The rest of the word is how many, how much or how.
+                        'j' | 'l' | 'O' => break,
                         'B' => out.flags.always_make = true,
                         'k' => out.flags.keep_going = true,
-                        'S' => out.flags.keep_going = false,
+                        'S' => {
+                            out.flags.keep_going = false;
+                            out.without.push("-S".to_string());
+                        }
+                        'e' | 'i' | 'L' | 'q' | 't' => out.without.push(format!("-{letter}")),
+                        // The rest of the word is what one of these is given.
+                        'E' | 'I' | 'o' | 'W' => {
+                            out.without.push(word.clone());
+                            break;
+                        }
                         'n' => out.flags.dry_run = true,
                         _ => {}
                     }
@@ -2177,6 +2232,28 @@ fn read_makeflags(flags: &str) -> HandedDown {
         }
     }
     out
+}
+
+/// The options of make that change what a build makes and that this command has not,
+/// by name; the letters are where they are read ([`read_makeflags`]).
+const CHANGE_A_BUILD: [&str; 12] = [
+    "--environment-overrides", "--ignore-errors", "--check-symlink-times", "--question", "--touch", "--old-file",
+    "--assume-old", "--assume-new", "--new-file", "--what-if", "--eval", "--include-dir",
+];
+
+/// The options `flags`, a value a build configuration gives `MAKEFLAGS`, gives every run
+/// of the build, and each word of it that would change what a build makes and that this
+/// command has no option for.
+pub(crate) fn options_of_makeflags(flags: &str) -> (Vec<RunOption>, Vec<String>) {
+    let HandedDown { assignments, flags, without, .. } = read_makeflags(flags);
+    let given = [
+        (RunOption::AlwaysMake, flags.always_make),
+        (RunOption::DryRun, flags.dry_run),
+        (RunOption::KeepGoing, flags.keep_going),
+    ];
+    let options = given.into_iter().filter(|(_, on)| *on).map(|(option, _)| option).collect();
+    let assigned = assignments.into_iter().map(|(name, value)| format!("{name}={value}"));
+    (options, assigned.chain(without).collect())
 }
 
 /// The `MAKEFLAGS` of a run with these flags, `options` and `assignments`: the
@@ -2227,6 +2304,47 @@ fn makeflags(flags: Flags, options: &GroupOptions, assignments: &[(String, Strin
     format!("{flags} -- {}", assignments.join(" "))
 }
 
+/// What every process of a recipe finds in its environment about the make that runs
+/// it, for a run with these `makeflags` and `assignments` that itself runs at `level`:
+///
+/// - `MAKEFLAGS`;
+/// - `MFLAGS`, the flags of `makeflags` as a command line would give them, without the
+///   assignments, unless the run assigns `MFLAGS` itself;
+/// - `MAKEOVERRIDES`, only where the run has assignments: the reference make keeps
+///   there, which stands for all of them, unless the run assigns it;
+/// - `MAKELEVEL`, how many makes the process is under, whatever the run assigns.
+fn told_to_recipes(makeflags: String, assignments: &[(String, String)], level: u32) -> Vec<(String, String)> {
+    let assigns = |name: &str| assignments.iter().any(|(assigned, _)| assigned == name);
+    let flags = match makeflags.split_once(" -- ") {
+        Some((flags, _)) => flags,
+        None => &makeflags,
+    };
+    let as_options = match flags.trim_start() {
+        "" => String::new(),
+        named if named.starts_with('-') => named.to_string(),
+        letters => format!("-{letters}"),
+    };
+    let mut told = Vec::new();
+    if !assigns("MFLAGS") {
+        told.push(("MFLAGS".to_string(), as_options));
+    }
+    if !assignments.is_empty() && !assigns("MAKEOVERRIDES") {
+        told.push(("MAKEOVERRIDES".to_string(), "${-*-command-variables-*-}".to_string()));
+    }
+    told.push((MAKELEVEL.to_string(), level.wrapping_add(1).to_string()));
+    told.push((MAKEFLAGS.to_string(), makeflags));
+    told
+}
+
+/// How many makes are above this one: what `given`, the `MAKELEVEL` it was started
+/// with, says, and none where there is no number.
+fn level_of(given: &str) -> u32 {
+    let given = given.trim_start();
+    let digits = given.strip_prefix('+').unwrap_or(given);
+    let end = digits.find(|c: char| !c.is_ascii_digit()).unwrap_or(digits.len());
+    digits[..end].parse().unwrap_or(0)
+}
+
 /// `VAR=value` assignments pulled out of the positional target list.
 #[derive(Default)]
 struct MakeVars {
@@ -2256,17 +2374,45 @@ struct MakeVars {
 }
 
 impl MakeVars {
-    /// Whether the value this run assigns the switch `flag` of `plan` turns it on.
-    fn assigns(&self, plan: &Plan, flag: &str) -> Option<bool> {
-        self.all.iter().rev().find(|(name, _)| name == flag).map(|(_, value)| plan.turned_on(flag, value))
+    /// The value this run gives the switch `flag` of `plan`, with where it does: the one
+    /// its command line assigns, else, where the plan leaves the switch to the run
+    /// ([`crate::plan::Parameter::switch`]) and no option names its group, the one its
+    /// environment holds.
+    fn gives(&self, plan: &Plan, flag: &str) -> Option<(String, &'static str)> {
+        let assigned = self.all.iter().rev().find(|(name, _)| name == flag);
+        let of_the_run = || plan.parameters.get(flag).is_some_and(|parameter| parameter.switch) && self.option(flag).is_none();
+        let in_environment = || parameter_in_environment(flag).filter(|_| of_the_run());
+        assigned
+            .map(|(_, value)| (value.clone(), "the command line"))
+            .or_else(|| in_environment().map(|value| (value, "the environment")))
     }
 
-    /// Whether this run has the switch `flag` of `plan` on: as it assigns it, else as an
-    /// option says of the group, else as the plan is written.
-    fn turns_on(&self, plan: &Plan, flag: &str) -> bool {
+    /// How many makes this run is under: what its command line gives `MAKELEVEL`, else
+    /// what the make that started it left in its environment.
+    fn level(&self) -> u32 {
+        let assigned = self.all.iter().rev().find(|(name, _)| name == MAKELEVEL);
+        let given = assigned.map(|(_, value)| value.clone()).or_else(|| parameter_in_environment(MAKELEVEL));
+        given.as_deref().map_or(0, level_of)
+    }
+
+    /// What an option of this run says of the group of the switch `flag`: whether it is
+    /// built again.
+    fn option(&self, flag: &str) -> Option<bool> {
         let group = crate::plan::switch_group_name(flag);
-        let named = || self.groups.iter().find(|(name, _)| *name == group).map(|(_, on)| *on);
-        self.assigns(plan, flag).or_else(named).unwrap_or_else(|| plan.written_on(flag) == Some(true))
+        self.groups.iter().find(|(name, _)| *name == group).map(|(_, on)| *on)
+    }
+
+    /// Whether the value this run gives the switch `flag` of `plan` turns it on.
+    fn assigns(&self, plan: &Plan, flag: &str) -> Option<bool> {
+        self.gives(plan, flag).map(|(value, _)| plan.turned_on(flag, &value))
+    }
+
+    /// Whether this run has the switch `flag` of `plan` on: as the value it gives says,
+    /// else as an option says of the group, else as the plan is written under what the
+    /// run says of the other switches ([`Plan::on_by_default`]).
+    fn turns_on(&self, plan: &Plan, flag: &str) -> bool {
+        let said = |flag: &str| self.assigns(plan, flag).or_else(|| self.option(flag));
+        said(flag).unwrap_or_else(|| plan.on_by_default(flag, &said))
     }
 }
 
@@ -2713,6 +2859,7 @@ mod tests {
             assignments: pairs(assignments),
             flags: flags(letters),
             options: GroupOptions::default(),
+            without: Vec::new(),
         };
         let none = GroupOptions::default();
         // What `make show`, `make show X=1`, `make -B show X=1 'Y=a b'`,
@@ -2745,6 +2892,56 @@ mod tests {
         let back = read_makeflags(&makeflags(flags("B"), &none, &given));
         assert_eq!(back.assignments.iter().rev().cloned().collect::<Vec<_>>(), given);
         assert_eq!(back.flags, flags("B"));
+    }
+
+    /// An option a build configuration gives every run is read however it is written, one
+    /// that changes nothing of what a build makes is passed over, and one that does and
+    /// that this command has not is named, as is an assignment.
+    #[test]
+    fn the_options_of_a_configuration_are_read() {
+        use RunOption::*;
+        for (flags, options, without) in [
+            (" -k", &[KeepGoing][..], &[][..]),
+            ("k", &[KeepGoing], &[]),
+            ("--keep-going --warn-undefined-variables --no-print-directory", &[KeepGoing], &[]),
+            ("-Bj4 -rR", &[AlwaysMake], &[]),
+            ("-skj4 -l 2.5", &[KeepGoing], &[]),
+            ("-Otarget -k", &[KeepGoing], &[]),
+            ("--output-sync=target --debug=b -n", &[DryRun], &[]),
+            ("", &[], &[]),
+            ("-ik", &[KeepGoing], &["-i"]),
+            ("--touch -e", &[], &["--touch", "-e"]),
+            ("-Wsome/file.txt --assume-old=x", &[], &["-Wsome/file.txt", "--assume-old=x"]),
+            ("-k X=1", &[KeepGoing], &["X=1"]),
+            ("-S", &[], &["-S"]),
+        ] {
+            let (read, not_had) = options_of_makeflags(flags);
+            assert_eq!((read.as_slice(), not_had.iter().map(String::as_str).collect::<Vec<_>>().as_slice()), (options, without), "{flags}");
+        }
+    }
+
+    /// What a process of a recipe is told of the make it is under is what GNU Make 4.3
+    /// tells it: under `make`, `make X=1`, `make -B -k X=1`, `make MFLAGS=9 X=1`,
+    /// `make MAKEOVERRIDES=x` and a make that another one started.
+    #[test]
+    fn a_recipe_is_told_which_make_runs_it() {
+        let told = |flags: &str, given: &[(&str, &str)], level: u32| -> Vec<String> {
+            let given: Vec<(String, String)> = given.iter().map(|(n, v)| (n.to_string(), v.to_string())).collect();
+            let told = told_to_recipes(flags.to_string(), &given, level);
+            told.into_iter().map(|(name, value)| format!("{name}={value}")).collect()
+        };
+        let reference = "MAKEOVERRIDES=${-*-command-variables-*-}";
+        assert_eq!(told("", &[], 0), ["MFLAGS=", "MAKELEVEL=1", "MAKEFLAGS="]);
+        assert_eq!(told(" -- X=1", &[("X", "1")], 0), ["MFLAGS=", reference, "MAKELEVEL=1", "MAKEFLAGS= -- X=1"]);
+        assert_eq!(told("Bk -- X=1", &[("X", "1")], 1), ["MFLAGS=-Bk", reference, "MAKELEVEL=2", "MAKEFLAGS=Bk -- X=1"]);
+        assert_eq!(told(" --keep=imports", &[], 0), ["MFLAGS=--keep=imports", "MAKELEVEL=1", "MAKEFLAGS= --keep=imports"]);
+        let own = [("MFLAGS", "9"), ("X", "1")];
+        assert_eq!(told("k -- X=1 MFLAGS=9", &own, 0), [reference, "MAKELEVEL=1", "MAKEFLAGS=k -- X=1 MFLAGS=9"]);
+        let own = [("MAKEOVERRIDES", "x")];
+        assert_eq!(told(" -- MAKEOVERRIDES=x", &own, 0)[..2], ["MFLAGS=", "MAKELEVEL=1"]);
+        for (given, level) in [("3", 3), (" 7", 7), ("+7", 7), ("2x", 2), ("", 0), ("abc", 0), ("-3", 0)] {
+            assert_eq!(level_of(given), level, "{given:?}");
+        }
     }
 
     /// What a run's options say of the rebuild switches is handed down as
