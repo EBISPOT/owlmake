@@ -58,9 +58,9 @@ pub struct Args {
     pub jobs: usize,
 
     /// `-W`/`--assume-new`: pretend the named file was just modified. Targets
-    /// that depend on it run their recipes; the file itself is neither rebuilt
-    /// nor touched. This is how `recreate-components` forces the component
-    /// recipes over their stamps.
+    /// that depend on it run their recipes; what it is made from is brought up to
+    /// date, and the file itself is neither made nor touched. This is how
+    /// `recreate-components` forces the component recipes over their stamps.
     #[arg(short = 'W', long = "assume-new", value_name = "FILE")]
     pub assume_new: Vec<String>,
 
@@ -779,6 +779,8 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             .map(|g| g.name.clone())
             .collect()
     };
+    let assume_new: Vec<String> =
+        args.assume_new.iter().map(|file| file.trim_start_matches("./").to_string()).collect();
     let as_this_run_builds = |plan: Plan| -> Result<Plan> {
         let mut plan = spec::bind_switches(plan, &switches);
         let ruleless = crate::build::ruleless(&plan, mirrors_pinned, imports_pinned, &kept_groups(&plan));
@@ -786,6 +788,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         if rebuild_what_is_read {
             crate::odk::planner::closure_module_needs(&repo.dir, &mut plan);
         }
+        build::assume_new(&mut plan, &assume_new, &repo.dir, &repo.root);
         Ok(plan)
     };
     let full_plan = as_this_run_builds(full_plan)?;
@@ -999,7 +1002,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         dry_run,
         keep_going,
         jobs: args.jobs,
-        assume_new: args.assume_new.clone(),
+        assume_new: assume_new.clone(),
         asked_for: goals.clone(),
         goals: artefacts.clone(),
         rebuild_imports: options.rebuilds("imports"),
@@ -1015,6 +1018,13 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             Kind::Artefact | Kind::Release => Ok(()), // phase 2 / spliced above
             Kind::RefreshImports { exclude_large } => {
                 build::refresh_imports(repo, plan, t, *exclude_large, &run_opts)
+            }
+            // What an engine of owlmake's own makes is left as it stands too.
+            Kind::Mirror(_) | Kind::ImportModule(_) | Kind::AllImports
+                if assume_new.iter().any(|file| file == t) =>
+            {
+                status!("make: `{t}` is taken as new: nothing to be done");
+                Ok(())
             }
             Kind::AllImports => build::build_all_imports(repo, plan, &run_opts),
             Kind::UpdateRepo if dry_run => {

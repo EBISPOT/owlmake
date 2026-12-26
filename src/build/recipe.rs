@@ -1600,10 +1600,8 @@ fn shim_dir(exe: &Path) -> Result<PathBuf> {
 }
 
 /// Write tiny `robot`/`jq`/`sssom`/`sed`/`grep`/`comm` shell scripts that re-exec
-/// `exe`'s matching subcommand (`robot <sub> …` maps to `owlmake <sub> …`, since
-/// owlmake's chaining harness carries those subcommand names) into `dir`. Each
-/// starts `exe` with `emulation` ahead of the subcommand, so a script a recipe
-/// runs writes as the build does.
+/// `exe`'s matching subcommand into `dir`. Each starts `exe` with `emulation`
+/// ahead of the subcommand, so a script a recipe runs writes as the build does.
 fn install_shims(dir: &Path, exe: &Path, emulation: &[String]) -> std::io::Result<()> {
     let exe = format!("{exe:?}{}", emulation.iter().map(|a| format!(" {a}")).collect::<String>());
     // The machine's program `name`: the first on the `PATH` after this
@@ -1847,7 +1845,7 @@ fn exported(env: &[(String, String)], dir: &Path, shims: &Path) -> Vec<(String, 
 }
 
 /// Substitute the bundled tools into a shell command by explicit binary path:
-/// the launcher text at command position becomes `<exe>`, and bare `jq`/`sssom`
+/// the launcher text at command position becomes `<exe> robot`, and bare `jq`/`sssom`
 /// words become `<exe> jq` / `<exe> sssom`. An explicit path rather than a `PATH`
 /// shim, so a recipe cannot pick up a same-named binary from the environment.
 /// `<exe>` carries this run's emulation (`build::emulation_args`), so what the

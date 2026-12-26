@@ -31,7 +31,7 @@ Prefix: allocatedto: <http://purl.obolibrary.org/obo/IAO_0000597>
 Ontology: <http://purl.obolibrary.org/obo/cl/cl-idranges.owl>
 AnnotationProperty: allocatedto:
 Datatype: idrange:31
-    allocatedto: "Automation"
+    Annotations: allocatedto: "Automation"
     EquivalentTo:
         xsd:integer[>= 20000, < 120000]
 "#;

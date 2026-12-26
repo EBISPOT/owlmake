@@ -110,6 +110,7 @@ pub fn build_pattern_product(repo: &OdkRepo, plan: &Plan, target: &str, opts: &E
     let Some(dosdp) = plan.dosdp.as_ref() else { return Ok(false) };
     if !make_product(&r, dosdp, target)? && r.regenerate_patterns {
         match r.there(&r.dir.join(target)) {
+            _ if assumed_new(&r, target) => status!("make: `{target}` is taken as new, and left as it is"),
             true => status!("make: `{target}` is up to date"),
             false => status!("make: no pattern has a table, so there is nothing to merge into `{target}`"),
         }
@@ -134,7 +135,7 @@ fn make_product(repo: &Repo, dosdp: &DosdpSpec, target: &str) -> Result<bool> {
         // None of the rules exists: the file there is stands, and one that is absent
         // is an error, as for any target its switch keeps.
         let pin = Pin { flag: "PAT".into(), group: "patterns".into(), explicit: true };
-        if !repo.there(&repo.dir.join(target)) {
+        if !repo.there(&repo.dir.join(target)) && !assumed_new(repo, target) {
             return Err(pin.absent(target));
         }
         status!("make: `{target}` pinned ({pin})");
@@ -145,8 +146,16 @@ fn make_product(repo: &Repo, dosdp: &DosdpSpec, target: &str) -> Result<bool> {
         Product::PatternOwl => make_pattern_owl(repo, dosdp),
         Product::Module(pattern) => {
             let batches = batches(dosdp);
-            let batch = batches.iter().find(|b| b.iter().any(|p| p.data == pattern.data));
-            make_modules(repo, batch.map_or(&[], |b| b), &OnceCell::new())
+            let Some(batch) = batches.iter().find(|b| b.iter().any(|p| p.data == pattern.data)) else {
+                return Ok(false);
+            };
+            // The run of the generator is for the module asked for: another of its
+            // folder that is out of date is no reason for one.
+            make_what_modules_need(repo, batch)?;
+            if !out_of_date(repo, &beside_table(pattern, "ofn"), made_from(batch)) {
+                return Ok(false);
+            }
+            make_modules(repo, batch, &OnceCell::new())
         }
         Product::Terms(pattern) => make_terms(repo, pattern),
         Product::Seed(PatternSeed::OwlSeed) => make_owl_seed(repo, dosdp, target),
@@ -191,8 +200,12 @@ fn once(repo: &Repo, stage: &str, make: impl FnOnce() -> Result<bool>) -> Result
 
 /// Whether the file at `path` is made again from `needs`, each a path of the plan:
 /// it is not there, `-B` makes everything, or one of them is newer than it or is
-/// taken to be new.
+/// taken to be new. One that is itself taken to be new is made by `-B` alone, there or
+/// not: what it needs is made and the file is left.
 fn out_of_date<'n>(repo: &Repo, path: &str, needs: impl IntoIterator<Item = &'n str>) -> bool {
+    if assumed_new(repo, path) && !repo.always_make {
+        return false;
+    }
     let needs: Vec<&str> = needs.into_iter().collect();
     let files: Vec<PathBuf> =
         needs.iter().map(|n| repo.target_file(n).unwrap_or_else(|| repo.dir.join(n))).collect();
@@ -220,38 +233,47 @@ fn batches(dosdp: &DosdpSpec) -> Vec<Vec<&DosdpPattern>> {
 /// annotation property.
 type Labels = (HashMap<String, String>, HashMap<String, HashMap<String, Vec<String>>>);
 
+/// What each module of `batch` is made from: they come of one run of the generator,
+/// which reads every template and table of the folder and what else the plan says.
+fn made_from<'b>(batch: &'b [&DosdpPattern]) -> impl Iterator<Item = &'b str> {
+    batch.iter().flat_map(|p| [&p.template, &p.data].into_iter().chain(&p.needs)).map(String::as_str)
+}
+
+/// Bring what the modules of `batch` are made from besides templates and tables up to
+/// date, by the plan's own rule for it.
+fn make_what_modules_need(repo: &Repo, batch: &[&DosdpPattern]) -> Result<()> {
+    let mut looked_at: HashSet<&str> = HashSet::new();
+    for need in batch.iter().flat_map(|p| &p.needs).filter(|need| looked_at.insert(need)) {
+        if repo.target(need).is_some() {
+            run_target_recipe_inner(repo, need, &mut Default::default())
+                .with_context(|| format!("building `{need}`, which the pattern modules are made from"))?;
+        } else if !repo.there(&repo.dir.join(need)) && !assumed_new(repo, need) {
+            bail!("no rule to make target `{need}`, needed by the pattern modules");
+        }
+    }
+    Ok(())
+}
+
 /// Make the modules of `batch`, the patterns of one folder, where one of them is not
-/// there or is older than its template, its table or what else the plan says it is
-/// made from. They are made together, as one run of the generator makes them, with
-/// the `labels` of the ontology, which are read at the first batch that needs them.
+/// there or is older than what they are [`made_from`]. They are made together, as one
+/// run of the generator makes them, with the `labels` of the ontology, which are read
+/// at the first batch that needs them.
 fn make_modules(repo: &Repo, batch: &[&DosdpPattern], labels: &OnceCell<Labels>) -> Result<bool> {
     let Some(first) = batch.first() else { return Ok(false) };
     let folder = Path::new(&first.data).parent().unwrap_or(Path::new("")).display().to_string();
     once(repo, &format!("patterns:{folder}"), || {
-        // What a module is made from besides its template and its table is brought up
-        // to date first, by the plan's own rule for it.
-        let mut looked_at: HashSet<&str> = HashSet::new();
-        for need in batch.iter().flat_map(|p| &p.needs).filter(|need| looked_at.insert(need)) {
-            // One that is assumed new is neither built nor touched.
-            if assumed_new(repo, need) {
-                continue;
-            }
-            if repo.target(need).is_some() {
-                run_target_recipe_inner(repo, need, &mut Default::default())
-                    .with_context(|| format!("building `{need}`, which the pattern modules are made from"))?;
-            } else if !repo.there(&repo.dir.join(need)) {
-                bail!("no rule to make target `{need}`, needed by the pattern modules");
-            }
-        }
-        let current = |p: &&DosdpPattern| {
-            let needs = [&p.template, &p.data].into_iter().chain(&p.needs).map(String::as_str);
-            !out_of_date(repo, &beside_table(p, "ofn"), needs)
-        };
-        if batch.iter().all(|p| current(p)) {
+        make_what_modules_need(repo, batch)?;
+        if !batch.iter().any(|p| out_of_date(repo, &beside_table(p, "ofn"), made_from(batch))) {
             return Ok(false);
         }
         if !repo.builds() {
             return dry_run::say_modules(repo, batch).map(|()| true);
+        }
+        // The generator opens the ontology, which a run may take to be new without its
+        // being there.
+        let mut needs = batch.iter().flat_map(|p| &p.needs);
+        if let Some(absent) = needs.find(|n| assumed_new(repo, n) && !repo.there(&repo.dir.join(n))) {
+            bail!("`{absent}`, which the pattern modules are made from, is not there");
         }
         status!("make: generating {} pattern module(s) in {folder}", batch.len());
         // Every table's template is read before any module is written: a table without
@@ -494,7 +516,7 @@ fn make_owl_seed(repo: &Repo, dosdp: &DosdpSpec, target: &str) -> Result<bool> {
 fn make_all_terms(repo: &Repo, dosdp: &DosdpSpec, target: &str) -> Result<bool> {
     once(repo, &format!("terms:{target}"), || {
         if let (false, Some(query)) = (repo.regenerate_patterns, &dosdp.cached_seed_query) {
-            if !repo.there(&repo.dir.join(&dosdp.output)) {
+            if !repo.there(&repo.dir.join(&dosdp.output)) && !assumed_new(repo, &dosdp.output) {
                 return Err(no_rule(&dosdp.output, target));
             }
             if !out_of_date(repo, target, [dosdp.output.as_str()]) {
@@ -520,6 +542,11 @@ fn make_all_terms(repo: &Repo, dosdp: &DosdpSpec, target: &str) -> Result<bool> 
         }
         let mut text = String::new();
         for need in &needs {
+            // One the run takes to be new without its being there adds nothing.
+            if assumed_new(repo, need) && !repo.there(&repo.dir.join(need)) {
+                status!("make: `{need}` is not there, and `{target}` is made without it");
+                continue;
+            }
             text += &std::fs::read_to_string(repo.dir.join(need)).with_context(|| format!("reading {need}"))?;
         }
         let lines: BTreeSet<&str> = text.split_terminator('\n').collect();

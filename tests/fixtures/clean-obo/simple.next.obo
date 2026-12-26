@@ -1,0 +1,39 @@
+format-version: 1.2
+idspace: oio http://www.geneontology.org/formats/oboInOwl# 
+ontology: t
+owl-axioms: Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nPrefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)\nPrefix(xml:=<http://www.w3.org/XML/1998/namespace>)\nPrefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)\nPrefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\n\nOntology(\nDeclaration(Class(<http://purl.obolibrary.org/obo/T_0000001>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/T_0000002>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/T_0000003>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/T_0000004>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/T_0000005>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/T_0000006>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/T_0000007>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/T_0000008>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/T_0000009>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/T_0000014>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/T_0000015>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/T_0000016>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/T_0000018>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/T_0000019>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/T_0000020>))\nDeclaration(ObjectProperty(<http://purl.obolibrary.org/obo/T_1000001>))\nDeclaration(ObjectProperty(<http://purl.obolibrary.org/obo/T_1000003>))\nDeclaration(ObjectProperty(<http://purl.obolibrary.org/obo/T_1000004>))\nDeclaration(ObjectProperty(<http://purl.obolibrary.org/obo/T_1000005>))\nDeclaration(ObjectProperty(<http://purl.obolibrary.org/obo/T_1000007>))\nDeclaration(ObjectProperty(<http://purl.obolibrary.org/obo/T_1000008>))\nDeclaration(AnnotationProperty(<http://purl.obolibrary.org/obo/IAO_0000115>))\n\n############################\n#   Object Properties\n############################\n\n# Object Property: <http://purl.obolibrary.org/obo/T_1000005> (<http://purl.obolibrary.org/obo/T_1000005>)\n\nIrreflexiveObjectProperty(<http://purl.obolibrary.org/obo/T_1000005>)\n\n# Object Property: <http://purl.obolibrary.org/obo/T_1000007> (<http://purl.obolibrary.org/obo/T_1000007>)\n\nObjectPropertyRange(<http://purl.obolibrary.org/obo/T_1000007> ObjectUnionOf(<http://purl.obolibrary.org/obo/T_0000001> <http://purl.obolibrary.org/obo/T_0000002>))\n\n# Object Property: <http://purl.obolibrary.org/obo/T_1000008> (<http://purl.obolibrary.org/obo/T_1000008>)\n\nDisjointObjectProperties(<http://purl.obolibrary.org/obo/T_1000008> ObjectInverseOf(<http://purl.obolibrary.org/obo/T_1000001>))\n\n\n\n############################\n#   Classes\n############################\n\n# Class: <http://purl.obolibrary.org/obo/T_0000001> (<http://purl.obolibrary.org/obo/T_0000001>)\n\nEquivalentClasses(<http://purl.obolibrary.org/obo/T_0000001> <http://purl.obolibrary.org/obo/T_0000004> <http://purl.obolibrary.org/obo/T_0000005>)\n\n# Class: <http://purl.obolibrary.org/obo/T_0000002> (<http://purl.obolibrary.org/obo/T_0000002>)\n\nSubClassOf(<http://purl.obolibrary.org/obo/T_0000002> ObjectComplementOf(<http://purl.obolibrary.org/obo/T_0000001>))\n\n# Class: <http://purl.obolibrary.org/obo/T_0000003> (<http://purl.obolibrary.org/obo/T_0000003>)\n\nAnnotationAssertion(rdfs:comment <http://purl.obolibrary.org/obo/T_0000003> \"\")\nEquivalentClasses(<http://purl.obolibrary.org/obo/T_0000003> ObjectIntersectionOf(<http://purl.obolibrary.org/obo/T_0000001> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/T_1000001> ObjectComplementOf(<http://purl.obolibrary.org/obo/T_0000001>))))\n\n# Class: <http://purl.obolibrary.org/obo/T_0000006> (<http://purl.obolibrary.org/obo/T_0000006>)\n\n\n# Class: <http://purl.obolibrary.org/obo/T_0000007> (<http://purl.obolibrary.org/obo/T_0000007>)\n\n\n# Class: <http://purl.obolibrary.org/obo/T_0000008> (<http://purl.obolibrary.org/obo/T_0000008>)\n\n\n# Class: <http://purl.obolibrary.org/obo/T_0000009> (<http://purl.obolibrary.org/obo/T_0000009>)\n\nDisjointClasses(<http://purl.obolibrary.org/obo/T_0000009> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/T_1000001> <http://purl.obolibrary.org/obo/T_0000001>))\n\n# Class: <http://purl.obolibrary.org/obo/T_0000014> (<http://purl.obolibrary.org/obo/T_0000014>)\n\nDisjointUnion(<http://purl.obolibrary.org/obo/T_0000014> <http://purl.obolibrary.org/obo/T_0000015> <http://purl.obolibrary.org/obo/T_0000016>)\n\n# Class: <http://purl.obolibrary.org/obo/T_0000018> (<http://purl.obolibrary.org/obo/T_0000018>)\n\nSubClassOf(<http://purl.obolibrary.org/obo/T_0000018> owl:Thing)\n\n# Class: <http://purl.obolibrary.org/obo/T_0000019> (<http://purl.obolibrary.org/obo/T_0000019>)\n\nSubClassOf(<http://purl.obolibrary.org/obo/T_0000019> ObjectComplementOf(<http://purl.obolibrary.org/obo/T_0000001>))\n\n# Class: <http://purl.obolibrary.org/obo/T_0000020> (<http://purl.obolibrary.org/obo/T_0000020>)\n\nEquivalentClasses(<http://purl.obolibrary.org/obo/T_0000020> ObjectIntersectionOf(<http://purl.obolibrary.org/obo/T_0000001> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/T_1000001> ObjectComplementOf(<http://purl.obolibrary.org/obo/T_0000001>))))\n\n\nDisjointClasses(<http://purl.obolibrary.org/obo/T_0000006> <http://purl.obolibrary.org/obo/T_0000007> <http://purl.obolibrary.org/obo/T_0000008>)\nSubObjectPropertyOf(ObjectPropertyChain(<http://purl.obolibrary.org/obo/T_1000003> <http://purl.obolibrary.org/obo/T_1000003> <http://purl.obolibrary.org/obo/T_1000003>) <http://purl.obolibrary.org/obo/T_1000004>)\nAnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0000115> <http://purl.obolibrary.org/obo/T_0000017> \"\")\n)
+
+[Term]
+id: T:0000001
+name: one
+
+[Term]
+id: T:0000002
+name: two a
+def: "d a" []
+comment: c a
+
+[Term]
+id: T:0000003
+
+[Term]
+id: T:0000006
+disjoint_from: T:0000007
+
+[Term]
+id: T:0000013
+name: thirteen
+
+[Term]
+id: T:0000017
+
+[Term]
+id: T:0000019
+
+[Term]
+id: T:0000020
+
+[Typedef]
+id: T:1000008
+name: p a
+
