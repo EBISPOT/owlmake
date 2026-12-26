@@ -28,6 +28,59 @@ pub mod time {
     pub use std::time::{Instant, SystemTime, UNIX_EPOCH};
 }
 
+/// `a` and `b`, run on two threads, `b` on this one.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn side_by_side<A: Send, B>(a: impl FnOnce() -> A + Send, b: impl FnOnce() -> B) -> (A, B) {
+    std::thread::scope(|scope| {
+        let a = scope.spawn(a);
+        let b = b();
+        (a.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)), b)
+    })
+}
+
+/// `a` and `b`, run one after the other: this platform has no threads.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn side_by_side<A: Send, B>(a: impl FnOnce() -> A + Send, b: impl FnOnce() -> B) -> (A, B) {
+    (a(), b())
+}
+
+/// What `take` makes of the items `give` hands on, and what `give` returns.
+/// `take` runs on a thread of its own, a few thousand items behind.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn handed_over<T: Send, A: Send, B>(
+    take: impl FnOnce(&mut dyn Iterator<Item = T>) -> A + Send,
+    give: impl FnOnce(&mut dyn FnMut(T)) -> B,
+) -> (A, B) {
+    const AT_ONCE: usize = 4096;
+    const AHEAD: usize = 8;
+    let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<T>>(AHEAD);
+    std::thread::scope(|scope| {
+        let taking = scope.spawn(move || take(&mut rx.into_iter().flatten()));
+        let mut items = Vec::with_capacity(AT_ONCE);
+        // What `take` leaves unread goes nowhere.
+        let given = give(&mut |item| {
+            items.push(item);
+            if items.len() == AT_ONCE {
+                let _ = tx.send(std::mem::replace(&mut items, Vec::with_capacity(AT_ONCE)));
+            }
+        });
+        let _ = tx.send(items);
+        drop(tx);
+        (taking.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)), given)
+    })
+}
+
+/// The same on a platform without threads: `take` runs once `give` is done.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn handed_over<T: Send, A: Send, B>(
+    take: impl FnOnce(&mut dyn Iterator<Item = T>) -> A + Send,
+    give: impl FnOnce(&mut dyn FnMut(T)) -> B,
+) -> (A, B) {
+    let mut items = Vec::new();
+    let given = give(&mut |item| items.push(item));
+    (take(&mut items.into_iter()), given)
+}
+
 /// The stable function API every frontend (CLI, Python, JS) wraps.
 pub mod api;
 /// The bundled SPARQL CLI (`om arq`): a query evaluated over RDF files.

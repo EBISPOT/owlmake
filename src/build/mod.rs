@@ -10027,12 +10027,15 @@ fn import_closure(
 pub(crate) fn import_iris(text: &str) -> Vec<String> {
     use std::sync::LazyLock;
     // One statement form per syntax owlmake reads, tried at each position in
-    // turn, so the IRIs come in document order.
+    // turn, so the IRIs come in document order. The word boundaries are ASCII
+    // ones, as the names beside them are: a Unicode one cannot be searched for
+    // by automaton in a text that is not all ASCII, and searching a large
+    // ontology for it any other way takes longer than parsing the ontology.
     static STATEMENT: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(concat!(
             r#"(?m)^[ \t]*import:[ \t]*(?P<obo>\S+)"#,
             r#"|Import\(\s*<(?P<ofn>[^>\s]*)>"#,
-            r#"|<owl:imports\b[^>]*?\brdf:resource\s*=\s*(?:"(?P<rdfxml>[^"]*)"|'(?P<rdfxml1>[^']*)')"#,
+            r#"|<owl:imports(?-u:\b)[^>]*?(?-u:\b)rdf:resource\s*=\s*(?:"(?P<rdfxml>[^"]*)"|'(?P<rdfxml1>[^']*)')"#,
             r#"|<(?:[A-Za-z_][\w.-]*:)?Import>\s*(?P<owx>[^<\s]+)\s*</"#,
             r#"|(?:owl:imports|Import:)\s*<(?P<ttl>[^>\s]*)>"#,
         ))
