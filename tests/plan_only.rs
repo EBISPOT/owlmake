@@ -4003,6 +4003,83 @@ fn a_prerequisite_that_is_no_file_is_neither_written_nor_read() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A recipe reads the file it names or none. Where that is not there the command
+/// fails and says which file it wanted, whatever another folder holds under the same
+/// name: as what the recipe opens with, what it merges or takes away, and what a later
+/// line or a command of an `if` opens. One the build has a rule for is made first, and
+/// one that is named from the directory the build runs in is found there (#766).
+#[test]
+fn a_missing_file_is_not_read_from_another_folder() {
+    let dir = scratch("missing_file");
+    let ontology = |class: &str| format!("Ontology(<http://x.org/{class}.owl>\nDeclaration(Class(<http://x.org/{class}>))\n)\n");
+    let laid_out = |makefile: &str, there: bool| {
+        let _ = std::fs::remove_dir_all(&dir);
+        write(&dir.join("Makefile"), makefile);
+        write(&dir.join("tiny.ofn"), &ontology("Here"));
+        write(&dir.join("plain.ofn"), &ontology("Plain"));
+        if there {
+            write(&dir.join("other/tiny.ofn"), &ontology("Other"));
+        }
+    };
+    let made = || {
+        let text = std::fs::read_to_string(dir.join("out.ofn")).ok()?;
+        Some(["Here", "Plain", "Other"].into_iter().filter(|c| text.contains(&format!("Class(<http://x.org/{c}>)"))).collect())
+    };
+    // The rules, and the classes the goal holds with `other/tiny.ofn` in the tree and
+    // without it: `None` where the goal fails and is not made.
+    type Classes = Option<&'static [&'static str]>;
+    let cases: [(&str, Classes, Classes); 10] = [
+        ("out.ofn: tiny.ofn\n\trobot convert -i other/tiny.ofn -o $@\n", Some(&["Other"]), None),
+        ("out.ofn: tiny.ofn\n\trobot merge -i $< -i other/tiny.ofn -o $@\n", Some(&["Here", "Other"]), None),
+        ("out.ofn: plain.ofn\n\trobot unmerge -i $< -i other/tiny.ofn -o $@\n", Some(&["Plain"]), None),
+        (
+            "out.ofn: plain.ofn\n\trobot annotate -i $< -a rdfs:comment x merge -i other/tiny.ofn -o $@\n",
+            Some(&["Plain", "Other"]),
+            None,
+        ),
+        (
+            "out.ofn: plain.ofn\n\trobot merge -i $< -o side.ofn\n\trobot convert -i other/tiny.ofn -o $@\n",
+            Some(&["Other"]),
+            None,
+        ),
+        ("out.ofn: tiny.ofn\n\tif [ -f $< ]; then robot convert -i other/tiny.ofn -o $@; fi\n", Some(&["Other"]), None),
+        (
+            "out.ofn: plain.ofn\n\trobot convert -i other/tiny.ofn -o $@ || robot convert -i $< -o $@\n",
+            Some(&["Other"]),
+            Some(&["Plain"]),
+        ),
+        (
+            "out.ofn: other/tiny.ofn\n\trobot convert -i $< -o $@\nother/tiny.ofn:\n\tmkdir -p other\n\trobot convert -i plain.ofn -o $@\n",
+            Some(&["Other"]),
+            Some(&["Plain"]),
+        ),
+        ("out.ofn: tiny.ofn\n\trobot convert -i $(CURDIR)/tiny.ofn -o $@\n", Some(&["Here"]), Some(&["Here"])),
+        ("out.ofn: tiny.ofn\n\trobot convert -i $(CURDIR)/other/tiny.ofn -o $@\n", Some(&["Other"]), None),
+    ];
+    for (makefile, with_it, without_it) in cases {
+        for (there, expected) in [(true, with_it), (false, without_it)] {
+            for how in ["with the Makefile", "from the file alone"] {
+                laid_out(makefile, there);
+                if how == "from the file alone" {
+                    let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&dir).output().unwrap();
+                    assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+                    std::fs::remove_file(dir.join("Makefile")).unwrap();
+                }
+                let out = bin().args(["make", "out.ofn", "-C"]).arg(&dir).output().unwrap();
+                let said = String::from_utf8_lossy(&out.stderr);
+                let classes: Option<Vec<&str>> = made();
+                assert_eq!(
+                    (out.status.success(), classes.as_deref()),
+                    (expected.is_some(), expected),
+                    "{how}, `other/tiny.ofn` there: {there}:\n{makefile}\n{said}"
+                );
+                assert!(expected.is_some() || said.contains("other/tiny.ofn"), "{how}: the missing file is not named:\n{said}");
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A mirror no rule makes is a file: what is made from it fails or stands as GNU
 /// make has it, with the Makefile and from the file alone, and nothing fetches
 /// it (EFO, #283). A module a pattern rule makes stands where it is on disk and

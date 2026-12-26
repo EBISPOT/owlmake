@@ -1080,7 +1080,7 @@ fn a_process_a_step_starts_is_given_what_the_plan_exports() {
 /// decides what is built does not belong among them.
 #[test]
 fn the_walk_of_a_build_asks_after_files_in_one_way() {
-    const CARRIES_OUT_A_RECIPE: [&str; 24] = [
+    const CARRIES_OUT_A_RECIPE: [&str; 22] = [
         "build_seed",
         "cached_module",
         "edit_file",
@@ -1092,10 +1092,8 @@ fn the_walk_of_a_build_asks_after_files_in_one_way() {
         "read_catalog",
         "require_edit_file",
         "resolve_import",
-        "resolve_input",
         "resolve_published_targets",
         "resolve_published_token",
-        "resolve_repo_file",
         "resolve_term_files",
         "run_cli_robot_step",
         "run_file_op",
