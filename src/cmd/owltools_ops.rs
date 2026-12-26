@@ -20,7 +20,7 @@
 //! tagged classes and bridges the hierarchy across the ones it drops. The two
 //! products differ, so the two stay separate code paths.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
 use anyhow::Result;
@@ -89,7 +89,8 @@ struct NamedProperty {
 }
 
 enum OwltoolsAct {
-    Mingraph,
+    /// `--extract-mingraph [--idspace SPACE] [-a]`.
+    Mingraph { idspace: Option<String>, keep_annotations: bool },
     RemoveAxiomAnnotations,
     MakeSubsetByProps(Vec<String>),
     OntologySubset { subset: String, fill_gaps: bool },
@@ -275,7 +276,21 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                 i = j;
                 continue;
             }
-            "--extract-mingraph" => acts.push(OwltoolsAct::Mingraph),
+            "--extract-mingraph" => {
+                let (mut idspace, mut keep_annotations) = (None, false);
+                while let Some(option) = args.get(i + 1) {
+                    match option.as_str() {
+                        "--idspace" => {
+                            idspace = Some(args.get(i + 2).context("owltools: --idspace names no id space")?.clone());
+                            i += 1;
+                        }
+                        "-a" | "--preserve-ontology-annotations" => keep_annotations = true,
+                        _ => break,
+                    }
+                    i += 1;
+                }
+                acts.push(OwltoolsAct::Mingraph { idspace, keep_annotations });
+            }
             "--remove-axiom-annotations" => acts.push(OwltoolsAct::RemoveAxiomAnnotations),
             "--make-subset-by-properties" => {
                 let mut props = Vec::new();
@@ -465,7 +480,9 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                 set_ontology_id(&mut model, &iri, version.as_deref());
                 model
             }
-            OwltoolsAct::Mingraph => extract_mingraph(model),
+            OwltoolsAct::Mingraph { idspace, keep_annotations } => {
+                extract_mingraph(model, idspace.as_deref(), keep_annotations)?
+            }
             OwltoolsAct::RemoveAxiomAnnotations => remove_axiom_annotations(model),
             OwltoolsAct::MakeSubsetByProps(props) => make_subset_by_properties(model, &props),
             OwltoolsAct::OntologySubset { subset, fill_gaps } => {
@@ -660,7 +677,37 @@ fn keep_annotations(mut model: Model, kept: &[&str]) -> Model {
 const EXTRACTED_PROPERTIES: &str = "http://purl.obolibrary.org/obo/temporary/properties";
 
 /// `owltools --extract-properties`: a new ontology of the object properties
-/// `names` name, and of every property they are described with.
+/// `names` name, and of every property they are described with
+/// ([`described_properties`]).
+fn extract_properties(model: &Model, names: &[NamedProperty], subproperties: bool, shorthand: bool) -> Result<Model> {
+    let known = crate::cmd::select::entities(model).object_properties;
+    let is_property = |iri: &String| known.contains(iri.as_str());
+    let mut waiting: Vec<String> = Vec::new();
+    for NamedProperty { name, listed } in names {
+        let named = resolve_property(model, name).filter(is_property);
+        match named.or_else(|| Some(crate::io::obo::expand_obo_id(name)).filter(is_property)) {
+            Some(iri) => waiting.push(iri),
+            // An IRI, or an identifier in a list, that no property has is one
+            // nothing is said of.
+            None if name.starts_with("http") || (*listed && !name.contains(' ')) => {
+                eprintln!("warning: owltools --extract-properties: no object property is called `{name}`");
+            }
+            None => anyhow::bail!("owltools --extract-properties: no object property is called `{name}`"),
+        }
+    }
+    let labels = owltools_labels(model);
+    let (properties, mut ont) =
+        described_properties(model, waiting, subproperties, shorthand.then_some(&labels))?;
+    crate::dosdp::declare_signature(&mut ont, &model.build);
+    let mut out = Model::from_parts(ont, Default::default());
+    out.new_document_format();
+    out.banner_labels = labels.into_iter().filter(|(iri, _)| properties.contains(iri)).collect();
+    set_ontology_id(&mut out, EXTRACTED_PROPERTIES, None);
+    Ok(out)
+}
+
+/// The object properties `from` and every one they are described with, and the
+/// axioms that describe them, a declaration of each among them.
 ///
 /// It takes, for each property, the annotations of it and the axioms about it —
 /// its super-properties, equivalents, disjoints and inverses, its domain and
@@ -670,13 +717,17 @@ const EXTRACTED_PROPERTIES: &str = "http://purl.obolibrary.org/obo/temporary/pro
 /// chain, a rule and an axiom about a class say nothing of one property and stay
 /// behind.
 ///
-/// With `shorthand`, a property that has a label is given the identifier it has
-/// in OBO as an `oboInOwl:hasDbXref`, and, unless it has an `oboInOwl:shorthand`,
-/// its label with `_` for each space as that: OBO output then names it so.
-fn extract_properties(model: &Model, names: &[NamedProperty], subproperties: bool, shorthand: bool) -> Result<Model> {
-    use std::collections::{BTreeMap, BTreeSet};
-    const SHORTHAND: &str = "http://www.geneontology.org/formats/oboInOwl#shorthand";
-    const HAS_DBXREF: &str = "http://www.geneontology.org/formats/oboInOwl#hasDbXref";
+/// With `labels`, a property that has one is given the identifier it has in OBO
+/// as an `oboInOwl:hasDbXref`, and its label with `_` for each space as an
+/// `oboInOwl:shorthand`: OBO output then names it so. One the ontology states as
+/// a string already is not stated twice.
+fn described_properties(
+    model: &Model,
+    from: Vec<String>,
+    subproperties: bool,
+    labels: Option<&HashMap<String, String>>,
+) -> Result<(BTreeSet<String>, crate::model::Onto)> {
+    use std::collections::BTreeMap;
     const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
 
     // What there is to say of each property, and its sub-properties.
@@ -727,21 +778,7 @@ fn extract_properties(model: &Model, names: &[NamedProperty], subproperties: boo
         }
     }
 
-    let known = crate::cmd::select::entities(model).object_properties;
-    let is_property = |iri: &String| known.contains(iri.as_str());
-    let mut waiting: Vec<String> = Vec::new();
-    for NamedProperty { name, listed } in names {
-        let named = resolve_property(model, name).filter(is_property);
-        match named.or_else(|| Some(crate::io::obo::expand_obo_id(name)).filter(is_property)) {
-            Some(iri) => waiting.push(iri),
-            // An IRI, or an identifier in a list, that no property has is one
-            // nothing is said of.
-            None if name.starts_with("http") || (*listed && !name.contains(' ')) => {
-                eprintln!("warning: owltools --extract-properties: no object property is called `{name}`");
-            }
-            None => anyhow::bail!("owltools --extract-properties: no object property is called `{name}`"),
-        }
-    }
+    let mut waiting = from;
     let mut properties: BTreeSet<String> = BTreeSet::new();
     let mut ont = crate::model::Onto::new();
     while let Some(property) = waiting.pop() {
@@ -758,44 +795,29 @@ fn extract_properties(model: &Model, names: &[NamedProperty], subproperties: boo
     }
 
     let b = &model.build;
-    let labels = owltools_labels(model);
-    if shorthand {
-        let mut nameless = Model::new();
-        nameless.new_document_format();
-        let ids = crate::io::obo::IdCtx::new(&nameless);
-        for property in &properties {
-            let Some(label) = labels.get(property) else { continue };
-            let has_shorthand = about.get(property).into_iter().flatten().any(
-                |ac| matches!(&ac.component, Component::AnnotationAssertion(a) if &*a.ann.ap.0 == SHORTHAND),
-            );
-            let mut say = |ap: &str, text: String| {
-                ont.insert(Component::AnnotationAssertion(AnnotationAssertion {
+    for property in &properties {
+        ont.insert(Component::DeclareObjectProperty(DeclareObjectProperty(b.object_property(property.as_str()))));
+        let Some(label) = labels.and_then(|labels| labels.get(property)) else { continue };
+        for (ap, text) in [
+            (SHORTHAND, label.replace(' ', "_")),
+            (HAS_DBXREF, crate::io::obo::iri_identifier(property)),
+        ] {
+            let say = |av: Literal<Str>| {
+                AnnotatedComponent::from(Component::AnnotationAssertion(AnnotationAssertion {
                     subject: b.iri(property.as_str()).into(),
                     ann: Annotation {
                         ap: b.annotation_property(ap),
-                        av: AnnotationValue::Literal(Literal::Datatype {
-                            literal: text,
-                            datatype_iri: b.iri(XSD_STRING),
-                        }),
+                        av: AnnotationValue::Literal(av),
                         ann: Default::default(),
                     },
-                }));
+                }))
             };
-            say(HAS_DBXREF, ids.id(property));
-            if !has_shorthand {
-                say(SHORTHAND, label.replace(' ', "_"));
+            if !ont.i().contains(&say(Literal::Simple { literal: text.clone() })) {
+                ont.insert(say(Literal::Datatype { literal: text, datatype_iri: b.iri(XSD_STRING) }));
             }
         }
     }
-    for property in &properties {
-        ont.insert(Component::DeclareObjectProperty(DeclareObjectProperty(b.object_property(property.as_str()))));
-    }
-    crate::dosdp::declare_signature(&mut ont, b);
-    let mut out = Model::from_parts(ont, Default::default());
-    out.new_document_format();
-    out.banner_labels = labels.into_iter().filter(|(iri, _)| properties.contains(iri)).collect();
-    set_ontology_id(&mut out, EXTRACTED_PROPERTIES, None);
-    Ok(out)
+    Ok((properties, ont))
 }
 
 /// `owltools --extract-mingraph` / `--remove-axiom-annotations` (no operands).
@@ -833,7 +855,7 @@ pub struct MakeSubsetByPropsArgs {
 pub fn step_mingraph(piped: Option<Model>, args: &SimpleArgs) -> Result<Option<Model>> {
     let mut model = crate::cmd::take_or_load(piped, args.input.as_deref(), &args.common)?;
     args.common.apply(&mut model)?;
-    let mut model = extract_mingraph(model);
+    let mut model = extract_mingraph(model, None, false)?;
     crate::cmd::maybe_save(&mut model, args.output.as_deref(), args.format.as_deref())?;
     Ok(Some(model))
 }
@@ -1176,6 +1198,7 @@ fn drop_dangling(comps: Vec<AnnotatedComponent<Str>>) -> Vec<AnnotatedComponent<
 }
 
 const OWL_DEPRECATED: &str = "http://www.w3.org/2002/07/owl#deprecated";
+const OBO_IN_OWL: &str = "http://www.geneontology.org/formats/oboInOwl#";
 const SHORTHAND: &str = "http://www.geneontology.org/formats/oboInOwl#shorthand";
 const HAS_DBXREF: &str = "http://www.geneontology.org/formats/oboInOwl#hasDbXref";
 
@@ -1195,163 +1218,208 @@ fn obsolete_classes(model: &Model) -> HashSet<String> {
     out
 }
 
-/// `--extract-mingraph`: reduce the ontology to a minimal graph — class
-/// hierarchy (`SubClassOf` / `EquivalentClasses`), class labels, and the
-/// property ontology (declarations, label/shorthand/xref assertions, property
-/// characteristics, sub-property and chain axioms) — dropping every axiom that
-/// references an obsolete class. Axiom annotations are left alone here: the
-/// composite `-basic` recipe strips all of them in the very next step, so
-/// reducing them now would be work no output depends on.
-pub fn extract_mingraph(model: Model) -> Model {
+/// `--extract-mingraph [--idspace SPACE] [-a]`: the class graph of the ontology
+/// itself as a new ontology, `urn:unnamed:ontology#ont1`, that imports nothing.
+/// It holds
+///
+///  * the subclass and equivalence axioms no obsolete class is in, and every
+///    label;
+///  * a declaration of each class that is not obsolete, or with `--idspace` of
+///    each such class of the id space and every class above it, the axioms about
+///    any other class left out;
+///  * the object properties those axioms use, and every one that is above such a
+///    property or shares an axiom with one ([`described_properties`]), but none
+///    of the inverses, equivalents, disjoints, domains and ranges that name it;
+///  * the annotations an OBO tag exists for, of the annotations its axioms have;
+///  * the annotations of the ontology, with `-a`;
+///
+/// and one label of a class or an object property that has several, and one value
+/// of a header tag OBO allows once ([`one_of_each`]).
+pub fn extract_mingraph(mut model: Model, idspace: Option<&str>, keep_annotations: bool) -> Result<Model> {
+    // What the closure says of an entity counts, as what it is called and as
+    // obsolete; the graph is of the ontology's own axioms.
     let obsolete = obsolete_classes(&model);
-    let refs_obsolete = |comp: &Component<Str>| {
-        crate::sig::signature(comp).iter().any(|e| obsolete.contains(e))
-    };
+    let labels = owltools_labels(&model);
+    let banner_labels = crate::io::comment_labels(&model);
+    crate::cmd::set_imports_apart(&mut model);
+    let own_obsolete = obsolete_classes(&model);
 
-    // 1. Seed graph axioms: SubClassOf, EquivalentClasses, class rdfs:label AAAs,
-    //    skipping any that reference an obsolete class.
-    let mut graph_axioms: Vec<AnnotatedComponent<Str>> = Vec::new();
-    let obj_props = crate::cmd::select::entities(&model).object_properties;
-    for ac in model.ont.iter() {
-        let keep = match &ac.component {
-            Component::SubClassOf(_) | Component::EquivalentClasses(_) => !refs_obsolete(&ac.component),
-            Component::AnnotationAssertion(aa) => {
-                aa.ann.ap.0.as_ref() == RDFS_LABEL
-                    && matches!(&aa.subject, AnnotationSubject::IRI(i) if !obsolete.contains(i.as_ref()))
-                    // class labels only (property labels come from the property pass)
-                    && matches!(&aa.subject, AnnotationSubject::IRI(i) if !obj_props.contains(i.as_ref()))
+    let mut graph: BTreeSet<AnnotatedComponent<Str>> = model
+        .ont
+        .iter()
+        .filter(|ac| match &ac.component {
+            Component::SubClassOf(_) | Component::EquivalentClasses(_) => {
+                !entities_of(&ac.component, crate::sig::kind::CLASS).iter().any(|c| obsolete.contains(c))
             }
+            Component::AnnotationAssertion(aa) => aa.ann.ap.0.as_ref() == RDFS_LABEL,
             _ => false,
-        };
-        if keep {
-            graph_axioms.push(ac.clone());
-        }
-    }
-
-    // 2. Prune classes unreachable from the non-obsolete seed (upward over
-    //    SubClassOf/EquivalentClasses signatures). Seed = all non-obsolete classes.
-    let edges = mingraph_up_edges(&graph_axioms);
-    let all_classes = crate::cmd::select::entities(&model).classes;
-    let seed: HashSet<String> = all_classes.difference(&obsolete).cloned().collect();
-    let reachable = ancestor_closure(&seed, &edges);
-    graph_axioms.retain(|ac| {
-        crate::sig::signature(&ac.component).iter().all(|e| {
-            // keep unless it mentions a class that is neither reachable nor a property
-            !all_classes.contains(e) || reachable.contains(e)
         })
-    });
+        .cloned()
+        .collect();
 
-    // 3. Declarations for the classes surviving in the graph axioms.
-    let mut out = graph_axioms;
-    let present_classes = {
-        let mut s = HashSet::new();
-        for ac in &out {
-            for e in crate::sig::signature(&ac.component) {
-                if all_classes.contains(&e) {
-                    s.insert(e);
+    let mut in_space: HashMap<&str, &str> = HashMap::new();
+    if idspace.is_some() {
+        for ac in model.ont.iter() {
+            if let Component::AnnotationAssertion(aa) = &ac.component {
+                if let (OBO_ID, AnnotationSubject::IRI(i), AnnotationValue::Literal(l)) =
+                    (aa.ann.ap.0.as_ref(), &aa.subject, &aa.ann.av)
+                {
+                    in_space.insert(i.as_ref(), l.literal());
                 }
             }
         }
-        s
+    }
+    // An id outside the OBO base is the one the ontology states for the class.
+    let id = |class: &str| match class.starts_with("http://purl.obolibrary.org/obo/") {
+        true => crate::io::obo::iri_identifier(class),
+        false => in_space.get(class).unwrap_or(&class).to_string(),
     };
-    for c in &present_classes {
-        out.push(AnnotatedComponent {
-            component: Component::DeclareClass(horned_owl::model::DeclareClass(
-                model.build.class(c.as_str()),
-            )),
-            ann: Default::default(),
-        });
+    let seed: HashSet<String> = model
+        .ont
+        .iter()
+        .flat_map(|ac| entities_of(&ac.component, crate::sig::kind::CLASS))
+        .filter(|c| !own_obsolete.contains(c))
+        .filter(|c| idspace.is_none_or(|space| id(c).starts_with(&format!("{space}:"))))
+        .collect();
+    let kept = ancestor_closure(&seed, &superclass_edges(&graph));
+    graph.retain(|ac| !defined_classes(&ac.component).iter().any(|c| !kept.contains(*c)));
+    for class in &kept {
+        graph.insert(Component::DeclareClass(horned_owl::model::DeclareClass(model.build.class(class.as_str()))).into());
     }
 
-    // 4. Property ontology: for every declared object property, emit its
-    //    declaration, label/shorthand/xref assertions, characteristics,
-    //    sub-property and chain axioms. Keeping them all is safe because the
-    //    recipe's later make-subset-by-properties step prunes the set down to
-    //    the property list it names.
-    for ac in model.ont.iter() {
-        let keep = match &ac.component {
-            Component::DeclareObjectProperty(_) => true,
-            Component::SubObjectPropertyOf(_)
-            | Component::TransitiveObjectProperty(_)
-            | Component::ReflexiveObjectProperty(_)
-            | Component::SymmetricObjectProperty(_)
-            | Component::AsymmetricObjectProperty(_)
-            | Component::IrreflexiveObjectProperty(_)
-            | Component::FunctionalObjectProperty(_)
-            | Component::InverseFunctionalObjectProperty(_) => true,
-            Component::AnnotationAssertion(aa) => {
-                let ap = aa.ann.ap.0.as_ref();
-                (ap == RDFS_LABEL || ap == SHORTHAND || ap == HAS_DBXREF)
-                    && matches!(&aa.subject, AnnotationSubject::IRI(i) if obj_props.contains(i.as_ref()))
-            }
-            _ => false,
-        };
-        if keep {
-            out.push(ac.clone());
+    let used: Vec<String> =
+        graph.iter().flat_map(|ac| entities_of(&ac.component, crate::sig::kind::OBJECT_PROPERTY)).collect();
+    let (_, properties) = described_properties(&model, used, false, Some(&labels))?;
+    graph.extend(properties.into_iter().filter(|ac| match &ac.component {
+        Component::AnnotationAssertion(aa) => {
+            let property = aa.ann.ap.0.to_lowercase();
+            property == RDFS_LABEL || property.contains("shorthand") || property.contains("xref")
+        }
+        Component::InverseObjectProperties(_)
+        | Component::ObjectPropertyDomain(_)
+        | Component::ObjectPropertyRange(_)
+        | Component::EquivalentObjectProperties(_)
+        | Component::DisjointObjectProperties(_) => false,
+        _ => true,
+    }));
+
+    let mut ont = crate::model::Onto::new();
+    ont.insert(Component::OntologyID(horned_owl::model::OntologyID {
+        iri: Some(model.build.iri("urn:unnamed:ontology#ont1")),
+        viri: None,
+    }));
+    for mut ac in graph {
+        ac.ann.retain(|a| crate::cmd::release_runner::has_obo_tag(a.ap.0.as_ref()));
+        ont.insert(ac);
+    }
+    if keep_annotations {
+        for ac in model.ont.iter().filter(|ac| matches!(ac.component, Component::OntologyAnnotation(_))) {
+            ont.insert(ac.clone());
         }
     }
-
-    rebuild(model, out)
+    let mut out = Model::from_parts(ont, Default::default());
+    out.banner_labels = banner_labels;
+    out.plain_literals_typed = model.plain_literals_typed;
+    one_of_each(&mut out);
+    out.new_document_format();
+    Ok(out)
 }
 
-/// Upward edges (subclass → named superclass / filler-class, member → member) for
-/// the mingraph reachability prune — over the graph axioms only.
-fn mingraph_up_edges(comps: &[AnnotatedComponent<Str>]) -> HashMap<String, HashSet<String>> {
-    let mut edges: HashMap<String, HashSet<String>> = HashMap::new();
-    for ac in comps {
+/// Leave each class and object property one label, and the ontology one value of
+/// each header tag that OBO allows once: of several, the first in a hash set of
+/// them. What goes is reported.
+fn one_of_each(model: &mut Model) {
+    const HEADER: [&str; 6] =
+        ["ontology", "hasOBOFormatVersion", "date", "default-namespace", "saved-by", "auto-generated-by"];
+    let order = model.natural_order();
+    let mut entities: HashSet<String> = HashSet::new();
+    // By subject, or by property for the header: each value's hash and axiom.
+    let mut groups: std::collections::BTreeMap<String, Vec<(i32, &AnnotatedComponent<Str>)>> = Default::default();
+    let mut of_subject: HashMap<&str, usize> = HashMap::new();
+    for ac in model.ont.iter() {
+        entities.extend(entities_of(&ac.component, crate::sig::kind::CLASS));
+        entities.extend(entities_of(&ac.component, crate::sig::kind::OBJECT_PROPERTY));
         match &ac.component {
-            Component::SubClassOf(sc) => {
-                if let CE::Class(sub) = &sc.sub {
-                    let e = edges.entry(sub.0.to_string()).or_default();
-                    for x in class_sig(&sc.sup) {
-                        e.insert(x);
-                    }
+            Component::AnnotationAssertion(aa) => {
+                let AnnotationSubject::IRI(i) = &aa.subject else { continue };
+                *of_subject.entry(i.as_ref()).or_default() += 1;
+                if aa.ann.ap.0.as_ref() == RDFS_LABEL {
+                    let hash =
+                        crate::owlapi_hash::annotation_assertion_hash(i.as_ref(), RDFS_LABEL, &aa.ann.av, &ac.ann, order);
+                    groups.entry(i.to_string()).or_default().push((hash, ac));
                 }
             }
-            Component::EquivalentClasses(eq) => {
-                let members: Vec<String> = eq.0.iter().flat_map(class_sig).collect();
-                for (i, m) in eq.0.iter().enumerate() {
-                    if let CE::Class(x) = m {
-                        let e = edges.entry(x.0.to_string()).or_default();
-                        for (j, _) in eq.0.iter().enumerate() {
-                            if i != j {
-                                for y in class_sig(&eq.0[j]) {
-                                    e.insert(y);
-                                }
-                            }
-                        }
-                        let _ = &members;
-                    }
+            Component::OntologyAnnotation(oa) => {
+                let property = oa.0.ap.0.as_ref();
+                if property.strip_prefix(OBO_IN_OWL).is_some_and(|tag| HEADER.contains(&tag)) {
+                    groups.entry(property.to_string()).or_default().push((crate::owlapi_hash::annotation_hash(&oa.0), ac));
                 }
             }
             _ => {}
+        }
+    }
+    let assertions = of_subject.values().sum();
+    let mut gone: Vec<AnnotatedComponent<Str>> = Vec::new();
+    let mut repeated: Vec<&str> = Vec::new();
+    for (of, group) in &groups {
+        if group.len() < 2 || !(entities.contains(of) || of.starts_with(OBO_IN_OWL)) {
+            continue;
+        }
+        repeated.push(of);
+        let hashes: Vec<i32> = group.iter().map(|(hash, _)| *hash).collect();
+        let total = of_subject.get(of.as_str()).copied().unwrap_or(group.len());
+        let added = crate::owlapi_hash::subject_assertion_order(&hashes, total, assertions);
+        let hashes: Vec<i32> = added.iter().map(|i| hashes[*i]).collect();
+        let first = added[crate::owlapi_hash::hashset_order(&hashes)[0]];
+        gone.extend(group.iter().enumerate().filter(|(i, _)| *i != first).map(|(_, (_, ac))| (*ac).clone()));
+    }
+    if !repeated.is_empty() {
+        let more = if repeated.len() > 5 { ", …" } else { "" };
+        eprintln!(
+            "warning: owltools --extract-mingraph: {} have several labels or values where OBO allows one, and keep one: {}{more}",
+            repeated.len(),
+            repeated.iter().take(5).copied().collect::<Vec<_>>().join(", ")
+        );
+    }
+    for ac in &gone {
+        model.ont.remove(ac);
+    }
+}
+
+/// The entities of one kind in an axiom's signature.
+fn entities_of(c: &Component<Str>, kind: u8) -> Vec<String> {
+    crate::sig::typed_signature(c).into_iter().filter(|(k, _)| *k == kind).map(|(_, iri)| iri).collect()
+}
+
+/// The classes a subclass or equivalence axiom is about: the subclass, or each
+/// class it makes equivalent, where that is a named one.
+fn defined_classes(c: &Component<Str>) -> Vec<&str> {
+    fn named(ce: &CE<Str>) -> Option<&str> {
+        match ce {
+            CE::Class(c) => Some(c.0.as_ref()),
+            _ => None,
+        }
+    }
+    match c {
+        Component::SubClassOf(a) => named(&a.sub).into_iter().collect(),
+        Component::EquivalentClasses(a) => a.0.iter().filter_map(named).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// From each class the subclass and equivalence axioms of `graph` are about to
+/// every class in what they put above it or make it equivalent to.
+fn superclass_edges(graph: &BTreeSet<AnnotatedComponent<Str>>) -> HashMap<String, HashSet<String>> {
+    let mut edges: HashMap<String, HashSet<String>> = HashMap::new();
+    for ac in graph {
+        for class in defined_classes(&ac.component) {
+            edges
+                .entry(class.to_string())
+                .or_default()
+                .extend(entities_of(&ac.component, crate::sig::kind::CLASS).into_iter().filter(|c| c != class));
         }
     }
     edges
-}
-
-/// The named classes in a class expression's signature.
-fn class_sig(ce: &CE<Str>) -> HashSet<String> {
-    let mut out = HashSet::new();
-    fn walk(ce: &CE<Str>, out: &mut HashSet<String>) {
-        match ce {
-            CE::Class(c) => {
-                out.insert(c.0.to_string());
-            }
-            CE::ObjectSomeValuesFrom { bce, .. } | CE::ObjectAllValuesFrom { bce, .. } => {
-                walk(bce, out)
-            }
-            CE::ObjectIntersectionOf(v) | CE::ObjectUnionOf(v) => {
-                for p in v {
-                    walk(p, out);
-                }
-            }
-            CE::ObjectComplementOf(b) => walk(b, out),
-            _ => {}
-        }
-    }
-    walk(ce, &mut out);
-    out
 }
 
 /// `--remove-axiom-annotations`: replace every annotated axiom of the ontology
@@ -1401,13 +1469,12 @@ fn resolve_property(model: &Model, token: &str) -> Option<String> {
         return Some(token.to_string());
     }
     if token.contains(':') && !token.contains(' ') {
+        // One of a prefix neither the document nor the command line binds is an
+        // OBO id.
         let iri = crate::cmd::select::expand_with_document_prefixes(model, token);
-        if iri != token {
-            return Some(iri);
-        }
+        return Some(if iri != token { iri } else { crate::io::obo::expand_obo_id(token) });
     }
     // Otherwise a label or shorthand of a declared object property.
-    const SHORTHAND: &str = "http://www.geneontology.org/formats/oboInOwl#shorthand";
     let obj_props = crate::cmd::select::entities(model).object_properties;
     for ac in model.ont.iter() {
         let Component::AnnotationAssertion(aa) = &ac.component else { continue };
