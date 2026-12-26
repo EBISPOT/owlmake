@@ -747,6 +747,60 @@ impl ArtefactPlan {
         !self.steps.is_empty() || !self.recipe_variables.gives.is_empty()
     }
 
+    /// Whether the recipe writes a file of the target's name, where that is one: not
+    /// only side files beside it, and not nothing at all ([`steps_write_nothing`]). Of
+    /// several rules, any may.
+    pub fn writes_its_name(&self) -> bool {
+        match self.rules() {
+            Some(rules) => rules.iter().any(ArtefactPlan::writes_its_name),
+            None => !self.side_effect_only && !steps_write_nothing(&self.target, &self.steps),
+        }
+    }
+
+    /// The file the target's pipeline opens with, or that of each of its several rules.
+    pub fn inputs(&self) -> impl Iterator<Item = &String> {
+        let of_a_rule = |step: &'_ Step| matches!(step, Step::Rule { .. });
+        self.input.iter().chain(self.steps.iter().filter(move |s| of_a_rule(s)).filter_map(|step| match step {
+            Step::Rule { input, .. } => input.as_ref(),
+            _ => None,
+        }))
+    }
+
+    /// The rules that make the target, where it has several that are each run for
+    /// reasons of their own ([`Step::Rule`]), in order, each as a target of that name
+    /// one rule makes. `None` for any other target.
+    pub fn rules(&self) -> Option<Vec<ArtefactPlan>> {
+        let is_one = |step: &Step| matches!(step, Step::Rule { .. });
+        if !self.steps.first().is_some_and(is_one) {
+            return None;
+        }
+        let mut rules: Vec<ArtefactPlan> = Vec::new();
+        for step in &self.steps {
+            match (step, rules.last_mut()) {
+                (Step::Rule { needs, order_only, input, side_effect_only, stdout_file }, _) => {
+                    rules.push(ArtefactPlan {
+                        needs: needs.clone(),
+                        order_only: order_only.clone(),
+                        input: input.clone(),
+                        side_effect_only: *side_effect_only,
+                        stdout_file: stdout_file.clone(),
+                        always: needs.is_empty(),
+                        steps: Vec::new(),
+                        gaps: Vec::new(),
+                        branches: Vec::new(),
+                        ..self.clone()
+                    });
+                }
+                (step, Some(rule)) => {
+                    rule.gaps.extend(step.gaps());
+                    rule.steps.push(step.clone());
+                }
+                (_, None) => {}
+            }
+        }
+        Some(rules)
+    }
+
     /// This target, as a pattern target makes it, with what `own`, the rule of
     /// its own, gives it to need after what it needs already. A name both give
     /// stands once, and is order-only only where each says so.
@@ -1979,7 +2033,7 @@ impl Plan {
     /// file, and its recipe writes it — not only side files beside it, and not
     /// nothing at all (see [`steps_write_nothing`]).
     pub fn writes_target(&self, a: &ArtefactPlan) -> bool {
-        self.names_a_file(&a.target) && !a.side_effect_only && !steps_write_nothing(&a.target, &a.steps)
+        self.names_a_file(&a.target) && a.writes_its_name()
     }
 
     /// Whether `target` is declared `.PHONY`.
@@ -2048,8 +2102,7 @@ pub fn release_path<'a>(artefacts: &'a [ArtefactPlan], prerequisites: &'a [Artef
     let mut at = 0;
     while let Some(a) = out.get(at) {
         at += 1;
-        let feeds = |p: &&ArtefactPlan| Some(&p.target) == a.input.as_ref();
-        if let Some(p) = prerequisites.iter().find(feeds) {
+        for p in prerequisites.iter().filter(|p| a.inputs().any(|input| *input == p.target)) {
             if !out.iter().any(|o| o.target == p.target) {
                 out.push(p);
             }
