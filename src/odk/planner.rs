@@ -1003,6 +1003,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                 mirror_steps: mirror_steps(repo, &p.id),
                 mirror_inputs: mirror_inputs(repo, &p.id),
                 mirror_order_only: mirror_order_only(repo, &p.id),
+                mirror_intermediate: mirror_intermediate(repo, &p.id),
             });
         }
     }
@@ -2651,11 +2652,7 @@ fn plan_rule_read(
         by_pattern: None,
         // Filled in once every target is known, by `attach_branches`.
         branches: Vec::new(),
-        // A pattern-rule instantiation whose concrete name the configuration
-        // never spells is an intermediate of its chain (a phony name is a
-        // recipe, not a file, and takes no part in that rule).
-        intermediate: is_secondary(make, target)
-            || stem.is_some() && !make.phony.contains(target) && !make.mentioned_explicitly(target),
+        intermediate: is_intermediate(make, target, stem.is_some()),
         always: rule.runs_always(),
         // Said of the pattern target, and of no name made from it.
         terminal: rule.double_colon && target.contains(crate::plan::stems::MARK),
@@ -5886,6 +5883,15 @@ fn mirror_order_only(repo: &OdkRepo, id: &str) -> Vec<String> {
     out
 }
 
+/// Whether the mirror of `id` is an intermediate a phony target makes — see
+/// `ImportPlan::mirror_intermediate`.
+fn mirror_intermediate(repo: &OdkRepo, id: &str) -> bool {
+    let mirror = format!("{}/{id}.owl", mirror_dir(&repo.make));
+    let Some((rule, stem)) = repo.make.rule_for(&mirror) else { return false };
+    is_intermediate(&repo.make, &mirror, stem.is_some())
+        && expanded_prereqs_opt(repo, rule, stem.as_ref(), &mirror, false).iter().any(|need| repo.make.phony.contains(need))
+}
+
 /// Whether `name` is a phony target with a recipe: one that writes a file, if
 /// it writes any, under another name.
 fn makes_no_file(repo: &OdkRepo, name: &str) -> bool {
@@ -6070,6 +6076,7 @@ fn mirror_only(repo: &OdkRepo, id: &str, source: String, steps: Vec<Step>) -> Im
         mirror_steps: steps,
         mirror_inputs: mirror_inputs(repo, id),
         mirror_order_only: mirror_order_only(repo, id),
+        mirror_intermediate: mirror_intermediate(repo, id),
     }
 }
 
@@ -6638,6 +6645,14 @@ fn is_secondary(make: &MakeModel, target: &str) -> bool {
     let special = ".SECONDARY";
     let of_every_file = make.rules.get(special).is_some_and(|r| r.prereqs.is_empty());
     (of_every_file || is_named_by(make, special, target)) && !make.phony.contains(target)
+}
+
+/// Whether `target` is an intermediate of the chain that uses it: a file a pattern rule
+/// makes (`by_pattern`) and whose own name the configuration never spells, or one it
+/// says is on the way to others ([`is_secondary`]). A phony name is a recipe and no
+/// file, and takes no part in this.
+fn is_intermediate(make: &MakeModel, target: &str, by_pattern: bool) -> bool {
+    is_secondary(make, target) || by_pattern && !make.phony.contains(target) && !make.mentioned_explicitly(target)
 }
 
 /// Whether a file the build writes on the way to something else is left behind.

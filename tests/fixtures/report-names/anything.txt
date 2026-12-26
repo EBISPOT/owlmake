@@ -1,0 +1,2 @@
+ERROR	file:any-subject.rq
+INFO	file:texts-as-subjects.rq

@@ -1,7 +1,6 @@
 //! `report` — run the QC profile over an ontology and emit a violations report.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context};
@@ -9,7 +8,6 @@ use clap::Args as ClapArgs;
 
 use crate::build::console_line;
 use crate::report::{self, ReportRule, Severity};
-use crate::sparql::Queryable;
 
 #[derive(ClapArgs)]
 pub struct Args {
@@ -97,182 +95,6 @@ fn resolve_format(explicit: Option<&str>, output: Option<&Path>) -> String {
         return ext.to_string_lossy().to_ascii_lowercase();
     }
     "tsv".to_string()
-}
-
-/// Renders the entity cells of a report.
-///
-/// Without `--labels` an entity is a CURIE over the BUILT-IN OBO context, not the
-/// input document's prefix map — so the report says `dc:title` where the
-/// document's own map would give `terms:title`, and an IRI in a namespace only
-/// the document declares is written in full. Prefixes GIVEN TO THE COMMAND
-/// (`--prefix`, `--prefixes`) are a fallback for IRIs the context cannot shorten
-/// at all, so they never re-spell one it covers. With `--labels` a label REPLACES
-/// the CURIE (in every column, not just the subject), and the CURIE is the
-/// fallback for an entity that has no label.
-struct ShortForm {
-    /// The built-in OBO context: (prefix, namespace), longest namespace first, so
-    /// the first match is the most specific one.
-    context: Vec<(String, String)>,
-    /// The prefixes given to the command, consulted ONLY for an IRI the built-in
-    /// context cannot shorten at all. They must stay a fallback and never join the
-    /// first list: a prefix for `http://purl.obolibrary.org/obo/cl#…` is a LONGER
-    /// match than the context's `obo:`, and released CL reports carry
-    /// `obo:cl#cellxgene_subset`.
-    given: Vec<(String, String)>,
-    labels: Option<HashMap<String, String>>,
-    ontology_iri: Option<String>,
-}
-
-impl ShortForm {
-    fn new(
-        model: &crate::model::Model,
-        given: Vec<(String, String)>,
-        labels: Option<HashMap<String, String>>,
-    ) -> Self {
-        let mut context = report::obo_context_prefixes().to_vec();
-        context.sort_by(|a, b| b.1.len().cmp(&a.1.len()));
-        let mut given: Vec<(String, String)> =
-            given.into_iter().filter(|(p, _)| !p.is_empty()).collect();
-        given.sort_by(|a, b| b.1.len().cmp(&a.1.len()));
-        ShortForm { context, given, labels, ontology_iri: ontology_iri(model) }
-    }
-
-    /// The CURIE for an IRI, or the IRI itself when no namespace matches.
-    fn curie(&self, iri: &str) -> String {
-        for map in [&self.context, &self.given] {
-            for (prefix, ns) in map {
-                if iri.starts_with(ns.as_str()) {
-                    // A substitution, not a prefix strip: every occurrence of the
-                    // namespace in the IRI becomes `prefix:`.
-                    return iri.replace(ns.as_str(), &format!("{prefix}:"));
-                }
-            }
-        }
-        iri.to_string()
-    }
-
-    /// A cell that holds an entity: the label if we are using labels and it has
-    /// one, else the CURIE.
-    fn entity(&self, iri: &str) -> String {
-        if let Some(labels) = &self.labels {
-            if let Some(l) = labels.get(iri) {
-                return l.clone();
-            }
-        }
-        self.curie(iri)
-    }
-
-    /// A Subject/Property/Value cell: a value that resolves to a URL is an entity
-    /// and is rendered as a label or CURIE, and everything else (a literal, a bare
-    /// string) is written as-is.
-    fn cell(&self, value: &str) -> String {
-        if value.starts_with("http://") || value.starts_with("https://") {
-            return self.entity(value);
-        }
-        // A bare value that names a declared prefix resolves to that prefix's
-        // namespace and renders as the contracted `prefix:` — a synonym reading
-        // exactly "MF" prints as "MF:" wherever MF: is declared.
-        for map in [&self.context, &self.given] {
-            if map.iter().any(|(prefix, _)| prefix == value) {
-                return format!("{value}:");
-            }
-        }
-        value.to_string()
-    }
-
-    /// The Subject column, which has two extra rules: the ontology IRI is kept in
-    /// full rather than shortened, and a subject that is not an IRI at all — a
-    /// blank node — becomes the string "blank node".
-    fn subject(&self, value: &str) -> String {
-        if Some(value) == self.ontology_iri.as_deref() {
-            return value.to_string();
-        }
-        if value.starts_with("_:") {
-            return "blank node".to_string();
-        }
-        self.cell(value)
-    }
-}
-
-/// The ontology IRI of `model`, if it declares one.
-fn ontology_iri(model: &crate::model::Model) -> Option<String> {
-    use horned_owl::model::Component;
-    for ac in model.ont.iter() {
-        if let Component::OntologyID(id) = &ac.component {
-            if let Some(iri) = &id.iri {
-                return Some(iri.as_ref().to_string());
-            }
-        }
-    }
-    None
-}
-
-/// Render the report as HTML: a Bootstrap-styled table, one `tr` class per
-/// violation level, the rule name linked to its published documentation page (a
-/// `file:` rule has no page, so no link), and each entity cell linked to its IRI.
-/// `standalone` adds the `head`/`body` wrapper.
-///
-/// Cell text is written unescaped.
-fn render_html_report(
-    result: &crate::report::ReportResult,
-    links: &[[Option<String>; 3]],
-    standalone: bool,
-) -> String {
-    const BOOTSTRAP_CSS: &str =
-        "https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css";
-    let mut sb = String::new();
-    if standalone {
-        sb.push_str("<head>\n  <link rel=\"stylesheet\" href=\"");
-        sb.push_str(BOOTSTRAP_CSS);
-        sb.push_str("\">\n</head>\n<body>\n");
-    }
-    sb.push_str("<table class=\"table table-bordered table-striped\">\n");
-    sb.push_str("<thead class=\"bg-dark text-white header-row\">\n<tr>\n");
-    for h in ["Level", "Rule Name", "Subject", "Property", "Value"] {
-        sb.push_str(&format!("  <th>{h}</th>\n"));
-    }
-    sb.push_str("</tr>\n</thead>\n");
-
-    let anchor = |text: &str, href: &Option<String>| match href {
-        Some(h) => format!("<a href=\"{h}\">{text}</a>"),
-        None => text.to_string(),
-    };
-    for (row, link) in result.rows.iter().zip(links) {
-        // A violation that lists no statement has no row in the table.
-        let Some(property) = &row.property else { continue };
-        let tr_class = match row.level {
-            Severity::Error => "table-danger",
-            Severity::Warn => "table-warning",
-            Severity::Info => "table-info",
-        };
-        sb.push_str(&format!("\t<tr class=\"{tr_class}\">\n"));
-        sb.push_str(&format!("\t\t<td>{}</td>\n", row.level.label()));
-        sb.push_str(&format!("\t\t<td>{}</td>\n", anchor(&row.rule, &row.rule_url)));
-        sb.push_str(&format!("\t\t<td>{}</td>\n", anchor(&row.subject, &link[0])));
-        sb.push_str(&format!("\t\t<td>{}</td>\n", anchor(property, &link[1])));
-        sb.push_str(&format!("\t\t<td>{}</td>\n", anchor(&row.value_cell(), &link[2])));
-        sb.push_str("\t</tr>\n");
-    }
-    sb.push_str("</table>\n");
-    if standalone {
-        sb.push_str("</body>\n");
-    }
-    sb
-}
-
-/// Build an IRI -> label map from the model (for --labels).
-fn label_map(model: &crate::model::Model) -> anyhow::Result<HashMap<String, String>> {
-    let q = Queryable::from_model(model)?;
-    let table = q.query_table(
-        "SELECT ?e ?l WHERE { ?e <http://www.w3.org/2000/01/rdf-schema#label> ?l }",
-    )?;
-    let mut map = HashMap::new();
-    for row in &table.rows {
-        if row.len() >= 2 {
-            map.insert(row[0].clone(), row[1].clone());
-        }
-    }
-    Ok(map)
 }
 
 /// Print `n` violation rows, one per line, joined by the format's separator, under
@@ -381,25 +203,10 @@ pub fn step(
         });
     }
 
-    // Render entities LAST: `--base-iri` above keys on the full IRI, and the HTML
-    // renderer needs it for each cell's link.
-    let labels = if args.labels.unwrap_or(false) { Some(label_map(&model)?) } else { None };
-    let given: Vec<(String, String)> =
-        args.common.given_prefixes()?;
-    let short = ShortForm::new(&model, given, labels);
-    let mut links: Vec<[Option<String>; 3]> = Vec::with_capacity(result.rows.len());
-    for row in &mut result.rows {
-        let link = |v: &str| {
-            (v.starts_with("http://") || v.starts_with("https://")).then(|| v.to_string())
-        };
-        links.push([link(&row.subject), row.property.as_deref().and_then(link), link(&row.value)]);
-        row.subject = short.subject(&row.subject);
-        row.property = row.property.as_deref().map(|p| short.cell(p));
-        row.value = short.cell(&row.value);
-    }
-
+    // Things are named last: `--base-iri` above keys on what the query found.
+    let result = result.named(&report::Names::new(&model, args.labels.unwrap_or(false)));
     let rendered = match format.as_str() {
-        "html" => render_html_report(&result, &links, args.standalone.unwrap_or(true)),
+        "html" => result.to_html(args.standalone.unwrap_or(true)),
         "csv" => result.to_csv(),
         "yaml" => result.to_yaml(),
         "json" => result.to_json(),
@@ -414,10 +221,10 @@ pub fn step(
     let errors = result.count_at(Severity::Error);
     let warns = result.count_at(Severity::Warn);
     let infos = result.count_at(Severity::Info);
-    if result.rows.is_empty() {
+    if result.violations.is_empty() {
         console_line("No violations found.");
     } else {
-        console_line(&format!("Violations: {}", result.rows.len()));
+        console_line(&format!("Violations: {}", result.violations.len()));
         console_line("-----------------");
         console_line(&format!("ERROR:      {errors}"));
         console_line(&format!("WARN:       {warns}"));
@@ -430,7 +237,7 @@ pub fn step(
     // model the chain serializes. With an output file, rows are printed only on
     // request.
     let sep = if format == "csv" { "," } else { "\t" };
-    let rows: Vec<_> = result.table_rows().collect();
+    let rows = result.table_rows(format == "html");
     if args.output.is_none() && !chained {
         let n = if args.print == 0 { rows.len() } else { args.print };
         print_n_violations(&rows, n, sep);
