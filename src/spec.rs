@@ -6998,9 +6998,9 @@ mod format_floor_tests {
         // An older build reads the entry and refuses, by name, a run that gives the
         // parameter a value, as it does without the entry, so the floor stays.
         //
-        // An import may say that its mirror is an intermediate a phony target makes
-        // (`mirror_intermediate`). An import takes no key an older build does not know,
-        // so that build refuses the file, and the floor stays.
+        // An import may say that its mirror is an intermediate (`mirror_intermediate`).
+        // An import takes no key an older build does not know, so that build refuses the
+        // file, and the floor stays.
         //
         // An extraction's `method` may say, besides its name, that the module leaves
         // out what the ontology imports and which ontology defines each entity, and

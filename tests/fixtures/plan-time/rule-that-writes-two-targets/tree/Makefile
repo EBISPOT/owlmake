@@ -19,7 +19,7 @@ $(ONT).owl tmp/$(ONT).ofn: $(SRC)
 	mkdir -p tmp
 	echo run for $@ >> runs.txt
 	$(ROBOT) merge -i $< \
-		annotate --ontology-iri http://e.org/x.owl -o $@ \
+		annotate --ontology-iri http://e.org/x.owl -o $(ONT).owl \
 		convert -f ofn -o tmp/$(ONT).ofn
 
 copy.txt: tmp/$(ONT).ofn

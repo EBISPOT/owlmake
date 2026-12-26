@@ -11,7 +11,7 @@ make tmp/x.ofn copy.txt
 mkdir -p tmp
 echo run for tmp/x.ofn >> runs.txt
 robot merge -i x-edit.ofn \
-	annotate --ontology-iri http://e.org/x.owl -o tmp/x.ofn \
+	annotate --ontology-iri http://e.org/x.owl -o x.owl \
 	convert -f ofn -o tmp/x.ofn
 cat tmp/x.ofn > copy.txt
 echo made copy.txt >> runs.txt
@@ -26,7 +26,7 @@ robot merge -i x-edit.ofn \
 mkdir -p tmp
 echo run for tmp/x.ofn >> runs.txt
 robot merge -i x-edit.ofn \
-	annotate --ontology-iri http://e.org/x.owl -o tmp/x.ofn \
+	annotate --ontology-iri http://e.org/x.owl -o x.owl \
 	convert -f ofn -o tmp/x.ofn
 cat tmp/x.ofn > copy.txt
 echo made copy.txt >> runs.txt
