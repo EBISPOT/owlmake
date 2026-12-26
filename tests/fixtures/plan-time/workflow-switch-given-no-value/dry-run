@@ -1,0 +1,5 @@
+exit 0
+echo "modules kept" > imp.txt
+echo "patterns" > pat.txt
+cat imp.txt pat.txt > out.txt
+echo "mirrors kept" >> out.txt

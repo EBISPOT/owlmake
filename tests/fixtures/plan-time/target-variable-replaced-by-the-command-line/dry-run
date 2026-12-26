@@ -1,0 +1,4 @@
+exit 0
+echo "[$NAME] [cli] [fast]" > out.txt
+echo "[$NAME] [stands]" > stands.txt
+echo "[fast]" > other.txt
