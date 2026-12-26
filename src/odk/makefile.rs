@@ -62,13 +62,15 @@ pub fn references(text: &str) -> impl Iterator<Item = Reference<'_>> {
 }
 
 /// The variables `text` refers to, by name. One whose name is computed is what the name
-/// opens with and a `*`: `ID_*` for `$(ID_$(KIND))`.
+/// opens with and a `*`: `ID_*` for `$(ID_$(KIND))`. The stem of a pattern (`$*`) is no
+/// variable of the configuration.
 pub fn read_in(text: &str) -> Vec<String> {
     let name = |reference: Reference| match reference {
-        Reference::Variable(name) => name.to_string(),
-        Reference::Computed(opens) => format!("{opens}*"),
+        Reference::Variable("*") => None,
+        Reference::Variable(name) => Some(name.to_string()),
+        Reference::Computed(opens) => Some(format!("{opens}*")),
     };
-    references(text).map(name).collect()
+    references(text).filter_map(name).collect()
 }
 
 /// Whether one of `read`, as [`read_in`] gives them, may be one of the variables `names`.
@@ -6869,8 +6871,21 @@ impl MakeModel {
     /// or clock, of the target being built, or of several lines, is none a
     /// command line spells.
     pub fn assigned(&self) -> std::collections::BTreeMap<String, Option<String>> {
+        self.assigned_among(&|_| true)
+    }
+
+    /// Whether the variable `name` is, to a plan, the same kind of thing in this
+    /// resolution as in `other`: a default a run may replace, a variable a conditional
+    /// tests, or neither.
+    pub(super) fn declares_as(&self, other: &MakeModel, name: &str) -> bool {
+        self.defaulted.contains(name) == other.defaulted.contains(name)
+            && self.cond_vars.contains_key(name) == other.cond_vars.contains_key(name)
+    }
+
+    /// Those of [`MakeModel::assigned`] that `wanted` says.
+    pub(super) fn assigned_among(&self, wanted: &dyn Fn(&str) -> bool) -> std::collections::BTreeMap<String, Option<String>> {
         let autos = Autos::bound();
-        let names: Vec<String> = self.reads.borrow().iter().cloned().collect();
+        let names: Vec<String> = self.reads.borrow().iter().filter(|name| wanted(name)).cloned().collect();
         let mut out = std::collections::BTreeMap::new();
         for name in names {
             let declared_otherwise = !crate::plan::is_parameter_name(&name)

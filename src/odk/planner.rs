@@ -3533,11 +3533,10 @@ fn attach_branches(
         let alt = &half.repo.make;
         let mut guarded: Vec<String> = Vec::new();
         let mut gone: std::collections::HashSet<String> = Default::default();
-        let changed = changed_variables(make, alt, &half.values);
         for a in artefacts.iter_mut().chain(prerequisites.iter_mut()) {
             let Some((rule, _)) = make.rule_for(&a.target) else { continue };
             let stands_under = |rule: &super::makefile::Rule| rule.guards.iter().any(|g| half.values.contains_key(g));
-            let there = match half.makes(make, robot_prefix, &changed, a) {
+            let there = match half.makes(make, robot_prefix, a) {
                 There::AsHere => continue,
                 There::Made(there) => there,
                 There::NoRule if on => with_no_rule(&a.target),
@@ -3603,7 +3602,8 @@ fn attach_joint_branches(
     let mut meet: std::collections::BTreeSet<(usize, usize)> = Default::default();
     // Reading the configuration under two values is most of the work, and most
     // pairs have nothing to do with each other.
-    let reach = Reach::of_each(make, &halves);
+    let named: Vec<&str> = artefacts.iter().chain(prerequisites.iter()).map(|a| a.target.as_str()).collect();
+    let reach = Reach::of_each(make, &halves, &named);
     let another_goal: Vec<bool> =
         halves.iter().map(|half| goal.under(half, &[], goal.targets, artefacts, prerequisites).is_some()).collect();
     let mut sets: Vec<Vec<usize>> = (0..halves.len())
@@ -3646,7 +3646,6 @@ fn attach_joint_branches(
             if patterns_meet {
                 half.read_patterns(robot_prefix);
             }
-            let changed = changed_variables(make, &half.repo.make, &half.values);
             // Whether a switch keeps the file of `a` there is, no rule under its
             // value making it, and the plan says nothing else of a run of this half.
             let kept = |a: &ArtefactPlan| {
@@ -3684,7 +3683,7 @@ fn attach_joint_branches(
                 if stated(&a.target) || !meeting.in_target(make, &a.target) {
                     continue;
                 }
-                let there = match half.makes(make, robot_prefix, &changed, a) {
+                let there = match half.makes(make, robot_prefix, a) {
                     There::AsHere => (!a.missing_rule).then(|| a.clone()),
                     There::NoRule => None,
                     There::Made(there) => Some(there),
@@ -3788,6 +3787,8 @@ struct Reach {
     targets: std::collections::HashSet<String>,
     /// The patterns of the pattern rules it has such a part in.
     patterns: std::collections::BTreeSet<String>,
+    /// The names of the build that are of the shape of one of those.
+    fitting: std::collections::HashSet<String>,
     /// Another set of targets has a rule of its own.
     ruled: bool,
     /// Another target is the default goal.
@@ -3796,8 +3797,9 @@ struct Reach {
 
 impl Reach {
     /// The reach of the switch of each of `halves`, the readings of `make` under the
-    /// other value of one switch.
-    fn of_each(make: &MakeModel, halves: &[&OtherHalf]) -> Vec<Reach> {
+    /// other value of one switch, among the targets `named` that the plan has and
+    /// the ones a rule of any reading is for.
+    fn of_each(make: &MakeModel, halves: &[&OtherHalf], named: &[&str]) -> Vec<Reach> {
         use super::makefile::{read_in, Rule};
         let readings: Vec<&MakeModel> = std::iter::once(make).chain(halves.iter().map(|half| &half.repo.make)).collect();
         let targets: std::collections::BTreeSet<&String> = readings.iter().flat_map(|reading| reading.rules.keys()).collect();
@@ -3814,7 +3816,7 @@ impl Reach {
         let pattern_rules: Vec<&Rule> = readings.iter().flat_map(|reading| &reading.pattern_rules).collect();
         let of = |(at, half): (usize, &&OtherHalf)| -> Reach {
             let there = &half.repo.make;
-            let changes = changed_variables(make, there, &half.values);
+            let changes = half.changed.clone();
             let inside = readings.iter().flat_map(|r| &r.inside_conditionals).filter(|(tested, _)| changes.contains(*tested));
             let mut reads: std::collections::HashSet<String> = inside.flat_map(|(_, names)| names.iter().cloned()).collect();
             for name in &changes {
@@ -3840,13 +3842,18 @@ impl Reach {
                     || has_a_part(rule)
                     || make.pattern_rules.contains(**rule) != there.pattern_rules.contains(**rule)
             };
+            let patterns: std::collections::BTreeSet<String> =
+                pattern_rules.iter().filter(changed).flat_map(|rule| rule.targets.iter().cloned()).collect();
+            let names = rules.iter().map(|(target, _)| target.as_str()).chain(named.iter().copied());
+            let fitting = names.filter(|name| patterns.iter().any(|pattern| is_of_the_shape(pattern, name)));
             let exported = |reading: &MakeModel| -> std::collections::HashSet<String> {
                 reading.exported_names().into_iter().map(str::to_string).collect()
             };
             Reach {
                 exports: exported(make).symmetric_difference(&exported(there)).cloned().collect(),
                 targets: rules.iter().filter(reached).map(|(target, _)| target.to_string()).collect(),
-                patterns: pattern_rules.iter().filter(changed).flat_map(|rule| rule.targets.iter().cloned()).collect(),
+                fitting: fitting.map(str::to_string).collect(),
+                patterns,
                 ruled: make.rules.len() != there.rules.len() || !make.rules.keys().all(|t| there.rules.contains_key(t)),
                 goal: make.default_goal != there.default_goal,
                 changes,
@@ -3862,13 +3869,28 @@ impl Reach {
         let one_way = |a: &Reach, b: &Reach| {
             super::makefile::may_be_among(&a.reads, &b.changes)
                 || !a.exports.is_disjoint(&b.changes)
-                || a.patterns.iter().any(|one| b.patterns.iter().chain(&b.targets).any(|other| share_a_name(one, other)))
+                || !a.fitting.is_disjoint(&b.targets)
                 || (a.goal && (b.goal || b.ruled))
         };
         !self.changes.is_disjoint(&other.changes)
             || !self.targets.is_disjoint(&other.targets)
+            || self.meets_in_a_pattern(other)
             || one_way(self, other)
             || one_way(other, self)
+    }
+
+    /// Whether this switch and `other` have a part in one pattern rule, or in the two
+    /// that a name of the build is of the shape of. What makes any other name is told
+    /// when it is asked for, among the pattern targets as each of them is then.
+    fn meets_in_a_pattern(&self, other: &Reach) -> bool {
+        !self.patterns.is_disjoint(&other.patterns) || !self.fitting.is_disjoint(&other.fitting)
+    }
+
+    /// Whether it has a part in how `target` is made, by a rule of its own or a pattern's.
+    fn has_a_part_in(&self, target: &str) -> bool {
+        self.targets.contains(target)
+            || self.fitting.contains(target)
+            || self.patterns.iter().any(|pattern| is_of_the_shape(pattern, target))
     }
 }
 
@@ -3923,11 +3945,7 @@ impl<'a> Meeting<'a> {
         fn rule<'m>(make: &'m MakeModel, target: &str) -> Option<&'m super::makefile::Rule> {
             make.rule_for(target).map(|(rule, _)| rule)
         }
-        // A name no reading has a rule of its own for is made by a pattern's.
-        let reached = |reach: &Reach| {
-            reach.targets.contains(target) || reach.patterns.iter().any(|pattern| share_a_name(pattern, target))
-        };
-        if self.alone.iter().filter(|(_, reach)| reached(reach)).count() > 1 {
+        if self.alone.iter().filter(|(_, reach)| reach.has_a_part_in(target)).count() > 1 {
             return true;
         }
         let here = rule(make, target);
@@ -3937,12 +3955,8 @@ impl<'a> Meeting<'a> {
 
     /// Whether they meet in a pattern rule, or in which of them there are.
     fn in_a_pattern_rule(&self, make: &MakeModel) -> bool {
-        let of = |reach: &'a Reach| reach.patterns.iter();
-        let pairs = (0..self.alone.len()).flat_map(|a| (a + 1..self.alone.len()).map(move |b| (a, b)));
-        let share = pairs.into_iter().any(|(a, b)| {
-            of(self.alone[a].1).any(|one| of(self.alone[b].1).any(|other| share_a_name(one, other)))
-        });
-        share
+        let mut pairs = (0..self.alone.len()).flat_map(|a| (a + 1..self.alone.len()).map(move |b| (a, b)));
+        pairs.any(|(a, b)| self.alone[a].1.meets_in_a_pattern(self.alone[b].1))
             || self.together.pattern_rules.iter().chain(&make.pattern_rules).any(|rule| self.names_one_they_meet_in(rule))
     }
 
@@ -3951,21 +3965,18 @@ impl<'a> Meeting<'a> {
     }
 }
 
-/// Whether one name may be of the shape of both patterns, one of which may be the
-/// name itself: neither says of its beginning or its end what the other does not.
-fn share_a_name(a: &str, b: &str) -> bool {
-    let ends = |text: &str| -> (String, String) {
-        let (before, after) = text.split_once('%').unwrap_or((text, text));
-        (before.to_string(), after.to_string())
-    };
-    let ((a_opens, a_closes), (b_opens, b_closes)) = (ends(a), ends(b));
-    let open_alike = |a: &str, b: &str| a.starts_with(b) || b.starts_with(a);
+/// Whether a rule for `pattern` is for `name`, or may be for one of the names it stands
+/// for: each opens and closes as the text around the stand-in does.
+fn is_of_the_shape(pattern: &str, name: &str) -> bool {
+    use crate::plan::{listing, stems::Stem};
+    if !listing::holds_stand_in(name) {
+        return Stem::of(pattern, "%", name).is_some();
+    }
+    let Some((opens, closes)) = pattern.split_once('%') else { return pattern == name };
+    let (head, tail) = listing::literal_ends(name);
     // A pattern with no folder is for a name in any, by its last part.
-    let last = |text: &str| text.rsplit('/').next().unwrap_or(text).to_string();
-    (open_alike(&a_opens, &b_opens)
-        || (!a.contains('/') && open_alike(&a_opens, &last(&b_opens)))
-        || (!b.contains('/') && open_alike(&b_opens, &last(&a_opens))))
-        && (a_closes.ends_with(&b_closes) || b_closes.ends_with(&a_closes))
+    let head = if pattern.contains('/') { head } else { head.rsplit('/').next().unwrap_or(head) };
+    (head.starts_with(opens) || opens.starts_with(head)) && (tail.ends_with(closes) || closes.ends_with(tail))
 }
 
 /// Whether `rule` names one of `variables` in what it needs or in its recipe, or one
@@ -4016,6 +4027,9 @@ struct OtherHalf {
     captures: Vec<(String, String)>,
     /// What a bare build of this half makes, once asked for ([`Goal::under`]).
     goal: std::cell::OnceCell<Vec<String>>,
+    /// The variables that are another thing here than in the half the plan is written
+    /// in ([`changed_variables`]).
+    changed: std::collections::HashSet<String>,
 }
 
 /// How an [`OtherHalf`] makes a target the plan has.
@@ -4139,6 +4153,7 @@ impl OtherHalf {
         let captures = there.plan_captures().into_iter().filter(|c| !runs.contains(c));
         let captures = captures.map(|(name, capture)| (name, capture.command)).collect();
         OtherHalf {
+            changed: changed_variables(make, there, &values),
             values,
             written: make.cond_vars.keys().filter(|flag| make.has_on(flag)).cloned().collect(),
             repo,
@@ -4191,15 +4206,8 @@ impl OtherHalf {
         taken
     }
 
-    /// How this half makes `a`, a target the plan is written with from `make`:
-    /// `changed` are the variables that differ between the two.
-    fn makes(
-        &self,
-        make: &MakeModel,
-        robot_prefix: &str,
-        changed: &std::collections::HashSet<String>,
-        a: &ArtefactPlan,
-    ) -> There {
+    /// How this half makes `a`, a target the plan is written with from `make`.
+    fn makes(&self, make: &MakeModel, robot_prefix: &str, a: &ArtefactPlan) -> There {
         let alt = &self.repo.make;
         // `plan_rule` is the same seam ingest used for the branch that was
         // taken, so a branch's steps are built exactly as the recorded ones
@@ -4212,7 +4220,7 @@ impl OtherHalf {
             None => There::NoRule,
         };
         let Some((rule, stem)) = make.rule_for(&a.target) else { return planned() };
-        let names_changed = names_one_of(rule, changed);
+        let names_changed = names_one_of(rule, &self.changed);
         let redefined = alt.rule_for(&a.target).is_none_or(|(other, _)| {
             (&other.prereqs, &other.order_only, &other.recipe) != (&rule.prereqs, &rule.order_only, &rule.recipe)
         });
@@ -4535,8 +4543,10 @@ fn switch_variables(make: &MakeModel, under_other_values: &[OtherHalf]) -> Vec<c
             by_steps.chain(read_under).filter(|(name, _)| decides(name)).collect();
         // One that is read before it is assigned there has both, and is stated as both.
         let stated = |(name, value): &(String, Option<String>)| differs(name, value) || fixed.contains_key(name);
+        // One that is the same variable in both is what the plan states already.
+        let another = |name: &str| half.changed.contains(name) || fixed.contains_key(name) || !there.declares_as(make, name);
         let assigned: std::collections::BTreeMap<String, Option<String>> =
-            there.assigned().into_iter().filter(stated).collect();
+            there.assigned_among(&another).into_iter().filter(stated).collect();
         // What the cases of fewer switches come to, of the variables that are no
         // switch of this half.
         let said = crate::plan::answering(&cases, |case| &case.of, &|flag| half.has_on(flag));
