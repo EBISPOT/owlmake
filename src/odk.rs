@@ -928,6 +928,14 @@ impl OdkRepo {
         }
     }
 
+    /// Whether `file`, named from the directory `from`, is the file this repository's
+    /// build is configured in, whether or not it is still there.
+    pub fn is_configured_in(&self, from: &Path, file: &str) -> bool {
+        let whole = |path: PathBuf| crate::build::plain_path(&std::path::absolute(&path).unwrap_or(path));
+        let own = whole(self.dir.join("Makefile"));
+        [from, &self.dir].iter().any(|dir| whole(dir.join(file)) == own)
+    }
+
     /// Whether the built-in rules underlie this repository's file, and if so
     /// its options under owlmake's names and the targets whose rules it
     /// changed in its generated build file ([`OdkRepo::changed_in_generated`]).

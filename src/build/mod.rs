@@ -22,6 +22,7 @@ mod run_dirs;
 pub mod schedule;
 
 pub use claims::Claims;
+pub(crate) use dry_run::plain as plain_path;
 pub use dry_run::{say_published, Pretended};
 use claims::{circular, claim, Claimed};
 pub(crate) use run_dirs::{is_work_file, RunDirs};

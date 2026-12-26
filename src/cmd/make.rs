@@ -57,6 +57,12 @@ pub struct Args {
     #[arg(short = 'j', long = "jobs", value_name = "N", default_value_t = 1)]
     pub jobs: usize,
 
+    /// `-f`/`--file`: the file the build is configured in. The one in the build
+    /// directory is what the plan is written from, and naming it changes nothing. Any
+    /// other is another build, which this plan does not describe, and is refused.
+    #[arg(short = 'f', long = "file", visible_alias = "makefile", value_name = "FILE")]
+    pub file: Vec<String>,
+
     /// `-W`/`--assume-new`: pretend the named file was just modified. Targets
     /// that depend on it run their recipes; the file itself is neither rebuilt
     /// nor touched. This is how `recreate-components` forces the component
@@ -494,8 +500,11 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     let plan_format = spec::PlanFormat::parse(&args.plan_format)?;
     let plan_write = if args.regenerate { PlanWrite::Regenerate } else { PlanWrite::Check };
     let goals: Vec<String> = targets.iter().chain(args.artefacts.iter()).cloned().collect();
-    let (repo, full_plan) =
-        obtain_plan(OdkRepo::load(&args.repo)?, plan_format, plan_write, &make_vars, &goals)?;
+    let repo = OdkRepo::load(&args.repo)?;
+    if let Some(other) = args.file.iter().find(|file| !repo.is_configured_in(&args.repo, file)) {
+        bail!("`-f {other}` names another build than the one the plan describes, which is the only one there is");
+    }
+    let (repo, full_plan) = obtain_plan(repo, plan_format, plan_write, &make_vars, &goals)?;
     // The plan's recorded `emulate_robot_version` selects the two version-dependent byte
     // behaviours — whether OBO Graphs JSON nests axiom-annotation `meta`, and
     // whether a SPARQL update inherits the document's prefixes — and, by being
@@ -1211,6 +1220,7 @@ fn make_target(
         keep_going: false,
         dry_run: false,
         jobs: 1,
+        file: Vec::new(),
         assume_new: Vec::new(),
         repo: repo.to_path_buf(),
         rebuild: Vec::new(),

@@ -16850,6 +16850,28 @@
           "help": "`-j`/`--jobs`: build up to this many targets at once. A target starts once everything it needs is built, and targets that need nothing of each other run side by side; with one job, targets are built one after another: the goals in the order given, each after what it needs, in the order it lists them"
         },
         {
+          "id": "file",
+          "longs": [
+            "file",
+            "makefile"
+          ],
+          "shorts": [
+            "f"
+          ],
+          "action": "append",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "`-f`/`--file`: the file the build is configured in. The one in the build directory is what the plan is written from, and naming it changes nothing. Any other is another build, which this plan does not describe, and is refused"
+        },
+        {
           "id": "assume_new",
           "longs": [
             "assume-new"

@@ -45,7 +45,7 @@ impl Pretended {
 
 /// `path` without the steps that lead nowhere: `src/ontology/../patterns/x` and
 /// `./x` are two ways to write a path.
-fn plain(path: &Path) -> PathBuf {
+pub(crate) fn plain(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for part in path.components() {
         match part {
