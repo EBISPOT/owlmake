@@ -1,0 +1,78 @@
+format-version: 1.2
+ontology: n
+subsetdef: my_subset "a subset"
+subsetdef: odd'name "an odd one"
+synonymtypedef: st1 "a type" EXACT
+synonymtypedef: renamed "a renamed type"
+
+[Term]
+id: N:1
+name: one
+subset: my_subset
+subset: odd'name
+synonym: "s" EXACT st1 [] {bare="1"}
+synonym: "t" RELATED renamed []
+is_a: N:2 {bare="1", viaxref="2", viabare="3", twice="4", unknown="5"}
+relationship: bare N:2
+relationship: viaxref N:3
+relationship: viabare N:3
+relationship: twice N:4
+relationship: meta N:3
+relationship: undeclared N:3
+relationship: odd'rel N:3
+relationship: N:rel N:3
+property_value: meta "v" xsd:string
+property_value: viaxref N:3
+property_value: undeclared2 "w" xsd:string
+property_value: seeAlso viaxref
+
+[Term]
+id: N:2
+intersection_of: N:3
+intersection_of: viabare N:4
+
+[Term]
+id: N:3
+
+[Term]
+id: N:4
+
+[Typedef]
+id: bare
+
+[Typedef]
+id: viaxref
+xref: N:100
+xref: RO:0000001
+xref: BFO:0000003
+xref: RO:0000002
+
+[Typedef]
+id: viabare
+xref: other
+
+[Typedef]
+id: other
+xref: N:200
+
+[Typedef]
+id: twice
+xref: BFO:0000050
+is_a: viabare
+inverse_of: bare
+holds_over_chain: bare viaxref
+transitive_over: N:rel
+
+[Typedef]
+id: meta
+xref: some_name
+is_metadata_tag: true
+
+[Typedef]
+id: N:rel
+xref: RO:0000009
+
+[Typedef]
+id: renamed
+xref: OMO:0003000
+is_metadata_tag: true

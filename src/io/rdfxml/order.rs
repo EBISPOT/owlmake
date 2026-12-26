@@ -35,17 +35,20 @@
 //! properties — so that is kept as the reader keeps it, including what it
 //! infers from where an IRI is used.
 //!
-//! The order is computed for one document alone. A document it imports is not
-//! read in the middle of it, and what that declares does not inform this one;
-//! the import's nodes take their numbers where this one names it
-//! ([`crate::io::imports`]), so the nodes after that statement are numbered
-//! after them.
+//! A document it imports is read where this one names it
+//! ([`crate::io::imports`]): the import's nodes take their numbers there, so the
+//! nodes after that statement are numbered after them, and what the import's
+//! ontologies take an IRI for is learned with the rest ([`Order::learn`]).
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use anyhow::Result;
+
+use crate::io::entities::Kind;
+use crate::io::imports::{KindSet, Kinds};
 
 use super::parse::{self, Sink};
 use crate::owlapi_hash::{iri_split, java_hashset_capacity, java_string_hash, literal_parts_hash};
@@ -575,6 +578,9 @@ pub(crate) struct Order {
     first_lit: HashMap<Term, Lit>,
     rest: HashMap<Term, Term>,
 
+    /// What the ontologies of the document's imports take each IRI for.
+    lent: Vec<Arc<Kinds>>,
+
     // what the reader knows of each term
     class_expressions: HashSet<Term>,
     object_properties: HashSet<Term>,
@@ -642,6 +648,7 @@ impl Order {
             first_res: HashMap::default(),
             first_lit: HashMap::default(),
             rest: HashMap::default(),
+            lent: Vec::new(),
             class_expressions: HashSet::default(),
             object_properties: HashSet::default(),
             data_properties: HashSet::default(),
@@ -892,7 +899,54 @@ impl Order {
     // -- the parse's statements, as they come ---------------------------------
 
     pub(crate) fn term(&mut self, name: &str) -> Term {
-        self.terms.id(name)
+        let known = self.terms.names.len();
+        let t = self.terms.id(name);
+        if t as usize == known {
+            self.learn_of(t, 0);
+        }
+        t
+    }
+
+    /// Take each IRI from here on for what the ontology of an import does,
+    /// beside what the document has made of it.
+    pub(crate) fn learn(&mut self, kinds: Vec<Arc<Kinds>>) {
+        let before = self.lent.len();
+        self.lent.extend(kinds);
+        for t in 0..self.terms.names.len() {
+            self.learn_of(t as Term, before);
+        }
+    }
+
+    /// Take `t` for what the imported ontologies from the `from`-th on do.
+    fn learn_of(&mut self, t: Term, from: usize) {
+        for i in from..self.lent.len() {
+            let Some(kinds) = self.lent[i].get(self.name(t)) else { continue };
+            for (kind, known) in [
+                (Kind::Class, &mut self.class_expressions),
+                (Kind::ObjectProperty, &mut self.object_properties),
+                (Kind::DataProperty, &mut self.data_properties),
+                (Kind::AnnotationProperty, &mut self.annotation_properties),
+                (Kind::Datatype, &mut self.data_ranges),
+                (Kind::NamedIndividual, &mut self.individuals),
+            ] {
+                if kinds.has(kind) {
+                    known.insert(t);
+                }
+            }
+        }
+    }
+
+    /// Each IRI the document names outside the built-in vocabularies that an
+    /// imported ontology has in its signature, with the kinds it has there.
+    pub(crate) fn lent(&self) -> impl Iterator<Item = (Term, KindSet)> + '_ {
+        let terms = if self.lent.is_empty() { 0 } else { self.terms.names.len() };
+        (0..terms as Term).filter(|&t| !self.reserved(t)).filter_map(|t| {
+            let mut kinds = KindSet::default();
+            for known in &self.lent {
+                kinds.join(known.get(self.name(t)).unwrap_or_default());
+            }
+            (kinds != KindSet::default()).then_some((t, kinds))
+        })
     }
 
     pub(crate) fn name(&self, t: Term) -> &str {
@@ -966,7 +1020,7 @@ impl Order {
 
     fn lit(&mut self, value: &str, lang: Option<&str>, datatype: Option<&str>) -> Lit {
         let (datatype, lang) = match datatype {
-            Some(d) => (self.terms.id(d), String::new()),
+            Some(d) => (self.term(d), String::new()),
             None => (self.v.xsd_string, lang.unwrap_or("").to_ascii_lowercase()),
         };
         let key = LitKey { value: value.into(), datatype, lang: lang.into() };
