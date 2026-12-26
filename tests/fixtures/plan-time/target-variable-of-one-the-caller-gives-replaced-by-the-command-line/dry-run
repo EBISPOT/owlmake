@@ -1,0 +1,6 @@
+exit 0
+echo "alone.txt [given]" > alone.txt
+echo "beside.txt [given]" > beside.txt
+echo "own.txt [given]" > own.txt
+echo "other.txt [given]" > other.txt
+cat alone.txt beside.txt own.txt other.txt > out.txt

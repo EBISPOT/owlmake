@@ -16639,6 +16639,16 @@ fn fixture_in(folder: &str, name: &str) -> String {
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
+/// `owltools` writes a built-in entity in the section of its kind where something is
+/// stated of it, but a datatype that only the ontology's own annotations name is no
+/// entity to it, and is among the IRIs that are none. The file is the real
+/// `owltools`'s (`owltools FILE -o OUT`).
+#[test]
+fn owltools_writes_a_built_in_entity_in_the_section_of_its_kind() {
+    let written = "built-in.owltools.owl";
+    assert_eq!(owltools_in("owltools-profile", &["built-in.ofn", "-o", written]), fixture_in("owltools-profile", written));
+}
+
 /// `owltools` orders the `owl:Axiom` blocks of an entity's frame by the number of
 /// each one's node, as text: the block numbered 100 comes before the one numbered
 /// 99. Every anonymous expression counts, in each axiom and in each frame that

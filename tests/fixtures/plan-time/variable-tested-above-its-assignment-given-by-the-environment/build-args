@@ -1,0 +1,2 @@
+env MODE=fast
+env IMP=true
