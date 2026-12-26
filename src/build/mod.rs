@@ -470,13 +470,32 @@ pub fn without_a_rule(target: &str, needed_by: Option<&str>) -> anyhow::Error {
     NoRule { target: target.to_string(), needed_by: needed_by.map(str::to_string), missing: None, under: None }.into()
 }
 
-/// Whether a build failed for want of a rule: something it needs is not there and
-/// nothing makes it. That is no result of a check and no step gone wrong, but a
-/// build that cannot be made as the plan states it, so a run stops at it and
-/// makes nothing that would have come after, unless it was told to keep going
-/// (`-k`).
-pub fn lacks_a_rule(e: &anyhow::Error) -> bool {
-    e.downcast_ref::<NoRule>().is_some()
+/// Have `make` make each of `needs`, what a target needs, in order. The first that
+/// fails ends it. Under `-k` the others are made all the same, for whatever else
+/// needs them, and the target fails by the first.
+fn each_need<N>(
+    repo: &Repo,
+    needs: impl IntoIterator<Item = N>,
+    mut make: impl FnMut(N) -> Result<()>,
+) -> Result<()> {
+    let mut first = Ok(());
+    for need in needs {
+        let made = make(need);
+        if made.is_err() && !repo.keep_going {
+            return made;
+        }
+        first = first.and(made);
+    }
+    first
+}
+
+/// `made`, what came of making one thing a target needs, and then what comes of `next`,
+/// which makes the rest: a failure ends it, or goes on under `-k`, as in [`each_need`].
+fn and_the_rest(repo: &Repo, made: Result<()>, next: impl FnOnce() -> Result<()>) -> Result<()> {
+    match made {
+        Err(_) if !repo.keep_going => made,
+        _ => made.and(next()),
+    }
 }
 
 /// `built`, what came of building a prerequisite of `target`: where no rule makes
@@ -1635,12 +1654,9 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
         // (`subsets/%-tags.ofn` is built from `cl-full.owl`), so it can only be
         // built once the artefacts ahead of it in the plan exist.
         let prereqs = (|| -> Result<()> {
-            for need in &a.needs {
-                needed_by(
-                    &a.target,
-                    ensure_prerequisite(repo, need, &prereq_index, &catalog, &work, opts),
-                )?;
-            }
+            each_need(repo, &a.needs, |need| {
+                needed_by(&a.target, ensure_prerequisite(repo, need, &prereq_index, &catalog, &work, opts))
+            })?;
             refuse_without_its_prerequisites(repo, a)
         })();
         if let Err(e) = prereqs {
@@ -2078,10 +2094,8 @@ fn rebuild_imports_from_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Resul
     }
 
     let mut seen = std::collections::HashSet::new();
-    for imp in plan.imports.iter().filter(|i| !i.is_mirror_only()) {
-        build_named_module(repo, imp, &imp.output, &mut seen)?;
-    }
-    Ok(())
+    let modules = plan.imports.iter().filter(|i| !i.is_mirror_only());
+    each_need(repo, modules, |imp| build_named_module(repo, imp, &imp.output, &mut seen))
 }
 
 /// `refresh-imports` (and `refresh-imports-excluding-large`): rebuild the import
@@ -2113,10 +2127,10 @@ fn refresh_imports_planned(repo: &Repo, plan: &Plan, exclude_large: bool, named:
         let mut seen = std::collections::HashSet::new();
         let catalog = load_catalog_planned(repo);
         let work = repo.work_dir(&repo.output_dir)?;
-        for sub in &repo.target("all_imports").expect("checked by has_import_rules").needs {
+        return each_need(repo, &repo.target("all_imports").expect("checked by has_import_rules").needs, |sub| {
             if exclude_large && large.contains(&sub.as_str()) {
                 status!("import: skipping large import `{sub}`");
-                continue;
+                return Ok(());
             }
             // A module the plan records as an import PRODUCT is built by the
             // product's own pipeline (`ImportPlan::steps`): that is the pipeline
@@ -2134,11 +2148,10 @@ fn refresh_imports_planned(repo: &Repo, plan: &Plan, exclude_large: bool, named:
                         .with_context(|| format!("rebuilding import module `{}`", imp.id))?;
                     repo.built.lock().unwrap().insert(sub.clone());
                 }
-                continue;
+                return Ok(());
             }
-            run_target_recipe_inner(repo, sub, &mut seen)?;
-        }
-        return Ok(());
+            run_target_recipe_inner(repo, sub, &mut seen)
+        });
     }
     // `refresh-imports` IS the request to re-mirror from upstream, so the mirrors
     // are refreshed by definition here.
@@ -2150,13 +2163,13 @@ fn refresh_imports_planned(repo: &Repo, plan: &Plan, exclude_large: bool, named:
     if plan.imports.iter().any(|i| !i.steps.is_empty()) {
         let catalog = load_catalog_planned(repo);
         let work = repo.work_dir(&repo.output_dir)?;
-        for imp in &plan.imports {
+        return each_need(repo, &plan.imports, |imp| {
             if exclude_large && imp.product.as_ref().is_some_and(|p| p.is_large) {
                 status!("import: skipping large import `{}`", imp.output);
-                continue;
+                return Ok(());
             }
             if imp.steps.is_empty() {
-                continue;
+                return Ok(());
             }
             // Re-mirrored by definition, unless the mirrors are pinned: the
             // recipe says `MIR=false`, or leaves the switch to a run that does.
@@ -2164,8 +2177,8 @@ fn refresh_imports_planned(repo: &Repo, plan: &Plan, exclude_large: bool, named:
             build_one_import(repo, plan, imp, &catalog, &work)
                 .with_context(|| format!("rebuilding import module `{}`", imp.id))?;
             repo.built.lock().unwrap().insert(imp.output.clone());
-        }
-        return Ok(());
+            Ok(())
+        });
     }
     build_imports_fresh(repo, plan, exclude_large, true)
 }
@@ -2532,6 +2545,9 @@ fn ensure_import_module(
         return Ok(repo.made_at(name) != before);
     }
     if !seen.insert(name.to_string()) {
+        if repo.failed.lock().unwrap().contains(name) {
+            return Err(Claimed::failed(name));
+        }
         report_circular(repo, name);
         return Ok(false);
     }
@@ -2568,9 +2584,9 @@ fn ensure_import_module(
             return Ok(true);
         }
         if looked_at {
-            ensure_mirror(repo, imp, repo.refresh_mirrors)
-                .with_context(|| format!("building what `{name}` is made from"))?;
-            import_rule_prerequisites(repo, imp, name, seen, false)?;
+            let mirror = ensure_mirror(repo, imp, repo.refresh_mirrors)
+                .with_context(|| format!("building what `{name}` is made from"));
+            and_the_rest(repo, mirror.map(|_| ()), || import_rule_prerequisites(repo, imp, name, seen, false))?;
         }
         held.succeed();
         return Ok(false);
@@ -2601,12 +2617,15 @@ fn ensure_import_module(
     // fetches this one here, and the module is cut again where what came differs
     // from the mirror there was.
     let looked_at = repo.refresh_imports || follows_its_rule || (!present && !repo.imports_pinned);
-    if looked_at && (repo.refresh_mirrors || !imp.mirror_steps.is_empty()) && !repo.mirrors_pinned {
-        ensure_mirror(repo, imp, repo.refresh_mirrors)
-            .with_context(|| format!("building import module `{}`", imp.id))?;
-    }
     if looked_at {
-        import_rule_prerequisites(repo, imp, name, seen, false)?;
+        let has_one = (repo.refresh_mirrors || !imp.mirror_steps.is_empty()) && !repo.mirrors_pinned;
+        let mirror = match has_one {
+            true => ensure_mirror(repo, imp, repo.refresh_mirrors)
+                .map(|_| ())
+                .with_context(|| format!("building import module `{}`", imp.id)),
+            false => Ok(()),
+        };
+        and_the_rest(repo, mirror, || import_rule_prerequisites(repo, imp, name, seen, false))?;
     }
     if present && !repo.refresh_imports && !(follows_its_rule && import_module_is_stale(repo, imp, name)) {
         return Ok(false);
@@ -2667,18 +2686,17 @@ fn import_rule_prerequisites(
     }
     let made_from = module_made_from(repo, imp, target, Prerequisites::All);
     let before = if made_again { made_from.iter().collect() } else { looked_at_before(repo, target, &made_from).0 };
-    for pre in before {
+    each_need(repo, before, |pre| {
         let built_by_recipe = repo.target(pre).is_some_and(|a| !a.steps.is_empty() && !a.missing_rule);
         if !built_by_recipe
             || import_module_for(repo.plan, pre).is_some()
             || mirror_import_for(repo, pre).is_some()
         {
-            continue;
+            return Ok(());
         }
         run_target_recipe_inner(repo, pre, seen)
-            .with_context(|| format!("building prerequisite `{pre}` of `{target}`"))?;
-    }
-    Ok(())
+            .with_context(|| format!("building prerequisite `{pre}` of `{target}`"))
+    })
 }
 
 /// Whether `need`, a prerequisite, is there or something makes it. What owlmake
@@ -2740,6 +2758,10 @@ fn visit_target_recipe(
         return ensure_import_module(repo, imp, target, seen).map(|_| ());
     }
     if !seen.insert(target.to_string()) {
+        // Under `-k` a target that failed may be needed again by one made after it.
+        if repo.failed.lock().unwrap().contains(target) {
+            return Err(Claimed::failed(target));
+        }
         report_circular(repo, target);
         return Ok(());
     }
@@ -2830,16 +2852,9 @@ fn visit_target_recipe(
 
     // An AGGREGATE target — prerequisites plus nothing but bookkeeping (EFO's
     // `qc: sparql_test all_reports label_synonym_dup_check check_mondo_obsoletes`,
-    // a `test:` roll-up and its `echo "Finished…"`) — runs KEEP-GOING, reporting
-    // every member.
-    //
-    // Fail-fast is wrong for a QC roll-up specifically: stopping at the first
-    // failing check tells a curator that `sparql_test` found something and
-    // nothing at all about the other three, so each fix-and-rerun cycle
-    // rediscovers one problem. Ordinary targets keep fail-fast, because there a
-    // later step genuinely depends on an earlier one having succeeded. A member
-    // that cannot be made for want of a rule has found nothing, and the roll-up
-    // stops at it ([`lacks_a_rule`]).
+    // a `test:` roll-up and its `echo "Finished…"`) — says of each member whether it
+    // passed, and at its end how many did not. As with every target, the first that
+    // fails ends the run, and `-k` goes on: with it a roll-up runs all its checks.
     let aggregate = !a.needs.is_empty()
         && a.steps.iter().all(|s| {
             matches!(s, Step::Inert(_))
@@ -2910,20 +2925,22 @@ fn visit_target_recipe(
             }
             r
         };
-        let outcomes = schedule::run(&graph, repo.jobs, aggregate, &job);
+        let outcomes = schedule::run(&graph, repo.jobs, repo.keep_going, &job);
         for (i, outcome) in outcomes.into_iter().enumerate() {
             seen.insert(to_build[i].clone());
             if let schedule::Outcome::Failed(e) = outcome {
-                if !aggregate || (lacks_a_rule(&e) && !repo.keep_going) {
-                    return Err(e);
-                }
                 failures.push((to_build[i].clone(), e));
             }
         }
     } else {
         for pre in to_build {
+            if !repo.keep_going && !failures.is_empty() {
+                break;
+            }
             if !aggregate {
-                needed_by(target, run_target_recipe_inner(repo, pre, seen))?;
+                if let Err(e) = needed_by(target, run_target_recipe_inner(repo, pre, seen)) {
+                    failures.push((pre.clone(), e));
+                }
                 continue;
             }
             // Already visited via another path: it ran, and reporting it twice
@@ -2939,13 +2956,15 @@ fn visit_target_recipe(
                 Ok(()) => status!("[PASS] {pre}"),
                 Err(e) => {
                     status!("[FAIL] {pre}: {e:#}");
-                    if lacks_a_rule(&e) && !repo.keep_going {
-                        return Err(e);
-                    }
                     failures.push((pre.clone(), e));
                 }
             }
         }
+    }
+    // The target is not made: without `-k` the first prerequisite that fails ends the
+    // run, and with it the others are made for whatever else needs them.
+    if !failures.is_empty() && !(aggregate && repo.keep_going) {
+        return Err(failures.remove(0).1);
     }
     if !failures.is_empty() {
         let names: Vec<&str> = failures.iter().map(|(n, _)| n.as_str()).collect();
@@ -3274,21 +3293,19 @@ fn build_imports_fresh(
                 // leaving plain subclasses that a second BOT pass over the same
                 // seed drops. Seeding every class the module declares keeps the
                 // merged import a superset of what the recipe produced.
-                if !crate::io::is_empty_ontology_file(&cached) {
-                    let other = crate::io::load(&cached)?;
-                    let before = cached_seed.len();
-                    for ac in other.ont.iter() {
-                        if let horned_owl::model::Component::DeclareClass(d) = &ac.component {
-                            cached_seed.insert(d.0 .0.as_ref().to_string());
-                        }
+                let other = crate::io::load(&cached)?;
+                let before = cached_seed.len();
+                for ac in other.ont.iter() {
+                    if let horned_owl::model::Component::DeclareClass(d) = &ac.component {
+                        cached_seed.insert(d.0 .0.as_ref().to_string());
                     }
-                    status!(
-                        "import: {} (custom) — seeding its {} declared classes",
-                        p.id,
-                        cached_seed.len() - before
-                    );
-                    merge_loaded_into_as(&mut merged, &other, MergeRole::Input)?;
                 }
+                status!(
+                    "import: {} (custom) — seeding its {} declared classes",
+                    p.id,
+                    cached_seed.len() - before
+                );
+                merge_loaded_into_as(&mut merged, &other, MergeRole::Input)?;
                 continue;
             }
         }
@@ -5730,8 +5747,11 @@ pub(crate) fn empty_model() -> crate::model::Model {
     )
 }
 
+/// Merge the axioms of `other` into `model`, which keeps its own identity and is
+/// written with its own prefixes.
 fn merge_model_into(model: &mut crate::model::Model, other: crate::model::Model) {
     use horned_owl::model::{Component, MutableOntology};
+    let state = crate::strings::agree(model, &other);
     for ac in other.ont.iter() {
         if matches!(
             ac.component,
@@ -5739,17 +5759,7 @@ fn merge_model_into(model: &mut crate::model::Model, other: crate::model::Model)
         ) {
             continue;
         }
-        model.ont.insert(ac.clone());
-    }
-    for (prefix, value) in other.prefixes.mappings() {
-        let _ = model.prefixes.add_prefix(prefix, value);
-    }
-    // RDF/XML sources surface their `xmlns:` bindings in `idspaces`, not the
-    // formal prefix map — carry those too, so a component's non-OBO prefix (e.g.
-    // a brain-atlas taxonomy `CCN20230722`, or `swrl`) survives the merge and can
-    // reach the OBO `idspace:` header.
-    for (prefix, ns) in &other.idspaces {
-        let _ = model.prefixes.add_prefix(prefix, ns);
+        model.ont.insert(state(ac).into_owned());
     }
 }
 
@@ -7177,14 +7187,14 @@ fn visit_prerequisite(
     // the release must not carry. Building the tsv first makes it newer, so the
     // translation is regenerated every run.
     let (looked_at, unmade_intermediates) = looked_at_before(repo, target, &p.needs);
-    for need in looked_at {
+    each_need(repo, looked_at, |need| {
         // A prerequisite nothing makes fails the target however new its own file
-        // is, and what stands after it is not made.
+        // is.
         if !can_be_had(repo, need) {
             return Err(no_rule(need, target));
         }
-        needed_by(target, ensure_prerequisite(repo, need, by_target, catalog, work, opts))?;
-    }
+        needed_by(target, ensure_prerequisite(repo, need, by_target, catalog, work, opts))
+    })?;
     refuse_without_its_prerequisites(repo, p)?;
     // A file another target's steps write is made when that target is, and it
     // was just brought up to date.
@@ -7581,9 +7591,6 @@ pub(crate) fn load_closure(
     let mut seen: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
     let mut closure = empty_model();
     for f in import_closure_of_model(model, dir, catalog, &mut seen)? {
-        if crate::io::is_empty_ontology_file(&f) {
-            continue;
-        }
         let imported = crate::io::load_import(&f)?;
         // Where each document was read from, for a writer that renders each
         // ontology of the closure on its own.
@@ -7605,9 +7612,6 @@ fn lend_closure(repo: &Repo, model: &mut crate::model::Model, catalog: &BTreeMap
         return Ok(());
     }
     for file in import_closure_of_model(model, &repo.dir, catalog, &mut std::collections::HashSet::new())? {
-        if crate::io::is_empty_ontology_file(&file) {
-            continue;
-        }
         let imported = crate::io::load_import(&file)?;
         let source = crate::model::ImportSource {
             iri: crate::cmd::merge::ontology_iri(&imported).unwrap_or_default(),
@@ -8026,10 +8030,6 @@ fn run_op(
             if let Some(opened) = opened {
                 sources.remove(opened);
             }
-            // A *stamp* — an empty marker a rule `touch`es whose real outputs are
-            // written elsewhere (UBERON's `collected-%.owl` merges `$^`, which
-            // includes the 0-byte `tmp/bridges`) — holds no ontology to read.
-            sources.retain(|(p, _)| !p.as_deref().is_some_and(crate::io::is_empty_ontology_file));
             // The files `doc` imports, at every depth.
             let closure_of = |doc: &crate::model::Model| {
                 import_closure_of_model(doc, &repo.dir, catalog, &mut std::collections::HashSet::new())
@@ -8048,7 +8048,7 @@ fn run_op(
                 let mut settled: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
                 let mut merge_closure = |model: &mut crate::model::Model, files: Vec<PathBuf>| -> Result<()> {
                     for f in files {
-                        if settled.contains(&f) || crate::io::is_empty_ontology_file(&f) {
+                        if settled.contains(&f) {
                             continue;
                         }
                         let import = crate::io::load_import(&f)?;
@@ -8618,12 +8618,7 @@ fn run_op(
         }
         Op::MergeEquivalentSets { set_prefix, label_prefix, definition_prefix } => {
             use crate::cmd::merge_equivalent_sets as mes;
-            mes::merge_equivalent_sets(
-                model,
-                &mes::parse_prio(set_prefix),
-                &mes::parse_prio(label_prefix),
-                &mes::parse_prio(definition_prefix),
-            )?
+            mes::merge_equivalent_sets(model, &mes::Merge::of(set_prefix, label_prefix, definition_prefix))?
         }
         Op::Query { updates, selects, constructs, queries, output_dir, format, use_graphs, tdb } => {
             // Recipe paths are relative to the ontology dir.
@@ -8984,7 +8979,7 @@ pub(crate) enum MergeRole {
 }
 
 /// Merge the axioms of an ontology the caller has loaded into `model`, without
-/// that ontology's own identity and annotations.
+/// that ontology's own identity, annotations and prefixes.
 pub(crate) fn merge_loaded_into_as(
     model: &mut crate::model::Model,
     other: &crate::model::Model,
@@ -8997,6 +8992,7 @@ pub(crate) fn merge_loaded_into_as(
     if matches!(role, MergeRole::Import) && !model.banner_docs.is_empty() {
         model.banner_docs.push(crate::cmd::banner_doc_of(other, false));
     }
+    let state = crate::strings::agree(model, other);
     let mut present = crate::cmd::merge::MergedAxioms::of(model);
     for ac in other.ont.iter() {
         if matches!(
@@ -9008,17 +9004,9 @@ pub(crate) fn merge_loaded_into_as(
         if present.holds(model, ac) {
             continue;
         }
-        model.ont.insert(ac.clone());
-        present.added(ac);
-    }
-    for (prefix, value) in other.prefixes.mappings() {
-        let _ = model.prefixes.add_prefix(prefix, value);
-    }
-    // RDF/XML inputs surface their `xmlns:` bindings in `idspaces`, not the formal
-    // prefix map — carry those so a component's non-OBO prefix (e.g. the
-    // `CCN20230722` brain-atlas taxonomy, `swrl`) reaches the OBO `idspace:` header.
-    for (prefix, ns) in &other.idspaces {
-        let _ = model.prefixes.add_prefix(prefix, ns);
+        let ac = state(ac).into_owned();
+        present.added(&ac);
+        model.ont.insert(ac);
     }
     crate::cmd::merge::carry_shared_anon(model, other);
     Ok(())
@@ -9681,8 +9669,8 @@ mod aggregate_tests {
         }
     }
 
-    /// The predicate `run_target_recipe_inner` uses to decide keep-going. Kept in
-    /// step with it by construction: if the rule there changes, this must too.
+    /// The predicate `run_target_recipe_inner` tells a roll-up by, which says of each
+    /// member how it went. If the rule there changes, this must too.
     fn is_aggregate(a: &ArtefactPlan) -> bool {
         !a.needs.is_empty()
             && a.steps.iter().all(|s| {
@@ -9702,8 +9690,8 @@ mod aggregate_tests {
     }
 
     /// A `test:` roll-up ends with `echo "Finished running all tests
-    /// successfully."`, which ingest records as a `FileOp::Print`. Requiring an
-    /// EMPTY step list would exclude the very target keep-going exists for.
+    /// successfully."`, which ingest records as a `FileOp::Print`, so a roll-up may
+    /// have steps.
     #[test]
     fn a_roll_up_whose_only_step_is_a_banner_is_still_an_aggregate() {
         let banner = Step::File(recipe::FileOp::Print {
@@ -9715,10 +9703,10 @@ mod aggregate_tests {
         assert!(is_aggregate(&target(&["reason_test", "sparql_test"], vec![banner])));
     }
 
-    /// A target that does real work is NOT an aggregate: there a later step
-    /// depends on an earlier one having succeeded, so fail-fast is right.
+    /// A target that does real work is NOT an aggregate: what it needs is what it is
+    /// made from.
     #[test]
-    fn a_target_with_real_steps_keeps_fail_fast() {
+    fn a_target_with_real_steps_is_no_aggregate() {
         let work = Step::Op(Op::Relax { include_subclass_of: false });
         assert!(!is_aggregate(&target(&["a.owl"], vec![work])));
     }

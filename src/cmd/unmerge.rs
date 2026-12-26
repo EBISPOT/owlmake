@@ -54,12 +54,14 @@ pub fn run(args: Args) -> anyhow::Result<()> {
 ///
 /// Matching is on the WHOLE annotated component, not the bare component: in OWL
 /// an axiom and the same axiom carrying different annotations are different
-/// axioms, and only the one actually present in the subtrahend goes.
+/// axioms, and only the one actually present in the subtrahend goes. An axiom is
+/// the same under either typing of its strings ([`crate::strings`]).
 pub(crate) fn subtract(
     base: Model,
     to_remove: &HashSet<AnnotatedComponent<RcStr>>,
 ) -> (Model, usize) {
     use horned_owl::model::Component;
+    let to_remove: HashSet<_> = to_remove.iter().map(crate::strings::untyped).collect();
     let mut ont = SetOntology::new();
     let mut removed = 0usize;
     for ac in base.ont.iter() {
@@ -67,7 +69,7 @@ pub(crate) fn subtract(
             ac.component,
             Component::OntologyID(_) | Component::DocIRI(_) | Component::OntologyAnnotation(_) | Component::Import(_)
         );
-        if axiom && to_remove.contains(ac) {
+        if axiom && to_remove.contains(&crate::strings::untyped(ac)) {
             removed += 1;
             continue;
         }
