@@ -25,6 +25,7 @@ imports/%_import.owl: mirror/%.owl
 ifeq ($(MIR),true)
 mirror/%.owl: %.ofn
 	mkdir -p mirror && cp $< $@
+.PRECIOUS: mirror/%.owl
 endif
 ifeq ($(IMP),true)
 other.txt: a.ofn

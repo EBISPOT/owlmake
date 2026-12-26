@@ -10,5 +10,4 @@ make z.txt
 mkdir -p mirror && cp a.ofn mirror/a.owl
 if [ true = true ] && [ true = true ]; then cp mirror/a.owl pat/a_import.owl; fi
 cp pat/a_import.owl z.txt
-rm mirror/a.owl
 cat x.txt y.txt z.txt > out.txt
