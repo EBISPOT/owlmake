@@ -403,7 +403,7 @@ fn number_import(origin: &imports::Origin, first: u64) -> Option<Numbered> {
         return Some(Numbered { count, imports: Vec::new(), own, read: None });
     }
     let open = imports::numbering(origin);
-    let (resume, unlabelled) = (anon_counter(), unlabelled_nodes());
+    let (resume, unlabelled, made) = (anon_counter(), unlabelled_nodes(), made_entities());
     set_anon_counter(first);
     let read = read_origin(origin);
     let next = anon_counter();
@@ -414,7 +414,9 @@ fn number_import(origin: &imports::Origin, first: u64) -> Option<Numbered> {
     let imports = open.imports();
     let count = next.checked_sub(first)?;
     let own = Arc::new(imports::Kinds::of(&read));
-    if let Some(file) = file.filter(|_| imports.is_empty()) {
+    // A document the reader made an entity for is not the same each time: the
+    // entity has the run's next number.
+    if let Some(file) = file.filter(|_| imports.is_empty() && made_entities() == made) {
         SEEN.lock().unwrap().insert(file, (count, own.clone()));
     }
     Some(Numbered { count, imports, own, read: Some(imports::Held { document: read, stamp }) })
@@ -1269,6 +1271,10 @@ thread_local! {
     /// document takes: such nodes are numbered from 1 across every document
     /// the span reads.
     static UNLABELLED_NODES: std::cell::Cell<u64> = const { std::cell::Cell::new(1) };
+    /// How many entities the RDF reader has made for nodes it can read none from
+    /// ([`rdfxml::Read::made_classes`]): they are numbered from 1 across every
+    /// document the span reads.
+    static MADE_ENTITIES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 /// Reserve `n` consecutive blank-node ids and return the first.
@@ -1310,6 +1316,7 @@ pub fn reset_anon_counter() {
     }
     ANON_COUNTER.with(|c| c.set(2_147_483_648));
     UNLABELLED_NODES.with(|c| c.set(1));
+    MADE_ENTITIES.with(|c| c.set(0));
     imports::forget();
 }
 
@@ -1322,6 +1329,16 @@ pub(crate) fn unlabelled_nodes() -> u64 {
 /// Carry the unlabelled-node count forward to where a parse left it.
 pub(crate) fn set_unlabelled_nodes(n: u64) {
     UNLABELLED_NODES.with(|c| c.set(n));
+}
+
+/// How many entities the RDF reader has made for nodes it can read none from.
+pub(crate) fn made_entities() -> u64 {
+    MADE_ENTITIES.with(|c| c.get())
+}
+
+/// Carry the count of made entities forward to where a parse left it.
+pub(crate) fn set_made_entities(n: u64) {
+    MADE_ENTITIES.with(|c| c.set(n));
 }
 
 /// The byte spans of the `_:label` node ids a functional-syntax document states,
@@ -1629,7 +1646,7 @@ fn guard_parse<F: FnOnce() -> Result<Model>>(fmt: Format, parse: F) -> Result<Mo
 /// named as [`rdfxml::Statements`] named them; the run's counter goes on after
 /// them. `syntax` names the document's syntax in an error.
 pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Result<Model> {
-    let undefining = shared_key::define_once(&mut read.statements, &read.definitions);
+    let undefining = shared_key::define_once(&mut read.statements, &read.definitions, &read.annotated_by_cardinality);
     read.unread.extend(undefining.into_iter().map(|(subject, predicate, object)| rdfxml::Unread {
         subject,
         predicate,
@@ -1646,14 +1663,17 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     // statements a property, are stated for the translation and taken back out of
     // what it makes.
     let sub_properties =
-        if rdf_cfg.lax { sub_property_kinds(&read.statements, &read.lent) } else { Default::default() };
+        if rdf_cfg.lax { sub_property_kinds(&read.statements, &read.lent, &read.by_range) } else { Default::default() };
     let by_domain = read.annotation_by_domain.iter().map(|&t| (entities::Kind::AnnotationProperty, t));
+    let stand_ins = read.stand_ins.iter().map(|&t| (entities::Kind::AnnotationProperty, t));
     let lent: Vec<(entities::Kind, String)> = read
         .lent
         .iter()
         .chain(&sub_properties.lent)
+        .chain(&read.by_range)
         .copied()
         .chain(by_domain)
+        .chain(stand_ins)
         .map(|(kind, t)| (kind, read.statements.name(t).to_string()))
         .collect();
     // Which expressions are one node is a property of the source that every later
@@ -1681,15 +1701,17 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     }
     annotation_sub_properties(&b, &mut ont, &sub_properties.annotation);
     several.restate(&b, &mut ont);
-    // What the document states of an anonymous individual under OWL's own
-    // annotation properties annotates it. Those statements are translated
-    // here, each on its own: the translation above reads a blank node holding
-    // one as structure, and leaves everything the node states unread.
-    for (statement, typed_string) in &read.individual_annotations {
-        use horned_owl::model::MutableOntology;
-        ont.insert(individual_annotation(&b, statement, *typed_string));
+    if !read.stand_ins.is_empty() {
+        name_individuals_annotated(&b, &mut ont);
     }
     set_anon_counter(read.next);
+    set_made_entities(read.made);
+    for class in &read.made_classes {
+        crate::cmd::reason::log_error(
+            "org.semanticweb.owlapi.rdf.rdfxml.parser.OWLRDFConsumer",
+            &format!("Entity not properly recognized, missing triples in input? {class} for type Class"),
+        );
+    }
     version_iri_statement(&mut ont);
     let mut model = Model::from_parts(ont, crate::model::default_prefixes());
     model.one_target = one_target;
@@ -1746,7 +1768,8 @@ struct SubPropertyKinds {
 
 /// The kinds the `rdfs:subPropertyOf` statements of a document give properties,
 /// and which of the statements relate annotation properties. `lent` is what the
-/// document's imports take an IRI for.
+/// document's imports take an IRI for, and `by_range` the kinds properties have by
+/// their ranges, which are read once the document is.
 ///
 /// A property has a kind by its type, by standing in an `owl:inverseOf`, or by an
 /// existential restriction to a datatype; every type but `owl:FunctionalProperty`,
@@ -1763,6 +1786,7 @@ struct SubPropertyKinds {
 fn sub_property_kinds(
     statements: &rdfxml::Triples,
     lent: &[(entities::Kind, rdfxml::order::Term)],
+    by_range: &[(entities::Kind, rdfxml::order::Term)],
 ) -> SubPropertyKinds {
     use entities::Kind::{self, AnnotationProperty as Annotation, DataProperty as Data, ObjectProperty as Object};
     use rdfxml::order::Term;
@@ -1860,6 +1884,9 @@ fn sub_property_kinds(
             sub_properties.push((s, o));
         }
     }
+    for &(kind, t) in by_range {
+        known.entry(t).or_default().add(kind);
+    }
     let mut read = SubPropertyKinds::default();
     let mut seen: FxHashSet<Term> = FxHashSet::default();
     for (s, o) in sub_properties {
@@ -1928,48 +1955,25 @@ fn annotation_sub_properties(
     }
 }
 
-/// The annotation assertion a statement about an anonymous individual makes:
-/// the individual named by its node's label, the property the statement's
-/// predicate, the value its object. `typed_string` says the document types the
-/// literal `xsd:string`, which the statement itself cannot.
-fn individual_annotation(
-    b: &horned_owl::model::Build<horned_owl::model::RcStr>,
-    statement: &oxigraph::model::Triple,
-    typed_string: bool,
-) -> horned_owl::model::AnnotatedComponent<horned_owl::model::RcStr> {
-    use horned_owl::model::{Annotation, AnnotationAssertion, AnnotationValue, Literal};
-    use oxigraph::model::{NamedOrBlankNode, Term};
-    const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
-    let NamedOrBlankNode::BlankNode(node) = &statement.subject else {
-        unreachable!("an anonymous individual is a blank node");
+/// Have each annotation assertion of `ont` under a stand-in
+/// ([`rdfxml::Read::stand_ins`]) name the property and the anonymous individual it
+/// stands for.
+fn name_individuals_annotated(b: &horned_owl::model::Build<horned_owl::model::RcStr>, ont: &mut Onto) {
+    use horned_owl::model::{AnnotatedComponent, AnnotationAssertion, AnnotationSubject, Component, MutableOntology};
+    let named = |ac: &AnnotatedComponent<horned_owl::model::RcStr>| {
+        let Component::AnnotationAssertion(AnnotationAssertion { subject, ann }) = &ac.component else { return None };
+        let AnnotationSubject::AnonymousIndividual(node) = subject else { return None };
+        let (property, individual) = rdfxml::stood_for(&ann.ap.0, &node.0)?;
+        let mut ann = ann.clone();
+        ann.ap = b.annotation_property(property);
+        let subject = b.anon(individual).into();
+        Some(AnnotatedComponent { component: AnnotationAssertion { subject, ann }.into(), ann: ac.ann.clone() })
     };
-    let subject = b.anon(node.as_str());
-    let av: AnnotationValue<horned_owl::model::RcStr> = match &statement.object {
-        Term::NamedNode(iri) => b.iri(iri.as_str()).into(),
-        Term::BlankNode(node) => b.anon(node.as_str()).into(),
-        Term::Literal(l) => match l.language() {
-            Some(lang) => Literal::Language { literal: l.value().to_string(), lang: lang.to_string() },
-            None if l.datatype().as_str() == XSD_STRING && !typed_string => {
-                Literal::Simple { literal: l.value().to_string() }
-            }
-            None => Literal::Datatype {
-                literal: l.value().to_string(),
-                datatype_iri: b.iri(l.datatype().as_str()),
-            },
-        }
-        .into(),
-        #[allow(unreachable_patterns)]
-        _ => unreachable!("an RDF document's statement has a node or a literal for its object"),
-    };
-    AnnotationAssertion {
-        subject: subject.into(),
-        ann: Annotation {
-            ap: b.annotation_property(statement.predicate.as_str()),
-            av,
-            ann: Default::default(),
-        },
+    let read: Vec<_> = ont.iter().filter_map(|ac| Some((ac.clone(), named(ac)?))).collect();
+    for (stand_in, named) in read {
+        ont.remove(&stand_in);
+        ont.insert(named);
     }
-    .into()
 }
 
 /// Read an RDF/XML document.

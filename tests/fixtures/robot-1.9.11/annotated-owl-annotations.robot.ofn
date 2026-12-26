@@ -1,0 +1,23 @@
+Prefix(:=<http://example.org/notes#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/notes>
+
+Declaration(Class(:Term))
+
+
+
+ClassAssertion(:Term _:genid2147483648)
+AnnotationAssertion(rdfs:label _:genid2147483648 "a stub")
+AnnotationAssertion(Annotation(Annotation(rdfs:label "nested") rdfs:comment "merged") Annotation(owl:versionInfo "three") owl:deprecated _:genid2147483648 "true"^^xsd:boolean)
+AnnotationAssertion(Annotation(rdfs:comment "said here alone") owl:incompatibleWith _:genid2147483648 :other)
+AnnotationAssertion(Annotation(rdfs:seeAlso :elsewhere) owl:priorVersion _:genid2147483648 :before)
+AnnotationAssertion(Annotation(rdfs:comment "first") owl:versionInfo _:genid2147483648 "one"@en)
+AnnotationAssertion(Annotation(rdfs:comment "second") owl:versionInfo _:genid2147483648 "one"@en)
+AnnotationAssertion(owl:versionInfo _:genid2147483648 "two")
+)

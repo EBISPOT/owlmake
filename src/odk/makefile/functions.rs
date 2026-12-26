@@ -98,7 +98,12 @@ impl MakeModel {
         let Some((first, rest)) = given.split_first().filter(|_| self.has_its_arguments(name, given.len())) else {
             return String::new();
         };
-        let asked = expanded(first.trim());
+        // Of a text that decides and is not given, only whether it is empty is read.
+        let only_decides = name == "if" || (name == "and" && !rest.is_empty());
+        let asked = match only_decides {
+            true => self.read_as(true, || expanded(first.trim())),
+            false => expanded(first.trim()),
+        };
         let or_nothing = |n: usize| rest.get(n).map_or(String::new(), |text| expanded(text));
         let call = format!("$({name} {})", super::shown(&given.join(",")));
         match name {
