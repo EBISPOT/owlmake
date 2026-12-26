@@ -2274,6 +2274,7 @@ fn mirrors_with_nothing_newer_are_not_merged_again() {
         ("b is another document", Some(("b", "B_2")), &["mirror/merged.owl", "MIR=true"][..], "merged "),
         ("the product follows", None, &["mm.owl"][..], "product "),
         ("asked to", None, &["mirror/merged.owl", "--rebuild", "mirrors"][..], "merged "),
+        ("asked to for a product", None, &["mm.owl", "--rebuild", "mirrors"][..], "merged product "),
     ] {
         earlier();
         let _ = std::fs::remove_file(ont.join("log.txt"));
@@ -2285,6 +2286,105 @@ fn mirrors_with_nothing_newer_are_not_merged_again() {
     }
     let product = std::fs::read_to_string(ont.join("mm.owl")).unwrap();
     assert!(product.contains("a/A_2") && product.contains("b/B_2"), "the product does not hold the last mirrors:\n{product}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// `--rebuild GROUP` makes each target of the group again that a goal of the run
+/// needs, however new it is, and what is made from it: a release product and any
+/// other target, one that needs it by way of a file that is not kept, one that needs a
+/// target of the group which is not kept itself, and the target itself. It makes nothing of the group for a goal that needs none of it, and nothing
+/// under the switch that takes the group's rules away. A group of the repository's
+/// own (`BRI`) is one like the imports.
+#[test]
+fn a_group_asked_to_be_rebuilt_is_made_again_for_any_goal_that_needs_it() {
+    let root = scratch("rebuild_a_group");
+    write(&root.join("src.txt"), "a source\n");
+    write(&root.join("e.ofn"), "Ontology(<http://example.org/e.owl>)\n");
+    write(
+        &root.join("Makefile"),
+        "BRI = true\n\
+         IMP = true\n\
+         ASSETS = x.owl bridge/base.owl\n\
+         SRC = e.ofn\n\
+         \n\
+         all: x.owl y.txt z.txt v.txt bridge/base.owl other.txt\n\
+         \n\
+         ifeq ($(BRI),true)\n\
+         bridge/b.txt: src.txt\n\
+         \tmkdir -p bridge && cp src.txt $@\n\
+         \techo bridge >> log.txt\n\
+         \n\
+         bridge/base.owl: e.ofn\n\
+         \tmkdir -p bridge && robot merge -i e.ofn -o $@\n\
+         \techo base >> log.txt\n\
+         \n\
+         bridge/part.txt: src.txt\n\
+         \tmkdir -p bridge && cp src.txt $@\n\
+         \techo part >> log.txt\n\
+         endif\n\
+         \n\
+         ifeq ($(IMP),true)\n\
+         imports/local.txt: src.txt\n\
+         \tmkdir -p imports && cp src.txt $@\n\
+         \techo local >> log.txt\n\
+         endif\n\
+         \n\
+         x.owl: e.ofn bridge/b.txt imports/local.txt\n\
+         \trobot merge -i e.ofn -o $@\n\
+         \techo x >> log.txt\n\
+         \n\
+         y.txt: bridge/b.txt\n\
+         \tcp bridge/b.txt $@\n\
+         \techo y >> log.txt\n\
+         \n\
+         .INTERMEDIATE: mid.txt bridge/part.txt\n\
+         mid.txt: bridge/b.txt\n\
+         \tcp bridge/b.txt $@\n\
+         \techo mid >> log.txt\n\
+         \n\
+         z.txt: mid.txt\n\
+         \tcp mid.txt $@\n\
+         \techo z >> log.txt\n\
+         \n\
+         v.txt: bridge/part.txt\n\
+         \tcp bridge/part.txt $@\n\
+         \techo v >> log.txt\n\
+         \n\
+         other.txt: src.txt\n\
+         \tcp src.txt $@\n\
+         \techo other >> log.txt\n",
+    );
+    let om = |args: &[&str]| {
+        let _ = std::fs::remove_file(root.join("log.txt"));
+        let out = bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stderr).to_string();
+        assert!(out.status.success(), "`om make {}` failed:\n{said}", args.join(" "));
+        (std::fs::read_to_string(root.join("log.txt")).unwrap_or_default().replace('\n', " "), said)
+    };
+    om(&["--plan-only", "--regenerate"]);
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+    assert_eq!(om(&["all"]).0, "bridge local x y mid z part v base other ");
+    for (args, ran) in [
+        (&["all"][..], ""),
+        (&["x.owl", "--rebuild", "bridges"][..], "bridge x "),
+        (&["y.txt", "--rebuild", "bridges"][..], "bridge y "),
+        (&["z.txt", "--rebuild", "bridges"][..], "bridge mid z "),
+        (&["v.txt", "--rebuild", "bridges"][..], "part v "),
+        (&["bridge/b.txt", "--rebuild", "bridges"][..], "bridge "),
+        (&["bridge/base.owl", "--rebuild", "bridges"][..], "base "),
+        (&["other.txt", "--rebuild", "bridges"][..], ""),
+        (&["all", "--rebuild", "bridges"][..], "bridge x y mid z part v base "),
+        (&["all"][..], ""),
+        (&["x.owl", "--rebuild", "imports"][..], "local x "),
+        (&["all", "--rebuild", "bridges,imports"][..], "bridge local x y mid z part v base "),
+        (&["all", "--rebuild", "bridges", "BRI=false"][..], ""),
+        (&["all"][..], ""),
+    ] {
+        // A file made now is newer than any made before.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let (made, said) = om(args);
+        assert_eq!(made, ran, "made by `om make {}`:\n{said}", args.join(" "));
+    }
     let _ = std::fs::remove_dir_all(&root);
 }
 
