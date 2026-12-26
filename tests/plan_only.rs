@@ -4594,8 +4594,8 @@ fn a_run_names_the_ontology_command_another_way() {
 /// (EFO's `$(ROBOT) merge --catalog catalog-v001.xml -i $< …`) resolves its
 /// imports by the file every command of the plan reads, so the target is
 /// built, with its import merged through the catalog, with the Makefile and
-/// from the file alone. A command that names another catalog is refused by
-/// name where it would run.
+/// from the file alone. One that names another catalog has its import read from
+/// the file that one gives, and the step that opens its input says by which.
 #[test]
 fn a_command_naming_the_plans_own_catalog_is_run() {
     let root = scratch("own-catalog");
@@ -4622,6 +4622,20 @@ fn a_command_naming_the_plans_own_catalog_is_run() {
          </catalog>\n",
     );
     write(
+        &root.join("dep2.ofn"),
+        "Prefix(:=<http://example.org/dep/>)\n\
+         Ontology(<http://example.org/dep.owl>\n\
+         Declaration(Class(<http://example.org/dep/DEP_0000002>))\n\
+         )\n",
+    );
+    write(
+        &root.join("other.xml"),
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n\
+         <catalog prefer=\"public\" xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n\
+         \x20 <uri name=\"http://example.org/dep.owl\" uri=\"dep2.ofn\"/>\n\
+         </catalog>\n",
+    );
+    write(
         &root.join("Makefile"),
         "ROBOT = robot\n\
          \n\
@@ -4643,8 +4657,9 @@ fn a_command_naming_the_plans_own_catalog_is_run() {
             .unwrap_or_else(|| panic!("no target {name}:\n{plan}"))
             .to_string()
     };
-    assert!(!entry("merged.owl").contains("unsupported-options"), "the plan's own catalog is refused:\n{plan}");
-    assert!(entry("other.owl").contains("--catalog other.xml"), "another catalog is not refused:\n{plan}");
+    assert!(!plan.contains("unsupported-options"), "a catalog is refused:\n{plan}");
+    assert!(!entry("merged.owl").contains("boundary"), "the plan's own catalog is stated again:\n{plan}");
+    assert!(entry("other.owl").contains("catalog: other.xml"), "another catalog is not stated:\n{plan}");
 
     let run = |what: &str| {
         let _ = std::fs::remove_file(root.join("merged.owl"));
@@ -4652,11 +4667,14 @@ fn a_command_naming_the_plans_own_catalog_is_run() {
         assert!(out.status.success(), "{what}: the build failed:\n{}", err(&out));
         let merged = std::fs::read_to_string(root.join("merged.owl")).unwrap();
         assert!(merged.contains("DEP_0000001"), "{what}: the import was not merged through the catalog:\n{merged}");
+        assert!(!merged.contains("DEP_0000002"), "{what}: the import is the other catalog's:\n{merged}");
+        let _ = std::fs::remove_file(root.join("other.owl"));
         let out = om(&["other.owl"]);
+        assert!(out.status.success(), "{what}: the build by another catalog failed:\n{}", err(&out));
+        let merged = std::fs::read_to_string(root.join("other.owl")).unwrap();
         assert!(
-            !out.status.success() && err(&out).contains("--catalog other.xml") && !root.join("other.owl").exists(),
-            "{what}: a command naming another catalog was not refused:\n{}",
-            err(&out)
+            merged.contains("DEP_0000002") && !merged.contains("DEP_0000001"),
+            "{what}: the import was not read through the catalog the command names:\n{merged}"
         );
     };
     run("with the Makefile");
