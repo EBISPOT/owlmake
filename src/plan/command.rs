@@ -910,9 +910,6 @@ fn fetch(
         let value = match (&field.value, &field.file) {
             (Some(value), _) if field.name.is_empty() => format!("={value}"),
             (Some(value), _) => format!("{}={value}", field.name),
-            (None, Some(file)) if field.join_lines => {
-                format!("{}={}", field.name, printed_by(&format!("tr '\\n' ' ' < {file}")))
-            }
             (None, file) => format!("{}@{}", field.name, file.as_deref().unwrap_or_default()),
         };
         o.option("--data-urlencode", &value);

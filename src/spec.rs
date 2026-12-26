@@ -5880,9 +5880,10 @@ mod tests {
             command: command.to_string(),
             words: Vec::new(),
             requires: Vec::new(),
-            as_assignment: false,
+            as_assignment: None,
             strip: false,
             word: false,
+            single_quoted: false,
         };
         plan.captures = vec![("REL".into(), capture("cat version.txt")), ("ID".into(), capture("cat id.txt"))];
         let line = "echo {capture:1} {capture:2} {capture:3} {capture:REL} {capture:ID} `cat version.txt` '`cat version.txt`'";
@@ -5914,8 +5915,8 @@ mod tests {
         std::fs::create_dir_all(dir.join("src/ontology")).unwrap();
         let headers = vec!["Accept: text/turtle".to_string()];
         let form = vec![
-            FormField { name: "query".into(), value: None, file: Some("tmp/q.sparql".into()), join_lines: true },
-            FormField { name: "data.ttl".into(), value: Some("g/data.ttl".into()), file: None, join_lines: false },
+            FormField { name: "query".into(), value: None, file: Some("tmp/q.sparql".into()) },
+            FormField { name: "data.ttl".into(), value: Some("g/data.ttl".into()), file: None },
         ];
         let mut plan = plan_reading_two_files();
         plan.prerequisites[0].steps = vec![Step::File(FileOp::Fetch {
@@ -7259,9 +7260,16 @@ mod format_floor_tests {
         // reads one that does not as it did: a target it would try last is tried in its
         // place here, which tells only for a name two of them fit equally well.
         //
+        // What a command prints is read as the whole of an assignment's value or as a part
+        // of it (`as_assignment`), and a form field has no file that is sent on one line
+        // (`join_lines`): it has the text its recipe's own command prints. Each build
+        // refuses the other's form of the first, and this one refuses the second. An older
+        // build passes over a capture's `single_quoted` and stops, by name, at a text that
+        // holds a `"`, a `$`, a backtick or a backslash, so the floor stays.
+        //
         // An `unmerge` may name the files a pattern does, as a `merge` does. An older build
         // takes a text there and refuses the file, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "42c669bd7aaef54b";
+        const PLAN_SCHEMA_DIGEST: &str = "fc3b33c2c5e46782";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -7498,9 +7506,10 @@ mod round_trip_tests {
                             command: "wc -l < a.txt".into(),
                             words: vec![],
                             requires: vec!["wc".into()],
-                            as_assignment: false,
+                            as_assignment: Some(crate::plan::step::Assigned::Part),
                             strip: false,
                             word: false,
+                            single_quoted: true,
                         }],
                         overrides: true,
                         replaces: false,

@@ -6616,7 +6616,7 @@ fn steps_of_line(line: &str, robot_prefix: &str, as_lines: bool, stops: bool) ->
     if stops && robot::goes_on_past_a_failure(line) {
         return vec![robot::whole_line(line)];
     }
-    let steps = reading_files_when_run(recorded_steps(line, robot_prefix), line);
+    let steps = recorded_steps(line, robot_prefix);
     if as_lines && steps.iter().any(works_on_an_ontology) && steps.iter().all(|s| s.gaps().is_empty()) {
         return vec![robot::whole_line(line)];
     }
@@ -7534,34 +7534,6 @@ fn fold_output_bookkeeping(steps: &mut Vec<Step>, target: &str, is_target: &dyn 
     }
 }
 
-/// `steps`, parsed from the recipe line `line` — unless the line uses a file's
-/// text as one line ([`crate::build::recipe::one_line_ref`]) somewhere a step
-/// cannot read it when it runs. Only a fetch's form field reads one; anywhere
-/// else the text would have to be known before the build has made the file. Such
-/// a line is refused, by the file it reads, rather than planned with a value
-/// nobody wrote.
-fn reading_files_when_run(steps: Vec<Step>, line: &str) -> Vec<Step> {
-    use crate::build::recipe::FileOp;
-    fn read(steps: &[Step]) -> usize {
-        steps
-            .iter()
-            .map(|s| match s {
-                Step::File(FileOp::Fetch { form, .. }) => form.iter().filter(|f| f.join_lines).count(),
-                Step::Branch { then_steps, else_steps, .. } => read(then_steps) + read(else_steps),
-                Step::MayFail(steps) | Step::OrElse { steps, .. } => read(steps),
-                _ => 0,
-            })
-            .sum()
-    }
-    let files = crate::build::recipe::one_line_refs(line);
-    if files.is_empty() || read(&steps) == files.len() {
-        return steps;
-    }
-    let command = line.split_whitespace().next().unwrap_or_default().to_string();
-    let options = files.iter().map(|f| format!("$(shell tr '\\n' ' ' < {f})")).collect();
-    vec![Step::UnsupportedOptions { command, options }]
-}
-
 /// Expand a rule's prerequisites for a concrete `target` (with optional pattern
 /// `stem`). This applies the pattern stem (`%`) AND a *second expansion* pass
 /// (`.SECONDEXPANSION`): a prerequisite such as UBERON's
@@ -7670,37 +7642,6 @@ fn named_prereqs(
 /// The ID policy `mint` draws definitive IDs from where its command names none:
 /// the one file of this name beside the edit file.
 const ID_RANGES: &str = "*-idranges.owl";
-
-#[cfg(test)]
-mod one_line_read_tests {
-    use super::*;
-    use crate::build::recipe::{one_line_ref, FileOp};
-
-    /// A file's text put on one line is read by a fetch's form field, when the
-    /// step runs, and by nothing else: a line that would need the text before
-    /// the build has made the file is refused, by the file it reads.
-    #[test]
-    fn only_a_fetch_reads_a_file_put_on_one_line() {
-        let q = one_line_ref("tmp/q.sparql");
-        let fetch = format!(
-            "curl -L -H 'accept:text/turtle' 'https://example.org/sparql' --data-urlencode 'query={q}' -o tmp/q.ttl"
-        );
-        let steps = reading_files_when_run(recorded_steps(&fetch, "robot"), &fetch);
-        assert!(
-            matches!(steps.as_slice(), [Step::File(FileOp::Fetch { form, .. })] if form.len() == 1 && form[0].join_lines),
-            "{steps:?}"
-        );
-        for line in [
-            format!("echo '{q}' > tmp/q.txt"),
-            format!("curl -L 'https://example.org/sparql?query={q}' -o tmp/q.ttl"),
-            format!("curl -L 'https://example.org/sparql' --data-urlencode 'query={q} LIMIT 1' -o tmp/q.ttl"),
-        ] {
-            let steps = reading_files_when_run(recorded_steps(&line, "robot"), &line);
-            let gaps: Vec<String> = steps.iter().flat_map(Step::unrunnable_gaps).collect();
-            assert!(gaps.len() == 1 && gaps[0].contains("tmp/q.sparql"), "{line}: {gaps:?}");
-        }
-    }
-}
 
 #[cfg(test)]
 mod recipe_only_tests {

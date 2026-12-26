@@ -591,6 +591,7 @@ pub fn filter_step(spec: SelectionSpec) -> Step {
 /// One command of a [`Step::Capture`], or of a plan's own captures
 /// ([`crate::plan::Plan::captures`]).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct Capture {
     /// The command line, run by `sh` from the build directory. Empty where
     /// the capture states `words`.
@@ -605,11 +606,10 @@ pub struct Capture {
     /// own ([`Step::Shell`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub requires: Vec<String>,
-    /// What the command prints is read as the text of a variable assignment
-    /// before it is used, where a `#` would open a comment and a `$` a
-    /// reference: output holding either, or a backslash, fails the step.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub as_assignment: bool,
+    /// What the command prints is read as the text of a variable assignment before it is
+    /// used ([`Assigned`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub as_assignment: Option<Assigned>,
     /// What the command prints is used with one blank between its words and
     /// none before the first or after the last.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -618,6 +618,54 @@ pub struct Capture {
     /// unquoted word: output that is not exactly one fails the step.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub word: bool,
+    /// Each step that takes what the command prints takes it where it stands in single
+    /// quotes: every character is text there but the `'` that would close them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub single_quoted: bool,
+}
+
+/// What a command prints, read as a variable assignment is: a `\#` is a `#`, a `$$` a
+/// `$`, and a `$` before anything else refers to a variable, which fails the step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Assigned {
+    /// It is the whole of the value: the blanks it opens with go, and a `#` by itself
+    /// opens a comment.
+    Whole,
+    /// Other text of the value stands beside it. Output that opens with a blank, or that
+    /// holds a comment, fails the step: what it does to that text no step says.
+    Part,
+}
+
+impl Assigned {
+    /// `printed` as it is read, or what in it no step can be given.
+    pub fn read(self, printed: &str) -> Result<String, &'static str> {
+        let blank = |c: char| matches!(c, ' ' | '\t');
+        let text = match self {
+            Assigned::Whole => printed.trim_start_matches(blank),
+            Assigned::Part if printed.starts_with(blank) => return Err("a blank it opens with"),
+            Assigned::Part => printed,
+        };
+        let mut out = String::with_capacity(text.len());
+        let mut chars = text.chars().peekable();
+        while let Some(c) = chars.next() {
+            match c {
+                '#' => {
+                    let backslashes = out.len() - out.trim_end_matches('\\').len();
+                    out.truncate(out.len() - backslashes.div_ceil(2));
+                    match (backslashes % 2, self) {
+                        (0, Assigned::Whole) => return Ok(out),
+                        (0, Assigned::Part) => return Err("a `#` that opens a comment"),
+                        _ => out.push('#'),
+                    }
+                }
+                '$' if chars.next_if_eq(&'$').is_some() => out.push('$'),
+                '$' => return Err("a `$` that refers to a variable"),
+                _ => out.push(c),
+            }
+        }
+        Ok(out)
+    }
 }
 
 /// A word of a [`Capture`] that states its words.
@@ -1528,7 +1576,31 @@ impl Condition {
 
 #[cfg(test)]
 mod tests {
-    use super::{with_one_blank_between_words, Condition};
+    use super::{with_one_blank_between_words, Assigned, Condition};
+
+    /// What a command prints, read as the text of an assignment. What no step can be given
+    /// is refused by what it is. `command-output-read-as-an-assignment` holds the values to
+    /// what GNU Make builds.
+    #[test]
+    fn what_a_command_prints_is_read_as_an_assignment_is() {
+        for (printed, whole, part) in [
+            ("a b", Ok("a b"), Ok("a b")),
+            ("a b ", Ok("a b "), Ok("a b ")),
+            (" \t a b", Ok("a b"), Err("a blank it opens with")),
+            (r"a \#b \#c", Ok("a #b #c"), Ok("a #b #c")),
+            (r"a\nb \\ c\", Ok(r"a\nb \\ c\"), Ok(r"a\nb \\ c\")),
+            (r"a \\\#b", Ok(r"a \#b"), Ok(r"a \#b")),
+            (r"a \\#b", Ok(r"a \"), Err("a `#` that opens a comment")),
+            ("a#b", Ok("a"), Err("a `#` that opens a comment")),
+            ("a $$ $$b", Ok("a $ $b"), Ok("a $ $b")),
+            ("a $b", Err("a `$` that refers to a variable"), Err("a `$` that refers to a variable")),
+            ("a # $b", Ok("a "), Err("a `#` that opens a comment")),
+            ("a$", Err("a `$` that refers to a variable"), Err("a `$` that refers to a variable")),
+        ] {
+            assert_eq!(Assigned::Whole.read(printed).as_deref(), whole.as_ref().map(|text| *text), "{printed}: whole");
+            assert_eq!(Assigned::Part.read(printed).as_deref(), part.as_ref().map(|text| *text), "{printed}: part");
+        }
+    }
 
     fn decided(test: &str) -> Option<bool> {
         Condition::Shell(test.to_string()).static_value()
