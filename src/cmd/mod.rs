@@ -1365,6 +1365,7 @@ pub mod mint;
 pub mod objects;
 pub mod mirror;
 pub mod make;
+pub mod make_options;
 pub mod oort;
 pub mod owltools_ops;
 pub mod query;

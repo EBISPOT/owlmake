@@ -86,7 +86,8 @@ pub(crate) fn is_make(tok: &str) -> bool {
 /// each stands.
 ///
 /// What decides which recipes run, and how far, stays: `-B` has every one of them run,
-/// `-k` goes on past one that fails, and `-i` past a line that does.
+/// `-k` goes on past one that fails, `-S` does not, and `-i` goes on past a line that
+/// does.
 ///
 /// What says how make reports and schedules is dropped, alone or among letters
 /// written together (`-sB`): silence, directory chatter, the rules make brings of its
@@ -94,60 +95,52 @@ pub(crate) fn is_make(tok: &str) -> bool {
 /// configuration the line names (`-f`), which is what the plan stands in for; another
 /// file is a build of its own, and stays.
 fn make_args(words: &[String]) -> Vec<String> {
-    const DROPPED: &[&str] = &[
-        "--silent",
-        "--quiet",
-        "--no-builtin-rules",
-        "--no-builtin-variables",
-        "--print-directory",
-        "--no-print-directory",
-        "--jobs",
-    ];
     // Named beside a directory, a file is that directory's.
     let elsewhere = words.iter().any(|w| w.starts_with("-C") || w == "--directory" || w.starts_with("--directory="));
     let file = |named: &str| match !elsewhere && super::names_the_build_configuration(named) {
         true => Vec::new(),
         false => vec!["-f".to_string(), named.to_string()],
     };
-    let number = |text: &str| text.chars().all(|c| c.is_ascii_digit());
     let mut out: Vec<String> = Vec::new();
-    let mut words = words.iter().peekable();
+    let mut words = crate::cmd::make_options::plain(words).into_iter();
     'words: while let Some(word) = words.next() {
-        if DROPPED.contains(&word.as_str()) || word.starts_with("--jobs=") {
+        if word.starts_with(crate::cmd::make_options::REPORTING) || word.starts_with("--jobs=") {
+            continue;
+        }
+        if word == "--jobs" {
+            words.next();
             continue;
         }
         if let Some(named) = ["--file", "--makefile"].iter().find_map(|option| word.strip_prefix(option)) {
             match named.strip_prefix('=') {
                 Some(named) => out.extend(file(named)),
-                None if named.is_empty() => out.extend(words.next().map(|named| file(named)).unwrap_or_default()),
-                None => out.push(word.clone()),
+                None if named.is_empty() => out.extend(words.next().map(|named| file(&named)).unwrap_or_default()),
+                None => out.push(word),
             }
             continue;
         }
         let Some(letters) = word.strip_prefix('-').filter(|rest| !rest.is_empty() && !rest.starts_with('-')) else {
-            out.push(word.clone());
+            out.push(word);
             continue;
         };
         let mut kept: Vec<String> = Vec::new();
         for (at, letter) in letters.char_indices() {
             // What stands after a letter that takes a value is its value.
-            let value = &letters[at + letter.len_utf8()..];
+            let value = Some(letters[at + letter.len_utf8()..].to_string()).filter(|value| !value.is_empty());
             match letter {
-                'B' | 'i' | 'k' => kept.push(format!("-{letter}")),
-                's' | 'r' | 'R' | 'w' => {}
-                'j' if number(value) => {
-                    if value.is_empty() {
-                        words.next_if(|word| number(word));
+                'B' | 'i' | 'k' | 'S' => kept.push(format!("-{letter}")),
+                'j' => {
+                    if value.is_none() {
+                        words.next();
                     }
                     break;
                 }
                 'f' => {
-                    let named = if value.is_empty() { words.next().map(String::as_str) } else { Some(value) };
-                    kept.extend(named.map(file).unwrap_or_default());
+                    kept.extend(value.or_else(|| words.next()).map(|named| file(&named)).unwrap_or_default());
                     break;
                 }
                 _ => {
-                    out.push(word.clone());
+                    out.push(word);
                     continue 'words;
                 }
             }
@@ -3264,6 +3257,7 @@ mod tests {
         assert_eq!(args("a.txt --always-make --keep-going"), "a.txt --always-make --keep-going");
         assert_eq!(args("-sB a.txt -ks"), "-B a.txt -k");
         assert_eq!(args("a.txt -s -r -R -w --no-print-directory --silent"), "a.txt");
+        assert_eq!(args("--trace -l 4 a.txt -Oline --debug=b -d -kS"), "a.txt -k -S");
         assert_eq!(args("-i a.txt -si --ignore-errors"), "-i a.txt -i --ignore-errors");
         assert_eq!(args("a.txt -j 4 -B"), "a.txt -B");
         assert_eq!(args("-j4 a.txt -kj8 b.txt -j -B --jobs=2"), "a.txt -k b.txt -B");

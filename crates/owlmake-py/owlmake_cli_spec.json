@@ -16801,6 +16801,31 @@
           "help": "`-k`/`--keep-going`: when a target fails, carry on with the targets that do not depend on it, then exit non-zero. A release with one unbuildable artefact still produces the rest"
         },
         {
+          "id": "stop",
+          "longs": [
+            "no-keep-going",
+            "stop"
+          ],
+          "shorts": [
+            "S"
+          ],
+          "action": "set_true",
+          "value_names": [
+            "STOP"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "`-S`/`--no-keep-going`: stop at the first target that fails, as a run does that is given neither. This and `-k` undo each other: the last one given holds, over what the make that started this one was given too"
+        },
+        {
           "id": "ignore_errors",
           "longs": [
             "ignore-errors"
@@ -16871,12 +16896,14 @@
             "1"
           ],
           "hidden": false,
-          "help": "`-j`/`--jobs`: build up to this many targets at once. A target starts once everything it needs is built, and targets that need nothing of each other run side by side; with one job, targets are built one after another: the goals in the order given, each after what it needs, in the order it lists them"
+          "help": "`-j`/`--jobs`: build up to this many targets at once. With no number, as many as can be (`unlimited`). A target starts once everything it needs is built, and targets that need nothing of each other run side by side; with one job, targets are built one after another: the goals in the order given, each after what it needs, in the order it lists them"
         },
         {
           "id": "assume_new",
           "longs": [
-            "assume-new"
+            "assume-new",
+            "what-if",
+            "new-file"
           ],
           "shorts": [
             "W"
@@ -17168,6 +17195,25 @@
           "defaults": [],
           "hidden": false,
           "help": "Restrict to specific release artefacts (repeatable). The flag form of the positional targets above \u2014 matched by artefact name (e.g. `full`), target filename (e.g. `oba.owl`), or export format (e.g. `obo`); combined with any positional targets"
+        },
+        {
+          "id": "reporting",
+          "longs": [
+            "reporting"
+          ],
+          "shorts": [],
+          "action": "append",
+          "value_names": [
+            "REPORTING"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": true,
+          "help": "What `-s`, `-w`, `--trace`, `-l 4` and make's other options for how it reports said, one word of `MAKEFLAGS` each. They change nothing here, and the makes and scripts this run starts are told of them"
         },
         {
           "id": "input_iri",

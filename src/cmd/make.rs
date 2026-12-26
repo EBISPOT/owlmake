@@ -18,6 +18,7 @@ use crate::build::{self, ExecOpts, ImportsMode, PatternsMode};
 use crate::odk::{OdkRepo, OwlmakeSpec};
 use crate::plan::Plan;
 use crate::spec;
+use super::make_options::Reporting;
 
 #[derive(ClapArgs)]
 pub struct Args {
@@ -39,8 +40,14 @@ pub struct Args {
     /// `-k`/`--keep-going`: when a target fails, carry on with the targets that
     /// do not depend on it, then exit non-zero. A release with one unbuildable
     /// artefact still produces the rest.
-    #[arg(short = 'k', long = "keep-going")]
+    #[arg(short = 'k', long = "keep-going", overrides_with = "stop")]
     pub keep_going: bool,
+
+    /// `-S`/`--no-keep-going`: stop at the first target that fails, as a run does that is
+    /// given neither. This and `-k` undo each other: the last one given holds, over what
+    /// the make that started this one was given too.
+    #[arg(short = 'S', long = "no-keep-going", visible_alias = "stop", overrides_with = "keep_going")]
+    pub stop: bool,
 
     /// `-i`/`--ignore-errors`: go on past a line of a recipe that fails, with the next
     /// line, and take the target for made. What is left undone is said. A target no rule
@@ -55,12 +62,12 @@ pub struct Args {
     #[arg(short = 'n', long = "dry-run", visible_aliases = ["just-print", "recon"], conflicts_with_all = ["plan_only", "regenerate"])]
     pub dry_run: bool,
 
-    /// `-j`/`--jobs`: build up to this many targets at once. A target starts
-    /// once everything it needs is built, and targets that need nothing of each
-    /// other run side by side; with one job, targets are built one after another:
-    /// the goals in the order given, each after what it needs, in the order it
-    /// lists them.
-    #[arg(short = 'j', long = "jobs", value_name = "N", default_value_t = 1)]
+    /// `-j`/`--jobs`: build up to this many targets at once. With no number, as many as
+    /// can be (`unlimited`). A target starts once everything it needs is built, and
+    /// targets that need nothing of each other run side by side; with one job, targets are
+    /// built one after another: the goals in the order given, each after what it needs, in
+    /// the order it lists them.
+    #[arg(short = 'j', long = "jobs", value_name = "N", default_value = "1", value_parser = super::make_options::jobs)]
     pub jobs: usize,
 
     /// `-W`/`--assume-new`: pretend the named file was just modified. Targets
@@ -68,7 +75,7 @@ pub struct Args {
     /// date. Its own recipe runs only where no date says whether it should: under
     /// `-B`, and where it needs a phony target. This is how `recreate-components`
     /// forces the component recipes over their stamps.
-    #[arg(short = 'W', long = "assume-new", value_name = "FILE")]
+    #[arg(short = 'W', long = "assume-new", visible_aliases = ["what-if", "new-file"], value_name = "FILE")]
     pub assume_new: Vec<String>,
 
     /// Directory of the ontology repo to build (its root, the `src/ontology`
@@ -169,6 +176,12 @@ pub struct Args {
     /// positional targets.
     #[arg(short = 'a', long = "artefact")]
     pub artefacts: Vec<String>,
+
+    /// What `-s`, `-w`, `--trace`, `-l 4` and make's other options for how it reports
+    /// said, one word of `MAKEFLAGS` each. They change nothing here, and the makes and
+    /// scripts this run starts are told of them.
+    #[arg(long = "reporting", hide = true, allow_hyphen_values = true)]
+    pub reporting: Vec<String>,
 
     #[command(flatten)]
     pub common: crate::cmd::CommonArgs,
@@ -489,11 +502,14 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     let mut options = GroupOptions::of(args)?;
     let flags = Flags {
         always_make: args.always_make || handed_down.flags.always_make,
-        keep_going: args.keep_going || handed_down.flags.keep_going,
+        keep_going: !args.stop && (args.keep_going || handed_down.flags.keep_going),
         ignore_errors: args.ignore_errors || handed_down.flags.ignore_errors,
         dry_run: args.dry_run || handed_down.flags.dry_run,
     };
     let Flags { always_make, keep_going, ignore_errors, dry_run } = flags;
+    let mut reporting = Reporting::default();
+    args.reporting.iter().for_each(|word| reporting.take(word));
+    reporting.take_up(handed_down.reporting);
     let given: Vec<String> = handed_down
         .assignments
         .iter()
@@ -604,7 +620,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         };
         has_switch(&flag) && make_vars.all.iter().any(|(name, _)| *name == flag)
     });
-    make_vars.env.push((MAKEFLAGS.to_string(), makeflags(flags, &options, &make_vars.all)));
+    make_vars.env.push((MAKEFLAGS.to_string(), makeflags(flags, &reporting, &options, &make_vars.all)));
 
     // An `IMP=`/`MIR=`/`PAT=` assignment overrides the flag default; otherwise the
     // `--imports`/`--patterns` flags apply.
@@ -1236,6 +1252,7 @@ fn make_target(
         always_make: false,
         build_files: Vec::new(),
         keep_going: false,
+        stop: false,
         ignore_errors: false,
         dry_run: false,
         jobs: 1,
@@ -1252,6 +1269,7 @@ fn make_target(
         patterns: "regenerate".to_string(),
         output_dir: None,
         artefacts: Vec::new(),
+        reporting: Vec::new(),
         common: common.clone(),
     };
     configure(&mut args);
@@ -2054,6 +2072,8 @@ struct HandedDown {
     /// What its options say of the rebuild switches, which holds here for
     /// each switch this run's own command line says nothing of.
     options: GroupOptions,
+    /// How it was told to report.
+    reporting: Reporting,
 }
 
 /// What this run is handed down: what `MAKEFLAGS` holds in its environment.
@@ -2123,7 +2143,7 @@ fn read_makeflags(flags: &str) -> HandedDown {
                 Some(("--rebuild", names)) => out.options.rebuild.extend(groups(names)),
                 Some(("--keep", names)) => out.options.keep.extend(groups(names)),
                 Some(("--imports", mode)) => out.options.imports = Some(mode.to_string()),
-                _ => {}
+                _ => out.reporting.take(long),
             },
             _ => {
                 let letters = match word.strip_prefix('-') {
@@ -2132,6 +2152,7 @@ fn read_makeflags(flags: &str) -> HandedDown {
                     None => continue,
                 };
                 if !letters.chars().all(|c| c.is_ascii_alphabetic()) {
+                    out.reporting.take(word);
                     continue;
                 }
                 for letter in letters.chars() {
@@ -2141,7 +2162,7 @@ fn read_makeflags(flags: &str) -> HandedDown {
                         'k' => out.flags.keep_going = true,
                         'S' => out.flags.keep_going = false,
                         'n' => out.flags.dry_run = true,
-                        _ => {}
+                        other => out.reporting.take(&format!("-{other}")),
                     }
                 }
             }
@@ -2150,15 +2171,15 @@ fn read_makeflags(flags: &str) -> HandedDown {
     out
 }
 
-/// The `MAKEFLAGS` of a run with these flags, `options` and `assignments`: the
-/// flags as single letters, then each of `options` as a word (`--keep=imports`),
-/// then ` -- ` and one assignment of each variable, the variable named last
+/// The `MAKEFLAGS` of a run with these flags, told to report so, with `options` and
+/// `assignments`: the flags as single letters, then what says how to report in more than
+/// a letter and each of `options` as words (`--trace`, `--keep=imports`), then ` -- ` and one assignment of each variable, the variable named last
 /// standing first. A variable named more than once
 /// stands where it was first named, with the last value it was given, which
 /// is the one the run takes. In a value a blank and a backslash follow a
 /// backslash and a `$` is doubled, which [`read_makeflags`] reads back as
 /// the value.
-fn makeflags(flags: Flags, options: &GroupOptions, assignments: &[(String, String)]) -> String {
+fn makeflags(flags: Flags, reporting: &Reporting, options: &GroupOptions, assignments: &[(String, String)]) -> String {
     let quoted = |value: &str| -> String {
         let mut out = String::with_capacity(value.len());
         for c in value.chars() {
@@ -2175,7 +2196,13 @@ fn makeflags(flags: Flags, options: &GroupOptions, assignments: &[(String, Strin
     };
     let letters =
         [('B', flags.always_make), ('i', flags.ignore_errors), ('k', flags.keep_going), ('n', flags.dry_run)];
-    let mut flags: String = letters.iter().filter(|(_, on)| *on).map(|(letter, _)| letter).collect();
+    let mut letters: Vec<char> =
+        letters.iter().filter(|(_, on)| *on).map(|(letter, _)| *letter).chain(reporting.letters()).collect();
+    letters.sort_by_key(|letter| (letter.to_ascii_lowercase(), letter.is_ascii_uppercase()));
+    let mut flags: String = letters.into_iter().collect();
+    for word in reporting.words() {
+        flags.push_str(&format!(" {word}"));
+    }
     for (option, names) in [("rebuild", &options.rebuild), ("keep", &options.keep)] {
         if !names.is_empty() {
             flags.push_str(&format!(" --{option}={}", quoted(&names.join(","))));
@@ -2685,16 +2712,32 @@ mod tests {
         let handed = |assignments: &[(&str, &str)], letters: &str| HandedDown {
             assignments: pairs(assignments),
             flags: flags(letters),
-            options: GroupOptions::default(),
+            ..HandedDown::default()
         };
         let none = GroupOptions::default();
+        let quiet = Reporting::default();
+        let told = |words: &[&str]| {
+            let mut reporting = Reporting::default();
+            words.iter().for_each(|word| reporting.take(word));
+            reporting
+        };
         // What `make show`, `make show X=1`, `make -B show X=1 'Y=a b'`,
         // `make -k -B show 'Y=a$$b' "Z=it's"` and their recursive makes hold.
         assert_eq!(read_makeflags(""), HandedDown::default());
         assert_eq!(read_makeflags(" -- X=1"), handed(&[("X", "1")], ""));
         assert_eq!(read_makeflags("B -- Y=a\\ b X=1"), handed(&[("Y", "a b"), ("X", "1")], "B"));
-        assert_eq!(read_makeflags("Bks -- Y=a$$$$b Z=it's"), handed(&[("Y", "a$$b"), ("Z", "it's")], "Bk"));
-        assert_eq!(read_makeflags("s --no-print-directory -- X=1 Q="), handed(&[("X", "1"), ("Q", "")], ""));
+        let silent = HandedDown { reporting: told(&["-s"]), ..handed(&[("Y", "a$$b"), ("Z", "it's")], "Bk") };
+        assert_eq!(read_makeflags("Bks -- Y=a$$$$b Z=it's"), silent);
+        // What `make -wsrRkB show`, `make -d -l 4 --trace show` and
+        // `make -s --no-print-directory show X=1` hold.
+        for (letters, words, said) in [
+            ("Bk", &["-r", "-R", "-s", "-w"][..], "BkrRsw"),
+            ("", &["-d", "-l4", "--trace"], "d -l4 --trace"),
+            ("", &["-s", "--no-print-directory"], "s --no-print-directory"),
+        ] {
+            assert_eq!(makeflags(flags(letters), &told(words), &none, &[]), said);
+            assert_eq!(read_makeflags(said), HandedDown { reporting: told(words), ..handed(&[], letters) });
+        }
         // What `make -n -B -k show` and `make -n show X=1` hold.
         assert_eq!(read_makeflags("Bkn"), handed(&[], "Bkn"));
         assert_eq!(read_makeflags("n -- X=1"), handed(&[("X", "1")], "n"));
@@ -2702,25 +2745,25 @@ mod tests {
         assert_eq!(read_makeflags("Bik"), handed(&[], "Bik"));
         assert_eq!(read_makeflags("i -- X=1"), handed(&[("X", "1")], "i"));
         assert_eq!(read_makeflags("--ignore-errors"), handed(&[], "i"));
-        assert_eq!(makeflags(flags("Bik"), &none, &[]), "Bik");
+        assert_eq!(makeflags(flags("Bik"), &quiet, &none, &[]), "Bik");
         // What a shell profile sets.
         assert_eq!(read_makeflags("-j8 -k"), handed(&[], "k"));
         assert_eq!(read_makeflags("--always-make --jobs=4"), handed(&[], "B"));
         assert_eq!(read_makeflags("--dry-run"), handed(&[], "n"));
 
-        assert_eq!(makeflags(flags(""), &none, &[]), "");
-        assert_eq!(makeflags(flags("Bk"), &none, &[]), "Bk");
-        assert_eq!(makeflags(flags("Bkn"), &none, &[]), "Bkn");
-        assert_eq!(makeflags(flags(""), &none, &pairs(&[("X", "1")])), " -- X=1");
-        assert_eq!(makeflags(flags("B"), &none, &pairs(&[("X", "1"), ("Y", "a b")])), "B -- Y=a\\ b X=1");
-        assert_eq!(makeflags(flags("Bk"), &none, &pairs(&[("Y", "a$$b"), ("Z", "it's")])), "Bk -- Z=it's Y=a$$$$b");
+        assert_eq!(makeflags(flags(""), &quiet, &none, &[]), "");
+        assert_eq!(makeflags(flags("Bk"), &quiet, &none, &[]), "Bk");
+        assert_eq!(makeflags(flags("Bkn"), &quiet, &none, &[]), "Bkn");
+        assert_eq!(makeflags(flags(""), &quiet, &none, &pairs(&[("X", "1")])), " -- X=1");
+        assert_eq!(makeflags(flags("B"), &quiet, &none, &pairs(&[("X", "1"), ("Y", "a b")])), "B -- Y=a\\ b X=1");
+        assert_eq!(makeflags(flags("Bk"), &quiet, &none, &pairs(&[("Y", "a$$b"), ("Z", "it's")])), "Bk -- Z=it's Y=a$$$$b");
         // What `make show X=1 X=2` and `make show X=1 Y=2 X=3` hold: the last
         // value of a variable, where the variable was first named.
-        assert_eq!(makeflags(flags(""), &none, &pairs(&[("X", "1"), ("X", "2")])), " -- X=2");
-        assert_eq!(makeflags(flags(""), &none, &pairs(&[("X", "1"), ("Y", "2"), ("X", "3")])), " -- Y=2 X=3");
+        assert_eq!(makeflags(flags(""), &quiet, &none, &pairs(&[("X", "1"), ("X", "2")])), " -- X=2");
+        assert_eq!(makeflags(flags(""), &quiet, &none, &pairs(&[("X", "1"), ("Y", "2"), ("X", "3")])), " -- Y=2 X=3");
         // Whatever a value holds, it is read back as it was given.
         let given = pairs(&[("A", "a b\tc"), ("B", "back\\slash"), ("C", "$(X) $$ `x`"), ("D", "")]);
-        let back = read_makeflags(&makeflags(flags("B"), &none, &given));
+        let back = read_makeflags(&makeflags(flags("B"), &quiet, &none, &given));
         assert_eq!(back.assignments.iter().rev().cloned().collect::<Vec<_>>(), given);
         assert_eq!(back.flags, flags("B"));
     }
@@ -2738,12 +2781,12 @@ mod tests {
         };
         let given = vec![("X".to_string(), "1".to_string())];
         let keep_going = Flags { keep_going: true, ..Flags::default() };
-        let flags = makeflags(keep_going, &options(&["mirrors"], &["patterns", "bridges"], Some("cached")), &given);
+        let flags = makeflags(keep_going, &Reporting::default(), &options(&["mirrors"], &["patterns", "bridges"], Some("cached")), &given);
         assert_eq!(flags, "k --rebuild=mirrors --keep=patterns,bridges --imports=cached -- X=1");
         let back = read_makeflags(&flags);
         assert_eq!(back.options, options(&["mirrors"], &["patterns", "bridges"], Some("cached")));
         assert!(back.flags == keep_going && back.assignments == given);
-        assert_eq!(makeflags(Flags::default(), &options(&[], &["imports"], None), &[]), " --keep=imports");
+        assert_eq!(makeflags(Flags::default(), &Reporting::default(), &options(&[], &["imports"], None), &[]), " --keep=imports");
 
         let handed = || options(&["mirrors"], &["imports", "bridges"], None);
         let taken = |mut own: GroupOptions, assigned: &str| {

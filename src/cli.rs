@@ -1157,13 +1157,16 @@ fn segment(
         let cmd_flags = &flags[name];
         // `make` is a terminal builder (it does not thread a model to a following
         // command) and takes positional TARGETS that may coincide with subcommand
-        // names (`refresh-imports`, `test`, `patterns`, …). So once in a `make`
-        // segment, consume the rest as its targets rather than starting a new
-        // command — otherwise `make refresh-imports` would split into `make` (no
+        // names (`refresh-imports`, `test`, `patterns`, …). So the rest of the line is
+        // its own — otherwise `make refresh-imports` would split into `make` (no
         // targets → full release) + `refresh-imports`.
-        let greedy_targets = name == "make";
         let mut seg = vec![name.clone()];
         i += 1;
+        if name == "make" {
+            seg.extend(crate::cmd::make_options::plain(&argv[i..]));
+            segments.push(seg);
+            break;
+        }
 
         while i < argv.len() {
             let tok = &argv[i];
@@ -1171,7 +1174,7 @@ fn segment(
                 let end = i + 1 + values_after(&argv[i..], cmd_flags, |t| names.contains_key(t));
                 seg.extend(argv[i..end].iter().cloned());
                 i = end;
-            } else if names.contains_key(tok) && !greedy_targets {
+            } else if names.contains_key(tok) {
                 break; // start of the next command
             } else {
                 // owlmake commands have no positionals; a bare token here is a
