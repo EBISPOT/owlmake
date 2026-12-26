@@ -133,7 +133,11 @@ pub fn step(
         )?
     } else {
         // -M,--imports exclude: the module is taken from the document's own axioms.
-        if args.imports.eq_ignore_ascii_case("exclude") {
+        // A subset is reasoned over the imports all the same, and only a property
+        // the document's own axioms name is a relation of it.
+        let exclude = args.imports.eq_ignore_ascii_case("exclude");
+        let subset = args.method.eq_ignore_ascii_case("subset");
+        if exclude && !subset {
             crate::cmd::set_imports_apart(&mut model);
             model = select::retain(model, |c| !matches!(c, horned_owl::model::Component::Import(_)));
         }
@@ -154,14 +158,14 @@ pub fn step(
         if seed.is_empty() {
             bail!("MISSING TERMS ERROR term(s) are required with --term or --term-file");
         }
-        let named = crate::cmd::objects::signature_entity_iris(&model, !args.imports.eq_ignore_ascii_case("exclude"));
+        let named = crate::cmd::objects::signature_entity_iris(&model, !exclude);
         if !seed.iter().any(|t| named.contains(t)) && !args.force.unwrap_or(false) {
             bail!("EMPTY TERMS ERROR ontology does not contain input terms");
         }
         let opts = build_options(&model, args)?;
-        if args.method.eq_ignore_ascii_case("subset") {
+        if subset {
             let header = extract::ontology_annotations(&model);
-            extract::finish_subset(subset_module(model, &seed)?, header, &opts)
+            extract::finish_subset(subset_module(model, &seed, !exclude)?, header, &opts)
         } else {
             let method = Method::parse(&args.method)
                 .ok_or_else(|| anyhow::anyhow!("unknown extract method: {}", args.method))?;
@@ -197,22 +201,24 @@ pub fn step(
 /// relations between them. Not a locality-based module at all — the four steps
 /// are:
 ///
-/// 1. `relations` = the seed terms that are object properties in the input;
-/// 2. `materialize` the relation graph over just those relations, on top of every
-///    axiom the input already has;
+/// 1. `relations` = the seed terms that are object properties in the input, or in
+///    its imports where `imports` says so;
+/// 2. `materialize` the relation graph the input and its imports entail over just
+///    those relations, on top of every axiom the input itself has: what an import
+///    states is in the module only as far as it is entailed;
 /// 3. `filter` that to the seed entities with a COMPLETE signature match — an axiom
 ///    survives only when every named entity it mentions is a seed term — then add
 ///    the annotation axioms on those entities and copy the import declarations;
-/// 4. copy the annotation axioms of every object, annotation and data property left
-///    in the result's signature, then `reduce` to drop subclass axioms the survivors
+/// 4. copy the annotation axioms the input itself has of every object, annotation and
+///    data property left in the result's signature, then `reduce` to drop subclass axioms the survivors
 ///    already entail.
 fn subset_module(
     model: crate::model::Model,
     seed: &HashSet<String>,
+    imports: bool,
 ) -> anyhow::Result<crate::model::Model> {
-    let sig = select::signature_entities(&model);
-    let relations: HashSet<String> =
-        seed.iter().filter(|t| sig.object_properties.contains(*t)).cloned().collect();
+    let object_properties = crate::cmd::objects::signature_object_properties(&model, imports);
+    let relations: HashSet<String> = seed.intersection(&object_properties).cloned().collect();
     if crate::progress::verbosity() >= 1 {
         status!("extract: subset — materializing {} relation(s)", relations.len());
     }
@@ -238,15 +244,29 @@ fn subset_module(
     // `C ⊑ R some D` over the chosen relations and every entailed `C ⊑ D`
     // between named classes, redundant ones included — a restriction the
     // property hierarchy or a chain entails is written out here, and the
-    // reduce below sees neither, so it stays.
+    // reduce below sees neither, so it stays. An individual is in the graph as a
+    // class, below `rdf:type some D` for each class D it is of. A term that is
+    // one names two entities there, and the filter leaves such a term out.
     let materialized = {
         use horned_owl::model::{Build, ClassExpression as CE, Component, MutableOntology, ObjectPropertyExpression as OPE, SubClassOf};
         const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
         const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
+        // The graph follows a union to what every member of it is below; the reduce,
+        // which classifies as `elk` does, follows none.
+        let _unions = crate::reason::el::eliminate_unions(true);
         let reasoner = crate::reason::el::Reasoner::classify_linked(&model);
+        // A class that only a declaration names is no part of the graph, so a
+        // reflexive property does not link it to itself.
+        let mut links = reasoner.materialize_all(&relations);
+        if links.iter().any(|(c, _, d)| c == d) {
+            let stated = crate::cmd::objects::classes_in_axioms(&model);
+            links.retain(|(c, _, d)| c != d || stated.contains(c));
+        }
         let mut m = model;
+        crate::cmd::set_imports_apart(&mut m);
+        m.imports_apart = None;
         let b: Build<crate::model::Str> = Build::new();
-        for (c, r, d) in reasoner.materialize_all(&relations) {
+        for (c, r, d) in links.into_iter().chain(reasoner.materialize_individuals(&relations)) {
             m.ont.insert(Component::SubClassOf(SubClassOf {
                 sub: CE::Class(b.class(c)),
                 sup: CE::ObjectSomeValuesFrom {
@@ -316,8 +336,8 @@ fn subset_module(
     Ok(out)
 }
 
-/// Every `AnnotationAssertion` in `model` whose subject is an object, annotation or
-/// data property — the candidate set for the property-annotation copy in
+/// Every `AnnotationAssertion` `model` has itself, its imports' apart, whose subject is
+/// an object, annotation or data property — the candidate set for the property-annotation copy in
 /// `subset_module`.
 fn property_annotation_axioms(
     model: &crate::model::Model,
@@ -327,6 +347,7 @@ fn property_annotation_axioms(
     model
         .ont
         .iter()
+        .filter(|ac| !model.imported_components.contains(*ac))
         .filter(|ac| match &ac.component {
             Component::AnnotationAssertion(aa) => match &aa.subject {
                 AnnotationSubject::IRI(s) => props.contains(s.as_ref()),

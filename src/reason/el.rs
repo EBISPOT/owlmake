@@ -377,6 +377,9 @@ impl Reasoner {
             }
         }
         bar.finish(base * 2);
+        if b.whelk && !b.unions.is_empty() {
+            b.name_shared_restrictions();
+        }
         // What is related to itself by r is an r-successor, and lies in r's range.
         for (c, r) in b.self_roles.clone() {
             for d in b.eff_range.get(&r).cloned().unwrap_or_default() {
@@ -477,16 +480,53 @@ impl Reasoner {
     /// class C and object property R in `props`, return **every** named D such
     /// that `C ⊑ (R some D)` is entailed — not only the most-specific ones.
     /// This is the un-pruned closure the "redundant" graph carries. If `props`
-    /// is empty, all properties are considered. Reflexive property self-edges
-    /// (`C R C`) are omitted; the redundant graph records reflexivity only as
-    /// `C rdfs:subClassOf C` (see [`Reasoner::satisfiable_named_classes`]).
+    /// is empty, all properties are considered. D may be C itself: every class is
+    /// linked to itself by a reflexive property, and a class each of whose members
+    /// is part of one of them is part of itself.
     pub fn materialize_all(
         &self,
         props: &std::collections::HashSet<String>,
     ) -> Vec<(String, String, String)> {
+        self.links(props, |x| self.names_class(x))
+    }
+
+    /// What the full existential closure says of the individuals: for each
+    /// individual, every named class it is entailed to be of, over `rdf:type`, and
+    /// every named D such that it is entailed to be a `R some D`, for R in `props`
+    /// as [`Reasoner::materialize_all`] takes them.
+    pub fn materialize_individuals(
+        &self,
+        props: &std::collections::HashSet<String>,
+    ) -> Vec<(String, String, String)> {
+        const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+        let individuals: HashSet<CId> = self.individuals.iter().copied().collect();
+        let mut out = self.links(props, |x| individuals.contains(&x));
+        for &i in &individuals {
+            let Some(iri) = &self.class_iri[i as usize] else { continue };
+            for &d in &self.state.s[i as usize] {
+                if self.names_class(d) {
+                    out.push((iri.clone(), RDF_TYPE.to_string(), self.class_iri[d as usize].clone().unwrap()));
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+
+    /// Whether `c` is a named class other than ⊤ and ⊥.
+    fn names_class(&self, c: CId) -> bool {
+        c != TOP && c != BOT && self.is_named[c as usize]
+    }
+
+    /// Every `(x, R, D)` with `x ⊑ (R some D)` entailed, for `x` one of `subjects`,
+    /// R in `props`, or any property where it is empty, and D a named class.
+    fn links(
+        &self,
+        props: &std::collections::HashSet<String>,
+        subjects: impl Fn(CId) -> bool,
+    ) -> Vec<(String, String, String)> {
         assert!(self.linked, "the role links are asked for of a classification without them");
         let mut out = Vec::new();
-        let named_class = |c: CId| c != TOP && c != BOT && self.is_named[c as usize];
         for ((r, x), ys) in &self.state.r_succ {
             let r_iri = match self.role_iri.get(*r as usize) {
                 Some(iri)
@@ -500,19 +540,15 @@ impl Reasoner {
             if !props.is_empty() && !props.contains(r_iri) {
                 continue;
             }
-            if !named_class(*x) {
+            if !subjects(*x) {
                 continue;
             }
+            let Some(x_iri) = &self.class_iri[*x as usize] else { continue };
             for &y in ys {
                 for &d in &self.state.s[y as usize] {
-                    if !named_class(d) || d == *x {
-                        continue;
+                    if self.names_class(d) {
+                        out.push((x_iri.clone(), r_iri.clone(), self.class_iri[d as usize].clone().unwrap()));
                     }
-                    out.push((
-                        self.class_iri[*x as usize].clone().unwrap(),
-                        r_iri.clone(),
-                        self.class_iri[d as usize].clone().unwrap(),
-                    ));
                 }
             }
         }
@@ -1456,6 +1492,29 @@ impl Builder {
                 Some(r) => self.nfs.push(Nf::Sub(lhs, r)),
                 None => self.ignored += 1,
             },
+        }
+    }
+
+    /// Give each restriction stated of two classes or more a concept of its own,
+    /// which each of them is below: what every member of a union is stated to be,
+    /// the union is ([`eliminate_unions`]), and a link says nothing of where it was
+    /// stated. A restriction that only follows is no such concept, so a union of
+    /// classes stated to be `r some A` and `r some B` is no `r some C` for C above
+    /// both.
+    fn name_shared_restrictions(&mut self) {
+        use std::collections::{BTreeMap, BTreeSet};
+        let mut stated: BTreeMap<(RId, CId), BTreeSet<CId>> = BTreeMap::new();
+        for nf in &self.nfs {
+            if let Nf::SomeSup(c, r, f) = *nf {
+                stated.entry((r, f)).or_default().insert(c);
+            }
+        }
+        stated.retain(|_, of| of.len() > 1);
+        self.nfs.retain(|nf| !matches!(nf, Nf::SomeSup(_, r, f) if stated.contains_key(&(*r, *f))));
+        for ((r, f), of) in stated {
+            let some = self.fresh_class(1);
+            self.nfs.push(Nf::SomeSup(some, r, f));
+            self.nfs.extend(of.into_iter().map(|c| Nf::Sub(c, some)));
         }
     }
 
