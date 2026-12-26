@@ -3015,8 +3015,9 @@ impl MakeModel {
                     continue;
                 }
             }
-            // Everything up to the next `$` is text, copied as it is.
-            let next = s[i..].char_indices().skip(1).find(|(_, c)| *c == '$').map_or(s.len(), |(p, _)| i + p);
+            // Everything up to the next `$` or held command is text, copied as it is.
+            let ends_the_text = |(_, c): &(usize, char)| matches!(*c, '$' | HELD_OPEN);
+            let next = s[i..].char_indices().skip(1).find(ends_the_text).map_or(s.len(), |(p, _)| i + p);
             out.push_str(&s[i..next]);
             i = next;
         }
