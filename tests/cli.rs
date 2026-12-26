@@ -15190,6 +15190,17 @@ fn owltools_reads_and_writes_in_its_own_profile() {
     }
 }
 
+/// A property with several shorthands has the first of them as its OBO id, in the
+/// order its annotations are held: the same one in its frame and wherever a
+/// clause names it. As ROBOT 1.9.11 converts `obo-several-shorthands.ofn`.
+#[test]
+fn an_obo_file_names_a_property_by_the_first_of_its_shorthands() {
+    assert_eq!(
+        convert_fixture("obo-several-shorthands.ofn", "obo-several-shorthands.obo", &["--check", "false"]),
+        fixture_text("obo-several-shorthands.robot.obo")
+    );
+}
+
 /// An OBO file of an ontology that imports others comments a clause's target
 /// with the name its own frame gives it, and one without such a name by the
 /// label of the first ontology that has a literal one, the ontologies taken in
@@ -15260,6 +15271,77 @@ fn owltools_extracts_properties() {
         assert_eq!(out.exists(), status == 0, "{options:?}");
         let _ = std::fs::remove_file(&out);
     }
+}
+
+/// A property that has a label is given it as a shorthand, `_` for each space,
+/// beside a shorthand it has, and its identifier as an xref, unless the ontology
+/// states that very one. As OWLTools writes `shorthands.ofn`.
+#[test]
+fn owltools_gives_an_extracted_property_its_label_as_a_shorthand() {
+    let fixtures =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-extract-properties");
+    let out = tmp("extracted-shorthands.owl");
+    let ran = bin()
+        .arg("owltools")
+        .arg(fixtures.join("shorthands.ofn"))
+        .args(["--extract-properties", "-p", "X:1", "-p", "http://purl.obolibrary.org/obo/two#rel"])
+        .args(["-p", "http://e.org/other/p", "--set-ontology-id", "http://e.org/out", "-o"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    assert_eq!(
+        std::fs::read_to_string(&out).unwrap(),
+        std::fs::read_to_string(fixtures.join("shorthands.owltools.owl")).unwrap()
+    );
+    let _ = std::fs::remove_file(&out);
+}
+
+/// `owltools --extract-mingraph` makes a new ontology of the class graph: the
+/// subclass and equivalence axioms, the labels, and the object properties those
+/// axioms use. `--idspace` keeps the classes of one id space and those above
+/// them, `-a` the ontology's own annotations. `tests/fixtures/owltools-mingraph`
+/// holds what OWLTools writes for each command line. OBO has no clause for a
+/// restriction on the inverse of a property, and a graph with one is no OBO file.
+#[test]
+fn owltools_extracts_the_class_graph() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-mingraph");
+    let run = |options: &str, out: &std::path::Path| {
+        bin()
+            .args(["owltools", "--use-catalog"])
+            .arg(fixtures.join("root.ofn"))
+            .args(options.split_whitespace())
+            .arg(out)
+            .output()
+            .unwrap()
+    };
+    let part_of = "--extract-mingraph --remove-axiom-annotations --make-subset-by-properties -f R:1 // \
+                   --set-ontology-id http://purl.obolibrary.org/obo/mg/part-of.obo -o -f obo --no-check";
+    for (name, options) in [
+        ("graph.owltools.owl", "--extract-mingraph -o"),
+        ("graph.owltools.ttl", "--extract-mingraph -o -f ttl"),
+        ("idspace.owltools.owl", "--extract-mingraph --idspace M -o"),
+        ("annotated.owltools.owl", "--extract-mingraph -a -o"),
+        (
+            "annotated.owltools.obo",
+            "--extract-mingraph --idspace N --preserve-ontology-annotations -o -f obo --no-check",
+        ),
+        ("part-of.owltools.obo", part_of),
+    ] {
+        let out = tmp(&format!("mingraph-{name}"));
+        let ran = run(options, &out);
+        assert!(ran.status.success(), "{name}: {}", String::from_utf8_lossy(&ran.stderr));
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            std::fs::read_to_string(fixtures.join(name)).unwrap(),
+            "{name}"
+        );
+        let _ = std::fs::remove_file(&out);
+    }
+    let out = tmp("mingraph-refused.obo");
+    let ran = run("--extract-mingraph -o -f obo --no-check", &out);
+    assert!(!ran.status.success());
+    assert!(String::from_utf8_lossy(&ran.stderr).contains("ObjectInverseOf"));
 }
 
 /// `owltools --remove-tbox` takes the classes out of an ontology and
