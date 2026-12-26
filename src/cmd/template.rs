@@ -306,6 +306,7 @@ pub fn step(
                 },
             )?;
         }
+        crate::cmd::stand_alone(&mut out);
         save(&mut out)?;
         return Ok(Some(out));
     }

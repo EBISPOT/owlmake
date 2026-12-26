@@ -1,0 +1,63 @@
+Prefix(:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/unions.owl>
+
+# A class defined as a union is what each member is, by a class and by a restriction,
+# and a class below it is too.
+Declaration(Class(:limb))
+Declaration(Class(:arm))
+Declaration(Class(:leg))
+Declaration(Class(:appendage))
+Declaration(Class(:body))
+Declaration(Class(:left-limb))
+Declaration(Class(:limb-disease))
+Declaration(ObjectProperty(:part_of))
+Declaration(ObjectProperty(:affects))
+EquivalentClasses(:limb ObjectUnionOf(:arm :leg))
+SubClassOf(:arm :appendage)
+SubClassOf(:leg :appendage)
+SubClassOf(:arm ObjectSomeValuesFrom(:part_of :body))
+SubClassOf(:leg ObjectSomeValuesFrom(:part_of :body))
+SubClassOf(:left-limb :limb)
+SubClassOf(:limb-disease ObjectSomeValuesFrom(:affects :limb))
+
+# A union a class is stated below, one a restriction names, and one of three members of
+# which two have a superclass in common.
+Declaration(Class(:cell-or-tissue))
+Declaration(Class(:cell))
+Declaration(Class(:tissue))
+Declaration(Class(:organ))
+Declaration(Class(:material))
+Declaration(Class(:sampled))
+Declaration(Class(:mixed))
+Declaration(Class(:idea))
+SubClassOf(:cell :material)
+SubClassOf(:tissue :material)
+SubClassOf(:cell-or-tissue ObjectUnionOf(:cell :tissue))
+SubClassOf(:sampled ObjectSomeValuesFrom(:part_of ObjectUnionOf(:cell :tissue)))
+EquivalentClasses(:mixed ObjectUnionOf(:cell :tissue :idea))
+
+# Axioms with an expression that is not read: nothing of them is in the graph.
+Declaration(Class(:pair))
+Declaration(Class(:exact-pair))
+Declaration(Class(:inverse-part))
+Declaration(Class(:group))
+Declaration(Class(:defined-group))
+Declaration(Class(:thing-with-parts))
+Declaration(Class(:grouped))
+Declaration(ObjectProperty(:has_member))
+Declaration(ObjectProperty(:grouped_by))
+SubClassOf(:pair ObjectIntersectionOf(:group ObjectMinCardinality(2 :has_member :cell)))
+SubClassOf(:exact-pair ObjectIntersectionOf(:group ObjectExactCardinality(2 :has_member :cell)))
+SubClassOf(:inverse-part ObjectIntersectionOf(:group ObjectSomeValuesFrom(ObjectInverseOf(:has_member) :cell)))
+EquivalentClasses(:defined-group ObjectIntersectionOf(:group ObjectMinCardinality(2 :has_member :cell)))
+ObjectPropertyDomain(:grouped_by ObjectIntersectionOf(:thing-with-parts ObjectMinCardinality(2 :has_member :cell)))
+ObjectPropertyRange(:grouped_by ObjectIntersectionOf(:group ObjectMinCardinality(2 :has_member :cell)))
+SubClassOf(:grouped ObjectSomeValuesFrom(:grouped_by :cell))
+
+# Of equivalent classes, one that is not read leaves the others equivalent.
+Declaration(Class(:crowd))
+Declaration(Class(:throng))
+EquivalentClasses(:crowd ObjectMinCardinality(3 :has_member :cell) :throng)
+)

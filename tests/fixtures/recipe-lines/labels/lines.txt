@@ -1,0 +1,31 @@
+t1.tsv	remove -i x.ofn --select imports export --header "ID|LABEL|SubClass Of" --entity-format LABEL --export t1.tsv
+t2.tsv	remove -i x.ofn --select imports export --header "ID|LABEL|SubClass Of" --export t2.tsv
+t3.csv	remove -i x.ofn --select imports export --header "ID|LABEL|SubClass Of" --entity-format NAME --export t3.csv
+t4.tsv	export -i x.ofn --header "ID|LABEL|SubClass Of" --entity-format NAME --export t4.tsv
+t5.tsv	export -i x.ofn --header "ID|LABEL|SubClass Of" --entity-format LABEL --export t5.tsv
+t6.html	export -i x.ofn --header "ID|LABEL|SubClass Of" --include "classes properties individuals" --export t6.html
+t7.tsv	remove -i x.ofn --select imports annotate --ontology-iri http://e.org/q export --header "ID|LABEL" --export t7.tsv
+t8.tsv	extract -i x.ofn --method BOT --term obo:AA_3 export --header "ID|LABEL|SubClass Of" --export t8.tsv
+t9.tsv	filter -i x.ofn --term obo:AA_1 --term obo:AA_2 export --header "ID|LABEL|SubClass Of" --export t9.tsv
+t10.tsv	merge -i x.ofn --collapse-import-closure false export --header "ID|LABEL|SubClass Of" --export t10.tsv
+t11.tsv	merge -i x.ofn export --header "ID|LABEL|SubClass Of" --export t11.tsv
+t12.tsv	template -i x.ofn --template t.tsv export --header "ID|LABEL" --export t12.tsv
+t13.tsv	template -i x.ofn --template t.tsv --merge-before export --header "ID|LABEL" --export t13.tsv
+t14.tsv	remove -i x.ofn --select imports -o t14.y.ofn export --header "ID|LABEL|label" --export t14.tsv
+t15.tsv	export -i full.ofn --header "ID|LABEL|Type" --include "classes properties individuals" --export t15.tsv
+t16.tsv	remove -i x.ofn --select imports merge -i full.ofn export --header "ID|LABEL" --export t16.tsv
+t17.tsv	remove -i x.ofn --select imports export --header "definition" --include classes --export t17.tsv
+t18.tsv	export -i x.ofn --header "ID|LABEL|SubClass Of [ID]|SubClass Of [LABEL]" --include "classes" --sort LABEL --export t18.tsv
+t19.tsv	filter -i x.ofn --term obo:AA_1 --term obo:AA_2 export --header "ID|LABEL" --export t19.tsv
+t20.tsv	filter -i x.ofn --term obo:AA_1 --term obo:AA_2 report --fail-on none --labels true -o t20.tsv
+t21.tsv	filter -i x.ofn --term obo:AA_1 --term obo:AA_2 --select "self annotations" report --fail-on none --labels true -o t21.tsv
+t22.tsv	remove -i x.ofn --term obo:AA_3 export --header "ID|LABEL" --export t22.tsv
+t23.tsv	collapse -i x.ofn --threshold 2 export --header "ID|LABEL" --export t23.tsv
+t24.tsv	unmerge -i x.ofn -i imp.ofn export --header "ID|LABEL" --export t24.tsv
+t25.tsv	query -i x.ofn --update u.ru export --header "ID|LABEL" --export t25.tsv
+t26.tsv	reason -i x.ofn --create-new-ontology true export --header "ID|LABEL" --export t26.tsv
+t27.tsv	rename -i x.ofn --mapping obo:AA_1 obo:ZZ_1 export --header "ID|LABEL" --export t27.tsv
+t28.tsv	report -i x.ofn --fail-on none --labels true -o t28.tsv
+t29.tsv	filter -i x.ofn --term obo:AA_1 --term obo:AA_7 --term obo:AA_2 --select "self annotations" report --fail-on none --labels true -o t29.tsv
+t30.tsv	remove -i x.ofn --select imports report --fail-on none --labels true -o t30.tsv
+t31.html	report -i x.ofn --fail-on none --labels true -f html -o t31.html
