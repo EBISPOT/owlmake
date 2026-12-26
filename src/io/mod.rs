@@ -1708,6 +1708,7 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     let sub_properties =
         if rdf_cfg.lax { sub_property_kinds(&read.statements, &read.lent, &read.by_range) } else { Default::default() };
     let by_domain = read.annotation_by_domain.iter().map(|&t| (entities::Kind::AnnotationProperty, t));
+    let stand_ins = read.stand_ins.iter().map(|&t| (entities::Kind::AnnotationProperty, t));
     let lent: Vec<(entities::Kind, String)> = read
         .lent
         .iter()
@@ -1715,6 +1716,7 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
         .chain(&read.by_range)
         .copied()
         .chain(by_domain)
+        .chain(stand_ins)
         .map(|(kind, t)| (kind, read.statements.name(t).to_string()))
         .collect();
     // Which expressions are one node is a property of the source that every later
@@ -1740,13 +1742,8 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
         ont.remove(&entities::declaration_of(&b, *kind, iri).into());
     }
     annotation_sub_properties(&b, &mut ont, &sub_properties.annotation);
-    // What the document states of an anonymous individual under OWL's own
-    // annotation properties annotates it. Those statements are translated
-    // here, each on its own: the translation above reads a blank node holding
-    // one as structure, and leaves everything the node states unread.
-    for (statement, typed_string) in &read.individual_annotations {
-        use horned_owl::model::MutableOntology;
-        ont.insert(individual_annotation(&b, statement, *typed_string));
+    if !read.stand_ins.is_empty() {
+        name_individuals_annotated(&b, &mut ont);
     }
     set_anon_counter(read.next);
     set_made_entities(read.made);
@@ -1962,48 +1959,25 @@ fn annotation_sub_properties(
     }
 }
 
-/// The annotation assertion a statement about an anonymous individual makes:
-/// the individual named by its node's label, the property the statement's
-/// predicate, the value its object. `typed_string` says the document types the
-/// literal `xsd:string`, which the statement itself cannot.
-fn individual_annotation(
-    b: &horned_owl::model::Build<horned_owl::model::RcStr>,
-    statement: &oxigraph::model::Triple,
-    typed_string: bool,
-) -> horned_owl::model::AnnotatedComponent<horned_owl::model::RcStr> {
-    use horned_owl::model::{Annotation, AnnotationAssertion, AnnotationValue, Literal};
-    use oxigraph::model::{NamedOrBlankNode, Term};
-    const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
-    let NamedOrBlankNode::BlankNode(node) = &statement.subject else {
-        unreachable!("an anonymous individual is a blank node");
+/// Have each annotation assertion of `ont` under a stand-in
+/// ([`rdfxml::Read::stand_ins`]) name the property and the anonymous individual it
+/// stands for.
+fn name_individuals_annotated(b: &horned_owl::model::Build<horned_owl::model::RcStr>, ont: &mut Onto) {
+    use horned_owl::model::{AnnotatedComponent, AnnotationAssertion, AnnotationSubject, Component, MutableOntology};
+    let named = |ac: &AnnotatedComponent<horned_owl::model::RcStr>| {
+        let Component::AnnotationAssertion(AnnotationAssertion { subject, ann }) = &ac.component else { return None };
+        let AnnotationSubject::AnonymousIndividual(node) = subject else { return None };
+        let (property, individual) = rdfxml::stood_for(&ann.ap.0, &node.0)?;
+        let mut ann = ann.clone();
+        ann.ap = b.annotation_property(property);
+        let subject = b.anon(individual).into();
+        Some(AnnotatedComponent { component: AnnotationAssertion { subject, ann }.into(), ann: ac.ann.clone() })
     };
-    let subject = b.anon(node.as_str());
-    let av: AnnotationValue<horned_owl::model::RcStr> = match &statement.object {
-        Term::NamedNode(iri) => b.iri(iri.as_str()).into(),
-        Term::BlankNode(node) => b.anon(node.as_str()).into(),
-        Term::Literal(l) => match l.language() {
-            Some(lang) => Literal::Language { literal: l.value().to_string(), lang: lang.to_string() },
-            None if l.datatype().as_str() == XSD_STRING && !typed_string => {
-                Literal::Simple { literal: l.value().to_string() }
-            }
-            None => Literal::Datatype {
-                literal: l.value().to_string(),
-                datatype_iri: b.iri(l.datatype().as_str()),
-            },
-        }
-        .into(),
-        #[allow(unreachable_patterns)]
-        _ => unreachable!("an RDF document's statement has a node or a literal for its object"),
-    };
-    AnnotationAssertion {
-        subject: subject.into(),
-        ann: Annotation {
-            ap: b.annotation_property(statement.predicate.as_str()),
-            av,
-            ann: Default::default(),
-        },
+    let read: Vec<_> = ont.iter().filter_map(|ac| Some((ac.clone(), named(ac)?))).collect();
+    for (stand_in, named) in read {
+        ont.remove(&stand_in);
+        ont.insert(named);
     }
-    .into()
 }
 
 /// Read an RDF/XML document.

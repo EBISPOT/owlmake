@@ -9927,6 +9927,18 @@ fn a_restriction_typed_as_a_class_is_a_restriction() {
     }
 }
 
+/// What an anonymous individual is annotated by under OWL's own annotation properties is
+/// annotated in turn by the document's axiom nodes, as an annotation under any other
+/// property is: by several, one of them with an annotation of its own, and by one that
+/// alone makes the statement. As ROBOT 1.9.11 writes the document.
+#[test]
+fn an_owl_annotation_of_an_anonymous_individual_keeps_its_annotations() {
+    for format in ["ofn", "owl"] {
+        let made = convert_fixture("annotated-owl-annotations.owl", &format!("annotated-owl.{format}"), &[]);
+        assert_eq!(made, fixture_text(&format!("annotated-owl-annotations.robot.{format}")), "{format}");
+    }
+}
+
 /// A document that is not RDF leaves nothing unread, whatever the RDF document it
 /// imports does: `--strict` takes it, and nothing is named.
 #[test]
