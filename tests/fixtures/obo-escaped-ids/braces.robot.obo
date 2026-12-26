@@ -1,0 +1,44 @@
+format-version: 1.2
+data-version: http://e.org/v\{0\}/br.owl
+import: http://e.org/imp\{9\}.owl
+ontology: http://e.org/br\{0\}.owl
+
+[Term]
+id: http://e.org/a{1}
+name: a \{one\}
+is_a: http://e.org/c\{2\}
+equivalent_to: http://e.org/c\{2\}
+disjoint_from: http://e.org/c\{2\}
+
+[Term]
+id: http://e.org/b
+subset: http://e.org/sub\{8\}
+xref: x{7}
+is_a: http://e.org/a\{1\} ! a {one}
+union_of: http://e.org/a\{1\} ! a {one}
+union_of: http://e.org/c\{2\}
+relationship: http://e.org/p\{3\} http://e.org/a\{1\} ! a {one}
+property_value: http://e.org/note http://e.org/v{6}
+property_value: http://e.org/note{4} "v{5}" xsd:string
+replaced_by: http://e.org/a\{1\}
+
+[Term]
+id: http://e.org/c{2}
+intersection_of: http://e.org/a\{1\} ! a {one}
+intersection_of: http://e.org/p\{3\} http://e.org/a\{1\} ! a {one}
+
+[Typedef]
+id: http://e.org/p{3}
+is_transitive: true
+
+[Typedef]
+id: http://e.org/q
+domain: http://e.org/a\{1\} ! a {one}
+range: http://e.org/a\{1\} ! a {one}
+holds_over_chain: http://e.org/p\{3\} http://e.org/q
+is_a: http://e.org/p\{3\}
+equivalent_to: http://e.org/p\{3\}
+disjoint_from: http://e.org/p\{3\}
+inverse_of: http://e.org/p\{3\}
+transitive_over: http://e.org/p\{3\}
+

@@ -56,6 +56,9 @@ serde = { version = "=1.0.228", features = ["derive"] }
 # read, and it round-trips through a `serde_json::Value` to rebase its paths.
 serde_json = { version = "=1.0.150", features = ["preserve_order"] }
 serde_yaml = "=0.9.34+deprecated"
+# The YAML events of an ODK configuration, which say whether a value is quoted.
+# The jq engine reads YAML with it too.
+saphyr-parser = "=0.0.6"
 # The path to the value a DOSDP pattern could not be decoded at, for a pattern
 # decoded from a resolved YAML document rather than from the parser's events.
 serde_path_to_error = "=0.1.20"

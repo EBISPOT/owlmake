@@ -241,15 +241,26 @@ pub struct Reasoner {
     probes: Vec<(CId, String)>,
 }
 
-/// Enable/disable the union-elimination completion rule for the current thread.
-/// The rule is sound but lies outside the plain EL completion calculus, so the
-/// default `--reasoner elk` — what CL, UBERON and MONDO release under unless a
-/// build asks for another reasoner — leaves it OFF, keeping those taxonomies as
-/// published; `--reasoner owlmake` turns it ON. Set before `Reasoner::classify`;
-/// persists for subsequent same-thread classifications (e.g. a pipeline's
-/// `reduce` after `reason`).
-pub fn set_whelk_mode(on: bool) {
-    WHELK_MODE.with(|m| m.set(on));
+/// Whether classifications on this thread apply the union-elimination completion
+/// rule, for as long as the value returned is held. The rule is sound but lies
+/// outside the plain EL completion calculus, so `--reasoner elk` — what CL, UBERON
+/// and MONDO release under — leaves it out, keeping those taxonomies as published,
+/// and `--reasoner owlmake` asks for it. A command asks for itself alone: the next
+/// one of a chain, and the next target built on the thread, start without it.
+pub fn eliminate_unions(on: bool) -> UnionElimination {
+    UnionElimination { before: WHELK_MODE.with(|m| m.replace(on)) }
+}
+
+/// What [`eliminate_unions`] asks for, until it is dropped.
+#[must_use = "the rule is applied only while this is held"]
+pub struct UnionElimination {
+    before: bool,
+}
+
+impl Drop for UnionElimination {
+    fn drop(&mut self) {
+        WHELK_MODE.with(|m| m.set(self.before));
+    }
 }
 
 impl Reasoner {

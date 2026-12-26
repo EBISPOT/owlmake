@@ -26,7 +26,9 @@ pub mod builtin;
 pub mod update;
 pub(crate) mod robot;
 pub(crate) mod robot_cli;
+mod run_text;
 pub(crate) mod workflows;
+mod yaml;
 
 // The executor lives in `crate::build`: a plan is executed the same way whatever
 // produced it, so nothing about running a build belongs under ODK ingest.
@@ -321,6 +323,9 @@ fn configuration_under(
                 let value = make.expand(&format!("$({name})")).trim().to_string();
                 make.cond_vars.entry(name.clone()).or_insert(value);
             }
+            for (name, words) in &spec.switch_words {
+                make.state_switch_words(name, words);
+            }
             for c in &spec.captures {
                 make.add_capture(&c.name, &c.capture);
             }
@@ -351,7 +356,8 @@ fn configuration_under(
                 // A target that exists only under a group's switch makes the
                 // switch one of the build's, as the conditional around its rule
                 // did.
-                let guards: Vec<String> = t.when.iter().map(|g| planner::switch_flag(g)).collect();
+                let guards: Vec<String> =
+                    t.when.iter().map(|g| crate::plan::switch_named(spec.gating_flags.keys(), g)).collect();
                 make.switch_vars.extend(guards.iter().cloned());
                 if crate::plan::stems::holds_stem(&t.target) {
                     let target = pattern(&t.target);
@@ -407,6 +413,7 @@ fn configuration_under(
                     make.rules.insert(t.target.clone(), rule);
                 }
             }
+            make.mirrors_made_of = spec.imports.iter().filter_map(crate::spec::ImportSpec::mirror_made_of).collect();
         }
     }
     make.name_prerequisites_as_ruled();
@@ -682,7 +689,9 @@ impl OdkRepo {
     /// says `use_builtin_rules: false`; its targets, imports and switches are
     /// threaded into those rules, and the rest of what it states is laid over
     /// the plan by [`OdkRepo::plan`]. Every stated variable, and the edit file it
-    /// names, is bound before the rules are built, so the rules read them too.
+    /// names, is bound before the rules are built, so the rules read them too. The
+    /// variable the edit file has is `SRC`, which the standard build always has, and
+    /// a build of the repository's own where its file says so (`assigned`).
     pub fn from_file(spec: OwlmakeSpec, root: PathBuf, dir: PathBuf) -> Result<OdkRepo> {
         spec.check()?;
         let config = spec
@@ -710,7 +719,9 @@ impl OdkRepo {
         let mut seeded: Vec<(String, String)> =
             spec.variables.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
         if let Some(edit) = &spec.edit_file {
-            seeded.push(("SRC".to_string(), edit.clone()));
+            if config.is_some() || spec.assigned.contains_key("SRC") {
+                seeded.push(("SRC".to_string(), edit.clone()));
+            }
         }
         let make = configuration(config.as_ref(), &dir, &seeded, makefile::Under::default(), OwnRules::Stated(&spec))?;
         // The same options, as the parts of the planner that read the
@@ -813,7 +824,7 @@ impl OdkRepo {
         if !rule.recipe.is_empty() {
             return None;
         }
-        let stated = |pattern: &String| pattern.replacen('%', STEM, 1);
+        let stated = |pattern: &String| crate::plan::percent_replaced(pattern, STEM);
         let needs: Vec<String> = rule.prereqs.iter().map(stated).collect();
         self.own_targets().iter().find(|t| {
             holds_stem(&t.target)
@@ -890,9 +901,11 @@ impl OdkRepo {
         let resolve = |spec: &OwlmakeSpec| -> Result<crate::plan::Plan> {
             OdkRepo::from_file(spec.clone(), self.root.clone(), self.dir.clone())?.symbolic_plan(&[])
         };
+        let mut mirrors_others_need = Default::default();
         let mine = match &standard {
             Some((_, changed)) => {
                 let own = Self::load_builtin(&self.dir, changed.clone())?;
+                mirrors_others_need = own.make.mirrors_others_need().clone();
                 // The reasoner is an option every rule reads as `REASONER`, so
                 // rules of its own that give the variable another value state
                 // the option.
@@ -922,18 +935,27 @@ impl OdkRepo {
         short.variables.clear();
         let implied = resolve(&short)?;
         short.state_what_is_not_implied(&spec, &implied);
-        match builtin::comparable(&resolve(&short)?) == builtin::comparable(&whole) {
+        let whole = builtin::comparable(&whole);
+        let spec = match builtin::comparable(&resolve(&short)?) == whole {
+            true => short,
+            false => spec,
+        };
+        // That a target needs `mirror-<id>` is what makes a target of that name, and
+        // the import's mirror one made from it: the target that needs it says so. An
+        // import that states a mirror made from the name says it of the name alone.
+        let made_of: std::collections::HashSet<String> =
+            spec.imports.iter().filter_map(crate::spec::ImportSpec::mirror_made_of).collect();
+        let is_said = |name: &String| mirrors_others_need.contains(name) || made_of.contains(name);
+        if mirrors_others_need.is_empty() && made_of.is_empty() {
+            return Ok(spec);
+        }
+        let mut short = spec.clone();
+        short.targets.retain(|t| !is_said(&t.target));
+        short.imports.retain(|i| !mirrors_others_need.contains(&format!("mirror-{}", i.id)));
+        match resolve(&short).is_ok_and(|plan| builtin::comparable(&plan) == whole) {
             true => Ok(short),
             false => Ok(spec),
         }
-    }
-
-    /// Whether `file`, named from the directory `from`, is the file this repository's
-    /// build is configured in, whether or not it is still there.
-    pub fn is_configured_in(&self, from: &Path, file: &str) -> bool {
-        let whole = |path: PathBuf| crate::build::plain_path(&std::path::absolute(&path).unwrap_or(path));
-        let own = whole(self.dir.join("Makefile"));
-        [from, &self.dir].iter().any(|dir| whole(dir.join(file)) == own)
     }
 
     /// Whether the built-in rules underlie this repository's file, and if so
@@ -1081,10 +1103,11 @@ impl OdkRepo {
         })
     }
 
-    /// This repository as a run that gives the switch `flag` the value `value`
-    /// builds it: the same files, the configuration resolved under that value.
+    /// This repository as a run that gives each switch of `values` its value there
+    /// builds it: the same files, the configuration resolved under those values.
     /// `None` as for [`OdkRepo::configuration_under`].
-    pub fn under(&self, flag: &str, value: &str) -> Option<OdkRepo> {
+    pub fn under(&self, values: &std::collections::BTreeMap<String, String>) -> Option<OdkRepo> {
+        let flags: Vec<(&str, &str)> = values.iter().map(|(flag, value)| (flag.as_str(), value.as_str())).collect();
         Some(OdkRepo {
             built: Default::default(),
             captured: Default::default(),
@@ -1094,7 +1117,7 @@ impl OdkRepo {
             dir: self.dir.clone(),
             root: self.root.clone(),
             yaml: self.yaml.clone(),
-            make: self.configuration_under(flag, value)?,
+            make: self.resolved(makefile::Under::flags(&flags))?,
             edit_file: self.edit_file.clone(),
             seeded: self.seeded,
             spec: self.spec.clone(),
@@ -1111,6 +1134,7 @@ impl OdkRepo {
         // A variable only this repository's recipes read is read as a
         // parameter by every resolution of its configuration.
         let recipe_only = self.make.recipe_only();
+        let another_case = !under.cases.is_empty();
         let under = makefile::Under {
             flags: under.flags,
             cases: if under.cases.is_empty() { &self.assumed } else { under.cases },
@@ -1118,8 +1142,11 @@ impl OdkRepo {
         };
         // A parameter another resolution reads is a parameter of this build,
         // and a text one compares it with is one its values are told apart by.
+        // What the other value of a switch alone was read under is that value's
+        // to state ([`crate::plan::Plan::switch_variables`]).
         let mut make = self.resolved_under(under)?;
-        make.share_parameters(&self.make, !under.cases.is_empty());
+        make.note_what_it_was_read_under();
+        make.share_parameters(&self.make, another_case);
         Some(make)
     }
 
@@ -1483,6 +1510,13 @@ fn repo_root(dir: &Path) -> PathBuf {
         }
     }
     abs
+}
+
+/// Whether `file` is the build configuration of a build that runs in the directory it
+/// is named from. A command line may name it (`make -f FILE`), which says nothing: it is
+/// what a make reads by itself, and what the plan stands in for once it is gone.
+pub(crate) fn names_the_build_configuration(file: impl AsRef<Path>) -> bool {
+    crate::spec::normalize(file.as_ref()) == Path::new("Makefile")
 }
 
 /// Whether `path` (or its `src/ontology`) holds something owlmake can build — an ODK
@@ -1864,14 +1898,10 @@ fn read_odk_yaml(path: &Path) -> Result<OdkYaml> {
 
 /// The one YAML document of an `<id>-odk.yaml`, as ODK reads it: a key given
 /// more than once takes its last value, at the top level and inside a mapping,
-/// and a `<<` entry merges the mapping it names.
+/// a `<<` entry merges the mapping it names, and an unquoted `yes`, `no`, `on`
+/// or `off` is a boolean ([`yaml::document`]).
 pub(crate) fn odk_document(text: &str) -> Result<serde_yaml::Value> {
-    let mut documents = crate::dosdp::yaml_documents(text)?.into_iter();
-    let document = documents.next().unwrap_or(serde_yaml::Value::Null);
-    if documents.next().is_some() {
-        bail!("a configuration is one YAML document, and this holds more than one");
-    }
-    Ok(document)
+    yaml::document(text)
 }
 
 /// The options this module reads from the text of an `<id>-odk.yaml`.

@@ -222,6 +222,32 @@ fn a_fixtures_plan_does_not_change_when_its_files_do() {
     assert!(failed.is_empty(), "plans that changed with the contents of a file: {failed:?}");
 }
 
+/// A run may give either value to every switch a standard build tests, whatever the
+/// repository has of what the switch covers: `om make test IMP=false PAT=false
+/// MIR=false`, the line of the ODK's own workflow, builds a repository that imports
+/// nothing. A value is as good as any other the build does not tell it from, and
+/// `IMP=FALSE PAT=FALSE MIR=FALSE`, as repositories spell it, is off.
+#[test]
+fn a_switch_of_the_standard_build_is_given_either_value() {
+    let mut held = Vec::new();
+    for fixture in fixtures_of("odk-1.6.1").into_iter().chain(fixtures_of("odk-1.7")) {
+        let root = repository_for(&fixture, "either_value");
+        let plan = OdkRepo::load(&root).unwrap().plan(&[]).unwrap();
+        let switches = plan.switches();
+        for flag in ["IMP", "MIR", "PAT", "COMP", "IMP_LARGE"] {
+            if plan.gating_flags.contains_key(flag) && !switches.contains(flag) {
+                held.push(format!("{}: {flag}", fixture.file_name().unwrap().to_string_lossy()));
+            }
+            let (words, stated) = (plan.words_of(flag), plan.stated_values(flag));
+            if switches.contains(flag) && !stated.iter().any(|stated| words.alike(stated, "FALSE") && !plan.turned_on(flag, stated)) {
+                held.push(format!("{}: {flag}=FALSE", fixture.file_name().unwrap().to_string_lossy()));
+            }
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+    assert!(held.is_empty(), "a plan does not describe these switches under every value: {held:#?}");
+}
+
 /// A standard build fetches its mirrors again on every build that reaches
 /// them, and rebuilds the modules cut from them: each `mirror/<id>.owl` is made
 /// from `mirror-<id>`, which names no file and so is never up to date. The plan
@@ -1160,14 +1186,12 @@ fn targets_of_make(dir: &Path, given: &[&str]) -> BTreeSet<String> {
 }
 
 /// Why no plan holds `target`, which a Makefile has a rule for, where there is
-/// a reason: a target a generated Makefile manages itself with, or a list the
-/// pattern engine makes on its way to the import seed (`native_targets`).
+/// a reason: a target a generated Makefile manages itself with.
 fn left_out_of_plans(target: &str) -> Option<&'static str> {
     match target {
         "odkversion" | "config_check" | "check_for_robot_updates" | "help" | "update_repo" | "all_robot_plugins"
         | "custom_robot_plugins" | "extra_robot_plugins" => Some("manages the generated Makefile"),
         _ if target.starts_with("tmp/plugins/") => Some("a plugin of a program no build runs"),
-        "tmp/all_pattern_terms.txt" | "tmp/pattern_owl_seed.txt" => Some("made by the pattern engine"),
         _ => None,
     }
 }
@@ -1219,7 +1243,7 @@ fn differences_from_make(dir: &Path, given: &[&str]) -> Vec<String> {
 fn a_plan_has_the_targets_gnu_make_has() {
     let compare = |name: &str, dir: &Path, refused: &str| -> Vec<String> {
         let plan = OdkRepo::load(dir).and_then(|repo| repo.plan(&[])).unwrap_or_else(|e| panic!("{name}: {e:#}"));
-        let flags = plan.refresh_groups.iter().filter(|g| !g.flag.is_empty()).map(|g| format!("{}=false", g.flag));
+        let flags = plan.switches().into_iter().map(|flag| format!("{flag}=false"));
         let off: Vec<String> =
             flags.filter(|off| !refused.lines().any(|line| line.split(" :: ").next() == Some(off))).collect();
         [Vec::new(), off.iter().map(String::as_str).collect()]
@@ -2144,6 +2168,98 @@ fn a_release_is_built_in_the_order_make_builds_it() {
     }
 }
 
+/// An unquoted `yes`, `no`, `on` or `off` in an ODK configuration is a boolean,
+/// wherever it stands: every configuration there is a fixture of decides the same
+/// build with its booleans spelled that way. A quoted one is text, which no
+/// boolean option takes.
+#[test]
+fn a_boolean_option_may_be_spelled_yes_or_on() {
+    let mut booleans = 0;
+    for release in ["odk-1.5.4", "odk-1.6", "odk-1.6.1", "odk-1.7"] {
+        for fixture in fixtures_of(release) {
+            let text = std::fs::read_to_string(fixture.join("config.yaml")).unwrap();
+            let spelled = |yes: &str, no: &str| -> String {
+                let mut out = String::new();
+                for line in text.lines() {
+                    out += &match line.split_once(": ") {
+                        Some((key, "true")) => format!("{key}: {yes}\n"),
+                        Some((key, "false")) => format!("{key}: {no}\n"),
+                        _ => format!("{line}\n"),
+                    };
+                }
+                out
+            };
+            booleans += text.lines().filter(|l| l.ends_with(": true") || l.ends_with(": false")).count();
+            let read = |text: &str| {
+                let config = owlmake::odk::builtin::Config::parse_odk(text).map_err(|e| format!("{e:#}"));
+                format!("{config:?}")
+            };
+            let plain = read(&text);
+            for (yes, no) in [("yes", "no"), ("on", "off"), ("On", "OFF")] {
+                assert_eq!(read(&spelled(yes, no)), plain, "{}: `{yes}` and `{no}`", fixture.display());
+            }
+        }
+    }
+    assert!(booleans > 40, "only {booleans} booleans were respelled");
+
+    // The file of a repository keeps the standard build and states the option.
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/artefacts-all");
+    let root = repository_for(&fixture, "yes");
+    let config = std::fs::read_dir(root.join("src/ontology"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.to_string_lossy().ends_with("-odk.yaml"))
+        .unwrap();
+    let file = |text: &str| {
+        std::fs::write(&config, text).unwrap();
+        owlmake::spec::save(&OdkRepo::spec_for(&root).expect("writing the file"), &root.join("f.yaml")).unwrap();
+        std::fs::read_to_string(root.join("f.yaml")).unwrap()
+    };
+    let text = std::fs::read_to_string(&config).unwrap();
+    assert!(text.contains(": true"), "the fixture states no boolean");
+    let plain = file(&text);
+    assert!(!plain.contains("use_builtin_rules: false"), "{plain}");
+    assert_eq!(file(&text.replace(": true", ": yes").replace(": false", ": off")), plain);
+    let quoted = owlmake::odk::builtin::Config::parse_odk("id: x\ngzip_main: 'yes'\n").unwrap_err();
+    assert!(format!("{quoted:#}").contains("expected a boolean"), "{quoted:#}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The plan of a Makefile with no `SRC` has none when it is read back from its
+/// file: the file names the edit file, which the build reads by that name, and
+/// states the variables there are.
+#[test]
+fn a_build_with_no_src_variable_has_none_from_its_file() {
+    bundled_tools_as_om();
+    for (makefile, src) in [
+        ("tiny.owl: tiny-edit.ofn\n\trobot merge -i $< -o $@\n", None),
+        ("SRC = tiny-edit.ofn\ntiny.owl: $(SRC)\n\trobot merge -i $< -o $@\n", Some("tiny-edit.ofn")),
+    ] {
+        let root = std::env::temp_dir().join(format!("owlmake_builtin_{}_src_{}", std::process::id(), src.is_some()));
+        let _ = std::fs::remove_dir_all(&root);
+        let ont = root.join("src/ontology");
+        std::fs::create_dir_all(&ont).unwrap();
+        std::fs::write(ont.join("Makefile"), makefile).unwrap();
+        std::fs::write(ont.join("tiny-edit.ofn"), "Ontology(<http://example.org/tiny.owl>)\n").unwrap();
+        let before = OdkRepo::load(&root).unwrap().plan(&[]).unwrap();
+        owlmake::spec::save(&OdkRepo::spec_for(&root).unwrap(), &root.join("owlmake.yaml")).unwrap();
+        std::fs::remove_file(ont.join("Makefile")).unwrap();
+        let after = OdkRepo::load(&root).unwrap().plan(&[]).unwrap();
+        let found = differences(
+            &owlmake::odk::builtin::comparable(&before),
+            &owlmake::odk::builtin::comparable(&after),
+            ("with its Makefile", "from owlmake.yaml alone"),
+        );
+        assert!(found.is_empty(), "{found:?}");
+        for plan in [&before, &after] {
+            assert_eq!(plan.edit_file.as_deref(), Some("tiny-edit.ofn"));
+            assert_eq!(plan.assigned.get("SRC").and_then(|v| v.as_deref()), src);
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 /// A release artefact the run takes as new (`--assume-new`) is made by no run,
 /// and what needs it is made again: from the file as it stands, or, where it is
 /// not there, not at all. What the run exits with and which files it writes are
@@ -2180,4 +2296,142 @@ fn a_release_artefact_taken_as_new_is_not_made() {
         assert_eq!(written, writes, "{case}:\n{said}");
     }
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// How `plan`, bound for a run that gives the switches `values`, differs from the
+/// plan of `repo` read under those values: each target that one of them makes
+/// otherwise than the other, or alone, what a bare build makes, what each process of
+/// a step has in its environment, and what the variables are.
+fn differences_under(
+    repo: &OdkRepo,
+    plan: &owlmake::plan::Plan,
+    values: &BTreeMap<String, String>,
+) -> anyhow::Result<Vec<String>> {
+    use owlmake::plan::{ArtefactPlan, Plan};
+    let Some(repo_there) = repo.under(values) else { return Ok(Vec::new()) };
+    let there = repo_there.plan(&[])?;
+    let given: BTreeMap<String, bool> = plan
+        .switches()
+        .into_iter()
+        .map(|flag| {
+            let value = values.get(flag).or(plan.gating_flags.get(flag));
+            (flag.to_string(), value.is_some_and(|value| plan.turned_on(flag, value)))
+        })
+        .collect();
+    let resolved: Vec<(String, bool)> = given.clone().into_iter().collect();
+    // The targets a run of the switches makes, each with how, and what else the plan
+    // says of the run: what a bare one makes, and what is exported.
+    let makes = |mut plan: Plan| -> (BTreeMap<String, serde_json::Value>, Vec<String>, Plan) {
+        // One a plan leaves out has the value it is written under.
+        let written: BTreeMap<String, bool> =
+            plan.gating_flags.keys().map(|flag| (flag.clone(), plan.written_on(flag) == Some(true))).collect();
+        plan.take_variables(&|flag| given.get(flag).or(written.get(flag)) == Some(&true));
+        let plan = owlmake::spec::bind_switches(plan, &resolved);
+        let off = |flag: &str| given.get(flag) == Some(&false);
+        let groups: Vec<String> =
+            plan.refresh_groups.iter().filter(|g| off(&g.flag)).map(|g| g.name.clone()).collect();
+        let without = owlmake::build::ruleless(&plan, off("MIR"), off("IMP"), &groups);
+        let made = |a: &&ArtefactPlan| !a.missing_rule && !without.contains(&a.target);
+        let how = |a: &ArtefactPlan| {
+            let spec = owlmake::spec::ArtefactSpec::from_plan(a);
+            let mut how = serde_json::json!({ "needs": a.needs, "order_only": a.order_only, "steps": spec.steps });
+            owlmake::plan::listing::canonical(&mut how);
+            (a.target.clone(), how)
+        };
+        let targets = plan.prerequisites.iter().chain(&plan.artefacts).filter(made).map(how).collect();
+        let goal = plan.default_targets.iter().filter(|target| !without.contains(*target)).cloned().collect();
+        (targets, goal, plan)
+    };
+    // What the engines have the say of: the mirrors and the pattern products they
+    // make themselves, and with `IMP=false` whatever is made from a mirror, which
+    // stays as it is.
+    let by_an_engine = |target: &String| {
+        let imports = plan.refresh_groups.iter().find(|g| g.name == "imports");
+        plan.native_targets.contains(target)
+            || plan.imports.iter().any(|i| *target == format!("mirror-{}", i.id))
+            || (values.get("IMP").is_some_and(|value| !plan.turned_on("IMP", value)) && imports.is_some_and(|g| g.targets.contains(target)))
+    };
+    let ((here, goal_here, plan_here), (there, goal_there, plan_there)) = (makes(repo.plan(&[])?), makes(there));
+    // What only such a file is made from is asked for by neither.
+    let of_an_engine: Vec<&String> =
+        plan.prerequisites.iter().filter(|a| by_an_engine(&a.target)).flat_map(|a| &a.needs).collect();
+    let asked = |goal: &[String]| -> Vec<String> {
+        goal.iter().filter(|target| !of_an_engine.contains(target)).cloned().collect()
+    };
+    let (goal_here, goal_there) = (asked(&goal_here), asked(&goal_there));
+    let mut out = Vec::new();
+    let (exported, exported_there) = (&plan_here.exported, &plan_there.exported);
+    if exported != exported_there {
+        out.push(format!("it exports:\n  plan: {exported:?}\n  configuration: {exported_there:?}"));
+    }
+    // A variable the configuration holds at one value there, the plan does too: the
+    // one it is assigned, or, where nothing assigns it, its default. What the
+    // configuration reads there and nowhere else is for the switch's case to state.
+    for (name, value) in plan_there.assigned.iter().filter(|(name, _)| !values.contains_key(*name)) {
+        if plan_here.assigned.get(name) != Some(value) {
+            out.push(format!("`{name}` is {:?} in the plan and {value:?} in the configuration", plan_here.assigned.get(name)));
+        }
+    }
+    let fixed = |plan: &Plan| -> Vec<String> {
+        plan.parameters.iter().filter(|(_, p)| p.fixed).map(|(name, _)| name.clone()).collect()
+    };
+    let held = fixed(&plan_here);
+    out.extend(
+        fixed(&plan_there)
+            .into_iter()
+            .filter(|name| !held.contains(name) && !values.contains_key(name))
+            .map(|name| format!("`{name}` is free in the plan and held in the configuration")),
+    );
+    if goal_here != goal_there {
+        out.push(format!("a bare build makes other targets:\n  plan: {goal_here:?}\n  configuration: {goal_there:?}"));
+    }
+    for target in here.keys().chain(there.keys()).collect::<std::collections::BTreeSet<_>>() {
+        match (here.get(target), there.get(target)) {
+            (Some(here), Some(there)) if here == there => {}
+            (Some(here), Some(there)) => out.push(format!("`{target}` is made otherwise:\n  plan: {here}\n  configuration: {there}")),
+            (Some(_), None) => out.push(format!("`{target}` is made by the plan alone")),
+            (None, _) if by_an_engine(target) => {}
+            (None, _) => out.push(format!("`{target}` is made by the configuration alone")),
+        }
+    }
+    Ok(out)
+}
+
+/// A plan bound for a run that changes a switch, or two of them, builds each target
+/// as the configuration read under those values does. Over the fixtures, and with
+/// `OM_ORACLE_REPOS` over working repositories.
+#[test]
+fn a_plan_builds_under_each_switch_what_the_configuration_does() {
+    let mut failed = Vec::new();
+    let mut hold = |name: String, root: &Path| {
+        let repo = OdkRepo::load(root).unwrap();
+        let plan = repo.plan(&[]).unwrap();
+        let switches: Vec<(String, String)> = plan
+            .switches()
+            .into_iter()
+            .filter_map(|flag| Some((flag.to_string(), plan.stated_values(flag).pop()?)))
+            .collect();
+        for (at, one) in switches.iter().enumerate() {
+            for two in switches[at..].iter() {
+                let values: BTreeMap<String, String> = [one.clone(), two.clone()].into();
+                let shown = values.iter().map(|(flag, value)| format!("{flag}={value}")).collect::<Vec<_>>().join(" ");
+                match differences_under(&repo, &plan, &values) {
+                    Ok(differ) => failed.extend(differ.iter().map(|d| format!("{name} {shown}: {d}"))),
+                    Err(e) => failed.push(format!("{name} {shown}: {e:#}")),
+                }
+            }
+        }
+        eprintln!("== {name}: {} switches", switches.len());
+    };
+    if let Ok(repos) = std::env::var("OM_ORACLE_REPOS") {
+        for root in repos.split(':').filter(|r| !r.is_empty()).map(Path::new) {
+            hold(root.file_name().unwrap().to_string_lossy().into_owned(), root);
+        }
+    }
+    for fixture in fixtures_of("odk-1.6.1") {
+        let root = repository_for(&fixture, "under_switches");
+        hold(fixture.file_name().unwrap().to_string_lossy().into_owned(), &root);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+    assert!(failed.is_empty(), "{} difference(s):\n{}", failed.len(), failed.join("\n"));
 }

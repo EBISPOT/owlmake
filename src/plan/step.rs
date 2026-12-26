@@ -623,14 +623,26 @@ pub enum CaptureWord {
         /// the extension the pattern ends in.
         r#as: Vec<String>,
     },
+    /// Those of the files these words name that are newer than the target as its recipe
+    /// is about to run: every one where the target is not there or is made whatever its
+    /// age, and one that is phony or is not there either.
+    Newer { newer: Vec<CaptureWord> },
 }
 
-impl Capture {
-    /// What the capture gives where it states its words, read off `dir`.
-    pub fn listed(&self, dir: &std::path::Path) -> anyhow::Result<String> {
+impl CaptureWord {
+    /// The words `words` gives, read off `dir`, where `newer` says which files are newer
+    /// than the target.
+    fn listed(
+        words: &[CaptureWord],
+        dir: &std::path::Path,
+        newer: &dyn Fn(&str) -> bool,
+    ) -> anyhow::Result<Vec<String>> {
         let mut out: Vec<String> = Vec::new();
-        for word in &self.words {
+        for word in words {
             match word {
+                CaptureWord::Newer { newer: among } => {
+                    out.extend(CaptureWord::listed(among, dir, newer)?.into_iter().filter(|name| newer(name)));
+                }
                 CaptureWord::Plain(text) => out.push(text.clone()),
                 CaptureWord::Each { each, excluding, except, required, r#as } => {
                     let each = super::listing::Each {
@@ -645,7 +657,27 @@ impl Capture {
                 }
             }
         }
-        Ok(out.join(" "))
+        Ok(out)
+    }
+
+    /// The word as a message names it.
+    fn shown(&self) -> String {
+        match self {
+            CaptureWord::Plain(text) => text.clone(),
+            CaptureWord::Each { each, r#as, .. } => format!("<{} for each of {each}>", r#as.join(" ")),
+            CaptureWord::Newer { newer } => {
+                let among: Vec<String> = newer.iter().map(CaptureWord::shown).collect();
+                format!("<the newer of {}>", among.join(" "))
+            }
+        }
+    }
+}
+
+impl Capture {
+    /// What the capture gives where it states its words, read off `dir`: `newer` says of
+    /// a file whether it is newer than the target whose recipe is about to run.
+    pub fn listed(&self, dir: &std::path::Path, newer: &dyn Fn(&str) -> bool) -> anyhow::Result<String> {
+        Ok(CaptureWord::listed(&self.words, dir, newer)?.join(" "))
     }
 
     /// What a step is given of `printed`, the output of the command as the one
@@ -663,15 +695,7 @@ impl Capture {
         if self.words.is_empty() {
             return self.command.clone();
         }
-        let words: Vec<String> = self
-            .words
-            .iter()
-            .map(|word| match word {
-                CaptureWord::Plain(text) => text.clone(),
-                CaptureWord::Each { each, r#as, .. } => format!("<{} for each of {each}>", r#as.join(" ")),
-            })
-            .collect();
-        words.join(" ")
+        self.words.iter().map(CaptureWord::shown).collect::<Vec<_>>().join(" ")
     }
 }
 
@@ -774,6 +798,13 @@ pub enum Step {
     /// uses it, each time, and the plan holds the command and never what it
     /// printed on some earlier day.
     Capture { commands: Vec<Capture> },
+    /// What the environment of this target's recipe holds that another's does not:
+    /// a variable the build exports with a value made of the target, or one the
+    /// target has a value of its own for. Each stands in the place of the plan's
+    /// ([`crate::plan::Plan::exported`]) for every process the target's steps start.
+    ///
+    /// It leads a target's steps, after what they capture.
+    Export { exported: std::collections::BTreeMap<String, crate::plan::Exported> },
     /// A subcommand owlmake implements as a CLI command but does not model
     /// as a pipeline [`Op`] — `uberon:create-species-subset`, which writes two
     /// products (the tag set and the pruned view) rather than threading one model
@@ -911,7 +942,7 @@ impl Step {
             Step::UnsupportedOptions { command, options } => unsupported_options(command, options),
             // A refusal is the command's own failure, run when the step is.
             Step::Refused { .. } => vec![],
-            Step::Capture { .. } => vec![],
+            Step::Capture { .. } | Step::Export { .. } => vec![],
             Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter().flat_map(|s| s.gaps()).collect(),
 
             // A branch is covered exactly when both of its bodies are.
@@ -958,6 +989,9 @@ impl Step {
                 "capture: {}",
                 commands.iter().map(|c| c.command.as_str()).collect::<Vec<_>>().join(" ; ")
             ),
+            Step::Export { exported } => {
+                format!("export {}", exported.keys().map(String::as_str).collect::<Vec<_>>().join(" "))
+            }
             Step::OwlmakeCli { name, .. } => format!("om {name}"),
             Step::File(f) => f.label(),
             Step::Jq(args) => format!("jq {}", args.join(" ")),
@@ -1311,6 +1345,22 @@ fn shell_words(s: &str) -> Option<Vec<String>> {
     })
 }
 
+/// Whether a shell makes something else of a word of `s` than its text as it runs: the
+/// names of the files a pattern outside quotes fits, or a home directory (`~`).
+fn read_by_the_shell(s: &str) -> bool {
+    let (mut quote, mut starts) = (None, true);
+    s.chars().any(|c| {
+        let read = quote.is_none() && (matches!(c, '*' | '?' | '[') || (c == '~' && starts));
+        starts = quote.is_none() && c.is_whitespace();
+        match quote {
+            Some(q) if c == q => quote = None,
+            None if matches!(c, '"' | '\'') => quote = Some(c),
+            _ => {}
+        }
+        read
+    })
+}
+
 impl Condition {
     /// Parse a shell test (`[ -s foo.tsv ]`, `test -f foo`, …) into a typed
     /// condition, falling back to [`Condition::Shell`] for anything unrecognised.
@@ -1326,7 +1376,7 @@ impl Condition {
         // A path in quotes is what stands between them. One the shell still works
         // something out in is the shell's to read.
         let quoted = inner.contains(['"', '\'']);
-        if quoted && inner.contains(['$', '`', '\\', '*', '?', '[']) {
+        if (quoted && inner.contains(['$', '`', '\\', '*', '?', '['])) || read_by_the_shell(inner) {
             return Condition::Shell(raw.to_string());
         }
         let unquoted = if quoted { shell_words(inner) } else { None };
@@ -1367,8 +1417,9 @@ impl Condition {
                 .and_then(|s| s.strip_suffix(']'))
                 .map(str::trim)
                 .or_else(|| t.strip_prefix("test ").map(str::trim))?;
-            // A backslash quotes too, which `shell_words` does not follow.
-            if inner.contains('\\') {
+            // A backslash quotes too, which `shell_words` does not follow, and which
+            // files a pattern names is known when the recipe runs.
+            if inner.contains('\\') || read_by_the_shell(inner) {
                 return None;
             }
             // What is compared is what the shell makes of the words, `yes` of `"yes"`.
@@ -1465,6 +1516,12 @@ mod tests {
         assert_eq!(decided("[ \"\" = yes ]"), Some(false));
         assert_eq!(decided("[ a\\ b = ab ]"), None);
         assert_eq!(decided("[ a == a ]"), None);
+        // What a shell makes of a pattern, or of `~`, it makes as the recipe runs.
+        for test in ["[ *.txt = a.txt ]", "[ a.txt != ?.txt ]", "[ -n [ab].txt ]", "[ ~ = /root ]", "test *.txt = a.txt"] {
+            assert_eq!(decided(test), None, "{test}");
+        }
+        assert_eq!(decided("[ \"*.txt\" = a.txt ]"), Some(false));
+        assert_eq!(decided("[ a~ = 'a~' ]"), Some(true));
         assert_eq!(decided("[ \"some names\" ]"), Some(true));
         assert_eq!(decided("[ \"\" ]"), Some(false));
         assert_eq!(decided("[ -z \"\" ]"), Some(true));
@@ -1484,6 +1541,9 @@ mod tests {
             ("test -s \"a\".txt", Condition::FileNonEmpty("a.txt".into())),
             ("[ -d \"$D\" ]", Condition::Shell("[ -d \"$D\" ]".into())),
             ("[ -f \"*.txt\" ]", Condition::Shell("[ -f \"*.txt\" ]".into())),
+            ("[ -f *.txt ]", Condition::Shell("[ -f *.txt ]".into())),
+            ("test -d ~/data", Condition::Shell("test -d ~/data".into())),
+            ("[ -f a~ ]", Condition::FileExists("a~".into())),
         ] {
             assert_eq!(Condition::parse(test), read, "{test}");
         }

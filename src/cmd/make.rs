@@ -57,12 +57,6 @@ pub struct Args {
     #[arg(short = 'j', long = "jobs", value_name = "N", default_value_t = 1)]
     pub jobs: usize,
 
-    /// `-f`/`--file`: the file the build is configured in. The one in the build
-    /// directory is what the plan is written from, and naming it changes nothing. Any
-    /// other is another build, which this plan does not describe, and is refused.
-    #[arg(short = 'f', long = "file", visible_alias = "makefile", value_name = "FILE")]
-    pub file: Vec<String>,
-
     /// `-W`/`--assume-new`: pretend the named file was just modified. Targets
     /// that depend on it run their recipes; what it is made from is brought up to
     /// date, and the file itself is neither made nor touched. This is how
@@ -76,8 +70,15 @@ pub struct Args {
     #[arg(short = 'C', long = "directory", visible_alias = "repo", value_name = "DIR", default_value = ".")]
     pub repo: PathBuf,
 
+    /// The build configuration to read, as `make` takes it. The one of the
+    /// repository says nothing, since that is the build the plan states; any
+    /// other file is a build of its own and is refused.
+    #[arg(short = 'f', long = "file", visible_alias = "makefile", value_name = "FILE")]
+    pub build_files: Vec<PathBuf>,
+
     /// Rebuild these target groups even where their outputs are present, e.g.
-    /// `--rebuild imports --rebuild mirrors`.
+    /// `--rebuild imports --rebuild mirrors`: every target of the group that
+    /// what the run builds needs is made again, and so is what is made from it.
     ///
     /// The groups a repo exposes, and the targets each covers, are recorded in
     /// the plan (`refresh_groups`) and listed by `--plan-only`. ODK's
@@ -241,7 +242,7 @@ enum Kind {
     AllImports,
     /// `update_repo` — bring the repository's files into step with its options.
     UpdateRepo,
-    /// `patterns` / `dosdp` — regenerate `definitions.owl` from the DOSDP patterns.
+    /// A pattern product, made by owlmake's own engine.
     Patterns,
     /// One mirror, by file (`mirror/<id>.owl`) or by the phony that fetches it
     /// (`mirror-<id>`). The payload is the import id.
@@ -267,6 +268,12 @@ enum Kind {
     /// No matching artefact, special target, or plan rule: a file, where there is
     /// one when its turn comes.
     Unknown,
+}
+
+/// Whether `name` is a phony name the plan has no target for: nothing is to be done
+/// for one.
+fn is_a_name_alone(plan: &Plan, name: &str) -> bool {
+    plan.is_phony(name) && !plan.artefacts.iter().chain(&plan.prerequisites).any(|a| a.target == name)
 }
 
 /// Every mirror target, in the two spellings [`mirror_target_id`] accepts. Named
@@ -306,6 +313,10 @@ fn pattern_product_targets(plan: &Plan) -> Vec<String> {
             out.push(data.with_extension(ext).to_string_lossy().into_owned());
         }
     }
+    // The pattern half of the import seed, where the build has a rule for it: the
+    // plan's `native_targets` hold each path owlmake makes by none of its own.
+    let native = plan.native_targets.iter();
+    out.extend(native.filter(|t| crate::build::PatternSeed::named(t).is_some()).cloned());
     out
 }
 
@@ -373,8 +384,9 @@ fn classify(plan: &Plan, target: &str) -> Kind {
     // The mirrors are the same shape as the pattern products: the executor builds
     // each from its import's `source` and `mirror_steps`, so they carry no plan
     // rule — and a target that cannot be named cannot be run. `om make
-    // mirror/envo.owl` and `om make mirror-envo` both fetch that one mirror,
-    // which is what makes a single mirror replayable on its own.
+    // mirror-envo` fetches that one mirror and leaves the copy it is made from,
+    // and `om make mirror/envo.owl` puts that in place too, which is what makes a
+    // single mirror replayable on its own.
     if let Some(id) = mirror_target_id(plan, target) {
         return Kind::Mirror(id);
     }
@@ -420,7 +432,6 @@ fn classify(plan: &Plan, target: &str) -> Kind {
         "refresh_imports" if spelled_target(plan, target) => Kind::RefreshImports { exclude_large: false },
         "refresh_imports_excluding_large" if spelled_target(plan, target) => Kind::RefreshImports { exclude_large: true },
         "all_imports" if spelled_target(plan, target) => Kind::AllImports,
-        "patterns" | "dosdp" => Kind::Patterns,
         "update_repo" => Kind::UpdateRepo,
         // `clean` runs from its recorded recipe like any other target: the
         // recipe's own realpath guard keeps the removals inside the repo.
@@ -500,11 +511,9 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     let plan_format = spec::PlanFormat::parse(&args.plan_format)?;
     let plan_write = if args.regenerate { PlanWrite::Regenerate } else { PlanWrite::Check };
     let goals: Vec<String> = targets.iter().chain(args.artefacts.iter()).cloned().collect();
-    let repo = OdkRepo::load(&args.repo)?;
-    if let Some(other) = args.file.iter().find(|file| !repo.is_configured_in(&args.repo, file)) {
-        bail!("`-f {other}` names another build than the one the plan describes, which is the only one there is");
-    }
-    let (repo, full_plan) = obtain_plan(repo, plan_format, plan_write, &make_vars, &goals)?;
+    let (repo, full_plan) =
+        obtain_plan(OdkRepo::load(&args.repo)?, plan_format, plan_write, &make_vars, &goals)?;
+    refuse_another_build(&args.build_files, &args.repo, &repo.dir)?;
     // The plan's recorded `emulate_robot_version` selects the two version-dependent byte
     // behaviours — whether OBO Graphs JSON nests axiom-annotation `meta`, and
     // whether a SPARQL update inherits the document's prefixes — and, by being
@@ -514,32 +523,20 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     crate::build::set_robot_behaviours(&full_plan);
     // The proxies a download goes through are the ones a process a step starts
     // would find: this run's assignments of them, ahead of the environment's.
-    crate::io::net::set_run_assignments(&make_vars.env);
+    crate::io::net::set_run_assignments(&crate::build::recipe::given(&make_vars.env));
 
     // A switch this plan cannot vary is REFUSED, not ignored. Which rules exist
     // under `ifeq ($(BRI),true)` was decided when the plan was made, and the plan
     // holds one branch's rules; accepting a switch it cannot honour and building
     // the recorded branch anyway would be a build quietly doing something other
-    // than what was asked. A switch the plan DECLARES as a refresh group is a
-    // run input and is resolved below, whichever value it is given.
+    // than what was asked. A switch the plan describes both halves of is a run
+    // input and is resolved below, whichever half its value selects.
     //
-    // Any other name was taken when the plan was bound for this run
-    // ([`bind_assigned`]).
+    // Its value, and any other name, was taken when the plan was bound for this
+    // run ([`bind_run_inputs`]).
+    let can_vary = full_plan.switches();
     for (name, value) in &make_vars.all {
-        if full_plan.refresh_groups.iter().any(|g| &g.flag == name) {
-            // One the plan is written with off is turned on by the word the
-            // configuration compares it with, which its branches carry. Any
-            // other leaves the configuration in the half it is in, however much
-            // it says "on".
-            let words = full_plan.switch_values(name);
-            let off = full_plan.gating_flags.get(name).is_some_and(|planned| !crate::plan::is_on(planned));
-            if off && crate::plan::is_on(value) && !words.is_empty() && !words.contains(value.trim()) {
-                bail!(
-                    "`{name}={value}` asks for a build this plan does not describe: the build turns `{name}` on \
-                     with {}, and takes any other value as off.",
-                    words.iter().map(|w| format!("`{name}={w}`")).collect::<Vec<_>>().join(" or "),
-                );
-            }
+        if can_vary.contains(name.as_str()) {
             continue;
         }
         let Some(planned) = full_plan.gating_flags.get(name) else {
@@ -553,15 +550,10 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
              with `{name}={}`, and which rules exist depends on that.\n\
              The switches this plan can vary are: {}",
             if planned.is_empty() { "(unset)" } else { planned },
-            if full_plan.refresh_groups.is_empty() {
+            if can_vary.is_empty() {
                 "(none)".to_string()
             } else {
-                full_plan
-                    .refresh_groups
-                    .iter()
-                    .map(|g| g.name.clone())
-                    .collect::<Vec<_>>()
-                    .join(", ")
+                can_vary.iter().map(|flag| format!("`{flag}`")).collect::<Vec<_>>().join(", ")
             },
         );
     }
@@ -586,21 +578,21 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
                 })
             })
     };
-    if !has_switch("IMP") {
-        make_vars.imports = None;
-    }
-    if !has_switch("MIR") {
-        make_vars.mir = None;
-    }
-    if !has_switch("PAT") {
-        make_vars.patterns = None;
-    }
+    // `IMP`: whether the import modules are built again from their mirrors. `MIR`:
+    // whether the mirrors are downloaded again, and nothing else: the two are
+    // independent, so `IMP=true MIR=false` cuts the modules again from the mirrors on
+    // disk, and what `MIR=true` alone implies for the modules is decided where the
+    // mode is resolved. `PAT`: whether the pattern products are generated.
+    let assigned = |flag: &str| make_vars.assigns(&full_plan, flag).filter(|_| has_switch(flag));
+    let imports = assigned("IMP").map(|on| if on { ImportsMode::Fresh } else { ImportsMode::Cached });
+    let mir = assigned("MIR");
+    let patterns = assigned("PAT").map(|on| if on { PatternsMode::Regenerate } else { PatternsMode::Cached });
     // What the make that started this one said of a switch by an option holds
     // here too, unless this run says something of the same switch itself.
     options.take_up(handed_down.options, |group| {
         let flag = match full_plan.refresh_groups.iter().find(|g| g.name == group) {
             Some(g) => g.flag.clone(),
-            None => crate::odk::planner::switch_flag(group),
+            None => crate::plan::switch_named(full_plan.gating_flags.keys(), group),
         };
         has_switch(&flag) && make_vars.all.iter().any(|(name, _)| *name == flag)
     });
@@ -633,23 +625,26 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     let flag_imports = options.imports.as_deref().map(parse_imports).transpose()?;
     // A switch the configuration leaves off is off for a run that says nothing
     // of it, as it is for one that says so.
-    let left_off = |flag: &str| full_plan.gating_flags.get(flag).is_some_and(|value| !crate::plan::is_on(value));
+    let left_off = |flag: &str| full_plan.written_on(flag) == Some(false);
     let (imports_left_off, mirrors_left_off, patterns_left_off) = (left_off("IMP"), left_off("MIR"), left_off("PAT"));
     // What the run says of `IMP` itself. `--keep imports` says of the modules
     // what `IMP=false` says, whatever is said of the mirrors beside it, and
     // `MIR=true` outranks `--imports`.
-    let said_of_imports = match make_vars.imports {
+    let said_of_imports = match imports {
         Some(m) => Some(m),
         None if options.keeps("imports") => Some(ImportsMode::Cached),
         None if options.rebuilds("imports") => Some(flag_imports.unwrap_or(ImportsMode::Fresh)),
         None if imports_left_off => Some(flag_imports.unwrap_or(ImportsMode::Cached)),
-        None if make_vars.mir == Some(true) => None,
+        None if mir == Some(true) => None,
         None => flag_imports,
     };
-    // `MIR=true` and `--rebuild mirrors` imply that the import path runs: a
-    // re-fetched mirror is a new input to the module built from it.
+    // Mirrors fetched again imply that the import path runs: each is a new input to
+    // the module built from it. `MIR=true` fetches them where the configuration leaves
+    // them alone. Where it has `MIR = true` itself the assignment says what the plan
+    // is written under, and the rules there are decide as they do without it.
+    let turns_mirrors_on = mir == Some(true) && mirrors_left_off;
     let imports_mode = said_of_imports.unwrap_or(
-        if make_vars.mir == Some(true) || options.rebuilds("mirrors") || plan_rebuilds_imports {
+        if turns_mirrors_on || options.rebuilds("mirrors") || plan_rebuilds_imports {
             ImportsMode::Fresh
         } else {
             ImportsMode::Cached
@@ -678,16 +673,20 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         .find(|g| g.name == "mirrors")
         .map(|g| matches!(g.default, crate::plan::Freshness::Rebuild))
         .unwrap_or(true);
-    let said_of_mirrors = match make_vars.mir {
+    let said_of_mirrors = match mir {
         Some(v) => Some(v),
         None if options.rebuilds("mirrors") => Some(true),
         None if options.keeps("mirrors") || mirrors_left_off => Some(false),
         None => None,
     };
-    let refresh_mirrors = said_of_mirrors.unwrap_or(plan_refreshes_mirrors);
+    let refresh_mirrors = match said_of_mirrors {
+        Some(true) => turns_mirrors_on || options.rebuilds("mirrors") || plan_refreshes_mirrors,
+        Some(false) => false,
+        None => plan_refreshes_mirrors,
+    };
     // `PAT=` is the assignment spelling, `--rebuild patterns` / `--keep
     // patterns` the group spelling and `--patterns` the older one.
-    let said_of_patterns = match make_vars.patterns {
+    let said_of_patterns = match patterns {
         Some(m) => Some(m),
         None if options.keeps("patterns") => Some(PatternsMode::Cached),
         None if options.rebuilds("patterns") => Some(PatternsMode::Regenerate),
@@ -701,29 +700,24 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // switch RUNS the other branch instead of finding the target pinned. This is
     // the only place the two meet, and it is before every read of the plan below
     // — `--plan-only` prints what would run, and a phase builds it.
-    let switches: Vec<(String, String)> = {
-        let onoff = |on: bool| if on { "true".to_string() } else { "false".to_string() };
+    let switches: Vec<(String, bool)> = {
         // A switch the run says nothing of has the value the plan is written
         // under. That is not the same question as whether an ordinary build
         // fetches the mirrors again or cuts the modules again, which the groups'
         // defaults answer: a configuration that sets `MIR = true` has the rules
         // of `MIR=true`, also where none of them fetches on every build.
-        let written_under = |flag: &str, otherwise: bool| {
-            full_plan.gating_flags.get(flag).map_or(otherwise, |value| crate::plan::is_on(value))
-        };
+        let written_under = |flag: &str, otherwise: bool| full_plan.written_on(flag).unwrap_or(otherwise);
         let mut v = vec![
-            ("MIR".to_string(), onoff(said_of_mirrors.unwrap_or_else(|| written_under("MIR", refresh_mirrors)))),
+            ("MIR".to_string(), said_of_mirrors.unwrap_or_else(|| written_under("MIR", refresh_mirrors))),
             (
                 "IMP".to_string(),
-                onoff(said_of_imports.map(|m| matches!(m, ImportsMode::Fresh)).unwrap_or_else(|| {
+                said_of_imports.map(|m| matches!(m, ImportsMode::Fresh)).unwrap_or_else(|| {
                     written_under("IMP", matches!(imports_mode, ImportsMode::Fresh))
-                })),
+                }),
             ),
             (
                 "PAT".to_string(),
-                onoff(said_of_patterns.map(|m| m == PatternsMode::Regenerate).unwrap_or_else(|| {
-                    written_under("PAT", true)
-                })),
+                said_of_patterns.map(|m| m == PatternsMode::Regenerate).unwrap_or_else(|| written_under("PAT", true)),
             ),
         ];
         // …and every switch of the repository's own, resolved the same way: the
@@ -733,15 +727,20 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             if v.iter().any(|(f, _)| f == &g.flag) || g.flag.is_empty() {
                 continue;
             }
-            let assigned =
-                make_vars.all.iter().rev().find(|(n, _)| n == &g.flag).map(|(_, x)| crate::plan::is_on(x));
-            let on = match assigned {
-                Some(x) => x,
+            let on = match make_vars.assigns(&full_plan, &g.flag) {
+                Some(on) => on,
                 None if options.rebuilds(&g.name) => true,
                 None if options.keeps(&g.name) => false,
                 None => matches!(g.default, crate::plan::Freshness::Rebuild),
             };
-            v.push((g.flag.clone(), onoff(on)));
+            v.push((g.flag.clone(), on));
+        }
+        // …and one that covers no target, and decides what a variable is or how
+        // a target is made.
+        for flag in full_plan.switches() {
+            if !v.iter().any(|(f, _)| f == flag) {
+                v.push((flag.to_string(), make_vars.turns_on(&full_plan, flag)));
+            }
         }
         v
     };
@@ -762,10 +761,10 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // run that does not turn it on. It has to travel with the other run inputs,
     // because the entry points that mean "rebuild the imports" would otherwise
     // overrule it.
-    let imports_pinned = matches!(make_vars.imports, Some(ImportsMode::Cached))
+    let imports_pinned = matches!(imports, Some(ImportsMode::Cached))
         || options.keep.iter().any(|g| g == "imports")
         || (imports_left_off && matches!(imports_mode, ImportsMode::Cached));
-    let mirrors_pinned = make_vars.mir == Some(false)
+    let mirrors_pinned = mir == Some(false)
         || options.keep.iter().any(|g| g == "mirrors")
         || (mirrors_left_off && !refresh_mirrors);
     // Every OTHER group the plan declares — `patterns`, and the ones a repository
@@ -780,7 +779,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             .iter()
             .filter(|g| !["mirrors", "imports"].contains(&g.name.as_str()))
             .filter(|g| {
-                !g.targets.is_empty() && switches.iter().any(|(f, v)| *f == g.flag && !crate::plan::is_on(v))
+                !g.targets.is_empty() && switches.iter().any(|(f, on)| *f == g.flag && !on)
             })
             .map(|g| g.name.clone())
             .collect()
@@ -789,6 +788,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         args.assume_new.iter().map(|file| file.trim_start_matches("./").to_string()).collect();
     let as_this_run_builds = |plan: Plan| -> Result<Plan> {
         let mut plan = spec::bind_switches(plan, &switches);
+        plan.replace_only_what_the_environment_has(&|name| parameter_in_environment(name).is_some());
         let ruleless = crate::build::ruleless(&plan, mirrors_pinned, imports_pinned, &kept_groups(&plan));
         crate::plan::stems::choose_for_the_files(&mut plan, &repo.dir, ruleless, &goals)?;
         if rebuild_what_is_read {
@@ -871,8 +871,11 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     };
     // A goal that is neither a target nor a file fails when its turn comes: what
     // is named before it is built, as is what comes after it under `-k`. One
-    // owlmake does not run is refused before anything is.
-    let is_file = |t: &String| files_are_goals && targets.contains(t) && repo.dir.join(t).exists();
+    // owlmake does not run is refused before anything is. There is nothing to be
+    // done for a phony name with no rule, as for a file.
+    let is_file = |t: &String| {
+        files_are_goals && targets.contains(t) && (repo.dir.join(t).exists() || is_a_name_alone(&full_plan, t))
+    };
     let kinds: Vec<(String, Kind)> = selection
         .iter()
         .map(|g| match g {
@@ -934,14 +937,6 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // would break `MIR=false` on a repo that declares no such group at all.
     // Membership says what CAN be re-fetched, the default says whether an
     // ordinary build DOES.
-    // `--rebuild imports` and `--imports fresh` are one request.
-    let mut rebuild_groups = args.rebuild.clone();
-    if matches!(imports_mode, ImportsMode::Fresh)
-        && !rebuild_groups.iter().any(|g| g == "imports")
-        && full_plan.refresh_groups.iter().any(|g| g.name == "imports")
-    {
-        rebuild_groups.push("imports".to_string());
-    }
     for g in &args.rebuild {
         if !full_plan.refresh_groups.iter().any(|r| &r.name == g) {
             bail!(
@@ -959,6 +954,14 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             status!("make: nothing named `{g}` in this plan to keep");
         }
     }
+    // A group whose switch the run turns off has no rule to run again.
+    let rebuild: Vec<String> = full_plan
+        .refresh_groups
+        .iter()
+        .filter(|g| options.rebuilds(&g.name))
+        .filter(|g| !switches.iter().any(|(flag, on)| *flag == g.flag && !on))
+        .map(|g| g.name.clone())
+        .collect();
 
     for g in &kept_groups {
         status!("make: keeping the `{g}` group — its targets are used as they stand");
@@ -999,7 +1002,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         patterns_mode,
         refresh_mirrors,
         imports_pinned,
-        imports_off: switches.iter().any(|(flag, value)| flag == "IMP" && !crate::plan::is_on(value)),
+        imports_off: switches.iter().any(|(flag, on)| flag == "IMP" && !on),
         mirrors_pinned,
         kept_groups,
         output_dir: output_dir.clone(),
@@ -1011,8 +1014,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         assume_new: assume_new.clone(),
         asked_for: goals.clone(),
         goals: artefacts.clone(),
-        rebuild_imports: options.rebuilds("imports"),
-        rebuild_mirrors: options.rebuilds("mirrors"),
+        rebuild,
     };
     // A run that builds nothing takes each target it has said the recipe of for made.
     let there = |t: &str| {
@@ -1026,7 +1028,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
                 build::refresh_imports(repo, plan, t, *exclude_large, &run_opts)
             }
             // What an engine of owlmake's own makes is left as it stands too.
-            Kind::Mirror(_) | Kind::ImportModule(_) | Kind::AllImports | Kind::Patterns
+            Kind::Mirror(_) | Kind::ImportModule(_) | Kind::AllImports
                 if assume_new.iter().any(|file| file == t) =>
             {
                 status!("make: `{t}` is taken as new: nothing to be done");
@@ -1047,11 +1049,11 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
                 }
                 Ok(())
             }
-            Kind::Mirror(id) => build::refresh_one_mirror(repo, plan, id, &run_opts),
+            Kind::Mirror(id) => build::refresh_one_mirror(repo, plan, t, id, &run_opts),
             Kind::ImportModule(id) => build::build_import_module(repo, plan, id, &run_opts),
             Kind::Recipe => build::run_target_recipe(repo, plan, t, &run_opts),
             Kind::Steps { .. } => build::run_target_steps(repo, plan, t, &run_opts),
-            Kind::Source if there(t) => {
+            Kind::Source if there(t) || is_a_name_alone(&full_plan, t) => {
                 if !defaulted {
                     status!("make: nothing to be done for `{t}`");
                 }
@@ -1073,12 +1075,10 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         }
     };
 
-    // A QC failure is REPORTED and the build carries on to the artefacts, exiting
-    // non-zero at the end. The phase order still matters — HPO's `test` writes
-    // `hp.obo` as a side effect and must precede `all_assets` — but a check that
-    // fails is not evidence that the RELEASE cannot be built, and aborting on one
-    // would leave `om make` unable to produce any artefact on a repo with a single
-    // failing check (HPO: `hp_error`, `fastobo`; OBA: `check_children_oba`).
+    // The first that fails ends the run, a check like any other: what comes after it is
+    // not made, unless the run keeps going (`-k`), which exits non-zero at the end. A
+    // repository with one failing check (HPO: `hp_error`, `fastobo`; OBA:
+    // `check_children_oba`) has its release built under `-k`.
     let mut failures: Vec<String> = Vec::new();
     // A file that is there before anything is built is not one the build made on
     // its way to something else, whatever the plan says of its name.
@@ -1227,10 +1227,10 @@ fn make_target(
     let mut args = Args {
         targets: std::iter::once(target.to_string()).chain(assignments.iter().cloned()).collect(),
         always_make: false,
+        build_files: Vec::new(),
         keep_going: false,
         dry_run: false,
         jobs: 1,
-        file: Vec::new(),
         assume_new: Vec::new(),
         repo: repo.to_path_buf(),
         rebuild: Vec::new(),
@@ -1421,7 +1421,12 @@ fn add_pattern_goals(repo: &OdkRepo, plan: &mut Plan, goals: &[String]) -> Resul
 /// ([`crate::plan::stems::choose_for_the_files`]): the pattern targets are bound
 /// here as the targets they make are.
 fn bind_run_inputs(repo: &OdkRepo, mut plan: Plan, run: &MakeVars) -> Result<Plan> {
+    refuse_values_not_stated(&plan, &run.all)?;
     crate::plan::stems::take_switched(&mut plan, &|plan, flag| run.turns_on(plan, flag));
+    // A variable is what the configuration makes it under this run's switches.
+    let on: std::collections::BTreeMap<String, bool> =
+        plan.switches().into_iter().map(|flag| (flag.to_string(), run.turns_on(&plan, flag))).collect();
+    plan.take_variables(&|flag| on.get(flag) == Some(&true));
     let values = run_parameters(&plan, &run.all)?;
     // Which recipe a target has is settled by the case of each value before
     // the value itself is given to the steps of that recipe.
@@ -1431,6 +1436,54 @@ fn bind_run_inputs(repo: &OdkRepo, mut plan: Plan, run: &MakeVars) -> Result<Pla
     // The values a recipe gives may be made of the version, which is now the
     // run's.
     bind_assigned(plan, &run.all)
+}
+
+/// Refuse each of `files`, which this run is told to read its build from (`-f`), that is
+/// not the configuration of the build in `dir`. Each is named from the directory `from`,
+/// which the run is started in or given (`-C`).
+fn refuse_another_build(files: &[PathBuf], from: &std::path::Path, dir: &std::path::Path) -> Result<()> {
+    let whole = |path: &std::path::Path| -> Result<PathBuf> { Ok(spec::normalize(&std::path::absolute(path)?)) };
+    for file in files {
+        let named = whole(&from.join(file))?;
+        if !named.strip_prefix(whole(dir)?).is_ok_and(crate::odk::names_the_build_configuration) {
+            bail!(
+                "`-f {}` names a build of its own, and this repository's plan states one build: name the targets \
+                 of that one without it.",
+                file.display()
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Refuse a value this run gives a switch that is not as good, to the build, as one of
+/// the two the plan states it under ([`crate::plan::SwitchWords::alike`]): one the
+/// configuration tells from both, or one whose text a step would hold.
+fn refuse_values_not_stated(plan: &Plan, assigned: &[(String, String)]) -> Result<()> {
+    for name in plan.switches() {
+        // The one named last is the one a run takes.
+        let Some((_, value)) = assigned.iter().rev().find(|(given, _)| given == name) else { continue };
+        let words = plan.words_of(name);
+        let stated = plan.stated_values(name);
+        let half = stated.iter().find(|stated| words.turned_on_by(stated) == words.turned_on_by(value));
+        if half.is_some_and(|half| words.alike(half, value)) {
+            continue;
+        }
+        let named = |texts: &mut dyn Iterator<Item = &String>| {
+            texts.map(|text| if text.is_empty() { "nothing".to_string() } else { format!("`{text}`") }).collect::<Vec<_>>().join(" and ")
+        };
+        bail!(
+            "`{name}={value}` asks for a build this plan does not describe: the build {} with {}, and the plan is \
+             written under {}.",
+            match half.is_some_and(|half| words.held.contains(half)) {
+                true => format!("writes the value of `{name}` into its steps, beside comparing it"),
+                false => format!("compares `{name}`"),
+            },
+            named(&mut words.compared_with.iter()),
+            named(&mut stated.iter()),
+        );
+    }
+    Ok(())
 }
 
 /// Resolve this run's release version against the plan's default and bind it in.
@@ -1696,7 +1749,10 @@ fn differing_assignments(plan: &Plan, given: &[(String, String)]) -> std::collec
         if is_run_input(name) {
             continue;
         }
-        let of_a_parameter = || plan.parameters.get(name).filter(|p| p.fixed).map(|p| Some(p.default.clone()));
+        let of_a_parameter = || {
+            let fixed = plan.parameters.get(name).filter(|p| p.fixed && !states_the_half(plan, name, value));
+            fixed.map(|p| Some(p.default.clone()))
+        };
         let Some(planned) = plan.assigned.get(name).cloned().or_else(of_a_parameter) else { continue };
         let same = match &planned {
             _ if read_first_otherwise(plan, name, value) => false,
@@ -1711,6 +1767,17 @@ fn differing_assignments(plan: &Plan, given: &[(String, String)]) -> std::collec
         }
     }
     out
+}
+
+/// Whether `name` is a switch that a command line may give `value`: the plan states
+/// what is built under the half that selects, wherever the configuration reads the
+/// switch. That is the half it is not written under, or `value` is as good as what the
+/// plan was written under where the configuration assigns the switch nothing.
+fn states_the_half(plan: &Plan, name: &str, value: &str) -> bool {
+    let default = plan.parameters.get(name).map_or("", |parameter| parameter.default.as_str());
+    plan.switches().contains(name)
+        && (plan.written_on(name).is_some_and(|on| on != plan.turned_on(name, value))
+            || plan.words_of(name).alike(value, default))
 }
 
 /// Whether the configuration reads `name` where it does not assign it, and part of
@@ -1854,7 +1921,8 @@ fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(Str
         let settled_there = from == "the command line"
             && (plan.assigned.contains_key(name)
                 || plan.recipe_assignments.iter().any(|entry| entry.contains_key(name)));
-        if parameter.fixed && value.trim() != parameter.default.trim() && !settled_there {
+        let stated = from == "the command line" && states_the_half(plan, name, &value);
+        if parameter.fixed && value.trim() != parameter.default.trim() && !settled_there && !stated {
             return Err(decided_under_another(name, &value, from, parameter));
         }
         values.push((name.clone(), value));
@@ -2121,17 +2189,6 @@ fn makeflags(flags: Flags, options: &GroupOptions, assignments: &[(String, Strin
 /// `VAR=value` assignments pulled out of the positional target list.
 #[derive(Default)]
 struct MakeVars {
-    imports: Option<ImportsMode>,
-    /// `MIR` as the user actually spelled it. `MIR` and `IMP` are independent:
-    /// `IMP` says whether to rebuild the import MODULES, `MIR` whether to refresh
-    /// the mirror DOWNLOADS. A single `ImportsMode` cannot carry both, so the
-    /// spelling is kept here: an explicit `MIR=false` must win for the DOWNLOADS
-    /// even when `IMP=true` has already selected `Fresh` for the modules, so that
-    /// `IMP=true MIR=false` rebuilds the modules from the mirrors already on disk
-    /// rather than replacing EFO's pinned mirrors with current upstream releases
-    /// mid-build.
-    mir: Option<bool>,
-    patterns: Option<PatternsMode>,
     /// The release version this run stamps (`VERSION=`). The plan carries a
     /// default and refers to it from every string that needs it, so a caller
     /// can release the SAME plan under any version.
@@ -2158,14 +2215,17 @@ struct MakeVars {
 }
 
 impl MakeVars {
-    /// Whether this run has the switch `flag` of `plan` on: as it assigns it,
-    /// else as an option says of the group, else as the plan is written.
+    /// Whether the value this run assigns the switch `flag` of `plan` turns it on.
+    fn assigns(&self, plan: &Plan, flag: &str) -> Option<bool> {
+        self.all.iter().rev().find(|(name, _)| name == flag).map(|(_, value)| plan.turned_on(flag, value))
+    }
+
+    /// Whether this run has the switch `flag` of `plan` on: as it assigns it, else as an
+    /// option says of the group, else as the plan is written.
     fn turns_on(&self, plan: &Plan, flag: &str) -> bool {
-        let group = crate::odk::planner::switch_group_name(flag);
-        let assigned = || self.all.iter().rev().find(|(name, _)| name == flag).map(|(_, v)| crate::plan::is_on(v));
+        let group = crate::plan::switch_group_name(flag);
         let named = || self.groups.iter().find(|(name, _)| *name == group).map(|(_, on)| *on);
-        let written = || plan.gating_flags.get(flag).is_some_and(|v| crate::plan::is_on(v));
-        assigned().or_else(named).unwrap_or_else(written)
+        self.assigns(plan, flag).or_else(named).unwrap_or_else(|| plan.written_on(flag) == Some(true))
     }
 }
 
@@ -2195,36 +2255,7 @@ fn partition_make_args(raw: &[String]) -> (Vec<String>, MakeVars) {
 
 fn apply_make_var(vars: &mut MakeVars, name: &str, value: &str) {
     vars.all.push((name.to_string(), value.to_string()));
-    let truthy = matches!(value.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes" | "on");
-    // A workflow flag drives owlmake's own switch below, but make ALSO exports
-    // every command-line variable to recipe environments (manual §5.7.2) — and
-    // the ODK's recipes rely on it, recursing through `$(MAKE) … PAT=false` and
-    // running repo scripts that read the flags. Swallowing them left a shelled-out
-    // recipe seeing whatever the Makefile's own defaults said instead of what this
-    // run asked for.
-    if crate::odk::makefile::MakeModel::WORKFLOW_FLAGS.contains(&name) {
-        vars.env.push((name.to_string(), value.to_string()));
-    }
     match name {
-        // `IMP`: whether to (re)build import modules from their upstream
-        // mirrors. IMP=false → reuse the committed imports (`--imports cached`);
-        // IMP=true → re-mirror from upstream (`--imports fresh`).
-        "IMP" => vars.imports = Some(if truthy { ImportsMode::Fresh } else { ImportsMode::Cached }),
-        // `MIR`: whether to refresh the mirror downloads — and nothing else.
-        // It used to fill in the import mode too, so a positional `MIR=false`
-        // pinned the modules as well: `om make imports/obi_import.owl --rebuild
-        // imports MIR=false` reported the module "pinned (IMP=false)" and rebuilt
-        // nothing, and `--imports fresh MIR=false` likewise. `IMP` and `MIR` are
-        // independent switches, and what `MIR` implies for the import mode
-        // (`MIR=true` alone still runs the import path) is decided where the mode
-        // is resolved, with the flags and the plan in view.
-        "MIR" => vars.mir = Some(truthy),
-        // `PAT`: whether to regenerate `patterns/definitions.owl` from the
-        // DOSDP patterns (PAT=true) or reuse the committed file (PAT=false).
-        "PAT" => {
-            vars.patterns =
-                Some(if truthy { PatternsMode::Regenerate } else { PatternsMode::Cached })
-        }
         // The release version and the day of the build. Neither is a
         // build-configuration read: the plan refers to each by one reference.
         // `VERSION=` replaces the version's default for this run, and `TODAY=`
@@ -2498,7 +2529,7 @@ fn splice(
     }
     if let Some(by) = needed_by {
         if matches!(classify(plan, t), Kind::Unknown) {
-            if repo.dir.join(t).exists() {
+            if repo.dir.join(t).exists() || is_a_name_alone(plan, t) {
                 return Ok(());
             }
             add(out, Goal::File(t.to_string(), by.to_string()));
@@ -2707,28 +2738,11 @@ mod tests {
         assert_eq!(taken(options(&[], &[], Some("fresh")), ""), options(&["mirrors"], &["bridges"], Some("fresh")));
     }
 
-    /// `MIR=false` pins the mirrors and says nothing about the modules: the
-    /// import mode stays unset so `--rebuild imports` / `--imports fresh` can
-    /// decide it. It used to fill in `Cached`, and the flags were overridden.
-    #[test]
-    fn mir_alone_does_not_decide_the_import_mode() {
-        let (targets, vars) = split(&["imports/obi_import.owl", "MIR=false"]);
-        assert_eq!(targets, vec!["imports/obi_import.owl"]);
-        assert_eq!(vars.mir, Some(false));
-        assert!(vars.imports.is_none(), "MIR=false must not pin the imports");
-        let (_, vars) = split(&["MIR=true"]);
-        assert!(vars.imports.is_none(), "MIR=true's implication is resolved with the flags, not here");
-        let (_, vars) = split(&["IMP=true", "MIR=false"]);
-        assert!(matches!(vars.imports, Some(ImportsMode::Fresh)));
-    }
-
     /// CL's `qc.yml`: `make ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' test IMP=false PAT=false MIR=false`.
     #[test]
     fn qc_invocation_splits_vars_from_the_test_target() {
         let (targets, vars) = split(&["ROBOT_ENV=ROBOT_JAVA_ARGS=-Xmx6G", "test", "IMP=false", "PAT=false", "MIR=false"]);
         assert_eq!(targets, vec!["test"]);
-        assert!(matches!(vars.imports, Some(ImportsMode::Cached)));
-        assert!(matches!(vars.patterns, Some(PatternsMode::Cached)));
         // The nested `=` stays in the value, exactly as make binds it — and the
         // workflow flags are exported alongside it, because make exports every
         // command-line variable to recipe environments and the ODK's recipes
@@ -2749,8 +2763,6 @@ mod tests {
     fn diff_invocation_keeps_the_artefact_target() {
         let (targets, vars) = split(&["IMP=FALSE", "PAT=FALSE", "MIR=FALSE", "cl-base.owl"]);
         assert_eq!(targets, vec!["cl-base.owl"]);
-        assert!(matches!(vars.imports, Some(ImportsMode::Cached)));
-        assert!(matches!(vars.patterns, Some(PatternsMode::Cached)));
         // Exported as make would, with the value as written.
         assert_eq!(
             vars.env,
@@ -2762,26 +2774,28 @@ mod tests {
         );
     }
 
+    /// A switch is on for the word the build compares it with, and for no other that
+    /// says the same: `IMP=FALSE` and `IMP=yes` are both what `ifeq ($(IMP),true)`
+    /// takes for off. The one named last is the one a run takes, and an option speaks
+    /// for a switch no assignment names.
     #[test]
-    fn truthy_values_select_fresh_and_regenerate() {
-        let (_, vars) = split(&["IMP=true", "PAT=true"]);
-        assert!(matches!(vars.imports, Some(ImportsMode::Fresh)));
-        assert!(matches!(vars.patterns, Some(PatternsMode::Regenerate)));
-    }
-
-    #[test]
-    fn imp_takes_precedence_over_mir_regardless_of_order() {
-        // IMP is the import control; MIR pins or refreshes the mirrors and is
-        // never read as an import mode, whichever order the two arrive in.
-        let (_, a) = split(&["MIR=true", "IMP=false"]);
-        assert!(matches!(a.imports, Some(ImportsMode::Cached)));
-        assert_eq!(a.mir, Some(true));
-        let (_, b) = split(&["IMP=false", "MIR=true"]);
-        assert!(matches!(b.imports, Some(ImportsMode::Cached)));
-        // MIR alone leaves the import mode to the flags and the plan.
-        let (_, c) = split(&["MIR=false"]);
-        assert!(c.imports.is_none());
-        assert_eq!(c.mir, Some(false));
+    fn a_run_turns_a_switch_on_by_the_word_the_build_compares_it_with() {
+        let mut plan = Plan::default();
+        plan.gating_flags = [("IMP", "true"), ("KEEP", "true"), ("MIR", "yes")].map(|(k, v)| (k.into(), v.into())).into();
+        let words = crate::plan::SwitchWords { compared_with: ["false".to_string()].into(), held: Default::default() };
+        plan.switch_words.insert("KEEP".into(), words);
+        let on = |args: &[&str], flag: &str| split(args).1.turns_on(&plan, flag);
+        for (value, imp, keep) in
+            [("true", true, true), ("yes", false, true), ("FALSE", false, true), ("false", false, false), ("", false, true)]
+        {
+            assert_eq!(on(&[&format!("IMP={value}")], "IMP"), imp, "IMP={value}");
+            assert_eq!(on(&[&format!("KEEP={value}")], "KEEP"), keep, "KEEP={value}");
+        }
+        assert!(on(&["IMP=false", "IMP=true"], "IMP") && on(&[], "IMP") && !on(&[], "MIR"));
+        let mut vars = split(&["MIR=true"]).1;
+        vars.groups = vec![("imports".to_string(), false), ("mirrors".to_string(), false)];
+        assert!(!vars.turns_on(&plan, "IMP") && vars.turns_on(&plan, "MIR"));
+        assert_eq!(vars.assigns(&plan, "IMP"), None);
     }
 
     #[test]
@@ -2790,6 +2804,6 @@ mod tests {
         // target, not an assignment. A plain artefact name is untouched.
         let (targets, vars) = split(&["cl.owl", "1file=x"]);
         assert_eq!(targets, vec!["cl.owl", "1file=x"]);
-        assert!(vars.imports.is_none() && vars.patterns.is_none() && vars.env.is_empty());
+        assert!(vars.all.is_empty() && vars.env.is_empty());
     }
 }

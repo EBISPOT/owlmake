@@ -698,7 +698,7 @@ impl Queryable {
                     GraphDoc::Root(m) => Ok(m.clone()),
                     GraphDoc::Import(src) => match &src.path {
                         Some(p) => crate::io::load(p),
-                        None => crate::io::load_iri(&src.iri, None),
+                        None => crate::io::load_import_iri(&src.iri),
                     },
                 };
                 let Ok(model) = model else { return Vec::new() };
@@ -1222,10 +1222,71 @@ pub(crate) fn update(store: &Store, sparql: &str) -> Result<()> {
         .parse_update(&coerce_having_aliases(sparql))
         .map_err(|e| anyhow!("SPARQL parse error: {e}"))?;
     patterns::route_update(&mut update).map_err(|why| anyhow!("{why}"))?;
+    let text = update.to_string();
+    let makes_nodes = text.contains("_:") || text.to_ascii_uppercase().contains("BNODE");
     let patterns = Arc::new(patterns::Patterns::default());
     let applied = patterns.register(SparqlEvaluator::new()).for_update(update).on_store(store).execute();
     patterns.finish()?;
-    applied.map_err(|e| anyhow!("{e}"))
+    applied.map_err(|e| anyhow!("{e}"))?;
+    if makes_nodes {
+        number_made_nodes(store)?;
+    }
+    Ok(())
+}
+
+/// Name each blank node an update made as the graph's own are named, `genid` and
+/// a number ([`load_graph`]): the numbers after the graph's, in the order the
+/// store reads the nodes back. An evaluation gives a node a random name, and
+/// whatever puts nodes in the order of their names would answer differently each
+/// time.
+fn number_made_nodes(store: &Store) -> Result<()> {
+    use oxigraph::model::{BlankNode, NamedOrBlankNode, Quad};
+    let number = |b: &BlankNode| b.as_str().strip_prefix("genid").and_then(|n| n.parse::<u64>().ok());
+    let mut last = 0;
+    let mut stated_of_made: Vec<Quad> = Vec::new();
+    for quad in store.iter() {
+        let quad = quad.map_err(|e| anyhow!("reading the updated graph: {e}"))?;
+        let nodes = [
+            if let NamedOrBlankNode::BlankNode(b) = &quad.subject { Some(b) } else { None },
+            if let Term::BlankNode(b) = &quad.object { Some(b) } else { None },
+        ];
+        let mut made = false;
+        for node in nodes.into_iter().flatten() {
+            match number(node) {
+                Some(n) => last = last.max(n),
+                None => made = true,
+            }
+        }
+        if made {
+            stated_of_made.push(quad);
+        }
+    }
+    let mut names: std::collections::HashMap<BlankNode, BlankNode> = Default::default();
+    let mut named = |b: BlankNode| {
+        if number(&b).is_some() {
+            return b;
+        }
+        let next = last + 1 + names.len() as u64;
+        names.entry(b).or_insert_with(|| BlankNode::new_unchecked(format!("genid{next}"))).clone()
+    };
+    for quad in &stated_of_made {
+        store.remove(quad).map_err(|e| anyhow!("naming the nodes an update made: {e}"))?;
+    }
+    let renamed: Vec<Quad> = stated_of_made
+        .into_iter()
+        .map(|quad| {
+            let subject = match quad.subject {
+                NamedOrBlankNode::BlankNode(b) => NamedOrBlankNode::BlankNode(named(b)),
+                named => named,
+            };
+            let object = match quad.object {
+                Term::BlankNode(b) => Term::BlankNode(named(b)),
+                other => other,
+            };
+            Quad::new(subject, quad.predicate, object, quad.graph_name)
+        })
+        .collect();
+    store.extend(renamed).map_err(|e| anyhow!("naming the nodes an update made: {e}"))
 }
 
 // ---------------------------------------------------------------------------
