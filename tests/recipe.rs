@@ -780,6 +780,24 @@ fn an_import_has_the_entities_its_own_annotations_name() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// An ontology that a merge has given the axioms of its imports imports nothing, whatever
+/// command before the merge read them: it states the type of each entity it names that no
+/// ontology declares. One that keeps its imports keeps what a command gave them, for a
+/// later merge to find. As ROBOT 1.9.11 writes them
+/// (`scripts/gen_undeclared_in_imports_fixture.sh`).
+#[test]
+fn a_merge_after_another_command_types_what_the_imports_name() {
+    let commands = [
+        ("reason -i edit.ofn merge", "reasoned-merged.owl"),
+        ("reduce -i edit.ofn merge", "reduced-merged.ttl"),
+        ("materialize -i edit.ofn merge --annotate-defined-by true", "materialized-merged.owl"),
+        ("query -i edit.ofn --update insert.ru merge -i other.ofn", "updated-merged.owl"),
+        ("materialize -i edit.ofn merge -i other.ofn --collapse-import-closure false merge", "kept-then-merged.owl"),
+    ];
+    let commands = commands.map(|(command, name)| (command.to_string(), name.to_string(), name.to_string()));
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("undeclared-in-imports", &commands));
+}
+
 /// `extract --method subset` takes the options of every module: the ontology's
 /// annotations copied, the ontology IRI given, and the ontology that defines each entity
 /// stated, which it is not of a property only the copied annotations name. As ROBOT 1.9.10

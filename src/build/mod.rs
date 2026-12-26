@@ -8449,6 +8449,11 @@ fn run_op(
                 }
                 crate::cmd::merge::merge_inputs(target, rest, &opts)?.0
             };
+            if opts.collapse_import_closure {
+                // The model is one document now, with the axioms of its imports: what a
+                // step before knew them by says nothing of it.
+                merged.detach_import_closure();
+            }
             merged.mark_root_changed();
             merged
         }

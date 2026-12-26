@@ -23,4 +23,9 @@ for format in owl ttl ofn; do
 done
 robot reason -i edit.ofn -o robot/reasoned.owl
 robot query -i edit.ofn --update insert.ru -o robot/updated.owl
+robot reason -i edit.ofn merge -o robot/reasoned-merged.owl
+robot reduce -i edit.ofn merge -o robot/reduced-merged.ttl
+robot materialize -i edit.ofn merge --annotate-defined-by true -o robot/materialized-merged.owl
+robot query -i edit.ofn --update insert.ru merge -i other.ofn -o robot/updated-merged.owl
+robot materialize -i edit.ofn merge -i other.ofn --collapse-import-closure false merge -o robot/kept-then-merged.owl
 IN_IMAGE
