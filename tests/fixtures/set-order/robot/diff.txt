@@ -1,0 +1,7 @@
+2 axioms in left ontology but not in right ontology:
+- OntologyID(OntologyIRI(<http://example.org/left.owl>) VersionIRI(<null>))
+- SubClassOf(<http://example.org/B> <http://example.org/A>)
+
+2 axioms in right ontology but not in left ontology:
++ OntologyID(OntologyIRI(<http://example.org/right.owl>) VersionIRI(<null>))
++ SubClassOf(<http://example.org/C> <http://example.org/A>)

@@ -1,0 +1,11 @@
+Prefix(:=<http://example.org/>)
+Prefix(var:=<urn:swrl:var#>)
+Ontology(<http://example.org/m-edit.owl>
+Import(<http://example.org/z-last.owl>)
+Import(<http://example.org/a-first.owl>)
+Declaration(Class(:A))
+Declaration(Class(:B))
+Declaration(Class(:C))
+Declaration(ObjectProperty(:p))
+DLSafeRule(Body(ObjectPropertyAtom(:p Variable(var:x) Variable(var:y)) ClassAtom(:B Variable(var:y)) ClassAtom(:A Variable(var:x))) Head(ClassAtom(:C Variable(var:x))))
+)
