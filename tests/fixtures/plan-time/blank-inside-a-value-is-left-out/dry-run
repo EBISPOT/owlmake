@@ -2,4 +2,5 @@ exit 0
 echo "[a x] [a y]" > out.txt
 echo "[a b] [a c]" >> out.txt
 echo "[own more] [own less]" >> out.txt
+echo "[f ] [F ]" >> out.txt
 if [ "a" = a ] && [ "b" = b ]; then echo both >> out.txt; else echo "[a] [b]" >> out.txt; fi

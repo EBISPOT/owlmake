@@ -2949,7 +2949,9 @@ impl MakeModel {
             // A line that adds no text adds no blank either. One is between the value of
             // the build and what the lines give, though they give nothing.
             let parts = own.parts.iter().filter(|part| !part.value.is_empty()).map(|part| {
-                let value = self.with_its_blanks(name, || self.value_of(part, autos, depth + 1));
+                let read = || self.value_of(part, autos, depth + 1);
+                // An `override` has its blank whatever a run gives the variable.
+                let value = if own.how.overriding { read() } else { self.with_its_blanks(name, read) };
                 crate::plan::listing::read_again(&value, &mut || self.next_reading())
             });
             let given = parts.collect::<Vec<_>>().join(" ");
