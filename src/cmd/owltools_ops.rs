@@ -104,8 +104,12 @@ enum OwltoolsAct {
     MergeAxiomAnnotations,
     /// `--run-reasoner [-r NAME] [-u] [-m FILE] [-x]`.
     RunReasoner { list_unsat: bool, remove_unsat: bool, module: Option<String> },
-    /// `--merge-equivalence-sets [-s PREFIX SCORE]… [-P PREFIX]…`.
-    MergeEquivalenceSets { scores: Vec<(String, f64)>, no_merge: Vec<String> },
+    /// `--merge-equivalence-sets [-s PREFIX SCORE]… [-l PREFIX SCORE]…
+    /// [-c PREFIX SCORE]… [-d PREFIX SCORE]… [-P PREFIX]… [-x]`: a set's leader,
+    /// and the member its labels, comments and definitions are kept of, by
+    /// prefix; the prefixes two classes of which are not merged; and whether the
+    /// cross-references between annotated classes go.
+    MergeEquivalenceSets(crate::cmd::merge_equivalent_sets::Options),
     /// `--remove-dangling`.
     RemoveDangling,
     /// `--list-cycles [-f|--fail-on-cycle]`.
@@ -242,37 +246,46 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                 continue;
             }
             "--merge-equivalence-sets" => {
-                let mut scores: Vec<(String, f64)> = Vec::new();
-                let mut no_merge: Vec<String> = Vec::new();
+                use crate::cmd::merge_equivalent_sets::{Options, Scores};
+                let (mut iri, mut label, mut comment, mut definition) = (vec![], vec![], vec![], vec![]);
+                let (mut preserve, mut drop_xrefs) = (vec![], false);
                 let mut j = i + 1;
                 while j < args.len() {
-                    match args[j].as_str() {
-                        // `-s PREFIX SCORE` picks the clique REPRESENTATIVE;
-                        // `-l`/`-c`/`-d` pick which label/comment/definition
-                        // survives, which owlmake does not need to model because
-                        // the representative keeps its own.
-                        "-s" | "-l" | "-c" | "-d" => {
-                            if args[j] == "-s" {
-                                if let (Some(p), Some(v)) = (args.get(j + 1), args.get(j + 2)) {
-                                    if let Ok(v) = v.parse::<f64>() {
-                                        scores.push((p.clone(), v));
-                                    }
-                                }
-                            }
-                            j += 2;
-                        }
+                    let scores = match args[j].as_str() {
+                        "-s" => &mut iri,
+                        "-l" => &mut label,
+                        "-c" => &mut comment,
+                        "-d" => &mut definition,
                         "-P" | "--preserve" => {
-                            if let Some(p) = args.get(j + 1) {
-                                no_merge.push(p.clone());
-                            }
-                            j += 1;
+                            preserve.push(args.get(j + 1).context("owltools: -P names no prefix")?.clone());
+                            j += 2;
+                            continue;
                         }
-                        "-x" => {}
+                        "-x" => {
+                            drop_xrefs = true;
+                            j += 1;
+                            continue;
+                        }
                         _ => break,
-                    }
-                    j += 1;
+                    };
+                    let (Some(prefix), Some(score)) = (args.get(j + 1), args.get(j + 2)) else {
+                        anyhow::bail!("owltools: {} takes a prefix and a score", args[j]);
+                    };
+                    let score: f64 =
+                        score.parse().with_context(|| format!("owltools: {score} is no score of {prefix}"))?;
+                    scores.push((prefix.clone(), score));
+                    j += 3;
                 }
-                acts.push(OwltoolsAct::MergeEquivalenceSets { scores, no_merge });
+                let merge = Options {
+                    iri: Scores::of_prefixes(iri),
+                    label: Scores::of_prefixes(label),
+                    comment: Scores::of_prefixes(comment),
+                    definition: Scores::of_prefixes(definition),
+                    preserve,
+                    reasoner: crate::cmd::reason::ReasonerKind::Elk,
+                    drop_xrefs,
+                };
+                acts.push(OwltoolsAct::MergeEquivalenceSets(merge));
                 i = j;
                 continue;
             }
@@ -516,11 +529,11 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                     None => return Ok(1),
                 }
             }
-            OwltoolsAct::MergeEquivalenceSets { scores, no_merge } => {
-                match merge_equivalence_sets(model, &scores, &no_merge)? {
-                    Some(m) => m,
-                    None => return Ok(1),
-                }
+            OwltoolsAct::MergeEquivalenceSets(merge) => {
+                let mut merged = crate::cmd::merge_equivalent_sets::merge_equivalent_sets(model, &merge)?;
+                // The operations after it work on the imports as well.
+                crate::cmd::take_imports_back(&mut merged);
+                merged
             }
         };
     }
@@ -544,7 +557,12 @@ fn owltools_run(args: &[String]) -> Result<i32> {
         // The save writes the ROOT ontology: inlined-closure axioms come back
         // out and the `owl:imports` declarations go back in.
         crate::cmd::set_imports_apart(&mut model);
-        crate::io::save_as(&mut model, std::path::Path::new(&out), fmt)?;
+        // The file may be named by its IRI.
+        let path = match crate::io::file_iri_path(&out).filter(|_| out.starts_with("file://")) {
+            Some(path) => path,
+            None => PathBuf::from(&out),
+        };
+        crate::io::save_as(&mut model, &path, fmt)?;
     }
     Ok(0)
 }
@@ -907,6 +925,8 @@ pub fn step_subset(piped: Option<Model>, args: &SubsetArgs) -> Result<Option<Mod
 }
 
 const IN_SUBSET: &str = "http://www.geneontology.org/formats/oboInOwl#inSubset";
+/// The property an ontology states the OBO id of an entity with.
+const OBO_ID: &str = "http://www.geneontology.org/formats/oboInOwl#id";
 const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
 const RDFS_COMMENT: &str = "http://www.w3.org/2000/01/rdf-schema#comment";
 
@@ -1783,126 +1803,6 @@ fn seeds_contains(unsats: &[String], iri: &str) -> bool {
 /// `owl:Thing`/`owl:Nothing` — `OWLClass.isBuiltIn()`, which the `-u` loop skips.
 fn is_builtin_class(iri: &str) -> bool {
     iri == "http://www.w3.org/2002/07/owl#Thing" || iri == "http://www.w3.org/2002/07/owl#Nothing"
-}
-
-/// `owltools --merge-equivalence-sets [-s PREFIX SCORE]… [-P PREFIX]…`.
-///
-/// Each equivalence clique of more than one class gets a LEADER — the member with
-/// the highest prefix score — and every other member is rewritten to it. `-P
-/// PREFIX` forbids that: when a non-leader AND the leader both carry the
-/// preserved prefix, the class is bad, and any bad class fails the step as
-/// incoherent. An unsatisfiable class fails it before any of this.
-///
-/// That is the whole of MONDO's `test_nomerge`: `-P MONDO -s MONDO 100` asks
-/// whether inference ever makes two MONDO classes equivalent.
-fn merge_equivalence_sets(
-    mut model: Model,
-    scores: &[(String, f64)],
-    no_merge: &[String],
-) -> Result<Option<Model>> {
-    let classified = crate::reason::Reasoner::classify(&model);
-    let unsats = classified.unsatisfiable();
-    if !unsats.is_empty() {
-        eprintln!("Ontology is incoherent: {} unsatisfiable class(es)", unsats.len());
-        return Ok(None);
-    }
-    // Cliques, by union-find over the reasoner's equivalent-class pairs.
-    let mut parent: HashMap<String, String> = HashMap::new();
-    fn find(parent: &mut HashMap<String, String>, x: &str) -> String {
-        let p = parent.get(x).cloned().unwrap_or_else(|| x.to_string());
-        if p == x {
-            return p;
-        }
-        let r = find(parent, &p);
-        parent.insert(x.to_string(), r.clone());
-        r
-    }
-    for (a, b) in classified.equivalent_class_pairs() {
-        let (ra, rb) = (find(&mut parent, &a), find(&mut parent, &b));
-        if ra != rb {
-            parent.insert(ra, rb);
-        }
-    }
-    let members: Vec<String> = parent.keys().cloned().collect();
-    let mut cliques: HashMap<String, Vec<String>> = HashMap::new();
-    for m in members {
-        let r = find(&mut parent, &m);
-        cliques.entry(r).or_default().push(m);
-    }
-
-    let score = |iri: &str| -> Option<f64> {
-        scores
-            .iter()
-            .find(|(p, _)| has_obo_prefix(iri, p))
-            .map(|(_, s)| *s)
-    };
-    let mut bad: Vec<String> = Vec::new();
-    let mut rename: HashMap<String, String> = HashMap::new();
-    for (_, mut clique) in cliques {
-        if clique.len() < 2 {
-            continue;
-        }
-        clique.sort();
-        // `getScore` order: the first member seen wins ties, and a later member
-        // only displaces it with a STRICTLY higher score.
-        let mut leader = clique[0].clone();
-        let mut best = score(&leader);
-        for c in &clique[1..] {
-            let s = score(c);
-            if best.is_none() || s.map(|s| Some(s) > best).unwrap_or(false) {
-                leader = c.clone();
-                best = s;
-            }
-        }
-        for c in &clique {
-            if *c == leader {
-                continue;
-            }
-            rename.insert(c.clone(), leader.clone());
-            for p in no_merge {
-                if has_obo_prefix(c, p) && has_obo_prefix(&leader, p) {
-                    eprintln!("Illegal merge into {p} :: {c} --> {leader}");
-                    bad.push(c.clone());
-                }
-            }
-        }
-    }
-    if !bad.is_empty() {
-        eprintln!("The following classes would be merged: {bad:?}");
-        return Ok(None);
-    }
-    if !rename.is_empty() {
-        model = crate::cmd::rename::rename_model(model, &rename)?;
-    }
-    // The merge rebuilds every entity's OBO-model view, whose id is derived
-    // from the IRI — so no `oboInOwl:id` assertion survives it, merged or not.
-    const OBO_ID: &str = "http://www.geneontology.org/formats/oboInOwl#id";
-    let drop: Vec<AnnotatedComponent<Str>> = model
-        .ont
-        .iter()
-        .filter(|ac| {
-            matches!(&ac.component,
-                Component::AnnotationAssertion(aa) if aa.ann.ap.0.as_ref() == OBO_ID)
-        })
-        .cloned()
-        .collect();
-    for ac in drop {
-        model.ont.remove(&ac);
-    }
-    Ok(Some(model))
-}
-
-/// Does `iri` carry the OBO-style id prefix `prefix` (`…/obo/MONDO_…`, or a
-/// `PREFIX:` CURIE-shaped tail)? `OWLGraphWrapper.getIdentifier` renders an OBO
-/// IRI back to `PREFIX:LOCAL`, and `hasPrefix` tests that identifier.
-fn has_obo_prefix(iri: &str, prefix: &str) -> bool {
-    // `…/obo/MONDO_0000001` → `MONDO`; anything else keeps whatever precedes the
-    // last `:` or `#`, which is what a non-OBO id renders as.
-    let tail = iri.rsplit('/').next().unwrap_or(iri);
-    match tail.split_once('_') {
-        Some((p, _)) => p == prefix,
-        None => tail.split_once(':').map(|(p, _)| p == prefix).unwrap_or(false),
-    }
 }
 
 /// `owltools --remove-dangling`: drop every axiom whose logical signature

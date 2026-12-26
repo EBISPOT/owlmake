@@ -36,6 +36,7 @@ use crate::model::Model;
 const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
 const RDFS_COMMENT: &str = "http://www.w3.org/2000/01/rdf-schema#comment";
 const IAO_DEF: &str = "http://purl.obolibrary.org/obo/IAO_0000115";
+const XREF: &str = "http://www.geneontology.org/formats/oboInOwl#hasDbXref";
 const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
 
 #[derive(ClapArgs)]
@@ -90,6 +91,7 @@ pub fn step(
         definition: Scores::read(&args.definition_priority)?,
         preserve: args.preserve.clone(),
         reasoner: ReasonerKind::parse_without_emr(&args.reasoner)?,
+        drop_xrefs: false,
     };
     let mut merged = merge_equivalent_sets(model, &options)?;
     crate::cmd::maybe_save(&mut merged, args.output.as_deref(), args.format.as_deref())?;
@@ -107,6 +109,8 @@ pub struct Options {
     /// Prefixes no two classes of which are merged.
     pub preserve: Vec<String>,
     pub reasoner: ReasonerKind,
+    /// Whether the merged classes lose their cross-references to an annotated class.
+    pub drop_xrefs: bool,
 }
 
 /// The scores of IRI prefixes. An IRI that has several of the prefixes has the
@@ -128,13 +132,22 @@ impl Scores {
                 }
                 None => (one.as_str(), (given.len() - i) as f64),
             };
-            match scores.iter_mut().find(|(p, _)| p == prefix) {
+            scores.push((prefix.to_string(), score));
+        }
+        Ok(Scores::of_prefixes(scores))
+    }
+
+    /// The score of each prefix, the last where one is given several.
+    pub fn of_prefixes(given: Vec<(String, f64)>) -> Scores {
+        let mut scores: Vec<(String, f64)> = Vec::new();
+        for (prefix, score) in given {
+            match scores.iter_mut().find(|(p, _)| *p == prefix) {
                 Some(stated) => stated.1 = score,
-                None => scores.push((prefix.to_string(), score)),
+                None => scores.push((prefix, score)),
             }
         }
         let hashes: Vec<i32> = scores.iter().map(|(p, _)| crate::owlapi_hash::java_string_hash(p)).collect();
-        Ok(Scores(crate::owlapi_hash::hashset_order(&hashes).into_iter().map(|i| scores[i].clone()).collect()))
+        Scores(crate::owlapi_hash::hashset_order(&hashes).into_iter().map(|i| scores[i].clone()).collect())
     }
 
     fn of(&self, iri: &str) -> Option<f64> {
@@ -259,63 +272,8 @@ pub fn merge_equivalent_sets(mut model: Model, options: &Options) -> Result<Mode
         model.ont.remove(ac);
     }
 
-    // A document-shared node dies where the merge folds a PARALLEL edge onto
-    // it: when a merged member of the node's owner asserts `member ⊑ ∃p.F'`
-    // and F' merges into the node's filler, the fold rebuilds that owner's
-    // edge and the node stops being one object across its owners — each keeps
-    // a per-owner copy. Drop the share evidence for exactly those (owner, key)
-    // pairs, so the writer renders them per owner.
-    {
-        let mut partners: HashMap<&str, Vec<&str>> = HashMap::new();
-        for (member, leader) in &rename {
-            partners.entry(leader.as_str()).or_default().push(member.as_str());
-        }
-        let mut edges: HashSet<(String, String, String)> =
-            HashSet::new();
-        for ac in model.ont.iter() {
-            if let Component::SubClassOf(sc) = &ac.component {
-                if let (CE::Class(sub), CE::ObjectSomeValuesFrom { ope, bce }) =
-                    (&sc.sub, &sc.sup)
-                {
-                    if let (
-                        horned_owl::model::ObjectPropertyExpression::ObjectProperty(p),
-                        CE::Class(f),
-                    ) = (ope, &**bce)
-                    {
-                        edges.insert((
-                            sub.0.as_ref().to_string(),
-                            p.0.as_ref().to_string(),
-                            f.0.as_ref().to_string(),
-                        ));
-                    }
-                }
-            }
-        }
-        let mut drop: Vec<(String, String)> = Vec::new();
-        for (owner, keys) in &model.owl_shared_owners {
-            let Some(ops) = partners.get(owner.as_str()) else { continue };
-            for k in keys {
-                let Some((prop, filler)) = k.split_once('\u{1}') else { continue };
-                let Some(fps) = partners.get(filler) else { continue };
-                let collides = ops.iter().any(|op| {
-                    fps.iter().any(|fp| {
-                        edges.contains(&(op.to_string(), prop.to_string(), fp.to_string()))
-                    })
-                });
-                if collides {
-                    drop.push((owner.clone(), k.clone()));
-                }
-            }
-        }
-        if !drop.is_empty() {
-            status!("merge-equivalent-sets: {} shared node(s) fold per-owner", drop.len());
-        }
-        for (owner, k) in drop {
-            if let Some(keys) = model.owl_shared_owners.get_mut(&owner) {
-                keys.remove(&k);
-            }
-            model.cross_shared.remove(&format!("{owner}\u{1}{k}"));
-        }
+    if options.drop_xrefs {
+        drop_axiomatized_xrefs(&mut model, &rename);
     }
     let mut renamed = rename_merged(model, &rename)?;
     rename_in_imports(&mut renamed, &rename)?;
@@ -344,7 +302,6 @@ pub fn merge_equivalent_sets(mut model: Model, options: &Options) -> Result<Mode
     }
     // Each leader carries a cross-reference naming every class merged into it.
     let b = &renamed.build;
-    const XREF: &str = "http://www.geneontology.org/formats/oboInOwl#hasDbXref";
     // A cross-reference the leader ALREADY carries is not added again: the
     // existing assertion — parsed, so a plain literal — stands, and only a
     // genuinely new id enters as a constructed `xsd:string` one (which is why
@@ -531,6 +488,51 @@ fn pick(members: &[String], scores: &Scores) -> String {
         }
     }
     leader.clone()
+}
+
+/// Take from every class `rename` merges, and from every leader, the
+/// cross-references that name a class `model` annotates.
+fn drop_axiomatized_xrefs(model: &mut Model, rename: &HashMap<String, String>) {
+    let merged: HashSet<&String> = rename.iter().flat_map(|(member, leader)| [member, leader]).collect();
+    let classes: HashSet<String> = model
+        .ont
+        .iter()
+        .flat_map(|ac| crate::sig::typed_signature(&ac.component))
+        .filter(|(kind, _)| *kind == crate::sig::kind::CLASS)
+        .map(|(_, iri)| iri)
+        .collect();
+    let annotated: HashSet<String> = model
+        .ont
+        .iter()
+        .filter_map(|ac| match &ac.component {
+            Component::AnnotationAssertion(aa) => match &aa.subject {
+                AnnotationSubject::IRI(s) if classes.contains(s.as_ref()) => Some(s.to_string()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    let ids: HashSet<String> = annotated.iter().map(|iri| obo_id(iri)).collect();
+    let gone: Vec<_> = model
+        .ont
+        .iter()
+        .filter(|ac| match &ac.component {
+            Component::AnnotationAssertion(aa) if aa.ann.ap.0.as_ref() == XREF => {
+                let of_merged = matches!(&aa.subject, AnnotationSubject::IRI(s) if merged.contains(&s.to_string()));
+                let names_one = match &aa.ann.av {
+                    AnnotationValue::IRI(v) => annotated.contains(v.as_ref()),
+                    AnnotationValue::Literal(l) => ids.contains(l.literal().as_str()),
+                    AnnotationValue::AnonymousIndividual(_) => false,
+                };
+                of_merged && names_one
+            }
+            _ => false,
+        })
+        .cloned()
+        .collect();
+    for ac in &gone {
+        model.ont.remove(ac);
+    }
 }
 
 /// `http://…/CL_0002438` → `CL:0002438`, the OBO id recorded as the merge xref.

@@ -1,0 +1,176 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/a.owl#"
+     xml:base="http://example.org/a.owl"
+     xmlns:ex="http://example.org/"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://example.org/a.owl">
+        <ex:meta>of a</ex:meta>
+        <rdfs:comment>said by both</rdfs:comment>
+    </owl:Ontology>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Annotation properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/meta -->
+
+    <owl:AnnotationProperty rdf:about="http://example.org/meta"/>
+    
+
+
+    <!-- http://example.org/note -->
+
+    <owl:AnnotationProperty rdf:about="http://example.org/note"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Data properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/d -->
+
+    <owl:DatatypeProperty rdf:about="http://example.org/d"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/A -->
+
+    <owl:Class rdf:about="http://example.org/A">
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/d"/>
+                <owl:hasValue>value shared</owl:hasValue>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <ex:note>annotated shared</ex:note>
+        <ex:note>m of a</ex:note>
+        <ex:note>nested shared</ex:note>
+        <ex:note>shared</ex:note>
+        <ex:note xml:lang="en">tag</ex:note>
+        <ex:note rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">5</ex:note>
+        <ex:note>b of c</ex:note>
+        <ex:note>z of c</ex:note>
+        <rdfs:label>label</rdfs:label>
+        <rdfs:label>a label too</rdfs:label>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/A"/>
+        <owl:annotatedProperty rdf:resource="http://example.org/note"/>
+        <owl:annotatedTarget>annotated shared</owl:annotatedTarget>
+        <ex:meta>why</ex:meta>
+    </owl:Axiom>
+    <owl:Annotation>
+        <owl:annotatedSource rdf:nodeID="genid3"/>
+        <owl:annotatedProperty rdf:resource="http://example.org/meta"/>
+        <owl:annotatedTarget>nested</owl:annotatedTarget>
+        <ex:meta>deep</ex:meta>
+    </owl:Annotation>
+    <owl:Axiom rdf:nodeID="genid3">
+        <owl:annotatedSource rdf:resource="http://example.org/A"/>
+        <owl:annotatedProperty rdf:resource="http://example.org/note"/>
+        <owl:annotatedTarget>nested shared</owl:annotatedTarget>
+        <ex:meta>nested</ex:meta>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/B -->
+
+    <owl:Class rdf:about="http://example.org/B">
+        <rdfs:subClassOf rdf:resource="http://example.org/A"/>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/d"/>
+                <owl:someValuesFrom>
+                    <rdfs:Datatype>
+                        <owl:oneOf>
+                            <rdf:Description>
+                                <rdf:type rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#List"/>
+                                <rdf:first>one</rdf:first>
+                                <rdf:rest>
+                                    <rdf:Description>
+                                        <rdf:type rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#List"/>
+                                        <rdf:first>two</rdf:first>
+                                        <rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/>
+                                    </rdf:Description>
+                                </rdf:rest>
+                            </rdf:Description>
+                        </owl:oneOf>
+                    </rdfs:Datatype>
+                </owl:someValuesFrom>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/d"/>
+                <owl:hasValue>value of c</owl:hasValue>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:label>b label</rdfs:label>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/B"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/A"/>
+        <ex:meta rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">5</ex:meta>
+        <ex:meta>b meta</ex:meta>
+    </owl:Axiom>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Individuals
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/i -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/i">
+        <ex:d>data shared</ex:d>
+        <ex:d>m data of a</ex:d>
+        <ex:d>b data of c</ex:d>
+    </owl:NamedIndividual>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+

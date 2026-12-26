@@ -1624,7 +1624,7 @@ def diff(*, left: Optional[StrOrPath] = None, right: Optional[StrOrPath] = None,
     left_catalog: (--left-catalog) Catalog for resolving the left ontology's imports
     right_catalog: (--right-catalog) Catalog for resolving the right ontology's imports
     output: (--output / -o) Output file for the diff report (defaults to stdout)
-    format: (--format / -f) Diff output format: plain (default), pretty, or markdown. (html is accepted but rendered as markdown.)
+    format: (--format / -f) Diff output format: plain (default), pretty, markdown or html
     label_langs_priority: (--label-langs-priority) Comma-separated language tags, in priority order, for choosing the label a `pretty` report names an entity by (e.g. `en-GB,en,none`); `none` stands for a label with no language tag and `*` for any
     input: (--input / -i) The ontology to diff as the LEFT side when `--left`/`--left-iri` is absent. `diff` is chainable — `om merge -i a.owl diff --right b.owl` compares the merged ontology against `b.owl` — so the piped or `--input` ontology stands in for the left. Accepted and unused when `--left` is given, which is how a release diff invokes it
     labels: (--labels) Write the report in the `pretty` format, which names entities by their labels, where the `plain` format would be written (`true` or `yes` in any case)
@@ -1677,7 +1677,7 @@ def _chain_diff(self, *, left: Optional[StrOrPath] = None, right: Optional[StrOr
     left_catalog: (--left-catalog) Catalog for resolving the left ontology's imports
     right_catalog: (--right-catalog) Catalog for resolving the right ontology's imports
     output: (--output / -o) Output file for the diff report (defaults to stdout)
-    format: (--format / -f) Diff output format: plain (default), pretty, or markdown. (html is accepted but rendered as markdown.)
+    format: (--format / -f) Diff output format: plain (default), pretty, markdown or html
     label_langs_priority: (--label-langs-priority) Comma-separated language tags, in priority order, for choosing the label a `pretty` report names an entity by (e.g. `en-GB,en,none`); `none` stands for a label with no language tag and `*` for any
     input: (--input / -i) The ontology to diff as the LEFT side when `--left`/`--left-iri` is absent. `diff` is chainable — `om merge -i a.owl diff --right b.owl` compares the merged ontology against `b.owl` — so the piped or `--input` ontology stands in for the left. Accepted and unused when `--left` is given, which is how a release diff invokes it
     labels: (--labels) Write the report in the `pretty` format, which names entities by their labels, where the `plain` format would be written (`true` or `yes` in any case)
