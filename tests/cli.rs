@@ -4307,6 +4307,33 @@ fn report_counts_a_violation_without_a_property_and_lists_no_statement() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A quote in a literal value stands behind a backslash in a report's tables and
+/// in the rows it prints, before the table's own quoting doubles it; a line
+/// break and a backslash stand as they are, and so does a quote in the label of
+/// an entity. As ROBOT 1.9.10 writes each (`scripts/gen_report_quotes_fixture.sh`).
+#[test]
+fn a_report_escapes_the_quotes_of_a_literal_value() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/report-quotes");
+    let expected = |name: &str| std::fs::read_to_string(fixture.join(name)).unwrap();
+    let report = |args: &[&str], out: Option<&std::path::Path>| {
+        let mut cmd = bin();
+        cmd.args(["report", "-i", "quotes.ofn", "--profile", "profile.txt", "--fail-on", "none"]).args(args);
+        if let Some(out) = out {
+            cmd.arg("-o").arg(out);
+        }
+        let run = cmd.current_dir(&fixture).output().unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        String::from_utf8(run.stdout).unwrap()
+    };
+    for (name, args) in [("labels.tsv", &["--labels", "true"][..]), ("curies.csv", &[]), ("curies.html", &[])] {
+        let out = tmp(name);
+        report(args, Some(&out));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), expected(name), "{name}");
+        let _ = std::fs::remove_file(&out);
+    }
+    assert_eq!(report(&[], None), expected("printed.txt"));
+}
+
 /// A query that does not project `?entity` is warned about like any other
 /// missing variable. It stops the report only when one of its rows comes back,
 /// as such a row names nothing to report.
@@ -4871,6 +4898,56 @@ fn added_prefixes_are_declared_and_used_by_every_prefix_format() {
     );
 }
 
+/// Of the prefixes a document has for one namespace, RDF/XML declares and is
+/// written with the last by length and then by name, wherever each was declared.
+/// Every line is what ROBOT 1.9.10 writes.
+#[test]
+fn rdfxml_declares_the_last_prefix_of_a_namespace() {
+    let input = tmp("two-prefixes.ofn");
+    let out = tmp("two-prefixes.owl");
+    for (given, added, declared) in [
+        (&["a", "b"][..], &[][..], "b"),
+        (&["b", "a"], &[], "b"),
+        (&["n", "longer"], &[], "longer"),
+        (&["longer", "n"], &[], "longer"),
+        (&["ns", "NS"], &[], "ns"),
+        (&["n1", "n10", "n2"], &[], "n10"),
+        (&["n.a", "n-b", "n_c"], &[], "n_c"),
+        (&["ICD11", "icd11.foundation"], &[], "icd11.foundation"),
+        (&["terms"], &["dcterms"], "dcterms"),
+        (&["dcterms"], &["terms"], "dcterms"),
+        (&[], &["ICD10CM", "icd10cm"], "icd10cm"),
+    ] {
+        let mut text = String::from("Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\n");
+        for prefix in given {
+            text.push_str(&format!("Prefix({prefix}:=<http://n.org/v#>)\n"));
+        }
+        text.push_str(
+            "Ontology(<http://e.org/o>\nDeclaration(AnnotationProperty(<http://n.org/v#p>))\n\
+             Declaration(Class(<http://e.org/A>))\n\
+             AnnotationAssertion(<http://n.org/v#p> <http://e.org/A> \"x\")\n)\n",
+        );
+        std::fs::write(&input, text).unwrap();
+        let mut om = bin();
+        for prefix in added {
+            om.arg("--add-prefix").arg(format!("{prefix}: http://n.org/v#"));
+        }
+        let ran = om.arg("convert").arg("-i").arg(&input).arg("-o").arg(&out).output().unwrap();
+        assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+        let written = std::fs::read_to_string(&out).unwrap();
+        let names: Vec<&str> = written
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("xmlns:")?.split_once("=\"http://n.org/v#\""))
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(names, [declared], "{given:?} and {added:?}:\n{written}");
+        assert!(written.contains(&format!("<{declared}:p>x</{declared}:p>")), "{written}");
+    }
+    for file in [input, out] {
+        let _ = std::fs::remove_file(file);
+    }
+}
+
 /// OWL/XML names an IRI by prefix only in `abbreviatedIRI`, and only with a
 /// prefix whose namespace is the IRI's own. An `IRI` value is an IRI — absolute,
 /// or relative to `xml:base` — and one that looks like a CURIE names the IRI it
@@ -4916,6 +4993,63 @@ fn obo_tags_are_read_and_written_as_robot_does() {
             "{ext}"
         );
     }
+}
+
+/// `convert --clean-obo drop-untranslatable-axioms`, and `simple`, which holds
+/// it, leave the `owl-axioms:` line out of the OBO document that `convert`
+/// writes and nothing else: a class that only an axiom of that line is about
+/// has its `[Term]`, and the next command of the chain has the axiom, whose OBO
+/// document carries the line. What `drop-gci-axioms` and the `drop-extra-*`
+/// options drop is gone from the chain. As ROBOT 1.9.10 writes each file
+/// (`scripts/gen_clean_obo_fixture.sh`).
+#[test]
+fn clean_obo_leaves_the_axioms_it_does_not_write_in_the_ontology() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clean-obo");
+    for option in ["drop-untranslatable-axioms", "simple"] {
+        let files = ["obo", "next.ofn", "next.obo"].map(|ext| tmp(&format!("clean-obo-{option}.{ext}")));
+        let run = bin()
+            .args(["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1"])
+            .args(["convert", "--check", "false", "--clean-obo", option, "-i"])
+            .arg(dir.join("axioms.ofn"))
+            .arg("-o")
+            .arg(&files[0])
+            .args(["convert", "-o"])
+            .arg(&files[1])
+            .args(["convert", "--check", "false", "-o"])
+            .arg(&files[2])
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{option}: {}", String::from_utf8_lossy(&run.stderr));
+        for (file, ext) in files.iter().zip(["obo", "next.ofn", "next.obo"]) {
+            let expected = std::fs::read_to_string(dir.join(format!("{option}.{ext}"))).unwrap();
+            assert_eq!(std::fs::read_to_string(file).unwrap(), expected, "{option}.{ext}");
+            let _ = std::fs::remove_file(file);
+        }
+    }
+}
+
+/// `convert --check false` writes ITS document however a frame of it repeats a
+/// single-valued tag. A later command of the chain that writes the ontology as
+/// OBO is refused, as a command that starts from the file would be.
+#[test]
+fn an_unchecked_conversion_leaves_the_next_command_checked() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clean-obo/axioms.ofn");
+    let (first, second) = (tmp("unchecked.obo"), tmp("unchecked-next.obo"));
+    let run = bin()
+        .args(["convert", "--check", "false", "-i"])
+        .arg(&source)
+        .arg("-o")
+        .arg(&first)
+        .args(["annotate", "--annotation", "rdfs:comment", "x", "-o"])
+        .arg(&second)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&run.stderr);
+    assert_eq!(run.status.code(), Some(1), "{said}");
+    assert!(said.contains("multiple name tags not allowed"), "{said}");
+    assert!(std::fs::read_to_string(&first).unwrap().contains("name: two b"));
+    let _ = std::fs::remove_file(&first);
+    let _ = std::fs::remove_file(&second);
 }
 
 /// An OBO document's `idspace:` lines, and the prefixes its ids are shortened
@@ -13973,6 +14107,9 @@ fn validate_id_ranges_prints_the_policy_as_json() {
          \x20   idsfor: \"XX\"\n\
          \n\
          AnnotationProperty: allocatedto:\n\
+         AnnotationProperty: iddigits:\n\
+         AnnotationProperty: idprefix:\n\
+         AnnotationProperty: idsfor:\n\
          \n\
          Datatype: idrange:1\n\
          \x20   Annotations:\n\
@@ -14008,13 +14145,10 @@ fn validate_id_ranges_prints_the_policy_as_json() {
     let plain = bin().arg("validate-id-ranges").arg(&good).output().unwrap();
     assert!(plain.status.success() && plain.stdout.is_empty());
 
-    // A range with no owner fails the policy: an error, and no JSON to act on.
+    // Two ranges that share numbers fail the policy: an error, and no JSON to
+    // act on.
     let bad = tmp("bad-idranges.owl");
-    let text = std::fs::read_to_string(&good).unwrap().replace(
-        "\x20   Annotations:\n\x20       allocatedto: \"AI Agent\"\n",
-        "",
-    );
-    assert!(!text.contains("AI Agent"));
+    let text = std::fs::read_to_string(&good).unwrap().replace(">= 2100000", ">= 1999");
     std::fs::write(&bad, text).unwrap();
     let out = bin().args(["validate-id-ranges", "--json"]).arg(&bad).output().unwrap();
     assert!(!out.status.success());
@@ -14592,5 +14726,102 @@ fn owltools_reads_and_writes_in_its_own_profile() {
             );
             let _ = std::fs::remove_file(&out);
         }
+    }
+}
+
+/// `owltools --extract-properties` makes an ontology of the properties it is
+/// given and every property they are described with, and `--set-ontology-id`
+/// names it. `tests/fixtures/owltools-extract-properties` holds what the
+/// `owltools` of the ODK 1.6.1 image writes for each of these command lines. A
+/// name no property has fails, but for an identifier in a list.
+#[test]
+fn owltools_extracts_properties() {
+    let fixtures =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-extract-properties");
+    let base = "http://purl.obolibrary.org/obo/x";
+    let run = |options: &[&str], out: &std::path::Path| {
+        bin()
+            .args(["owltools", "--use-catalog"])
+            .arg(fixtures.join("relations.ofn"))
+            .arg("--extract-properties")
+            .args(options)
+            .arg("-o")
+            .arg(out)
+            .output()
+            .unwrap()
+    };
+    let (subproperties, bare) = (format!("{base}/subproperties.owl"), format!("{base}/bare.owl"));
+    let (listed, version) = (format!("{base}/listed.owl"), format!("{base}/1/listed.owl"));
+    for (name, options) in [
+        ("subproperties", &["-s", "--list", "a rel", "//", "--set-ontology-id", &subproperties][..]),
+        (
+            "listed",
+            &["--list", "e rel", "X:plainfirst", "imported rel", "//", "--set-ontology-id", "-v", &version, &listed],
+        ),
+        ("bare", &["--no-shorthand", "-p", "b_rel", "-p", "X:d", "--set-ontology-id", &bare]),
+    ] {
+        let out = tmp(&format!("extracted-{name}.owl"));
+        let ran = run(options, &out);
+        assert!(ran.status.success(), "{name}: {}", String::from_utf8_lossy(&ran.stderr));
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            std::fs::read_to_string(fixtures.join(format!("{name}.owltools.owl"))).unwrap(),
+            "{name}"
+        );
+        let _ = std::fs::remove_file(&out);
+    }
+    let out = tmp("extracted-none.owl");
+    for (options, status) in [
+        (&["-p", "a rel"][..], 0),
+        (&["-p", "a_rel"], 1),
+        (&["-p", "X:K"], 1),
+        (&["-p", "http://purl.obolibrary.org/obo/X_zzz"], 0),
+        (&["--list", "X:K", "//"], 0),
+        (&["--list", "a  rel", "//"], 1),
+        (&["--list", "//"], 0),
+        (&[], 1),
+    ] {
+        let ran = run(options, &out);
+        assert_eq!(ran.status.code(), Some(status), "{options:?}: {}", String::from_utf8_lossy(&ran.stderr));
+        assert_eq!(out.exists(), status == 0, "{options:?}");
+        let _ = std::fs::remove_file(&out);
+    }
+}
+
+/// `owltools --remove-tbox` takes the classes out of an ontology and
+/// `--remove-annotation-assertions -r` every annotation of an entity but the ones
+/// the options after it name, and that it is obsolete. An ontology that imports
+/// nothing has no closure to merge. `tests/fixtures/owltools-remove-tbox` holds
+/// what the `owltools` of the ODK 1.6.1 image writes for each command line.
+#[test]
+fn owltools_removes_the_classes_and_the_annotations_of_an_ontology() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-remove-tbox");
+    let run = |source: &str, options: &[&str], out: &std::path::Path| {
+        bin().arg("owltools").arg(fixtures.join(source)).args(options).arg(out).output().unwrap()
+    };
+    let chado = "--merge-imports-closure --remove-tbox --remove-annotation-assertions -r -l -s -d \
+                 --remove-dangling --set-ontology-id http://purl.obolibrary.org/obo/x/chado.obo -o -f obo";
+    for (source, options, expected) in [
+        ("chado.obo", chado, "chado.owltools.obo"),
+        ("relations.ofn", "--remove-tbox -o", "tbox.owltools.owl"),
+        ("relations.ofn", "--remove-annotation-assertions -r -o", "bare.owltools.owl"),
+    ] {
+        let out = tmp(expected);
+        let ran = run(source, &options.split_whitespace().collect::<Vec<_>>(), &out);
+        assert!(ran.status.success(), "{expected}: {}", String::from_utf8_lossy(&ran.stderr));
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            std::fs::read_to_string(fixtures.join(expected)).unwrap(),
+            "{expected}"
+        );
+        let _ = std::fs::remove_file(&out);
+    }
+    // What it does without `-r`, and with `-p`, owlmake does not do and says so.
+    let out = tmp("tbox-refused.owl");
+    for options in [&["--remove-annotation-assertions", "-l", "-o"][..], &["--remove-annotation-assertions", "-r", "-p", "X:a", "-o"]] {
+        let ran = run("relations.ofn", options, &out);
+        assert_eq!(ran.status.code(), Some(1), "{options:?}");
+        assert!(String::from_utf8_lossy(&ran.stderr).contains("--remove-annotation-assertions"), "{options:?}");
+        assert!(!out.exists(), "{options:?}");
     }
 }

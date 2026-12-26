@@ -204,7 +204,7 @@ pub struct Model {
     pub syntax: Option<crate::io::Format>,
     /// Whether an OBO write of this model refuses a frame that carries a
     /// single-valued tag twice. On by default; `convert --check false` turns it
-    /// off for the document it writes.
+    /// off for the document it writes (see [`Model::begin_command`]).
     pub obo_structure_check: bool,
     /// Per owning entity, the FNV-1a hashes of the anonymous class-expression
     /// signatures that shared ONE blank node in the RDF/XML this model came from.
@@ -467,12 +467,14 @@ pub struct Model {
     /// `idspace:` line.
     pub obo_source: bool,
     /// `convert --clean-obo drop-untranslatable-axioms` was asked for, so
-    /// the OBO writer emits no `owl-axioms:` header.
+    /// the OBO writer emits no `owl-axioms:` header for the document that
+    /// `convert` writes (see [`Model::begin_command`]).
     ///
-    /// The flag throws the untranslatable remainder away instead of parking it in
-    /// the header. That is not the same as deleting the axioms — an n-ary
-    /// `DisjointClasses` is PARTIALLY translatable, and OBA's `oba.obo` carries
-    /// its `disjoint_from:` clause while having no `owl-axioms:` line at all.
+    /// The axioms stay in the ontology. One that has no OBO spelling still
+    /// decides which frames there are — `ro-base.obo` has a `[Term]` of nothing
+    /// but an id for a class only such an axiom is about — and an n-ary
+    /// `DisjointClasses` is PARTIALLY translatable: OBA's `oba.obo` carries its
+    /// `disjoint_from:` clause while having no `owl-axioms:` line at all.
     pub obo_drop_untranslatable: bool,
     /// Written as OBO, this document is a cleaned one (`convert --clean-obo`).
     pub obo_cleaned: bool,
@@ -504,6 +506,13 @@ pub enum ReadFrom {
 }
 
 impl Model {
+    /// Start another command of a chain on this model: what `convert` was told
+    /// of the OBO document it writes holds for that document only.
+    pub fn begin_command(&mut self) {
+        self.obo_structure_check = true;
+        self.obo_drop_untranslatable = false;
+    }
+
     /// The natural order of this document's objects, in which its sets are
     /// stored: how its untyped literals key is [`Model::plain_literals_typed`].
     pub fn natural_order(&self) -> crate::io::natural_order::NaturalOrder {
