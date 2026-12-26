@@ -5,3 +5,5 @@ tests/fixtures/robot-1.9.11/export-quoting.* -text
 # The tables dosdp query writes: each line ends CRLF, and a value may hold a
 # lone line feed.
 tests/fixtures/dosdp-query/0.19.3/* -text
+# What a query writes as CSV: each line ends CRLF.
+tests/fixtures/pattern-seed/make/* -text

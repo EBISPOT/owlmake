@@ -4630,7 +4630,41 @@ impl OwlmakeSpec {
                 );
             }
         }
+        // What an entry that `extends` says is added to what the standard build
+        // has. Anything it says besides would be read nowhere.
+        let unread = |entry: &dyn erased::Json, read: &[&str]| -> Vec<String> {
+            let said = entry.json();
+            let keys = said.iter().flat_map(|said| said.as_object()).flat_map(|said| said.keys());
+            keys.filter(|key| !read.contains(&key.as_str())).map(|key| format!("`{key}`")).collect()
+        };
+        for t in self.targets.iter().filter(|t| t.extends && !crate::plan::stems::holds_stem(&t.target)) {
+            let mut read = vec!["target", "extends", "needs", "order_only", "artefact"];
+            // The switches are those the added `needs` stand under.
+            if !t.needs.is_empty() {
+                read.push("when");
+            }
+            let unread = unread(t, &read);
+            if !unread.is_empty() {
+                bail!(
+                    "target `{}` says `extends` and also {}, which would be read nowhere: such an entry adds \
+                     `needs` to the standard target, under the switches `when` names, or releases it \
+                     (`artefact`). One that is built another way is stated whole, without `extends`",
+                    t.target,
+                    unread.join(", ")
+                );
+            }
+        }
         for i in &self.imports {
+            let unread = unread(i, &["id", "extends", "steps"]);
+            if i.extends && !unread.is_empty() {
+                bail!(
+                    "import `{}` says `extends` and also {}, which would be read nowhere: such an entry adds \
+                     `steps` to the end of the standard pipeline. One that is built another way is stated \
+                     whole, without `extends`",
+                    i.id,
+                    unread.join(", ")
+                );
+            }
             if i.extends {
                 if !self.use_builtin_rules {
                     bail!(
@@ -4698,19 +4732,19 @@ impl OwlmakeSpec {
             let Some(maker) = &t.made_by else { continue };
             if !t.steps.is_empty() {
                 bail!(
-                    "target `{}` says it is `made_by` `{maker}` and states steps of its own:                      the file is written by that target's steps",
+                    "target `{}` says it is `made_by` `{maker}` and states steps of its own: the file is written by that target's steps",
                     t.target
                 );
             }
             if !t.needs.contains(maker) {
                 bail!(
-                    "target `{}` says it is `made_by` `{maker}` and does not list it under                      `needs`",
+                    "target `{}` says it is `made_by` `{maker}` and does not list it under `needs`",
                     t.target
                 );
             }
             if !self.targets.iter().any(|m| m.target == *maker && !m.steps.is_empty()) {
                 bail!(
-                    "target `{}` says it is `made_by` `{maker}`, and this file states no                      target `{maker}` with steps",
+                    "target `{}` says it is `made_by` `{maker}`, and this file states no target `{maker}` with steps",
                     t.target
                 );
             }
@@ -4861,7 +4895,10 @@ impl OwlmakeSpec {
                 None => {}
             }
             own.artefact = artefact;
-            own.when = switches(&t.target);
+            // One that only releases a standard target exists under the switches
+            // that target does.
+            let released_alone = own.extends && own.needs.is_empty();
+            own.when = if released_alone { Vec::new() } else { switches(&t.target) };
             self.targets.push(own);
         }
         // A pattern target the base does not have, or has built otherwise, is
@@ -5446,6 +5483,58 @@ imports:
         own_build.version = "2026-01-01".into();
         let err = own_build.check().unwrap_err().to_string();
         assert!(err.contains("no standard"), "{err}");
+    }
+
+    /// A target `made_by` another is refused where it states steps, does not need that
+    /// one, or names one the file states no steps for, each in one plain sentence.
+    #[test]
+    fn a_target_made_by_another_is_refused_in_one_sentence() {
+        for (target, says) in [
+            ("{target: a, made_by: z, needs: [z], steps: [{op: relax}]}", "states steps of its own: the file"),
+            ("{target: a, made_by: z}", "does not list it under `needs`"),
+            ("{target: a, made_by: z, needs: [z]}", "states no target `z` with steps"),
+        ] {
+            let file: OwlmakeSpec = serde_yaml::from_str(&format!("id: tiny\ntargets: [{target}]\n")).unwrap();
+            let said = file.check().expect_err(target).to_string();
+            assert!(said.contains(says) && !said.contains("  "), "{target}: {said}");
+        }
+    }
+
+    /// An entry that `extends` is refused, by name, where it says what nothing
+    /// would read: a target adds `needs` or is released, and an import adds
+    /// `steps`.
+    #[test]
+    fn an_entry_that_extends_says_no_more_than_is_read() {
+        let check = |entry: &str| -> Result<(), String> {
+            let file: OwlmakeSpec = serde_yaml::from_str(&format!("id: tiny\n{entry}\n")).unwrap();
+            file.check().map_err(|e| e.to_string())
+        };
+        for taken in [
+            "targets: [{target: test, extends: true, needs: [x]}]",
+            "targets: [{target: test, extends: true, needs: [x, tmp], order_only: [tmp], when: [imports]}]",
+            "targets: [{target: tiny-base.owl, extends: true, artefact: true}]",
+            "targets: [{target: 'd-{stem}', extends: true, side_effect_only: true, steps: [{op: touch, paths: [a]}]}]",
+            "imports: [{id: ro, extends: true, steps: [{op: relax}]}]",
+        ] {
+            check(taken).unwrap_or_else(|e| panic!("{taken}: {e}"));
+        }
+        for (refused, named) in [
+            (
+                "targets: [{target: test, extends: true, needs: [x], side_effect_only: true, stdout_file: q}]",
+                "target `test` says `extends` and also `side_effect_only`, `stdout_file`",
+            ),
+            ("targets: [{target: test, extends: true, needs: [x], steps: [{op: relax}]}]", "`steps`"),
+            ("targets: [{target: test, extends: true, needs: [x], input: x, always: true}]", "`input`, `always`"),
+            ("targets: [{target: test, extends: true, when: [imports]}]", "also `when`"),
+            (
+                "imports: [{id: ro, extends: true, steps: [{op: relax}], source: 'http://example.org/ro.owl'}]",
+                "import `ro` says `extends` and also `source`",
+            ),
+            ("imports: [{id: ro, extends: true, steps: [{op: relax}], mirror_steps: [{op: relax}]}]", "`mirror_steps`"),
+        ] {
+            let said = check(refused).expect_err(refused);
+            assert!(said.contains(named), "{refused}: {said}");
+        }
     }
 
     /// A pattern target is one for every name of its shape: `check` refuses
