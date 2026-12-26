@@ -7588,7 +7588,8 @@ fn diff_writes_each_report_as_robot_does() {
             .unwrap();
         assert!(run.status.success(), "{expected}: {}", String::from_utf8_lossy(&run.stderr));
         let comparable = |text: String| -> String {
-            text.lines().filter(|l| !l.starts_with("- Loaded from: ")).map(|l| format!("{l}\n")).collect()
+            let loaded = |l: &str| l.starts_with("- Loaded from: ") || l.starts_with("  <li>Loaded from: ");
+            text.lines().filter(|l| !loaded(l)).map(|l| format!("{l}\n")).collect()
         };
         assert_eq!(
             comparable(std::fs::read_to_string(&out).unwrap()),
@@ -7651,6 +7652,15 @@ fn diff_writes_each_report_as_robot_does() {
     between("diff-markdown.ofn", "diff-render-left.ofn", &["-f", "markdown"], "diff-markdown-removed.robot.md");
     run("annotated-terms.omn.ofn", &["-f", "markdown"], "annotated-terms.diff.robot.md");
     run("diff-headless-rule.ofn", &[], "diff-headless-rule.plain.robot.txt");
+    // The HTML report is a page of the same frames.
+    let html = ["-f", "html"];
+    run("diff-render.ofn", &html, "diff-render.robot.html");
+    run("diff-imports.ofn", &["--right-catalog", catalog, "-f", "html"], "diff-imports.robot.html");
+    run("diff-markdown.ofn", &html, "diff-markdown.robot.html");
+    run("diff-markdown-axioms.ofn", &html, "diff-markdown-axioms.robot.html");
+    between("diff-markdown.ofn", "diff-render-left.ofn", &html, "diff-markdown-removed.robot.html");
+    run("annotated-terms.omn.ofn", &html, "annotated-terms.diff.robot.html");
+    between("iri-labels.ofn", "iri-labels-right.ofn", &html, "iri-labels.diff.robot.html");
 }
 
 /// A rule with an empty head has no subject, so the markdown report has no
@@ -11484,6 +11494,159 @@ fn a_rename_rewrites_what_names_the_entity_and_keeps_the_rest() {
     }
 }
 
+/// Run `om` with `args` on a fixture, to a file whose extension is `out`'s; the
+/// run and what it wrote, if anything.
+fn run_on_fixture(before: &[&str], fixture: &str, after: &[&str], out: &str) -> (std::process::Output, Option<String>) {
+    let path = tmp(out);
+    let _ = std::fs::remove_file(&path);
+    let run = bin().args(before).arg("-i").arg(robot_fixture(fixture)).args(after).arg(&path).output().unwrap();
+    let text = std::fs::read_to_string(&path).ok();
+    let _ = std::fs::remove_file(&path);
+    (run, text)
+}
+
+/// `reason -r jfact` takes an anonymous individual in every axiom, and answers
+/// about the named ones only. `-r hermit` refuses one where OWL 2 DL does not
+/// allow it, in a rule as in an axiom, naming the axiom. As ROBOT 1.9.11 reasons
+/// over `anonymous-individuals.ofn` with JFact, and refuses the rest with HermiT.
+#[test]
+fn an_anonymous_individual_is_read_as_each_reasoner_reads_it() {
+    let generators = ["--axiom-generators", "SubClass EquivalentClass ClassAssertion PropertyAssertion"];
+    let reason = |reasoner: &str, fixture: &str| {
+        run_on_fixture(&["reason", "-r", reasoner], fixture, &[&generators[..], &["-o"]].concat(), "anonymous.ofn")
+    };
+    let (run, text) = reason("jfact", "anonymous-individuals.ofn");
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(text.unwrap(), fixture_text("anonymous-individuals.jfact.robot.ofn"));
+
+    let rule = "Internal error: Rules with anonymous individuals are not supported.";
+    for fixture in ["rdf-dropped-rule.owl", "rdf-rule-nested.owl"] {
+        let (run, text) = reason("hermit", fixture);
+        assert_eq!((run.status.code(), text), (Some(1), None), "{fixture}");
+        let said = String::from_utf8_lossy(&run.stderr).into_owned();
+        assert!(said.lines().any(|l| l == format!("Error: {rule}")), "{fixture}: {said}");
+    }
+
+    let (individual, expression) = ("The axiom ", "The class expression ");
+    for (axiom, start, refused, end) in [
+        ("SameIndividual(:i _:x)", individual, "SameIndividual(<http://e.org/#i> _:genid2147483648)", "OWL 2."),
+        (
+            "DifferentIndividuals(:i _:x)",
+            individual,
+            "DifferentIndividuals(<http://e.org/#i> _:genid2147483648)",
+            "OWL 2.",
+        ),
+        (
+            "NegativeObjectPropertyAssertion(:p :i _:x)",
+            individual,
+            "NegativeObjectPropertyAssertion(<http://e.org/#p> <http://e.org/#i> _:genid2147483648)",
+            "OWL 2 DL.",
+        ),
+        (
+            "NegativeDataPropertyAssertion(:d _:x \"a\")",
+            individual,
+            "NegativeDataPropertyAssertion(<http://e.org/#d> _:genid2147483648 \"a\")",
+            "OWL 2 DL.",
+        ),
+        (
+            "SubClassOf(:A ObjectOneOf(:i _:x))",
+            expression,
+            "ObjectOneOf(<http://e.org/#i> _:genid2147483648)",
+            "OWL 2 (erratum in first OWL 2 spec, to be fixed with next publication of minor corrections).",
+        ),
+    ] {
+        let input = tmp("anonymous-refused.ofn");
+        std::fs::write(
+            &input,
+            format!(
+                "Prefix(:=<http://e.org/#>)\nOntology(<http://e.org/o>\nDeclaration(Class(:A))\n\
+                 Declaration(ObjectProperty(:p))\nDeclaration(DataProperty(:d))\n\
+                 Declaration(NamedIndividual(:i))\n{axiom}\n)\n"
+            ),
+        )
+        .unwrap();
+        let run = bin().args(["reason", "-r", "hermit", "-i"]).arg(&input).output().unwrap();
+        let _ = std::fs::remove_file(&input);
+        assert_eq!(run.status.code(), Some(1), "{axiom}");
+        let said = String::from_utf8_lossy(&run.stderr).into_owned();
+        let message =
+            format!("Error: {start}{refused} contains anonymous individuals, which is not allowed in {end}");
+        assert!(said.lines().any(|l| l == message), "{axiom}: {said}");
+    }
+}
+
+/// `reason -r hermit` reads an `xsd:decimal` with an exponent, digits of another
+/// script, an infinity as `xsd:double` spells one that overflows, and an integer
+/// outside the range of its datatype, each as the number it is, and writes each
+/// as it stands. As ROBOT 1.9.11 reasons over `number-spellings.ofn`.
+#[test]
+fn hermit_reads_a_number_however_it_is_spelled() {
+    let args = ["--axiom-generators", "SubClass ClassAssertion", "-o"];
+    let (run, text) = run_on_fixture(&["reason", "-r", "hermit"], "number-spellings.ofn", &args, "numbers.ofn");
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(text.unwrap(), fixture_text("number-spellings.hermit.robot.ofn"));
+}
+
+/// `explain` answers for an entailment of an inconsistent ontology only with
+/// whelk, which answers with what it derived, or where the ontology states the
+/// axiom. Any other reasoner that finds the ontology inconsistent fails with
+/// `Inconsistent ontology` and writes no report. As ROBOT 1.9.11 explains
+/// `explain-refused.ofn` and `explain-refused-stated.ofn`.
+#[test]
+fn explain_refuses_an_inconsistent_ontology_as_robot_does() {
+    let explain = |reasoner: &str, fixture: &str| {
+        let after = ["--axiom", "A SubClassOf B", "--explanation"];
+        run_on_fixture(&["explain", "-r", reasoner], fixture, &after, "explain-refused.md")
+    };
+    for reasoner in ["ELK", "hermit", "jfact"] {
+        let (run, text) = explain(reasoner, "explain-refused.ofn");
+        assert_eq!((run.status.code(), text), (Some(1), None), "{reasoner}");
+        let said = String::from_utf8_lossy(&run.stderr).into_owned();
+        assert!(said.lines().any(|l| l == "Error: Inconsistent ontology"), "{reasoner}: {said}");
+    }
+    for (reasoner, fixture, expected) in [
+        ("whelk", "explain-refused.ofn", "explain-refused.whelk.robot.md"),
+        ("hermit", "explain-refused-stated.ofn", "explain-refused-stated.hermit.robot.md"),
+    ] {
+        let (run, text) = explain(reasoner, fixture);
+        assert!(run.status.success(), "{reasoner}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(text.unwrap(), fixture_text(expected), "{reasoner}");
+    }
+}
+
+/// An ontology command that cannot read its arguments fails with 1, and names an
+/// argument it does not know; so does `robot` of a word that is no command. As
+/// ROBOT 1.9.11 does of each line. `make` fails with 2, as GNU Make does, and so
+/// does a line whose first word is no command, which is a target to build.
+#[test]
+fn a_command_line_that_cannot_be_read_fails_with_robots_status() {
+    let input = robot_fixture("frame-identity-edges.ofn");
+    let input = input.to_str().unwrap();
+    for (args, unknown) in [
+        (&["convert", "-i", input, "stray", "-o", "x.ofn"][..], Some("stray")),
+        (&["convert", "-i", input, "--nosuch", "-o", "x.ofn"], Some("--nosuch")),
+        (&["remove", "-i", input, "--term", "A", "B", "-o", "x.ofn"], Some("B")),
+        (&["robot", "nosuch", "-i", input], None),
+        (&["convert", "-i", input, "-o"], None),
+        (&["convert", "-i", input, "--check", "maybe", "-o", "x.ofn"], None),
+    ] {
+        let run = bin().args(args).output().unwrap();
+        assert_eq!(run.status.code(), Some(1), "{args:?}");
+        let said = String::from_utf8_lossy(&run.stderr).into_owned();
+        if let Some(word) = unknown {
+            let message = format!("error: UNKNOWN ARG ERROR unknown command or option: {word}");
+            assert!(said.lines().any(|l| l == message), "{args:?}: {said}");
+        }
+    }
+    assert!(!std::path::Path::new("x.ofn").exists());
+    for args in [&["make", "--nosuch"][..], &["nosuch", "-i", input]] {
+        assert_eq!(bin().args(args).output().unwrap().status.code(), Some(2), "{args:?}");
+    }
+    for args in [&["--version"][..], &["convert", "--help"]] {
+        assert!(bin().args(args).output().unwrap().status.success(), "{args:?}");
+    }
+}
+
 /// Two axioms that name one blank node by `rdf:nodeID` hold one expression, and
 /// the node is written once with both naming it, whichever of the axioms is
 /// annotated, whatever the expression's form, and between two classes as within
@@ -11493,17 +11656,24 @@ fn a_rename_rewrites_what_names_the_entity_and_keeps_the_rest() {
 #[test]
 fn a_blank_node_two_axioms_name_is_written_as_one_node() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shared-nodes");
+    // One class of several that share a node, and an entity that some of a
+    // class's axioms name and others do not.
+    let one_class = ["--mapping", "http://example.org/across_classes_simple", "http://example.org/Y1"];
+    let one_name = ["--mapping", "http://example.org/A", "http://example.org/Y1"];
     let rename = [
         ["--mapping", "http://example.org/X1", "http://example.org/Y1"],
         ["--mapping", "http://example.org/A", "http://example.org/C"],
     ];
-    for (command, options, name) in
-        [("convert", Vec::new(), "shared-nodes"), ("rename", rename.concat(), "rename-shared-nodes")]
-    {
+    for (command, source, options, name) in [
+        ("convert", "shared-nodes", Vec::new(), "shared-nodes"),
+        ("rename", "rename-shared-nodes", rename.concat(), "rename-shared-nodes"),
+        ("rename", "shared-nodes", one_class.to_vec(), "rename-one-class"),
+        ("rename", "shared-nodes", one_name.to_vec(), "rename-one-name"),
+    ] {
         let out = tmp(&format!("{name}.written.owl"));
         let run = bin()
             .args(["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1", command, "-i"])
-            .arg(fixtures.join(format!("{name}.owl")))
+            .arg(fixtures.join(format!("{source}.owl")))
             .args(options)
             .arg("-o")
             .arg(&out)
@@ -11518,6 +11688,79 @@ fn a_blank_node_two_axioms_name_is_written_as_one_node() {
         }
         assert_eq!(written, expected, "{name}");
     }
+}
+
+/// Merging classes copies the expressions of the axioms that name a merged one,
+/// so each has a node of its own, and an axiom about the leader keeps the node it
+/// shares with another class. Where a merged class's axiom is one the leader has
+/// already, the leader's stays; where it differs in its annotations, the leader
+/// shares the node of whichever of the two is written first. The expected files
+/// are what the merge of UBERON's ROBOT plugin gives, run over ROBOT 1.9.11's
+/// own renamer and writer.
+#[test]
+fn a_merge_of_classes_copies_the_expressions_of_the_axioms_it_rewrites() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    for (input, args, expected) in [
+        ("owltools-merge-sets/sets.owl", "-s AA=10 -s BB=5", "merged-leader"),
+        ("owltools-merge-sets/sets.owl", "-s BB=10 -s AA=5 -l AA=3", "merged-sourced"),
+        ("shared-nodes/merged-edges.owl", "-s AA=10", "merged-edges"),
+    ] {
+        let out = tmp(&format!("{expected}.owl"));
+        let run = bin()
+            .args(["uberon:merge-equivalent-sets", "-i"])
+            .arg(fixtures.join(input))
+            .args(args.split(' '))
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{expected}: {}", String::from_utf8_lossy(&run.stderr));
+        let robot = std::fs::read_to_string(fixtures.join(format!("shared-nodes/{expected}.robot.owl"))).unwrap();
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), robot, "{expected}");
+        let _ = std::fs::remove_file(&out);
+    }
+}
+
+/// `owltools --merge-equivalence-sets` merges each set of equivalent classes into
+/// the member whose prefix scores highest under `-s`, and into the first of the
+/// set where none does. `-l`, `-c` and `-d` choose the member whose labels,
+/// comments and definitions are kept, and `-x` takes the cross-references between
+/// annotated classes. Two classes with a prefix `-P` names are not merged: the
+/// command fails and writes nothing. The output may be named by a `file://` IRI.
+/// `tests/fixtures/owltools-merge-sets` holds what OWLTools writes.
+#[test]
+fn owltools_merges_sets_of_equivalent_classes() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-merge-sets");
+    let run = |options: &str, out: &str| {
+        bin()
+            .arg("owltools")
+            .arg(fixtures.join("sets.owl"))
+            .args(["--reasoner", "elk", "--merge-equivalence-sets"])
+            .args(options.split_whitespace())
+            .args(["-o", out])
+            .output()
+            .unwrap()
+    };
+    let out = tmp("merge-sets.owl");
+    let path = out.to_str().unwrap();
+    for (name, options) in [
+        ("leader", "-s AA 10 -s BB 5"),
+        ("sourced", "-s BB 10 -s AA 5 -l AA 3 -l BB 2 -c BB 4 -d AA 7"),
+        ("xrefs", "-s AA 10 -x"),
+        ("unscored", ""),
+    ] {
+        let ran = run(options, &format!("file://{path}"));
+        assert!(ran.status.success(), "{name}: {}", String::from_utf8_lossy(&ran.stderr));
+        let expected = std::fs::read_to_string(fixtures.join(format!("{name}.owltools.owl"))).unwrap();
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), expected, "{name}");
+        std::fs::remove_file(&out).unwrap();
+    }
+    // `http://purl.obolibrary.org/obo/` starts the IRI of both classes.
+    let ran = run("-s AA 10 -P http://purl.obolibrary.org/obo/", path);
+    assert!(!ran.status.success());
+    let said = String::from_utf8_lossy(&ran.stderr).into_owned();
+    assert!(said.contains("obo/BB_0000001 into http://purl.obolibrary.org/obo/AA_0000001"), "{said}");
+    assert!(!out.exists());
 }
 
 /// `repair` gives every reference to a deprecated entity with a replacement
@@ -15839,6 +16082,22 @@ fn owltools_extracts_the_class_graph() {
         );
         let _ = std::fs::remove_file(&out);
     }
+    // The id space of a class outside the OBO base is that of the id the ontology
+    // states for it, and not of anything else it is annotated with.
+    let out = tmp("mingraph-stated-ids.owl");
+    let ran = bin()
+        .arg("owltools")
+        .arg(fixtures.join("stated-ids.ofn"))
+        .args(["--extract-mingraph", "--idspace", "N", "-o"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    assert_eq!(
+        std::fs::read_to_string(&out).unwrap(),
+        std::fs::read_to_string(fixtures.join("stated-ids.owltools.owl")).unwrap()
+    );
+    let _ = std::fs::remove_file(&out);
     let out = tmp("mingraph-refused.obo");
     let ran = run("--extract-mingraph -o -f obo --no-check", &out);
     assert!(!ran.status.success());

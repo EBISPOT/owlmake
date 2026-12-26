@@ -1,0 +1,93 @@
+Prefix(:=<http://example.org/numbers#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/numbers>
+
+Declaration(Class(:Hundreds))
+Declaration(Class(:Hundredths))
+Declaration(Class(:Infinite))
+Declaration(Class(:Negative))
+Declaration(Class(:Quantity))
+Declaration(DataProperty(:decimal))
+Declaration(DataProperty(:double))
+Declaration(NamedIndividual(:hundredth))
+Declaration(NamedIndividual(:minus-one))
+Declaration(NamedIndividual(:other-digits))
+Declaration(NamedIndividual(:three-hundred))
+Declaration(NamedIndividual(:unbounded))
+############################
+#   Data Properties
+############################
+
+# Data Property: :decimal (:decimal)
+
+FunctionalDataProperty(:decimal)
+
+
+
+############################
+#   Classes
+############################
+
+# Class: :Hundreds (:Hundreds)
+
+EquivalentClasses(:Hundreds DataSomeValuesFrom(:decimal DatatypeRestriction(xsd:decimal xsd:minInclusive "1E+2"^^xsd:decimal)))
+SubClassOf(:Hundreds :Quantity)
+
+# Class: :Hundredths (:Hundredths)
+
+EquivalentClasses(:Hundredths DataHasValue(:decimal "0.01"^^xsd:decimal))
+SubClassOf(:Hundredths owl:Thing)
+
+# Class: :Infinite (:Infinite)
+
+EquivalentClasses(:Infinite DataHasValue(:double "INF"^^xsd:double))
+SubClassOf(:Infinite owl:Thing)
+
+# Class: :Negative (:Negative)
+
+EquivalentClasses(:Negative DataSomeValuesFrom(:decimal DatatypeRestriction(xsd:decimal xsd:maxExclusive "0"^^xsd:integer)))
+SubClassOf(:Negative owl:Thing)
+
+# Class: :Quantity (:Quantity)
+
+SubClassOf(:Quantity owl:Thing)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: :hundredth (:hundredth)
+
+ClassAssertion(:Hundredths :hundredth)
+DataPropertyAssertion(:decimal :hundredth "1e-2"^^xsd:decimal)
+
+# Individual: :minus-one (:minus-one)
+
+ClassAssertion(:Negative :minus-one)
+DataPropertyAssertion(:decimal :minus-one "-1"^^xsd:nonNegativeInteger)
+
+# Individual: :other-digits (:other-digits)
+
+ClassAssertion(:Hundreds :other-digits)
+DataPropertyAssertion(:decimal :other-digits "٣٠٠"^^xsd:decimal)
+
+# Individual: :three-hundred (:three-hundred)
+
+ClassAssertion(:Hundreds :three-hundred)
+DataPropertyAssertion(:decimal :three-hundred "3e2"^^xsd:decimal)
+DataPropertyAssertion(:decimal :three-hundred "300"^^xsd:integer)
+
+# Individual: :unbounded (:unbounded)
+
+ClassAssertion(:Infinite :unbounded)
+DataPropertyAssertion(:double :unbounded "Infinity"^^xsd:double)
+
+
+)

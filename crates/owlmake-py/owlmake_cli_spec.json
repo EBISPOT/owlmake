@@ -6826,7 +6826,7 @@
             "plain"
           ],
           "hidden": false,
-          "help": "Diff output format: plain (default), pretty, or markdown. (html is accepted but rendered as markdown.)"
+          "help": "Diff output format: plain (default), pretty, markdown or html"
         },
         {
           "id": "label_langs_priority",
