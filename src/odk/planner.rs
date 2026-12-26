@@ -5614,6 +5614,8 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         allow_incoherent: None,
         exclude_external_entities: None,
         exclude_owl_thing: None,
+        include_indirect: None,
+        dump_unsatisfiable: None,
         remove_redundant_subclass_axioms: None,
         create_new_ontology: None,
         create_new_ontology_with_annotations: None,
@@ -7028,13 +7030,14 @@ fn writes_file(step: &Step, is_file: &dyn Fn(&str) -> bool) -> bool {
 
 /// Whether `step` puts a file at the path `is_file` names that is not the model
 /// the steps go on with: a copy or a move onto it, a fetch to it, a shell
-/// redirect into it, the results of a query, or a branch or a command the recipe
+/// redirect into it, the results of a query, the module of a reason's
+/// unsatisfiable classes, or a branch or a command the recipe
 /// lets fail that may do one of these.
 fn puts_file(step: &Step, is_file: &dyn Fn(&str) -> bool) -> bool {
     use crate::build::recipe::FileOp;
     match step {
         Step::File(FileOp::Copy { dst, .. } | FileOp::Move { dst, .. } | FileOp::Fetch { dst, .. }) => is_file(dst),
-        Step::Op(op @ robot::Op::Query { .. }) => op.query_outputs().iter().any(|out| is_file(out)),
+        Step::Op(op) => op.side_outputs().iter().any(|out| is_file(out)),
         Step::Shell { .. } => writes_file(step, is_file),
         Step::OrElse { steps, command, .. } => {
             steps.iter().any(|s| puts_file(s, is_file)) || puts_file(&robot::answering_step(command), is_file)

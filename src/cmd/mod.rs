@@ -929,6 +929,7 @@ pub(crate) fn fold_import_labels(model: &mut Model) {
             version,
             labels: Default::default(),
             imports: imports_of(model),
+            syntax: model.syntax,
             root: true,
         };
         model.banner_labels = fold_banner_docs(&model.banner_docs, &root);
@@ -996,6 +997,7 @@ pub(crate) fn banner_doc_of(model: &Model, root: bool) -> crate::model::BannerDo
         version,
         labels: std::sync::Arc::new(doc_labels(model)),
         imports: imports_of(model),
+        syntax: model.syntax,
         root,
     }
 }
@@ -1061,22 +1063,17 @@ pub(crate) fn fold_banner_docs(
 }
 
 /// The label each entity has among `model` and the documents opened with it, as
-/// they stand when `model` is written: folded over those documents, or the
-/// labels gathered for a model that holds none of them.
+/// they stand when `model` is written: folded over those documents, or over the
+/// ontologies of its imports closure for a model that holds none of them.
 pub(crate) fn closure_labels(model: &Model) -> std::collections::HashMap<String, String> {
-    if model.banner_docs.is_empty() {
+    if model.banner_docs.is_empty() && !model.banner_labels.is_empty() {
         return model.banner_labels.clone();
     }
-    fold_banner_docs(&model.banner_docs, &banner_doc_of(model, true))
-}
-
-/// The label each entity has among `model` and the ontologies it imports, as a
-/// command that names entities by their labels calls them ([`fold_banner_docs`]).
-pub(crate) fn loaded_labels(model: &Model) -> std::collections::HashMap<String, String> {
-    match model.banner_docs.is_empty() {
-        true => doc_labels(model).into_iter().map(|(iri, label)| (iri, label.short_form())).collect(),
-        false => closure_labels(model),
-    }
+    let docs = match &model.imports_closure {
+        Some(closure) if model.banner_docs.is_empty() => &closure.labels,
+        _ => &model.banner_docs,
+    };
+    fold_banner_docs(docs, &banner_doc_of(model, true))
 }
 
 /// Resolve the `owl:imports` closure with no catalog named on the command line.
@@ -1235,31 +1232,30 @@ pub(crate) fn parse_catalog(path: &Path) -> Result<std::collections::BTreeMap<St
     }
     let text = std::fs::read_to_string(path)?;
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    let mut map = std::collections::BTreeMap::new();
-    // `<rewriteURI uriStartString="IRI-PREFIX" rewritePrefix="PATH-PREFIX"/>`:
-    // every IRI under the prefix maps to the path under the other, which is how
-    // one catalog line covers a directory of import shards.
-    for frag in text.split("<rewriteURI").skip(1) {
-        let tag = frag.split('>').next().unwrap_or(frag);
-        if let (Some(start), Some(prefix)) = (attr(tag, "uriStartString"), attr(tag, "rewritePrefix")) {
-            let prefix = crate::build::percent_decode(&prefix);
-            let p = std::path::Path::new(&prefix);
-            let resolved = if p.is_absolute() { p.to_path_buf() } else { dir.join(p) };
-            map.insert(format!("{CATALOG_REWRITE_KEY}{start}"), resolved);
-        }
-    }
-    for frag in text.split("<uri").skip(1) {
-        let tag = frag.split('>').next().unwrap_or(frag);
-        let (name, uri) = match (attr(tag, "name"), attr(tag, "uri")) {
-            (Some(n), Some(u)) => (n, u),
-            _ => continue,
-        };
-        let uri = crate::build::percent_decode(&uri);
-        let p = std::path::Path::new(&uri);
-        let resolved = if p.is_absolute() { p.to_path_buf() } else { dir.join(p) };
-        map.insert(name, resolved);
-    }
-    Ok(map)
+    Ok(catalog_entries(&text).into_iter().map(|(iri, path)| (iri, dir.join(path))).collect())
+}
+
+/// The entries of an XML catalog's text, each the IRI it is for and the path it
+/// gives, however the text breaks its lines. A prefix rule,
+/// `<rewriteURI uriStartString="IRI-PREFIX" rewritePrefix="PATH-PREFIX"/>`, maps
+/// every IRI under the one prefix to the path under the other, which is how one
+/// entry covers a directory of import shards; it is keyed behind
+/// [`CATALOG_REWRITE_KEY`].
+pub(crate) fn catalog_entries(text: &str) -> Vec<(String, String)> {
+    // A path is URL-encoded: Protégé writes `Ontorat%20input/x.owl`.
+    let entries = |tag: &str, from: &str, to: &str, key: &str| -> Vec<(String, String)> {
+        text.split(tag)
+            .skip(1)
+            .filter_map(|rest| {
+                let entry = rest.split('>').next().unwrap_or(rest);
+                let (iri, path) = (attr(entry, from)?, attr(entry, to)?);
+                Some((format!("{key}{iri}"), crate::build::percent_decode(&path)))
+            })
+            .collect()
+    };
+    let mut all = entries("<rewriteURI", "uriStartString", "rewritePrefix", CATALOG_REWRITE_KEY);
+    all.extend(entries("<uri", "name", "uri", ""));
+    all
 }
 
 /// Marker prefix under which a catalog map carries its `rewriteURI` rules: the

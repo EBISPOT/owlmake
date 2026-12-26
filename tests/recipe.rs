@@ -902,6 +902,51 @@ fn a_merged_import_taken_as_new_is_left_and_what_it_is_made_from_is_made() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `IMP=false` keeps the merged import of a plan that has no rule for it, as it keeps
+/// every import: what is there stands, under `-B` too, and without one the build fails
+/// by the switch's name. Nothing it is made from is made either way.
+#[test]
+fn a_merged_import_with_no_rule_is_kept_when_the_imports_are_off() {
+    let dir = workdir("kept-merged-import");
+    for (file, text) in [
+        (
+            "owlmake.yaml",
+            "use_builtin_rules: false\nid: x\nversion: '1'\nedit_file: x-edit.ofn\nontology_iri: http://e.org/x.owl\n\
+             gating_flags: {IMP: 'true'}\nuse_base_merging: true\nmerged_import: imports/merged_import.owl\nimports:\n\
+             - id: a\n  source: http://e.org/a.owl\n  output: imports/a_import.owl\n\
+             \x20 steps: [{op: extract, method: BOT, term_files: [terms.txt]}]\n\
+             \x20 product: {id: a, mirror_from: 'http://e.org/a.owl'}\n\
+             \x20 mirror_steps: [{op: shell, command: 'mkdir -p tmp && cp a.ofn tmp/mirror-a.owl'}]\n\
+             refresh_groups:\n- {name: mirrors, flag: MIR, targets: [mirror/a.owl], default: keep}\n\
+             - {name: imports, flag: IMP, targets: [imports/merged_import.owl], default: keep}\n",
+        ),
+        ("x-edit.ofn", "Ontology(<http://e.org/x.owl>)\n"),
+        ("a.ofn", "Ontology(<http://e.org/a.owl>\nDeclaration(Class(<http://e.org/A>))\n)\n"),
+        ("terms.txt", "http://e.org/A\n"),
+    ] {
+        std::fs::write(dir.join(file), text).unwrap();
+    }
+    let build = |args: &[&str]| {
+        let out = std::process::Command::new(BIN).arg("make").args(args).current_dir(&dir).output().unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    let module = dir.join("imports/merged_import.owl");
+    let (built, said) = build(&["IMP=false", "imports/merged_import.owl"]);
+    assert!(!built && said.contains("`imports/merged_import.owl` is pinned by IMP=false but is not present"), "{said}");
+    std::fs::create_dir_all(dir.join("imports")).unwrap();
+    std::fs::write(&module, "kept").unwrap();
+    for args in [&["IMP=false", "imports/merged_import.owl"][..], &["-B", "IMP=false", "imports/merged_import.owl"]] {
+        let (built, said) = build(args);
+        assert!(built, "{args:?}: {said}");
+        assert_eq!(std::fs::read_to_string(&module).unwrap(), "kept", "{args:?}");
+    }
+    assert!(!dir.join("mirror/a.owl").exists());
+    let (built, said) = build(&["IMP=true", "imports/merged_import.owl"]);
+    assert!(built, "{said}");
+    assert!(std::fs::read_to_string(&module).unwrap().contains("http://e.org/A"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A prerequisite whose build is under way for the target that needs it is
 /// dropped from that target's prerequisites, and the build goes on, as GNU Make
 /// 4.3 does: `Circular y <- x dependency dropped.`, and the files it writes. With
@@ -4861,6 +4906,45 @@ fn a_planned_fetch_keeps_the_bytes_unless_it_asks_for_a_compressed_transfer() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// `reason --dump-unsatisfiable FILE` in a recipe writes the module the command
+/// writes typed, where there is an unsatisfiable class, and then fails; where there
+/// is none it writes no such file. The file may be the target, and the plan alone
+/// says so.
+#[test]
+fn a_recipe_writes_the_module_of_the_unsatisfiable_classes() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recipe-lines/imports");
+    let root = workdir("dump_unsatisfiable");
+    for name in ["x.ofn", "imp.ofn", "bad.ofn", "apart.ofn", "catalog-v001.xml"] {
+        std::fs::copy(fixture.join(name), root.join(name)).unwrap();
+    }
+    let om = |args: &[&str]| {
+        let out = std::process::Command::new(BIN).args(args).current_dir(&root).output().unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    assert!(!om(&["reason", "-i", "bad.ofn", "-D", "typed.owl"]).0);
+    let module = std::fs::read_to_string(root.join("typed.owl")).unwrap();
+    assert!(module.contains("http://e.org/x#A"), "{module}");
+    std::fs::write(
+        root.join("Makefile"),
+        "beside.ofn: bad.ofn\n\trobot reason -i $< --dump-unsatisfiable beside.du.owl -o $@\n\
+         target.owl: bad.ofn\n\trobot reason -i $< -D $@\n\
+         none.ofn: x.ofn\n\trobot reason -i $< -D none.du.owl -o $@\n",
+    )
+    .unwrap();
+    let (planned, said) = om(&["make", "--regenerate", "--plan-only"]);
+    assert!(planned, "{said}");
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+    for (target, dump) in [("beside.ofn", "beside.du.owl"), ("target.owl", "target.owl")] {
+        let (made, said) = om(&["make", target]);
+        assert!(!made && said.contains("1 unsatisfiable class"), "{target}: {said}");
+        assert_eq!(std::fs::read_to_string(root.join(dump)).unwrap(), module, "{target}");
+    }
+    assert!(!root.join("beside.ofn").exists());
+    let (made, said) = om(&["make", "none.ofn"]);
+    assert!(made && root.join("none.ofn").exists() && !root.join("none.du.owl").exists(), "{said}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A recipe that makes no ontology reasons over what its ontology imports, as one
 /// that makes one does: a `reason_test`, which throws away the file it reasons
 /// into, fails where an import makes a class unsatisfiable, however its line is
@@ -4898,9 +4982,12 @@ fn a_test_that_makes_no_ontology_fails_for_what_an_import_says() {
 /// An ontology command does the same on the command line and as the line of a
 /// recipe: `extract` with its options over an ontology that imports, under the
 /// catalog beside it or the one the line names, `template` with the names its
-/// input's imports give, and every command that reasons over an ontology with what
-/// that imports, whether the line writes an ontology or something else. `robot/`
-/// holds every file ROBOT 1.9.11 writes for the lines of `lines.txt`, each after
+/// input's imports give, every command that reasons over an ontology with what
+/// that imports, whether the line writes an ontology or something else, and
+/// `report --labels`, which names an entity by the label an import gives, and
+/// `measure`, alone and at the end of a chain. An ontology that cannot be read,
+/// or that imports one that cannot, stops every command but a `template`, which
+/// is built without it. `robot/` holds every file ROBOT 1.9.11 writes for the lines of `lines.txt`, each after
 /// the file it is for; a line that writes no such file fails, and one marked
 /// `fails` fails having written it. A line marked `refused` is one no plan can
 /// state, and its target fails by name.
@@ -4916,7 +5003,7 @@ fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
             })
             .collect()
     }
-    for set in ["extract", "template", "imports"] {
+    for set in ["extract", "template", "imports", "report", "unread"] {
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recipe-lines").join(set);
         let (inputs, robot) = (files(&fixture), files(&fixture.join("robot")));
         let lines: Vec<(&str, &str, &str)> = inputs["lines.txt"]
@@ -4941,6 +5028,13 @@ fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
         std::fs::write(made.join("Makefile"), makefile).unwrap();
         let out = std::process::Command::new(BIN).args(["make", "-k"]).current_dir(&made).output().unwrap();
         let said = String::from_utf8_lossy(&out.stderr);
+        // `Error: 2 target(s) failed: t3.ofn, t4.ofn`.
+        let failed: Vec<&str> =
+            said.lines().find_map(|l| l.split_once(" target(s) failed: ")).map_or(Vec::new(), |(_, all)| all.split(", ").collect());
+        for (target, line, how) in &lines {
+            let does = robot.contains_key(*target) && how.is_empty();
+            assert_eq!(!failed.contains(target), does, "{line} (in a recipe)\n{said}");
+        }
         for (dir, in_recipe) in [(&typed, false), (&made, true)] {
             let wrote = files(dir);
             for (target, line, how) in &lines {
