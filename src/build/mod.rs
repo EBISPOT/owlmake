@@ -5749,6 +5749,7 @@ pub(crate) fn empty_model() -> crate::model::Model {
 /// written with its own prefixes.
 fn merge_model_into(model: &mut crate::model::Model, other: crate::model::Model) {
     use horned_owl::model::{Component, MutableOntology};
+    let state = crate::strings::agree(model, &other);
     for ac in other.ont.iter() {
         if matches!(
             ac.component,
@@ -5756,7 +5757,7 @@ fn merge_model_into(model: &mut crate::model::Model, other: crate::model::Model)
         ) {
             continue;
         }
-        model.ont.insert(ac.clone());
+        model.ont.insert(state(ac).into_owned());
     }
 }
 
@@ -8994,6 +8995,7 @@ pub(crate) fn merge_loaded_into_as(
     if matches!(role, MergeRole::Import) && !model.banner_docs.is_empty() {
         model.banner_docs.push(crate::cmd::banner_doc_of(other, false));
     }
+    let state = crate::strings::agree(model, other);
     let mut present = crate::cmd::merge::MergedAxioms::of(model);
     for ac in other.ont.iter() {
         if matches!(
@@ -9005,8 +9007,9 @@ pub(crate) fn merge_loaded_into_as(
         if present.holds(model, ac) {
             continue;
         }
-        model.ont.insert(ac.clone());
-        present.added(ac);
+        let ac = state(ac).into_owned();
+        present.added(&ac);
+        model.ont.insert(ac);
     }
     crate::cmd::merge::carry_shared_anon(model, other);
     Ok(())

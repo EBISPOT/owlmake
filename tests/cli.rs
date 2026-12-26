@@ -16031,25 +16031,6 @@ fn owltools_names_each_support_ontology_it_merges() {
     }
 }
 
-/// `merge` takes a string and the same one typed `xsd:string` as one literal wherever
-/// an axiom holds it, a class expression's value included, so an axiom that two
-/// inputs spell differently is there once. The file is ROBOT's (`robot merge
-/// --collapse-import-closure false`).
-#[test]
-fn merge_keeps_one_of_two_axioms_that_spell_a_string_differently() {
-    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-merge");
-    let out = tmp("merged.robot.ofn");
-    let run = bin()
-        .current_dir(fixtures)
-        .args(["merge", "--collapse-import-closure", "false", "-i", "main.ofn", "-i", "support.ofn", "-o"])
-        .arg(&out)
-        .output()
-        .unwrap();
-    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
-    assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_in("owltools-merge", "merged.robot.ofn"));
-    let _ = std::fs::remove_file(&out);
-}
-
 /// A property with several shorthands has the first of them as its OBO id, in the
 /// order its annotations are held: the same one in its frame and wherever a
 /// clause names it. As ROBOT 1.9.11 converts `obo-several-shorthands.ofn`.

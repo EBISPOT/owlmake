@@ -141,22 +141,11 @@ pub(crate) fn cmp_literal(x: &Literal<RcStr>, y: &Literal<RcStr>) -> Ordering {
     let datatype = || iri_cmp(lit_datatype(x), lit_datatype(y));
     let text = || x.literal().cmp(y.literal());
     let order = match crate::io::owlrdf::literals_by_text() {
-        true if is_string(x) && is_string(y) => text(),
+        true if crate::strings::is_string(x) && crate::strings::is_string(y) => text(),
         true => text().then_with(datatype),
         false => datatype().then_with(text),
     };
     order.then_with(|| lit_lang(x).cmp(lit_lang(y)))
-}
-
-/// Whether a literal is a plain one, with no language, or an `xsd:string` one.
-pub(crate) fn is_string(l: &Literal<RcStr>) -> bool {
-    match l {
-        Literal::Simple { .. } => true,
-        Literal::Datatype { datatype_iri, .. } => {
-            datatype_iri.as_ref() == "http://www.w3.org/2001/XMLSchema#string"
-        }
-        Literal::Language { .. } => false,
-    }
 }
 
 /// Orders class expressions by `typeIndex`, then by their components: a

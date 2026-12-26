@@ -638,7 +638,7 @@ fn includes(merged: &Model, name: &str) -> String {
         ) {
             continue;
         }
-        if let Some(untyped) = crate::cmd::merge::untyped_strings(ac) {
+        if let std::borrow::Cow::Owned(untyped) = crate::strings::untyped(ac) {
             if merged.ont.i().contains(&untyped) || !typed.insert(untyped) {
                 continue;
             }

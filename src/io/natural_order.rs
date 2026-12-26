@@ -144,7 +144,7 @@ impl NaturalOrder {
         };
         let datatype = || iri_cmp(self.literal_datatype(a), self.literal_datatype(b));
         let text = || str_cmp(a.literal(), b.literal());
-        let strings = || crate::io::owlfunc::is_string(a) && crate::io::owlfunc::is_string(b);
+        let strings = || crate::strings::is_string(a) && crate::strings::is_string(b);
         let order = match self.text_first {
             true if strings() => text(),
             true => text().then_with(datatype),
