@@ -18,3 +18,4 @@ t17.tsv	reason -i full.ofn measure --metrics extended -o t17.tsv
 t18.tsv	measure -i full.ofn --metrics some -o t18.tsv
 t19.tsv	measure -i full.ofn --format xls -o t19.tsv
 t20.tsv	measure -i full.ofn -r nosuch -o t20.tsv
+t21.txt	validate-profile -i twice.ofn --profile DL -o t21.txt	fails

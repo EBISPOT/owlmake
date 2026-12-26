@@ -1644,6 +1644,33 @@ mod tests {
         violations(&model, &[], "Anonymous-3", profile)
     }
 
+    /// Each line a check states is of one kind, the pairs that begin alike among
+    /// them.
+    #[test]
+    fn a_violation_says_what_it_is_of() {
+        const DECLARED: &str = "Declaration(Class(:A)) Declaration(ObjectProperty(:p)) Declaration(ObjectProperty(:q))\n\
+             Declaration(DataProperty(:d)) Declaration(Datatype(:T)) DatatypeDefinition(:T xsd:integer)\n\
+             SubObjectPropertyOf(ObjectPropertyChain(:p :q) :p)";
+        for (axiom, kind) in [
+            ("SubClassOf(:A :B)", "UseOfUndeclaredClass"),
+            ("SubClassOf(:A ObjectSomeValuesFrom(:r :A))", "UseOfUndeclaredObjectProperty"),
+            ("FunctionalObjectProperty(:p)", "UseOfNonSimplePropertyInFunctionalPropertyAxiom"),
+            ("InverseFunctionalObjectProperty(:p)", "UseOfNonSimplePropertyInInverseFunctionalObjectPropertyAxiom"),
+            ("SubClassOf(:A ObjectMaxCardinality(1 :p :A))", "UseOfNonSimplePropertyInCardinalityRestriction"),
+            ("SubClassOf(:A ObjectHasSelf(:p))", "UseOfNonSimplePropertyInObjectHasSelf"),
+            ("SubClassOf(:A DataHasValue(:d \"1\"^^:T))", "UseOfDefinedDatatypeInLiteral"),
+            (
+                "DataPropertyRange(:d DatatypeRestriction(:T xsd:minInclusive \"1\"^^xsd:integer))",
+                "UseOfDefinedDatatypeInDatatypeRestriction",
+            ),
+            ("SubClassOf(:A DataHasValue(:d \"x\"^^xsd:integer))", "LexicalNotInLexicalSpace"),
+        ] {
+            let lines = violations_of(&format!("{DECLARED}\n{axiom}"), Profile::Dl);
+            assert!(lines.iter().any(|line| violation_kind(line) == kind), "{axiom}: {lines:?}");
+            assert!(lines.iter().all(|line| violation_kind(line) != "OWLProfileViolation"), "{axiom}: {lines:?}");
+        }
+    }
+
     /// A name of the XML datatypes is one letter or more, with digits, hyphens and
     /// full stops after the first.
     #[test]
