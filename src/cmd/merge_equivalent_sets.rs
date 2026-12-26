@@ -309,7 +309,7 @@ pub fn merge_equivalent_sets(model: Model, merge: &Merge) -> Result<Model> {
     // The merge rewrites axioms, but the document keeps its prefixes, and the
     // untouched majority its blank-node identity: what a source records of either
     // travels with the model.
-    let mut out = Model::from_parts(ont, crate::model::clone_prefixes(&renamed.prefixes));
+    let mut out = Model::of_axioms(ont, &renamed);
     out.carry_meta_from(&renamed);
     // The sets are merged over the ontology and what its imports lent it, and
     // the result holds both.
