@@ -612,10 +612,10 @@ fn render_component_styled(ac: &AnnotatedComponent<RcStr>, style: horned_owl::io
 /// The functional-syntax document the `owl-axioms:` clause carries: the
 /// untranslatable axioms as an ontology of their own, with no IRI, each entity
 /// they name declared, and the five built-in prefixes, as the functional
-/// writer writes any document. Returns `None` if there are none.
+/// writer writes a document of `model`'s. Returns `None` if there are none.
 pub fn render_owl_axioms(
     untranslatable: &[&AnnotatedComponent<RcStr>],
-    plain_literals_typed: bool,
+    model: &crate::model::Model,
 ) -> anyhow::Result<Option<String>> {
     use horned_owl::model::MutableOntology;
     if untranslatable.is_empty() {
@@ -626,12 +626,21 @@ pub fn render_owl_axioms(
         let component = crate::io::canonical_component(&ac.component).unwrap_or_else(|| ac.component.clone());
         ont.insert(AnnotatedComponent { component, ann: ac.ann.clone() });
     }
-    let cm: crate::model::CmOnto = ont.into();
-    horned_owl::io::ofn::writer::set_plain_literals_typed(plain_literals_typed);
     let prefixes = crate::io::ofn_prefix_block(&Default::default(), None);
+    let spelling = model.owlapi_456.then(|| {
+        let (stand_ins, spelling) = crate::io::lexical_literals::stand_in(&ont, &prefixes);
+        ont = stand_ins;
+        spelling
+    });
+    let cm: crate::model::CmOnto = ont.into();
+    horned_owl::io::ofn::writer::set_plain_literals_typed(model.plain_literals_typed);
     let out = horned_owl::io::ofn::writer::write_with_labels(Vec::new(), &cm, Some(&prefixes), None, None)
         .map_err(|e| anyhow::anyhow!("Functional Syntax write error: {e}"))?;
-    Ok(Some(String::from_utf8(out)?))
+    let out = String::from_utf8(out)?;
+    Ok(Some(match spelling {
+        Some(spelling) => spelling.spell(&out),
+        None => out,
+    }))
 }
 
 #[cfg(test)]

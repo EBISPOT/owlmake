@@ -422,6 +422,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
         i += 1;
     }
 
+    let _strings_apart = crate::io::turtle::tell_strings_apart();
     let (first, rest) = inputs.split_first().context("owltools: no input ontology given")?;
     let mut model = crate::io::load(std::path::Path::new(first))
         .with_context(|| format!("owltools: loading {first}"))?;

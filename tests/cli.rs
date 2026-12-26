@@ -14884,6 +14884,29 @@ fn owltools_reads_and_writes_in_its_own_profile() {
     }
 }
 
+/// `owltools` writes the datatype of a literal that states `xsd:string` and of none
+/// that states no datatype, a Turtle document's included, and functional syntax
+/// orders literals by their text before their datatype. The plain literal of a text
+/// and the `xsd:string` one sort alike. The files are the real `owltools`'s
+/// (`owltools FILE -o -f FORMAT OUT`).
+#[test]
+fn owltools_tells_a_plain_literal_from_a_string() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-profile");
+    for (source, format) in [("literals.ofn", "ofn"), ("turtle.ttl", "ofn"), ("turtle.ttl", "owl"), ("turtle.ttl", "obo")] {
+        let out = tmp(&format!("owltools-literals-{source}.{format}"));
+        let run =
+            bin().arg("owltools").arg(fixtures.join(source)).args(["-o", "-f", format]).arg(&out).output().unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        let expected = fixtures.join(source).with_extension(format!("owltools.{format}"));
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            std::fs::read_to_string(expected).unwrap(),
+            "{source} as {format}"
+        );
+        let _ = std::fs::remove_file(&out);
+    }
+}
+
 /// `owltools --extract-properties` makes an ontology of the properties it is
 /// given and every property they are described with, and `--set-ontology-id`
 /// names it. `tests/fixtures/owltools-extract-properties` holds what the

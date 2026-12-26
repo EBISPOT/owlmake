@@ -4518,7 +4518,7 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
         if model.owlapi_456 && !model.obo_drop_untranslatable {
             unt.extend(conflicting_ids(&ctx, model));
         }
-        if let Some(block) = crate::io::owlfunc::render_owl_axioms(&unt, model.plain_literals_typed)? {
+        if let Some(block) = crate::io::owlfunc::render_owl_axioms(&unt, model)? {
             header.push(HeaderClause::new("owl-axioms", &block, None, escape_name(&block)));
         }
     }

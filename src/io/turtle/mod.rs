@@ -72,6 +72,25 @@ fn save_lines<W: Write>(model: &Model, prefixes: &[(String, String)], writer: &m
     Ok(())
 }
 
+thread_local! {
+    static STRINGS_APART: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// While this lives, a Turtle document's literals that state `xsd:string` are read
+/// as typed and those that state no datatype as untyped, as an RDF/XML document's
+/// are. `owltools` writes the two apart.
+pub(crate) struct StringsApart(bool);
+
+pub(crate) fn tell_strings_apart() -> StringsApart {
+    StringsApart(STRINGS_APART.with(|c| c.replace(true)))
+}
+
+impl Drop for StringsApart {
+    fn drop(&mut self) {
+        STRINGS_APART.with(|c| c.set(self.0));
+    }
+}
+
 /// Load a model from Turtle.
 pub fn load<R: BufRead>(reader: R) -> Result<Model> {
     load_as(reader, RdfFormat::Turtle)
@@ -92,11 +111,12 @@ pub fn load_as<R: BufRead>(mut reader: R, fmt: RdfFormat) -> Result<Model> {
     let parse = |iris: parse::Iris| -> Result<(crate::io::rdfxml::Statements, bool)> {
         let mut statements = crate::io::rdfxml::Statements::new(crate::io::anon_counter(), trace);
         // An untyped literal in Turtle or N-Triples is an `xsd:string`, but stays
-        // untyped in a document read with its IRIs as they are written.
-        let types_strings = iris == parse::Iris::Checked;
+        // untyped in a document read with its IRIs as they are written, or where
+        // the two are told apart ([`tell_strings_apart`]).
+        let types_strings = iris == parse::Iris::Checked && !STRINGS_APART.with(|c| c.get());
         statements.types_strings = types_strings;
         let mut unlabelled = crate::io::unlabelled_nodes();
-        let parsed = parse::read(&text, base.as_deref(), iris, &mut unlabelled, &mut statements);
+        let parsed = parse::read(&text, base.as_deref(), iris, !types_strings, &mut unlabelled, &mut statements);
         crate::io::set_unlabelled_nodes(unlabelled);
         parsed.map(|()| (statements, types_strings))
     };

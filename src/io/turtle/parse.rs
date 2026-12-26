@@ -120,8 +120,16 @@ pub(crate) enum Iris {
 
 /// Read the document `text` into `sink`, its relative IRIs resolved against
 /// `base`. Its unlabelled nodes are numbered from `*unlabelled`, which is
-/// left at the number after the last.
-pub(crate) fn read(text: &str, base: Option<&str>, iris: Iris, unlabelled: &mut u64, sink: &mut impl Sink) -> Result<()> {
+/// left at the number after the last. A literal that states `xsd:string` is given
+/// that datatype where `strings_apart`, and else none, as one that states none is.
+pub(crate) fn read(
+    text: &str,
+    base: Option<&str>,
+    iris: Iris,
+    strings_apart: bool,
+    unlabelled: &mut u64,
+    sink: &mut impl Sink,
+) -> Result<()> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut parser = Parser {
         text,
@@ -135,6 +143,7 @@ pub(crate) fn read(text: &str, base: Option<&str>, iris: Iris, unlabelled: &mut 
         unlabelled: *unlabelled,
         typed_lists: HashSet::new(),
         iris,
+        strings_apart,
         sink,
     };
     if let Some(base) = base {
@@ -198,6 +207,7 @@ struct Parser<'t, 's, S: Sink> {
     line: usize,
     base: Option<Iri>,
     iris: Iris,
+    strings_apart: bool,
     namespaces: HashMap<String, String>,
     subject: Option<Node>,
     predicate: Option<String>,
@@ -786,8 +796,7 @@ impl<S: Sink> Parser<'_, '_, S> {
                 self.verify(c, "^")?;
                 self.skip_wsc();
                 match self.value()? {
-                    // Where an untyped literal stays untyped, `xsd:string` types one.
-                    Value::Node(Node::Iri(datatype)) if datatype == XSD_STRING && self.iris == Iris::AsWritten => {
+                    Value::Node(Node::Iri(datatype)) if datatype == XSD_STRING && self.strings_apart => {
                         Ok(Value::typed(label, XSD_STRING))
                     }
                     Value::Node(Node::Iri(datatype)) if datatype == RDF_LANG_STRING || datatype == XSD_STRING => {
