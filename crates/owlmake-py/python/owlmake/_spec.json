@@ -9751,6 +9751,66 @@
           "help": "Also write the facts file to this path: what the ontology states about each entity besides declaring it, and about itself, as JSON Lines, one fact a line (`{iri, section, property, value, lang, kind}`; a typed literal's `datatype`, the number of `members` of an axiom of more than two, and the annotations of the axiom it comes from as its `qualifiers`): annotations, superclasses and types that are expressions, named parents whose axioms are annotated, equivalents, disjoints, domains, ranges, inverses, characteristics and chains of properties, and what individuals are related to"
         },
         {
+          "id": "structured_expressions",
+          "longs": [
+            "structured-expressions"
+          ],
+          "shorts": [],
+          "action": "set_true",
+          "value_names": [
+            "STRUCTURED_EXPRESSIONS"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Write expression-valued facts as JSON trees: an operator and its ordered arguments, with IRI, literal, anonymous individual and cardinality leaves. The default writes one-line Manchester text"
+        },
+        {
+          "id": "facts_max_entities",
+          "longs": [
+            "facts-max-entities"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "COUNT"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Write an empty facts file when the root document declares more than this many distinct entity IRIs. Strings and names are still written"
+        },
+        {
+          "id": "facts_status",
+          "longs": [
+            "facts-status"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Write the parsed release (version IRI or versionInfo, otherwise null), the number of distinct entity IRIs the root document declares, and whether the limit skipped its facts as JSON {release, declared_entities, skipped}. May be used without --facts"
+        },
+        {
           "id": "input_iri",
           "longs": [
             "input-iri"

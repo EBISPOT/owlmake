@@ -13653,6 +13653,98 @@ fn extract_strings_facts_lists_what_the_document_states_about_each_entity() {
     }
 }
 
+/// Structured facts keep IRIs, literals and counts distinct, even when the
+/// literal looks like an IRI. The limit counts only declarations in the root
+/// document, including all namespaces, before collecting facts.
+#[test]
+fn extract_strings_facts_structured_expressions_and_size_limit() {
+    use serde_json::{json, Value};
+    let src = tmp("structured-facts.ofn");
+    let import = tmp("structured-facts-import.ofn");
+    let facts = tmp("structured-facts.jsonl");
+    let status = tmp("structured-facts-status.json");
+    let xsd = "http://www.w3.org/2001/XMLSchema#";
+    std::fs::write(&import, "Ontology(<urn:import> Declaration(Class(<urn:imported>)))").unwrap();
+    std::fs::write(&src, format!(
+        r#"Prefix(xsd:=<{xsd}>)
+           Ontology(<urn:root> <urn:version:3>
+             Import(<file://{}>)
+             Annotation(<http://www.w3.org/2002/07/owl#versionInfo> "3")
+             Declaration(Class(<urn:A>))
+             Declaration(NamedIndividual(<urn:A>))
+             Declaration(DataProperty(<urn:d>))
+             Declaration(ObjectProperty(<urn:p>))
+             SubClassOf(<urn:A> ObjectSomeValuesFrom(ObjectInverseOf(<urn:p>) DataHasValue(<urn:d> "urn:literal"@en)))
+             SubClassOf(<urn:A> ObjectMaxCardinality(2 <urn:p> <urn:undeclared>))
+             SubObjectPropertyOf(ObjectPropertyChain(<urn:p> ObjectInverseOf(<urn:p>)) <urn:p>)
+             DataPropertyRange(<urn:d> DatatypeRestriction(xsd:integer xsd:minInclusive "5"^^xsd:integer))
+           )"#, import.display()
+    )).unwrap();
+    let run = |limit: &str| {
+        let output = bin().args(["extract-strings", "-i"]).arg(&src)
+            .args(["--ontology-id", "ex", "--base-iri", "urn:", "--facts"]).arg(&facts)
+            .args(["--structured-expressions", "--facts-status"]).arg(&status)
+            .args(["--facts-max-entities", limit]).output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let status: Value = serde_json::from_slice(&std::fs::read(&status).unwrap()).unwrap();
+        let data = std::fs::read_to_string(&facts).unwrap().lines()
+            .map(|line| serde_json::from_str(line).unwrap()).collect::<Vec<Value>>();
+        (status, data, output.stdout)
+    };
+    let (at_limit, rows, strings) = run("3");
+    assert_eq!(at_limit, json!({"declared_entities": 3, "skipped": false, "release":"urn:version:3"}));
+    let values: Vec<_> = rows.iter().filter(|row| row["kind"] == "expression")
+        .map(|row| row["value"].clone()).collect();
+    let p = json!({"iri":"urn:p"});
+    let inverse = json!({"op":"ObjectInverseOf", "args":[p]});
+    let integer = format!("{xsd}integer");
+    for expected in [
+        json!({"op":"ObjectSomeValuesFrom", "args":[inverse, {"op":"DataHasValue", "args":[
+            {"iri":"urn:d"}, {"literal":"urn:literal","lang":"en"}
+        ]}]}),
+        json!({"op":"ObjectMaxCardinality","args":[{"cardinality":2},p,{"iri":"urn:undeclared"}]}),
+        json!({"op":"ObjectPropertyChain","args":[p,inverse]}),
+        json!({"op":"DatatypeRestriction","args":[{"iri": integer}, {"op":"FacetRestriction","args":[
+            {"iri":format!("{xsd}minInclusive")}, {"literal":"5", "datatype":integer}
+        ]}]}),
+    ] {
+        assert!(values.contains(&expected), "missing {expected} from {values:?}");
+    }
+    assert_eq!(values.len(), 4);
+    let (above_limit, empty, same_strings) = run("2");
+    assert_eq!(above_limit, json!({"declared_entities": 3, "skipped": true, "release":"urn:version:3"}));
+    assert!(empty.is_empty());
+    assert_eq!(strings, same_strings);
+    for file in [src, import, facts, status] {
+        std::fs::remove_file(file).unwrap();
+    }
+}
+
+/// A facts status alone supplies the parsed release across input syntaxes:
+/// a header annotation, an OBO data-version, or an unversioned ontology.
+#[test]
+fn extract_strings_facts_status_without_facts() {
+    use serde_json::{json, Value};
+    let status = tmp("metadata-status.json");
+    for (file, source, release) in [
+        ("status-version.ofn", r#"Ontology(<urn:x> Annotation(<http://www.w3.org/2002/07/owl#versionInfo> "1.2"))"#, json!("1.2")),
+        ("status-none.ofn", "Ontology(<urn:x>)", Value::Null),
+        ("status-version.obo", "format-version: 1.2\ndata-version: releases/2026-11-14\nontology: exo\n", json!("http://purl.obolibrary.org/obo/exo/releases/2026-11-14/exo.owl")),
+    ] {
+        let src = tmp(file);
+        std::fs::write(&src, source).unwrap();
+        let output = bin().args(["extract-strings", "-i"]).arg(&src)
+            .args(["--ontology-id", "ex", "--base-iri", "urn:", "--facts-status"]).arg(&status)
+            .output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let metadata: Value = serde_json::from_slice(&std::fs::read(&status).unwrap()).unwrap();
+        assert_eq!(metadata["release"], release);
+        assert_eq!(metadata["skipped"], false);
+        std::fs::remove_file(src).unwrap();
+    }
+    std::fs::remove_file(status).unwrap();
+}
+
 /// `query --update` reads a `REPLACE` replacement as every query does: OBA's
 /// `postprocess-definitions.ru` derives the level form of each amount trait's
 /// label with `"$1level$2"`, which is group 1, the text `level`, then group 2.

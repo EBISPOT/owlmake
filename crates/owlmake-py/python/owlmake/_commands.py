@@ -2250,7 +2250,7 @@ def _chain_extract(self, *, input: Optional[StrOrPath] = None, output: Optional[
 Chain.extract = _chain_extract
 
 
-def extract_strings(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, ontology_id: Optional[StrOrPath] = None, base_iri: Optional[Sequence[StrOrPath]] = None, preferred_prefix: Optional[StrOrPath] = None, label_property: Optional[Sequence[StrOrPath]] = None, names: Optional[StrOrPath] = None, facts: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+def extract_strings(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, ontology_id: Optional[StrOrPath] = None, base_iri: Optional[Sequence[StrOrPath]] = None, preferred_prefix: Optional[StrOrPath] = None, label_property: Optional[Sequence[StrOrPath]] = None, names: Optional[StrOrPath] = None, facts: Optional[StrOrPath] = None, structured_expressions: bool = False, facts_max_entities: Optional[StrOrPath] = None, facts_status: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Extract per-entity label / exact-synonym strings for embedding, in the byte form an OLS4 index keys on (cl100k truncation + SHA-1 content hash). One row per string. `--names` also writes every name of every scope, with its scope and synonym type
 
     Flags:
@@ -2263,6 +2263,9 @@ def extract_strings(*, input: Optional[StrOrPath] = None, output: Optional[StrOr
     label_property: (--label-property) Annotation property IRI(s) to treat as labels. If given, **replaces** the default set (rdfs:label, dc:title, dcterms:title, skos:prefLabel), matching OLS `LabelAnnotator`. Repeatable
     names: (--names) Also write the names table to this file: every label and every synonym of every scope of each defining entity, one row per name, with its scope (`label`, `exact`, `related`, `broad`, `narrow`), synonym type and language
     facts: (--facts) Also write the facts file to this path: what the ontology states about each entity besides declaring it, and about itself, as JSON Lines, one fact a line (`{iri, section, property, value, lang, kind}`; a typed literal's `datatype`, the number of `members` of an axiom of more than two, and the annotations of the axiom it comes from as its `qualifiers`): annotations, superclasses and types that are expressions, named parents whose axioms are annotated, equivalents, disjoints, domains, ranges, inverses, characteristics and chains of properties, and what individuals are related to
+    structured_expressions: (--structured-expressions) Write expression-valued facts as JSON trees: an operator and its ordered arguments, with IRI, literal, anonymous individual and cardinality leaves. The default writes one-line Manchester text
+    facts_max_entities: (--facts-max-entities) Write an empty facts file when the root document declares more than this many distinct entity IRIs. Strings and names are still written
+    facts_status: (--facts-status) Write the parsed release (version IRI or versionInfo, otherwise null), the number of distinct entity IRIs the root document declares, and whether the limit skipped its facts as JSON {release, declared_entities, skipped}. May be used without --facts
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -2285,6 +2288,9 @@ def extract_strings(*, input: Optional[StrOrPath] = None, output: Optional[StrOr
         "label_property": label_property,
         "names": names,
         "facts": facts,
+        "structured_expressions": structured_expressions,
+        "facts_max_entities": facts_max_entities,
+        "facts_status": facts_status,
         "input_iri": input_iri,
         "input_format": input_format,
         "prefixes": prefixes,
@@ -2299,7 +2305,7 @@ def extract_strings(*, input: Optional[StrOrPath] = None, output: Optional[StrOr
     }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
-def _chain_extract_strings(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, ontology_id: Optional[StrOrPath] = None, base_iri: Optional[Sequence[StrOrPath]] = None, preferred_prefix: Optional[StrOrPath] = None, label_property: Optional[Sequence[StrOrPath]] = None, names: Optional[StrOrPath] = None, facts: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+def _chain_extract_strings(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, ontology_id: Optional[StrOrPath] = None, base_iri: Optional[Sequence[StrOrPath]] = None, preferred_prefix: Optional[StrOrPath] = None, label_property: Optional[Sequence[StrOrPath]] = None, names: Optional[StrOrPath] = None, facts: Optional[StrOrPath] = None, structured_expressions: bool = False, facts_max_entities: Optional[StrOrPath] = None, facts_status: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
     """Extract per-entity label / exact-synonym strings for embedding, in the byte form an OLS4 index keys on (cl100k truncation + SHA-1 content hash). One row per string. `--names` also writes every name of every scope, with its scope and synonym type
 
     Flags:
@@ -2312,6 +2318,9 @@ def _chain_extract_strings(self, *, input: Optional[StrOrPath] = None, output: O
     label_property: (--label-property) Annotation property IRI(s) to treat as labels. If given, **replaces** the default set (rdfs:label, dc:title, dcterms:title, skos:prefLabel), matching OLS `LabelAnnotator`. Repeatable
     names: (--names) Also write the names table to this file: every label and every synonym of every scope of each defining entity, one row per name, with its scope (`label`, `exact`, `related`, `broad`, `narrow`), synonym type and language
     facts: (--facts) Also write the facts file to this path: what the ontology states about each entity besides declaring it, and about itself, as JSON Lines, one fact a line (`{iri, section, property, value, lang, kind}`; a typed literal's `datatype`, the number of `members` of an axiom of more than two, and the annotations of the axiom it comes from as its `qualifiers`): annotations, superclasses and types that are expressions, named parents whose axioms are annotated, equivalents, disjoints, domains, ranges, inverses, characteristics and chains of properties, and what individuals are related to
+    structured_expressions: (--structured-expressions) Write expression-valued facts as JSON trees: an operator and its ordered arguments, with IRI, literal, anonymous individual and cardinality leaves. The default writes one-line Manchester text
+    facts_max_entities: (--facts-max-entities) Write an empty facts file when the root document declares more than this many distinct entity IRIs. Strings and names are still written
+    facts_status: (--facts-status) Write the parsed release (version IRI or versionInfo, otherwise null), the number of distinct entity IRIs the root document declares, and whether the limit skipped its facts as JSON {release, declared_entities, skipped}. May be used without --facts
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -2334,6 +2343,9 @@ def _chain_extract_strings(self, *, input: Optional[StrOrPath] = None, output: O
         "label_property": label_property,
         "names": names,
         "facts": facts,
+        "structured_expressions": structured_expressions,
+        "facts_max_entities": facts_max_entities,
+        "facts_status": facts_status,
         "input_iri": input_iri,
         "input_format": input_format,
         "prefixes": prefixes,
