@@ -4133,7 +4133,7 @@ def make(*, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = F
     regenerate: (--regenerate) Write the plan file from the repository's build configuration
     imports: (--imports) How to obtain import modules: `cached` (reuse committed mirror/import files; default) or `fresh` (rebuild them)
     patterns: (--patterns) How to obtain `patterns/definitions.owl`: `regenerate` (rebuild from the DOSDP patterns with owlmake's dosdp engine, `PAT=true`; default) or `cached` (reuse the committed file, `PAT=false`)
-    output_dir: (--output-dir / -o) Output directory for built artefacts (default: the ontology directory)
+    output_dir: (--output-dir) Output directory for built artefacts (default: the ontology directory)
     artefact: (--artefact / -a) Restrict to specific release artefacts (repeatable). The flag form of the positional targets above — matched by artefact name (e.g. `full`), target filename (e.g. `oba.owl`), or export format (e.g. `obo`); combined with any positional targets
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
@@ -4206,7 +4206,7 @@ def _chain_make(self, *, targets: Optional[Sequence[StrOrPath]] = None, always_m
     regenerate: (--regenerate) Write the plan file from the repository's build configuration
     imports: (--imports) How to obtain import modules: `cached` (reuse committed mirror/import files; default) or `fresh` (rebuild them)
     patterns: (--patterns) How to obtain `patterns/definitions.owl`: `regenerate` (rebuild from the DOSDP patterns with owlmake's dosdp engine, `PAT=true`; default) or `cached` (reuse the committed file, `PAT=false`)
-    output_dir: (--output-dir / -o) Output directory for built artefacts (default: the ontology directory)
+    output_dir: (--output-dir) Output directory for built artefacts (default: the ontology directory)
     artefact: (--artefact / -a) Restrict to specific release artefacts (repeatable). The flag form of the positional targets above — matched by artefact name (e.g. `full`), target filename (e.g. `oba.owl`), or export format (e.g. `obo`); combined with any positional targets
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format

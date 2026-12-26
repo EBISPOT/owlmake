@@ -17157,9 +17157,7 @@
           "longs": [
             "output-dir"
           ],
-          "shorts": [
-            "o"
-          ],
+          "shorts": [],
           "action": "set",
           "value_names": [
             "OUTPUT_DIR"
