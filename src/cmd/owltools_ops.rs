@@ -619,10 +619,16 @@ fn write_ontology(mut model: Model, file: &str, format: crate::io::Format, check
 /// rendered in full at each reference and the document carries no `rdf:nodeID`.
 /// Functional syntax alone keeps the prefixes of the source. RDF/XML has one made of
 /// each namespace an element is named in, so a source's `oio:` is `oboInOwl:`.
+///
+/// A source in Manchester syntax has a prefix that no `Prefix:` of it states, `dc:`,
+/// and one that states it has its own.
 fn take_profile(model: &mut Model, format: crate::io::Format) {
+    use crate::io::Format;
     model.owlapi_456 = true;
-    if format != crate::io::Format::Functional {
+    if format != Format::Functional {
         model.new_document_format();
+    } else if model.syntax == Some(Format::Manchester) && !model.rdf_prefixes.iter().any(|(p, _)| p == "dc") {
+        model.rdf_prefixes.push(("dc".to_string(), "http://purl.org/dc/elements/1.1/".to_string()));
     }
 }
 

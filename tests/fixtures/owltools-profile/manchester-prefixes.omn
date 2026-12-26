@@ -1,0 +1,53 @@
+Prefix: obo: <http://purl.obolibrary.org/obo/>
+Prefix: owl: <http://www.w3.org/2002/07/owl#>
+Prefix: rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+Prefix: xml: <http://www.w3.org/XML/1998/namespace>
+Prefix: xsd: <http://www.w3.org/2001/XMLSchema#>
+Prefix: : <http://purl.obolibrary.org/obo/manchester-prefixes.owl>
+
+
+
+Ontology: <http://purl.obolibrary.org/obo/manchester-prefixes.owl>
+
+
+Annotations: 
+    rdfs:comment "own"
+
+AnnotationProperty: obo:q
+
+    
+AnnotationProperty: rdfs:comment
+
+    
+AnnotationProperty: rdfs:label
+
+    
+Datatype: rdf:PlainLiteral
+
+    
+Datatype: xsd:string
+
+    
+DataProperty: obo:d
+
+    
+Class: obo:X_1
+
+    Annotations: 
+        obo:q "same",
+        rdfs:label "one"
+    
+    SubClassOf: 
+        obo:X_2,
+        obo:d value "v"
+    
+    
+Class: obo:X_2
+
+    Annotations: 
+        
+            Annotations: obo:q "n"
+        obo:q "same"
+    
+    
