@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Record what ROBOT writes of an ontology whose imports name entities that no ontology
-# declares: some on their terms, and some only in the annotations of the import itself.
+# declares: some on their terms, and some only in the annotations of the import itself. It
+# records too what becomes of the imports after a command that makes a new ontology.
 #
 #   scripts/gen_undeclared_in_imports_fixture.sh
 #
@@ -28,4 +29,11 @@ robot reduce -i edit.ofn merge -o robot/reduced-merged.ttl
 robot materialize -i edit.ofn merge --annotate-defined-by true -o robot/materialized-merged.owl
 robot query -i edit.ofn --update insert.ru merge -i other.ofn -o robot/updated-merged.owl
 robot materialize -i edit.ofn merge -i other.ofn --collapse-import-closure false merge -o robot/kept-then-merged.owl
+
+# A filter makes an ontology that has read none of the imports.
+for format in owl ttl ofn; do
+    robot filter -i edit.ofn --term http://example.org/A --trim false -o "robot/filtered.$format"
+    robot filter -i edit.ofn --term http://example.org/A --select imports --select self --trim false -o "robot/filtered-imports.$format"
+done
+robot reason -i edit.ofn filter --term http://example.org/A --trim false -o robot/reasoned-filtered.owl
 IN_IMAGE

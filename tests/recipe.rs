@@ -798,6 +798,31 @@ fn a_merge_after_another_command_types_what_the_imports_name() {
     let _ = std::fs::remove_dir_all(written_as_robot_writes("undeclared-in-imports", &commands));
 }
 
+/// A filter makes an ontology that has read none of the imports of the one it was given:
+/// it states the type of each entity it names and does not declare, those an import
+/// declares among them, whether it keeps the import declarations or not. As ROBOT 1.9.11
+/// writes them (`scripts/gen_undeclared_in_imports_fixture.sh`).
+#[test]
+fn a_filter_types_what_the_imports_declare() {
+    let commands = [
+        ("filter -i edit.ofn --term http://example.org/A --trim false", "filtered.owl"),
+        ("filter -i edit.ofn --term http://example.org/A --trim false", "filtered.ttl"),
+        ("filter -i edit.ofn --term http://example.org/A --trim false", "filtered.ofn"),
+        ("reason -i edit.ofn filter --term http://example.org/A --trim false", "reasoned-filtered.owl"),
+    ];
+    let commands = commands.map(|(command, name)| (command.to_string(), name.to_string(), name.to_string()));
+    let dir = written_as_robot_writes("undeclared-in-imports", &commands);
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/undeclared-in-imports/robot");
+    for name in ["filtered-imports.owl", "filtered-imports.ttl", "filtered-imports.ofn"] {
+        let filter = "filter -i edit.ofn --term http://example.org/A --select imports --select self --trim false";
+        let out = std::process::Command::new(BIN).args(filter.split(' ')).args(["-o", name]).current_dir(&dir).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let read = |path: PathBuf| std::fs::read_to_string(path).unwrap();
+        assert_eq!(read(dir.join(name)), read(fixtures.join(name)), "{name}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `extract --method subset` takes the options of every module: the ontology's
 /// annotations copied, the ontology IRI given, and the ontology that defines each entity
 /// stated, which it is not of a property only the copied annotations name. As ROBOT 1.9.10
