@@ -1,0 +1,52 @@
+Prefix(:=<http://example.org/individuals.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/individuals.owl>
+
+Declaration(Class(<http://example.org/A>))
+Declaration(Class(<http://example.org/B>))
+Declaration(ObjectProperty(<http://example.org/p>))
+Declaration(NamedIndividual(<http://example.org/linked>))
+Declaration(NamedIndividual(<http://example.org/plain>))
+Declaration(NamedIndividual(<http://example.org/target>))
+Declaration(NamedIndividual(<http://example.org/thing>))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/B> (<http://example.org/B>)
+
+SubClassOf(<http://example.org/B> <http://example.org/A>)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://example.org/linked> (linked)
+
+AnnotationAssertion(rdfs:label <http://example.org/linked> "linked")
+ObjectPropertyAssertion(<http://example.org/p> <http://example.org/linked> <http://example.org/plain>)
+
+# Individual: <http://example.org/plain> (plain)
+
+AnnotationAssertion(rdfs:label <http://example.org/plain> "plain")
+
+# Individual: <http://example.org/target> (target)
+
+AnnotationAssertion(rdfs:label <http://example.org/target> "target")
+
+# Individual: <http://example.org/thing> (thing)
+
+AnnotationAssertion(rdfs:label <http://example.org/thing> "thing")
+
+
+)
