@@ -1682,9 +1682,29 @@ fn install_shims(dir: &Path, exe: &Path, emulation: &[String]) -> std::io::Resul
          {}",
         machines("perl")
     );
-    let shims: [(&str, String); 37] = [
+    // The check of a repository's ID ranges as `amm` is handed it: the first argument
+    // after its own switches is a file called `validate_id_ranges.sc`, and what follows
+    // is the policy file. Any other use of `amm` is the machine's.
+    let amm = format!(
+        "#!/bin/sh\n\
+         n=0\n\
+         for a in \"$@\"; do\n\
+         \x20 n=$((n + 1))\n\
+         \x20 case \"$a\" in\n\
+         \x20   -c|--code) break;;\n\
+         \x20   -?*) ;;\n\
+         \x20   {script}|*/{script}) shift \"$n\"; exec {exe} {script} \"$@\";;\n\
+         \x20   *) break;;\n\
+         \x20 esac\n\
+         done\n\
+         {}",
+        machines("amm"),
+        script = crate::cmd::validate_id_ranges::SCRIPT,
+    );
+    let shims: [(&str, String); 38] = [
         ("java", java),
         ("perl", perl),
+        ("amm", amm),
         // A recipe's fetches, which owlmake makes itself.
         ("curl", format!("#!/bin/sh\nexec {exe} curl \"$@\"\n")),
         ("wget", format!("#!/bin/sh\nexec {exe} wget \"$@\"\n")),
@@ -2356,11 +2376,11 @@ mod tests {
             .collect();
         names.sort();
         // `java` is served for the launchers of the ontology command and of
-        // `owltools` alone, and `perl` for the OBO stanza filter alone: any
-        // other use of either is the machine's.
+        // `owltools` alone, `perl` for the OBO stanza filter alone, and `amm` for
+        // the check of the ID ranges alone: any other use of one is the machine's.
         let missing: Vec<&String> = names
             .iter()
-            .filter(|n| !robot::BUNDLED.contains(&n.as_str()) && !matches!(n.as_str(), "java" | "perl"))
+            .filter(|n| !robot::BUNDLED.contains(&n.as_str()) && !matches!(n.as_str(), "java" | "perl" | "amm"))
             .collect();
         assert!(missing.is_empty(), "shimmed but not bundled: {missing:?}");
         let _ = std::fs::remove_dir_all(&dir);
