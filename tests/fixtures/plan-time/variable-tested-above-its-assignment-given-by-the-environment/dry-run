@@ -1,0 +1,6 @@
+exit 0
+echo "the fast half" > half.txt
+echo "imports on, above [true], below [false]" > imports.txt
+echo "mode plain" > below.txt
+echo "own mode own" > own.txt
+cat half.txt imports.txt below.txt own.txt > out.txt
