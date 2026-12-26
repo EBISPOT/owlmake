@@ -5863,13 +5863,13 @@ Chain.dosdp = _chain_dosdp
 
 
 def sed(*, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
-    """Run the bundled `sed` (uutils' POSIX/GNU stream editor)
+    """Edit lines by a script, as GNU `sed` does
     """
     return _rt.run_command('sed', {}, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
 def _chain_sed(self) -> 'Chain':
-    """Run the bundled `sed` (uutils' POSIX/GNU stream editor)
+    """Edit lines by a script, as GNU `sed` does
     """
     return self._add('sed', {})
 
