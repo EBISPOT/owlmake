@@ -1,0 +1,13 @@
+format-version: 1.2
+remark: bare
+remark: typed
+ontology: turtle
+
+[Term]
+id: X:1
+name: a class
+property_value: http://purl.obolibrary.org/obo/q "1" xsd:integer
+property_value: http://purl.obolibrary.org/obo/q "bare" xsd:string
+property_value: http://purl.obolibrary.org/obo/q "tagged" xsd:string
+property_value: http://purl.obolibrary.org/obo/q "typed" xsd:string
+

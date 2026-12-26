@@ -1,0 +1,5 @@
+IMP: {default: "true", switch: true}
+MIR: {default: "false", switch: true}
+IMP_LARGE: {default: "true", switch: true}
+PAT: {switch: true}
+COMP: {switch: true}

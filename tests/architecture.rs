@@ -980,10 +980,11 @@ fn programs_started(line: &str) -> Vec<&str> {
     line.match_indices("Command::new(").filter_map(|(at, call)| line[at + call.len()..].split(')').next()).collect()
 }
 
-/// Whether the source names a shell so: by the constant, or by its name or a path.
+/// Whether the source names a shell so: by the constant, as the one a build names, or
+/// by its name or a path.
 fn names_a_shell(program: &str) -> bool {
     let name = program.trim_matches('"').rsplit('/').next().unwrap_or("");
-    program == "SHELL" || matches!(name, "sh" | "bash" | "dash" | "zsh")
+    matches!(program, "SHELL" | "shell") || matches!(name, "sh" | "bash" | "dash" | "zsh")
 }
 
 /// **No process is started by copying this one.** Each thread of a build reserves
@@ -1017,10 +1018,12 @@ fn no_process_is_started_by_copying_this_one() {
                 let tail = (n..lines.len()).find(|&i| lines[i].trim() == "}" && indent(lines[i]) == indent(lines[head]));
                 let body = lines[head..tail.unwrap_or(lines.len())].join("\n");
                 let environment_changed = [".env(", ".envs(", ".env_clear("].iter().any(|changes| body.contains(changes));
-                // Named by a literal, by a constant of the file, or `exe`: this binary, by its path.
+                // Named by a literal, by a constant of the file, `exe`: this binary, by its path,
+                // or `shell`: the one a build names, by the path it is found at.
+                let found = program == "shell" && body.contains("let shell = program_on(");
                 let constant = format!("const {program}: &str = \"");
-                assert!(program.starts_with('"') || program == "exe" || text.contains(&constant), "what program is it? {}", place(n));
-                let by_path = program == "exe" || program.starts_with("\"/") || text.contains(&format!("{constant}/"));
+                assert!(program.starts_with('"') || program == "exe" || found || text.contains(&constant), "what program is it? {}", place(n));
+                let by_path = program == "exe" || found || program.starts_with("\"/") || text.contains(&format!("{constant}/"));
                 if environment_changed && !by_path {
                     copied.push(place(n));
                 }
@@ -1034,8 +1037,8 @@ fn no_process_is_started_by_copying_this_one() {
 /// **What a step's processes are given.** A process a step starts has the
 /// variables the plan exports in its environment and the run's assignments over
 /// them, and `Repo::environment` puts the two together. The assignments alone
-/// (`run_env`) are what a captured command is given, which runs before any
-/// recipe line does. A step that starts a process with them would leave out
+/// (`Repo::environment_of_a_capture`) are what a captured command is given, which
+/// runs before any recipe line does. A step that starts a process with them would leave out
 /// what the build exports, and say nothing.
 #[test]
 fn a_process_a_step_starts_is_given_what_the_plan_exports() {
@@ -1046,7 +1049,11 @@ fn a_process_a_step_starts_is_given_what_the_plan_exports() {
     for f in files {
         let text = std::fs::read_to_string(&f).unwrap();
         for line in text.lines().map(|line| line.split("//").next().unwrap_or("")) {
-            if !line.contains(".run_env)") {
+            if !line.contains(".environment_of_a_capture()") && !line.contains("recipe::given(") {
+                continue;
+            }
+            // Where the two are put together.
+            if line.contains("recipe::Environment { variables: recipe::given(&self.run_env),") {
                 continue;
             }
             match line.contains("recipe::capture_command(") {

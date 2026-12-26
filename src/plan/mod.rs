@@ -193,6 +193,9 @@ pub enum Case {
     Is(String),
     /// The value is none of the texts the conditionals compare it with.
     Other,
+    /// The run names no value, and the configuration makes one
+    /// ([`Parameter::computed`]).
+    Unnamed,
 }
 
 impl Case {
@@ -427,6 +430,13 @@ impl Plan {
     pub fn take_variables(&mut self, on: &dyn Fn(&str) -> bool) {
         let cases = std::mem::take(&mut self.switch_variables);
         for case in answering(&cases, |case| &case.of, on) {
+            // A switch another one gives another value has that one here.
+            let values = case.fixed.iter().map(|(name, value)| (name, Some(value)));
+            for (name, value) in values.chain(case.assigned.iter().map(|(name, value)| (name, value.as_ref()))) {
+                if let (Some(written), Some(value)) = (self.gating_flags.get_mut(name), value) {
+                    written.clone_from(value);
+                }
+            }
             for (name, default) in &case.fixed {
                 self.assigned.remove(name);
                 let parameter = self.parameters.entry(name.clone()).or_default();
@@ -748,6 +758,10 @@ pub struct ImportPlan {
     /// makes it, and never what dates the mirror. The directory the mirrors are in is
     /// none of these where its rule only makes it, since the build does.
     pub mirror_order_only: Vec<String>,
+    /// The mirror's file is named by pattern rules alone and a phony target makes it
+    /// (`mirror/%.owl: mirror-%`): an intermediate that is out of date on every run.
+    /// While it is not there, the module is made again however new the module is.
+    pub mirror_intermediate: bool,
 }
 
 impl ImportPlan {
@@ -1090,6 +1104,17 @@ pub struct Parameter {
     /// The value of a run that names none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub default: String,
+    /// The value of a run that names none is one the configuration makes: of another
+    /// variable, of what a command prints, of the files a pattern names or of the target
+    /// (`NAME ?= $(OTHER)`), or by the case of another parameter. The steps of such a run
+    /// hold what makes it where it is not the [`default`](Parameter::default), and each
+    /// target built from the parameter says how it is built in a run that names a value.
+    ///
+    /// Of a variable the configuration assigns below a line that reads it, which is among
+    /// [`Plan::assigned`] too, a run names a value on its command line alone: that is the
+    /// value in both places. What its environment holds is the value above the assignment.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub computed: bool,
     /// Part of the plan's shape was decided under the default: a target's
     /// name, a prerequisite, which rules exist, a path a step names. The plan
     /// then describes the build under that value, and under each a recipe of
@@ -1108,6 +1133,12 @@ pub struct Parameter {
     /// name is not read.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub command_line_only: bool,
+    /// The parameter is a switch: which half of the build a run makes is said by its
+    /// value, wherever the plan names the switch by its group. The configuration leaves
+    /// that value to whoever runs the build, so the environment of a run turns the
+    /// switch on or off as its command line does.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub switch: bool,
     /// The texts the conditionals of the configuration compare the value
     /// with, where a target is built differently by the answer: `''` for a
     /// test of whether the parameter is set at all. A run's value is of the
@@ -1125,6 +1156,22 @@ pub struct Parameter {
     pub assigned_given: Vec<Vec<Given>>,
 }
 
+impl Parameter {
+    /// Whether the plan says how the build is made in a run that names a value, whatever
+    /// that is, beside how it is in one that names none.
+    pub fn is_told_by_name(&self) -> bool {
+        self.computed && !self.fixed
+    }
+
+    /// The case `value` is of, in a run that names it, or names none.
+    pub fn case(&self, value: &str, named: bool) -> Case {
+        match self.computed && !named {
+            true => Case::Unnamed,
+            false => Case::of(value, &self.cases),
+        }
+    }
+}
+
 /// One parameter's case, in what selects a branch of the plan.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -1134,6 +1181,10 @@ pub struct Given {
     /// any value that is none of them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
+    /// The run names no value for the parameter, and the configuration makes one
+    /// ([`Parameter::computed`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unnamed: bool,
 }
 
 impl Given {
@@ -1144,14 +1195,20 @@ impl Given {
                 parameter: name.clone(),
                 value: match case {
                     Case::Is(text) => Some(text.clone()),
-                    Case::Other => None,
+                    Case::Other | Case::Unnamed => None,
                 },
+                unnamed: *case == Case::Unnamed,
             })
             .collect()
     }
 
     pub fn cases(given: Vec<Given>) -> Vec<(String, Case)> {
-        given.into_iter().map(|g| (g.parameter, g.value.map(Case::Is).unwrap_or(Case::Other))).collect()
+        let case = |value: Option<String>, unnamed: bool| match (unnamed, value) {
+            (true, _) => Case::Unnamed,
+            (false, Some(text)) => Case::Is(text),
+            (false, None) => Case::Other,
+        };
+        given.into_iter().map(|g| (g.parameter, case(g.value, g.unnamed))).collect()
     }
 }
 
@@ -1641,6 +1698,21 @@ impl Plan {
         self.gating_flags.get(flag).map(|value| self.turned_on(flag, value))
     }
 
+    /// Whether the switch `flag` is on in a run that says nothing of it: as the plan is
+    /// written, or, where the switches the run does say something of (`given`) give it
+    /// another value (`PAT = $(IMP)`), as that is ([`Plan::switch_variables`]).
+    pub fn on_by_default(&self, flag: &str, given: &dyn Fn(&str) -> Option<bool>) -> bool {
+        let said = |case: &&SwitchVariables| {
+            case.of.switches().is_some_and(|of| of.iter().all(|(flag, value)| given(flag) == Some(is_on(value))))
+        };
+        let values = self.switch_variables.iter().filter(said).filter_map(|case| {
+            let value = case.fixed.get(flag).or_else(|| case.assigned.get(flag)?.as_ref())?;
+            Some((case.of.switches().map_or(0, |of| of.len()), value))
+        });
+        let there = values.max_by_key(|(named, _)| *named).map(|(_, value)| self.turned_on(flag, value));
+        there.unwrap_or_else(|| self.written_on(flag) == Some(true))
+    }
+
     /// How the build tells the values of the switch `flag` apart.
     pub fn words_of(&self, flag: &str) -> std::borrow::Cow<'_, SwitchWords> {
         self.switch_words.get(flag).map_or_else(Default::default, std::borrow::Cow::Borrowed)
@@ -1650,7 +1722,9 @@ impl Plan {
     /// written with, and the one of its other half.
     pub fn stated_values(&self, flag: &str) -> Vec<String> {
         let written = self.gating_flags.get(flag).cloned().unwrap_or_default();
-        let mut stated: Vec<String> = self.switch_values(flag).into_iter().map(str::to_string).collect();
+        let on = self.turned_on(flag, &written);
+        let others = self.switch_values(flag).into_iter().filter(|value| self.turned_on(flag, value) != on);
+        let mut stated: Vec<String> = others.map(str::to_string).collect();
         if stated.is_empty() {
             stated.push(self.words_of(flag).other(&written));
         }

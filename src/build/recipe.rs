@@ -1378,6 +1378,10 @@ const CHILD_ENV_ALLOWED: &[&str] = &[
 /// declared escape hatch — and both receive this run's `VAR=value` assignments,
 /// `env`, explicitly.
 ///
+/// A make that a recipe starts is the exception. It runs recipes of its own, and the
+/// commands of those find the environment the first make was started in, as the values
+/// of the variables a configuration leaves to its caller are found there.
+///
 /// It runs under this run's emulation, which its arguments name ahead of the
 /// command (`build::emulation_args`), as every owlmake process a build starts
 /// does.
@@ -1386,10 +1390,12 @@ fn run_tool(exe: &Path, args: &[String], shown: &str, dir: &Path, redir: &Redire
     let _quiet = crate::progress::Suspend::new();
     let mut cmd = Command::new(exe);
     cmd.args(crate::build::emulation_args()).args(args).current_dir(dir);
-    cmd.env_clear();
-    for (k, v) in std::env::vars_os() {
-        if k.to_str().is_some_and(|k| CHILD_ENV_ALLOWED.contains(&k)) {
-            cmd.env(k, v);
+    if args.first().is_none_or(|command| command != "make") {
+        cmd.env_clear();
+        for (k, v) in std::env::vars_os() {
+            if k.to_str().is_some_and(|k| CHILD_ENV_ALLOWED.contains(&k)) {
+                cmd.env(k, v);
+            }
         }
     }
     // A file the recipe keeps standard error in holds what the command has to
@@ -1484,7 +1490,8 @@ fn step_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &Envir
             cmd
         }
         [program, options @ ..] => {
-            let mut cmd = Command::new(program_on(program, existing.as_deref())?);
+            let shell = program_on(program, existing.as_deref())?;
+            let mut cmd = Command::new(shell);
             cmd.args(options);
             cmd
         }

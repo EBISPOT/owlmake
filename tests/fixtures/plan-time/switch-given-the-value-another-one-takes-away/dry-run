@@ -1,0 +1,2 @@
+exit 0
+cat merged.txt > out.txt

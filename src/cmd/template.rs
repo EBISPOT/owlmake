@@ -608,8 +608,13 @@ impl Lookup for Names {
     fn data_property(&self, name: &str) -> Option<String> {
         Names::data_property(self, name)
     }
+    /// A datatype of the syntax's own is named by its IRI in angle brackets as well,
+    /// which names no other entity.
     fn datatype(&self, name: &str) -> Option<String> {
-        Names::datatype(self, name, true)
+        Names::datatype(self, name, true).or_else(|| {
+            let iri = name.strip_prefix('<')?.strip_suffix('>')?;
+            crate::io::manchester::is_datatype_of_the_syntax(iri).then(|| iri.to_string())
+        })
     }
     fn individual(&self, name: &str) -> Option<String> {
         Names::individual(self, name)

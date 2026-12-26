@@ -1,0 +1,31 @@
+Prefix(:=<http://purl.obolibrary.org/obo/turtle.owl#>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/turtle.owl>
+Annotation(rdfs:comment "bare")
+Annotation(rdfs:comment "typed"^^xsd:string)
+
+Declaration(Class(obo:X_1))
+Declaration(AnnotationProperty(obo:q))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:X_1 (a class)
+
+AnnotationAssertion(obo:q obo:X_1 "1"^^xsd:integer)
+AnnotationAssertion(obo:q obo:X_1 "bare")
+AnnotationAssertion(obo:q obo:X_1 "tagged"@en)
+AnnotationAssertion(obo:q obo:X_1 "typed"^^xsd:string)
+AnnotationAssertion(rdfs:label obo:X_1 "a class")
+
+
+)
