@@ -1,0 +1,6 @@
+exit 0
+echo "[src/one.in src/one.txt src/two.txt] [src/one.in src/one.txt src/two.txt src/one.txt] [src/two.in]" > out.txt
+cat src/one.txt src/one.in src/two.in > one.made
+cat src/two.txt src/two.in > two.made
+echo "[src/one.txt src/one.in]" > one.fixed
+echo "[src/one.txt src/two.txt] [src/one.in]" > listed.txt

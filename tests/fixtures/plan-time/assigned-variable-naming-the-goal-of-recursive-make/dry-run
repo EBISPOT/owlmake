@@ -1,0 +1,4 @@
+exit 0
+make FIRST=b.txt
+echo "b.txt" > b.txt
+cat b.txt > out.txt

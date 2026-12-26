@@ -1,0 +1,2 @@
+# A step names the ID-range file that is there, where the recipe leaves it to the command.
+robot --catalog catalog-v001.xml kgcl:mint --input t-edit.ofn --temp-id-prefix http://purl.obolibrary.org/obo/T_999 --id-range-name Automation --id-ranges t-idranges.owl convert --format ofn --output out.ofn

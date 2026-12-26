@@ -1,0 +1,2 @@
+exit 0
+cat other/o.txt > out.txt

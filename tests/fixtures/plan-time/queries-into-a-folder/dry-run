@@ -1,0 +1,6 @@
+exit 0
+mkdir -p results
+robot query -i in.ofn --queries q/named.sparql q/a-check.sparql --output-dir results/
+ls results | grep -v names > results/names.txt
+robot query -i in.ofn --queries q/named.sparql
+ls named.* > folder.txt

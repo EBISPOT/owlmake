@@ -1,0 +1,7 @@
+exit 0
+echo "one" > direct.txt
+echo "one" > through.txt
+echo "uno" > called.txt
+echo "one uno" > each.txt
+echo "one" > a.stem
+cat src/one.txt > needs.txt

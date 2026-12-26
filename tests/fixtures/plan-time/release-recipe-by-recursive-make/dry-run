@@ -1,0 +1,13 @@
+exit 0
+make prepare_release IMP=false
+echo tested > test.log
+echo kept > module.txt
+mkdir -p tmp
+cat edit.txt module.txt > tmp/merged.txt
+cp tmp/merged.txt rel.txt
+cp edit.txt rel-base.txt
+make copy_release_files
+mkdir -p release
+rsync -R rel.txt rel-base.txt release
+rm -f rel.txt rel-base.txt tmp/merged.txt
+echo "Release files are now in release"

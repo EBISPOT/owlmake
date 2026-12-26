@@ -1,0 +1,31 @@
+exit 0
+false
+echo made > plain.txt
+false; echo a > list.after.txt
+false && echo b > list.never.txt
+echo made > list.txt
+echo made > last.txt
+false
+for f in a b; do echo $f >> loop.log; false; done
+echo made > loop.txt
+cp nosuch.txt copied.never.txt
+false
+echo made > copied.txt
+false
+false
+echo made > marked.txt
+robot annotate -i nosuch.ofn --ontology-iri http://example.org/never.ofn -o never.ofn
+robot annotate -i a.ofn --ontology-iri http://example.org/made.ofn -o made.part.ofn
+cp made.part.ofn made.ofn
+false
+echo 1 > assigned.txt
+false || echo a > a.made
+test a = b
+false || echo b > b.made
+test b = b
+false
+echo 1 > g1.txt
+echo 2 > g2.txt
+false
+echo made > switched.txt
+cat plain.txt last.txt > needs.txt

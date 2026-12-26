@@ -1,0 +1,25 @@
+exit 0
+touch substituted.txt
+robot convert -i $(cat name.txt) -o substituted.ofn
+echo a.ofn > backticks.ofn.txt
+robot convert -i `sed s/a/b/ backticks.ofn.txt` -o backticks.ofn
+robot convert -i $(cat name.txt) -o first-line.ofn
+touch variable.txt
+F=a.ofn; robot convert -i $F -o variable.ofn
+mkdir -p found && cp a.ofn found/x.ofn
+robot convert -i found/*.ofn -o pattern.ofn
+touch second-input.txt
+robot merge -i a.ofn -i $(echo b.ofn) -o second-input.ofn
+touch chained.txt
+touch chained.too.txt && robot convert -i $(cat name.txt) -o chained.ofn
+robot convert -i a.ofn -o after-a-command.side.ofn
+robot merge -i $(echo after-a-command.side.ofn) -i b.ofn -o after-a-command.ofn
+robot convert -i $(cat name.txt) -o before-a-command.side.ofn
+robot merge -i before-a-command.side.ofn -i b.ofn -o before-a-command.ofn
+robot convert -i a.ofn -o itself.ofn
+robot annotate -i $(echo itself.ofn) --ontology-iri http://example.org/x.owl -o itself.ofn
+robot annotate -i itself.ofn --version-iri http://example.org/y.owl -o itself.ofn
+robot convert -i a.ofn -o tolerated.ofn
+robot annotate -i $(echo tolerated.ofn) --ontology-iri http://example.org/x.owl -o tolerated.ofn || true
+robot convert -i a.ofn -o not-there.ofn
+robot merge -i $(echo nosuch.ofn) -i b.ofn -o not-there.ofn || touch not-there.txt

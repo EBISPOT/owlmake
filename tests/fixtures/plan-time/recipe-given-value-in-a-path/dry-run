@@ -1,0 +1,6 @@
+exit 0
+make note NOTE=b.txt
+echo noted > b.txt
+make note NOTE=c.txt
+echo noted > c.txt
+cat b.txt c.txt > out.txt

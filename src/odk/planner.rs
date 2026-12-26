@@ -5082,10 +5082,10 @@ fn mirror_input_iri(repo: &OdkRepo, id: &str) -> Option<String> {
 /// those some OTHER rule makes, and those the repository holds.
 ///
 /// The phony `mirror-<id>` prerequisite of `mirror/<id>.owl` is the recipe
-/// itself, not an input, so of the prerequisites a rule makes only those that
-/// look like paths or whose recipe makes a file are kept, and any other phony one
-/// with a recipe, which writes what the mirror is made from (`mirror/envo.owl:
-/// download-mirror-envo`).
+/// itself, not an input. Of the others a rule makes, a phony one is kept where it
+/// has a recipe, which writes what the mirror is made from (`mirror/envo.owl:
+/// download-mirror-envo`), and a bare word where its rule does something: a `FORCE:`
+/// is no file and makes none.
 /// A prerequisite no rule makes is a file of the repository whether or not it
 /// is there when the plan is written: the build reads it, and whether it is
 /// there is a question for the build.
@@ -5093,7 +5093,7 @@ fn mirror_inputs(repo: &OdkRepo, id: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for target in [format!("mirror-{id}"), format!("mirror/{id}.owl")] {
         let Some((rule, stem)) = repo.make.rule_for(&target) else { continue };
-        // Order-only prerequisites (`| $(TMPDIR)`) are none of these.
+        // Order-only prerequisites (`| $(TMPDIR)`) are [`mirror_order_only`]'s.
         for p in expanded_prereqs_opt(repo, rule, stem.as_ref(), &target, false) {
             if p.starts_with("mirror-") {
                 continue;
@@ -5109,15 +5109,24 @@ fn mirror_inputs(repo: &OdkRepo, id: &str) -> Vec<String> {
     out
 }
 
-/// What a rule makes that a mirror's rule needs made before it and is not made
-/// from — see `ImportPlan::mirror_order_only`.
+/// What a mirror's rule needs to be there and is not made from — see
+/// `ImportPlan::mirror_order_only`: the order-only prerequisites of `mirror-<id>` and
+/// of `mirror/<id>.owl`, whether or not a rule makes them.
 fn mirror_order_only(repo: &OdkRepo, id: &str) -> Vec<String> {
+    use crate::build::recipe::FileOp;
+    let robot_prefix = repo.make.expand("$(ROBOT)").trim().to_string();
+    let mirrors = mirror_dir(&repo.make);
+    let only_made = |dir: &str| {
+        let planned = plan_rule(repo, &repo.make, &robot_prefix, dir, false);
+        planned.is_some_and(|a| !a.steps.is_empty() && a.steps.iter().all(|s| matches!(s, Step::File(FileOp::Mkdir { .. }))))
+    };
     let mut out: Vec<String> = Vec::new();
-    for target in [format!("mirror-{id}"), format!("mirror/{id}.owl")] {
+    for target in [format!("mirror-{id}"), format!("{mirrors}/{id}.owl")] {
         let Some((rule, stem)) = repo.make.rule_for(&target) else { continue };
         let normal = expanded_prereqs_opt(repo, rule, stem.as_ref(), &target, false);
         for p in order_only_of(&expanded_prereqs(repo, rule, stem.as_ref(), &target), &normal) {
-            if repo.make.rule_for(&p).is_some() && !out.contains(&p) {
+            let made_here = p == format!("mirror-{id}") || (p.trim_end_matches('/') == mirrors && only_made(&p));
+            if !made_here && !out.contains(&p) {
                 out.push(p);
             }
         }
@@ -5325,7 +5334,7 @@ pub(super) fn first_robot_iri_input(cmd: &str, robot_prefix: &str) -> Option<Str
 /// command reads every `--input` before any `--input-iri`, whichever it is
 /// given first, so it opens over its first `--input`, or over its first
 /// `--input-iri` where it is given no `--input`.
-pub(super) fn opening_robot_input(cmd: &str, robot_prefix: &str) -> Option<String> {
+pub(crate) fn opening_robot_input(cmd: &str, robot_prefix: &str) -> Option<String> {
     for seg in robot::recipe_prefix(cmd).0.split(['|', ';', '&']) {
         let toks = robot::tokenize(seg);
         if toks.is_empty() || !robot::is_robot(&toks, robot_prefix) {
@@ -5778,6 +5787,21 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
     chain.reverse();
     let mut steps = Vec::new();
     let mut captures = super::makefile::Captures::default();
+    // What a command of the pipeline opens is the ontology in hand, but for the first
+    // one where it opens a file that is neither the mirror nor what a recipe of the
+    // chain makes: MONDO's module is cut from `mirror/merged.owl`, and says so.
+    let mirror = format!("{}/{}.owl", mirror_dir(make), p.id);
+    let in_hand = |file: &str| {
+        std::iter::once(&mirror).chain(&visited).any(|f| crate::plan::plain_name(f) == crate::plan::plain_name(file))
+    };
+    let opening = |line: &str, line_steps: Vec<Step>, before: &[Step]| {
+        let first = !before.iter().any(works_on_an_ontology) && line_steps.iter().any(works_on_an_ontology);
+        let stated = line_steps.iter().find_map(first_opened).map(str::to_string);
+        match stated.or_else(|| opening_robot_input(line, &robot_prefix)) {
+            Some(file) if first && !in_hand(&file) => opening_its_own_files(line_steps, line, &robot_prefix),
+            _ => on_the_engines_ontology(line_steps),
+        }
+    };
     // The recipes of the chain are one pipeline, so they run one way.
     let as_lines = chain.iter().any(|link| runs_as_lines(make, &link.0, &link.1, &target, &robot_prefix));
     for (recipe, mut autos) in chain {
@@ -5786,7 +5810,7 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
                 line,
                 &autos,
                 &target,
-                &|line| on_the_engines_ontology(steps_of_line(line, &robot_prefix, as_lines)),
+                &|line| opening(line, steps_of_line(line, &robot_prefix, as_lines), &steps),
                 &|_| true,
             );
             if parked.is_blank() {

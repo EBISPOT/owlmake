@@ -1,0 +1,8 @@
+exit 0
+cp edit.obo tmp/staged.obo && robot convert -i tmp/staged.obo --check false -o copied.obo
+robot merge -i edit.obo -i added.ofn --collapse-import-closure false \
+	convert -f obo --check false -o tmp/edit.obo
+mv tmp/edit.obo edit.obo
+make NORM
+owltools --use-catalog edit.obo --merge-axiom-annotations -o -f obo NORM.norm && robot convert -i NORM.norm -o NORM.tmp.obo && mv NORM.tmp.obo NORM
+mv NORM edit.obo
