@@ -19,13 +19,11 @@ published base files, with the same options Ubergraph's build uses:
 Nothing extra is written.
 
 The reasoner already has a rule for unions, which it applies when it is asked to
-(`eliminate_unions`), and `om ubergraph` does not ask. Switching it on is half of the fix.
-In a trial, the missing links went from 5 to 1 for `cl-base.owl` and from 293 to 71 for
-`uberon-base.owl`. In the example below the rule finds that a limb is an appendage, and
-still not that a limb is part of a body: it finds classes that all the members are under,
-and not links that all of them have. The one left in `cl-base.owl` is of that kind, and in
-`uberon-base.owl` 61 of the 71 start at a class defined as a union. The other 10 have not
-been looked into.
+(`eliminate_unions`). `extract --method subset` asks for it since #697 was fixed, and
+`om ubergraph` does not. In a trial with the rule switched on for the classification
+in `src/cmd/ubergraph.rs`, the graphs of `cl-base.owl`, of `uberon-base.owl` and of the
+example below were the same as those of `relation-graph`, with no link missing and none
+extra.
 
 ## What should happen
 
@@ -37,7 +35,7 @@ Anyone who builds a graph with `om ubergraph` from an ontology that defines clas
 unions. CL and Uberon do. `om information-content --relations` is computed from the same
 graph.
 
-Issue #697 is the same gap in `extract --method subset`.
+Issue #697 was the same gap in `extract --method subset`.
 
 ## How to reproduce
 
