@@ -190,6 +190,9 @@ pub enum Case {
     Is(String),
     /// The value is none of the texts the conditionals compare it with.
     Other,
+    /// The run names no value, and the configuration makes one
+    /// ([`Parameter::computed`]).
+    Unnamed,
 }
 
 impl Case {
@@ -997,6 +1000,13 @@ pub struct Parameter {
     /// The value of a run that names none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub default: String,
+    /// The value of a run that names none is one the configuration makes: of another
+    /// variable, of what a command prints, of the files a pattern names or of the target
+    /// (`NAME ?= $(OTHER)`), or by the case of another parameter. The steps of such a run
+    /// hold what makes it where it is not the [`default`](Parameter::default), and each
+    /// target built from the parameter says how it is built in a run that names a value.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub computed: bool,
     /// Part of the plan's shape was decided under the default: a target's
     /// name, a prerequisite, which rules exist, a path a step names. The plan
     /// then describes the build under that value alone, and a run that gives
@@ -1037,6 +1047,16 @@ pub struct Parameter {
     pub assigned_given: Vec<Vec<Given>>,
 }
 
+impl Parameter {
+    /// The case `value` is of, in a run that names it, or names none.
+    pub fn case(&self, value: &str, named: bool) -> Case {
+        match self.computed && !named {
+            true => Case::Unnamed,
+            false => Case::of(value, &self.cases),
+        }
+    }
+}
+
 /// One parameter's case, in what selects a branch of the plan.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -1046,6 +1066,10 @@ pub struct Given {
     /// any value that is none of them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
+    /// The run names no value for the parameter, and the configuration makes one
+    /// ([`Parameter::computed`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unnamed: bool,
 }
 
 impl Given {
@@ -1056,14 +1080,20 @@ impl Given {
                 parameter: name.clone(),
                 value: match case {
                     Case::Is(text) => Some(text.clone()),
-                    Case::Other => None,
+                    Case::Other | Case::Unnamed => None,
                 },
+                unnamed: *case == Case::Unnamed,
             })
             .collect()
     }
 
     pub fn cases(given: Vec<Given>) -> Vec<(String, Case)> {
-        given.into_iter().map(|g| (g.parameter, g.value.map(Case::Is).unwrap_or(Case::Other))).collect()
+        let case = |value: Option<String>, unnamed: bool| match (unnamed, value) {
+            (true, _) => Case::Unnamed,
+            (false, Some(text)) => Case::Is(text),
+            (false, None) => Case::Other,
+        };
+        given.into_iter().map(|g| (g.parameter, case(g.value, g.unnamed))).collect()
     }
 }
 

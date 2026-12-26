@@ -583,6 +583,14 @@ pub struct MakeModel {
     /// parameters are, since a conditional inside a branch only another case
     /// selects is read only there.
     pub(super) tests: std::rc::Rc<std::cell::RefCell<std::collections::BTreeMap<String, std::collections::BTreeSet<String>>>>,
+    /// What each parameter read so far is where a run names no value: the text the first
+    /// reading of it gave. A reading that gives another, or none a plan can state, is of
+    /// a default the configuration makes. Shared by every resolution of the one
+    /// configuration from its first line on ([`Under::first`]).
+    defaults: std::rc::Rc<std::cell::RefCell<std::collections::BTreeMap<String, String>>>,
+    /// The parameters whose default the configuration makes of something else
+    /// ([`crate::plan::Parameter::computed`]). Shared as `tests` is.
+    computed: std::rc::Rc<std::cell::RefCell<std::collections::BTreeSet<String>>>,
     /// The case this resolution takes each parameter named here to be of. A
     /// conditional that tests the parameter answers as that case does; one
     /// not named answers as its default does. Everywhere else the parameter
@@ -608,12 +616,15 @@ pub struct Under<'a> {
     /// still to be told; every other resolution of the one configuration is
     /// given the ones its first resolution told.
     pub recipe_only: Option<&'a [String]>,
+    /// The resolution this one is another of, whose parameters have the defaults they
+    /// have here ([`MakeModel::default_of`]).
+    pub first: Option<&'a MakeModel>,
 }
 
 impl<'a> Under<'a> {
     /// A resolution with `flags` bound and every parameter at its default.
     pub fn flags(flags: &'a [(&'a str, &'a str)]) -> Under<'a> {
-        Under { flags, cases: &[], recipe_only: None }
+        Under { flags, cases: &[], recipe_only: None, first: None }
     }
 }
 
@@ -846,6 +857,7 @@ impl MakeModel {
         let mut m = MakeModel::default();
         m.assumed = under.cases.iter().cloned().collect();
         m.recipe_only = under.recipe_only.unwrap_or_default().iter().cloned().collect();
+        m.defaults = under.first.map(|first| first.defaults.clone()).unwrap_or_default();
         // A value a resolution asks for has to WIN over the file's own
         // `PAT = true`, which is an ordinary assignment and would otherwise
         // overwrite it as the parse reaches it, so it is bound as a command
@@ -1444,7 +1456,7 @@ impl MakeModel {
         match self.assumed.get(&name) {
             Some(crate::plan::Case::Is(value)) => *value == text,
             Some(crate::plan::Case::Other) => false,
-            None => default == text,
+            Some(crate::plan::Case::Unnamed) | None => default == text,
         }
     }
 
@@ -2402,15 +2414,54 @@ impl MakeModel {
                 // Each reference to a variable is a place of its own: what the
                 // value lists, it lists again there.
                 let value = crate::plan::listing::read_again(&value, &mut || self.next_reading());
-                // A default that is itself left to the run, or computed by a
-                // command, is no value a plan can state as one.
-                if self.left_to_the_run(name) && !holds_command(&value) {
-                    return hold(HeldKind::Param, name, "");
+                match self.left_to_the_run(name) {
+                    true => self.of_the_run(name, value, Some(var)),
+                    false => value,
                 }
-                value
             }
             None => self.unassigned(name),
         }
+    }
+
+    /// What a reading of the parameter `name` gives, which the configuration makes
+    /// `value` where a run names none: the reference to it. A default that is itself left
+    /// to the run, or computed by a command, is no value a plan can state as one, and nor
+    /// is one that differs from what another reading gave, under another case of a
+    /// parameter or for another target. What makes such a default stands in the steps of
+    /// a run that names no value.
+    fn of_the_run(&self, name: &str, value: String, var: Option<&Variable>) -> String {
+        let made = var.is_some_and(|var| self.is_made_for_a_reading(var, &value));
+        let text = value.trim();
+        if !made && self.defaults.borrow_mut().entry(name.to_string()).or_insert_with(|| text.to_string()) == text {
+            return hold(HeldKind::Param, name, "");
+        }
+        self.computed.borrow_mut().insert(name.to_string());
+        self.tests.borrow_mut().entry(name.to_string()).or_default();
+        match self.assumed.get(name) {
+            Some(crate::plan::Case::Is(_) | crate::plan::Case::Other) => hold(HeldKind::Param, name, ""),
+            Some(crate::plan::Case::Unnamed) | None => value,
+        }
+    }
+
+    /// Whether `value`, which a reading of the default `var` gave, is none it has
+    /// everywhere: it holds what only a build knows, or the target it was read for, or a
+    /// variable of that target's own.
+    fn is_made_for_a_reading(&self, var: &Variable, value: &str) -> bool {
+        holds_command(value) || (var.value.contains('$') && self.value_anywhere(var) != value)
+    }
+
+    /// The value of `var` read for no target.
+    fn value_anywhere(&self, var: &Variable) -> String {
+        let own = std::mem::take(&mut *self.own.borrow_mut());
+        let value = self.value_of(var, &Autos::default(), 0);
+        *self.own.borrow_mut() = own;
+        value
+    }
+
+    /// Whether the configuration makes the default of the parameter `name`
+    /// ([`crate::plan::Parameter::computed`]).
+    pub(super) fn computed(&self, name: &str) -> bool {
+        self.computed.borrow().contains(name)
     }
 
     /// What a function call gives. What a function made of a listing is held
@@ -6367,7 +6418,7 @@ impl MakeModel {
             return String::new();
         }
         self.read_unassigned.borrow_mut().insert(name.to_string());
-        hold(HeldKind::Param, name, "")
+        self.of_the_run(name, String::new(), None)
     }
 
     /// Give `name` the value `value` unless it has one, as `NAME ?= VALUE`
@@ -6376,12 +6427,22 @@ impl MakeModel {
         self.apply_assignment(name, "?=", value);
     }
 
-    /// What the parameter `name` is when a run names no value: the default the
-    /// configuration gives it, or nothing. One it assigns only after it was
-    /// read (`PATH := tools:$(PATH)`) was unset where it was read.
+    /// What the parameter `name` is when a run names no value: what the readings of it
+    /// gave, or the default the configuration gives one nothing has read, or nothing. One
+    /// it assigns only after it was read (`PATH := tools:$(PATH)`) was unset where it
+    /// was read.
     fn parameter_default(&self, name: &str, why: &dyn Fn() -> super::gate::Structural) -> String {
+        if let Some(default) = self.defaults.borrow().get(name) {
+            return default.clone();
+        }
         match self.vars.get(name).filter(|_| self.left_to_the_run(name) || self.run_switches.contains_key(name)) {
-            Some(var) => self.settle(&self.value_of(var, &Autos::default(), 0), why).trim().to_string(),
+            Some(var) => {
+                let value = self.value_anywhere(var);
+                match self.computed(name) && holds_command(&value) {
+                    true => String::new(),
+                    false => self.settle(&value, why).trim().to_string(),
+                }
+            }
             None => String::new(),
         }
     }
@@ -6510,6 +6571,8 @@ impl MakeModel {
                 }
             }
         }
+        first.computed.borrow_mut().extend(self.computed.borrow().iter().cloned());
+        self.computed = first.computed.clone();
         self.params = first.params.clone();
         self.tests = first.tests.clone();
         // A variable only this resolution read is read by the build.
@@ -6571,6 +6634,7 @@ impl MakeModel {
         let mut parameters = self.params.borrow().clone();
         for (name, parameter) in parameters.iter_mut() {
             parameter.command_line_only = self.recipe_only.contains(name);
+            parameter.computed = self.computed(name);
         }
         parameters
     }
@@ -6800,7 +6864,8 @@ impl MakeModel {
         for name in self.names_in_environments() {
             // One the configuration only gives a default is the run's.
             let value = match self.defaulted.contains(name) || self.run_switches.contains_key(name) {
-                true => hold(HeldKind::Param, name, ""),
+                true if self.run_switches.contains_key(name) => hold(HeldKind::Param, name, ""),
+                true => self.value_of_the_builds(name, &autos, 0),
                 false => self.value_of(&self.vars[name], &autos, 0),
             };
             let mut captures = Captures::default();

@@ -1043,7 +1043,7 @@ impl OdkRepo {
     /// also records what a conditional selects for a run that gives another
     /// value. `None` as for [`OdkRepo::configuration_under`].
     pub fn configuration_assuming(&self, cases: &[(String, crate::plan::Case)]) -> Option<makefile::MakeModel> {
-        self.resolved(makefile::Under { flags: &[], cases, recipe_only: None })
+        self.resolved(makefile::Under { cases, ..Default::default() })
     }
 
     /// This repository as a run that gives each parameter named in `cases` a
@@ -1104,6 +1104,7 @@ impl OdkRepo {
             flags: under.flags,
             cases: if under.cases.is_empty() { &self.assumed } else { under.cases },
             recipe_only: Some(&recipe_only),
+            first: Some(&self.make),
         };
         // A parameter another resolution reads is a parameter of this build,
         // and a text one compares it with is one its values are told apart by.
@@ -1126,7 +1127,7 @@ impl OdkRepo {
         let mut seeded_vars = self.seeded_vars.clone();
         seeded_vars.extend(values.iter().cloned());
         let recipe_only = self.make.recipe_only();
-        let under = makefile::Under { flags: &[], cases: &self.assumed, recipe_only: Some(&recipe_only) };
+        let under = makefile::Under { cases: &self.assumed, recipe_only: Some(&recipe_only), ..Default::default() };
         Some(OdkRepo {
             built: Default::default(),
             captured: Default::default(),

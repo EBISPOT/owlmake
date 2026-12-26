@@ -1392,10 +1392,10 @@ fn bind_run_inputs(repo: &OdkRepo, mut plan: Plan, run: &MakeVars) -> Result<Pla
     let on: std::collections::BTreeMap<String, bool> =
         plan.switches().into_iter().map(|flag| (flag.to_string(), run.turns_on(&plan, flag))).collect();
     plan.take_variables(&|flag| on.get(flag) == Some(&true));
-    let values = run_parameters(&plan, &run.all)?;
+    let (values, named) = run_parameters(&plan, &run.all)?;
     // Which recipe a target has is settled by the case of each value before
     // the value itself is given to the steps of that recipe.
-    let plan = spec::bind_cases(plan, &values);
+    let plan = spec::bind_cases(plan, &values, &named);
     let plan = spec::bind_parameters(plan, &values, &repo.dir)?;
     let plan = bind_run_version(repo, &plan, run.version.as_deref(), run.today.as_deref(), run.clock.as_deref())?;
     // The values a recipe gives may be made of the version, which is now the
@@ -1830,18 +1830,27 @@ fn bind_assigned(plan: Plan, given: &[(String, String)]) -> Result<Plan> {
 /// the command line, else the one the run's environment holds, else the
 /// parameter's default. A parameter the build gives its default itself takes
 /// no value from the environment ([`crate::plan::Parameter::command_line_only`]).
+/// With them come the parameters the run names a value for in either place.
 ///
 /// A parameter the plan's shape was decided under describes the build under
 /// its default alone, so a run that gives it another value is refused.
-fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(String, String)>> {
+fn run_parameters(
+    plan: &Plan,
+    assigned: &[(String, String)],
+) -> Result<(Vec<(String, String)>, std::collections::BTreeSet<String>)> {
     let mut values = Vec::with_capacity(plan.parameters.len());
+    let mut given = std::collections::BTreeSet::new();
     for (name, parameter) in &plan.parameters {
         let named = assigned.iter().rev().find(|(n, _)| n == name).map(|(_, v)| (v.clone(), "the command line"));
         let in_environment = || match parameter.command_line_only {
             true => None,
             false => parameter_in_environment(name).map(|v| (v, "the environment")),
         };
-        let (value, from) = named.or_else(in_environment).unwrap_or_else(|| (parameter.default.clone(), "the plan"));
+        let named = named.or_else(in_environment);
+        if named.is_some() {
+            given.insert(name.clone());
+        }
+        let (value, from) = named.unwrap_or_else(|| (parameter.default.clone(), "the plan"));
         // What a command line gives a variable the build also assigns is held to
         // both of its values where the plan is bound to them ([`bind_assigned`]).
         let named_over_an_assignment = from == "the command line" && plan.assigned.contains_key(name);
@@ -1851,11 +1860,16 @@ fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(Str
         let its_other_half = is_a_switch && plan.written_on(name).is_some_and(|on| on != plan.turned_on(name, &value));
         if parameter.fixed && !named_over_an_assignment && !its_other_half {
             let as_good = is_a_switch && plan.words_of(name).alike(&value, &parameter.default);
-            if value.trim() != parameter.default.trim() && !as_good {
+            // What the configuration makes is worked out as a build runs, and no value
+            // is known to be the same.
+            let differs = value.trim() != parameter.default.trim() || (parameter.computed && from != "the plan");
+            if differs && !as_good {
                 bail!(
                     "`{name}={value}`, from {from}, asks for a build this plan does not describe: the plan \
                      was written with `{name}` {}, and part of its shape was decided under that.",
-                    if parameter.default.is_empty() {
+                    if parameter.computed {
+                        "as the value the build works out for it".to_string()
+                    } else if parameter.default.is_empty() {
                         "unset".to_string()
                     } else {
                         format!("as `{}`", parameter.default)
@@ -1869,12 +1883,12 @@ fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(Str
     // parameter of it, and a value the run names for it is no step's to take.
     let case = |name: &str| -> Option<crate::plan::Case> {
         let value = &values.iter().find(|(n, _)| n == name)?.1;
-        Some(crate::plan::Case::of(value, &plan.parameters.get(name)?.cases))
+        Some(plan.parameters.get(name)?.case(value, given.contains(name)))
     };
     for (name, parameter) in &plan.parameters {
         let Some((_, value)) = assigned.iter().rev().find(|(n, _)| n == name) else { continue };
-        for given in &parameter.assigned_given {
-            let cases = crate::plan::Given::cases(given.clone());
+        for given_case in &parameter.assigned_given {
+            let cases = crate::plan::Given::cases(given_case.clone());
             if cases.iter().all(|(n, c)| case(n).as_ref() == Some(c)) {
                 bail!(
                     "`{name}={value}` names nothing this build takes from this run: with {}, the build \
@@ -1888,6 +1902,7 @@ fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(Str
                                 crate::plan::Case::Is(text) if text.is_empty() => format!("`{n}` unset"),
                                 crate::plan::Case::Is(text) => format!("`{n}={text}`"),
                                 crate::plan::Case::Other => format!("`{n}` as this run gives it"),
+                                crate::plan::Case::Unnamed => format!("`{n}` as the build makes it"),
                             })
                             .collect::<Vec<_>>()
                             .join(", ")
@@ -1896,7 +1911,7 @@ fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(Str
             }
         }
     }
-    Ok(values)
+    Ok((values, given))
 }
 
 /// What the environment of this run holds for the parameter `name` the plan

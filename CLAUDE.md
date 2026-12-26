@@ -139,6 +139,12 @@ default. Ingest is never handed a caller's assignment or environment, so
 conditional, a path — the plan is written under the default and says so
 (`fixed`), and a run that gives another value is refused by name.
 
+A default may be made of something else: another variable (`NAME ?= $(OTHER)`),
+what a command prints, the files a pattern names, the target. Or it may be one
+value here and another there, as another variable's value or the line it is read
+on decides. The plan then says so (`computed`), the steps hold what makes it, and
+each target that reads it says how it is built in a run that names a value.
+
 A command line belongs to the repository: its workflows keep the lines they
 have, with `om make` where `make` stood, so every `NAME=value` on one is taken
 as make takes it. A variable the build configuration assigns and the build
