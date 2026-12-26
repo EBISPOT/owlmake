@@ -1059,6 +1059,27 @@ fn a_process_a_step_starts_is_given_what_the_plan_exports() {
     assert_eq!(captures, 2, "the captures of the plan and of a target are the two places that take them");
 }
 
+/// **A file the build dates "now" is dated by `date_now`.** The clock a program reads is
+/// finer than the one the system dates files with and runs ahead of it, so a file given the
+/// program's time can be newer than one written after it, and what is made from it at once
+/// is made again by the next build.
+#[test]
+fn a_file_is_dated_now_in_one_place() {
+    let mut files = Vec::new();
+    rust_files(&src_root().join("build"), &mut files);
+    let mut dated = Vec::new();
+    for file in files {
+        let name = file.file_name().unwrap().to_string_lossy().into_owned();
+        for (n, line) in std::fs::read_to_string(&file).unwrap().lines().enumerate() {
+            let code = line.split("//").next().unwrap_or("");
+            if (code.contains("set_modified(") || code.contains("set_times(")) && name != "recipe.rs" {
+                dated.push(format!("{name}:{}: {}", n + 1, line.trim()));
+            }
+        }
+    }
+    assert!(dated.is_empty(), "call `recipe::date_now`, or `set_file_mtime` for a time that is given:\n{}", dated.join("\n"));
+}
+
 /// **A dry run is the build's own walk.** `om make -n` prints a recipe where a build
 /// would carry it out and takes its target for made, so a question whether a file is
 /// there or how old it is has two answers: the disk's, and that of what the run has

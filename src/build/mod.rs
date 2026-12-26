@@ -5550,11 +5550,7 @@ fn ensure_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> R
         // left so, the mirror would be made again by every build, and a module
         // newer than that date would not follow it.
         if !refresh && mirror_input_newer_than(repo, imp, &dest).is_some() {
-            std::fs::OpenOptions::new()
-                .write(true)
-                .open(&dest)
-                .and_then(|f| f.set_modified(std::time::SystemTime::now()))
-                .with_context(|| format!("dating {}", dest.display()))?;
+            recipe::date_now(&dest).with_context(|| format!("dating {}", dest.display()))?;
         }
         return Ok(dest);
     }

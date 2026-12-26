@@ -999,7 +999,7 @@ fn touch(path: &Path) -> std::io::Result<()> {
 /// is dated after a file written an instant later, so a target made from it
 /// at once would be older than it, and made again by the next build.
 #[cfg(unix)]
-fn date_now(path: &Path) -> std::io::Result<()> {
+pub(super) fn date_now(path: &Path) -> std::io::Result<()> {
     use std::os::unix::ffi::OsStrExt;
     let path = std::ffi::CString::new(path.as_os_str().as_bytes())?;
     // SAFETY: `path` is a NUL-terminated string that outlives the call, and
@@ -1013,7 +1013,7 @@ fn date_now(path: &Path) -> std::io::Result<()> {
 
 /// Set both times of `path`, the file's or the directory's, to now.
 #[cfg(not(unix))]
-fn date_now(path: &Path) -> std::io::Result<()> {
+pub(super) fn date_now(path: &Path) -> std::io::Result<()> {
     let mut open = std::fs::OpenOptions::new();
     open.write(true);
     // A directory is opened to be dated only with backup semantics.
