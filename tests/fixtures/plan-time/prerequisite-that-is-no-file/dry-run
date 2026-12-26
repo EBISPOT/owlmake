@@ -1,0 +1,12 @@
+exit 0
+echo fresh > forced.txt
+echo checked > check.log
+echo fresh > checked.txt
+echo stamped > stamp.log
+echo fresh > named.txt
+echo fresh > grouped.txt
+echo fresh > always.txt
+echo ran > run.log
+echo fresh > ran.txt
+cat forced.txt > after.txt
+cat forced.txt checked.txt named.txt grouped.txt always.txt ran.txt kept.txt after.txt > out.txt

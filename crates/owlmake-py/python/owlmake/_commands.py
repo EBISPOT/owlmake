@@ -552,8 +552,8 @@ def mirror(*, input: Optional[StrOrPath] = None, directory: Optional[StrOrPath] 
 
     Flags:
     input: (--input / -i)
-    directory: (--directory / -d) Directory to write mirrored imports into
-    output: (--output / -o) Output catalog path (XML catalog v001)
+    directory: (--directory / -d) Directory to write the ontology and its imports into
+    output: (--output / -o) Catalog to write (`catalog-v001.xml` in the directory if it is not given)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -589,8 +589,8 @@ def _chain_mirror(self, *, input: Optional[StrOrPath] = None, directory: Optiona
 
     Flags:
     input: (--input / -i)
-    directory: (--directory / -d) Directory to write mirrored imports into
-    output: (--output / -o) Output catalog path (XML catalog v001)
+    directory: (--directory / -d) Directory to write the ontology and its imports into
+    output: (--output / -o) Catalog to write (`catalog-v001.xml` in the directory if it is not given)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -720,9 +720,9 @@ def reason(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = N
     input: (--input / -i) Input ontology path
     output: (--output / -o) Output ontology path
     format: (--format / -f) Output format (overrides inference from the output extension)
-    reasoner: (--reasoner / -r) Reasoner to use. `elk` uses the built-in EL reasoner, and is what CL, UBERON and MONDO classify their releases with; `structural`/`emr` likewise. `owlmake` is that same reasoner with sound union-elimination, which is more complete on disjunctions. `whelk` uses the whelk-rs EL reasoner. `hermit`/`jfact` use the hermit-rs OWL 2 DL reasoner (full SROIQ(D), for non-EL inputs)
+    reasoner: (--reasoner / -r) Reasoner to use. `elk` uses the built-in EL reasoner, and is what CL, UBERON and MONDO classify their releases with. `emr` is that reasoner over superclass expressions too: with the `SubClass` axioms it asserts each class's inferred `p some C` superclasses. `owlmake` is it with sound union-elimination, which is more complete on disjunctions. `structural` takes the hierarchy as it is asserted. `whelk` uses the whelk-rs EL reasoner. `hermit`/`jfact` use the hermit-rs OWL 2 DL reasoner (full SROIQ(D), for non-EL inputs)
     annotate_inferred_axioms: (--annotate-inferred-axioms / -a) Annotate asserted inferred axioms with `is_inferred true` (`true` or `yes` in any case)
-    axiom_generators: (--axiom-generators / -A) Inference types to assert: `SubClass`, `EquivalentClass`, `ClassAssertion`, `PropertyAssertion`. Repeatable / comma-separated. Default: `SubClass`
+    axiom_generators: (--axiom-generators / -A) Inference types to assert: `SubClass`, `EquivalentClass`, `ClassAssertion`, `PropertyAssertion`, separated by spaces or commas. The first list given is the one read. Default: `SubClass`
     properties: (--properties) The object properties whose inferred assertions the `PropertyAssertion` generator asserts, as IRIs or CURIEs. Repeatable / comma-separated. Default: every named object property in the signature
     include_indirect: (--include-indirect / -d) Assert all (indirect) subsumptions, not just the direct ones (`true` or `yes` in any case)
     equivalent_classes_allowed: (--equivalent-classes-allowed / -e) Equivalent-class policy: `all` (allow), `none` (error on any inferred equivalence) or `asserted-only` (error only on an inferred equivalence that is not already asserted). `true`/`false` alias `all`/`none`
@@ -789,9 +789,9 @@ def _chain_reason(self, *, input: Optional[StrOrPath] = None, output: Optional[S
     input: (--input / -i) Input ontology path
     output: (--output / -o) Output ontology path
     format: (--format / -f) Output format (overrides inference from the output extension)
-    reasoner: (--reasoner / -r) Reasoner to use. `elk` uses the built-in EL reasoner, and is what CL, UBERON and MONDO classify their releases with; `structural`/`emr` likewise. `owlmake` is that same reasoner with sound union-elimination, which is more complete on disjunctions. `whelk` uses the whelk-rs EL reasoner. `hermit`/`jfact` use the hermit-rs OWL 2 DL reasoner (full SROIQ(D), for non-EL inputs)
+    reasoner: (--reasoner / -r) Reasoner to use. `elk` uses the built-in EL reasoner, and is what CL, UBERON and MONDO classify their releases with. `emr` is that reasoner over superclass expressions too: with the `SubClass` axioms it asserts each class's inferred `p some C` superclasses. `owlmake` is it with sound union-elimination, which is more complete on disjunctions. `structural` takes the hierarchy as it is asserted. `whelk` uses the whelk-rs EL reasoner. `hermit`/`jfact` use the hermit-rs OWL 2 DL reasoner (full SROIQ(D), for non-EL inputs)
     annotate_inferred_axioms: (--annotate-inferred-axioms / -a) Annotate asserted inferred axioms with `is_inferred true` (`true` or `yes` in any case)
-    axiom_generators: (--axiom-generators / -A) Inference types to assert: `SubClass`, `EquivalentClass`, `ClassAssertion`, `PropertyAssertion`. Repeatable / comma-separated. Default: `SubClass`
+    axiom_generators: (--axiom-generators / -A) Inference types to assert: `SubClass`, `EquivalentClass`, `ClassAssertion`, `PropertyAssertion`, separated by spaces or commas. The first list given is the one read. Default: `SubClass`
     properties: (--properties) The object properties whose inferred assertions the `PropertyAssertion` generator asserts, as IRIs or CURIEs. Repeatable / comma-separated. Default: every named object property in the signature
     include_indirect: (--include-indirect / -d) Assert all (indirect) subsumptions, not just the direct ones (`true` or `yes` in any case)
     equivalent_classes_allowed: (--equivalent-classes-allowed / -e) Equivalent-class policy: `all` (allow), `none` (error on any inferred equivalence) or `asserted-only` (error only on an inferred equivalence that is not already asserted). `true`/`false` alias `all`/`none`
@@ -2124,7 +2124,7 @@ def extract(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = 
     copy_ontology_annotations: (--copy-ontology-annotations / -c) Copy the source ontology's ontology-level annotations into the module (`<bool>`, default false)
     annotate_with_source: (--annotate-with-source / -a) Annotate extracted terms with rdfs:isDefinedBy / oboInOwl:source = their source ontology IRI (`true` or `yes` in any case; default false)
     individuals: (--individuals / -n) Handle individuals: include|minimal|definitions|exclude
-    imports: (--imports / -M) Handle imports: include|exclude. owlmake operates on the already-merged input (it does not follow owl:imports during extract), so `include` is a no-op and `exclude` drops any owl:imports declarations
+    imports: (--imports / -M) Handle imports: `include` takes the module from the document and everything it imports, `exclude` from the document alone
     intermediates: (--intermediates / -N) Handle intermediate terms: all|minimal|none
     sources: (--sources / -s) Mapping file of term→source ontology IRI, one `TERM<tab/space>SOURCE_IRI` per line, used by --annotate-with-source
     force: (--force / -f) Extract even when the ontology names none of the terms (`true` or `yes` in any case; default false)
@@ -2195,7 +2195,7 @@ def _chain_extract(self, *, input: Optional[StrOrPath] = None, output: Optional[
     copy_ontology_annotations: (--copy-ontology-annotations / -c) Copy the source ontology's ontology-level annotations into the module (`<bool>`, default false)
     annotate_with_source: (--annotate-with-source / -a) Annotate extracted terms with rdfs:isDefinedBy / oboInOwl:source = their source ontology IRI (`true` or `yes` in any case; default false)
     individuals: (--individuals / -n) Handle individuals: include|minimal|definitions|exclude
-    imports: (--imports / -M) Handle imports: include|exclude. owlmake operates on the already-merged input (it does not follow owl:imports during extract), so `include` is a no-op and `exclude` drops any owl:imports declarations
+    imports: (--imports / -M) Handle imports: `include` takes the module from the document and everything it imports, `exclude` from the document alone
     intermediates: (--intermediates / -N) Handle intermediate terms: all|minimal|none
     sources: (--sources / -s) Mapping file of term→source ontology IRI, one `TERM<tab/space>SOURCE_IRI` per line, used by --annotate-with-source
     force: (--force / -f) Extract even when the ontology names none of the terms (`true` or `yes` in any case; default false)
@@ -2984,32 +2984,36 @@ def _chain_validate_profile(self, *, input: Optional[StrOrPath] = None, profile:
 Chain.validate_profile = _chain_validate_profile
 
 
-def validate_id_ranges(*, files: Optional[Sequence[StrOrPath]] = None, input: Optional[Sequence[StrOrPath]] = None, json: bool = False, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+def validate_id_ranges(*, files: Optional[Sequence[StrOrPath]] = None, input: Optional[Sequence[StrOrPath]] = None, assume_manchester: bool = False, json: bool = False, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Check an OBO ID-policy file (`<ont>-idranges.owl`) — the ID-policy check a repo's `test` target runs
 
     Flags:
     files: The ID-policy file(s) to check (`<ont>-idranges.owl`)
     input: (--input / -i) Same, spelled as an option (`-i`), so the command reads like every other owlmake command in a recipe
+    assume_manchester: (--assume-manchester) Read each file as OWL Manchester syntax, whatever its name and first lines say it is
     json: (--json) Print each policy that passes as one line of JSON on standard output: `file`, what it allocates for (`idsfor`), the IRI stem (`idprefix`), the digit width (`iddigits`) and its `ranges`, each with its `id`, its `owner` (the `allocatedto:` name) and its inclusive `low` and `high`. For a program that hands out IDs and must know where a range ends
     """
     return _rt.run_command('validate-id-ranges', {
         "files": files,
         "input": input,
+        "assume_manchester": assume_manchester,
         "json": json,
     }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
-def _chain_validate_id_ranges(self, *, files: Optional[Sequence[StrOrPath]] = None, input: Optional[Sequence[StrOrPath]] = None, json: bool = False) -> 'Chain':
+def _chain_validate_id_ranges(self, *, files: Optional[Sequence[StrOrPath]] = None, input: Optional[Sequence[StrOrPath]] = None, assume_manchester: bool = False, json: bool = False) -> 'Chain':
     """Check an OBO ID-policy file (`<ont>-idranges.owl`) — the ID-policy check a repo's `test` target runs
 
     Flags:
     files: The ID-policy file(s) to check (`<ont>-idranges.owl`)
     input: (--input / -i) Same, spelled as an option (`-i`), so the command reads like every other owlmake command in a recipe
+    assume_manchester: (--assume-manchester) Read each file as OWL Manchester syntax, whatever its name and first lines say it is
     json: (--json) Print each policy that passes as one line of JSON on standard output: `file`, what it allocates for (`idsfor`), the IRI stem (`idprefix`), the digit width (`iddigits`) and its `ranges`, each with its `id`, its `owner` (the `allocatedto:` name) and its inclusive `low` and `high`. For a program that hands out IDs and must know where a range ends
     """
     return self._add('validate-id-ranges', {
         "files": files,
         "input": input,
+        "assume_manchester": assume_manchester,
         "json": json,
     })
 
@@ -3187,11 +3191,11 @@ def query(*, input: Optional[StrOrPath] = None, query: Optional[Sequence[Sequenc
     construct: (--construct / -c) Run a SPARQL CONSTRUCT query (REPEATABLE), writing each constructed RDF graph to its OUTPUT (or, with a lone trailing FILE, to --output / stdout). The serialization format follows --format when it names an RDF syntax (ttl/turtle, nt/ntriples, rdfxml/owl, jsonld), else the OUTPUT extension, else Turtle
     select: (--select / -s) Run a SPARQL SELECT query (REPEATABLE), writing each result table to its OUTPUT (or, with a lone trailing FILE, to --output / stdout). Equivalent to --query for a SELECT. EFO's `all_reports` and CL's `custom_reports` pass seven and five pairs
     query_pair: (--query-pair) Run one or more SPARQL queries `<FILE> <OUTPUT>` (repeatable). Each pair runs the query in FILE and writes its result table to OUTPUT in the chosen --format
-    queries: (--queries / -Q) Verify/run one or more SPARQL query files (repeatable). Results go to --output-dir (one file per query) or stdout
+    queries: (--queries / -Q) Run one or more SPARQL query files (repeatable). Each result goes to a file in --output-dir, or in the working directory, named for the query and its format
     update: (--update / -u) Apply one or more SPARQL UPDATE files to the model before output (repeatable). The updated model is what gets passed along the chain and saved by --output
     output: (--output / -o) Output file for a single query (defaults to stdout)
     output_dir: (--output-dir / -O) Directory for query outputs. Used by --queries
-    format: (--format / -f) Result format: csv, tsv, json, txt, or an RDF syntax for CONSTRUCT. The default is EMPTY, meaning "not given": an absent `--format` means "derive it", from the OUTPUT file's extension and then from the query form (see [`resolve_result_format`]). A hard `tsv` default would silently write TSV into every `.csv` output. `allow_hyphen_values`, because the next token is taken whatever it looks like, and OBA's build writes `--format --csv` — a typo whose `tmp/pre_seed.txt` is expected to come out as CSV
+    format: (--format / -f) Result format: csv, tsv, sxml or json for a SELECT, and ttl, nt, nq, xml or jsonld for a CONSTRUCT or a DESCRIBE; an ASK writes `true` or `false` whatever it is. The default is EMPTY, meaning "not given": an absent `--format` means "derive it", from the OUTPUT file's extension and then from the query form (see [`format_name`]). A hard `tsv` default would silently write TSV into every `.csv` output. `allow_hyphen_values`, because the next token is taken whatever it looks like, and OBA's build writes `--format --csv` — a typo whose `tmp/pre_seed.txt` is expected to come out as CSV
     use_graphs: (--use-graphs / -g) Load imports as named graphs and set the DEFAULT graph to the union of them all, so the query sees the root ontology plus its whole import closure; without the flag it sees only the root's own axioms. CL, UBERON and OBA all use `query -f tsv --use-graphs true` for their SPARQL exports
     tdb: (--tdb / -t) Load RDF onto disk via TDB. Accepted for compatibility; owlmake always evaluates in memory
     keep_tdb_mappings: (--keep-tdb-mappings / -k) Keep the TDB directory. No-op (no TDB)
@@ -3252,11 +3256,11 @@ def _chain_query(self, *, input: Optional[StrOrPath] = None, query: Optional[Seq
     construct: (--construct / -c) Run a SPARQL CONSTRUCT query (REPEATABLE), writing each constructed RDF graph to its OUTPUT (or, with a lone trailing FILE, to --output / stdout). The serialization format follows --format when it names an RDF syntax (ttl/turtle, nt/ntriples, rdfxml/owl, jsonld), else the OUTPUT extension, else Turtle
     select: (--select / -s) Run a SPARQL SELECT query (REPEATABLE), writing each result table to its OUTPUT (or, with a lone trailing FILE, to --output / stdout). Equivalent to --query for a SELECT. EFO's `all_reports` and CL's `custom_reports` pass seven and five pairs
     query_pair: (--query-pair) Run one or more SPARQL queries `<FILE> <OUTPUT>` (repeatable). Each pair runs the query in FILE and writes its result table to OUTPUT in the chosen --format
-    queries: (--queries / -Q) Verify/run one or more SPARQL query files (repeatable). Results go to --output-dir (one file per query) or stdout
+    queries: (--queries / -Q) Run one or more SPARQL query files (repeatable). Each result goes to a file in --output-dir, or in the working directory, named for the query and its format
     update: (--update / -u) Apply one or more SPARQL UPDATE files to the model before output (repeatable). The updated model is what gets passed along the chain and saved by --output
     output: (--output / -o) Output file for a single query (defaults to stdout)
     output_dir: (--output-dir / -O) Directory for query outputs. Used by --queries
-    format: (--format / -f) Result format: csv, tsv, json, txt, or an RDF syntax for CONSTRUCT. The default is EMPTY, meaning "not given": an absent `--format` means "derive it", from the OUTPUT file's extension and then from the query form (see [`resolve_result_format`]). A hard `tsv` default would silently write TSV into every `.csv` output. `allow_hyphen_values`, because the next token is taken whatever it looks like, and OBA's build writes `--format --csv` — a typo whose `tmp/pre_seed.txt` is expected to come out as CSV
+    format: (--format / -f) Result format: csv, tsv, sxml or json for a SELECT, and ttl, nt, nq, xml or jsonld for a CONSTRUCT or a DESCRIBE; an ASK writes `true` or `false` whatever it is. The default is EMPTY, meaning "not given": an absent `--format` means "derive it", from the OUTPUT file's extension and then from the query form (see [`format_name`]). A hard `tsv` default would silently write TSV into every `.csv` output. `allow_hyphen_values`, because the next token is taken whatever it looks like, and OBA's build writes `--format --csv` — a typo whose `tmp/pre_seed.txt` is expected to come out as CSV
     use_graphs: (--use-graphs / -g) Load imports as named graphs and set the DEFAULT graph to the union of them all, so the query sees the root ontology plus its whole import closure; without the flag it sees only the root's own axioms. CL, UBERON and OBA all use `query -f tsv --use-graphs true` for their SPARQL exports
     tdb: (--tdb / -t) Load RDF onto disk via TDB. Accepted for compatibility; owlmake always evaluates in memory
     keep_tdb_mappings: (--keep-tdb-mappings / -k) Keep the TDB directory. No-op (no TDB)
@@ -4106,15 +4110,16 @@ def _chain_ubergraph(self, *, input: Optional[Sequence[StrOrPath]] = None, mirro
 Chain.ubergraph = _chain_ubergraph
 
 
-def make(*, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = False, keep_going: bool = False, jobs: Optional[StrOrPath] = None, assume_new: Optional[Sequence[StrOrPath]] = None, directory: Optional[StrOrPath] = None, rebuild: Optional[Sequence[StrOrPath]] = None, keep: Optional[Sequence[StrOrPath]] = None, list_targets: bool = False, list_files: bool = False, plan_only: bool = False, plan_format: Optional[StrOrPath] = None, regenerate: bool = False, imports: Optional[StrOrPath] = None, patterns: Optional[StrOrPath] = None, output_dir: Optional[StrOrPath] = None, artefact: Optional[Sequence[StrOrPath]] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+def make(*, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = False, keep_going: bool = False, dry_run: bool = False, jobs: Optional[StrOrPath] = None, assume_new: Optional[Sequence[StrOrPath]] = None, directory: Optional[StrOrPath] = None, rebuild: Optional[Sequence[StrOrPath]] = None, keep: Optional[Sequence[StrOrPath]] = None, list_targets: bool = False, list_files: bool = False, plan_only: bool = False, plan_format: Optional[StrOrPath] = None, regenerate: bool = False, imports: Optional[StrOrPath] = None, patterns: Optional[StrOrPath] = None, output_dir: Optional[StrOrPath] = None, artefact: Optional[Sequence[StrOrPath]] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Build an ontology's release artefacts: resolve the repo's plan (its `owlmake.yaml`, or one generated from its build configuration), then run the requested targets. Defaults to the current directory
 
     Flags:
     targets: Targets to build: e.g. `owlmake oba.owl oba-base.owl oba.obo`. As well as release artefacts (matched by filename `oba.owl`, artefact name `base`, or export format `obo`), the standard build targets are accepted here too (`refresh-imports`, `prepare-release`, `test`, …), as is any other target the repository defines. With no targets, every artefact configured in the repo is built
     always_make: (--always-make / -B) `-B`/`--always-make`: run every target's recipe even when its output is newer than its prerequisites. Execution applies the up-to-date test to recipe targets, so without this there is no way to force a rebuild (MONDO's CI passes `-B`)
     keep_going: (--keep-going / -k) `-k`/`--keep-going`: when a target fails, carry on with the targets that do not depend on it, then exit non-zero. A release with one unbuildable artefact still produces the rest
+    dry_run: (--dry-run / --just-print / --recon / -n) `-n`/`--dry-run`: print the recipes this run would carry out, in the order it would, and carry out none. What a target is made from is looked at as a build looks at it, taking each target whose recipe is printed for made, and a make that a recipe starts prints its own. Nothing is written
     jobs: (--jobs / -j) `-j`/`--jobs`: build up to this many targets at once. A target starts once everything it needs is built, and targets that need nothing of each other run side by side; with one job, targets are built one after another: the goals in the order given, each after what it needs, in the order it lists them
-    assume_new: (--assume-new / -W) `-W`/`--assume-new`: pretend the named file was just modified. Targets that depend on it run their recipes; the file itself is neither rebuilt nor touched. This is how `recreate-components` forces the component recipes over their stamps
+    assume_new: (--assume-new / -W) `-W`/`--assume-new`: pretend the named file was just modified. Targets that depend on it run their recipes; what it is made from is brought up to date, and the file itself is neither made nor touched. This is how `recreate-components` forces the component recipes over their stamps
     directory: (--directory / --repo / -C) Directory of the ontology repo to build (its root, the `src/ontology` directory, or the `<id>-odk.yaml` file). Defaults to the current directory
     rebuild: (--rebuild) Rebuild these target groups even where their outputs are present, e.g. `--rebuild imports --rebuild mirrors`
     keep: (--keep) Reuse these groups' existing outputs instead of rebuilding them
@@ -4143,6 +4148,7 @@ def make(*, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = F
         "targets": targets,
         "always_make": always_make,
         "keep_going": keep_going,
+        "dry_run": dry_run,
         "jobs": jobs,
         "assume_new": assume_new,
         "repo": directory,
@@ -4171,15 +4177,16 @@ def make(*, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = F
     }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
-def _chain_make(self, *, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = False, keep_going: bool = False, jobs: Optional[StrOrPath] = None, assume_new: Optional[Sequence[StrOrPath]] = None, directory: Optional[StrOrPath] = None, rebuild: Optional[Sequence[StrOrPath]] = None, keep: Optional[Sequence[StrOrPath]] = None, list_targets: bool = False, list_files: bool = False, plan_only: bool = False, plan_format: Optional[StrOrPath] = None, regenerate: bool = False, imports: Optional[StrOrPath] = None, patterns: Optional[StrOrPath] = None, output_dir: Optional[StrOrPath] = None, artefact: Optional[Sequence[StrOrPath]] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+def _chain_make(self, *, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = False, keep_going: bool = False, dry_run: bool = False, jobs: Optional[StrOrPath] = None, assume_new: Optional[Sequence[StrOrPath]] = None, directory: Optional[StrOrPath] = None, rebuild: Optional[Sequence[StrOrPath]] = None, keep: Optional[Sequence[StrOrPath]] = None, list_targets: bool = False, list_files: bool = False, plan_only: bool = False, plan_format: Optional[StrOrPath] = None, regenerate: bool = False, imports: Optional[StrOrPath] = None, patterns: Optional[StrOrPath] = None, output_dir: Optional[StrOrPath] = None, artefact: Optional[Sequence[StrOrPath]] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
     """Build an ontology's release artefacts: resolve the repo's plan (its `owlmake.yaml`, or one generated from its build configuration), then run the requested targets. Defaults to the current directory
 
     Flags:
     targets: Targets to build: e.g. `owlmake oba.owl oba-base.owl oba.obo`. As well as release artefacts (matched by filename `oba.owl`, artefact name `base`, or export format `obo`), the standard build targets are accepted here too (`refresh-imports`, `prepare-release`, `test`, …), as is any other target the repository defines. With no targets, every artefact configured in the repo is built
     always_make: (--always-make / -B) `-B`/`--always-make`: run every target's recipe even when its output is newer than its prerequisites. Execution applies the up-to-date test to recipe targets, so without this there is no way to force a rebuild (MONDO's CI passes `-B`)
     keep_going: (--keep-going / -k) `-k`/`--keep-going`: when a target fails, carry on with the targets that do not depend on it, then exit non-zero. A release with one unbuildable artefact still produces the rest
+    dry_run: (--dry-run / --just-print / --recon / -n) `-n`/`--dry-run`: print the recipes this run would carry out, in the order it would, and carry out none. What a target is made from is looked at as a build looks at it, taking each target whose recipe is printed for made, and a make that a recipe starts prints its own. Nothing is written
     jobs: (--jobs / -j) `-j`/`--jobs`: build up to this many targets at once. A target starts once everything it needs is built, and targets that need nothing of each other run side by side; with one job, targets are built one after another: the goals in the order given, each after what it needs, in the order it lists them
-    assume_new: (--assume-new / -W) `-W`/`--assume-new`: pretend the named file was just modified. Targets that depend on it run their recipes; the file itself is neither rebuilt nor touched. This is how `recreate-components` forces the component recipes over their stamps
+    assume_new: (--assume-new / -W) `-W`/`--assume-new`: pretend the named file was just modified. Targets that depend on it run their recipes; what it is made from is brought up to date, and the file itself is neither made nor touched. This is how `recreate-components` forces the component recipes over their stamps
     directory: (--directory / --repo / -C) Directory of the ontology repo to build (its root, the `src/ontology` directory, or the `<id>-odk.yaml` file). Defaults to the current directory
     rebuild: (--rebuild) Rebuild these target groups even where their outputs are present, e.g. `--rebuild imports --rebuild mirrors`
     keep: (--keep) Reuse these groups' existing outputs instead of rebuilding them
@@ -4208,6 +4215,7 @@ def _chain_make(self, *, targets: Optional[Sequence[StrOrPath]] = None, always_m
         "targets": targets,
         "always_make": always_make,
         "keep_going": keep_going,
+        "dry_run": dry_run,
         "jobs": jobs,
         "assume_new": assume_new,
         "repo": directory,

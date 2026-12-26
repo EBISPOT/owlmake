@@ -302,12 +302,16 @@ pub fn prerequisite_gaps(
             continue;
         }
         if !planned.contains(n) && !dir.join(n).exists() && !recipes.may_write(n, Some(target)) {
-            gaps.push(format!(
-                "needs `{n}`, which is absent and has no rule to build"
-            ));
+            gaps.push(absent_prerequisite(n));
         }
     }
     gaps
+}
+
+/// What is said of a target that needs `name`, which is not there and which
+/// nothing makes.
+pub(crate) fn absent_prerequisite(name: &str) -> String {
+    format!("needs `{name}`, which is absent and has no rule to build")
 }
 
 /// The steps owlmake cannot perform that this checkout has to make
@@ -442,6 +446,7 @@ mod tests {
                 netrc: false,
             })],
             mirror_inputs: vec!["src/ontology/mondo_mirror_version.txt".into()],
+            mirror_order_only: vec![],
         };
         let (cached, gaps) = import_state(Path::new("/nonexistent"), "mirror", &imp, false);
         assert!(!cached);

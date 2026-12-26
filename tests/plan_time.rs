@@ -706,12 +706,191 @@ fn a_switch_given_as_an_option_builds_what_its_assignment_builds() {
     assert!(built >= 6, "builds under options: {built}");
 }
 
+/// The lines of a dry run, each one command line: a line that ends in a backslash
+/// goes on with the next.
+fn command_lines(said: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut goes_on = false;
+    for line in said.lines() {
+        match out.last_mut().filter(|_| goes_on) {
+            Some(last) => *last = format!("{last}\n\t{line}"),
+            None if line.trim().is_empty() => continue,
+            None => out.push(line.to_string()),
+        }
+        goes_on = line.ends_with('\\');
+    }
+    out
+}
+
+/// What `lines` do, a command at a time, however each is spelled: the steps of the plan
+/// of a build that has a target for each line. An ontology command that opens a file
+/// says so, whether the plan has the file as what its target is made from or in a step
+/// of its own. That a command may fail is left out: `make -n` prints a line without the
+/// dash that says it of the line. So is the order files are removed in, which make takes
+/// from no order of its own.
+fn what_they_do(lines: &[String]) -> Result<Vec<String>, String> {
+    use serde_yaml::Value;
+    let dir = std::env::temp_dir().join(format!(
+        "owlmake_dry_run_{}_{:?}",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let names: Vec<String> = (0..lines.len()).map(|i| format!("line-{i:04}")).collect();
+    let mut makefile = format!("ROBOT = robot\nall: {0}\n.PHONY: all {0}\n", names.join(" "));
+    for (name, line) in names.iter().zip(lines) {
+        let line = line.replace(" || true", "").replace(" || :", "").replace('$', "$$");
+        makefile.push_str(&format!("{name}:\n\t{line}\n"));
+    }
+    std::fs::write(dir.join("Makefile"), &makefile).unwrap();
+    let (ok, _, stderr) = om(&dir, &["make", "--regenerate", "--plan-only"]);
+    let plan = std::fs::read_to_string(dir.join("owlmake.yaml")).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&dir);
+    if !ok {
+        return Err(format!("{stderr}\n{makefile}"));
+    }
+
+    fn for_name(value: &Value, name: &str) -> Value {
+        match value {
+            Value::String(text) => Value::String(text.replace("{each:name}", name)),
+            Value::Sequence(items) => Value::Sequence(items.iter().map(|v| for_name(v, name)).collect()),
+            Value::Mapping(fields) => {
+                Value::Mapping(fields.iter().map(|(k, v)| (k.clone(), for_name(v, name))).collect())
+            }
+            other => other.clone(),
+        }
+    }
+    let op = |step: &Value| step.get("op").and_then(Value::as_str).unwrap_or_default().to_string();
+    let list = |value: Option<&Value>| value.and_then(Value::as_sequence).cloned().unwrap_or_default();
+    let plan: Value = serde_yaml::from_str(&plan).map_err(|e| e.to_string())?;
+    let mut targets: BTreeMap<String, Value> = BTreeMap::new();
+    for entry in list(plan.get("targets")) {
+        let each: Vec<Value> = match (entry.get("each"), entry.get("as")) {
+            (Some(names), Some(made)) => {
+                list(Some(names)).iter().map(|name| for_name(made, name.as_str().unwrap())).collect()
+            }
+            _ => vec![entry],
+        };
+        targets.extend(each.into_iter().map(|t| (t["target"].as_str().unwrap().to_string(), t)));
+    }
+    let commands = |steps: Vec<Value>| -> Vec<Value> {
+        let held = |step: Value| if op(&step) == "may-fail" { list(step.get("steps")) } else { vec![step] };
+        steps.into_iter().flat_map(held).collect()
+    };
+    let mut out: Vec<String> = Vec::new();
+    for target in names.iter().filter_map(|name| targets.get(name)) {
+        // A line that only starts makes may be stated as what those makes build.
+        let make = |goals: Vec<Value>| -> Option<String> {
+            let goals: Vec<&str> = goals.iter().filter_map(Value::as_str).collect();
+            (!goals.is_empty()).then(|| format!("make {}", goals.join(" ")))
+        };
+        out.extend(make(list(target.get("needs"))));
+        let mut opens = target.get("input").cloned();
+        for mut step in commands(list(target.get("steps"))) {
+            if let Some(paths) = step.get_mut("paths").and_then(Value::as_sequence_mut) {
+                paths.sort_by_key(|path| path.as_str().map(str::to_string));
+            }
+            let own = ["shell", "print", "touch", "mkdir", "sort", "append", "concat", "fetch", "branch", "or-else", "jq", "sssom"];
+            let ontology = !own.contains(&op(&step).as_str()) && !op(&step).ends_with("-file");
+            if op(&step) == "boundary" {
+                opens = step.get("input").cloned();
+            } else if op(&step) == "owlmake-cli" && step.get("command").and_then(Value::as_str) == Some("make") {
+                out.extend(make(list(step.get("args"))));
+            } else {
+                if let Some(file) = opens.take_if(|_| ontology) {
+                    out.push(format!("opens {}", file.as_str().unwrap()));
+                }
+                out.push(serde_yaml::to_string(&step).unwrap().trim_start_matches("---\n").replace('\n', " "));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// `om make -n`, from the plan alone and after the world has changed, says what GNU Make
+/// says given the same (`dry-run`), and leaves the tree as `make -n` leaves it: it exits
+/// as that does, and its lines are the same recipes, in the same order. A fixture with a
+/// `dry-run-says` prints that instead, for the reason the file gives.
+///
+/// The lines are not the same text. A plan holds what a line does and not how it was
+/// written, so `robot merge -i a.owl` is said with `--input`, and each command of
+/// `mkdir -p d && cp a d` has a line of its own. Both are read back as recipes, and the
+/// recipes are compared.
+#[test]
+fn a_dry_run_says_what_make_says() {
+    let check = |fixture: &Path| -> Result<(), String> {
+        let recorded = std::fs::read_to_string(fixture.join("dry-run"))
+            .map_err(|e| format!("{}: {e}: record it with scripts/gen_plan_time_fixture.sh", fixture.join("dry-run").display()))?;
+        let (status, make_says) = recorded.split_once('\n').unwrap_or((&recorded, ""));
+        let dir = repository(fixture, "dry-run");
+        let (ok, _, stderr) = om(&dir, &["make", "--regenerate", "--plan-only"]);
+        assert!(ok, "{}: {stderr}", name(fixture));
+        std::fs::remove_file(dir.join("Makefile")).unwrap();
+        change_the_world(fixture, &dir);
+        let _ = std::fs::remove_file(dir.join("Makefile"));
+        let before = files(&dir);
+        let goals = targets(fixture);
+        let args: Vec<&str> = ["make", "-n"].into_iter().chain(goals.iter().map(String::as_str)).collect();
+        let (ok, said, stderr) = om_under(&dir, &args, &Assigned::of(fixture, "build-args"));
+        let after = files(&dir);
+        let place = std::fs::canonicalize(&dir).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        let differs = |what: &str| Err(format!("{}: {what}\n-- make -n\n{make_says}-- om make -n\n{said}{stderr}", name(fixture)));
+        if ok != (status == "exit 0") {
+            return differs(&format!("`make -n` ends with {status}"));
+        }
+        // What a command whose output a line takes does, it does in a dry run too.
+        let wrote: Vec<String> = written(&before, &after).into_keys().filter(|f| !f.starts_with("ran-in-") && f != "runs.txt").collect();
+        if !wrote.is_empty() || before.keys().any(|f| !after.contains_key(f)) {
+            return differs(&format!("a dry run changed the tree: {wrote:?}"));
+        }
+        let own = lines(fixture, "dry-run-says");
+        if !own.is_empty() {
+            let own: Vec<String> = own.into_iter().filter(|l| !l.starts_with('#')).collect();
+            return if said.lines().eq(own.iter().map(String::as_str)) { Ok(()) } else { differs("not what `dry-run-says` holds") };
+        }
+        let make_says = make_says.replace("{tree}", "/tree");
+        let om_says = said.replace(place.to_str().unwrap(), "/tree").replace(dir.to_str().unwrap(), "/tree");
+        let (make_does, om_does) = (what_they_do(&command_lines(&make_says))?, what_they_do(&command_lines(&om_says))?);
+        if make_does != om_does {
+            let only = |a: &[String], b: &[String]| -> String {
+                a.iter().filter(|l| !b.contains(l)).map(|l| format!("  {l}\n")).collect()
+            };
+            return differs(&format!(
+                "not the same recipes\n-- only make\n{}-- only om\n{}",
+                only(&make_does, &om_does),
+                only(&om_does, &make_does)
+            ));
+        }
+        Ok(())
+    };
+    let all: Vec<PathBuf> = fixtures().into_iter().filter(|f| !is_refused(f) && !f.join("no-build").is_file()).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let failed = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..std::thread::available_parallelism().map_or(1, |n| n.get()).min(4) {
+            scope.spawn(|| {
+                while let Some(fixture) = all.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                    if let Err(why) = check(fixture) {
+                        failed.lock().unwrap().push(why);
+                    }
+                }
+            });
+        }
+    });
+    let mut failed = failed.into_inner().unwrap();
+    failed.sort();
+    assert!(failed.is_empty(), "{} of {} fixtures:\n{}", failed.len(), all.len(), failed.join("\n"));
+}
+
 /// The files a build leaves are the ones GNU Make leaves (`expect-left`): a file
-/// a recipe removes is gone. The Makefile, which a build from the plan alone
-/// runs without, owlmake's plan file and its work directory are not counted.
+/// a recipe removes is gone, and owlmake leaves none of its own. The Makefile,
+/// which a build from the plan alone runs without, and the plan file are not
+/// counted.
 /// A fixture recorded without the list is held to nothing here.
 fn assert_leaves_what_make_leaves(fixture: &Path, built: &BTreeMap<String, Vec<u8>>, how: &str, stderr: &str) {
-    let own = |f: &str| f == "Makefile" || f == "owlmake.yaml" || f.starts_with(".owlmake-odk-tmp/");
+    let own = |f: &str| f == "Makefile" || f == "owlmake.yaml";
     let make_left: Vec<String> = lines(fixture, "expect-left").into_iter().filter(|f| !own(f)).collect();
     if make_left.is_empty() {
         return;

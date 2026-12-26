@@ -524,22 +524,6 @@ pub struct RewriteDefSpec {
     pub add_annotation_iri: Vec<String>,
 }
 
-/// A parsed whole-release invocation (`ontology-release-runner`): one recipe line
-/// asking for the asserted, relaxed and simple variants at once, written into
-/// `--outdir`. owlmake has no implementation of it, so the step is a gap
-/// ([`Step::gaps`]) and a target made of it, or from what it writes, is refused.
-#[derive(Debug, Clone, Default)]
-pub struct OortSpec {
-    /// The source ontology (the rule's first prerequisite, e.g. `wbbt-edit.owl`).
-    pub input: String,
-    /// `--outdir` (e.g. `oort`).
-    pub outdir: String,
-    pub reasoner: String,
-    pub simple: bool,
-    pub relaxed: bool,
-    pub asserted: bool,
-}
-
 /// Options of `remove` owlmake cannot execute (empty = fully covered). Factored
 /// out so the same coverage rule applies whether a step came from ingest or was
 /// hand-written in `owlmake.json`.
@@ -630,6 +614,10 @@ pub enum CaptureWord {
         /// Names left out as they are written.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         except: Vec<String>,
+        /// The pattern is a prerequisite as a rule writes it: it names folders
+        /// as well as files, and itself where it names nothing.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        required: bool,
         /// The words made for one name: `{each:path}` is the name,
         /// `{each:file}` its last part, `{each:stem}` its last part without
         /// the extension the pattern ends in.
@@ -644,11 +632,12 @@ impl Capture {
         for word in &self.words {
             match word {
                 CaptureWord::Plain(text) => out.push(text.clone()),
-                CaptureWord::Each { each, excluding, except, r#as } => {
+                CaptureWord::Each { each, excluding, except, required, r#as } => {
                     let each = super::listing::Each {
                         pattern: each.clone(),
                         excluding: excluding.clone(),
                         except: except.clone(),
+                        required: *required,
                     };
                     for name in each.names_under(Some(dir))? {
                         out.extend(r#as.iter().map(|text| super::listing::written_for(text, &each, &name)));
@@ -691,6 +680,13 @@ impl Capture {
 pub fn capture_ref(name: &str) -> String {
     format!("{CAPTURE_REF_OPEN}{name}}}")
 }
+
+/// The marks around what stands in a recipe line's words, while a plan is
+/// written from it, for a value only a run knows: a parameter's, or what a
+/// command prints. A reader of the line that asks what a word is finds the
+/// mark and leaves the answer to the run; no plan holds one.
+pub(crate) const HELD_OPEN: char = '\u{2}';
+pub(crate) const HELD_CLOSE: char = '\u{3}';
 
 /// How a `{capture:NAME}` reference opens.
 pub const CAPTURE_REF_OPEN: &str = "{capture:";
@@ -868,14 +864,6 @@ pub enum Step {
         then_steps: Vec<Step>,
         else_steps: Vec<Step>,
     },
-    /// A whole-release invocation, which owlmake does not implement: always a gap.
-    Oort(OortSpec),
-}
-
-/// What a build says of an `ontology-release-runner` step.
-fn unsupported_release_runner(spec: &OortSpec) -> String {
-    let dir = if spec.outdir.is_empty() { "." } else { &spec.outdir };
-    format!("owlmake does not implement `ontology-release-runner`, which writes the release files of `{dir}`")
 }
 
 impl Step {
@@ -915,7 +903,6 @@ impl Step {
     pub fn gaps(&self) -> Vec<String> {
         match self {
             Step::Op(_) | Step::Inert(_) | Step::Shell { .. } => vec![],
-            Step::Oort(spec) => vec![unsupported_release_runner(spec)],
             // A boundary is bookkeeping about where one invocation ends, not work.
             Step::Boundary { .. } => vec![],
             Step::File(_) | Step::Jq(_) | Step::Sssom(_) | Step::OwlmakeCli { .. } => vec![],
@@ -945,7 +932,6 @@ impl Step {
             Step::Partial { gaps, .. } => gaps.clone(),
             Step::UnsupportedSubcommand(name) => vec![format!("unsupported ontology subcommand `{name}`")],
             Step::UnsupportedOptions { command, options } => unsupported_options(command, options),
-            Step::Oort(spec) => vec![unsupported_release_runner(spec)],
             Step::MayFail(steps) | Step::OrElse { steps, .. } => {
                 steps.iter().flat_map(|s| s.unrunnable_gaps()).collect()
             }
@@ -996,14 +982,6 @@ impl Step {
                 cmd.iter().map(|s| s.label()).collect::<Vec<_>>().join(", ")
             ),
             Step::Branch { condition, .. } => format!("if {}", condition.describe()),
-
-            Step::Oort(s) => {
-                let mut v = vec![];
-                if s.asserted { v.push("asserted"); }
-                if s.relaxed { v.push("relaxed"); }
-                if s.simple { v.push("simple"); }
-                format!("oort[{}]", v.join("+"))
-            }
         }
     }
 }
@@ -1301,6 +1279,38 @@ pub enum Condition {
     Shell(String),
 }
 
+/// Split on whitespace, keeping a quoted run together and dropping the
+/// quotes. `None` if a quote is left open.
+fn shell_words(s: &str) -> Option<Vec<String>> {
+    let (mut out, mut cur, mut quote, mut started) = (Vec::new(), String::new(), None, false);
+    for c in s.chars() {
+        match (quote, c) {
+            (Some(q), _) if c == q => quote = None,
+            (Some(_), _) => cur.push(c),
+            (None, '"') | (None, '\'') => {
+                quote = Some(c);
+                started = true;
+            }
+            (None, _) if c.is_whitespace() => {
+                if started {
+                    out.push(std::mem::take(&mut cur));
+                    started = false;
+                }
+            }
+            (None, _) => {
+                cur.push(c);
+                started = true;
+            }
+        }
+    }
+    quote.is_none().then(|| {
+        if started {
+            out.push(cur);
+        }
+        out
+    })
+}
+
 impl Condition {
     /// Parse a shell test (`[ -s foo.tsv ]`, `test -f foo`, …) into a typed
     /// condition, falling back to [`Condition::Shell`] for anything unrecognised.
@@ -1313,7 +1323,17 @@ impl Condition {
             .map(str::trim)
             .or_else(|| t.strip_prefix("test ").map(str::trim))
             .unwrap_or(t);
-        let toks: Vec<&str> = inner.split_whitespace().collect();
+        // A path in quotes is what stands between them. One the shell still works
+        // something out in is the shell's to read.
+        let quoted = inner.contains(['"', '\'']);
+        if quoted && inner.contains(['$', '`', '\\', '*', '?', '[']) {
+            return Condition::Shell(raw.to_string());
+        }
+        let unquoted = if quoted { shell_words(inner) } else { None };
+        let toks: Vec<&str> = match &unquoted {
+            Some(words) => words.iter().map(String::as_str).collect(),
+            None => inner.split_whitespace().collect(),
+        };
         match toks.as_slice() {
             ["-e", f] | ["-f", f] => Condition::FileExists(f.to_string()),
             ["-s", f] => Condition::FileNonEmpty(f.to_string()),
@@ -1347,54 +1367,25 @@ impl Condition {
                 .and_then(|s| s.strip_suffix(']'))
                 .map(str::trim)
                 .or_else(|| t.strip_prefix("test ").map(str::trim))?;
-            match inner.split_whitespace().collect::<Vec<_>>().as_slice() {
-                [a, "=", b] | [a, "==", b] => Some(a == b),
-                [a, "!=", b] => Some(a != b),
-                _ => emptiness(inner),
+            // A backslash quotes too, which `shell_words` does not follow.
+            if inner.contains('\\') {
+                return None;
             }
-        }
-        // `[ "TEXT" ]`, `[ -n "…" ]`, `[ -z "…" ]`: a one-argument test, true
-        // exactly when the argument is not empty.
-        fn emptiness(inner: &str) -> Option<bool> {
+            // What is compared is what the shell makes of the words, `yes` of `"yes"`.
             let words = shell_words(inner)?;
-            match words.as_slice() {
+            match words.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+                [a, "=", b] => Some(a == b),
+                // Equality to some shells and an error to others.
+                [_, "==", _] => None,
+                [a, "!=", b] => Some(a != b),
+                // `[ "TEXT" ]`, `[ -n "…" ]`, `[ -z "…" ]`: a one-argument test,
+                // true exactly when the argument is not empty.
                 [] => Some(false),                   // `[ ]`
                 [a] => Some(!a.is_empty()),          // one argument: non-empty?
-                [op, a] if op == "-n" => Some(!a.is_empty()),
-                [op, a] if op == "-z" => Some(a.is_empty()),
+                ["-n", a] => Some(!a.is_empty()),
+                ["-z", a] => Some(a.is_empty()),
                 _ => None, // `-f`, `-d`, `-s`, … are about the filesystem, not the plan
             }
-        }
-        /// Split on whitespace, keeping a quoted run together and dropping the
-        /// quotes. `None` if a quote is left open.
-        fn shell_words(s: &str) -> Option<Vec<String>> {
-            let (mut out, mut cur, mut quote, mut started) = (Vec::new(), String::new(), None, false);
-            for c in s.chars() {
-                match (quote, c) {
-                    (Some(q), _) if c == q => quote = None,
-                    (Some(_), _) => cur.push(c),
-                    (None, '"') | (None, '\'') => {
-                        quote = Some(c);
-                        started = true;
-                    }
-                    (None, _) if c.is_whitespace() => {
-                        if started {
-                            out.push(std::mem::take(&mut cur));
-                            started = false;
-                        }
-                    }
-                    (None, _) => {
-                        cur.push(c);
-                        started = true;
-                    }
-                }
-            }
-            quote.is_none().then(|| {
-                if started {
-                    out.push(cur);
-                }
-                out
-            })
         }
         // `&&` and `||` bind alike and from the left: `a || b && c` is
         // `(a || b) && c`.
@@ -1468,6 +1459,12 @@ mod tests {
         assert_eq!(decided("[ true = true ]"), Some(true));
         assert_eq!(decided("[ false = true ]"), Some(false));
         assert_eq!(decided("[ a != b ]"), Some(true));
+        assert_eq!(decided("[ \"yes\" = yes ]"), Some(true));
+        assert_eq!(decided("[ 'a  b' = \"a  b\" ]"), Some(true));
+        assert_eq!(decided("[ \"a\" != 'a' ]"), Some(false));
+        assert_eq!(decided("[ \"\" = yes ]"), Some(false));
+        assert_eq!(decided("[ a\\ b = ab ]"), None);
+        assert_eq!(decided("[ a == a ]"), None);
         assert_eq!(decided("[ \"some names\" ]"), Some(true));
         assert_eq!(decided("[ \"\" ]"), Some(false));
         assert_eq!(decided("[ -z \"\" ]"), Some(true));
@@ -1475,6 +1472,21 @@ mod tests {
         assert_eq!(decided("[ \"x\" ] || [ \"\" ] && [ false = true ]"), Some(false));
         assert_eq!(decided("[ false = true ] && [ \"x\" ] || [ \"y\" ]"), Some(true));
         assert_eq!(decided("[ -f made.txt ]"), None);
+    }
+
+    /// A test of a path names the path its quotes hold, and is the shell's where
+    /// the shell works the path out.
+    #[test]
+    fn a_test_of_a_quoted_path_names_the_path() {
+        for (test, read) in [
+            ("[ -f \"a.txt\" ]", Condition::FileExists("a.txt".into())),
+            ("[ ! -e 'a b.txt' ]", Condition::FileMissing("a b.txt".into())),
+            ("test -s \"a\".txt", Condition::FileNonEmpty("a.txt".into())),
+            ("[ -d \"$D\" ]", Condition::Shell("[ -d \"$D\" ]".into())),
+            ("[ -f \"*.txt\" ]", Condition::Shell("[ -f \"*.txt\" ]".into())),
+        ] {
+            assert_eq!(Condition::parse(test), read, "{test}");
+        }
     }
 
     /// What is read when the recipe runs is decided then: a file's contents,

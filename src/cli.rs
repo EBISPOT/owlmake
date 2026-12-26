@@ -14,7 +14,7 @@
 //! happens to match a subcommand name (`--reasoner reason`) is not mistaken for a
 //! command boundary. This stays correct as flags are added — no hand table.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use anyhow::{bail, Result};
 use clap::{ArgAction, CommandFactory, Parser, Subcommand};
@@ -309,9 +309,12 @@ impl std::error::Error for BuildFailed {
 /// It mirrors a normal CLI run: the standalone sub-CLIs (`jq`, `sssom`, the
 /// bundled `sed`/`grep`/`comm`, `dosdp`) are intercepted first and return their
 /// own exit code; everything else flows through the command-chaining harness.
-/// Errors from the chain are printed to stderr (as the binary would), except
-/// one the command has already reported on the console ([`crate::cmd::Reported`]),
-/// and mapped to an exit code: [`BUILD_FAILED`] where the command that failed is
+/// Errors from the chain are printed to stderr (as the binary would), or to
+/// stdout where the ontology command is called by its name, `robot`: a recipe
+/// that keeps what such a command prints (`robot … > $@ || true`) keeps its
+/// message. One the command has already reported on the console
+/// ([`crate::cmd::Reported`]) is not printed again. Each is mapped to an exit
+/// code: [`BUILD_FAILED`] where the command that failed is
 /// a build, 1 for any other. Unlike a bare binary, nothing here calls
 /// `process::exit`, so an embedding host (Python) keeps control.
 pub fn run_argv(mut argv: Vec<String>) -> i32 {
@@ -332,13 +335,12 @@ pub fn run_argv(mut argv: Vec<String>) -> i32 {
         eprintln!("Error: {e:?}");
         return 2;
     }
-    // A leading `robot` token is accepted and dropped, so an existing invocation
-    // spelled `owlmake robot reason …` behaves exactly like `owlmake reason …`.
-    if argv.first().map(String::as_str) == Some("robot") {
-        let rest = &argv[1..];
-        if rest.is_empty() || is_help_token(rest.first()) {
-            print_robot_help();
-            return 0;
+    // `robot ARGS` is a chain of ontology commands, which `om ARGS` runs, or a
+    // question about them. It is never a build.
+    let as_robot = argv.first().map(String::as_str) == Some("robot");
+    if as_robot {
+        if let Some(status) = answer_robot(&argv[1..]) {
+            return status;
         }
         argv.remove(0);
     }
@@ -367,6 +369,9 @@ pub fn run_argv(mut argv: Vec<String>) -> i32 {
     // where it runs because it also greps and annotates.
     if argv.first().map(String::as_str) == Some("owltools") {
         return crate::cmd::owltools_ops::owltools_main(&argv[1..]);
+    }
+    if argv.first().map(String::as_str) == Some("ontology-release-runner") {
+        return crate::cmd::release_runner::main(&argv[1..]);
     }
     match argv.first().map(String::as_str) {
         Some("sed") => return crate::util::sed_main(&argv[1..]),
@@ -476,10 +481,12 @@ pub fn run_argv(mut argv: Vec<String>) -> i32 {
                 Ok(failed) => (BUILD_FAILED, failed.0),
                 Err(e) => (1, e),
             };
-            // Match the binary's anyhow error rendering on stderr. A failure the
-            // command has already reported on the console is not reported again.
             if !e.chain().any(|c| c.is::<crate::cmd::Reported>()) {
-                eprintln!("Error: {e:?}");
+                if as_robot {
+                    println!("{e:?}");
+                } else {
+                    eprintln!("Error: {e:?}");
+                }
             }
             status
         }
@@ -533,6 +540,12 @@ pub fn run_argv_main(argv: Vec<String>) -> i32 {
 struct FlagArity {
     max: usize,
     greedy: bool,
+    /// The option the flag spells, by its place among its command's options:
+    /// `-r` and `--reasoner` are one option.
+    option: usize,
+    /// Whether the option holds one value, or is a switch: nothing it is given
+    /// after its first occurrence is read.
+    once: bool,
 }
 
 /// Per-subcommand map: flag token (e.g. `--reasoner`, `-r`) → value arity.
@@ -622,6 +635,59 @@ pub fn print_robot_help() {
     println!("Run `om --help` for every command, including owlmake/ODK extensions.");
 }
 
+/// Answer `robot ARGS` where ARGS name no chain of commands: a request for help
+/// or for the version, or a word that is no command. The status is the one the
+/// process exits with; `None` leaves ARGS to be run.
+///
+/// The version is the one the build's conventions are of, where a plan states
+/// it: that is the version whose output the commands write.
+fn answer_robot(args: &[String]) -> Option<i32> {
+    let mut at = 0;
+    while let Some(option) = args.get(at) {
+        match crate::cmd::GLOBAL_OPTIONS.iter().find(|(name, _)| option.split('=').next() == Some(name)) {
+            Some((name, takes_value)) => at += if *takes_value && option == name { 2 } else { 1 },
+            None => break,
+        }
+    }
+    let rest = args.get(at..).unwrap_or_default();
+    let known = |word: &String| {
+        let (names, _) = introspect();
+        let bare = word.split_once(':').filter(|(plugin, _)| COMMAND_PLUGINS.contains(plugin));
+        names.contains_key(bare.map_or(word.as_str(), |(_, bare)| bare)) || is_sssom_command(word)
+    };
+    let unknown = |word: &String| {
+        println!("`{word}` is no ontology command (`om robot help` lists them)");
+        Some(1)
+    };
+    match rest {
+        [] => print_robot_help(),
+        [help] if is_help_token(Some(help)) => print_robot_help(),
+        [help, ..] if matches!(help.as_str(), "--help" | "-h") => print_robot_help(),
+        [help, command, ..] if help == "help" => {
+            if !known(command) {
+                return unknown(command);
+            }
+            match Cli::try_parse_from(["om", command.as_str(), "--help"]) {
+                Err(e) => print!("{}", e.render()),
+                Ok(_) => return unknown(command),
+            }
+        }
+        [version, ..] if matches!(version.as_str(), "--version" | "-V" | "version") => {
+            match crate::build::emulation().and_then(|e| e.robot) {
+                Some((major, minor, patch)) => println!("ROBOT version {major}.{minor}.{patch}"),
+                None => println!("owlmake {}", env!("CARGO_PKG_VERSION")),
+            }
+        }
+        [word, ..] if !known(word) => return unknown(word),
+        _ => return None,
+    }
+    Some(0)
+}
+
+/// The plugins whose commands owlmake has under their bare names: `odk:subset`
+/// is `subset`.
+const COMMAND_PLUGINS: [&str; 4] = ["odk", "uberon", "kgcl", "upheno"];
+
 /// Entry point: split `argv` (without the program name) into chained commands and
 /// execute them, threading one `Model`.
 pub fn run_chain(argv: &[String]) -> Result<()> {
@@ -641,7 +707,7 @@ pub fn run_chain(argv: &[String]) -> Result<()> {
         .map(|tok| {
             tok.split_once(':')
                 .filter(|(p, bare)| {
-                    matches!(*p, "odk" | "uberon" | "kgcl" | "upheno") && names.contains_key(*bare)
+                    COMMAND_PLUGINS.contains(p) && names.contains_key(*bare)
                 })
                 .map(|(_, bare)| bare.to_string())
                 .unwrap_or_else(|| tok.clone())
@@ -660,7 +726,7 @@ pub fn run_chain(argv: &[String]) -> Result<()> {
     // `subsets/mondo-rare.*` artefact differs.
     //
     // Hoist the leading globals onto the first command instead. Only the tokens
-    // listed in `GLOBAL_OPTIONS` move — the long forms and the `-v`/`-vv`/`-vvv`
+    // listed in `crate::cmd::GLOBAL_OPTIONS` move — the long forms and the `-v`/`-vv`/`-vvv`
     // short forms alike — and only when a recognised command follows them, so
     // `om --help` / `om --version` and a bare `om` are left alone. The prefix
     // options among them are given to every later command too (see
@@ -773,21 +839,32 @@ fn run_clap_chain(
         if initial.is_some() {
             return Ok(initial);
         }
-        Cli::parse();
+        if let Err(e) = Cli::try_parse_from(std::iter::once("om".to_string()).chain(argv.iter().cloned())) {
+            e.exit();
+        }
         return Ok(None);
     }
 
     let mut state: Option<Model> = initial;
-    for mut seg in segments {
+    let mut segments: VecDeque<Vec<String>> = segments.into();
+    while let Some(mut seg) = segments.pop_front() {
+        let seg_name = seg[0].clone();
         // A command handed its predecessor's model reads its CURIEs with the
         // chain's prefix options and its own, and declares what those add: the
         // context its predecessor read with, and the prefixes it added, go.
         if let Some(model) = state.as_mut() {
             model.context = Default::default();
             model.added_prefixes.clear();
+            model.begin_command();
             if flags.get(&seg[0]).is_some_and(|f| f.contains_key("--add-prefix")) {
                 seg.splice(1..1, chain_prefixes.iter().cloned());
             }
+        }
+        // Each `--output` after the first is one more write of what the command
+        // made, before the next command goes on with it.
+        let (seg, writes) = first_values(seg, &flags[&seg_name])?;
+        for write in writes.into_iter().rev() {
+            segments.push_front(write);
         }
         // `--help`/`--version` inside a segment: let clap print to the right
         // stream and exit with the right code (0 for help/version), exactly as a
@@ -917,15 +994,18 @@ fn introspect() -> (HashMap<String, ()>, HashMap<String, CommandFlags>) {
     let root = Cli::command();
     for sub in root.get_subcommands() {
         let mut flags: CommandFlags = HashMap::new();
-        for arg in sub.get_arguments() {
+        for (option, arg) in sub.get_arguments().enumerate() {
+            // `reason` takes its generators as one value, a list.
+            let once = matches!(arg.get_action(), ArgAction::Set | ArgAction::SetTrue | ArgAction::SetFalse)
+                || (sub.get_name(), arg.get_long()) == ("reason", Some("axiom-generators"));
             let arity: FlagArity = match arg.get_action() {
                 ArgAction::SetTrue | ArgAction::SetFalse | ArgAction::Count => {
-                    FlagArity { max: 0, greedy: false }
+                    FlagArity { max: 0, greedy: false, option, once }
                 }
                 ArgAction::Help | ArgAction::HelpShort | ArgAction::HelpLong => {
-                    FlagArity { max: 0, greedy: false }
+                    FlagArity { max: 0, greedy: false, option, once }
                 }
-                ArgAction::Version => FlagArity { max: 0, greedy: false },
+                ArgAction::Version => FlagArity { max: 0, greedy: false, option, once },
                 _ => {
                     let (min, max) = arg
                         .get_num_args()
@@ -934,7 +1014,7 @@ fn introspect() -> (HashMap<String, ()>, HashMap<String, CommandFlags>) {
                     let max = if max == 0 { 1 } else { max };
                     // Variadic (1..) and ranged (1..=2) flags stop at the next
                     // flag/subcommand; strict fixed-N take exactly N.
-                    FlagArity { max, greedy: min != max }
+                    FlagArity { max, greedy: min != max, option, once }
                 }
             };
             if let Some(longs) = arg.get_long_and_visible_aliases() {
@@ -988,25 +1068,6 @@ fn is_sssom_command(token: &str) -> bool {
 
 const PLUGIN_CHAIN_STEPS: &[&str] = &["rename", "inject", "xref-extract"];
 
-/// The global options, which may precede the first command. Each maps to a
-/// field of owlmake's per-command `CommonArgs`, so they are hoisted onto the
-/// first command; the prefix options are given to every later command as well
-/// ([`leading_prefix_options`]).
-const GLOBAL_OPTIONS: &[(&str, bool)] = &[
-    ("--catalog", true),
-    ("--prefix", true),
-    ("--prefixes", true),
-    ("--add-prefix", true),
-    ("--add-prefixes", true),
-    ("--noprefixes", false),
-    ("--strict", false),
-    ("--xml-entities", false),
-    ("--verbose", false),
-    ("-v", false),
-    ("-vv", false),
-    ("-vvv", false),
-];
-
 /// The prefix options among the global options that precede the first command,
 /// as they are written.
 fn leading_prefix_options(argv: &[String]) -> Vec<String> {
@@ -1020,7 +1081,7 @@ fn leading_prefix_options(argv: &[String]) -> Vec<String> {
             Some((n, _)) => (n, true),
             None => (tok, false),
         };
-        let Some((_, takes_value)) = GLOBAL_OPTIONS.iter().find(|(g, _)| *g == name) else {
+        let Some((_, takes_value)) = crate::cmd::GLOBAL_OPTIONS.iter().find(|(g, _)| *g == name) else {
             break;
         };
         let end = if *takes_value && !inline { i + 2 } else { i + 1 };
@@ -1044,7 +1105,7 @@ fn hoist_global_options(argv: &[String], names: &HashMap<String, ()>) -> Option<
             Some((n, _)) => (n, true),
             None => (tok, false),
         };
-        let Some((_, takes_value)) = GLOBAL_OPTIONS.iter().find(|(g, _)| *g == name) else {
+        let Some((_, takes_value)) = crate::cmd::GLOBAL_OPTIONS.iter().find(|(g, _)| *g == name) else {
             break;
         };
         globals.push(argv[i].clone());
@@ -1106,38 +1167,10 @@ fn segment(
 
         while i < argv.len() {
             let tok = &argv[i];
-            if tok.starts_with('-') && tok.as_str() != "-" {
-                seg.push(tok.clone());
-                i += 1;
-                // `--flag=value` carries its own value; nothing to consume.
-                if tok.contains('=') {
-                    continue;
-                }
-                let arity = flag_arity(cmd_flags, tok);
-                if arity.greedy {
-                    // Variadic (1..) or ranged (1..=N, e.g. `--query <FILE> [OUTPUT]`):
-                    // take up to `max` following tokens, stopping at the next flag
-                    // (other than a bare `-`) or a command name.
-                    let mut taken = 0;
-                    while taken < arity.max
-                        && i < argv.len()
-                        && (argv[i] == "-" || !argv[i].starts_with('-'))
-                        && !names.contains_key(&argv[i])
-                    {
-                        seg.push(argv[i].clone());
-                        i += 1;
-                        taken += 1;
-                    }
-                } else {
-                    // Strict fixed arity: take exactly that many (clap validates the
-                    // rest) — values may legitimately look like flags here.
-                    let mut taken = 0;
-                    while taken < arity.max && i < argv.len() {
-                        seg.push(argv[i].clone());
-                        i += 1;
-                        taken += 1;
-                    }
-                }
+            if is_flag(tok) {
+                let end = i + 1 + values_after(&argv[i..], cmd_flags, |t| names.contains_key(t));
+                seg.extend(argv[i..end].iter().cloned());
+                i = end;
             } else if names.contains_key(tok) && !greedy_targets {
                 break; // start of the next command
             } else {
@@ -1153,14 +1186,110 @@ fn segment(
     Ok(segments)
 }
 
-/// Look up a flag's value arity, normalizing combined short forms (`-rELK`) and
-/// unknown flags to "consumes no separate value".
-fn flag_arity(cmd_flags: &CommandFlags, tok: &str) -> FlagArity {
-    if let Some(&a) = cmd_flags.get(tok) {
-        return a;
+/// Whether a token spells an option. A bare `-` is a value: standard input.
+fn is_flag(tok: &str) -> bool {
+    tok.starts_with('-') && tok != "-"
+}
+
+/// How many of the tokens after `argv[0]`, a flag, are its values, where
+/// `is_command` says which tokens name a command.
+fn values_after(argv: &[String], cmd_flags: &CommandFlags, is_command: impl Fn(&str) -> bool) -> usize {
+    let tok = &argv[0];
+    // `--flag=value` carries its own value; nothing to consume. Neither does a
+    // short flag with its value attached (`-rELK`), which no flag spells.
+    let Some(arity) = cmd_flags.get(tok).filter(|_| !tok.contains('=')) else { return 0 };
+    let following = argv[1..].iter().take(arity.max);
+    if arity.greedy {
+        // Variadic (1..) or ranged (1..=N, e.g. `--query <FILE> [OUTPUT]`):
+        // take up to `max` following tokens, stopping at the next flag or a
+        // command name.
+        following.take_while(|t| !is_flag(t) && !is_command(t)).count()
+    } else {
+        // Strict fixed arity: take exactly that many (clap validates the
+        // rest) — values may legitimately look like flags here.
+        following.count()
     }
-    // `-rELK` → short flag with attached value: consumes nothing extra.
-    FlagArity { max: 0, greedy: false }
+}
+
+/// The option `tok` gives: `--reasoner`, `--reasoner=ELK`, `-r` or `-rELK`.
+fn option_given(cmd_flags: &CommandFlags, tok: &str) -> Option<FlagArity> {
+    let name = tok.split_once('=').map_or(tok, |(name, _)| name);
+    cmd_flags.get(name).copied().or_else(|| {
+        let short = tok.char_indices().nth(2).filter(|_| !tok.starts_with("--")).map(|(at, _)| &tok[..at])?;
+        cmd_flags.get(short).copied().filter(|f| f.max > 0)
+    })
+}
+
+/// The commands that write a report, a table or nothing at the `--output` they
+/// are given, and so write one: the first.
+const WRITES_ONE_OUTPUT: &[&str] =
+    &["diff", "export", "export-prefixes", "measure", "mirror", "report", "validate-profile", "verify"];
+
+/// One command's tokens as the command reads them: an option of one value given
+/// more than once has its first, and what the later ones say is not looked at.
+/// A prefix file the chain gives comes before the command's own, and so is the
+/// one read.
+///
+/// `--input` names the one ontology a command works on, and naming two is an
+/// error. Each `--output` names a file the ontology is written to: every one
+/// after the first comes back as a command of its own that writes it, in the
+/// same format and with the same prefixes. `convert` takes one.
+///
+/// The commands that work on an ontology read their options so. One that does
+/// not, as `make` or `kgx`, is refused an option it has no second place for.
+fn first_values(seg: Vec<String>, cmd_flags: &CommandFlags) -> Result<(Vec<String>, Vec<Vec<String>>)> {
+    let Some(prefix) = cmd_flags.get("--add-prefix") else { return Ok((seg, Vec::new())) };
+    debug_assert!(!prefix.once);
+    let option = |flag: &str| cmd_flags.get(flag).filter(|f| f.once).map(|f| f.option);
+    let (input, output) = (option("--input"), option("--output"));
+    // What decides how an ontology is written, whichever file it goes to.
+    let of_a_write: Vec<usize> =
+        ["--format", "--prefix", "--prefixes", "--add-prefix", "--add-prefixes", "--noprefixes", "--xml-entities"]
+            .iter()
+            .filter_map(|flag| cmd_flags.get(*flag).map(|f| f.option))
+            .collect();
+    let mut given: HashSet<usize> = HashSet::new();
+    let mut read = vec![seg[0].clone()];
+    let mut writing: Vec<String> = Vec::new();
+    let mut further: Vec<Vec<String>> = Vec::new();
+    let mut i = 1;
+    while i < seg.len() {
+        let end = if is_flag(&seg[i]) { i + 1 + values_after(&seg[i..], cmd_flags, |_| false) } else { i + 1 };
+        let tokens = &seg[i..end];
+        i = end;
+        let flag = if is_flag(&tokens[0]) { option_given(cmd_flags, &tokens[0]) } else { None };
+        if let Some(again) = flag.filter(|f| f.once && !given.insert(f.option)) {
+            if Some(again.option) == input {
+                bail!("only one --input or --input-iri may be given; `merge` combines several");
+            }
+            if Some(again.option) == output && seg[0] == "convert" {
+                bail!("OUTPUT ERROR only one output file is allowed");
+            }
+            if Some(again.option) == output && !WRITES_ONE_OUTPUT.contains(&seg[0].as_str()) {
+                further.push(tokens.to_vec());
+            }
+            continue;
+        }
+        if flag.is_some_and(|f| of_a_write.contains(&f.option)) {
+            writing.extend(tokens.iter().cloned());
+        }
+        read.extend(tokens.iter().cloned());
+    }
+    let holds = |flag: &str| cmd_flags.get(flag).is_some_and(|f| given.contains(&f.option));
+    if !further.is_empty() && seg[0] == "template" && holds("--merge-after") {
+        // What it writes is not the ontology the next command goes on with.
+        bail!("template: --merge-after writes the template's own ontology to one --output");
+    }
+    // A query that updates nothing writes its answers alone.
+    let updates = cmd_flags.get("--update").map(|f| f.option);
+    if updates.is_some_and(|u| !read.iter().any(|t| is_flag(t) && option_given(cmd_flags, t).is_some_and(|f| f.option == u))) {
+        further.clear();
+    }
+    let writes = further
+        .into_iter()
+        .map(|output| std::iter::once("convert".to_string()).chain(writing.iter().cloned()).chain(output).collect())
+        .collect();
+    Ok((read, writes))
 }
 
 impl Command {

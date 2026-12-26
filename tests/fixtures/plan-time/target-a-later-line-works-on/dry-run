@@ -1,0 +1,51 @@
+exit 0
+robot convert -i a.ofn -o comment.ofn
+echo '# a comment' >> comment.ofn
+robot merge -i a.ofn -o on-one-line.ofn && echo '# a comment' >> on-one-line.ofn
+robot merge -i a.ofn -i b.ofn -o xml.owl
+echo '<!-- a comment -->' >> xml.owl
+robot filter -i a.ofn --term http://example.org/a#Aa -o declarations.ofn
+sed -i '/^Declaration/d' declarations.ofn
+robot merge -i a.ofn -i b.ofn -o script.ofn
+./edit.sh script.ofn
+robot merge -i a.ofn -i b.ofn -o no-prerequisite.ofn
+./edit.sh no-prerequisite.ofn
+robot merge -i a.ofn -o in-a-loop.ofn
+for w in one two; do echo "# $w" >> in-a-loop.ofn; done
+robot convert -i a.ofn -o in-an-if.ofn
+if [ -f b.ofn ]; then echo '# a comment' >> in-an-if.ofn; fi
+robot merge -i a.ofn -o tolerated.ofn
+./edit.sh tolerated.ofn || true
+robot merge -i a.ofn -o answered.ofn
+test -f nosuch || ./edit.sh answered.ofn
+robot merge -i a.ofn -i b.ofn -o staged.ofn.tmp.ofn && mv staged.ofn.tmp.ofn staged.ofn
+./edit.sh staged.ofn
+robot convert -i a.ofn -f obo -o obo.ofn
+echo '! a comment' >> obo.ofn
+robot convert -i a.ofn -o dated.ofn
+touch -d '2020-01-01 12:00' dated.ofn
+date -r dated.ofn +%Y-%m-%d > dated.txt
+robot merge -i a.ofn -i b.ofn -o edited-twice.ofn
+sed -i 's/#Bb/#Cc/' edited-twice.ofn
+robot annotate -i edited-twice.ofn --ontology-iri http://example.org/c.owl -o edited-twice.ofn
+./edit.sh edited-twice.ofn
+robot convert -i a.ofn -o beside.ofn
+robot merge -i a.ofn -i b.ofn -o beside.side.ofn
+robot merge -i a.ofn -o edited-beside.ofn
+robot merge -i a.ofn -i b.ofn -o edited-beside.side.ofn
+./edit.sh edited-beside.ofn
+robot merge -i a.ofn -o queried.ofn
+./edit.sh queried.ofn
+robot query -i queried.ofn --query classes.rq queried.csv
+./gen.sh generated.ofn
+robot merge -i a.ofn -i b.ofn -o generated.side.ofn
+./gen.sh generated-and-merged.ofn
+robot merge -i generated-and-merged.ofn -i b.ofn -o generated-and-merged.ofn
+robot merge -i a.ofn -o beside-tolerated.ofn || true
+robot merge -i a.ofn -i b.ofn -o beside-tolerated.side.ofn
+robot merge -i a.ofn -o counted.ofn
+robot merge -i a.ofn -i b.ofn -o counted.side.ofn
+grep -c Class counted.ofn > counted.txt
+robot merge -i b.ofn -o counted.ofn
+robot merge -i a.ofn -o tested.ofn
+test -s tested.ofn

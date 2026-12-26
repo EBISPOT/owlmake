@@ -68,9 +68,8 @@ pub struct Args {
     #[arg(short = 'n', long, default_value = "include")]
     pub individuals: String,
 
-    /// Handle imports: include|exclude. owlmake operates on the already-merged
-    /// input (it does not follow owl:imports during extract), so `include` is a
-    /// no-op and `exclude` drops any owl:imports declarations.
+    /// Handle imports: `include` takes the module from the document and
+    /// everything it imports, `exclude` from the document alone.
     #[arg(short = 'M', long, default_value = "include")]
     pub imports: String,
 
@@ -133,9 +132,9 @@ pub fn step(
             intermediates,
         )?
     } else {
-        // -M,--imports exclude: drop owl:imports declarations up front (owlmake
-        // never follows them, so `include` needs no special handling).
+        // -M,--imports exclude: the module is taken from the document's own axioms.
         if args.imports.eq_ignore_ascii_case("exclude") {
+            crate::cmd::set_imports_apart(&mut model);
             model = select::retain(model, |c| !matches!(c, horned_owl::model::Component::Import(_)));
         }
         // Every other method is seeded by `--term` and `--term-file` alone, and
@@ -185,6 +184,9 @@ pub fn step(
     // `owl:imports` of its own. The whole point of extracting from an import is
     // that the module can be consumed WITHOUT that import.
     result.detach_import_closure();
+    // A functional write of it banners each entity from the module's own labels.
+    result.banner_docs.clear();
+    result.banner_labels.clear();
 
     crate::cmd::maybe_save(&mut result, args.output.as_deref(), args.format.as_deref())?;
     Ok(Some(result))
@@ -240,7 +242,7 @@ fn subset_module(
         use horned_owl::model::{Build, ClassExpression as CE, Component, MutableOntology, ObjectPropertyExpression as OPE, SubClassOf};
         const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
         const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
-        let reasoner = crate::reason::el::Reasoner::classify(&model);
+        let reasoner = crate::reason::el::Reasoner::classify_linked(&model);
         let mut m = model;
         let b: Build<crate::model::Str> = Build::new();
         for (c, r, d) in reasoner.materialize_all(&relations) {

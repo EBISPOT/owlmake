@@ -1,0 +1,2 @@
+OWL 2 Full Profile Report: Ontology and imports closure NOT in profile. The following violations are present:
+Use of defined datatype in datatype restriction "z"^^<http://e.org/dt> [DLSafeRule(Body(ClassAtom(<http://e.org/C> Variable(<http://e.org/x>)) ObjectPropertyAtom(<http://e.org/p> Variable(<http://e.org/x>) Variable(<http://e.org/y>))) Head(DataPropertyAtom(<http://e.org/e> Variable(<http://e.org/x>) "z"^^<http://e.org/dt>))) in OntologyID(OntologyIRI(<http://e.org/t12.owl>) VersionIRI(<null>))]

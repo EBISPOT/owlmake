@@ -1,0 +1,9 @@
+exit 0
+echo "\`\`\`" >> plain.md
+echo "# QC" > doc.md
+for file in q/a.sparql ; do \
+	echo "\`\`\`" >> doc.md ; \
+	cat ${file} >> doc.md ; \
+	echo "\`\`\`" >> doc.md ; \
+done
+sed 's/SELECT/`touch ran-quoted.txt`/' q/a.sparql > quoted.txt

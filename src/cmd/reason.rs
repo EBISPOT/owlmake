@@ -7,7 +7,7 @@
 //! duplicate/external exclusion, equivalent-class policy, new-ontology output,
 //! redundant-axiom removal, and unsatisfiable dumping.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
 use anyhow::{bail, Result};
@@ -41,9 +41,11 @@ pub struct Args {
     pub format: Option<String>,
 
     /// Reasoner to use. `elk` uses the built-in EL reasoner, and is what CL,
-    /// UBERON and MONDO classify their releases with; `structural`/`emr`
-    /// likewise. `owlmake` is that same reasoner with sound union-elimination,
-    /// which is more complete on disjunctions. `whelk` uses the whelk-rs EL
+    /// UBERON and MONDO classify their releases with. `emr` is that reasoner over
+    /// superclass expressions too: with the `SubClass` axioms it asserts each
+    /// class's inferred `p some C` superclasses. `owlmake` is it with sound
+    /// union-elimination, which is more complete on disjunctions. `structural`
+    /// takes the hierarchy as it is asserted. `whelk` uses the whelk-rs EL
     /// reasoner. `hermit`/`jfact` use the hermit-rs OWL 2 DL reasoner (full
     /// SROIQ(D), for non-EL inputs).
     #[arg(short = 'r', long, default_value = "elk")]
@@ -55,8 +57,8 @@ pub struct Args {
     pub annotate_inferred_axioms: Option<bool>,
 
     /// Inference types to assert: `SubClass`, `EquivalentClass`,
-    /// `ClassAssertion`, `PropertyAssertion`. Repeatable / comma-separated.
-    /// Default: `SubClass`.
+    /// `ClassAssertion`, `PropertyAssertion`, separated by spaces or commas. The
+    /// first list given is the one read. Default: `SubClass`.
     #[arg(short = 'A', long, value_delimiter = ',')]
     pub axiom_generators: Vec<String>,
 
@@ -295,6 +297,34 @@ pub(crate) fn coherence(model: &Model, kind: ReasonerKind) -> Result<(bool, Vec<
         kind.datatypes(false),
     )?;
     Ok((cls.consistent, cls.unsat))
+}
+
+/// What a reasoner finds of an ontology's named classes ([`named_superclasses`]).
+pub(crate) struct NamedSuperclasses {
+    pub consistent: bool,
+    pub unsatisfiable: Vec<String>,
+    /// Every pair of distinct named classes the first of which is a subclass of
+    /// the second, equivalent classes both ways round and neither `owl:Thing`
+    /// nor `owl:Nothing` in any.
+    pub pairs: Vec<(String, String)>,
+    /// The named classes equivalent to `owl:Thing`.
+    pub top: Vec<String>,
+}
+
+/// Every named superclass `kind` finds each named class of `model` to have.
+pub(crate) fn named_superclasses(model: &Model, kind: ReasonerKind) -> Result<NamedSuperclasses> {
+    let cls = classify(
+        model,
+        kind,
+        true,
+        false,
+        Types::None,
+        false,
+        &HashSet::new(),
+        PropertyCheck::None,
+        kind.datatypes(false),
+    )?;
+    Ok(NamedSuperclasses { consistent: cls.consistent, unsatisfiable: cls.unsat, pairs: cls.all, top: cls.top })
 }
 
 /// How a reasoner finds the object properties that are unsatisfiable — those
@@ -664,7 +694,7 @@ pub fn reason_with(model: Model, reasoner: &str, opts: &ReasonOptions) -> Result
     let existing = existing_subclass_pairs(&model, fresh);
     // `--equivalent-classes-allowed asserted-only` subtracts the equivalences the
     // input ALREADY states, so the asserted set must be captured here, before the
-    // model can be handed to `classify_consume`. Normalised in both orders so the
+    // model can be handed to `classify_consume_probing`. Normalised in both orders so the
     // lookup is a plain O(1) hit whichever way round the reasoner reports a pair.
     let asserted_equiv = if equiv_mode == EquivMode::AssertedOnly {
         asserted_equivalent_pairs(&model)
@@ -687,10 +717,12 @@ pub fn reason_with(model: Model, reasoner: &str, opts: &ReasonOptions) -> Result
 
     // The EL reasoner can release the model before saturating when the model is
     // neither the output (default merge) nor needed for its annotations
-    // (`--create-new-ontology-with-annotations`). Whelk/DL/structural keep `&model`
+    // (`--create-new-ontology-with-annotations`). Whelk/DL/structural keep `&model`,
+    // `emr` classifies it a second time with its restrictions
     // — and so does `-D/--dump-unsatisfiable`, which extracts its debug module
     // out of the input ontology after classification.
     let free_model = kind.is_builtin_el()
+        && kind != ReasonerKind::Emr
         && opts.create_new_ontology
         && !opts.create_new_ontology_with_annotations
         && opts.dump_unsatisfiable.is_none();
@@ -717,7 +749,7 @@ pub fn reason_with(model: Model, reasoner: &str, opts: &ReasonOptions) -> Result
         let probes = if check == PropertyCheck::Probe { object_property_signature(&model) } else { Vec::new() };
         let told = if check == PropertyCheck::Told { told_unsatisfiable_properties(&model) } else { Vec::new() };
         // Hand ownership to the reasoner; it drops the model after normalization.
-        let r = Reasoner::classify_consume_probing(model, &probes);
+        let r = Reasoner::classify_consume_probing(model, &probes, want_property_assertion);
         if r.ignored() > 0 {
             status!("note: {} axiom(s) outside OWL 2 EL were ignored during reasoning", r.ignored());
         }
@@ -838,7 +870,9 @@ pub fn reason_with(model: Model, reasoner: &str, opts: &ReasonOptions) -> Result
     // Whether the top node holds `c`'s direct superclasses.
     let top_is_direct = |c: &str| !top_node.contains(c) && !has_named_super.contains(c);
     let mut base: Vec<(String, String)> = if opts.include_indirect {
-        all.clone()
+        // The members of a class's own node are no superclass of it.
+        let pairs: HashSet<(&str, &str)> = all.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        all.iter().filter(|(a, b)| !pairs.contains(&(b.as_str(), a.as_str()))).cloned().collect()
     } else {
         direct.clone()
     };
@@ -890,6 +924,17 @@ pub fn reason_with(model: Model, reasoner: &str, opts: &ReasonOptions) -> Result
     // `declared` (for --exclude-external-entities) and `existing` (asserted
     // SubClassOf pairs, for O(1) dedupe) were stashed up front so the model could
     // be released before saturation.
+
+    // Beside the classes a classification finds, `emr` gives each class its
+    // superclass expressions, and `owl:Nothing` its own where the ontology names
+    // it. A subclass of `owl:Nothing` alone says nothing.
+    let of_nothing = signature_classes.contains(OWL_NOTHING) && !exclude_self;
+    let expressions = (kind == ReasonerKind::Emr && want_subclass).then(|| {
+        let model = model.as_ref().expect("model kept");
+        let stated: HashSet<(String, String, String)> =
+            asserted(model, fresh).filter_map(crate::cmd::materialize::existential).collect();
+        (crate::cmd::materialize::expression_superclasses(model, !opts.include_indirect, of_nothing), stated)
+    });
 
     let mut target = match emptied {
         Some((kept, imported)) => {
@@ -979,23 +1024,79 @@ pub fn reason_with(model: Model, reasoner: &str, opts: &ReasonOptions) -> Result
         }
     }
 
-    if want_equiv {
-        let existing_eq = if opts.exclude_duplicate_axioms {
-            existing_equivalences(&target)
-        } else {
-            HashSet::new()
+    if let Some((found, stated)) = expressions {
+        let external = |classes: &[&str]| {
+            opts.exclude_external_entities && !classes.iter().any(|c| own_declared.contains(*c))
         };
-        for (a, b) in &equiv_pairs {
-            if opts.exclude_external_entities && !own_declared.contains(a) && !own_declared.contains(b) {
+        for sup in &found.above_nothing {
+            let stated = opts.exclude_duplicate_axioms && existing.contains(&(OWL_NOTHING.to_string(), sup.clone()));
+            if external(&[OWL_NOTHING, sup]) || stated {
                 continue;
             }
-            if existing_eq.contains(&(a.clone(), b.clone())) {
+            let ax = Component::SubClassOf(SubClassOf {
+                sub: CE::Class(target.build.class(OWL_NOTHING.to_string())),
+                sup: CE::Class(target.build.class(sup.clone())),
+            });
+            if insert_axiom(&mut target, ax, opts.annotate_inferred_axioms, &infer_prop)? {
+                added += 1;
+            }
+        }
+        let mut restrictions = crate::cmd::materialize::NewRestrictions::of(&target);
+        for (c, r, d) in found.relations {
+            if !signature_classes.contains(&c) || external(&[&c, &d]) {
                 continue;
             }
-            let ax = Component::EquivalentClasses(EquivalentClasses(vec![
-                CE::Class(target.build.class(a.clone())),
-                CE::Class(target.build.class(b.clone())),
-            ]));
+            let ax = Component::SubClassOf(SubClassOf {
+                sub: CE::Class(target.build.class(c.clone())),
+                sup: CE::ObjectSomeValuesFrom {
+                    ope: horned_owl::model::ObjectPropertyExpression::ObjectProperty(target.build.object_property(r.clone())),
+                    bce: Box::new(CE::Class(target.build.class(d.clone()))),
+                },
+            });
+            if taut_checker.as_ref().is_some_and(|t| t.is_tautology(&ax)) {
+                continue;
+            }
+            let relation = (c, r, d);
+            if opts.exclude_duplicate_axioms && stated.contains(&relation) {
+                continue;
+            }
+            let (c, r, d) = relation;
+            let plain = AnnotatedComponent { component: ax, ann: Default::default() };
+            let imported = target.imported_components.contains(&plain);
+            let ann = if opts.annotate_inferred_axioms {
+                // The annotated copy replaces the root's own; an import's stays the
+                // import's.
+                if !imported {
+                    target.ont.remove(&plain);
+                }
+                inferred(&infer_prop)
+            } else {
+                // An inference the root's imports assert is asserted in the root as
+                // well.
+                target.imported_components.remove(&plain);
+                Default::default()
+            };
+            if restrictions.assert(&mut target, &c, &r, &d, ann) || imported {
+                added += 1;
+            }
+        }
+    }
+
+    if want_equiv {
+        // The classes of one node are equivalent in one axiom, those equivalent to
+        // `owl:Thing` with it.
+        let stated = if opts.exclude_duplicate_axioms { stated_equivalences(&target) } else { HashSet::new() };
+        for node in equivalence_nodes(&equiv_pairs, &top) {
+            let holds_thing = node.contains(OWL_THING);
+            let external = opts.exclude_external_entities && !node.iter().any(|c| own_declared.contains(*c));
+            if external || stated.contains(&node.iter().map(|c| c.to_string()).collect::<BTreeSet<_>>()) {
+                continue;
+            }
+            if holds_thing && (opts.exclude_owl_thing || opts.exclude_duplicate_axioms) {
+                continue;
+            }
+            let members = node.iter().map(|c| CE::Class(target.build.class(c.to_string()))).collect();
+            let ax = Component::EquivalentClasses(EquivalentClasses(members));
             if taut_checker.as_ref().is_some_and(|t| t.is_tautology(&ax)) {
                 continue;
             }
@@ -1288,17 +1389,10 @@ fn classify(
             let union_elim = kind == ReasonerKind::Owlmake;
             if union_elim {
                 status!("reason: using the built-in EL reasoner with union-elimination");
-            } else if kind == ReasonerKind::Emr {
-                // `emr` adds materialised `∃r.C` superclasses on top of an EL
-                // classification, but classifies named subsumption exactly as the
-                // EL engine does, and `reason` only ever reads the named
-                // hierarchy. So the EL result is the whole answer here — the extra
-                // expressions belong to `om materialize`.
-                status!("note: reasoner 'emr' wraps ELK; classifying with the built-in EL reasoner (use `om materialize` for the ∃-expression closure)");
             }
             crate::reason::el::set_whelk_mode(union_elim);
             let probes = if check == PropertyCheck::Probe { object_property_signature(model) } else { Vec::new() };
-            let r = Reasoner::classify_probing(model, &probes);
+            let r = Reasoner::classify_probing(model, &probes, need_property_assertions);
             if r.ignored() > 0 {
                 status!("note: {} axiom(s) outside OWL 2 EL were ignored during reasoning", r.ignored());
             }
@@ -1956,12 +2050,18 @@ fn insert_axiom(
     if !model.imported_components.contains(&plain) {
         model.ont.remove(&plain);
     }
-    let ann = Annotation {
+    Ok(model.ont.insert(AnnotatedComponent { component, ann: inferred(infer_prop) }))
+}
+
+/// The annotation that marks an inferred axiom.
+fn inferred(
+    infer_prop: &horned_owl::model::AnnotationProperty<crate::model::Str>,
+) -> std::collections::BTreeSet<Annotation<crate::model::Str>> {
+    std::collections::BTreeSet::from([Annotation {
         ann: Default::default(),
         ap: infer_prop.clone(),
         av: AnnotationValue::Literal(Literal::Simple { literal: "true".to_string() }),
-    };
-    Ok(model.ont.insert(AnnotatedComponent { component, ann: std::collections::BTreeSet::from([ann]) }))
+    }])
 }
 
 /// The axioms `--exclude-duplicate-axioms` counts as asserted: those of the
@@ -2077,18 +2177,54 @@ fn dump_unsatisfiable_module(
     Ok(())
 }
 
-/// The two-class equivalences `model` asserts ([`asserted`]), in both orders.
-fn existing_equivalences(model: &Model) -> HashSet<(String, String)> {
-    let mut out = HashSet::new();
-    for component in asserted(model, false) {
-        if let Component::EquivalentClasses(EquivalentClasses(members)) = component {
-            if let [CE::Class(a), CE::Class(b)] = members.as_slice() {
-                out.insert((a.0.to_string(), b.0.to_string()));
-                out.insert((b.0.to_string(), a.0.to_string()));
+/// The named classes each axiom states equivalent, where it states nothing of
+/// anything else, as `--exclude-duplicate-axioms` counts axioms ([`asserted`]).
+fn stated_equivalences(model: &Model) -> HashSet<BTreeSet<String>> {
+    asserted(model, false)
+        .filter_map(|component| {
+            let Component::EquivalentClasses(eq) = component else { return None };
+            eq.0.iter()
+                .map(|ce| match ce {
+                    CE::Class(c) => Some(c.0.to_string()),
+                    _ => None,
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// The classes that are equivalent to each other, a node for each: those of
+/// `pairs`, and `top` with `owl:Thing`.
+fn equivalence_nodes<'a>(pairs: &'a [(String, String)], top: &'a [String]) -> Vec<BTreeSet<&'a str>> {
+    let mut nodes: Vec<BTreeSet<&str>> = Vec::new();
+    let mut node_of: HashMap<&str, usize> = HashMap::new();
+    if top.iter().any(|c| c != OWL_THING) {
+        let node: BTreeSet<&str> = top.iter().map(String::as_str).chain([OWL_THING]).collect();
+        node_of.extend(node.iter().map(|c| (*c, 0)));
+        nodes.push(node);
+    }
+    for (a, b) in pairs {
+        let (a, b) = (a.as_str(), b.as_str());
+        let at = match (node_of.get(a).copied(), node_of.get(b).copied()) {
+            (Some(x), Some(y)) if x != y => {
+                let moved = std::mem::take(&mut nodes[y]);
+                node_of.extend(moved.iter().map(|c| (*c, x)));
+                nodes[x].extend(moved);
+                x
             }
+            (Some(x), _) | (_, Some(x)) => x,
+            (None, None) => {
+                nodes.push(BTreeSet::new());
+                nodes.len() - 1
+            }
+        };
+        for c in [a, b] {
+            nodes[at].insert(c);
+            node_of.insert(c, at);
         }
     }
-    out
+    nodes.retain(|n| !n.is_empty());
+    nodes
 }
 
 fn existing_class_assertions(model: &Model) -> std::collections::HashSet<(String, String)> {

@@ -57,7 +57,7 @@ pub fn step(
     let mut model =
         crate::cmd::take_or_load_no_imports(piped, args.input.as_deref(), &args.common)?;
     args.common.apply(&mut model)?;
-    let q = Queryable::from_model(&model)?;
+    let q = Queryable::from_lent_model(&mut model)?;
 
     let fail = args.fail_on_violation.unwrap_or(true);
 
@@ -100,7 +100,8 @@ pub fn step(
     }
 
     if total_violations > 0 && fail {
-        bail!("verify failed: {total_violations} total violation(s)");
+        // Each rule's own line has said so.
+        return Err(crate::cmd::Reported(format!("verify failed: {total_violations} total violation(s)")).into());
     }
     if total_violations > 0 {
         status!("verify: {total_violations} violation(s) (not failing per --fail-on-violation)");

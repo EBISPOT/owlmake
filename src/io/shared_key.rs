@@ -24,13 +24,12 @@
 //! their own tokens and each once. Every IRI is a token of its own, so what a key
 //! names can be read off it. An expression of any other form has no key.
 
-use std::collections::HashMap;
-
 use horned_owl::model::{ClassExpression as CE, DataRange, ObjectPropertyExpression as OPE, RcStr};
-use oxigraph::model::{NamedOrBlankNode, Term, Triple};
+use rustc_hash::FxHashMap;
 
-const OWL: &str = "http://www.w3.org/2002/07/owl#";
-const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
+use crate::io::rdfxml::order::Term;
+use crate::io::rdfxml::{Object, Triples};
+
 const SEP: &str = "\u{1}";
 
 /// How deep a node's definition is followed. A document can define a node in
@@ -98,102 +97,136 @@ fn tokens_of(ce: &CE<RcStr>) -> Option<Vec<String>> {
 
 /// What a document states of its blank nodes that defines a class expression.
 pub(crate) struct Definitions<'a> {
-    of: HashMap<&'a str, Vec<(&'a str, &'a Term)>>,
+    statements: &'a Triples,
+    of: FxHashMap<Term, Vec<(Defines, Object)>>,
+    /// The defined nodes `rdf:nodeID` can name, by name. An anonymous
+    /// individual's node goes by the individual's name instead.
+    named: FxHashMap<&'a str, Term>,
 }
 
+/// The predicates that define a class expression.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Defines {
+    OnProperty,
+    SomeValuesFrom,
+    AllValuesFrom,
+    IntersectionOf,
+    UnionOf,
+    ComplementOf,
+    InverseOf,
+    First,
+    Rest,
+}
+
+const DEFINES: [(&str, Defines); 9] = [
+    ("http://www.w3.org/2002/07/owl#onProperty", Defines::OnProperty),
+    ("http://www.w3.org/2002/07/owl#someValuesFrom", Defines::SomeValuesFrom),
+    ("http://www.w3.org/2002/07/owl#allValuesFrom", Defines::AllValuesFrom),
+    ("http://www.w3.org/2002/07/owl#intersectionOf", Defines::IntersectionOf),
+    ("http://www.w3.org/2002/07/owl#unionOf", Defines::UnionOf),
+    ("http://www.w3.org/2002/07/owl#complementOf", Defines::ComplementOf),
+    ("http://www.w3.org/2002/07/owl#inverseOf", Defines::InverseOf),
+    ("http://www.w3.org/1999/02/22-rdf-syntax-ns#first", Defines::First),
+    ("http://www.w3.org/1999/02/22-rdf-syntax-ns#rest", Defines::Rest),
+];
+
 impl<'a> Definitions<'a> {
-    pub(crate) fn new(statements: &'a [Triple]) -> Definitions<'a> {
-        let defines = |p: &str| match p.strip_prefix(OWL) {
-            Some(p) => matches!(
-                p,
-                "onProperty"
-                    | "someValuesFrom"
-                    | "allValuesFrom"
-                    | "intersectionOf"
-                    | "unionOf"
-                    | "complementOf"
-                    | "inverseOf"
-            ),
-            None => p.strip_prefix(RDF).is_some_and(|p| matches!(p, "first" | "rest")),
-        };
-        let mut of: HashMap<&str, Vec<(&str, &Term)>> = HashMap::new();
-        for t in statements {
-            if let NamedOrBlankNode::BlankNode(b) = &t.subject {
-                if defines(t.predicate.as_str()) {
-                    of.entry(b.as_str()).or_default().push((t.predicate.as_str(), &t.object));
+    pub(crate) fn new(statements: &'a Triples) -> Definitions<'a> {
+        let defines: Vec<(Term, Defines)> =
+            DEFINES.iter().filter_map(|(name, d)| Some((statements.term(name)?, *d))).collect();
+        let mut of: FxHashMap<Term, Vec<(Defines, Object)>> = FxHashMap::default();
+        for (s, p, o) in statements.stated() {
+            if let Some((_, d)) = defines.iter().find(|(t, _)| *t == p) {
+                if statements.is_blank(s) {
+                    of.entry(s).or_default().push((*d, o));
                 }
             }
         }
-        Definitions { of }
+        let named =
+            of.keys().filter(|t| !statements.is_individual(**t)).map(|&t| (statements.name(t), t)).collect();
+        Definitions { statements, of, named }
     }
 
     /// The key of the expression `rdf:nodeID="id"` names, where its form has one.
     pub(crate) fn key(&self, id: &str) -> Option<String> {
         let node = crate::io::rdfxml::parse::node_id(id);
-        self.node(node.strip_prefix("_:").unwrap_or(&node), 0).map(key)
+        self.node(*self.named.get(node.as_str())?, 0).map(key)
     }
 
     /// The one object of `node`'s statements under `p`.
-    fn object(&self, node: &str, p: &str) -> Option<&'a Term> {
-        let mut found = self.of.get(node)?.iter().filter(|(q, _)| q.strip_prefix(OWL).or(q.strip_prefix(RDF)) == Some(p));
+    fn object(&self, node: Term, p: Defines) -> Option<Object> {
+        let mut found = self.of.get(&node)?.iter().filter(|(q, _)| *q == p);
         match (found.next(), found.next()) {
-            (Some((_, o)), None) => Some(o),
+            (Some((_, o)), None) => Some(*o),
             _ => None,
         }
     }
 
-    fn term(&self, t: &Term, depth: usize) -> Option<Vec<String>> {
-        match t {
-            Term::NamedNode(n) => Some(vec![n.as_str().to_string()]),
-            Term::BlankNode(b) => self.node(b.as_str(), depth),
+    /// The IRI `o` is, where it is one.
+    fn iri(&self, o: Object) -> Option<String> {
+        match o {
+            Object::Node(t) if !self.statements.is_blank(t) => Some(self.statements.name(t).to_string()),
             _ => None,
         }
     }
 
-    fn node(&self, node: &str, depth: usize) -> Option<Vec<String>> {
+    /// The blank node `o` is, where it is one.
+    fn blank(&self, o: Object) -> Option<Term> {
+        match o {
+            Object::Node(t) if self.statements.is_blank(t) => Some(t),
+            _ => None,
+        }
+    }
+
+    fn term(&self, o: Object, depth: usize) -> Option<Vec<String>> {
+        match self.blank(o) {
+            Some(node) => self.node(node, depth),
+            None => self.iri(o).map(|iri| vec![iri]),
+        }
+    }
+
+    fn node(&self, node: Term, depth: usize) -> Option<Vec<String>> {
         if depth > MAX_DEPTH {
             return None;
         }
-        if let Some(property) = self.object(node, "onProperty") {
+        if let Some(property) = self.object(node, Defines::OnProperty) {
             let (tag, filler) = self
-                .object(node, "someValuesFrom")
+                .object(node, Defines::SomeValuesFrom)
                 .map(|f| ("some", f))
-                .or_else(|| self.object(node, "allValuesFrom").map(|f| ("all", f)))?;
+                .or_else(|| self.object(node, Defines::AllValuesFrom).map(|f| ("all", f)))?;
             let mut out = vec![tag.to_string()];
-            match property {
-                Term::NamedNode(p) => out.push(p.as_str().to_string()),
-                Term::BlankNode(b) => match self.object(b.as_str(), "inverseOf")? {
-                    Term::NamedNode(p) => out.extend(["inverse".to_string(), p.as_str().to_string()]),
-                    _ => return None,
-                },
-                _ => return None,
+            match self.blank(property) {
+                Some(inverse) => {
+                    out.extend(["inverse".to_string(), self.iri(self.object(inverse, Defines::InverseOf)?)?]);
+                }
+                None => out.push(self.iri(property)?),
             }
             out.extend(self.term(filler, depth + 1)?);
             return Some(out);
         }
-        if let Some(c) = self.object(node, "complementOf") {
+        if let Some(c) = self.object(node, Defines::ComplementOf) {
             let mut out = vec!["not".to_string()];
             out.extend(self.term(c, depth + 1)?);
             return Some(out);
         }
         let (tag, list) = self
-            .object(node, "intersectionOf")
+            .object(node, Defines::IntersectionOf)
             .map(|l| ("and", l))
-            .or_else(|| self.object(node, "unionOf").map(|l| ("or", l)))?;
+            .or_else(|| self.object(node, Defines::UnionOf).map(|l| ("or", l)))?;
         Some(operand_set(tag, self.members(list, depth)?))
     }
 
     /// The members of the list whose first cell is `cell`.
-    fn members(&self, cell: &Term, depth: usize) -> Option<Vec<Vec<String>>> {
+    fn members(&self, cell: Object, depth: usize) -> Option<Vec<Vec<String>>> {
         let mut out = Vec::new();
         let mut seen = std::collections::HashSet::new();
         let mut cell = cell;
-        while let Term::BlankNode(b) = cell {
-            if !seen.insert(b.as_str()) {
+        while let Some(b) = self.blank(cell) {
+            if !seen.insert(b) {
                 return None;
             }
-            out.push(self.term(self.object(b.as_str(), "first")?, depth + 1)?);
-            cell = self.object(b.as_str(), "rest")?;
+            out.push(self.term(self.object(b, Defines::First)?, depth + 1)?);
+            cell = self.object(b, Defines::Rest)?;
         }
         Some(out)
     }

@@ -660,7 +660,7 @@ fn every_step_variant_reaches_both_dispatch_loops() {
         // `Op` is matched as `Step::Op(op)`; the shell-shaped variants are routed
         // through the `is_shell_step` guard rather than by name.
         let shell_routed =
-            ["Shell", "Jq", "Sssom", "Oort", "OwlmakeCli", "UnsupportedSubcommand"];
+            ["Shell", "Jq", "Sssom", "OwlmakeCli", "UnsupportedSubcommand"];
         let in_prereq = prereq_loop.contains(&pat)
             || (shell_routed.contains(&v.as_str()) && prereq_loop.contains("is_shell_step"));
         let in_artefact = artefact_loop.contains(&pat)
@@ -960,7 +960,7 @@ fn a_steps_shell_is_started_in_one_place() {
         let lines: Vec<&str> = text.lines().collect();
         for (n, line) in lines.iter().enumerate() {
             let code = line.trim_start();
-            if code.starts_with("//") || !code.contains("Command::new(\"sh\")") {
+            if code.starts_with("//") || !programs_started(code).iter().any(|p| names_a_shell(p)) {
                 continue;
             }
             let within = lines[..n].iter().rev().find(|l| l.contains("fn ")).copied().unwrap_or("").trim();
@@ -973,4 +973,158 @@ fn a_steps_shell_is_started_in_one_place() {
          names are the machine's and not owlmake's:\n  {}",
         shells.join("\n  ")
     );
+}
+
+/// The program each `Command::new(…)` of a line starts, as the source names it.
+fn programs_started(line: &str) -> Vec<&str> {
+    line.match_indices("Command::new(").filter_map(|(at, call)| line[at + call.len()..].split(')').next()).collect()
+}
+
+/// Whether the source names a shell so: by the constant, or by its name or a path.
+fn names_a_shell(program: &str) -> bool {
+    let name = program.trim_matches('"').rsplit('/').next().unwrap_or("");
+    program == "SHELL" || matches!(name, "sh" | "bash" | "dash" | "zsh")
+}
+
+/// **No process is started by copying this one.** Each thread of a build reserves
+/// gigabytes for its stack, and a system refuses to copy a process that has a
+/// mapping larger than its memory, as stacks beside each other can be. The standard
+/// library copies the process where a command has something to do between the copy
+/// and the program (`pre_exec`, another user or group), and where its program is a
+/// bare name while its environment is changed, since that name is then looked up on
+/// the `PATH` it is given. A program named by its path is started without a copy,
+/// and so is a bare name with the environment as it is.
+#[test]
+fn no_process_is_started_by_copying_this_one() {
+    let src = src_root();
+    let mut files = Vec::new();
+    rust_files(&src, &mut files);
+    let (mut started, mut copied) = (0, Vec::new());
+    for file in &files {
+        let text = std::fs::read_to_string(file).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        let place = |n: usize| format!("{}:{}: {}", file.strip_prefix(&src).unwrap().display(), n + 1, lines[n].trim());
+        for (n, line) in lines.iter().enumerate() {
+            let code = line.split("//").next().unwrap_or("");
+            if ["CommandExt", ".pre_exec(", "libc::fork"].iter().any(|copies| code.contains(copies)) {
+                copied.push(place(n));
+            }
+            for program in programs_started(code) {
+                started += 1;
+                // The function that starts it, down to the brace that closes it.
+                let indent = |l: &str| l.len() - l.trim_start().len();
+                let head = (0..n).rev().find(|&i| lines[i].contains("fn ") && indent(lines[i]) < indent(line)).unwrap_or(0);
+                let tail = (n..lines.len()).find(|&i| lines[i].trim() == "}" && indent(lines[i]) == indent(lines[head]));
+                let body = lines[head..tail.unwrap_or(lines.len())].join("\n");
+                let environment_changed = [".env(", ".envs(", ".env_clear("].iter().any(|changes| body.contains(changes));
+                // Named by a literal, by a constant of the file, or `exe`: this binary, by its path.
+                let constant = format!("const {program}: &str = \"");
+                assert!(program.starts_with('"') || program == "exe" || text.contains(&constant), "what program is it? {}", place(n));
+                let by_path = program == "exe" || program.starts_with("\"/") || text.contains(&format!("{constant}/"));
+                if environment_changed && !by_path {
+                    copied.push(place(n));
+                }
+            }
+        }
+    }
+    assert!(started >= 3, "{started} processes are started in `src`: this looks for them the wrong way");
+    assert!(copied.is_empty(), "started by copying this process; name the program by its path:\n  {}", copied.join("\n  "));
+}
+
+/// **What a step's processes are given.** A process a step starts has the
+/// variables the plan exports in its environment and the run's assignments over
+/// them, and `Repo::environment` puts the two together. The assignments alone
+/// (`run_env`) are what a captured command is given, which runs before any
+/// recipe line does. A step that starts a process with them would leave out
+/// what the build exports, and say nothing.
+#[test]
+fn a_process_a_step_starts_is_given_what_the_plan_exports() {
+    let mut files = Vec::new();
+    rust_files(&src_root().join("build"), &mut files);
+    let mut captures = 0;
+    let mut offenders = Vec::new();
+    for f in files {
+        let text = std::fs::read_to_string(&f).unwrap();
+        for line in text.lines().map(|line| line.split("//").next().unwrap_or("")) {
+            if !line.contains(".run_env)") {
+                continue;
+            }
+            match line.contains("recipe::capture_command(") {
+                true => captures += 1,
+                false => offenders.push(format!("{}: {}", f.display(), line.trim())),
+            }
+        }
+    }
+    assert!(offenders.is_empty(), "started with the run's assignments alone; use `Repo::environment`:\n{}", offenders.join("\n"));
+    assert_eq!(captures, 2, "the captures of the plan and of a target are the two places that take them");
+}
+
+/// **A dry run is the build's own walk.** `om make -n` prints a recipe where a build
+/// would carry it out and takes its target for made, so a question whether a file is
+/// there or how old it is has two answers: the disk's, and that of what the run has
+/// said it would make. What decides which recipes run asks [`Repo::there`],
+/// [`Repo::is_file`] and [`Repo::modified`], which know both.
+///
+/// The functions named here ask the disk itself, because they run only once a recipe is
+/// being carried out or a file is being read, which a dry run never comes to. One that
+/// decides what is built does not belong among them.
+#[test]
+fn the_walk_of_a_build_asks_after_files_in_one_way() {
+    const CARRIES_OUT_A_RECIPE: [&str; 24] = [
+        "build_seed",
+        "cached_module",
+        "edit_file",
+        "eval_condition",
+        "import_closure",
+        "install_staged_mirror",
+        "leave_also_at",
+        "other_src",
+        "read_catalog",
+        "require_edit_file",
+        "resolve_import",
+        "resolve_input",
+        "resolve_published_targets",
+        "resolve_published_token",
+        "resolve_repo_file",
+        "resolve_term_files",
+        "run_cli_robot_step",
+        "run_file_op",
+        "run_mirror_pipeline",
+        "run_shell_step_in_pipeline",
+        "run_shell_step_of",
+        "surface_produced",
+        "sweep_transients",
+        "write_sharded_merged_import",
+    ];
+    let text = std::fs::read_to_string(src_root().join("build/mod.rs")).unwrap();
+    let code = &text[..text.find("\n#[cfg(test)]\nmod ").unwrap_or(text.len())];
+    let mut function = String::new();
+    let mut asks: std::collections::BTreeMap<String, usize> = Default::default();
+    for (n, line) in code.lines().enumerate() {
+        let line = line.split("//").next().unwrap_or("");
+        let indent = line.len() - line.trim_start().len();
+        if let Some(at) = line.find("fn ").filter(|_| indent <= 4 && !line.trim_start().starts_with("let ")) {
+            function = line[at + 3..].split(['(', '<']).next().unwrap().to_string();
+        }
+        let asked = [".exists()", ".is_file()", ".is_dir()", "fs::metadata(", "symlink_metadata("];
+        if asked.iter().any(|ask| line.contains(ask)) {
+            asks.entry(function.clone()).or_insert(n + 1);
+        }
+    }
+    let idle: Vec<_> = CARRIES_OUT_A_RECIPE.iter().filter(|function| !asks.contains_key(**function)).collect();
+    assert!(idle.is_empty(), "named in this test and asking nothing of the disk: {idle:?}");
+    let new: Vec<String> = asks
+        .iter()
+        .filter(|(function, _)| !CARRIES_OUT_A_RECIPE.contains(&function.as_str()))
+        .map(|(function, line)| format!("  {function} (src/build/mod.rs:{line})"))
+        .collect();
+    assert!(
+        new.is_empty(),
+        "these ask the disk after a file, where a dry run holds what it has said it would make: ask \
+         `repo.there`, `repo.is_file` or `repo.modified`, or, where the function runs only as a recipe \
+         is carried out, name it in this test:\n{}",
+        new.join("\n")
+    );
+    let gone: Vec<&&str> = CARRIES_OUT_A_RECIPE.iter().filter(|f| !asks.contains_key(**f)).collect();
+    assert!(gone.is_empty(), "these no longer ask the disk after a file: {gone:?}");
 }

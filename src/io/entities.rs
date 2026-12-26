@@ -18,6 +18,7 @@ use horned_owl::model::{
 use horned_owl::visitor::immutable::{Visit, Walk};
 
 use crate::model::Model;
+use crate::sig::Met;
 
 const OWL: &str = "http://www.w3.org/2002/07/owl#";
 const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
@@ -243,36 +244,48 @@ pub fn is_builtin(kind: Kind, iri: &str) -> bool {
 
 struct Collect {
     plain_typed: bool,
+    met: [Met; 6],
     out: BTreeSet<(Kind, String)>,
+}
+
+impl Collect {
+    fn note(&mut self, kind: Kind, iri: &str) {
+        if self.met[kind as usize].first(iri) {
+            self.out.insert((kind, iri.to_string()));
+        }
+    }
 }
 
 impl Visit<RcStr> for Collect {
     fn visit_class(&mut self, e: &Class<RcStr>) {
-        self.out.insert((Kind::Class, e.0.as_ref().to_string()));
+        self.note(Kind::Class, e.0.as_ref());
     }
     fn visit_object_property(&mut self, e: &ObjectProperty<RcStr>) {
-        self.out.insert((Kind::ObjectProperty, e.0.as_ref().to_string()));
+        self.note(Kind::ObjectProperty, e.0.as_ref());
     }
     fn visit_data_property(&mut self, e: &DataProperty<RcStr>) {
-        self.out.insert((Kind::DataProperty, e.0.as_ref().to_string()));
+        self.note(Kind::DataProperty, e.0.as_ref());
     }
     fn visit_named_individual(&mut self, e: &NamedIndividual<RcStr>) {
-        self.out.insert((Kind::NamedIndividual, e.0.as_ref().to_string()));
+        self.note(Kind::NamedIndividual, e.0.as_ref());
     }
     fn visit_annotation_property(&mut self, e: &AnnotationProperty<RcStr>) {
-        self.out.insert((Kind::AnnotationProperty, e.0.as_ref().to_string()));
+        self.note(Kind::AnnotationProperty, e.0.as_ref());
     }
     fn visit_datatype(&mut self, e: &Datatype<RcStr>) {
-        self.out.insert((Kind::Datatype, e.0.as_ref().to_string()));
+        self.note(Kind::Datatype, e.0.as_ref());
     }
     fn visit_literal(&mut self, l: &Literal<RcStr>) {
-        let dt = match l {
-            Literal::Datatype { datatype_iri, .. } => datatype_iri.as_ref().to_string(),
-            Literal::Language { .. } => format!("{RDF}PlainLiteral"),
-            Literal::Simple { .. } if self.plain_typed => format!("{XSD}string"),
-            Literal::Simple { .. } => format!("{RDF}PlainLiteral"),
-        };
-        self.out.insert((Kind::Datatype, dt));
+        const PLAIN: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#PlainLiteral";
+        const STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
+        self.note(
+            Kind::Datatype,
+            match l {
+                Literal::Datatype { datatype_iri, .. } => datatype_iri.as_ref(),
+                Literal::Simple { .. } if self.plain_typed => STRING,
+                Literal::Language { .. } | Literal::Simple { .. } => PLAIN,
+            },
+        );
     }
 }
 
@@ -292,7 +305,11 @@ fn signature_of<'a>(
     model: &Model,
     components: impl Iterator<Item = &'a horned_owl::model::AnnotatedComponent<RcStr>>,
 ) -> BTreeSet<(Kind, String)> {
-    let mut walk = Walk::new(Collect { plain_typed: model.plain_literals_typed, out: BTreeSet::new() });
+    let mut walk = Walk::new(Collect {
+        plain_typed: model.plain_literals_typed,
+        met: Default::default(),
+        out: BTreeSet::new(),
+    });
     for ac in components {
         match &ac.component {
             Component::OntologyID(_) | Component::DocIRI(_) | Component::Import(_) => {}
@@ -300,6 +317,14 @@ fn signature_of<'a>(
         }
     }
     walk.into_visit().out
+}
+
+/// The `kind\0IRI` keys of the entities `model` mentions in the annotations of
+/// the ontology and in no axiom.
+pub(crate) fn header_only(model: &Model) -> HashSet<String> {
+    let axioms = model.ont.iter().filter(|ac| !matches!(ac.component, Component::OntologyAnnotation(_)));
+    let stated = signature_of(model, axioms);
+    signature(model).difference(&stated).map(|(kind, iri)| closure_key(*kind, iri)).collect()
 }
 
 /// The entity a declaration declares.
@@ -420,11 +445,7 @@ pub fn missing_declarations(model: &Model) -> Vec<(Kind, String)> {
         _ => {}
     }
     let illegal = illegal_punnings(&sig);
-    let mut cap = 16usize;
-    let want = ((sig.len() as f64) / 0.75) as usize + 1;
-    while cap < want {
-        cap <<= 1;
-    }
+    let cap = crate::owlapi_hash::java_hashset_capacity(sig.len());
     let bucket = |k: Kind, iri: &str| -> u32 {
         let h = k.hash(iri) as u32;
         (h ^ (h >> 16)) & (cap as u32 - 1)

@@ -339,14 +339,16 @@ pub struct OwlmakeSpec {
     /// The variables this repository's build configuration assigns and its
     /// build reads, each with its value; `null` for a value no command line
     /// can spell. `om make NAME=value` for one of them gives the value stated
-    /// here or is refused: the file describes the build under that value.
+    /// here or is refused: the file describes the build under that value. One
+    /// that is among the `parameters` as well is also read where it is not
+    /// assigned: it is the parameter there, and has this value elsewhere.
     /// Joined to the standard build's, the stated value winning.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub assigned: std::collections::BTreeMap<String, Option<String>>,
-    /// Other values of `assigned` variables that the build itself gives them:
-    /// each entry is what a make one of its recipes starts is given
-    /// (`$(MAKE) check TSV=data.tsv`), with what the make running the recipe
-    /// was given. The file describes the build under each, and a target that
+    /// Other values that the build itself gives `assigned` variables and
+    /// `parameters` that are `fixed`: each entry is what a make one of its
+    /// recipes starts is given (`$(MAKE) check TSV=data.tsv`), with what the
+    /// make running the recipe was given. The file describes the build under each, and a target that
     /// comes out differently says so with a branch whose `assigned` is the
     /// entry. A run that gives exactly an entry's values builds under it.
     /// Stated, it replaces the entries the build derives from its recipes. A
@@ -354,6 +356,21 @@ pub struct OwlmakeSpec {
     /// words, with an `each` for those names.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recipe_assignments: Vec<RecipeValuesSpec>,
+    /// The variables the build exports: each is in the environment of every
+    /// process a step starts, with this value, unless the run's command line
+    /// gives it another. A value may refer to a parameter (`{param:NAME}`), to
+    /// the version, and to a capture of the plan; one made of what commands
+    /// print states them (`commands`), and they run when a target's recipe is
+    /// about to. `null` is a variable of the standard build that is not
+    /// exported. Joined to the standard build's, the stated value winning.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub exported: std::collections::BTreeMap<String, Option<crate::plan::Exported>>,
+    /// What is exported otherwise for a run of the other value of a rebuild
+    /// switch (`group`, `value`), of other cases of parameters (`given`), or
+    /// under an entry of `recipe_assignments` (`assigned`): each variable that
+    /// differs, `null` where it is not exported.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exported_cases: Vec<ExportCaseSpec>,
     /// Build variables the executor reads at build time rather than at plan time
     /// — `SRC`, `OTHER_SRC`, `ROBOT`, `OBOBASE`, `ODK_VERSION_MAKEFILE`. They are
     /// recorded so a plan-only repo builds exactly what the plan was generated
@@ -436,6 +453,11 @@ pub struct ImportSpec {
     /// file's place, and is run before the mirror steps.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mirror_inputs: Vec<String>,
+    /// What has to be there before the mirror steps run and is not what the mirror is
+    /// made from: a directory they write to. It is made first where it is missing,
+    /// and its age is never compared with the mirror's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mirror_order_only: Vec<String>,
 }
 
 /// One SPARQL `--query`/`--select`/`--construct` invocation: the query file and
@@ -615,7 +637,9 @@ pub struct ArtefactSpec {
     /// an ontology only when a later step of the rule works on the model — so a
     /// `.json` data product is not parsed as OBO Graphs JSON.
     pub target: String,
-    /// The pipeline input: the file the first step reads.
+    /// The pipeline input: the file the first step reads. It is made first, and
+    /// its age compared with the target's, where it is among `needs`; any other
+    /// is read as it stands, and is an error where it is not there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<String>,
     /// Everything this target depends on. Execution builds a prerequisite only
@@ -688,7 +712,8 @@ pub struct ArtefactSpec {
     /// The target is an intermediate of a pattern-rule chain: nothing in the
     /// build configuration spells its concrete name. When it is missing and the
     /// target that needs it is otherwise up to date, the chain does not run and
-    /// the file is not created (ECTO's `tmp/stamp-component-<x>.owl`).
+    /// the file is not created (ECTO's `tmp/stamp-component-<x>.owl`). Or the build
+    /// configuration says it is such a file (`.SECONDARY: mid.txt`).
     #[serde(default, skip_serializing_if = "is_false")]
     pub intermediate: bool,
     /// What this target is built by under the OTHER value of a switch. Absent is
@@ -728,7 +753,7 @@ pub struct ArtefactSpec {
 
 /// The directory a plan keeps its mirrors in, from the ontology directory: its
 /// `MIRRORDIR`, or `mirror`.
-fn mirror_dir(variables: &std::collections::BTreeMap<String, String>) -> &str {
+pub(crate) fn mirror_dir(variables: &std::collections::BTreeMap<String, String>) -> &str {
     match variables.get("MIRRORDIR").map(|d| d.trim()) {
         Some(d) if !d.is_empty() => d,
         _ => "mirror",
@@ -746,6 +771,7 @@ impl ImportSpec {
             product: i.product.clone(),
             mirror_steps: i.mirror_steps.iter().map(StepSpec::from_step).collect(),
             mirror_inputs: i.mirror_inputs.clone(),
+            mirror_order_only: i.mirror_order_only.clone(),
         }
     }
 
@@ -770,6 +796,7 @@ impl ImportSpec {
             product: self.product,
             mirror_steps: self.mirror_steps.into_iter().map(StepSpec::into_step).collect(),
             mirror_inputs: self.mirror_inputs,
+            mirror_order_only: self.mirror_order_only,
         };
         let (cached, gaps) = crate::plan::gaps::import_state(dir, mirror_dir, &plan, merged_cached);
         plan.cached = cached;
@@ -951,7 +978,9 @@ impl BranchSpec {
             missing_rule: self.missing_rule,
             side_effect_only: self.side_effect_only,
             stdout_file: self.stdout_file,
+            own_rule: self.own_rule,
             intermediate: self.intermediate,
+            by_pattern: self.by_pattern,
             always: self.always,
             terminal: self.terminal,
             own_variables: self.own_variables,
@@ -972,7 +1001,9 @@ impl BranchSpec {
             missing_rule: b.missing_rule,
             side_effect_only: b.side_effect_only,
             stdout_file: b.stdout_file.clone(),
+            own_rule: b.own_rule.clone(),
             intermediate: b.intermediate,
+            by_pattern: b.by_pattern,
             always: b.always,
             terminal: b.terminal,
             own_variables: b.own_variables.clone(),
@@ -1018,9 +1049,14 @@ pub struct BranchSpec {
     pub side_effect_only: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stdout_file: Option<String>,
+    /// As the entry's own `own_rule`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_rule: Option<crate::plan::OwnRule>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub intermediate: bool,
-    /// As the entry's own `always`, `terminal` and `own_variables`.
+    /// As the entry's own `by_pattern`, `always`, `terminal` and `own_variables`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_pattern: Option<bool>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub always: bool,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -1061,6 +1097,41 @@ impl GoalCaseSpec {
 
     fn into_case(self) -> crate::plan::GoalCase {
         crate::plan::GoalCase { of: branch_of(self.group, self.value, self.assigned, self.given), targets: self.targets }
+    }
+}
+
+/// What a build exports for a run other than the default one. See
+/// [`crate::plan::ExportCase`].
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ExportCaseSpec {
+    /// The rebuild group whose switch selects this (`patterns`, …), as `when`
+    /// spells it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// The value of that group's switch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    /// The entry of `recipe_assignments` which selects this.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub assigned: RecipeValuesSpec,
+    /// The case of each parameter this depends on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub given: Vec<GivenSpec>,
+    pub exported: std::collections::BTreeMap<String, Option<crate::plan::Exported>>,
+}
+
+impl ExportCaseSpec {
+    fn from_case(case: &crate::plan::ExportCase) -> ExportCaseSpec {
+        let (group, value, assigned, given) = branch_fields(&case.of);
+        ExportCaseSpec { group, value, assigned, given, exported: case.exported.clone() }
+    }
+
+    fn into_case(self) -> crate::plan::ExportCase {
+        crate::plan::ExportCase {
+            of: branch_of(self.group, self.value, self.assigned, self.given),
+            exported: self.exported,
+        }
     }
 }
 
@@ -1775,20 +1846,25 @@ pub enum StepSpec {
         drop_unknown_columns: bool,
     },
     /// `cat SRC… >> DST` — concatenate files into `dst`, appending by default
-    /// (set `overwrite` for `cat … > DST`).
+    /// (set `overwrite` for `cat … > DST`). `dst` is opened before any file is
+    /// read, so it is there whatever then goes wrong.
     Append {
         src: Vec<String>,
         dst: String,
         #[serde(default, skip_serializing_if = "is_false")]
         overwrite: bool,
     },
-    /// `sort [-u] -o OUT IN` — a deterministic, platform-independent line sort.
+    /// `sort [-u] IN… > OUT` — a deterministic, platform-independent sort of the
+    /// lines of every input together. `output` is opened, and emptied, before the
+    /// inputs are read; with `reads_first` (`sort -o OUT`) it is written once they
+    /// all have been, so it may be one of them.
     Sort {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        input: Option<String>,
+        input: Vec<String>,
         output: String,
         #[serde(default, skip_serializing_if = "is_false")]
         unique: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        reads_first: bool,
     },
     /// `echo MSG [>|>> DST]` — print a message (to stdout, or to a file).
     Print {
@@ -1831,20 +1907,6 @@ pub enum StepSpec {
         command: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         args: Vec<String>,
-    },
-    /// An `ontology-release-runner` invocation: one command that emits a whole set
-    /// of release variants from one input. owlmake does not implement it, and a
-    /// target made of it, or from what it writes, is refused by name.
-    Oort {
-        input: String,
-        outdir: String,
-        reasoner: String,
-        #[serde(default, skip_serializing_if = "is_false")]
-        simple: bool,
-        #[serde(default, skip_serializing_if = "is_false")]
-        relaxed: bool,
-        #[serde(default, skip_serializing_if = "is_false")]
-        asserted: bool,
     },
 }
 
@@ -1929,6 +1991,8 @@ impl OwlmakeSpec {
             gating_flags: plan.gating_flags.clone(),
             assigned: plan.assigned.clone(),
             recipe_assignments: plan.recipe_assignments.iter().map(recipe_values_spec).collect(),
+            exported: plan.exported.iter().map(|(name, value)| (name.clone(), Some(value.clone()))).collect(),
+            exported_cases: plan.exported_cases.iter().map(ExportCaseSpec::from_case).collect(),
             // The FORMAT floor, not the generator's version. Stamping
             // `CARGO_PKG_VERSION` would make every plan claim a minimum it does
             // not have, so a plan generated by 0.9.3 would refuse to load on 0.9.2
@@ -2059,6 +2123,8 @@ impl OwlmakeSpec {
             gating_flags: self.gating_flags,
             assigned: self.assigned,
             recipe_assignments: self.recipe_assignments.into_iter().map(recipe_values).collect(),
+            exported: self.exported.into_iter().filter_map(|(name, value)| Some((name, value?))).collect(),
+            exported_cases: self.exported_cases.into_iter().map(ExportCaseSpec::into_case).collect(),
             id: self.id,
             version: self.version,
             version_file: self.version_file,
@@ -2118,16 +2184,28 @@ impl OwlmakeSpec {
         }
         // What the file says of a variable replaces what the standard build
         // says of it: one it states assigned is no parameter, and one it
-        // states a parameter is no variable the plan is written under.
+        // states a parameter is no variable the plan is written under, unless it
+        // states both: one the build reads before it assigns it.
         for (name, value) in &self.assigned {
-            plan.parameters.remove(name);
+            if !self.parameters.contains_key(name) {
+                plan.parameters.remove(name);
+            }
             plan.assigned.insert(name.clone(), value.clone());
         }
-        for name in self.parameters.keys() {
+        for name in self.parameters.keys().filter(|name| !self.assigned.contains_key(*name)) {
             plan.assigned.remove(name);
         }
         if !self.recipe_assignments.is_empty() {
             plan.recipe_assignments = self.recipe_assignments.iter().cloned().map(recipe_values).collect();
+        }
+        for (name, value) in &self.exported {
+            match value {
+                Some(value) => plan.exported.insert(name.clone(), value.clone()),
+                None => plan.exported.remove(name),
+            };
+        }
+        if !self.exported_cases.is_empty() {
+            plan.exported_cases = self.exported_cases.iter().cloned().map(ExportCaseSpec::into_case).collect();
         }
         for (name, value) in &self.variables {
             plan.variables.insert(name.clone(), value.clone());
@@ -2268,6 +2346,15 @@ pub fn bind_version(
     Ok(bound.into_plan(dir))
 }
 
+/// Whether a shell reads `c`, in a value that stands in the `field` of a step,
+/// as more than text: inside double quotes, or, where the value is part of an
+/// unquoted `word`, there. The address of a fetch names no file, so what makes
+/// a word a pattern of file names is text in it: `http://x/q?format=owl`.
+pub(crate) fn read_as_more(c: char, word: bool, field: &str) -> bool {
+    let bare = if field == "url" { "';&|<>(){}*[]" } else { "';&|<>(){}*?[]#~!" };
+    "\"$`\\".contains(c) || (word && (c.is_whitespace() || bare.contains(c)))
+}
+
 /// `plan` with every reference to a parameter replaced by the value this run
 /// gives it (`values`, one for each parameter the plan declares), and every
 /// reference to the directory the build runs in by `dir`.
@@ -2323,10 +2410,7 @@ pub fn bind_parameters(mut bound: Plan, values: &[(String, String)], dir: &Path)
                     );
                 }
                 let word = parameters.get(name).is_some_and(|p| p.word);
-                let read_as_more = |c: char| {
-                    "\"$`\\".contains(c) || (word && (c.is_whitespace() || "';&|<>(){}*?[]#~!".contains(c)))
-                };
-                if given.contains(read_as_more) {
+                if given.contains(|c| read_as_more(c, word, field)) {
                     bail!(
                         "target `{target}`: `{name}={given}` holds what a shell would read as more than the \
                          plain text of {}, and a step takes it as that in its `{field}`",
@@ -2349,6 +2433,19 @@ pub fn bind_parameters(mut bound: Plan, values: &[(String, String)], dir: &Path)
     for (_, capture) in bound.captures.iter_mut() {
         capture.command = line(&capture.command)?;
     }
+    let exported = |exported: &mut crate::plan::Exported| -> Result<()> {
+        use crate::plan::Exported;
+        match exported {
+            Exported::Text(value) => *value = line(value)?,
+            Exported::Made { value, commands, .. } => {
+                *value = line(value)?;
+                commands.iter_mut().try_for_each(|c| line(&c.command).map(|command| c.command = command))?;
+            }
+        }
+        Ok(())
+    };
+    bound.exported.values_mut().try_for_each(exported)?;
+    bound.exported_cases.iter_mut().flat_map(|case| case.exported.values_mut().flatten()).try_for_each(exported)?;
     // A reference anywhere else has nothing to give it a value.
     let rest = serde_json::to_value(OwlmakeSpec::from_plan(&bound))
         .context("internal: a plan did not serialize while binding its parameters")?;
@@ -2547,6 +2644,15 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, String)]) -> Plan {
     for g in plan.refresh_groups.iter_mut().filter(|g| off(&g.flag)) {
         g.targets.retain(|t| !with_a_rule.contains(t.as_str()));
     }
+    // What is exported under the value this run gives a switch.
+    plan.take_exports(
+        |of| of.switch().is_some(),
+        |of| {
+            of.switch().is_some_and(|(flag, value)| {
+                switches.iter().any(|(f, v)| f == flag && crate::plan::is_on(v) == crate::plan::is_on(value))
+            })
+        },
+    );
     // What a bare build makes under the value this run gives a switch.
     let (of_switches, of_cases): (Vec<_>, Vec<_>) =
         std::mem::take(&mut plan.default_target_cases).into_iter().partition(|g| g.switch().is_some());
@@ -2587,6 +2693,10 @@ pub fn bind_cases(mut plan: Plan, values: &[(String, String)]) -> Plan {
             a.take(b);
         }
     }
+    plan.take_exports(
+        |of| of.cases().is_some(),
+        |of| of.cases().is_some_and(|cases| cases.iter().all(|(name, case)| run.get(name.as_str()) == Some(case))),
+    );
     let (of_cases, of_switches): (Vec<_>, Vec<_>) =
         std::mem::take(&mut plan.default_target_cases).into_iter().partition(|g| g.cases().is_some());
     plan.default_target_cases = of_switches;
@@ -2614,6 +2724,7 @@ pub fn bind_assignments(mut plan: Plan, run: Option<&std::collections::BTreeMap<
             a.take(b);
         }
     }
+    plan.take_exports(|of| of.assigned().is_some(), |of| selects(of.assigned()));
     let (of_values, others): (Vec<_>, Vec<_>) =
         std::mem::take(&mut plan.default_target_cases).into_iter().partition(|g| g.of.assigned().is_some());
     plan.default_target_cases = others;
@@ -2787,7 +2898,7 @@ const DATA_FIELDS: [&str; 9] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 102] = [
+const STATED_FIELDS: [&str; 101] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -2851,7 +2962,6 @@ const STATED_FIELDS: [&str; 102] = [
     "old",
     "ont_id",
     "options",
-    "outdir",
     "output",
     "output_dir",
     "output_not_translated",
@@ -3027,17 +3137,6 @@ impl StepSpec {
             Step::OwlmakeCli { name, args } => {
                 StepSpec::OwlmakeCli { command: name.clone(), args: args.clone() }
             }
-
-            // A command owlmake does not implement: the file states what the
-            // recipe asks for, and the build of it is refused.
-            Step::Oort(s) => StepSpec::Oort {
-                input: s.input.clone(),
-                outdir: s.outdir.clone(),
-                reasoner: s.reasoner.clone(),
-                simple: s.simple,
-                relaxed: s.relaxed,
-                asserted: s.asserted,
-            },
         }
     }
 
@@ -3115,10 +3214,11 @@ impl StepSpec {
                 dst: dst.clone(),
                 overwrite: !*append,
             },
-            FileOp::Sort { input, output, unique } => StepSpec::Sort {
+            FileOp::Sort { input, output, unique, reads_first } => StepSpec::Sort {
                 input: input.clone(),
                 output: output.clone(),
                 unique: *unique,
+                reads_first: *reads_first,
             },
             FileOp::Print { message, dst, append, newline } => StepSpec::Print {
                 message: message.clone(),
@@ -3698,8 +3798,8 @@ impl StepSpec {
             StepSpec::Append { src, dst, overwrite } => {
                 Step::File(FileOp::Concat { src, dst, append: !overwrite })
             }
-            StepSpec::Sort { input, output, unique } => {
-                Step::File(FileOp::Sort { input, output, unique })
+            StepSpec::Sort { input, output, unique, reads_first } => {
+                Step::File(FileOp::Sort { input, output, unique, reads_first })
             }
             StepSpec::Print { message, dst, append, no_newline } => {
                 Step::File(FileOp::Print { message, dst, append, newline: !no_newline })
@@ -3715,17 +3815,6 @@ impl StepSpec {
             StepSpec::Refused { message } => Step::Refused { message },
             StepSpec::Capture { commands } => Step::Capture { commands },
             StepSpec::OwlmakeCli { command, args } => Step::OwlmakeCli { name: command, args },
-
-            StepSpec::Oort { input, outdir, reasoner, simple, relaxed, asserted } => {
-                Step::Oort(crate::plan::step::OortSpec {
-                    input,
-                    outdir,
-                    reasoner,
-                    simple,
-                    relaxed,
-                    asserted,
-                })
-            }
         }
     }
 }
@@ -3772,6 +3861,11 @@ pub fn schema_value() -> serde_json::Value {
             "description": "Names left out as they are written.",
             "type": "array",
             "items": { "type": "string" }
+        },
+        "required": {
+            "description": "The pattern is a prerequisite as a rule writes it: it names folders as well as files, \
+                            and where it names nothing it stands for itself, a file that is not there.",
+            "type": "boolean"
         }
     });
     let made = "`{each:path}` is the name, `{each:file}` its last part, `{each:stem}` its last part without \
@@ -4304,8 +4398,9 @@ fn relocate_document(value: &mut serde_json::Value, from: &Path, to: &Path) {
             continue;
         }
         // A variable's value is the text the build configuration gives it,
-        // which a command line gives in the same words.
-        if key == "assigned" || key == "recipe_assignments" {
+        // which a command line gives in the same words, and a process a step
+        // starts reads in the directory the build runs in.
+        if matches!(key.as_str(), "assigned" | "recipe_assignments" | "exported" | "exported_cases") {
             continue;
         }
         relocate(v, from, to);
@@ -4558,7 +4653,41 @@ impl OwlmakeSpec {
                 );
             }
         }
+        // What an entry that `extends` says is added to what the standard build
+        // has. Anything it says besides would be read nowhere.
+        let unread = |entry: &dyn erased::Json, read: &[&str]| -> Vec<String> {
+            let said = entry.json();
+            let keys = said.iter().flat_map(|said| said.as_object()).flat_map(|said| said.keys());
+            keys.filter(|key| !read.contains(&key.as_str())).map(|key| format!("`{key}`")).collect()
+        };
+        for t in self.targets.iter().filter(|t| t.extends && !crate::plan::stems::holds_stem(&t.target)) {
+            let mut read = vec!["target", "extends", "needs", "order_only", "artefact"];
+            // The switches are those the added `needs` stand under.
+            if !t.needs.is_empty() {
+                read.push("when");
+            }
+            let unread = unread(t, &read);
+            if !unread.is_empty() {
+                bail!(
+                    "target `{}` says `extends` and also {}, which would be read nowhere: such an entry adds \
+                     `needs` to the standard target, under the switches `when` names, or releases it \
+                     (`artefact`). One that is built another way is stated whole, without `extends`",
+                    t.target,
+                    unread.join(", ")
+                );
+            }
+        }
         for i in &self.imports {
+            let unread = unread(i, &["id", "extends", "steps"]);
+            if i.extends && !unread.is_empty() {
+                bail!(
+                    "import `{}` says `extends` and also {}, which would be read nowhere: such an entry adds \
+                     `steps` to the end of the standard pipeline. One that is built another way is stated \
+                     whole, without `extends`",
+                    i.id,
+                    unread.join(", ")
+                );
+            }
             if i.extends {
                 if !self.use_builtin_rules {
                     bail!(
@@ -4608,34 +4737,37 @@ impl OwlmakeSpec {
                     crate::plan::stems::STEM
                 );
             }
-            let own = t.own_rule.iter().flat_map(|own| own.needs.iter().chain(&own.order_only));
-            let of_its_needs = |n: &String| t.needs.iter().any(|m| crate::plan::listing::same_prerequisite(m, n));
-            if let Some(need) = own.into_iter().find(|n| !of_its_needs(n)) {
-                let need = crate::plan::listing::shown(need);
-                bail!(
-                    "target `{}` lists `{need}` under its `own_rule`, which says which of its `needs` a rule \
-                     of its own gives it, and does not list it under `needs`",
-                    t.target
-                );
+            let of_branches = t.branches.iter().map(|b| (&b.own_rule, &b.needs));
+            for (own_rule, needs) in std::iter::once((&t.own_rule, &t.needs)).chain(of_branches) {
+                let own = own_rule.iter().flat_map(|own| own.needs.iter().chain(&own.order_only));
+                let of_its_needs = |n: &String| needs.iter().any(|m| crate::plan::listing::same_prerequisite(m, n));
+                if let Some(need) = own.into_iter().find(|n| !of_its_needs(n)) {
+                    let need = crate::plan::listing::shown(need);
+                    bail!(
+                        "target `{}` lists `{need}` under its `own_rule`, which says which of its `needs` a rule \
+                         of its own gives it, and does not list it under `needs`",
+                        t.target
+                    );
+                }
             }
         }
         for t in &self.targets {
             let Some(maker) = &t.made_by else { continue };
             if !t.steps.is_empty() {
                 bail!(
-                    "target `{}` says it is `made_by` `{maker}` and states steps of its own:                      the file is written by that target's steps",
+                    "target `{}` says it is `made_by` `{maker}` and states steps of its own: the file is written by that target's steps",
                     t.target
                 );
             }
             if !t.needs.contains(maker) {
                 bail!(
-                    "target `{}` says it is `made_by` `{maker}` and does not list it under                      `needs`",
+                    "target `{}` says it is `made_by` `{maker}` and does not list it under `needs`",
                     t.target
                 );
             }
             if !self.targets.iter().any(|m| m.target == *maker && !m.steps.is_empty()) {
                 bail!(
-                    "target `{}` says it is `made_by` `{maker}`, and this file states no                      target `{maker}` with steps",
+                    "target `{}` says it is `made_by` `{maker}`, and this file states no target `{maker}` with steps",
                     t.target
                 );
             }
@@ -4786,7 +4918,10 @@ impl OwlmakeSpec {
                 None => {}
             }
             own.artefact = artefact;
-            own.when = switches(&t.target);
+            // One that only releases a standard target exists under the switches
+            // that target does.
+            let released_alone = own.extends && own.needs.is_empty();
+            own.when = if released_alone { Vec::new() } else { switches(&t.target) };
             self.targets.push(own);
         }
         // A pattern target the base does not have, or has built otherwise, is
@@ -4824,12 +4959,28 @@ impl OwlmakeSpec {
             .collect();
         // The variables its own rules assign, and the standard ones it gives
         // another value.
+        // One that is a parameter as well is stated as both.
+        let differs = |name: &String| {
+            base.assigned.get(name) != mine.assigned.get(name) || base.parameters.get(name) != mine.parameters.get(name)
+        };
         self.assigned = mine
             .assigned
             .iter()
-            .filter(|(k, v)| base.assigned.get(*k) != Some(*v))
+            .filter(|(k, _)| differs(k))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
+        // What it exports besides what the standard build does, and what of that
+        // it does not.
+        self.exported = mine
+            .exported
+            .iter()
+            .filter(|(k, v)| base.exported.get(*k) != Some(*v))
+            .map(|(k, v)| (k.clone(), Some(v.clone())))
+            .chain(base.exported.keys().filter(|k| !mine.exported.contains_key(*k)).map(|k| (k.clone(), None)))
+            .collect();
+        if mine.exported_cases != base.exported_cases {
+            self.exported_cases = mine.exported_cases.iter().map(ExportCaseSpec::from_case).collect();
+        }
         self.captures = mine
             .captures
             .iter()
@@ -4839,7 +4990,7 @@ impl OwlmakeSpec {
         self.parameters = mine
             .parameters
             .iter()
-            .filter(|(k, v)| base.parameters.get(*k) != Some(*v))
+            .filter(|(k, _)| differs(k))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         // A pattern target stated here replaces the standard rule for its
@@ -5395,6 +5546,58 @@ imports:
         assert!(err.contains("no standard"), "{err}");
     }
 
+    /// A target `made_by` another is refused where it states steps, does not need that
+    /// one, or names one the file states no steps for, each in one plain sentence.
+    #[test]
+    fn a_target_made_by_another_is_refused_in_one_sentence() {
+        for (target, says) in [
+            ("{target: a, made_by: z, needs: [z], steps: [{op: relax}]}", "states steps of its own: the file"),
+            ("{target: a, made_by: z}", "does not list it under `needs`"),
+            ("{target: a, made_by: z, needs: [z]}", "states no target `z` with steps"),
+        ] {
+            let file: OwlmakeSpec = serde_yaml::from_str(&format!("id: tiny\ntargets: [{target}]\n")).unwrap();
+            let said = file.check().expect_err(target).to_string();
+            assert!(said.contains(says) && !said.contains("  "), "{target}: {said}");
+        }
+    }
+
+    /// An entry that `extends` is refused, by name, where it says what nothing
+    /// would read: a target adds `needs` or is released, and an import adds
+    /// `steps`.
+    #[test]
+    fn an_entry_that_extends_says_no_more_than_is_read() {
+        let check = |entry: &str| -> Result<(), String> {
+            let file: OwlmakeSpec = serde_yaml::from_str(&format!("id: tiny\n{entry}\n")).unwrap();
+            file.check().map_err(|e| e.to_string())
+        };
+        for taken in [
+            "targets: [{target: test, extends: true, needs: [x]}]",
+            "targets: [{target: test, extends: true, needs: [x, tmp], order_only: [tmp], when: [imports]}]",
+            "targets: [{target: tiny-base.owl, extends: true, artefact: true}]",
+            "targets: [{target: 'd-{stem}', extends: true, side_effect_only: true, steps: [{op: touch, paths: [a]}]}]",
+            "imports: [{id: ro, extends: true, steps: [{op: relax}]}]",
+        ] {
+            check(taken).unwrap_or_else(|e| panic!("{taken}: {e}"));
+        }
+        for (refused, named) in [
+            (
+                "targets: [{target: test, extends: true, needs: [x], side_effect_only: true, stdout_file: q}]",
+                "target `test` says `extends` and also `side_effect_only`, `stdout_file`",
+            ),
+            ("targets: [{target: test, extends: true, needs: [x], steps: [{op: relax}]}]", "`steps`"),
+            ("targets: [{target: test, extends: true, needs: [x], input: x, always: true}]", "`input`, `always`"),
+            ("targets: [{target: test, extends: true, when: [imports]}]", "also `when`"),
+            (
+                "imports: [{id: ro, extends: true, steps: [{op: relax}], source: 'http://example.org/ro.owl'}]",
+                "import `ro` says `extends` and also `source`",
+            ),
+            ("imports: [{id: ro, extends: true, steps: [{op: relax}], mirror_steps: [{op: relax}]}]", "`mirror_steps`"),
+        ] {
+            let said = check(refused).expect_err(refused);
+            assert!(said.contains(named), "{refused}: {said}");
+        }
+    }
+
     /// A pattern target is one for every name of its shape: `check` refuses
     /// one that says it is a release artefact, one that says it is used beside
     /// the standard one and does nothing or has none, and one whose name holds
@@ -5631,6 +5834,8 @@ imports:
             gating_flags: Default::default(),
             assigned: Default::default(),
             recipe_assignments: Vec::new(),
+            exported: Default::default(),
+            exported_cases: Vec::new(),
         };
 
         let path = base.join("owlmake.yaml");
@@ -6349,10 +6554,21 @@ mod format_floor_tests {
         // the mirror is made from. An older build runs each target the field
         // names, as this one does, so the floor stays.
         //
+        // The variables a build exports to its steps are stated with their
+        // values (`exported`), and what is exported otherwise under a switch, a
+        // parameter's case or a value a recipe gives (`exported_cases`). The
+        // file accepts no key it does not know, so an older build refuses a file
+        // that states them, and the floor stays.
+        //
+        // A variable may be among the `assigned` and the `parameters` both: one
+        // the build also reads where it does not assign it. Only the description changes. An
+        // older build keeps what it reads last, the parameter, as it wrote such a
+        // plan itself, so the floor stays.
+        //
         // A target says whether a pattern target makes it where its steps would
-        // tell it wrong (`by_pattern`). A target accepts no field it does not
-        // know, so an older build refuses a file that states it, and the floor
-        // stays.
+        // tell it wrong (`by_pattern`), and so does a branch of one. Neither
+        // accepts a field it does not know, so an older build refuses a file that
+        // states it, and the floor stays.
         //
         // `may-fail` is said of a command a `;` ends as well as of `cmd || true`:
         // the step is as it was and its description says so. An older build runs
@@ -6396,6 +6612,41 @@ mod format_floor_tests {
         // An older build reads the file and writes the frames, which it does for
         // any stated version, so the floor stays.
         //
+        // `intermediate` is said of a target of any rule, where the configuration
+        // says it of its file. The field is as it was, and an older build obeys it,
+        // so the floor stays.
+        //
+        // An `each:` may say that its pattern is a prerequisite as a rule writes it
+        // (`required`). An `each:` takes no key an older build does not know, so that
+        // build refuses the file, and the floor stays.
+        //
+        // An import may say what is made before its mirror that the mirror is not
+        // made from (`mirror_order_only`). An import takes no key an older build does
+        // not know, so that build refuses the file, and the floor stays.
+        //
+        // A branch may say which of its needs a rule of the target's own gives
+        // (`own_rule`), as a target does. A branch takes no key an older build does not
+        // know, so that build refuses the file, and the floor stays.
+        //
+        // A release runner's command line is a command like any other, stated as it
+        // is written, and there is no step of its own (`oort`) that says it is
+        // refused. This build refuses a file that states one as an operation it
+        // does not know. An older build has no command of the name the line starts
+        // and stops at the step, as it stops at an `oort`, so the floor stays.
+        //
+        // A sort step names every file it sorts (`input` is a list), and says
+        // whether they are read before its output is opened (`reads_first`), which
+        // `> OUT` opens first. An older build refuses the list, and this one a
+        // single name, so the floor stays.
+        //
+        // `input` says that it is made first only where it is among `needs`. The
+        // field is as it was. An older build makes it first all the same, and so
+        // builds a target this one fails for want of the file, so the floor stays.
+        //
+        // An entry of `recipe_assignments` may name a parameter that is `fixed`.
+        // An older build reads the entry and refuses, by name, a run that gives the
+        // parameter a value, as it does without the entry, so the floor stays.
+        //
         // An entry that `extends` and adds nothing says that a target is one of the
         // build's and that a pattern target makes it. The field is as it was and its
         // description says so. 0.5.0 refuses such an entry of a name no other target
@@ -6403,7 +6654,7 @@ mod format_floor_tests {
         // nothing: it makes the file where the target that needs it is up to date, and
         // keeps it. As for `netrc`, no released build reads the entry, so the floor
         // stays, and the release that ships it is the version to raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "bcac440af7de92e1";
+        const PLAN_SCHEMA_DIGEST: &str = "d5fac7f7d8a88fcd";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -6419,6 +6670,7 @@ mod format_floor_tests {
 #[cfg(test)]
 mod round_trip_tests {
     use super::*;
+    use crate::plan::Exported;
 
     /// `Plan -> Spec -> Plan` must be the identity for everything the executor
     /// reads.
@@ -6439,7 +6691,18 @@ mod round_trip_tests {
             use_base_merging: true,
             exclude_iri_patterns: vec!["http://example.org/x*".into()],
             slme_individuals: Some("minimal".into()),
-            imports: vec![],
+            imports: vec![crate::plan::ImportPlan {
+                id: "hp".into(),
+                source: "<custom mirror script>".into(),
+                output: "imports/hp_import.owl".into(),
+                steps: vec![Step::Op(Op::plain_merge(vec!["mirror/hp.owl".into()]))],
+                cached: false,
+                gaps: vec![],
+                product: None,
+                mirror_steps: vec![Step::File(crate::build::recipe::FileOp::Touch { paths: vec!["mirror/hp.owl".into()] })],
+                mirror_inputs: vec!["hp_version.txt".into()],
+                mirror_order_only: vec!["tmp".into()],
+            }],
             merged_import: Some("imports/merged_import.owl".into()),
             merged_import_iri: None,
             merged_import_shards: None,
@@ -6495,6 +6758,7 @@ mod round_trip_tests {
                         steps: vec![Step::File(crate::build::recipe::FileOp::Touch {
                             paths: vec!["tiny.owl".into()],
                         })],
+                        by_pattern: Some(false),
                         always: true,
                         own_variables: [("V".to_string(), Some("kept".to_string()))].into_iter().collect(),
                         ..crate::plan::Branch::of(
@@ -6581,6 +6845,42 @@ mod round_trip_tests {
             .into_iter()
             .collect(),
             recipe_assignments: vec![[("TSV".to_string(), "data.tsv".to_string())].into_iter().collect()],
+            exported: [
+                ("http_proxy".to_string(), Exported::Text("http://{param:QUICK}/".into())),
+                (
+                    "LINES".to_string(),
+                    Exported::Made {
+                        value: "{capture:1} of them".into(),
+                        commands: vec![crate::plan::step::Capture {
+                            command: "wc -l < a.txt".into(),
+                            words: vec![],
+                            requires: vec!["wc".into()],
+                            as_assignment: false,
+                            strip: false,
+                            word: false,
+                        }],
+                        overrides: true,
+                    },
+                ),
+            ]
+            .into_iter()
+            .collect(),
+            exported_cases: vec![
+                crate::plan::ExportCase {
+                    of: crate::plan::BranchOf::Switch { flag: "BRI".into(), value: "false".into() },
+                    exported: [("http_proxy".to_string(), None)].into_iter().collect(),
+                },
+                crate::plan::ExportCase {
+                    of: crate::plan::BranchOf::Parameters(vec![("MODE".into(), crate::plan::Case::Other)]),
+                    exported: [("MODE".to_string(), Some(Exported::Text("other".into())))].into_iter().collect(),
+                },
+                crate::plan::ExportCase {
+                    of: crate::plan::BranchOf::Assigned(
+                        [("TSV".to_string(), "data.tsv".to_string())].into_iter().collect(),
+                    ),
+                    exported: [("TABLE".to_string(), Some(Exported::Text("data.tsv".into())))].into_iter().collect(),
+                },
+            ],
         };
 
         let back = OwlmakeSpec::from_plan(&plan).into_plan(std::path::Path::new("."));
@@ -6617,10 +6917,21 @@ mod round_trip_tests {
             "what a branch says of its target's making was dropped"
         );
         assert_eq!(
+            back.artefacts[0].branches[0].by_pattern,
+            Some(false),
+            "by_pattern was dropped of a branch: a target that has a rule of its own under a switch would then \
+             stand where what that rule needs is not there"
+        );
+        assert_eq!(
             back.pattern_targets.iter().map(ArtefactSpec::from_plan).map(|t| serde_json::to_value(t).unwrap()).collect::<Vec<_>>(),
             plan.pattern_targets.iter().map(ArtefactSpec::from_plan).map(|t| serde_json::to_value(t).unwrap()).collect::<Vec<_>>(),
             "a pattern target was dropped, or read back as a target of one name: a name of its shape \
              could then not be built once the plan is all there is"
+        );
+        assert_eq!(
+            (&back.imports[0].mirror_inputs, &back.imports[0].mirror_order_only),
+            (&plan.imports[0].mirror_inputs, &plan.imports[0].mirror_order_only),
+            "what a mirror needs was dropped: its steps would run before it is there"
         );
         assert_eq!(back.version, plan.version);
         assert_eq!(back.ontology_iri, plan.ontology_iri);
@@ -6672,6 +6983,8 @@ mod round_trip_tests {
             "recipe_assignments was dropped: a make a recipe starts with the values it gives \
              would then be refused"
         );
+        assert_eq!(back.exported, plan.exported, "exported was dropped: no process a step starts would find it");
+        assert_eq!(back.exported_cases, plan.exported_cases, "exported_cases was dropped");
     }
 
     /// Every option of a `remove` and a `filter` survives the spec, and each
@@ -6910,6 +7223,8 @@ mod round_trip_tests {
             gating_flags: Default::default(),
             assigned: Default::default(),
             recipe_assignments: Vec::new(),
+            exported: Default::default(),
+            exported_cases: Vec::new(),
         });
         let _: Plan = spec.into_plan(std::path::Path::new("/nonexistent"));
     }

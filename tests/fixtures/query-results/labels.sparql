@@ -1,0 +1,1 @@
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> SELECT ?s ?l ?n WHERE { ?s rdfs:label ?l OPTIONAL { ?s rdfs:seeAlso ?n } }
