@@ -139,13 +139,9 @@ impl Side {
     /// piped ontology is numbered as if read by the command, in a format that
     /// mints none itself.
     fn id_line(&self, before: u32) -> String {
-        match diff::ontology_id(&self.model) {
-            (Some(iri), viri) => {
-                let ver = viri.map(|v| format!("<{v}>")).unwrap_or_else(|| "<null>".to_string());
-                format!("OntologyID(OntologyIRI(<{iri}>) VersionIRI({ver}))")
-            }
-            (None, _) => format!("OntologyID(Anonymous-{})", before + 2 + ids_read(self.format(), true)),
-        }
+        let (iri, version) = diff::ontology_id(&self.model);
+        let unnamed = format!("Anonymous-{}", before + 2 + ids_read(self.format(), true));
+        crate::profile::ontology_id_text(iri.as_deref(), version.as_deref(), &unnamed)
     }
 }
 

@@ -124,7 +124,7 @@ impl<'a> QueryableDataset<'a> for DatasetView<'a> {
             EncodedTerm::FloatLiteral(value) => ExpressionTerm::FloatLiteral(value),
             EncodedTerm::DoubleLiteral(value) => ExpressionTerm::DoubleLiteral(value),
             EncodedTerm::IntegerLiteral(value) => ExpressionTerm::IntegerLiteral(value),
-            EncodedTerm::DecimalLiteral(value) => ExpressionTerm::DecimalLiteral(value),
+            EncodedTerm::DecimalLiteral(value) => ExpressionTerm::DecimalLiteral(value.into()),
             EncodedTerm::DateTimeLiteral(value) => ExpressionTerm::DateTimeLiteral(value),
             EncodedTerm::TimeLiteral(value) => ExpressionTerm::TimeLiteral(value),
             EncodedTerm::DateLiteral(value) => ExpressionTerm::DateLiteral(value),
@@ -158,10 +158,7 @@ impl<'a> QueryableDataset<'a> for DatasetView<'a> {
     ) -> Result<EncodedTerm, StorageError> {
         Ok(match term {
             ExpressionTerm::BooleanLiteral(value) => EncodedTerm::BooleanLiteral(value),
-            ExpressionTerm::FloatLiteral(value) => EncodedTerm::FloatLiteral(value),
-            ExpressionTerm::DoubleLiteral(value) => EncodedTerm::DoubleLiteral(value),
             ExpressionTerm::IntegerLiteral(value) => EncodedTerm::IntegerLiteral(value),
-            ExpressionTerm::DecimalLiteral(value) => EncodedTerm::DecimalLiteral(value),
             ExpressionTerm::DateTimeLiteral(value) => EncodedTerm::DateTimeLiteral(value),
             ExpressionTerm::TimeLiteral(value) => EncodedTerm::TimeLiteral(value),
             ExpressionTerm::DateLiteral(value) => EncodedTerm::DateLiteral(value),
@@ -183,7 +180,9 @@ impl<'a> QueryableDataset<'a> for DatasetView<'a> {
                 predicate: self.internalize_expression_term(t.predicate.into())?,
                 object: self.internalize_expression_term(t.object)?,
             })),
-            _ => self.internalize_term(term.into())?, // No fast path
+            // As it is written, which for a computed decimal, float or double is not
+            // how the encoding of its value is.
+            _ => self.internalize_term(term.into())?,
         })
     }
 

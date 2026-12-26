@@ -1,0 +1,10 @@
+Prefix(:=<http://ex.org/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://ex.org/b.owl>
+Import(<http://ex.org/c.owl>)
+Declaration(Class(:B)) Declaration(Class(:C)) Declaration(Class(:D))
+AnnotationAssertion(rdfs:label :B "b")
+DisjointClasses(:B :C)
+SubClassOf(:B :D)
+SubClassOf(:A :B)
+)

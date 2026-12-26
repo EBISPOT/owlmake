@@ -4,6 +4,8 @@
 
 #![cfg(unix)]
 
+mod scratch;
+
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -34,7 +36,7 @@ fn recorded(fixture: &Path) -> Vec<(String, String)> {
 #[test]
 fn grep_reads_prints_and_answers_as_gnu_grep() {
     let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/grep");
-    let bin = std::env::temp_dir().join(format!("owlmake_grep_{}", std::process::id()));
+    let bin = scratch::dir().join("grep");
     std::fs::create_dir_all(&bin).unwrap();
     let grep = bin.join("grep");
     std::fs::write(&grep, format!("#!/bin/sh\nexec '{BIN}' grep \"$@\"\n")).unwrap();

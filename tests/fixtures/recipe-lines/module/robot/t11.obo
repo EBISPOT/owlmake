@@ -1,0 +1,9 @@
+format-version: 1.2
+ontology: http://e.org/x.owl
+
+[Term]
+id: AA:3
+name: three
+def: " lower" []
+synonym: "syn" EXACT []
+

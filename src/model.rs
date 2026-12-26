@@ -209,7 +209,7 @@ pub struct Model {
     /// carries no `rdfs:label` for an entity (e.g. `mint`, which serialises the
     /// edit file but resolves banner labels from its import closure). Empty for
     /// ordinary models.
-    pub banner_labels: std::collections::HashMap<String, String>,
+    pub banner_labels: std::collections::HashMap<String, DocLabel>,
     /// Every document this pipeline has loaded, as the banners of a functional
     /// write see them: the document that opened the pipeline, each one merged
     /// into it and each one its closure named, with the label each gives an
@@ -309,6 +309,11 @@ pub struct Model {
     /// (`io::shared_key`), or `*` for one of a form that has none.
     pub owl_shared_owners:
         std::collections::HashMap<String, std::collections::HashSet<String>>,
+    /// The edges of an RDF source, each by its subject and its property, of which
+    /// several annotated axioms name one blank node as the target: those axioms state
+    /// one edge between them. Of any other, each has a node of its own
+    /// (`io::one_target`).
+    pub one_target: std::collections::HashSet<(String, String)>,
     /// The import IRIs in document order. The in-memory ontology is an unordered
     /// set, so the source file's `Import(...)` order is recorded here, and the
     /// functional-syntax writer emits its `Import(...)` lines in this order. Empty
@@ -555,6 +560,7 @@ impl Model {
             imports_apart: None,
             imports_from: None,
             owl_shared_owners: std::collections::HashMap::new(),
+            one_target: std::collections::HashSet::new(),
             import_order: Vec::new(),
             idspaces: Vec::new(),
             explicit_prefixes: Vec::new(),
@@ -617,6 +623,7 @@ impl Model {
             imports_apart: None,
             imports_from: None,
             owl_shared_owners: std::collections::HashMap::new(),
+            one_target: std::collections::HashSet::new(),
             import_order: Vec::new(),
             idspaces: Vec::new(),
             explicit_prefixes: Vec::new(),
@@ -665,6 +672,7 @@ impl Model {
         self.imports_apart = other.imports_apart.clone();
         self.imports_from = other.imports_from.clone();
         self.owl_shared_owners = other.owl_shared_owners.clone();
+        self.one_target = other.one_target.clone();
         self.import_order = other.import_order.clone();
         self.idspaces = other.idspaces.clone();
         self.rdf_prefixes = other.rdf_prefixes.clone();

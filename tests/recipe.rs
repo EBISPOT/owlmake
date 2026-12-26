@@ -6,6 +6,8 @@
 //! script the recipe shells out to reaches those same subcommands through a
 //! shim directory prepended to the shell's `PATH`.
 
+mod scratch;
+
 use std::path::{Path, PathBuf};
 
 use owlmake::build::recipe;
@@ -13,7 +15,7 @@ use owlmake::build::recipe;
 const BIN: &str = env!("CARGO_BIN_EXE_om");
 
 fn workdir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("owlmake_recipe_{}_{name}", std::process::id()));
+    let dir = scratch::dir().join(name);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -5094,7 +5096,9 @@ fn a_test_that_makes_no_ontology_fails_for_what_an_import_says() {
 /// is built without it. `robot/` holds every file ROBOT 1.9.11 writes for the lines of `lines.txt`, each after
 /// the file it is for; a line that writes no such file fails, and one marked
 /// `fails` fails having written it. A line marked `refused` is one no plan can
-/// state, and its target fails by name.
+/// state, and its target fails by name. A module of unsatisfiable classes has the
+/// ontology's IRI, where ROBOT gives it another one each time, so the files of
+/// `unsatisfiable` have the ontology's.
 #[test]
 fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
     fn files(dir: &Path) -> std::collections::BTreeMap<String, String> {
@@ -5107,7 +5111,9 @@ fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
             })
             .collect()
     }
-    for set in ["extract", "template", "imports", "report", "unread"] {
+    for set in
+        ["extract", "template", "imports", "report", "unread", "module", "undeclared", "labels", "unsatisfiable"]
+    {
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recipe-lines").join(set);
         let (inputs, robot) = (files(&fixture), files(&fixture.join("robot")));
         let lines: Vec<(&str, &str, &str)> = inputs["lines.txt"]
@@ -5125,7 +5131,11 @@ fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
         }
         let mut makefile = format!("ROBOT=robot\nall: {}\n\n", lines.iter().map(|l| l.0).collect::<Vec<_>>().join(" "));
         for (target, line, how) in &lines {
-            let ran = std::process::Command::new(BIN).args(line.split_whitespace()).current_dir(&typed).output().unwrap();
+            let ran = std::process::Command::new("sh")
+                .args(["-c", &format!("{BIN} {line}")])
+                .current_dir(&typed)
+                .output()
+                .unwrap();
             assert_eq!(ran.status.success(), robot.contains_key(*target) && *how != "fails", "{line}");
             makefile.push_str(&format!("{target}:\n\t$(ROBOT) {line}\n"));
         }

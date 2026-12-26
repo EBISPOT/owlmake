@@ -389,6 +389,17 @@ pub struct Names {
     ontology_iri: Option<String>,
 }
 
+/// What `--labels` calls each entity that has a label: the text of one, or an IRI
+/// that is one, by its prefix.
+fn names_by_label(model: &Model) -> HashMap<String, String> {
+    let short_forms = crate::io::manchester_write::ShortForms::new(&model.context.entries());
+    let name = |label| match label {
+        crate::model::DocLabel::Literal(text) => text,
+        crate::model::DocLabel::Iri(iri) => short_forms.prefixed_or_quoted(&iri),
+    };
+    crate::cmd::closure_doc_labels(model).into_iter().map(|(entity, label)| (entity, name(label))).collect()
+}
+
 impl Names {
     pub fn new(model: &Model, labels: bool) -> Names {
         let mut prefixes = model.context.entries();
@@ -397,7 +408,7 @@ impl Names {
         Names {
             context: model.context.clone(),
             prefixes,
-            labels: if labels { crate::cmd::closure_labels(model) } else { HashMap::new() },
+            labels: if labels { names_by_label(model) } else { HashMap::new() },
             ontology_iri: crate::build::model_ontology_id(model).0,
         }
     }
@@ -789,7 +800,7 @@ mod tests {
     /// `café.sparql`.
     #[test]
     fn a_file_url_decodes_to_the_file_it_names() {
-        let dir = std::env::temp_dir().join(format!("om-report-url-{}", std::process::id()));
+        let dir = crate::scratch::dir().join("report-url");
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("café.sparql");
         std::fs::write(&file, "SELECT * WHERE { ?s ?p ?o }").unwrap();
@@ -818,7 +829,7 @@ mod tests {
     fn profile_splits_on_tab_only() {
         // A `file:` path may contain spaces, so a line splits on TAB alone;
         // splitting on any whitespace would truncate the path and lose the rule.
-        let dir = std::env::temp_dir().join("om_report_profile_tab");
+        let dir = crate::scratch::dir().join("profile_tab");
         std::fs::create_dir_all(&dir).unwrap();
         let query = dir.join("my rule.sparql");
         std::fs::write(&query, "SELECT ?entity WHERE {}").unwrap();

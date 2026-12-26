@@ -216,7 +216,7 @@ mod tests {
     /// header.
     #[test]
     fn files_are_read_from_the_last_named_to_the_first() {
-        let dir = std::env::temp_dir().join(format!("owlmake-obo-grep-{}", std::process::id()));
+        let dir = crate::scratch::dir().join("obo-grep");
         std::fs::create_dir_all(&dir).unwrap();
         let (a, b) = (dir.join("a.obo"), dir.join("b.obo"));
         std::fs::write(&a, "ontology: a\n\n[Term]\nid: A:1\n").unwrap();

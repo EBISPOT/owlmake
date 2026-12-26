@@ -1,0 +1,13 @@
+t1.owl	merge -i x.ofn -i sk.ttl -o t1.owl
+t2.ofn	merge -i x.ofn -i sk.ttl -o t2.ofn
+t3.obo	merge -i x.ofn -i sk.ttl -o t3.obo	fails
+t4.json	merge -i x.ofn -i sk.ttl -o t4.json
+t5.owx	merge -i x.ofn -i sk.ttl -o t5.owx
+t6.owl	convert -i sk.ttl -o t6.owl
+t7.ofn	convert -i sk.ttl -o t7.ofn
+t8.owl	annotate -i x.ofn --annotation obo:NEW_1 v -o t8.owl
+t9.json	annotate -i x.ofn --annotation obo:NEW_1 v -o t9.json
+t10.obo	annotate -i x.ofn --annotation obo:NEW_1 v -o t10.obo	fails
+t11.owl	template -i x.ofn --template t.tsv --merge-before -o t11.owl
+t12.owl	remove -i x.ofn --term obo:IAO_0000115 --axioms declaration -o t12.owl
+t13.json	remove -i x.ofn --term obo:IAO_0000115 --axioms declaration -o t13.json
