@@ -92,7 +92,7 @@ pub fn materialize_with(
     create_new_ontology: bool,
 ) -> Result<crate::model::Model> {
     let el = matches!(kind, ReasonerKind::Elk | ReasonerKind::Owlmake);
-    crate::reason::el::set_whelk_mode(kind == ReasonerKind::Owlmake);
+    let _unions = crate::reason::el::eliminate_unions(kind == ReasonerKind::Owlmake);
     if kind == ReasonerKind::Owlmake {
         status!("materialize: using the built-in EL reasoner with union-elimination");
     }
@@ -343,7 +343,7 @@ pub(crate) fn expression_superclasses(
             }
         }
     }
-    crate::reason::el::set_whelk_mode(false);
+    let _unions = crate::reason::el::eliminate_unions(false);
     let (named, restrictions) = if with_nothing {
         with_restriction_classes(model, properties.iter().flat_map(|p| classes.iter().map(move |c| (p, c))))
     } else {

@@ -1896,6 +1896,129 @@ fn species_and_equivalent_set_merges_keep_axiom_annotations() {
     assert!(r.contains("\"SYN:9\""), "the translated synonym kept its provenance:\n{r}");
 }
 
+/// Sets of 2 to 13 equivalent classes are merged into the class UBERON's plugin
+/// for ROBOT keeps. Where several have the highest priority it is the first in
+/// the order of a hash set of the members, whose table grows as they go in. The
+/// class kept has every label and definition of the one member they are taken
+/// from, and without a priority for them those of every member. A value that is a
+/// merged class is renamed in an assertion about a merged class, and in no other.
+/// Recorded by `scripts/gen_uberon_plugin_fixture.sh`.
+#[test]
+fn equivalent_sets_are_merged_as_uberons_plugin_merges_them() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/uberon-plugin");
+    let out = tmp("equivalent-sets.owl");
+    let scored = ["UBERON=10", "CL=9"].map(|p| ["-l", p, "-d", p]).concat();
+    let cases = [
+        ("scored", [&["-s", "UBERON=10", "-s", "CL=9", "-s", "CARO=5"][..], &scored].concat()),
+        ("leader-only", vec!["-s", "CL=9"]),
+    ];
+    for (name, args) in cases {
+        let run = bin()
+            .args(["uberon:merge-equivalent-sets", "-i"])
+            .arg(fixtures.join("equivalent-sets.ofn"))
+            .args(args)
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        let expected = std::fs::read_to_string(fixtures.join(format!("equivalent-sets.{name}.robot.owl"))).unwrap();
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), expected, "{name}");
+    }
+}
+
+/// A command that is given no reasoner classifies in a chain as it does alone,
+/// whatever reasoner the command before it was given.
+#[test]
+fn a_command_does_not_reason_as_the_one_before_it_did() {
+    let input = tmp("unions.ofn");
+    // Every entity is declared, as in a file any command writes.
+    let declared: String =
+        ["M_0", "M_1", "M_2", "M_3", "M_4", "T_1", "U_1"].map(|c| format!("Declaration(Class(:{c}))\n")).concat();
+    std::fs::write(
+        &input,
+        format!(
+            "Prefix(:=<http://purl.obolibrary.org/obo/>)\n\
+             Ontology(<http://example.org/u>\n\
+             Declaration(ObjectProperty(:P_in))\n{declared}\
+             EquivalentClasses(:M_1 ObjectIntersectionOf(:U_1 ObjectSomeValuesFrom(:P_in :T_1)))\n\
+             SubClassOf(:M_2 ObjectSomeValuesFrom(:P_in :T_1))\n\
+             SubClassOf(:M_3 ObjectSomeValuesFrom(:P_in :T_1))\n\
+             SubClassOf(:M_2 :M_0)\n\
+             SubClassOf(:M_3 :M_0)\n\
+             SubClassOf(:M_4 ObjectUnionOf(:M_2 :M_3))\n\
+             SubClassOf(:M_4 ObjectSomeValuesFrom(:P_in :M_1))\n\
+             )\n"
+        ),
+    )
+    .unwrap();
+    // Reasoning over unions without asserting what it finds, so that the next
+    // command is given the same ontology either way.
+    let reason = ["reason", "-r", "owlmake", "--axiom-generators", "EquivalentClass"];
+    let run = |from: &std::path::Path, chain: &[&str], out: &std::path::Path| {
+        let (first, rest) = chain.split_first().unwrap();
+        let run = bin().args([first, "-i"]).arg(from).args(rest).arg("-o").arg(out).output().unwrap();
+        assert!(run.status.success(), "{chain:?}: {}", String::from_utf8_lossy(&run.stderr));
+        std::fs::read_to_string(out).unwrap()
+    };
+    let obo = |id: &str| format!("http://purl.obolibrary.org/obo/{id}");
+    let [top, part, within] = ["M_0", "M_4", "P_in"].map(obo);
+    let (reasoned, out) = (tmp("unions.reasoned.ofn"), tmp("unions.out.ofn"));
+    run(&input, &reason, &reasoned);
+    for command in [
+        vec!["uberon:merge-species", "-t", "T:1", "-p", "P:in", "-s", "x"],
+        vec!["extract", "-m", "subset", "-t", &top, "-t", &part, "-t", &within],
+        vec!["information-content", "--relations"],
+    ] {
+        let chained = run(&input, &[&reason[..], &command].concat(), &out);
+        assert_eq!(chained, run(&reasoned, &command, &out), "{command:?}");
+    }
+}
+
+/// `query --update` writes the same file each time, whatever blank nodes the
+/// ontology has and whatever ones the update makes.
+#[test]
+fn an_update_writes_the_same_file_each_time() {
+    let (input, update, out) = (tmp("made-nodes.owl"), tmp("made-nodes.ru"), tmp("made-nodes.out.ofn"));
+    let nodes: String = (0..20)
+        .map(|i| {
+            format!(
+                "<rdf:Description><rdfs:comment>node {i}</rdfs:comment></rdf:Description>\n\
+                 <owl:Class rdf:about=\"http://example.org/o#C{i}\"><rdfs:label>c{i}</rdfs:label></owl:Class>\n"
+            )
+        })
+        .collect();
+    std::fs::write(
+        &input,
+        format!(
+            "<rdf:RDF xmlns:owl=\"http://www.w3.org/2002/07/owl#\" \
+             xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" \
+             xmlns:rdfs=\"http://www.w3.org/2000/01/rdf-schema#\">\n\
+             <owl:Ontology rdf:about=\"http://example.org/o\"/>\n{nodes}</rdf:RDF>\n"
+        ),
+    )
+    .unwrap();
+    let prefixes = "PREFIX owl: <http://www.w3.org/2002/07/owl#>\n\
+                    PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\n";
+    for made in [
+        "INSERT { ?c rdfs:comment \"touched\" } WHERE { ?c a owl:Class }",
+        "INSERT { [] rdfs:comment ?l } WHERE { ?c a owl:Class ; rdfs:label ?l }",
+        "INSERT { ?b a owl:Class ; rdfs:seeAlso [ rdfs:comment ?l ] } \
+         WHERE { ?c a owl:Class ; rdfs:label ?l BIND(BNODE() AS ?b) }",
+    ] {
+        std::fs::write(&update, format!("{prefixes}{made}")).unwrap();
+        let written: std::collections::BTreeSet<String> = (0..4)
+            .map(|_| {
+                let run = bin().args(["query", "-i"]).arg(&input).arg("--update").arg(&update).arg("-o").arg(&out).output();
+                let run = run.unwrap();
+                assert!(run.status.success(), "{made}: {}", String::from_utf8_lossy(&run.stderr));
+                std::fs::read_to_string(&out).unwrap()
+            })
+            .collect();
+        assert_eq!(written.len(), 1, "{made}: another file each time");
+    }
+}
+
 /// Merging several species in one command writes what a command for each,
 /// one after the other, writes: a species that changes nothing, one whose merge
 /// gives a later one its classes, and one whose classes an earlier merge took
