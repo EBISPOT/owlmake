@@ -23,6 +23,7 @@ use anyhow::Result;
 use super::*;
 use crate::plan::command::{self, Recipe};
 use crate::plan::ImportPlan;
+use crate::spec::{DosdpPattern, DosdpSpec};
 
 /// The files a run that builds nothing has taken for made, each with when: later
 /// than any file on disk, and than whatever was made before it.
@@ -130,6 +131,11 @@ impl Repo<'_> {
         for file in self.made_with(target) {
             run.make(&file);
         }
+    }
+
+    /// Take `file`, a path of the plan, for made.
+    fn pretend_file(&self, file: &str) {
+        self.pretend(file, &self.dir.join(file));
     }
 
     /// `path` as the build directory names it.
@@ -292,13 +298,27 @@ fn start_its_makes(repo: &Repo, step: &Step) -> Result<()> {
 /// leave it where they stage it or in its place, or by the download it is.
 pub(super) fn say_mirror(repo: &Repo, imp: &ImportPlan, dest: &Path) -> Result<()> {
     say_mirror_folder(repo, imp);
-    let mirror = mirror_file(repo, imp);
+    let mirror = mirror_file(repo.plan, imp);
     if imp.mirror_steps.is_empty() {
         say(&format!("curl {} -o {}", command::word(&imp.source), command::word(&mirror)));
         repo.pretend(&mirror, dest);
         return Ok(());
     }
-    refuse_steps_without_a_version(repo, &mirror, &imp.mirror_steps)?;
+    // Asked for `mirror-<id>` before, the run has said the steps.
+    let name = mirror_name(&imp.id);
+    let said = memo_has(repo, &name) && repo.target(&name).is_none();
+    if said || say_mirror_steps(repo, imp, dest)? {
+        let (from, to) = (command::word(&repo.named(&staged_mirror(repo, &imp.id))), command::word(&mirror));
+        say(&format!("if ! cmp -s {from} {to}; then cp {from} {to}; fi"));
+    }
+    repo.pretend(&mirror, dest);
+    Ok(())
+}
+
+/// Print the recorded steps of the mirror of `imp`, which is to be at `dest`, and say
+/// whether they leave it where they stage it, for the caller to put in place.
+pub(super) fn say_mirror_steps(repo: &Repo, imp: &ImportPlan, dest: &Path) -> Result<bool> {
+    refuse_steps_without_a_version(repo, &mirror_file(repo.plan, imp), &imp.mirror_steps)?;
     let bound = steps_with_files(repo, &imp.mirror_steps)?;
     let steps = bound.as_deref().unwrap_or(&imp.mirror_steps);
     let staged = staged_mirror(repo, &imp.id);
@@ -325,13 +345,11 @@ pub(super) fn say_mirror(repo: &Repo, imp: &ImportPlan, dest: &Path) -> Result<(
         printed_to: None,
         launcher: &repo.ontology_command(),
     });
-    if writes_at_the_end || (written(&staged) && !written(dest)) {
-        let (from, to) = (command::word(&stage), command::word(&mirror));
-        say(&format!("if ! cmp -s {from} {to}; then cp {from} {to}; fi"));
+    let stages = writes_at_the_end || (written(&staged) && !written(dest));
+    if stages {
         repo.pretend(&stage, &staged);
     }
-    repo.pretend(&mirror, dest);
-    Ok(())
+    Ok(stages)
 }
 
 /// Print that a build would make the folder of the mirrors before it makes the mirror
@@ -468,20 +486,16 @@ pub(super) fn say_merged_import(
     Ok(())
 }
 
-/// Print how the pattern modules and the definitions merged from them are made. The
-/// tables of one folder whose modules are made in the same way are one command's.
-pub(super) fn say_patterns(repo: &Repo, dosdp: &crate::spec::DosdpSpec, out: &Path, modules: &[PathBuf]) -> Result<()> {
+/// Print how the modules of `batch`, the patterns whose tables are in one folder, are
+/// made. Those made in the same way are one command's.
+pub(super) fn say_modules(repo: &Repo, batch: &[&DosdpPattern]) -> Result<()> {
     // A table without a template stops a build before it makes any module.
-    for pattern in &dosdp.patterns {
+    for pattern in batch {
         std::fs::metadata(repo.dir.join(&pattern.template))
             .with_context(|| format!("reading DOSDP template {}", pattern.template))?;
     }
-    let folder = |file: &str| match Path::new(file).parent() {
-        Some(dir) if !dir.as_os_str().is_empty() => dir.to_string_lossy().into_owned(),
-        _ => ".".to_string(),
-    };
     let ontology = edit_file(repo).map(|file| repo.named(&file));
-    let options = |p: &crate::spec::DosdpPattern| -> Vec<String> {
+    let options = |p: &DosdpPattern| -> Vec<String> {
         let mut options = Vec::new();
         options.extend(repo.plan.catalog_file.as_ref().map(|c| format!("--catalog={c}")));
         options.push(format!("--infile={}/", folder(&p.data)));
@@ -506,7 +520,7 @@ pub(super) fn say_patterns(repo: &Repo, dosdp: &crate::spec::DosdpSpec, out: &Pa
         options
     };
     let mut commands: Vec<(Vec<String>, Vec<&str>)> = Vec::new();
-    for pattern in &dosdp.patterns {
+    for pattern in batch {
         let options = options(pattern);
         match commands.last_mut().filter(|(same, _)| *same == options) {
             Some((_, names)) => names.push(&pattern.name),
@@ -518,12 +532,29 @@ pub(super) fn say_patterns(repo: &Repo, dosdp: &crate::spec::DosdpSpec, out: &Pa
         let names = command::word(&names.join(" "));
         say(&format!("dosdp-tools generate {} --batch-patterns={names}", options.join(" ")));
     }
-    let steps: Vec<Step> = std::iter::once(Step::Op(Op::plain_merge(modules.iter().map(|m| repo.named(m)).collect())))
+    for pattern in batch {
+        repo.pretend_file(&patterns::beside_table(pattern, "ofn"));
+    }
+    Ok(())
+}
+
+/// The folder `file` is in, as a command names it.
+fn folder(file: &str) -> String {
+    match Path::new(file).parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir.to_string_lossy().into_owned(),
+        _ => ".".to_string(),
+    }
+}
+
+/// Print how the definitions are merged from `modules`.
+pub(super) fn say_definitions(repo: &Repo, dosdp: &DosdpSpec, modules: &[String]) -> Result<()> {
+    let steps: Vec<Step> = std::iter::once(Step::Op(Op::plain_merge(modules.to_vec())))
         .chain(dosdp.steps.iter().cloned().map(crate::spec::StepSpec::into_step))
         .collect();
     let bound = steps_with_files(repo, &steps)?;
     let steps = bound.as_deref().unwrap_or(&steps);
-    let stage = staged_writes(steps).into_iter().find(|w| plain(&repo.dir.join(w)) != plain(out));
+    let out = repo.dir.join(&dosdp.output);
+    let stage = staged_writes(steps).into_iter().find(|w| plain(&repo.dir.join(w)) != plain(&out));
     say_all(&Recipe {
         target: &dosdp.output,
         input: None,
@@ -536,39 +567,40 @@ pub(super) fn say_patterns(repo: &Repo, dosdp: &crate::spec::DosdpSpec, out: &Pa
     if let Some(stage) = stage {
         say(&format!("mv {} {}", command::word(&stage), command::word(&dosdp.output)));
     }
-    for module in modules {
-        repo.pretend(&repo.named(module), module);
-    }
-    repo.pretend(&dosdp.output, out);
+    repo.pretend_file(&dosdp.output);
     Ok(())
 }
 
-/// Print how the ontology of every pattern template is made.
-pub(super) fn say_prototype(repo: &Repo, dosdp: &crate::spec::DosdpSpec, out: &Path) -> Result<()> {
+/// Print how `target`, the ontology of every pattern template, is made.
+pub(super) fn say_prototype(repo: &Repo, dosdp: &DosdpSpec, target: &str) {
     let template = dosdp.templates.first().or(dosdp.patterns.first().map(|p| &p.template));
-    let folder = template.and_then(|t| Path::new(t).parent()).unwrap_or(Path::new("."));
-    let target = repo.named(out);
+    let beside_the_definitions = || Path::new(target).with_file_name("dosdp-patterns").to_string_lossy().into_owned();
+    let templates = template.map_or_else(beside_the_definitions, |t| folder(t));
     say(&format!(
         "dosdp-tools prototype --obo-prefixes=true --template={} --outfile={}",
-        command::word(&folder.to_string_lossy()),
-        command::word(&target)
+        command::word(&templates),
+        command::word(target)
     ));
-    repo.pretend(&target, out);
-    Ok(())
+    repo.pretend_file(target);
 }
 
-/// Print how the pattern half of the import seed is made.
-pub(super) fn say_pattern_seed(repo: &Repo, dosdp: &crate::spec::DosdpSpec) -> Result<()> {
-    let tmp = repo.tmp_dir();
-    let (seed, all) = (tmp.join("pattern_owl_seed.txt"), tmp.join("all_pattern_terms.txt"));
-    let queries = match repo.var("SPARQLDIR") {
-        "" => "../sparql",
-        dir => dir,
-    };
-    let prototype = Path::new(&dosdp.output).with_file_name("pattern.owl").to_string_lossy().into_owned();
+/// Print how `target`, the term file beside the table of `pattern`, is made.
+pub(super) fn say_terms(repo: &Repo, pattern: &DosdpPattern, target: &str) {
+    say(&format!(
+        "dosdp-tools terms --infile={} --template={} --obo-prefixes=true --outfile={}",
+        command::word(&pattern.data),
+        command::word(&pattern.template),
+        command::word(target)
+    ));
+    repo.pretend_file(target);
+}
+
+/// Print how `target` is made of what the query in the file `query` finds in the
+/// ontology `file`.
+pub(super) fn say_terms_found(repo: &Repo, file: &str, query: &str, target: &str) {
     let query = Step::Op(Op::Query {
         updates: Vec::new(),
-        selects: vec![(format!("{queries}/terms.sparql"), repo.named(&seed))],
+        selects: vec![(query.to_string(), target.to_string())],
         constructs: Vec::new(),
         queries: Vec::new(),
         output_dir: None,
@@ -576,50 +608,23 @@ pub(super) fn say_pattern_seed(repo: &Repo, dosdp: &crate::spec::DosdpSpec) -> R
         use_graphs: true,
         tdb: false,
     });
-    let one_query = |input: &str, step: &Step| {
-        say_all(&Recipe {
-            target: "",
-            input: Some(input),
-            steps: std::slice::from_ref(step),
-            writes_at_the_end: false,
-            printed_to: None,
-            launcher: &repo.ontology_command(),
-        })
-    };
-    one_query(&prototype, &query);
-    let mut lists: Vec<String> = Vec::new();
-    for pattern in &dosdp.patterns {
-        let list = Path::new(&pattern.data).with_extension("txt").to_string_lossy().into_owned();
-        say(&format!(
-            "dosdp-tools terms --infile={} --template={} --obo-prefixes=true --outfile={}",
-            command::word(&pattern.data),
-            command::word(&pattern.template),
-            command::word(&list)
-        ));
-        repo.pretend(&list, &repo.dir.join(&list));
-        lists.push(command::word(&list));
-    }
-    lists.push(command::word(&repo.named(&seed)));
-    say(&format!("cat {} | sort | uniq > {}", lists.join(" "), command::word(&repo.named(&all))));
-    repo.pretend(&repo.named(&seed), &seed);
-    repo.pretend(&repo.named(&all), &all);
-    Ok(())
+    say_all(&Recipe {
+        target: "",
+        input: Some(file),
+        steps: std::slice::from_ref(&query),
+        writes_at_the_end: false,
+        printed_to: None,
+        launcher: &repo.ontology_command(),
+    });
+    repo.pretend_file(target);
 }
 
-/// Print how the pattern half of the import seed is read out of the definitions as
-/// they stand.
-pub(super) fn say_pattern_terms_from_definitions(repo: &Repo, dosdp: &crate::spec::DosdpSpec, query: &str) -> Result<()> {
-    let all = repo.tmp_dir().join("all_pattern_terms.txt");
-    let target = repo.named(&all);
-    say(&format!(
-        "{} query --input {} --format csv --query {} {}",
-        repo.ontology_command(),
-        command::word(&dosdp.output),
-        command::word(query),
-        command::word(&target)
-    ));
-    repo.pretend(&target, &all);
-    Ok(())
+/// Print how `target`, every term of the patterns, is made of the `lists` it is
+/// sorted from.
+pub(super) fn say_all_terms(repo: &Repo, lists: &[String], target: &str) {
+    let lists: Vec<String> = lists.iter().map(|list| command::word(list)).collect();
+    say(&format!("cat {} | sort | uniq > {}", lists.join(" "), command::word(target)));
+    repo.pretend_file(target);
 }
 
 /// Print the make that a refresh of the imports is: what it is `given`, and the goals

@@ -908,7 +908,7 @@ pub fn step(
             .dump_graph_to_writer(GraphNameRef::DefaultGraph, RdfFormat::RdfXml, &mut dumped)
             .map_err(|e| anyhow!("dumping updated store: {e}"))?;
         drop(store);
-        let updated = crate::io::load_bytes(dumped, Format::RdfXml)?;
+        let updated = crate::io::load_graph(dumped)?;
         // Preserve the original prefix map and document metadata for downstream
         // serialization — `from_parts` alone would drop the scanned xmlns/idspaces
         // the RDF/XML and OBO writers need.

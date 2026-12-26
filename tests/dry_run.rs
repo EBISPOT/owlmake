@@ -60,9 +60,9 @@ fn dry_run(dir: &Path, args: &[&str]) -> String {
 
 /// Move an ODK fixture's build out of the tree, once its plan file is written: the
 /// repository a dry run is of holds the file alone.
-fn odk_repository(name: &str, id: &str) -> PathBuf {
+fn odk_repository(test: &str, name: &str, id: &str) -> PathBuf {
     let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1").join(name);
-    let root = scratch(name);
+    let root = scratch(test);
     let ont = root.join("src/ontology");
     write(&ont.join(format!("{id}-edit.owl")), &format!("Ontology(<http://purl.obolibrary.org/obo/{id}.owl>)\n"));
     write(&ont.join(format!("{id}.Makefile")), "");
@@ -82,7 +82,7 @@ fn odk_repository(name: &str, id: &str) -> PathBuf {
 /// newer than its module is not generated again.
 #[test]
 fn the_pattern_products_are_said_in_the_commands_that_make_them() {
-    let root = odk_repository("dosdp-default", "pats");
+    let root = odk_repository("pattern-products", "dosdp-default", "pats");
     let ont = root.join("src/ontology");
     for name in ["alpha", "beta"] {
         write(&root.join(format!("src/patterns/dosdp-patterns/{name}.yaml")), &format!("pattern_name: {name}\n"));
@@ -105,20 +105,75 @@ fn the_pattern_products_are_said_in_the_commands_that_make_them() {
          robot --catalog catalog-v001.xml query --input tmp/merged-pats-edit.ofn --format --csv \
          --query ../sparql/terms.sparql tmp/pre_seed.txt\n\
          mkdir -p tmp\n\
-         dosdp-tools prototype --obo-prefixes=true --template=../patterns/dosdp-patterns \
-         --outfile=../patterns/pattern.owl\n\
-         robot --catalog catalog-v001.xml query --input ../patterns/pattern.owl --format csv --use-graphs true \
-         --query ../sparql/terms.sparql tmp/pattern_owl_seed.txt\n\
          dosdp-tools terms --infile=../patterns/data/default/alpha.tsv \
          --template=../patterns/dosdp-patterns/alpha.yaml --obo-prefixes=true \
          --outfile=../patterns/data/default/alpha.txt\n\
          dosdp-tools terms --infile=../patterns/data/default/beta.tsv \
          --template=../patterns/dosdp-patterns/beta.yaml --obo-prefixes=true \
          --outfile=../patterns/data/default/beta.txt\n\
+         dosdp-tools prototype --obo-prefixes=true --template=../patterns/dosdp-patterns \
+         --outfile=../patterns/pattern.owl\n\
+         robot --catalog catalog-v001.xml query --input ../patterns/pattern.owl --format csv --use-graphs true \
+         --query ../sparql/terms.sparql tmp/pattern_owl_seed.txt\n\
          cat ../patterns/data/default/alpha.txt ../patterns/data/default/beta.txt tmp/pattern_owl_seed.txt | sort | \
          uniq > tmp/all_pattern_terms.txt\n\
          cat tmp/pre_seed.txt tmp/all_pattern_terms.txt | sort | uniq > tmp/seed.txt\n"
     );
+}
+
+/// Each pattern product is a goal of its own, said with what it is made from and no more.
+/// A file of a product's name in another folder is no product.
+#[test]
+fn each_pattern_product_is_said_by_its_own_name() {
+    let root = odk_repository("each-pattern-product", "dosdp-default", "pats");
+    let ont = root.join("src/ontology");
+    let prototype = "dosdp-tools prototype --obo-prefixes=true --template=../patterns/dosdp-patterns \
+                     --outfile=../patterns/pattern.owl\n";
+    let query = "robot --catalog catalog-v001.xml query --input ../patterns/pattern.owl --format csv --use-graphs true \
+                 --query ../sparql/terms.sparql tmp/pattern_owl_seed.txt\n";
+    let terms = "dosdp-tools terms --infile=../patterns/data/default/alpha.tsv \
+                 --template=../patterns/dosdp-patterns/alpha.yaml --obo-prefixes=true \
+                 --outfile=../patterns/data/default/alpha.txt\n";
+    write(&root.join("src/patterns/dosdp-patterns/alpha.yaml"), "pattern_name: alpha\n");
+    assert_eq!(dry_run(&ont, &["../patterns/pattern.owl"]), prototype);
+    write(&root.join("src/patterns/data/default/alpha.tsv"), "defined_class\nX:1\n");
+    assert_eq!(dry_run(&ont, &["../patterns/pattern.owl"]), prototype);
+    assert_eq!(dry_run(&ont, &["tmp/pattern_owl_seed.txt"]), format!("{prototype}{query}"));
+    assert_eq!(dry_run(&ont, &["../patterns/data/default/alpha.txt"]), terms);
+    assert_eq!(
+        dry_run(&ont, &["../patterns/data/default/alpha.ofn"]),
+        "robot --catalog catalog-v001.xml convert --input pats-edit.owl --format ofn --output tmp/pats-preprocess.owl\n\
+         dosdp-tools generate --catalog=catalog-v001.xml --infile=../patterns/data/default/ \
+         --template=../patterns/dosdp-patterns --ontology=pats-edit.owl --obo-prefixes=true \
+         --outfile=../patterns/data/default --batch-patterns=alpha\n"
+    );
+    assert_eq!(
+        dry_run(&ont, &["tmp/all_pattern_terms.txt"]),
+        format!(
+            "{terms}{prototype}{query}cat ../patterns/data/default/alpha.txt tmp/pattern_owl_seed.txt | sort | uniq > \
+             tmp/all_pattern_terms.txt\n"
+        )
+    );
+    for elsewhere in ["pattern.owl", "reports/definitions.owl", "tmp/alpha.txt", "reports/all_pattern_terms.txt"] {
+        let refused = om(&ont, &["make", "-n", elsewhere]);
+        assert!(!refused.status.success(), "{elsewhere}: {}", out(&refused));
+        assert_eq!(out(&refused), "", "{elsewhere}");
+    }
+    // Nor as what another target needs: nothing makes it, and nothing is said.
+    let file = root.join("owlmake.yaml");
+    let stated = std::fs::read_to_string(&file).unwrap();
+    assert!(!stated.contains("\ntargets:"), "{stated}");
+    for need in ["reports/definitions.owl", "tmp/alpha.ofn", "pattern.owl"] {
+        let own = format!(
+            "targets:\n- target: src/ontology/own.txt\n  needs: [src/ontology/{need}]\n  steps:\n  \
+             - {{op: shell, command: touch own.txt}}\n"
+        );
+        write(&file, &format!("{stated}{own}"));
+        let refused = om(&ont, &["make", "-n", "own.txt"]);
+        assert_eq!(out(&refused), "", "{need}");
+        let why = format!("own.txt: no rule to make target `{need}`, needed by `own.txt`");
+        assert!(!refused.status.success() && err(&refused).contains(&why), "{need}: {}", err(&refused));
+    }
 }
 
 const EMPTY: &str = "Ontology(<http://example.org/x.owl>)\n";

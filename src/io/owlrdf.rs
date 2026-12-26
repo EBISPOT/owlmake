@@ -266,8 +266,9 @@ fn literal_parts_key<'a>(lexical: &'a str, lang: &'a str, datatype: &'a str) -> 
 /// Sort key for annotation assertions / ontology annotations, giving a subject's
 /// RDF triples their order: by property IRI (namespace, remainder), then the
 /// object node — an IRI value (rank 0, compared on its own namespace/remainder)
-/// before a literal (rank 1, by lexical value then language tag, so a plain
-/// literal precedes a language-tagged one of the same text).
+/// before an anonymous individual (rank 1, by node id), and that before a
+/// literal (rank 2, by lexical value then language tag, so a plain literal
+/// precedes a language-tagged one of the same text).
 pub(crate) type AnnKey<'a> = (&'a str, &'a str, u8, &'a str, &'a str, &'a str);
 pub(crate) fn ann_key<'a>(prop_iri: &'a str, av: &'a AnnotationValue<RcStr>) -> AnnKey<'a> {
     let (pns, prem) = iri_key(prop_iri);
@@ -279,7 +280,7 @@ pub(crate) fn ann_key<'a>(prop_iri: &'a str, av: &'a AnnotationValue<RcStr>) -> 
         }
         AnnotationValue::Literal(l) => {
             let (a, b, c) = literal_slots(l);
-            (1, a, b, c)
+            (2, a, b, c)
         }
         // An anonymous individual keys by its node id. The id is not written —
         // every such value renders as the same empty `rdf:Description` — but two
@@ -287,7 +288,7 @@ pub(crate) fn ann_key<'a>(prop_iri: &'a str, av: &'a AnnotationValue<RcStr>) -> 
         // would let the de-duplication collapse a mapping set's 51,582
         // `sssom:mappings` values into one.
         AnnotationValue::AnonymousIndividual(a) => {
-            (2, a.0.as_ref(), "", "")
+            (1, a.0.as_ref(), "", "")
         }
     };
     (pns, prem, rank, va, vb, lang)
@@ -1653,7 +1654,6 @@ fn document_prefixes(model: &Model) -> DocumentPrefixes {
     const PRIME_DATA_PROPERTY: u32 = 4073;
     const PRIME_OBJECT_PROPERTY: u32 = 4153;
     const PRIME_ANNOTATION_PROPERTY: u32 = 6067;
-    let mut sig_ns: BTreeSet<String> = BTreeSet::new();
     // …and the ENTITIES behind them, because the order they are visited decides
     // which namespace keeps the bare prefix. The entity set is walked in hash-
     // bucket order and each namespace is given a prefix, with a SHARED,
@@ -1671,11 +1671,9 @@ fn document_prefixes(model: &Model) -> DocumentPrefixes {
                     OPE::ObjectProperty(p) => p.0.as_ref().to_string(),
                     OPE::InverseObjectProperty(p) => p.0.as_ref().to_string(),
                 };
-                sig_ns.insert(ncname_split(&op).0.to_string());
                 sig_ents.insert((PRIME_OBJECT_PROPERTY, op));
             }
             Component::DataPropertyAssertion(dpa) => {
-                sig_ns.insert(ncname_split(dpa.dp.0.as_ref()).0.to_string());
                 sig_ents.insert((PRIME_DATA_PROPERTY, dpa.dp.0.as_ref().to_string()));
             }
             _ => {}
@@ -1691,21 +1689,17 @@ fn document_prefixes(model: &Model) -> DocumentPrefixes {
     // them `xmlns:sssom` goes undeclared and the writer emits the raw IRI as an
     // element name, which is not well-formed XML.
     for iri in crate::sig::annotation_properties_of(model.ont.iter()) {
-        sig_ns.insert(ncname_split(&iri).0.to_string());
         sig_ents.insert((PRIME_ANNOTATION_PROPERTY, iri));
     }
-    // …and the same collection runs over the IMPORT CLOSURE, which is how MONDO's
-    // `filtered.owl` declares `xmlns:doap`/`xmlns:protege` without using either:
-    // the properties are declared in `merged_import.owl` /
-    // `omo_import.owl`, imported but not collapsed. Recorded at build time because
-    // the writer cannot resolve the catalog itself.
-    if let Some(closure) = &model.imports_closure {
-        sig_ns.extend(closure.annotation_property_namespaces());
+    // …and the annotation properties of the ontologies it imports, used here or
+    // not, which is how MONDO's `filtered.owl` declares `xmlns:doap` and
+    // `xmlns:protege`: the properties are in the signatures of
+    // `merged_import.owl` and `omo_import.owl`, imported but not collapsed.
+    for iri in model.imports_closure.iter().flat_map(|closure| closure.annotation_properties()) {
+        sig_ents.insert((PRIME_ANNOTATION_PROPERTY, iri.to_string()));
     }
-    // Visit order: the entities first, in hash-bucket order (bucket index over
-    // `h ^ (h >> 16)`, masked to the entity set's table size). Namespaces with no
-    // entity behind them, those of the import closure recorded at build time,
-    // cannot be placed in that order, so they follow, sorted.
+    // The namespaces, each where the first entity of it stands in hash-bucket order
+    // (bucket index over `h ^ (h >> 16)`, masked to the entity set's table size).
     let ordered_ns: Vec<String> = {
         let cap = crate::io::obo::owlapi_set_cap(sig_ents.len());
         let mut buckets: Vec<Vec<&str>> = vec![Vec::new(); cap];
@@ -1722,11 +1716,6 @@ fn document_prefixes(model: &Model) -> DocumentPrefixes {
             let ns = ncname_split(iri).0.to_string();
             if seen.insert(ns.clone()) {
                 out.push(ns);
-            }
-        }
-        for ns in &sig_ns {
-            if !seen.contains(ns) {
-                out.push(ns.clone());
             }
         }
         out
@@ -6056,14 +6045,11 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     // class and an individual, so rendering its annotations inline would emit every
     // one of them twice AND leave the `Annotations` section short.
     //
-    // Punned = an IRI DECLARED under two or more of the six entity kinds. The
-    // declarations, not the usage signature: a property-hierarchy axiom that
-    // reaches an annotation property from the object-property side puts the IRI
-    // in the signature under both kinds, but the document still declares one
-    // entity, and that block carries the annotations.
+    // Punned = an IRI the ontology's signature has under two or more of the six
+    // entity kinds, whether it declares it as each or only uses it as one.
     let mut punned: std::collections::HashSet<String> = std::collections::HashSet::new();
     {
-        let dec = crate::cmd::select::entities(model);
+        let dec = crate::cmd::select::signature_entities(model);
         let mut seen: std::collections::HashSet<&String> = std::collections::HashSet::new();
         for kind in [
             &dec.classes,
@@ -6115,21 +6101,55 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         // `IAO_0000115` is declared in `omo_import.owl` AND carries
         // `rdfs:label "definition"` in MONDO's `filtered.owl`, so it must still
         // render — while `IAO_0000231`, closure-declared and bodiless, must not.
-        let bodied = |iri: &String| {
-            ann_assertions.contains_key(iri)
-                || sub_class.contains_key(iri)
-                || equiv_class.contains_key(iri)
-                || disjoint_class.contains_key(iri)
-                || disjoint_union.contains_key(iri)
-                || ind_types.contains_key(iri)
-                || ind_types_anon.contains_key(iri)
-                || sub_ann_prop.contains_key(iri)
-                || sub_obj_prop.contains_key(iri)
-                || sub_data_prop.contains_key(iri)
-                || op_edge_inv.contains_key(iri)
-                || inverse_of.contains_key(iri)
-                || ap_domain.contains_key(iri)
-                || ap_range.contains_key(iri)
+        // What counts is what the ontology states of the entity AS that kind: a
+        // sub-property axiom between data properties gives an annotation property
+        // of the same IRI no body.
+        let annotated = |iri: &String| ann_assertions.contains_key(iri) && !punned.contains(iri);
+        let bodied = |kind: Kind, i: &String| {
+            annotated(i)
+                || match kind {
+                    Kind::Class => {
+                        sub_class.contains_key(i)
+                            || equiv_class.contains_key(i)
+                            || disjoint_class.contains_key(i)
+                            || disjoint_anon.contains_key(i)
+                            || disjoint_reif.contains_key(i)
+                            || disjoint_union.contains_key(i)
+                            || has_key.contains_key(i)
+                    }
+                    Kind::ObjectProperty => {
+                        sub_obj_prop.contains_key(i)
+                            || op_edge_inv.contains_key(i)
+                            || op_inv.contains_key(i)
+                            || inv_roots.contains_key(i)
+                            || inverse_of.contains_key(i)
+                            || op_equiv.contains_key(i)
+                            || op_disjoint.contains_key(i)
+                            || op_chains.contains_key(i)
+                            || op_domain.contains_key(i)
+                            || op_range.contains_key(i)
+                            || op_char.contains_key(i)
+                    }
+                    Kind::DataProperty => {
+                        sub_data_prop.contains_key(i)
+                            || dp_equiv.contains_key(i)
+                            || dp_disjoint.contains_key(i)
+                            || dp_domain.contains_key(i)
+                            || dp_range.contains_key(i)
+                            || dp_char.contains_key(i)
+                    }
+                    Kind::AnnotationProperty => {
+                        sub_ann_prop.contains_key(i) || ap_domain.contains_key(i) || ap_range.contains_key(i)
+                    }
+                    Kind::Datatype => datatype_defs.contains_key(i),
+                    Kind::NamedIndividual => {
+                        ind_types.contains_key(i)
+                            || ind_types_anon.contains_key(i)
+                            || ind_identity.contains_key(i)
+                            || ind_props.contains_key(i)
+                            || neg_assertions.contains_key(i)
+                    }
+                }
         };
         // …and an IRI the signature puns illegally — as two of object, data and
         // annotation property, or as a class and a datatype — gets no stub under
@@ -6138,7 +6158,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         // declared once, as a data property.
         let illegal = crate::io::entities::illegal_punnings(&crate::io::entities::signature(model));
         let stub = |kind: &str, i: &String| undeclared(kind, i) && !illegal.contains(i);
-        let keep = |kind: &str, k: Kind, i: &String| (stub(kind, i) || bodied(i)) && !is_builtin(k, i);
+        let keep = |kind: &str, k: Kind, i: &String| (stub(kind, i) || bodied(k, i)) && !is_builtin(k, i);
         // …with one relaxation, for annotation properties only. A built-in never
         // gets a STUB, but one that carries a body still gets a section: the
         // sections are driven off the signature, and `rdfs:seeAlso` is in
@@ -6149,35 +6169,17 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         // element is `rdf:Description` (see below) because no type triple is
         // synthesised for a built-in — conflating the two gets `mondo-base.owl`
         // wrong.
-        let keep_ap = |i: &String| bodied(i) || (stub("ap", i) && !is_builtin(Kind::AnnotationProperty, i));
+        let keep_ap =
+            |i: &String| bodied(Kind::AnnotationProperty, i) || (stub("ap", i) && !is_builtin(Kind::AnnotationProperty, i));
         ann_props.extend(sig.annotation_properties.iter().filter(|i| keep_ap(i)).cloned());
-        // A property with axioms of its own kind — a domain, a range, a
-        // characteristic, a chain — has a block as that kind whether or not it is declared
-        // as one, typed by its section.
-        let bodied_op = |i: &String| {
-            bodied(i) || op_chains.contains_key(i) || op_domain.contains_key(i) || op_range.contains_key(i) || op_char.contains_key(i)
-        };
-        let bodied_dp = |i: &String| {
-            bodied(i) || dp_domain.contains_key(i) || dp_range.contains_key(i) || dp_char.contains_key(i)
-        };
-        obj_props.extend(
-            sig.object_properties
-                .iter()
-                .filter(|i| (stub("op", i) || bodied_op(i)) && !is_builtin(Kind::ObjectProperty, i))
-                .cloned(),
-        );
-        data_props.extend(
-            sig.data_properties
-                .iter()
-                .filter(|i| (stub("dp", i) || bodied_dp(i)) && !is_builtin(Kind::DataProperty, i))
-                .cloned(),
-        );
+        obj_props.extend(sig.object_properties.iter().filter(|i| keep("op", Kind::ObjectProperty, i)).cloned());
+        data_props.extend(sig.data_properties.iter().filter(|i| keep("dp", Kind::DataProperty, i)).cloned());
         // Same relaxation as annotation properties, for the same reason: a built-in
         // never gets a STUB, but one carrying a BODY still gets a section.
         // `owl:Nothing` acquires `owl:Nothing ⊑ owl:Nothing` when the ontology
         // mentions it, and the reference writes that as an untyped
         // `rdf:Description` block (see the element choice below).
-        let keep_class = |i: &String| bodied(i) || (stub("class", i) && !is_builtin(Kind::Class, i));
+        let keep_class = |i: &String| bodied(Kind::Class, i) || (stub("class", i) && !is_builtin(Kind::Class, i));
         classes.extend(sig.classes.iter().filter(|i| keep_class(i)).cloned());
         individuals.extend(sig.individuals.iter().filter(|i| keep("ni", Kind::NamedIndividual, i)).cloned());
         // A datatype the document only ever names as a literal's type is in its
@@ -6187,7 +6189,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             sig.datatypes
                 .iter()
                 .chain(sig.literal_datatypes.iter())
-                .filter(|d| !builtin_dt(d) && stub("dt", d))
+                .filter(|d| !builtin_dt(d) && (stub("dt", d) || bodied(Kind::Datatype, d)))
                 .cloned(),
         );
     }
@@ -7249,22 +7251,9 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         }
     }
     {
-        // What the numbering pass did not number, in document order, from the
-        // labels scanned off the source — NOT the label's own sort order, which
-        // is what a plain walk of the map would give. A `.ofn` naming `_:zzz`,
-        // `_:aaa`, `_:mmm` in that order renders in that order; anything the scan
-        // did not see keeps a stable place after them.
-        let pos = |id: &str| {
-            let bare = id.strip_prefix("_:").unwrap_or(id);
-            model
-                .anon_doc_order
-                .iter()
-                .position(|l| l == bare)
-                .unwrap_or(usize::MAX)
-        };
-        let mut ids: Vec<&String> = anon_ind.keys().chain(anon_ind_types.keys()).collect();
-        ids.sort_by(|a, b| pos(a).cmp(&pos(b)).then_with(|| a.cmp(b)));
-        ids.dedup();
+        // What the numbering pass did not number, in the order of the labels,
+        // which are numbers taken in document order.
+        let ids: std::collections::BTreeSet<&String> = anon_ind.keys().chain(anon_ind_types.keys()).collect();
         for id in ids {
             let mut body = String::new();
             // The type first, as it is for a named individual. It is also what

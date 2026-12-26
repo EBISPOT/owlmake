@@ -1,0 +1,228 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/root.owl#"
+     xml:base="http://example.org/root.owl"
+     xmlns:x="http://example.org/x#"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://example.org/root.owl">
+        <owl:imports rdf:resource="http://example.org/imp.owl"/>
+        <x:d>of the ontology</x:d>
+    </owl:Ontology>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Annotation properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/x#a -->
+
+    <owl:AnnotationProperty rdf:about="http://example.org/x#a"/>
+    
+
+
+    <!-- http://example.org/x#nowhere -->
+
+    <owl:AnnotationProperty rdf:about="http://example.org/x#nowhere"/>
+    
+
+
+    <!-- http://example.org/x#o -->
+
+    <owl:AnnotationProperty rdf:about="http://example.org/x#o">
+        <rdfs:subPropertyOf rdf:resource="http://example.org/x#a"/>
+        <rdfs:subPropertyOf rdf:resource="http://example.org/x#d"/>
+    </owl:AnnotationProperty>
+    
+
+
+    <!-- http://example.org/x#two -->
+
+    <owl:AnnotationProperty rdf:about="http://example.org/x#two"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Object Properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/x#o -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/x#o">
+        <rdfs:subPropertyOf rdf:resource="http://example.org/x#o2"/>
+        <rdfs:domain rdf:resource="http://example.org/x#C"/>
+        <rdfs:range rdf:resource="http://example.org/x#C"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://example.org/x#o2 -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/x#o2"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Data properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/x#both -->
+
+    <owl:DatatypeProperty rdf:about="http://example.org/x#both"/>
+    
+
+
+    <!-- http://example.org/x#d -->
+
+    <owl:DatatypeProperty rdf:about="http://example.org/x#d">
+        <rdfs:subPropertyOf rdf:resource="http://example.org/x#d2"/>
+        <rdfs:domain rdf:resource="http://example.org/x#C"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#string"/>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://example.org/x#d2 -->
+
+    <owl:DatatypeProperty rdf:about="http://example.org/x#d2"/>
+    
+
+
+    <!-- http://example.org/x#two -->
+
+    <owl:DatatypeProperty rdf:about="http://example.org/x#two"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/x#C -->
+
+    <owl:Class rdf:about="http://example.org/x#C"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Individuals
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/x#C -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/x#C">
+        <x:d rdf:datatype="http://www.w3.org/2001/XMLSchema#token">typed</x:d>
+    </owl:NamedIndividual>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#C"/>
+        <owl:annotatedProperty rdf:resource="http://example.org/x#d"/>
+        <owl:annotatedTarget rdf:datatype="http://www.w3.org/2001/XMLSchema#token">typed</owl:annotatedTarget>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#both -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/x#both"/>
+    
+
+
+    <!-- http://example.org/x#i -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/x#i">
+        <x:impo rdf:resource="http://example.org/x#j"/>
+        <x:o rdf:resource="http://example.org/x#j"/>
+        <x:o rdf:resource="http://example.org/x#k"/>
+        <x:d>literal</x:d>
+        <x:impd>declared by the import</x:impd>
+        <x:both>declared as an individual too</x:both>
+        <x:d rdf:resource="http://example.org/x#j"/>
+        <x:nowhere>declared nowhere</x:nowhere>
+        <x:o>literal</x:o>
+        <x:two>declared as two kinds of property</x:two>
+    </owl:NamedIndividual>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#i"/>
+        <owl:annotatedProperty rdf:resource="http://example.org/x#o"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/x#k"/>
+        <x:d>of an axiom</x:d>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/x#j -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/x#j"/>
+    
+
+
+    <!-- http://example.org/x#k -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/x#k">
+        <x:impo>import&apos;s object property on a literal</x:impo>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Annotations
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    <rdf:Description rdf:about="http://example.org/x#C">
+        <rdfs:label>C</rdfs:label>
+    </rdf:Description>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/x#C"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#label"/>
+        <owl:annotatedTarget>C</owl:annotatedTarget>
+        <x:o rdf:resource="http://example.org/x#i"/>
+    </owl:Axiom>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+
