@@ -506,18 +506,29 @@ impl<'de> Deserialize<'de> for Resolved {
             fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Resolved, A::Error> {
                 let mut entries: Vec<(Value, Value)> = Vec::new();
                 while let Some((Resolved(key), Resolved(value))) = map.next_entry()? {
-                    if !is_merge_key(&key) {
-                        entries.retain(|(k, _)| *k != key);
-                    }
                     entries.push((key, value));
                 }
-                let mut out = serde_yaml::Mapping::new();
-                merge_entries(&mut out, entries, true).map_err(serde::de::Error::custom)?;
-                Ok(Resolved(Value::Mapping(out)))
+                yaml_mapping(entries).map(|m| Resolved(Value::Mapping(m))).map_err(serde::de::Error::custom)
             }
         }
         d.deserialize_any(Visitor)
     }
+}
+
+/// The mapping that `written`, the entries of one in the order they are written,
+/// is: the last mention of a key kept, and what each `<<` entry holds merged in
+/// ([`yaml_documents`]).
+pub(crate) fn yaml_mapping(written: Vec<(serde_yaml::Value, serde_yaml::Value)>) -> Result<serde_yaml::Mapping, String> {
+    let mut entries: Vec<(serde_yaml::Value, serde_yaml::Value)> = Vec::new();
+    for (key, value) in written {
+        if !is_merge_key(&key) {
+            entries.retain(|(k, _)| *k != key);
+        }
+        entries.push((key, value));
+    }
+    let mut out = serde_yaml::Mapping::new();
+    merge_entries(&mut out, entries, true)?;
+    Ok(out)
 }
 
 fn is_merge_key(key: &serde_yaml::Value) -> bool {
@@ -1449,7 +1460,9 @@ fn run_cli(args: &[String]) -> Result<i32> {
             let onto = val(&["--ontology", "--input", "-i"]).ok_or_else(|| anyhow!("--ontology is required"))?;
             let path = std::path::Path::new(&onto);
             let catalog = val(&["--catalog", "-c"]);
-            let graph = query_graph(crate::io::load(path)?, catalog.as_deref().map(std::path::Path::new), path)?;
+            let catalog = catalog.as_deref().map(std::path::Path::new);
+            let graph =
+                query_graph(crate::cmd::load_before_imports(catalog, Some(path), || crate::io::load(path))?, catalog, path)?;
             for (pattern, table) in &targets {
                 let text = std::fs::read_to_string(pattern).map_err(|e| anyhow!("reading template {pattern}: {e}"))?;
                 let sparql = query_sparql(&text, &opts).with_context(|| format!("pattern {pattern}"))?;
@@ -1718,10 +1731,9 @@ fn annotation_index_from_with_catalog(
 fn supplied_ontology(path: Option<&str>, catalog: Option<&std::path::Path>) -> Result<Option<Model>> {
     let Some(p) = path else { return Ok(None) };
     let p = std::path::Path::new(p);
-    let mut m = crate::io::load(p)?;
-    if let Some(cat) = catalog {
-        crate::cmd::merge_import_closure(&mut m, cat, Some(p))?;
-    }
+    let Some(cat) = catalog else { return crate::io::load(p).map(Some) };
+    let mut m = crate::cmd::load_before_imports(catalog, Some(p), || crate::io::load(p))?;
+    crate::cmd::merge_import_closure(&mut m, cat, Some(p))?;
     Ok(Some(m))
 }
 

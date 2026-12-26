@@ -1,0 +1,2 @@
+<?xml version="1.0"?>
+<catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog"><uri name="http://purl.obolibrary.org/obo/tiny/a_import.owl" uri="closure-names-a.ofn"/><uri name="http://purl.obolibrary.org/obo/a_first.owl" uri="closure-names-first.ofn"/><uri name="http://purl.obolibrary.org/obo/tiny/nested.owl" uri="closure-names-nested.ofn"/><uri name="http://purl.obolibrary.org/obo/tiny/unlabelled.owl" uri="closure-names-unlabelled.ofn"/></catalog>

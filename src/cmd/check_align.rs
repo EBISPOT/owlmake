@@ -133,12 +133,13 @@ pub fn step(piped: Option<Model>, args: &Args) -> anyhow::Result<Option<Model>> 
         }));
     }
 
+    let read = |load: &dyn Fn() -> anyhow::Result<Model>| crate::cmd::load_before_imports(None, None, load);
     let upper = if let Some(path) = &args.upper_ontology {
-        Some(crate::io::load(path)?)
+        Some(read(&|| crate::io::load(path))?)
     } else if let Some(iri) = &args.upper_ontology_iri {
-        Some(crate::io::load_iri(iri, None)?)
+        Some(read(&|| crate::io::load_iri(iri, None))?)
     } else if args.use_cob.unwrap_or(false) {
-        Some(crate::io::load_iri(COB_IRI, None)?)
+        Some(read(&|| crate::io::load_iri(COB_IRI, None))?)
     } else {
         None
     };

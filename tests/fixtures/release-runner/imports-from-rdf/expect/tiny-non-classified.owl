@@ -66,6 +66,25 @@
     <!-- 
     ///////////////////////////////////////////////////////////////////////////////////////
     //
+    // Data properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/OTHER_0000009 -->
+
+    <rdf:Description rdf:about="http://purl.obolibrary.org/obo/OTHER_0000009">
+        <rdfs:range rdf:resource="http://purl.obolibrary.org/obo/OTHER_0000007"/>
+    </rdf:Description>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
     // Classes
     //
     ///////////////////////////////////////////////////////////////////////////////////////
@@ -162,6 +181,7 @@
 
     <rdf:Description rdf:about="http://purl.obolibrary.org/obo/OTHER_0000005">
         <rdf:type rdf:resource="http://purl.obolibrary.org/obo/TINY_0000001"/>
+        <obo:OTHER_0000009 rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">3</obo:OTHER_0000009>
     </rdf:Description>
     
 

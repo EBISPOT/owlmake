@@ -1160,14 +1160,12 @@ fn targets_of_make(dir: &Path, given: &[&str]) -> BTreeSet<String> {
 }
 
 /// Why no plan holds `target`, which a Makefile has a rule for, where there is
-/// a reason: a target a generated Makefile manages itself with, or a list the
-/// pattern engine makes on its way to the import seed (`native_targets`).
+/// a reason: a target a generated Makefile manages itself with.
 fn left_out_of_plans(target: &str) -> Option<&'static str> {
     match target {
         "odkversion" | "config_check" | "check_for_robot_updates" | "help" | "update_repo" | "all_robot_plugins"
         | "custom_robot_plugins" | "extra_robot_plugins" => Some("manages the generated Makefile"),
         _ if target.starts_with("tmp/plugins/") => Some("a plugin of a program no build runs"),
-        "tmp/all_pattern_terms.txt" | "tmp/pattern_owl_seed.txt" => Some("made by the pattern engine"),
         _ => None,
     }
 }
@@ -2140,6 +2138,98 @@ fn a_release_is_built_in_the_order_make_builds_it() {
         owlmake::spec::save(&file, &root.join("owlmake.yaml")).expect("writing the file");
         remove_build_files(&root);
         check("from the file alone");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+/// An unquoted `yes`, `no`, `on` or `off` in an ODK configuration is a boolean,
+/// wherever it stands: every configuration there is a fixture of decides the same
+/// build with its booleans spelled that way. A quoted one is text, which no
+/// boolean option takes.
+#[test]
+fn a_boolean_option_may_be_spelled_yes_or_on() {
+    let mut booleans = 0;
+    for release in ["odk-1.5.4", "odk-1.6", "odk-1.6.1", "odk-1.7"] {
+        for fixture in fixtures_of(release) {
+            let text = std::fs::read_to_string(fixture.join("config.yaml")).unwrap();
+            let spelled = |yes: &str, no: &str| -> String {
+                let mut out = String::new();
+                for line in text.lines() {
+                    out += &match line.split_once(": ") {
+                        Some((key, "true")) => format!("{key}: {yes}\n"),
+                        Some((key, "false")) => format!("{key}: {no}\n"),
+                        _ => format!("{line}\n"),
+                    };
+                }
+                out
+            };
+            booleans += text.lines().filter(|l| l.ends_with(": true") || l.ends_with(": false")).count();
+            let read = |text: &str| {
+                let config = owlmake::odk::builtin::Config::parse_odk(text).map_err(|e| format!("{e:#}"));
+                format!("{config:?}")
+            };
+            let plain = read(&text);
+            for (yes, no) in [("yes", "no"), ("on", "off"), ("On", "OFF")] {
+                assert_eq!(read(&spelled(yes, no)), plain, "{}: `{yes}` and `{no}`", fixture.display());
+            }
+        }
+    }
+    assert!(booleans > 40, "only {booleans} booleans were respelled");
+
+    // The file of a repository keeps the standard build and states the option.
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/artefacts-all");
+    let root = repository_for(&fixture, "yes");
+    let config = std::fs::read_dir(root.join("src/ontology"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.to_string_lossy().ends_with("-odk.yaml"))
+        .unwrap();
+    let file = |text: &str| {
+        std::fs::write(&config, text).unwrap();
+        owlmake::spec::save(&OdkRepo::spec_for(&root).expect("writing the file"), &root.join("f.yaml")).unwrap();
+        std::fs::read_to_string(root.join("f.yaml")).unwrap()
+    };
+    let text = std::fs::read_to_string(&config).unwrap();
+    assert!(text.contains(": true"), "the fixture states no boolean");
+    let plain = file(&text);
+    assert!(!plain.contains("use_builtin_rules: false"), "{plain}");
+    assert_eq!(file(&text.replace(": true", ": yes").replace(": false", ": off")), plain);
+    let quoted = owlmake::odk::builtin::Config::parse_odk("id: x\ngzip_main: 'yes'\n").unwrap_err();
+    assert!(format!("{quoted:#}").contains("expected a boolean"), "{quoted:#}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The plan of a Makefile with no `SRC` has none when it is read back from its
+/// file: the file names the edit file, which the build reads by that name, and
+/// states the variables there are.
+#[test]
+fn a_build_with_no_src_variable_has_none_from_its_file() {
+    bundled_tools_as_om();
+    for (makefile, src) in [
+        ("tiny.owl: tiny-edit.ofn\n\trobot merge -i $< -o $@\n", None),
+        ("SRC = tiny-edit.ofn\ntiny.owl: $(SRC)\n\trobot merge -i $< -o $@\n", Some("tiny-edit.ofn")),
+    ] {
+        let root = std::env::temp_dir().join(format!("owlmake_builtin_{}_src_{}", std::process::id(), src.is_some()));
+        let _ = std::fs::remove_dir_all(&root);
+        let ont = root.join("src/ontology");
+        std::fs::create_dir_all(&ont).unwrap();
+        std::fs::write(ont.join("Makefile"), makefile).unwrap();
+        std::fs::write(ont.join("tiny-edit.ofn"), "Ontology(<http://example.org/tiny.owl>)\n").unwrap();
+        let before = OdkRepo::load(&root).unwrap().plan(&[]).unwrap();
+        owlmake::spec::save(&OdkRepo::spec_for(&root).unwrap(), &root.join("owlmake.yaml")).unwrap();
+        std::fs::remove_file(ont.join("Makefile")).unwrap();
+        let after = OdkRepo::load(&root).unwrap().plan(&[]).unwrap();
+        let found = differences(
+            &owlmake::odk::builtin::comparable(&before),
+            &owlmake::odk::builtin::comparable(&after),
+            ("with its Makefile", "from owlmake.yaml alone"),
+        );
+        assert!(found.is_empty(), "{found:?}");
+        for plan in [&before, &after] {
+            assert_eq!(plan.edit_file.as_deref(), Some("tiny-edit.ofn"));
+            assert_eq!(plan.assigned.get("SRC").and_then(|v| v.as_deref()), src);
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 }

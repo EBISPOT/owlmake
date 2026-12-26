@@ -27,6 +27,7 @@ pub mod update;
 pub(crate) mod robot;
 pub(crate) mod robot_cli;
 pub(crate) mod workflows;
+mod yaml;
 
 // The executor lives in `crate::build`: a plan is executed the same way whatever
 // produced it, so nothing about running a build belongs under ODK ingest.
@@ -682,7 +683,9 @@ impl OdkRepo {
     /// says `use_builtin_rules: false`; its targets, imports and switches are
     /// threaded into those rules, and the rest of what it states is laid over
     /// the plan by [`OdkRepo::plan`]. Every stated variable, and the edit file it
-    /// names, is bound before the rules are built, so the rules read them too.
+    /// names, is bound before the rules are built, so the rules read them too. The
+    /// variable the edit file has is `SRC`, which the standard build always has, and
+    /// a build of the repository's own where its file says so (`assigned`).
     pub fn from_file(spec: OwlmakeSpec, root: PathBuf, dir: PathBuf) -> Result<OdkRepo> {
         spec.check()?;
         let config = spec
@@ -710,7 +713,9 @@ impl OdkRepo {
         let mut seeded: Vec<(String, String)> =
             spec.variables.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
         if let Some(edit) = &spec.edit_file {
-            seeded.push(("SRC".to_string(), edit.clone()));
+            if config.is_some() || spec.assigned.contains_key("SRC") {
+                seeded.push(("SRC".to_string(), edit.clone()));
+            }
         }
         let make = configuration(config.as_ref(), &dir, &seeded, makefile::Under::default(), OwnRules::Stated(&spec))?;
         // The same options, as the parts of the planner that read the
@@ -1856,14 +1861,10 @@ fn read_odk_yaml(path: &Path) -> Result<OdkYaml> {
 
 /// The one YAML document of an `<id>-odk.yaml`, as ODK reads it: a key given
 /// more than once takes its last value, at the top level and inside a mapping,
-/// and a `<<` entry merges the mapping it names.
+/// a `<<` entry merges the mapping it names, and an unquoted `yes`, `no`, `on`
+/// or `off` is a boolean ([`yaml::document`]).
 pub(crate) fn odk_document(text: &str) -> Result<serde_yaml::Value> {
-    let mut documents = crate::dosdp::yaml_documents(text)?.into_iter();
-    let document = documents.next().unwrap_or(serde_yaml::Value::Null);
-    if documents.next().is_some() {
-        bail!("a configuration is one YAML document, and this holds more than one");
-    }
-    Ok(document)
+    yaml::document(text)
 }
 
 /// The options this module reads from the text of an `<id>-odk.yaml`.
