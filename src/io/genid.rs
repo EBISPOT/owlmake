@@ -356,6 +356,8 @@ pub struct Genids {
     /// later graph names too takes another there, as one that another axiom of the
     /// same graph states does.
     nodes_of_one_graph: bool,
+    /// [`crate::model::Model::one_target`].
+    one_target: std::collections::HashSet<(String, String)>,
     /// If set, the counter value at the start of each owning entity (owner → id).
     pub entity_start: HashMap<String, u64>,
     trace: Option<String>,
@@ -419,6 +421,8 @@ pub struct Genids {
     cross_pending: Option<u64>,
     /// group -> its allocated blank node, first member allocates.
     cross_intern: std::collections::HashMap<u64, u64>,
+    /// The last graph each node of a group was stated in ([`Self::state_again`]).
+    stated_in: std::collections::HashMap<u64, u64>,
     /// `Model::shared_occurrences`: per axiom, the expressions in it that are
     /// one object with every other recorded occurrence.
     shared_occurrences: HashMap<u64, Vec<crate::model::SharedNode>>,
@@ -899,7 +903,7 @@ impl Genids {
             // the flag, and cleared after so a restriction FILLER — which relax
             // never reaches — cannot record.
             self.record_operands = record;
-            let oid = self.translate_ce(sorted[i]);
+            let oid = self.translate_inner(sorted[i]);
             self.record_operands = false;
             if record {
                 if let Some(oid) = oid {
@@ -947,7 +951,7 @@ impl Genids {
                 let sorted = ordered_ces(ops);
                 for i in (0..sorted.len()).rev() {
                     cells.insert(0, self.fresh_cell());
-                    self.spend_list_cells(sorted[i], part(i));
+                    self.spend_inner_cells(sorted[i], part(i));
                 }
             }
             CE::ObjectOneOf(inds) => {
@@ -956,19 +960,50 @@ impl Genids {
                 }
             }
             CE::ObjectSomeValuesFrom { bce, .. } | CE::ObjectAllValuesFrom { bce, .. } => {
-                self.spend_list_cells(bce, part(1))
+                self.spend_inner_cells(bce, part(1))
             }
             CE::ObjectMinCardinality { bce, .. }
             | CE::ObjectMaxCardinality { bce, .. }
             | CE::ObjectExactCardinality { bce, .. } => {
                 if !is_thing(bce) {
-                    self.spend_list_cells(bce, part(1));
+                    self.spend_inner_cells(bce, part(1));
                 }
             }
-            CE::ObjectComplementOf(b) => self.spend_list_cells(b, part(0)),
+            CE::ObjectComplementOf(b) => self.spend_inner_cells(b, part(0)),
             _ => {}
         }
         self.state_ce(ce, id, parts, &cells);
+    }
+
+    /// [`Self::spend_list_cells`] of an expression inside another, numbered `id` where
+    /// the graph is recorded. One the source names from another place too spends them
+    /// once in a graph.
+    fn spend_inner_cells(&mut self, ce: &CE<RcStr>, id: u64) {
+        let node = self.group_inside(ce).and_then(|g| {
+            self.span_intern.get(&(g, ce_sig(ce))).or_else(|| self.cross_intern.get(&g)).copied()
+        });
+        match node {
+            Some(node) => self.state_again(ce, node),
+            None => self.spend_list_cells(ce, id),
+        }
+    }
+
+    /// The group of `ce`, inside another expression of the current entity, where the
+    /// source names its node from another place too.
+    fn group_inside(&self, ce: &CE<RcStr>) -> Option<u64> {
+        if self.cross_shared.is_empty() {
+            return None;
+        }
+        self.cross_shared.get(&shared_key::inside(&self.cur_owner, &shared_key::of(ce)?)).copied()
+    }
+
+    /// Reach the shared expression `ce`, numbered `id`, once more: a graph that did
+    /// not have it states it again, with list cells of its own, and one that did
+    /// has it already.
+    fn state_again(&mut self, ce: &CE<RcStr>, id: u64) {
+        if self.stated_in.insert(id, self.graph_seq) != Some(self.graph_seq) {
+            self.spend_list_cells(ce, id);
+        }
     }
 
     /// State the class expression `ce`, numbered `id`: its own statements over
@@ -1069,6 +1104,13 @@ impl Genids {
         self.translate_ce_maybe_reuse(ce, false)
     }
 
+    /// [`Self::translate_ce`] of an expression inside another. One the source names
+    /// from another place too is that node.
+    fn translate_inner(&mut self, ce: &CE<RcStr>) -> Option<u64> {
+        self.span_pending = self.group_inside(ce);
+        self.translate_ce(ce)
+    }
+
     /// Translate a class expression. When `reuse` and this anonymous CE's
     /// structure was already created in this entity (an `EquivalentClasses`
     /// intersection operand — the relax differentia), reuse that genid: the shared
@@ -1125,7 +1167,7 @@ impl Genids {
         if let Some(g) = self.cross_pending.take() {
             let id = match self.cross_intern.get(&g) {
                 Some(&id) => {
-                    self.spend_list_cells(ce, id);
+                    self.state_again(ce, id);
                     id
                 }
                 None => {
@@ -1136,7 +1178,7 @@ impl Genids {
                     // object, one node: take it rather than minting a second.
                     let id = match self.span_intern.get(&(g, ce_sig(ce))) {
                         Some(&id) => {
-                            self.spend_list_cells(ce, id);
+                            self.state_again(ce, id);
                             id
                         }
                         None => match self.intern.get(&ce_sig(ce)) {
@@ -1144,6 +1186,7 @@ impl Genids {
                             None => self.translate_ce_fresh(ce)?,
                         },
                     };
+                    self.stated_in.insert(id, self.graph_seq);
                     self.cross_intern.insert(g, id);
                     id
                 }
@@ -1183,26 +1226,15 @@ impl Genids {
                 }
                 return Some(id);
             }
-            // A node this OWNER's source body shared with itself, already
-            // allocated earlier in the same owner.
+            // A node the source names from another place too, already allocated
+            // earlier in the same owner.
             //
-            // Owner-qualified, and that is the whole point. A `shared_key` names
-            // no owner, and `owner_shared_in_source` means only "this class
-            // referenced one `rdf:nodeID` twice INSIDE ITS OWN BODY" —
-            // intra-owner evidence. Published under a
-            // document-wide key it let a later, different class with the same
-            // `∃P.C` structure resolve to the FIRST class's node, merging two
-            // distinct source blank nodes. MONDO_0013920 and MONDO_0013921 each
-            // share a node with themselves and each carry
-            // `predisposes_towards some MONDO_0100198`; the source gives them
-            // four distinct `genid`s and owlmake wrote one, costing EFO's
-            // `mondo_import.owl` four restrictions and 1,032 bytes that reached
-            // `efo.owl` and `efo.obo`.
-            //
-            // Sharing ACROSS owners is `cross_shared`'s job — it is keyed
-            // `owner\u{1}key` from `scan_cross_owner_shared`,
-            // precisely because, as that scan documents, this evidence "can
-            // reuse within one class but never across two".
+            // A `shared_key` names no owner, and `owner_shared_in_source` says only
+            // that this owner holds such a node, so the id is kept under the owner
+            // and the key: MONDO_0013920 and MONDO_0013921 each share a node with
+            // themselves and each carry `predisposes_towards some MONDO_0100198`,
+            // and those are two nodes. Which node several owners share is what
+            // `cross_shared` says, by group.
             if let Some(k) = shared_key::of(ce).map(|k| format!("{}\u{1}{k}", self.cur_owner)) {
                 if self.owner_shared_in_source.contains(&k[self.cur_owner.len() + 1..]) {
                     if let Some(&id) = self.doc_shared_intern.get(&k) {
@@ -1230,7 +1262,7 @@ impl Genids {
                 if self.trace.as_deref() == Some(self.cur_owner.as_str()) {
                     eprintln!("  [trace {}] REUSE-span genid{id}", self.cur_owner);
                 }
-                self.spend_list_cells(ce, id);
+                self.state_again(ce, id);
                 return Some(id);
             }
             // A cross-owner group is ONE node whichever member reaches it first,
@@ -1245,13 +1277,14 @@ impl Genids {
                 if self.trace.as_deref() == Some(self.cur_owner.as_str()) {
                     eprintln!("  [trace {}] REUSE-cross-as-span genid{id}", self.cur_owner);
                 }
-                self.spend_list_cells(ce, id);
+                self.state_again(ce, id);
                 self.span_intern.insert((g, ce_sig(ce)), id);
                 return Some(id);
             }
             let out = self.translate_ce_fresh(ce);
             if let Some(id) = out {
                 self.span_intern.insert((g, ce_sig(ce)), id);
+                self.stated_in.insert(id, self.graph_seq);
             }
             return out;
         }
@@ -1280,16 +1313,16 @@ impl Genids {
                 CellsAndMembers { cells, members: parts } = self.translate_ce_list(ops, false);
             }
             CE::ObjectSomeValuesFrom { bce, .. } | CE::ObjectAllValuesFrom { bce, .. } => {
-                self.translate_ce(bce);
+                self.translate_inner(bce);
             }
             CE::ObjectComplementOf(b) => {
-                self.translate_ce(b);
+                self.translate_inner(b);
             }
             CE::ObjectMinCardinality { bce, .. }
             | CE::ObjectMaxCardinality { bce, .. }
             | CE::ObjectExactCardinality { bce, .. } => {
                 if !is_thing(bce) {
-                    self.translate_ce(bce);
+                    self.translate_inner(bce);
                 }
             }
             CE::ObjectOneOf(_) => return self.spend_list_cells(ce, id),
@@ -1325,7 +1358,7 @@ impl Genids {
             CE::ObjectSomeValuesFrom { ope, bce } | CE::ObjectAllValuesFrom { ope, bce } => {
                 self.note(id, || format!("Restriction({ce:?})"));
                 parts.push(self.translate_ope(ope));
-                let filler = self.translate_ce(bce);
+                let filler = self.translate_inner(bce);
                 parts.push(self.ce_node(bce, filler));
             }
             CE::ObjectHasValue { ope, i } => {
@@ -1344,7 +1377,7 @@ impl Genids {
             | CE::ObjectExactCardinality { ope, bce, .. } => {
                 parts.push(self.translate_ope(ope));
                 if !is_thing(bce) {
-                    let filler = self.translate_ce(bce);
+                    let filler = self.translate_inner(bce);
                     parts.push(self.ce_node(bce, filler));
                 }
             }
@@ -1356,7 +1389,7 @@ impl Genids {
                 CellsAndMembers { cells, members: parts } = self.translate_ce_list(ops, false);
             }
             CE::ObjectComplementOf(b) => {
-                let class = self.translate_ce(b);
+                let class = self.translate_inner(b);
                 parts.push(self.ce_node(b, class));
             }
             CE::ObjectOneOf(inds) => {
@@ -1649,6 +1682,28 @@ impl Genids {
         obj_id
     }
 
+    /// [`Self::single_triple_ce_reif`] for an axiom of `owner` whose object takes
+    /// no node but one the source names from it and from another place.
+    fn single_triple_ce_of(
+        &mut self,
+        owner: &str,
+        subject: &Node,
+        pred: &'static str,
+        object: &CE<RcStr>,
+        anns: &std::collections::BTreeSet<Annotation<RcStr>>,
+        reif_prop: Option<&str>,
+    ) -> Option<u64> {
+        let shared = self.source_shares(object);
+        self.arm_cross_group(owner, object, !anns.is_empty());
+        let id = self.single_triple_ce_reif(subject, pred, object, anns, shared, reif_prop)?;
+        if shared {
+            let sig = ce_sig(object);
+            self.reused.entry(owner.to_string()).or_default().insert(sig.clone());
+            self.intern.entry(sig).or_insert(id);
+        }
+        Some(id)
+    }
+
     /// The reification of the annotated statement `subject pred object`, the
     /// object being of node `obj_id` when anonymous: its node, then its
     /// annotations'.
@@ -1773,6 +1828,7 @@ fn walk_in(
         desharded_sigs: Default::default(),
         carried_used: Default::default(),
         span_intern: Default::default(),
+        stated_in: Default::default(),
         doc_shared_intern: Default::default(),
         span_shared: model.span_shared.clone(),
         cross_shared: model.cross_shared.clone(),
@@ -1783,6 +1839,7 @@ fn walk_in(
         debug_lo,
         debug_hi,
         nodes_of_one_graph,
+        one_target: if nodes_of_one_graph { model.one_target.clone() } else { Default::default() },
         trace: std::env::var("OM_GENID_TRACE").ok(),
         recording,
         ..Default::default()
@@ -1864,7 +1921,9 @@ fn walk_in(
         if let Some(owner) = body_owner(&ac.component) {
             bodied_entities.insert(owner);
         }
-        if let Some(owner) = owner_iri(&ac.component) {
+        let named_difference = |c: &Component<RcStr>| matches!(c, Component::DifferentIndividuals(d) if all_named(&d.0));
+        let owner = owner_iri(&ac.component).filter(|_| !nodes_of_one_graph || !named_difference(&ac.component));
+        if let Some(owner) = owner {
             if nodes_of_one_graph {
                 let framed: std::collections::BTreeSet<String> =
                     crate::io::frame_literals::framed_by(&ac.component).into_iter().collect();
@@ -2446,6 +2505,27 @@ fn body_owner(c: &Component<RcStr>) -> Option<String> {
     }
 }
 
+/// Whether the edge `c` states of `owner` is among `edges`, those of which a source
+/// names one target for several axioms ([`crate::model::Model::one_target`]).
+fn names_one_target(edges: &std::collections::HashSet<(String, String)>, owner: &str, c: &Component<RcStr>) -> bool {
+    let property = match c {
+        _ if edges.is_empty() => return false,
+        Component::SubClassOf(_) => P_SUBCLASS,
+        Component::EquivalentClasses(_) | Component::DatatypeDefinition(_) => P_EQUIV,
+        Component::DisjointClasses(_) => P_DISJOINT,
+        Component::ObjectPropertyDomain(_) | Component::DataPropertyDomain(_) => P_DOMAIN,
+        Component::ObjectPropertyRange(_) | Component::DataPropertyRange(_) => P_RANGE,
+        Component::ClassAssertion(_) => P_TYPE,
+        _ => return false,
+    };
+    edges.contains(&(owner.to_string(), property.to_string()))
+}
+
+/// Whether every one of `members` is a named individual.
+pub(crate) fn all_named(members: &[Individual<RcStr>]) -> bool {
+    members.iter().all(|m| matches!(m, Individual::Named(_)))
+}
+
 /// A component rendered in the general-axioms section (not attributed to any
 /// entity): a GCI (anonymous-subclass SubClassOf / all-anonymous Equivalent or
 /// Disjoint classes), a 3+-operand DisjointClasses, or DifferentIndividuals.
@@ -2501,7 +2581,8 @@ impl Genids {
     fn translate_axiom_nodes(&mut self, owner: &str, ac: &AnnotatedComponent<RcStr>) {
         // Where no node is shared between graphs, none is between two axioms that
         // state the same thing either: each has an edge and an object of its own.
-        if self.nodes_of_one_graph {
+        // Only the axioms of which the source names one target do.
+        if self.nodes_of_one_graph && !names_one_target(&self.one_target, owner, &ac.component) {
             self.twins.clear();
             self.eq_sigs.clear();
             self.sub_sigs.clear();
@@ -2747,9 +2828,7 @@ impl Genids {
                 let stated = self.twins.get(&twin).copied();
                 if ac.ann.is_empty() {
                     if stated.is_none() {
-                        let id = self.translate_ce(&ax.ce);
-                        let class = self.ce_node(&ax.ce, id);
-                        self.state(&subject, P_TYPE, &class);
+                        let id = self.single_triple_ce_of(owner, &subject, P_TYPE, &ax.ce, &ac.ann, None);
                         self.twins.insert(twin, id);
                     }
                 } else {
@@ -2762,12 +2841,12 @@ impl Genids {
                             id
                         }
                         None => {
-                            let id = self.single_triple_ce_reif(
+                            let id = self.single_triple_ce_of(
+                                owner,
                                 &subject,
                                 P_TYPE,
                                 &ax.ce,
                                 &ac.ann,
-                                false,
                                 named.then_some(P_TYPE),
                             );
                             self.twins.insert(twin, id);
@@ -2977,7 +3056,7 @@ impl Genids {
                         id
                     }
                     None => {
-                        let id = self.single_triple_ce_reif(&subject, P_DOMAIN, &ax.ce, &ac.ann, false, Some(P_DOMAIN));
+                        let id = self.single_triple_ce_of(owner, &subject, P_DOMAIN, &ax.ce, &ac.ann, Some(P_DOMAIN));
                         self.twins.insert(twin, id);
                         id
                     }
@@ -3068,7 +3147,10 @@ impl Genids {
             // are written as a single `owl:differentFrom` edge instead, which costs
             // nothing but the reification node an annotated axiom needs.
             Component::DifferentIndividuals(ax) => {
-                if ax.0.len() != 2 {
+                if self.nodes_of_one_graph && all_named(&ax.0) {
+                    self.fresh();
+                    self.translate_ind_list(&ax.0);
+                } else if ax.0.len() != 2 {
                     let node = self.fresh();
                     let list = self.translate_ind_list(&ax.0);
                     self.state_members(
@@ -3088,6 +3170,24 @@ impl Genids {
             }
             // A sameness is one `owl:sameAs` edge per consecutive pair of its
             // members in order, each reified on its own when annotated.
+            // Where no node is shared between graphs, an annotated sameness is one
+            // node however many pairs its members make, and its block names the
+            // second member first.
+            Component::SameIndividual(ax) if self.nodes_of_one_graph && ax.0.len() > 2 && all_named(&ax.0) => {
+                if !ac.ann.is_empty() {
+                    let node = self.fresh();
+                    let pairs = individual_pair_list(&ax.0[..], &ac.ann, true, self.order);
+                    if let Some(Individual::Named(second)) = pairs.iter().map(|(_, b)| *b).min_by(|a, b| cmp_individual(a, b)) {
+                        let sig = format!(
+                            "http://www.w3.org/2002/07/owl#sameAs\u{1}R\u{1}{}",
+                            crate::io::owlrdf::esc_attr(second.0.as_ref())
+                        );
+                        self.reif.entry(self.cur_owner.clone()).or_default().push((sig, node));
+                    }
+                    self.translate_node_annotations(node, &ac.ann);
+                }
+                self.also_from_individuals(&ax.0);
+            }
             Component::SameIndividual(ax) => {
                 self.individual_pairs(&ax.0, &ac.ann, true, "http://www.w3.org/2002/07/owl#sameAs");
                 self.also_from_individuals(&ax.0);
@@ -3163,7 +3263,7 @@ impl Genids {
                 id
             }
             None => {
-                let id = self.single_triple_ce_reif(&subject_node, pred, ce, anns, false, Some(reif_prop.as_str()));
+                let id = self.single_triple_ce_of(owner, &subject_node, pred, ce, anns, Some(reif_prop.as_str()));
                 self.twins.insert(twin, id);
                 id
             }

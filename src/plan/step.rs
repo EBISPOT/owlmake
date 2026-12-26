@@ -838,7 +838,10 @@ pub enum Step {
     /// flattened), so the step says both which subcommand to run and what to run
     /// it on. Without them it could only be executed by replaying the recipe line,
     /// and the plan would not be self-sufficient.
-    OwlmakeCli { name: String, args: Vec<String> },
+    ///
+    /// `environment` is what the command is given in its environment beside what every
+    /// step's is (`WHO=me $(MAKE) notes`), each a `NAME=value`.
+    OwlmakeCli { name: String, args: Vec<String>, environment: Vec<String> },
     /// A recipe line with no observable effect: a comment, or a command that only
     /// prints (`pwd`, a bare `ls`). Internal to ingest: the executor skips these,
     /// so the planner drops them and they never reach a plan.

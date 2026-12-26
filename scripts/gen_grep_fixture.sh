@@ -10,7 +10,7 @@
 # owlmake's grep.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)/tests/fixtures/grep"
-grep --version | head -1 > "$here/GREP_VERSION"
+grep --version | sed -n 1p > "$here/GREP_VERSION"
 command grep -q GNU "$here/GREP_VERSION" || { echo "the grep here is not GNU's" >&2; exit 1; }
 cd "$here/files"
 export LC_ALL=C.UTF-8

@@ -1493,6 +1493,7 @@ fn step_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &Envir
 fn run_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &Environment) -> Result<()> {
     // The child inherits stderr; stop the stage spinner redrawing while it writes.
     let _quiet = crate::progress::Suspend::new();
+    let _dirs = super::RunDirs::within();
     let (mut cmd, rewritten) = step_shell(sub, dir, exe, robot_prefix, env)?;
     let status = cmd
         .status()
@@ -1507,6 +1508,7 @@ fn run_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &Enviro
 /// ([`step_shell`]): the condition of a branch that a shell decides.
 pub fn shell_test(test: &str, dir: &Path, robot_prefix: &str, env: &Environment) -> Result<bool> {
     let _quiet = crate::progress::Suspend::new();
+    let _dirs = super::RunDirs::within();
     let (mut cmd, rewritten) = step_shell(test, dir, &owlmake_exe(), robot_prefix, env)?;
     let status = cmd.status().with_context(|| format!("spawning the test of a branch: {rewritten}"))?;
     Ok(status.success())
@@ -1519,6 +1521,7 @@ pub fn shell_test(test: &str, dir: &Path, robot_prefix: &str, env: &Environment)
 /// build goes on with the text.
 pub fn capture_command(sub: &str, dir: &Path, robot_prefix: &str, env: &Environment) -> Result<String> {
     let _quiet = crate::progress::Suspend::new();
+    let _dirs = super::RunDirs::within();
     let (mut cmd, rewritten) = step_shell(sub, dir, &owlmake_exe(), robot_prefix, env)?;
     cmd.stdin(Stdio::null()).stderr(Stdio::inherit());
     let output = cmd.output().with_context(|| format!("spawning the command a step captures: {rewritten}"))?;
@@ -2237,13 +2240,18 @@ pub fn run_bundled_tools_as(exe: impl Into<PathBuf>) {
 }
 
 /// The owlmake binary that runs the bundled tools: the one named with
-/// [`run_bundled_tools_as`], else this process. Falls back to the literal name
-/// if the current exe can't be resolved.
+/// [`run_bundled_tools_as`], else this process, by the file it is and not by a
+/// link it was started through, whose name can be a command's
+/// ([`crate::cli::program_argv`]). Falls back to the literal name if the current
+/// exe can't be resolved.
 pub fn owlmake_exe() -> PathBuf {
     if let Some(exe) = BUNDLED_TOOLS_EXE.get() {
         return exe.clone();
     }
-    std::env::current_exe().unwrap_or_else(|_| PathBuf::from("owlmake"))
+    match std::env::current_exe() {
+        Ok(exe) => exe.canonicalize().unwrap_or(exe),
+        Err(_) => PathBuf::from("owlmake"),
+    }
 }
 
 /// Run one recorded command line in `dir`, with the same decomposition
@@ -2367,7 +2375,7 @@ mod tests {
     /// nothing.
     #[test]
     fn every_shimmed_tool_is_bundled() {
-        let dir = std::env::temp_dir().join(format!("owlmake_shims_served_{}", std::process::id()));
+        let dir = crate::scratch::dir().join("shims_served");
         std::fs::create_dir_all(&dir).unwrap();
         install_shims(&dir, Path::new("/bin/true"), &["--shim-test".to_string()]).unwrap();
         let mut names: Vec<String> = std::fs::read_dir(&dir)
@@ -2525,8 +2533,7 @@ mod tests {
              %09%0D%C3%A9%E2%82%AC%F0%9F%98%80"
         );
 
-        let dir = std::env::temp_dir().join(format!("owlmake-form-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::scratch::dir().join("form-test");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("q.sparql"), "\n \tPREFIX a: <http://x/#> SELECT ?s\r\nWHERE { ?s ?p ?o }\n\n").unwrap();
         let body = |args: &[&str]| -> String {
@@ -2567,8 +2574,7 @@ mod tests {
 
     #[test]
     fn runs_file_ops() {
-        let dir = std::env::temp_dir().join(format!("owlmake-recipe-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::scratch::dir().join("recipe-test");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a.txt"), "hello").unwrap();
 
@@ -2599,8 +2605,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_file_is_never_copied_onto_itself() {
-        let dir = std::env::temp_dir().join(format!("owlmake-onto-itself-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::scratch::dir().join("onto-itself");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a.txt"), "hello\n").unwrap();
         std::fs::hard_link(dir.join("a.txt"), dir.join("hard.txt")).unwrap();
@@ -2769,7 +2774,7 @@ mod tests {
     /// directory, an argument and a file of another name are left as they are.
     #[test]
     fn an_assignment_naming_a_served_program_by_a_path_names_its_shim() {
-        let dir = std::env::temp_dir().join(format!("owlmake_robot_named_{}", std::process::id()));
+        let dir = crate::scratch::dir().join("robot_named");
         std::fs::create_dir_all(dir.join("reports/robot")).unwrap();
         let shims = Path::new("/shims");
         for (line, expected) in [
@@ -2800,6 +2805,7 @@ mod tests {
 
     #[test]
     fn shim_dir_has_bundled_tools() {
+        let _dirs = super::super::RunDirs::within();
         let (cmd, _) = step_shell("true", Path::new("."), &owlmake_exe(), "robot", &[]).unwrap();
         let path = cmd
             .get_envs()

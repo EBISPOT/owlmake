@@ -6,6 +6,8 @@
 //! script the recipe shells out to reaches those same subcommands through a
 //! shim directory prepended to the shell's `PATH`.
 
+mod scratch;
+
 use std::path::{Path, PathBuf};
 
 use owlmake::build::recipe;
@@ -13,7 +15,7 @@ use owlmake::build::recipe;
 const BIN: &str = env!("CARGO_BIN_EXE_om");
 
 fn workdir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("owlmake_recipe_{}_{name}", std::process::id()));
+    let dir = scratch::dir().join(name);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -699,6 +701,26 @@ fn a_subset_module_takes_the_options_of_every_module() {
     ];
     let commands = commands.map(|(command, name)| (command, name.to_string(), name.to_string()));
     let _ = std::fs::remove_dir_all(written_as_robot_writes("strings", &commands));
+}
+
+/// `extract --method subset` takes the axioms the ontology states itself and those that it
+/// and its imports entail: a union is what each of its members is, or is stated to have a
+/// link to, and a class may be linked to itself. A term is left out that names two entities,
+/// as an individual with an entailed type does. An entity the language defines is written
+/// in the section of its kind where something is stated of it. As ROBOT 1.9.10 writes them
+/// (`scripts/gen_subset_module_fixture.sh`).
+#[test]
+fn a_subset_module_and_the_built_in_entities_are_written_as_robot_writes_them() {
+    let subset = |ontology: &str, terms: &str| format!("extract -i {ontology}.ofn --method subset --term-file {terms}.txt");
+    let mut commands = vec![
+        (subset("root", "property"), "property.ofn".to_string()),
+        (format!("{} --imports exclude", subset("root", "property")), "property-excluded.ofn".to_string()),
+        (format!("{} --annotate-with-source true", subset("root", "root")), "sources.owl".to_string()),
+    ];
+    commands.extend(["root", "individuals", "unions", "itself"].map(|name| (subset(name, name), format!("{name}.ofn"))));
+    commands.extend(["ttl", "owl"].map(|format| ("convert -i built-in.ofn".to_string(), format!("built-in.{format}"))));
+    let commands: Vec<_> = commands.into_iter().map(|(command, name)| (command, name.clone(), name)).collect();
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("subset-module", &commands));
 }
 
 /// A merge reads each input once for each time the command names it. The input

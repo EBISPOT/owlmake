@@ -36,8 +36,14 @@ pub fn load<R: BufRead>(mut reader: R, cfg: ParserConfiguration<RcStr>) -> Resul
     reader.read_to_string(&mut text)?;
     let text = with_typed_facets(&with_every_prefix_first(&text));
     // The imports stand ahead of every node id, so what they hold is numbered
-    // first.
-    let imported = super::imports::named_first(imports(&text));
+    // first. The header's imports are a set, read in the order a hash set of
+    // their IRIs holds them.
+    let mut named = imports(&text);
+    let mut seen = std::collections::HashSet::new();
+    named.retain(|iri| seen.insert(iri.clone()));
+    let hashes: Vec<i32> = named.iter().map(|iri| crate::owlapi_hash::iri_hash(iri)).collect();
+    let order = crate::owlapi_hash::hashset_order(&hashes);
+    let imported = super::imports::named_first(order.into_iter().map(|at| named[at].clone()));
     let text = remint_node_ids(&text);
     let (ont, prefixes): (Onto, horned_owl::curie::PrefixMapping) =
         horned_owl::io::omn::read(with_bare_classes_apart(&text).as_bytes(), cfg)

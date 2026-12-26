@@ -1,0 +1,14 @@
+@prefix : <http://example.org/twice#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<http://example.org/twice> a owl:Ontology .
+:p a owl:ObjectProperty .
+:A a owl:Class . :B a owl:Class .
+:i a owl:NamedIndividual . :j a owl:NamedIndividual .
+:Both a owl:Class ; rdfs:subClassOf [ a owl:Class ; owl:intersectionOf ( :A :B ) , ( :A :B ) ] .
+:Either a owl:Class ; rdfs:subClassOf [ a owl:Class ; owl:unionOf ( :A :B ) , ( :A :B ) ] .
+:Listed a owl:Class ; rdfs:subClassOf [ a owl:Class ; owl:oneOf ( :i :j ) , ( :i :j ) ] .
+:Nested a owl:Class ; rdfs:subClassOf [ a owl:Class ;
+    owl:intersectionOf ( :A [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :B ] ) ,
+                       ( :A [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :B ] ) ] .

@@ -127,7 +127,7 @@ pub fn load_as<R: BufRead>(mut reader: R, fmt: RdfFormat) -> Result<Model> {
         .map_err(|e| anyhow!("parsing {syntax}: {e}"))?;
     let read = statements.finish();
     let src_prefixes = read.prefixes.clone();
-    let mut model = crate::io::model_from_statements(read, syntax, true)?;
+    let mut model = crate::io::model_from_statements(read, syntax)?;
     // The document's prefix declarations ARE the formal prefix map, which is
     // what a functional-syntax or OBO write declares. A CONSTRUCT's output
     // carries the QUERY's prefixes, and EFO's `components/gwas_import.owl` IS
