@@ -1,0 +1,59 @@
+exit 0
+make imports/a_import.owl imports/b_import.owl
+mkdir -p tmp
+cp upstream/a.ofn tmp/mirror-a.owl
+echo fetched a >> runs.txt
+cp tmp/mirror-a.owl mirror/a.owl
+cat terms/a.txt > imports/a_terms.txt
+echo made imports/a_terms.txt >> runs.txt
+cat mirror/a.owl imports/a_terms.txt > imports/a_import.owl
+echo made imports/a_import.owl >> runs.txt
+cp upstream/b.ofn tmp/mirror-b.owl
+echo fetched b >> runs.txt
+cp tmp/mirror-b.owl mirror/b.owl
+cat terms/b.txt > imports/b_terms.txt
+echo made imports/b_terms.txt >> runs.txt
+cat mirror/b.owl imports/b_terms.txt > imports/b_import.owl
+echo made imports/b_import.owl >> runs.txt
+cp runs.txt out.txt
+echo http://e.org/a/2 >> terms/a.txt
+echo "# another" >> upstream/a.ofn
+touch -d '1 minute' terms/a.txt upstream/a.ofn
+make -W imports/a_import.owl imports/a_import.owl
+mkdir -p tmp
+cp upstream/a.ofn tmp/mirror-a.owl
+echo fetched a >> runs.txt
+cp tmp/mirror-a.owl mirror/a.owl
+cat terms/a.txt > imports/a_terms.txt
+echo made imports/a_terms.txt >> runs.txt
+cat imports/a_import.owl imports/a_terms.txt mirror/a.owl runs.txt >> out.txt
+echo "# another" >> upstream/b.ofn
+touch -d '2 minutes' upstream/b.ofn
+make -W mirror/b.owl mirror/b.owl
+mkdir -p tmp
+cp upstream/b.ofn tmp/mirror-b.owl
+echo fetched b >> runs.txt
+cp tmp/mirror-b.owl mirror/b.owl
+cat mirror/b.owl tmp/mirror-b.owl runs.txt >> out.txt
+make -W mirror/b.owl imports/b_import.owl
+mkdir -p tmp
+cp upstream/b.ofn tmp/mirror-b.owl
+echo fetched b >> runs.txt
+cp tmp/mirror-b.owl mirror/b.owl
+cat terms/b.txt > imports/b_terms.txt
+echo made imports/b_terms.txt >> runs.txt
+cat mirror/b.owl imports/b_terms.txt > imports/b_import.owl
+echo made imports/b_import.owl >> runs.txt
+cat imports/b_import.owl mirror/b.owl runs.txt >> out.txt
+make MIR=false -W mirror/b.owl mirror/b.owl
+rm imports/a_import.owl mirror/b.owl
+make -W imports/a_import.owl imports/a_import.owl
+mkdir -p tmp
+cp upstream/a.ofn tmp/mirror-a.owl
+echo fetched a >> runs.txt
+cp tmp/mirror-a.owl mirror/a.owl
+cat terms/a.txt > imports/a_terms.txt
+echo made imports/a_terms.txt >> runs.txt
+make MIR=false -W mirror/b.owl mirror/b.owl
+ls imports mirror >> out.txt
+cat runs.txt >> out.txt

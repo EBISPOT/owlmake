@@ -4458,6 +4458,176 @@ fn a_report_escapes_the_quotes_of_a_literal_value() {
     assert_eq!(report(&[], None), expected("printed.txt"));
 }
 
+/// What a rule's query binds is an entity when its text names an IRI, whatever kind
+/// of term it is: the literals `"GO:0008150"`, `"MF"` and `" https://a.org/lead"`
+/// are entities, called by label or CURIE and linked in HTML, and a subject that
+/// names none is "blank node". An entity with several labels, here or in an
+/// import, has the one the ontologies hold first. YAML and JSON give a statement
+/// when its value is an entity, and list every level the profile has a rule at. As
+/// ROBOT 1.9.10 writes each file (`scripts/gen_report_names_fixture.sh`).
+#[test]
+fn a_report_names_the_entities_its_rules_find() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/report-names");
+    let expected = |name: &str| std::fs::read_to_string(fixture.join(name)).unwrap();
+    let report = |profile: &str, labels: &str, format: &str, print: &str| {
+        let out = tmp(&format!("report-names.{profile}.{labels}.{format}"));
+        let run = bin()
+            .current_dir(&fixture)
+            .args(["__emulate-robot-version=1.9.10", "--catalog", "catalog-v001.xml", "report", "-i", "names.ofn"])
+            .args(["--fail-on", "none", "--profile", &format!("{profile}.txt"), "--print", print])
+            .args(["--labels", if labels == "labels" { "true" } else { "false" }, "-o"])
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        let written = std::fs::read_to_string(&out).unwrap();
+        let _ = std::fs::remove_file(&out);
+        (written, String::from_utf8(run.stdout).unwrap())
+    };
+    for (profile, formats) in [("entities", &["tsv", "html", "yaml", "json"][..]), ("anything", &["tsv", "html"])] {
+        for labels in ["labels", "curies"] {
+            for format in formats {
+                let name = format!("{profile}.{labels}.{format}");
+                assert_eq!(report(profile, labels, format, "0").0, expected(&name), "{name}");
+            }
+        }
+    }
+    assert_eq!(report("entities", "curies", "html", "7").1, expected("printed.txt"));
+}
+
+/// RDF/XML is written with the prefixes its source binds: `dc:` stands for the
+/// namespace the source gives it, and the elements and attributes of the layout are
+/// named by the longest prefix, and the last of those of one length, that the source
+/// has for theirs. The documents are ROBOT's.
+#[test]
+fn rdfxml_is_written_with_the_prefixes_of_its_source() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/source-prefixes");
+    let mut sources: Vec<String> = std::fs::read_dir(&fixture)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| !name.ends_with(".out.owl"))
+        .collect();
+    sources.sort();
+    assert!(!sources.is_empty());
+    let mut differ = Vec::new();
+    for source in sources {
+        let expected = fixture.join(&source).with_extension("out.owl");
+        let out = tmp(&format!("source-prefixes.{source}.owl"));
+        let run = bin()
+            .args(["__emulate-robot-version=1.9.10", "convert", "-i"])
+            .arg(fixture.join(&source))
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{source}: {}", String::from_utf8_lossy(&run.stderr));
+        if std::fs::read_to_string(&out).unwrap() != std::fs::read_to_string(&expected).unwrap() {
+            differ.push(source);
+        }
+        let _ = std::fs::remove_file(&out);
+    }
+    assert!(differ.is_empty(), "written otherwise than ROBOT writes them: {differ:?}");
+}
+
+/// The text of the document `args` have the command write, run in `dir`.
+fn written_in(dir: &std::path::Path, args: &[&str], name: &str) -> Result<String, String> {
+    let out = tmp(name);
+    let run = bin().current_dir(dir).arg("__emulate-robot-version=1.9.10").args(args).arg("-o").arg(&out).output().unwrap();
+    let text = std::fs::read_to_string(&out).unwrap_or_default();
+    let _ = std::fs::remove_file(&out);
+    match run.status.success() {
+        true => Ok(text),
+        false => Err(String::from_utf8_lossy(&run.stderr).into_owned()),
+    }
+}
+
+/// A literal that bounds a datatype and is not in quotes is of that datatype, in a
+/// document of Manchester syntax and in a template's cell: `xsd:long[>= 5]` is
+/// `"5"^^xsd:long`. Elsewhere it is an integer, a float, a decimal or a boolean. A cell
+/// may name a datatype of the syntax by its IRI in angle brackets, and no other.
+/// The documents are ROBOT's.
+#[test]
+fn a_bare_literal_is_of_the_datatype_it_bounds() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/manchester-read");
+    let expected = |name: &str| std::fs::read_to_string(fixture.join(name)).unwrap();
+    assert_eq!(written_in(&fixture, &["convert", "-i", "facets.omn"], "facets.ofn").unwrap(), expected("facets.out.ofn"));
+    let template = ["--prefix", "e: http://e.org/", "template", "-i", "properties.ofn", "-t", "cells.csv"];
+    assert_eq!(written_in(&fixture, &template, "cells.ofn").unwrap(), expected("cells.out.ofn"));
+    let refused = template.map(|arg| if arg == "cells.csv" { "refused-cell.csv" } else { arg });
+    assert!(written_in(&fixture, &refused, "refused-cell.ofn").is_err());
+}
+
+/// `Thing` and `Nothing` standing alone are the classes of OWL where a class stands, in
+/// a document of Manchester syntax, and names of its default prefix anywhere else: an
+/// individual, an annotation property, the value of an annotation. The document is
+/// ROBOT's.
+#[test]
+fn thing_and_nothing_are_the_classes_of_owl_where_a_class_stands() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/manchester-read");
+    let written = written_in(&fixture, &["convert", "-i", "bare-classes.omn"], "bare-classes.ofn").unwrap();
+    assert_eq!(written, std::fs::read_to_string(fixture.join("bare-classes.out.ofn")).unwrap());
+}
+
+/// A document of Manchester syntax has a frame for every name it uses as a class, a
+/// property, an individual or a datatype, or imports an ontology that declares it,
+/// and is refused by the name that has none. `read.txt` says which ROBOT reads.
+#[test]
+fn a_manchester_document_declares_the_names_it_uses() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/manchester-read/names");
+    let says = [
+        ("annotation-property", "line 17: `skos:note` is used as an annotation property, and has no `AnnotationProperty:` frame"),
+        ("bare-individual", "`Thing` names no class here, and the document declares no default prefix"),
+        ("class", "line 17: `e:B` is used as a class, and has no `Class:` frame"),
+        ("data-property", "line 17: `e:r` is used as a data property, and has no `DataProperty:` frame"),
+        ("datatype", "line 17: `e:u` is used as a datatype, and has no `Datatype:` frame"),
+        ("import-without", "line 18: `e:C` is used as a class, and has no `Class:` frame"),
+        ("individual", "line 17: `e:j` is used as an individual, and has no `Individual:` frame"),
+        ("object-property", "line 17: `e:r` is used as an object property, and has no `ObjectProperty:` frame"),
+        ("other-kind", "line 17: `e:p` is used as a class, and has no `Class:` frame"),
+        ("rule", "line 17: `e:B` is used as a class, and has no `Class:` frame"),
+    ];
+    let read = std::fs::read_to_string(fixture.join("read.txt")).unwrap();
+    assert_eq!(read.lines().count(), says.len() + 4);
+    for line in read.lines() {
+        let (name, robot) = line.split_once(' ').unwrap();
+        let converted = written_in(&fixture, &["convert", "-i", &format!("{name}.omn")], &format!("names.{name}.ofn"));
+        match (robot, converted) {
+            ("read", Ok(document)) => assert!(document.contains("Ontology(<http://e.org/o>"), "{name}: {document}"),
+            ("refused", Err(said)) => {
+                let (_, why) = says.iter().find(|(document, _)| *document == name).unwrap();
+                assert!(said.contains(why), "{name}: {said}");
+            }
+            (_, converted) => panic!("{name}: ROBOT: {robot}, owlmake: {converted:?}"),
+        }
+    }
+}
+
+/// A quote in a label is escaped in YAML and in JSON, so that either reads back as
+/// the label.
+#[test]
+fn a_report_reads_back_a_label_with_quotes() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/report-quotes");
+    for format in ["yaml", "json"] {
+        let out = tmp(&format!("report-quoted-label.{format}"));
+        let run = bin()
+            .current_dir(&fixture)
+            .args(["report", "-i", "quotes.ofn", "--profile", "profile.txt", "--fail-on", "none"])
+            .args(["--labels", "true", "-o"])
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        // JSON is YAML.
+        let report: serde_yaml::Value = serde_yaml::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
+        let violations = report[0]["violations"][0]["file:annotations"].as_sequence().unwrap();
+        assert_eq!(violations[0]["subject"].as_str(), Some("one \"quoted\" label"), "{format}");
+        let stated = violations.iter().find(|v| v.get("values").is_some()).unwrap();
+        assert_eq!(stated["property"].as_str(), Some("a \"quoted\" property"), "{format}");
+        assert_eq!(stated["values"][0].as_str(), Some("one \"quoted\" label"), "{format}");
+        let _ = std::fs::remove_file(&out);
+    }
+}
+
 /// A query that does not project `?entity` is warned about like any other
 /// missing variable. It stops the report only when one of its rows comes back,
 /// as such a row names nothing to report.
@@ -7019,6 +7189,17 @@ fn twin_property_axioms_are_written_in_robots_order_in_obo() {
     for (got, want) in written.lines().zip(expected.lines()) {
         assert_eq!(got, want);
     }
+    assert_eq!(written, expected);
+}
+
+/// Axioms that relate one entity to another and differ only in their annotations are
+/// each an `is_a:`, `equivalent_to:`, `disjoint_from:` or `inverse_of:` clause, in the
+/// order of the hash set of the axioms of their kind. The expected file is ROBOT
+/// 1.9.10's (ODK v1.6.1), the same in six runs.
+#[test]
+fn twin_relating_axioms_are_written_in_robots_order_in_obo() {
+    let written = convert_obo_from_owl_fixture("relating-axioms.ofn");
+    let expected = std::fs::read_to_string(obo_from_owl_fixture("relating-axioms.robot.obo")).unwrap();
     assert_eq!(written, expected);
 }
 
@@ -15669,14 +15850,15 @@ fn an_obo_file_names_its_ontology_without_the_obo_base_and_checks_only_frames() 
 
 /// `owltools` reads an OBO document and writes RDF/XML and OBO in the profile
 /// of its own: an id a document replaces a term by is a string, an `idspace:`
-/// line binds nothing, a qualifier is in the oboInOwl namespace, and a string is
-/// typed. `tests/fixtures/owltools-profile` holds what the real `owltools` of the
-/// ODK image writes of each document there (`owltools FILE -o OUT` and
+/// line binds nothing, a qualifier is in the oboInOwl namespace, a string is
+/// typed, and neither has a prefix of the source's.
+/// `tests/fixtures/owltools-profile` holds what the real `owltools` of the ODK
+/// image writes of each document there (`owltools FILE -o OUT` and
 /// `owltools FILE -o -f obo OUT`).
 #[test]
 fn owltools_reads_and_writes_in_its_own_profile() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-profile");
-    for (source, name) in [("ids.obo", "ids"), ("strings.ofn", "strings")] {
+    for (source, name) in [("ids.obo", "ids"), ("strings.ofn", "strings"), ("prefixes.ofn", "prefixes")] {
         for (format, extension) in [(&[][..], "owl"), (&["-f", "obo"], "obo")] {
             let out = tmp(&format!("owltools-profile-{name}.{extension}"));
             let run = bin().arg("owltools").arg(fixtures.join(source)).arg("-o").args(format).arg(&out).output().unwrap();
@@ -15688,6 +15870,48 @@ fn owltools_reads_and_writes_in_its_own_profile() {
             );
             let _ = std::fs::remove_file(&out);
         }
+    }
+}
+
+/// The module `owltools --run-reasoner -u -m FILE` writes of an ontology's
+/// unsatisfiable classes has none of the ontology's prefixes either: its `oio:` is
+/// `oboInOwl:`. The file is the real `owltools`'s.
+#[test]
+fn owltools_names_a_modules_elements_with_prefixes_of_its_own() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-profile");
+    let out = tmp("owltools-module.owl");
+    let run = bin()
+        .arg("owltools")
+        .arg(fixtures.join("unsatisfiable.ofn"))
+        .args(["--run-reasoner", "-r", "elk", "-u", "-m"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    let written = std::fs::read_to_string(&out).unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&run.stderr)));
+    assert_eq!(written, std::fs::read_to_string(fixtures.join("unsatisfiable.module.owltools.owl")).unwrap());
+    let _ = std::fs::remove_file(&out);
+}
+
+/// `owltools` writes the datatype of a literal that states `xsd:string` and of none
+/// that states no datatype, a Turtle document's included, and functional syntax
+/// orders literals by their text before their datatype. The plain literal of a text
+/// and the `xsd:string` one sort alike. The files are the real `owltools`'s
+/// (`owltools FILE -o -f FORMAT OUT`).
+#[test]
+fn owltools_tells_a_plain_literal_from_a_string() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-profile");
+    for (source, format) in [("literals.ofn", "ofn"), ("turtle.ttl", "ofn"), ("turtle.ttl", "owl"), ("turtle.ttl", "obo")] {
+        let out = tmp(&format!("owltools-literals-{source}.{format}"));
+        let run =
+            bin().arg("owltools").arg(fixtures.join(source)).args(["-o", "-f", format]).arg(&out).output().unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        let expected = fixtures.join(source).with_extension(format!("owltools.{format}"));
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            std::fs::read_to_string(expected).unwrap(),
+            "{source} as {format}"
+        );
+        let _ = std::fs::remove_file(&out);
     }
 }
 

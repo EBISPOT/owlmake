@@ -3439,13 +3439,13 @@ struct SubjData {
     // each line's tokens, plus any clause qualifiers (a cardinality bound)
     intersection_of: Vec<(Vec<String>, Vec<(String, String)>, BTreeSet<Annotation<RcStr>>)>,
     union_of: Vec<String>,
-    equivalent_to: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
-    disjoint_from: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
+    equivalent_to: Vec<(String, BTreeSet<Annotation<RcStr>>, i32)>,
+    disjoint_from: Vec<(String, BTreeSet<Annotation<RcStr>>, i32)>,
     // Typedef-only property axioms, each with its axiom's hash, whose bucket
     // breaks ties between clauses of one value.
     domain: Vec<(String, BTreeSet<Annotation<RcStr>>, i32)>,
     range: Vec<(String, BTreeSet<Annotation<RcStr>>, i32)>,
-    inverse_of: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
+    inverse_of: Vec<(String, BTreeSet<Annotation<RcStr>>, i32)>,
     /// The characteristic axioms on a named property, by the tag each is written
     /// as (`is_transitive`, `is_functional`, …): one annotation set and axiom
     /// hash per axiom, each axiom its own clause carrying its annotations as
@@ -3464,7 +3464,7 @@ struct SubjData {
     /// The property chains the property holds over: the links, and the axiom's
     /// annotations and hash.
     chains: Vec<(Vec<String>, BTreeSet<Annotation<RcStr>>, i32)>,
-    sub_property_of: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
+    sub_property_of: Vec<(String, BTreeSet<Annotation<RcStr>>, i32)>,
     // An annotation property declared via a header `subsetdef:`/`synonymtypedef:`
     // (sub-property of oboInOwl:SubsetProperty / SynonymTypeProperty).
     subset_property: bool,
@@ -4376,7 +4376,7 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
             }
             Component::SubClassOf(_) => subclass_count += 1,
             c => {
-                if let Some(tag) = property_axiom_tag(c) {
+                if let Some(tag) = clause_kind(c) {
                     *property_counts.entry(tag).or_insert(0) += 1;
                 }
             }
@@ -4846,7 +4846,7 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
             unt = rewritten.iter().collect();
         }
         let labels = (model.obo_axioms_labelled && !unt.is_empty()).then(|| crate::io::comment_labels(model));
-        if let Some(block) = crate::io::owlfunc::render_owl_axioms(&unt, model.plain_literals_typed, labels.as_ref())? {
+        if let Some(block) = crate::io::owlfunc::render_owl_axioms(&unt, model, labels.as_ref())? {
             header.push(HeaderClause::new("owl-axioms", &block, None, escape_name(&block)));
         }
     }
@@ -5594,9 +5594,10 @@ fn record_ac(
                     }
                 }
                 // Pairwise named equivalences (C ≡ D) → equivalent_to.
+                let hash = crate::owlapi_hash::axiom_hash(comp, axanns, ctx.order).unwrap_or_default();
                 for other in &named[1..] {
                     let e = data.entry(named[0].to_string()).or_default();
-                    e.equivalent_to.push((ctx.id(other), axanns.clone()));
+                    e.equivalent_to.push((ctx.id(other), axanns.clone(), hash));
                 }
             }
         }
@@ -5605,10 +5606,11 @@ fn record_ac(
                 CE::Class(c) => Some(c.0.as_ref()),
                 _ => None,
             }).collect();
+            let hash = crate::owlapi_hash::axiom_hash(comp, axanns, ctx.order).unwrap_or_default();
             if named.len() == 2 {
                 classes.insert(named[0].to_string());
                 let e = data.entry(named[0].to_string()).or_default();
-                e.disjoint_from.push((ctx.id(named[1]), axanns.clone()));
+                e.disjoint_from.push((ctx.id(named[1]), axanns.clone(), hash));
             } else if named.len() >= 3 {
                 // A nary DisjointClasses maps to a SINGLE `disjoint_from:` clause,
                 // on the first two members in IRI order (namespace, then local
@@ -5619,7 +5621,7 @@ fn record_ac(
                 sorted.sort_unstable_by(|a, b| crate::owlapi_hash::iri_cmp(a, b));
                 classes.insert(sorted[0].to_string());
                 let e = data.entry(sorted[0].to_string()).or_default();
-                e.disjoint_from.push((ctx.id(sorted[1]), axanns.clone()));
+                e.disjoint_from.push((ctx.id(sorted[1]), axanns.clone(), hash));
             }
         }
         Component::AnnotationAssertion(aa) => {
@@ -5644,7 +5646,8 @@ fn record_ac(
                         || sup.0.as_ref().starts_with(OWL_NS);
                     if !silent {
                         let e = typedef_frame(obj_props, data, sub.0.as_ref());
-                        e.sub_property_of.push((ctx.id(sup.0.as_ref()), axanns.clone()));
+                        let hash = crate::owlapi_hash::axiom_hash(comp, axanns, ctx.order).unwrap_or_default();
+                        e.sub_property_of.push((ctx.id(sup.0.as_ref()), axanns.clone(), hash));
                     }
                 }
                 // R1∘R2 ⊑ sup → `holds_over_chain`/`transitive_over` on `sup`.
@@ -5712,7 +5715,8 @@ fn record_ac(
         Component::InverseObjectProperties(inv) => {
             if let (OPE::ObjectProperty(a), OPE::ObjectProperty(b)) = (&inv.0, &inv.1) {
                 let e = typedef_frame(obj_props, data, a.0.as_ref());
-                e.inverse_of.push((ctx.id(b.0.as_ref()), axanns.clone()));
+                let hash = crate::owlapi_hash::axiom_hash(comp, axanns, ctx.order).unwrap_or_default();
+                e.inverse_of.push((ctx.id(b.0.as_ref()), axanns.clone(), hash));
             }
         }
         // An equivalence or disjointness of object properties is one clause of
@@ -5722,13 +5726,15 @@ fn record_ac(
         Component::EquivalentObjectProperties(eq) => {
             if let Some((first, last)) = property_ends(&eq.0) {
                 let e = typedef_frame(obj_props, data, &first);
-                e.equivalent_to.push((ctx.id(&last), axanns.clone()));
+                let hash = crate::owlapi_hash::axiom_hash(comp, axanns, ctx.order).unwrap_or_default();
+                e.equivalent_to.push((ctx.id(&last), axanns.clone(), hash));
             }
         }
         Component::DisjointObjectProperties(dj) => {
             if let Some((first, last)) = property_ends(&dj.0) {
                 let e = typedef_frame(obj_props, data, &first);
-                e.disjoint_from.push((ctx.id(&last), axanns.clone()));
+                let hash = crate::owlapi_hash::axiom_hash(comp, axanns, ctx.order).unwrap_or_default();
+                e.disjoint_from.push((ctx.id(&last), axanns.clone(), hash));
             }
         }
         _ => {}
@@ -5764,9 +5770,15 @@ fn characteristic(
     }
 }
 
+/// The sets of axioms a [Term]'s `equivalent_to:` and `disjoint_from:` clauses are
+/// made of, by [`clause_kind`].
+const EQUIVALENT_CLASSES: &str = "EquivalentClasses";
+const DISJOINT_CLASSES: &str = "DisjointClasses";
+
 /// The tag of the [Typedef] clause an axiom of this kind is written as, for
-/// the kinds whose clauses of one value are ordered by their axioms' set.
-fn property_axiom_tag(c: &Component<RcStr>) -> Option<&'static str> {
+/// the kinds whose clauses of one value are ordered by their axioms' set, and the
+/// kind itself for two that a [Term] is written of.
+fn clause_kind(c: &Component<RcStr>) -> Option<&'static str> {
     Some(match c {
         Component::ObjectPropertyDomain(_) => "domain",
         Component::ObjectPropertyRange(_) => "range",
@@ -5781,6 +5793,12 @@ fn property_axiom_tag(c: &Component<RcStr>) -> Option<&'static str> {
         {
             "holds_over_chain"
         }
+        Component::SubObjectPropertyOf(_) => "is_a",
+        Component::EquivalentObjectProperties(_) => "equivalent_to",
+        Component::DisjointObjectProperties(_) => "disjoint_from",
+        Component::InverseObjectProperties(_) => "inverse_of",
+        Component::EquivalentClasses(_) => EQUIVALENT_CLASSES,
+        Component::DisjointClasses(_) => DISJOINT_CLASSES,
         _ => return None,
     })
 }
@@ -7197,6 +7215,13 @@ fn write_stanza<W: Write>(
         ctx.idspaces.iter().map(|(p, _)| p.as_str()).collect();
     let empty = SubjData::default();
     let sd = sd.unwrap_or(&empty);
+    // The clauses of a relational tag come from the entity's axioms and from
+    // annotations of a property with that tag (`tag_value_clauses`).
+    let relating = |tag: &str, clauses, kind: &str| {
+        let mut lines = relating_lines(ctx, labels, clauses, kind, property_caps);
+        lines.extend(tag_value_clauses(ctx, labels, sd, tag));
+        lines
+    };
     // The stanza id is derived from the IRI (plus any relation shorthand) — an
     // `oboInOwl:id` annotation is *not* authoritative and is ignored. CL's
     // cl-base.owl carries five stale `oboInOwl:id "CL:99xxxxx"` from temporary-id
@@ -7604,16 +7629,8 @@ fn write_stanza<W: Write>(
             .chain(tag_value_clauses(ctx, labels, sd, "union_of"))
             .collect();
         write_sorted(writer, "union_of", union_of)?;
-        write_sorted(writer, "equivalent_to", sd.equivalent_to.iter().map(|(e, anns)| {
-            let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
-            let quals = quals_with_xrefs(&dbxrefs, &quals);
-            (fold(e), format!("{}{}{}", escape_name(e), render_quals(&quals), label_comment(labels, &[e])))
-        }).chain(tag_value_clauses(ctx, labels, sd, "equivalent_to")).collect())?;
-        write_sorted(writer, "disjoint_from", sd.disjoint_from.iter().map(|(dj, anns)| {
-            let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
-            let quals = quals_with_xrefs(&dbxrefs, &quals);
-            (fold(dj), format!("{}{}{}", escape_name(dj), render_quals(&quals), label_comment(labels, &[dj])))
-        }).chain(tag_value_clauses(ctx, labels, sd, "disjoint_from")).collect())?;
+        write_sorted(writer, "equivalent_to", relating("equivalent_to", &sd.equivalent_to, EQUIVALENT_CLASSES))?;
+        write_sorted(writer, "disjoint_from", relating("disjoint_from", &sd.disjoint_from, DISJOINT_CLASSES))?;
         // In a [Term], the deferred shorthand-IRI annotations are `relationship:`s.
         let mut all_rels: Vec<(String, String, BTreeSet<Annotation<RcStr>>, Vec<(String, String)>, i32)> =
             sd.relationships.clone();
@@ -7658,22 +7675,8 @@ fn write_stanza<W: Write>(
             property_values.push(pv_entry(pred, val, true, &None, anns, prop_iri, val_iri));
         }
         write_sorted(writer, "property_value", property_values)?;
-        // Each relational tag's clauses come from the property's axioms and from
-        // annotations of a property with that tag (`tag_value_clauses`).
-        // Clauses of one value, from axioms that differ in their annotations,
-        // come in the order of their axioms' set: by bucket.
-        for (tag, clauses) in [("domain", &sd.domain), ("range", &sd.range)] {
-            let cap = property_caps.get(tag).copied().unwrap_or(16);
-            write_sorted(writer, tag, clauses.iter().map(|(v, anns, hash)| {
-                let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
-                let quals = quals_with_xrefs(&dbxrefs, &quals);
-                let bucket = owlapi_aa_bucket(*hash, cap);
-                (
-                    format!("{}\u{0}{v}\u{1}{bucket:020}", fold(v)),
-                    format!("{}{}{}", escape_name(v), render_quals(&quals), label_comment(labels, &[v])),
-                )
-            }).chain(tag_value_clauses(ctx, labels, sd, tag)).collect())?;
-        }
+        write_sorted(writer, "domain", relating("domain", &sd.domain, "domain"))?;
+        write_sorted(writer, "range", relating("range", &sd.range, "range"))?;
         if let Some(v) = sd.bool_tags.get("builtin") {
             writeln!(writer, "builtin: {v}")?;
         }
@@ -7725,30 +7728,14 @@ fn write_stanza<W: Write>(
         write_sorted(writer, "is_transitive", characteristic_lines(ctx, sd, "is_transitive", property_caps))?;
         write_sorted(writer, "is_functional", characteristic_lines(ctx, sd, "is_functional", property_caps))?;
         write_sorted(writer, "is_inverse_functional", characteristic_lines(ctx, sd, "is_inverse_functional", property_caps))?;
-        write_sorted(writer, "is_a", sd.sub_property_of.iter().map(|(sp, anns)| {
-            let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
-            let quals = quals_with_xrefs(&dbxrefs, &quals);
-            (fold(sp), format!("{}{}{}", escape_name(sp), render_quals(&quals), label_comment(labels, &[sp])))
-        }).chain(tag_value_clauses(ctx, labels, sd, "is_a")).collect())?;
+        write_sorted(writer, "is_a", relating("is_a", &sd.sub_property_of, "is_a"))?;
         write_sorted(writer, "intersection_of", tag_value_clauses(ctx, labels, sd, "intersection_of"))?;
         write_sorted(writer, "union_of", tag_value_clauses(ctx, labels, sd, "union_of"))?;
         // `equivalent_to:` and `disjoint_from:` follow `is_a:` in a [Typedef], from
         // EquivalentObjectProperties and DisjointObjectProperties.
-        write_sorted(writer, "equivalent_to", sd.equivalent_to.iter().map(|(e, anns)| {
-            let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
-            let quals = quals_with_xrefs(&dbxrefs, &quals);
-            (fold(e), format!("{}{}{}", escape_name(e), render_quals(&quals), label_comment(labels, &[e])))
-        }).chain(tag_value_clauses(ctx, labels, sd, "equivalent_to")).collect())?;
-        write_sorted(writer, "disjoint_from", sd.disjoint_from.iter().map(|(dj, anns)| {
-            let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
-            let quals = quals_with_xrefs(&dbxrefs, &quals);
-            (fold(dj), format!("{}{}{}", escape_name(dj), render_quals(&quals), label_comment(labels, &[dj])))
-        }).chain(tag_value_clauses(ctx, labels, sd, "disjoint_from")).collect())?;
-        write_sorted(writer, "inverse_of", sd.inverse_of.iter().map(|(inv, anns)| {
-            let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
-            let quals = quals_with_xrefs(&dbxrefs, &quals);
-            (fold(inv), format!("{}{}{}", escape_name(inv), render_quals(&quals), label_comment(labels, &[inv])))
-        }).chain(tag_value_clauses(ctx, labels, sd, "inverse_of")).collect())?;
+        write_sorted(writer, "equivalent_to", relating("equivalent_to", &sd.equivalent_to, "equivalent_to"))?;
+        write_sorted(writer, "disjoint_from", relating("disjoint_from", &sd.disjoint_from, "disjoint_from"))?;
+        write_sorted(writer, "inverse_of", relating("inverse_of", &sd.inverse_of, "inverse_of"))?;
         transitive_over.extend(tag_value_clauses(ctx, labels, sd, "transitive_over"));
         write_sorted(writer, "transitive_over", transitive_over)?;
         write_sorted(writer, "equivalent_to_chain", equivalent_to_chain)?;
@@ -7897,6 +7884,32 @@ fn disjoint_over_clauses(ctx: &Ctx, labels: &HashMap<String, String>, sd: &SubjD
     sd.disjoint_over
         .iter()
         .map(|(v, anns)| (fold(v), format!("{}{}{}", escape_name(v), clause_quals(ctx, anns), label_comment(labels, &[v]))))
+        .collect()
+}
+
+/// The clauses that relate an entity to another, each naming it, qualified by the
+/// annotations of its axiom. Clauses of one value, from axioms that differ in their
+/// annotations, come in the order of their axioms' set: by bucket, `kind` being the
+/// kind of axiom ([`clause_kind`]).
+fn relating_lines(
+    ctx: &Ctx,
+    labels: &HashMap<String, String>,
+    clauses: &[(String, BTreeSet<Annotation<RcStr>>, i32)],
+    kind: &str,
+    property_caps: &HashMap<&'static str, usize>,
+) -> Vec<(String, String)> {
+    let cap = property_caps.get(kind).copied().unwrap_or(16);
+    clauses
+        .iter()
+        .map(|(value, anns, hash)| {
+            let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
+            let quals = quals_with_xrefs(&dbxrefs, &quals);
+            let bucket = owlapi_aa_bucket(*hash, cap);
+            (
+                format!("{}\u{0}{value}\u{1}{bucket:020}", fold(value)),
+                format!("{}{}{}", escape_name(value), render_quals(&quals), label_comment(labels, &[value])),
+            )
+        })
         .collect()
 }
 
