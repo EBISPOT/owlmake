@@ -1,0 +1,37 @@
+format-version: 1.2
+idspace: oio http://www.geneontology.org/formats/oboInOwl# 
+ontology: sh
+
+[Term]
+id: X:1
+relationship: child_of_12 X:2
+relationship: DESCINHERM_1 X:2
+relationship: DESCINHERM_22 X:2
+relationship: has_2D_boundary_21 X:2
+relationship: has_2D_boundary_5 X:2
+relationship: has_boundary_15 X:2
+
+[Typedef]
+id: DESCINHERM_1
+name: relation 1
+
+[Typedef]
+id: DESCINHERM_22
+name: relation 22
+
+[Typedef]
+id: child_of_12
+name: relation 12
+
+[Typedef]
+id: has_2D_boundary_21
+name: relation 21
+
+[Typedef]
+id: has_2D_boundary_5
+name: relation 5
+
+[Typedef]
+id: has_boundary_15
+name: relation 15
+

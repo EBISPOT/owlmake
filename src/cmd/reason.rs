@@ -742,7 +742,7 @@ pub fn reason_with(model: Model, reasoner: &str, opts: &ReasonOptions) -> Result
         if union_elim {
             status!("reason: using the built-in EL reasoner with union-elimination");
         }
-        crate::reason::el::set_whelk_mode(union_elim);
+        let _unions = crate::reason::el::eliminate_unions(union_elim);
         // What the property check reads off the model is taken before the model
         // is released.
         let model = model.take().unwrap();
@@ -1390,7 +1390,7 @@ fn classify(
             if union_elim {
                 status!("reason: using the built-in EL reasoner with union-elimination");
             }
-            crate::reason::el::set_whelk_mode(union_elim);
+            let _unions = crate::reason::el::eliminate_unions(union_elim);
             let probes = if check == PropertyCheck::Probe { object_property_signature(model) } else { Vec::new() };
             let r = Reasoner::classify_probing(model, &probes, need_property_assertions);
             if r.ignored() > 0 {
