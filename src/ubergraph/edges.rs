@@ -32,22 +32,15 @@ use crate::ubergraph::{iri, IriTriple};
 pub fn redundant_graph(model: &Model, reasoner: &Reasoner, props: &HashSet<String>) -> Vec<IriTriple> {
     let mut out: Vec<IriTriple> = Vec::new();
 
-    // Existential relation edges (full closure).
-    for (c, r, d) in reasoner.materialize_all(props) {
-        out.push((c, r, d));
-    }
-
-    // A class the ontology relates to itself. A property that relates every class
-    // to itself links the classes an axiom names, and not one that is only
-    // declared, as an obsolete term is.
-    let mut self_links = reasoner.self_links(props);
-    if self_links.iter().any(|link| link.of_every_class) {
+    // Existential relation edges (full closure). A reflexive property relates each
+    // class an axiom names to itself, and not one that is only declared, as an
+    // obsolete term is.
+    let mut links = reasoner.materialize_all(props);
+    if links.iter().any(|(c, _, d)| c == d) {
         let held = crate::reason::whelk::held_classes(model);
-        self_links.retain(|link| !link.of_every_class || held.contains(&link.class));
+        links.retain(|(c, _, d)| c != d || held.contains(c));
     }
-    for link in self_links {
-        out.push((link.class.clone(), link.property, link.class));
-    }
+    out.extend(links);
 
     // Subclass closure: every entailed strict subsumption (both directions for
     // equivalents, since `all_subsumptions` returns each entailed pair).

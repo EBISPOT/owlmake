@@ -1,0 +1,2 @@
+exit 0
+echo "[first second third] [alone]" > out.txt

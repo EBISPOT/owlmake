@@ -1664,15 +1664,42 @@ pub fn named_iris(objects: &HashSet<Obj>) -> HashSet<String> {
 /// The IRIs of the entities the ontology's axioms name, the imports' too when
 /// `imports`: what OWL API's `containsEntityInSignature` asks of an IRI.
 pub fn signature_entity_iris(model: &Model, imports: bool) -> HashSet<String> {
+    named_in_signature(model, imports, |_| true)
+}
+
+/// The object properties among [`signature_entity_iris`].
+pub fn signature_object_properties(model: &Model, imports: bool) -> HashSet<String> {
+    named_in_signature(model, imports, |kind| kind == Kind::ObjectProperty)
+}
+
+/// The classes that an axiom of the ontology or its imports, other than a
+/// declaration, names.
+pub fn classes_in_axioms(model: &Model) -> HashSet<String> {
+    let axioms = model.ont.iter().filter(|ac| crate::io::entities::declaration(&ac.component).is_none());
+    named_in(model, axioms, |kind| kind == Kind::Class)
+}
+
+/// The IRIs [`signature_entity_iris`] gives of the entities of the kinds `of`.
+fn named_in_signature(model: &Model, imports: bool, of: fn(Kind) -> bool) -> HashSet<String> {
+    let own = |ac: &&AnnotatedComponent<RcStr>| imports || !model.imported_components.contains(*ac);
+    named_in(model, model.ont.iter().filter(own), of)
+}
+
+/// The IRIs of the entities of the kinds `of` that `axioms` of `model` name.
+fn named_in<'a>(
+    model: &Model,
+    axioms: impl Iterator<Item = &'a AnnotatedComponent<RcStr>>,
+    of: fn(Kind) -> bool,
+) -> HashSet<String> {
     let plain = plain_datatype(model);
     let mut out = HashSet::new();
-    for ac in model.ont.iter() {
-        if !imports && model.imported_components.contains(ac) {
-            continue;
-        }
+    for ac in axioms {
         for object in signature(&ac.component, Some(&ac.ann), plain) {
-            if let Obj::Entity(_, iri) = object {
-                out.insert(iri.to_string());
+            match object {
+                Obj::Entity(kind, iri) if of(kind) => {
+                    out.insert(iri.to_string());
+                }
+                _ => {}
             }
         }
     }
