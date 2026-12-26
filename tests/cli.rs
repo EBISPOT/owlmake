@@ -16342,6 +16342,31 @@ fn a_chain_gives_each_command_the_ontology_or_its_closure() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// An option ahead of the first command of a chain is each command's: the catalog there
+/// finds what the document of a later command imports, whatever the commands before it
+/// read, and is read where that command names one of its own as well. Each line of
+/// `chains.txt` is a chain, and `robot/` holds the ontologies ROBOT 1.9.11 writes for
+/// them.
+#[test]
+fn a_catalog_ahead_of_a_chain_is_every_commands() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/leading-catalog");
+    let dir = tmp("leading-catalog");
+    let _ = std::fs::remove_dir_all(&dir);
+    for (name, text) in tree(&fixtures) {
+        std::fs::create_dir_all(dir.join(&name).parent().unwrap()).unwrap();
+        std::fs::write(dir.join(&name), text).unwrap();
+    }
+    for chain in std::fs::read_to_string(fixtures.join("chains.txt")).unwrap().lines() {
+        let args = chain.split_whitespace();
+        let run = bin().current_dir(&dir).args(["--catalog", "there.xml"]).args(args).output().unwrap();
+        assert!(run.status.success(), "{chain}: {}", String::from_utf8_lossy(&run.stderr));
+    }
+    for (name, want) in tree(&fixtures.join("robot")) {
+        assert_eq!(std::fs::read_to_string(dir.join(&name)).unwrap(), want, "{name}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// An OBO document comments an entity that an ontology it imports labels, where
 /// the entity's id says which it is (`frag` does not say `obo:yy#frag` in
 /// ontology `xx`), and a cleaned one comments its own entities only. A command

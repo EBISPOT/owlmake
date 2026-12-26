@@ -10,9 +10,8 @@ use crate::io::{self, Format};
 use crate::model::Model;
 
 /// The global options, which may precede the first command. Each maps to a
-/// field of the per-command [`CommonArgs`], so they are hoisted onto the
-/// first command; the prefix options are given to every later command as well
-/// ([`crate::cli`]).
+/// field of the per-command [`CommonArgs`], and one that does is given to every
+/// command of the chain ([`crate::cli`]).
 pub(crate) const GLOBAL_OPTIONS: &[(&str, bool)] = &[
     ("--catalog", true),
     ("--prefix", true),
