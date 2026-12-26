@@ -82,20 +82,86 @@ pub(crate) fn is_make(tok: &str) -> bool {
     matches!(tok, "make" | "gmake") || tok.ends_with("/make") || tok.ends_with("/gmake")
 }
 
-/// A flag that belongs to make itself and has no owlmake counterpart: forcing
-/// (the default when a target is named), parallelism, silence, keep-going,
-/// directory chatter.
-fn is_make_flag(tok: &str) -> bool {
-    matches!(
-        tok,
-        "-B" | "--always-make"
-            | "-s" | "--silent" | "--quiet"
-            | "-k" | "--keep-going"
-            | "-i" | "--ignore-errors"
-            | "-r" | "--no-builtin-rules"
-            | "-R" | "--no-builtin-variables"
-            | "--no-print-directory"
-    ) || tok.starts_with("-j")
+/// The words after a recipe's `make`, as `om make` takes them, wherever on the line
+/// each stands.
+///
+/// What decides which recipes run stays: `-B` has every one of them run, and `-k`
+/// goes on past one that fails. `-i`, under which make takes nothing for a failure,
+/// is `-k` here: what does not need the target that failed is made, and the failure
+/// is reported.
+///
+/// What says how make reports and schedules is dropped, alone or among letters
+/// written together (`-sB`): silence, directory chatter, the rules make brings of its
+/// own, and the number of jobs, which is the run's to say. So is the build
+/// configuration the line names (`-f`), which is what the plan stands in for; another
+/// file is a build of its own, and stays.
+fn make_args(words: &[String]) -> Vec<String> {
+    const DROPPED: &[&str] = &[
+        "--silent",
+        "--quiet",
+        "--no-builtin-rules",
+        "--no-builtin-variables",
+        "--print-directory",
+        "--no-print-directory",
+        "--jobs",
+    ];
+    // Named beside a directory, a file is that directory's.
+    let elsewhere = words.iter().any(|w| w.starts_with("-C") || w == "--directory" || w.starts_with("--directory="));
+    let file = |named: &str| match !elsewhere && super::names_the_build_configuration(named) {
+        true => Vec::new(),
+        false => vec!["-f".to_string(), named.to_string()],
+    };
+    let number = |text: &str| text.chars().all(|c| c.is_ascii_digit());
+    let mut out: Vec<String> = Vec::new();
+    let mut words = words.iter().peekable();
+    'words: while let Some(word) = words.next() {
+        if DROPPED.contains(&word.as_str()) || word.starts_with("--jobs=") {
+            continue;
+        }
+        if word == "--ignore-errors" {
+            out.push("-k".to_string());
+            continue;
+        }
+        if let Some(named) = ["--file", "--makefile"].iter().find_map(|option| word.strip_prefix(option)) {
+            match named.strip_prefix('=') {
+                Some(named) => out.extend(file(named)),
+                None if named.is_empty() => out.extend(words.next().map(|named| file(named)).unwrap_or_default()),
+                None => out.push(word.clone()),
+            }
+            continue;
+        }
+        let Some(letters) = word.strip_prefix('-').filter(|rest| !rest.is_empty() && !rest.starts_with('-')) else {
+            out.push(word.clone());
+            continue;
+        };
+        let mut kept: Vec<String> = Vec::new();
+        for (at, letter) in letters.char_indices() {
+            // What stands after a letter that takes a value is its value.
+            let value = &letters[at + letter.len_utf8()..];
+            match letter {
+                'B' | 'k' => kept.push(format!("-{letter}")),
+                'i' => kept.push("-k".to_string()),
+                's' | 'r' | 'R' | 'w' => {}
+                'j' if number(value) => {
+                    if value.is_empty() {
+                        words.next_if(|word| number(word));
+                    }
+                    break;
+                }
+                'f' => {
+                    let named = if value.is_empty() { words.next().map(String::as_str) } else { Some(value) };
+                    kept.extend(named.map(file).unwrap_or_default());
+                    break;
+                }
+                _ => {
+                    out.push(word.clone());
+                    continue 'words;
+                }
+            }
+        }
+        out.extend(kept);
+    }
+    out
 }
 
 /// A shell step, with the command words owlmake cannot vouch for.
@@ -404,7 +470,7 @@ fn runs_without_a_shell(s: &Step) -> bool {
         // option owlmake does not read refuses it in the plan; neither needs a
         // shell.
         Step::Refused { .. } | Step::UnsupportedOptions { .. } => true,
-        Step::Capture { .. } => false,
+        Step::Capture { .. } | Step::Export { .. } => false,
         Step::MayFail(cmd) => cmd.iter().all(runs_without_a_shell),
         // `Shell` is a command line by definition, and so is what an `OrElse`
         // runs where its list fails; an unsupported
@@ -797,17 +863,9 @@ fn parse_lists(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
             // Recursive make. The plan is the only instruction set at build time,
             // so a recipe that shells out to `make` has to become owlmake building
             // that target: `make IMP=false reports/x.txt -B` → `om make IMP=false
-            // reports/x.txt`. Exactly the `robot`→om rewrite, for the other tool a
+            // reports/x.txt -B`. Exactly the `robot`→om rewrite, for the other tool a
             // recipe can invoke.
-            //
-            // make-only flags are dropped: `-B`/`--always-make` is the default
-            // here (a target named on the command line runs its steps), and the
-            // rest are about make's own scheduling and output.
-            let args: Vec<String> = toks[1..]
-                .iter()
-                .filter(|t| !is_make_flag(t))
-                .cloned()
-                .collect();
+            let args = make_args(&toks[1..]);
             steps.push(Step::OwlmakeCli { name: "make".to_string(), args });
         } else if only_prints(&toks) {
             steps.push(Step::Inert(sub.to_string()));
@@ -2584,7 +2642,14 @@ fn parse_if_at(toks: &[IfTok], pos: &mut usize, robot_prefix: &str) -> Option<St
         return None;
     }
     *pos += 1;
-    Some(Step::Branch { condition: Condition::parse(&cond), then_steps, else_steps })
+    // A path that holds what is known when the recipe runs — a run's value, what a
+    // command prints — is one a shell reads with the rest of the line: `[ -f $(FILES) ]`
+    // given `*.tsv` asks for the files of that pattern.
+    let condition = match super::makefile::holds_command(&cond) {
+        true => Condition::Shell(cond),
+        false => Condition::parse(&cond),
+    };
+    Some(Step::Branch { condition, then_steps, else_steps })
 }
 
 /// Parse the statements of a branch body until its terminating `else`/`fi`,
@@ -3163,6 +3228,36 @@ mod annotate_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What a recipe gives a make it starts reaches `om make` where it says which
+    /// recipes run, wherever on the line it stands, and what says how make reports
+    /// or schedules does not.
+    #[test]
+    fn a_recursive_make_keeps_the_options_that_say_which_recipes_run() {
+        let args = |line: &str| make_args(&tokenize(line)).join(" ");
+        assert_eq!(args("a.txt -B"), "a.txt -B");
+        assert_eq!(args("-B IMP=false a.txt"), "-B IMP=false a.txt");
+        assert_eq!(args("a.txt --always-make --keep-going"), "a.txt --always-make --keep-going");
+        assert_eq!(args("-sB a.txt -ks"), "-B a.txt -k");
+        assert_eq!(args("a.txt -s -r -R -w --no-print-directory --silent"), "a.txt");
+        assert_eq!(args("-i a.txt"), "-k a.txt");
+        assert_eq!(args("a.txt --ignore-errors"), "a.txt -k");
+        assert_eq!(args("a.txt -j 4 -B"), "a.txt -B");
+        assert_eq!(args("-j4 a.txt -kj8 b.txt -j -B --jobs=2"), "a.txt -k b.txt -B");
+        // The number of `-j` is told from a target by being one.
+        assert_eq!(args("-j a.txt"), "a.txt");
+        // A letter that takes a value, and what stands after it.
+        assert_eq!(args("-C sub -W in.txt"), "-C sub -W in.txt");
+        // The configuration the plan is written from is what a make reads anyway, and
+        // another file is another build, as is one of another directory.
+        for named in ["-f Makefile", "-fMakefile", "-sf ./Makefile", "--file=Makefile", "--makefile Makefile", "--file Makefile"] {
+            assert_eq!(args(&format!("a.txt {named} b.txt")), "a.txt b.txt", "{named}");
+        }
+        assert_eq!(args("-Bf Makefile a.txt"), "-B a.txt");
+        assert_eq!(args("-Bf other.mk a.txt"), "-B -f other.mk a.txt");
+        assert_eq!(args("--makefile=../Makefile a.txt"), "-f ../Makefile a.txt");
+        assert_eq!(args("-C sub -f Makefile a.txt"), "-C sub -f Makefile a.txt");
+    }
     use crate::plan::step::Op;
 
     /// A test's exit status is what `||` and `&&` act on, so it is a step that
