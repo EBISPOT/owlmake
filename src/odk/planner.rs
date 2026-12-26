@@ -2514,10 +2514,8 @@ fn plan_rule_read(
     if input.as_deref() == Some(target) {
         input = None;
     }
-    // A recipe that opens on nothing says so where it would be handed an ontology.
-    let handed_none = !input.as_deref().is_some_and(|i| crate::io::Format::from_path(Path::new(i)).is_ok());
-    if handed_none && matches!(steps.first(), Some(Step::Boundary { input: None, .. })) {
-        steps.remove(0);
+    if !input.as_deref().is_some_and(|i| crate::io::Format::from_path(Path::new(i)).is_ok()) {
+        drop_opening_on_nothing(&mut steps);
     }
     let is_target = is_target_of(repo, target);
     drop_target_write(&mut steps, &is_target);
@@ -5214,6 +5212,9 @@ fn mirror_steps(repo: &OdkRepo, id: &str) -> Vec<Step> {
     if fetched.is_some() && matches!(steps.get(files), Some(Step::Boundary { input, catalog: None }) if *input == fetched) {
         steps.remove(files);
     }
+    if fetched.is_none() {
+        drop_opening_on_nothing(&mut steps);
+    }
     steps
 }
 
@@ -5490,6 +5491,16 @@ fn on_the_engines_ontology(mut steps: Vec<Step>) -> Vec<Step> {
         _ => {}
     }
     steps
+}
+
+/// Drop the step that says the template a recipe opens with opens nothing, where
+/// the recipe is handed no ontology: there is none for it to start without.
+fn drop_opening_on_nothing(steps: &mut Vec<Step>) {
+    let Some(at) = steps.iter().position(works_on_an_ontology) else { return };
+    let opened = steps[at + 1..].iter().find(|s| !matches!(s, Step::Op(Op::Prefixes { .. })));
+    if matches!(steps[at], Step::Boundary { input: None, .. }) && matches!(opened, Some(Step::Op(Op::Template { .. }))) {
+        steps.remove(at);
+    }
 }
 
 /// The steps of the line `line` of a mirror's recipe. A mirror has no input to
