@@ -828,6 +828,26 @@ pub enum Step {
     ///
     /// It leads a target's steps, after what they capture.
     Export { exported: std::collections::BTreeMap<String, crate::plan::Exported> },
+    /// The start of one of the several rules that make the target, each run for
+    /// reasons of its own (`x:: a` and `x:: b`): the steps after it, up to the next of
+    /// these, are that rule's, with what they capture and export.
+    ///
+    /// Every step of such a target stands under one ([`crate::plan::ArtefactPlan::rules`]).
+    /// The rules are taken in order: what one needs is made once the one before it has
+    /// run, and its steps run where one of its `needs` is newer than the target's file
+    /// was before any of them ran, or where there was no such file. One that needs
+    /// nothing runs each time the target is reached. The target's own `needs` are those
+    /// of all of them.
+    ///
+    /// `input`, `side_effect_only` and `stdout_file` say of this rule what the fields of
+    /// those names say of a target one rule makes.
+    Rule {
+        needs: Vec<String>,
+        order_only: Vec<String>,
+        input: Option<String>,
+        side_effect_only: bool,
+        stdout_file: Option<String>,
+    },
     /// A subcommand owlmake implements as a CLI command but does not model
     /// as a pipeline [`Op`] — `uberon:create-species-subset`, which writes two
     /// products (the tag set and the pruned view) rather than threading one model
@@ -968,7 +988,7 @@ impl Step {
             Step::UnsupportedOptions { command, options } => unsupported_options(command, options),
             // A refusal is the command's own failure, run when the step is.
             Step::Refused { .. } => vec![],
-            Step::Capture { .. } | Step::Export { .. } => vec![],
+            Step::Capture { .. } | Step::Export { .. } | Step::Rule { .. } => vec![],
             Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter().flat_map(|s| s.gaps()).collect(),
 
             // A branch is covered exactly when both of its bodies are.
@@ -1019,6 +1039,8 @@ impl Step {
             Step::Export { exported } => {
                 format!("export {}", exported.keys().map(String::as_str).collect::<Vec<_>>().join(" "))
             }
+            Step::Rule { needs, .. } if needs.is_empty() => "── next rule, which needs nothing".to_string(),
+            Step::Rule { needs, .. } => format!("── next rule, from {}", needs.join(" ")),
             Step::OwlmakeCli { name, .. } => format!("om {name}"),
             Step::File(f) => f.label(),
             Step::Jq(args) => format!("jq {}", args.join(" ")),

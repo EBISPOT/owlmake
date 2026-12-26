@@ -2168,8 +2168,10 @@ impl TautologyChecker {
 /// `-D/--dump-unsatisfiable`: write an **extracted debug module** for the
 /// unsatisfiable classes, not a list of IRIs.
 ///
-/// The dump seeds a STAR (⊥⊤*) module with the unsatisfiable classes and saves
-/// it, so the file can be opened in Protégé and the contradiction traced.
+/// The dump seeds a BOT (⊥) module with the unsatisfiable classes and saves it,
+/// each axiom annotated with the ontologies that state it where there are several
+/// ([`say_where_stated`]), so the file can be opened in Protégé and the
+/// contradiction traced.
 /// A newline-separated IRI list cannot be loaded by anything and answers none of
 /// the questions the dump exists to answer. Falls
 /// back to the IRI list only if the model has already been released.
@@ -2183,7 +2185,8 @@ fn dump_unsatisfiable_module(
         return Ok(());
     };
     let seed: HashSet<String> = unsat.iter().cloned().collect();
-    let mut module = crate::extract::extract(model, &seed, crate::extract::Method::Star);
+    let mut module = crate::extract::extract(model, &seed, crate::extract::Method::Bot);
+    say_where_stated(&mut module, model)?;
     // The format comes from the path extension; default to RDF/XML when the
     // extension says nothing, rather than failing the dump.
     let fmt = crate::cmd::resolve_format(None, path).unwrap_or(crate::io::Format::RdfXml);
@@ -2194,6 +2197,41 @@ fn dump_unsatisfiable_module(
         module.ont.iter().count(),
         path.display()
     );
+    Ok(())
+}
+
+/// Annotate each axiom of `module` with the ID of every ontology of `model`'s
+/// closure that states it (`rdfs:isDefinedBy`), whatever the annotations it
+/// states it with. An ontology that imports nothing states every axiom itself.
+fn say_where_stated(module: &mut Model, model: &Model) -> Result<()> {
+    use horned_owl::model as m;
+    let (root, imports) = crate::cmd::closure_documents(model)?;
+    if imports.is_empty() {
+        return Ok(());
+    }
+    let stated = |doc: &Model| {
+        let (iri, version) = crate::build::model_ontology_id(doc);
+        let unnamed = format!("Anonymous-{}", 2 + crate::cmd::diff::ids_read(doc.syntax, true));
+        let id = crate::profile::ontology_id_text(iri.as_deref(), version.as_deref(), &unnamed);
+        let axioms: HashSet<Component<m::RcStr>> =
+            crate::profile::listed_axioms(doc).into_iter().map(|ax| ax.component).collect();
+        (id, axioms)
+    };
+    let docs: Vec<_> = std::iter::once(&root).chain(imports.iter().map(|(_, doc)| doc)).map(stated).collect();
+    let is_defined_by = module.build.annotation_property("http://www.w3.org/2000/01/rdf-schema#isDefinedBy");
+    let axioms: Vec<_> = module.ont.iter().filter(|ac| !matches!(ac.component, Component::OntologyID(_))).cloned().collect();
+    for ac in axioms {
+        let component = crate::io::canonical_component(&ac.component);
+        let component = component.as_ref().unwrap_or(&ac.component);
+        let mut ann = ac.ann.clone();
+        ann.extend(docs.iter().filter(|(_, axioms)| axioms.contains(component)).map(|(id, _)| m::Annotation {
+            ap: is_defined_by.clone(),
+            av: m::AnnotationValue::Literal(m::Literal::Simple { literal: id.clone() }),
+            ann: Default::default(),
+        }));
+        module.ont.remove(&ac);
+        module.ont.insert(AnnotatedComponent { component: ac.component, ann });
+    }
     Ok(())
 }
 

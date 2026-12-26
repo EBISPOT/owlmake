@@ -1,0 +1,6 @@
+exit 0
+echo "[ab] added.txt added.txt ab.in" > ab.out
+echo "[d] cd.in cd.in d.two" > cd.out
+echo "[e] [e] e.in e.in" > d/e.out
+echo "[f] f.in f.in more.out" > f.out
+cat ab.out cd.out d/e.out f.out > out.txt
