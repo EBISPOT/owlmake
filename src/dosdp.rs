@@ -506,18 +506,29 @@ impl<'de> Deserialize<'de> for Resolved {
             fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Resolved, A::Error> {
                 let mut entries: Vec<(Value, Value)> = Vec::new();
                 while let Some((Resolved(key), Resolved(value))) = map.next_entry()? {
-                    if !is_merge_key(&key) {
-                        entries.retain(|(k, _)| *k != key);
-                    }
                     entries.push((key, value));
                 }
-                let mut out = serde_yaml::Mapping::new();
-                merge_entries(&mut out, entries, true).map_err(serde::de::Error::custom)?;
-                Ok(Resolved(Value::Mapping(out)))
+                yaml_mapping(entries).map(|m| Resolved(Value::Mapping(m))).map_err(serde::de::Error::custom)
             }
         }
         d.deserialize_any(Visitor)
     }
+}
+
+/// The mapping that `written`, the entries of one in the order they are written,
+/// is: the last mention of a key kept, and what each `<<` entry holds merged in
+/// ([`yaml_documents`]).
+pub(crate) fn yaml_mapping(written: Vec<(serde_yaml::Value, serde_yaml::Value)>) -> Result<serde_yaml::Mapping, String> {
+    let mut entries: Vec<(serde_yaml::Value, serde_yaml::Value)> = Vec::new();
+    for (key, value) in written {
+        if !is_merge_key(&key) {
+            entries.retain(|(k, _)| *k != key);
+        }
+        entries.push((key, value));
+    }
+    let mut out = serde_yaml::Mapping::new();
+    merge_entries(&mut out, entries, true)?;
+    Ok(out)
 }
 
 fn is_merge_key(key: &serde_yaml::Value) -> bool {
