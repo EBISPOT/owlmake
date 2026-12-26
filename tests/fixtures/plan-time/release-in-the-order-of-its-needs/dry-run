@@ -24,4 +24,9 @@ cat a.txt a.txt > beside.owl
 make named.owl
 echo named.txt >> order.log
 cp named.txt named.owl
+make over-a-group.owl over-a-group.txt
+cp a.txt over-a-group.owl
+cat group.txt a.txt > over-a-group.txt || true
+make reads-a-group.owl
+cp group.owl reads-a-group.owl
 cp a.txt out.txt

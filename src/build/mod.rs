@@ -6697,7 +6697,9 @@ fn run_read_steps(
             // and carrying on from an empty model would bury the failure. What the
             // target does not say it needs is made for it by neither.
             let undeclared = undeclared(repo, i);
-            let buildable = undeclared.is_none() && (repo.target(i).is_some() || mirror_import_for(repo, i).is_some());
+            let no_recipe = repo.target(i).is_some_and(has_no_recipe);
+            let buildable = undeclared.is_none()
+                && (repo.target(i).is_some_and(|a| !has_no_recipe(a)) || mirror_import_for(repo, i).is_some());
             // An input whose build waits for this one, a target this one is
             // built on the way to, is read as it stands: nothing makes it before
             // the recipe reads it.
@@ -6726,6 +6728,7 @@ fn run_read_steps(
                 (Some(c), _) => format!(": {}", c.unmade()),
                 (None, Some(why)) if repo.target(i).is_some() => format!(", and {why}"),
                 (None, _) if buildable => ": its rule left none".to_string(),
+                (None, _) if no_recipe => ": its rule has no recipe".to_string(),
                 (None, _) => ", and no rule builds it".to_string(),
             };
             if absent && opens_on_input(&a.steps, i) {
@@ -9171,6 +9174,13 @@ pub(crate) fn merge_loaded_into_as(
     Ok(())
 }
 
+/// Whether nothing makes the file of `a`: its rule says what it needs and has no recipe,
+/// and no other target's steps write it. What needs it is made all the same, and finds
+/// no file there.
+fn has_no_recipe(a: &ArtefactPlan) -> bool {
+    a.steps.is_empty() && a.made_by.is_none()
+}
+
 /// Resolve a recipe input token to a concrete file, building it from its rule
 /// if it is a (convert-only) intermediate such as `EDIT_PREPROCESSED`.
 fn resolve_input(
@@ -9237,6 +9247,9 @@ fn resolve_input(
         // uncreated. Either way the recipe runs without the file.
         if assumed_new(repo, inp) || skip_missing_intermediate(repo, target, inp) {
             bail!("input `{inp}` is not built for this run (assume-new or unneeded intermediate)");
+        }
+        if has_no_recipe(planned) {
+            bail!("input `{inp}` of `{target}` does not exist: its rule has no recipe");
         }
         let pure_convert = planned
             .steps

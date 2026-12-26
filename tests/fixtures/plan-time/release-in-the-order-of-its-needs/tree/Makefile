@@ -2,7 +2,7 @@
 # of the release among them. So nothing that stands after one that fails is made, and a
 # target that was not there when its turn came is made whatever a recipe wrote under its
 # name on the way.
-ASSETS = first.owl second.owl stops.owl goes-on.owl beside.owl named.owl
+ASSETS = first.owl second.owl stops.owl goes-on.owl beside.owl named.owl over-a-group.owl
 
 out.txt: a.txt
 	$(MAKE) second.owl
@@ -10,6 +10,8 @@ out.txt: a.txt
 	-$(MAKE) -k goes-on.owl
 	$(MAKE) beside.owl
 	$(MAKE) named.owl
+	$(MAKE) over-a-group.owl over-a-group.txt
+	-$(MAKE) reads-a-group.owl
 	cp a.txt $@
 
 all: $(ASSETS)
@@ -53,3 +55,16 @@ named.owl: named.txt
 
 named.txt:
 	echo $@ >> order.log
+
+# A rule with no recipe leaves no file, and what needs it is made all the same. A recipe
+# that reads the file fails.
+over-a-group.owl: group.owl a.txt
+	cp a.txt $@
+
+over-a-group.txt: group.txt a.txt
+	cat $^ > $@ || true
+
+reads-a-group.owl: group.owl
+	cp $< $@
+
+group.owl group.txt: a.txt
