@@ -987,7 +987,7 @@ mod pca_tests {
 
     #[test]
     fn pca_projects_as_ols_does() {
-        let dir = std::env::temp_dir().join(format!("owlmake_pca_{}", std::process::id()));
+        let dir = crate::scratch::dir().join("pca");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("m_pca2.json");
         // mean (1,1,1); components pick (x0, x2) and negate the second.

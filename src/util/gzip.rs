@@ -986,7 +986,7 @@ mod tests {
     /// header, and no original name.
     #[test]
     fn the_same_input_gives_the_same_file() {
-        let dir = std::env::temp_dir().join(format!("om-gzip-{}", std::process::id()));
+        let dir = crate::scratch::dir().join("gzip");
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("a.txt");
         let b = dir.join("b.txt");
@@ -1015,7 +1015,7 @@ mod tests {
     /// modification time; `-k` leaves the input in place.
     #[test]
     fn the_header_names_the_file_and_its_time() {
-        let dir = std::env::temp_dir().join(format!("om-gzip-named-{}", std::process::id()));
+        let dir = crate::scratch::dir().join("gzip-named");
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("named.txt");
         std::fs::write(&a, b"named bytes\n").unwrap();

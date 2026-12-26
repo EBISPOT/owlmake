@@ -1128,3 +1128,111 @@ fn the_walk_of_a_build_asks_after_files_in_one_way() {
     let gone: Vec<&&str> = CARRIES_OUT_A_RECIPE.iter().filter(|f| !asks.contains_key(**f)).collect();
     assert!(gone.is_empty(), "these no longer ask the disk after a file: {gone:?}");
 }
+
+/// Under `pipefail` a pipeline fails when a command of it does, and one whose reader
+/// closes it early (`head`, `grep -q`) is a command that may be writing yet: it fails
+/// or not as the two are scheduled. A script that sets `pipefail` reads each pipeline
+/// to its end (`sed -n 1p`).
+#[test]
+fn a_script_under_pipefail_reads_each_pipeline_to_its_end() {
+    let scripts = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts");
+    let closes_early = |command: &str| {
+        let mut words = command.split_whitespace();
+        match words.next() {
+            Some("head") => true,
+            Some("grep") => words.take_while(|w| w.starts_with('-')).any(|w| !w.starts_with("--") && w.contains('q')),
+            _ => false,
+        }
+    };
+    let mut read = 0;
+    let mut early: Vec<String> = Vec::new();
+    for entry in std::fs::read_dir(&scripts).unwrap().flatten() {
+        let text = std::fs::read_to_string(entry.path()).unwrap_or_default();
+        if !text.lines().any(|line| line.starts_with("set ") && line.contains("pipefail")) {
+            continue;
+        }
+        read += 1;
+        for (n, line) in text.lines().enumerate().filter(|(_, line)| !line.trim_start().starts_with('#')) {
+            if line.replace("||", " ").split('|').skip(1).any(closes_early) {
+                early.push(format!("  scripts/{}:{}: {}", entry.file_name().to_string_lossy(), n + 1, line.trim()));
+            }
+        }
+    }
+    assert!(read > 0, "no script sets pipefail");
+    assert!(early.is_empty(), "these close a pipeline before its end:\n{}", early.join("\n"));
+}
+
+/// A test keeps its working files in the folder `scratch::dir` gives it, which goes
+/// when the test ends, passed or failed. One that names the system's temporary
+/// directory itself leaves there what it does not come to remove.
+#[test]
+fn a_test_makes_its_working_files_in_a_folder_of_its_own() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    rust_files(&root.join("tests"), &mut files);
+    let in_src = files.len();
+    rust_files(&src_root(), &mut files);
+    let mut elsewhere: Vec<String> = Vec::new();
+    for (at, file) in files.iter().enumerate() {
+        let name = file.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+        if ["tests/scratch/mod.rs", "tests/architecture.rs"].contains(&name.as_str()) {
+            continue;
+        }
+        let text = std::fs::read_to_string(file).unwrap();
+        // In src/, the tests are the module that ends the file.
+        let tests = if at < in_src { Some(0) } else { text.find("\n#[cfg(test)]\nmod ") };
+        let Some(tests) = tests else { continue };
+        let before = text[..tests].lines().count();
+        for (n, line) in text[tests..].lines().enumerate() {
+            if line.split("//").next().unwrap_or("").contains("temp_dir()") {
+                elsewhere.push(format!("  {name}:{}: {}", before + n + 1, line.trim()));
+            }
+        }
+    }
+    assert!(elsewhere.is_empty(), "take the folder from `scratch::dir()` here:\n{}", elsewhere.join("\n"));
+}
+
+/// The repository holds what is named here at its top and nothing else. A test that
+/// writes into the directory it runs in leaves a file there, which `git add -A` takes
+/// with the change.
+#[test]
+fn the_repository_holds_no_stray_file() {
+    const AT_THE_TOP: &[&str] = &[
+        ".cargo",
+        ".dockerignore",
+        ".gitattributes",
+        ".github",
+        ".gitignore",
+        "CLAUDE.md",
+        "Cargo.lock",
+        "Cargo.toml",
+        "Dockerfile",
+        "LICENSE",
+        "README.md",
+        "crates",
+        "deps",
+        "docs",
+        "measurements",
+        "rust-toolchain.toml",
+        "scripts",
+        "src",
+        "tests",
+    ];
+    let listed = std::process::Command::new("git")
+        .args(["ls-files", "-z"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .expect("git lists the files of the repository");
+    assert!(listed.status.success(), "git ls-files: {}", String::from_utf8_lossy(&listed.stderr));
+    let files = String::from_utf8_lossy(&listed.stdout).into_owned();
+    assert!(files.split('\0').any(|file| file == "Cargo.toml"), "git lists none of the repository's files");
+    let stray: Vec<&str> = files
+        .split('\0')
+        .filter(|file| !file.is_empty() && !AT_THE_TOP.contains(&file.split('/').next().unwrap_or(file)))
+        .collect();
+    assert!(
+        stray.is_empty(),
+        "tracked, and in none of the repository's own entries: remove them, or name the entry in this test:\n  {}",
+        stray.join("\n  ")
+    );
+}

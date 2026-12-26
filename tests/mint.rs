@@ -1,6 +1,8 @@
 //! `mint` — the `kgcl:mint` operation: rewrite temporary IDs to definitive ones
 //! drawn from a named ID range.
 
+mod scratch;
+
 use std::io::Write;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -38,8 +40,7 @@ Datatype: idrange:31
 
 fn mint_edit(edit: &str) -> String {
     static SEQ: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir()
-        .join(format!("owlmake_mint_{}_{}", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
+    let dir = scratch::dir().join(format!("mint_{}", SEQ.fetch_add(1, Ordering::Relaxed)));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let input = dir.join("cl-edit.owl");

@@ -15,6 +15,8 @@
 //! writes and which files it leaves; that record is what owlmake is compared
 //! with.
 
+mod scratch;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -62,7 +64,7 @@ fn copy_tree(from: &Path, to: &Path) {
 
 /// A fresh copy of the fixture's repository, for `test`.
 fn repository(fixture: &Path, test: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("owlmake_plan_time_{}_{test}_{}", std::process::id(), name(fixture)));
+    let dir = scratch::dir().join(format!("{test}_{}", name(fixture)));
     let _ = std::fs::remove_dir_all(&dir);
     copy_tree(&fixture.join("tree"), &dir);
     dir
@@ -730,11 +732,7 @@ fn command_lines(said: &str) -> Vec<String> {
 /// from no order of its own.
 fn what_they_do(lines: &[String]) -> Result<Vec<String>, String> {
     use serde_yaml::Value;
-    let dir = std::env::temp_dir().join(format!(
-        "owlmake_dry_run_{}_{:?}",
-        std::process::id(),
-        std::thread::current().id()
-    ));
+    let dir = scratch::dir().join("dry_run");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let names: Vec<String> = (0..lines.len()).map(|i| format!("line-{i:04}")).collect();

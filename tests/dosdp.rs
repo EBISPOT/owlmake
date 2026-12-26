@@ -1,5 +1,7 @@
 //! DOSDP pattern generation tests.
 
+mod scratch;
+
 use std::collections::HashMap;
 
 use horned_owl::model::{ClassExpression as CE, Component};
@@ -349,7 +351,7 @@ subClassOf: {text: "'cell'"}
 /// `validate_data` accepts a good table.
 #[test]
 fn dosdp_docs_and_validate() {
-    let dir = std::env::temp_dir().join(format!("om-dosdp-docs-{}", std::process::id()));
+    let dir = scratch::dir().join("dosdp-docs");
     let tpl = dir.join("patterns");
     let data = dir.join("data");
     let out = dir.join("docs");
@@ -789,7 +791,7 @@ fn dosdp_tools_fixtures() -> std::path::PathBuf {
 fn dosdp_fixture_run(emulation: &[&str], args: &[String]) -> (std::process::Output, String) {
     static RUN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let run = RUN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let out = std::env::temp_dir().join(format!("owlmake_dosdp_{}_{run}.ofn", std::process::id()));
+    let out = scratch::dir().join(format!("dosdp_{run}.ofn"));
     let _ = std::fs::remove_file(&out);
     let run = std::process::Command::new(env!("CARGO_BIN_EXE_om"))
         .current_dir(dosdp_tools_fixtures())
@@ -1063,8 +1065,7 @@ fn generate_refuses_a_source_annotation_without_a_pattern_iri() {
 /// otherwise the document a run of that pattern alone writes.
 #[test]
 fn a_batch_numbers_its_ontologies_in_order() {
-    let out = std::env::temp_dir().join(format!("owlmake_dosdp_batch_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&out);
+    let out = scratch::dir().join("dosdp_batch");
     std::fs::create_dir_all(&out).unwrap();
     let dir = dosdp_tools_fixtures();
     let run = std::process::Command::new(env!("CARGO_BIN_EXE_om"))
@@ -1112,7 +1113,7 @@ fn file_names(dir: &std::path::Path) -> Vec<String> {
 fn query_case(ontology: &str, pattern: &str, options: &[&str]) -> (std::process::Output, Option<String>) {
     static RUN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let run = RUN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let out = std::env::temp_dir().join(format!("owlmake_dosdp_query_{}_{run}.tsv", std::process::id()));
+    let out = scratch::dir().join(format!("dosdp_query_{run}.tsv"));
     let _ = std::fs::remove_file(&out);
     let run = std::process::Command::new(env!("CARGO_BIN_EXE_om"))
         .current_dir(dosdp_query_fixtures())
@@ -1206,8 +1207,7 @@ fn query_refuses_what_it_cannot_answer() {
 /// pattern NAME, each the table a query of that pattern alone writes.
 #[test]
 fn a_batch_query_writes_a_table_for_each_pattern() {
-    let out = std::env::temp_dir().join(format!("owlmake_dosdp_query_batch_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&out);
+    let out = scratch::dir().join("dosdp_query_batch");
     std::fs::create_dir_all(out.join("batch")).unwrap();
     let run = dosdp_query(
         "diseases.ofn",
@@ -1241,8 +1241,7 @@ fn a_batch_query_writes_a_table_for_each_pattern() {
 /// the patterns before it are written, and none after it.
 #[test]
 fn a_batch_query_refuses_what_it_cannot_write() {
-    let out = std::env::temp_dir().join(format!("owlmake_dosdp_query_refused_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&out);
+    let out = scratch::dir().join("dosdp_query_refused");
     let refusals = [
         ("", "patterns", true, "--batch-patterns names no pattern"),
         ("acquired nosuch", "patterns", true, "--batch-patterns: there is no pattern `nosuch` in patterns"),

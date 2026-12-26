@@ -1520,14 +1520,6 @@ fn ontology_id_as_made(model: &mut Model) -> Result<()> {
     Ok(())
 }
 
-/// Read back a document written from a model, whose literals are made already
-/// and stay as they are.
-pub(crate) fn reload<R: BufRead>(reader: R, fmt: Format) -> Result<Model> {
-    let mut model = guard_parse(fmt, move || load_from_raw(reader, fmt))?;
-    canonicalize_rules(&mut model);
-    Ok(model)
-}
-
 /// Each literal a document states, as it is made
 /// ([`crate::model::literal_as_made`]). An axiom that differs from another only
 /// in a literal made the same becomes that axiom.
@@ -1681,6 +1673,7 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
         literal: true,
     }));
     UNREAD.with(|u| *u.borrow_mut() = std::mem::take(&mut read.unread));
+    let one_target = one_target(&read.statements);
     let b = horned_owl::model::Build::new_rc();
     let mut rdf_cfg = ParserConfiguration::new(&b);
     rdf_cfg.lax = !run_options().strict;
@@ -1733,9 +1726,46 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     set_anon_counter(read.next);
     version_iri_statement(&mut ont);
     let mut model = Model::from_parts(ont, crate::model::default_prefixes());
+    model.one_target = one_target;
     model.owl_shared_owners = sharing.owners;
     model.cross_shared = sharing.across;
     Ok(model)
+}
+
+/// The subject and the property of each edge of which two or more annotated axioms of
+/// a document name one blank node as the target ([`Model::one_target`]).
+fn one_target(statements: &rdfxml::Triples) -> std::collections::HashSet<(String, String)> {
+    let term = |name: &str| statements.term(&format!("http://www.w3.org/2002/07/owl#{name}"));
+    let (Some(source), Some(property), Some(target)) =
+        (term("annotatedSource"), term("annotatedProperty"), term("annotatedTarget"))
+    else {
+        return Default::default();
+    };
+    let node = |o| match o {
+        rdfxml::Object::Node(t) => Some(t),
+        rdfxml::Object::Literal(..) => None,
+    };
+    // The axiom nodes that name each blank target, then what those of several say.
+    let mut naming: std::collections::HashMap<_, Vec<_>> = Default::default();
+    for (axiom, _, o) in statements.stated().filter(|(_, p, _)| *p == target) {
+        if let Some(t) = node(o).filter(|t| statements.is_blank(*t)) {
+            naming.entry(t).or_default().push(axiom);
+        }
+    }
+    let axioms: std::collections::HashSet<_> = naming.into_values().filter(|a| a.len() > 1).flatten().collect();
+    if axioms.is_empty() {
+        return Default::default();
+    }
+    let mut edges: std::collections::HashMap<_, (Option<String>, Option<String>)> = Default::default();
+    for (axiom, p, o) in statements.stated().filter(|(s, _, _)| axioms.contains(s)) {
+        let Some(named) = node(o).filter(|t| !statements.is_blank(*t)) else { continue };
+        if p == source {
+            edges.entry(axiom).or_default().0 = Some(statements.name(named).to_string());
+        } else if p == property {
+            edges.entry(axiom).or_default().1 = Some(statements.name(named).to_string());
+        }
+    }
+    edges.into_values().filter_map(|(source, property)| Some((source?, property?))).collect()
 }
 
 /// How the `rdfs:subPropertyOf` statements of a document are read.

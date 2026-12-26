@@ -31,7 +31,7 @@ for name in "$@"; do
   docker run --rm -i --network none -v "$repo:/work" -w /work/src/ontology "$image" bash -s > "$fixture/make-order" <<'INSIDE'
 while :; do
   said="$(make -n -B --debug=b IMP=false MIR=false PAT=false all 2>&1)"
-  lacks="$(sed -n "s/.*No rule to make target '\([^']*\)'.*/\1/p" <<< "$said" | head -1)"
+  lacks="$(sed -n "s/.*No rule to make target '\([^']*\)'.*/\1/p" <<< "$said" | sed -n 1p)"
   [ -n "$lacks" ] && [ ! -e "$lacks" ] || break
   mkdir -p "$(dirname "$lacks")" && : > "$lacks"
 done

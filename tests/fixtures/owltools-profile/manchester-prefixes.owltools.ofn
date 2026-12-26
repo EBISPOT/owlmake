@@ -1,0 +1,41 @@
+Prefix(:=<http://purl.obolibrary.org/obo/manchester-prefixes.owl>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/manchester-prefixes.owl>
+Annotation(rdfs:comment "own")
+
+Declaration(Class(obo:X_1))
+Declaration(Class(obo:X_2))
+Declaration(DataProperty(obo:d))
+Declaration(AnnotationProperty(obo:q))
+Declaration(AnnotationProperty(rdfs:comment))
+Declaration(AnnotationProperty(rdfs:label))
+Declaration(Datatype(rdf:PlainLiteral))
+Declaration(Datatype(xsd:string))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:X_1 (one)
+
+AnnotationAssertion(obo:q obo:X_1 "same")
+AnnotationAssertion(rdfs:label obo:X_1 "one")
+SubClassOf(obo:X_1 obo:X_2)
+SubClassOf(obo:X_1 DataHasValue(obo:d "v"))
+
+# Class: obo:X_2 (obo:X_2)
+
+AnnotationAssertion(Annotation(obo:q "n") obo:q obo:X_2 "same")
+
+
+)

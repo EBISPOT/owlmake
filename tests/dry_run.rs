@@ -4,11 +4,13 @@
 //! to, over every fixture there. Here is what owlmake makes by its own engines, which a
 //! recipe stands for and does not state, and what a dry run is to the runs around it.
 
+mod scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("owlmake_dry_run_{}_{name}", std::process::id()));
+    let dir = scratch::dir().join(name);
     let _ = std::fs::remove_dir_all(&dir);
     dir
 }

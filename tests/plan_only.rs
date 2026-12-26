@@ -22,6 +22,8 @@
 //!     what finds it;
 //!   * a `catalog-v001.xml`.
 
+mod scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -30,8 +32,7 @@ fn bin() -> Command {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let mut p = std::env::temp_dir();
-    p.push(format!("owlmake_planonly_{}_{name}", std::process::id()));
+    let p = scratch::dir().join(name);
     let _ = std::fs::remove_dir_all(&p);
     p
 }
