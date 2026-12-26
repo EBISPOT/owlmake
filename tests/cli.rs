@@ -15879,7 +15879,7 @@ fn validate_id_ranges_prints_the_policy_as_json() {
 }
 
 /// Run `om ubergraph` over an ontology of tests/fixtures/relation-graph and hold the
-/// redundant graph it writes to the relation graph recorded for it, which
+/// redundant graph and the information content it writes to those recorded for it, which
 /// scripts/gen_relation_graph_fixture.sh writes. Gives the folder of the run's output.
 fn ubergraph_matches_the_relation_graph_of(name: &str) -> std::path::PathBuf {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/relation-graph");
@@ -15893,6 +15893,21 @@ fn ubergraph_matches_the_relation_graph_of(name: &str) -> std::path::PathBuf {
     let extra: Vec<&str> = graph.lines().filter(|l| !expected.lines().any(|e| e == *l)).collect();
     assert!(missing.is_empty() && extra.is_empty(), "{name}: missing {missing:#?}, extra {extra:#?}");
     assert_eq!(graph, expected, "{name}");
+
+    let scores = std::fs::read_to_string(out.join("information-content.nt")).unwrap();
+    let mut written: std::collections::BTreeMap<&str, [&str; 3]> = Default::default();
+    for line in scores.lines() {
+        let (term, rest) = line.split_once(' ').unwrap();
+        let at = ["/referenceCount>", "/normalizedInformationContent>", "/normalizedSubClassInformationContent>"]
+            .iter()
+            .position(|property| rest.contains(property))
+            .unwrap();
+        written.entry(term).or_default()[at] = rest.split('"').nth(1).unwrap();
+    }
+    let written: Vec<String> = written.iter().map(|(term, scores)| format!("{term}\t{}", scores.join("\t"))).collect();
+    let expected = std::fs::read_to_string(fixtures.join(format!("{name}.ic.tsv"))).unwrap();
+    let expected: Vec<&str> = expected.lines().collect();
+    assert_eq!(written, expected, "{name}: term, reference count, information content, that of the subclass links");
     out
 }
 
@@ -15906,6 +15921,14 @@ fn ubergraph_writes_the_links_of_a_class_to_itself() {
     for name in ["self-links", "reflexive"] {
         ubergraph_matches_the_relation_graph_of(name);
     }
+}
+
+/// The reference count of a term is the number of classes that refer to it, itself among
+/// them, each once however many properties link it to the term: by a property and the
+/// ones above it, by two that have nothing to do with each other, or as a subclass too.
+#[test]
+fn ubergraph_counts_each_class_that_refers_to_a_term_once() {
+    ubergraph_matches_the_relation_graph_of("counts");
 }
 
 /// What every member of a union is, the union is in the relation graph, and so is a
