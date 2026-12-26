@@ -2450,7 +2450,7 @@ fn a_plan_builds_under_each_switch_what_the_configuration_does() {
         // A switch that another turns the other way may be given what it is written under.
         let turned_by = |one: &(String, String), flag: &str| {
             let said = |given: &str| (given == one.0).then(|| plan.turned_on(given, &one.1));
-            flag != one.0 && Some(plan.on_by_default(flag, &said)) != plan.written_on(flag)
+            flag != one.0 && plan.written_on(flag).is_some_and(|on| on != plan.on_by_default(flag, &said))
         };
         for (at, one) in switches.iter().enumerate() {
             let held = switches.iter().filter(|(flag, _)| turned_by(one, flag));
