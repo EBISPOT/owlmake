@@ -13188,6 +13188,48 @@ fn an_input_names_the_ontology_of_the_first_command_alone() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A `--catalog` that names no file is no catalog: an import whose own IRI says
+/// where it is, is read from there, and the command goes on.
+#[test]
+fn a_catalog_that_is_not_there_maps_nothing() {
+    let dir = tmp("no-catalog");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let imported = dir.join("imp.ofn");
+    std::fs::write(
+        &imported,
+        "Prefix(:=<http://e.org/i#>)\nPrefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
+         Ontology(<http://e.org/imp.ofn>\nDeclaration(Class(:I))\nAnnotationAssertion(rdfs:label :I \"i\")\n)\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("x.ofn"),
+        format!(
+            "Prefix(:=<http://e.org/x#>)\nOntology(<http://e.org/x>\nImport(<file://{}>)\n\
+             Declaration(Class(:A))\nSubClassOf(:A <http://e.org/i#I>)\n)\n",
+            imported.display()
+        ),
+    )
+    .unwrap();
+    for command in ["relax", "merge", "reason -r ELK"] {
+        for (catalog, out) in [(&["--catalog", "missing.xml"][..], "with.ofn"), (&[], "without.ofn")] {
+            let run = bin()
+                .current_dir(&dir)
+                .args(command.split(' '))
+                .args(catalog)
+                .args(["-i", "x.ofn", "-o", out])
+                .output()
+                .unwrap();
+            assert!(run.status.success(), "{command}: {}", String::from_utf8_lossy(&run.stderr));
+        }
+        let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+        // A merge writes what the import states.
+        assert_eq!(read("with.ofn").contains("\"i\""), command == "merge", "{command}:\n{}", read("with.ofn"));
+        assert_eq!(read("with.ofn"), read("without.ofn"), "{command}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// What `query` answers where a path has no step to take, where a query names the
 /// ontology's graph or, under `--use-graphs`, those of the ontologies it imports,
 /// where a `GROUP BY` names what nothing binds, where an `OPTIONAL` comes first, and
