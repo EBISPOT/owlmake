@@ -200,7 +200,7 @@ impl<'a> Repo<'a> {
                 self.pattern_made.get_or_init(|| made)
             }
         };
-        Ok(made.missing_for(target, &|file| self.target_file(file).is_some() || assumed_new(self, file)))
+        Ok(made.missing_for(target, &|file| self.target_file(file).is_some()))
     }
 
     /// Whether the build has a rule for `target` as the tree stands now. Without
@@ -299,7 +299,7 @@ impl<'a> Repo<'a> {
     /// date without it, and a circular prerequisite is dropped.
     fn needs_what_is_no_file(&self, a: &ArtefactPlan) -> bool {
         let leaves_none = |need: &String| {
-            self.plan.is_phony(need)
+            self.is_always_made(need)
                 || (self.target(need).is_some_and(|t| !t.missing_rule && !self.is_intermediate(t))
                     && self.target_file(need).is_none())
         };
@@ -307,6 +307,12 @@ impl<'a> Repo<'a> {
             .iter()
             .filter(|need| !a.order_only.contains(need))
             .any(|need| leaves_none(need) && circular(self, need).is_none())
+    }
+
+    /// Whether `target` is phony, and so made again on every run. One the run takes
+    /// as new (`--assume-new`) counts as a file like any other it takes so.
+    fn is_always_made(&self, target: &str) -> bool {
+        self.plan.is_phony(target) && !assumed_new(self, target)
     }
 
     /// Whether `a` is a file on the way to another and no more: one whose absence
@@ -768,7 +774,7 @@ fn skip_missing_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
             return true;
         }
         for p in a.needs.iter().filter(|n| !a.order_only.contains(n)) {
-            if assumed_new(repo, p) || repo.plan.is_phony(p) {
+            if repo.is_always_made(p) {
                 return true;
             }
             match repo.modified(&repo.dir.join(p)) {
@@ -823,7 +829,7 @@ fn looked_at_before<'r>(repo: &Repo<'r>, target: &str, needs: &'r [String]) -> (
     let mut behind: std::collections::HashSet<&'r str> = Default::default();
     let mut waiting: Vec<(&'r String, bool)> = needs.iter().rev().map(|need| (need, true)).collect();
     while let Some((need, own)) = waiting.pop() {
-        if assumed_new(repo, need) || !skip_missing_intermediate(repo, target, need) {
+        if !skip_missing_intermediate(repo, target, need) {
             if own || !first.contains(&need) {
                 first.push(need);
             }
@@ -1254,9 +1260,10 @@ fn build_named_module(
     name: &str,
     seen: &mut std::collections::HashSet<String>,
 ) -> Result<()> {
-    if repo.imports_pinned || !(repo.refresh_mirrors || repo.rebuild_imports) {
+    let taken = assumed_new(repo, name);
+    if repo.imports_pinned || taken || !(repo.refresh_mirrors || repo.rebuild_imports) {
         if !ensure_import_module(repo, imp, name, seen)? && !memo_has(repo, name) {
-            status!("make: `{name}` is up to date");
+            status!("make: `{name}` is {}", if taken { "taken as new" } else { "up to date" });
         }
         return Ok(());
     }
@@ -2254,7 +2261,7 @@ fn generate_patterns(repo: &Repo, plan: &Plan) -> Result<bool> {
         if repo.target(need).is_some() {
             run_target_recipe_inner(repo, need, &mut seen)
                 .with_context(|| format!("building `{need}`, which the pattern modules are made from"))?;
-        } else if !repo.there(&repo.dir.join(need)) && !assumed_new(repo, need) {
+        } else if !repo.there(&repo.dir.join(need)) {
             bail!("no rule to make target `{need}`, needed by the pattern modules");
         }
     }
@@ -2274,7 +2281,7 @@ fn generate_patterns(repo: &Repo, plan: &Plan) -> Result<bool> {
     let modules_current = modules.iter().zip(&dosdp.patterns).all(|(m, p)| {
         let mut made_from = vec![repo.dir.join(&p.template), repo.dir.join(&p.data)];
         made_from.extend(p.needs.iter().map(|n| repo.target_file(n).unwrap_or_else(|| repo.dir.join(n))));
-        repo.there(m) && !p.needs.iter().any(|n| assumed_new(repo, n)) && is_newer_than_all(repo, m, &made_from)
+        repo.there(m) && is_newer_than_all(repo, m, &made_from)
     });
     if !repo.always_make && modules_current && is_newer_than_all(repo, &out, &modules) {
         status!("make: `{}` is up to date", out.display());
@@ -2821,33 +2828,12 @@ fn names_one_file(repo: &Repo, a: &str, b: &str) -> bool {
     same_target(a, b, &dir_rel)
 }
 
-/// `plan` as a run given these `--assume-new` files builds it, in a repository
-/// whose build runs in `dir`, under `root`.
-///
-/// The rule of such a file makes what it needs and runs no step: the file is taken
-/// to be new as it is, there or not, and is left so. A target that needs it is made
-/// all the same where it is not there: its recipe does without the file, or fails.
+/// Take a file the run is told is new (`--assume-new`) for one that is there, in
+/// what `plan` says its targets lack. `dir` is the directory the build runs in, under
+/// `root`.
 pub(crate) fn assume_new(plan: &mut Plan, files: &[String], dir: &Path, root: &Path) {
-    if files.is_empty() {
-        return;
-    }
     let dir_rel = dir_within(dir, root);
     let is_new = |name: &str| files.iter().any(|file| same_target(file, name, &dir_rel));
-    let (new, artefacts) = std::mem::take(&mut plan.artefacts).into_iter().partition(|a| is_new(&a.target));
-    plan.artefacts = artefacts;
-    plan.prerequisites.extend::<Vec<ArtefactPlan>>(new);
-    for a in plan.prerequisites.iter_mut().filter(|a| is_new(&a.target)) {
-        *a = ArtefactPlan {
-            input: None,
-            steps: Vec::new(),
-            gaps: Vec::new(),
-            side_effect_only: false,
-            stdout_file: None,
-            made_by: None,
-            branches: Vec::new(),
-            ..a.clone()
-        };
-    }
     for a in plan.artefacts.iter_mut().chain(&mut plan.prerequisites) {
         let there: Vec<String> =
             a.needs.iter().filter(|n| is_new(n)).map(|n| crate::plan::gaps::absent_prerequisite(n)).collect();
@@ -2976,7 +2962,7 @@ fn mirror_file(repo: &Repo, imp: &crate::plan::ImportPlan) -> String {
 /// in the build makes it ([`crate::plan::ImportPlan::has_no_mirror_rule`]).
 fn mirror_not_there(repo: &Repo, imp: &crate::plan::ImportPlan) -> Option<String> {
     let mirror = mirror_file(repo, imp);
-    (imp.has_no_mirror_rule() && !assumed_new(repo, &mirror) && !repo.there(&repo.dir.join(&mirror))).then_some(mirror)
+    (imp.has_no_mirror_rule() && !repo.there(&repo.dir.join(&mirror))).then_some(mirror)
 }
 
 /// Whether the import module `name` is made as any other target of the plan is,
@@ -3010,9 +2996,6 @@ fn ensure_import_module(
     name: &str,
     seen: &mut std::collections::HashSet<String>,
 ) -> Result<bool> {
-    if assumed_new(repo, name) {
-        return Ok(false);
-    }
     if made_by_its_rule(repo, imp, name) {
         let before = repo.made_at(name);
         run_target_recipe_inner(repo, name, seen)?;
@@ -3031,6 +3014,28 @@ fn ensure_import_module(
             return Ok(false);
         }
     };
+    // A module the run keeps only because that is the group's default is still
+    // the product of its own rule: it is rebuilt when what it is made from is
+    // newer than it, as any file target is. EFO fetches one mirror by rule,
+    // MONDO's, and the module cut from it follows the mirror; the others follow
+    // the mirrors a script put there. A module whose mirror the plan has an
+    // address for and no rule stands, and so does one the caller pinned,
+    // whatever its age.
+    let follows_its_rule = !repo.refresh_imports
+        && !repo.imports_pinned
+        && (!imp.mirror_steps.is_empty() || imp.has_no_mirror_rule());
+    // A module the run takes as new is newer than what it is made from, and is left
+    // as it is, there or not. What its rule makes it from is brought up to date, as
+    // it is for any file.
+    if assumed_new(repo, name) && !repo.always_make {
+        if repo.refresh_imports || follows_its_rule {
+            ensure_mirror(repo, imp, repo.refresh_mirrors)
+                .with_context(|| format!("building what `{name}` is made from"))?;
+            import_rule_prerequisites(repo, imp, name, seen, false)?;
+        }
+        held.succeed();
+        return Ok(false);
+    }
     // Under the build directory, however the caller names it. A release puts a
     // copy of each module it ships under the repository root, and that is
     // another file ([`Repo::target_file`]).
@@ -3054,16 +3059,6 @@ fn ensure_import_module(
         held.succeed();
         return Ok(false);
     }
-    // A module the run keeps only because that is the group's default is still
-    // the product of its own rule: it is rebuilt when what it is made from is
-    // newer than it, as any file target is. EFO fetches one mirror by rule,
-    // MONDO's, and the module cut from it follows the mirror; the others follow
-    // the mirrors a script put there. A module whose mirror the plan has an
-    // address for and no rule stands, and so does one the caller pinned,
-    // whatever its age.
-    let follows_its_rule = !repo.refresh_imports
-        && !repo.imports_pinned
-        && (!imp.mirror_steps.is_empty() || imp.has_no_mirror_rule());
     // What the module's rule names is brought up to date before the module is
     // looked at, where it is looked at: a module that stands whatever its age
     // is made from nothing this run. Its mirror is the first of these where a
@@ -3140,7 +3135,6 @@ fn import_rule_prerequisites(
         if !built_by_recipe
             || import_module_for(repo.plan, pre).is_some()
             || mirror_import_for(repo, pre).is_some()
-            || assumed_new(repo, pre)
         {
             continue;
         }
@@ -3160,7 +3154,6 @@ fn can_be_had(repo: &Repo, need: &str) -> bool {
         || repo.target(need).is_some()
         || repo.plan.is_phony(need)
         || recipe::is_served_image_asset(need)
-        || assumed_new(repo, need)
         || is_native_pattern_product(repo, need)
         || mirror_import_for(repo, need).is_some()
 }
@@ -3548,7 +3541,7 @@ fn remade(repo: &Repo, target: &str, a: &ArtefactPlan) -> bool {
     let forced = repo.always_make
         || (repo.rebuild_imports && is_import_target(repo, target))
         || (repo.rebuild_mirrors && is_mirror_target(repo, target));
-    if forced || repo.plan.is_phony(target) {
+    if forced || repo.is_always_made(target) {
         return true;
     }
     let Some(made) = repo.made_at(target) else { return true };
@@ -4451,7 +4444,7 @@ fn resolve_published_targets(repo: &Repo, cmd: &str) -> String {
         {
             out.push_str(tok);
         } else {
-            match repo.target_file(tok) {
+            match repo.target_file(tok).filter(|p| p.exists()) {
                 Some(p) => out.push_str(&p.display().to_string()),
                 None => out.push_str(tok),
             }
@@ -4470,7 +4463,7 @@ fn resolve_published_token(repo: &Repo, tok: &str) -> String {
     if tok.starts_with('-') || repo.target(tok).is_none() || repo.dir.join(tok).exists() {
         return tok.to_string();
     }
-    match repo.target_file(tok) {
+    match repo.target_file(tok).filter(|p| p.exists()) {
         Some(p) => p.display().to_string(),
         None => tok.to_string(),
     }
@@ -5608,6 +5601,15 @@ fn ensure_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> R
     if held.is_some() && (refresh || !repo.mirrors_pinned) {
         update_mirror_inputs(repo, imp)?;
     }
+    // A mirror the run takes as new is newer than what it is made from, and is left
+    // as it is. One that a rule of its own fetches and stages is made from no file,
+    // so a run that refreshes the mirrors makes it again all the same.
+    if assumed_new(repo, &mirror_file(repo, imp)) && !(refresh && stages_its_mirror(repo, imp)) {
+        if let Some(mut held) = held {
+            held.succeed();
+        }
+        return Ok(dest);
+    }
     if repo.builds() {
         std::fs::create_dir_all(&mirror_dir)?;
     }
@@ -5738,6 +5740,16 @@ fn mirror_input_newer_than(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Pa
     imp.mirror_inputs.iter().map(|i| mirror_input_path(i)).find(|rel| newer_than(repo, rel, made))
 }
 
+/// Whether the mirror's steps are those of a rule that fetches it and leaves it
+/// staged ([`staged_mirror`]), which another rule puts in place.
+fn stages_its_mirror(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
+    let staged = staged_mirror(repo, &imp.id);
+    step_built_paths(&imp.mirror_steps)
+        .into_iter()
+        .chain(crate::plan::gaps::recipe_outputs(&imp.mirror_steps))
+        .any(|p| repo.dir.join(p) == staged)
+}
+
 /// Bring up to date each file a mirror's rule is made from that a rule of the
 /// plan makes: its own prerequisites first, then its steps where it is absent or
 /// older than one of them. OBA's `mirror/swisslipids.owl` merges five
@@ -5760,12 +5772,10 @@ fn update_mirror_inputs(repo: &Repo, imp: &crate::plan::ImportPlan) -> Result<()
         if !can_be_had(repo, &rel) {
             // Needed by the rule that fetches the mirror, where it stages it, or by
             // the mirror's own.
-            let staged = staged_mirror(repo, &imp.id);
-            let stages = step_built_paths(&imp.mirror_steps)
-                .into_iter()
-                .chain(crate::plan::gaps::recipe_outputs(&imp.mirror_steps))
-                .any(|p| repo.dir.join(p) == staged);
-            let by = if stages { format!("mirror-{}", imp.id) } else { mirror_file(repo, imp) };
+            let by = match stages_its_mirror(repo, imp) {
+                true => format!("mirror-{}", imp.id),
+                false => mirror_file(repo, imp),
+            };
             return Err(no_rule(&rel, &by));
         }
         if repo.target(&rel).is_some() {
@@ -6088,7 +6098,7 @@ fn seed_list(
         return run_target_recipe_inner(repo, file, seen)
             .with_context(|| format!("import `{}`: building its seed {file}", imp.id));
     }
-    if !repo.there(&repo.dir.join(file)) && !assumed_new(repo, file) {
+    if !repo.there(&repo.dir.join(file)) {
         let merged = plan.merged_import.as_deref().unwrap_or("imports/merged_import.owl");
         bail!("no rule to make target `{file}`, needed by `{merged}`");
     }
@@ -7551,13 +7561,9 @@ fn prereq_is_newer(repo: &Repo, p: &ArtefactPlan) -> bool {
         || p.needs.iter().any(|need| !p.order_only.contains(need) && newer_than(repo, need, made))
 }
 
-/// Whether the file `need` names is newer than `made`, as one the run takes to be
-/// new (`--assume-new`) is, there or not. A release artefact is looked for where
-/// this run writes it too ([`Repo::target_file`]).
+/// Whether the file `need` names exists and is newer than `made`. A release
+/// artefact is looked for where this run writes it too ([`Repo::target_file`]).
 fn newer_than(repo: &Repo, need: &str, made: std::time::SystemTime) -> bool {
-    if assumed_new(repo, need) {
-        return true;
-    }
     let Some(file) = repo.target_file(need) else { return false };
     repo.modified(&file).is_some_and(|m| m > made)
 }
@@ -7588,7 +7594,6 @@ fn build_prerequisite(
             || repo.target(pre).is_some()
             || repo.plan.is_phony(pre)
             || recipe::is_served_image_asset(pre)
-            || assumed_new(repo, pre)
             || is_native_pattern_product(repo, pre)
             || mirror_import_for(repo, pre).is_some()
         {

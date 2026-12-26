@@ -1016,8 +1016,8 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             Kind::RefreshImports { exclude_large } => {
                 build::refresh_imports(repo, plan, t, *exclude_large, &run_opts)
             }
-            // What an engine of owlmake's own makes is left as it stands too.
-            Kind::Mirror(_) | Kind::ImportModule(_) | Kind::AllImports | Kind::Patterns
+            // The merged import and the pattern products are left as they stand too.
+            Kind::AllImports | Kind::Patterns
                 if assume_new.iter().any(|file| file == t) =>
             {
                 status!("make: `{t}` is taken as new: nothing to be done");

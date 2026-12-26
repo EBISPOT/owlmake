@@ -702,6 +702,40 @@ fn a_step_that_reads_its_own_target_reads_it_as_it_stands() {
     }
 }
 
+/// `-B` runs the recipe of a file the run takes as new (`-W`) as it runs any other,
+/// and so is a file made again that such a recipe is made from. As GNU Make 4.3
+/// builds each, from the Makefile and from the plan alone.
+#[test]
+fn a_file_taken_as_new_is_made_again_under_always_make() {
+    let makefile = "a.txt:\n\techo a $(TAKE) > $@\nb.txt: a.txt\n\techo b $(TAKE) > $@\nTAKE = 1\n";
+    for alone in [false, true] {
+        let dir = workdir(&format!("new-under-always-{alone}"));
+        let (ok, said) = make_from_makefile(&dir, makefile, &["b.txt"]);
+        assert!(ok, "{said}");
+        if alone {
+            let written = std::process::Command::new(BIN)
+                .args(["make", "--regenerate", "--plan-only"])
+                .current_dir(&dir)
+                .output()
+                .unwrap();
+            assert!(written.status.success(), "{}", String::from_utf8_lossy(&written.stderr));
+            std::fs::remove_file(dir.join("Makefile")).unwrap();
+        }
+        for (args, a, b) in [
+            (["-W", "b.txt", "b.txt", "TAKE=2"].as_slice(), 1, 1),
+            (&["-B", "-W", "b.txt", "b.txt", "TAKE=3"], 3, 3),
+            (&["-B", "-W", "a.txt", "b.txt", "TAKE=4"], 4, 4),
+            (&["-W", "a.txt", "b.txt", "TAKE=5"], 4, 5),
+        ] {
+            let out = std::process::Command::new(BIN).arg("make").args(args).current_dir(&dir).output().unwrap();
+            assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+            let holds = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap();
+            assert_eq!((holds("a.txt"), holds("b.txt")), (format!("a {a}\n"), format!("b {b}\n")), "{args:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// A prerequisite whose build is under way for the target that needs it is
 /// dropped from that target's prerequisites, and the build goes on, as GNU Make
 /// 4.3 does: `Circular y <- x dependency dropped.`, and the files it writes. With

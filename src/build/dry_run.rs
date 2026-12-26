@@ -43,6 +43,11 @@ impl Pretended {
     }
 }
 
+/// The date of a file the run takes as new: later than that of any other.
+fn newest() -> SystemTime {
+    SystemTime::UNIX_EPOCH + Duration::from_secs(1 << 37)
+}
+
 /// `path` without the steps that lead nowhere: `src/ontology/../patterns/x` and
 /// `./x` are two ways to write a path.
 fn plain(path: &Path) -> PathBuf {
@@ -66,7 +71,16 @@ impl Repo<'_> {
     }
 
     fn pretended(&self, path: &Path) -> Option<SystemTime> {
-        self.dry_run.and_then(|run| run.made(path))
+        self.dry_run.and_then(|run| run.made(path)).or_else(|| self.is_assumed_new(path).then(newest))
+    }
+
+    /// Whether the run takes the file at `path` as new (`--assume-new`): it is then
+    /// there, whatever is on disk, and newer than any other.
+    fn is_assumed_new(&self, path: &Path) -> bool {
+        !self.assume_new.is_empty() && {
+            let path = plain(path);
+            self.assume_new.iter().any(|file| [&self.dir, &self.root].iter().any(|from| plain(&from.join(file)) == path))
+        }
     }
 
     /// Whether there is anything at `path`, as this run stands.
