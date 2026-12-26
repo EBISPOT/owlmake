@@ -40,7 +40,7 @@ one-for-one, so code reads the same across both languages.
 | `materialize(properties)` | Assert inferred existential restrictions. |
 | `extract(terms, method)` | Extract a module (`BOT`/`TOP`/`STAR`/`MIREOT`) as a new ontology. |
 | `diff(other)` | Human-readable diff against another ontology. |
-| `measure()` | Ontology metrics, as `metric\tvalue` rows. |
+| `measure()` | Ontology metrics, as a table of `metric`, `metric_value` and `metric_type`. |
 | `query(sparql)` | SPARQL SELECT/ASK over the in-memory store, as TSV. |
 | `load(path)` / `save(ont, path)` | File helpers (format inferred from extension). |
 

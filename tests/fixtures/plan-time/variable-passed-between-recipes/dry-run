@@ -1,0 +1,5 @@
+exit 0
+echo "base; " > before.txt
+touch gives.txt
+echo "given to alice, who has another thing; before gives" > after.txt
+echo "given to alice, who has another thing; before gives after" > out.txt
