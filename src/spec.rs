@@ -3033,11 +3033,7 @@ const DATA_FIELDS: [&str; 10] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-<<<<<<< HEAD
-const STATED_FIELDS: [&str; 106] = [
-=======
-const STATED_FIELDS: [&str; 105] = [
->>>>>>> origin/dev
+const STATED_FIELDS: [&str; 107] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -6852,7 +6848,11 @@ mod format_floor_tests {
         // by the word `true` alone (`switch_words`). An older build does not know the key
         // and refuses a file that states it, so the floor stays.
         //
-<<<<<<< HEAD
+        // A `reason`'s `reasoner` may say, besides its name, that every superclass is
+        // asserted and not the direct ones alone, and which file a module of the
+        // unsatisfiable classes is written to. An older build takes a text there and
+        // refuses the file, so the floor stays.
+        //
         // `merge-equivalent-sets` states its options under the names the command
         // has for them, `iri_priority` for `set_prefix` and the rest, with
         // `comment_priority`, `preserve` and `reasoner` among them. 0.5.0 ignores
@@ -6864,14 +6864,7 @@ mod format_floor_tests {
         // A step takes no key a build does not know, as the rest of the file takes
         // none. An older build reads what this one writes as before, and this one
         // refuses a file that states an option under a name 0.5.0 had for it.
-        const PLAN_SCHEMA_DIGEST: &str = "68107a91fb71d458";
-=======
-        // A `reason`'s `reasoner` may say, besides its name, that every superclass is
-        // asserted and not the direct ones alone, and which file a module of the
-        // unsatisfiable classes is written to. An older build takes a text there and
-        // refuses the file, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "e46d1557cf2849f0";
->>>>>>> origin/dev
+        const PLAN_SCHEMA_DIGEST: &str = "d6e7546eb5a5f6e7";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
