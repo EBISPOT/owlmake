@@ -1219,12 +1219,13 @@ impl MakeModel {
                     Some(targets) => (targets.trim().to_string(), true),
                     None => (line[..colon].trim().to_string(), false),
                 };
-                let (rest, double_colon) = match line[colon + 1..].strip_prefix(':') {
-                    Some(rest) => (rest.trim().to_string(), true),
-                    None => (line[colon + 1..].trim().to_string(), false),
+                let (after_colon, double_colon) = match line[colon + 1..].strip_prefix(':') {
+                    Some(after) => (after, true),
+                    None => (&line[colon + 1..], false),
                 };
+                let rest = after_colon.trim().to_string();
                 // Where the value holds a `;`, a `#` after it is part of the value.
-                let whole = unquoted_semicolon(raw).and(rule_colon(raw)).map_or(rest.as_str(), |at| &raw[at + 1..]);
+                let whole = unquoted_semicolon(raw).and(rule_colon(raw)).map_or(after_colon, |at| &raw[at + 1..]);
                 if self.give_targets_a_variable(&targets_s, whole) {
                     continue;
                 }
@@ -1608,7 +1609,7 @@ impl MakeModel {
         match self.assumed.get(&name) {
             Some(crate::plan::Case::Is(value)) => *value == text,
             Some(crate::plan::Case::Other) => false,
-            Some(crate::plan::Case::Unnamed) | None => default == text,
+            Some(crate::plan::Case::Unnamed) | None => default.trim() == text,
         }
     }
 
@@ -1799,18 +1800,17 @@ impl MakeModel {
                 // A variable keeps its flavour when it is appended to: what is
                 // appended to a simply expanded one is expanded now, as `:=`
                 // expands it, and what is appended to a recursive one — or to
-                // none, which makes it recursive — is kept as written.
+                // none, which makes it recursive — is kept as written. A blank
+                // parts the two, and with no text to append there is neither.
                 let text = match self.vars.get(name) {
                     Some(var) if var.simple => self.expanded_once(name, val),
                     _ => val.to_string(),
                 };
                 let var = self.vars.entry(name.to_string()).or_insert_with(|| Variable::recursive(""));
-                if var.value.is_empty() {
-                    var.value = text;
-                } else {
+                if !var.value.is_empty() && !text.is_empty() {
                     var.value.push(' ');
-                    var.value.push_str(&text);
                 }
+                var.value.push_str(&text);
             }
             ":=" | "::=" => {
                 let value = self.expanded_once(name, val);
@@ -2270,7 +2270,8 @@ impl MakeModel {
             let value = whole(value);
             let overrides = modifiers.contains(&"override");
             let stands = self.command_line_vars.contains(name) || self.overriding.contains(name) || autos.overrides(name);
-            if stands && !overrides {
+            let adds_nothing = op == "+=" && value.is_empty();
+            if (stands && !overrides) || adds_nothing {
                 continue;
             }
             // What the variable holds already, where that is not left to the run.
@@ -2314,7 +2315,7 @@ impl MakeModel {
                         }
                     });
                     let added = if variable.simple { now(&value) } else { value };
-                    if !variable.value.is_empty() {
+                    if !variable.value.is_empty() && !added.is_empty() {
                         variable.value.push(' ');
                     }
                     variable.value.push_str(&added);
@@ -2473,13 +2474,13 @@ impl MakeModel {
     }
 
     /// Record that the recipe read with `autos` reads the variable `name` as `value`,
-    /// which it has assigned it, where the variable passes between recipes: a command
-    /// line that names it another gives the recipe that.
-    fn read_as_the_recipe_assigns_it(&self, name: &str, value: &str, autos: &Autos) {
+    /// which it has assigned it, `written` so, where the variable passes between
+    /// recipes: a command line that names it another gives the recipe that.
+    fn read_as_the_recipe_assigns_it(&self, name: &str, value: &str, written: Option<&Variable>, autos: &Autos) {
         if autos.recipe_of().is_none() || !self.handed.contains_key(name) || autos.overrides(name) {
             return;
         }
-        let value = self.stated_value(value);
+        let value = self.stated_value(value, written);
         let its_own = &mut self.taking.borrow_mut().its_own;
         let held = its_own.entry(name.to_string()).or_insert_with(|| value.clone());
         // One line may read it as another value than the next.
@@ -2744,7 +2745,7 @@ impl MakeModel {
         }
         if let Some(given) = autos.given(name) {
             let value = self.value_of(&given, autos, depth + 1);
-            self.read_as_the_recipe_assigns_it(name, &value, autos);
+            self.read_as_the_recipe_assigns_it(name, &value, Some(&given), autos);
             // What the value lists, it lists again where it is read. The name the target
             // is made for is that name wherever it stands.
             let of_target: Vec<usize> =
@@ -2771,10 +2772,16 @@ impl MakeModel {
                 false => self.settle_parameters(&value, &|| super::gate::Structural::plan_value(&format!("$({name})"))),
             }
         });
-        let parts = own.parts.iter().map(|part| {
+        // A line that adds no text adds no blank either. One is between the value of
+        // the build and what the lines give, though they give nothing.
+        let parts = own.parts.iter().filter(|part| !part.value.is_empty()).map(|part| {
             crate::plan::listing::read_again(&self.value_of(part, autos, depth + 1), &mut || self.next_reading())
         });
-        let value = first.into_iter().chain(parts).filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ");
+        let given = parts.collect::<Vec<_>>().join(" ");
+        let value = match first.filter(|first| !first.is_empty()) {
+            Some(first) => format!("{first} {given}"),
+            None => given,
+        };
         Some(match self.yields_to_a_run(name, &own) {
             true => self.told_by_name(name, value),
             false => value,
@@ -2853,8 +2860,7 @@ impl MakeModel {
     /// a run that names no value.
     fn read_parameter(&self, name: &str, value: String, var: Option<&Variable>) -> String {
         let made = var.is_some_and(|var| self.is_made_for_a_reading(var, &value));
-        let text = value.trim();
-        if !made && self.defaults.borrow_mut().entry(name.to_string()).or_insert_with(|| text.to_string()) == text {
+        if !made && *self.defaults.borrow_mut().entry(name.to_string()).or_insert_with(|| value.clone()) == value {
             return hold(HeldKind::Param, name, "");
         }
         self.told_by_name(name, value)
@@ -3126,7 +3132,7 @@ impl MakeModel {
                 }
             } else {
                 // As is one the recipe has assigned, whatever it was called with.
-                self.read_as_the_recipe_assigns_it(&var, "\n", autos);
+                self.read_as_the_recipe_assigns_it(&var, "\n", None, autos);
             }
             let Some(called) = given.as_ref().or_else(|| self.vars.get(&var)) else {
                 return String::new();
@@ -3974,7 +3980,7 @@ fn parse_assignment(line: &str) -> Option<(&str, &str, &str)> {
     for op in ["::=", ":=", "?=", "+=", "="] {
         if after.starts_with(op) {
             // Reject `:=` confusion with rules: assignment ops here are explicit.
-            let val = after[op.len()..].trim();
+            let val = after[op.len()..].trim_start();
             // The name scan above stops at the first character a variable name
             // cannot contain, so a second word (`FOO BAR = baz`) leaves `after`
             // starting at `BAR`, which matches no operator and is therefore not
@@ -7041,7 +7047,8 @@ impl MakeModel {
             .into_iter()
             .filter(|name| own.get(name).is_some_and(|own| !own.how.overriding && !own.yields_alone()))
             .map(|name| {
-                let value = self.stated_value(&self.own_value(&name, &Autos::bound(), 0).unwrap_or_default());
+                let value = self.own_value(&name, &Autos::bound(), 0).unwrap_or_default();
+                let value = self.stated_value(&value, own.get(&name).and_then(|own| own.parts.last()));
                 (name, value)
             })
             .collect()
@@ -7068,8 +7075,9 @@ impl MakeModel {
 
     /// `value`, a variable's, where a command line can spell it: `None` for one
     /// made of what a command prints, of the files a pattern names, of the run's
-    /// version or clock, of the target being built, or of several lines.
-    fn stated_value(&self, value: &str) -> Option<String> {
+    /// version or clock, of the target being built, or of several lines. The blank it
+    /// ends with is part of it where the text it is `written` as ends with one.
+    fn stated_value(&self, value: &str, written: Option<&Variable>) -> Option<String> {
         use crate::plan::{step::CAPTURE_REF_OPEN, BUILD_DIR_REF, PARAM_REF_OPEN, VERSION_CLOCK, VERSION_REF, VERSION_TODAY};
         let references = [VERSION_REF, VERSION_TODAY, VERSION_CLOCK, BUILD_DIR_REF, PARAM_REF_OPEN, CAPTURE_REF_OPEN];
         let spelled = !holds_command(value)
@@ -7077,7 +7085,8 @@ impl MakeModel {
             && !crate::plan::listing::holds_stand_in(value)
             && !value.contains(NO_TARGET)
             && !references.iter().any(|r| value.contains(r));
-        spelled.then(|| value.trim().to_string())
+        let ends_with_one = written.is_some_and(|text| text.value.ends_with([' ', '\t']));
+        spelled.then(|| if ends_with_one { value.trim_start() } else { value.trim() }.to_string())
     }
 
     /// What a reference to `name` expands to when no assignment of the
@@ -7118,7 +7127,7 @@ impl MakeModel {
                 let value = self.value_anywhere(var);
                 match self.computed(name) && holds_command(&value) {
                     true => String::new(),
-                    false => self.settle(&value, why).trim().to_string(),
+                    false => self.settle(&value, why),
                 }
             }
             None => String::new(),
@@ -7341,7 +7350,7 @@ impl MakeModel {
     /// What the configuration assigns the variable `name`, with each parameter in it at
     /// its default and nothing said of them.
     pub(super) fn default_of_assigned(&self, name: &str) -> String {
-        self.vars.get(name).map_or(String::new(), |var| self.at_defaults(&self.value_anywhere(var)).trim().to_string())
+        self.vars.get(name).map_or(String::new(), |var| self.at_defaults(&self.value_anywhere(var)))
     }
 
     /// Whether this resolution of the configuration assigns `name` a value
@@ -7409,7 +7418,7 @@ impl MakeModel {
                     && !value.value.contains(['$', '`', '\n'])
                     && !holds_command(&value.value)
             })
-            .map(|(name, value)| (name.as_str(), value.value.trim()))
+            .map(|(name, value)| (name.as_str(), value.value.as_str()))
             .collect()
     }
 
@@ -7766,7 +7775,7 @@ impl MakeModel {
             }
             // One this resolution does not assign is read from the run here.
             let Some(var) = self.vars.get(&name) else { continue };
-            let value = self.stated_value(&self.value_of(var, &autos, 0));
+            let value = self.stated_value(&self.value_of(var, &autos, 0), Some(var));
             out.insert(name, value);
         }
         // One a recipe assigns holds that in the recipe, and would hold a command

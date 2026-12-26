@@ -1,0 +1,11 @@
+exit 0
+printf '[%s]\n' "a " "a " "a " "a  b " "a  b " > out.txt
+printf '[%s]\n' "a " "a " "$EXPORTED" "$EXPORTED_SIMPLE" >> out.txt
+printf '[%s]\n' "a		" "a  " "a b " "a # b " >> out.txt
+printf '[%s]\n' "" "a" "a  " >> out.txt
+echo a b a b a b a b a b > words.txt
+echo a  b b a  b b b ab >> words.txt
+printf '[%s]\n' "a " "a " "a " "a  b " "a  b " > own.txt
+printf '[%s]\n' "a " "a; b # part of the value" "a " "$OWN_EXPORTED" >> own.txt
+echo a b a b a b a b >> own.txt
+printf '[%s]\n' "a  b " a  b b > recipe.txt

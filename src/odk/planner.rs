@@ -76,6 +76,7 @@ fn build_from_the_rules(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         let repo = knowing.as_ref().unwrap_or(repo);
         let plan = build_as_resolved(repo, only).and_then(|mut plan| {
             record_parameter_cases(repo, only, &mut plan)?;
+            state_the_blanks_that_show(repo, only, &mut plan);
             record_recipe_assignments(repo, only, &mut plan)?;
             state_run_switches(&repo.make, &mut plan);
             Ok(plan)
@@ -541,7 +542,7 @@ fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -
     // the configuration reads the variable before it assigns it, if it does.
     let own = |name: &str, value: &str| match assigned.get(name) {
         _ if parameters.get(name).is_some_and(|p| p.fixed && p.default.trim() != value.trim()) => false,
-        Some(Some(own)) if own.trim() == value.trim() => true,
+        Some(Some(own)) if crate::plan::same_value(own, value) => true,
         Some(Some(own)) if name == crate::plan::LAUNCHER => {
             crate::plan::same_launcher(own, value, catalog.as_deref())
         }
@@ -644,6 +645,35 @@ fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -
     declared.sort();
     plan.recipe_assignments = declared;
     Ok(())
+}
+
+/// Take the blank a value ends with (`SRC = a.owl # the edit file`) out of what the
+/// plan states the configuration assigns ([`Plan::assigned`]), where the build is the
+/// same without it: a run then names the value with the blank or without. It stays
+/// where the build shows it, in the quotes of a recipe say.
+fn state_the_blanks_that_show(repo: &OdkRepo, only: &[String], plan: &mut Plan) {
+    let without_its_blank = |(name, value): (&String, &Option<String>)| {
+        let value = value.as_deref()?;
+        let bare = value.trim_end();
+        (bare != value).then(|| (name.clone(), bare.to_string()))
+    };
+    let ends_with_one: Vec<(String, String)> = plan.assigned.iter().filter_map(without_its_blank).collect();
+    let mut asked = vec![ends_with_one];
+    while let Some(mut names) = asked.pop() {
+        if names.is_empty() {
+            continue;
+        }
+        let values: Values = names.iter().cloned().collect();
+        let of = crate::plan::BranchOf::Assigned(values.clone());
+        let given = plan_given(repo, only, &values);
+        let differs = given.map(|given| recipe_assignment_branches(plan, &given, &of));
+        if matches!(differs, Some(Ok(Some((targets, None, None)))) if targets.is_empty()) {
+            plan.assigned.extend(names.into_iter().map(|(name, value)| (name, Some(value))));
+        } else if names.len() > 1 {
+            asked.push(names.split_off(names.len() / 2));
+            asked.push(names);
+        }
+    }
 }
 
 /// The build a make given `values` makes: the configuration resolved under

@@ -1401,6 +1401,16 @@ pub fn same_launcher(planned: &str, given: &str, catalog: Option<&str>) -> bool 
     plain(planned) && plain(given) && read(planned).is_some_and(|planned| Some(planned) == read(given))
 }
 
+/// Whether `given`, which a command line gives a variable, is the value `stated` that
+/// the plan is written under for it. The blank a value ends with is stated where the
+/// build shows it, and a run that names the value without it is given another build.
+pub fn same_value(stated: &str, given: &str) -> bool {
+    match stated.ends_with([' ', '\t']) {
+        true => stated.trim_start() == given.trim_start(),
+        false => stated.trim() == given.trim(),
+    }
+}
+
 /// Whether `name` can be a parameter: a name a command line can assign.
 pub fn is_parameter_name(name: &str) -> bool {
     name.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')

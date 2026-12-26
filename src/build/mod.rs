@@ -395,7 +395,7 @@ impl<'a> Repo<'a> {
                 );
             }
             let Some((_, given)) = self.run_env.iter().rev().find(|(n, _)| n == name) else { continue };
-            if value.as_deref().map(str::trim) == Some(given.trim()) {
+            if value.as_deref().is_some_and(|value| crate::plan::same_value(value, given)) {
                 continue;
             }
             bail!(
