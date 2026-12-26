@@ -367,6 +367,12 @@ pub struct Model {
     /// Where the imports of this document are found, for a command that works on
     /// the closure of a document read without it.
     pub imports_from: Option<ImportsFrom>,
+    /// The ontology says what it imports and none of that is read with it: it is a new
+    /// ontology a command has built, and nothing has opened for it the documents its
+    /// import declarations name ([`Model::leave_imports_unread`]). Whatever works on it,
+    /// in the same chain or in the process of a build's next step, has the declarations
+    /// and no content for them.
+    pub imports_unread: bool,
     /// Entities whose axioms hold a blank node the source names from more than one
     /// place — positive evidence that two structurally-equal anonymous expressions
     /// really are ONE blank node. Absent that evidence, each occurrence is a node
@@ -625,6 +631,7 @@ impl Model {
             imports_apart: None,
             imports_gained: Default::default(),
             imports_from: None,
+            imports_unread: false,
             owl_shared_owners: std::collections::HashMap::new(),
             one_target: std::collections::HashSet::new(),
             import_order: Vec::new(),
@@ -689,6 +696,7 @@ impl Model {
             imports_apart: None,
             imports_gained: Default::default(),
             imports_from: None,
+            imports_unread: false,
             owl_shared_owners: std::collections::HashMap::new(),
             one_target: std::collections::HashSet::new(),
             import_order: Vec::new(),
@@ -739,6 +747,7 @@ impl Model {
         self.imports_apart = other.imports_apart.clone();
         self.imports_gained = other.imports_gained.clone();
         self.imports_from = other.imports_from.clone();
+        self.imports_unread = other.imports_unread;
         self.owl_shared_owners = other.owl_shared_owners.clone();
         self.one_target = other.one_target.clone();
         self.import_order = other.import_order.clone();
@@ -808,6 +817,13 @@ impl Model {
         // closure declared is declared HERE, and suppressing its stub or its
         // annotations hides content the document now carries.
         self.imports_closure = None;
+    }
+
+    /// Declare that what this ontology imports is not read with it
+    /// ([`imports_unread`](Model::imports_unread)): it is the whole of its closure.
+    pub fn leave_imports_unread(&mut self) {
+        self.imports_unread = true;
+        self.imports_closure = Some(ImportsClosure::default());
     }
 
     /// The IRIs of the ontologies this one imports.

@@ -17,6 +17,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+mod keys;
 mod yaml;
 
 use crate::plan::{ArtefactPlan, ImportPlan, Plan};
@@ -129,7 +130,7 @@ fn parse_version(s: &str) -> Option<(u32, u32, u32)> {
 /// file names every target, every path and every switch, and an option of the
 /// standard build is refused because nothing would read it.
 ///
-/// An unknown key is an error ([`OwlmakeSpec::check`]).
+/// An unknown key is an error wherever it stands ([`OwlmakeSpec::check`], [`keys`]).
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct OwlmakeSpec {
     /// Optional pointer to a (shared) JSON Schema for editor/CI validation. Not
@@ -1259,7 +1260,7 @@ impl SwitchVariablesSpec {
 /// One parameter's case, in what selects a branch. See [`crate::plan::Given`].
 pub type GivenSpec = crate::plan::Given;
 
-/// An input of a `merge`: a file or an IRI, or the files of a pattern.
+/// An input of a `merge` or an `unmerge`: a file or an IRI, or the files of a pattern.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum MergeInput {
@@ -1359,7 +1360,7 @@ pub enum ReasonerChoice {
 /// owlmake has no implementation for, so a coverage gap shows up in the plan
 /// rather than vanishing from it.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "op", rename_all = "kebab-case")]
+#[serde(tag = "op", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum StepSpec {
     /// The start of a new tool invocation: the model is re-established from this
     /// invocation's own `input` (or from nothing when it names none), never
@@ -1393,10 +1394,11 @@ pub enum StepSpec {
         #[serde(default, skip_serializing_if = "is_false")]
         annotate_derived_from: bool,
     },
-    /// Remove a second ontology's axioms from the current one.
+    /// Remove a second ontology's axioms from the current one, or those of each file
+    /// `matching` a pattern.
     Unmerge {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        second_input: Option<String>,
+        second_input: Option<MergeInput>,
     },
     /// Classify and assert inferred subsumptions.
     Reason {
@@ -3249,6 +3251,7 @@ fn substitute(value: &mut serde_json::Value, from: &str, to: &str) {
 
 /// One of a plan's own captures: its name, and the command that is run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct PlanCapture {
     pub name: String,
     #[serde(flatten)]
@@ -3674,7 +3677,10 @@ impl StepSpec {
                 annotate_defined_by: *annotate_defined_by,
                 annotate_derived_from: *annotate_derived_from,
             },
-            Op::Unmerge { second_input } => StepSpec::Unmerge { second_input: second_input.clone() },
+            Op::Unmerge { second_input, matching } => {
+                let matching = matching.clone().map(|matching| MergeInput::Matching { matching });
+                StepSpec::Unmerge { second_input: second_input.clone().map(MergeInput::Named).or(matching) }
+            }
             Op::Reason {
                 reasoner,
                 equivalent_classes_allowed,
@@ -3994,7 +4000,10 @@ impl StepSpec {
                 annotate_defined_by,
                 annotate_derived_from,
             }),
-            StepSpec::Unmerge { second_input } => Step::Op(Op::Unmerge { second_input }),
+            StepSpec::Unmerge { second_input } => Step::Op(Op::Unmerge {
+                second_input: second_input.as_ref().and_then(MergeInput::named),
+                matching: second_input.as_ref().and_then(MergeInput::pattern),
+            }),
             StepSpec::Reason {
                 reasoner,
                 equivalent_classes_allowed,
@@ -4945,13 +4954,20 @@ pub fn load(path: &Path) -> Result<OwlmakeSpec> {
     // An `each` states what is made from each file a pattern names, wherever
     // an element of a list stands: the document is held to the schema as it
     // is written, and again as the elements it states.
-    validate(&value).with_context(|| format!("validating {}", path.display()))?;
+    let checked = validate(&value).and_then(|()| {
+        let mut stated = value.clone();
+        crate::plan::names::read(&mut stated);
+        crate::plan::listing::read(&mut stated);
+        validate(&stated)
+    });
+    if let Err(refused) = checked {
+        let unknown = keys::unknown(&schema_value(), &value, &text, PlanFormat::of_path(path));
+        let refused = if unknown.is_empty() { refused } else { anyhow::anyhow!(unknown.join("\n")) };
+        return Err(refused.context(format!("validating {}", path.display())));
+    }
     // What the file states once for several names is one element for each
     // from here on.
     crate::plan::names::read(&mut value);
-    let mut stated = value.clone();
-    crate::plan::listing::read(&mut stated);
-    validate(&stated).with_context(|| format!("validating {}", path.display()))?;
     // On disk every declared path is relative to this file; the build runs in the
     // ontology directory, so translate them to that base before anything reads
     // them.
@@ -5920,9 +5936,10 @@ mod tests {
             command: command.to_string(),
             words: Vec::new(),
             requires: Vec::new(),
-            as_assignment: false,
+            as_assignment: None,
             strip: false,
             word: false,
+            single_quoted: false,
         };
         plan.captures = vec![("REL".into(), capture("cat version.txt")), ("ID".into(), capture("cat id.txt"))];
         let line = "echo {capture:1} {capture:2} {capture:3} {capture:REL} {capture:ID} `cat version.txt` '`cat version.txt`'";
@@ -5954,8 +5971,8 @@ mod tests {
         std::fs::create_dir_all(dir.join("src/ontology")).unwrap();
         let headers = vec!["Accept: text/turtle".to_string()];
         let form = vec![
-            FormField { name: "query".into(), value: None, file: Some("tmp/q.sparql".into()), join_lines: true },
-            FormField { name: "data.ttl".into(), value: Some("g/data.ttl".into()), file: None, join_lines: false },
+            FormField { name: "query".into(), value: None, file: Some("tmp/q.sparql".into()) },
+            FormField { name: "data.ttl".into(), value: Some("g/data.ttl".into()), file: None },
         ];
         let mut plan = plan_reading_two_files();
         plan.prerequisites[0].steps = vec![Step::File(FileOp::Fetch {
@@ -7308,7 +7325,21 @@ mod format_floor_tests {
         // An invocation that opens no ontology may name the catalog the documents its
         // steps read find their imports by (`input: {catalog: FILE}`). An older build
         // wants a `file` beside it and refuses the file, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "3e367996c313b4a7";
+        //
+        // What a command prints is read as the text of an assignment, with what stands before
+        // and after it there (`as_assignment`), and a form field has no file that is sent on
+        // one line (`join_lines`): it has the text its recipe's own command prints. Each
+        // build refuses the other's form of the first, and this one refuses the second. An
+        // older build passes over a capture's `single_quoted` and stops, by name, at a text
+        // that holds a `"`, a `$`, a backtick or a backslash, so the floor stays.
+        //
+        // An `unmerge` may name the files a pattern does, as a `merge` does. An older build
+        // takes a text there and refuses the file, so the floor stays.
+        //
+        // A step, a command whose output one takes, and an import's product hold the
+        // keys they are given and no others. No file an older build reads changes in
+        // that, and it reads every one this build does, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "3d5924a701768c3c";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -7547,9 +7578,13 @@ mod round_trip_tests {
                             command: "wc -l < a.txt".into(),
                             words: vec![],
                             requires: vec!["wc".into()],
-                            as_assignment: false,
+                            as_assignment: Some(crate::plan::step::Assigned {
+                                before: crate::plan::step::Beside::Text,
+                                after: crate::plan::step::Beside::Nothing,
+                            }),
                             strip: false,
                             word: false,
+                            single_quoted: true,
                         }],
                         overrides: true,
                         replaces: false,
@@ -7821,6 +7856,8 @@ mod round_trip_tests {
                 annotate_defined_by: true,
                 annotate_derived_from: true,
             }),
+            Step::Op(Op::Unmerge { second_input: Some("a.owl".into()), matching: None }),
+            Step::Op(Op::Unmerge { second_input: None, matching: Some("parts/*.owl".into()) }),
             Step::Op(Op::Template {
                 templates: vec!["t.tsv".into()],
                 merge: true,

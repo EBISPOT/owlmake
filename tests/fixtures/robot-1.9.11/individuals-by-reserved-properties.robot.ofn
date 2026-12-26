@@ -1,0 +1,62 @@
+Prefix(:=<http://example.org/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/o>
+Annotation(dc:title "Notes")
+Annotation(rdf:value "of the ontology")
+
+Declaration(Class(:A))
+Declaration(Class(:B))
+Declaration(Class(:C))
+Declaration(Class(rdf:Statement))
+Declaration(ObjectProperty(rdfs:member))
+Declaration(DataProperty(rdf:language))
+Declaration(NamedIndividual(:c))
+Declaration(AnnotationProperty(:note))
+Declaration(AnnotationProperty(dc:date))
+Declaration(AnnotationProperty(dc:title))
+Declaration(AnnotationProperty(rdf:_1))
+Declaration(AnnotationProperty(rdf:direction))
+Declaration(AnnotationProperty(rdf:object))
+Declaration(AnnotationProperty(rdf:value))
+
+
+
+
+############################
+#   Classes
+############################
+
+# Class: :A (:A)
+
+AnnotationAssertion(:note :A _:genid2147483654)
+AnnotationAssertion(rdf:value :A "of a class")
+
+# Class: :B (b)
+
+AnnotationAssertion(:note :B _:genid2147483653)
+AnnotationAssertion(Annotation(rdfs:comment "in one") rdfs:label :B "b")
+
+# Class: :C (:C)
+
+AnnotationAssertion(:note :C _:genid2147483652)
+
+
+
+ClassAssertion(rdf:Statement _:genid2147483653)
+ObjectPropertyAssertion(rdfs:member _:genid2147483652 :c)
+DataPropertyAssertion(rdf:language _:genid2147483652 "en")
+AnnotationAssertion(Annotation(rdfs:comment "annotated") rdf:direction _:genid2147483652 "ltr")
+AnnotationAssertion(rdfs:comment _:genid2147483652 "of two kinds")
+AnnotationAssertion(dc:date _:genid2147483653 "2023")
+AnnotationAssertion(rdf:_1 _:genid2147483653 "one")
+AnnotationAssertion(rdf:object _:genid2147483653 "b")
+AnnotationAssertion(dc:date _:genid2147483654 "2024")
+AnnotationAssertion(rdf:value _:genid2147483654 "Changed the label"@en)
+)

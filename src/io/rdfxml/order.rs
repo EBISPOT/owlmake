@@ -563,13 +563,15 @@ pub(crate) struct Names {
     /// The object and the data properties whose `rdfs:range` alone says what they
     /// are: it is a class, or a data range.
     pub by_range: Vec<(Kind, Term)>,
-    /// The `owl:equivalentProperty` and `owl:propertyDisjointWith` statements that
-    /// relate nothing, an annotation property at either end or one whose range alone
-    /// says its kind: two properties are equivalent or disjoint as object or as data
-    /// properties.
-    pub unrelated: HashSet<(Term, Term, Term)>,
-    /// The `owl:Axiom` nodes that annotate a statement of that kind.
-    pub unrelated_blocks: HashSet<Term>,
+    /// The properties that are object properties by an `owl:inverseOf`, where no
+    /// statement ahead of it says so.
+    pub by_inverse: Vec<Term>,
+    /// The unread statements that would otherwise be taken for an axiom or an
+    /// annotation: those of [`Order::states_nothing`], and a literal under a property
+    /// of [`Order::is_ordinary`].
+    pub idle: HashSet<(Term, Term, Result<Term, Lit>)>,
+    /// The `owl:Axiom` nodes that annotate a statement of [`Order::states_nothing`].
+    pub idle_blocks: HashSet<Term>,
     /// The nodes that restrict an annotation property, which no class expression
     /// does.
     pub annotation_restrictions: HashSet<Term>,
@@ -637,6 +639,8 @@ pub(crate) struct Order {
     by_range: Vec<(Kind, Term)>,
     /// [`Names::sides`].
     sides: Vec<Side>,
+    /// [`Names::by_inverse`].
+    by_inverse: Vec<Term>,
     data_ranges: HashSet<Term>,
     individuals: HashSet<Term>,
     restrictions: HashSet<Term>,
@@ -672,9 +676,9 @@ pub(crate) struct Order {
     /// The `owl:Axiom` block whose statement the reader is handling.
     block: Option<Term>,
     header_copies: Vec<HeaderCopy>,
-    /// [`Names::unrelated_blocks`], [`Names::annotation_restrictions`],
+    /// [`Names::idle_blocks`], [`Names::annotation_restrictions`],
     /// [`Names::made_classes`], [`Names::made`] and [`Names::cardinalities`].
-    unrelated_blocks: HashSet<Term>,
+    idle_blocks: HashSet<Term>,
     annotation_restrictions: HashSet<Term>,
     made_classes: HashMap<Term, u64>,
     made: u64,
@@ -719,6 +723,7 @@ impl Order {
             annotation_by_domain: Vec::new(),
             by_range: Vec::new(),
             sides: Vec::new(),
+            by_inverse: Vec::new(),
             data_ranges: HashSet::default(),
             individuals: HashSet::default(),
             restrictions: HashSet::default(),
@@ -749,7 +754,7 @@ impl Order {
             annotated_ontologies: HashSet::default(),
             block: None,
             header_copies: Vec::new(),
-            unrelated_blocks: HashSet::default(),
+            idle_blocks: HashSet::default(),
             annotation_restrictions: HashSet::default(),
             made_classes: HashMap::default(),
             made: 0,
@@ -1031,6 +1036,16 @@ impl Order {
     /// either end of an `owl:imports`. Known once the document is complete.
     pub(crate) fn is_ontology(&self, t: Term) -> bool {
         self.ontologies.contains(&t)
+    }
+
+    /// Whether the statement `p o` of an ontology says something of an entity its IRI,
+    /// or its node, names beside the ontology: a type but `owl:Ontology`, or what
+    /// relates classes, properties or individuals.
+    pub(crate) fn describes_an_entity(&self, p: Term, o: Term) -> bool {
+        if p == self.v.rdf_type {
+            return o != self.v.owl_ontology;
+        }
+        self.predicates.get(&p).is_some_and(|kind| !matches!(kind, PredKind::Imports | PredKind::VersionIri))
     }
 
     /// The term the reader takes `t` as: a term of an older vocabulary — OWL
@@ -1426,8 +1441,13 @@ impl Order {
                 false
             }
             PredKind::InverseOf => {
-                self.object_properties.insert(s);
-                self.object_properties.insert(o);
+                // A strict reading takes no kind from an inverse.
+                let strict = crate::io::run_options().strict;
+                for t in [s, o] {
+                    if self.object_properties.insert(t) && !self.blank(t) && !strict {
+                        self.by_inverse.push(t);
+                    }
+                }
                 false
             }
             PredKind::OnProperty => {
@@ -1639,15 +1659,81 @@ impl Order {
             || p == v.rdf_type && self.builtin_types.contains_key(&o)
     }
 
+    /// Whether the statement `p` of `o`, or of a literal, says of a blank node what
+    /// expression, cell of a list, class, property or datatype it is, or relates it as one.
+    pub(crate) fn describes_an_expression(&self, p: Term, o: Option<Term>) -> bool {
+        let v = &self.v;
+        if p == v.rdf_type {
+            return o.and_then(|o| self.builtin_types.get(&o)).is_some_and(|kind| {
+                use TypeKind::*;
+                matches!(
+                    kind,
+                    Class | RdfsClass | DeprecatedClass | Restriction | SelfRestriction | Datatype | List | Property
+                        | ObjectProperty | DataProperty | AnnotationProperty | OntologyProperty | DeprecatedProperty
+                        | Functional | InverseFunctional | Transitive | Symmetric | Asymmetric | Reflexive | Irreflexive
+                )
+            });
+        }
+        [v.owl_hasvalue, v.owl_hasself, v.owl_ondatatype, v.owl_withrestrictions].contains(&p)
+            || self.is_cardinality(p)
+            || self.facets.contains(&p)
+            || self.predicates.get(&p).is_some_and(|kind| {
+                use PredKind::*;
+                !matches!(kind, SameAs | DifferentFrom | Imports | VersionIri | DeclaredAs | Annotated)
+            })
+    }
+
+    /// Whether the statement `p o` types its subject `owl:NamedIndividual`.
+    pub(crate) fn is_named_individual(&self, p: Term, o: Term) -> bool {
+        p == self.v.rdf_type && o == self.v.owl_namedindividual
+    }
+
+    /// Whether the object of a statement under `p` is an individual where it is a blank
+    /// node, and no expression.
+    pub(crate) fn has_an_individual(&self, p: Term) -> bool {
+        let v = &self.v;
+        let of_a_rule = [SWRL, SWRLB].iter().any(|ns| self.name(p).starts_with(ns));
+        self.is_general(p) && !of_a_rule
+            || [
+                v.owl_sameas,
+                v.owl_differentfrom,
+                v.owl_hasvalue,
+                v.owl_sourceindividual,
+                v.owl_targetindividual,
+                v.swrl_argument1,
+                v.swrl_argument2,
+            ]
+            .contains(&p)
+    }
+
+    /// Whether `s p o` is of a form that states something and does not: it relates no
+    /// two properties ([`Self::relates_nothing`]), or it has an IRI or a blank node
+    /// under a property of [`Self::is_ordinary`] that is no object property.
+    fn states_nothing(&self, s: Term, p: Term, o: Term) -> bool {
+        self.relates_nothing(s, p, o) || self.is_ordinary(p) && !self.object_assertion_applies(p)
+    }
+
+    /// Whether `p`, of the OWL, RDF, RDFS or XSD vocabulary, says nothing there of what
+    /// its subject is, as `rdf:value` and `rdf:_1` do not: a literal under it is an
+    /// annotation or a value, as it is under a property of the document's own.
+    pub(crate) fn is_ordinary(&self, p: Term) -> bool {
+        use horned_owl::vocab::Vocab;
+        self.reserved(p)
+            && !self.builtin_annotation_properties.contains(&p)
+            && !self.predicates.contains_key(&p)
+            && matches!(Vocab::lookup(self.name(p)), None | Some(Vocab::XSD(_) | Vocab::Namespace(_)))
+    }
+
     /// Whether `s p o` would relate two properties and does not: a statement of
     /// equivalent or disjoint properties, one of them for annotations or of a kind
-    /// its range alone says, that are neither both object properties nor both data
-    /// properties.
+    /// its range or its inverse alone says, that are neither both object properties
+    /// nor both data properties. Two properties are equivalent or disjoint as object or
+    /// as data properties.
     fn relates_nothing(&self, s: Term, p: Term, o: Term) -> bool {
         [self.v.owl_equivalentproperty, self.v.owl_propertydisjointwith].contains(&p)
             && (self.is_annotation_property(s)
                 || self.is_annotation_property(o)
-                || self.by_range.iter().any(|(_, t)| [s, o].contains(t)))
+                || self.by_range.iter().map(|(_, t)| t).chain(&self.by_inverse).any(|t| [s, o].contains(t)))
             && !(self.object_properties.contains(&s) && self.object_properties.contains(&o))
             && !(self.data_properties.contains(&s) && self.data_properties.contains(&o))
     }
@@ -2081,15 +2167,18 @@ impl Order {
             }
         });
         let unread = self.unread();
-        let unrelated = unread
+        let idle = unread
             .iter()
-            .filter_map(|(s, p, o)| Some((*s, *p, o.ok()?)))
-            .filter(|&(s, p, o)| self.relates_nothing(s, p, o))
+            .filter(|(s, p, o)| match o {
+                Ok(o) => self.states_nothing(*s, *p, *o),
+                Err(_) => self.is_ordinary(*p),
+            })
+            .copied()
             .collect();
         Names {
             unread,
-            unrelated,
-            unrelated_blocks: std::mem::take(&mut self.unrelated_blocks),
+            idle,
+            idle_blocks: std::mem::take(&mut self.idle_blocks),
             annotation_restrictions: std::mem::take(&mut self.annotation_restrictions),
             made_classes: std::mem::take(&mut self.made_classes),
             made: self.made,
@@ -2097,6 +2186,7 @@ impl Order {
             annotation_by_domain: std::mem::take(&mut self.annotation_by_domain),
             by_range: std::mem::take(&mut self.by_range),
             sides: std::mem::take(&mut self.sides),
+            by_inverse: std::mem::take(&mut self.by_inverse),
             individuals: std::mem::take(&mut self.named),
             axiom_nodes: self.axiom_nodes.iter().map(|t| self.name(*t).to_string()).collect(),
             annotation_nodes: self.annotation_order.iter().map(|t| self.name(*t).to_string()).collect(),
@@ -2180,8 +2270,8 @@ impl Order {
                     self.translate_annotations(s);
                     if let Some(target) = target {
                         self.handle_resource(source, property, target);
-                        if self.relates_nothing(source, property, target) {
-                            self.unrelated_blocks.insert(s);
+                        if self.states_nothing(source, property, target) {
+                            self.idle_blocks.insert(s);
                         }
                     } else if let Some(l) = target_literal {
                         self.block = Some(s);

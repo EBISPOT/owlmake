@@ -293,9 +293,11 @@ pub fn filter_with(
         out.added_prefixes = model.added_prefixes;
         out.owl_genid_refs = model.owl_genid_refs;
         out.owl_label_order = model.owl_label_order;
-        // The new ontology reads nothing it imports: whatever it names and does not
-        // declare, it states the type of.
-        out.imports_closure = Some(Default::default());
+        // What the new ontology says it imports is a declaration it is given, and no
+        // document has been read for it: whatever it names and does not declare, it
+        // states the type of.
+        out.leave_imports_unread();
+        out.imports_from = model.imports_from;
         out.shared_anon = model.shared_anon;
         // The `spanGaps` groups computed above: without them the rebuilt model
         // loses the fact that a set of re-links is one object, and the numbering
