@@ -8607,12 +8607,7 @@ fn run_op(
         }
         Op::MergeEquivalentSets { set_prefix, label_prefix, definition_prefix } => {
             use crate::cmd::merge_equivalent_sets as mes;
-            mes::merge_equivalent_sets(
-                model,
-                &mes::parse_prio(set_prefix),
-                &mes::parse_prio(label_prefix),
-                &mes::parse_prio(definition_prefix),
-            )?
+            mes::merge_equivalent_sets(model, &mes::Merge::of(set_prefix, label_prefix, definition_prefix))?
         }
         Op::Query { updates, selects, constructs, queries, output_dir, format, use_graphs, tdb } => {
             // Recipe paths are relative to the ontology dir.
