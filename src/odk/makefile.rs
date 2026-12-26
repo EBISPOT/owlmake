@@ -4046,32 +4046,36 @@ fn parse_eq_operands(s: &str) -> Option<(String, String)> {
     Some((a, brest[..b_end].to_string()))
 }
 
+/// `line` without the comment it ends in, as make reads a line of the configuration
+/// that is no recipe line, whose comments are its shell's ([`before_comment`]).
+///
+/// A `#` starts a comment unless an odd number of backslashes stands before it. Half of
+/// them stay, before a comment as before a `#` that is text: the value of
+/// `SL_PREFIXES="PREFIX owl: <http://www.w3.org/2002/07/owl\#>"` holds `owl#`, which is
+/// what reaches the SPARQL endpoint.
+///
+/// Inside a reference, `$(shell echo a \#b)`, a `#` starts none and a backslash is the
+/// function's to read.
 fn strip_comment(line: &str) -> String {
-    // A '#' starts a comment unless an ODD number of backslashes precedes it, and
-    // recognising that escape CONSUMES one of them: the value of
-    // `SL_PREFIXES="PREFIX owl: <http://www.w3.org/2002/07/owl\#>"` holds `owl#`,
-    // and a query built from it is what reaches the SPARQL endpoint — `owl\#` is
-    // not an IRI.
-    //
-    // Only non-recipe lines are stripped here — every call site passes an
-    // assignment, rule or directive line. A recipe line is its shell's to read,
-    // whose comments are another matter ([`before_comment`]).
     let mut out = String::new();
     let mut backslashes = 0usize;
-    for c in line.chars() {
-        if c == '#' {
-            if backslashes % 2 == 0 {
-                break;
+    let mut at = 0;
+    while let Some(c) = line[at..].chars().next() {
+        let from = at;
+        at += c.len_utf8();
+        match (c, line[at..].chars().next()) {
+            ('#', _) => {
+                out.truncate(out.len() - backslashes.div_ceil(2));
+                if backslashes % 2 == 0 {
+                    break;
+                }
             }
-            // Odd run: this '#' is literal. One backslash pays for the escape; any
-            // others stand, so `\\\#` keeps a backslash and the '#'.
-            out.pop();
-            out.push('#');
-            backslashes = 0;
-            continue;
+            ('$', Some('(' | '{')) => at = read_balanced(line, at).1,
+            ('$', Some('$')) => at += 1,
+            _ => {}
         }
         backslashes = if c == '\\' { backslashes + 1 } else { 0 };
-        out.push(c);
+        out.push_str(&line[from..at]);
     }
     out
 }
@@ -6095,6 +6099,29 @@ mod tests {
         .unwrap();
         let r = m.rules.get("all").expect("the rule");
         assert_eq!(r.recipe, ["@echo \"a         b\"", "@echo a  b", "@echo '\"'  b", "@echo \"x y\""]);
+    }
+
+    /// A `#` opens a comment outside of a reference, where no backslash stands before it or
+    /// an even number does; half of the backslashes are left, before a comment as before a
+    /// `#` that is text. Inside `$(…)` and `${…}` both stay as they are written.
+    /// `hash-in-a-reference` holds the same to what GNU Make builds.
+    #[test]
+    fn a_comment_opens_outside_of_a_reference() {
+        for (line, read) in [
+            ("A = b # c", "A = b "),
+            (r"A = b\#c # d", r"A = b#c "),
+            (r"A = b\\#c", r"A = b\"),
+            (r"A = b\\\#c", r"A = b\#c"),
+            (r"A := $(shell echo a \#b # c) # d", r"A := $(shell echo a \#b # c) "),
+            (r"A := ${shell echo (a) \#b}\#c", r"A := ${shell echo (a) \#b}#c"),
+            (r"A := $(subst #,$(subst \#,x,a),b)#c", r"A := $(subst #,$(subst \#,x,a),b)"),
+            ("A = $$(a # b)", "A = $$(a "),
+            ("A = $#b", "A = $"),
+            (r"A = é\#ü # é", "A = é#ü "),
+            ("A = $(b # c", "A = $(b # c"),
+        ] {
+            assert_eq!(strip_comment(line), read, "{line}");
+        }
     }
 
     /// A shell comment is no part of a recipe line, and ends with the line it

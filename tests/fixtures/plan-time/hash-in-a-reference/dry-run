@@ -1,0 +1,10 @@
+exit 0
+printf '[%s]\n' 'a #b c' 'a #b c' 'a #b c' 'x\#y' > commands.txt
+printf '[%s]\n' '#b c' '#b c' 'a #b c' "$EXPORTED" >> commands.txt
+printf '[%s]\n' 'aXb aYb' '\#b' 'aXb' > functions.txt
+printf '[%s]\n' 'a#b' 'a\#b' 'a\' 'a #b#c' '$(a' > text.txt
+echo one one > conditionals.txt
+printf '[%s]\n' 'a' '\#b' 'a' '\#' 'b' '#' 'c' > defined.txt
+echo 'a #b a1' \# "#" > recipe.txt # note
+echo '[x1y]' >> recipe.txt
+echo one > one1.txt
