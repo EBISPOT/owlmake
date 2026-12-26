@@ -1308,17 +1308,6 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
                 // pattern: the chain starts from no ontology.
                 steps.push(Step::Boundary { input: None, catalog: None });
             }
-            // A catalog is what the documents the command opens find their imports
-            // by, so one on a command that opens none is read and says nothing.
-            // The chain's first command opens what the chain works on, and the
-            // step that opens it says by which catalog.
-            if let Some(at) = opts.iter().position(|(k, _)| k == "--catalog").filter(|_| first_command || !names_input) {
-                let (_, catalog) = opts.remove(at);
-                let named = |key: &str| opts.iter().find(|(k, _)| k == key).and_then(|(_, v)| v.first().cloned());
-                if let Some(input) = named("--input").or_else(|| named("--input-iri")) {
-                    steps.push(Step::Boundary { input: Some(input), catalog: catalog.into_iter().next() });
-                }
-            }
             let next = parsed.next.clone().or_else(|| toks.get(i).cloned());
             if let Some(next) = next.filter(|n| !is_subcommand_token(n)) {
                 steps.push(Step::Refused { message: format!("UNKNOWN ARG ERROR unknown command or option: {next}") });
@@ -1340,6 +1329,22 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
         if let Step::Refused { .. } = step {
             steps.push(step);
             return steps;
+        }
+        // A catalog is what the documents the command opens find their imports by.
+        // The chain's first command opens what the chain works on, and the step
+        // that opens it says by which catalog; a command that opens nothing reads
+        // the option and does nothing with it. One run from its own command line is
+        // given its options as they stand.
+        let named = |keys: [&str; 2]| {
+            opts.iter().find(|(k, _)| keys.contains(&k.as_str())).and_then(|(_, v)| v.first().cloned())
+        };
+        let opens = named(["--input", "-i"]).or_else(|| named(["--input-iri", "-I"]));
+        let is_op = matches!(step, Step::Op(_) | Step::Partial { .. });
+        let catalog_is_read = is_op && (first_command || opens.is_none());
+        if first_command && is_op {
+            if let (Some(catalog), Some(input)) = (named(["--catalog", "--catalog"]), opens) {
+                steps.push(Step::Boundary { input: Some(input), catalog: Some(catalog) });
+            }
         }
         // The options the command is given that the plan cannot carry out.
         let mut unread: Vec<String> = Vec::new();
@@ -1428,6 +1433,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
                     "--output" | "-o" | "--verbose" | "-v" | "--very-verbose" | "-vv" | "--very-very-verbose" | "-vvv"
                 )
                 || (input && !input_named)
+                || (option == "--catalog" && catalog_is_read)
                 || sets_iri(option);
             input_named |= input;
             if !read && !read_by_chain {
