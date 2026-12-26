@@ -6,6 +6,8 @@
 //! script the recipe shells out to reaches those same subcommands through a
 //! shim directory prepended to the shell's `PATH`.
 
+mod scratch;
+
 use std::path::{Path, PathBuf};
 
 use owlmake::build::recipe;
@@ -13,7 +15,7 @@ use owlmake::build::recipe;
 const BIN: &str = env!("CARGO_BIN_EXE_om");
 
 fn workdir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("owlmake_recipe_{}_{name}", std::process::id()));
+    let dir = scratch::dir().join(name);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir

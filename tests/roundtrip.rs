@@ -6,6 +6,8 @@
 //! without loss, or a build that converts between formats silently drops axioms.
 //! This harness measures both and prints a parity report.
 
+mod scratch;
+
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -486,7 +488,7 @@ fn rdfxml_reads_untyped_equivalent_class_subject() {
 /// `$(SUBSETCMD)` has no `annotate` step, so none of them gets an IRI.
 #[test]
 fn an_ontology_without_an_iri_writes_owl_elements_unprefixed() {
-    let dir = std::env::temp_dir().join(format!("om_noiri_{}", std::process::id()));
+    let dir = scratch::dir().join("noiri");
     std::fs::create_dir_all(&dir).unwrap();
     let obo = "http://purl.obolibrary.org/obo";
     let src = dir.join("noiri.ofn");

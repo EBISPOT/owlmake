@@ -383,6 +383,11 @@ pub struct Model {
     /// (`io::shared_key`), or `*` for one of a form that has none.
     pub owl_shared_owners:
         std::collections::HashMap<String, std::collections::HashSet<String>>,
+    /// The edges of an RDF source, each by its subject and its property, of which
+    /// several annotated axioms name one blank node as the target: those axioms state
+    /// one edge between them. Of any other, each has a node of its own
+    /// (`io::one_target`).
+    pub one_target: std::collections::HashSet<(String, String)>,
     /// The import IRIs in document order. The in-memory ontology is an unordered
     /// set, so the source file's `Import(...)` order is recorded here, and the
     /// functional-syntax writer emits its `Import(...)` lines in this order. Empty
@@ -630,6 +635,7 @@ impl Model {
             imports_gained: Default::default(),
             imports_from: None,
             owl_shared_owners: std::collections::HashMap::new(),
+            one_target: std::collections::HashSet::new(),
             import_order: Vec::new(),
             idspaces: Vec::new(),
             explicit_prefixes: Vec::new(),
@@ -693,6 +699,7 @@ impl Model {
             imports_gained: Default::default(),
             imports_from: None,
             owl_shared_owners: std::collections::HashMap::new(),
+            one_target: std::collections::HashSet::new(),
             import_order: Vec::new(),
             idspaces: Vec::new(),
             explicit_prefixes: Vec::new(),
@@ -742,6 +749,7 @@ impl Model {
         self.imports_gained = other.imports_gained.clone();
         self.imports_from = other.imports_from.clone();
         self.owl_shared_owners = other.owl_shared_owners.clone();
+        self.one_target = other.one_target.clone();
         self.import_order = other.import_order.clone();
         self.idspaces = other.idspaces.clone();
         self.rdf_prefixes = other.rdf_prefixes.clone();

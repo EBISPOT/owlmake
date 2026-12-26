@@ -183,8 +183,7 @@ pub(crate) fn shell_step(command: String) -> Step {
 /// owlmake does not read. owlmake answers those two command words itself when
 /// the line runs, so what it would not read then is refused here, by name.
 fn unread_fetch(line: &str) -> Option<Step> {
-    let commands: Vec<Vec<String>> = split_commands(line).iter().map(|c| tokenize(c)).collect();
-    let (tool, options) = crate::build::fetch::unread_in_shell_line(&commands)?;
+    let (tool, options) = crate::build::fetch::unread_in_shell_line(&split_commands(line))?;
     Some(Step::UnsupportedOptions { command: tool.name().to_string(), options })
 }
 
@@ -192,12 +191,12 @@ fn unread_fetch(line: &str) -> Option<Step> {
 /// options owlmake does not implement.
 fn unread_release_runner(line: &str) -> Option<Step> {
     split_commands(line).iter().find_map(|command| {
-        let words = tokenize(command);
+        let words = SimpleCommand::read_loosely(command).words;
         let (word, args) = crate::build::fetch::command_of(&words)?;
         if word.rsplit('/').next() != Some(crate::cmd::release_runner::NAME) {
             return None;
         }
-        let options = crate::cmd::release_runner::unread(&args);
+        let options = crate::cmd::release_runner::unread(args);
         (!options.is_empty())
             .then(|| Step::UnsupportedOptions { command: crate::cmd::release_runner::NAME.to_string(), options })
     })
@@ -3374,7 +3373,7 @@ mod tests {
     /// file of each form.
     #[test]
     fn a_query_is_planned_whatever_its_file_holds() {
-        let file = std::env::temp_dir().join(format!("owlmake_form_{}.sparql", std::process::id()));
+        let file = crate::scratch::dir().join("form.sparql");
         let stem = file.file_stem().unwrap().to_string_lossy().into_owned();
         for (format, written) in [
             (" -f ttl", vec![format!("tmp/{stem}.ttl")]),

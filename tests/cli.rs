@@ -1,5 +1,7 @@
 //! End-to-end CLI tests driving the built `owlmake` binary.
 
+mod scratch;
+
 use std::process::Command;
 
 fn bin() -> Command {
@@ -7,9 +9,7 @@ fn bin() -> Command {
 }
 
 fn tmp(name: &str) -> std::path::PathBuf {
-    let mut p = std::env::temp_dir();
-    p.push(format!("owlmake_cli_{}_{name}", std::process::id()));
-    p
+    scratch::dir().join(name)
 }
 
 /// `--select` entity selectors: `remove --select "<pat>" --select classes` drops
@@ -16479,8 +16479,9 @@ fn owltools_names_a_modules_elements_with_prefixes_of_its_own() {
 /// `owltools` writes the datatype of a literal that states `xsd:string` and of none
 /// that states no datatype, a Turtle document's included, and every syntax orders
 /// literals by their text, then by their datatype, then by their language. The plain
-/// literal of a text and the `xsd:string` one sort alike. The files are the real
-/// `owltools`'s (`owltools FILE -o -f FORMAT OUT`).
+/// literal of a text and the `xsd:string` one sort alike, and a section of a Manchester
+/// frame has what is stated with either once. The files are the real `owltools`'s
+/// (`owltools FILE -o -f FORMAT OUT`).
 #[test]
 fn owltools_tells_a_plain_literal_from_a_string() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-profile");
@@ -16489,6 +16490,10 @@ fn owltools_tells_a_plain_literal_from_a_string() {
         ("literals.ofn", "owl"),
         ("literals.ofn", "owx"),
         ("literals.ofn", "ttl"),
+        ("literals.ofn", "omn"),
+        ("literals.ofn", "obo"),
+        ("typings.ofn", "omn"),
+        ("operands.ofn", "ofn"),
         ("turtle.ttl", "ofn"),
         ("turtle.ttl", "owl"),
         ("turtle.ttl", "obo"),
@@ -16613,6 +16618,138 @@ fn owltools_names_each_support_ontology_it_merges() {
             "{written}"
         );
     }
+}
+
+/// `owltools` states individuals that are the same, or that differ, in RDF/XML as the
+/// real one does (`owltools individuals.ofn -o OUT`): a difference is an
+/// `owl:AllDifferent` among the general axioms, however many it names and without its
+/// annotations; a sameness is an `owl:sameAs` for each pair of its members, and an
+/// annotated one is one block in the frame of each.
+#[test]
+fn owltools_states_which_individuals_are_the_same_and_which_differ() {
+    assert_eq!(
+        owltools_in("owltools-profile", &["individuals.ofn", "-o", "individuals.owltools.owl"]),
+        fixture_in("owltools-profile", "individuals.owltools.owl")
+    );
+}
+
+/// An expression that a source names once for several annotated axioms is one
+/// statement of the frame, and each of their blocks names it. `one-target.owl` and
+/// `one-target.ttl` are ROBOT's of one ontology; the other is what the real `owltools`
+/// writes of either (`owltools FILE -o OUT`).
+#[test]
+fn owltools_states_once_what_several_annotated_axioms_name_as_one_node() {
+    for source in ["one-target.owl", "one-target.ttl"] {
+        assert_eq!(
+            owltools_in("owltools-profile", &[source, "-o", "one-target.owltools.owl"]),
+            fixture_in("owltools-profile", "one-target.owltools.owl"),
+            "{source}"
+        );
+    }
+}
+
+/// Each `-o FILE` of an `owltools` command line writes the ontology as the operations
+/// before it leave it, in the format it names; a support ontology is loaded where the
+/// command line names it. The files are the real `owltools`'s, of this command line.
+#[test]
+fn owltools_writes_each_file_where_the_command_line_names_it() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-outputs");
+    let out = tmp("owltools-outputs");
+    let _ = std::fs::remove_dir_all(&out);
+    std::fs::create_dir_all(&out).unwrap();
+    let files = ["first.owltools.owl", "before.owltools.ofn", "merged.owltools.obo", "last.owltools.ofn"];
+    let run = bin()
+        .current_dir(&dir)
+        .args(["owltools", "main.ofn", "-o"])
+        .arg(out.join(files[0]))
+        .args(["support.ofn", "-o", "-f", "ofn"])
+        .arg(out.join(files[1]))
+        .args(["--merge-support-ontologies", "-o", "-f", "obo", "--no-check"])
+        .arg(out.join(files[2]))
+        .args(["--remove-axiom-annotations", "--output", "-f", "ofn"])
+        .arg(out.join(files[3]))
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    for file in files {
+        let written = std::fs::read_to_string(out.join(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
+        assert_eq!(written, fixture_in("owltools-outputs", file), "{file}");
+    }
+    let _ = std::fs::remove_dir_all(&out);
+}
+
+/// An `-o` that names no file, and an option `owltools` does not have, fail the
+/// command.
+#[test]
+fn owltools_refuses_an_output_without_a_file_and_an_unknown_option() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-outputs");
+    let out = tmp("owltools-refused.owl");
+    let _ = std::fs::remove_file(&out);
+    let of = |args: &[&str]| {
+        let run = bin().current_dir(&dir).args(["owltools", "main.ofn"]).args(args).output().unwrap();
+        (run.status.success(), String::from_utf8_lossy(&run.stderr).into_owned())
+    };
+    let file = out.to_str().unwrap();
+    for (args, named) in [
+        (&["-o"][..], "-o"),
+        (&["-o", "-f", "ofn"], "-o"),
+        (&["-z", "-o", file], "-z"),
+        (&["-o", "-f", "nosuch", file], "nosuch"),
+    ] {
+        let (done, said) = of(args);
+        assert!(!done, "{args:?} passed");
+        assert!(said.contains(named), "{args:?}: {said}");
+    }
+    assert!(!out.exists());
+}
+
+/// In Manchester syntax `owltools` states a sameness of any size and a difference of
+/// two individuals in the frame of each, has no place for a general class axiom or for
+/// what annotates a declaration, a sameness or a difference, and declares no default
+/// prefix. The file is the real `owltools`'s (`owltools FILE -o -f omn OUT`).
+#[test]
+fn owltools_writes_manchester_syntax_in_its_own_profile() {
+    assert_eq!(
+        owltools_in("owltools-profile", &["manchester.ofn", "-o", "-f", "omn", "manchester.owltools.omn"]),
+        fixture_in("owltools-profile", "manchester.owltools.omn")
+    );
+}
+
+/// `owltools` writes the prefix `dc:` in functional syntax for any Manchester source.
+/// The file is the real `owltools`'s (`owltools FILE -o -f ofn OUT`).
+#[test]
+fn owltools_binds_dc_for_a_manchester_source() {
+    let written = "manchester-prefixes.owltools.ofn";
+    assert_eq!(
+        owltools_in("owltools-profile", &["manchester-prefixes.omn", "-o", "-f", "ofn", written]),
+        fixture_in("owltools-profile", written)
+    );
+}
+
+/// An OBO document has a header `property_value:` for each annotation, however many
+/// come to the same text; clauses of one text are in the order of the hashes of their
+/// axioms, to which the language of a literal belongs; a `union_of:` is qualified by
+/// what annotates its axiom; and the qualifiers of a property chain are in the order of
+/// their hashes. The files are ROBOT's (`robot convert --check false`) and the real
+/// `owltools`'s (`owltools FILE -o -f obo --no-check OUT`).
+#[test]
+fn an_obo_file_orders_and_qualifies_the_clauses_of_one_text() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-profile");
+    let out = tmp("clauses.robot.obo");
+    let run = bin()
+        .args(["convert", "--check", "false", "-i"])
+        .arg(fixtures.join("clauses.ofn"))
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_in("owltools-profile", "clauses.robot.obo"));
+    let _ = std::fs::remove_file(&out);
+    assert_eq!(
+        owltools_in("owltools-profile", &["clauses.ofn", "-o", "-f", "obo", "--no-check", "clauses.owltools.obo"]),
+        fixture_in("owltools-profile", "clauses.owltools.obo")
+    );
 }
 
 /// A property with several shorthands has the first of them as its OBO id, in the
