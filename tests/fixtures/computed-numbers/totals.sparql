@@ -1,0 +1,3 @@
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+PREFIX : <http://ex.org/>
+SELECT (SUM(?v)/COUNT(*) AS ?a) (100*COUNT(*)/7 AS ?b) (ROUND(100*COUNT(*)/7) AS ?c) WHERE { ?s :g ?g ; :v ?v } 

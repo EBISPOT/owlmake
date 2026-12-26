@@ -1,0 +1,303 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://ex.org/a.owl#"
+     xml:base="http://ex.org/a.owl"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://ex.org/a.owl"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Object Properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://ex.org/p -->
+
+    <owl:ObjectProperty rdf:about="http://ex.org/p">
+        <rdfs:domain rdf:resource="http://ex.org/G"/>
+    </owl:ObjectProperty>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://ex.org/p"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/>
+        <owl:annotatedTarget rdf:resource="http://www.w3.org/2002/07/owl#ObjectProperty"/>
+        <rdfs:isDefinedBy>OntologyID(OntologyIRI(&lt;http://ex.org/a.owl&gt;) VersionIRI(&lt;http://ex.org/a/1.owl&gt;))</rdfs:isDefinedBy>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://ex.org/p"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#domain"/>
+        <owl:annotatedTarget rdf:resource="http://ex.org/G"/>
+        <rdfs:isDefinedBy>OntologyID(OntologyIRI(&lt;http://ex.org/a.owl&gt;) VersionIRI(&lt;http://ex.org/a/1.owl&gt;))</rdfs:isDefinedBy>
+    </owl:Axiom>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://ex.org/A -->
+
+    <owl:Class rdf:about="http://ex.org/A">
+        <rdfs:subClassOf rdf:resource="http://ex.org/B"/>
+        <rdfs:subClassOf rdf:resource="http://ex.org/C"/>
+        <rdfs:label>a</rdfs:label>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://ex.org/A"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/>
+        <owl:annotatedTarget rdf:resource="http://www.w3.org/2002/07/owl#Class"/>
+        <rdfs:isDefinedBy>OntologyID(OntologyIRI(&lt;http://ex.org/a.owl&gt;) VersionIRI(&lt;http://ex.org/a/1.owl&gt;))</rdfs:isDefinedBy>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://ex.org/A"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:resource="http://ex.org/B"/>
+        <rdfs:isDefinedBy>OntologyID(OntologyIRI(&lt;http://ex.org/a.owl&gt;) VersionIRI(&lt;http://ex.org/a/1.owl&gt;))</rdfs:isDefinedBy>
+        <rdfs:isDefinedBy>OntologyID(OntologyIRI(&lt;http://ex.org/b.owl&gt;) VersionIRI(&lt;null&gt;))</rdfs:isDefinedBy>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://ex.org/A"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:resource="http://ex.org/C"/>
+        <rdfs:comment>why</rdfs:comment>
+        <rdfs:isDefinedBy>OntologyID(OntologyIRI(&lt;http://ex.org/a.owl&gt;) VersionIRI(&lt;http://ex.org/a/1.owl&gt;))</rdfs:isDefinedBy>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://ex.org/A"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#label"/>
+        <owl:annotatedTarget>a</owl:annotatedTarget>
+        <rdfs:isDefinedBy>OntologyID(OntologyIRI(&lt;http://ex.org/a.owl&gt;) VersionIRI(&lt;http://ex.org/a/1.owl&gt;))</rdfs:isDefinedBy>
+    </owl:Axiom>
+    
+
+
+    <!-- http://ex.org/B -->
+
+    <owl:Class rdf:about="http://ex.org/B">
+        <rdfs:subClassOf rdf:resource="http://ex.org/D"/>
+        <owl:disjointWith rdf:resource="http://ex.org/C"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://ex.org/B"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#disjointWith"/>
+        <owl:annotatedTarget rdf:resource="http://ex.org/C"/>
+        <rdfs:isDefinedBy>OntologyID(OntologyIRI(&lt;http://ex.org/b.owl&gt;) VersionIRI(&lt;null&gt;))</rdfs:isDefinedBy>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://ex.org/B"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#label"/>
+        <owl:annotatedTarget>b</owl:annotatedTarget>
+        <rdfs:isDefinedBy>OntologyID(OntologyIRI(&lt;http://ex.org/b.owl&gt;) VersionIRI(&lt;null&gt;))</rdfs:isDefinedBy>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://ex.org/B"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/>
+        <owl:annotatedTarget rdf:resource="http://www.w3.org/2002/07/owl#Class"/>
+        <rdfs:isDefinedBy>OntologyID(OntologyIRI(&lt;http://ex.org/a.owl&gt;) VersionIRI(&lt;http://ex.org/a/1.owl&gt;))</rdfs:isDefinedBy>
+        <rdfs:isDefinedBy>OntologyID(OntologyIRI(&lt;http://ex.org/b.owl&gt;) VersionIRI(&lt;null&gt;))</rdfs:isDefinedBy>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://ex.org/B"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:resource="http://ex.org/D"/>
+        <rdfs:comment>c</rdfs:comment>
+        <rdfs:isDefinedBy>OntologyID(OntologyIRI(&lt;http://ex.org/a.owl&gt;) VersionIRI(&lt;http://ex.org/a/1.owl&gt;))</rdfs:isDefinedBy>
+        <rdfs:isDefinedBy>OntologyID(OntologyIRI(&lt;http://ex.org/b.owl&gt;) VersionIRI(&lt;null&gt;))</rdfs:isDefinedBy>
+        <rdfs:isDefinedBy>OntologyID(OntologyIRI(&lt;http://ex.org/c.owl&gt;) VersionIRI(&lt;http://ex.org/c/2.owl&gt;))</rdfs:isDefinedBy>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://ex.org/B"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:resource="http://ex.org/D"/>
+        <rdfs:isDefinedBy>OntologyID(OntologyIRI(&lt;http://ex.org/a.owl&gt;) VersionIRI(&lt;http://ex.org/a/1.owl&gt;))</rdfs:isDefinedBy>
+        <rdfs:isDefinedBy>OntologyID(OntologyIRI(&lt;http://ex.org/b.owl&gt;) VersionIRI(&lt;null&gt;))</rdfs:isDefinedBy>
+        <rdfs:isDefinedBy>OntologyID(OntologyIRI(&lt;http://ex.org/c.owl&gt;) VersionIRI(&lt;http://ex.org/c/2.owl&gt;))</rdfs:isDefinedBy>
+    </owl:Axiom>
+    
+
+
+    <!-- http://ex.org/C -->
+
+    <owl:Class rdf:about="http://ex.org/C"/>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://ex.org/C"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/>
+        <owl:annotatedTarget rdf:resource="http://www.w3.org/2002/07/owl#Class"/>
+        <rdfs:isDefinedBy>OntologyID(OntologyIRI(&lt;http://ex.org/a.owl&gt;) VersionIRI(&lt;http://ex.org/a/1.owl&gt;))</rdfs:isDefinedBy>
+        <rdfs:isDefinedBy>OntologyID(OntologyIRI(&lt;http://ex.org/b.owl&gt;) VersionIRI(&lt;null&gt;))</rdfs:isDefinedBy>
+    </owl:Axiom>
+    
+
+
+    <!-- http://ex.org/D -->
+
+    <owl:Class rdf:about="http://ex.org/D">
+        <rdfs:subClassOf rdf:resource="http://ex.org/F"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://ex.org/D"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/>
+        <owl:annotatedTarget rdf:resource="http://www.w3.org/2002/07/owl#Class"/>
+        <rdfs:isDefinedBy>OntologyID(OntologyIRI(&lt;http://ex.org/b.owl&gt;) VersionIRI(&lt;null&gt;))</rdfs:isDefinedBy>
+        <rdfs:isDefinedBy>OntologyID(OntologyIRI(&lt;http://ex.org/c.owl&gt;) VersionIRI(&lt;http://ex.org/c/2.owl&gt;))</rdfs:isDefinedBy>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://ex.org/D"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:resource="http://ex.org/F"/>
+        <rdfs:isDefinedBy>OntologyID(OntologyIRI(&lt;http://ex.org/c.owl&gt;) VersionIRI(&lt;http://ex.org/c/2.owl&gt;))</rdfs:isDefinedBy>
+    </owl:Axiom>
+    
+
+
+    <!-- http://ex.org/E -->
+
+    <owl:Class rdf:about="http://ex.org/E">
+        <owl:equivalentClass rdf:nodeID="genid15"/>
+    </owl:Class>
+    <owl:Class rdf:nodeID="genid15">
+        <owl:intersectionOf rdf:parseType="Collection">
+            <rdf:Description rdf:about="http://ex.org/B"/>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://ex.org/p"/>
+                <owl:someValuesFrom rdf:resource="http://ex.org/D"/>
+            </owl:Restriction>
+        </owl:intersectionOf>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://ex.org/E"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:nodeID="genid15"/>
+        <rdfs:isDefinedBy>OntologyID(OntologyIRI(&lt;http://ex.org/a.owl&gt;) VersionIRI(&lt;http://ex.org/a/1.owl&gt;))</rdfs:isDefinedBy>
+    </owl:Axiom>
+    
+
+
+    <!-- http://ex.org/F -->
+
+    <owl:Class rdf:about="http://ex.org/F"/>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://ex.org/F"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/>
+        <owl:annotatedTarget rdf:resource="http://www.w3.org/2002/07/owl#Class"/>
+        <rdfs:isDefinedBy>OntologyID(OntologyIRI(&lt;http://ex.org/c.owl&gt;) VersionIRI(&lt;http://ex.org/c/2.owl&gt;))</rdfs:isDefinedBy>
+    </owl:Axiom>
+    
+
+
+    <!-- http://ex.org/G -->
+
+    <owl:Class rdf:about="http://ex.org/G"/>
+    
+
+
+    <!-- http://ex.org/X -->
+
+    <owl:Class rdf:about="http://ex.org/X">
+        <rdfs:subClassOf rdf:nodeID="genid22"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid22">
+        <owl:onProperty rdf:resource="http://ex.org/p"/>
+        <owl:someValuesFrom rdf:resource="http://ex.org/A"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://ex.org/X"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/>
+        <owl:annotatedTarget rdf:resource="http://www.w3.org/2002/07/owl#Class"/>
+        <rdfs:isDefinedBy>OntologyID(OntologyIRI(&lt;http://ex.org/a.owl&gt;) VersionIRI(&lt;http://ex.org/a/1.owl&gt;))</rdfs:isDefinedBy>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://ex.org/X"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid22"/>
+        <rdfs:isDefinedBy>OntologyID(OntologyIRI(&lt;http://ex.org/a.owl&gt;) VersionIRI(&lt;http://ex.org/a/1.owl&gt;))</rdfs:isDefinedBy>
+    </owl:Axiom>
+    
+
+
+    <!-- http://ex.org/Y -->
+
+    <owl:Class rdf:about="http://ex.org/Y">
+        <rdfs:subClassOf rdf:resource="http://ex.org/X"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://ex.org/Y"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/>
+        <owl:annotatedTarget rdf:resource="http://www.w3.org/2002/07/owl#Class"/>
+        <rdfs:isDefinedBy>OntologyID(OntologyIRI(&lt;http://ex.org/a.owl&gt;) VersionIRI(&lt;http://ex.org/a/1.owl&gt;))</rdfs:isDefinedBy>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://ex.org/Y"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:resource="http://ex.org/X"/>
+        <rdfs:isDefinedBy>OntologyID(OntologyIRI(&lt;http://ex.org/a.owl&gt;) VersionIRI(&lt;http://ex.org/a/1.owl&gt;))</rdfs:isDefinedBy>
+    </owl:Axiom>
+    
+
+
+    <!-- http://ex.org/Z -->
+
+    <owl:Class rdf:about="http://ex.org/Z">
+        <rdfs:subClassOf rdf:resource="http://ex.org/A"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://ex.org/Z"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/>
+        <owl:annotatedTarget rdf:resource="http://www.w3.org/2002/07/owl#Class"/>
+        <rdfs:isDefinedBy>OntologyID(OntologyIRI(&lt;http://ex.org/a.owl&gt;) VersionIRI(&lt;http://ex.org/a/1.owl&gt;))</rdfs:isDefinedBy>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://ex.org/Z"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:resource="http://ex.org/A"/>
+        <rdfs:isDefinedBy>OntologyID(OntologyIRI(&lt;http://ex.org/a.owl&gt;) VersionIRI(&lt;http://ex.org/a/1.owl&gt;))</rdfs:isDefinedBy>
+    </owl:Axiom>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Individuals
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://ex.org/i -->
+
+    <owl:NamedIndividual rdf:about="http://ex.org/i">
+        <rdf:type rdf:resource="http://ex.org/B"/>
+    </owl:NamedIndividual>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://ex.org/i"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/>
+        <owl:annotatedTarget rdf:resource="http://ex.org/B"/>
+        <rdfs:isDefinedBy>OntologyID(OntologyIRI(&lt;http://ex.org/a.owl&gt;) VersionIRI(&lt;http://ex.org/a/1.owl&gt;))</rdfs:isDefinedBy>
+    </owl:Axiom>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+

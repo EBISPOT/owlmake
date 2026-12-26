@@ -1,0 +1,3 @@
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+PREFIX : <http://ex.org/>
+SELECT (CEIL(2.1) AS ?x0) (CEIL(-2.1) AS ?x1) (FLOOR(2.9) AS ?x2) (FLOOR(-2.1) AS ?x3) (ROUND(2.5) AS ?x4) (ROUND(-2.5) AS ?x5) (ROUND(2.4) AS ?x6) (ROUND(2.5e0) AS ?x7) (ROUND(-2.5e0) AS ?x8) (ROUND(3.5e0) AS ?x9) (CEIL(2.1e0) AS ?x10) (FLOOR(-0.5e0) AS ?x11) (CEIL(-0.5e0) AS ?x12) (ROUND(3) AS ?x13) (ABS(-3) AS ?x14) (ABS(-1.5e0) AS ?x15) WHERE {}
