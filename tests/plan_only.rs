@@ -7190,8 +7190,9 @@ fn serve(body: &'static str) -> u16 {
 /// configuration around them, is told by the same switches whether owlmake's
 /// engines run: the mirror is fetched again only under `MIR` and `IMP`, the
 /// module cut again only under `IMP`, and the pattern products made only under
-/// `PAT`, whatever the configuration gives each switch when a run says nothing.
-/// As GNU Make builds each from the same tree.
+/// `PAT`, whatever the configuration gives each switch when a run says nothing. The
+/// environment of a run says it where the configuration assigns the switch nothing,
+/// or only a default. As GNU Make builds each from the same tree.
 #[test]
 fn a_switch_only_an_engines_recipes_test_decides_whether_it_runs() {
     let upstream = format!("http://127.0.0.1:{}/a.owl", serve(
@@ -7225,10 +7226,11 @@ fn a_switch_only_an_engines_recipes_test_decides_whether_it_runs() {
     };
     let on = "IMP = true\nMIR = true\nPAT = true\n";
     let mirrors_off = "IMP = true\nMIR = false\nPAT = false\n";
+    let on_by_default = "IMP ?= true\nMIR ?= true\nPAT ?= true\n";
     // What the module is cut from — the mirror fetched, the one there was, or
     // nothing — and whether the definitions are made.
     // A switch is on for the word the recipes test, and for no other that says so.
-    let cases: [(&str, &[&str], &str, bool); 13] = [
+    let cases: [(&str, &[&str], &str, bool); 18] = [
         (on, &[], "fetched", true),
         (on, &["MIR=yes", "PAT=1"], "there", false),
         ("", &["IMP=yes", "MIR=true"], "kept", false),
@@ -7242,6 +7244,11 @@ fn a_switch_only_an_engines_recipes_test_decides_whether_it_runs() {
         ("", &[], "kept", false),
         ("", &["IMP=true"], "there", false),
         ("", &["IMP=true", "MIR=true", "PAT=true"], "fetched", true),
+        ("", &["env IMP=true", "env PAT=true"], "there", true),
+        (on_by_default, &[], "fetched", true),
+        (on_by_default, &["env MIR=false", "env PAT=false"], "there", false),
+        (on_by_default, &["env IMP=false", "IMP=true"], "fetched", true),
+        (on, &["env IMP=false", "env PAT=false"], "fetched", true),
     ];
     let root = scratch("engine_switches");
     let ont = root.join("src/ontology");
@@ -7278,7 +7285,9 @@ fn a_switch_only_an_engines_recipes_test_decides_whether_it_runs() {
              subClassOf:\n  text: \"'cell'\"\n",
         );
         let om = |args: &[&str]| {
-            let out = bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+            let (environment, args): (Vec<&str>, Vec<&str>) = args.iter().partition(|arg| arg.starts_with("env "));
+            let environment = environment.iter().filter_map(|given| given["env ".len()..].split_once('='));
+            let out = bin().envs(environment).arg("make").args(&args).arg("-C").arg(&ont).output().unwrap();
             let said = String::from_utf8_lossy(&out.stderr).to_string();
             assert!(out.status.success(), "`om make {}` under\n{assigned}\n{said}", args.join(" "));
             said

@@ -27,6 +27,7 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             let mut plan = build_as_resolved(repo, only)?;
             record_parameter_cases(repo, only, &mut plan)?;
             record_recipe_assignments(repo, only, &mut plan)?;
+            state_run_switches(&repo.make, &mut plan);
             plan
         }
     };
@@ -36,6 +37,22 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     by_name(&mut plan.artefacts);
     by_name(&mut plan.prerequisites);
     Ok(plan)
+}
+
+/// State each switch the configuration leaves to the run among the parameters, so
+/// that a run's environment gives it a value ([`crate::plan::Parameter::switch`]). One
+/// the plan describes a single half of is held to the value it has there.
+fn state_run_switches(make: &MakeModel, plan: &mut Plan) {
+    for (name, default) in make.run_switches() {
+        let varies = plan.switches().contains(name.as_str());
+        if !varies && !plan.gating_flags.contains_key(&name) {
+            continue;
+        }
+        let parameter = plan.parameters.entry(name).or_default();
+        parameter.default = default;
+        parameter.switch = varies;
+        parameter.fixed |= !varies;
+    }
 }
 
 /// The most resolutions of one configuration a plan is written from: the

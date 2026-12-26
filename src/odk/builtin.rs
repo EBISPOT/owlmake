@@ -1182,7 +1182,6 @@ impl Build<'_> {
 
     /// Whether a switch is on for this run, recording that the rules consult it.
     fn switch(&mut self, name: &str) -> bool {
-        self.m.take_for_a_switch(name);
         let value = self.m.value_compared(name);
         self.m.compare_switch_with(name, "true");
         self.m.cond_vars.entry(name.to_string()).or_insert_with(|| value.clone());

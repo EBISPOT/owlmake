@@ -1014,6 +1014,12 @@ pub struct Parameter {
     /// name is not read.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub command_line_only: bool,
+    /// The parameter is a switch: which half of the build a run makes is said by its
+    /// value, wherever the plan names the switch by its group. The configuration leaves
+    /// that value to whoever runs the build, so the environment of a run turns the
+    /// switch on or off as its command line does.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub switch: bool,
     /// The texts the conditionals of the configuration compare the value
     /// with, where a target is built differently by the answer: `''` for a
     /// test of whether the parameter is set at all. A run's value is of the

@@ -6612,7 +6612,11 @@ mod format_floor_tests {
         // The file says how a build tells the values of a switch apart, where it is not
         // by the word `true` alone (`switch_words`). An older build does not know the key
         // and refuses a file that states it, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "4104b8da5d1509fc";
+        //
+        // A parameter may say that it is a switch (`switch`), which the environment of a
+        // run turns on or off. A parameter takes no key an older build does not know, so
+        // that build refuses the file, and the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "9fefd1181248bc76";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

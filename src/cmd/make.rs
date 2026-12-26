@@ -557,7 +557,10 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // disk, and what `MIR=true` alone implies for the modules is decided where the
     // mode is resolved. `PAT`: whether the pattern products are generated.
     let assigned = |flag: &str| make_vars.assigns(&full_plan, flag).filter(|_| has_switch(flag));
-    let imports = assigned("IMP").map(|on| if on { ImportsMode::Fresh } else { ImportsMode::Cached });
+    // `--imports` says of the modules what an environment's `IMP` would.
+    let by_environment = |flag: &str| make_vars.gives(&full_plan, flag).is_some_and(|(_, from)| from != "the command line");
+    let imports = assigned("IMP").filter(|_| options.imports.is_none() || !by_environment("IMP"));
+    let imports = imports.map(|on| if on { ImportsMode::Fresh } else { ImportsMode::Cached });
     let mir = assigned("MIR");
     let patterns = assigned("PAT").map(|on| if on { PatternsMode::Regenerate } else { PatternsMode::Cached });
     // What the make that started this one said of a switch by an option holds
@@ -1383,7 +1386,7 @@ fn add_pattern_goals(repo: &OdkRepo, plan: &mut Plan, goals: &[String]) -> Resul
 /// ([`crate::plan::stems::choose_for_the_files`]): the pattern targets are bound
 /// here as the targets they make are.
 fn bind_run_inputs(repo: &OdkRepo, mut plan: Plan, run: &MakeVars) -> Result<Plan> {
-    refuse_values_not_stated(&plan, &run.all)?;
+    refuse_values_not_stated(&plan, run)?;
     crate::plan::stems::take_switched(&mut plan, &|plan, flag| run.turns_on(plan, flag));
     // A variable is what the configuration makes it under this run's switches.
     let on: std::collections::BTreeMap<String, bool> =
@@ -1421,22 +1424,21 @@ fn refuse_another_build(files: &[PathBuf], from: &std::path::Path, dir: &std::pa
 /// Refuse a value this run gives a switch that is not as good, to the build, as one of
 /// the two the plan states it under ([`crate::plan::SwitchWords::alike`]): one the
 /// configuration tells from both, or one whose text a step would hold.
-fn refuse_values_not_stated(plan: &Plan, assigned: &[(String, String)]) -> Result<()> {
+fn refuse_values_not_stated(plan: &Plan, run: &MakeVars) -> Result<()> {
     for name in plan.switches() {
-        // The one named last is the one a run takes.
-        let Some((_, value)) = assigned.iter().rev().find(|(given, _)| given == name) else { continue };
+        let Some((value, from)) = run.gives(plan, name) else { continue };
         let words = plan.words_of(name);
         let stated = plan.stated_values(name);
-        let half = stated.iter().find(|stated| words.turned_on_by(stated) == words.turned_on_by(value));
-        if half.is_some_and(|half| words.alike(half, value)) {
+        let half = stated.iter().find(|stated| words.turned_on_by(stated) == words.turned_on_by(&value));
+        if half.is_some_and(|half| words.alike(half, &value)) {
             continue;
         }
         let named = |texts: &mut dyn Iterator<Item = &String>| {
             texts.map(|text| if text.is_empty() { "nothing".to_string() } else { format!("`{text}`") }).collect::<Vec<_>>().join(" and ")
         };
         bail!(
-            "`{name}={value}` asks for a build this plan does not describe: the build {} with {}, and the plan is \
-             written under {}.",
+            "`{name}={value}`, from {from}, asks for a build this plan does not describe: the build {} with {}, and \
+             the plan is written under {}.",
             match half.is_some_and(|half| words.held.contains(half)) {
                 true => format!("writes the value of `{name}` into its steps, beside comparing it"),
                 false => format!("compares `{name}`"),
@@ -2149,17 +2151,35 @@ struct MakeVars {
 }
 
 impl MakeVars {
-    /// Whether the value this run assigns the switch `flag` of `plan` turns it on.
-    fn assigns(&self, plan: &Plan, flag: &str) -> Option<bool> {
-        self.all.iter().rev().find(|(name, _)| name == flag).map(|(_, value)| plan.turned_on(flag, value))
+    /// The value this run gives the switch `flag` of `plan`, with where it does: the one
+    /// its command line assigns, else, where the plan leaves the switch to the run
+    /// ([`crate::plan::Parameter::switch`]) and no option names its group, the one its
+    /// environment holds.
+    fn gives(&self, plan: &Plan, flag: &str) -> Option<(String, &'static str)> {
+        let assigned = self.all.iter().rev().find(|(name, _)| name == flag);
+        let of_the_run = || plan.parameters.get(flag).is_some_and(|parameter| parameter.switch) && self.option(flag).is_none();
+        let in_environment = || parameter_in_environment(flag).filter(|_| of_the_run());
+        assigned
+            .map(|(_, value)| (value.clone(), "the command line"))
+            .or_else(|| in_environment().map(|value| (value, "the environment")))
     }
 
-    /// Whether this run has the switch `flag` of `plan` on: as it assigns it, else as an
-    /// option says of the group, else as the plan is written.
-    fn turns_on(&self, plan: &Plan, flag: &str) -> bool {
+    /// What an option of this run says of the group of the switch `flag`: whether it is
+    /// built again.
+    fn option(&self, flag: &str) -> Option<bool> {
         let group = crate::plan::switch_group_name(flag);
-        let named = || self.groups.iter().find(|(name, _)| *name == group).map(|(_, on)| *on);
-        self.assigns(plan, flag).or_else(named).unwrap_or_else(|| plan.written_on(flag) == Some(true))
+        self.groups.iter().find(|(name, _)| *name == group).map(|(_, on)| *on)
+    }
+
+    /// Whether the value this run gives the switch `flag` of `plan` turns it on.
+    fn assigns(&self, plan: &Plan, flag: &str) -> Option<bool> {
+        self.gives(plan, flag).map(|(value, _)| plan.turned_on(flag, &value))
+    }
+
+    /// Whether this run has the switch `flag` of `plan` on: as the value it gives says,
+    /// else as an option says of the group, else as the plan is written.
+    fn turns_on(&self, plan: &Plan, flag: &str) -> bool {
+        self.assigns(plan, flag).or_else(|| self.option(flag)).unwrap_or_else(|| plan.written_on(flag) == Some(true))
     }
 }
 

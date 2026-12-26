@@ -2269,6 +2269,44 @@ fn differences_under(
     Ok(out)
 }
 
+/// A standard build whose switches have only a default (`IMP ?= true`) is the one
+/// that assigns them, and its plan says besides that the environment of a run gives
+/// each switch that decides something a value.
+#[test]
+fn a_switch_with_a_default_is_the_switch_the_standard_build_assigns() {
+    let odk = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1");
+    for name in ["minimal", "imports-kinds", "dosdp-default", "components-all"] {
+        let planned = |defaults: bool| {
+            let root = repository_for(&odk.join(name), if defaults { "switch_defaults" } else { "switches_assigned" });
+            let makefile = root.join("src/ontology/Makefile");
+            let mut text = std::fs::read_to_string(&makefile).unwrap();
+            for flag in ["MIR", "IMP", "PAT", "COMP", "IMP_LARGE"].iter().filter(|_| defaults) {
+                let assigned = format!("\n{flag} = true\n");
+                assert!(text.contains(&assigned), "{name}: {flag}");
+                text = text.replace(&assigned, &format!("\n{flag} ?= true\n"));
+            }
+            std::fs::write(&makefile, text).unwrap();
+            let plan = OdkRepo::load(&root).unwrap().plan(&[]).unwrap();
+            let _ = std::fs::remove_dir_all(&root);
+            plan
+        };
+        let assigned = planned(false);
+        let mut with_defaults = planned(true);
+        let of_the_run: Vec<String> =
+            with_defaults.parameters.iter().filter(|(_, p)| p.switch).map(|(flag, _)| flag.clone()).collect();
+        assert_eq!(of_the_run, assigned.switches().into_iter().map(str::to_string).collect::<Vec<_>>(), "{name}");
+        with_defaults.parameters.retain(|_, parameter| !parameter.switch);
+        let stated = |plan| serde_json::to_string_pretty(&owlmake::spec::OwlmakeSpec::from_plan(plan)).unwrap();
+        assert!(stated(&assigned) == stated(&with_defaults), "{name}: {}", first_difference(&stated(&assigned), &stated(&with_defaults)));
+    }
+}
+
+/// The first line two texts differ in, as each has it.
+fn first_difference(one: &str, other: &str) -> String {
+    let lines = one.lines().zip(other.lines()).find(|(a, b)| a != b);
+    lines.map_or("one ends before the other".to_string(), |(a, b)| format!("`{}` and `{}`", a.trim(), b.trim()))
+}
+
 /// A plan bound for a run that changes a switch, or two of them, builds each target
 /// as the configuration read under those values does. Over the fixtures, and with
 /// `OM_ORACLE_REPOS` over working repositories.

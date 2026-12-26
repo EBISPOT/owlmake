@@ -570,6 +570,10 @@ pub struct MakeModel {
     /// configuration, as the parameters are: one only a branch another switch
     /// value selects reads is read by the build.
     reads: std::rc::Rc<std::cell::RefCell<std::collections::BTreeSet<String>>>,
+    /// The workflow switches a conditional tests whose value the configuration leaves
+    /// to the run, each with whether it gives it a default
+    /// ([`MakeModel::take_for_a_switch`]).
+    run_switches: std::collections::BTreeMap<String, bool>,
     /// The workflow switches a recipe of one of owlmake's own engines was read
     /// under ([`MakeModel::engine_switches`]).
     engine_switches: std::cell::RefCell<std::collections::BTreeSet<String>>,
@@ -657,7 +661,9 @@ impl MakeModel {
     /// ([`MakeModel::other_value`]), and never under one of the command line or of the
     /// environment: `om make --regenerate IMP=false` would write a plan with the import
     /// rules deleted, and turn one run's switches into repo configuration. Which half a
-    /// run builds is the run's to say.
+    /// run builds is the run's to say, by its command line and, for a switch the
+    /// configuration gives only a default or no value, by its environment
+    /// ([`MakeModel::run_switches`]).
     ///
     /// One that no conditional tests is no switch: it decides no rule, and is a
     /// variable like any other — a parameter where the configuration leaves it to
@@ -687,15 +693,46 @@ impl MakeModel {
         Self::RELEASE_VERSION_VARS.contains(&name)
     }
 
-    /// Take `name` for a switch, which a conditional tests: a workflow switch the
-    /// configuration gives no value is off, as any variable without one compares, and
-    /// one it gives a default (`PAT ?= true`) is the switch's value here and no
-    /// parameter.
+    /// Take `name` for a switch, which a conditional tests. A workflow switch the
+    /// configuration gives only a default (`PAT ?= true`), or no value at all, which
+    /// leaves it off, is one all the same: the rules under its other value are the
+    /// half of the build it selects, whoever gives it that value
+    /// ([`MakeModel::run_switches`]).
     pub(super) fn take_for_a_switch(&mut self, name: &str) {
-        if Self::WORKFLOW_FLAGS.contains(&name) {
-            self.vars.entry(name.to_string()).or_insert_with(|| Variable::recursive(""));
-            self.defaulted.remove(name);
+        if !Self::WORKFLOW_FLAGS.contains(&name) || !self.left_to_the_run(name) {
+            return;
         }
+        let given = self.vars.contains_key(name);
+        self.vars.entry(name.to_string()).or_insert_with(|| Variable::recursive(""));
+        self.defaulted.remove(name);
+        self.run_switches.insert(name.to_string(), given);
+        if given && self.read_unassigned.borrow().contains(name) {
+            self.refuse_two_values(name);
+        }
+    }
+
+    /// Refuse the switch `name`, which has one value above a line that gives it one and
+    /// another below it: a plan states a switch with one.
+    fn refuse_two_values(&self, name: &str) {
+        self.refuse(format!("the switch `{name}`, which is read above a line that gives it a value, and below it as well"));
+    }
+
+    /// The switches whose value the configuration leaves to the run, each with the
+    /// one it has where a run gives none: the environment of a run gives one a value
+    /// as its command line does.
+    pub(super) fn run_switches(&self) -> std::collections::BTreeMap<String, String> {
+        let tested = self.run_switches.keys().map(|name| (name, self.cond_vars.get(name).cloned().unwrap_or_default()));
+        let of_engines = self.engine_switches.borrow();
+        let of_engines = of_engines.iter().filter(|name| !self.recipe_only.contains(*name));
+        let of_engines = of_engines.map(|name| (name, self.default_of(name)));
+        tested.chain(of_engines).map(|(name, value)| (name.clone(), value)).collect()
+    }
+
+    /// Take the switches of `other`, another resolution of the one configuration, for
+    /// the ones this one leaves to the run: a resolution is given the value of each
+    /// switch it is made under, and cannot tell.
+    pub(super) fn share_run_switches(&mut self, other: &MakeModel) {
+        self.run_switches = other.run_switches.clone();
     }
 
     /// Bind in `autos` each workflow switch of `switches` that a run gives its
@@ -706,7 +743,8 @@ impl MakeModel {
     /// recipe reads is a switch of the build
     /// ([`MakeModel::engine_switches`]).
     pub(super) fn with_switches_on(&self, switches: &[&str], autos: &mut Autos) {
-        for switch in switches.iter().filter(|switch| self.left_to_the_run(switch)) {
+        let of_the_run = |switch: &str| self.left_to_the_run(switch) || self.run_switches.contains_key(switch);
+        for switch in switches.iter().filter(|switch| of_the_run(switch)) {
             autos.set(switch, "true");
         }
     }
@@ -1579,6 +1617,9 @@ impl MakeModel {
         // `OWLTOOLS` names owlmake's own owltools, which runs no JVM, so a heap
         // size set in front of it sets nothing and is no part of its value.
         let val = if name == "OWLTOOLS" { without_heap_size(val) } else { val };
+        if self.run_switches.get(name).is_some_and(|given| !given || op != "?=") {
+            self.refuse_two_values(name);
+        }
         if op == "?=" {
             if !self.vars.contains_key(name) && !Self::is_run_input(name) {
                 self.defaulted.insert(name.to_string());
@@ -6339,7 +6380,7 @@ impl MakeModel {
     /// configuration gives it, or nothing. One it assigns only after it was
     /// read (`PATH := tools:$(PATH)`) was unset where it was read.
     fn parameter_default(&self, name: &str, why: &dyn Fn() -> super::gate::Structural) -> String {
-        match self.vars.get(name).filter(|_| self.left_to_the_run(name)) {
+        match self.vars.get(name).filter(|_| self.left_to_the_run(name) || self.run_switches.contains_key(name)) {
             Some(var) => self.settle(&self.value_of(var, &Autos::default(), 0), why).trim().to_string(),
             None => String::new(),
         }
@@ -6644,7 +6685,12 @@ impl MakeModel {
             .map(String::as_str)
             .filter(|name| match self.exports.get(*name) {
                 Some(exported) => *exported,
-                None => all && crate::plan::is_parameter_name(name) && !matches!(*name, "MAKE" | "SHELL"),
+                // A switch the configuration gives no value is no variable of it.
+                None => {
+                    all && crate::plan::is_parameter_name(name)
+                        && !matches!(*name, "MAKE" | "SHELL")
+                        && self.run_switches.get(*name) != Some(&false)
+                }
             })
             .filter(|name| {
                 !self.read_to_manage.contains(*name)
@@ -6676,7 +6722,8 @@ impl MakeModel {
             .map(String::as_str)
             .filter(|name| read.contains(*name))
             .filter(|name| !exported.contains(name) && self.exports.get(*name) != Some(&false))
-            .filter(|name| !self.defaulted.contains(*name) && !matches!(*name, "MAKE" | "SHELL" | "MAKEFLAGS"))
+            .filter(|name| !self.defaulted.contains(*name) && !self.run_switches.contains_key(*name))
+            .filter(|name| !matches!(*name, "MAKE" | "SHELL" | "MAKEFLAGS"))
             .collect()
     }
 
@@ -6752,7 +6799,7 @@ impl MakeModel {
         let exports = self.exported_names();
         for name in self.names_in_environments() {
             // One the configuration only gives a default is the run's.
-            let value = match self.defaulted.contains(name) {
+            let value = match self.defaulted.contains(name) || self.run_switches.contains_key(name) {
                 true => hold(HeldKind::Param, name, ""),
                 false => self.value_of(&self.vars[name], &autos, 0),
             };

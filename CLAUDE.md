@@ -195,7 +195,10 @@ variable like any other, so MONDO's `if [ $(IMP) = true ]` is a branch of the
 plan. The recipes of what owlmake builds with an engine of its own — a mirror, an
 import module, the pattern products — are read with their switches on, and the
 plan says under `gating_flags` which they test: whether the engine runs is what a
-run says of the switch.
+run says of the switch. One the configuration gives only a default
+(`IMP ?= true`), or tests and never assigns, takes its value from the environment
+of a run as well, and is off where nothing gives it one; the plan states it under
+`parameters` too (`switch: true`).
 
 A run may give any switch either value, and several of them at once. Ingest reads
 the configuration under the other value of each switch, and under those of two or

@@ -1112,6 +1112,7 @@ impl OdkRepo {
         let mut make = self.resolved_under(under)?;
         make.note_what_it_was_read_under();
         make.share_parameters(&self.make, another_case);
+        make.share_run_switches(&self.make);
         Some(make)
     }
 
