@@ -1436,8 +1436,7 @@ fn run_tool(exe: &Path, args: &[String], shown: &str, dir: &Path, redir: &Redire
     if let Some(ErrorOutput::File(errfile, append)) = &redir.stderr {
         cmd.stderr(Stdio::from(open(errfile, *append)?));
     }
-    let status = cmd
-        .status()
+    let status = super::unfinished::status(&mut cmd)
         .with_context(|| format!("spawning {} {}", exe.display(), args.join(" ")))?;
     if !status.success() {
         bail!("command failed ({}): {shown}", exit_report(status));
@@ -1525,8 +1524,7 @@ fn run_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &Enviro
     // The child inherits stderr; stop the stage spinner redrawing while it writes.
     let _quiet = crate::progress::Suspend::new();
     let (mut cmd, rewritten) = step_shell(sub, dir, exe, robot_prefix, env)?;
-    let status = cmd
-        .status()
+    let status = super::unfinished::status(&mut cmd)
         .with_context(|| format!("spawning recipe command: {rewritten}"))?;
     if !status.success() {
         bail!("recipe command failed ({}):\n  {sub}", exit_report(status));
@@ -1539,7 +1537,7 @@ fn run_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &Enviro
 pub fn shell_test(test: &str, dir: &Path, robot_prefix: &str, env: &Environment) -> Result<bool> {
     let _quiet = crate::progress::Suspend::new();
     let (mut cmd, rewritten) = step_shell(test, dir, &owlmake_exe(), robot_prefix, env)?;
-    let status = cmd.status().with_context(|| format!("spawning the test of a branch: {rewritten}"))?;
+    let status = super::unfinished::status(&mut cmd).with_context(|| format!("spawning the test of a branch: {rewritten}"))?;
     Ok(status.success())
 }
 
@@ -1552,7 +1550,7 @@ pub fn capture_command(sub: &str, dir: &Path, robot_prefix: &str, env: &Environm
     let _quiet = crate::progress::Suspend::new();
     let (mut cmd, rewritten) = step_shell(sub, dir, &owlmake_exe(), robot_prefix, env)?;
     cmd.stdin(Stdio::null()).stderr(Stdio::inherit());
-    let output = cmd.output().with_context(|| format!("spawning the command a step captures: {rewritten}"))?;
+    let output = super::unfinished::output(&mut cmd).with_context(|| format!("spawning the command a step captures: {rewritten}"))?;
     if !output.status.success() {
         status!(
             "make: the captured command `{sub}` ended with {}; the build goes on with what it printed",

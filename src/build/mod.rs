@@ -21,6 +21,7 @@ mod patterns;
 pub mod recipe;
 mod run_dirs;
 pub mod schedule;
+pub mod unfinished;
 
 pub use claims::Claims;
 pub use dry_run::{say_published, Pretended};
