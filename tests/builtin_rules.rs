@@ -310,6 +310,56 @@ fn a_key_given_more_than_once_takes_its_last_value() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A configuration may hold a key inside an option that the standard build does not have
+/// (`use_variant` of an import): nothing reads it, and the file written for it leaves it
+/// out, with a word. The file itself holds each option to the keys it has, and is refused
+/// with any other, by its name and line: `mirorfrom` would leave the import where it was
+/// downloaded from (#796).
+#[test]
+fn a_key_that_an_option_does_not_have_is_refused_in_a_file_and_passed_over_in_a_configuration() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/custom-import-noscan");
+    let root = repository_for(&fixture, "own_keys");
+    let configuration = root.join("src/ontology/cimn-odk.yaml");
+    let text = std::fs::read_to_string(&configuration).unwrap();
+    std::fs::write(&configuration, format!("{}\n      use_variant: base\n", text.trim_end())).unwrap();
+    let spec = OdkRepo::spec_for(&root).expect("writing the file");
+    assert!(spec.use_builtin_rules, "the file does not keep the standard build");
+    assert_eq!(
+        serde_json::Value::Object(spec.options.clone()),
+        serde_json::json!({
+            "use_custom_import_module": true,
+            "import_group": { "scan_signature": false, "products": [{ "id": "ro" }] },
+        })
+    );
+    remove_build_files(&root);
+    let file = root.join("owlmake.yaml");
+    // The file, and what is said of it: nothing where each key is one of its option's.
+    for (text, refused) in [
+        ("id: cimn\nimport_group:\n  use_base_merging: true\n  products:\n  - {id: ro, mirror_from: x}\n", &[][..]),
+        ("id: cimn\ncomponents:\n  products:\n  - each: [a, b]\n    as: {filename: '{each:name}.owl'}\n", &[]),
+        (
+            "id: cimn\nreport:\n  fail_onn: none\nimport_group:\n  use_base_mergin: true\n  products:\n  - {id: ro, mirorfrom: x}\n",
+            &[
+                "line 3: unknown key `fail_onn` in `report`",
+                "line 5: unknown key `use_base_mergin` in `import_group`",
+                "line 7: unknown key `mirorfrom` in `import_group.products`",
+            ],
+        ),
+        (
+            "id: cimn\ncomponents:\n  products:\n  - each: [a, b]\n    as: {filename: '{each:name}.owl', make_bas: true}\n",
+            &["line 5: unknown key `make_bas` in `components.products.as`"],
+        ),
+    ] {
+        std::fs::write(&file, text).unwrap();
+        let said = OdkRepo::load(&root).and_then(|repo| repo.plan(&[])).err().map(|e| format!("{e:#}")).unwrap_or_default();
+        assert_eq!(said.is_empty(), refused.is_empty(), "{text}\n{said}");
+        for what in refused {
+            assert!(said.contains(what), "{text}\n{said}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 use owlmake::odk::builtin::differences;
 
 /// **The acceptance test for `owlmake.yaml`.** Write the file a repository

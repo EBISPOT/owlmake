@@ -216,6 +216,7 @@ pub struct OwlmakeSpec {
     /// The repository's options for the standard build, held as written and in the
     /// order they were written.
     #[serde(flatten)]
+    #[schemars(with = "crate::odk::builtin::Config")]
     pub options: serde_json::Map<String, serde_json::Value>,
     /// Whether imports are squashed into a single base-merged module. The standard
     /// build takes this from `import_group`; a build of the repository's own
@@ -4469,6 +4470,17 @@ fn states_each(schema: &mut serde_json::Value) {
     }
 }
 
+/// Leave out of `options`, those an ODK configuration states of the standard build, each
+/// key inside one that is no part of it. Returns their names, with the options they stand in.
+pub fn leave_out_unknown_keys(options: &mut serde_json::Map<String, serde_json::Value>) -> Vec<String> {
+    let mut document = serde_json::Value::Object(std::mem::take(options));
+    let left_out = keys::leave_out_unknown(&schema_value(), &mut document);
+    if let serde_json::Value::Object(kept) = document {
+        *options = kept;
+    }
+    left_out
+}
+
 /// A stable digest of the emitted plan schema, so a change to `OwlmakeSpec` or
 /// `StepSpec` cannot slip past the format-floor decision (see
 /// `PLAN_FORMAT_MIN_VERSION`). FNV-1a — not cryptographic, and it does not need
@@ -7335,10 +7347,10 @@ mod format_floor_tests {
         // An `unmerge` may name the files a pattern does, as a `merge` does. An older build
         // takes a text there and refuses the file, so the floor stays.
         //
-        // A step, a command whose output one takes, and an import's product hold the
-        // keys they are given and no others. No file an older build reads changes in
-        // that, and it reads every one this build does, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "2e81b3fc7d7aa179";
+        // A step, a command whose output one takes, an import's product and an option of the
+        // standard build hold the keys they are given and no others. No file an older build
+        // reads changes in that, and it reads every one this build does, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "7f317ebbbf7e57d9";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
