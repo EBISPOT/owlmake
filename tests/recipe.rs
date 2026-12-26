@@ -823,6 +823,41 @@ fn a_filter_types_what_the_imports_declare() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The ontology `reason --create-new-ontology` makes imports nothing and still has the
+/// imports closure of the one it was made from: a merge merges it and a module takes from
+/// it, whatever commands stand between that leave it be. A command that reasons, repairs or updates the ontology, gives
+/// it an IRI or makes another of it ends that closure, and a merge after it finds none. As
+/// ROBOT 1.9.11 writes them (`scripts/gen_undeclared_in_imports_fixture.sh`).
+#[test]
+fn a_merge_finds_the_closure_a_new_ontology_was_made_over() {
+    let new = "reason -i edit.ofn --create-new-ontology true";
+    let commands = [
+        ("merge", "new-merged.owl"),
+        ("reduce annotate --annotation http://example.org/own new merge -i other.ofn", "new-annotated-merged.ofn"),
+        ("remove --select imports merge", "new-removed-merged.ofn"),
+        ("extract --method BOT --term http://example.org/A", "new-module.ofn"),
+        ("reason merge", "new-reasoned.ofn"),
+        ("materialize merge", "new-materialized.ofn"),
+        ("repair merge", "new-repaired.ofn"),
+        ("query --update insert.ru merge", "new-updated.ofn"),
+        ("annotate --ontology-iri http://example.org/new.owl merge", "new-named.ofn"),
+        ("filter --term http://example.org/A --trim false merge", "new-filtered.ofn"),
+    ];
+    let mut commands = commands.map(|(then, name)| (format!("{new} {then}"), name.to_string(), name.to_string())).to_vec();
+    let annotated = "reason -i edit.ofn --create-new-ontology-with-annotations true";
+    let kept = format!("{annotated} relax merge -i other.ofn --collapse-import-closure false merge");
+    commands.push((kept, "new-kept-merged.ofn".to_string(), "new-kept-merged.ofn".to_string()));
+    // What an import states is still in it where the ontology stated the same.
+    for (reason, name) in [
+        ("--create-new-ontology true merge", "new-of-both.ofn"),
+        ("--create-new-ontology-with-annotations true", "new-of-both-annotated.ofn"),
+        ("--create-new-ontology true --exclude-duplicate-axioms true", "new-without-duplicates.ofn"),
+    ] {
+        commands.push((format!("reason -i both.ofn {reason}"), name.to_string(), name.to_string()));
+    }
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("undeclared-in-imports", &commands));
+}
+
 /// `extract --method subset` takes the options of every module: the ontology's
 /// annotations copied, the ontology IRI given, and the ontology that defines each entity
 /// stated, which it is not of a property only the copied annotations name. As ROBOT 1.9.10

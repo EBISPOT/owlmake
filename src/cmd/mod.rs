@@ -634,6 +634,17 @@ pub(crate) fn set_imports_apart(model: &mut Model) {
     model.imports_apart = Some(crate::model::ImportsApart { sources, components });
 }
 
+/// End the closure of `model` where it outlives the ontology's imports
+/// ([`crate::model::ImportsClosure::outlives_imports`]): the ontology is left its
+/// own axioms, and has no imports closure from here on. A command that reasons and
+/// asserts, one that repairs, an update, and one that gives the ontology an IRI do.
+pub(crate) fn end_outliving_closure(model: &mut Model) {
+    if model.outlives_imports() {
+        set_imports_apart(model);
+        model.detach_import_closure();
+    }
+}
+
 /// Give `model`, which a command before in the chain left, its imports closure:
 /// the content [`set_imports_apart`] holds, or, for a document read without it or
 /// one that has come to import something else, the closure read from where the
@@ -650,11 +661,13 @@ pub(crate) fn hold_imports(model: &mut Model) -> Result<()> {
 }
 
 /// Give `model` the content of its imports closure that is held apart from it.
-/// False when it holds none, or no longer imports what the content stands for.
+/// False when it holds none, or no longer imports what the content stands for and
+/// has no closure that outlives its imports.
 pub(crate) fn take_imports_back(model: &mut Model) -> bool {
     let Some(apart) = model.imports_apart.take() else { return false };
     let declared: std::collections::BTreeSet<String> = imports_of(model).into_iter().collect();
-    if declared != apart.sources.iter().filter(|s| s.direct).map(|s| s.iri.clone()).collect() {
+    let direct = apart.sources.iter().filter(|s| s.direct).map(|s| s.iri.clone()).collect();
+    if !model.outlives_imports() && declared != direct {
         return false;
     }
     let mut held = crate::identity::Held::of(model.ont.iter());

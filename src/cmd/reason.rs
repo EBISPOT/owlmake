@@ -1263,7 +1263,9 @@ pub fn reason_with(model: Model, reasoner: &str, opts: &ReasonOptions) -> Result
     let imported = std::mem::take(&mut target.imported_components);
     target.carry_meta_from(&meta_src);
     target.imported_components = imported;
-    if fresh {
+    if target.outlives_imports() {
+        crate::cmd::end_outliving_closure(&mut target);
+    } else if fresh {
         // The emptied root imports nothing ([`emptied_root`]): its imports' axioms
         // stay loaded, and declare what they declare, but no import is written.
         if let Some(closure) = target.imports_closure.as_mut() {
@@ -2092,7 +2094,10 @@ fn asserted(model: &Model, fresh: bool) -> impl Iterator<Item = &Component<crate
     model
         .ont
         .iter()
-        .filter(move |ac| ac.ann.is_empty() && (!fresh || model.imported_components.contains(*ac)))
+        .filter(move |ac| {
+            let imports_state = model.imported_components.contains(*ac) || model.also_imported.contains(*ac);
+            ac.ann.is_empty() && (!fresh || imports_state)
+        })
         .map(|ac| &ac.component)
 }
 
@@ -2346,7 +2351,8 @@ fn signature_classes(model: &Model) -> HashSet<String> {
 /// The root of `model` with its axioms removed, and the axioms its imports
 /// lent, as `--create-new-ontology` leaves it to take the inferences: its
 /// ontology ID and annotations stay, and so do the axioms the imports lent,
-/// which still count as asserted and still declare what they declare. Under
+/// which still count as asserted and still declare what they declare. One that
+/// it stated as well as an import is the import's from here on. Under
 /// `--create-new-ontology-with-annotations` its annotation assertions stay as
 /// well.
 #[allow(clippy::type_complexity)]
@@ -2355,18 +2361,21 @@ fn emptied_root(
     annotations: bool,
 ) -> (Vec<AnnotatedComponent<crate::model::Str>>, std::collections::HashSet<AnnotatedComponent<crate::model::Str>>) {
     let mut kept = Vec::new();
+    let mut lent = model.imported_components.clone();
     for ac in model.ont.iter() {
-        let keep = model.imported_components.contains(ac)
-            || match &ac.component {
-                Component::OntologyID(_) | Component::DocIRI(_) | Component::OntologyAnnotation(_) => true,
-                Component::AnnotationAssertion(_) => annotations,
-                _ => false,
-            };
-        if keep {
+        let own = match &ac.component {
+            Component::OntologyID(_) | Component::DocIRI(_) | Component::OntologyAnnotation(_) => true,
+            Component::AnnotationAssertion(_) => annotations,
+            _ => false,
+        };
+        if !own && model.also_imported.contains(ac) {
+            lent.insert(ac.clone());
+        }
+        if own || lent.contains(ac) {
             kept.push(ac.clone());
         }
     }
-    (kept, model.imported_components.clone())
+    (kept, lent)
 }
 
 #[cfg(test)]

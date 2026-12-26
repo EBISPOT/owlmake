@@ -169,11 +169,12 @@ pub struct ImportsClosure {
     /// read — what a writer that renders every ontology of the closure on its
     /// own reads them back from.
     pub documents: Vec<ImportSource>,
-    /// Whether the ontology is still written among the closure although it
-    /// imports nothing: its imports were taken out of it and the closure was
-    /// kept, as `reason --create-new-ontology` takes them out. Otherwise
-    /// functional syntax and OWL/XML write an ontology that imports nothing
-    /// among no closure.
+    /// Whether the closure is still the ontology's although it imports nothing:
+    /// its imports were taken out of it and the closure was kept, as `reason
+    /// --create-new-ontology` takes them out. The ontology is written among it,
+    /// and the commands after work on it, `merge` too, until one ends it
+    /// (`crate::cmd::end_outliving_closure`). Otherwise functional syntax and
+    /// OWL/XML write an ontology that imports nothing among no closure.
     pub outlives_imports: bool,
     /// The labels each imported ontology gives, which an OBO document names a
     /// clause's target by where it has no name for it itself. Empty for a
@@ -817,6 +818,12 @@ impl Model {
             _ => None,
         };
         self.ont.iter().filter_map(iri).collect()
+    }
+
+    /// Whether this ontology has a closure although it says it imports nothing
+    /// ([`ImportsClosure::outlives_imports`]).
+    pub fn outlives_imports(&self) -> bool {
+        self.imports_closure.as_ref().is_some_and(|closure| closure.outlives_imports)
     }
 
     /// Take out what this ontology says it imports, and give it back.

@@ -6,8 +6,8 @@
 #   scripts/gen_undeclared_in_imports_fixture.sh
 #
 # It writes robot/<case> in tests/fixtures/undeclared-in-imports, over edit.ofn, which
-# imports part.ofn, which imports below.ofn. Needs docker, for the ROBOT 1.9.11 of the ODK
-# image.
+# imports part.ofn, which imports below.ofn, and over both.ofn, which states some of what
+# part.ofn does. Needs docker, for the ROBOT 1.9.11 of the ODK image.
 #
 # tests/recipe.rs holds owlmake to them, as commands and as a build's steps.
 set -euo pipefail
@@ -36,4 +36,25 @@ for format in owl ttl ofn; do
     robot filter -i edit.ofn --term http://example.org/A --select imports --select self --trim false -o "robot/filtered-imports.$format"
 done
 robot reason -i edit.ofn filter --term http://example.org/A --trim false -o robot/reasoned-filtered.owl
+
+# The ontology of the inferences imports nothing and still has the closure, for a merge
+# or a module to find.
+new="reason -i edit.ofn --create-new-ontology true"
+robot $new merge -o robot/new-merged.owl
+robot $new reduce annotate --annotation http://example.org/own new merge -i other.ofn -o robot/new-annotated-merged.ofn
+robot $new remove --select imports merge -o robot/new-removed-merged.ofn
+robot $new extract --method BOT --term http://example.org/A -o robot/new-module.ofn
+robot reason -i edit.ofn --create-new-ontology-with-annotations true relax \
+    merge -i other.ofn --collapse-import-closure false merge -o robot/new-kept-merged.ofn
+# What an import states is still in it where the ontology stated the same.
+robot reason -i both.ofn --create-new-ontology true merge -o robot/new-of-both.ofn
+robot reason -i both.ofn --create-new-ontology-with-annotations true -o robot/new-of-both-annotated.ofn
+robot reason -i both.ofn --create-new-ontology true --exclude-duplicate-axioms true -o robot/new-without-duplicates.ofn
+# These end that closure.
+robot $new reason merge -o robot/new-reasoned.ofn
+robot $new materialize merge -o robot/new-materialized.ofn
+robot $new repair merge -o robot/new-repaired.ofn
+robot $new query --update insert.ru merge -o robot/new-updated.ofn
+robot $new annotate --ontology-iri http://example.org/new.owl merge -o robot/new-named.ofn
+robot $new filter --term http://example.org/A --trim false merge -o robot/new-filtered.ofn
 IN_IMAGE

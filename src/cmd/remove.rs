@@ -213,18 +213,21 @@ pub fn remove_with(
         let mut group = objects::split_selects(value);
         // `--select imports` hands on the ontology without its closure: the
         // axioms the imports lent go, and the `owl:imports` declarations with
-        // them.
+        // them. An ontology whose closure outlives its imports has none to take
+        // out, and keeps the closure.
         if let Some(i) = group.iter().position(|s| s == "imports") {
-            let lent: Vec<_> = model
-                .ont
-                .iter()
-                .filter(|ac| model.imported_components.contains(*ac) || matches!(ac.component, Component::Import(_)))
-                .cloned()
-                .collect();
-            for ac in lent {
-                model.ont.remove(&ac);
+            if !model.outlives_imports() {
+                let lent: Vec<_> = model
+                    .ont
+                    .iter()
+                    .filter(|ac| model.imported_components.contains(*ac) || matches!(ac.component, Component::Import(_)))
+                    .cloned()
+                    .collect();
+                for ac in lent {
+                    model.ont.remove(&ac);
+                }
+                model.detach_import_closure();
             }
-            model.detach_import_closure();
             group.remove(i);
         }
         if let Some(i) = group.iter().position(|s| s == "ontology") {

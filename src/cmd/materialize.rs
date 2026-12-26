@@ -104,6 +104,7 @@ pub fn materialize_with(
         assert_superclasses(&mut model, superclasses);
         status!("materialize: asserted {existential} existential restriction(s), {named} named subsumption(s)");
     }
+    crate::cmd::end_outliving_closure(&mut model);
     Ok(model)
 }
 
