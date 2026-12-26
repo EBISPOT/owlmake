@@ -771,6 +771,7 @@ fn run_file_op(repo: &Repo, op: &recipe::FileOp) -> Result<()> {
             d
         }
     };
+    op.finds_its_directory(&repo.dir)?;
     match op {
         FileOp::Copy { src, dst, recursive, relative, rsync } => {
             let mut remaining: Vec<String> = Vec::new();

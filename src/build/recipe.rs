@@ -719,6 +719,7 @@ impl FileOp {
                 }
             }
             FileOp::Copy { src, dst, recursive, relative, rsync } => {
+                self.finds_its_directory(dir)?;
                 let dest = p(dst);
                 let copied = src.iter().map(|s| -> Result<()> {
                     // A `cp` whose source is an image asset reads owlmake's bytes.
@@ -747,6 +748,7 @@ impl FileOp {
                 every_operand(copied)?;
             }
             FileOp::Move { src, dst } => {
+                self.finds_its_directory(dir)?;
                 let dest = p(dst);
                 let moved = src.iter().map(|s| -> Result<()> {
                     let from = p(s);
@@ -1099,6 +1101,29 @@ fn opened_by_a_redirection(path: &Path, append: bool) -> Result<std::fs::File> {
         open.truncate(true);
     }
     open.open(path).with_context(|| format!("{} {}", if append { "append to" } else { "write" }, path.display()))
+}
+
+impl FileOp {
+    /// What a copy or a move asks of the place it puts things in, before it touches
+    /// any of them: several files go into a directory, and `cp` and `mv` fail where
+    /// there is none. `rsync` makes it, as it does the one a name that ends in `/` is.
+    pub(crate) fn finds_its_directory(&self, dir: &Path) -> Result<()> {
+        let (command, src, dst) = match self {
+            FileOp::Copy { relative: true, .. } => return Ok(()),
+            FileOp::Copy { src, dst, rsync, .. } => (if *rsync { "rsync" } else { "cp" }, src, dst),
+            FileOp::Move { src, dst } => ("mv", src, dst),
+            _ => return Ok(()),
+        };
+        let place = dir.join(dst);
+        if place.is_dir() {
+            return Ok(());
+        }
+        if command == "rsync" && !place.exists() && (src.len() > 1 || dst.ends_with('/')) {
+            return std::fs::create_dir(&place).with_context(|| format!("rsync: making '{dst}'"));
+        }
+        anyhow::ensure!(src.len() < 2, "{command}: target '{dst}' is not a directory");
+        Ok(())
+    }
 }
 
 /// A command over several operands does every one it can: it goes on past an

@@ -55,11 +55,16 @@ const RUNNABLE_SHELL: &[&str] = &[
 ///
 /// A command that names a file it reads is not one: it fails where the file is
 /// not there, and the recipe stops at it. So `ls` prints and `ls -alt $@` asks
-/// whether the target was made; `date` prints and `date -r $<` reads a file.
+/// whether the target was made; `date` prints and `date -r $<` reads a file. Nor is
+/// one whose words the shell has yet to work out, which may run any command.
 fn only_prints(toks: &[String]) -> bool {
+    if toks.iter().any(|t| t.contains(['$', '`'])) {
+        return false;
+    }
     let mut args = toks[1..].iter();
     match toks[0].as_str() {
-        "true" | ":" | "pwd" | "printf" => true,
+        "true" | ":" | "pwd" => true,
+        "printf" => formats_any_text(&toks[1..]),
         "ls" => args.all(|t| t.starts_with('-')),
         "date" => args.all(|t| t.starts_with('+') || t == "-u"),
         // `rm -f $(CLEANFILES)` with nothing to remove; without `-f` it fails.
@@ -74,6 +79,29 @@ fn only_prints(toks: &[String]) -> bool {
         "odk-helper" => args.next().is_some_and(|t| t == "info"),
         _ => false,
     }
+}
+
+/// Whether `printf` can print `args`, a format and what it is for, without failing:
+/// the format has no conversion but `%%` and those that take any text. A number's
+/// (`%d`) fails for an argument that is none, and so does one `printf` does not know.
+fn formats_any_text(args: &[String]) -> bool {
+    let args = args.strip_prefix(&["--".to_string()]).unwrap_or(args);
+    let Some(format) = args.first().filter(|format| !format.starts_with('-')) else { return false };
+    let mut after_each = format.split('%').skip(1);
+    while let Some(after) = after_each.next() {
+        // `%%` leaves nothing between its two.
+        if after.is_empty() {
+            if after_each.next().is_none() {
+                return false;
+            }
+            continue;
+        }
+        let conversion = after.trim_start_matches(|c: char| c.is_ascii_digit() || matches!(c, '-' | '.'));
+        if !conversion.starts_with(['s', 'c', 'b']) {
+            return false;
+        }
+    }
+    true
 }
 
 /// The make command word, however the recipe spells it (`$(MAKE)` expands to
