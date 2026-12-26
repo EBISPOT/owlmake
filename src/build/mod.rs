@@ -8490,7 +8490,7 @@ fn run_op(
         Op::ExtractOntologySubset { subset, fill_gaps } => {
             cmd::owltools_ops::extract_ontology_subset(model, subset, *fill_gaps)
         }
-        Op::ExtractMingraph => cmd::owltools_ops::extract_mingraph(model),
+        Op::ExtractMingraph => cmd::owltools_ops::extract_mingraph(model, None, false)?,
         Op::RemoveAxiomAnnotations => cmd::owltools_ops::remove_axiom_annotations(model),
         Op::MakeSubsetByProperties { properties } => {
             cmd::owltools_ops::make_subset_by_properties(model, properties)
