@@ -8058,6 +8058,7 @@ fn run_op(
             create_new_ontology,
             create_new_ontology_with_annotations,
             exclude_duplicate_axioms,
+            include_indirect,
             axiom_generators,
             properties,
         } => {
@@ -8086,6 +8087,7 @@ fn run_op(
                 create_new_ontology_with_annotations: create_new_ontology_with_annotations
                     .unwrap_or(false),
                 exclude_duplicate_axioms: exclude_duplicate_axioms.unwrap_or(false),
+                include_indirect: include_indirect.unwrap_or(false),
                 exclude_external_entities: exclude_external_entities.unwrap_or(false),
                 exclude_owl_thing: exclude_owl_thing.unwrap_or(false),
                 axiom_generators: axiom_generators.clone(),

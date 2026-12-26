@@ -1410,12 +1410,15 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
         let is_op = matches!(step, Step::Op(_) | Step::Partial { .. });
         let catalog_is_read = is_op && (first_command || opens.is_none());
         if first_command && is_op {
-            if let (Some(catalog), Some(input)) = (named(["--catalog", "--catalog"]), opens) {
+            if let (Some(catalog), Some(input)) = (named(["--catalog", "--catalog"]), opens.clone()) {
                 steps.push(Step::Boundary { input: Some(input), catalog: Some(catalog) });
             }
         }
         // The options the command is given that the plan cannot carry out.
         let mut unread: Vec<String> = Vec::new();
+        // What a `template` that writes and then merges merges into: whether it
+        // takes the imports out, its input, and the catalog that finds them.
+        let mut merged_after: Option<(bool, Option<String>, Option<String>)> = None;
         if let Step::Op(Op::Template { merge, collapse_import_closure, .. }) = &mut step {
             let given = |key: &str| opts.iter().any(|(k, _)| k == key);
             // A merge goes into the chain's ontology, which the chain's first
@@ -1433,16 +1436,23 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
             // `--merge-after` writes the generated axioms alone where `-o` says,
             // and goes on with the merge. Ending the chain, what it writes is
             // what the chain yields, and the merge goes nowhere. Part way
-            // through, it would write one ontology and go on with another, which
-            // no step does.
+            // through, the generated axioms are written first, and the command
+            // that opens the chain then opens its input again and merges. One
+            // that works on what a command before it left has nothing to open
+            // again, and no step does both with that.
             if given("--merge-after") {
                 if let Some((_, out)) = opts.iter().find(|(k, _)| k == "--output") {
-                    if pending.is_some() || i < toks.len() {
-                        unread.push("--merge-after".to_string());
-                        unread.push(std::iter::once("--output".to_string()).chain(out.iter().cloned()).collect::<Vec<_>>().join(" "));
-                    } else {
+                    if pending.is_none() && i >= toks.len() {
                         *merge = false;
                         *collapse_import_closure = false;
+                    } else if first_command {
+                        let catalog = named(["--catalog", "--catalog"]).filter(|_| catalog_is_read);
+                        merged_after = Some((*collapse_import_closure, opens.clone(), catalog));
+                        *merge = false;
+                        *collapse_import_closure = false;
+                    } else {
+                        unread.push("--merge-after".to_string());
+                        unread.push(std::iter::once("--output".to_string()).chain(out.iter().cloned()).collect::<Vec<_>>().join(" "));
                     }
                 }
             }
@@ -1511,6 +1521,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
         if !unread.is_empty() {
             steps.push(Step::UnsupportedOptions { command: name.clone(), options: unread });
         }
+        let generated = merged_after.is_some().then(|| step.clone());
         steps.push(step);
         steps.extend(subtractions);
         let unread_value = |keys: &[&str]| -> Option<String> {
@@ -1523,7 +1534,8 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
             unread_value(&["--output-iri", "-O"]).or_else(|| unread_value(&["--ontology-iri"])),
             unread_value(&["--version-iri", "-V"]),
         );
-        if ontology_iri.is_some() || version_iri.is_some() {
+        // Under a merge the generated axioms take no IRI.
+        if (ontology_iri.is_some() || version_iri.is_some()) && merged_after.is_none() {
             steps.push(Step::Op(Op::Annotate(AnnotateSpec { ontology_iri, version_iri, ..Default::default() })));
         }
         // Each `-o` writes a file where the command stands, and the chain goes on
@@ -1533,6 +1545,16 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
             for (_, values) in opts.iter().filter(|(option, _)| option == "--output" || option == "-o") {
                 steps.extend(values.first().map(|path| Step::Op(Op::Write { path: path.clone() })));
             }
+        }
+        if let (Some((collapses, input, catalog)), Some(mut merges)) = (merged_after, generated) {
+            if let Step::Op(Op::Template { merge, collapse_import_closure, .. }) = &mut merges {
+                (*merge, *collapse_import_closure) = (true, collapses);
+            }
+            steps.push(Step::Boundary { input, catalog });
+            if in_force != PrefixOptions::default() {
+                steps.push(in_force.step());
+            }
+            steps.push(merges);
         }
     }
     steps
@@ -1871,10 +1893,10 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             create_new_ontology: lenient("--create-new-ontology", true, false),
             create_new_ontology_with_annotations: lenient("--create-new-ontology-with-annotations", true, false),
             exclude_duplicate_axioms: {
-                lenient("--include-indirect", false, false);
                 lenient("--preserve-annotated-axioms", false, false);
                 lenient("--exclude-duplicate-axioms", true, false)
             },
+            include_indirect: lenient("--include-indirect", true, false),
             // The generators are one value, a list, and the first one given is read.
             axiom_generators: val2("--axiom-generators", "-A").into_iter().collect(),
             properties: all("--properties"),
@@ -3824,8 +3846,27 @@ mod tests {
             "UNKNOWN ARG ERROR unknown command or option: true"
         );
         assert_eq!(
-            refused("robot template -i i.owl -t t.tsv --merge-after -o mid.owl annotate --annotation rdfs:comment c -o x.owl"),
+            refused("robot merge -i i.owl template -t t.tsv --merge-after -o mid.owl relax -o x.owl"),
             "--merge-after, --output mid.owl"
+        );
+        // One that opens the line writes what it generates, and merges into its
+        // input opened again, under the line's prefixes.
+        let steps =
+            parse_command("robot --prefix 'e: http://e.org/' template -i i.owl -t t.tsv --merge-after -o mid.owl relax", "robot");
+        assert!(
+            matches!(
+                &steps[..],
+                [
+                    Step::Op(Op::Prefixes { .. }),
+                    Step::Op(Op::Template { merge: false, .. }),
+                    Step::Op(Op::Write { path }),
+                    Step::Boundary { input: Some(input), catalog: None },
+                    Step::Op(Op::Prefixes { .. }),
+                    Step::Op(Op::Template { merge: true, .. }),
+                    Step::Op(Op::Relax { .. }),
+                ] if path == "mid.owl" && input == "i.owl"
+            ),
+            "{steps:?}"
         );
     }
 
@@ -4058,12 +4099,12 @@ mod tests {
     /// message that says why.
     #[test]
     fn an_option_no_step_reads_is_named_and_an_unreadable_line_refused() {
-        let steps = parse_command("robot reason -i x.owl --include-indirect true -D unsat.txt -o y.owl", "robot");
+        let steps = parse_command("robot reason -i x.owl --preserve-annotated-axioms true -D unsat.txt -o y.owl", "robot");
         let gaps: Vec<String> = steps.iter().flat_map(Step::unrunnable_gaps).collect();
         assert_eq!(
             gaps,
             [
-                "unsupported option `reason --include-indirect true`",
+                "unsupported option `reason --preserve-annotated-axioms true`",
                 "unsupported option `reason --dump-unsatisfiable unsat.txt`"
             ],
             "{steps:?}"
@@ -4821,7 +4862,7 @@ mod redirection_tests {
             assert!(matches!(&step, Step::Op(Op::Convert { .. })), "{line}: {step:?}");
             assert!(!keep_what_they_say(&[step], "robot"), "{line}");
         }
-        let steps = parse_command("robot reason -i a.owl --include-indirect true -o b.owl 2> err.log", "robot");
+        let steps = parse_command("robot reason -i a.owl --dump-unsatisfiable u.owl -o b.owl 2> err.log", "robot");
         assert!(steps.iter().any(|s| matches!(s, Step::UnsupportedOptions { .. })), "{steps:?}");
     }
 

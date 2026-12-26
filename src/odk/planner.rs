@@ -5526,6 +5526,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         allow_incoherent: None,
         exclude_external_entities: None,
         exclude_owl_thing: None,
+        include_indirect: None,
         remove_redundant_subclass_axioms: None,
         create_new_ontology: None,
         create_new_ontology_with_annotations: None,

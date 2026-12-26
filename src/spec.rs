@@ -1263,6 +1263,21 @@ pub enum ExtractMethod {
     },
 }
 
+/// The reasoner of a `reason`: its name, or that and what else it is asked. An
+/// owlmake that reads a name alone there refuses the file rather than leave the
+/// rest out.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum ReasonerChoice {
+    Named(String),
+    With {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        /// Assert every superclass and type, not the direct ones alone.
+        include_indirect: bool,
+    },
+}
+
 /// One step of an artefact's pipeline. Most variants are owlmake's own ops,
 /// applied to the model in memory; `shell` carries a command line run
 /// outside the pipeline, and `unsupported-subcommand` records an ontology subcommand
@@ -1307,7 +1322,7 @@ pub enum StepSpec {
     /// Classify and assert inferred subsumptions.
     Reason {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        reasoner: Option<String>,
+        reasoner: Option<ReasonerChoice>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         equivalent_classes_allowed: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3374,10 +3389,14 @@ impl StepSpec {
                 create_new_ontology,
                 create_new_ontology_with_annotations,
                 exclude_duplicate_axioms,
+                include_indirect,
                 axiom_generators,
                 properties,
             } => StepSpec::Reason {
-                reasoner: reasoner.clone(),
+                reasoner: match include_indirect {
+                    None => reasoner.clone().map(ReasonerChoice::Named),
+                    Some(all) => Some(ReasonerChoice::With { name: reasoner.clone(), include_indirect: *all }),
+                },
                 equivalent_classes_allowed: equivalent_classes_allowed.clone(),
                 exclude_tautologies: exclude_tautologies.clone(),
                 annotate_inferred_axioms: *annotate_inferred_axioms,
@@ -3686,21 +3705,29 @@ impl StepSpec {
                 exclude_duplicate_axioms,
                 axiom_generators,
                 properties,
-            } => Step::Op(Op::Reason {
-                reasoner,
-                equivalent_classes_allowed,
-                exclude_tautologies,
-                annotate_inferred_axioms,
-                allow_incoherent,
-                exclude_external_entities,
-                exclude_owl_thing,
-                remove_redundant_subclass_axioms,
-                create_new_ontology,
-                create_new_ontology_with_annotations,
-                exclude_duplicate_axioms,
-                axiom_generators,
-                properties,
-            }),
+            } => {
+                let (reasoner, include_indirect) = match reasoner {
+                    None => (None, None),
+                    Some(ReasonerChoice::Named(name)) => (Some(name), None),
+                    Some(ReasonerChoice::With { name, include_indirect }) => (name, Some(include_indirect)),
+                };
+                Step::Op(Op::Reason {
+                    reasoner,
+                    include_indirect,
+                    equivalent_classes_allowed,
+                    exclude_tautologies,
+                    annotate_inferred_axioms,
+                    allow_incoherent,
+                    exclude_external_entities,
+                    exclude_owl_thing,
+                    remove_redundant_subclass_axioms,
+                    create_new_ontology,
+                    create_new_ontology_with_annotations,
+                    exclude_duplicate_axioms,
+                    axiom_generators,
+                    properties,
+                })
+            }
             StepSpec::Relax { include_subclass_of } => {
                 Step::Op(Op::Relax { include_subclass_of })
             }
@@ -6784,7 +6811,11 @@ mod format_floor_tests {
         // The file says how a build tells the values of a switch apart, where it is not
         // by the word `true` alone (`switch_words`). An older build does not know the key
         // and refuses a file that states it, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "28274c230f19d332";
+        //
+        // A `reason`'s `reasoner` may say, besides its name, that every superclass is
+        // asserted and not the direct ones alone. An older build takes a text there and
+        // refuses the file, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "917396c662e8c342";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

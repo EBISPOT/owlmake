@@ -71,6 +71,9 @@ pub enum Op {
         /// `-x`/`--exclude-duplicate-axioms` (default false): do not assert
         /// an inferred axiom that is already present.
         exclude_duplicate_axioms: Option<bool>,
+        /// `-d`/`--include-indirect` (default false): assert every superclass
+        /// and type, not the direct ones alone.
+        include_indirect: Option<bool>,
         /// `-A`/`--axiom-generators`: the inference types to assert, as the
         /// recipe spells them; empty is the command's default, `SubClass`.
         axiom_generators: Vec<String>,
