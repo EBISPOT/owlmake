@@ -1,4 +1,4 @@
-out.txt in bash
+out.txt in bash, bash
 start
 x
 past a list

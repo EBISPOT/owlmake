@@ -1,4 +1,4 @@
 env ODK_DEBUG=yes :: exit 0 :: 
 ODK_DEBUG=yes :: exit 0 :: 
 SHELL=scripts/wrap.sh :: exit 0 :: 
-.SHELLFLAGS=-ec :: exit 2 :: make: *** [Makefile:5: out.txt] Error 1
+.SHELLFLAGS=-ec :: exit 2 :: make: *** [Makefile:8: out.txt] Error 1

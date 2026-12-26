@@ -996,6 +996,10 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
             }
         }
     }
+    // The shell of the recipes is one the plan names.
+    for text in make.shell_texts() {
+        stated.extend(marked(&text).map(str::to_string));
+    }
     // A run's value can be handed to one an exported variable's is made of.
     for text in make.exported_text() {
         handed.extend(marked(&text).map(str::to_string));

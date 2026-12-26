@@ -1,8 +1,9 @@
-SHELL := bash
+NAMED = bash
+SHELL := $(NAMED)
 .SHELLFLAGS := -eu -o pipefail -c
 
 out.txt: in.txt lines.txt branch.txt loop.txt captured.txt
-	echo "$@ in $(SHELL)" > $@
+	echo "$@ in $(SHELL), $(NAMED)" > $@
 	[[ -s $< ]] && cat lines.txt branch.txt loop.txt captured.txt >> $@
 
 lines.txt: in.txt

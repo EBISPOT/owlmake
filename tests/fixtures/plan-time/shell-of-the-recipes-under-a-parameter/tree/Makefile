@@ -1,5 +1,9 @@
+SCRIPTS = scripts
+
 ifeq ($(ODK_DEBUG),yes)
-SHELL = scripts/wrap.sh
+SHELL = $(SCRIPTS)/wrap.sh
 endif
+
 out.txt: in.txt
 	cp $< $@; false; echo more >> $@
+	echo "scripts are in $(SCRIPTS)" >> $@

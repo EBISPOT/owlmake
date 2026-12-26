@@ -7163,7 +7163,7 @@ impl MakeModel {
     }
 
     /// The values of `SHELL` and `.SHELLFLAGS` as the configuration stands.
-    fn shell_texts(&self) -> [String; 2] {
+    pub(super) fn shell_texts(&self) -> [String; 2] {
         [shell::PROGRAM_NAME, shell::FLAGS_NAME].map(|name| {
             self.vars.get(name).map(|variable| self.value_of(variable, &Autos::bound(), 0)).unwrap_or_default()
         })
@@ -7183,7 +7183,22 @@ impl MakeModel {
     /// read under another than the recipes.
     pub(super) fn recipe_shell(&self) -> crate::plan::RecipeShell {
         let known_later = |text: &&String| holds_command(text) || crate::plan::listing::holds_stand_in(text);
-        if let Some(text) = self.shell_texts().iter().find(known_later) {
+        let texts = self.shell_texts();
+        if let Some(text) = texts.iter().find(known_later) {
+            // A program that is no shell is one whatever folder a run says it is in, and
+            // no run has its lines read by it.
+            let named = texts[0].rsplit('/').next().is_some_and(|name| !holds_command(name));
+            let only_parameters = texts.iter().flat_map(|text| pieces(text)).all(|piece| match piece {
+                Piece::Text(_) => true,
+                Piece::Held(held) => held.kind == HeldKind::Param,
+            });
+            if named && only_parameters {
+                let [program, flags] = texts.clone().map(|text| self.at_defaults(&text));
+                let shell = crate::plan::RecipeShell::of(&program, &flags);
+                if shell.refused().is_some() {
+                    return shell;
+                }
+            }
             self.refuse(format!(
                 "the shell the recipes run in (`SHELL`, `.SHELLFLAGS`), which `{}` is part of: it is known when the \
                  build runs",
