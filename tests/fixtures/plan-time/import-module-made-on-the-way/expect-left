@@ -1,0 +1,12 @@
+Makefile
+a-count.txt
+imports/.gitkeep
+imports/a_import.owl
+imports/b_import.owl
+mirror/a.owl
+mirror/b.owl
+named.txt
+out.txt
+runs.txt
+terms/a.txt
+terms/b.txt

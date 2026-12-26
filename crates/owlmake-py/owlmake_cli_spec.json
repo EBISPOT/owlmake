@@ -16801,6 +16801,32 @@
           "help": "`-k`/`--keep-going`: when a target fails, carry on with the targets that do not depend on it, then exit non-zero. A release with one unbuildable artefact still produces the rest"
         },
         {
+          "id": "dry_run",
+          "longs": [
+            "dry-run",
+            "just-print",
+            "recon"
+          ],
+          "shorts": [
+            "n"
+          ],
+          "action": "set_true",
+          "value_names": [
+            "DRY_RUN"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "`-n`/`--dry-run`: print the recipes this run would carry out, in the order it would, and carry out none. What a target is made from is looked at as a build looks at it, taking each target whose recipe is printed for made, and a make that a recipe starts prints its own. Nothing is written"
+        },
+        {
           "id": "jobs",
           "longs": [
             "jobs"
@@ -16885,7 +16911,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Rebuild these target groups even where their outputs are present, e.g. `--rebuild imports --rebuild mirrors`"
+          "help": "Rebuild these target groups even where their outputs are present, e.g. `--rebuild imports --rebuild mirrors`: every target of the group that what the run builds needs is made again, and so is what is made from it"
         },
         {
           "id": "keep",

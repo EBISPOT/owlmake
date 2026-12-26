@@ -610,7 +610,7 @@ fn el_object_property_assertions_close_over_hierarchy_and_transitivity() {
         assert(&sub_cohort_of, "twingene", "twin_registry"),
         assert(&sub_cohort_of, "twin_registry", "swedish_cohorts"),
     ]);
-    let r = Reasoner::classify(&m);
+    let r = Reasoner::classify_linked(&m);
     let got = r.object_property_assertions();
     let t = |f: &str, p: &str, t: &str| {
         (format!("{NS}{f}"), format!("{NS}{p}"), format!("{NS}{t}"))

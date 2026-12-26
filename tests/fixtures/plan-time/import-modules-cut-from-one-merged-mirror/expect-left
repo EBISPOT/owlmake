@@ -1,0 +1,11 @@
+Makefile
+b-labels.txt
+imports/a_import.owl
+mirror/a.owl
+mirror/b.owl
+mirror/merged.owl
+out.txt
+terms/a.txt
+terms/b.txt
+upstream/a.ofn
+upstream/b.ofn

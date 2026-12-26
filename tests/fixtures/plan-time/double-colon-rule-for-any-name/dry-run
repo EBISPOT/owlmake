@@ -1,0 +1,7 @@
+exit 0
+echo "a.txt of a.src" > a.txt
+echo "b.txt of b.src" > b.txt
+echo "c.txt of c.txt.gen" > c.txt
+echo "d.mid of d.mid.gen" > d.mid
+cat d.mid > d.out
+rm d.mid

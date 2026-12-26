@@ -2792,7 +2792,8 @@ fn a_plan_only_repo_reads_what_its_files_hold_when_it_runs() {
     let out = run(&["check_up"]);
     let err = String::from_utf8_lossy(&out.stderr).to_string();
     assert!(
-        !out.status.success() && err.contains("up_version.txt") && err.contains("cannot be read"),
+        !out.status.success()
+            && err.contains("no rule to make target `up_version.txt`, needed by `mirror/up.owl`"),
         "a file the plan reads that is not there fails the build, by name:\n{err}"
     );
 

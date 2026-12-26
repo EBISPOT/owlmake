@@ -1,0 +1,54 @@
+exit 0
+false ; false
+echo made > semicolon.txt
+false && touch list.never.txt
+false || touch list.side.txt
+touch list.first.txt && false && touch list.never.txt
+echo made > list.txt
+if [ -f a.ofn ]; then false ; fi
+if [ -f nosuch.txt ]; then true ; else cp nosuch.txt branch.never.txt ; fi
+echo made > branch.txt
+for f in a b; do echo $f >> loop.log; false; done
+echo made > loop.txt
+echo a > leaves.side.txt ; exit 3
+cd nosuch && touch leaves.never.txt
+echo made > leaves.txt
+cp nosuch.txt files.never.txt
+mkdir a.ofn
+rm nosuch.txt
+test -f nosuch.txt
+echo a | grep b > files.side.txt
+echo made > files.txt
+false
+echo two > both.log
+make -s nosuch
+false
+false && \
+  touch defined.never.txt
+false # as it may
+echo made > defined.txt
+false
+robot convert -i nosuch.ofn -o line.never.ofn
+robot convert -i a.ofn -o line.ofn
+robot convert -i nosuch.ofn -o spelled.never.ofn
+robot convert -i nosuch.ofn -o spelled.never.ofn
+robot convert -i nosuch.ofn -o spelled.never.ofn
+robot convert -i nosuch.ofn -o spelled.never.ofn
+robot convert -i a.ofn -o spelled.ofn
+robot annotate -i a.ofn --ontology-iri http://example.org/x.owl -o made.ofn
+echo '# end' >> made.ofn
+robot convert -i nosuch.ofn -o not-made.ofn
+echo done > not-made.txt
+robot convert -i a.ofn -o chain.side.ofn && robot convert -i nosuch.ofn -o chain.never.ofn && touch chain.never.txt
+robot convert -i chain.side.ofn -o chain.ofn
+robot convert -i nosuch.ofn -o parts.never.ofn ; robot convert -i a.ofn -o parts.side.ofn ; robot convert -i nosuch.ofn -o parts.never.ofn
+robot convert -i parts.side.ofn -o parts.ofn
+robot convert -i a.ofn -o kept.ofn
+robot annotate -i nosuch.ofn --ontology-iri http://example.org/x.owl -o kept.ofn
+robot convert -i a.ofn -o half.ofn && false
+robot convert -i a.ofn -o edited.ofn
+sed -i 's/^)$/) # edited/' edited.ofn && false
+robot convert -i a.ofn -o checked.ofn
+robot verify -i checked.ofn --queries classes.rq -O .
+robot query -i a.ofn --query classes.rq queried.csv
+robot query -i a.ofn --query nosuch.rq queried.never.csv
