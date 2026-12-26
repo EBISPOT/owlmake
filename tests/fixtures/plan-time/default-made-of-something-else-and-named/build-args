@@ -1,0 +1,7 @@
+env GREETING=good day
+env MODE=fast
+KIND=special
+STAMP=stamped
+TABLES=none
+PART=whole
+SIZED=as it is
