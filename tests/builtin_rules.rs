@@ -896,8 +896,8 @@ fn a_standard_file_without_an_odk_release_writes_instance_frames() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// A release that something it needs failed is built as far as it goes, and its
-/// own steps, which publish it, do not run: the run says so and fails.
+/// Under `-k` a release that something it needs failed is built as far as it goes, and
+/// its own steps, which publish it, do not run: the run says so and fails.
 #[test]
 fn a_release_that_fails_is_not_published() {
     let root = tiny_repo(
@@ -905,7 +905,7 @@ fn a_release_that_fails_is_not_published() {
         "- target: broken\n  steps:\n  - op: shell\n    command: exit 1\n\
          - target: prepare_release\n  extends: true\n  needs:\n  - broken\n",
     );
-    let (out, said) = om_in(&root, &["make", "prepare_release"]);
+    let (out, said) = om_in(&root, &["make", "-k", "prepare_release"]);
     assert!(!out.status.success(), "a release whose own addition failed succeeded:\n{said}");
     assert!(
         said.contains("[prepare_release] not remade because of errors: `broken` failed"),

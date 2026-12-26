@@ -29,6 +29,7 @@ use crate::model::Model;
 
 const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
 const IAO_DEF: &str = "http://purl.obolibrary.org/obo/IAO_0000115";
+const XREF: &str = "http://www.geneontology.org/formats/oboInOwl#hasDbXref";
 const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
 
 #[derive(ClapArgs)]
@@ -64,31 +65,51 @@ pub fn step(
 ) -> anyhow::Result<Option<crate::model::Model>> {
     let mut model = crate::cmd::take_or_load(piped, args.input.as_deref(), &args.common)?;
     args.common.apply(&mut model)?;
-    let mut merged = merge_equivalent_sets(
-        model,
-        &parse_prio(&args.set_prefix),
-        &parse_prio(&args.label_prefix),
-        &parse_prio(&args.definition_prefix),
-    )?;
+    let mut merged =
+        merge_equivalent_sets(model, &Merge::of(&args.set_prefix, &args.label_prefix, &args.definition_prefix))?;
     crate::cmd::maybe_save(&mut merged, args.output.as_deref(), args.format.as_deref())?;
     Ok(Some(merged))
 }
 
+/// The score of each IRI prefix that has one.
+pub type Priorities = HashMap<String, f64>;
+
+/// How equivalent classes are merged.
+#[derive(Default)]
+pub struct Merge {
+    /// The priorities a set's leader is chosen by.
+    pub leaders: Priorities,
+    /// The properties one member's annotations with are kept, and the priorities
+    /// that member is chosen by.
+    pub sources: Vec<(&'static str, Priorities)>,
+    /// The prefixes a merge of two classes that both have one is refused for.
+    pub apart: Vec<String>,
+    /// Whether a member loses its cross-references to an annotated class.
+    pub drop_xrefs: bool,
+}
+
+impl Merge {
+    /// The merge `PREFIX=SCORE` arguments ask for: the priorities of the leader,
+    /// of the labels and of the definitions.
+    pub fn of(set: &[String], label: &[String], definition: &[String]) -> Merge {
+        Merge {
+            leaders: parse_prio(set),
+            sources: vec![(RDFS_LABEL, parse_prio(label)), (IAO_DEF, parse_prio(definition))],
+            ..Merge::default()
+        }
+    }
+}
+
 /// Parse `PREFIX=SCORE` priority arguments into a map.
-pub fn parse_prio(args: &[String]) -> HashMap<String, i64> {
+fn parse_prio(args: &[String]) -> Priorities {
     args.iter()
         .filter_map(|s| s.split_once('='))
-        .filter_map(|(p, v)| v.trim().parse::<i64>().ok().map(|n| (p.trim().to_string(), n)))
+        .filter_map(|(p, v)| v.trim().parse::<i64>().ok().map(|n| (p.trim().to_string(), n as f64)))
         .collect()
 }
 
-/// Merge cliques of equivalent named classes. Pure core.
-pub fn merge_equivalent_sets(
-    model: Model,
-    set_prio: &HashMap<String, i64>,
-    label_prio: &HashMap<String, i64>,
-    def_prio: &HashMap<String, i64>,
-) -> Result<Model> {
+/// Merge the sets of equivalent named classes. Pure core.
+pub fn merge_equivalent_sets(model: Model, merge: &Merge) -> Result<Model> {
     // 1. Classify and take the inferred equivalence cliques. An unsatisfiable
     //    class means the merge would conflate everything below it — refuse.
     let _unions = crate::reason::el::eliminate_unions(false);
@@ -124,24 +145,30 @@ pub fn merge_equivalent_sets(
 
     // 3. For each non-trivial clique, choose a leader, and the member each
     //    property with priorities is taken from.
-    let sourced: Vec<(&str, &HashMap<String, i64>, HashSet<String>)> = [(RDFS_LABEL, label_prio), (IAO_DEF, def_prio)]
-        .into_iter()
+    let sourced: Vec<(&str, &Priorities, HashSet<String>)> = merge
+        .sources
+        .iter()
         .filter(|(_, prio)| !prio.is_empty())
-        .map(|(property, prio)| (property, prio, annotated_with(&model, property)))
+        .map(|(property, prio)| (*property, prio, annotated_with(&model, property)))
         .collect();
     let mut rename: HashMap<String, String> = HashMap::new();
     // The members that lose their annotations with a property, by property.
     let mut stripped: HashMap<&str, HashSet<String>> = HashMap::new();
     let mut leaders: Vec<String> = Vec::new();
+    // The merges of two classes with a prefix that keeps them apart.
+    let mut refused: std::collections::BTreeSet<String> = Default::default();
     for members in cliques.values() {
         if members.len() < 2 {
             continue;
         }
-        let leader = pick(members, set_prio);
+        let leader = pick(members, &merge.leaders);
         leaders.push(leader.clone());
         for m in members {
             if *m != leader {
                 rename.insert(m.clone(), leader.clone());
+                if merge.apart.iter().any(|p| has_prefix(m, p) && has_prefix(&leader, p)) {
+                    refused.insert(format!("{m} into {leader}"));
+                }
             }
         }
         for (property, prio, annotated) in &sourced {
@@ -152,6 +179,13 @@ pub fn merge_equivalent_sets(
             let source = pick(&having, prio);
             stripped.entry(property).or_default().extend(having.into_iter().filter(|m| *m != source));
         }
+    }
+
+    if !refused.is_empty() {
+        anyhow::bail!(
+            "merge-equivalent-sets: classes that must stay apart would be merged: {}",
+            refused.into_iter().collect::<Vec<_>>().join(", ")
+        );
     }
 
     status!(
@@ -182,65 +216,10 @@ pub fn merge_equivalent_sets(
     for ac in &gone {
         model.ont.remove(ac);
     }
-
-    // A document-shared node dies where the merge folds a PARALLEL edge onto
-    // it: when a merged member of the node's owner asserts `member ⊑ ∃p.F'`
-    // and F' merges into the node's filler, the fold rebuilds that owner's
-    // edge and the node stops being one object across its owners — each keeps
-    // a per-owner copy. Drop the share evidence for exactly those (owner, key)
-    // pairs, so the writer renders them per owner.
-    {
-        let mut partners: HashMap<&str, Vec<&str>> = HashMap::new();
-        for (member, leader) in &rename {
-            partners.entry(leader.as_str()).or_default().push(member.as_str());
-        }
-        let mut edges: HashSet<(String, String, String)> =
-            HashSet::new();
-        for ac in model.ont.iter() {
-            if let Component::SubClassOf(sc) = &ac.component {
-                if let (CE::Class(sub), CE::ObjectSomeValuesFrom { ope, bce }) =
-                    (&sc.sub, &sc.sup)
-                {
-                    if let (
-                        horned_owl::model::ObjectPropertyExpression::ObjectProperty(p),
-                        CE::Class(f),
-                    ) = (ope, &**bce)
-                    {
-                        edges.insert((
-                            sub.0.as_ref().to_string(),
-                            p.0.as_ref().to_string(),
-                            f.0.as_ref().to_string(),
-                        ));
-                    }
-                }
-            }
-        }
-        let mut drop: Vec<(String, String)> = Vec::new();
-        for (owner, keys) in &model.owl_shared_owners {
-            let Some(ops) = partners.get(owner.as_str()) else { continue };
-            for k in keys {
-                let Some((prop, filler)) = k.split_once('\u{1}') else { continue };
-                let Some(fps) = partners.get(filler) else { continue };
-                let collides = ops.iter().any(|op| {
-                    fps.iter().any(|fp| {
-                        edges.contains(&(op.to_string(), prop.to_string(), fp.to_string()))
-                    })
-                });
-                if collides {
-                    drop.push((owner.clone(), k.clone()));
-                }
-            }
-        }
-        if !drop.is_empty() {
-            status!("merge-equivalent-sets: {} shared node(s) fold per-owner", drop.len());
-        }
-        for (owner, k) in drop {
-            if let Some(keys) = model.owl_shared_owners.get_mut(&owner) {
-                keys.remove(&k);
-            }
-            model.cross_shared.remove(&format!("{owner}\u{1}{k}"));
-        }
+    if merge.drop_xrefs {
+        drop_axiomatized_xrefs(&mut model, &rename);
     }
+
     let mut value_holders: Vec<horned_owl::model::AnnotatedComponent<horned_owl::model::RcStr>> =
         Vec::new();
     for ac in model.ont.iter() {
@@ -284,7 +263,6 @@ pub fn merge_equivalent_sets(
     }
     // Each leader carries a cross-reference naming every class merged into it.
     let b = &renamed.build;
-    const XREF: &str = "http://www.geneontology.org/formats/oboInOwl#hasDbXref";
     // A cross-reference the leader ALREADY carries is not added again: the
     // existing assertion — parsed, so a plain literal — stands, and only a
     // genuinely new id enters as a constructed `xsd:string` one (which is why
@@ -361,9 +339,9 @@ fn ann_assert(
 /// ends with its last member); once a member scores, only a strictly higher
 /// score displaces it. Net effect for a scored clique: the first member, in that
 /// order, holding the maximal score.
-fn pick(members: &[String], prio: &HashMap<String, i64>) -> String {
+fn pick(members: &[String], prio: &Priorities) -> String {
     let mut leader = &members[0];
-    let mut best: Option<i64> = None;
+    let mut best: Option<f64> = None;
     for m in members {
         let s = score(m, prio);
         let wins = match (s, best) {
@@ -380,23 +358,67 @@ fn pick(members: &[String], prio: &HashMap<String, i64>) -> String {
 }
 
 /// The priority score of the first configured prefix (in sorted order — at most
-/// one can match an OBO IRI) found in the IRI. A `http…` prefix matches from the
-/// start; a bare prefix matches after a `/` or `#`, so `CL` covers
-/// `…/CL_0000814` wherever the class lives.
-fn score(iri: &str, prio: &HashMap<String, i64>) -> Option<i64> {
+/// one can match an OBO IRI) the IRI has.
+fn score(iri: &str, prio: &Priorities) -> Option<f64> {
     let mut keys: Vec<&String> = prio.keys().collect();
     keys.sort();
-    for p in keys {
-        let hit = if p.starts_with("http") {
-            iri.starts_with(p.as_str())
-        } else {
-            iri.contains(&format!("/{p}")) || iri.contains(&format!("#{p}"))
-        };
-        if hit {
-            return Some(prio[p]);
-        }
+    keys.into_iter().find(|p| has_prefix(iri, p)).map(|p| prio[p])
+}
+
+/// Whether `iri` has the prefix `prefix`. A `http…` prefix matches from the
+/// start; a bare prefix matches after a `/` or `#`, so `CL` covers
+/// `…/CL_0000814` wherever the class lives.
+fn has_prefix(iri: &str, prefix: &str) -> bool {
+    if prefix.starts_with("http") {
+        iri.starts_with(prefix)
+    } else {
+        iri.contains(&format!("/{prefix}")) || iri.contains(&format!("#{prefix}"))
     }
-    None
+}
+
+/// Take from every class `rename` merges, and from every leader, the
+/// cross-references that name a class `model` annotates.
+fn drop_axiomatized_xrefs(model: &mut Model, rename: &HashMap<String, String>) {
+    let merged: HashSet<&String> = rename.iter().flat_map(|(member, leader)| [member, leader]).collect();
+    let classes: HashSet<String> = model
+        .ont
+        .iter()
+        .flat_map(|ac| crate::sig::typed_signature(&ac.component))
+        .filter(|(kind, _)| *kind == crate::sig::kind::CLASS)
+        .map(|(_, iri)| iri)
+        .collect();
+    let annotated: HashSet<String> = model
+        .ont
+        .iter()
+        .filter_map(|ac| match &ac.component {
+            Component::AnnotationAssertion(aa) => match &aa.subject {
+                AnnotationSubject::IRI(s) if classes.contains(s.as_ref()) => Some(s.to_string()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    let ids: HashSet<String> = annotated.iter().map(|iri| obo_id(iri)).collect();
+    let gone: Vec<_> = model
+        .ont
+        .iter()
+        .filter(|ac| match &ac.component {
+            Component::AnnotationAssertion(aa) if aa.ann.ap.0.as_ref() == XREF => {
+                let of_merged = matches!(&aa.subject, AnnotationSubject::IRI(s) if merged.contains(&s.to_string()));
+                let names_one = match &aa.ann.av {
+                    AnnotationValue::IRI(v) => annotated.contains(v.as_ref()),
+                    AnnotationValue::Literal(l) => ids.contains(l.literal().as_str()),
+                    AnnotationValue::AnonymousIndividual(_) => false,
+                };
+                of_merged && names_one
+            }
+            _ => false,
+        })
+        .cloned()
+        .collect();
+    for ac in &gone {
+        model.ont.remove(ac);
+    }
 }
 
 /// `http://…/CL_0002438` → `CL:0002438`, the OBO id recorded as the merge xref.
