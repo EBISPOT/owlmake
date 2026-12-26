@@ -1543,12 +1543,14 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             edit_file_in_use(artefacts.iter().chain(&with_patterns))
         }
     };
-    // The catalog the rules read, as the configuration names it (`CATALOG`,
-    // which the standard build sets from the `catalog_file` option). A
-    // configuration that names none has the conventional catalog; a build of
-    // the repository's own names its own or has none.
+    // The catalog the rules read, as the configuration names it: in the command
+    // `$(ROBOT)` is (`robot --catalog FILE`), or in `CATALOG`, which the standard
+    // build sets from the `catalog_file` option. A configuration that names none
+    // has the conventional catalog; a build of the repository's own names its own
+    // or has none.
     let catalog_file = {
-        let named = make.expand("$(CATALOG)").trim().to_string();
+        let of_the_launcher = robot::launcher_catalog(&robot::tokenize(&robot_prefix));
+        let named = of_the_launcher.unwrap_or_else(|| make.expand("$(CATALOG)")).trim().to_string();
         if !named.is_empty() {
             Some(named)
         } else if repo.own_build() {
@@ -2182,6 +2184,12 @@ fn read_own_catalog(plan: &mut Plan) {
             Step::UnsupportedOptions { options, .. } => {
                 options.retain(|o| !names_own(o));
                 !options.is_empty()
+            }
+            Step::OwlmakeCli { name, args, .. } if name != "make" => {
+                if let Some(at) = args.windows(2).position(|w| w[0] == "--catalog" && is_own(&w[1])) {
+                    args.drain(at..at + 2);
+                }
+                true
             }
             Step::Branch { then_steps, else_steps, .. } => {
                 read(then_steps, names_own, is_own);
@@ -5088,7 +5096,7 @@ const PATTERN_SWITCHES: [&str; 1] = ["PAT"];
 /// Named whether or not the tree holds it, so a catalog added after the plan
 /// was written is read by the next build; a build that finds none there
 /// resolves imports as it does with no catalog.
-const CONVENTIONAL_CATALOG: &str = "catalog-v001.xml";
+pub(super) const CONVENTIONAL_CATALOG: &str = "catalog-v001.xml";
 
 /// The query the ODK runs over the COMMITTED `definitions.owl` to seed the
 /// import when patterns are not regenerated (`PAT=false`).
