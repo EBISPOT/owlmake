@@ -20,6 +20,9 @@ NOTHING_ADDED += # note
 NOTHING_ADDED_TO_SIMPLE := a
 NOTHING_ADDED_TO_SIMPLE += $(EMPTY) # note
 NOTHING_ADDED_TO_SIMPLE += $(EMPTY)
+# The run's environment gives these two a value.
+NOTHING_ADDED_TO_THE_RUNS += # note
+ADDED_TO_THE_RUNS += b # note
 Y := b
 
 out.txt:
@@ -27,6 +30,7 @@ out.txt:
 	printf '[%s]\n' "$(EXPORTED)" "$(EXPORTED_SIMPLE)" "$$EXPORTED" "$$EXPORTED_SIMPLE" >> $@
 	printf '[%s]\n' "$(TABS)" "$(NO_COMMENT)" "$(CONTINUED)" "$(HASH)" >> $@
 	printf '[%s]\n' "$(EMPTY)" "$(NOTHING_ADDED)" "$(NOTHING_ADDED_TO_SIMPLE)" >> $@
+	printf '[%s]\n' "$(NOTHING_ADDED_TO_THE_RUNS)" "$(ADDED_TO_THE_RUNS)" >> $@
 
 # Outside quotes the blank parts two words.
 words.txt:

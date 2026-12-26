@@ -3,6 +3,7 @@ printf '[%s]\n' "a " "a " "a " "a  b " "a  b " > out.txt
 printf '[%s]\n' "a " "a " "$EXPORTED" "$EXPORTED_SIMPLE" >> out.txt
 printf '[%s]\n' "a		" "a  " "a b " "a # b " >> out.txt
 printf '[%s]\n' "" "a" "a  " >> out.txt
+printf '[%s]\n' "e" "e b " >> out.txt
 echo a b a b a b a b a b > words.txt
 echo a  b b a  b b b ab >> words.txt
 printf '[%s]\n' "a " "a " "a " "a  b " "a  b " > own.txt
