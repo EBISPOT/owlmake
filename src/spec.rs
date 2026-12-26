@@ -5772,8 +5772,7 @@ mod tests {
     /// is bound, or stays the reference it is.
     #[test]
     fn a_reference_to_a_file_is_bound_as_a_run_starts_only_outside_the_steps() {
-        let dir = std::env::temp_dir().join(format!("owlmake_bind_files_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::scratch::dir().join("bind_files");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("version.txt"), "3.96.0\n").unwrap();
         std::fs::write(dir.join("needed.txt"), "a.owl\n\n").unwrap();
@@ -5835,8 +5834,7 @@ mod tests {
     #[test]
     fn a_fetch_with_a_form_survives_the_plan_file() {
         use crate::build::recipe::{FileOp, FormField};
-        let dir = std::env::temp_dir().join(format!("owlmake_fetch_form_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::scratch::dir().join("fetch_form");
         std::fs::create_dir_all(dir.join("src/ontology")).unwrap();
         let headers = vec!["Accept: text/turtle".to_string()];
         let form = vec![
@@ -6177,8 +6175,7 @@ imports:
     fn every_path_survives_a_save_and_load_unchanged() {
         use crate::plan::step::{Op, Step};
 
-        let base =
-            std::env::temp_dir().join(format!("owlmake-planpaths-{}", std::process::id()));
+        let base = crate::scratch::dir().join("planpaths");
         let onto = base.join("src/ontology");
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&onto).unwrap();
@@ -6365,7 +6362,7 @@ imports:
     /// order of their names, wherever the others stand among them.
     #[test]
     fn targets_made_for_several_names_are_stated_once_and_read_back() {
-        let base = std::env::temp_dir().join(format!("owlmake-names-{}", std::process::id()));
+        let base = crate::scratch::dir().join("names");
         std::fs::create_dir_all(&base).unwrap();
         let terms = |name: &str| {
             serde_json::json!({
@@ -6416,7 +6413,7 @@ imports:
     /// product.
     #[test]
     fn an_import_product_states_only_what_it_says() {
-        let base = std::env::temp_dir().join(format!("owlmake-product-{}", std::process::id()));
+        let base = crate::scratch::dir().join("product");
         std::fs::create_dir_all(&base).unwrap();
         let import = |id: &str, product: serde_json::Value| {
             serde_json::json!({
@@ -6453,8 +6450,7 @@ imports:
 
     #[test]
     fn free_text_is_written_as_it_runs() {
-        let base =
-            std::env::temp_dir().join(format!("owlmake-freetext-{}", std::process::id()));
+        let base = crate::scratch::dir().join("freetext");
         let onto = base.join("src/ontology");
         let _ = std::fs::remove_dir_all(&base);
         // The directories the commands climb into exist, as they do in the

@@ -248,7 +248,7 @@ mod tests {
 
     #[test]
     fn a_configuration_check_is_answered_in_either_form_the_rules_write() {
-        let dir = std::env::temp_dir().join(format!("owlmake_gate_{}", std::process::id()));
+        let dir = crate::scratch::dir().join("gate");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("x-odk.yaml"), "id: x\r\ntitle: X\r\n").unwrap();
         let as_it_is = crate::cmd::config_check::sha256_hex(b"id: x\r\ntitle: X\r\n");

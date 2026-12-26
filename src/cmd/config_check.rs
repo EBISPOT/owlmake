@@ -421,9 +421,9 @@ mod tests {
 
     #[test]
     fn config_check_strips_carriage_returns() {
-        let dir = std::env::temp_dir();
-        let unix = dir.join(format!("owlmake-cfg-{}-unix.yaml", std::process::id()));
-        let dos = dir.join(format!("owlmake-cfg-{}-dos.yaml", std::process::id()));
+        let dir = crate::scratch::dir();
+        let unix = dir.join("unix.yaml");
+        let dos = dir.join("dos.yaml");
         std::fs::write(&unix, "id: oba\ntitle: OBA\n").unwrap();
         std::fs::write(&dos, "id: oba\r\ntitle: OBA\r\n").unwrap();
         let want = digest(b"id: oba\ntitle: OBA\n");

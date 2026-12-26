@@ -1,0 +1,46 @@
+format-version: 1.2
+remark: r
+ontology: clauses
+property_value: http://purl.obolibrary.org/obo/q "b" xsd:string
+property_value: http://purl.obolibrary.org/obo/q "b" xsd:string
+property_value: http://purl.obolibrary.org/obo/q "b" xsd:anyURI
+owl-axioms: Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nPrefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)\nPrefix(xml:=<http://www.w3.org/XML/1998/namespace>)\nPrefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)\nPrefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\n\nOntology(\nDeclaration(Class(<http://purl.obolibrary.org/obo/X_1>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/X_2>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/X_3>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/X_4>))\nDeclaration(ObjectProperty(<http://purl.obolibrary.org/obo/p>))\n\n############################\n#   Classes\n############################\n\n# Class: <http://purl.obolibrary.org/obo/X_4> (<http://purl.obolibrary.org/obo/X_4>)\n\nEquivalentClasses(<http://purl.obolibrary.org/obo/X_4> ObjectUnionOf(<http://purl.obolibrary.org/obo/X_1> <http://purl.obolibrary.org/obo/X_2> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/p> <http://purl.obolibrary.org/obo/X_3>)))\n\n\n)
+
+[Term]
+id: X:1
+intersection_of: X:2
+intersection_of: X:2 {http://purl.obolibrary.org/obo/q="b"}
+intersection_of: X:2 {http://purl.obolibrary.org/obo/q="a"}
+intersection_of: http://purl.obolibrary.org/obo/p X:3 {http://purl.obolibrary.org/obo/q="b"}
+intersection_of: http://purl.obolibrary.org/obo/p X:3 {http://purl.obolibrary.org/obo/q="a"}
+intersection_of: http://purl.obolibrary.org/obo/r X:3
+
+[Term]
+id: X:2
+union_of: X:1 {http://purl.obolibrary.org/obo/q="a", xref="X:1", comment="b"}
+union_of: X:3 {http://purl.obolibrary.org/obo/q="a", xref="X:1", comment="b"}
+
+[Term]
+id: X:3
+union_of: X:1 {http://purl.obolibrary.org/obo/q="a"}
+union_of: X:1
+union_of: X:2 {http://purl.obolibrary.org/obo/q="a"}
+union_of: X:2
+
+[Term]
+id: X:4
+comment: c {http://purl.obolibrary.org/obo/s="e"}
+comment: c
+comment: c {http://purl.obolibrary.org/obo/q="d"}
+property_value: http://purl.obolibrary.org/obo/q "b" xsd:string
+property_value: http://purl.obolibrary.org/obo/q "b" xsd:anyURI
+
+[Typedef]
+id: http://purl.obolibrary.org/obo/p
+holds_over_chain: http://purl.obolibrary.org/obo/t http://purl.obolibrary.org/obo/r {comment="x", http://purl.obolibrary.org/obo/s="9", http://purl.obolibrary.org/obo/q="y"}
+transitive_over: http://purl.obolibrary.org/obo/r {http://purl.obolibrary.org/obo/s="2", comment="x", http://purl.obolibrary.org/obo/q="1"}
+
+[Typedef]
+id: http://purl.obolibrary.org/obo/r
+equivalent_to_chain: http://purl.obolibrary.org/obo/t http://purl.obolibrary.org/obo/p {http://purl.obolibrary.org/obo/s="b", http://purl.obolibrary.org/obo/q="c", comment="d"}
+

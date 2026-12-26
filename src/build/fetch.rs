@@ -13,6 +13,7 @@
 use super::recipe::{form_body, header_parts, http_date_secs, set_file_mtime, FileOp, FormField};
 use crate::io::ftp::{is_ftp, FtpUrl};
 use crate::io::Coding;
+use crate::odk::robot::SimpleCommand;
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
 
@@ -823,18 +824,19 @@ pub(super) fn write_dated(target: &Path, bytes: &[u8], modified: Option<i64>, cr
 /// that owlmake does not read, by the command that has them. Such a command
 /// is one owlmake answers when the line runs, so what it cannot read then is
 /// known when the plan is made.
-pub(crate) fn unread_in_shell_line(commands: &[Vec<String>]) -> Option<(Tool, Vec<String>)> {
-    commands.iter().find_map(|words| {
-        let (word, args) = command_of(words)?;
+pub(crate) fn unread_in_shell_line(commands: &[String]) -> Option<(Tool, Vec<String>)> {
+    commands.iter().find_map(|command| {
+        let words = SimpleCommand::read_loosely(command).words;
+        let (word, args) = command_of(&words)?;
         let tool = Tool::named(word)?;
-        FetchLine::read(tool, &args).err().map(|unread| (tool, unread))
+        FetchLine::read(tool, args).err().map(|unread| (tool, unread))
     })
 }
 
-/// The command word and the arguments of one command of a shell line: the word
-/// follows the reserved words that lead into it and the assignments made for
-/// it, and the shell's redirections are no arguments.
-pub(crate) fn command_of(words: &[String]) -> Option<(&str, Vec<String>)> {
+/// The command word and the arguments among the words of one command of a shell
+/// line ([`SimpleCommand::words`]): the word follows the reserved words that lead
+/// into it and the assignments made for it.
+pub(crate) fn command_of(words: &[String]) -> Option<(&str, &[String])> {
     let lead = words
         .iter()
         .take_while(|w| {
@@ -843,7 +845,7 @@ pub(crate) fn command_of(words: &[String]) -> Option<(&str, Vec<String>)> {
         })
         .count();
     let (word, args) = words[lead..].split_first()?;
-    Some((word.trim_start_matches(['@', '+', '-', '(']), without_redirections(args)))
+    Some((word.trim_start_matches(['@', '+', '-', '(']), args))
 }
 
 pub(super) fn is_assignment(word: &str) -> bool {
@@ -851,24 +853,6 @@ pub(super) fn is_assignment(word: &str) -> bool {
         name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
             && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
     })
-}
-
-/// `args` without the shell's redirections: `> FILE`, `2>/dev/null`, `2>&1`,
-/// `< FILE`.
-fn without_redirections(args: &[String]) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        let op = a.trim_start_matches(|c: char| c.is_ascii_digit() || c == '&');
-        if op.starts_with(['<', '>']) {
-            if op.trim_start_matches(['<', '>']).is_empty() {
-                it.next();
-            }
-            continue;
-        }
-        out.push(a.clone());
-    }
-    out
 }
 
 /// `om curl …` / `om wget …`: the command a recipe line names, answered here.
@@ -994,19 +978,24 @@ mod tests {
         );
         assert_eq!(unread("wget -q"), ["(no URL)"]);
         // In a shell line, by the command that has it.
-        let commands: Vec<Vec<String>> =
-            ["if [ -s list.txt ]", "then wget -N -i list.txt -P tmp", "fi"].iter().map(|c| words(c)).collect();
-        assert_eq!(unread_in_shell_line(&commands), Some((Tool::Wget, vec!["-N".to_string()])));
-        let commands: Vec<Vec<String>> =
-            ["curl -L http://x/a.nt.gz 2>/dev/null", "gzip -d > a.nt"].iter().map(|c| words(c)).collect();
-        assert_eq!(unread_in_shell_line(&commands), None);
+        let in_line = |commands: &[&str]| {
+            unread_in_shell_line(&commands.iter().map(|c| c.to_string()).collect::<Vec<_>>())
+        };
+        assert_eq!(
+            in_line(&["if [ -s list.txt ]", "then wget -N -i list.txt -P tmp", "fi"]),
+            Some((Tool::Wget, vec!["-N".to_string()]))
+        );
+        assert_eq!(in_line(&["curl -L http://x/a.nt.gz 2>/dev/null", "gzip -d > a.nt"]), None);
+        assert_eq!(in_line(&["2>&1 >log.txt wget http://x/a -O a < /dev/null"]), None);
+        // An operator in quotes is part of an argument.
+        assert_eq!(in_line(&["curl -T '>x' http://x/upload"]), Some((Tool::Curl, vec!["-T".into(), ">x".into()])));
     }
 
     /// The body a form is sent as, `B` standing for the boundary between its parts, is the
     /// one curl 8.5.0 sent for each of these lines.
     #[test]
     fn a_multipart_form_is_sent_as_curl_sends_it() {
-        let dir = std::env::temp_dir().join(format!("owlmake_fetch_form_{}", std::process::id()));
+        let dir = crate::scratch::dir().join("fetch_form");
         std::fs::create_dir_all(&dir).unwrap();
         for (name, held) in [("in.txt", "one\n"), ("x.xml", "<a/>\n"), ("in.owl", "owl")] {
             std::fs::write(dir.join(name), held).unwrap();
@@ -1062,7 +1051,7 @@ mod tests {
     /// gives it, is refused by name when the line runs.
     #[test]
     fn an_ftp_url_given_by_the_shell_is_checked_when_the_line_runs() {
-        let dir = std::env::temp_dir().join(format!("owlmake_fetch_ftp_list_{}", std::process::id()));
+        let dir = crate::scratch::dir().join("fetch_ftp_list");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("urls.txt"), "ftp://x/pub/\n").unwrap();
         let line = read("wget -q -i urls.txt").unwrap();

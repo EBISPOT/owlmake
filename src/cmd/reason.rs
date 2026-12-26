@@ -2589,8 +2589,7 @@ mod tests {
             sub(&b, "A", "C"),
             Component::DisjointClasses(DisjointClasses(vec![cls(&b, "B"), cls(&b, "C")])),
         ]);
-        let path = std::env::temp_dir().join(format!("om-unsat-{}.ofn", std::process::id()));
-        let _ = std::fs::remove_file(&path);
+        let path = crate::scratch::dir().join("unsat.ofn");
         let opts = ReasonOptions {
             allow_incoherent: true,
             dump_unsatisfiable: Some(path.clone()),
