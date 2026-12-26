@@ -27,4 +27,5 @@ for format in ttl ofn; do
     robot reason -i root.ofn -o "robot/typed-import.$format"
 done
 robot merge -i a.ofn -i c.ttl unmerge -i c.ttl -o robot/unmerged.ofn
+robot merge -i a.ofn -i c.ttl --annotate-derived-from true -o robot/derived.ofn
 IN_IMAGE

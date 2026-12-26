@@ -618,7 +618,10 @@ fn a_merge_is_written_as_its_first_input() {
 #[test]
 fn a_merge_keeps_the_datatype_of_each_inputs_strings() {
     let case = |command: &str, name: &str| (command.to_string(), name.to_string(), name.to_string());
-    let mut commands = vec![case("merge -i a.ofn -i c.ttl unmerge -i c.ttl", "unmerged.ofn")];
+    let mut commands = vec![
+        case("merge -i a.ofn -i c.ttl unmerge -i c.ttl", "unmerged.ofn"),
+        case("merge -i a.ofn -i c.ttl --annotate-derived-from true", "derived.ofn"),
+    ];
     for format in ["ttl", "ofn", "owl", "omn"] {
         commands.push(case("merge -i a.ofn -i c.ttl", &format!("typed-second.{format}")));
         commands.push(case("merge -i a.ttl -i c.ofn", &format!("typed-first.{format}")));
