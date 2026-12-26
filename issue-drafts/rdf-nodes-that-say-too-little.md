@@ -8,7 +8,9 @@ Some RDF nodes stand where a class or a data range is wanted and do not say whic
 
 1. A restriction that names no property: `:A rdfs:subClassOf [ a owl:Restriction ; owl:minCardinality 2 ]`.
 2. A data range with nothing in it: `:d rdfs:range [ a rdfs:Datatype ]`, and the same node used in `d some …`.
-3. A complete cardinality restriction on an object property that no axiom uses. Nothing is lost from an axiom, but ROBOT still writes the cardinality as an annotation of the node.
+3. A complete cardinality restriction on an object property that no axiom uses. Nothing is lost from an axiom, but ROBOT still writes the cardinality as an annotation of the node, and owlmake does not.
+
+A node that is read as one expression and also states a cardinality is another matter: #690 decided to leave that cardinality out and name it in the message, where ROBOT writes it as an annotation.
 
 ## What should happen
 

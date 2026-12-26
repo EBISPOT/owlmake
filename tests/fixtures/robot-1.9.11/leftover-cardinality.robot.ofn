@@ -1,0 +1,42 @@
+Prefix(:=<http://example.org/left#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/left>
+
+Declaration(Class(:B))
+Declaration(Class(:Both))
+Declaration(Class(:C))
+Declaration(Class(:Qualified))
+Declaration(Class(:Some))
+Declaration(AnnotationProperty(:p))
+Declaration(AnnotationProperty(owl:minCardinality))
+Declaration(AnnotationProperty(owl:qualifiedCardinality))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: :Both (:Both)
+
+SubClassOf(:Both ObjectIntersectionOf(:B :C))
+
+# Class: :Qualified (:Qualified)
+
+SubClassOf(:Qualified ObjectSomeValuesFrom(:p :B))
+
+# Class: :Some (:Some)
+
+SubClassOf(:Some ObjectSomeValuesFrom(:p :B))
+
+
+AnnotationAssertion(owl:minCardinality _:genid2147483653 "1"^^xsd:nonNegativeInteger)
+AnnotationAssertion(owl:minCardinality _:genid2147483654 "2"^^xsd:nonNegativeInteger)
+AnnotationAssertion(owl:qualifiedCardinality _:genid2147483655 "4"^^xsd:nonNegativeInteger)
+)

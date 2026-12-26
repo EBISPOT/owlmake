@@ -1,0 +1,49 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/left#"
+     xml:base="http://example.org/left"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#">
+    <owl:Ontology rdf:about="http://example.org/left"/>
+    <owl:AnnotationProperty rdf:about="http://example.org/left#p"/>
+    <owl:Class rdf:about="http://example.org/left#B"/>
+    <owl:Class rdf:about="http://example.org/left#C"/>
+
+    <!-- An intersection and a cardinality. -->
+    <owl:Class rdf:about="http://example.org/left#Both">
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/left#p"/>
+                <owl:intersectionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/left#B"/>
+                    <rdf:Description rdf:about="http://example.org/left#C"/>
+                </owl:intersectionOf>
+                <owl:minCardinality rdf:datatype="http://www.w3.org/2001/XMLSchema#nonNegativeInteger">1</owl:minCardinality>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+    </owl:Class>
+
+    <!-- A filler, and a cardinality of another class. -->
+    <owl:Class rdf:about="http://example.org/left#Qualified">
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/left#p"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/left#B"/>
+                <owl:onClass rdf:resource="http://example.org/left#C"/>
+                <owl:qualifiedCardinality rdf:datatype="http://www.w3.org/2001/XMLSchema#nonNegativeInteger">4</owl:qualifiedCardinality>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+    </owl:Class>
+
+    <!-- A filler and a cardinality. -->
+    <owl:Class rdf:about="http://example.org/left#Some">
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/left#p"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/left#B"/>
+                <owl:minCardinality rdf:datatype="http://www.w3.org/2001/XMLSchema#nonNegativeInteger">2</owl:minCardinality>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+    </owl:Class>
+</rdf:RDF>
