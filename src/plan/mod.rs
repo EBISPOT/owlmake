@@ -511,6 +511,10 @@ impl GoalCase {
     }
 }
 
+/// The switches of the standard build, which every repository has, whether or not it has
+/// anything under one.
+pub const STANDARD_SWITCHES: [&str; 5] = ["MIR", "IMP", "PAT", "COMP", "IMP_LARGE"];
+
 /// What a switch's group is CALLED. The abbreviations are the build
 /// configuration's; the group name is what a person types, so the three whose
 /// meaning is established are spelled out and anything else keeps its own name,

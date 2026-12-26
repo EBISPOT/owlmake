@@ -808,7 +808,7 @@ impl MakeModel {
     /// One that no conditional tests is no switch: it decides no rule, and is a
     /// variable like any other — a parameter where the configuration leaves it to
     /// the run, or assigns it and only recipes read it.
-    pub const WORKFLOW_FLAGS: [&'static str; 5] = ["MIR", "IMP", "PAT", "COMP", "IMP_LARGE"];
+    pub const WORKFLOW_FLAGS: [&'static str; 5] = crate::plan::STANDARD_SWITCHES;
 
     /// The release version, under whatever name the configuration gives it.
     ///

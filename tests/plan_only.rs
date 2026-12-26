@@ -7592,6 +7592,27 @@ fn a_module_stands_where_the_run_leaves_its_mirror_without_a_rule() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// Each spelling of a standard switch builds in a repository with nothing under it, as
+/// `make IMP=true` and `make IMP=false` do there. A group nobody has is refused by name.
+#[test]
+fn a_standard_group_with_nothing_in_it_is_rebuilt_and_kept() {
+    let root = scratch("nothing_imported");
+    write(&root.join("owlmake.yaml"), "id: tiny\n");
+    let ont = root.join("src/ontology");
+    write(&ont.join("tiny-edit.owl"), "Ontology(<http://purl.obolibrary.org/obo/tiny.owl>)\n");
+    let om = |args: &[&str]| bin().args(["make", "tiny.owl"]).args(args).arg("-C").arg(&ont).output().unwrap();
+    for args in [&["IMP=true"][..], &["--rebuild", "imports"], &["IMP=false"], &["--keep", "imports"], &["--rebuild", "patterns"]] {
+        let _ = std::fs::remove_file(ont.join("tiny.owl"));
+        let out = om(args);
+        assert!(out.status.success(), "{args:?}:\n{}", String::from_utf8_lossy(&out.stderr));
+        assert!(ont.join("tiny.owl").is_file(), "{args:?} built nothing");
+    }
+    let out = om(&["--rebuild", "importz"]);
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && said.contains("no `importz` group"), "{said}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// `--list-files` names files alone: the mirror of an import, and not the phony name that
 /// fetches it, which `--list-targets` gives with the rest.
 #[test]
@@ -8763,9 +8784,9 @@ fn an_import_is_cut_from_a_mirror_the_repository_holds() {
             assert!(std::fs::read_to_string(ont.join("tiny.owl")).unwrap().contains("X_1"), "{how}, {args:?}:\n{log}");
             assert_eq!(std::fs::read_to_string(ont.join("upstream/x.owl")).unwrap(), mirror, "{how}, {args:?}");
         }
-        // The plan has no mirror to make, so there is no such group to rebuild.
+        // The plan has no mirror to make, so there is nothing to rebuild.
         let out = om(&["tiny.owl", "--rebuild", "mirrors"]);
-        assert!(!out.status.success() && err(&out).contains("declares no `mirrors` group"), "{how}:\n{}", err(&out));
+        assert!(out.status.success() && err(&out).contains("nothing named `mirrors`"), "{how}:\n{}", err(&out));
         clear();
         std::fs::rename(ont.join("upstream/x.owl"), root.join("x.stash")).unwrap();
         let out = om(&["tiny.owl"]);
