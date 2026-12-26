@@ -18,6 +18,7 @@ use crate::build::{self, ExecOpts, ImportsMode, PatternsMode};
 use crate::odk::{OdkRepo, OwlmakeSpec};
 use crate::plan::{Named, Plan, RunOption, MAKELEVEL};
 use crate::spec;
+use super::make_options::Reporting;
 
 #[derive(ClapArgs)]
 pub struct Args {
@@ -39,8 +40,20 @@ pub struct Args {
     /// `-k`/`--keep-going`: when a target fails, carry on with the targets that
     /// do not depend on it, then exit non-zero. A release with one unbuildable
     /// artefact still produces the rest.
-    #[arg(short = 'k', long = "keep-going")]
+    #[arg(short = 'k', long = "keep-going", overrides_with = "stop")]
     pub keep_going: bool,
+
+    /// `-S`/`--no-keep-going`: stop at the first target that fails, as a run does that is
+    /// given neither. This and `-k` undo each other: the last one given holds, over what
+    /// the make that started this one was given too.
+    #[arg(short = 'S', long = "no-keep-going", visible_alias = "stop", overrides_with = "keep_going")]
+    pub stop: bool,
+
+    /// `-i`/`--ignore-errors`: go on past a line of a recipe that fails, with the next
+    /// line, and take the target for made. What is left undone is said. A target no rule
+    /// makes still ends the run.
+    #[arg(short = 'i', long = "ignore-errors")]
+    pub ignore_errors: bool,
 
     /// `-n`/`--dry-run`: print the recipes this run would carry out, in the order
     /// it would, and carry out none. What a target is made from is looked at as a
@@ -49,12 +62,12 @@ pub struct Args {
     #[arg(short = 'n', long = "dry-run", visible_aliases = ["just-print", "recon"], conflicts_with_all = ["plan_only", "regenerate"])]
     pub dry_run: bool,
 
-    /// `-j`/`--jobs`: build up to this many targets at once. A target starts
-    /// once everything it needs is built, and targets that need nothing of each
-    /// other run side by side; with one job, targets are built one after another:
-    /// the goals in the order given, each after what it needs, in the order it
-    /// lists them.
-    #[arg(short = 'j', long = "jobs", value_name = "N", default_value_t = 1)]
+    /// `-j`/`--jobs`: build up to this many targets at once. With no number, as many as
+    /// can be (`unlimited`). A target starts once everything it needs is built, and
+    /// targets that need nothing of each other run side by side; with one job, targets are
+    /// built one after another: the goals in the order given, each after what it needs, in
+    /// the order it lists them.
+    #[arg(short = 'j', long = "jobs", value_name = "N", default_value = "1", value_parser = super::make_options::jobs)]
     pub jobs: usize,
 
     /// `-W`/`--assume-new`: pretend the named file was just modified. Targets
@@ -62,7 +75,7 @@ pub struct Args {
     /// date. Its own recipe runs only where no date says whether it should: under
     /// `-B`, and where it needs a phony target. This is how `recreate-components`
     /// forces the component recipes over their stamps.
-    #[arg(short = 'W', long = "assume-new", value_name = "FILE")]
+    #[arg(short = 'W', long = "assume-new", visible_aliases = ["what-if", "new-file"], value_name = "FILE")]
     pub assume_new: Vec<String>,
 
     /// Directory of the ontology repo to build (its root, the `src/ontology`
@@ -154,7 +167,7 @@ pub struct Args {
     pub patterns: String,
 
     /// Output directory for built artefacts (default: the ontology directory).
-    #[arg(short, long)]
+    #[arg(long)]
     pub output_dir: Option<PathBuf>,
 
     /// Restrict to specific release artefacts (repeatable). The flag form of the
@@ -163,6 +176,12 @@ pub struct Args {
     /// positional targets.
     #[arg(short = 'a', long = "artefact")]
     pub artefacts: Vec<String>,
+
+    /// What `-s`, `-w`, `--trace`, `-l 4` and make's other options for how it reports
+    /// said, one word of `MAKEFLAGS` each. They change nothing here, and the makes and
+    /// scripts this run starts are told of them.
+    #[arg(long = "reporting", hide = true, allow_hyphen_values = true)]
+    pub reporting: Vec<String>,
 
     #[command(flatten)]
     pub common: crate::cmd::CommonArgs,
@@ -530,12 +549,18 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // The options of the run: its own, those of the make that started it, and those
     // the build gives every run.
     let of_every_run = |option: RunOption| full_plan.run_options.contains(&option);
+    // `-S` undoes the `-k` of a command line and not one the build gives.
+    let keep_going = !args.stop && (args.keep_going || handed_down.flags.keep_going);
     let flags = Flags {
         always_make: args.always_make || handed_down.flags.always_make || of_every_run(RunOption::AlwaysMake),
-        keep_going: args.keep_going || handed_down.flags.keep_going || of_every_run(RunOption::KeepGoing),
+        keep_going: keep_going || of_every_run(RunOption::KeepGoing),
+        ignore_errors: args.ignore_errors || handed_down.flags.ignore_errors || of_every_run(RunOption::IgnoreErrors),
         dry_run: args.dry_run || handed_down.flags.dry_run || of_every_run(RunOption::DryRun),
     };
-    let Flags { always_make, keep_going, dry_run } = flags;
+    let Flags { always_make, keep_going, ignore_errors, dry_run } = flags;
+    let mut reporting = Reporting::default();
+    args.reporting.iter().for_each(|word| reporting.take(word));
+    reporting.take_up(handed_down.reporting);
     // The plan's recorded `emulate_robot_version` selects the two version-dependent byte
     // behaviours — whether OBO Graphs JSON nests axiom-annotation `meta`, and
     // whether a SPARQL update inherits the document's prefixes — and, by being
@@ -621,7 +646,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         };
         has_switch(&flag) && make_vars.all.iter().any(|(name, _)| *name == flag)
     });
-    let of_this_make = told_to_recipes(makeflags(flags, &options, &make_vars.all), &make_vars.all, make_vars.level());
+    let of_this_make = told_to_recipes(makeflags(flags, &reporting, &options, &make_vars.all), &make_vars.all, make_vars.level());
     make_vars.env.extend(of_this_make);
 
     // An `IMP=`/`MIR=`/`PAT=` assignment overrides the flag default; otherwise the
@@ -826,7 +851,12 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         build::assume_new(&mut plan, &assume_new, &repo.dir, &repo.root);
         Ok(plan)
     };
-    let full_plan = as_this_run_builds(full_plan)?;
+    let mut full_plan = as_this_run_builds(full_plan)?;
+    // Where the lines of a recipe part is said for a run that goes on past one that
+    // fails. What a run builds from no longer has it.
+    if !args.plan_only {
+        crate::plan::lines::settle(&mut full_plan, ignore_errors && !dry_run);
+    }
     let kept_groups = kept_groups(&full_plan);
 
     if args.list_targets || args.list_files {
@@ -890,7 +920,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         .iter()
         .flat_map(|t| match (target_named(&full_plan, t), classify(&full_plan, t)) {
             (Some(target), _) => vec![target],
-            (None, Kind::Release) => release_as_made(&full_plan, &full_plan.default_targets),
+            (None, Kind::Release) => release_as_reached(&full_plan, &full_plan.default_targets),
             (None, _) => vec![t.clone()],
         })
         .collect();
@@ -967,7 +997,6 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         }
         return Ok(None);
     }
-
     // The resolved build-mode switches are NOT published to the process
     // environment. An environment variable that changes what a build produces is a
     // bypass channel around the plan, and a value re-derived for the environment
@@ -1068,6 +1097,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         always_make,
         dry_run,
         keep_going,
+        ignore_errors,
         jobs: if one_by_one { 1 } else { args.jobs },
         assume_new: assume_new.clone(),
         asked_for: goals.clone(),
@@ -1214,7 +1244,8 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         let r = if whole_release {
             build_plan(&repo, &full_plan, &batch_opts, publish)
         } else {
-            let plan = as_this_run_builds(bind_run_inputs(&repo, repo.plan(&batch)?, &make_vars)?)?;
+            let mut plan = as_this_run_builds(bind_run_inputs(&repo, repo.plan(&batch)?, &make_vars)?)?;
+            crate::plan::lines::settle(&mut plan, ignore_errors && !dry_run);
             build_plan(&repo, &plan, &batch_opts, publish)
         };
         // Under `-k` an artefact failure is reported and the targets AFTER the
@@ -1284,6 +1315,8 @@ fn make_target(
         always_make: false,
         build_files: Vec::new(),
         keep_going: false,
+        stop: false,
+        ignore_errors: false,
         dry_run: false,
         jobs: 1,
         assume_new: Vec::new(),
@@ -1299,6 +1332,7 @@ fn make_target(
         patterns: "regenerate".to_string(),
         output_dir: None,
         artefacts: Vec::new(),
+        reporting: Vec::new(),
         common: common.clone(),
     };
     configure(&mut args);
@@ -2137,6 +2171,8 @@ struct Flags {
     always_make: bool,
     /// `-k`.
     keep_going: bool,
+    /// `-i`.
+    ignore_errors: bool,
     /// `-n`.
     dry_run: bool,
 }
@@ -2151,6 +2187,8 @@ struct HandedDown {
     /// What its options say of the rebuild switches, which holds here for
     /// each switch this run's own command line says nothing of.
     options: GroupOptions,
+    /// How it was told to report.
+    reporting: Reporting,
     /// The options it was given that change what a build makes and that this command
     /// has not, each as it was written.
     without: Vec<String>,
@@ -2216,6 +2254,7 @@ fn read_makeflags(flags: &str) -> HandedDown {
             "--" => flags_ended = true,
             "--always-make" => out.flags.always_make = true,
             "--keep-going" => out.flags.keep_going = true,
+            "--ignore-errors" => out.flags.ignore_errors = true,
             "--no-keep-going" | "--stop" => {
                 out.flags.keep_going = false;
                 out.without.push(word.clone());
@@ -2226,7 +2265,7 @@ fn read_makeflags(flags: &str) -> HandedDown {
                 Some(("--rebuild", names)) => out.options.rebuild.extend(groups(names)),
                 Some(("--keep", names)) => out.options.keep.extend(groups(names)),
                 Some(("--imports", mode)) => out.options.imports = Some(mode.to_string()),
-                _ => {}
+                _ => out.reporting.take(long),
             },
             _ => {
                 let letters = match word.strip_prefix('-') {
@@ -2234,24 +2273,29 @@ fn read_makeflags(flags: &str) -> HandedDown {
                     None if i == 0 => word,
                     None => continue,
                 };
-                for letter in letters.chars() {
+                for (at, letter) in letters.char_indices() {
                     match letter {
                         // The rest of the word is how many, how much or how.
-                        'j' | 'l' | 'O' => break,
+                        'j' => break,
+                        'l' | 'O' => {
+                            out.reporting.take(&format!("-{}", &letters[at..]));
+                            break;
+                        }
                         'B' => out.flags.always_make = true,
+                        'i' => out.flags.ignore_errors = true,
                         'k' => out.flags.keep_going = true,
                         'S' => {
                             out.flags.keep_going = false;
                             out.without.push("-S".to_string());
                         }
-                        'e' | 'i' | 'L' | 'q' | 't' => out.without.push(format!("-{letter}")),
+                        'e' | 'L' | 'q' | 't' => out.without.push(format!("-{letter}")),
                         // The rest of the word is what one of these is given.
                         'E' | 'I' | 'o' | 'W' => {
                             out.without.push(word.clone());
                             break;
                         }
                         'n' => out.flags.dry_run = true,
-                        _ => {}
+                        other => out.reporting.take(&format!("-{other}")),
                     }
                 }
             }
@@ -2262,8 +2306,8 @@ fn read_makeflags(flags: &str) -> HandedDown {
 
 /// The options of make that change what a build makes and that this command has not,
 /// by name; the letters are where they are read ([`read_makeflags`]).
-const CHANGE_A_BUILD: [&str; 12] = [
-    "--environment-overrides", "--ignore-errors", "--check-symlink-times", "--question", "--touch", "--old-file",
+const CHANGE_A_BUILD: [&str; 11] = [
+    "--environment-overrides", "--check-symlink-times", "--question", "--touch", "--old-file",
     "--assume-old", "--assume-new", "--new-file", "--what-if", "--eval", "--include-dir",
 ];
 
@@ -2275,6 +2319,7 @@ pub(crate) fn options_of_makeflags(flags: &str) -> (Vec<RunOption>, Vec<String>)
     let given = [
         (RunOption::AlwaysMake, flags.always_make),
         (RunOption::DryRun, flags.dry_run),
+        (RunOption::IgnoreErrors, flags.ignore_errors),
         (RunOption::KeepGoing, flags.keep_going),
     ];
     let options = given.into_iter().filter(|(_, on)| *on).map(|(option, _)| option).collect();
@@ -2282,15 +2327,16 @@ pub(crate) fn options_of_makeflags(flags: &str) -> (Vec<RunOption>, Vec<String>)
     (options, assigned.chain(without).collect())
 }
 
-/// The `MAKEFLAGS` of a run with these flags, `options` and `assignments`: the
-/// flags as single letters, then each of `options` as a word (`--keep=imports`),
-/// then ` -- ` and one assignment of each variable, the variable named last
+/// The `MAKEFLAGS` of a run with these flags, told to report so, with `options` and
+/// `assignments`: the flags as single letters, then what says how to report in more than
+/// a letter and each of `options` as words (`--trace`, `--keep=imports`), then ` -- `
+/// and one assignment of each variable, the variable named last
 /// standing first. A variable named more than once
 /// stands where it was first named, with the last value it was given, which
 /// is the one the run takes. In a value a blank and a backslash follow a
 /// backslash and a `$` is doubled, which [`read_makeflags`] reads back as
 /// the value.
-fn makeflags(flags: Flags, options: &GroupOptions, assignments: &[(String, String)]) -> String {
+fn makeflags(flags: Flags, reporting: &Reporting, options: &GroupOptions, assignments: &[(String, String)]) -> String {
     let quoted = |value: &str| -> String {
         let mut out = String::with_capacity(value.len());
         for c in value.chars() {
@@ -2305,8 +2351,15 @@ fn makeflags(flags: Flags, options: &GroupOptions, assignments: &[(String, Strin
         }
         out
     };
-    let letters = [('B', flags.always_make), ('k', flags.keep_going), ('n', flags.dry_run)];
-    let mut flags: String = letters.iter().filter(|(_, on)| *on).map(|(letter, _)| letter).collect();
+    let letters =
+        [('B', flags.always_make), ('i', flags.ignore_errors), ('k', flags.keep_going), ('n', flags.dry_run)];
+    let mut letters: Vec<char> =
+        letters.iter().filter(|(_, on)| *on).map(|(letter, _)| *letter).chain(reporting.letters()).collect();
+    letters.sort_by_key(|letter| (letter.to_ascii_lowercase(), letter.is_ascii_uppercase()));
+    let mut flags: String = letters.into_iter().collect();
+    for word in reporting.words() {
+        flags.push_str(&format!(" {word}"));
+    }
     for (option, names) in [("rebuild", &options.rebuild), ("keep", &options.keep)] {
         if !names.is_empty() {
             flags.push_str(&format!(" --{option}={}", quoted(&names.join(","))));
@@ -2738,7 +2791,7 @@ fn splice(
                         bail!("`{t}` has nothing to release:\n  {}", gaps.join("\n  "));
                     }
                 }
-                for a in release_as_made(plan, &plan.default_targets) {
+                for a in release_as_reached(plan, &plan.default_targets) {
                     add(out, Goal::Target(a));
                 }
                 return Ok(());
@@ -2768,22 +2821,21 @@ fn release_entry<'a>(plan: &'a Plan, t: &str) -> Option<&'a crate::plan::Artefac
 /// What `prepare_release` runs ahead of its own steps: `needs`, what its plan
 /// entry needs, in the plan's order, with every grouping target (one with
 /// prerequisites and no steps) through which it reaches the files the release
-/// publishes opened into its members, and the release artefacts — every one,
-/// built together by the release pipeline, in the order the needs reach them —
-/// where the first published file is reached. So the checks and reports grouped
-/// with the artefacts run where they stand, and the import modules are left to
-/// the release pipeline.
+/// publishes opened into its members. So the release artefacts are built by the
+/// release pipeline, those that stand together in one go, the checks and reports
+/// grouped with them run where they stand, and the import modules are left to the
+/// release pipeline.
 fn release_selection(plan: &Plan, needs: &[String]) -> Vec<String> {
     let mut out = Vec::new();
-    open_release_needs(plan, needs, &release_as_made(plan, needs), &mut out, &mut std::collections::HashSet::new());
+    open_release_needs(plan, needs, &mut out, &mut std::collections::HashSet::new());
     out
 }
 
 /// The release artefacts the plan has a rule for, in the order a build of `goals`
-/// makes them ([`crate::plan::artefacts_as_made`]).
-fn release_as_made(plan: &Plan, goals: &[String]) -> Vec<String> {
+/// comes to them ([`crate::plan::artefacts_as_reached`]).
+fn release_as_reached(plan: &Plan, goals: &[String]) -> Vec<String> {
     let needs_of = |t: &str| plan_entry(plan, t).map(|a| a.needs.clone()).unwrap_or_default();
-    let mut release = crate::plan::artefacts_as_made(&plan.artefacts, goals, &needs_of);
+    let mut release = crate::plan::artefacts_as_reached(&plan.artefacts, goals, &needs_of);
     release.retain(|t| plan_target(plan, t));
     release
 }
@@ -2791,7 +2843,6 @@ fn release_as_made(plan: &Plan, goals: &[String]) -> Vec<String> {
 fn open_release_needs(
     plan: &Plan,
     needs: &[String],
-    release: &[String],
     out: &mut Vec<String>,
     seen: &mut std::collections::HashSet<String>,
 ) {
@@ -2799,17 +2850,11 @@ fn open_release_needs(
         if !seen.insert(n.clone()) {
             continue;
         }
-        if published(plan, n) {
-            for a in release {
-                if !out.contains(a) {
-                    out.push(a.clone());
-                }
-            }
-        } else if crate::build::import_module_for(plan, n).is_some() {
+        if crate::build::import_module_for(plan, n).is_some() && !published(plan, n) {
             // The release pipeline builds the import modules, kept or rebuilt as
             // the run's import mode says.
         } else if let Some(members) = grouped(plan, n).filter(|_| reaches_published(plan, n)) {
-            open_release_needs(plan, members, release, out, seen);
+            open_release_needs(plan, members, out, seen);
         } else if !out.contains(n) {
             out.push(n.clone());
         }
@@ -2885,43 +2930,64 @@ mod tests {
         let flags = |letters: &str| Flags {
             always_make: letters.contains('B'),
             keep_going: letters.contains('k'),
+            ignore_errors: letters.contains('i'),
             dry_run: letters.contains('n'),
         };
         let handed = |assignments: &[(&str, &str)], letters: &str| HandedDown {
             assignments: pairs(assignments),
             flags: flags(letters),
-            options: GroupOptions::default(),
-            without: Vec::new(),
+            ..HandedDown::default()
         };
         let none = GroupOptions::default();
+        let quiet = Reporting::default();
+        let told = |words: &[&str]| {
+            let mut reporting = Reporting::default();
+            words.iter().for_each(|word| reporting.take(word));
+            reporting
+        };
         // What `make show`, `make show X=1`, `make -B show X=1 'Y=a b'`,
         // `make -k -B show 'Y=a$$b' "Z=it's"` and their recursive makes hold.
         assert_eq!(read_makeflags(""), HandedDown::default());
         assert_eq!(read_makeflags(" -- X=1"), handed(&[("X", "1")], ""));
         assert_eq!(read_makeflags("B -- Y=a\\ b X=1"), handed(&[("Y", "a b"), ("X", "1")], "B"));
-        assert_eq!(read_makeflags("Bks -- Y=a$$$$b Z=it's"), handed(&[("Y", "a$$b"), ("Z", "it's")], "Bk"));
-        assert_eq!(read_makeflags("s --no-print-directory -- X=1 Q="), handed(&[("X", "1"), ("Q", "")], ""));
+        let silent = HandedDown { reporting: told(&["-s"]), ..handed(&[("Y", "a$$b"), ("Z", "it's")], "Bk") };
+        assert_eq!(read_makeflags("Bks -- Y=a$$$$b Z=it's"), silent);
+        // What `make -wsrRkB show`, `make -d -l 4 --trace show` and
+        // `make -s --no-print-directory show X=1` hold.
+        for (letters, words, said) in [
+            ("Bk", &["-r", "-R", "-s", "-w"][..], "BkrRsw"),
+            ("", &["-d", "-l4", "--trace"], "d -l4 --trace"),
+            ("", &["-s", "--no-print-directory"], "s --no-print-directory"),
+        ] {
+            assert_eq!(makeflags(flags(letters), &told(words), &none, &[]), said);
+            assert_eq!(read_makeflags(said), HandedDown { reporting: told(words), ..handed(&[], letters) });
+        }
         // What `make -n -B -k show` and `make -n show X=1` hold.
         assert_eq!(read_makeflags("Bkn"), handed(&[], "Bkn"));
         assert_eq!(read_makeflags("n -- X=1"), handed(&[("X", "1")], "n"));
+        // What `make -k -B -i show` and `make -i show X=1` hold.
+        assert_eq!(read_makeflags("Bik"), handed(&[], "Bik"));
+        assert_eq!(read_makeflags("i -- X=1"), handed(&[("X", "1")], "i"));
+        assert_eq!(read_makeflags("--ignore-errors"), handed(&[], "i"));
+        assert_eq!(makeflags(flags("Bik"), &quiet, &none, &[]), "Bik");
         // What a shell profile sets.
         assert_eq!(read_makeflags("-j8 -k"), handed(&[], "k"));
         assert_eq!(read_makeflags("--always-make --jobs=4"), handed(&[], "B"));
         assert_eq!(read_makeflags("--dry-run"), handed(&[], "n"));
 
-        assert_eq!(makeflags(flags(""), &none, &[]), "");
-        assert_eq!(makeflags(flags("Bk"), &none, &[]), "Bk");
-        assert_eq!(makeflags(flags("Bkn"), &none, &[]), "Bkn");
-        assert_eq!(makeflags(flags(""), &none, &pairs(&[("X", "1")])), " -- X=1");
-        assert_eq!(makeflags(flags("B"), &none, &pairs(&[("X", "1"), ("Y", "a b")])), "B -- Y=a\\ b X=1");
-        assert_eq!(makeflags(flags("Bk"), &none, &pairs(&[("Y", "a$$b"), ("Z", "it's")])), "Bk -- Z=it's Y=a$$$$b");
+        assert_eq!(makeflags(flags(""), &quiet, &none, &[]), "");
+        assert_eq!(makeflags(flags("Bk"), &quiet, &none, &[]), "Bk");
+        assert_eq!(makeflags(flags("Bkn"), &quiet, &none, &[]), "Bkn");
+        assert_eq!(makeflags(flags(""), &quiet, &none, &pairs(&[("X", "1")])), " -- X=1");
+        assert_eq!(makeflags(flags("B"), &quiet, &none, &pairs(&[("X", "1"), ("Y", "a b")])), "B -- Y=a\\ b X=1");
+        assert_eq!(makeflags(flags("Bk"), &quiet, &none, &pairs(&[("Y", "a$$b"), ("Z", "it's")])), "Bk -- Z=it's Y=a$$$$b");
         // What `make show X=1 X=2` and `make show X=1 Y=2 X=3` hold: the last
         // value of a variable, where the variable was first named.
-        assert_eq!(makeflags(flags(""), &none, &pairs(&[("X", "1"), ("X", "2")])), " -- X=2");
-        assert_eq!(makeflags(flags(""), &none, &pairs(&[("X", "1"), ("Y", "2"), ("X", "3")])), " -- Y=2 X=3");
+        assert_eq!(makeflags(flags(""), &quiet, &none, &pairs(&[("X", "1"), ("X", "2")])), " -- X=2");
+        assert_eq!(makeflags(flags(""), &quiet, &none, &pairs(&[("X", "1"), ("Y", "2"), ("X", "3")])), " -- Y=2 X=3");
         // Whatever a value holds, it is read back as it was given.
         let given = pairs(&[("A", "a b\tc"), ("B", "back\\slash"), ("C", "$(X) $$ `x`"), ("D", "")]);
-        let back = read_makeflags(&makeflags(flags("B"), &none, &given));
+        let back = read_makeflags(&makeflags(flags("B"), &quiet, &none, &given));
         assert_eq!(back.assignments.iter().rev().cloned().collect::<Vec<_>>(), given);
         assert_eq!(back.flags, flags("B"));
     }
@@ -2941,7 +3007,8 @@ mod tests {
             ("-Otarget -k", &[KeepGoing], &[]),
             ("--output-sync=target --debug=b -n", &[DryRun], &[]),
             ("", &[], &[]),
-            ("-ik", &[KeepGoing], &["-i"]),
+            ("-ik", &[IgnoreErrors, KeepGoing], &[]),
+            ("--ignore-errors -s", &[IgnoreErrors], &[]),
             ("--touch -e", &[], &["--touch", "-e"]),
             ("-Wsome/file.txt --assume-old=x", &[], &["-Wsome/file.txt", "--assume-old=x"]),
             ("-k X=1", &[KeepGoing], &["X=1"]),
@@ -2989,12 +3056,12 @@ mod tests {
         };
         let given = vec![("X".to_string(), "1".to_string())];
         let keep_going = Flags { keep_going: true, ..Flags::default() };
-        let flags = makeflags(keep_going, &options(&["mirrors"], &["patterns", "bridges"], Some("cached")), &given);
+        let flags = makeflags(keep_going, &Reporting::default(), &options(&["mirrors"], &["patterns", "bridges"], Some("cached")), &given);
         assert_eq!(flags, "k --rebuild=mirrors --keep=patterns,bridges --imports=cached -- X=1");
         let back = read_makeflags(&flags);
         assert_eq!(back.options, options(&["mirrors"], &["patterns", "bridges"], Some("cached")));
         assert!(back.flags == keep_going && back.assignments == given);
-        assert_eq!(makeflags(Flags::default(), &options(&[], &["imports"], None), &[]), " --keep=imports");
+        assert_eq!(makeflags(Flags::default(), &Reporting::default(), &options(&[], &["imports"], None), &[]), " --keep=imports");
 
         let handed = || options(&["mirrors"], &["imports", "bridges"], None);
         let taken = |mut own: GroupOptions, assigned: &str| {

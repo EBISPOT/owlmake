@@ -418,6 +418,58 @@ fn make_from_makefile(dir: &Path, makefile: &str, goals: &[&str]) -> (bool, Stri
     (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
 }
 
+/// make's options for how it reports and when it starts a job change nothing of a build,
+/// and a line that has one builds what it builds without it. What a recipe starts is told
+/// of them in `MAKEFLAGS`. As GNU Make 4.3 has it for each line; the number of jobs, which
+/// make states there too, is the run's own to say here.
+#[test]
+fn a_line_with_an_option_for_how_make_reports_builds_as_without_it() {
+    let makefile = "show.txt other.txt:\n\techo \"[$$MAKEFLAGS]\" > $@\n";
+    for (line, flags) in [
+        ("-s show.txt", "s"),
+        ("--silent --no-print-directory show.txt", "s --no-print-directory"),
+        ("-w -r show.txt", "rw"),
+        ("-R -k show.txt", "krR"),
+        ("-kwB show.txt", "Bkw"),
+        ("--trace show.txt", " --trace"),
+        ("-l 4 show.txt", " -l4"),
+        ("-l show.txt", ""),
+        ("-l2.5 -s show.txt", "s -l2.5"),
+        ("--max-load=3 show.txt", " -l3"),
+        ("-Oline show.txt", " -Oline"),
+        ("-b -m show.txt", ""),
+        ("-d show.txt", "d"),
+        ("--debug=b show.txt", " --debug=b"),
+        ("--warn-undefined-variables show.txt", " --warn-undefined-variables"),
+        ("-k -S show.txt", ""),
+        ("-S -k show.txt", "k"),
+        ("--what-if=nothing show.txt", ""),
+        ("-s X=1 show.txt", "s -- X=1"),
+        ("--no-builtin-rules --quiet show.txt", "rs"),
+        ("-j show.txt other.txt", ""),
+        ("-j 2 show.txt", ""),
+    ] {
+        let dir = workdir("reporting-options");
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let (ok, said) = make_from_makefile(&dir, makefile, &words);
+        assert!(ok, "`{line}`:\n{said}");
+        assert_eq!(std::fs::read_to_string(dir.join("show.txt")).unwrap(), format!("[{flags}]\n"), "`{line}`:\n{said}");
+        assert_eq!(dir.join("other.txt").exists(), line.contains("other.txt"), "`{line}`:\n{said}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    // `-S` undoes the `-k` of the make that started this one.
+    let dir = workdir("stop-under-keep-going");
+    let makefile = "all: bad.txt good.txt\nbad.txt:\n\ttest -f nowhere\ngood.txt:\n\ttouch $@\n";
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    for (line, goes_on) in [(&["make", "all"][..], true), (&["make", "-S", "all"], false)] {
+        let out = std::process::Command::new(BIN).args(line).current_dir(&dir).env("MAKEFLAGS", "k").output().unwrap();
+        assert_eq!(out.status.code(), Some(2));
+        assert_eq!(dir.join("good.txt").exists(), goes_on, "{line:?}");
+        let _ = std::fs::remove_file(dir.join("good.txt"));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A command that copies, moves, makes or removes files and is given too few
 /// names to do it is run, and fails its target: `cp $(SRCFILE) $@` where
 /// `SRCFILE` is empty. As GNU Make 4.3 runs each recipe, from the Makefile and
@@ -2845,13 +2897,12 @@ tolerated.txt:
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A file no rule makes, and that a recipe may write before it is needed, is
-/// asked for when the turn of the target that needs it comes. A release starts
-/// without it, says so, and makes the product once the file is there; where no
-/// recipe wrote it, the product fails by the file's name with what comes before
-/// it made. Where no recipe could write the file, nothing is started.
+/// A file no rule makes is asked for when the turn of the target that needs it comes. A
+/// release starts without it, says so, and makes the product where a recipe has written
+/// the file by then; where none has, the product fails by the file's name with what comes
+/// before it made.
 #[test]
-fn a_release_asks_for_a_file_a_recipe_may_write_when_its_turn_comes() {
+fn a_release_asks_for_a_file_no_rule_makes_when_its_turn_comes() {
     let release = |writes: &str| {
         format!(
             "- target: first.txt\n  artefact: true\n  steps:\n  - {{op: shell, command: '{writes}'}}\n  \
@@ -2861,10 +2912,10 @@ fn a_release_asks_for_a_file_a_recipe_may_write_when_its_turn_comes() {
         )
     };
     let says = "`second.ofn` needs `side.ofn`, which is not there and which no rule makes";
-    for (what, script, writes, made, starts) in [
-        ("written", "cp source.ofn side.ofn", "sh write.sh", true, true),
-        ("not written", ":", "sh write.sh", false, true),
-        ("no recipe to write it", ":", "test -f source.ofn", false, false),
+    for (what, script, writes, made) in [
+        ("written", "cp source.ofn side.ofn", "sh write.sh", true),
+        ("not written", ":", "sh write.sh", false),
+        ("no recipe to write it", ":", "test -f source.ofn", false),
     ] {
         let dir = workdir(&format!("side-file-{}", what.replace(' ', "-")));
         std::fs::write(dir.join("write.sh"), format!("{script}\n")).unwrap();
@@ -2876,15 +2927,9 @@ fn a_release_asks_for_a_file_a_recipe_may_write_when_its_turn_comes() {
         );
         assert_eq!(ok, made, "{what}:\n{err}");
         assert_eq!(dir.join("second.ofn").exists(), made, "{what}:\n{err}");
-        assert_eq!(dir.join("first.txt").exists(), starts, "{what}:\n{err}");
-        assert_eq!(err.contains(says), starts, "{what}:\n{err}");
-        if !made {
-            let refusal = match starts {
-                true => "no rule to make target `side.ofn`, needed by `second.ofn`",
-                false => "second.ofn: needs `side.ofn`, which is absent and has no rule to build",
-            };
-            assert!(err.contains(refusal), "{what}:\n{err}");
-        }
+        assert!(dir.join("first.txt").exists(), "{what}:\n{err}");
+        assert!(err.contains(says), "{what}:\n{err}");
+        assert_eq!(err.contains("no rule to make target `side.ofn`, needed by `second.ofn`"), !made, "{what}:\n{err}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
