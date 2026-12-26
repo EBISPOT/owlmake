@@ -755,6 +755,12 @@ pub(crate) fn mirror_dir(variables: &std::collections::BTreeMap<String, String>)
 }
 
 impl ImportSpec {
+    /// The name `mirror-<id>`, where the mirror is stated as made from what it leaves.
+    pub(crate) fn mirror_made_of(&self) -> Option<String> {
+        let name = format!("mirror-{}", self.id);
+        self.mirror_inputs.contains(&name).then_some(name)
+    }
+
     pub fn from_plan(i: &ImportPlan) -> Self {
         ImportSpec {
             id: i.id.clone(),
@@ -2875,7 +2881,7 @@ const DATA_FIELDS: [&str; 9] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 101] = [
+const STATED_FIELDS: [&str; 102] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -2933,6 +2939,7 @@ const STATED_FIELDS: [&str; 101] = [
     "method",
     "name",
     "new",
+    "newer",
     "no_expand_term_files",
     "no_expand_terms",
     "oak_adapter",
@@ -6573,6 +6580,10 @@ mod format_floor_tests {
         // does not know. An older build has no command of the name the line starts
         // and stops at the step, as it stops at an `oort`, so the floor stays.
         //
+        // A capture may state those of its words that name a file newer than the target
+        // (`newer`). A word of a capture is one of the shapes a build knows, so an older
+        // one refuses the file, and the floor stays.
+        //
         // A sort step names every file it sorts (`input` is a list), and says
         // whether they are read before its output is opened (`reads_first`), which
         // `> OUT` opens first. An older build refuses the list, and this one a
@@ -6585,7 +6596,7 @@ mod format_floor_tests {
         // An entry of `recipe_assignments` may name a parameter that is `fixed`.
         // An older build reads the entry and refuses, by name, a run that gives the
         // parameter a value, as it does without the entry, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "d5fac7f7d8a88fcd";
+        const PLAN_SCHEMA_DIGEST: &str = "492e30b28ba1f895";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

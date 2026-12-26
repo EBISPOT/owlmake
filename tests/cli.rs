@@ -5824,6 +5824,27 @@ fn an_rdf_document_takes_the_kinds_of_entities_from_its_imports() {
     );
 }
 
+/// The kinds the properties of an RDF document have by its `rdfs:subPropertyOf`
+/// statements, where it does not type both: the super-property's passes to the
+/// sub-property, unless it is a data property, and the sub-property's to a
+/// super-property without one, in the order of the document. An inverse and an
+/// existential restriction to a datatype say the kind too. The use of a property
+/// about a class or an individual says nothing: an annotation property under one
+/// that annotates a class is an annotation property and nothing else. As ROBOT
+/// 1.9.11 converts and merges them.
+#[test]
+fn an_rdf_document_s_sub_properties_have_the_kinds_its_statements_pass_on() {
+    assert_fixture_writes(
+        "property-kinds",
+        &[
+            ("merge", "annotates-a-class.owl", "annotates-a-class.merge.robot.owl"),
+            ("convert", "kinds.ttl", "kinds.convert.robot.ofn"),
+            ("convert", "kinds.ttl", "kinds.convert.robot.owl"),
+            ("merge", "kinds.ttl", "kinds.merge.robot.ttl"),
+        ],
+    );
+}
+
 /// An axiom that uses a property as an annotation property is the one of the
 /// property's own kind where the ontology and its imports declare the property
 /// once, as an object or a data property: an assertion about an individual, a
@@ -14278,9 +14299,10 @@ WHERE {{ ?c rdfs:label ?l BIND(REPLACE(STR(?l), "(^| )amount( |$)", "{replacemen
 /// properties the ontology uses nowhere as properties makes both annotation
 /// properties, whatever else they are typed: an individual, a class, an
 /// annotation property. Only a type that makes one of them an object or a data
-/// property makes the other one too. pro_obo_slim's
-/// `inject-synonymtype-declaration.ru` is this update, over the values of
-/// `oboInOwl:hasSynonymType`. As ROBOT 1.8.1 updates each.
+/// property, or an inverse, makes the other one too, wherever the updated graph
+/// holds its statements. pro_obo_slim's `inject-synonymtype-declaration.ru` is
+/// this update, over the values of `oboInOwl:hasSynonymType`. As ROBOT 1.9.11
+/// updates each.
 #[test]
 fn an_update_inserting_a_sub_property_makes_annotation_properties_unless_one_is_typed_otherwise() {
     const SUB: &str = "<http://purl.obolibrary.org/obo/pr#Gene-based>";
@@ -14311,6 +14333,8 @@ WHERE {{
         ("sup-transitive", format!("{SUP} a owl:TransitiveProperty ."), "Object"),
         ("sup-data", format!("{SUP} a owl:DatatypeProperty ."), "Data"),
         ("sub-object", format!("{SUB} a owl:ObjectProperty ."), "Object"),
+        ("sub-data", format!("{SUB} a owl:DatatypeProperty ."), "Data"),
+        ("sub-inverse", format!("{SUB} owl:inverseOf <http://example.org/inverse> ."), "Object"),
         ("sub-class-sup-object", format!("{SUB} a owl:Class . {SUP} a owl:ObjectProperty ."), "Object"),
     ];
     for (name, typed, kind) in cases {
