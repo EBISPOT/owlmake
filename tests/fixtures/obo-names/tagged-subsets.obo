@@ -1,0 +1,18 @@
+format-version: 1.2
+ontology: n
+subsetdef: slim "a slim"
+subsetdef: other "another"
+
+[Term]
+id: N:1
+name: one
+subset: slim
+
+[Typedef]
+id: slim
+name: slim name
+is_metadata_tag: true
+
+[Typedef]
+id: other
+is_metadata_tag: false
