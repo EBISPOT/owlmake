@@ -14,6 +14,7 @@ use anyhow::Result;
 
 use super::robot::before_comment;
 use crate::plan::listing::{first_prerequisite, names_a_listing_for};
+use crate::plan::shell;
 use crate::plan::stems::Stem;
 use crate::plan::step::{Step, HELD_CLOSE, HELD_OPEN};
 
@@ -845,6 +846,7 @@ impl MakeModel {
         // The shell a recipe line is handed to, unless the configuration names
         // another: never the one of whoever runs the build.
         m.vars.insert("SHELL".to_string(), Variable::recursive("/bin/sh"));
+        m.vars.insert(shell::FLAGS_NAME.to_string(), Variable::recursive("-c"));
         // A Makefile's relative paths are relative to its own directory, and the
         // parse itself resolves some: `ifeq` conditionals, and the `$(wildcard …)`
         // in a rule's prerequisite list. Bind the base directory BEFORE reading
@@ -1186,6 +1188,14 @@ impl MakeModel {
         // rebuilding the whole release path on every QC run.
         if rule.targets.iter().any(|t| t == ".PHONY") {
             self.phony.extend(rule.prereqs.iter().cloned());
+        }
+        // Under `.POSIX` a line stops at the first of its commands that fails, unless
+        // the configuration says itself what its shell is given.
+        if rule.targets.iter().any(|t| t == ".POSIX") {
+            let flags = self.vars.entry(shell::FLAGS_NAME.to_string()).or_insert_with(|| Variable::recursive("-c"));
+            if flags.value == "-c" {
+                *flags = Variable::recursive("-ec");
+            }
         }
         if rule.targets.iter().any(|t| is_pattern(t)) {
             // A pattern rule defined again, with the same prerequisites, takes
@@ -3827,6 +3837,8 @@ fn hold(kind: HeldKind, key: &str, command: &str) -> String {
 struct NamedCommand {
     name: String,
     command: String,
+    /// The shell the configuration named where the assignment stands.
+    shell: crate::plan::RecipeShell,
     /// What it prints is used as [`HeldKind::Stripped`] says.
     strip: bool,
 }
@@ -4554,7 +4566,8 @@ impl MakeModel {
                                 n += 1;
                                 name = format!("{variable}.{n}");
                             }
-                            named.push(NamedCommand { name: name.clone(), command, strip });
+                            let shell = self.shell_so_far();
+                            named.push(NamedCommand { name: name.clone(), command, shell, strip });
                             name
                         }
                     };
@@ -4576,7 +4589,7 @@ impl MakeModel {
     /// each under its name, in the order the configuration made them.
     pub fn plan_captures(&self) -> Vec<(String, crate::plan::step::Capture)> {
         let mut out = self.stated_captures.clone();
-        for NamedCommand { name, command, strip } in self.named.borrow().iter() {
+        for NamedCommand { name, command, strip, .. } in self.named.borrow().iter() {
             if out.iter().any(|(n, _)| n == name) {
                 continue;
             }
@@ -6913,6 +6926,52 @@ impl MakeModel {
             false
         };
         self.exported_names().iter().find(|exported| reads(exported)).map(|exported| exported.to_string())
+    }
+
+    /// The values of `SHELL` and `.SHELLFLAGS` as the configuration stands.
+    fn shell_texts(&self) -> [String; 2] {
+        [shell::PROGRAM_NAME, shell::FLAGS_NAME].map(|name| {
+            self.vars.get(name).map(|variable| self.value_of(variable, &Autos::bound(), 0)).unwrap_or_default()
+        })
+    }
+
+    /// The shell they name.
+    fn shell_so_far(&self) -> crate::plan::RecipeShell {
+        let [program, flags] = self.shell_texts();
+        crate::plan::RecipeShell::of(&program, &flags)
+    }
+
+    /// The shell the command lines of the build run in ([`crate::plan::Plan::shell`]).
+    ///
+    /// The plan states one for them all, in plain words. So it is refused where the
+    /// words hold what is known when the build runs, where a line gives one target a
+    /// shell of its own, and where a command the build runs once, as it starts, is
+    /// read under another than the recipes.
+    pub(super) fn recipe_shell(&self) -> crate::plan::RecipeShell {
+        let known_later = |text: &&String| holds_command(text) || crate::plan::listing::holds_stand_in(text);
+        if let Some(text) = self.shell_texts().iter().find(known_later) {
+            self.refuse(format!(
+                "the shell the recipes run in (`SHELL`, `.SHELLFLAGS`), which `{}` is part of: it is known when the \
+                 build runs",
+                held_commands(text).join(" ")
+            ));
+            return Default::default();
+        }
+        if self.rules.contains_key(".ONESHELL") {
+            self.refuse("`.ONESHELL`, under which one shell runs every line of a recipe".to_string());
+        }
+        let shell = self.shell_so_far();
+        for of in self.target_variables.iter().filter(|v| matches!(v.name.as_str(), shell::PROGRAM_NAME | shell::FLAGS_NAME)) {
+            self.refuse(format!("`{}: {} = …`, a shell for the recipe of one target alone", of.of, of.name));
+        }
+        for command in self.named.borrow().iter().filter(|command| command.shell != shell) {
+            self.refuse(format!(
+                "`{}` in the value of `{}`: it stands above the line that names the shell of the recipes (`SHELL`, \
+                 `.SHELLFLAGS`), and runs in another",
+                command.command, command.name
+            ));
+        }
+        shell
     }
 
     /// Whether the build exports the variable `name` to the commands of its

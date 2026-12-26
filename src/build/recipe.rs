@@ -1244,6 +1244,11 @@ pub fn run_line(
     // The per-line recipe prefixes `@` (silent) and `+` (always run) come off. A
     // line that may fail, which a recipe marks with a `-`, is a step that says so.
     let l = line.trim().trim_start_matches([' ', '\t', '@', '+']);
+    // A build that names a shell of its own has it read each line whole: which
+    // commands of the line run past one that fails is for its options to say.
+    if !env.shell.is_empty() {
+        return run_shell(l, dir, exe, robot_prefix, env);
+    }
     // A line containing a shell control construct (`if … then … fi`,
     // `for … do … done`, `case … esac`) must run as a whole through the shell;
     // splitting it on `;`/`&&`/`||` would tear the construct apart.
@@ -1395,7 +1400,7 @@ fn run_tool(exe: &Path, args: &[String], shown: &str, dir: &Path, redir: &Redire
     // This run's `VAR=value` assignments are an explicit run input, so they DO
     // reach the child: a variable given on the command line is exported into
     // every recipe environment it parameterises.
-    give(&mut cmd, env.iter().cloned());
+    give(&mut cmd, env.variables.iter().cloned());
     // A replayed command needs no signal about how to write RDF/XML: every file
     // owlmake writes gets the same serialisation, in this process or a child.
     if let Some(infile) = &redir.stdin {
@@ -1467,20 +1472,51 @@ fn step_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &Envir
     let rewritten = served_in_assignments(&rewrite_tools(sub, exe, robot_prefix), dir, &shims)?;
     let om = format!("'{}'", shims.join("om").display().to_string().replace('\'', r"'\''"));
     let rewritten = super::held_fetch::hold(&rewritten, &om);
-    let mut cmd = Command::new(SHELL);
-    cmd.arg("-c").arg(&rewritten).current_dir(dir);
     // The shim directory leads whichever `PATH` the shell is to have: the
     // run's own assignment of it, or this process's.
-    let given = env.iter().rev().find(|(name, _)| name == "PATH");
+    let given = env.variables.iter().rev().find(|(name, _)| name == "PATH");
     let given = given.map(|(_, value)| std::ffi::OsString::from(value.as_deref().unwrap_or_default()));
+    let existing = given.or_else(|| std::env::var_os("PATH")).filter(|p| !p.is_empty());
+    let mut cmd = match env.shell.words() {
+        [] => {
+            let mut cmd = Command::new(SHELL);
+            cmd.arg("-c");
+            cmd
+        }
+        [program, options @ ..] => {
+            let mut cmd = Command::new(program_on(program, existing.as_deref())?);
+            cmd.args(options);
+            cmd
+        }
+    };
+    cmd.arg(&rewritten).current_dir(dir);
     let mut path = std::ffi::OsString::from(&shims);
-    if let Some(existing) = given.or_else(|| std::env::var_os("PATH")).filter(|p| !p.is_empty()) {
+    if let Some(existing) = existing {
         path.push(":");
         path.push(&existing);
     }
     give(&mut cmd, exported(env, dir, &shims));
     cmd.env("PATH", path);
     Ok((cmd, rewritten))
+}
+
+/// The program `name`, where it is no path itself, by the path it has in one of the
+/// directories of `path`: the first that holds a file of the name that can be run.
+fn program_on(name: &str, path: Option<&std::ffi::OsStr>) -> Result<PathBuf> {
+    if name.contains('/') {
+        return Ok(PathBuf::from(name));
+    }
+    let runs = |file: &PathBuf| {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            file.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        }
+        #[cfg(not(unix))]
+        file.is_file()
+    };
+    let there = path.and_then(|path| std::env::split_paths(path).map(|dir| dir.join(name)).find(runs));
+    there.with_context(|| format!("the recipes run in `{name}` (`SHELL`), and no directory of `PATH` has a program of that name"))
 }
 
 /// Run a command line of a step through the step's shell ([`step_shell`]).
@@ -1847,10 +1883,16 @@ fn shell_word(path: &Path) -> Result<String> {
     Ok(text)
 }
 
-/// What the environment of a process a step starts is given beside owlmake's own:
-/// variables with their values, the last of a name standing, and those it has none
-/// of, whatever owlmake's own holds.
-pub type Environment = [(String, Option<String>)];
+/// What a process a step starts runs under.
+#[derive(Clone, Debug, Default)]
+pub struct Environment {
+    /// The variables it is given beside owlmake's own: each with its value, the last
+    /// of a name standing, and with none those it does not have, whatever owlmake's
+    /// own holds.
+    pub variables: Vec<(String, Option<String>)>,
+    /// The shell a command line runs in.
+    pub shell: crate::plan::RecipeShell,
+}
 
 /// The assignments of a run as an environment.
 pub fn given(assignments: &[(String, String)]) -> Vec<(String, Option<String>)> {
@@ -1873,7 +1915,8 @@ fn give(cmd: &mut Command, env: impl IntoIterator<Item = (String, Option<String>
 /// shim of that name in `shims`. A script that runs what the variable names
 /// then runs this binary.
 fn exported(env: &Environment, dir: &Path, shims: &Path) -> Vec<(String, Option<String>)> {
-    env.iter()
+    env.variables
+        .iter()
         .map(|(name, value)| {
             let Some(value) = value else { return (name.clone(), None) };
             let opens = value.trim_start();
@@ -2777,7 +2820,11 @@ mod tests {
         }
         let unwritable = served_in_assignments("ROBOT=bin/robot sh x.sh", &dir, Path::new("/my shims"));
         assert!(format!("{:#}", unwritable.unwrap_err()).contains("cannot be written in a command line"));
-        let given = |value: &str| exported(&[("ROBOT".to_string(), Some(value.to_string()))], &dir, shims)[0].1.clone().unwrap();
+        let given = |value: &str| {
+            let variables = vec![("ROBOT".to_string(), Some(value.to_string()))];
+            let shell = Default::default();
+            exported(&Environment { variables, shell }, &dir, shims)[0].1.clone().unwrap()
+        };
         assert_eq!(given("../../bin/robot"), "/shims/robot");
         assert_eq!(given("../../bin/owltools"), "/shims/owltools");
         assert_eq!(given("bin/ontology-release-runner"), "/shims/ontology-release-runner");
@@ -2790,7 +2837,7 @@ mod tests {
 
     #[test]
     fn shim_dir_has_bundled_tools() {
-        let (cmd, _) = step_shell("true", Path::new("."), &owlmake_exe(), "robot", &[]).unwrap();
+        let (cmd, _) = step_shell("true", Path::new("."), &owlmake_exe(), "robot", &Environment::default()).unwrap();
         let path = cmd
             .get_envs()
             .find(|(k, _)| *k == std::ffi::OsStr::new("PATH"))

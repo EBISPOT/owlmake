@@ -1,0 +1,16 @@
+exit 0
+echo start > lines.txt
+grep b in.txt | sed s/b/x/ >> lines.txt
+grep nothing in.txt | cat >> lines.txt && echo past a pipeline >> lines.txt
+grep -q nothing in.txt; echo past a command >> lines.txt
+echo "$NO_SUCH_NAME"; echo past a name >> lines.txt
+false && echo never >> lines.txt; echo past a list >> lines.txt
+false || echo answered >> lines.txt
+if [ -f in.txt ]; then grep -q nothing in.txt; echo past a command of a body >> branch.txt; fi
+if [ -f in.txt ]; then cat in.txt >> branch.txt; else echo none >> branch.txt; fi
+for f in a b; do echo $f >> loop.txt; grep -q nothing in.txt; done
+for f in a b; do echo $f >> loop.txt; done; test -s loop.txt
+echo "" > captured.txt
+echo "ehuBc" >> captured.txt
+echo "out.txt in bash" > out.txt
+[[ -s in.txt ]] && cat lines.txt branch.txt loop.txt captured.txt >> out.txt

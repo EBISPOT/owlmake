@@ -443,7 +443,7 @@ impl ApplyPatches {
         }
         let mut applied = 0;
         for patch in &patches {
-            match crate::build::recipe::run_owlmake_args(&self.command(patch), Path::new("."), &[]) {
+            match crate::build::recipe::run_owlmake_args(&self.command(patch), Path::new("."), &Default::default()) {
                 Ok(()) => {
                     std::fs::remove_file(patch).with_context(|| format!("removing {}", patch.display()))?;
                     applied += 1;

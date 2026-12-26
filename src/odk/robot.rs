@@ -521,6 +521,24 @@ pub(crate) fn whole_line(line: &str) -> Step {
     }
 }
 
+/// Whether the steps [`parse_recipe_line`] reads `line` as go on past a command of it
+/// that fails to another behind a `;`, which a shell told to stop at a failure (`-e`)
+/// does not.
+pub(crate) fn goes_on_past_a_failure(line: &str) -> bool {
+    let commands = split_shell_seq(recipe_prefix(line).0);
+    commands.iter().enumerate().any(|(n, (command, sep))| {
+        let another = || commands[n + 1..].iter().any(|(rest, _)| !rest.trim().is_empty());
+        // The parts of an `if` a `;` ends each open with the word that says what they
+        // are, but for a second command of its test or of a body.
+        let in_an_if = || {
+            let word = |part: &str| part.split_whitespace().next().unwrap_or_default().to_string();
+            let opens = |part: &String| !matches!(word(part).as_str(), "then" | "else" | "elif" | "fi");
+            opens_with_an_if(command) && split_semicolons(command).iter().skip(1).any(opens)
+        };
+        (matches!(sep, Some(ShellSep::Semi)) && another()) || in_an_if()
+    })
+}
+
 /// Where a command line stands in its recipe.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Place {
@@ -4631,6 +4649,32 @@ mod requires_tests {
         assert!(requires("amm --silent validate_id_ranges.sc x-idranges.owl && touch x").is_empty());
         assert_eq!(requires("amm ../scripts/other.sc validate_id_ranges.sc"), vec!["amm"]);
         assert_eq!(requires("cat amm; amm"), vec!["amm"]);
+    }
+
+    /// The lines that go on past a command that fails: those with another command behind
+    /// a `;`, on the line or in a body or the test of an `if`.
+    #[test]
+    fn a_line_goes_on_past_a_failure_behind_a_semicolon() {
+        for (line, goes_on) in [
+            ("a", false),
+            ("a && b || c", false),
+            ("a | b", false),
+            ("a;", false),
+            ("a; b", true),
+            ("-a; b", true),
+            ("a && b; c", true),
+            ("echo 'a; b'", false),
+            ("if a; then b; fi", false),
+            ("if a; then b; else c; fi", false),
+            ("if a; then if b; then c; fi; fi", false),
+            ("if a; then b; c; fi", true),
+            ("if a; then b; else c; d; fi", true),
+            ("if a; then if b; then c; d; fi; fi", true),
+            ("if a; b; then c; fi", true),
+            ("if a; then b; fi; c", true),
+        ] {
+            assert_eq!(goes_on_past_a_failure(line), goes_on, "{line}");
+        }
     }
 
     /// A `curl` or `wget` in a command line is one owlmake answers, so the

@@ -379,6 +379,11 @@ pub struct OwlmakeSpec {
     /// differs, `null` where it is not exported.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exported_cases: Vec<ExportCaseSpec>,
+    /// The shell the build's command lines run in, with the options that stand
+    /// between it and a line: `[bash, -eu, -o, pipefail, -c]`. Without it a line
+    /// runs in `/bin/sh -c`.
+    #[serde(default, skip_serializing_if = "crate::plan::RecipeShell::is_empty")]
+    pub shell: crate::plan::RecipeShell,
     /// What the variables of the configuration are otherwise for a run of other
     /// values of the rebuild switches (`group` and `value`, or `groups`): each it
     /// assigns another value there (`assigned`), and each that decides the build
@@ -1141,18 +1146,24 @@ pub struct ExportCaseSpec {
     /// The case of each parameter this depends on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub given: Vec<GivenSpec>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub exported: std::collections::BTreeMap<String, Option<crate::plan::Exported>>,
+    /// The shell the command lines run in there, where that is another.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell: Option<crate::plan::RecipeShell>,
 }
 
 impl ExportCaseSpec {
     fn from_case(case: &crate::plan::ExportCase) -> ExportCaseSpec {
         let Selects { group, value, groups, assigned, given } = Selects::of(&case.of);
-        ExportCaseSpec { group, value, groups, assigned, given, exported: case.exported.clone() }
+        let (exported, shell) = (case.exported.clone(), case.shell.clone());
+        ExportCaseSpec { group, value, groups, assigned, given, exported, shell }
     }
 
     fn into_case(self) -> crate::plan::ExportCase {
-        let Self { group, value, groups, assigned, given, exported } = self;
-        crate::plan::ExportCase { of: Selects { group, value, groups, assigned, given }.into_branch_of(), exported }
+        let Self { group, value, groups, assigned, given, exported, shell } = self;
+        let of = Selects { group, value, groups, assigned, given }.into_branch_of();
+        crate::plan::ExportCase { of, exported, shell }
     }
 }
 
@@ -2101,6 +2112,7 @@ impl OwlmakeSpec {
             recipe_assignments: plan.recipe_assignments.iter().map(recipe_values_spec).collect(),
             exported: plan.exported.iter().map(|(name, value)| (name.clone(), Some(value.clone()))).collect(),
             exported_cases: plan.exported_cases.iter().map(ExportCaseSpec::from_case).collect(),
+            shell: plan.shell.clone(),
             switch_variables: plan.switch_variables.iter().map(SwitchVariablesSpec::from_case).collect(),
             // The FORMAT floor, not the generator's version. Stamping
             // `CARGO_PKG_VERSION` would make every plan claim a minimum it does
@@ -2235,6 +2247,7 @@ impl OwlmakeSpec {
             recipe_assignments: self.recipe_assignments.into_iter().map(recipe_values).collect(),
             exported: self.exported.into_iter().filter_map(|(name, value)| Some((name, value?))).collect(),
             exported_cases: self.exported_cases.into_iter().map(ExportCaseSpec::into_case).collect(),
+            shell: self.shell,
             switch_variables: self.switch_variables.into_iter().map(SwitchVariablesSpec::into_case).collect(),
             id: self.id,
             version: self.version,
@@ -2317,6 +2330,9 @@ impl OwlmakeSpec {
                 Some(value) => plan.exported.insert(name.clone(), value.clone()),
                 None => plan.exported.remove(name),
             };
+        }
+        if !self.shell.is_empty() {
+            plan.shell = self.shell.clone();
         }
         if !self.exported_cases.is_empty() {
             plan.exported_cases = self.exported_cases.iter().cloned().map(ExportCaseSpec::into_case).collect();
@@ -5135,6 +5151,9 @@ impl OwlmakeSpec {
             .map(|(k, v)| (k.clone(), Some(v.clone())))
             .chain(base.exported.keys().filter(|k| !mine.exported.contains_key(*k)).map(|k| (k.clone(), None)))
             .collect();
+        if mine.shell != base.shell {
+            self.shell = mine.shell.clone();
+        }
         if mine.exported_cases != base.exported_cases {
             self.exported_cases = mine.exported_cases.iter().map(ExportCaseSpec::from_case).collect();
         }
@@ -5959,6 +5978,7 @@ imports:
             recipe_assignments: Vec::new(),
             exported: Default::default(),
             exported_cases: Vec::new(),
+            shell: Default::default(),
             switch_variables: Vec::new(),
         };
 
@@ -6797,7 +6817,11 @@ mod format_floor_tests {
         // A reason step may name the file the module of the unsatisfiable classes is
         // written to (`dump_unsatisfiable`). An older build refuses the key, and the
         // floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "97ff947f2340fe48";
+        //
+        // The file names the shell its command lines run in (`shell`), for the plan and
+        // for a case of what it exports. An older build refuses the key, and the floor
+        // stays.
+        const PLAN_SCHEMA_DIGEST: &str = "22d2f89708e2287b";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -7023,18 +7047,22 @@ mod round_trip_tests {
                 crate::plan::ExportCase {
                     of: crate::plan::BranchOf::switch("BRI", "false"),
                     exported: [("http_proxy".to_string(), None)].into_iter().collect(),
+                    shell: Some(crate::plan::RecipeShell::of("scripts/wrap.sh", "-c")),
                 },
                 crate::plan::ExportCase {
                     of: crate::plan::BranchOf::Parameters(vec![("MODE".into(), crate::plan::Case::Other)]),
                     exported: [("MODE".to_string(), Some(Exported::Text("other".into())))].into_iter().collect(),
+                    shell: None,
                 },
                 crate::plan::ExportCase {
                     of: crate::plan::BranchOf::Assigned(
                         [("TSV".to_string(), "data.tsv".to_string())].into_iter().collect(),
                     ),
                     exported: [("TABLE".to_string(), Some(Exported::Text("data.tsv".into())))].into_iter().collect(),
+                    shell: None,
                 },
             ],
+            shell: crate::plan::RecipeShell::of("bash", "-eu -o pipefail -c"),
             switch_variables: vec![
                 crate::plan::SwitchVariables {
                     of: crate::plan::BranchOf::switch("BRI", "false"),
@@ -7157,6 +7185,7 @@ mod round_trip_tests {
         );
         assert_eq!(back.exported, plan.exported, "exported was dropped: no process a step starts would find it");
         assert_eq!(back.exported_cases, plan.exported_cases, "exported_cases was dropped");
+        assert_eq!(back.shell, plan.shell, "shell was dropped");
         assert_eq!(
             back.switch_variables, plan.switch_variables,
             "switch_variables was dropped: a run could give a variable a value its switches do not have it take"
@@ -7424,6 +7453,7 @@ mod round_trip_tests {
             recipe_assignments: Vec::new(),
             exported: Default::default(),
             exported_cases: Vec::new(),
+            shell: Default::default(),
             switch_variables: Vec::new(),
         });
         let _: Plan = spec.into_plan(std::path::Path::new("/nonexistent"));

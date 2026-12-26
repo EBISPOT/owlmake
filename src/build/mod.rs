@@ -30,7 +30,7 @@ pub use patterns::{build_pattern_product, PatternSeed};
 use run_dirs::{made_work_dir, shared_file, StepFile};
 
 use crate::plan::made::{goes_on_past, FileUse, Made};
-use crate::plan::{ArtefactPlan, Plan};
+use crate::plan::{shell, ArtefactPlan, Plan};
 use crate::plan::step::{Op, SelectionSpec, Step};
 use crate::odk::OdkRepo;
 
@@ -60,6 +60,8 @@ pub struct Repo<'a> {
     /// invocation visible to every later read in the process — including jq's
     /// `$ENV` — and is a bypass channel around the plan by construction.
     pub run_env: Vec<(String, String)>,
+    /// The shell this run's command lines run in ([`given_shell`]).
+    shell: crate::plan::RecipeShell,
     /// `-B`: run every step even when its target is up to date.
     pub always_make: bool,
     /// `-k`: go on with what does not need a target that failed, whatever it
@@ -142,6 +144,31 @@ pub struct Repo<'a> {
     pattern_made: std::sync::OnceLock<crate::plan::stems::PatternMade>,
 }
 
+/// The shell the command lines of a run of `plan` run in: the plan's, with what the
+/// run's command line gives `SHELL` and `.SHELLFLAGS` in its place.
+fn given_shell(plan: &Plan, assignments: &[(String, String)]) -> crate::plan::RecipeShell {
+    let given = |of: &str| assignments.iter().rev().find(|(name, _)| name == of).map(|(_, value)| value.as_str());
+    plan.shell.given(given(shell::PROGRAM_NAME), given(shell::FLAGS_NAME))
+}
+
+/// Why a run of `plan` given `assignments` cannot run its command lines as the build
+/// configuration has them run: in a program that is no shell, or under options that
+/// decide otherwise than the plan's what follows a command that fails.
+pub fn refuse_shell(plan: &Plan, assignments: &[(String, String)]) -> Result<()> {
+    let shell = given_shell(plan, assignments);
+    if let Some(why) = shell.refused() {
+        bail!("{why}");
+    }
+    if shell.stops_at_a_failure() != plan.shell.stops_at_a_failure() {
+        bail!(
+            "`.SHELLFLAGS={}`, from the command line, asks for a build this plan does not describe: whether a \
+             recipe line goes on past a command that fails is part of what it states",
+            assignments.iter().rev().find(|(name, _)| name == shell::FLAGS_NAME).map_or("", |(_, value)| value)
+        );
+    }
+    Ok(())
+}
+
 impl<'a> Repo<'a> {
     /// The executor's view of an ingested repo: its directories, plus the plan
     /// generated from it, carrying this run's command-line variable
@@ -153,6 +180,7 @@ impl<'a> Repo<'a> {
             root: repo.root.clone(),
             plan,
             run_env: opts.run_env.clone(),
+            shell: given_shell(plan, &opts.run_env),
             always_make: opts.always_make,
             keep_going: opts.keep_going,
             refresh_mirrors: opts.refresh_mirrors,
@@ -4106,7 +4134,7 @@ fn plan_captures(repo: &Repo) -> Result<std::sync::Arc<Vec<(String, String)>>> {
         });
         let printed = match capture.words.is_empty() {
             true => capture.given(
-                recipe::capture_command(&command, &repo.dir, repo.launcher(&command)?, &recipe::given(&repo.run_env))
+                recipe::capture_command(&command, &repo.dir, repo.launcher(&command)?, &repo.given())
                     .with_context(|| format!("capture `{name}`"))?,
             ),
             false => capture.listed(&repo.dir, &|_| true).with_context(|| format!("capture `{name}`"))?,
@@ -4144,7 +4172,7 @@ fn run_captures(
             Err(_) => named.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone()),
         });
         let text = match capture.words.is_empty() {
-            true => match recipe::capture_command(&command, &repo.dir, repo.launcher(&command)?, &recipe::given(&repo.run_env)) {
+            true => match recipe::capture_command(&command, &repo.dir, repo.launcher(&command)?, &repo.given()) {
                 Ok(text) => capture.given(text),
                 // What it reads may be what a recipe before this one makes, and in a
                 // dry run made nothing.
@@ -4205,7 +4233,7 @@ impl Repo<'_> {
     /// own: the variables the plan exports and the run's assignments, which
     /// stand in the place of an exported variable they name unless its value
     /// overrides them; and, with no value, the variables no step has.
-    fn environment(&self) -> Result<Vec<(String, Option<String>)>> {
+    fn environment(&self) -> Result<recipe::Environment> {
         let (mut environment, own) = match EXPORTS.with(|held| held.borrow().clone()) {
             Some(made) => made,
             None => (self.exports("", &Default::default())?, Vec::new()),
@@ -4215,7 +4243,13 @@ impl Repo<'_> {
         };
         let given = self.run_env.iter().filter(|(name, _)| !stands(name));
         environment.extend(given.map(|(name, value)| (name.clone(), Some(value.clone()))));
-        Ok(environment)
+        Ok(recipe::Environment { variables: environment, shell: self.shell.clone() })
+    }
+
+    /// What a command whose output a build takes runs under: the run's assignments
+    /// and the shell of the recipes, and nothing the plan exports.
+    fn given(&self) -> recipe::Environment {
+        recipe::Environment { variables: recipe::given(&self.run_env), shell: self.shell.clone() }
     }
 
     /// The variables the plan exports, with their values as the recipe of
@@ -4269,7 +4303,7 @@ impl Repo<'_> {
         let made = self.exports(target, own)?;
         let overriding = own.iter().filter(|(_, exported)| exported.overrides()).map(|(name, _)| name.clone());
         let held = ExportsHeld(EXPORTS.with(|held| held.borrow_mut().replace((made, overriding.collect()))));
-        crate::io::net::set_run_assignments(&self.environment()?);
+        crate::io::net::set_run_assignments(&self.environment()?.variables);
         Ok(Some(held))
     }
 }
@@ -4281,7 +4315,7 @@ fn started<'a>(repo: &'a OdkRepo, plan: &'a Plan, opts: &ExecOpts) -> Result<Rep
     let repo = Repo::of_with(repo, plan, opts);
     plan_captures(&repo)?;
     if plan.exported.values().all(|exported| exported.commands().is_empty()) {
-        crate::io::net::set_run_assignments(&repo.environment()?);
+        crate::io::net::set_run_assignments(&repo.environment()?.variables);
     }
     Ok(repo)
 }

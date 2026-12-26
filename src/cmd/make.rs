@@ -999,6 +999,9 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     let artefacts: Vec<String> =
         kinds.iter().filter(|(_, k)| matches!(k, Kind::Artefact)).map(|(t, _)| t.clone()).collect();
 
+    if !dry_run {
+        build::refuse_shell(&full_plan, &make_vars.env)?;
+    }
     // This run's inputs, shared by every phase: a non-artefact target has to see
     // `-B` and the `VAR=value` assignments exactly as the artefact path does.
     let run_opts = ExecOpts {
@@ -2116,7 +2119,7 @@ fn read_makeflags(flags: &str) -> HandedDown {
     let groups = |names: &str| -> Vec<String> { names.split(',').map(str::to_string).collect() };
     let mut flags_ended = false;
     for (i, word) in words.iter().enumerate() {
-        if let Some((name, value)) = word.split_once('=').filter(|(name, _)| crate::plan::is_parameter_name(name)) {
+        if let Some((name, value)) = word.split_once('=').filter(|(name, _)| is_assignable(name)) {
             out.assignments.push((name.to_string(), value.to_string()));
             continue;
         }
@@ -2250,10 +2253,17 @@ impl MakeVars {
     }
 }
 
+/// Whether a command line can assign the variable `name`: an identifier (leading
+/// letter or `_`, then alphanumerics/`_`), or the one that holds the options of the
+/// shell the recipes run in.
+fn is_assignable(name: &str) -> bool {
+    crate::plan::is_parameter_name(name) || name == crate::plan::shell::FLAGS_NAME
+}
+
 /// Split `VAR=value` tokens out of the positional arguments, returning the real
 /// build targets and the parsed variable assignments. A token is an assignment
-/// when it is `NAME=…` with `NAME` a variable identifier (leading letter or `_`,
-/// then alphanumerics/`_`); everything else is a target. Only the first `=`
+/// when it is `NAME=…` with `NAME` one a run can assign ([`is_assignable`]);
+/// everything else is a target. Only the first `=`
 /// separates name from value, so `ROBOT_ENV=ROBOT_JAVA_ARGS=-Xmx6G` binds
 /// `ROBOT_ENV` to `ROBOT_JAVA_ARGS=-Xmx6G`.
 fn partition_make_args(raw: &[String]) -> (Vec<String>, MakeVars) {
@@ -2262,9 +2272,7 @@ fn partition_make_args(raw: &[String]) -> (Vec<String>, MakeVars) {
     for tok in raw {
         if let Some(eq) = tok.find('=') {
             let name = &tok[..eq];
-            let is_ident = name.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-                && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-            if is_ident {
+            if is_assignable(name) {
                 apply_make_var(&mut vars, name, &tok[eq + 1..]);
                 continue;
             }
