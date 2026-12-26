@@ -1,0 +1,13 @@
+Prefix(:=<http://example.org/>)
+Prefix(note:=<http://example.org/notes/>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Ontology(<http://example.org/edit.owl>
+Import(<http://example.org/part.owl>)
+Annotation(dc:date "today")
+Declaration(Class(:A))
+SubClassOf(:A :B)
+AnnotationAssertion(note:deep :A "a property that only the annotations of below.ofn name besides")
+AnnotationAssertion(note:own :A "a property no other ontology names")
+)
