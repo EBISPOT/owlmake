@@ -215,11 +215,9 @@ pub fn merge_species(mut model: Model, ops: &[MergeOp], opts: &Options) -> Resul
     let mut classified: Option<el::Definable> = None;
     for (i, op) in ops.iter().enumerate() {
         for link in &op.link_properties {
-            if classified.is_none() {
-                classified = el::Definable::of(&model, links.iter().copied());
-            }
+            let ontology = classified.get_or_insert_with(|| el::Definable::of(&model, links.iter().copied()));
             let of = format!("merge-species: {} ({} of {total})", op.label, i + 1);
-            if merge_one(&mut model, classified.as_mut(), op, link, opts, &of)? {
+            if merge_one(&mut model, ontology, op, link, opts, &of)? {
                 classified = None;
             }
         }
@@ -227,30 +225,12 @@ pub fn merge_species(mut model: Model, ops: &[MergeOp], opts: &Options) -> Resul
     Ok(model)
 }
 
-/// An ontology classified with the definition of a taxon's parts in it.
-enum Classified<'a> {
-    Defined(el::Defined<'a>),
-    Whole(el::Reasoner),
-}
-
-impl std::ops::Deref for Classified<'_> {
-    type Target = el::Reasoner;
-
-    fn deref(&self) -> &el::Reasoner {
-        match self {
-            Classified::Defined(d) => d,
-            Classified::Whole(r) => r,
-        }
-    }
-}
-
 /// One unfold: fold the classes specific to `op`'s taxon (via `link`) into their
-/// taxon-neutral counterparts. `classified` is the classification of `model`,
-/// where it takes definitions. Says whether the model changed in a way a
+/// taxon-neutral counterparts. `classified` is the classification of `model`. Says whether the model changed in a way a
 /// classification of it could show.
 fn merge_one(
     model: &mut Model,
-    classified: Option<&mut el::Definable>,
+    classified: &mut el::Definable,
     op: &MergeOp,
     link: &str,
     opts: &Options,
@@ -262,23 +242,7 @@ fn merge_one(
 
     // 1. Classify with a temporary `tx_root ≡ link some taxon` to enumerate the
     //    taxon-specific classes (all inferred subclasses of tx_root).
-    let reasoner = match classified {
-        Some(ontology) => Classified::Defined(ontology.define(&tx_root, link, taxon)),
-        None => {
-            let temp: AnnotatedComponent<Str> = Component::EquivalentClasses(EquivalentClasses(vec![
-                CE::Class(b.class(tx_root.as_str())),
-                CE::ObjectSomeValuesFrom {
-                    ope: OPE::ObjectProperty(b.object_property(link)),
-                    bce: Box::new(CE::Class(b.class(taxon))),
-                },
-            ]))
-            .into();
-            model.ont.insert(temp.clone());
-            let reasoner = el::Reasoner::classify(model);
-            model.ont.remove(&temp);
-            Classified::Whole(reasoner)
-        }
-    };
+    let reasoner = classified.define(&tx_root, link, taxon);
     let unsat = reasoner.unsatisfiable();
     if !unsat.is_empty() {
         anyhow::bail!("merge-species: ontology has {} unsatisfiable class(es)", unsat.len());

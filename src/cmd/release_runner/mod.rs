@@ -471,9 +471,10 @@ fn drop_dangling(model: &mut Model) {
     }
 }
 
-/// Whether OBO has a tag for an annotation property. The simple variant's axioms
-/// keep the annotations of these properties and no other.
-fn has_obo_tag(iri: &str) -> bool {
+/// Whether OBO has a tag for an annotation property. The axioms of the simple
+/// variant, and those of `owltools --extract-mingraph`, keep the annotations of
+/// these properties and no other.
+pub(crate) fn has_obo_tag(iri: &str) -> bool {
     const IN_OBO: [&str; 5] = ["IAO_0000115", "IAO_0000424", "IAO_0000425", "IAO_0000427", "IAO_0100001"];
     const IN_OIO: [&str; 21] = [
         "NamespaceIdRule",
