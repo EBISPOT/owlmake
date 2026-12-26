@@ -44,6 +44,11 @@ const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
 const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
 const OWL_TOP_OP: &str = "http://www.w3.org/2002/07/owl#topObjectProperty";
 
+/// The [`Builder::kind`] of a restriction, a conjunction and a complement.
+const SOME: u8 = 1;
+const CONJUNCTION: u8 = 2;
+const COMPLEMENT: u8 = 4;
+
 /// EL normal-form general concept inclusions.
 #[derive(Debug, Clone, Copy)]
 enum Nf {
@@ -280,6 +285,20 @@ impl Reasoner {
         Self::classify_probing(model, &[], true)
     }
 
+    /// [`Reasoner::classify_linked`] for a relation graph. A union is what each of its
+    /// members is ([`eliminate_unions`]), in the terms the ontology asks about alone: a
+    /// class every member of which borders some water body borders one itself where
+    /// "borders some water body" defines a class, is on the left of an axiom or is in a
+    /// union, and not where it only says what another restriction leads to.
+    pub fn classify_graph(model: &Model) -> Reasoner {
+        let _mem_guard = spawn_mem_watchdog();
+        let _unions = eliminate_unions(true);
+        let t0 = crate::time::Instant::now();
+        let timing = std::env::var_os("OWLMAKE_TIMING").is_some();
+        let b = Self::normalize(model, &[], true, t0, timing);
+        b.finish(true, timing, t0)
+    }
+
     /// Classify `model` together with one probe per object property in
     /// `properties`: an anonymous concept `P ⊑ ∃p.⊤`, saturated with the
     /// ontology. A probe is no named class, so it shows up in no classification
@@ -293,7 +312,7 @@ impl Reasoner {
         let _mem_guard = spawn_mem_watchdog();
         let t0 = crate::time::Instant::now();
         let timing = std::env::var_os("OWLMAKE_TIMING").is_some();
-        let b = Self::normalize(model, properties, t0, timing);
+        let b = Self::normalize(model, properties, false, t0, timing);
         b.finish(linked, timing, t0)
     }
 
@@ -310,7 +329,7 @@ impl Reasoner {
         // `normalize` returns a fully-owned `Builder` (interned ids + normal
         // forms), borrowing the model only through the local `comps` Vec which is
         // dropped on return — so the model can be released here, before saturating.
-        let b = Self::normalize(&model, properties, t0, timing);
+        let b = Self::normalize(&model, properties, false, t0, timing);
         if timing {
             status!("el: freeing parsed model before saturation (RSS {} MB)", vmrss_mb());
         }
@@ -324,8 +343,17 @@ impl Reasoner {
     /// Build the normalized [`Builder`] (interning + RBox/TBox normal forms) from
     /// a model. Shared by [`Reasoner::classify_probing`] and [`Reasoner::classify_consume_probing`];
     /// the returned `Builder` is fully owned and holds no reference to `model`.
-    fn normalize(model: &Model, probes: &[String], t0: crate::time::Instant, timing: bool) -> Builder {
+    /// `asked_only` is for [`Reasoner::classify_graph`]
+    /// ([`Builder::recognize_what_is_asked`]).
+    fn normalize(
+        model: &Model,
+        probes: &[String],
+        asked_only: bool,
+        t0: crate::time::Instant,
+        timing: bool,
+    ) -> Builder {
         let mut b = Builder::new();
+        b.asked_only = asked_only;
         // Capture the elk-vs-owlmake mode once: it decides whether an axiom with
         // a non-EL sub-expression is dropped whole (elk) or has its EL part
         // salvaged (owlmake).
@@ -365,6 +393,7 @@ impl Reasoner {
         // is done when both have read it, so each pass is half of the bar.
         let total = comps.len() as u64;
         let mut bar = crate::progress::Progress::counting("normalize", total, "axioms");
+        b.in_ranges = true;
         for (i, ac) in comps.iter().enumerate() {
             b.process_rbox(&ac.component);
             if i % 50_000 == 0 {
@@ -372,6 +401,7 @@ impl Reasoner {
             }
         }
         b.compute_effective_ranges();
+        b.in_ranges = false;
         for (i, ac) in comps.iter().enumerate() {
             b.process_tbox(&ac.component);
             if i % 50_000 == 0 {
@@ -379,6 +409,9 @@ impl Reasoner {
             }
         }
         bar.finish(total);
+        if asked_only && !b.unions.is_empty() {
+            b.recognize_what_is_asked();
+        }
         if b.whelk && !b.unions.is_empty() {
             b.name_shared_restrictions();
         }
@@ -1157,10 +1190,20 @@ struct Builder {
     /// `A ⊑ B ⊓ ∀r.C` are not kept. The `owlmake` reasoner (`true`) instead
     /// salvages the EL part (`A ⊑ B`) — sound and strictly more complete.
     whelk: bool,
-    /// Origin tag per concept id (parallel to `class_iri`), for OWLMAKE_TIMING
-    /// memory diagnostics only: 0 named, 1 ∃some, 2 ⊓conj, 3 ⊔union, 4 ¬compl,
+    /// Origin tag per concept id (parallel to `class_iri`): 0 named, 1 ∃some
+    /// ([`SOME`]), 2 ⊓conj ([`CONJUNCTION`]), 3 ⊔union, 4 ¬compl ([`COMPLEMENT`]),
     /// 5 opaque(self/data).
     kind: Vec<u8>,
+    /// Whether a restriction or a conjunction is recognized only where an axiom asks
+    /// about it ([`Reasoner::classify_graph`]).
+    asked_only: bool,
+    /// What an axiom asks about, itself: what it says something of, and the members of
+    /// a union. Empty unless `asked_only`.
+    asked: HashSet<CId>,
+    /// Whether the axioms being read are the ones that state ranges.
+    in_ranges: bool,
+    /// The unions that are in no axiom but a range.
+    range_unions: HashSet<CId>,
     /// Property probes: an anonymous concept `P ⊑ ∃p.⊤` per object property
     /// asked about, with that property's IRI.
     probes: Vec<(CId, String)>,
@@ -1171,6 +1214,10 @@ impl Builder {
         Builder {
             class_iri: Vec::new(),
             kind: Vec::new(),
+            asked_only: false,
+            asked: HashSet::default(),
+            in_ranges: false,
+            range_unions: HashSet::default(),
             iri_to_cid: HashMap::default(),
             role_iri: Vec::new(),
             role_to_rid: HashMap::default(),
@@ -1211,8 +1258,8 @@ impl Builder {
         id
     }
 
-    /// A fresh, anonymous concept name used during normalization. `kind` is an
-    /// origin tag for diagnostics (see [`Builder::kind`]).
+    /// A fresh, anonymous concept name used during normalization. `kind` is its
+    /// origin tag (see [`Builder::kind`]).
     fn fresh_class(&mut self, kind: u8) -> CId {
         let id = self.class_iri.len() as CId;
         self.class_iri.push(None);
@@ -1433,6 +1480,9 @@ impl Builder {
     /// Pairwise disjointness C_i ⊓ C_j ⊑ ⊥ over a list of class expressions.
     fn add_disjoint(&mut self, members: &[CE<RcStr>]) {
         let ids: Vec<Option<CId>> = members.iter().map(|c| self.flatten(c)).collect();
+        for &c in ids.iter().flatten() {
+            self.ask(c);
+        }
         for i in 0..ids.len() {
             for j in (i + 1)..ids.len() {
                 if let (Some(a), Some(b)) = (ids[i], ids[j]) {
@@ -1455,6 +1505,7 @@ impl Builder {
                 return;
             }
         };
+        self.ask(l);
         self.normalize_sup(l, sup);
     }
 
@@ -1526,10 +1577,55 @@ impl Builder {
         stated.retain(|_, of| of.len() > 1);
         self.nfs.retain(|nf| !matches!(nf, Nf::SomeSup(_, r, f) if stated.contains_key(&(*r, *f))));
         for ((r, f), of) in stated {
-            let some = self.fresh_class(1);
+            let some = self.fresh_class(SOME);
             self.nfs.push(Nf::SomeSup(some, r, f));
             self.nfs.extend(of.into_iter().map(|c| Nf::Sub(c, some)));
         }
+    }
+
+    /// Note `c` as asked about ([`Builder::recognize_what_is_asked`]).
+    fn ask(&mut self, c: CId) {
+        if self.asked_only {
+            self.asked.insert(c);
+        }
+    }
+
+    /// Recognize a restriction or a conjunction only where an axiom asks what is one: in
+    /// what it says something of, and in a member of a union. Elsewhere — in what a
+    /// restriction leads to, a domain, a range, a complement — a class is one where it is
+    /// stated to be, and none is found to be one. A union that is only in a range is no
+    /// more than a name: nothing is found to be in it, nor what its members are.
+    fn recognize_what_is_asked(&mut self) {
+        // What each expression is made of, and the normal form that recognizes it: the
+        // first to conclude it, as an expression is defined before anything is said of it.
+        let mut own: HashMap<CId, (usize, [CId; 2])> = HashMap::default();
+        for (i, nf) in self.nfs.iter().enumerate() {
+            let (x, parts) = match *nf {
+                Nf::SomeSub(_, filler, x) if self.kind[x as usize] == SOME => (x, [filler, filler]),
+                Nf::And(a, b, x) if self.kind[x as usize] == CONJUNCTION => (x, [a, b]),
+                Nf::And(x, inner, BOT) if self.kind[x as usize] == COMPLEMENT => (x, [inner, inner]),
+                _ => continue,
+            };
+            own.entry(x).or_insert((i, parts));
+        }
+        let mut open: Vec<CId> = self.asked.iter().copied().collect();
+        while let Some(c) = open.pop() {
+            for &part in own.get(&c).iter().flat_map(|(_, parts)| parts) {
+                if self.asked.insert(part) {
+                    open.push(part);
+                }
+            }
+        }
+        let recognizes_unasked = |i: usize, x: CId| !self.asked.contains(&x) && own.get(&x).is_some_and(|o| o.0 == i);
+        let ranges: HashMap<CId, &[CId]> =
+            self.unions.iter().filter(|(u, _)| self.range_unions.contains(u)).map(|(u, m)| (*u, &m[..])).collect();
+        let nfs = self.nfs.iter().enumerate().filter(|&(i, nf)| match *nf {
+            Nf::SomeSub(_, _, x) | Nf::And(_, _, x) => !recognizes_unasked(i, x),
+            Nf::Sub(member, u) => !ranges.get(&u).is_some_and(|members| members.contains(&member)),
+            _ => true,
+        });
+        self.nfs = nfs.map(|(_, nf)| *nf).collect();
+        self.unions.retain(|(u, _)| !self.range_unions.contains(u));
     }
 
     /// Reduce a (sub-position) class expression to a single concept-name id,
@@ -1629,10 +1725,21 @@ impl Builder {
             return ids[0];
         }
         let key = format!("OR:{ids:?}");
+        if !self.in_ranges {
+            for &d in &ids {
+                self.ask(d);
+            }
+        }
         if let Some(&u) = self.expr_memo.get(&key) {
+            if !self.in_ranges {
+                self.range_unions.remove(&u);
+            }
             return u;
         }
         let u = self.fresh_class(3);
+        if self.in_ranges {
+            self.range_unions.insert(u);
+        }
         for &d in &ids {
             self.nfs.push(Nf::Sub(d, u));
         }
@@ -1651,7 +1758,7 @@ impl Builder {
         if let Some(&n) = self.expr_memo.get(&key) {
             return n;
         }
-        let n = self.fresh_class(4);
+        let n = self.fresh_class(COMPLEMENT);
         self.nfs.push(Nf::And(n, inner, BOT));
         self.expr_memo.insert(key, n);
         n
@@ -1666,7 +1773,7 @@ impl Builder {
         if let Some(&x) = self.expr_memo.get(&key) {
             return x;
         }
-        let x = self.fresh_class(1);
+        let x = self.fresh_class(SOME);
         // `x ≡ ∃r.filler`. The *super* form augments the successor with `range(r)`
         // (sound: every r-filler satisfies the range). The *sub* form (`∃r.filler
         // ⊑ x`) must match on the UN-augmented filler — otherwise a role link
@@ -1716,7 +1823,7 @@ impl Builder {
                 if let Some(&x) = self.expr_memo.get(&key) {
                     return x;
                 }
-                let c = self.fresh_class(2);
+                let c = self.fresh_class(CONJUNCTION);
                 for &a in &atoms {
                     self.nfs.push(Nf::Sub(c, a)); // C ⊑ a  (one-way only)
                 }
@@ -1750,7 +1857,7 @@ impl Builder {
         // (atoms) ⊑ X via binary conjunction normal forms.
         let mut acc = ids[0];
         for &next in &ids[1..] {
-            let fresh = self.fresh_class(2);
+            let fresh = self.fresh_class(CONJUNCTION);
             // The conjunct edges are DECOMPOSITION (applied only in `fresh`'s own
             // context); everywhere else `fresh` is composed by the And, so its
             // conjuncts are already present.
@@ -1859,7 +1966,7 @@ impl Builder {
         // Inlinable: an auxiliary conjunction concept (kind 2), the result of
         // exactly one `And`, used nowhere else.
         let inlinable: Vec<bool> = (0..n)
-            .map(|c| self.kind[c] == 2 && and_count[c] == 1 && !disq[c])
+            .map(|c| self.kind[c] == CONJUNCTION && and_count[c] == 1 && !disq[c])
             .collect();
         let n_inline = inlinable.iter().filter(|&&x| x).count();
         if n_inline == 0 {
@@ -2078,7 +2185,7 @@ impl Builder {
                 blocks.clear();
                 let mut n = 0u64;
                 for &d in set.iter() {
-                    if self.kind[d as usize] == 2 {
+                    if self.kind[d as usize] == CONJUNCTION {
                         n += 1;
                         blocks.insert(d >> 10);
                     }

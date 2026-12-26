@@ -4003,6 +4003,83 @@ fn a_prerequisite_that_is_no_file_is_neither_written_nor_read() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A recipe reads the file it names or none. Where that is not there the command
+/// fails and says which file it wanted, whatever another folder holds under the same
+/// name: as what the recipe opens with, what it merges or takes away, and what a later
+/// line or a command of an `if` opens. One the build has a rule for is made first, and
+/// one that is named from the directory the build runs in is found there (#766).
+#[test]
+fn a_missing_file_is_not_read_from_another_folder() {
+    let dir = scratch("missing_file");
+    let ontology = |class: &str| format!("Ontology(<http://x.org/{class}.owl>\nDeclaration(Class(<http://x.org/{class}>))\n)\n");
+    let laid_out = |makefile: &str, there: bool| {
+        let _ = std::fs::remove_dir_all(&dir);
+        write(&dir.join("Makefile"), makefile);
+        write(&dir.join("tiny.ofn"), &ontology("Here"));
+        write(&dir.join("plain.ofn"), &ontology("Plain"));
+        if there {
+            write(&dir.join("other/tiny.ofn"), &ontology("Other"));
+        }
+    };
+    let made = || {
+        let text = std::fs::read_to_string(dir.join("out.ofn")).ok()?;
+        Some(["Here", "Plain", "Other"].into_iter().filter(|c| text.contains(&format!("Class(<http://x.org/{c}>)"))).collect())
+    };
+    // The rules, and the classes the goal holds with `other/tiny.ofn` in the tree and
+    // without it: `None` where the goal fails and is not made.
+    type Classes = Option<&'static [&'static str]>;
+    let cases: [(&str, Classes, Classes); 10] = [
+        ("out.ofn: tiny.ofn\n\trobot convert -i other/tiny.ofn -o $@\n", Some(&["Other"]), None),
+        ("out.ofn: tiny.ofn\n\trobot merge -i $< -i other/tiny.ofn -o $@\n", Some(&["Here", "Other"]), None),
+        ("out.ofn: plain.ofn\n\trobot unmerge -i $< -i other/tiny.ofn -o $@\n", Some(&["Plain"]), None),
+        (
+            "out.ofn: plain.ofn\n\trobot annotate -i $< -a rdfs:comment x merge -i other/tiny.ofn -o $@\n",
+            Some(&["Plain", "Other"]),
+            None,
+        ),
+        (
+            "out.ofn: plain.ofn\n\trobot merge -i $< -o side.ofn\n\trobot convert -i other/tiny.ofn -o $@\n",
+            Some(&["Other"]),
+            None,
+        ),
+        ("out.ofn: tiny.ofn\n\tif [ -f $< ]; then robot convert -i other/tiny.ofn -o $@; fi\n", Some(&["Other"]), None),
+        (
+            "out.ofn: plain.ofn\n\trobot convert -i other/tiny.ofn -o $@ || robot convert -i $< -o $@\n",
+            Some(&["Other"]),
+            Some(&["Plain"]),
+        ),
+        (
+            "out.ofn: other/tiny.ofn\n\trobot convert -i $< -o $@\nother/tiny.ofn:\n\tmkdir -p other\n\trobot convert -i plain.ofn -o $@\n",
+            Some(&["Other"]),
+            Some(&["Plain"]),
+        ),
+        ("out.ofn: tiny.ofn\n\trobot convert -i $(CURDIR)/tiny.ofn -o $@\n", Some(&["Here"]), Some(&["Here"])),
+        ("out.ofn: tiny.ofn\n\trobot convert -i $(CURDIR)/other/tiny.ofn -o $@\n", Some(&["Other"]), None),
+    ];
+    for (makefile, with_it, without_it) in cases {
+        for (there, expected) in [(true, with_it), (false, without_it)] {
+            for how in ["with the Makefile", "from the file alone"] {
+                laid_out(makefile, there);
+                if how == "from the file alone" {
+                    let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&dir).output().unwrap();
+                    assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+                    std::fs::remove_file(dir.join("Makefile")).unwrap();
+                }
+                let out = bin().args(["make", "out.ofn", "-C"]).arg(&dir).output().unwrap();
+                let said = String::from_utf8_lossy(&out.stderr);
+                let classes: Option<Vec<&str>> = made();
+                assert_eq!(
+                    (out.status.success(), classes.as_deref()),
+                    (expected.is_some(), expected),
+                    "{how}, `other/tiny.ofn` there: {there}:\n{makefile}\n{said}"
+                );
+                assert!(expected.is_some() || said.contains("other/tiny.ofn"), "{how}: the missing file is not named:\n{said}");
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A mirror no rule makes is a file: what is made from it fails or stands as GNU
 /// make has it, with the Makefile and from the file alone, and nothing fetches
 /// it (EFO, #283). A module a pattern rule makes stands where it is on disk and
@@ -4953,6 +5030,101 @@ fn a_command_naming_the_plans_own_catalog_is_run() {
     run("from the file alone");
 
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A catalog a line names ahead of its first command is the one its commands open
+/// their documents by, whatever a command names itself: the first of several, on a
+/// chain that opens a file, a pattern or nothing, on a command that writes a table,
+/// and in each command of a line. The one `$(ROBOT)` names is the plan's own, and a
+/// line that starts the program by another name has the conventional one. The plan
+/// names the catalog, and the target is built by it with the Makefile and from the
+/// file alone, whether the repository holds a `catalog-v001.xml` or not (#760).
+#[test]
+fn a_catalog_named_ahead_of_the_commands_is_the_one_they_open_by() {
+    let dir = scratch("catalog_ahead");
+    let imported = |from: &str| {
+        format!(
+            "Ontology(<http://x.org/dep.owl>\nDeclaration(Class(<http://x.org/D>))\n\
+             AnnotationAssertion(<http://www.w3.org/2000/01/rdf-schema#label> <http://x.org/D> \"from {from}\")\n)\n"
+        )
+    };
+    let maps_to = |from: &str| {
+        format!(
+            "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\
+             <uri name=\"http://x.org/dep.owl\" uri=\"{from}.ofn\"/></catalog>\n"
+        )
+    };
+    let laid_out = |makefile: &str, conventional: bool| {
+        let _ = std::fs::remove_dir_all(&dir);
+        write(&dir.join("Makefile"), makefile);
+        write(
+            &dir.join("b.ofn"),
+            "Ontology(<http://x.org/b.owl>\nImport(<http://x.org/dep.owl>)\n\
+             Declaration(Class(<http://x.org/B>))\nSubClassOf(<http://x.org/B> <http://x.org/D>)\n)\n",
+        );
+        write(&dir.join("plain.ofn"), "Ontology(<http://x.org/plain.owl>\nDeclaration(Class(<http://x.org/P>))\n)\n");
+        write(&dir.join("t.tsv"), "ID\tLabel\nID\tLABEL\nhttp://x.org/C\tc\n");
+        for from in ["there", "third", "conventional"] {
+            write(&dir.join(format!("{from}.ofn")), &imported(from));
+            if from != "conventional" {
+                write(&dir.join(format!("{from}.xml")), &maps_to(from));
+            }
+        }
+        if conventional {
+            write(&dir.join("catalog-v001.xml"), &maps_to("conventional"));
+        }
+    };
+    let launcher = "ROBOT = robot --catalog there.xml\n";
+    // What is assigned, the recipe, and the catalog its import is found by.
+    let cases = [
+        ("", "robot --catalog there.xml merge -i b.ofn -o $@", "there"),
+        ("", "robot --catalog=there.xml merge --catalog third.xml -i b.ofn -o $@", "there"),
+        ("", "robot --catalog there.xml --catalog third.xml merge -i b.ofn -o $@", "there"),
+        ("", "robot --catalog there.xml merge -i plain.ofn merge --catalog third.xml -i b.ofn -o $@", "there"),
+        ("", "robot --catalog there.xml template -t t.tsv merge -i b.ofn -o $@", "there"),
+        ("", "robot --catalog there.xml merge --inputs 'b.o*' -o $@", "there"),
+        ("", "robot merge --catalog there.xml --inputs 'b.o*' -o $@", "there"),
+        ("", "robot --catalog there.xml export -i b.ofn --header 'SubClass Of' --export $@", "there"),
+        ("", "robot export --catalog there.xml -i b.ofn --header 'SubClass Of' --export $@", "there"),
+        ("", "robot annotate --catalog there.xml -i b.ofn -a rdfs:comment x export --header 'SubClass Of' --export $@", "there"),
+        ("", "robot --catalog there.xml merge -i b.ofn -o $@ || echo no", "there"),
+        ("", "if [ -f b.ofn ]; then robot --catalog there.xml merge -i b.ofn -o $@; fi", "there"),
+        ("", "mkdir -p d && robot --catalog there.xml merge -i b.ofn -o $@", "there"),
+        (launcher, "$(ROBOT) --catalog third.xml merge --catalog third.xml -i b.ofn -o $@", "there"),
+        (launcher, "$(ROBOT) export -i b.ofn --header 'SubClass Of' --export $@", "there"),
+        (launcher, "robot --catalog third.xml merge -i b.ofn -o $@", "third"),
+        (launcher, "robot merge -i b.ofn -o $@", "conventional"),
+    ];
+    for (assigned, recipe, from) in cases {
+        let goal = if recipe.contains("export") { "out.tsv" } else { "out.ofn" };
+        let makefile = format!("{assigned}{goal}: b.ofn\n\t{recipe}\n");
+        let file = if from == "conventional" { "catalog-v001.xml".to_string() } else { format!("{from}.xml") };
+        for (how, conventional) in [("with the Makefile", true), ("without a `catalog-v001.xml`", false), ("from the file alone", true)] {
+            if from == "conventional" && !conventional {
+                continue;
+            }
+            laid_out(&makefile, conventional);
+            if how == "from the file alone" {
+                let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&dir).output().unwrap();
+                assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+                let plan = std::fs::read_to_string(dir.join("owlmake.yaml")).unwrap();
+                assert!(plan.contains(&file), "the plan names no `{file}`:\n{makefile}\n{plan}");
+                std::fs::remove_file(dir.join("Makefile")).unwrap();
+                // What a run would do says so too, ahead of the commands.
+                let out = bin().args(["make", "-n", goal, "-C"]).arg(&dir).output().unwrap();
+                let said = String::from_utf8_lossy(&out.stdout);
+                assert_eq!(said.matches("--catalog").count(), 1, "{makefile}\n{said}");
+                assert!(said.contains(&format!("robot --catalog {file} ")), "{makefile}\n{said}");
+            }
+            let out = bin().args(["make", goal, "-C"]).arg(&dir).output().unwrap();
+            let said = String::from_utf8_lossy(&out.stderr);
+            let made = std::fs::read_to_string(dir.join(goal)).unwrap_or_default();
+            let read: Vec<&str> =
+                ["there", "third", "conventional"].into_iter().filter(|f| made.contains(&format!("from {f}"))).collect();
+            assert_eq!((out.status.success(), read), (true, vec![from]), "{how}:\n{makefile}\n{said}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A release built at the repository root is already where it is published:

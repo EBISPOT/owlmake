@@ -1,0 +1,115 @@
+Prefix(:=<http://example.org/kinds#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(swrl:=<http://www.w3.org/2003/11/swrl#>)
+Prefix(kinds:=<http://example.org/kinds#>)
+Prefix(swrlb:=<http://www.w3.org/2003/11/swrlb#>)
+
+
+Ontology(<http://example.org/kinds>
+
+Declaration(Class(kinds:A))
+Declaration(Class(kinds:B))
+Declaration(Class(kinds:C))
+Declaration(Class(kinds:D))
+Declaration(Class(kinds:F))
+Declaration(Class(<http://org.semanticweb.owlapi/error#Error1>))
+Declaration(Class(<http://org.semanticweb.owlapi/error#Error2>))
+Declaration(Class(<http://org.semanticweb.owlapi/error#Error3>))
+Declaration(Class(<http://org.semanticweb.owlapi/error#Error4>))
+Declaration(Class(<http://org.semanticweb.owlapi/error#Error5>))
+Declaration(Class(<http://org.semanticweb.owlapi/error#Error6>))
+Declaration(Class(<http://org.semanticweb.owlapi/error#Error7>))
+Declaration(ObjectProperty(kinds:both))
+Declaration(ObjectProperty(kinds:r))
+Declaration(ObjectProperty(kinds:s))
+Declaration(DataProperty(kinds:d))
+Declaration(DataProperty(kinds:e))
+Declaration(AnnotationProperty(kinds:both))
+Declaration(AnnotationProperty(kinds:p))
+Declaration(AnnotationProperty(kinds:q))
+Declaration(AnnotationProperty(owl:cardinality))
+Declaration(AnnotationProperty(owl:maxCardinality))
+Declaration(AnnotationProperty(owl:minCardinality))
+Declaration(AnnotationProperty(owl:minQualifiedCardinality))
+############################
+#   Annotation Properties
+############################
+
+# Annotation Property: kinds:p (p)
+
+AnnotationAssertion(rdfs:label kinds:p "p")
+
+
+############################
+#   Object Properties
+############################
+
+# Object Property: kinds:both (kinds:both)
+
+EquivalentObjectProperties(kinds:both kinds:r)
+
+# Object Property: kinds:r (kinds:r)
+
+EquivalentObjectProperties(kinds:r kinds:s)
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: kinds:d (kinds:d)
+
+DisjointDataProperties(kinds:d kinds:e)
+
+
+
+############################
+#   Classes
+############################
+
+# Class: kinds:A (kinds:A)
+
+SubClassOf(kinds:A <http://org.semanticweb.owlapi/error#Error5>)
+SubClassOf(kinds:A ObjectExactCardinality(3 kinds:both))
+SubClassOf(kinds:A ObjectMaxCardinality(2 kinds:r))
+
+# Class: kinds:B (kinds:B)
+
+EquivalentClasses(kinds:B ObjectIntersectionOf(kinds:A <http://org.semanticweb.owlapi/error#Error4>))
+SubClassOf(kinds:B ObjectSomeValuesFrom(kinds:r <http://org.semanticweb.owlapi/error#Error3>))
+
+# Class: kinds:C (kinds:C)
+
+SubClassOf(Annotation(rdfs:comment "noted") kinds:C <http://org.semanticweb.owlapi/error#Error2>)
+
+# Class: kinds:D (kinds:D)
+
+AnnotationAssertion(kinds:p kinds:D _:genid2147483670)
+SubClassOf(kinds:D <http://org.semanticweb.owlapi/error#Error2>)
+SubClassOf(kinds:D <http://org.semanticweb.owlapi/error#Error7>)
+
+# Class: kinds:F (kinds:F)
+
+SubClassOf(kinds:F ObjectSomeValuesFrom(kinds:p kinds:A))
+
+# Class: <http://org.semanticweb.owlapi/error#Error6> (<http://org.semanticweb.owlapi/error#Error6>)
+
+SubClassOf(<http://org.semanticweb.owlapi/error#Error6> kinds:D)
+
+
+DLSafeRule(Body(ClassAtom(<http://org.semanticweb.owlapi/error#Error1> Variable(<urn:swrl:var#x>)))Head(ClassAtom(kinds:A Variable(<urn:swrl:var#x>))))
+AnnotationAssertion(owl:cardinality _:genid2147483670 "6"^^xsd:nonNegativeInteger)
+AnnotationAssertion(rdfs:label _:genid2147483671 "five")
+AnnotationAssertion(owl:cardinality _:genid2147483671 "5"^^xsd:nonNegativeInteger)
+AnnotationAssertion(owl:maxCardinality _:genid2147483672 "11"^^xsd:nonNegativeInteger)
+AnnotationAssertion(owl:minQualifiedCardinality _:genid2147483673 "7"^^xsd:nonNegativeInteger)
+AnnotationAssertion(owl:minCardinality _:genid2147483674 "1"^^xsd:nonNegativeInteger)
+AnnotationAssertion(owl:minCardinality _:genid2147483675 "10"^^xsd:nonNegativeInteger)
+AnnotationAssertion(owl:maxCardinality _:genid2147483676 "4"^^xsd:nonNegativeInteger)
+AnnotationAssertion(owl:maxCardinality _:genid2147483677 "9"^^xsd:nonNegativeInteger)
+AnnotationAssertion(owl:minCardinality _:genid2147483678 "8"^^xsd:nonNegativeInteger)
+)

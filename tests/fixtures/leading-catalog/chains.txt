@@ -1,0 +1,4 @@
+merge -i a.owl merge -i b.owl -o merged.ofn
+merge -i a.owl annotate --ontology-iri http://example.org/z merge -i b.owl --collapse-import-closure false -o third.ofn
+measure -i a.owl -o metrics.tsv merge -i b.owl -o measured.ofn
+merge -i a.owl merge --catalog other.xml -i b.owl -o leading-first.ofn

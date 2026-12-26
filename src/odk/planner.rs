@@ -20,13 +20,24 @@ use super::robot;
 use super::workflows::Version;
 use super::OdkRepo;
 
+mod blanks;
+
 pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     let plan = match repo.edit_file {
-        Some(_) => build_edit_only(repo, only),
-        None => build_from_the_rules(repo, only)?,
+        Some(_) => spelled(build_edit_only(repo, only), repo)?,
+        None => planned_from_the_rules(repo, only)?,
     };
-    // Whatever the rules spelled, a plan spells each path and each command
-    // line one way, and lists its targets by the names that gives them.
+    blanks::state_whose_each_is(repo, only, plan)
+}
+
+/// The plan the rules of `repo` give, spelled as a file states it.
+fn planned_from_the_rules(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
+    spelled(build_from_the_rules(repo, only)?, repo)
+}
+
+/// `plan` with each path and each command line spelled one way, whatever the rules
+/// spelled, and its targets listed by the names that gives them.
+fn spelled(plan: Plan, repo: &OdkRepo) -> Result<Plan> {
     let mut plan = crate::spec::spell_one_way(&plan, &repo.dir)?;
     by_name(&mut plan.artefacts);
     by_name(&mut plan.prerequisites);
@@ -549,7 +560,7 @@ fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -
     // the configuration reads the variable before it assigns it, if it does.
     let own = |name: &str, value: &str| match assigned.get(name) {
         _ if parameters.get(name).is_some_and(|p| p.fixed && p.default.trim() != value.trim()) => false,
-        Some(Some(own)) if own.trim() == value.trim() => true,
+        Some(Some(own)) if crate::plan::same_value(own, value) => true,
         Some(Some(own)) if name == crate::plan::LAUNCHER => {
             crate::plan::same_launcher(own, value, catalog.as_deref())
         }
@@ -636,6 +647,18 @@ fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -
             }
         }
     }
+    add_branches(plan, branches);
+    plan.default_target_cases.extend(goals);
+    plan.exported_cases.extend(exports);
+    let mut declared: Vec<Values> = planned.into_iter().map(|(values, _, _)| values).collect();
+    declared.sort();
+    plan.recipe_assignments = declared;
+    Ok(())
+}
+
+/// Give each target named in `branches` its branch there. One `plan` has no target of the
+/// name for is a target with no rule otherwise.
+fn add_branches(plan: &mut Plan, branches: Vec<(String, crate::plan::Branch)>) {
     for (target, branch) in branches {
         match plan.prerequisites.iter_mut().chain(plan.artefacts.iter_mut()).find(|a| a.target == target) {
             Some(a) => a.branches.push(branch),
@@ -646,12 +669,6 @@ fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -
             }),
         }
     }
-    plan.default_target_cases.extend(goals);
-    plan.exported_cases.extend(exports);
-    let mut declared: Vec<Values> = planned.into_iter().map(|(values, _, _)| values).collect();
-    declared.sort();
-    plan.recipe_assignments = declared;
-    Ok(())
 }
 
 /// The build a make given `values` makes: the configuration resolved under
@@ -1544,12 +1561,14 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             edit_file_in_use(artefacts.iter().chain(&with_patterns))
         }
     };
-    // The catalog the rules read, as the configuration names it (`CATALOG`,
-    // which the standard build sets from the `catalog_file` option). A
-    // configuration that names none has the conventional catalog; a build of
-    // the repository's own names its own or has none.
+    // The catalog the rules read, as the configuration names it: in the command
+    // `$(ROBOT)` is (`robot --catalog FILE`), or in `CATALOG`, which the standard
+    // build sets from the `catalog_file` option. A configuration that names none
+    // has the conventional catalog; a build of the repository's own names its own
+    // or has none.
     let catalog_file = {
-        let named = make.expand("$(CATALOG)").trim().to_string();
+        let of_the_launcher = robot::launcher_catalog(&robot::tokenize(&robot_prefix));
+        let named = of_the_launcher.unwrap_or_else(|| make.expand("$(CATALOG)")).trim().to_string();
         if !named.is_empty() {
             Some(named)
         } else if repo.own_build() {
@@ -2184,6 +2203,12 @@ fn read_own_catalog(plan: &mut Plan) {
                 options.retain(|o| !names_own(o));
                 !options.is_empty()
             }
+            Step::OwlmakeCli { name, args, .. } if name != "make" => {
+                if let Some(at) = args.windows(2).position(|w| w[0] == "--catalog" && is_own(&w[1])) {
+                    args.drain(at..at + 2);
+                }
+                true
+            }
             Step::Branch { then_steps, else_steps, .. } => {
                 read(then_steps, names_own, is_own);
                 read(else_steps, names_own, is_own);
@@ -2729,7 +2754,7 @@ fn plan_rule_read(
                 saw_robot_line = true;
                 recipe_input = first_robot_input(&expanded, robot_prefix)
                     .filter(|file| owlmakes_own || !crate::build::recipe::has_shell_expansion(file))
-                    .map(|file| first_prerequisite(&file, target));
+                    .map(|file| parked.from_the_build_dir(first_prerequisite(&file, target)));
             }
         }
         if stdout_file.is_none() && !as_lines {
@@ -5100,7 +5125,7 @@ const PATTERN_SWITCHES: [&str; 1] = ["PAT"];
 /// Named whether or not the tree holds it, so a catalog added after the plan
 /// was written is read by the next build; a build that finds none there
 /// resolves imports as it does with no catalog.
-const CONVENTIONAL_CATALOG: &str = "catalog-v001.xml";
+pub(super) const CONVENTIONAL_CATALOG: &str = "catalog-v001.xml";
 
 /// The query the ODK runs over the COMMITTED `definitions.owl` to seed the
 /// import when patterns are not regenerated (`PAT=false`).

@@ -1,0 +1,10 @@
+Prefix(:=<http://example.org/>)
+Prefix(note:=<http://example.org/notes/>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Ontology(<http://example.org/below.owl>
+Annotation(note:deep "3"^^note:size)
+Declaration(Class(:C))
+DataPropertyAssertion(:d :i "1"^^xsd:integer)
+)

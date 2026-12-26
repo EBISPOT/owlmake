@@ -1509,7 +1509,8 @@ fn add_pattern_goals(repo: &OdkRepo, plan: &mut Plan, goals: &[String]) -> Resul
 /// the switches of the run say which rules there are
 /// ([`crate::plan::stems::choose_for_the_files`]): the pattern targets are bound
 /// here as the targets they make are.
-fn bind_run_inputs(repo: &OdkRepo, mut plan: Plan, run: &MakeVars) -> Result<Plan> {
+fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
+    let mut plan = spec::bind_blanks(&plan, &|name| value_given(&plan, run, name), &repo.dir)?.unwrap_or(plan);
     refuse_values_not_stated(&plan, run)?;
     crate::plan::stems::take_switched(&mut plan, &|plan, flag| run.turns_on(plan, flag));
     // A variable is what the configuration makes it under this run's switches.
@@ -1522,9 +1523,21 @@ fn bind_run_inputs(repo: &OdkRepo, mut plan: Plan, run: &MakeVars) -> Result<Pla
     let plan = spec::bind_cases(plan, &values, &named);
     let plan = spec::bind_parameters(plan, &values, &repo.dir)?;
     let plan = bind_run_version(repo, &plan, run.version.as_deref(), run.today.as_deref(), run.clock.as_deref())?;
+    // A value the environment gives stands where no command line names another.
+    let in_environment = named.iter().filter(|(_, from)| **from == Named::InTheEnvironment);
+    let of_the_environment = in_environment.filter_map(|(name, _)| values.iter().find(|(n, _)| n == name).cloned());
+    let given: Vec<(String, String)> = of_the_environment.chain(run.all.iter().cloned()).collect();
     // The values a recipe gives may be made of the version, which is now the
     // run's.
-    bind_assigned(plan, &run.all)
+    bind_assigned(plan, &given)
+}
+
+/// The value `run` gives the variable `name` of `plan`: on its command line, or in its
+/// environment where that gives the variable one.
+fn value_given(plan: &Plan, run: &MakeVars, name: &str) -> Option<String> {
+    let by_environment = |p: &&crate::plan::Parameter| !p.command_line_only && !plan.assigned.contains_key(name);
+    let in_environment = || plan.parameters.get(name).filter(by_environment).and_then(|_| parameter_in_environment(name));
+    run.gives(plan, name).map(|(value, _)| value).or_else(in_environment)
 }
 
 /// Refuse each of `files`, which this run is told to read its build from (`-f`), that is
@@ -1837,17 +1850,24 @@ fn differing_assignments(plan: &Plan, given: &[(String, String)]) -> std::collec
         if is_run_input(name) {
             continue;
         }
+        // The blank a value ends with is no part of what the plan is written under, but
+        // where the plan describes the build without it as another.
+        let described = plan.recipe_assignments.iter().any(|entry| entry.get(name).map(String::as_str) == Some(value.trim()));
         let of_a_parameter = || {
             let fixed = plan.parameters.get(name).filter(|p| p.fixed && !states_the_half(plan, name, value));
-            fixed.map(|p| Some(p.default.clone()))
+            fixed.map(|p| Some(if described { p.default.as_str() } else { p.default.trim() }.to_string()))
         };
+        // The other half of a switch is no other value of a variable.
+        if plan.switches().contains(name) && plan.written_on(name).is_some_and(|on| on != plan.turned_on(name, value)) {
+            continue;
+        }
         let Some(planned) = plan.assigned.get(name).cloned().or_else(of_a_parameter) else { continue };
         if plan.parameters.get(name).is_some_and(crate::plan::Parameter::is_told_by_name) {
             continue;
         }
         let same = match &planned {
             _ if read_first_otherwise(plan, name, value) => false,
-            Some(planned) if planned.trim() == value.trim() => true,
+            Some(planned) if crate::plan::same_value(planned, value) => true,
             Some(planned) if name == crate::plan::LAUNCHER => {
                 crate::plan::same_launcher(planned, value, plan.catalog_file.as_deref())
             }
