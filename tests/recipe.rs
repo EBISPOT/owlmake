@@ -1699,6 +1699,24 @@ fn a_make_over_another_makefile_is_told_to_go_on_past_errors() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// make starts `pwd` itself, and the program names the folder a build runs in and not the
+/// link that led there. As GNU Make 4.3 with GNU coreutils.
+#[cfg(unix)]
+#[test]
+fn a_folder_reached_by_a_link_is_named_as_make_names_it() {
+    let dir = workdir("pwd-by-a-link").canonicalize().unwrap();
+    std::fs::create_dir_all(dir.join("there")).unwrap();
+    std::os::unix::fs::symlink("there", dir.join("link")).unwrap();
+    std::fs::write(dir.join("there/Makefile"), "out.txt:\n\techo '$(shell pwd)' '$(shell cd . && pwd)' > $@\n").unwrap();
+    let line = format!("cd '{}' && '{}' make out.txt && cat out.txt", dir.join("link").display(), env!("CARGO_BIN_EXE_om"));
+    let ran = std::process::Command::new("sh").args(["-c", &line]).output().unwrap();
+    let there = dir.join("there").display().to_string();
+    let link = dir.join("link").display().to_string();
+    let said = String::from_utf8_lossy(&ran.stderr);
+    assert_eq!(String::from_utf8_lossy(&ran.stdout).lines().last(), Some(format!("{there} {link}").as_str()), "{said}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A make a recipe starts reads no ontology: it is given its targets and options and
 /// nothing else, and what an ontology command of the recipe hands on is written for it
 /// nowhere.

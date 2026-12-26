@@ -1,0 +1,18 @@
+exit 0
+printf '%s\n' '1 [a\tb]' >> at-once.txt
+printf '%s\n' '2 [a	b]' >> at-once.txt
+printf '%s\n' '3 [a	b]' >> at-once.txt
+printf '%s\n' '4 [a\tb]' >> at-once.txt
+printf '%s\n' '5 [a	b]' >> at-once.txt
+printf '%s\n' '6 [x\ty|ab]' >> at-once.txt
+printf '%s\n' '7 [a	b]' >> at-once.txt
+printf '%s\n' '8 [a\tb]' >> at-once.txt
+printf '%s\n' '9 [a	b]' >> at-once.txt
+printf '%s\n' '10 [a=b c\td]' >> at-once.txt
+printf '%s\n' '11 [~; \t]' >> at-once.txt
+printf '%s\n' '12 [a	b]' >> at-once.txt
+printf '%s\n' '13 [	 two]' >> at-once.txt
+printf '%s\n' '14 [a\tb]' >> at-once.txt
+printf '%s\n' '15 [a,b:c%d+e/f@g-h_i.j \t]' >> at-once.txt
+printf '%s\n' 'c\td' > when-read.txt
+printf '%s\n' 'in.txt\t' 'in.txt	 done' > in-a-recipe.txt
