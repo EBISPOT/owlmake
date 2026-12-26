@@ -654,6 +654,51 @@ fn a_file_states_a_listing_added_to_a_standard_target_as_what_it_adds() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A repository read once gives one plan each time it is planned, over every fixture: what
+/// a switch, a parameter or a command of a recipe adds to the plan is there the first time,
+/// whichever part of the plan the recipe is read for.
+#[test]
+fn a_repository_planned_again_gives_the_plan_it_gave() {
+    let mut differing = Vec::new();
+    for release in ["odk-1.5.4", "odk-1.6", "odk-1.6.1"] {
+        for fixture in fixtures_of(release) {
+            let root = repository_for(&fixture, "again");
+            let repo = OdkRepo::load(&root).expect("loading");
+            let plan = || {
+                let spec = owlmake::spec::OwlmakeSpec::from_plan(&repo.plan(&[]).expect("planning"));
+                serde_json::to_value(spec).unwrap().as_object().unwrap().clone()
+            };
+            let (first, second) = (plan(), plan());
+            let keys: std::collections::BTreeSet<&String> = first.keys().chain(second.keys()).collect();
+            for key in keys.into_iter().filter(|key| first.get(*key) != second.get(*key)) {
+                differing.push(format!("{}: {key}", fixture.display()));
+            }
+            let _ = std::fs::remove_dir_all(&root);
+        }
+    }
+    assert!(differing.is_empty(), "{}", differing.join("\n"));
+}
+
+/// The pattern recipes of an ODK 1.5 repository test `PAT` themselves, and one starts a
+/// make that checks the tables a pattern names (`$(MAKE) validate-tsv TSV="$^"`). The plan
+/// says that `PAT` is tested there and what the recipe gives `TSV`, so the check runs from
+/// the plan alone.
+#[test]
+fn the_pattern_recipes_of_odk_1_5_may_give_the_tables_to_check() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.5.4/spelled");
+    let root = repository_for(&fixture, "tables-to-check");
+    let repo = OdkRepo::load(&root).expect("loading");
+    let file = repo.plan_file(&repo.plan(&[]).expect("planning")).expect("the file");
+    owlmake::spec::save(&file, &root.join("owlmake.yaml")).expect("writing the file");
+    remove_build_files(&root);
+    let given = |plan: &owlmake::plan::Plan| {
+        plan.recipe_assignments.iter().flat_map(|a| a.keys().cloned()).collect::<Vec<String>>()
+    };
+    let plan = OdkRepo::load(&root).expect("loading from the file alone").plan(&[]).expect("planning");
+    assert!(given(&plan).contains(&"TSV".to_string()), "{:?}", plan.recipe_assignments);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// Whether a repository holds a pattern yet decides nothing its file states:
 /// the file written without the pattern folder is the file written with it,
 /// for a file that keeps the standard build and for one that states every

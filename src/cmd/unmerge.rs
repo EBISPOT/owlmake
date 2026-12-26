@@ -54,14 +54,16 @@ pub fn run(args: Args) -> anyhow::Result<()> {
 ///
 /// Matching is on the WHOLE annotated component, not the bare component: in OWL
 /// an axiom and the same axiom carrying different annotations are different
-/// axioms, and only the one actually present in the subtrahend goes. An axiom is
-/// the same under either typing of its strings ([`crate::strings`]).
+/// axioms, and only the one actually present in the subtrahend goes. The strings of
+/// `to_remove` state their datatype where it is `xsd:string` ([`crate::strings`]), and
+/// an axiom is the same under either typing unless that reorders it.
 pub(crate) fn subtract(
-    base: Model,
+    mut base: Model,
     to_remove: &HashSet<AnnotatedComponent<RcStr>>,
 ) -> (Model, usize) {
     use horned_owl::model::Component;
-    let to_remove: HashSet<_> = to_remove.iter().map(crate::strings::untyped).collect();
+    crate::strings::state(&mut base);
+    let to_remove: HashSet<_> = to_remove.iter().map(crate::strings::compared).collect();
     let mut ont = SetOntology::new();
     let mut removed = 0usize;
     for ac in base.ont.iter() {
@@ -69,7 +71,7 @@ pub(crate) fn subtract(
             ac.component,
             Component::OntologyID(_) | Component::DocIRI(_) | Component::OntologyAnnotation(_) | Component::Import(_)
         );
-        if axiom && to_remove.contains(&crate::strings::untyped(ac)) {
+        if axiom && to_remove.contains(&crate::strings::compared(ac)) {
             removed += 1;
             continue;
         }
@@ -80,7 +82,7 @@ pub(crate) fn subtract(
     // writer reproduces. Carrying it keeps the document's own prefix names: two
     // namespaces can generate the same name (`…/efo/` and `…/efo/#` both want
     // `efo`), and only the input's declaration says which holds it.
-    let mut out = Model::from_parts(ont, crate::model::clone_prefixes(&base.prefixes));
+    let mut out = Model::of_axioms(ont, &base);
     out.carry_meta_from(&base);
     (out, removed)
 }
@@ -122,7 +124,8 @@ pub fn step(
     let mut to_remove: HashSet<AnnotatedComponent<RcStr>> = HashSet::new();
     let mut subtrahend = |mut second: Model, path: Option<&Path>| -> anyhow::Result<()> {
         crate::cmd::read_imports_closure(&mut second, path, &args.common)?;
-        to_remove.extend(second.ont.iter().cloned());
+        crate::strings::state(&mut second);
+        to_remove.extend(second.ont);
         Ok(())
     };
     for path in &subtrahends {

@@ -8,7 +8,13 @@
 //! dicer-cli policy --assume-manchester --show-owlapi-error <ont>-idranges.owl
 //! ```
 //!
-//! and [`dicer_main`] takes that argv. [`crate::idpolicy`] reads the file and says
+//! and [`dicer_main`] takes that argv. Others hand a script of theirs to a runner,
+//!
+//! ```text
+//! amm ../scripts/validate_id_ranges.sc <ont>-idranges.owl
+//! ```
+//!
+//! and [`script_main`] is that script. [`crate::idpolicy`] reads the file and says
 //! what is wrong with it.
 
 use std::path::PathBuf;
@@ -133,6 +139,28 @@ pub fn dicer_main(args: &[String]) -> i32 {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("dicer-cli: {e:#}");
+            1
+        }
+    }
+}
+
+/// The name of the script [`script_main`] is.
+pub const SCRIPT: &str = "validate_id_ranges.sc";
+
+/// Entry point for `amm <DIR>/validate_id_ranges.sc <FILE>`: whether two ranges of the
+/// file overlap, which is all the script asks ([`crate::idpolicy::overlap`]). A range it
+/// tests is a line of standard output, and an overlap ends it with status 1.
+pub fn script_main(args: &[String]) -> i32 {
+    let checked = match args {
+        [file] if !file.starts_with('-') => {
+            crate::idpolicy::overlap(std::path::Path::new(file), &mut |line| println!("{line}"))
+        }
+        _ => Err(anyhow::anyhow!("usage: amm {SCRIPT} <FILE>")),
+    };
+    match checked {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("{SCRIPT}: {e:#}");
             1
         }
     }

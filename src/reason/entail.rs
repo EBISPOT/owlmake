@@ -29,7 +29,7 @@ use horned_owl::model::{
 };
 use horned_owl::ontology::set::SetOntology;
 
-use crate::model::{clone_prefixes, Model};
+use crate::model::Model;
 use crate::reason::DlReasoner;
 
 const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
@@ -127,7 +127,7 @@ fn consistent_after(premise: &Model, extra: &[Component<RcStr>]) -> Option<bool>
     for c in extra {
         ont.insert(c.clone());
     }
-    let model = Model::from_parts(ont, clone_prefixes(&premise.prefixes));
+    let model = Model::of_axioms(ont, premise);
     DlReasoner::classify(&model).try_consistent().ok()
 }
 
