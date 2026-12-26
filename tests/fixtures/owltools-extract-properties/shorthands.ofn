@@ -1,0 +1,11 @@
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Ontology(<http://purl.obolibrary.org/obo/two.owl>
+Declaration(ObjectProperty(obo:X_1)) Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/two#rel>)) Declaration(ObjectProperty(<http://e.org/other/p>))
+AnnotationAssertion(rdfs:label obo:X_1 "first name") AnnotationAssertion(oio:shorthand obo:X_1 "other") AnnotationAssertion(oio:hasDbXref obo:X_1 "RO:9")
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/two#rel> "second name") AnnotationAssertion(oio:shorthand <http://purl.obolibrary.org/obo/two#rel> "second_name"^^xsd:string)
+AnnotationAssertion(rdfs:label <http://e.org/other/p> "third")
+)
