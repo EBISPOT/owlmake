@@ -1507,6 +1507,32 @@ fn a_first_rule_that_only_runs_make_has_what_it_makes_built() {
     }
 }
 
+/// A make a recipe starts reads no ontology: it is given its targets and options and
+/// nothing else, and what an ontology command of the recipe hands on is written for it
+/// nowhere.
+#[test]
+fn a_make_is_handed_no_ontology() {
+    let dir = workdir("make-is-handed-no-ontology");
+    std::fs::write(dir.join("a.ofn"), "Ontology(<http://example.org/a.owl>)\n").unwrap();
+    std::fs::write(dir.join("catalog-v001.xml"), "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"/>\n").unwrap();
+    let makefile = "ROBOT = robot --catalog catalog-v001.xml\nout.ofn: a.ofn\n\t$(MAKE) b.txt\n\t$(ROBOT) merge -i $< -o $@\n\
+                    \t$(MAKE) c.txt\nb.txt c.txt:\n\tls -A .owlmake-odk-tmp > $@ || true\n";
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    for how in ["with the Makefile", "from the plan alone"] {
+        let (ok, said) = make_within(&dir, &["--regenerate", "out.ofn"][usize::from(how != "with the Makefile")..], 60).expect("building");
+        assert!(ok, "{how}: {said}");
+        assert!(!said.contains("make-chain-in"), "{how}: an ontology was written for the make:\n{said}");
+        for file in ["b.txt", "c.txt"] {
+            assert_eq!(std::fs::read_to_string(dir.join(file)).unwrap(), "", "{how}: {file}");
+        }
+        for file in ["out.ofn", "b.txt", "c.txt"] {
+            std::fs::remove_file(dir.join(file)).unwrap();
+        }
+        let _ = std::fs::remove_file(dir.join("Makefile"));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// An intermediate behind a missing one is no reason to make a target that is newer than
 /// all of them, though it is older than what it is made from itself. One the target
 /// needs itself is. The files are GNU Make 4.3's.

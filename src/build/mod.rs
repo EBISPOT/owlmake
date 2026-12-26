@@ -4847,6 +4847,14 @@ fn run_cli_robot_step(
     // anything else is a command line reading its OWN input, and must read it.
     pipeline_input: Option<&Path>,
 ) -> Result<crate::model::Model> {
+    // A make reads no ontology, nor the catalog that finds one's imports, and what it is
+    // given are the names of targets, wherever their files are.
+    if is_sub_make(name) {
+        let argv: Vec<String> = std::iter::once(name.to_string()).chain(args.iter().cloned()).collect();
+        recipe::run_owlmake_args_printing_to(&argv, &repo.dir, &repo.environment_with(environment)?, console_file())
+            .with_context(|| format!("step: {name}"))?;
+        return Ok(model);
+    }
     let mut model = model;
     let terminal = is_terminal_command(name, args);
 
@@ -4916,9 +4924,7 @@ fn run_cli_robot_step(
         });
         i += 1;
     }
-    // A sub-make reads no ontology at all — handing it the chain file would be
-    // an argument it does not take.
-    if !saw_input && !unopened && name != "make" {
+    if !saw_input && !unopened {
         argv.push("--input".to_string());
         argv.push(arg_path(&piped_in));
     }
