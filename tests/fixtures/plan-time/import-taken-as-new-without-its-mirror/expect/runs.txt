@@ -1,0 +1,18 @@
+fetched a
+made imports/a_terms.txt
+made imports/a_import.owl
+fetched b
+made imports/b_terms.txt
+made imports/b_import.owl
+fetched a
+made imports/a_import.owl
+# a is made
+fetched b
+# b stands
+fetched a
+# a stands beside its mirror
+fetched a
+made imports/a_import.owl
+fetched b
+made imports/b_import.owl
+# a is made

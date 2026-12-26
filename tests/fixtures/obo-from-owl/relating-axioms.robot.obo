@@ -1,0 +1,45 @@
+format-version: 1.2
+idspace: oio http://www.geneontology.org/formats/oboInOwl# 
+ontology: relating
+
+[Term]
+id: X:1
+is_a: X:7 {source="three"}
+is_a: X:7 {source="two"}
+is_a: X:7 {source="one"}
+equivalent_to: X:2 {source="two"}
+equivalent_to: X:2 {source="three"}
+equivalent_to: X:2 {source="one"}
+
+[Term]
+id: X:5
+disjoint_from: X:6 {source="one"}
+disjoint_from: X:6 {source="two"}
+disjoint_from: X:6 {source="three"}
+
+[Typedef]
+id: X:10
+equivalent_to: X:11 {source="one"}
+equivalent_to: X:11 {source="two"}
+equivalent_to: X:11 {source="three"}
+
+[Typedef]
+id: X:12
+disjoint_from: X:13 {source="one"}
+disjoint_from: X:13 {source="two"}
+disjoint_from: X:13 {source="three"}
+
+[Typedef]
+id: X:14
+inverse_of: X:15 {source="three"}
+inverse_of: X:15 {source="one"}
+inverse_of: X:15 {source="two"}
+
+[Typedef]
+id: X:3
+is_a: X:4 {source="two"}
+is_a: X:4 {source="three"}
+is_a: X:4 {comment="said"}
+is_a: X:4 {source="one"}
+is_a: X:9
+

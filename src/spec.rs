@@ -472,6 +472,11 @@ pub struct ImportSpec {
     /// and its age is never compared with the mirror's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mirror_order_only: Vec<String>,
+    /// The mirror's file is named by pattern rules alone and a phony target makes it
+    /// (`mirror/%.owl: mirror-%`). While it is not there, the module is made again
+    /// however new the module is.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub mirror_intermediate: bool,
 }
 
 /// One SPARQL `--query`/`--select`/`--construct` invocation: the query file and
@@ -786,6 +791,7 @@ impl ImportSpec {
             mirror_steps: i.mirror_steps.iter().map(StepSpec::from_step).collect(),
             mirror_inputs: i.mirror_inputs.clone(),
             mirror_order_only: i.mirror_order_only.clone(),
+            mirror_intermediate: i.mirror_intermediate,
         }
     }
 
@@ -811,6 +817,7 @@ impl ImportSpec {
             mirror_steps: self.mirror_steps.into_iter().map(StepSpec::into_step).collect(),
             mirror_inputs: self.mirror_inputs,
             mirror_order_only: self.mirror_order_only,
+            mirror_intermediate: self.mirror_intermediate,
         };
         let (cached, gaps) = crate::plan::gaps::import_state(dir, mirror_dir, &plan, merged_cached);
         plan.cached = cached;
@@ -6802,6 +6809,10 @@ mod format_floor_tests {
         // An older build reads the entry and refuses, by name, a run that gives the
         // parameter a value, as it does without the entry, so the floor stays.
         //
+        // An import may say that its mirror is an intermediate a phony target makes
+        // (`mirror_intermediate`). An import takes no key an older build does not know,
+        // so that build refuses the file, and the floor stays.
+        //
         // An extraction's `method` may say, besides its name, that the module leaves
         // out what the ontology imports and which ontology defines each entity, and
         // an invocation's `input` may name the catalog it finds imports by. An older
@@ -6815,7 +6826,7 @@ mod format_floor_tests {
         // A `reason`'s `reasoner` may say, besides its name, that every superclass is
         // asserted and not the direct ones alone. An older build takes a text there and
         // refuses the file, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "917396c662e8c342";
+        const PLAN_SCHEMA_DIGEST: &str = "";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -6863,6 +6874,7 @@ mod round_trip_tests {
                 mirror_steps: vec![Step::File(crate::build::recipe::FileOp::Touch { paths: vec!["mirror/hp.owl".into()] })],
                 mirror_inputs: vec!["hp_version.txt".into()],
                 mirror_order_only: vec!["tmp".into()],
+                mirror_intermediate: true,
             }],
             merged_import: Some("imports/merged_import.owl".into()),
             merged_import_iri: None,
@@ -7119,6 +7131,7 @@ mod round_trip_tests {
             (&plan.imports[0].mirror_inputs, &plan.imports[0].mirror_order_only),
             "what a mirror needs was dropped: its steps would run before it is there"
         );
+        assert!(back.imports[0].mirror_intermediate, "a missing mirror would no longer make its module again");
         assert_eq!(back.version, plan.version);
         assert_eq!(back.ontology_iri, plan.ontology_iri);
         assert_eq!(back.use_base_merging, plan.use_base_merging);

@@ -469,33 +469,13 @@ pub(crate) fn renumber_blank_nodes(table: &mut QueryTable) {
         return;
     }
     let mut names: std::collections::HashMap<String, String> = Default::default();
-    let mut next = 0usize;
-    for r in 0..table.rows.len() {
-        for c in 0..table.rows[r].len() {
-            let Some(label) = table.rows[r][c].strip_prefix("_:").map(str::to_string) else {
-                continue;
-            };
-            if label.is_empty() {
-                continue;
-            }
-            let name = names
-                .entry(label)
-                .or_insert_with(|| {
-                    let n = format!("_:b{next}");
-                    next += 1;
-                    n
-                })
-                .clone();
-            table.rows[r][c] = name;
-        }
-        if let Some(tsv) = table.tsv_rows.get_mut(r) {
-            for cell in tsv.iter_mut() {
-                if let Some(label) = cell.strip_prefix("_:") {
-                    if let Some(n) = names.get(label) {
-                        *cell = n.clone();
-                    }
-                }
-            }
+    for (row, cells) in table.rows.iter_mut().zip(&mut table.tsv_rows) {
+        // A cell's solution-table form tells a node from a text that reads as one.
+        for (plain, cell) in row.iter_mut().zip(cells).filter(|(_, cell)| cell.starts_with("_:")) {
+            let next = names.len();
+            let name = names.entry(cell.clone()).or_insert_with(|| format!("_:b{next}"));
+            plain.clone_from(name);
+            cell.clone_from(name);
         }
     }
 }

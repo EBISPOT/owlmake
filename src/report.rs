@@ -311,6 +311,7 @@ fn parse_context(text: &str) -> Vec<(String, String)> {
     out
 }
 
+/// A violation as its rule's query found it.
 pub struct ReportRow {
     pub level: Severity,
     pub rule: String,
@@ -323,132 +324,314 @@ pub struct ReportRow {
     /// it out, and YAML and JSON give its subject alone.
     pub property: Option<String>,
     pub value: String,
-    /// Whether `value` is the text of a literal rather than an entity's name.
+    /// Whether `value` is the text of a literal.
     pub literal: bool,
-}
-
-impl ReportRow {
-    /// The Value cell of a table and of a printed row. A quote in a literal
-    /// stands behind a backslash there; an entity's label is as it is stated.
-    pub fn value_cell(&self) -> Cow<'_, str> {
-        match self.literal && self.value.contains('"') {
-            true => Cow::Owned(self.value.replace('"', "\\\"")),
-            false => Cow::Borrowed(&self.value),
-        }
-    }
 }
 
 pub struct ReportResult {
     pub rows: Vec<ReportRow>,
+    /// The levels the profile has a rule at, whatever the rules found.
+    pub levels: Vec<Severity>,
+}
+
+/// What a report calls a thing: its text, and the IRI of the entity the text
+/// names, where it names one.
+pub struct Named {
+    pub text: String,
+    pub iri: Option<String>,
+}
+
+impl Named {
+    fn text(text: impl Into<String>) -> Named {
+        Named { text: text.into(), iri: None }
+    }
+
+    /// The text as a table of `html` or of plain text holds it: an entity in HTML
+    /// is a link to its IRI, and any other text stands as it is.
+    fn cell(&self, html: bool) -> Cow<'_, str> {
+        match &self.iri {
+            Some(iri) if html => {
+                let text = self.text.replace('&', "&amp;").replace('<', "&lt;");
+                Cow::Owned(format!("<a href=\"{}\">{text}</a>", on_one_line(iri)))
+            }
+            _ => Cow::Borrowed(&self.text),
+        }
+    }
+}
+
+/// An entity's name as a report writes it: on one line, a run of spaces as one.
+fn on_one_line(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for c in name.chars().filter(|c| *c != '\n') {
+        if c != ' ' || !out.ends_with(' ') {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The names a report gives what its rules found.
+///
+/// A term a query binds — an IRI, a literal, a blank node — is an entity when its
+/// text names an IRI in the command's context ([`crate::context::Context::iri`]), whatever kind of
+/// term it is: the literals `"GO:0008150"` and `"https://example.org/x"` are, and
+/// so is `"MF"` where that is a prefix. An entity is called by its CURIE, over the
+/// same context and not the document's own prefixes: the report says `dc:title`
+/// where the document's map would give `terms:title`. With `--labels` a label
+/// takes the CURIE's place, in every column, and the CURIE is for an entity that
+/// has none.
+pub struct Names {
+    context: crate::context::Context,
+    /// The context's prefixes, the longest namespace first, so that the first
+    /// match is the most specific one.
+    prefixes: Vec<(String, String)>,
+    labels: HashMap<String, String>,
+    ontology_iri: Option<String>,
+}
+
+impl Names {
+    pub fn new(model: &Model, labels: bool) -> Names {
+        let mut prefixes = model.context.entries();
+        prefixes.retain(|(prefix, _)| !prefix.is_empty());
+        prefixes.sort_by_key(|(_, namespace)| std::cmp::Reverse(namespace.len()));
+        Names {
+            context: model.context.clone(),
+            prefixes,
+            labels: if labels { crate::cmd::closure_labels(model) } else { HashMap::new() },
+            ontology_iri: crate::build::model_ontology_id(model).0,
+        }
+    }
+
+    fn entity(&self, iri: String) -> Named {
+        let curie = || {
+            let found = self.prefixes.iter().find(|(_, namespace)| iri.starts_with(namespace.as_str()));
+            // A substitution, not a prefix strip: every occurrence of the
+            // namespace in the IRI becomes `prefix:`.
+            found.map_or_else(|| iri.clone(), |(prefix, namespace)| iri.replace(namespace.as_str(), &format!("{prefix}:")))
+        };
+        let name = self.labels.get(&iri).cloned().unwrap_or_else(curie);
+        Named { text: on_one_line(&name), iri: Some(iri) }
+    }
+
+    /// What the text of a term names, or `None` where it names no entity.
+    fn term(&self, text: &str) -> Option<Named> {
+        self.context.iri(text).map(|iri| self.entity(iri))
+    }
+}
+
+/// One violation of a [`Report`].
+pub struct Violation {
+    pub level: Severity,
+    pub rule: String,
+    pub rule_url: Option<String>,
+    /// The entity the violation is about. A subject that names none — a blank
+    /// node, a literal — is called "blank node".
+    pub subject: Named,
+    /// Whether the subject is the ontology, which a table calls by its whole IRI.
+    pub of_the_ontology: bool,
+    pub property: Option<Named>,
+    /// The value: an entity, or the text of a literal, in which a quote stands
+    /// behind a backslash.
+    pub value: Named,
+}
+
+/// A report, everything in it named.
+pub struct Report {
+    pub violations: Vec<Violation>,
+    levels: Vec<Severity>,
 }
 
 impl ReportResult {
+    /// The report of what the rules found, each thing called as `names` calls it.
+    pub fn named(self, names: &Names) -> Report {
+        let violations = self.rows.into_iter().map(|row| {
+            let value = match row.literal && row.value.contains('"') {
+                true => row.value.replace('"', "\\\""),
+                false => row.value,
+            };
+            Violation {
+                of_the_ontology: names.ontology_iri.as_ref() == Some(&row.subject),
+                subject: names.term(&row.subject).unwrap_or_else(|| Named::text("blank node")),
+                property: row.property.map(|p| names.term(&p).unwrap_or_else(|| Named::text(p))),
+                value: names.term(&value).unwrap_or_else(|| Named::text(value)),
+                level: row.level,
+                rule: row.rule,
+                rule_url: row.rule_url,
+            }
+        });
+        Report { violations: violations.collect(), levels: self.levels }
+    }
+}
+
+/// The page style of an HTML report.
+const BOOTSTRAP_CSS: &str = "https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css";
+
+const HEADINGS: [&str; 5] = ["Level", "Rule Name", "Subject", "Property", "Value"];
+
+impl Report {
     pub fn count_at_least(&self, sev: Severity) -> usize {
-        self.rows.iter().filter(|r| r.level <= sev).count()
+        self.violations.iter().filter(|v| v.level <= sev).count()
     }
 
     /// Violations at exactly this level — the summary block prints one line per
     /// level.
     pub fn count_at(&self, sev: Severity) -> usize {
-        self.rows.iter().filter(|r| r.level == sev).count()
+        self.violations.iter().filter(|v| v.level == sev).count()
     }
 
-    /// The violations that list a statement, each as its table row: Level /
-    /// Rule Name / Subject / Property / Value.
-    pub fn table_rows(&self) -> impl Iterator<Item = [Cow<'_, str>; 5]> {
-        self.rows.iter().filter_map(|r| {
-            let property = r.property.as_deref()?;
-            let [level, rule, subject, property] =
-                [r.level.label(), &r.rule, &r.subject, property].map(Cow::Borrowed);
-            Some([level, rule, subject, property, r.value_cell()])
+    /// The violations that list a statement, each with its cells: Level / Rule
+    /// Name / Subject / Property / Value. An entity of an HTML table is a link.
+    fn table(&self, html: bool) -> impl Iterator<Item = (&Violation, [Cow<'_, str>; 5])> {
+        self.violations.iter().filter_map(move |v| {
+            let subject = match (&v.subject.iri, v.of_the_ontology) {
+                (Some(iri), true) => Cow::Borrowed(iri.as_str()),
+                _ => v.subject.cell(html),
+            };
+            let property = v.property.as_ref()?.cell(html);
+            Some((v, [v.level.label().into(), v.rule.as_str().into(), subject, property, v.value.cell(html)]))
         })
     }
 
-    /// The report as TSV: Level / Rule Name / Subject / Property / Value.
-    pub fn to_tsv(&self) -> String {
-        let mut out = crate::table::record(&["Level", "Rule Name", "Subject", "Property", "Value"], '\t');
-        for row in self.table_rows() {
-            out.push_str(&crate::table::record(&row, '\t'));
+    /// The table's rows, as the console prints them for a report in HTML or in
+    /// any other format.
+    pub fn table_rows(&self, html: bool) -> Vec<[Cow<'_, str>; 5]> {
+        self.table(html).map(|(_, cells)| cells).collect()
+    }
+
+    fn delimited(&self, delimiter: char) -> String {
+        let mut out = crate::table::record(&HEADINGS, delimiter);
+        for (_, cells) in self.table(false) {
+            out.push_str(&crate::table::record(&cells, delimiter));
         }
         out
+    }
+
+    /// The report as TSV.
+    pub fn to_tsv(&self) -> String {
+        self.delimited('\t')
     }
 
     /// The same table as CSV, with RFC-4180 quoting.
     pub fn to_csv(&self) -> String {
-        let mut out = crate::table::record(&["Level", "Rule Name", "Subject", "Property", "Value"], ',');
-        for row in self.table_rows() {
-            out.push_str(&crate::table::record(&row, ','));
-        }
-        out
+        self.delimited(',')
     }
 
-    /// The report as YAML: one block per level that has violations, each listing
-    /// its rules and their violations.
-    pub fn to_yaml(&self) -> String {
+    /// The report as HTML: a Bootstrap-styled table, one `tr` class per violation
+    /// level, the rule name linked to its published documentation page (a `file:`
+    /// rule has no page, so no link), and each entity linked to its IRI.
+    /// `standalone` adds the `head`/`body` wrapper.
+    pub fn to_html(&self, standalone: bool) -> String {
         let mut out = String::new();
-        for level in [Severity::Error, Severity::Warn, Severity::Info] {
-            let rows: Vec<&ReportRow> = self.rows.iter().filter(|r| r.level == level).collect();
-            if rows.is_empty() {
-                continue;
+        if standalone {
+            out.push_str("<head>\n  <link rel=\"stylesheet\" href=\"");
+            out.push_str(BOOTSTRAP_CSS);
+            out.push_str("\">\n</head>\n<body>\n");
+        }
+        out.push_str("<table class=\"table table-bordered table-striped\">\n");
+        out.push_str("<thead class=\"bg-dark text-white header-row\">\n<tr>\n");
+        for heading in HEADINGS {
+            out.push_str(&format!("  <th>{heading}</th>\n"));
+        }
+        out.push_str("</tr>\n</thead>\n");
+        for (violation, mut cells) in self.table(true) {
+            let class = match violation.level {
+                Severity::Error => "table-danger",
+                Severity::Warn => "table-warning",
+                Severity::Info => "table-info",
+            };
+            if let Some(page) = &violation.rule_url {
+                cells[1] = format!("<a href=\"{page}\">{}</a>", violation.rule).into();
             }
+            out.push_str(&format!("\t<tr class=\"{class}\">\n"));
+            for cell in cells {
+                out.push_str(&format!("\t\t<td>{cell}</td>\n"));
+            }
+            out.push_str("\t</tr>\n");
+        }
+        out.push_str("</table>\n");
+        if standalone {
+            out.push_str("</body>\n");
+        }
+        out
+    }
+
+    /// The levels the profile has a rule at, each with its violations rule by
+    /// rule.
+    fn by_rule(&self) -> impl Iterator<Item = (Severity, Vec<&[Violation]>)> {
+        [Severity::Error, Severity::Warn, Severity::Info].into_iter().filter(|level| self.levels.contains(level)).map(
+            |level| {
+                let same = |a: &Violation, b: &Violation| a.level == b.level && a.rule == b.rule;
+                (level, self.violations.chunk_by(same).filter(|rule| rule[0].level == level).collect())
+            },
+        )
+    }
+
+    /// The report as YAML: one block for each level the profile has a rule at,
+    /// listing the rules that found a violation and their violations. A statement
+    /// is given when its value is an entity; a violation over a literal value, or
+    /// over none, gives its subject alone.
+    pub fn to_yaml(&self) -> String {
+        let quoted = |named: &Named| format!("\"{}\"", named.text.replace('\\', "\\\\").replace('"', "\\\""));
+        let mut out = String::new();
+        for (level, rules) in self.by_rule() {
             out.push_str(&format!("- level: '{}'\n  violations:\n", level.label()));
-            let mut rule = "";
-            for (i, r) in rows.iter().enumerate() {
-                if i == 0 || r.rule != rule {
-                    rule = &r.rule;
-                    out.push_str(&format!("  - {rule}:\n"));
-                }
-                out.push_str(&format!("    - subject: \"{}\"\n", r.subject));
-                // Property and value are emitted for every violation that lists a
-                // statement, including one whose value is a literal rather than an
-                // entity.
-                if let Some(property) = &r.property {
-                    out.push_str(&format!("      property: \"{property}\"\n"));
-                    out.push_str(&format!("      values:\n        - \"{}\"\n", r.value));
+            for violations in rules {
+                out.push_str(&format!("  - {}:\n", violations[0].rule));
+                for v in violations {
+                    out.push_str(&format!("    - subject: {}\n", quoted(&v.subject)));
+                    if let Some((property, value)) = v.statement() {
+                        out.push_str(&format!("      property: {}\n", quoted(property)));
+                        out.push_str(&format!("      values:\n        - {}\n", quoted(value)));
+                    }
                 }
             }
         }
         out
     }
 
-    /// The report as JSON: the same level / rule / violation structure as the
-    /// YAML above, pretty-printed.
+    /// The report as JSON: the structure of the YAML, a level that found nothing
+    /// with no `violations` at all.
     pub fn to_json(&self) -> String {
-        let mut levels = Vec::new();
-        for level in [Severity::Error, Severity::Warn, Severity::Info] {
-            let rows: Vec<&ReportRow> = self.rows.iter().filter(|r| r.level == level).collect();
-            if rows.is_empty() {
-                continue;
+        use serde_json::{json, Map, Value};
+        let violation = |v: &Violation| match v.statement() {
+            Some((property, value)) => {
+                json!({ "subject": v.subject.text, "property": property.text, "values": [value.text] })
             }
-            let mut by_rule: Vec<(String, Vec<serde_json::Value>)> = Vec::new();
-            for r in rows {
-                let violation = match &r.property {
-                    Some(property) => serde_json::json!({
-                        "subject": r.subject,
-                        "property": property,
-                        "values": [r.value],
-                    }),
-                    None => serde_json::json!({ "subject": r.subject }),
-                };
-                match by_rule.last_mut() {
-                    Some((name, vs)) if *name == r.rule => vs.push(violation),
-                    _ => by_rule.push((r.rule.clone(), vec![violation])),
+            None => json!({ "subject": v.subject.text }),
+        };
+        let levels: Vec<Value> = self
+            .by_rule()
+            .map(|(level, rules)| {
+                let mut out = Map::new();
+                out.insert("level".into(), level.label().into());
+                if !rules.is_empty() {
+                    let rules = rules.into_iter().map(|violations| {
+                        let listed: Vec<Value> = violations.iter().map(violation).collect();
+                        Value::Object(Map::from_iter([(violations[0].rule.clone(), listed.into())]))
+                    });
+                    out.insert("violations".into(), rules.collect::<Vec<_>>().into());
                 }
+                Value::Object(out)
+            })
+            .collect();
+        // The characters HTML gives a meaning are written as escapes. None of
+        // them is part of JSON's own syntax, so each stands in a string.
+        let mut out = String::new();
+        for c in serde_json::to_string_pretty(&levels).unwrap_or_else(|_| "[]".to_string()).chars() {
+            match c {
+                '<' | '>' | '&' | '=' | '\'' | '\u{2028}' | '\u{2029}' => out.push_str(&format!("\\u{:04x}", c as u32)),
+                c => out.push(c),
             }
-            let violations: Vec<serde_json::Value> = by_rule
-                .into_iter()
-                .map(|(name, vs)| {
-                    let mut m = serde_json::Map::new();
-                    m.insert(name, serde_json::Value::Array(vs));
-                    serde_json::Value::Object(m)
-                })
-                .collect();
-            levels.push(serde_json::json!({
-                "level": level.label(),
-                "violations": violations,
-            }));
         }
-        serde_json::to_string_pretty(&levels).unwrap_or_else(|_| "[]".to_string())
+        out
+    }
+}
+
+impl Violation {
+    /// The statement YAML and JSON give of the violation.
+    fn statement(&self) -> Option<(&Named, &Named)> {
+        let property = self.property.as_ref()?;
+        self.value.iri.is_some().then_some((property, &self.value))
     }
 }
 
@@ -592,7 +775,7 @@ pub fn run_report_with_profile(model: &Model, rules: &[ReportRule]) -> Result<Re
     // `duplicate_exact_synonym` into an order its released report does not have.
     buckets.sort_by(|a, b| a.0.severity.cmp(&b.0.severity).then_with(|| a.0.name.cmp(&b.0.name)));
     let rows: Vec<ReportRow> = buckets.into_iter().flat_map(|(_, rows)| rows).collect();
-    Ok(ReportResult { rows })
+    Ok(ReportResult { rows, levels: rules.iter().map(|rule| rule.severity).collect() })
 }
 
 #[cfg(test)]

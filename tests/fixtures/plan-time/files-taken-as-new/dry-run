@@ -1,0 +1,41 @@
+exit 0
+make b.txt p.txt n.txt o.txt q.txt h.txt
+echo a 1 > a.txt
+echo b 1 > b.txt
+echo phony 1 >> phony.log
+echo p 1 > p.txt
+echo none 1 >> none.log
+echo n 1 > n.txt
+echo o 1 > o.txt
+echo q 1 > q.txt
+echo h 1 > h.txt
+for f in *.txt; do [ $f = out.txt ] || echo "$f: `cat $f`"; done >> out.txt
+make -W p.txt q.txt TAKE=2
+echo phony 2 >> phony.log
+echo p 2 > p.txt
+echo q 2 > q.txt
+for f in *.txt; do [ $f = out.txt ] || echo "$f: `cat $f`"; done >> out.txt
+make -W q.txt q.txt TAKE=3
+echo phony 3 >> phony.log
+echo p 3 > p.txt
+for f in *.txt; do [ $f = out.txt ] || echo "$f: `cat $f`"; done >> out.txt
+make -W n.txt -W o.txt n.txt o.txt TAKE=4
+echo none 4 >> none.log
+echo phony 4 >> phony.log
+for f in *.txt; do [ $f = out.txt ] || echo "$f: `cat $f`"; done >> out.txt
+make -W phony -W p.txt p.txt TAKE=5
+for f in *.txt; do [ $f = out.txt ] || echo "$f: `cat $f`"; done >> out.txt
+make -W h.txt h.txt TAKE=6
+echo a 6 > a.txt
+echo h 6 > h.txt
+for f in *.txt; do [ $f = out.txt ] || echo "$f: `cat $f`"; done >> out.txt
+make -W b.txt b.txt TAKE=8
+echo a 8 > a.txt
+rm a.txt b.txt
+make -W a.txt b.txt TAKE=9
+echo b 9 > b.txt
+for f in *.txt; do [ $f = out.txt ] || echo "$f: `cat $f`"; done >> out.txt
+rm b.txt
+make -W b.txt b.txt TAKE=10
+echo a 10 > a.txt
+for f in *.txt; do [ $f = out.txt ] || echo "$f: `cat $f`"; done >> out.txt

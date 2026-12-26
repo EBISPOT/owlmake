@@ -1,0 +1,39 @@
+Level	Rule Name	Subject	Property	Value
+ERROR	file:statements	two's <label> & =	obo:Q_1000002	ex:foo
+ERROR	file:statements	two's <label> & =	obo:Q_1000002	http://other.org/x
+ERROR	file:statements	two's <label> & =	obo:Q_1000002	imported label
+ERROR	file:statements	two's <label> & =	obo:Q_1000002	three spaced
+ERROR	file:statements	two's <label> & =	obo:Q_1000002	http://a.org/tagged@en
+ERROR	file:statements	two's <label> & =	obo:Q_1000002	http://a.org/typed^^http://www.w3.org/2001/XMLSchema#anyURI
+ERROR	file:statements	four in the import	the property	 GO:0008150
+ERROR	file:statements	four in the import	the property	https://a.org/lead
+ERROR	file:statements	four in the import	the property	GO:
+ERROR	file:statements	four in the import	the property	biological_process
+ERROR	file:statements	four in the import	the property	GO:0008150 
+ERROR	file:statements	four in the import	the property	HTTP://UPPER.org/x
+ERROR	file:statements	four in the import	the property	MF:
+ERROR	file:statements	four in the import	the property	_:blank
+ERROR	file:statements	four in the import	the property	a:b
+ERROR	file:statements	four in the import	the property	dc:title
+ERROR	file:statements	four in the import	the property	ex:foo
+ERROR	file:statements	four in the import	the property	file:x
+ERROR	file:statements	four in the import	the property	ftp://x.org/y
+ERROR	file:statements	four in the import	the property	http:
+ERROR	file:statements	four in the import	the property	imported label
+ERROR	file:statements	four in the import	the property	three spaced
+ERROR	file:statements	four in the import	the property	obo:Q_0000003 and more
+ERROR	file:statements	four in the import	the property	http:x
+ERROR	file:statements	four in the import	the property	https://a.org/newline
+ERROR	file:statements	four in the import	the property	https://a.org/trail 
+ERROR	file:statements	four in the import	the property	https://a.org/two spaces here
+ERROR	file:statements	four in the import	the property	"it's <b> & = \""q\"""
+ERROR	file:statements	four in the import	the property	jar:file:x!/y
+ERROR	file:statements	four in the import	the property	mailto:a@b.c
+ERROR	file:statements	four in the import	the property	biological_process
+ERROR	file:statements	four in the import	the property	two's <label> & =
+ERROR	file:statements	four in the import	the property	see http://a.org/x
+ERROR	file:statements	four in the import	the property	url:http://a.org/x
+ERROR	file:statements	four in the import	the property	urn:bad
+ERROR	file:statements	four in the import	the property	urn:isbn:0451450523
+ERROR	file:statements	http://purl.obolibrary.org/obo/q.owl	the property	http://a.org/ont
+ERROR	file:statements	http://purl.obolibrary.org/obo/q.owl	the property	of the ontology
