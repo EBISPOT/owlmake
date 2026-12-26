@@ -209,7 +209,7 @@ pub struct Model {
     /// carries no `rdfs:label` for an entity (e.g. `mint`, which serialises the
     /// edit file but resolves banner labels from its import closure). Empty for
     /// ordinary models.
-    pub banner_labels: std::collections::HashMap<String, String>,
+    pub banner_labels: std::collections::HashMap<String, DocLabel>,
     /// Every document this pipeline has loaded, as the banners of a functional
     /// write see them: the document that opened the pipeline, each one merged
     /// into it and each one its closure named, with the label each gives an

@@ -30,9 +30,25 @@ pub fn settle(plan: &mut Plan, goes_on: bool) {
 }
 
 /// [`settle`] for the steps of one recipe, whose pipeline opens on `input`. `target` is
-/// the file the recipe makes, where it makes one.
+/// the file the recipe makes, where it makes one. Of a target with several rules each is a
+/// recipe of its own ([`Step::Rule`]).
 fn settle_steps(steps: &mut Vec<Step>, input: Option<&str>, target: Option<&str>, goes_on: bool) {
     if !steps.iter().any(|s| matches!(s, Step::NextLine)) {
+        return;
+    }
+    if matches!(steps.first(), Some(Step::Rule { .. })) {
+        let mut rest = std::mem::take(steps).into_iter().peekable();
+        while let Some(rule) = rest.next() {
+            let mut recipe = Vec::new();
+            while let Some(step) = rest.next_if(|step| !matches!(step, Step::Rule { .. })) {
+                recipe.push(step);
+            }
+            if let Step::Rule { input, side_effect_only, .. } = &rule {
+                settle_steps(&mut recipe, input.as_deref(), target.filter(|_| !side_effect_only), goes_on);
+            }
+            steps.push(rule);
+            steps.extend(recipe);
+        }
         return;
     }
     let held = std::mem::take(steps);

@@ -1,0 +1,3 @@
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+PREFIX : <http://ex.org/>
+SELECT (xsd:float("2.5")+1 AS ?x0) (xsd:float("0.1")+xsd:float("0.2") AS ?x1) (xsd:float("0.1")+0.2 AS ?x2) (xsd:float("0.1")+0.2e0 AS ?x3) (xsd:float("1e10")*1 AS ?x4) (xsd:float("0.1")*1 AS ?x5) (xsd:float("16777216")+1 AS ?x6) (ROUND(xsd:float("2.5")) AS ?x7) (ROUND(xsd:float("-2.5")) AS ?x8) WHERE {}

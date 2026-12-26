@@ -1,0 +1,10 @@
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://e.org/imp.ofn>
+Declaration(Class(obo:CC_1)) Declaration(Class(obo:AA_2)) Declaration(Class(obo:CC_2)) Declaration(Class(obo:CC_3)) Declaration(Class(obo:CC_4)) Declaration(AnnotationProperty(obo:IAO_0000115))
+AnnotationAssertion(rdfs:label obo:AA_2 "two")
+AnnotationAssertion(rdfs:label obo:CC_2 "see see two")
+AnnotationAssertion(rdfs:label obo:CC_3 "see see two")
+AnnotationAssertion(rdfs:label obo:IAO_0000115 "definition")
+SubClassOf(obo:AA_2 obo:CC_1)
+)
