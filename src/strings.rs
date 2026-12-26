@@ -82,21 +82,47 @@ pub(crate) fn typed(ac: &Axiom) -> Cow<'_, Axiom> {
     Cow::Owned(ac)
 }
 
-/// Make `model` ready to be given the axioms of `other`, and return how one of those
-/// is to be stated in it: where the strings one of the two leaves untyped are
-/// `xsd:string` and the other's are not, those are stated.
-pub(crate) fn agree(model: &mut Model, other: &Model) -> fn(&Axiom) -> Cow<'_, Axiom> {
-    if model.plain_literals_typed == other.plain_literals_typed {
-        return |ac| Cow::Borrowed(ac);
+/// The form in which `ac` is one of the axioms `held` says there are, under either
+/// typing of its strings; none where it is not among them.
+pub(crate) fn as_held(ac: &Axiom, held: impl Fn(&Axiom) -> bool) -> Option<Cow<'_, Axiom>> {
+    if held(ac) {
+        return Some(Cow::Borrowed(ac));
     }
+    [untyped(ac), typed(ac)].into_iter().find(|form| matches!(form, Cow::Owned(ac) if held(ac)))
+}
+
+/// State the datatype of the strings `model` leaves untyped, where that is
+/// `xsd:string`. It is the same ontology after.
+pub(crate) fn state(model: &mut Model) {
     if !std::mem::take(&mut model.plain_literals_typed) {
-        return typed;
+        return;
     }
     for ac in std::mem::take(&mut model.ont) {
         model.ont.insert(typed(&ac).into_owned());
     }
-    for lent in [&mut model.imported_components, &mut model.also_imported] {
+    let apart = model.imports_apart.as_mut().map(|apart| &mut apart.components);
+    for lent in [&mut model.imported_components, &mut model.also_imported].into_iter().chain(apart) {
         *lent = lent.drain().map(|ac| typed(&ac).into_owned()).collect();
     }
+}
+
+/// Make `model` ready to be given the axioms of `other`, and return how one of those
+/// is to be stated in it: where the strings one of the two leaves untyped are
+/// `xsd:string` and the other's are not, those are stated.
+pub(crate) fn agree(model: &mut Model, other: &Model) -> fn(&Axiom) -> Cow<'_, Axiom> {
+    if model.plain_literals_typed != other.plain_literals_typed {
+        state(model);
+        if other.plain_literals_typed {
+            return typed;
+        }
+    }
     |ac| Cow::Borrowed(ac)
+}
+
+/// [`state`] the strings of each of `documents`, where they are not all of one typing.
+pub(crate) fn agree_all(documents: Vec<&mut Model>) {
+    let typed = documents.iter().filter(|d| d.plain_literals_typed).count();
+    if typed > 0 && typed < documents.len() {
+        documents.into_iter().for_each(state);
+    }
 }

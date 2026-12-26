@@ -507,10 +507,14 @@ fn derive(dst: &mut Model, axioms: Vec<AnnotatedComponent<RcStr>>, source: &str)
 /// already says what it was derived from is not taken from an ontology other
 /// than the target.
 pub(crate) fn merge_inputs(
-    target: Input,
-    rest: Vec<Input>,
+    mut target: Input,
+    mut rest: Vec<Input>,
     opts: &MergeOptions,
 ) -> anyhow::Result<(Model, Vec<Imported>)> {
+    let inputs = std::iter::once(&mut target).chain(&mut rest);
+    strings::agree_all(
+        inputs.flat_map(|i| std::iter::once(&mut i.doc).chain(i.imports.iter_mut().map(|i| &mut i.doc))).collect(),
+    );
     let collapse = opts.collapse_import_closure;
     let Input { doc: mut t, imports: mut t_imports, fresh: mut t_fresh } = target;
     if collapse {
@@ -591,7 +595,10 @@ pub(crate) fn merge_inputs(
         let own = own_axioms(&doc);
         merge_into(&mut t, &doc, opts);
         for ax in &own {
-            t.imported_components.remove(ax);
+            let lent = strings::as_held(ax, |ax| t.imported_components.contains(ax)).map(Cow::into_owned);
+            if let Some(lent) = lent {
+                t.imported_components.remove(&lent);
+            }
         }
         if collapse {
             for imp in &imports {
