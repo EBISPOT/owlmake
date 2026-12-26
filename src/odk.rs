@@ -1159,7 +1159,37 @@ impl OdkRepo {
         make.note_what_it_was_read_under();
         make.share_parameters(&self.make, another_case);
         make.share_run_switches(&self.make);
+        make.share_recipe_variables(&self.make);
         Some(make)
+    }
+
+    /// This repository with its recipes read knowing which variables pass from one to
+    /// another ([`makefile::MakeModel::handed_over`]). `None` as for
+    /// [`OdkRepo::configuration_under`].
+    pub(crate) fn handing_over(&self, handed: makefile::HandedOver) -> Option<OdkRepo> {
+        let recipe_only = self.make.recipe_only();
+        let engines = self.make.has_engines();
+        let under = makefile::Under { cases: &self.assumed, recipe_only: Some(&recipe_only), engines, ..Default::default() };
+        let mut make = self.resolved_under(under)?;
+        make.handed = handed;
+        Some(OdkRepo {
+            built: Default::default(),
+            captured: Default::default(),
+            failed: Default::default(),
+            claims: Default::default(),
+            pretended: Default::default(),
+            dir: self.dir.clone(),
+            root: self.root.clone(),
+            yaml: self.yaml.clone(),
+            make,
+            edit_file: self.edit_file.clone(),
+            seeded: self.seeded,
+            spec: self.spec.clone(),
+            builtin: self.builtin.clone(),
+            changed_in_generated: self.changed_in_generated.clone(),
+            seeded_vars: self.seeded_vars.clone(),
+            assumed: self.assumed.clone(),
+        })
     }
 
     /// This repository as a make given `values` on its command line builds it
@@ -1174,6 +1204,8 @@ impl OdkRepo {
         let recipe_only = self.make.recipe_only();
         let engines = self.make.has_engines();
         let under = makefile::Under { cases: &self.assumed, recipe_only: Some(&recipe_only), engines, ..Default::default() };
+        let mut make = self.resolved_with(&seeded_vars, under)?;
+        make.share_recipe_variables(&self.make);
         Some(OdkRepo {
             built: Default::default(),
             captured: Default::default(),
@@ -1183,7 +1215,7 @@ impl OdkRepo {
             dir: self.dir.clone(),
             root: self.root.clone(),
             yaml: self.yaml.clone(),
-            make: self.resolved_with(&seeded_vars, under)?,
+            make,
             edit_file: self.edit_file.clone(),
             seeded: self.seeded,
             spec: self.spec.clone(),

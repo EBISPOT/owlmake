@@ -212,7 +212,8 @@ impl Heartbeat {
                 let start = Instant::now();
                 while !done.load(Ordering::Relaxed) {
                     bar.line(&format!("{label}…  {}", fmt_hms(start.elapsed().as_secs_f64())));
-                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    // Until the next tick, or the end of what it ticks for.
+                    std::thread::park_timeout(std::time::Duration::from_millis(200));
                 }
             })
         };
@@ -224,6 +225,7 @@ impl Drop for Heartbeat {
     fn drop(&mut self) {
         self.done.store(true, Ordering::Relaxed);
         if let Some(h) = self.handle.take() {
+            h.thread().unpark();
             let _ = h.join();
         }
         clear_detail();

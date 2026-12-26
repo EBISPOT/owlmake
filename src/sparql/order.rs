@@ -45,12 +45,18 @@ pub(crate) struct Ordered {
 /// counted in that order. `None` for a query whose order is decided otherwise —
 /// by an `ORDER BY`, a `GROUP BY` or a subquery.
 pub(crate) fn rows(q: &Queryable, sparql: &str) -> Result<Option<QueryTable>> {
-    let Some(Ordered { columns, rows }) = solutions(q, sparql)? else { return Ok(None) };
-    let cells = |cell: fn(&Term) -> String| -> Vec<Vec<String>> {
-        rows.iter().map(|row| row.iter().map(|t| t.as_ref().map(cell).unwrap_or_default()).collect()).collect()
-    };
-    let (plain, tsv_rows) = (cells(term_to_string), cells(term_to_tsv));
-    Ok(Some(QueryTable { columns, rows: plain, tsv_rows, select: true }))
+    Ok(solutions(q, sparql)?.map(Ordered::table))
+}
+
+impl Ordered {
+    /// The solutions with each term written as a table writes it.
+    pub(super) fn table(self) -> QueryTable {
+        let cells = |cell: fn(&Term) -> String| -> Vec<Vec<String>> {
+            self.rows.iter().map(|row| row.iter().map(|t| t.as_ref().map(cell).unwrap_or_default()).collect()).collect()
+        };
+        let (rows, tsv_rows) = (cells(term_to_string), cells(term_to_tsv));
+        QueryTable { columns: self.columns, rows, tsv_rows, select: true }
+    }
 }
 
 /// [`rows`], as terms.
@@ -659,7 +665,7 @@ pub(super) fn in_order_written(patterns: Vec<TriplePattern>) -> Vec<TriplePatter
 
 /// The variables an expression mentions, those a pattern in it would show among
 /// them.
-fn mentioned(expression: &Expression) -> Vars {
+pub(super) fn mentioned(expression: &Expression) -> Vars {
     fn walk(e: &Expression, out: &mut Vars) {
         match e {
             Expression::NamedNode(_) | Expression::Literal(_) => {}

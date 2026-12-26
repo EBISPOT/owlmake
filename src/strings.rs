@@ -25,6 +25,12 @@ fn states_string(l: &Literal<RcStr>) -> bool {
     matches!(l, Literal::Datatype { datatype_iri, .. } if datatype_iri.as_ref() as &str == XSD_STRING)
 }
 
+/// Whether a literal is a string with no language: an untyped one, or one that states
+/// its datatype.
+pub(crate) fn is_string(l: &Literal<RcStr>) -> bool {
+    matches!(l, Literal::Simple { .. }) || states_string(l)
+}
+
 /// Whether a walk came to a literal that `0` holds of.
 struct Any(fn(&Literal<RcStr>) -> bool, bool);
 

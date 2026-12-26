@@ -370,9 +370,10 @@ impl<'a> Lines<'a, '_> {
                 create_new_ontology,
                 create_new_ontology_with_annotations,
                 exclude_duplicate_axioms,
+                include_indirect,
+                dump_unsatisfiable,
                 axiom_generators,
                 properties,
-                dump_unsatisfiable,
             } => {
                 o.one("--reasoner", reasoner);
                 o.one("--equivalent-classes-allowed", equivalent_classes_allowed);
@@ -385,9 +386,10 @@ impl<'a> Lines<'a, '_> {
                 o.switch("--create-new-ontology", *create_new_ontology);
                 o.switch("--create-new-ontology-with-annotations", *create_new_ontology_with_annotations);
                 o.switch("--exclude-duplicate-axioms", *exclude_duplicate_axioms);
+                o.switch("--include-indirect", *include_indirect);
+                o.one("--dump-unsatisfiable", dump_unsatisfiable);
                 o.all("--axiom-generators", axiom_generators);
                 o.all("--properties", properties);
-                o.one("--dump-unsatisfiable", dump_unsatisfiable);
                 ("reason", &[])
             }
             Op::Relax { include_subclass_of } => {
