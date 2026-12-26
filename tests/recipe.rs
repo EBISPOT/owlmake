@@ -702,6 +702,84 @@ fn a_step_that_reads_its_own_target_reads_it_as_it_stands() {
     }
 }
 
+/// `-B` runs the recipe of a file the run takes as new (`-W`) as it runs any other,
+/// and so is a file made again that such a recipe is made from. As GNU Make 4.3
+/// builds each, from the Makefile and from the plan alone.
+#[test]
+fn a_file_taken_as_new_is_made_again_under_always_make() {
+    let makefile = "a.txt:\n\techo a $(TAKE) > $@\nb.txt: a.txt\n\techo b $(TAKE) > $@\nTAKE = 1\n";
+    for alone in [false, true] {
+        let dir = workdir(&format!("new-under-always-{alone}"));
+        let (ok, said) = make_from_makefile(&dir, makefile, &["b.txt"]);
+        assert!(ok, "{said}");
+        if alone {
+            let written = std::process::Command::new(BIN)
+                .args(["make", "--regenerate", "--plan-only"])
+                .current_dir(&dir)
+                .output()
+                .unwrap();
+            assert!(written.status.success(), "{}", String::from_utf8_lossy(&written.stderr));
+            std::fs::remove_file(dir.join("Makefile")).unwrap();
+        }
+        for (args, a, b) in [
+            (["-W", "b.txt", "b.txt", "TAKE=2"].as_slice(), 1, 1),
+            (&["-B", "-W", "b.txt", "b.txt", "TAKE=3"], 3, 3),
+            (&["-B", "-W", "a.txt", "b.txt", "TAKE=4"], 4, 4),
+            (&["-W", "a.txt", "b.txt", "TAKE=5"], 4, 5),
+        ] {
+            let out = std::process::Command::new(BIN).arg("make").args(args).current_dir(&dir).output().unwrap();
+            assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+            let holds = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap();
+            assert_eq!((holds("a.txt"), holds("b.txt")), (format!("a {a}\n"), format!("b {b}\n")), "{args:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// A merged import the run takes as new is left as it is, there or not, and its mirror
+/// and its term list are brought up to date, as make does for any file.
+#[test]
+fn a_merged_import_taken_as_new_is_left_and_what_it_is_made_from_is_made() {
+    let dir = workdir("new-merged-import");
+    for (file, text) in [
+        (
+            "owlmake.yaml",
+            "use_builtin_rules: false\nid: x\nversion: '1'\nedit_file: x-edit.ofn\nontology_iri: http://e.org/x.owl\n\
+             gating_flags: {IMP: 'true'}\nuse_base_merging: true\nmerged_import: imports/merged_import.owl\nimports:\n\
+             - id: a\n  source: http://e.org/a.owl\n  output: imports/a_import.owl\n\
+             \x20 steps: [{op: extract, method: BOT, term_files: [terms.txt]}]\n\
+             \x20 product: {id: a, mirror_from: 'http://e.org/a.owl'}\n\
+             \x20 mirror_steps: [{op: shell, command: 'mkdir -p tmp && cp a.ofn tmp/mirror-a.owl'}]\n\
+             targets:\n- target: terms.txt\n  needs: [a.txt]\n  steps: [{op: shell, command: 'cp a.txt terms.txt'}]\n\
+             refresh_groups:\n- {name: mirrors, flag: MIR, targets: [mirror/a.owl], default: keep}\n\
+             - {name: imports, flag: IMP, targets: [imports/merged_import.owl], default: keep}\n",
+        ),
+        ("x-edit.ofn", "Ontology(<http://e.org/x.owl>)\n"),
+        ("a.ofn", "Ontology(<http://e.org/a.owl>\nDeclaration(Class(<http://e.org/A>))\n)\n"),
+        ("a.txt", "http://e.org/A\n"),
+    ] {
+        std::fs::write(dir.join(file), text).unwrap();
+    }
+    let build = |args: &[&str]| {
+        let out = std::process::Command::new(BIN).arg("make").args(args).current_dir(&dir).output().unwrap();
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    };
+    let module = dir.join("imports/merged_import.owl");
+    build(&["IMP=false", "-W", "imports/merged_import.owl", "imports/merged_import.owl"]);
+    assert!(!dir.join("mirror/a.owl").exists() && !dir.join("terms.txt").exists());
+    build(&["-W", "imports/merged_import.owl", "imports/merged_import.owl"]);
+    assert!(!module.exists());
+    for (made, from) in [("mirror/a.owl", "a.ofn"), ("terms.txt", "a.txt")] {
+        assert_eq!(std::fs::read(dir.join(made)).ok(), std::fs::read(dir.join(from)).ok(), "{made}");
+    }
+    build(&["imports/merged_import.owl"]);
+    assert!(std::fs::read_to_string(&module).unwrap().contains("http://e.org/A"));
+    std::fs::write(&module, "kept").unwrap();
+    build(&["-W", "imports/merged_import.owl", "imports/merged_import.owl"]);
+    assert_eq!(std::fs::read_to_string(&module).unwrap(), "kept");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A prerequisite whose build is under way for the target that needs it is
 /// dropped from that target's prerequisites, and the build goes on, as GNU Make
 /// 4.3 does: `Circular y <- x dependency dropped.`, and the files it writes. With
@@ -4302,4 +4380,107 @@ fn a_planned_fetch_keeps_the_bytes_unless_it_asks_for_a_compressed_transfer() {
     assert!(std::fs::read(root.join("up.owl.gz")).unwrap() == gz, "the fetch did not keep the gzip file as sent");
     assert_eq!(std::fs::read_to_string(root.join("decoded.owl")).unwrap(), CODED_DOCUMENT);
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A recipe that makes no ontology reasons over what its ontology imports, as one
+/// that makes one does: a `reason_test`, which throws away the file it reasons
+/// into, fails where an import makes a class unsatisfiable, however its line is
+/// put. The class is satisfiable by the ontology's own axioms alone.
+#[test]
+fn a_test_that_makes_no_ontology_fails_for_what_an_import_says() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recipe-lines/imports");
+    let root = workdir("reason_test_imports");
+    for name in ["x.ofn", "imp.ofn", "bad.ofn", "apart.ofn", "catalog-v001.xml"] {
+        std::fs::copy(fixture.join(name), root.join(name)).unwrap();
+    }
+    std::fs::write(
+        root.join("Makefile"),
+        "SRC = bad.ofn\n\
+         .PHONY: discarded unwritten branch second\n\
+         discarded: $(SRC)\n\trobot reason --input $< --reasoner ELK --output test.owl && rm test.owl\n\
+         unwritten: $(SRC)\n\trobot reason --input $< --reasoner ELK\n\
+         branch: $(SRC)\n\tif [ -f $< ]; then robot reason --input $< --output branch.owl; fi\n\
+         second: $(SRC)\n\trobot reason --input x.ofn --output first.owl\n\trobot reason --input $< --output second.owl\n",
+    )
+    .unwrap();
+    for target in ["discarded", "unwritten", "branch", "second"] {
+        let run = |src: &str| {
+            std::process::Command::new(BIN).args(["make", target, src]).current_dir(&root).output().unwrap()
+        };
+        let bad = run("SRC=bad.ofn");
+        let said = String::from_utf8_lossy(&bad.stderr);
+        assert!(!bad.status.success(), "`{target}` passed over an unsatisfiable class:\n{said}");
+        assert!(said.contains("1 unsatisfiable class"), "{target}: {said}");
+    }
+    assert!(!root.join("second.owl").exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// An ontology command does the same on the command line and as the line of a
+/// recipe: `extract` with its options over an ontology that imports, under the
+/// catalog beside it or the one the line names, `template` with the names its
+/// input's imports give, and every command that reasons over an ontology with what
+/// that imports, whether the line writes an ontology or something else. `robot/`
+/// holds every file ROBOT 1.9.11 writes for the lines of `lines.txt`, each after
+/// the file it is for; a line that writes no such file fails, and one marked
+/// `fails` fails having written it. A line marked `refused` is one no plan can
+/// state, and its target fails by name.
+#[test]
+fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
+    fn files(dir: &Path) -> std::collections::BTreeMap<String, String> {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.is_file())
+            .map(|path| {
+                (path.file_name().unwrap().to_string_lossy().into_owned(), std::fs::read_to_string(path).unwrap())
+            })
+            .collect()
+    }
+    for set in ["extract", "template", "imports"] {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recipe-lines").join(set);
+        let (inputs, robot) = (files(&fixture), files(&fixture.join("robot")));
+        let lines: Vec<(&str, &str, &str)> = inputs["lines.txt"]
+            .lines()
+            .map(|line| {
+                let mut parts = line.split('\t');
+                (parts.next().unwrap(), parts.next().unwrap(), parts.next().unwrap_or_default())
+            })
+            .collect();
+        let (typed, made) = (workdir(&format!("lines-{set}-typed")), workdir(&format!("lines-{set}-made")));
+        for dir in [&typed, &made] {
+            for (name, text) in &inputs {
+                std::fs::write(dir.join(name), text).unwrap();
+            }
+        }
+        let mut makefile = format!("ROBOT=robot\nall: {}\n\n", lines.iter().map(|l| l.0).collect::<Vec<_>>().join(" "));
+        for (target, line, how) in &lines {
+            let ran = std::process::Command::new(BIN).args(line.split_whitespace()).current_dir(&typed).output().unwrap();
+            assert_eq!(ran.status.success(), robot.contains_key(*target) && *how != "fails", "{line}");
+            makefile.push_str(&format!("{target}:\n\t$(ROBOT) {line}\n"));
+        }
+        std::fs::write(made.join("Makefile"), makefile).unwrap();
+        let out = std::process::Command::new(BIN).args(["make", "-k"]).current_dir(&made).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        for (dir, in_recipe) in [(&typed, false), (&made, true)] {
+            let wrote = files(dir);
+            for (target, line, how) in &lines {
+                // `t9.ofn` and what else that line writes: `t9.x.ofn`.
+                let stem = format!("{}.", target.split('.').next().unwrap());
+                let of_line = |files: &std::collections::BTreeMap<String, String>| -> Vec<(String, String)> {
+                    files
+                        .iter()
+                        .filter(|(name, _)| name.starts_with(&stem) && !inputs.contains_key(*name))
+                        .map(|(name, text)| (name.clone(), text.clone()))
+                        .collect()
+                };
+                if *how == "refused" && in_recipe {
+                    assert!(said.contains(&format!("cannot run target `{target}`")), "{line}: {said}");
+                    assert!(of_line(&wrote).is_empty(), "{line}");
+                } else {
+                    assert_eq!(of_line(&wrote), of_line(&robot), "{line} (in a recipe: {in_recipe})\n{said}");
+                }
+            }
+        }
+    }
 }

@@ -1,0 +1,24 @@
+ex1.TOP.definitions.robot.ofn	ex1.ofn	--method	TOP	--force	true	--individuals	definitions	--term	http://e.org/x#d1	--term	http://e.org/x#p3	--term	http://e.org/x#C7
+ex4.TOP.include.robot.ofn	ex4.ofn	--method	TOP	--force	true	--individuals	include	--term	http://e.org/x#C5	--term	http://e.org/x#a2	--term	http://e.org/x#C1
+ex8.TOP.minimal.robot.ofn	ex8.ofn	--method	TOP	--force	true	--individuals	minimal	--term	http://e.org/x#C1	--term	http://e.org/x#d0
+ex9.BOT.minimal.robot.ofn	ex9.ofn	--method	BOT	--force	true	--individuals	minimal	--term	http://e.org/x#C3	--term	http://e.org/x#a3
+ex10.TOP.exclude.robot.ofn	ex10.ofn	--method	TOP	--force	true	--individuals	exclude	--term	http://e.org/x#a3	--term	http://e.org/x#C2
+ex21.TOP.include.robot.ofn	ex21.ofn	--method	TOP	--force	true	--individuals	include	--term	http://e.org/x#p3	--term	http://e.org/x#C7	--term	http://e.org/x#d1
+ex26.STAR.definitions.robot.ofn	ex26.ofn	--method	STAR	--force	true	--individuals	definitions	--term	http://e.org/x#p2	--term	http://e.org/x#a1
+ex27.TOP.include.robot.ofn	ex27.ofn	--method	TOP	--force	true	--individuals	include	--term	http://e.org/x#C1	--term	http://e.org/x#C2
+ex30.STAR.include.robot.ofn	ex30.ofn	--method	STAR	--force	true	--individuals	include	--term	http://e.org/x#d1	--term	http://e.org/x#C2
+ex32.BOT.definitions.robot.ofn	ex32.ofn	--method	BOT	--force	true	--individuals	definitions	--term	http://e.org/x#C8	--term	http://e.org/x#C2	--term	http://e.org/x#d0
+ex36.STAR.minimal.robot.ofn	ex36.ofn	--method	STAR	--force	true	--individuals	minimal	--term	http://e.org/x#C2	--term	http://e.org/x#d1	--term	http://e.org/x#a1
+ex44.TOP.include.robot.ofn	ex44.ofn	--method	TOP	--force	true	--individuals	include	--term	http://e.org/x#a3	--term	http://e.org/x#C5	--term	http://e.org/x#d1
+ex44.STAR.include.robot.ofn	ex44.ofn	--method	STAR	--force	true	--individuals	include	--term	http://e.org/x#a3	--term	http://e.org/x#C5	--term	http://e.org/x#d1
+ex49.BOT.include.robot.ofn	ex49.ofn	--method	BOT	--force	true	--individuals	include	--term	http://e.org/x#C6
+ex83.STAR.include.robot.ofn	ex83.ofn	--method	STAR	--force	true	--individuals	include	--term	http://e.org/x#C3	--term	http://e.org/x#d2	--term	http://e.org/x#a1
+ex102.STAR.include.robot.ofn	ex102.ofn	--method	STAR	--force	true	--individuals	include	--term	http://e.org/x#p0	--term	http://e.org/x#a1	--term	http://e.org/x#C7
+ex193.BOT.exclude.robot.ofn	ex193.ofn	--method	BOT	--force	true	--individuals	exclude	--term	http://e.org/x#C3	--term	http://e.org/x#a1
+ex198.STAR.exclude.robot.ofn	ex198.ofn	--method	STAR	--force	true	--individuals	exclude	--term	http://e.org/x#C4
+in1.TOP.minimal.robot.ofn	in1.ofn	--method	TOP	--force	true	--intermediates	minimal	--term	http://e.org/x#d1	--term	http://e.org/x#p3	--term	http://e.org/x#C7
+in3.BOT.none.robot.ofn	in3.ofn	--method	BOT	--force	true	--intermediates	none	--term	http://e.org/x#C5	--term	http://e.org/x#C1	--term	http://e.org/x#C4
+in3.STAR.none.robot.ofn	in3.ofn	--method	STAR	--force	true	--intermediates	none	--term	http://e.org/x#C5	--term	http://e.org/x#C1	--term	http://e.org/x#C4
+in4.TOP.none.robot.ofn	in4.ofn	--method	TOP	--force	true	--intermediates	none	--term	http://e.org/x#C5	--term	http://e.org/x#a2	--term	http://e.org/x#C1
+in36.STAR.minimal.robot.ofn	in36.ofn	--method	STAR	--force	true	--intermediates	minimal	--term	http://e.org/x#C2	--term	http://e.org/x#d1	--term	http://e.org/x#a1
+in66.BOT.minimal.robot.ofn	in66.ofn	--method	BOT	--force	true	--intermediates	minimal	--term	http://e.org/x#C8	--term	http://e.org/x#d2	--term	http://e.org/x#C2

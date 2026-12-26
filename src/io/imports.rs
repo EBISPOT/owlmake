@@ -80,6 +80,10 @@ impl KindSet {
         self.used & Self::bit(kind) != 0
     }
 
+    pub(crate) fn declares(self, kind: Kind) -> bool {
+        self.declared & Self::bit(kind) != 0
+    }
+
     /// The kind of a property that is declared as one kind only, an object or a
     /// data property.
     fn property(self) -> Option<Kind> {
@@ -364,12 +368,17 @@ pub(crate) fn named(iri: &str, next: u64) -> Named {
 }
 
 /// Name each of `iris` in turn, as a document does that names its imports ahead
-/// of everything else it states: the run's count goes on after them.
-pub(crate) fn named_first(iris: impl IntoIterator<Item = String>) {
-    for iri in iris {
-        let next = super::anon_counter();
-        super::set_anon_counter(next + named(&iri, next).taken);
-    }
+/// of everything else it states: the run's count goes on after them. Returns what
+/// naming each did.
+pub(crate) fn named_first(iris: impl IntoIterator<Item = String>) -> Vec<Named> {
+    iris.into_iter()
+        .map(|iri| {
+            let next = super::anon_counter();
+            let named = named(&iri, next);
+            super::set_anon_counter(next + named.taken);
+            named
+        })
+        .collect()
 }
 
 /// Read the import `iri` and set its numbers aside from `first` on. One that is
@@ -462,8 +471,9 @@ pub(crate) fn forget() {
     STATE.with(|s| s.borrow_mut().set_aside.clear());
 }
 
-/// Where the run found imports before [`through`] said another place.
-struct Given(Option<Rc<Places>>);
+/// Where the run found imports before it was said to be another place, which it
+/// goes back to when this is dropped.
+pub(crate) struct Given(Option<Rc<Places>>);
 
 impl Drop for Given {
     fn drop(&mut self) {
@@ -474,6 +484,12 @@ impl Drop for Given {
 /// Run `f` with imports found in `places`, in place of the catalog and the
 /// folder beside each document.
 pub(crate) fn through<T>(places: Places, f: impl FnOnce() -> T) -> T {
-    let _before = Given(STATE.with(|s| s.borrow_mut().given.replace(Rc::new(places))));
+    let _before = read_through(places);
     f()
+}
+
+/// Find imports in `places`, in place of the catalog and the folder beside each
+/// document, until what this gives is dropped.
+pub(crate) fn read_through(places: Places) -> Given {
+    Given(STATE.with(|s| s.borrow_mut().given.replace(Rc::new(places))))
 }

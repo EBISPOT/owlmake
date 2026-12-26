@@ -732,6 +732,10 @@ pub struct ImportPlan {
     /// makes it, and never what dates the mirror. The directory the mirrors are in is
     /// none of these where its rule only makes it, since the build does.
     pub mirror_order_only: Vec<String>,
+    /// The mirror's file is named by pattern rules alone and a phony target makes it
+    /// (`mirror/%.owl: mirror-%`): an intermediate that is out of date on every run.
+    /// While it is not there, the module is made again however new the module is.
+    pub mirror_intermediate: bool,
 }
 
 impl ImportPlan {
@@ -758,7 +762,7 @@ impl ImportPlan {
     pub fn opens(&self) -> Option<&str> {
         let first = self.steps.iter().find(|s| matches!(s, Step::Boundary { .. } | Step::Op(_) | Step::MayFail(_)))?;
         match first {
-            Step::Boundary { input } => input.as_deref(),
+            Step::Boundary { input, .. } => input.as_deref(),
             _ => None,
         }
     }

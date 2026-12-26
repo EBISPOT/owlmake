@@ -84,6 +84,7 @@ pub fn run_options() -> RunOptions {
 }
 
 pub mod entities;
+pub(crate) mod lexical_literals;
 pub mod manchester;
 pub mod manchester_parse;
 pub mod manchester_write;
@@ -1127,18 +1128,16 @@ pub(crate) fn declared_idspaces(model: &Model) -> Vec<(String, String)> {
 /// The format prefixes an RDF/XML document declares: the entities of its
 /// internal subset and the namespace declarations of all its elements, in
 /// document order, a later binding of a name replacing an earlier one where
-/// the name was first bound. The default namespace binds no prefix, and the
-/// RDF namespace is always `rdf`, whatever the document calls it.
+/// the name was first bound. The default namespace binds no prefix.
 fn rdfxml_prefixes(declared: &[(String, String)]) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = Vec::new();
     for (prefix, ns) in declared {
         if prefix.is_empty() {
             continue;
         }
-        let prefix = if ns == "http://www.w3.org/1999/02/22-rdf-syntax-ns#" { "rdf" } else { prefix.as_str() };
         match out.iter_mut().find(|(p, _)| p == prefix) {
             Some(bound) => bound.1 = ns.clone(),
-            None => out.push((prefix.to_string(), ns.clone())),
+            None => out.push((prefix.clone(), ns.clone())),
         }
     }
     out
@@ -1834,11 +1833,14 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str, ordere
     // what it makes.
     let sub_properties =
         if rdf_cfg.lax { sub_property_kinds(&read.statements, &read.lent, ordered) } else { Default::default() };
+    let by_domain = read.annotation_by_domain.iter().map(|&t| (entities::Kind::AnnotationProperty, t));
     let lent: Vec<(entities::Kind, String)> = read
         .lent
         .iter()
         .chain(&sub_properties.lent)
-        .map(|&(kind, t)| (kind, read.statements.name(t).to_string()))
+        .copied()
+        .chain(by_domain)
+        .map(|(kind, t)| (kind, read.statements.name(t).to_string()))
         .collect();
     let statements = read.statements.into_iter().chain(lent.iter().map(|(kind, iri)| {
         use oxigraph::model::{NamedNode, Triple};
@@ -2953,18 +2955,26 @@ fn write_to_with<W: Write>(
                 PENDING_MARKERS.with(|c| *c.borrow_mut() = Some(mk));
             }
             // The entities the document declares although the ontology does
-            // not, the same ones an OWL/XML document declares.
-            let declare: Vec<(horned_owl::model::NamedOWLEntityKind, String)> = entities::missing_declarations(model)
-                .into_iter()
-                .map(|(kind, iri)| (kind.named(), iri))
-                .collect();
-            let cm = take_cm(model);
+            // not, the same ones an OWL/XML document declares. A file one
+            // command of a build hands another declares none of them: it stands
+            // for the ontology, and a check of what the ontology leaves
+            // undeclared reads it.
+            let undeclared = if ofn_cache() { Vec::new() } else { entities::missing_declarations(model) };
+            let declare: Vec<(horned_owl::model::NamedOWLEntityKind, String)> =
+                undeclared.into_iter().map(|(kind, iri)| (kind.named(), iri)).collect();
+            let spelled = model.owlapi_456.then(|| lexical_literals::stand_in(&model.ont, &prefixes));
+            let cm: CmOnto = match &spelled {
+                Some((ont, _)) => ont.clone().into(),
+                None => take_cm(model),
+            };
+            let mut document: Vec<u8> = Vec::new();
+            let to: &mut dyn Write = if spelled.is_some() { &mut document } else { &mut writer };
             // Which class this document's untyped literals take, which decides where
             // they sort against `xsd:anyURI` — see `Model::plain_literals_typed`.
             // Set per WRITE, from the model, the same way `owlrdf` does it.
             horned_owl::io::ofn::writer::set_plain_literals_typed(model.plain_literals_typed);
             let r = horned_owl::io::ofn::writer::write_full(
-                &mut writer,
+                to,
                 &cm,
                 Some(&prefixes),
                 labels_opt,
@@ -2974,6 +2984,9 @@ fn write_to_with<W: Write>(
             .map_err(|e| anyhow::anyhow!("Functional Syntax write error: {e}"));
             restore_cm(model, cm);
             r?;
+            if let Some((_, spelling)) = spelled {
+                writer.write_all(spelling.spell(std::str::from_utf8(&document)?).as_bytes())?;
+            }
         }
         Format::Obo => obo::save(model, &mut writer)?,
         Format::OboGraph => {

@@ -93,8 +93,10 @@ pub struct Args {
     /// Optional input ontology to merge the generated axioms into.
     #[arg(short, long)]
     pub input: Option<PathBuf>,
+    /// Where to write the ontology: under `--merge-after`, the generated axioms
+    /// alone. Each `--output` names one file.
     #[arg(short, long)]
-    pub output: Option<PathBuf>,
+    pub output: Vec<PathBuf>,
     /// Output format. Long-only: `-f` is taken by `--force` on `template`.
     #[arg(long)]
     pub format: Option<String>,
@@ -167,6 +169,9 @@ pub fn step(
         bail!("template requires at least one --template file");
     }
     let force = args.force.unwrap_or(false);
+    let save = |model: &mut Model| -> anyhow::Result<()> {
+        args.output.iter().try_for_each(|path| crate::cmd::maybe_save(model, Some(path), args.format.as_deref()))
+    };
     if args.merge_before && args.merge_after {
         bail!("MERGE ERROR merge-before and merge-after cannot be combined");
     }
@@ -183,13 +188,9 @@ pub fn step(
     // missing, unparseable, or importing an ontology that resolves nowhere — is
     // no input at all, unless the result is merged with it or draws its
     // ancestors from it.
-    let read_input = |p: &std::path::Path| -> anyhow::Result<Model> {
-        let mut m = io::load(p)?;
-        crate::cmd::read_imports_closure(&mut m, Some(p), &args.common)?;
-        Ok(m)
-    };
+    let read_input = |p: &std::path::Path| crate::cmd::take_or_load(None, Some(p), &args.common);
     let input = match piped {
-        Some(m) => Some(m),
+        Some(m) => Some(crate::cmd::take_or_load(Some(m), args.input.as_deref(), &args.common)?),
         None => match args.input.as_deref() {
             Some(p) => match read_input(p) {
                 Ok(m) => Some(m),
@@ -204,14 +205,15 @@ pub fn step(
     };
     let has_input = input.is_some();
     let mut model = input.unwrap_or_else(|| Model::from_parts(SetOntology::new(), default_prefixes()));
+    crate::cmd::set_imports_apart(&mut model);
     args.common.apply(&mut model)?;
 
     let b = Build::new();
     // Errors collected across all template tables: (table, row, column, message).
     let mut errors: Vec<TemplateError> = Vec::new();
 
-    // The names cells may use: the input's entities, then every table's own
-    // rows, so a cell in any table can name an entity another table defines.
+    // The names cells may use: the entities of the input and of what it imports,
+    // then every table's own rows, so a cell in any table can name an entity another table defines.
     let names = Names::new(&model);
     let mut tables: Vec<Table> = Vec::new();
     for path in &templates {
@@ -310,7 +312,7 @@ pub fn step(
                 },
             )?;
         }
-        crate::cmd::maybe_save(&mut out, args.output.as_deref(), args.format.as_deref())?;
+        save(&mut out)?;
         return Ok(Some(out));
     }
 
@@ -319,7 +321,7 @@ pub fn step(
     // under it. `--merge-after` writes the generated axioms alone first, and
     // only then finds whether there is an input to add them to.
     if args.merge_after {
-        crate::cmd::maybe_save(&mut out, args.output.as_deref(), args.format.as_deref())?;
+        save(&mut out)?;
     }
     if !has_input {
         let switch = if args.merge_before { "--merge-before" } else { "--merge-after" };
@@ -344,7 +346,7 @@ pub fn step(
         }
     }
     if args.merge_before {
-        crate::cmd::maybe_save(&mut model, args.output.as_deref(), args.format.as_deref())?;
+        save(&mut model)?;
     }
     Ok(Some(model))
 }
@@ -447,8 +449,10 @@ impl Names {
             by_kind: Default::default(),
             iris: Default::default(),
         };
+        let imported = model.imports_apart.iter().flat_map(|apart| &apart.components);
+        let components: Vec<_> = model.ont.iter().chain(imported).collect();
         let mut labels: HashMap<String, Vec<String>> = HashMap::new();
-        for ac in model.ont.iter() {
+        for ac in &components {
             if let Component::AnnotationAssertion(aa) = &ac.component {
                 if aa.ann.ap.0.as_ref() == RDFS_LABEL {
                     if let (AnnotationSubject::IRI(s), AnnotationValue::Literal(lit)) =
@@ -460,7 +464,7 @@ impl Names {
             }
         }
         let mut seen: HashSet<(u8, String)> = HashSet::new();
-        for ac in model.ont.iter() {
+        for ac in components {
             let mut entities = typed_signature(&ac.component);
             for a in ac.ann.iter() {
                 annotation_properties_in(a, &mut entities);
@@ -604,8 +608,13 @@ impl Lookup for Names {
     fn data_property(&self, name: &str) -> Option<String> {
         Names::data_property(self, name)
     }
+    /// A datatype of the syntax's own is named by its IRI in angle brackets as well,
+    /// which names no other entity.
     fn datatype(&self, name: &str) -> Option<String> {
-        Names::datatype(self, name, true)
+        Names::datatype(self, name, true).or_else(|| {
+            let iri = name.strip_prefix('<')?.strip_suffix('>')?;
+            crate::io::manchester::is_datatype_of_the_syntax(iri).then(|| iri.to_string())
+        })
     }
     fn individual(&self, name: &str) -> Option<String> {
         Names::individual(self, name)
