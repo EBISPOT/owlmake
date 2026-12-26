@@ -931,6 +931,44 @@ fn an_import_keeps_its_axioms_through_a_chain() {
     let _ = std::fs::remove_dir_all(written_as_robot_writes("imports-in-a-chain", &commands));
 }
 
+/// The ontology `reason --create-new-ontology` makes imports nothing, and states what a
+/// command asserts in it though the closure it was made over states the same. A reasoner
+/// still reads that closure, and infers of the classes, the individuals and the properties
+/// the ontology itself names: the structural one reads its equivalences alone, and `emr`
+/// and `materialize` none of it. As ROBOT 1.9.11 writes them
+/// (`scripts/gen_imports_in_a_chain_fixture.sh`).
+#[test]
+fn a_new_ontology_is_reasoned_over_with_the_closure_it_was_made_over() {
+    let term = "--term http://example.org";
+    let commands = [
+        (format!("remove {term}/C"), "new-bridged.ofn"),
+        (format!("remove {term}/D reason"), "new-class.ofn"),
+        (
+            format!("remove {term}/B {term}/C {term}/C2 reason --axiom-generators EquivalentClass"),
+            "new-equivalents.ofn",
+        ),
+        (
+            format!("--axiom-generators ClassAssertion remove {term}/j reason --reasoner structural --axiom-generators ClassAssertion"),
+            "new-individual.ofn",
+        ),
+        (
+            "--axiom-generators ClassAssertion reason --reasoner hermit --axiom-generators PropertyAssertion".to_string(),
+            "new-property.ofn",
+        ),
+        (
+            format!("remove {term}/C reason --exclude-duplicate-axioms true --axiom-generators EquivalentClass"),
+            "new-duplicates.ofn",
+        ),
+        (format!("remove {term}/C reason --reasoner structural"), "new-structural-equivalent.ofn"),
+        (format!("remove {term}/K reason --reasoner structural"), "new-structural.ofn"),
+        (format!("remove {term}/C reason --reasoner emr"), "new-expressions.ofn"),
+        (format!("remove {term}/C materialize"), "new-materialized.ofn"),
+    ];
+    let new = "reason -i edit.ofn --reasoner hermit --create-new-ontology true";
+    let commands = commands.map(|(then, name)| (format!("{new} {then}"), name.to_string(), name.to_string()));
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("imports-in-a-chain", &commands));
+}
+
 /// `extract --method subset` takes the options of every module: the ontology's
 /// annotations copied, the ontology IRI given, and the ontology that defines each entity
 /// stated, which it is not of a property only the copied annotations name. As ROBOT 1.9.10

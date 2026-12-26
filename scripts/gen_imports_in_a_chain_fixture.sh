@@ -24,4 +24,20 @@ robot reason -i edit.ofn remove $term/B merge -o robot/reasoned-removed.ofn
 robot reason -i edit.ofn rename --mapping http://example.org/B http://example.org/BB merge -o robot/reasoned-renamed.ofn
 robot reason -i edit.ofn --reasoner emr remove $term/B merge -o robot/expressions-removed.ofn
 robot remove -i edit.ofn $term/B merge -o robot/removed.ofn
+
+# The ontology of the inferences imports nothing, and states what a command asserts in it
+# though an import states the same. A reasoner still reads the closure it was made over,
+# and infers of what the ontology itself names.
+new="reason -i edit.ofn --reasoner hermit --create-new-ontology true"
+robot $new remove $term/C -o robot/new-bridged.ofn
+robot $new remove $term/D reason -o robot/new-class.ofn
+robot $new remove $term/B $term/C $term/C2 reason --axiom-generators EquivalentClass -o robot/new-equivalents.ofn
+robot $new --axiom-generators ClassAssertion remove $term/j reason --reasoner structural --axiom-generators ClassAssertion -o robot/new-individual.ofn
+robot $new --axiom-generators ClassAssertion reason --reasoner hermit --axiom-generators PropertyAssertion -o robot/new-property.ofn
+robot $new remove $term/C reason --exclude-duplicate-axioms true --axiom-generators EquivalentClass -o robot/new-duplicates.ofn
+robot $new remove $term/C reason --reasoner structural -o robot/new-structural-equivalent.ofn
+robot $new remove $term/K reason --reasoner structural -o robot/new-structural.ofn
+# These two read what the ontology states alone.
+robot $new remove $term/C reason --reasoner emr -o robot/new-expressions.ofn
+robot $new remove $term/C materialize -o robot/new-materialized.ofn
 IN_IMAGE

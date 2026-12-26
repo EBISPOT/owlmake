@@ -98,13 +98,15 @@ pub fn materialize_with(
     if kind == ReasonerKind::Owlmake {
         status!("materialize: using the built-in EL reasoner with union-elimination");
     }
+    // What the ontology states and imports is materialized, so no closure that
+    // outlives its imports.
+    crate::cmd::end_outliving_closure(&mut model);
     materialize_imports(&mut model, props, kind, create_new_ontology)?;
     if let Some(superclasses) = superclasses(&model, props, kind, create_new_ontology)? {
         let (existential, named) = (superclasses.relations.len(), superclasses.named.len());
         assert_superclasses(&mut model, superclasses);
         status!("materialize: asserted {existential} existential restriction(s), {named} named subsumption(s)");
     }
-    crate::cmd::end_outliving_closure(&mut model);
     Ok(model)
 }
 

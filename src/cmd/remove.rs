@@ -310,7 +310,7 @@ pub fn remove_with(
             model.ont.remove(ac);
         }
         for b in bridges {
-            model.ont.insert(b);
+            model.assert_own(b);
         }
         model.span_shared.extend(span_shared);
         model.cross_shared.extend(cross_add);
