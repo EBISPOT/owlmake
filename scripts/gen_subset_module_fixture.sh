@@ -7,8 +7,8 @@
 # It writes robot/<case>.<format> in tests/fixtures/subset-module, over root.ofn, which
 # imports library.ofn, which imports deep.ofn; individuals.ofn; unions.ofn; itself.ofn,
 # where classes are linked to themselves; unread.ofn, whose axioms entail nothing by a part
-# of them; and built-in.ofn. Each .txt lists the terms of a module. Needs docker, for the
-# ROBOT of the ODK image.
+# of them; only.ofn, where classes share an `only` restriction; and built-in.ofn. Each .txt
+# lists the terms of a module. Needs docker, for the ROBOT of the ODK image.
 #
 # tests/recipe.rs holds owlmake to them, as commands and as a build's steps.
 set -euo pipefail
@@ -20,7 +20,7 @@ docker run --rm -i -v "$here/tests/fixtures/subset-module:/files" -w /files "$im
 set -euo pipefail
 export ROBOT_JAVA_ARGS=-Xmx1G
 mkdir -p robot
-for name in root individuals unions itself unread; do
+for name in root individuals unions itself unread only; do
     robot extract -i $name.ofn --method subset --term-file $name.txt -o robot/$name.ofn
 done
 robot extract -i root.ofn --method subset --term-file property.txt -o robot/property.ofn

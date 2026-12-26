@@ -53,6 +53,14 @@ fn edit_axioms_and_accessors() {
     let again = api::add_axioms(&mut model, "SubClassOf(:D :A)").expect("re-add");
     assert_eq!(again, 0);
 
+    // An axiom that states the members of a set in another order is the same axiom.
+    let union = "EquivalentClasses(:D ObjectUnionOf(:A :B))";
+    let turned = "EquivalentClasses(ObjectUnionOf(:B :A) :D)";
+    assert_eq!(api::add_axioms(&mut model, union).expect("add a union"), 1);
+    assert_eq!(api::add_axioms(&mut model, turned).expect("re-add it turned round"), 0);
+    assert_eq!(api::remove_axioms(&mut model, turned).expect("remove it turned round"), 1);
+    assert_eq!(api::remove_axioms(&mut model, union).expect("remove it again"), 0);
+
     // The named subclass pair is visible, then removable.
     assert!(api::subclass_pairs(&model)
         .contains(&("http://x.org/D".to_string(), "http://x.org/A".to_string())));

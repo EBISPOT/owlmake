@@ -3941,6 +3941,68 @@ fn a_file_that_is_there_and_no_rule_makes_has_nothing_to_be_done() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A target that is no file stands for no file: a grouping of other targets, which
+/// has no recipe, or a check whose recipe writes none of its name. A recipe that
+/// needs one and does not read it leaves what its own commands write and nothing
+/// else, whatever the target is called. One that reads it fails, and so does one
+/// that reads a file that is not there beside another of the same stem (#700).
+#[test]
+fn a_prerequisite_that_is_no_file_is_neither_written_nor_read() {
+    let dir = scratch("prerequisite_no_file");
+    let laid_out = |makefile: &str| {
+        let _ = std::fs::remove_dir_all(&dir);
+        write(&dir.join("Makefile"), makefile);
+        write(&dir.join("tiny.ofn"), "Ontology(<http://x.org/tiny.owl>\nDeclaration(Class(<http://x.org/A>))\n)\n");
+        write(&dir.join("t.tsv"), "ID\tLabel\nID\tLABEL\nhttp://x.org/C\tc\n");
+    };
+    let held = || -> Vec<String> {
+        let names = files_under(&dir).into_keys().map(|p| p.strip_prefix(&dir).unwrap().to_str().unwrap().to_string());
+        names.filter(|n| !["Makefile", "owlmake.yaml", "tiny.ofn", "t.tsv"].contains(&n.as_str())).collect()
+    };
+    // The goal, the build, and the files the goal leaves, or `None` where it fails
+    // and leaves none.
+    let cases: [(&str, &str, Option<&[&str]>); 8] = [
+        ("prepare_release", "prepare_release: all_assets\n\ttouch released.txt\nall_assets: tiny.ofn\n", Some(&["released.txt"])),
+        ("release", "release: all.owl\n\ttouch released.txt\nall.owl: tiny.ofn\n", Some(&["released.txt"])),
+        (
+            "release",
+            "release: check.owl\n\ttouch released.txt\ncheck.owl: tiny.ofn\n\trobot convert -i $< -o other.owl\n",
+            Some(&["other.owl", "released.txt"]),
+        ),
+        ("out.owl", "out.owl: all.owl t.tsv\n\trobot template -t t.tsv -o $@\nall.owl: tiny.ofn\n", Some(&["out.owl"])),
+        (
+            "release",
+            "release: all.owl\n\trobot convert -i $< -o out.owl || true\n\ttouch released.txt\nall.owl: tiny.ofn\n",
+            Some(&["released.txt"]),
+        ),
+        ("out.owl", "out.owl: all.owl\n\trobot convert -i $< -o $@\nall.owl: tiny.ofn\n", None),
+        ("out.owl", ".PHONY: all\nout.owl: all\n\trobot annotate -i $< -a rdfs:label x -o $@\nall: tiny.ofn\n", None),
+        ("out.owl", "out.owl: tiny.ofn\n\trobot merge -i $< -i other/tiny.owl -o $@\n", None),
+    ];
+    for (goal, makefile, expected) in cases {
+        let files: Vec<String> = expected.unwrap_or_default().iter().map(|f| f.to_string()).collect();
+        laid_out(makefile);
+        // GNU make has no `robot` to run here.
+        if !makefile.contains("robot") {
+            if let Ok(out) = Command::new("make").arg(goal).arg("-C").arg(&dir).output() {
+                assert_eq!((out.status.success(), held()), (expected.is_some(), files.clone()), "GNU make:\n{makefile}");
+            }
+        }
+        for how in ["with the Makefile", "from the file alone"] {
+            laid_out(makefile);
+            if how != "with the Makefile" {
+                let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&dir).output().unwrap();
+                assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+                std::fs::remove_file(dir.join("Makefile")).unwrap();
+            }
+            let out = bin().args(["make", goal, "-C"]).arg(&dir).output().unwrap();
+            let said = String::from_utf8_lossy(&out.stderr);
+            assert_eq!((out.status.success(), held()), (expected.is_some(), files.clone()), "{how}:\n{makefile}\n{said}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A mirror no rule makes is a file: what is made from it fails or stands as GNU
 /// make has it, with the Makefile and from the file alone, and nothing fetches
 /// it (EFO, #283). A module a pattern rule makes stands where it is on disk and

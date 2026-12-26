@@ -16091,6 +16091,20 @@ fn ubergraph_writes_the_links_of_a_class_to_itself() {
     }
 }
 
+/// An `only` or an at-most-one restriction is a class of its own in the relation graph: a
+/// class stated with the one another is defined by is below it. It is below no restriction
+/// to a wider class, and no output names it. The merged ontology states nothing of it.
+#[test]
+fn ubergraph_reads_an_only_restriction_as_a_class_of_its_own() {
+    let out = ubergraph_matches_the_relation_graph_of("only");
+    let merged = std::fs::read_to_string(out.join("ontologies-merged.ofn")).unwrap();
+    assert!(!merged.contains("SubClassOf(<http://example.org/salad> <http://example.org/vegan-meal>)"), "{merged}");
+    for file in std::fs::read_dir(&out).unwrap().filter_map(|f| f.ok()).filter(|f| f.path().is_file()) {
+        let written = std::fs::read(file.path()).unwrap();
+        assert!(!String::from_utf8_lossy(&written).contains("urn:owlmake:"), "{}", file.path().display());
+    }
+}
+
 /// The reference count of a term is the number of classes that refer to it, itself among
 /// them, each once however many properties link it to the term: by a property and the
 /// ones above it, by two that have nothing to do with each other, or as a subclass too.

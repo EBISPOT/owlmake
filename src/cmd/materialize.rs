@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use clap::Args as ClapArgs;
 use horned_owl::model::{
-    ClassExpression as CE, Component, MutableOntology, ObjectPropertyExpression as OPE, SubClassOf,
+    AnnotatedComponent, ClassExpression as CE, Component, MutableOntology, ObjectPropertyExpression as OPE, SubClassOf,
 };
 
 use crate::cmd::reason::ReasonerKind;
@@ -85,25 +85,79 @@ pub fn step(
 /// `create_new_ontology` the materialized axioms belong in an ontology of
 /// their own, which is not written: the input is returned as it was, once
 /// checked.
+///
+/// The ontologies `model` imports are materialized before it, each as an ontology
+/// of its own ([`materialize_imports`]).
 pub fn materialize_with(
-    model: crate::model::Model,
+    mut model: crate::model::Model,
     props: &HashSet<String>,
     kind: ReasonerKind,
     create_new_ontology: bool,
 ) -> Result<crate::model::Model> {
-    let el = matches!(kind, ReasonerKind::Elk | ReasonerKind::Owlmake);
     let _unions = crate::reason::el::eliminate_unions(kind == ReasonerKind::Owlmake);
     if kind == ReasonerKind::Owlmake {
         status!("materialize: using the built-in EL reasoner with union-elimination");
     }
-    // The EL reasoner's check rides the classification that materializes.
-    if create_new_ontology || !el {
-        crate::cmd::reason::validate_model(&model, kind, true)?;
+    materialize_imports(&mut model, props, kind, create_new_ontology)?;
+    if let Some(superclasses) = superclasses(&model, props, kind, create_new_ontology)? {
+        let (existential, named) = (superclasses.relations.len(), superclasses.named.len());
+        assert_superclasses(&mut model, superclasses);
+        status!("materialize: asserted {existential} existential restriction(s), {named} named subsumption(s)");
     }
-    if create_new_ontology {
-        return Ok(model);
+    Ok(model)
+}
+
+/// Materialize each ontology `model` imports, directly or not, over what that
+/// ontology imports itself, as [`materialize_with`] does `model`. They are taken in
+/// the order an imports closure is walked in, and one that imports another taken
+/// before it reasons over what that one has come to state.
+///
+/// What an import gains is the import's: `model` holds it with the rest of what its
+/// imports lend it, so it is neither stated of `model` again nor written with it.
+fn materialize_imports(
+    model: &mut crate::model::Model,
+    props: &HashSet<String>,
+    kind: ReasonerKind,
+    create_new_ontology: bool,
+) -> Result<()> {
+    use crate::cmd::merge::{closure_order, nested_imports};
+    if model.import_sources.is_empty() {
+        return Ok(());
     }
-    assert_existentials(model, props, kind)
+    let mut documents = crate::cmd::imported_documents(model)?;
+    let nested = nested_imports(&documents);
+    let root = crate::build::model_ontology_id(model);
+    for i in closure_order(documents.iter().map(|(_, document)| document)) {
+        let (source, document) = &documents[i];
+        // An ontology its own imports import is no import of itself.
+        if root.0.is_some() && crate::build::model_ontology_id(document) == root {
+            continue;
+        }
+        let mut import = document.clone();
+        let mut held = crate::identity::Held::of(import.ont.iter());
+        for &j in &nested[i] {
+            let (source, document) = &documents[j];
+            crate::cmd::lend_import(&mut import, &mut held, source.clone(), document);
+        }
+        let Some(superclasses) = superclasses(&import, props, kind, create_new_ontology)? else { continue };
+        let source = source.clone();
+        let gained: Vec<_> = assert_superclasses(model, superclasses)
+            .into_iter()
+            .map(|(axiom, lent)| {
+                if lent {
+                    model.imported_components.insert(axiom.clone());
+                } else if !model.imported_components.contains(&axiom) {
+                    model.also_imported.insert(axiom.clone());
+                }
+                axiom
+            })
+            .collect();
+        for axiom in &gained {
+            documents[i].1.ont.insert(axiom.clone());
+        }
+        model.imports_gained.add(source, gained);
+    }
+    Ok(())
 }
 
 /// Read property terms from a file: one IRI/CURIE per line, read the same way
@@ -120,15 +174,66 @@ pub fn materialize(model: crate::model::Model, props: &HashSet<String>) -> Resul
     materialize_with(model, props, ReasonerKind::Elk, false)
 }
 
-/// Assert the direct superclass expressions `kind` infers over `props` (all
-/// the ontology's object properties when empty). Under an EL reasoner the
-/// classification that finds them first checks the ontology as `elk` wrapped
-/// for materialization does; any other has checked it already.
-fn assert_existentials(
-    mut model: crate::model::Model,
+/// The direct superclasses an ontology does not state of the classes it defines.
+struct Superclasses {
+    /// The existential restrictions, as `(class, property, filler)`.
+    relations: Vec<(String, String, String)>,
+    /// The named classes, as `(class, superclass)`.
+    named: Vec<(String, String)>,
+}
+
+fn subclass_of(
+    model: &crate::model::Model,
+    sub: &str,
+    sup: CE<crate::model::Str>,
+) -> AnnotatedComponent<crate::model::Str> {
+    Component::SubClassOf(SubClassOf { sub: CE::Class(model.build.class(sub)), sup }).into()
+}
+
+fn some_values_from(model: &crate::model::Model, r: &str, d: &str) -> CE<crate::model::Str> {
+    CE::ObjectSomeValuesFrom {
+        ope: OPE::ObjectProperty(model.build.object_property(r)),
+        bce: Box::new(CE::Class(model.build.class(d))),
+    }
+}
+
+/// Assert `superclasses`, and give each axiom with whether `model` did not hold it.
+fn assert_superclasses(
+    model: &mut crate::model::Model,
+    superclasses: Superclasses,
+) -> Vec<(AnnotatedComponent<crate::model::Str>, bool)> {
+    let mut asserted = Vec::with_capacity(superclasses.relations.len() + superclasses.named.len());
+    if !superclasses.relations.is_empty() {
+        let mut restrictions = NewRestrictions::of(model);
+        for (c, r, d) in superclasses.relations {
+            let new = restrictions.assert(model, &c, &r, &d, Default::default());
+            asserted.push((subclass_of(model, &c, some_values_from(model, &r, &d)), new));
+        }
+    }
+    for (sub, sup) in superclasses.named {
+        let axiom = subclass_of(model, &sub, CE::Class(model.build.class(sup)));
+        asserted.push((axiom.clone(), model.ont.insert(axiom)));
+    }
+    asserted
+}
+
+/// Check `model` with `kind`, then, unless `only_check`, find the direct superclass
+/// expressions `kind` infers over `props` (all the ontology's object properties when
+/// empty) that neither the ontology nor its imports state. Under an EL reasoner the
+/// classification that finds them is the one that checks the ontology, as `elk`
+/// wrapped for materialization does.
+fn superclasses(
+    model: &crate::model::Model,
     props: &HashSet<String>,
     kind: ReasonerKind,
-) -> Result<crate::model::Model> {
+    only_check: bool,
+) -> Result<Option<Superclasses>> {
+    if only_check || !matches!(kind, ReasonerKind::Elk | ReasonerKind::Owlmake) {
+        crate::cmd::reason::validate_model(model, kind, true)?;
+    }
+    if only_check {
+        return Ok(None);
+    }
     // Directness is a question the CLASS HIERARCHY answers, so it is computed
     // in a synthetic space: one named class per (property, filler) pair,
     // equivalent to the restriction it stands for, classified together with the
@@ -176,14 +281,14 @@ fn assert_existentials(
         v
     };
     let Existentials { mut relations, mut named_subs, unsat, consistent } =
-        existential_relations(&model, &prop_list, &classes, kind)?;
+        existential_relations(model, &prop_list, &classes, kind)?;
     relations.retain(|(c, _, _)| defined.contains(c));
     named_subs.retain(|(c, d)| defined.contains(c) && known.contains(d));
     if kind.is_builtin_el() {
         let listed = crate::cmd::reason::unsatisfiable_in_node_order(ReasonerKind::Elk, &unsat, || {
             crate::reason::elk_order::class_queue(&model.ont, model.natural_order())
         });
-        let told = crate::cmd::reason::told_unsatisfiable_properties(&model);
+        let told = crate::cmd::reason::told_unsatisfiable_properties(model);
         crate::cmd::reason::validate(&crate::cmd::reason::Validation {
             consistent,
             unsatisfiable: &listed,
@@ -193,35 +298,18 @@ fn assert_existentials(
         })?;
     }
 
-    let mut restrictions = NewRestrictions::of(&model);
-    let mut added = 0usize;
-    for (c, r, d) in relations {
-        // Reflexive self-edges `C ⊑ ∃R.C` (e.g. a part_of self-loop falling out of
-        // a cycle) are not asserted: they restate a class in terms of itself and
-        // tell a consumer nothing.
-        if c != d && restrictions.assert(&mut model, &c, &r, &d, Default::default()) {
-            added += 1;
-        }
-    }
-
+    // Reflexive self-edges `C ⊑ ∃R.C` (e.g. a part_of self-loop falling out of
+    // a cycle) are not asserted: they restate a class in terms of itself and
+    // tell a consumer nothing.
+    let stated = |c: &str, sup| model.ont.i().contains(&subclass_of(model, c, sup));
+    relations.retain(|(c, r, d)| c != d && !stated(c, some_values_from(model, r, d)));
     // Materialization asserts every DIRECT superclass *expression* of a class,
     // which covers named direct superclasses as well as the existentials above.
-    // Post-relax, some named direct subsumptions become newly derivable (e.g. a
-    // genus edge from a relaxed cardinality definition) that the pre-relax
-    // `reason` step could not assert, so add the direct named subsumptions that
-    // are not already present.
-    let mut named_added = 0usize;
-    for (sub, sup) in named_subs {
-        let comp = Component::SubClassOf(SubClassOf {
-            sub: CE::Class(model.build.class(sub)),
-            sup: CE::Class(model.build.class(sup)),
-        });
-        if model.ont.insert(comp) {
-            named_added += 1;
-        }
-    }
-    status!("materialize: asserted {added} existential restriction(s), {named_added} named subsumption(s)");
-    Ok(model)
+    // After a relax, some named direct subsumptions become newly derivable (e.g. a
+    // genus edge from a relaxed cardinality definition) that a `reason` before it
+    // could not assert.
+    named_subs.retain(|(c, d)| !stated(c, CE::Class(model.build.class(d.as_str()))));
+    Ok(Some(Superclasses { relations, named: named_subs }))
 }
 
 /// The existential restrictions an inference asserts, each of them one object
