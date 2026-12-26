@@ -15,9 +15,9 @@
 //!   * `sed`  — uutils' POSIX/GNU `sed` (`sed` crate). BRE-compatible, which
 //!     matters: the `sed` scripts in build recipes use basic regular expressions.
 //!   * `comm` — uutils' `comm` (`uu_comm` crate).
-//!   * `grep` — a thin CLI (see [`grep`]) over ripgrep's pure-Rust matcher /
-//!     searcher / printer libraries. We deliberately avoid uutils' `uu_grep`,
-//!     which links the Oniguruma C library and would break the static binary.
+//!   * `grep` — owlmake's own (see [`grep`]), over the pure-Rust `regex` engine.
+//!     uutils' `uu_grep` links the Oniguruma C library, which would break the
+//!     static binary.
 //!
 //! The uutils backends expose a `uumain(args: impl uucore::Args) -> i32` entry
 //! point (the `#[uucore::main]` proc-macro wraps their `UResult`-returning body
