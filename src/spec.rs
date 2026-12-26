@@ -2477,10 +2477,24 @@ impl Bound<'_> {
     /// plan states — a path, a target — is refused wherever a plan says it: the plan
     /// names those.
     fn steps(&self, target: &str, steps: &[Step]) -> Result<Vec<Step>> {
-        // The commands a capture step runs are command lines of a shell.
+        // The commands a capture step runs are command lines of a shell, and the value of
+        // a variable in the environment is whatever text it is.
+        let exported = |exported: &crate::plan::Exported| -> Result<crate::plan::Exported> {
+            use crate::plan::Exported;
+            Ok(match exported.clone() {
+                Exported::Text(value) => Exported::Text((self.line)(&value)?),
+                Exported::Withheld(withheld) => Exported::Withheld(withheld),
+                Exported::Made { value, commands, overrides, replaces } => {
+                    Exported::Made { value: (self.line)(&value)?, commands, overrides, replaces }
+                }
+            })
+        };
         let steps: Vec<Step> = steps
             .iter()
             .map(|s| match s {
+                Step::Export { exported: named } => Ok(Step::Export {
+                    exported: named.iter().map(|(name, value)| Ok((name.clone(), exported(value)?))).collect::<Result<_>>()?,
+                }),
                 Step::Capture { commands } => Ok(Step::Capture {
                     commands: commands
                         .iter()
@@ -2524,6 +2538,24 @@ impl Bound<'_> {
             (self.line)(text).map(Some)
         })
     }
+}
+
+/// The variables what `a` states refers to as given by the recipes run before it
+/// ([`crate::plan::RecipeVariables::takes`]): its steps, what its recipe gives, and the
+/// defaults of those in turn.
+pub(crate) fn variables_taken(a: &ArtefactPlan) -> std::collections::BTreeSet<String> {
+    let variables = &a.recipe_variables;
+    let mut texts: Vec<String> = step_texts(&a.steps).into_iter().map(|(_, _, text)| text).collect();
+    texts.extend(variables.gives.values().flatten().cloned());
+    let mut taken = std::collections::BTreeSet::new();
+    while let Some(text) = texts.pop() {
+        for name in crate::plan::given_refs(&text).into_iter().map(str::trim_end) {
+            if taken.insert(name.to_string()) {
+                texts.extend(variables.takes.get(name).map(|one| one.default.clone()));
+            }
+        }
+    }
+    taken
 }
 
 /// `a` with every reference to a variable the recipes of a run give a value

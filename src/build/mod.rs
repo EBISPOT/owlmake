@@ -417,7 +417,10 @@ impl<'a> Repo<'a> {
         }
         let given = self.claims.given();
         let held = variables.holds.iter().filter_map(|name| Some((name, given.get(name)?)));
-        let unstated = variables.takes.keys().filter_map(|name| Some((name, given.get(name)?)));
+        // One that stands in the place of a variable the run's environment does not have is
+        // referred to nowhere.
+        let referred_to = crate::spec::variables_taken(a);
+        let unstated = referred_to.iter().filter_map(|name| Some((name, given.get(name)?)));
         if let Some((name, given)) = held.chain(unstated.filter(|(_, given)| given.value.is_none())).next() {
             bail!(
                 "no plan can state how `{}` is made after `{by}`: its recipe reads `$({name})`, and the recipe of \
@@ -431,8 +434,25 @@ impl<'a> Repo<'a> {
                 by = given.by,
             );
         }
-        let given = given.into_iter().filter_map(|(name, given)| Some((name, given.value?))).collect();
-        crate::spec::bind_given_variables(a, &given).map(Some)
+        let overriding: Vec<&String> = given.iter().filter(|(_, given)| given.overrides).map(|(name, _)| name).collect();
+        let mut a = a.clone();
+        // A value that overrides a command line's does in the environment too, where one
+        // that is not exported and stands in the place of none leaves no process any
+        // ([`Plan::replace_only_what_the_environment_has`]).
+        for step in &mut a.steps {
+            let Step::Export { exported } = step else { continue };
+            for (name, exported) in exported.iter_mut().filter(|(name, _)| overriding.contains(name)) {
+                use crate::plan::Exported;
+                match exported {
+                    Exported::Made { value, .. } if *value != crate::plan::given_ref(name, false) => {}
+                    Exported::Made { replaces: true, .. } => *exported = Exported::Withheld(crate::plan::Withheld),
+                    Exported::Made { overrides, .. } => *overrides = true,
+                    _ => {}
+                }
+            }
+        }
+        let given = given.iter().filter_map(|(name, given)| Some((name.clone(), given.value.clone()?))).collect();
+        crate::spec::bind_given_variables(&a, &given).map(Some)
     }
 
     /// The scratch directory the plan's `TMPDIR` names, resolved under the
@@ -4309,7 +4329,8 @@ impl Repo<'_> {
             return Ok(None);
         }
         let made = self.exports(target, own)?;
-        let overriding = own.iter().filter(|(_, exported)| exported.overrides()).map(|(name, _)| name.clone());
+        let stands = |exported: &crate::plan::Exported| exported.overrides() || exported.is_withheld();
+        let overriding = own.iter().filter(|(_, exported)| stands(exported)).map(|(name, _)| name.clone());
         let held = ExportsHeld(EXPORTS.with(|held| held.borrow_mut().replace((made, overriding.collect()))));
         crate::io::net::set_run_assignments(&self.environment()?);
         Ok(Some(held))

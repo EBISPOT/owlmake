@@ -2263,7 +2263,8 @@ fn plan_rule_by(
 fn refuse_what_an_engine_hands_over(make: &MakeModel, planned: &std::collections::HashSet<&str>) {
     for (name, passing) in &make.handed {
         let an_engines = |of: &std::collections::BTreeSet<String>| of.iter().find(|t| !planned.contains(t.as_str())).cloned();
-        let (by, to) = (an_engines(&passing.by), an_engines(&passing.to));
+        let reading = passing.to.iter().filter(|t| planned.contains(t.as_str()) || make.an_engines_recipe_reads(t, name));
+        let (by, to) = (an_engines(&passing.by), an_engines(&reading.cloned().collect()));
         if by.is_none() && to.is_none() {
             continue;
         }
@@ -2597,6 +2598,8 @@ fn plan_rule_read(
         }
         steps.extend(line_steps);
     }
+    let (named, process) = (names_read_in_the_shell(&steps), steps.iter().any(has_an_environment));
+    let environment = make.environment_recipes_assign(target, named, process, &autos, &mut captures);
     let (recipe_variables, assigned_here) = reading.done(&autos, &mut captures);
     let mut input = recipe_input.or(prereq_input);
     // A recipe whose ontology input is the target itself writes that file in an
@@ -2640,7 +2643,8 @@ fn plan_rule_read(
     }
     resolve_build_config_branches(&mut steps, repo);
     if !steps.is_empty() {
-        let exported = make.own_exports(target, &autos, &mut captures);
+        let mut exported = make.own_exports(target, &autos, &mut captures);
+        exported.extend(environment);
         if !exported.is_empty() {
             steps.insert(0, Step::Export { exported });
         }
@@ -2774,17 +2778,34 @@ fn refuse_what_a_line_gives(repo: &OdkRepo, make: &MakeModel, robot_prefix: &str
     }
 }
 
+/// The variables a command line of `steps` has its shell read: `$NAME` or `${NAME}`.
+fn names_read_in_the_shell(steps: &[Step]) -> std::collections::BTreeSet<String> {
+    let named = |text: &str| -> Vec<String> {
+        text.split('$')
+            .skip(1)
+            .map(|after| after.strip_prefix('{').unwrap_or(after))
+            .map(|after| after.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect::<String>())
+            .filter(|name| crate::plan::is_parameter_name(name))
+            .collect()
+    };
+    crate::spec::step_texts(steps).iter().flat_map(|(_, _, text)| named(text)).collect()
+}
+
+/// Whether `step` may start a process, which reads what it likes of its environment, or
+/// a download, which goes through the proxy that names. An ontology command, `jq` and
+/// `sssom` do neither.
+fn has_an_environment(step: &Step) -> bool {
+    match step {
+        Step::Shell { .. } | Step::OwlmakeCli { .. } | Step::File(_) | Step::OrElse { .. } | Step::Branch { .. } => true,
+        Step::MayFail(steps) => steps.iter().any(has_an_environment),
+        _ => false,
+    }
+}
+
 /// Whether a command line of `steps` has its shell read the variable `name`:
 /// `$NAME` or `${NAME}`.
 fn reads_in_its_environment(steps: &[Step], name: &str) -> bool {
-    let reads = |text: &str| {
-        text.split('$').skip(1).any(|after| {
-            let after = after.strip_prefix('{').unwrap_or(after);
-            let rest = after.strip_prefix(name);
-            rest.is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
-        })
-    };
-    crate::spec::step_texts(steps).iter().any(|(_, _, text)| reads(text))
+    names_read_in_the_shell(steps).contains(name)
 }
 
 /// The first program `steps` start that is not owlmake's own, or the make they do.

@@ -663,6 +663,10 @@ struct ByRecipes {
     /// ones assigned without `override`.
     yield_to_a_command_line: std::collections::BTreeSet<String>,
     read: OfRecipes,
+    /// The names a line of theirs has its shell read (`$$NAME`).
+    read_by_a_shell: OfRecipes,
+    /// Those a program of theirs may read in its environment.
+    read_by_a_program: OfRecipes,
 }
 
 /// The variables one recipe assigns and another reads, by name.
@@ -2166,12 +2170,6 @@ impl MakeModel {
             if modifiers.contains(&"export") {
                 return refuse("it puts the variable in the environment of every recipe run after it (`export`)");
             }
-            if let Some(exported) = self.exported_through(name) {
-                return refuse(&format!(
-                    "`{exported}` is in the environment of every recipe (`export`), and holds the value this gives \
-                     `{name}` for the recipes run after it: a plan has one environment for them all"
-                ));
-            }
             let value = whole(value);
             let overrides = modifiers.contains(&"override");
             let stands = self.command_line_vars.contains(name) || self.overriding.contains(name) || autos.overrides(name);
@@ -2262,7 +2260,12 @@ impl MakeModel {
         let by_recipes = self.by_recipes.borrow();
         let mut handed = self.handed.clone();
         for (name, by) in &by_recipes.assign {
-            let Some(to) = by_recipes.read.get(name) else { continue };
+            let mut to = by_recipes.read.get(name).cloned().unwrap_or_default();
+            for (read, there) in by_recipes.read_by_a_shell.iter().chain(&by_recipes.read_by_a_program) {
+                if read == name || self.made_of(read, name) {
+                    to.extend(there.iter().cloned());
+                }
+            }
             if to.iter().any(|target| others_than(by, target)) {
                 let passing = handed.entry(name.clone()).or_default();
                 passing.by.extend(by.iter().cloned());
@@ -2270,6 +2273,17 @@ impl MakeModel {
             }
         }
         handed
+    }
+
+    /// Whether the recipe of `target`, of something owlmake makes with an engine of its
+    /// own, reads the variable `name`. An engine starts no program that would read it in
+    /// its environment; a download goes through the proxy that names.
+    pub(super) fn an_engines_recipe_reads(&self, target: &str, name: &str) -> bool {
+        let by_recipes = self.by_recipes.borrow();
+        let proxies = by_recipes.read_by_a_program.iter().filter(|(read, _)| read.to_ascii_lowercase().ends_with("_proxy"));
+        by_recipes.read.get(name).is_some_and(|to| to.contains(target))
+            || (by_recipes.read_by_a_shell.iter().chain(proxies))
+                .any(|(read, to)| to.contains(target) && (read == name || self.made_of(read, name)))
     }
 
     /// Whether the recipe of `target` gives a variable to the recipes run after it
@@ -2281,6 +2295,60 @@ impl MakeModel {
                 || (named.contains(MARK) && Stem::of(named, MARK, target).is_some())
         };
         self.handed.values().any(|passing| passing.by.iter().any(names))
+    }
+
+    /// What the environment of the recipe of `target`, read with `autos`, holds of the
+    /// variables recipes assign ([`Step::Export`]): each whose value is what a recipe
+    /// assigns, or is made of that, as it is once the recipe's lines have been read. They
+    /// are the ones the configuration exports, and those that stand in the place of one
+    /// the run's environment has ([`crate::plan::Exported::replaces`]) where a process
+    /// reads it: `named`, which the recipe's lines have their shells read, and, where the
+    /// recipe `starts_a_process`, each one a process is known to read
+    /// ([`MakeModel::read_from_environments`]). The commands that make a value join
+    /// `captures`.
+    pub(super) fn environment_recipes_assign(
+        &self,
+        target: &str,
+        named: std::collections::BTreeSet<String>,
+        starts_a_process: bool,
+        autos: &Autos,
+        captures: &mut Captures,
+    ) -> std::collections::BTreeMap<String, crate::plan::Exported> {
+        let mut read = named.clone();
+        if starts_a_process {
+            read.extend(self.read_from_environments().iter().cloned());
+            read.extend(self.exported_names().into_iter().map(str::to_string));
+        }
+        for name in &read {
+            let mut by_recipes = self.by_recipes.borrow_mut();
+            let by_recipes = &mut *by_recipes;
+            let there = if named.contains(name) { &mut by_recipes.read_by_a_shell } else { &mut by_recipes.read_by_a_program };
+            there.entry(name.clone()).or_default().insert(target.to_string());
+        }
+        let assigned: Vec<String> = self.by_recipes.borrow().assign.keys().chain(self.handed.keys()).cloned().collect();
+        let of_a_recipe = |name: &String| {
+            assigned.iter().any(|one| one == name || self.made_of(name, one))
+                && !self.own.borrow().contains_key(name)
+                && self.exports.get(name) != Some(&false)
+                && !matches!(name.as_str(), "MAKE" | "SHELL" | "MAKEFLAGS")
+        };
+        let value = |name: String| {
+            // What a command line gives it stands in the environment by itself.
+            let its_own = self.taking.borrow().its_own.get(&name).cloned();
+            let value = self.named_value(&name, autos, 0);
+            if autos.given(&name).is_some() {
+                let mut taking = self.taking.borrow_mut();
+                match its_own {
+                    Some(value) => taking.its_own.insert(name.clone(), value),
+                    None => taking.its_own.remove(&name),
+                };
+            }
+            let value = self.written(&value, captures, Some(target));
+            let overrides = self.overriding.contains(&name) || autos.overrides(&name);
+            let replaces = !self.exports_where_assigned(&name);
+            (name, crate::plan::Exported::Made { value, commands: Vec::new(), overrides, replaces })
+        };
+        read.into_iter().filter(of_a_recipe).collect::<Vec<_>>().into_iter().map(value).collect()
     }
 
     /// Hold each parameter that no recipe reads but the one that assigns it to its
@@ -4045,6 +4113,13 @@ impl HeldKind {
         matches!(self, HeldKind::Param | HeldKind::Given)
     }
 }
+
+/// The variables a shell, a text tool, an interpreter or a download reads from its
+/// environment by itself.
+const READ_BY_PROGRAMS: &[&str] = &[
+    "PATH", "HOME", "TZ", "LANG", "LC_ALL", "LC_COLLATE", "LC_CTYPE", "LC_NUMERIC", "PYTHONPATH", "PERL5LIB",
+    "http_proxy", "https_proxy", "HTTPS_PROXY", "ftp_proxy", "FTP_PROXY", "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY",
+];
 
 /// A command an expansion holds.
 #[derive(Clone, Debug)]
@@ -7191,11 +7266,6 @@ impl MakeModel {
 
     /// The variables a process is known to read from its environment.
     fn read_from_environments(&self) -> &std::collections::HashSet<String> {
-        const READ_BY_PROGRAMS: &[&str] = &[
-            "PATH", "HOME", "TZ", "LANG", "LC_ALL", "LC_COLLATE", "LC_CTYPE", "LC_NUMERIC", "PYTHONPATH", "PERL5LIB",
-            "http_proxy", "https_proxy", "HTTPS_PROXY", "ftp_proxy", "FTP_PROXY", "all_proxy", "ALL_PROXY", "no_proxy",
-            "NO_PROXY",
-        ];
         self.environment_reads.get_or_init(|| {
             let lines = self.rules.values().chain(&self.pattern_rules).flat_map(|rule| &rule.recipe);
             let texts = lines.chain(self.vars.values().map(|var| &var.value));
@@ -7204,34 +7274,33 @@ impl MakeModel {
         })
     }
 
-    /// The variable in the environment of the recipes' commands that holds what
-    /// `name` does: `name` itself where it is exported, or an exported one whose
-    /// value reads it where it is used.
-    fn exported_through(&self, name: &str) -> Option<String> {
-        let all = self.exports_all || self.rules.contains_key(".EXPORT_ALL_VARIABLES");
-        if self.exports.get(name).copied().unwrap_or(all && crate::plan::is_parameter_name(name)) {
-            return Some(name.to_string());
-        }
-        let reads = |exported: &&str| {
-            let mut seen = std::collections::BTreeSet::new();
-            let mut todo = vec![*exported];
-            while let Some(next) = todo.pop() {
-                let Some(variable) = self.vars.get(next).filter(|variable| !variable.simple) else { continue };
-                for read in references(&variable.value).filter_map(|read| match read {
-                    Reference::Variable(read) => Some(read),
-                    _ => None,
-                }) {
-                    if read == name {
-                        return true;
-                    }
-                    if seen.insert(read) {
-                        todo.push(read);
-                    }
+    /// Whether the value of the variable `made` reads `name` where it is used, itself or
+    /// through another it reads.
+    fn made_of(&self, made: &str, name: &str) -> bool {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut todo = vec![made];
+        while let Some(next) = todo.pop() {
+            let Some(variable) = self.vars.get(next).filter(|variable| !variable.simple) else { continue };
+            for read in references(&variable.value).filter_map(|read| match read {
+                Reference::Variable(read) => Some(read),
+                _ => None,
+            }) {
+                if read == name {
+                    return true;
+                }
+                if seen.insert(read) {
+                    todo.push(read);
                 }
             }
-            false
-        };
-        self.exported_names().iter().find(|exported| reads(exported)).map(|exported| exported.to_string())
+        }
+        false
+    }
+
+    /// Whether the configuration exports the variable `name` wherever it has a value: by
+    /// an `export` that names it, or with every other of a name a shell can read.
+    fn exports_where_assigned(&self, name: &str) -> bool {
+        let all = self.exports_all || self.rules.contains_key(".EXPORT_ALL_VARIABLES");
+        self.exports.get(name).copied().unwrap_or(all && crate::plan::is_parameter_name(name))
     }
 
     /// Whether the build exports the variable `name` to the commands of its

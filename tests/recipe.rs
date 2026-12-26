@@ -617,13 +617,16 @@ fn a_merge_reads_an_input_once_for_each_time_it_is_named() {
 
 /// `om make <args>` in `dir`, given `secs` seconds to finish: whether the build
 /// succeeded and what it said, or `None` where it was still running then and
-/// was stopped. A build that never ends fails a test instead of holding it up.
+/// was stopped. A build that never ends fails a test instead of holding it up. An
+/// argument `env NAME=value` is a variable of the environment it has.
 fn make_within(dir: &Path, args: &[&str], secs: u64) -> Option<(bool, String)> {
     use std::time::{Duration, Instant};
     let said = PathBuf::from(format!("{}.stderr", dir.display()));
+    let environment = args.iter().filter_map(|arg| arg.strip_prefix("env ")?.split_once('='));
     let mut child = std::process::Command::new(BIN)
         .arg("make")
-        .args(args)
+        .args(args.iter().filter(|arg| !arg.starts_with("env ")))
+        .envs(environment)
         .current_dir(dir)
         .stdout(std::process::Stdio::null())
         .stderr(std::fs::File::create(&said).unwrap())
@@ -2096,6 +2099,90 @@ starts-a-make.txt: force
     ]);
 }
 
+/// A process has in its environment what a recipe assigned a variable, itself or a value
+/// made of it, as the recipe's text has it: where the configuration exports the variable,
+/// and in the place of one the run's environment has. One it has not no process does.
+#[test]
+fn a_process_has_in_its_environment_what_recipes_assign() {
+    let makefile = "\
+all: t.txt
+X = a
+Y = $(X)z
+t.txt:
+\t$(eval X := b)
+\techo \"$$X $$Y\" > $@
+u.txt:
+\techo \"$$X $$Y\" > $@
+";
+    let (x, y) = ("env X=run", "env Y=run");
+    hold_after_the_runs("environment-one-recipe-assigns", makefile, &[
+        (&[&[x, y, "t.txt", "u.txt"]], &[("t.txt", "b bz"), ("u.txt", "b bz")], None),
+        (&[&[x, y, "u.txt", "t.txt"]], &[("t.txt", "b bz"), ("u.txt", "a az")], None),
+        (&[&[x, "t.txt", "u.txt"]], &[("t.txt", "b"), ("u.txt", "b")], None),
+        (&[&["t.txt", "u.txt"]], &[("t.txt", ""), ("u.txt", "")], None),
+    ]);
+    let makefile = "\
+all: reads.txt
+V = base
+W = from $(V)
+export E = has $(V)
+give:
+\t$(eval V := given)
+force:
+\t$(eval override V := forced)
+assigns.txt:
+\t$(eval V := assigned)
+\techo \"[$$V] [$$W] [$$E]\" > $@
+reads.txt:
+\techo \"[$$V] [$$W] [$$E]\" > $@
+own.txt: V = its own
+own.txt:
+\techo \"[$$V] [$$W] [$$E]\" > $@
+";
+    let (v, w) = ("env V=run", "env W=run");
+    hold_after_the_runs("environment-recipes-assign", makefile, &[
+        (&[&["reads.txt"]], &[("reads.txt", "[] [] [has base]")], None),
+        (&[&[v, "reads.txt"]], &[("reads.txt", "[base] [] [has base]")], None),
+        (
+            &[&[v, "assigns.txt", "reads.txt"]],
+            &[("assigns.txt", "[assigned] [] [has assigned]"), ("reads.txt", "[assigned] [] [has assigned]")],
+            None,
+        ),
+        (
+            &[&[v, "reads.txt", "assigns.txt"]],
+            &[("assigns.txt", "[assigned] [] [has assigned]"), ("reads.txt", "[base] [] [has base]")],
+            None,
+        ),
+        (&[&[v, w, "give", "reads.txt"]], &[("reads.txt", "[given] [from given] [has given]")], None),
+        (&[&[w, "give", "reads.txt"]], &[("reads.txt", "[] [from given] [has given]")], None),
+        (&[&["give", "reads.txt"]], &[("reads.txt", "[] [] [has given]")], None),
+        (&[&[v, "assigns.txt", "give", "reads.txt"]], &[("reads.txt", "[given] [] [has given]")], None),
+        (&[&[v, "V=named", "give", "reads.txt"]], &[("reads.txt", "[named] [] [has named]")], None),
+        (&[&["V=named", "force", "reads.txt"]], &[("reads.txt", "[] [] [has forced]")], None),
+        (&[&[v, "V=named", "force", "give", "reads.txt"]], &[("reads.txt", "[forced] [] [has forced]")], None),
+        (&[&["own.txt", "reads.txt"]], &[("own.txt", "[] [] [has its own]"), ("reads.txt", "[] [] [has base]")], None),
+        (
+            &[&[v, "give", "own.txt", "reads.txt"]],
+            &[("own.txt", "[its own] [] [has its own]"), ("reads.txt", "[given] [] [has given]")],
+            None,
+        ),
+        (&[&[v, "give"], &[v, "reads.txt"]], &[("reads.txt", "[base] [] [has base]")], None),
+        (&[&["V=named", "assigns.txt"]], &[], Some("assigns.txt")),
+    ]);
+    // One that has no value but what a recipe assigns it, of a configuration that exports
+    // every variable or that one, and one an exported value is made of at one remove.
+    for makefile in [
+        ".EXPORT_ALL_VARIABLES:\nall: b.txt\na.txt:\n\t$(eval X := 1)\n\techo $$X > $@\nb.txt:\n\techo $$X > $@\n",
+        "export X\nall: b.txt\na.txt:\n\t$(eval X := 1)\n\techo $$X > $@\nb.txt:\n\techo $$X > $@\n",
+        "export SHOWN = $(PART)\nPART = $(X)\nall: b.txt\na.txt:\n\t$(eval X := 1)\n\techo $$SHOWN > $@\nb.txt:\n\techo $$SHOWN > $@\n",
+    ] {
+        hold_after_the_runs("environment-recipes-alone-assign", makefile, &[
+            (&[&["a.txt", "b.txt"]], &[("a.txt", "1"), ("b.txt", "1")], None),
+            (&[&["b.txt", "a.txt"]], &[("a.txt", "1"), ("b.txt", "")], None),
+        ]);
+    }
+}
+
 /// A run that says what it would do (`-n`) gives each recipe what the ones before it
 /// would have assigned.
 #[test]
@@ -2228,9 +2315,6 @@ fn an_eval_no_plan_can_state_is_refused_by_name() {
         ("define rule\n$(1):\n\techo $(1) > $$@\nendef\n$(foreach n,a.txt b.txt,$(eval $(call rule,$(n))))\n", "$(call rule,$(n))"),
         ("a.txt:\n\t@$(eval export X := 1)\n\techo $$X > $@\n", "export X := 1"),
         ("X = 0\na.txt:\n\t$(eval undefine X)\n\techo a$(X) > $@\n", "undefine X"),
-        ("export X = 0\na.txt:\n\t$(eval X := 1)\n\techo $$X > $@\n", "`X` is in the environment of every recipe"),
-        ("export SHOWN = $(PART)\nPART = $(X)\na.txt:\n\t$(eval X := 1)\n\techo $$SHOWN > $@\n", "`SHOWN` is in the environment of every recipe"),
-        (".EXPORT_ALL_VARIABLES:\na.txt:\n\t$(eval X := 1)\n\techo $$X > $@\n", "`X` is in the environment of every recipe"),
         ("a.txt:\n\t$(eval b.txt: X := 1)\n\techo a > $@\n", "b.txt: X := 1"),
         ("a.txt:\n\t$(eval X ?= 1)\n\techo $(X) > $@\n", "X ?= 1"),
     ] {

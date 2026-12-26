@@ -444,11 +444,22 @@ impl Plan {
         self.export_as(selected);
     }
 
-    /// Leave out each value that only stands in the place of one the run's
-    /// environment has, where it has none (`has`): of what every target is given, and
-    /// of what one is given itself.
-    pub fn replace_only_what_the_environment_has(&mut self, has: &dyn Fn(&str) -> bool) {
-        let stands = |name: &String, exported: &mut Exported| !exported.replaces() || has(name);
+    /// Settle each value that only stands in the place of one the run's environment has:
+    /// of what every target is given, and of what one is given itself. Where the
+    /// environment `has` the variable, the value is exported as any other. Where it has
+    /// none, it is left out, unless the run's command line has `named` the variable. Then
+    /// no process has one that overrides that, and one that does not is kept as it is, for
+    /// a recipe may yet override it ([`RecipeVariables::overrides`]).
+    pub fn replace_only_what_the_environment_has(&mut self, has: &dyn Fn(&str) -> bool, named: &dyn Fn(&str) -> bool) {
+        let stands = |name: &String, exported: &mut Exported| {
+            let Exported::Made { overrides, replaces: replaces @ true, .. } = exported else { return true };
+            match has(name) {
+                true => *replaces = false,
+                false if *overrides && named(name) => *exported = Exported::Withheld(Withheld),
+                false => return named(name),
+            }
+            true
+        };
         self.exported.retain(stands);
         for a in self.artefacts.iter_mut().chain(&mut self.prerequisites).chain(&mut self.pattern_targets) {
             for step in &mut a.steps {
@@ -456,6 +467,7 @@ impl Plan {
                     exported.retain(stands);
                 }
             }
+            a.steps.retain(|step| !matches!(step, step::Step::Export { exported } if exported.is_empty()));
         }
     }
 
