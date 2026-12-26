@@ -1,0 +1,438 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://purl.obolibrary.org/obo/t.owl#"
+     xml:base="http://purl.obolibrary.org/obo/t.owl"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+     xmlns:oboInOwl="http://www.geneontology.org/formats/oboInOwl#">
+    <owl:Ontology rdf:about="http://purl.obolibrary.org/obo/t.owl"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Annotation properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://www.geneontology.org/formats/oboInOwl#hasDbXref -->
+
+    <owl:AnnotationProperty rdf:about="http://www.geneontology.org/formats/oboInOwl#hasDbXref"/>
+    
+
+
+    <!-- http://www.geneontology.org/formats/oboInOwl#source -->
+
+    <owl:AnnotationProperty rdf:about="http://www.geneontology.org/formats/oboInOwl#source"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Object Properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/BFO_0000050 -->
+
+    <owl:ObjectProperty rdf:about="http://purl.obolibrary.org/obo/BFO_0000050"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/AA_0000011 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/AA_0000011">
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/BFO_0000050"/>
+                <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/AA_0000017"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <oboInOwl:hasDbXref>BB:0000011</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/AA_0000012 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/AA_0000012">
+        <rdfs:subClassOf rdf:nodeID="genid2"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid2">
+        <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/BFO_0000050"/>
+        <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/AA_0000017"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/AA_0000012"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid2"/>
+        <oboInOwl:source>z</oboInOwl:source>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/AA_0000017 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/AA_0000017">
+        <oboInOwl:hasDbXref>BB:0000017</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/AA_0000021 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/AA_0000021">
+        <rdfs:subClassOf rdf:nodeID="genid4"/>
+        <oboInOwl:hasDbXref>BB:0000021</oboInOwl:hasDbXref>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid4">
+        <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/BFO_0000050"/>
+        <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/AA_0000027"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/AA_0000021"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid4"/>
+        <oboInOwl:source>x</oboInOwl:source>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/AA_0000022 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/AA_0000022">
+        <rdfs:subClassOf rdf:nodeID="genid6"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid6">
+        <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/BFO_0000050"/>
+        <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/AA_0000027"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/AA_0000022"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid6"/>
+        <oboInOwl:source>z</oboInOwl:source>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/AA_0000027 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/AA_0000027">
+        <oboInOwl:hasDbXref>BB:0000027</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/AA_0000031 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/AA_0000031">
+        <rdfs:subClassOf rdf:nodeID="genid8"/>
+        <oboInOwl:hasDbXref>BB:0000031</oboInOwl:hasDbXref>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid8">
+        <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/BFO_0000050"/>
+        <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/AA_0000037"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/AA_0000031"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid8"/>
+        <oboInOwl:source>y</oboInOwl:source>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/AA_0000032 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/AA_0000032">
+        <rdfs:subClassOf rdf:nodeID="genid10"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid10">
+        <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/BFO_0000050"/>
+        <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/AA_0000037"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/AA_0000032"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid10"/>
+        <oboInOwl:source>z</oboInOwl:source>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/AA_0000037 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/AA_0000037">
+        <oboInOwl:hasDbXref>BB:0000037</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/AA_0000041 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/AA_0000041">
+        <rdfs:subClassOf rdf:nodeID="genid12"/>
+        <oboInOwl:hasDbXref>BB:0000041</oboInOwl:hasDbXref>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid12">
+        <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/BFO_0000050"/>
+        <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/AA_0000047"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/AA_0000041"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid12"/>
+        <oboInOwl:source>x</oboInOwl:source>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/AA_0000042 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/AA_0000042">
+        <rdfs:subClassOf rdf:nodeID="genid14"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid14">
+        <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/BFO_0000050"/>
+        <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/AA_0000047"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/AA_0000042"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid14"/>
+        <oboInOwl:source>z</oboInOwl:source>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/AA_0000047 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/AA_0000047">
+        <oboInOwl:hasDbXref>BB:0000047</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/AA_0000051 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/AA_0000051">
+        <rdfs:subClassOf rdf:nodeID="genid16"/>
+        <oboInOwl:hasDbXref>BB:0000051</oboInOwl:hasDbXref>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid16">
+        <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/BFO_0000050"/>
+        <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/AA_0000057"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/AA_0000051"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid16"/>
+        <oboInOwl:source>x</oboInOwl:source>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/AA_0000052 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/AA_0000052">
+        <rdfs:subClassOf rdf:nodeID="genid16"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/AA_0000052"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid16"/>
+        <oboInOwl:source>z</oboInOwl:source>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/AA_0000057 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/AA_0000057">
+        <oboInOwl:hasDbXref>BB:0000057</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/AA_0000061 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/AA_0000061">
+        <rdfs:subClassOf rdf:nodeID="genid19"/>
+        <oboInOwl:hasDbXref>BB:0000061</oboInOwl:hasDbXref>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid19">
+        <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/BFO_0000050"/>
+        <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/AA_0000067"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/AA_0000061"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid19"/>
+        <oboInOwl:source>x</oboInOwl:source>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/AA_0000061"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid19"/>
+        <oboInOwl:source>y</oboInOwl:source>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/AA_0000062 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/AA_0000062">
+        <rdfs:subClassOf rdf:nodeID="genid19"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/AA_0000062"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid19"/>
+        <oboInOwl:source>z</oboInOwl:source>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/AA_0000067 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/AA_0000067">
+        <oboInOwl:hasDbXref>BB:0000067</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/BB_0000012 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/BB_0000012">
+        <rdfs:subClassOf rdf:nodeID="genid23"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid23">
+        <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/BFO_0000050"/>
+        <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/AA_0000017"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/BB_0000012"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid23"/>
+        <oboInOwl:source>q</oboInOwl:source>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/BB_0000022 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/BB_0000022">
+        <rdfs:subClassOf rdf:nodeID="genid25"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid25">
+        <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/BFO_0000050"/>
+        <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/AA_0000027"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/BB_0000022"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid25"/>
+        <oboInOwl:source>q</oboInOwl:source>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/BB_0000032 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/BB_0000032">
+        <rdfs:subClassOf rdf:nodeID="genid27"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid27">
+        <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/BFO_0000050"/>
+        <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/AA_0000037"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/BB_0000032"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid27"/>
+        <oboInOwl:source>q</oboInOwl:source>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/BB_0000042 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/BB_0000042">
+        <rdfs:subClassOf rdf:nodeID="genid29"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid29">
+        <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/BFO_0000050"/>
+        <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/AA_0000047"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/BB_0000042"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid29"/>
+        <oboInOwl:source>q</oboInOwl:source>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/BB_0000052 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/BB_0000052">
+        <rdfs:subClassOf rdf:nodeID="genid31"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid31">
+        <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/BFO_0000050"/>
+        <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/AA_0000057"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/BB_0000052"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid31"/>
+        <oboInOwl:source>q</oboInOwl:source>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/BB_0000062 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/BB_0000062">
+        <rdfs:subClassOf rdf:nodeID="genid33"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid33">
+        <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/BFO_0000050"/>
+        <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/AA_0000067"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/BB_0000062"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:nodeID="genid33"/>
+        <oboInOwl:source>q</oboInOwl:source>
+    </owl:Axiom>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+

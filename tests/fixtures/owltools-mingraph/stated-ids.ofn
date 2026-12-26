@@ -1,0 +1,13 @@
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(e:=<http://e.org/>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Ontology(<http://e.org/o>
+Declaration(Class(e:a)) Declaration(Class(e:b)) Declaration(Class(e:c)) Declaration(Class(obo:N_1)) Declaration(Class(obo:M_1))
+Declaration(AnnotationProperty(oio:id))
+SubClassOf(e:a obo:M_1) SubClassOf(e:b obo:M_1) SubClassOf(e:c e:b) SubClassOf(obo:N_1 obo:M_1)
+AnnotationAssertion(oio:id e:a "N:7") AnnotationAssertion(rdfs:label e:a "seven") AnnotationAssertion(rdfs:comment e:a "zzz")
+AnnotationAssertion(oio:id e:c "M:8") AnnotationAssertion(rdfs:label e:c "N:not an id")
+AnnotationAssertion(rdfs:label e:b "b") AnnotationAssertion(rdfs:label obo:M_1 "m") AnnotationAssertion(rdfs:label obo:N_1 "n")
+)

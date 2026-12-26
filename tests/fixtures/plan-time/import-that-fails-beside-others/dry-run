@@ -1,0 +1,17 @@
+exit 0
+make -k all_imports
+mkdir -p mirror && cp a.ofn mirror/a.owl
+mkdir -p imports && sed s/one/module/ mirror/a.owl > imports/a_import.owl
+mkdir -p mirror && cp nowhere mirror/b.owl
+mkdir -p imports && sed s/one/module/ mirror/b.owl > imports/b_import.owl
+mkdir -p mirror && cp a.ofn mirror/c.owl
+mkdir -p imports && sed s/one/module/ mirror/c.owl > imports/c_import.owl
+mv imports kept
+make all_imports
+mkdir -p mirror && cp a.ofn mirror/a.owl
+mkdir -p imports && sed s/one/module/ mirror/a.owl > imports/a_import.owl
+mkdir -p mirror && cp nowhere mirror/b.owl
+mkdir -p imports && sed s/one/module/ mirror/b.owl > imports/b_import.owl
+mkdir -p mirror && cp a.ofn mirror/c.owl
+mkdir -p imports && sed s/one/module/ mirror/c.owl > imports/c_import.owl
+echo made > out.txt
