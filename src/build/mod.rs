@@ -3158,16 +3158,25 @@ fn cached_module(import_dir: &Path, id: &str) -> Option<PathBuf> {
 
 /// Make the one module every import of the build is in, unless the run takes it as
 /// new. It is then left as it is, there or not, and what it is made from is brought up
-/// to date, as it is for any file. A run that pins the imports makes none of that.
+/// to date, as it is for any file. A run that pins the imports makes none of that, and
+/// keeps the module there is; without one, and without the run taking it as new, it
+/// fails, since the switch turned off what would make it.
 fn ensure_merged_import(repo: &Repo, plan: &Plan, refresh_mirrors: bool) -> Result<()> {
     let merged = merged_import_of(plan);
-    if !assumed_new(repo, merged) || made_again_anyway(repo, merged) {
+    let new = assumed_new(repo, merged);
+    if repo.imports_pinned && !plan.imports.is_empty() {
+        let pin = Pin { flag: "IMP".into(), group: "imports".into(), explicit: true };
+        if !new && !repo.there(&repo.dir.join(merged)) {
+            return Err(pin.absent(merged));
+        }
+        status!("make: `{merged}` {}", if new { "is taken as new".to_string() } else { pin.kept() });
+        return Ok(());
+    }
+    if !new || made_again_anyway(repo, merged) {
         return build_imports_fresh(repo, plan, false, refresh_mirrors);
     }
-    if !repo.imports_pinned {
-        merged_import_inputs(repo, plan, &import_products(plan), refresh_mirrors)
-            .with_context(|| format!("building what `{merged}` is made from"))?;
-    }
+    merged_import_inputs(repo, plan, &import_products(plan), refresh_mirrors)
+        .with_context(|| format!("building what `{merged}` is made from"))?;
     status!("make: `{merged}` is taken as new");
     Ok(())
 }

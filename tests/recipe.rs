@@ -939,6 +939,51 @@ fn a_merged_import_taken_as_new_is_left_and_what_it_is_made_from_is_made() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `IMP=false` keeps the merged import of a plan that has no rule for it, as it keeps
+/// every import: what is there stands, under `-B` too, and without one the build fails
+/// by the switch's name. Nothing it is made from is made either way.
+#[test]
+fn a_merged_import_with_no_rule_is_kept_when_the_imports_are_off() {
+    let dir = workdir("kept-merged-import");
+    for (file, text) in [
+        (
+            "owlmake.yaml",
+            "use_builtin_rules: false\nid: x\nversion: '1'\nedit_file: x-edit.ofn\nontology_iri: http://e.org/x.owl\n\
+             gating_flags: {IMP: 'true'}\nuse_base_merging: true\nmerged_import: imports/merged_import.owl\nimports:\n\
+             - id: a\n  source: http://e.org/a.owl\n  output: imports/a_import.owl\n\
+             \x20 steps: [{op: extract, method: BOT, term_files: [terms.txt]}]\n\
+             \x20 product: {id: a, mirror_from: 'http://e.org/a.owl'}\n\
+             \x20 mirror_steps: [{op: shell, command: 'mkdir -p tmp && cp a.ofn tmp/mirror-a.owl'}]\n\
+             refresh_groups:\n- {name: mirrors, flag: MIR, targets: [mirror/a.owl], default: keep}\n\
+             - {name: imports, flag: IMP, targets: [imports/merged_import.owl], default: keep}\n",
+        ),
+        ("x-edit.ofn", "Ontology(<http://e.org/x.owl>)\n"),
+        ("a.ofn", "Ontology(<http://e.org/a.owl>\nDeclaration(Class(<http://e.org/A>))\n)\n"),
+        ("terms.txt", "http://e.org/A\n"),
+    ] {
+        std::fs::write(dir.join(file), text).unwrap();
+    }
+    let build = |args: &[&str]| {
+        let out = std::process::Command::new(BIN).arg("make").args(args).current_dir(&dir).output().unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    let module = dir.join("imports/merged_import.owl");
+    let (built, said) = build(&["IMP=false", "imports/merged_import.owl"]);
+    assert!(!built && said.contains("`imports/merged_import.owl` is pinned by IMP=false but is not present"), "{said}");
+    std::fs::create_dir_all(dir.join("imports")).unwrap();
+    std::fs::write(&module, "kept").unwrap();
+    for args in [&["IMP=false", "imports/merged_import.owl"][..], &["-B", "IMP=false", "imports/merged_import.owl"]] {
+        let (built, said) = build(args);
+        assert!(built, "{args:?}: {said}");
+        assert_eq!(std::fs::read_to_string(&module).unwrap(), "kept", "{args:?}");
+    }
+    assert!(!dir.join("mirror/a.owl").exists());
+    let (built, said) = build(&["IMP=true", "imports/merged_import.owl"]);
+    assert!(built, "{said}");
+    assert!(std::fs::read_to_string(&module).unwrap().contains("http://e.org/A"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A prerequisite whose build is under way for the target that needs it is
 /// dropped from that target's prerequisites, and the build goes on, as GNU Make
 /// 4.3 does: `Circular y <- x dependency dropped.`, and the files it writes. With

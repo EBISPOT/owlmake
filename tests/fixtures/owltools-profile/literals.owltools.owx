@@ -1,0 +1,181 @@
+<?xml version="1.0"?>
+<Ontology xmlns="http://www.w3.org/2002/07/owl#"
+     xml:base="http://purl.obolibrary.org/obo/literals.owl"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+     ontologyIRI="http://purl.obolibrary.org/obo/literals.owl">
+    <Prefix name="owl" IRI="http://www.w3.org/2002/07/owl#"/>
+    <Prefix name="rdf" IRI="http://www.w3.org/1999/02/22-rdf-syntax-ns#"/>
+    <Prefix name="xml" IRI="http://www.w3.org/XML/1998/namespace"/>
+    <Prefix name="xsd" IRI="http://www.w3.org/2001/XMLSchema#"/>
+    <Prefix name="rdfs" IRI="http://www.w3.org/2000/01/rdf-schema#"/>
+    <Annotation>
+        <AnnotationProperty IRI="http://purl.obolibrary.org/obo/q"/>
+        <Literal datatypeIRI="http://www.w3.org/2001/XMLSchema#anyURI">a</Literal>
+    </Annotation>
+    <Annotation>
+        <AnnotationProperty IRI="http://purl.obolibrary.org/obo/q"/>
+        <Literal>b</Literal>
+    </Annotation>
+    <Annotation>
+        <AnnotationProperty IRI="http://purl.obolibrary.org/obo/q"/>
+        <Literal xml:lang="en">b</Literal>
+    </Annotation>
+    <Annotation>
+        <AnnotationProperty IRI="http://purl.obolibrary.org/obo/q"/>
+        <Literal>c</Literal>
+    </Annotation>
+    <Declaration>
+        <Class IRI="http://purl.obolibrary.org/obo/X_1"/>
+    </Declaration>
+    <Declaration>
+        <Class IRI="http://purl.obolibrary.org/obo/X_2"/>
+    </Declaration>
+    <Declaration>
+        <ObjectProperty IRI="http://purl.obolibrary.org/obo/p"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty IRI="http://purl.obolibrary.org/obo/d"/>
+    </Declaration>
+    <Declaration>
+        <NamedIndividual IRI="http://purl.obolibrary.org/obo/i"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty IRI="http://purl.obolibrary.org/obo/q"/>
+    </Declaration>
+    <SubClassOf>
+        <Class IRI="http://purl.obolibrary.org/obo/X_1"/>
+        <DataHasValue>
+            <DataProperty IRI="http://purl.obolibrary.org/obo/d"/>
+            <Literal datatypeIRI="http://www.w3.org/2001/XMLSchema#integer">1</Literal>
+        </DataHasValue>
+    </SubClassOf>
+    <SubClassOf>
+        <Class IRI="http://purl.obolibrary.org/obo/X_1"/>
+        <DataHasValue>
+            <DataProperty IRI="http://purl.obolibrary.org/obo/d"/>
+            <Literal>u</Literal>
+        </DataHasValue>
+    </SubClassOf>
+    <SubClassOf>
+        <Class IRI="http://purl.obolibrary.org/obo/X_1"/>
+        <DataHasValue>
+            <DataProperty IRI="http://purl.obolibrary.org/obo/d"/>
+            <Literal>v</Literal>
+        </DataHasValue>
+    </SubClassOf>
+    <SubClassOf>
+        <Class IRI="http://purl.obolibrary.org/obo/X_2"/>
+        <DataSomeValuesFrom>
+            <DataProperty IRI="http://purl.obolibrary.org/obo/d"/>
+            <DataOneOf>
+                <Literal>a</Literal>
+                <Literal>b</Literal>
+                <Literal xml:lang="en">c</Literal>
+            </DataOneOf>
+        </DataSomeValuesFrom>
+    </SubClassOf>
+    <SubClassOf>
+        <Annotation>
+            <AnnotationProperty abbreviatedIRI="rdfs:comment"/>
+            <Literal datatypeIRI="http://www.w3.org/2001/XMLSchema#anyURI">a</Literal>
+        </Annotation>
+        <Annotation>
+            <AnnotationProperty abbreviatedIRI="rdfs:comment"/>
+            <Literal>plain</Literal>
+        </Annotation>
+        <Annotation>
+            <AnnotationProperty abbreviatedIRI="rdfs:comment"/>
+            <Literal>typed</Literal>
+        </Annotation>
+        <ObjectSomeValuesFrom>
+            <ObjectProperty IRI="http://purl.obolibrary.org/obo/p"/>
+            <Class IRI="http://purl.obolibrary.org/obo/X_1"/>
+        </ObjectSomeValuesFrom>
+        <Class IRI="http://purl.obolibrary.org/obo/X_2"/>
+    </SubClassOf>
+    <DataPropertyAssertion>
+        <DataProperty IRI="http://purl.obolibrary.org/obo/d"/>
+        <NamedIndividual IRI="http://purl.obolibrary.org/obo/i"/>
+        <Literal>fact</Literal>
+    </DataPropertyAssertion>
+    <DataPropertyAssertion>
+        <DataProperty IRI="http://purl.obolibrary.org/obo/d"/>
+        <NamedIndividual IRI="http://purl.obolibrary.org/obo/i"/>
+        <Literal>stated</Literal>
+    </DataPropertyAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://purl.obolibrary.org/obo/q"/>
+        <IRI>http://purl.obolibrary.org/obo/X_1</IRI>
+        <Literal datatypeIRI="http://www.w3.org/2001/XMLSchema#integer">10</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://purl.obolibrary.org/obo/q"/>
+        <IRI>http://purl.obolibrary.org/obo/X_1</IRI>
+        <Literal datatypeIRI="http://www.w3.org/2001/XMLSchema#integer">9</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://purl.obolibrary.org/obo/q"/>
+        <IRI>http://purl.obolibrary.org/obo/X_1</IRI>
+        <Literal>a</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://purl.obolibrary.org/obo/q"/>
+        <IRI>http://purl.obolibrary.org/obo/X_1</IRI>
+        <Literal>a b</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://purl.obolibrary.org/obo/q"/>
+        <IRI>http://purl.obolibrary.org/obo/X_1</IRI>
+        <Literal xml:lang="en">b</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://purl.obolibrary.org/obo/q"/>
+        <IRI>http://purl.obolibrary.org/obo/X_1</IRI>
+        <Literal datatypeIRI="http://www.w3.org/2001/XMLSchema#anyURI">b</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://purl.obolibrary.org/obo/q"/>
+        <IRI>http://purl.obolibrary.org/obo/X_1</IRI>
+        <Literal>say &quot;hi&quot; \ there</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty abbreviatedIRI="rdfs:label"/>
+        <IRI>http://purl.obolibrary.org/obo/X_1</IRI>
+        <Literal>plain</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <Annotation>
+            <AnnotationProperty IRI="http://purl.obolibrary.org/obo/q"/>
+            <Literal>y</Literal>
+        </Annotation>
+        <Annotation>
+            <AnnotationProperty IRI="http://purl.obolibrary.org/obo/q"/>
+            <Literal>z</Literal>
+        </Annotation>
+        <AnnotationProperty IRI="http://purl.obolibrary.org/obo/q"/>
+        <IRI>http://purl.obolibrary.org/obo/X_2</IRI>
+        <Literal>both</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <Annotation>
+            <AnnotationProperty IRI="http://purl.obolibrary.org/obo/q"/>
+            <Literal>z</Literal>
+        </Annotation>
+        <AnnotationProperty IRI="http://purl.obolibrary.org/obo/q"/>
+        <IRI>http://purl.obolibrary.org/obo/X_2</IRI>
+        <Literal>both</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty abbreviatedIRI="rdfs:label"/>
+        <IRI>http://purl.obolibrary.org/obo/X_2</IRI>
+        <Literal>typed</Literal>
+    </AnnotationAssertion>
+</Ontology>
+
+
+
+<!-- Generated by the OWL API (version 4.5.6) https://github.com/owlcs/owlapi -->
+
