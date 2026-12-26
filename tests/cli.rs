@@ -15481,6 +15481,25 @@ fn owltools_reads_and_writes_in_its_own_profile() {
     }
 }
 
+/// The module `owltools --run-reasoner -u -m FILE` writes of an ontology's
+/// unsatisfiable classes has none of the ontology's prefixes either: its `oio:` is
+/// `oboInOwl:`. The file is the real `owltools`'s.
+#[test]
+fn owltools_names_a_modules_elements_with_prefixes_of_its_own() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-profile");
+    let out = tmp("owltools-module.owl");
+    let run = bin()
+        .arg("owltools")
+        .arg(fixtures.join("unsatisfiable.ofn"))
+        .args(["--run-reasoner", "-r", "elk", "-u", "-m"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    let written = std::fs::read_to_string(&out).unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&run.stderr)));
+    assert_eq!(written, std::fs::read_to_string(fixtures.join("unsatisfiable.module.owltools.owl")).unwrap());
+    let _ = std::fs::remove_file(&out);
+}
+
 /// `owltools` writes the datatype of a literal that states `xsd:string` and of none
 /// that states no datatype, a Turtle document's included, and functional syntax
 /// orders literals by their text before their datatype. The plain literal of a text
