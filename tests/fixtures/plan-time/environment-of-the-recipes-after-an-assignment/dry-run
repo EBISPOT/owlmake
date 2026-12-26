@@ -1,0 +1,7 @@
+exit 0
+echo "[$NAME] [$MADE] [$ABSENT] [$OUT_OF] [$GIVEN] [$ONLY_THERE] [$TZ]" > before.txt
+echo "[$NAME] [$MADE] [$ABSENT] [$OUT_OF] [$GIVEN] [$ONLY_THERE]" > assigns.txt
+date -d @0 >> assigns.txt
+echo "[$NAME] [$MADE] [$ABSENT] [$OUT_OF] [$GIVEN] [$ONLY_THERE] [what the file holds]" > after.txt
+date -d @0 >> after.txt
+sh script.sh > out.txt

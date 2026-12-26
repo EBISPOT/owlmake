@@ -161,7 +161,7 @@ pub(crate) fn closure_of(model: &Model) -> Result<Option<Model>> {
         for ac in model.ont.iter().chain(&apart.components) {
             ont.insert(ac.clone());
         }
-        return Ok(Some(Model::from_parts(ont, crate::model::clone_prefixes(&model.prefixes))));
+        return Ok(Some(Model::of_axioms(ont, &model)));
     }
     let documents = crate::io::closure_documents(model, "the ancestors its imports give cannot be read")?;
     if documents.is_empty() {
@@ -170,7 +170,7 @@ pub(crate) fn closure_of(model: &Model) -> Result<Option<Model>> {
     for ac in model.ont.iter().chain(documents.iter().flat_map(|d| d.ont.iter())) {
         ont.insert(ac.clone());
     }
-    Ok(Some(Model::from_parts(ont, crate::model::clone_prefixes(&model.prefixes))))
+    Ok(Some(Model::of_axioms(ont, &model)))
 }
 
 /// The module of `spec`'s terms in `source`, without an ontology IRI.

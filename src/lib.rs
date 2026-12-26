@@ -116,6 +116,7 @@ pub mod io;
 pub(crate) mod iri_syntax;
 pub mod java_number;
 pub(crate) mod locality;
+pub mod metrics;
 pub mod model;
 pub mod odk;
 // The ontology annotations an ontology holds of those it is given.

@@ -71,6 +71,12 @@ pub enum Op {
         /// `-x`/`--exclude-duplicate-axioms` (default false): do not assert
         /// an inferred axiom that is already present.
         exclude_duplicate_axioms: Option<bool>,
+        /// `-d`/`--include-indirect` (default false): assert every superclass
+        /// and type, not the direct ones alone.
+        include_indirect: Option<bool>,
+        /// `-D`/`--dump-unsatisfiable`: the file a module of the unsatisfiable
+        /// classes is written to where there are any.
+        dump_unsatisfiable: Option<String>,
         /// `-A`/`--axiom-generators`: the inference types to assert, as the
         /// recipe spells them; empty is the command's default, `SubClass`.
         axiom_generators: Vec<String>,
@@ -133,7 +139,7 @@ pub enum Op {
         constructs: Vec<(String, String)>,
         /// `--queries` with no `--format`: the query files whose results go to
         /// `output_dir`, each named after its query. A query's form gives the
-        /// name its extension ([`Op::query_outputs`]), so which file one writes
+        /// name its extension ([`Op::side_outputs`]), so which file one writes
         /// is known when the query is read, as the step runs.
         queries: Vec<String>,
         /// The folder the results of `queries` go to; without one it is the
@@ -422,11 +428,18 @@ impl Op {
         }
     }
 
-    /// The files a `query` step writes its results to: the ones the plan names,
-    /// and for each of its `queries` the file each form of query makes. What
-    /// asks this asks whether the step may be what makes a file.
-    pub fn query_outputs(&self) -> Vec<String> {
-        let Op::Query { selects, constructs, queries, output_dir, .. } = self else { return Vec::new() };
+    /// The files an op may write that are not the ontology it hands on. A `query`
+    /// writes its results: to the files the plan names, and for each of its
+    /// `queries` to the file each form of query makes. A `reason` writes the module
+    /// of the unsatisfiable classes. What asks this asks whether the step may be what
+    /// makes a file.
+    pub fn side_outputs(&self) -> Vec<String> {
+        let Op::Query { selects, constructs, queries, output_dir, .. } = self else {
+            return match self {
+                Op::Reason { dump_unsatisfiable, .. } => dump_unsatisfiable.iter().cloned().collect(),
+                _ => Vec::new(),
+            };
+        };
         let named = selects.iter().chain(constructs).map(|(_, out)| out.clone());
         let by_form = queries.iter().flat_map(|query| {
             ["csv", "txt", "ttl"].map(|format| query_result(query, output_dir.as_deref(), format))

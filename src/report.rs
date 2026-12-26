@@ -397,7 +397,7 @@ impl Names {
         Names {
             context: model.context.clone(),
             prefixes,
-            labels: if labels { crate::cmd::loaded_labels(model) } else { HashMap::new() },
+            labels: if labels { crate::cmd::closure_labels(model) } else { HashMap::new() },
             ontology_iri: crate::build::model_ontology_id(model).0,
         }
     }
@@ -660,25 +660,23 @@ fn unbound(plain: &str, tsv: Option<&str>) -> bool {
 /// then `@lang` for a language-tagged literal, or `^^<datatype>` for a typed one
 /// that is not `xsd:string`. An IRI or blank node renders as itself.
 ///
-/// `plain` is the lexical form (oxigraph's `term_to_string`), `tsv` the same term
-/// in SPARQL-TSV form (`"lex"@en`, `"lex"^^<dt>`, `<iri>`), which is where the
-/// tag and datatype survive.
+/// `plain` is the term as a table writes it, `tsv` the same term in SPARQL-TSV form
+/// (`"lex"@en`, `"lex"^^<dt>`, `<iri>`), which is where the tag and datatype
+/// survive.
 fn term_display(plain: &str, tsv: Option<&str>) -> String {
-    let Some(tsv) = tsv else { return plain.to_string() };
-    if !tsv.starts_with('"') {
-        return plain.to_string();
+    let Some(tsv) = tsv.filter(|tsv| is_literal(tsv)) else { return plain.to_string() };
+    match crate::cmd::query::literal_parts(tsv) {
+        (_, Some(language), _) => format!("{plain}@{language}"),
+        (_, None, datatype) if datatype == "http://www.w3.org/2001/XMLSchema#string" => plain.to_string(),
+        // The datatype IRI is written bare, without angle brackets.
+        (_, None, datatype) => format!("{plain}^^{datatype}"),
     }
-    let Some(close) = tsv.rfind('"') else { return plain.to_string() };
-    let suffix = &tsv[close + 1..];
-    if let Some(lang) = suffix.strip_prefix('@') {
-        return format!("{plain}@{lang}");
-    }
-    if let Some(dt) = suffix.strip_prefix("^^<").and_then(|d| d.strip_suffix('>')) {
-        // The datatype IRI is written bare, without angle brackets, and is
-        // omitted entirely for xsd:string (which the TSV form already does).
-        return format!("{plain}^^{dt}");
-    }
-    plain.to_string()
+}
+
+/// Whether a term in SPARQL-TSV form is a literal. A number or a boolean stands
+/// there without quotes.
+fn is_literal(tsv: &str) -> bool {
+    !tsv.is_empty() && !tsv.starts_with('<') && !tsv.starts_with("_:")
 }
 
 /// Run the report over a model, using the default rule set.
@@ -704,9 +702,12 @@ pub fn run_report_with_profile(model: &Model, rules: &[ReportRule]) -> Result<Re
         // A query that cannot be run stops the report. Skipping the rule with a
         // warning would be invisible in both the report and the exit code, which
         // is the whole failure mode for a repo's custom rules.
-        let table = crate::cmd::query::select_in_order(&q, &query)
+        let table = crate::cmd::query::ordered_table(&q, &query, None)
             .with_context(|| format!("report: rule '{}' could not be run", rule.name))?;
 
+        if !table.select {
+            bail!("report: MISSING ENTITY BINDING query '{}' must include an '?entity'", rule.name);
+        }
         let entity_idx = table.columns.iter().position(|c| c == "entity");
         let prop_idx = table.columns.iter().position(|c| c == "property");
         let value_idx = table.columns.iter().position(|c| c == "value");
@@ -754,8 +755,7 @@ pub fn run_report_with_profile(model: &Model, rules: &[ReportRule]) -> Result<Re
             };
             let property = binding(prop_idx);
             let value = binding(value_idx).unwrap_or_default();
-            // A term's TSV form opens with a quote exactly where it is a literal.
-            let literal = value_idx.and_then(|idx| cell(idx).1).is_some_and(|tsv| tsv.starts_with('"'));
+            let literal = value_idx.and_then(|idx| cell(idx).1).is_some_and(is_literal);
 
             rows.push(ReportRow {
                 level: rule.severity,
@@ -766,12 +766,6 @@ pub fn run_report_with_profile(model: &Model, rules: &[ReportRule]) -> Result<Re
                 value,
                 literal,
             });
-        }
-        let sorted_by_text = crate::sparql::solution_modifiers(&query)
-            .order_by
-            .is_some_and(|keys| keys.iter().any(|key| key.variable.is_none()));
-        if sorted_by_text {
-            break_order_ties(&mut rows);
         }
         buckets.push((rule, rows));
     }
@@ -785,20 +779,6 @@ pub fn run_report_with_profile(model: &Model, rules: &[ReportRule]) -> Result<Re
     buckets.sort_by(|a, b| a.0.severity.cmp(&b.0.severity).then_with(|| a.0.name.cmp(&b.0.name)));
     let rows: Vec<ReportRow> = buckets.into_iter().flat_map(|(_, rows)| rows).collect();
     Ok(ReportResult { rows, levels: rules.iter().map(|rule| rule.severity).collect() })
-}
-
-/// Order the rows a rule's `ORDER BY` leaves tied when it sorts by an expression,
-/// `DESC(UCASE(str(?value)))` as the bundled rules have it: rows of one property
-/// whose values differ only in case stand by subject, then by value, so that of
-/// two spellings of one duplicate ("MGA1"/"Mga1") the uppercase one is first.
-/// (Rows sorted by variables alone have their order from the query.)
-fn break_order_ties(rows: &mut [ReportRow]) {
-    let tied = |a: &ReportRow, b: &ReportRow| {
-        a.property == b.property && a.value.to_uppercase() == b.value.to_uppercase()
-    };
-    for rows in rows.chunk_by_mut(tied) {
-        rows.sort_by(|a, b| a.subject.cmp(&b.subject).then_with(|| a.value.cmp(&b.value)));
-    }
 }
 
 #[cfg(test)]
