@@ -1,0 +1,3 @@
+exit 0
+echo basic > basic.txt
+cat basic.txt > out.txt

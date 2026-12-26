@@ -1,0 +1,4 @@
+exit 0
+make validate-tsv TSV="data/a.tsv data/b.tsv"
+for FILE in data/a.tsv data/b.tsv ; do echo "checked $FILE" >> checked.txt ; done
+cat checked.txt > out.txt

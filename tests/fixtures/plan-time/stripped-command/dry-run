@@ -1,0 +1,5 @@
+exit 0
+for url in http://example.org/b.yaml http://example.org/c.yaml ; do echo "url ${url##*/}" ; done > out.txt
+for url in  ; do echo "none ${url##*/}" ; done >> out.txt
+echo "[http://example.org/b.yaml http://example.org/c.yaml] [] [http://example.org/b.yaml http://example.org/c.yaml]" >> out.txt
+echo "[   http://example.org/b.yaml    	http://example.org/c.yaml	]" >> out.txt
