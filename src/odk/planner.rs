@@ -2916,11 +2916,11 @@ fn given_to_what_it_needs(
 /// else knows what `all` meant. Members are pruned to the ones a default build
 /// should actually run on its own:
 ///
-///   * import modules and anything reachable from an artefact's `needs` are
-///     dropped — the release pipeline already governs them, and EFO's `all`
-///     otherwise expands to fourteen `imports/%_import.owl` whose mirrors are
-///     gitignored, so a bare `om` would start re-downloading upstream ontologies;
-///   * the ODK aggregate names are dropped for the same reason;
+///   * anything reachable from an artefact's `needs` is dropped, since the release
+///     pipeline makes it, and so are the ODK aggregate names. `all_imports` stays
+///     where it groups a module no artefact needs: EFO's fourteen, of which the
+///     release needs one. Each is brought up to date, or stands where nothing makes
+///     its mirror, before what comes after it in the goal reads it;
 ///   * a member that has a rule but no entry in the plan is dropped with a note,
 ///     since a plan that advertises a default build it cannot perform is the
 ///     "nothing in a plan should be inert" failure.
@@ -2981,7 +2981,6 @@ fn default_targets(
         }
     }
     const AGGREGATES: &[&str] = &[
-        "all_imports",
         "refresh_imports",
         "no_mirror_refresh_imports",
         "refresh_imports_excluding_large",
@@ -3142,6 +3141,9 @@ fn default_targets(
             continue;
         }
         if AGGREGATES.contains(&norm.as_str()) {
+            continue;
+        }
+        if norm == "all_imports" && needs_of(&m).iter().all(|module| covered.contains(module.as_str())) {
             continue;
         }
         // The release member expands to the artefact set, once, in place.

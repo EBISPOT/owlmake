@@ -1,0 +1,27 @@
+exit 0
+make
+cat mirror/a.owl > imports/a_import.owl
+echo made imports/a_import.owl >> runs.txt
+cat mirror/b.owl > imports/b_import.owl
+echo made imports/b_import.owl >> runs.txt
+cat x-edit.ofn > x.owl
+echo made x.owl >> runs.txt
+echo "# up to date" >> runs.txt
+make
+cat mirror/a.owl > imports/a_import.owl
+echo made imports/a_import.owl >> runs.txt
+cat mirror/b.owl > imports/b_import.owl
+echo made imports/b_import.owl >> runs.txt
+cat x-edit.ofn > x.owl
+echo made x.owl >> runs.txt
+echo "# the mirror of a is newer" >> runs.txt
+touch -d '1 minute ago' imports/a_import.owl
+make
+cat mirror/a.owl > imports/a_import.owl
+echo made imports/a_import.owl >> runs.txt
+cat mirror/b.owl > imports/b_import.owl
+echo made imports/b_import.owl >> runs.txt
+cat x-edit.ofn > x.owl
+echo made x.owl >> runs.txt
+ls imports > out.txt
+cat runs.txt >> out.txt
