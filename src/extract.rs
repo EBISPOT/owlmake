@@ -573,7 +573,10 @@ fn is_about(comp: &Component<RcStr>, individuals: &HashSet<Individual<RcStr>>) -
 fn intermediates(mut module: Model, seed: &HashSet<String>, mode: Intermediates) -> anyhow::Result<Model> {
     match mode {
         Intermediates::All => Ok(module),
-        Intermediates::Minimal => Ok(crate::cmd::collapse::collapse(module, 2, seed)?.0),
+        Intermediates::Minimal => {
+            use crate::cmd::collapse::{collapse, Passes};
+            Ok(collapse(module, 2, seed, Passes::One)?.0)
+        }
         Intermediates::None => {
             let of_seed = |ce: &CE<RcStr>| matches!(ce, CE::Class(c) if seed.contains(c.0.as_ref()));
             let mut keep: HashSet<String> = seed.clone();

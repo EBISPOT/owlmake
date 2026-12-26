@@ -14505,6 +14505,33 @@ fn extract_trims_intermediates_as_robot_does() {
     let _ = std::fs::remove_file(&out);
 }
 
+/// `--intermediates minimal` goes over a module once, as ROBOT 1.9.11 does: `Two`
+/// has one subclass once `Between` is out, and stays. `collapse` goes on until no
+/// class qualifies, and takes it out.
+#[test]
+fn minimal_intermediates_are_taken_out_in_one_pass() {
+    let out = tmp("collapse-once.ofn");
+    for (name, args) in [
+        ("climbed", "extract -m MIREOT --lower-term #Leaf --intermediates minimal"),
+        ("descended", "extract -m MIREOT --branch-from-term #Two --intermediates minimal"),
+        ("module", "extract -m BOT --term #Leaf --intermediates minimal"),
+        ("collapsed", "collapse --precious #Leaf"),
+    ] {
+        let run = bin()
+            .args(args.replace('#', "http://example.org/collapse-once#").split(' '))
+            .arg("-i")
+            .arg(robot_fixture("collapse-once.ofn"))
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        let robot = fixture_text(&format!("collapse-once.{name}.robot.ofn"));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), robot, "{name}");
+    }
+    let _ = std::fs::remove_file(&out);
+}
+
 /// `template --ancestors` as ROBOT 1.9.11 writes it over `mireot.ofn`: each
 /// term of the generated axioms the input names comes with the ancestors the
 /// input gives it and their labels, before any merge. A value after the switch

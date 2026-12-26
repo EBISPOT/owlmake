@@ -65,7 +65,7 @@ pub fn step(
     term_files.extend(args.precious_terms.iter().cloned());
     let precious = select::collect_terms(&model, &terms, &term_files)?;
 
-    let (mut result, removed) = collapse(model, threshold, &precious)?;
+    let (mut result, removed) = collapse(model, threshold, &precious, Passes::UntilNoneQualifies)?;
     status!("collapse: removed {removed} intermediate class(es) (threshold {threshold})");
     crate::cmd::maybe_save(&mut result, args.output.as_deref(), args.format.as_deref())?;
     Ok(Some(result))
@@ -83,7 +83,16 @@ fn read_threshold(text: Option<&str>) -> anyhow::Result<usize> {
     Ok(n as usize)
 }
 
-/// Collapse the class hierarchy of `model`, until no class qualifies:
+/// How often [`collapse`] goes over the hierarchy.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Passes {
+    /// Once: a class that comes to qualify as the pass takes others out stays.
+    One,
+    /// As long as a class qualifies.
+    UntilNoneQualifies,
+}
+
+/// Collapse the class hierarchy of `model`, in as many `passes`. In each:
 ///
 /// - a class qualifies when it is not `owl:Thing` nor `precious`, has a named
 ///   superclass other than `owl:Thing`, and is the superclass of at least one
@@ -96,7 +105,12 @@ fn read_threshold(text: Option<&str>) -> anyhow::Result<usize> {
 ///   remaining edge is asserted once more without annotations.
 ///
 /// Returns the collapsed model and how many classes went.
-pub fn collapse(model: Model, threshold: usize, precious: &HashSet<String>) -> anyhow::Result<(Model, usize)> {
+pub fn collapse(
+    model: Model,
+    threshold: usize,
+    precious: &HashSet<String>,
+    passes: Passes,
+) -> anyhow::Result<(Model, usize)> {
     let original = model.clone();
     let mut model = model;
     let mut removed = 0usize;
@@ -113,6 +127,9 @@ pub fn collapse(model: Model, threshold: usize, precious: &HashSet<String>) -> a
             model.ont.insert(bridge);
         }
         merge_groups(&mut model, shared, cross);
+        if passes == Passes::One {
+            break;
+        }
     }
     Ok((model, removed))
 }

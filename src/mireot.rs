@@ -22,7 +22,7 @@
 //!   An object property's walk follows its asserted super-properties instead,
 //!   and states each step downward, `SubObjectPropertyOf(super, sub)`.
 //! - Under [`Intermediates::Minimal`] each of the two modules — the climbs',
-//!   the descents' — is collapsed at threshold 2 on its own, the climbs'
+//!   the descents' — is collapsed once at threshold 2 on its own, the climbs'
 //!   keeping the lower and upper terms, the descents' the branch terms. Under
 //!   [`Intermediates::None`] a walk states one axiom from where it starts to
 //!   the term that ends it — each upper term a climb reaches, each leaf a
@@ -218,10 +218,11 @@ pub(crate) fn module(source: &Source, spec: &Spec) -> Result<Onto> {
     Ok(out)
 }
 
-/// `module` collapsed at threshold 2, keeping the `precious` terms.
+/// `module` collapsed once at threshold 2, keeping the `precious` terms.
 fn collapsed<'t>(module: Onto, precious: impl Iterator<Item = &'t Term>) -> Result<Onto> {
     let precious: HashSet<String> = precious.map(|t| t.iri.clone()).collect();
-    let (collapsed, _) = crate::cmd::collapse::collapse(Model::from_parts(module, Default::default()), 2, &precious)?;
+    use crate::cmd::collapse::{collapse, Passes};
+    let (collapsed, _) = collapse(Model::from_parts(module, Default::default()), 2, &precious, Passes::One)?;
     Ok(collapsed.ont)
 }
 
