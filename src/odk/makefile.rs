@@ -2225,6 +2225,12 @@ impl MakeModel {
                 // Each reference to a variable is a place of its own: what the
                 // value lists, it lists again there.
                 let value = crate::plan::listing::read_again(&value, &mut || self.next_reading());
+                // The names of a listing that a recipe gives the variable are held
+                // as `$^` is, which it gives them with: the recipe line they come to
+                // stand in decides how a plan says so.
+                if self.command_line_vars.contains(name) && unheld_stand_in(&value) {
+                    return hold(HeldKind::Computed, &format!("$({name})"), &value);
+                }
                 // A default that is itself left to the run, or computed by a
                 // command, is no value a plan can state as one.
                 if self.left_to_the_run(name) && !holds_command(&value) {
