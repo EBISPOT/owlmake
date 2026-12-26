@@ -2366,11 +2366,11 @@ mod tests {
             .collect();
         names.sort();
         // `java` is served for the launchers of the ontology command and of
-        // `owltools` alone, and `perl` for the OBO stanza filter alone: any
-        // other use of either is the machine's.
+        // `owltools` alone, `perl` for the OBO stanza filter alone, and `amm` for
+        // the check of the ID ranges alone: any other use of one is the machine's.
         let missing: Vec<&String> = names
             .iter()
-            .filter(|n| !robot::BUNDLED.contains(&n.as_str()) && !matches!(n.as_str(), "java" | "perl"))
+            .filter(|n| !robot::BUNDLED.contains(&n.as_str()) && !matches!(n.as_str(), "java" | "perl" | "amm"))
             .collect();
         assert!(missing.is_empty(), "shimmed but not bundled: {missing:?}");
         let _ = std::fs::remove_dir_all(&dir);
