@@ -6681,9 +6681,9 @@ fn serve_endpoint() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<Sent>>>) {
 /// **The acceptance test applied to a mirror a SPARQL endpoint answers.**
 ///
 /// The rule that asks the endpoint is a step of the plan: a fetch that POSTs
-/// the form field `query`, read from the query file when the step runs, with
-/// the `accept` header the recipe gives. The plan names the query file and
-/// holds none of the query, and with the build configuration gone the mirror
+/// the form field `query`, what the recipe's own command prints of the query file when
+/// the recipe runs, with the `accept` header the recipe gives. The plan states the command
+/// and holds none of the query, and with the build configuration gone the mirror
 /// is built: the query file from the term list, the endpoint asked with the
 /// bytes curl sends for the recipe, and the mirror from the answer.
 #[test]
@@ -6712,7 +6712,10 @@ fn a_plan_only_repo_builds_a_mirror_a_sparql_endpoint_answers() {
         "op: fetch",
         url.as_str(),
         "accept:text/turtle",
-        "- {name: query, file: src/ontology/tmp/q_sub.sparql, join_lines: true}",
+        "- command: tr '\\n' ' ' < tmp/q_sub.sparql | sed 's/\\#/\\\\#/g'\n",
+        "as_assignment: {before: nothing, after: nothing}\n",
+        "single_quoted: true\n",
+        "- {name: query, value: \"{capture:1}\"}",
     ] {
         assert!(ttl.contains(expected), "the endpoint's answer is not fetched as the rule asks for it ({expected}):\n{ttl}");
     }

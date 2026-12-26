@@ -1,0 +1,95 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:ex="http://example.org/l#">
+  <owl:Ontology rdf:about="http://example.org/l"/>
+  <owl:ObjectProperty rdf:about="http://example.org/l#r"/>
+  <owl:DatatypeProperty rdf:about="http://example.org/l#d">
+    <rdfs:range>
+      <rdfs:Datatype>
+        <rdfs:label>a letter</rdfs:label>
+        <owl:oneOf>
+          <rdf:Description>
+            <rdf:first>a</rdf:first>
+            <rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/>
+          </rdf:Description>
+        </owl:oneOf>
+      </rdfs:Datatype>
+    </rdfs:range>
+  </owl:DatatypeProperty>
+  <owl:Class rdf:about="http://example.org/l#B"/>
+  <owl:Class rdf:about="http://example.org/l#C"/>
+  <!-- An individual of a class, with annotations and an assertion of its own. -->
+  <owl:Class rdf:about="http://example.org/l#A">
+    <rdfs:subClassOf>
+      <owl:Restriction>
+        <rdf:type rdf:resource="http://example.org/l#C"/>
+        <owl:onProperty rdf:resource="http://example.org/l#r"/>
+        <owl:someValuesFrom rdf:resource="http://example.org/l#B"/>
+        <rdfs:label>some B</rdfs:label>
+        <owl:deprecated rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">true</owl:deprecated>
+        <ex:r rdf:resource="http://example.org/l#x"/>
+      </owl:Restriction>
+    </rdfs:subClassOf>
+    <!-- Labels at each depth, on a property and on a cell of a list. -->
+    <owl:equivalentClass>
+      <owl:Class>
+        <rdfs:label>outer</rdfs:label>
+        <owl:intersectionOf>
+          <rdf:Description>
+            <rdfs:label>cell</rdfs:label>
+            <rdf:first rdf:resource="http://example.org/l#B"/>
+            <rdf:rest rdf:parseType="Collection">
+              <owl:Restriction>
+                <rdfs:label>inner</rdfs:label>
+                <owl:onProperty>
+                  <rdf:Description>
+                    <rdfs:label>inverse</rdfs:label>
+                    <owl:inverseOf rdf:resource="http://example.org/l#r"/>
+                  </rdf:Description>
+                </owl:onProperty>
+                <owl:minCardinality rdf:datatype="http://www.w3.org/2001/XMLSchema#nonNegativeInteger">2</owl:minCardinality>
+              </owl:Restriction>
+            </rdf:rest>
+          </rdf:Description>
+        </owl:intersectionOf>
+      </owl:Class>
+    </owl:equivalentClass>
+  </owl:Class>
+  <!-- One node two classes are below and an annotation names. Its label is annotated, and
+       so is an axiom it is in. -->
+  <owl:Class rdf:about="http://example.org/l#D">
+    <rdfs:subClassOf rdf:nodeID="n"/>
+    <rdfs:seeAlso rdf:nodeID="n"/>
+  </owl:Class>
+  <owl:Class rdf:about="http://example.org/l#E">
+    <rdfs:subClassOf rdf:nodeID="n"/>
+  </owl:Class>
+  <owl:Restriction rdf:nodeID="n">
+    <owl:onProperty rdf:resource="http://example.org/l#r"/>
+    <owl:allValuesFrom rdf:resource="http://example.org/l#C"/>
+    <rdfs:label>only C</rdfs:label>
+  </owl:Restriction>
+  <owl:Axiom>
+    <owl:annotatedSource rdf:nodeID="n"/>
+    <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#label"/>
+    <owl:annotatedTarget>only C</owl:annotatedTarget>
+    <rdfs:comment>of the label</rdfs:comment>
+  </owl:Axiom>
+  <owl:Axiom>
+    <owl:annotatedSource rdf:resource="http://example.org/l#E"/>
+    <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+    <owl:annotatedTarget rdf:nodeID="n"/>
+    <rdfs:comment>of the axiom</rdfs:comment>
+  </owl:Axiom>
+  <!-- A class no axiom names, and an axiom about an expression nothing else holds. -->
+  <owl:Class><rdfs:label>nothing but a label</rdfs:label></owl:Class>
+  <owl:Restriction>
+    <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#NamedIndividual"/>
+    <owl:onProperty rdf:resource="http://example.org/l#d"/>
+    <owl:hasValue>v</owl:hasValue>
+    <rdfs:subClassOf rdf:resource="http://example.org/l#C"/>
+  </owl:Restriction>
+</rdf:RDF>

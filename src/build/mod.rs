@@ -4633,7 +4633,7 @@ fn plan_captures(repo: &Repo) -> Result<std::sync::Arc<Vec<(String, String)>>> {
     };
     let captures: Vec<(String, &crate::plan::step::Capture)> =
         repo.plan.captures.iter().map(|(name, capture)| (name.clone(), capture)).collect();
-    let values = std::sync::Arc::new(Running { captures: &captures, named: &[], run: &run, takes: &|_, _| Ok(()) }.printed()?);
+    let values = std::sync::Arc::new(Running { captures: &captures, named: &[], run: &run, read: &|_, text| Ok(text) }.printed()?);
     *held = Some(values.clone());
     Ok(values)
 }
@@ -4646,8 +4646,8 @@ struct Running<'a> {
     named: &'a [(String, String)],
     /// What one gives, by its name and its command as it runs, or the words it lists.
     run: &'a dyn Fn(&str, &crate::plan::step::Capture, &str) -> Result<String>,
-    /// Whether a text one gives can stand where the steps use it.
-    takes: &'a dyn Fn(&crate::plan::step::Capture, &str) -> Result<()>,
+    /// The text one gives, as the steps are given it.
+    read: &'a dyn Fn(&crate::plan::step::Capture, String) -> Result<String>,
 }
 
 impl Running<'_> {
@@ -4680,9 +4680,7 @@ impl Running<'_> {
                 (self.run)(name, capture, &command)?
             }
         };
-        let text = capture.given(text);
-        (self.takes)(capture, &text)?;
-        printed[nth] = Some(text);
+        printed[nth] = Some((self.read)(capture, capture.given(text))?);
         Ok(())
     }
 
@@ -4737,17 +4735,17 @@ fn run_captures(
     };
     let captures: Vec<(String, &crate::plan::step::Capture)> =
         own.iter().enumerate().map(|(n, capture)| ((n + 1).to_string(), *capture)).collect();
-    let takes = |capture: &crate::plan::step::Capture, text: &str| {
-        if capture.as_assignment && text.contains(['#', '$', '\\']) && repo.builds() {
-            bail!(
-                "target `{target}`: `{}` printed `{text}`, which is read as the text of a variable \
-                 assignment before the steps use it, where `#`, `$` and `\\` do not stand for themselves",
-                capture.shown()
-            );
-        }
-        Ok(())
+    let read = |capture: &crate::plan::step::Capture, text: String| match capture.as_assignment.map(|assigned| assigned.read(&text)) {
+        None => Ok(text),
+        Some(Ok(read)) => Ok(read),
+        Some(Err(_)) if !repo.builds() => Ok(text),
+        Some(Err(what)) => bail!(
+            "target `{target}`: `{}` printed `{text}`, which is read as the text of a variable assignment \
+             before the steps use it, and holds {what}",
+            capture.shown()
+        ),
     };
-    Running { captures: &captures, named, run: &run, takes: &takes }.printed()
+    Running { captures: &captures, named, run: &run, read: &read }.printed()
 }
 
 thread_local! {
@@ -4959,7 +4957,11 @@ fn steps_with_captures(
                 continue;
             }
             let command = capture.map_or(name.to_string(), |c| c.shown());
-            if value.contains(QUOTED_SPECIALS) || (capture.is_some_and(|c| c.word) && !is_one_shell_word(&value)) {
+            let ends_its_quotes = |c: char| match capture.is_some_and(|c| c.single_quoted) {
+                true => c == '\'',
+                false => QUOTED_SPECIALS.contains(&c),
+            };
+            if value.contains(ends_its_quotes) || (capture.is_some_and(|c| c.word) && !is_one_shell_word(&value)) {
                 bail!(
                     "target `{target}`: `{command}` printed `{value}`, which a shell would not have read as \
                      the plain text of one word; the step takes it as that in its `{field}`"
@@ -5131,12 +5133,13 @@ fn run_cli_robot_step(
     // anything else is a command line reading its OWN input, and must read it.
     pipeline_input: Option<&Path>,
 ) -> Result<crate::model::Model> {
-    // A make the recipe starts builds targets. It is given no ontology and leaves none,
-    // and `-i` says something else to it.
+    // A make the recipe starts builds targets. It is given no ontology and leaves none, and
+    // `-i` says something else to it. What it is given are the names of targets, wherever
+    // their files are.
     if is_sub_make(name) {
-        let argv: Vec<String> = std::iter::once(name.to_string()).chain(resolve_published_argv(repo, args)).collect();
+        let argv: Vec<String> = std::iter::once(name.to_string()).chain(args.iter().cloned()).collect();
         recipe::run_owlmake_args_printing_to(&argv, &repo.dir, &repo.environment_with(environment)?, console_file())
-            .with_context(|| format!("step: robot {name}"))?;
+            .with_context(|| format!("step: {name}"))?;
         return Ok(model);
     }
     let mut model = model;
@@ -8484,6 +8487,7 @@ fn opens_an_ontology(op: &Op) -> bool {
     match op {
         Op::Template { merge, .. } => !merge,
         Op::Merge { inputs, inputs_matching, .. } => !inputs.is_empty() || !inputs_matching.is_empty(),
+        Op::Unmerge { matching, .. } => matching.is_some(),
         Op::Babelon { .. } => true,
         _ => false,
     }
@@ -8667,7 +8671,16 @@ fn run_op(
             merged.mark_root_changed();
             merged
         }
-        Op::Unmerge { second_input } => {
+        Op::Unmerge { matching: Some(pattern), .. } => {
+            // The files a pattern names are the ones there are now.
+            let mut files = crate::cmd::merge::expand_glob(pattern, &repo.dir)?.into_iter();
+            if model.unopened {
+                let Some(first) = files.next() else { bail!("MISSING INPUT ERROR at least one --input is required") };
+                model = crate::io::load(&first)?;
+            }
+            files.try_fold(model, |model, file| unmerge_model(repo, catalog, model, crate::io::load(&file)?))?
+        }
+        Op::Unmerge { second_input, matching: None } => {
             match second_input.as_deref() {
                 None => model,
                 // `-I/--input-iri`: the ontology to subtract is fetched, not
@@ -10110,9 +10123,10 @@ mod capture_tests {
             words: Vec::new(),
             on_demand,
             requires: Vec::new(),
-            as_assignment: false,
+            as_assignment: None,
             strip: false,
             word: false,
+            single_quoted: false,
         }
     }
 
@@ -10143,7 +10157,7 @@ mod capture_tests {
             };
             // A blank is a text.
             let named = [("P".to_string(), " ".to_string())];
-            let running = Running { captures: &numbered, named: &named, run: &run, takes: &|_, _| Ok(()) };
+            let running = Running { captures: &numbered, named: &named, run: &run, read: &|_, text| Ok(text) };
             let printed = running.printed().unwrap();
             let fifth = printed.iter().find(|(name, _)| name == "5").unwrap().1.clone();
             (fifth, printed.len(), ran.into_inner().join("; "))

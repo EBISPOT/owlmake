@@ -271,9 +271,10 @@ impl MakeModel {
             words: vec![CaptureWord::Choice(choice)],
             on_demand: before,
             requires: Vec::new(),
-            as_assignment: self.read_as_assignment.borrow().contains(&h.key),
+            as_assignment: self.read_as_assignment.borrow().get(&h.key).copied(),
             strip: false,
             word: false,
+            single_quoted: false,
         }
     }
 
