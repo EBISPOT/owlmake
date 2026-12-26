@@ -484,9 +484,10 @@ fn needed_by(target: &str, built: Result<()>) -> Result<()> {
 /// `$(TMPDIR)/mirror-<id>.owl`, and the `$(MIRRORDIR)/%.owl` rule that copies that
 /// over the pinned `mirror/<id>.owl`.
 /// The plan's `mirrors` refresh group names the second but not the first, so both
-/// are matched here — skipping only the copy still re-downloads.
+/// are matched here — skipping only the copy still re-downloads. A `mirror-<id>` that
+/// is a target of the plan states itself what the switch makes of it.
 fn is_mirror_target(repo: &Repo, target: &str) -> bool {
-    if repo.plan.imports.iter().any(|i| target == format!("mirror-{}", i.id)) {
+    if repo.target(target).is_none() && repo.plan.imports.iter().any(|i| target == format!("mirror-{}", i.id)) {
         return true;
     }
     repo.plan
@@ -740,11 +741,17 @@ fn run_file_op(repo: &Repo, op: &recipe::FileOp) -> Result<()> {
 /// the component recipe off the back of a file the build itself invented.
 /// `-B` overrides this like every other up-to-date rule.
 fn skip_missing_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
+    !repo.there(&repo.dir.join(need)) && is_past_intermediate(repo, target, need)
+}
+
+/// Whether `need` is an intermediate that is no reason to make `target`: it is no newer
+/// than the target, and neither is anything it is made from.
+fn is_past_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
     if repo.always_make {
         return false;
     }
     let Some(na) = repo.target(need) else { return false };
-    if !repo.is_intermediate(na) || repo.there(&repo.dir.join(need)) {
+    if !repo.is_intermediate(na) {
         return false;
     }
     let Some(tm) = repo
@@ -802,16 +809,18 @@ fn skip_missing_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
         }
         false
     }
-    !out_of_date(repo, tm, na, 8, &mut Default::default())
+    let newer = repo.modified(&repo.dir.join(need)).is_some_and(|m| m > tm);
+    !newer && !out_of_date(repo, tm, na, 8, &mut Default::default())
 }
 
 /// What is brought up to date before `target` is looked at: each of `needs`, what
 /// its rule needs, in order, and in the place of a missing intermediate the target
 /// does not need built ([`skip_missing_intermediate`]) the files that
-/// intermediate is made from, through any further one of its kind. Those files
-/// may be made by this run, and until they are nothing says whether the target
-/// is out of date by them: `a.out` needs a missing `a.mid`, made from `a.src`,
-/// which is made again when `raw.txt` is newer.
+/// intermediate is made from, through any further one of its kind, and through one
+/// that is there and older than what it is made from while the target is not
+/// ([`is_past_intermediate`]). Those files may be made by this run, and until they
+/// are nothing says whether the target is out of date by them: `a.out` needs a
+/// missing `a.mid`, made from `a.src`, which is made again when `raw.txt` is newer.
 ///
 /// With them come the missing intermediates among what the rule itself needs.
 /// They are asked about again once the others are made, and are made themselves
@@ -825,7 +834,11 @@ fn looked_at_before<'r>(repo: &Repo<'r>, target: &str, needs: &'r [String]) -> (
     let mut behind: std::collections::HashSet<&'r str> = Default::default();
     let mut waiting: Vec<(&'r String, bool)> = needs.iter().rev().map(|need| (need, true)).collect();
     while let Some((need, own)) = waiting.pop() {
-        if assumed_new(repo, need) || !skip_missing_intermediate(repo, target, need) {
+        let is_past = match own {
+            true => skip_missing_intermediate(repo, target, need),
+            false => is_past_intermediate(repo, target, need),
+        };
+        if assumed_new(repo, need) || !is_past {
             if own || !first.contains(&need) {
                 first.push(need);
             }
@@ -1216,13 +1229,36 @@ fn build_named_module(
 ///
 /// The mirrors carry no plan RULE — the executor builds each from its import's
 /// own `source` and `mirror_steps` — so without this the only way to ask for one
-/// is to ask for everything that reads it.
-pub fn refresh_one_mirror(repo: &OdkRepo, plan: &Plan, id: &str, opts: &ExecOpts) -> Result<()> {
+/// is to ask for everything that reads it. The phony runs the mirror's steps, which
+/// leave a copy for the file to be made from, and does not put that in place.
+pub fn refresh_one_mirror(repo: &OdkRepo, plan: &Plan, target: &str, id: &str, opts: &ExecOpts) -> Result<()> {
     let r = started(repo, plan, opts)?;
     let Some(imp) = plan.imports.iter().find(|i| i.id == id) else {
         bail!("no import `{id}` in the plan");
     };
-    ensure_mirror(&r, imp, r.refresh_mirrors).map(|_| ())
+    if target != mirror_name(id) || imp.mirror_steps.is_empty() || r.mirrors_pinned {
+        return ensure_mirror(&r, imp, r.refresh_mirrors).map(|_| ());
+    }
+    if memo_has(&r, &mirror_claim(id)) {
+        return Ok(());
+    }
+    let mut held = match claim(&r, target) {
+        Claimed::Held(held) => held,
+        Claimed::Built => return Ok(()),
+        Claimed::Failed => return Err(Claimed::failed(target)),
+        Claimed::Circular(c) => {
+            status!("make: {}", c.dropped());
+            return Ok(());
+        }
+    };
+    update_mirror_inputs(&r, imp)?;
+    let dest = mirror_dir(&r).join(format!("{id}.owl"));
+    match r.builds() {
+        true => as_the_recipe_of(None, || run_mirror_pipeline(&r, imp, &dest)).map(|_| ())?,
+        false => dry_run::say_mirror_steps(&r, imp, &dest).map(|_| ())?,
+    }
+    held.succeed();
+    Ok(())
 }
 
 /// Bring one import module up to date by its product's recorded pipeline — `om
@@ -2286,6 +2322,14 @@ fn names_one_file(repo: &Repo, a: &str, b: &str) -> bool {
     same_target(a, b, &dir_rel)
 }
 
+/// Whether `need` is a reason to make `target`, whose recipe is about to run: it is
+/// newer, or taken to be, or names no file, or the target is made whatever its age.
+fn is_newer_than(repo: &Repo, need: &str, target: &str) -> bool {
+    let written = |name: &str| repo.target_file(name).and_then(|file| repo.modified(&file));
+    let (Some(made), Some(need_made)) = (written(target), written(need)) else { return true };
+    repo.always_make || repo.plan.is_phony(need) || assumed_new(repo, need) || need_made > made
+}
+
 /// `plan` as a run given these `--assume-new` files builds it, in a repository
 /// whose build runs in `dir`, under `root`.
 ///
@@ -2432,15 +2476,15 @@ fn module_made_from(repo: &Repo, imp: &crate::plan::ImportPlan, name: &str, whic
 }
 
 /// The mirror of `imp`, as a rule names it.
-fn mirror_file(repo: &Repo, imp: &crate::plan::ImportPlan) -> String {
-    let dir = mirror_dir_name(repo);
+fn mirror_file(plan: &Plan, imp: &crate::plan::ImportPlan) -> String {
+    let dir = mirror_dir_of(plan);
     format!("{}/{}.owl", dir.strip_prefix("./").unwrap_or(dir), imp.id)
 }
 
 /// The mirror the module of `imp` is cut from, where it is not there and nothing
 /// in the build makes it ([`crate::plan::ImportPlan::has_no_mirror_rule`]).
 fn mirror_not_there(repo: &Repo, imp: &crate::plan::ImportPlan) -> Option<String> {
-    let mirror = mirror_file(repo, imp);
+    let mirror = mirror_file(repo.plan, imp);
     (imp.has_no_mirror_rule() && !assumed_new(repo, &mirror) && !repo.there(&repo.dir.join(&mirror))).then_some(mirror)
 }
 
@@ -3793,8 +3837,15 @@ pub fn sweep_transients(
 ) {
     let mut removed: Vec<&String> = Vec::new();
     let built = repo.built.lock().unwrap();
+    // A mirror is claimed as its import's, under a name no file has.
+    let mirrors: Vec<String> = plan
+        .imports
+        .iter()
+        .filter(|imp| built.contains(&mirror_claim(&imp.id)))
+        .map(|imp| mirror_file(plan, imp))
+        .collect();
     for target in &plan.transient_targets {
-        if there_before.contains(target) || !built.iter().any(|b| same_path(b, target)) {
+        if there_before.contains(target) || !built.iter().chain(&mirrors).any(|b| same_path(b, target)) {
             continue;
         }
         // An intermediate the CALLER ASKED FOR is not an intermediate. GNU make
@@ -4039,7 +4090,7 @@ fn plan_captures(repo: &Repo) -> Result<std::sync::Arc<Vec<(String, String)>>> {
                 recipe::capture_command(&command, &repo.dir, repo.launcher(&command)?, &repo.run_env)
                     .with_context(|| format!("capture `{name}`"))?,
             ),
-            false => capture.listed(&repo.dir).with_context(|| format!("capture `{name}`"))?,
+            false => capture.listed(&repo.dir, &|_| true).with_context(|| format!("capture `{name}`"))?,
         };
         values.push((name.clone(), printed));
     }
@@ -4081,8 +4132,11 @@ fn run_captures(
                 Err(_) if !repo.builds() => crate::plan::command::printed_by(&command),
                 Err(e) => return Err(e).with_context(|| format!("target `{target}`: capturing what `{command}` prints")),
             },
-            // The files a pattern names, read now: the recipe is about to run.
-            false => capture.listed(&repo.dir).with_context(|| format!("target `{target}`"))?,
+            // The files a pattern names and those that are newer, read now: the recipe
+            // is about to run.
+            false => capture
+                .listed(&repo.dir, &|need| is_newer_than(repo, need, target))
+                .with_context(|| format!("target `{target}`"))?,
         };
         let command = capture.shown();
         if capture.as_assignment && text.contains(['#', '$', '\\']) && repo.builds() {
@@ -4981,8 +5035,23 @@ fn mirror_dir(repo: &Repo) -> PathBuf {
 
 /// The mirror directory as the build configuration names it.
 fn mirror_dir_name<'r>(repo: &'r Repo) -> &'r str {
-    let d = repo.var("MIRRORDIR");
+    mirror_dir_of(repo.plan)
+}
+
+/// The mirror directory `plan` names.
+fn mirror_dir_of(plan: &Plan) -> &str {
+    let d = plan.variables.get("MIRRORDIR").map_or("", |d| d.trim());
     if d.is_empty() { "mirror" } else { d }
+}
+
+/// The phony target that fetches the mirror of the import `id`.
+fn mirror_name(id: &str) -> String {
+    format!("mirror-{id}")
+}
+
+/// The name the mirror of the import `id` is claimed under while it is made.
+fn mirror_claim(id: &str) -> String {
+    format!("\u{1}mirror:{id}")
 }
 
 /// Produce `mirror/<id>.owl` for one import, and return its path.
@@ -5009,7 +5078,7 @@ fn ensure_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> R
         && repo.target(&format!("mirror-{}", imp.id)).is_none()
     {
         if !repo.there(&dest) {
-            return Err(no_rule(&mirror_file(repo, imp), &imp.output));
+            return Err(no_rule(&mirror_file(repo.plan, imp), &imp.output));
         }
         if refresh {
             status!("mirror: {} has no rule to make it, reading {} as it stands", imp.id, dest.display());
@@ -5027,7 +5096,7 @@ fn ensure_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> R
     let custom = imp.source == "<custom mirror script>";
 
     // Already made this run, or pinned by `MIR=false` — either way it is final.
-    let once = format!("\u{1}mirror:{}", imp.id);
+    let once = mirror_claim(&imp.id);
     // Claimed for the whole of the build below: a second builder of the same
     // mirror waits here and then finds it on disk.
     let held = match claim(repo, &once) {
@@ -5109,7 +5178,10 @@ fn ensure_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> R
         return Ok(dest);
     }
     if !imp.mirror_steps.is_empty() {
-        if as_the_recipe_of(None, || run_mirror_pipeline(repo, imp, &dest))? {
+        // A run asked for `mirror-<id>` before has run the steps.
+        let name = mirror_name(&imp.id);
+        let staged = memo_has(repo, &name) && repo.target(&name).is_none();
+        if staged || as_the_recipe_of(None, || run_mirror_pipeline(repo, imp, &dest))? {
             install_staged_mirror(repo, &imp.id, &dest)?;
         }
         if !repo.there(&dest) {
@@ -5206,7 +5278,7 @@ fn update_mirror_inputs(repo: &Repo, imp: &crate::plan::ImportPlan) -> Result<()
                 .into_iter()
                 .chain(crate::plan::gaps::recipe_outputs(&imp.mirror_steps))
                 .any(|p| repo.dir.join(p) == staged);
-            let by = if stages { format!("mirror-{}", imp.id) } else { mirror_file(repo, imp) };
+            let by = if stages { format!("mirror-{}", imp.id) } else { mirror_file(repo.plan, imp) };
             return Err(no_rule(&rel, &by));
         }
         if repo.target(&rel).is_some() {
