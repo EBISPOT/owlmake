@@ -1,0 +1,65 @@
+Prefix(:=<http://e.org/root2#>)
+Prefix(i:=<http://e.org/i#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/root2>
+Import(<http://e.org/imp>)
+
+Declaration(Class(<http://e.org/r2#A>))
+Declaration(Class(<http://e.org/r2#B>))
+Declaration(Class(<http://e.org/r2#C>))
+Declaration(ObjectProperty(<http://e.org/r2#p>))
+Declaration(DataProperty(<http://e.org/r2#d>))
+Declaration(NamedIndividual(<http://e.org/r2#n0>))
+Declaration(NamedIndividual(<http://e.org/r2#n1>))
+Declaration(NamedIndividual(<http://e.org/r2#n2>))
+Declaration(NamedIndividual(<http://e.org/r2#n3>))
+Declaration(NamedIndividual(<http://e.org/r2#n4>))
+
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://e.org/r2#A> (labelled)
+
+AnnotationAssertion(rdfs:label <http://e.org/r2#A> "labelled")
+
+# Class: <http://e.org/r2#B> (labelled)
+
+AnnotationAssertion(rdfs:label <http://e.org/r2#B> "labelled")
+
+# Class: <http://e.org/r2#C> (labelled)
+
+AnnotationAssertion(rdfs:label <http://e.org/r2#C> "labelled")
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://e.org/r2#n3> (<http://e.org/r2#n3>)
+
+ObjectPropertyAssertion(<http://e.org/r2#p> <http://e.org/r2#n3> _:genid2147483655)
+
+# Individual: <http://e.org/r2#n4> (<http://e.org/r2#n4>)
+
+ObjectPropertyAssertion(<http://e.org/r2#p> <http://e.org/r2#n4> _:genid2147483656)
+
+
+ClassAssertion(<http://e.org/r2#C> _:genid2147483655)
+ClassAssertion(<http://e.org/r2#C> _:genid2147483656)
+ClassAssertion(<http://e.org/r2#A> _:genid2147483657)
+ObjectPropertyAssertion(<http://e.org/r2#p> _:genid2147483656 _:genid2147483657)
+DataPropertyAssertion(<http://e.org/r2#d> _:genid2147483657 "0")
+AnnotationAssertion(rdfs:comment _:genid2147483655 "node 2")
+AnnotationAssertion(rdfs:comment _:genid2147483656 "node 1")
+AnnotationAssertion(rdfs:comment _:genid2147483657 "node 0")
+)

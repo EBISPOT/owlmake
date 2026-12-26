@@ -379,6 +379,11 @@ pub struct OwlmakeSpec {
     /// differs, `null` where it is not exported.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exported_cases: Vec<ExportCaseSpec>,
+    /// The options every run of the build has beside those of its command line:
+    /// `always-make` (`-B`), `dry-run` (`-n`) and `keep-going` (`-k`). Joined to the
+    /// standard build's, which has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub run_options: Vec<crate::plan::RunOption>,
     /// What the variables of the configuration are otherwise for a run of other
     /// values of the rebuild switches (`group` and `value`, or `groups`): each it
     /// assigns another value there (`assigned`), and each that decides the build
@@ -1282,6 +1287,19 @@ pub enum ExtractMethod {
     },
 }
 
+/// The command a step runs owlmake with: its name, or one with what it finds in its
+/// environment beside what every step does.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum CliCommand {
+    Named(String),
+    With {
+        name: String,
+        /// Each a `NAME=value`.
+        environment: Vec<String>,
+    },
+}
+
 /// The reasoner of a `reason`: its name, or that and what else it is asked. An
 /// owlmake that reads a name alone there refuses the file rather than leave the
 /// rest out.
@@ -2046,7 +2064,7 @@ pub enum StepSpec {
     /// op; executed by invoking the owlmake binary's matching subcommand with
     /// `args` (the invocation's own option tokens, in argv order).
     OwlmakeCli {
-        command: String,
+        command: CliCommand,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         args: Vec<String>,
     },
@@ -2136,6 +2154,7 @@ impl OwlmakeSpec {
             recipe_assignments: plan.recipe_assignments.iter().map(recipe_values_spec).collect(),
             exported: plan.exported.iter().map(|(name, value)| (name.clone(), Some(value.clone()))).collect(),
             exported_cases: plan.exported_cases.iter().map(ExportCaseSpec::from_case).collect(),
+            run_options: plan.run_options.clone(),
             switch_variables: plan.switch_variables.iter().map(SwitchVariablesSpec::from_case).collect(),
             // The FORMAT floor, not the generator's version. Stamping
             // `CARGO_PKG_VERSION` would make every plan claim a minimum it does
@@ -2270,6 +2289,7 @@ impl OwlmakeSpec {
             recipe_assignments: self.recipe_assignments.into_iter().map(recipe_values).collect(),
             exported: self.exported.into_iter().filter_map(|(name, value)| Some((name, value?))).collect(),
             exported_cases: self.exported_cases.into_iter().map(ExportCaseSpec::into_case).collect(),
+            run_options: self.run_options,
             switch_variables: self.switch_variables.into_iter().map(SwitchVariablesSpec::into_case).collect(),
             id: self.id,
             version: self.version,
@@ -2371,6 +2391,9 @@ impl OwlmakeSpec {
             into.sort();
         };
         join(&mut plan.phony, &self.phony);
+        plan.run_options.extend(self.run_options.iter().copied());
+        plan.run_options.sort();
+        plan.run_options.dedup();
         join(&mut plan.transient_targets, &self.transient_targets);
         for c in &self.captures {
             if !plan.captures.iter().any(|(name, _)| *name == c.name) {
@@ -2933,7 +2956,7 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
 
 /// Select, for each target, the recipe the cases of this run's parameters call
 /// for: `values` is the value the run gives each parameter the plan declares, and
-/// `named` the parameters it names one for itself.
+/// `named` the parameters it names one for itself, with where it does.
 ///
 /// A target that is built differently by the case of a parameter carries each
 /// way; this swaps in the one whose cases are exactly the run's, and a target
@@ -2941,12 +2964,12 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
 pub fn bind_cases(
     mut plan: Plan,
     values: &[(String, String)],
-    named: &std::collections::BTreeSet<String>,
+    named: &std::collections::BTreeMap<String, crate::plan::Named>,
 ) -> Plan {
     use crate::plan::Case;
     let run: std::collections::BTreeMap<&str, Case> = values
         .iter()
-        .filter_map(|(name, value)| Some((name.as_str(), plan.parameters.get(name)?.case(value, named.contains(name)))))
+        .filter_map(|(name, value)| Some((name.as_str(), plan.parameters.get(name)?.case(value, named.get(name).copied()))))
         .collect();
     for a in plan.artefacts.iter_mut().chain(plan.prerequisites.iter_mut()).chain(plan.pattern_targets.iter_mut()) {
         let chosen = a
@@ -3148,7 +3171,8 @@ pub(crate) enum StepText {
 }
 
 /// The step fields that hold [`StepText::Data`].
-const DATA_FIELDS: [&str; 10] = [
+const DATA_FIELDS: [&str; 11] = [
+    "environment",
     "exported",
     "value",
     "version_iri",
@@ -3413,8 +3437,12 @@ impl StepSpec {
             Step::Refused { message } => StepSpec::Refused { message: message.clone() },
             Step::Capture { commands } => StepSpec::Capture { commands: commands.clone() },
             Step::Export { exported } => StepSpec::Export { exported: exported.clone() },
-            Step::OwlmakeCli { name, args } => {
-                StepSpec::OwlmakeCli { command: name.clone(), args: args.clone() }
+            Step::OwlmakeCli { name, args, environment } => {
+                let command = match environment.is_empty() {
+                    true => CliCommand::Named(name.clone()),
+                    false => CliCommand::With { name: name.clone(), environment: environment.clone() },
+                };
+                StepSpec::OwlmakeCli { command, args: args.clone() }
             }
         }
     }
@@ -4138,7 +4166,13 @@ impl StepSpec {
             StepSpec::Refused { message } => Step::Refused { message },
             StepSpec::Capture { commands } => Step::Capture { commands },
             StepSpec::Export { exported } => Step::Export { exported },
-            StepSpec::OwlmakeCli { command, args } => Step::OwlmakeCli { name: command, args },
+            StepSpec::OwlmakeCli { command, args } => {
+                let (name, environment) = match command {
+                    CliCommand::Named(name) => (name, Vec::new()),
+                    CliCommand::With { name, environment } => (name, environment),
+                };
+                Step::OwlmakeCli { name, args, environment }
+            }
         }
     }
 }
@@ -5315,6 +5349,7 @@ impl OwlmakeSpec {
             .map(|(k, v)| (k.clone(), Some(v.clone())))
             .chain(base.exported.keys().filter(|k| !mine.exported.contains_key(*k)).map(|k| (k.clone(), None)))
             .collect();
+        self.run_options = mine.run_options.iter().filter(|o| !base.run_options.contains(o)).copied().collect();
         if mine.exported_cases != base.exported_cases {
             self.exported_cases = mine.exported_cases.iter().map(ExportCaseSpec::from_case).collect();
         }
@@ -6142,6 +6177,7 @@ imports:
             recipe_assignments: Vec::new(),
             exported: Default::default(),
             exported_cases: Vec::new(),
+            run_options: Vec::new(),
             switch_variables: Vec::new(),
         };
 
@@ -6999,7 +7035,17 @@ mod format_floor_tests {
         // (`computed`), and a case that it is the one of a run that names no value
         // (`unnamed`). Neither takes a key an older build does not know, so that build
         // refuses the file, and the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "630d3ea0dc93e971";
+        //
+        // The file may say which options every run of the build has (`run_options`), and a
+        // parameter that a run's command line replaces the value a variable has of its own
+        // (`replaced_by_command_line`), which a case then says it is (`command_line`). An
+        // older build knows none of the three keys and refuses a file that states one, so
+        // the floor stays.
+        //
+        // The `command` of an `owlmake-cli` step may say, besides its name, what the
+        // command finds in its environment. An older build takes a text there and refuses
+        // the file, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "e132e8780aa27b5f";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -7233,6 +7279,7 @@ mod round_trip_tests {
             ]
             .into_iter()
             .collect(),
+            run_options: vec![crate::plan::RunOption::DryRun, crate::plan::RunOption::KeepGoing],
             exported_cases: vec![
                 crate::plan::ExportCase {
                     of: crate::plan::BranchOf::switch("BRI", "false"),
@@ -7241,6 +7288,14 @@ mod round_trip_tests {
                 crate::plan::ExportCase {
                     of: crate::plan::BranchOf::Parameters(vec![("MODE".into(), crate::plan::Case::Other)]),
                     exported: [("MODE".to_string(), Some(Exported::Text("other".into())))].into_iter().collect(),
+                },
+                crate::plan::ExportCase {
+                    of: crate::plan::BranchOf::Parameters(vec![
+                        ("LIST".into(), crate::plan::Case::Unnamed),
+                        ("MODE".into(), crate::plan::Case::Replaced(None)),
+                        ("WHO".into(), crate::plan::Case::Replaced(Some("me".into()))),
+                    ]),
+                    exported: [("MODE".to_string(), Some(Exported::Text("{param:MODE}".into())))].into_iter().collect(),
                 },
                 crate::plan::ExportCase {
                     of: crate::plan::BranchOf::Assigned(
@@ -7377,6 +7432,7 @@ mod round_trip_tests {
         );
         assert_eq!(back.exported, plan.exported, "exported was dropped: no process a step starts would find it");
         assert_eq!(back.exported_cases, plan.exported_cases, "exported_cases was dropped");
+        assert_eq!(back.run_options, plan.run_options, "run_options was dropped");
         assert_eq!(
             back.switch_variables, plan.switch_variables,
             "switch_variables was dropped: a run could give a variable a value its switches do not have it take"
@@ -7499,6 +7555,26 @@ mod round_trip_tests {
         };
         let back = StepSpec::from_op(&op).into_step();
         assert_eq!(format!("{back:?}"), format!("{:?}", Step::Op(op)));
+    }
+
+    /// What a step gives the command it starts in its environment is written into the
+    /// plan and read back; a step that gives it nothing names the command alone.
+    #[test]
+    fn what_a_command_is_given_survives_a_spec_round_trip() {
+        let step = |environment: &[&str]| Step::OwlmakeCli {
+            name: "make".into(),
+            args: vec!["notes".into()],
+            environment: environment.iter().map(|given| given.to_string()).collect(),
+        };
+        for (given, written) in [
+            (&["WHO=me", "TEAM=a b"][..], r#""command":{"name":"make","environment":["WHO=me","TEAM=a b"]}"#),
+            (&[], r#""command":"make""#),
+        ] {
+            let stated = serde_json::to_string(&StepSpec::from_step(&step(given))).unwrap();
+            assert!(stated.contains(written), "{stated}");
+            let back: StepSpec = serde_json::from_str(&stated).unwrap();
+            assert!(matches!(back.into_step(), Step::OwlmakeCli { environment, .. } if environment == given), "{stated}");
+        }
     }
 
     /// A fetch's coding is written into the plan and read back; one that asks
@@ -7628,6 +7704,7 @@ mod round_trip_tests {
             recipe_assignments: Vec::new(),
             exported: Default::default(),
             exported_cases: Vec::new(),
+            run_options: Vec::new(),
             switch_variables: Vec::new(),
         });
         let _: Plan = spec.into_plan(std::path::Path::new("/nonexistent"));

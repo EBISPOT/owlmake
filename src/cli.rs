@@ -498,6 +498,23 @@ pub fn run_argv(mut argv: Vec<String>) -> i32 {
     }
 }
 
+/// The commands a link to owlmake is called by: one named `robot` is the ontology
+/// command, and one named `owltools` is `owltools`.
+const LINK_NAMES: [&str; 2] = ["robot", "owltools"];
+
+/// The arguments to dispatch ([`run_argv_main`]) of a program started as `argv`,
+/// whose first member is the name it was called by. Through a link named for a
+/// command the program is that command, wherever the link stands. The name of the
+/// file itself says nothing, since that is what owlmake starts its own commands by.
+pub fn program_argv(argv: Vec<String>) -> Vec<String> {
+    let mut args = argv.into_iter();
+    let called = args.next().unwrap_or_default();
+    let stem = |path: &std::path::Path| path.file_stem().map(|name| name.to_string_lossy().into_owned());
+    let name = stem(std::path::Path::new(&called)).unwrap_or_default();
+    let link = LINK_NAMES.contains(&name.as_str()) && stem(&crate::build::recipe::owlmake_exe()) != Some(name.clone());
+    link.then_some(name).into_iter().chain(args).collect()
+}
+
 /// [`run_argv`] on a worker thread with a large stack.
 ///
 /// The DL tableau's model search recurses one frame per nondeterministic branch,

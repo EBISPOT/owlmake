@@ -1,0 +1,6 @@
+exit 0
+echo "the other half" > half.txt
+echo "imports on, above [true], below [false]" > imports.txt
+echo "mode other" > below.txt
+echo "own mode other" > own.txt
+cat half.txt imports.txt below.txt own.txt > out.txt
