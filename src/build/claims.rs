@@ -64,27 +64,45 @@ impl Builder {
 pub struct Claims {
     state: Mutex<State>,
     settled: Condvar,
-    /// The targets whose recipes this run has started.
-    started: Mutex<HashSet<String>>,
+    /// The variables the recipes of this run have given a value, each with what the
+    /// last of them gave it.
+    given: Mutex<std::collections::BTreeMap<String, Given>>,
+}
+
+/// What a recipe of the run gave a variable
+/// ([`crate::plan::RecipeVariables::gives`]).
+#[derive(Clone)]
+pub(crate) struct Given {
+    /// The target whose recipe it was.
+    pub by: String,
+    /// The value, or `None` for one no plan can state.
+    pub value: Option<String>,
+    /// Whether only another that overrides replaces it
+    /// ([`crate::plan::RecipeVariables::overrides`]).
+    pub overrides: bool,
 }
 
 impl Claims {
-    /// Record that the recipe of `target` starts.
-    pub(crate) fn start(&self, target: &str) {
-        self.started.lock().unwrap().insert(target.to_string());
+    /// Record what the recipe of `target`, which starts, gives, those of `overrides` in
+    /// place of any value.
+    pub(crate) fn give(
+        &self,
+        target: &str,
+        gives: std::collections::BTreeMap<String, Option<String>>,
+        overrides: &std::collections::BTreeSet<String>,
+    ) {
+        let mut given = self.given.lock().unwrap();
+        for (name, value) in gives {
+            let overrides = overrides.contains(&name);
+            if overrides || !given.get(&name).is_some_and(|given| given.overrides) {
+                given.insert(name, Given { by: target.to_string(), value, overrides });
+            }
+        }
     }
 
-    /// The first target `named` gives whose recipe has started, a `%` in one of the
-    /// names standing for any text.
-    pub(crate) fn started_of(&self, named: &[String]) -> Option<String> {
-        let started = self.started.lock().unwrap();
-        named.iter().find_map(|name| match name.contains('%') {
-            true => {
-                let fits = |target: &&String| crate::plan::stems::Stem::of(name, "%", target).is_some();
-                started.iter().filter(fits).min().cloned()
-            }
-            false => started.get(name).cloned(),
-        })
+    /// The variables the recipes run so far have given a value.
+    pub(crate) fn given(&self) -> std::collections::BTreeMap<String, Given> {
+        self.given.lock().unwrap().clone()
     }
 }
 

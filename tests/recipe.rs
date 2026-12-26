@@ -1491,73 +1491,34 @@ tmp/seed.txt: a.ofn
     }
 }
 
-/// A variable one recipe assigns (`$(eval NAME := …)`) holds that value for every recipe
-/// run after it, and the plan holds the one it has before. So a target whose recipe reads
-/// it is built, as GNU Make builds it, until a recipe that assigns it has run in the same
-/// run, and is refused by name from then on: with a target that assigns it among what it
-/// needs or named before it, and not where that target was up to date, comes later, or
-/// was made by an earlier run.
-#[test]
-fn a_target_is_refused_once_another_recipe_has_assigned_what_it_reads() {
-    let makefile = "\
-L = base
-M = base
-assigns.txt:
-\t$(eval L := given)
-\techo $(L) > $@
-assigns-too.txt:
-\t$(eval L := given too)
-\techo $(L) > $@
-needs.txt: assigns.txt
-\techo $(L) > $@
-alone.txt:
-\techo $(L) > $@
-before.txt:
-\techo $(M) > $@
-after.txt: before.txt
-\t$(eval M := given)
-\techo $(M) > $@
-%.read:
-\techo $(L) $* > $@
-%.made:
-\t$(eval N := $*)
-\techo $(N) > $@
-reads-made.txt:
-\techo n$(N) > $@
-";
-    // The goals of each run in one tree, what each target then holds, and the target the
-    // last run refuses.
-    type Case<'a> = (&'a [&'a [&'a str]], &'a [(&'a str, &'a str)], Option<&'a str>);
-    let cases: [Case; 12] = [
-        (&[&["needs.txt"]], &[("assigns.txt", "given")], Some("needs.txt")),
-        (&[&["assigns.txt"], &["needs.txt"]], &[("needs.txt", "base")], None),
-        (&[&["assigns.txt", "assigns-too.txt"]], &[("assigns.txt", "given"), ("assigns-too.txt", "given too")], None),
-        (&[&["alone.txt"]], &[("alone.txt", "base")], None),
-        (&[&["alone.txt", "assigns.txt"]], &[("alone.txt", "base"), ("assigns.txt", "given")], None),
-        (&[&["assigns.txt", "alone.txt"]], &[("assigns.txt", "given")], Some("alone.txt")),
-        (&[&["after.txt"]], &[("before.txt", "base"), ("after.txt", "given")], None),
-        (&[&["a.read"]], &[("a.read", "base a")], None),
-        (&[&["assigns-too.txt", "a.read"]], &[("assigns-too.txt", "given too")], Some("a.read")),
-        (&[&["reads-made.txt"]], &[("reads-made.txt", "n")], None),
-        (&[&["x.made", "reads-made.txt"]], &[("x.made", "x")], Some("reads-made.txt")),
-        (&[&["reads-made.txt", "x.made"]], &[("reads-made.txt", "n"), ("x.made", "x")], None),
-    ];
-    for (runs, held, refused) in cases {
+/// The goals of each run in one tree, what each target then holds, and the target the last
+/// run refuses.
+type InOneTree<'a> = (&'a [&'a [&'a str]], &'a [(&'a str, &'a str)], Option<&'a str>);
+
+/// Build each of `cases` under `makefile`, from it and from the plan alone, which is
+/// written before `in.txt` holds what it does then.
+fn hold_after_the_runs(name: &str, makefile: &str, cases: &[InOneTree]) {
+    for &(runs, held, refused) in cases {
         for from in ["the Makefile", "the plan alone"] {
-            let dir = workdir("reads-anothers-assignment");
+            let dir = workdir(name);
             std::fs::write(dir.join("Makefile"), makefile).unwrap();
+            std::fs::write(dir.join("in.txt"), "").unwrap();
             if from == "the plan alone" {
-                let (wrote, err) = make_within(&dir, &["--plan-only", "--regenerate", "alone.txt"], 60).expect("a plan");
+                let (wrote, err) = make_within(&dir, &["--plan-only", "--regenerate", "all"], 60).expect("a plan");
                 assert!(wrote, "writing the plan failed:\n{err}");
                 std::fs::remove_file(dir.join("Makefile")).unwrap();
             }
+            std::fs::write(dir.join("in.txt"), "what the\nfile holds\n").unwrap();
             for (nth, goals) in runs.iter().enumerate() {
                 let (ok, err) = make_within(&dir, goals, 60).expect("a build that ends");
                 match refused.filter(|_| nth + 1 == runs.len()) {
                     None => assert!(ok, "{goals:?} from {from} failed:\n{err}"),
                     Some(target) => {
-                        let named = format!("no plan can state how `{target}` is made after");
-                        assert!(!ok && err.contains(&named), "{goals:?} from {from} did not refuse `{target}`:\n{err}");
+                        let named = [
+                            format!("no plan can state how `{target}` is made after"),
+                            format!("asks for a build of `{target}` this plan does not describe"),
+                        ];
+                        assert!(!ok && named.iter().any(|named| err.contains(named)), "{goals:?} from {from} did not refuse `{target}`:\n{err}");
                         assert!(!dir.join(target).exists(), "{goals:?} from {from} made `{target}`");
                     }
                 }
@@ -1565,6 +1526,209 @@ reads-made.txt:
             for (file, text) in held {
                 assert_eq!(std::fs::read_to_string(dir.join(file)).unwrap().trim_end(), *text, "{file} after {runs:?} from {from}");
             }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+}
+
+/// A variable one recipe assigns (`$(eval NAME := …)`) holds that value for every recipe
+/// the run runs after it. A target whose recipe reads one is made with what the recipes
+/// run before it have left there, as GNU Make makes it, one that does nothing but assign
+/// among them. It has the value the configuration gives where none has run, was needed
+/// again, or was run by an earlier make.
+///
+/// A target whose recipe takes the value apart, or expands one that is left to it, is
+/// refused by name once a recipe has given one.
+#[test]
+fn a_recipe_takes_what_the_recipes_before_it_assign() {
+    let makefile = "\
+all: reads.txt
+L = base
+give:
+\t$(eval L := given)
+give-too:
+\t$(eval L := given too)
+reads.txt:
+\techo \"$(L)\" > $@
+needs.txt: give
+\techo $(L) > $@
+both.txt: give reads.txt
+\tif [ \"$(L)\" = given ]; then echo yes > $@; else echo no > $@; fi
+command.txt: in.txt
+\t$(eval C := $(shell cat in.txt))
+\techo $(C) > $@
+reads-command.txt: command.txt
+\techo \"$(C)\" > $@
+quoted:
+\t$(eval Q := it's \"two\"  words)
+reads-quoted.txt: quoted
+\techo \"$(Q)\" > $@
+chained: give
+\t$(eval D := $(L) twice $(L))
+reads-chained.txt: chained
+\techo $(D) > $@
+starts-a-make.txt: give
+\t$(MAKE) -s reads.txt
+\techo $(L) >> reads.txt
+\tmv reads.txt $@
+counts.txt:
+\techo $(words $(L)) > $@
+lazy:
+\t$(eval Z = $$@ is $$(L))
+reads-lazy.txt:
+\techo $(Z) > $@
+";
+    hold_after_the_runs("takes-anothers-assignment", makefile, &[
+        (&[&["reads.txt"]], &[("reads.txt", "base")], None),
+        (&[&["give", "reads.txt"]], &[("reads.txt", "given")], None),
+        (&[&["reads.txt", "give"]], &[("reads.txt", "base")], None),
+        (&[&["give"], &["reads.txt"]], &[("reads.txt", "base")], None),
+        (&[&["give", "give-too", "reads.txt"]], &[("reads.txt", "given too")], None),
+        (&[&["give-too", "needs.txt"]], &[("needs.txt", "given")], None),
+        (&[&["both.txt"]], &[("reads.txt", "given"), ("both.txt", "yes")], None),
+        (&[&["reads-command.txt"]], &[("reads-command.txt", "what the file holds")], None),
+        (&[&["command.txt"], &["reads-command.txt"]], &[("reads-command.txt", "")], None),
+        (&[&["reads-quoted.txt"]], &[("reads-quoted.txt", "it's two  words")], None),
+        (&[&["reads-chained.txt"]], &[("reads-chained.txt", "given twice given")], None),
+        (&[&["starts-a-make.txt"]], &[("starts-a-make.txt", "base\ngiven")], None),
+        (&[&["counts.txt"]], &[("counts.txt", "1")], None),
+        (&[&["give-too", "counts.txt"]], &[], Some("counts.txt")),
+        (&[&["reads-lazy.txt"]], &[("reads-lazy.txt", "")], None),
+        (&[&["lazy", "reads-lazy.txt"]], &[], Some("reads-lazy.txt")),
+    ]);
+}
+
+/// A recipe that assigns a variable may read it first, or add to it: it reads what the
+/// recipes before it have assigned. So does one a pattern makes for several names.
+#[test]
+fn a_recipe_that_assigns_a_variable_reads_what_the_ones_before_it_assign() {
+    let makefile = "\
+ACC = start
+all: add-one.txt
+add-one.txt:
+\t$(eval ACC += one)
+\techo \"$(ACC)\" > $@
+add-two.txt:
+\t$(eval ACC += two)
+\techo \"$(ACC)\" > $@
+none-one.txt:
+\t$(eval NONE += one)
+\techo \"$(NONE)\" > $@
+none-two.txt:
+\t$(eval NONE += two)
+\techo \"$(NONE)\" > $@
+before-one.txt:
+\techo n$(B) > $@
+\t$(eval B := one)
+before-two.txt:
+\techo n$(B) > $@
+\t$(eval B := two)
+%.made:
+\techo n$(N) > $@
+\t$(eval N := $*)
+";
+    hold_after_the_runs("adds-to-anothers-assignment", makefile, &[
+        (&[&["add-one.txt"]], &[("add-one.txt", "start one")], None),
+        (&[&["add-one.txt", "add-two.txt"]], &[("add-one.txt", "start one"), ("add-two.txt", "start one two")], None),
+        (&[&["add-two.txt", "add-one.txt"]], &[("add-two.txt", "start two"), ("add-one.txt", "start two one")], None),
+        (&[&["none-one.txt", "none-two.txt"]], &[("none-one.txt", "one"), ("none-two.txt", "one two")], None),
+        (&[&["before-one.txt", "before-two.txt"]], &[("before-one.txt", "n"), ("before-two.txt", "none")], None),
+        (&[&["before-two.txt", "before-one.txt"]], &[("before-two.txt", "n"), ("before-one.txt", "ntwo")], None),
+        (&[&["a.made", "b.made"]], &[("a.made", "n"), ("b.made", "na")], None),
+        (&[&["-j4", "b.made", "a.made", "c.made"]], &[("b.made", "n"), ("a.made", "nb"), ("c.made", "na")], None),
+    ]);
+}
+
+/// A variable the command line names is what it names it in every recipe, whatever one
+/// assigns, but where that says `override`; and what the environment names it only until
+/// one assigns it. A make a recipe starts has its own command line. A target whose steps
+/// hold the value its own recipe assigns is refused by name under another.
+#[test]
+fn a_command_line_stands_over_what_recipes_assign() {
+    let makefile = "\
+all: reads.txt
+V = base
+D ?= default
+give:
+\t$(eval V := given)
+force:
+\t$(eval override V := forced)
+default:
+\t$(eval D := given)
+reads.txt:
+\techo \"$(V) $(D)\" > $@
+own.txt:
+\t$(eval V := own)
+\techo \"$(V)\" > $@
+starts-a-make.txt: force
+\t$(MAKE) -s give reads.txt V=named
+\techo \"$(V)\" >> reads.txt
+\tmv reads.txt $@
+";
+    hold_after_the_runs("under-a-command-line", makefile, &[
+        (&[&["V=named", "give", "reads.txt"]], &[("reads.txt", "named default")], None),
+        (&[&["V=base", "give", "reads.txt"]], &[("reads.txt", "base default")], None),
+        (&[&["V=named", "force", "give", "reads.txt"]], &[("reads.txt", "forced default")], None),
+        (&[&["give", "force", "give", "reads.txt"]], &[("reads.txt", "forced default")], None),
+        (&[&["D=named", "reads.txt"]], &[("reads.txt", "base named")], None),
+        (&[&["D=named", "default", "reads.txt"]], &[("reads.txt", "base named")], None),
+        (&[&["D=default", "default", "reads.txt"]], &[("reads.txt", "base default")], None),
+        (&[&["default", "reads.txt"]], &[("reads.txt", "base given")], None),
+        (&[&["starts-a-make.txt"]], &[("starts-a-make.txt", "named default\nforced")], None),
+        (&[&["V=own", "own.txt", "reads.txt"]], &[("own.txt", "own"), ("reads.txt", "own default")], None),
+        (&[&["V=named", "own.txt"]], &[], Some("own.txt")),
+        (&[&["force", "own.txt"]], &[], Some("own.txt")),
+    ]);
+}
+
+/// What recipes give each other depends on the order they run in, so a build that reaches
+/// one makes each target where its goals reach it: the artefacts of a release apart, where
+/// a check stands between them, as a bare build of it.
+#[test]
+fn recipes_that_give_each_other_variables_run_in_the_order_the_goals_reach_them() {
+    let makefile = "\
+ONT = tiny
+MAIN_FILES = tiny-b.owl tiny-a.owl
+V = base
+.PHONY: all all_assets prepare_release check
+all: prepare_release
+all_assets: $(MAIN_FILES)
+prepare_release: tiny-b.owl check all_assets
+\techo done $(V) > released.txt
+tiny-b.owl: a.ofn
+\trobot convert -i $< -o $@
+\techo $(V) > b.txt
+\t$(eval V := b)
+tiny-a.owl: a.ofn
+\trobot annotate -i $< --ontology-iri http://x.org/$(V) -o $@
+\techo $(V) > a.txt
+check:
+\techo $(V) > check.txt
+\t$(eval V := check)
+";
+    for from in ["the Makefile", "the plan alone"] {
+        for (goals, held) in [
+            (&["prepare_release"][..], &[("b.txt", "base"), ("check.txt", "b"), ("a.txt", "check"), ("released.txt", "done check")][..]),
+            (&[], &[("b.txt", "base"), ("check.txt", "b"), ("a.txt", "check"), ("released.txt", "done check")]),
+            (&["-j4", "check", "prepare_release"], &[("b.txt", "check"), ("check.txt", "base"), ("a.txt", "b"), ("released.txt", "done b")]),
+            (&["-j4", "tiny-b.owl", "tiny-a.owl"], &[("b.txt", "base"), ("a.txt", "b")]),
+        ] {
+            let dir = workdir("release-in-order");
+            std::fs::write(dir.join("Makefile"), makefile).unwrap();
+            std::fs::write(dir.join("a.ofn"), "Ontology(<http://x.org/a>)\n").unwrap();
+            if from == "the plan alone" {
+                let (wrote, err) = make_within(&dir, &["--plan-only", "--regenerate"], 60).expect("a plan");
+                assert!(wrote, "writing the plan failed:\n{err}");
+                std::fs::remove_file(dir.join("Makefile")).unwrap();
+            }
+            let (ok, err) = make_within(&dir, goals, 120).expect("a build that ends");
+            assert!(ok, "{goals:?} from {from} failed:\n{err}");
+            for (file, text) in held {
+                assert_eq!(std::fs::read_to_string(dir.join(file)).unwrap().trim_end(), *text, "{file} of {goals:?} from {from}");
+            }
+            let given = held.iter().find(|(file, _)| *file == "a.txt").unwrap().1;
+            let a = std::fs::read_to_string(dir.join("tiny-a.owl")).unwrap();
+            assert!(a.contains(&format!("http://x.org/{given}\"")), "{goals:?} from {from}:\n{a}");
             let _ = std::fs::remove_dir_all(&dir);
         }
     }

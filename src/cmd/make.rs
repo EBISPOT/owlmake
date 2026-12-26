@@ -328,6 +328,11 @@ fn is_pattern_product(plan: &Plan, target: &str) -> bool {
 /// Whether `target` names one of the plan's release artefacts (by filename,
 /// artefact name, or export format).
 fn is_artefact(plan: &Plan, target: &str) -> bool {
+    artefact_named(plan, target).is_some()
+}
+
+/// The release artefact `target` names ([`is_artefact`]), as the plan names it.
+fn artefact_named<'a>(plan: &'a Plan, target: &str) -> Option<&'a str> {
     let id = &plan.id;
     let mut forms = vec![target.to_string()];
     // A build with no ontology id has no products named after one.
@@ -335,7 +340,20 @@ fn is_artefact(plan: &Plan, target: &str) -> bool {
         forms.push(format!("{id}-{target}.owl"));
         forms.push(format!("{id}.{target}"));
     }
-    plan.artefacts.iter().any(|a| forms.iter().any(|f| *f == a.target))
+    plan.artefacts.iter().map(|a| a.target.as_str()).find(|a| forms.iter().any(|f| f == a))
+}
+
+/// The one target the plan defines that the goal `t` names, as the plan names it: that
+/// of its name, a release artefact named in short, or the plan's own release
+/// ([`release_entry`]).
+fn target_named(plan: &Plan, t: &str) -> Option<String> {
+    let release = || match t.replace('-', "_").as_str() {
+        "all" | "prepare_release" => release_entry(plan, t),
+        "prepare_release_fast" => release_entry(plan, t).or_else(|| release_entry(plan, "prepare_release")),
+        _ => None,
+    };
+    let artefact = || artefact_named(plan, t).and_then(|target| plan_entry(plan, target));
+    plan_entry(plan, t).or_else(artefact).or_else(release).map(|a| a.target.clone())
 }
 
 fn classify(plan: &Plan, target: &str) -> Kind {
@@ -826,9 +844,25 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // copied to the repository root but by a recipe that says so: a build given no
     // target leaves what it makes where it makes it.
     let mut publish = false;
+    // Recipes that give each other variables run in the order the goals reach them: a
+    // target the plan defines is then made as its own rule says, with what it needs in
+    // the order it lists it, the release artefacts among it.
+    let reached: Vec<String> = selection
+        .iter()
+        .flat_map(|t| match (target_named(&full_plan, t), classify(&full_plan, t)) {
+            (Some(target), _) => vec![target],
+            (None, Kind::Release) => release_as_made(&full_plan, &full_plan.default_targets),
+            (None, _) => vec![t.clone()],
+        })
+        .collect();
+    let one_by_one = full_plan.passes_variables(&reached);
     let selection: Vec<Goal> = {
         let mut spliced = Vec::with_capacity(selection.len());
         for t in &selection {
+            if let Some(target) = target_named(&full_plan, t).filter(|_| one_by_one) {
+                spliced.push(Goal::Target(target));
+                continue;
+            }
             splice(&repo, &full_plan, t, None, &mut spliced, &mut publish, &mut Vec::new())?;
         }
         spliced
@@ -849,6 +883,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         .iter()
         .map(|g| match g {
             Goal::Target(t) => match classify(&full_plan, t) {
+                Kind::Artefact if one_by_one && plan_target(&full_plan, t) => (t.clone(), Kind::Recipe),
                 Kind::Unknown if defaulted || is_file(t) || stands(t) => (t.clone(), Kind::Source),
                 kind => (t.clone(), kind),
             },
@@ -948,7 +983,13 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             "`--output-dir {}` is where a run writes the release targets it makes, and {}: nothing would be written \
              there. Every other target is written where its own steps write it",
             output_dir.display(),
-            if full_plan.artefacts.is_empty() { "this build has none" } else { "this run makes none" }
+            if full_plan.artefacts.is_empty() {
+                "this build has none"
+            } else if one_by_one {
+                "this run makes each as its own rule says, since its recipes give each other variables"
+            } else {
+                "this run makes none"
+            }
         );
     }
     let _run_dirs = crate::build::RunDirs::begin(&[&output_dir, &repo.dir]);
@@ -977,7 +1018,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         run_env: make_vars.env.clone(),
         always_make,
         keep_going,
-        jobs: args.jobs,
+        jobs: if one_by_one { 1 } else { args.jobs },
         assume_new: args.assume_new.clone(),
         asked_for: goals.clone(),
         goals: artefacts.clone(),
@@ -1137,6 +1178,10 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             }
             Err(e) => return Err(e),
         }
+    }
+    // A release made one target at a time is published once the last is made.
+    if one_by_one && publish && failures.is_empty() && output_dir == repo.dir && repo.root != repo.dir {
+        publish_release(&repo, &full_plan, &output_dir)?;
     }
     // Whatever this run wrote on its way to something else and does not keep —
     // excluding the targets the caller named, which are goals rather than
@@ -2389,7 +2434,7 @@ fn splice(
                 let needs = if name == "prepare_release" {
                     let needs = release_selection(plan, &a.needs);
                     let runs = describe_release(plan, &needs);
-                    match (runs.is_empty(), a.steps.is_empty()) {
+                    match (runs.is_empty(), !a.has_a_recipe()) {
                         (false, true) => status!("make: `{}` runs {runs}", a.target),
                         (false, false) => status!("make: `{}` runs {runs}, then its own steps", a.target),
                         (true, _) => {}
@@ -2403,7 +2448,7 @@ fn splice(
                     splice(repo, plan, n, Some(&a.target), out, publish, stack)?;
                 }
                 stack.pop();
-                if !a.steps.is_empty() {
+                if a.has_a_recipe() {
                     add(out, Goal::StepsOf(a.target.clone(), needs));
                 }
                 return Ok(());
@@ -2506,7 +2551,7 @@ fn open_release_needs(
 /// The members of a grouping target: one with prerequisites and no steps.
 fn grouped<'a>(plan: &'a Plan, target: &str) -> Option<&'a [String]> {
     plan_entry(plan, target)
-        .filter(|a| a.steps.is_empty() && !a.needs.is_empty())
+        .filter(|a| !a.has_a_recipe() && !a.needs.is_empty())
         .map(|a| a.needs.as_slice())
 }
 

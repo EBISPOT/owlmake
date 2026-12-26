@@ -120,17 +120,15 @@ pub struct ArtefactPlan {
     /// pattern target would have to make one of them for.
     pub terminal: bool,
     /// The variables the target's steps are written under a value of its own for,
-    /// which other targets do not have (`x: V = 1`), each with that value, or
+    /// which other targets do not have (`x: V = 1`, or an `$(eval V := 1)` of its recipe
+    /// where another recipe reads `V`), each with that value, or
     /// `None` for one no command line spells. A command line gives a variable one
     /// value for every target, so a run that gives one of these another is refused
     /// where the target would be made.
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
-    /// The variables this target's steps hold the value of that the recipes of other
-    /// targets assign (`$(eval NAME := …)`), each with those targets, a `%` in one
-    /// standing for any text. What a recipe assigns stays for every recipe run after
-    /// it, and the steps hold the value there is before: the target fails where one of
-    /// those recipes has run earlier in the same run.
-    pub not_after: std::collections::BTreeMap<String, Vec<String>>,
+    /// What the target's recipe gives to the recipes run after it, and takes from
+    /// those run before it.
+    pub recipe_variables: RecipeVariables,
     /// What this target is built by where a run does not take the recipe
     /// above: under the other value of a switch, under another case of a
     /// parameter a conditional tests, or under values a recipe of the build
@@ -150,6 +148,55 @@ pub struct ArtefactPlan {
     /// different recipe for others. For a parameter, or for values a recipe
     /// gives, it means the target is the same whatever the run gives.
     pub branches: Vec<Branch>,
+}
+
+/// The variables by which one recipe of a run has to do with another: those a recipe
+/// assigns (`$(eval NAME := …)`) and another reads. A value a recipe assigns stays for
+/// every recipe the run runs after it, whichever targets those are, so what a recipe
+/// reads is known only to the run. The plan says what each recipe gives and takes, and
+/// the run carries the values.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RecipeVariables {
+    /// What the recipe leaves each variable as for the recipes run after it: a text
+    /// that may refer to what a step may, or `null` for one no plan can state. The
+    /// value is made when the recipe starts, before its first step.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub gives: std::collections::BTreeMap<String, Option<String>>,
+    /// Those of them the recipe gives in place of a command line's value, and of one a
+    /// recipe gives that does not (`$(eval override NAME := …)`). Any other stays what
+    /// the run's command line names it.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub overrides: std::collections::BTreeSet<String>,
+    /// The variables the steps, and what the recipe gives, refer to as
+    /// `{given:NAME}`: the value the last recipe of the run to give one left.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub takes: std::collections::BTreeMap<String, Taken>,
+    /// The variables whose value as no recipe has given one is part of the steps
+    /// themselves: a path one names, how its line is read. The target fails where a
+    /// recipe the run has run gives one of them.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub holds: std::collections::BTreeSet<String>,
+}
+
+impl RecipeVariables {
+    pub fn is_empty(&self) -> bool {
+        self.gives.is_empty() && self.takes.is_empty() && self.holds.is_empty()
+    }
+}
+
+/// A variable a recipe takes from the recipes run before it
+/// ([`RecipeVariables::takes`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Taken {
+    /// The value where no recipe of the run has given one.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub default: String,
+    /// A step takes the value where a shell would read it inside one unquoted word,
+    /// as [`Parameter::word`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub word: bool,
 }
 
 /// The prerequisites a rule that has no recipe gives its target
@@ -381,8 +428,8 @@ pub struct Branch {
     pub always: bool,
     pub terminal: bool,
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
-    /// As [`ArtefactPlan::not_after`].
-    pub not_after: std::collections::BTreeMap<String, Vec<String>>,
+    /// As [`ArtefactPlan::recipe_variables`].
+    pub recipe_variables: RecipeVariables,
 }
 
 impl Branch {
@@ -403,7 +450,7 @@ impl Branch {
             always: plan.always,
             terminal: plan.terminal,
             own_variables: plan.own_variables.clone(),
-            not_after: plan.not_after.clone(),
+            recipe_variables: plan.recipe_variables.clone(),
         }
     }
 
@@ -438,6 +485,12 @@ impl OwnRule {
 }
 
 impl ArtefactPlan {
+    /// Whether the target has a recipe to run, one that only gives variables a value
+    /// among them.
+    pub fn has_a_recipe(&self) -> bool {
+        !self.steps.is_empty() || !self.recipe_variables.gives.is_empty()
+    }
+
     /// This target, as a pattern target makes it, with what `own`, the rule of
     /// its own, gives it to need after what it needs already. A name both give
     /// stands once, and is order-only only where each says so.
@@ -476,7 +529,7 @@ impl ArtefactPlan {
         self.always = branch.always;
         self.terminal = branch.terminal;
         self.own_variables = branch.own_variables;
-        self.not_after = branch.not_after;
+        self.recipe_variables = branch.recipe_variables;
         self.own_rule = branch.own_rule;
         self.by_pattern = branch.by_pattern;
     }
@@ -736,9 +789,12 @@ pub fn file_ref(path: &str) -> String {
 const FILE_REF_OPEN: &str = "{file:";
 
 /// Whether `text` refers to something only a run knows: its version, its day or its
-/// clock, the directory it is in, a parameter, or what a file holds.
+/// clock, the directory it is in, a parameter, what a recipe before it gives a
+/// variable, or what a file holds.
 pub fn holds_run_reference(text: &str) -> bool {
-    [VERSION_REF, VERSION_TODAY, VERSION_CLOCK, CLOCK_REF_OPEN, FILE_REF_OPEN, BUILD_DIR_REF, PARAM_REF_OPEN]
+    let references =
+        [VERSION_REF, VERSION_TODAY, VERSION_CLOCK, CLOCK_REF_OPEN, FILE_REF_OPEN, BUILD_DIR_REF, PARAM_REF_OPEN, GIVEN_REF_OPEN];
+    references
         .iter()
         .any(|reference| text.contains(reference))
 }
@@ -875,10 +931,46 @@ pub const PARAM_REF_OPEN: &str = "{param:";
 
 /// The parameters `text` refers to, in the order it names them.
 pub fn param_refs(text: &str) -> Vec<&str> {
+    refs_opened_by(PARAM_REF_OPEN, text)
+}
+
+/// `text` with every reference to a parameter replaced by what `value` gives
+/// for its name.
+pub fn bind_params(text: &str, value: &dyn Fn(&str) -> anyhow::Result<String>) -> anyhow::Result<String> {
+    bind_refs_opened_by(PARAM_REF_OPEN, text, value)
+}
+
+/// How a step refers to the value the recipes run before it have left the variable
+/// `name` ([`RecipeVariables::takes`]).
+///
+/// With `and_a_blank`, the value with a blank after it, or nothing where it is empty
+/// (`{given:NAME }`): what stands before the text a recipe adds to the variable
+/// (`$(eval NAME += one)`).
+pub fn given_ref(name: &str, and_a_blank: bool) -> String {
+    format!("{GIVEN_REF_OPEN}{name}{}}}", if and_a_blank { " " } else { "" })
+}
+
+/// How a `{given:NAME}` reference opens.
+pub const GIVEN_REF_OPEN: &str = "{given:";
+
+/// What the references to given variables of `text` hold, in the order they stand:
+/// each a name, with the blank it may say.
+pub fn given_refs(text: &str) -> Vec<&str> {
+    refs_opened_by(GIVEN_REF_OPEN, text)
+}
+
+/// `text` with every reference to a given variable replaced by what `value` gives for
+/// what it holds ([`given_refs`]).
+pub fn bind_given(text: &str, value: &dyn Fn(&str) -> anyhow::Result<String>) -> anyhow::Result<String> {
+    bind_refs_opened_by(GIVEN_REF_OPEN, text, value)
+}
+
+/// What the references of `text` that `opens` opens hold.
+fn refs_opened_by<'t>(opens: &str, text: &'t str) -> Vec<&'t str> {
     let mut out = Vec::new();
     let mut rest = text;
-    while let Some(open) = rest.find(PARAM_REF_OPEN) {
-        let after = &rest[open + PARAM_REF_OPEN.len()..];
+    while let Some(open) = rest.find(opens) {
+        let after = &rest[open + opens.len()..];
         let Some((name, tail)) = after.split_once('}') else { break };
         out.push(name);
         rest = tail;
@@ -886,13 +978,17 @@ pub fn param_refs(text: &str) -> Vec<&str> {
     out
 }
 
-/// `text` with every reference to a parameter replaced by what `value` gives
-/// for its name.
-pub fn bind_params(text: &str, value: &dyn Fn(&str) -> anyhow::Result<String>) -> anyhow::Result<String> {
+/// `text` with every reference that `opens` opens replaced by what `value` gives for
+/// what it holds.
+fn bind_refs_opened_by(
+    opens: &str,
+    text: &str,
+    value: &dyn Fn(&str) -> anyhow::Result<String>,
+) -> anyhow::Result<String> {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some(open) = rest.find(PARAM_REF_OPEN) {
-        let after = &rest[open + PARAM_REF_OPEN.len()..];
+    while let Some(open) = rest.find(opens) {
+        let after = &rest[open + opens.len()..];
         let Some((name, tail)) = after.split_once('}') else { break };
         out.push_str(&rest[..open]);
         out.push_str(&value(name)?);
@@ -1240,6 +1336,31 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// Whether a build of `goals` runs a recipe that gives a variable to those run after
+    /// it ([`RecipeVariables::gives`]). What such a build makes depends on the order its
+    /// recipes run in, so they run one at a time, each where the goals reach its target.
+    pub fn passes_variables(&self, goals: &[String]) -> bool {
+        let targets: std::collections::HashMap<&str, &ArtefactPlan> =
+            self.artefacts.iter().chain(&self.prerequisites).map(|a| (a.target.as_str(), a)).collect();
+        let made_by_a_pattern = |target: &str| -> Option<ArtefactPlan> {
+            let (by, stem) = stems::fits(&self.pattern_targets, target).into_iter().next()?;
+            stems::made_for(&self.pattern_targets[by], &stem).ok()
+        };
+        let one_gives = self
+            .artefacts
+            .iter()
+            .chain(&self.prerequisites)
+            .chain(&self.pattern_targets)
+            .any(|a| !a.recipe_variables.gives.is_empty());
+        let made = |target: &str| targets.get(target).map(|a| (*a).clone()).or_else(|| made_by_a_pattern(target));
+        one_gives
+            && reaches(
+                goals,
+                &|target| made(target).map(|a| a.needs).unwrap_or_default(),
+                &|target| made(target).is_some_and(|a| !a.recipe_variables.gives.is_empty()),
+            )
+    }
+
     /// The values of the switch `flag` the plan has a branch of a target, or of
     /// what a bare build makes, for.
     pub fn switch_values(&self, flag: &str) -> std::collections::BTreeSet<&str> {
@@ -1407,6 +1528,22 @@ pub fn artefacts_as_made(
     unreached.sort_unstable();
     out.extend(unreached.into_iter().map(str::to_string));
     out
+}
+
+/// Whether a build of `goals` comes to a target `among` those asked of: a goal, or
+/// what one needs in turn (`needs_of`).
+pub fn reaches(goals: &[String], needs_of: &dyn Fn(&str) -> Vec<String>, among: &dyn Fn(&str) -> bool) -> bool {
+    let mut reached: std::collections::HashSet<String> = Default::default();
+    let mut todo: Vec<String> = goals.to_vec();
+    while let Some(target) = todo.pop() {
+        if among(&target) {
+            return true;
+        }
+        if reached.insert(target.clone()) {
+            todo.extend(needs_of(&target));
+        }
+    }
+    false
 }
 
 /// What is wrong with a target the build names and has no rule for, and where

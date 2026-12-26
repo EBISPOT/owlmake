@@ -352,9 +352,20 @@ impl<'a> Repo<'a> {
 
     /// Refuse `a` where the run's command line gives a variable another value than
     /// the one its steps are written under for it alone
-    /// ([`ArtefactPlan::own_variables`]).
+    /// ([`ArtefactPlan::own_variables`]), or a recipe this run has run gives it one that
+    /// overrides what the recipe of `a` assigns.
     fn own_variables_hold(&self, a: &ArtefactPlan) -> Result<()> {
+        let overriding = self.claims.given();
         for (name, value) in &a.own_variables {
+            let given = overriding.get(name).filter(|given| given.overrides);
+            if let Some(given) = given.filter(|given| value.is_none() || given.value != *value) {
+                bail!(
+                    "no plan can state how `{}` is made after `{by}`: its steps are written under a value of its own for \
+                     `{name}`, and the recipe of `{by}`, which this run has run, overrides that (`$(eval override {name} …)`)",
+                    a.target,
+                    by = given.by,
+                );
+            }
             let Some((_, given)) = self.run_env.iter().rev().find(|(n, _)| n == name) else { continue };
             if value.as_deref().map(str::trim) == Some(given.trim()) {
                 continue;
@@ -372,20 +383,36 @@ impl<'a> Repo<'a> {
         Ok(())
     }
 
-    /// Refuse `a` where its steps hold the value a variable has before a recipe this
-    /// run has run gives it another ([`ArtefactPlan::not_after`]).
-    fn holds_what_no_recipe_has_changed(&self, a: &ArtefactPlan) -> Result<()> {
-        for (name, targets) in &a.not_after {
-            if let Some(by) = self.claims.started_of(targets) {
-                bail!(
-                    "no plan can state how `{}` is made after `{by}`: its recipe reads `$({name})`, and the recipe of \
-                     `{by}`, which this run has run, gives that another value for every recipe after it. In a run that \
-                     does not make `{by}`, it is made with the value the plan holds",
-                    a.target
-                );
-            }
+    /// `a` as its recipe runs now: each reference to a variable the recipes of the run
+    /// give a value ([`crate::plan::RecipeVariables::takes`]) replaced by the one the
+    /// last of them gave, or the one it has where none has. `None` where it refers to
+    /// none.
+    ///
+    /// The target fails where a recipe the run has run gave a variable its steps hold
+    /// another value of, or one no plan can state.
+    fn given_what_ran_before(&self, a: &ArtefactPlan) -> Result<Option<ArtefactPlan>> {
+        let variables = &a.recipe_variables;
+        if variables.takes.is_empty() && variables.holds.is_empty() {
+            return Ok(None);
         }
-        Ok(())
+        let given = self.claims.given();
+        let held = variables.holds.iter().filter_map(|name| Some((name, given.get(name)?)));
+        let unstated = variables.takes.keys().filter_map(|name| Some((name, given.get(name)?)));
+        if let Some((name, given)) = held.chain(unstated.filter(|(_, given)| given.value.is_none())).next() {
+            bail!(
+                "no plan can state how `{}` is made after `{by}`: its recipe reads `$({name})`, and the recipe of \
+                 `{by}`, which this run has run, gives that another value for every recipe after it{}. In a run that \
+                 does not make `{by}`, it is made with the value the build configuration gives",
+                a.target,
+                match (&given.value, variables.holds.contains(name)) {
+                    (Some(value), true) => format!(", `{value}`, where the plan states the steps with it written in"),
+                    _ => ", one that is worked out where it is read".to_string(),
+                },
+                by = given.by,
+            );
+        }
+        let given = given.into_iter().filter_map(|(name, given)| Some((name, given.value?))).collect();
+        crate::spec::bind_given_variables(a, &given).map(Some)
     }
 
     /// The scratch directory the plan's `TMPDIR` names, resolved under the
@@ -780,7 +807,7 @@ fn skip_missing_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
                     if m > tm {
                         return true;
                     }
-                    let Some(pa) = repo.target(p).filter(|pa| !pa.steps.is_empty() && once.insert(&pa.target)) else {
+                    let Some(pa) = repo.target(p).filter(|pa| pa.has_a_recipe() && once.insert(&pa.target)) else {
                         continue;
                     };
                     // One that is an intermediate is made again only where what it
@@ -3072,7 +3099,7 @@ fn import_rule_prerequisites(
         return Ok(());
     }
     for pre in &module_made_from(repo, imp, target, Prerequisites::All) {
-        let built_by_recipe = repo.target(pre).is_some_and(|a| !a.steps.is_empty() && !a.missing_rule);
+        let built_by_recipe = repo.target(pre).is_some_and(|a| a.has_a_recipe() && !a.missing_rule);
         if !built_by_recipe
             || import_module_for(repo.plan, pre).is_some()
             || mirror_import_for(repo, pre).is_some()
@@ -3511,7 +3538,7 @@ fn run_own_steps(repo: &Repo, target: &str, a: &ArtefactPlan, out_of_date: bool)
     // A phony target names no file and is always out of date; a file target is
     // skipped when it exists and is newer than every prerequisite that is itself
     // a file. `-B`/`--always-make` overrides that ([`remade`]).
-    if !a.steps.is_empty() && !out_of_date && !remade(repo, target, a) {
+    if a.has_a_recipe() && !out_of_date && !remade(repo, target, a) {
         status!("make: `{target}` is up to date");
         return Ok(());
     }
@@ -3532,7 +3559,7 @@ fn run_own_steps(repo: &Repo, target: &str, a: &ArtefactPlan, out_of_date: bool)
     // and any `$(eval)` are already resolved — so running them needs no further
     // variable expansion; what a command of theirs prints is put in when the
     // target's capture step has run (`steps_with_captures`).
-    if !a.steps.is_empty() {
+    if a.has_a_recipe() {
         status!("make: running target `{target}`");
         for (_, _, text) in crate::spec::step_texts(&a.steps) {
             repo.as_the_launcher_is_planned(&text).with_context(|| format!("running target `{target}`"))?;
@@ -4197,7 +4224,7 @@ fn build_import_module_steps(
 
     // The commands whose output the module's steps take run now, and the files
     // they refer to are read, the mirror being there to read.
-    let captured = steps_with_captures(repo, &imp.output, &imp.steps)?;
+    let captured = steps_with_captures(repo, &imp.output, &imp.steps, &mut Default::default())?;
     let captured = steps_with_files(repo, captured.as_deref().unwrap_or(&imp.steps))?.or(captured);
     // The terms of an extract or a filter are the ones the step names, and none
     // come from anywhere else: a step that names none is judged as the command
@@ -4662,7 +4689,15 @@ fn started<'a>(repo: &'a OdkRepo, plan: &'a Plan, opts: &ExecOpts) -> Result<Rep
 /// command that printed what a shell would have read otherwise — nothing, or
 /// several words where the capture stands unquoted, a quote or a `$` anywhere
 /// — fails the target and is named.
-fn steps_with_captures(repo: &Repo, target: &str, steps: &[Step]) -> Result<Option<Vec<Step>>> {
+///
+/// What the recipe `gives` to the recipes run after it takes what the commands printed
+/// as a command line does.
+fn steps_with_captures(
+    repo: &Repo,
+    target: &str,
+    steps: &[Step],
+    gives: &mut BTreeMap<String, Option<String>>,
+) -> Result<Option<Vec<Step>>> {
     use crate::plan::step::{bind_captures, capture_refs, Capture};
     let own: Vec<&Capture> = steps
         .iter()
@@ -4673,7 +4708,7 @@ fn steps_with_captures(repo: &Repo, target: &str, steps: &[Step]) -> Result<Opti
         .flatten()
         .collect();
     let rest: Vec<Step> = steps.iter().filter(|s| !matches!(s, Step::Capture { .. })).cloned().collect();
-    let mut refers = false;
+    let mut refers = gives.values().flatten().any(|text| !capture_refs(text).is_empty());
     crate::spec::rewrite_step_strings(&rest, &mut |_, _, text| {
         refers |= !capture_refs(text).is_empty();
         Ok(None)
@@ -4694,18 +4729,25 @@ fn steps_with_captures(repo: &Repo, target: &str, steps: &[Step]) -> Result<Opti
             }),
         }
     };
+    let no_such = |name: &str| {
+        anyhow::anyhow!(
+            "target `{target}`: a step refers to `{}`, and the plan names no such capture",
+            crate::plan::step::capture_ref(name)
+        )
+    };
+    for text in gives.values_mut().flatten() {
+        if let Some(name) = capture_refs(text).into_iter().find(|name| lookup(name).is_none()) {
+            return Err(no_such(name));
+        }
+        *text = bind_captures(text, &|n| lookup(n).map(|(v, _)| v));
+    }
     let bound = crate::spec::rewrite_step_strings(&rest, &mut |position, field, text| {
         let names = capture_refs(text);
         if names.is_empty() {
             return Ok(None);
         }
         for name in names {
-            let Some((value, capture)) = lookup(name) else {
-                bail!(
-                    "target `{target}`: a step refers to `{}`, and the plan names no such capture",
-                    crate::plan::step::capture_ref(name)
-                );
-            };
+            let Some((value, capture)) = lookup(name) else { return Err(no_such(name)) };
             if position == crate::spec::StepText::ShellLine {
                 continue;
             }
@@ -6478,15 +6520,25 @@ fn run_artefact_steps(
     out: &Path,
 ) -> Result<()> {
     repo.own_variables_hold(a)?;
-    repo.holds_what_no_recipe_has_changed(a)?;
-    repo.claims.start(&a.target);
+    let given = repo.given_what_ran_before(a)?;
+    let a = given.as_ref().unwrap_or(a);
     refuse_steps_without_a_version(repo, &a.target, &a.steps)?;
     // What the plan exports is made for this target's recipe as it starts.
     let _exports = repo.exports_made(&a.target)?;
     // The commands whose output this target's steps take run first, now that
     // its prerequisites are made, and the files they refer to are read; the steps
     // run as they read with both.
-    let captured = steps_with_captures(repo, &a.target, &a.steps)?;
+    let mut gives = a.recipe_variables.gives.clone();
+    let captured = steps_with_captures(repo, &a.target, &a.steps, &mut gives)?;
+    // What the recipe gives it gives as it starts, whatever comes of its steps. A variable
+    // the command line names stays what it names it. A recipe that does no more than
+    // give has no steps left.
+    let overrides = &a.recipe_variables.overrides;
+    gives.retain(|name, _| overrides.contains(name) || !repo.run_env.iter().any(|(named, _)| named == name));
+    repo.claims.give(&a.target, gives, overrides);
+    if !a.recipe_variables.gives.is_empty() && captured.as_ref().unwrap_or(&a.steps).is_empty() {
+        return Ok(());
+    }
     let taken = steps_with_files(repo, captured.as_deref().unwrap_or(&a.steps))?.or(captured);
     let captured;
     let a = match taken {
@@ -7489,7 +7541,7 @@ fn build_prerequisite(
     // A grouping target has no steps: its prerequisites were built by the caller
     // and there is nothing else to do. Handing it to the artefact pipeline would
     // ask that pipeline to write a file named after a target that names no file.
-    if p.steps.is_empty() {
+    if !p.has_a_recipe() {
         return Ok(());
     }
     let out = repo.dir.join(&p.target);
@@ -9996,7 +10048,7 @@ mod aggregate_tests {
             always: false,
             terminal: false,
             own_variables: Default::default(),
-            not_after: Default::default(),
+            recipe_variables: Default::default(),
             intermediate: false,
             branches: vec![],
         }
@@ -10140,7 +10192,7 @@ mod sequence_tests {
             always: false,
             terminal: false,
             own_variables: Default::default(),
-            not_after: Default::default(),
+            recipe_variables: Default::default(),
             branches: Vec::new(),
         }
     }

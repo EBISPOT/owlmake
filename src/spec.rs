@@ -709,13 +709,10 @@ pub struct ArtefactSpec {
     /// target.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
-    /// The variables this target's steps hold the value of that the recipes of other
-    /// targets assign (`$(eval NAME := …)`), each with those targets, a `%` in one
-    /// standing for any text. What a recipe assigns stays for every recipe run after
-    /// it, and the steps hold the value there is before: the target fails where one of
-    /// those recipes has run earlier in the same run.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub not_after: std::collections::BTreeMap<String, Vec<String>>,
+    /// What the recipe gives to the recipes run after it, and takes from those run
+    /// before it.
+    #[serde(default, skip_serializing_if = "crate::plan::RecipeVariables::is_empty")]
+    pub recipe_variables: crate::plan::RecipeVariables,
     /// The target is an intermediate of a pattern-rule chain: nothing in the
     /// build configuration spells its concrete name. When it is missing and the
     /// target that needs it is otherwise up to date, the chain does not run and
@@ -826,7 +823,7 @@ impl ArtefactSpec {
             always: false,
             terminal: false,
             own_variables: Default::default(),
-            not_after: Default::default(),
+            recipe_variables: Default::default(),
             branches: Vec::new(),
         })
     }
@@ -851,7 +848,7 @@ impl ArtefactSpec {
             always: self.always,
             terminal: self.terminal,
             own_variables: self.own_variables,
-            not_after: self.not_after,
+            recipe_variables: self.recipe_variables,
             intermediate: self.intermediate,
             branches: self.branches.into_iter().map(BranchSpec::into_branch).collect(),
         }
@@ -873,7 +870,7 @@ impl ArtefactSpec {
             always: a.always,
             terminal: a.terminal,
             own_variables: a.own_variables.clone(),
-            not_after: a.not_after.clone(),
+            recipe_variables: a.recipe_variables.clone(),
             intermediate: a.intermediate,
             branches: a.branches.iter().map(BranchSpec::from_branch).collect(),
             extends: false,
@@ -971,7 +968,7 @@ impl BranchSpec {
             always: self.always,
             terminal: self.terminal,
             own_variables: self.own_variables,
-            not_after: self.not_after,
+            recipe_variables: self.recipe_variables,
         }
     }
 
@@ -995,7 +992,7 @@ impl BranchSpec {
             always: b.always,
             terminal: b.terminal,
             own_variables: b.own_variables.clone(),
-            not_after: b.not_after.clone(),
+            recipe_variables: b.recipe_variables.clone(),
         }
     }
 }
@@ -1044,7 +1041,7 @@ pub struct BranchSpec {
     #[serde(default, skip_serializing_if = "is_false")]
     pub intermediate: bool,
     /// As the entry's own `by_pattern`, `always`, `terminal`, `own_variables` and
-    /// `not_after`.
+    /// `recipe_variables`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by_pattern: Option<bool>,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -1053,8 +1050,8 @@ pub struct BranchSpec {
     pub terminal: bool,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub not_after: std::collections::BTreeMap<String, Vec<String>>,
+    #[serde(default, skip_serializing_if = "crate::plan::RecipeVariables::is_empty")]
+    pub recipe_variables: crate::plan::RecipeVariables,
 }
 
 /// What a bare build makes for a run other than the default one: under the
@@ -2347,16 +2344,132 @@ pub(crate) fn read_as_more(c: char, word: bool, field: &str) -> bool {
     "\"$`\\".contains(c) || (word && (c.is_whitespace() || bare.contains(c)))
 }
 
+/// References of one kind that the steps of a target hold, and the values a run gives
+/// them.
+struct Bound<'a> {
+    /// What each is to, as a message names it.
+    what: &'a str,
+    /// What the references in a text name.
+    refs: &'a dyn Fn(&str) -> Vec<String>,
+    value: &'a dyn Fn(&str) -> Result<String>,
+    /// Whether a step takes the value where a shell would read it inside one unquoted
+    /// word.
+    word: &'a dyn Fn(&str) -> bool,
+    /// Whether that word may be the reference alone.
+    may_be_a_word: bool,
+    /// A text with each reference replaced by its value.
+    line: &'a dyn Fn(&str) -> Result<String>,
+}
+
+impl Bound<'_> {
+    /// The steps of `target` with each reference replaced by its value.
+    ///
+    /// A command line a shell reads takes the value as part of the line, to read as it
+    /// reads the rest — as the line would have been written with the value in it. Any
+    /// other text of a step takes it as plain text of the word it stands in, so a value
+    /// a shell would have read otherwise there is refused, by its name. One in a name the
+    /// plan states — a path, a target — is refused wherever a plan says it: the plan
+    /// names those.
+    fn steps(&self, target: &str, steps: &[Step]) -> Result<Vec<Step>> {
+        // The commands a capture step runs are command lines of a shell.
+        let steps: Vec<Step> = steps
+            .iter()
+            .map(|s| match s {
+                Step::Capture { commands } => Ok(Step::Capture {
+                    commands: commands
+                        .iter()
+                        .map(|c| Ok(crate::plan::step::Capture { command: (self.line)(&c.command)?, ..c.clone() }))
+                        .collect::<Result<_>>()?,
+                }),
+                other => Ok(other.clone()),
+            })
+            .collect::<Result<_>>()?;
+        rewrite_step_strings(&steps, &mut |position, field, text| {
+            // The tools a command line needs are read off the line, and follow it.
+            if position == StepText::ShellLine || field == "requires" {
+                return (self.line)(text).map(Some);
+            }
+            for name in (self.refs)(text) {
+                let given = (self.value)(&name)?;
+                if position == StepText::Other {
+                    bail!(
+                        "target `{target}`: the `{field}` of a step refers to the {} `{name}`, and a \
+                         plan states that name itself: it cannot be left to a run",
+                        self.what
+                    );
+                }
+                let word = (self.word)(&name);
+                // A word of a command line that is the reference alone.
+                let is_the_word = word && self.may_be_a_word && (self.refs)(text).len() == 1 && (self.line)(text)? == given;
+                if is_the_word && (given.is_empty() || given.starts_with('-')) {
+                    bail!(
+                        "target `{target}`: `{name}={given}` is no word of the command line where a step takes it as \
+                         its `{field}`"
+                    );
+                }
+                if given.contains(|c| read_as_more(c, word, field)) {
+                    bail!(
+                        "target `{target}`: `{name}={given}` holds what a shell would read as more than the \
+                         plain text of {}, and a step takes it as that in its `{field}`",
+                        if word { "one word" } else { "a quoted word" }
+                    );
+                }
+            }
+            (self.line)(text).map(Some)
+        })
+    }
+}
+
+/// `a` with every reference to a variable the recipes of a run give a value
+/// ([`crate::plan::RecipeVariables::takes`]) replaced by the one in `given`, or, where
+/// that has none, by the one `a` says it has then ([`Bound::steps`]).
+pub(crate) fn bind_given_variables(
+    a: &ArtefactPlan,
+    given: &std::collections::BTreeMap<String, String>,
+) -> Result<ArtefactPlan> {
+    use crate::plan::{bind_given, given_refs, RecipeVariables};
+    /// The value `reference` is to. One a value refers to in turn is another variable,
+    /// so each is met once at most on the way.
+    fn as_given(
+        a: &ArtefactPlan,
+        given: &std::collections::BTreeMap<String, String>,
+        reference: &str,
+        within: usize,
+    ) -> Result<String> {
+        let name = reference.trim_end();
+        let value = match (given.get(name), a.recipe_variables.takes.get(name)) {
+            (Some(value), Some(_)) => value.clone(),
+            (None, Some(taken)) if within <= a.recipe_variables.takes.len() => {
+                bind_given(&taken.default, &|r| as_given(a, given, r, within + 1))?
+            }
+            _ => bail!(
+                "target `{}`: a step refers to `{}`, and the target says of no such variable that it takes it",
+                a.target,
+                crate::plan::given_ref(name, false)
+            ),
+        };
+        Ok(if reference != name && !value.is_empty() { format!("{value} ") } else { value })
+    }
+    let value = |reference: &str| as_given(a, given, reference, 0);
+    let line = |text: &str| bind_given(text, &value);
+    let run = Bound {
+        what: "variable",
+        refs: &|text| given_refs(text).into_iter().map(str::to_string).collect(),
+        value: &value,
+        word: &|name| a.recipe_variables.takes.get(name.trim_end()).is_some_and(|taken| taken.word),
+        may_be_a_word: true,
+        line: &line,
+    };
+    let steps = run.steps(&a.target, &a.steps)?;
+    let of_a_value = |value: &Option<String>| value.as_deref().map(line).transpose();
+    let gives = a.recipe_variables.gives.iter().map(|(name, value)| Ok((name.clone(), of_a_value(value)?)));
+    let recipe_variables = RecipeVariables { gives: gives.collect::<Result<_>>()?, ..a.recipe_variables.clone() };
+    Ok(ArtefactPlan { steps, recipe_variables, ..a.clone() })
+}
+
 /// `plan` with every reference to a parameter replaced by the value this run
 /// gives it (`values`, one for each parameter the plan declares), and every
-/// reference to the directory the build runs in by `dir`.
-///
-/// A command line a shell reads takes the value as part of the line, to read
-/// as it reads the rest — as the line would have been written with the value
-/// in it. Any other text of a step takes it as plain text of the word it
-/// stands in, so a value a shell would have read otherwise there is refused,
-/// by the parameter's name. A parameter in a name the plan states — a path, a
-/// target — is refused wherever a plan says it: the plan names those.
+/// reference to the directory the build runs in by `dir` ([`Bound::steps`]).
 pub fn bind_parameters(mut bound: Plan, values: &[(String, String)], dir: &Path) -> Result<Plan> {
     use crate::plan::{bind_params, param_refs, BUILD_DIR_REF};
     let parameters = bound.parameters.clone();
@@ -2370,53 +2483,28 @@ pub fn bind_parameters(mut bound: Plan, values: &[(String, String)], dir: &Path)
         })
     };
     let line = |text: &str| -> Result<String> { Ok(bind_params(text, &value)?.replace(BUILD_DIR_REF, &build_dir)) };
-    let steps = |target: &str, steps: &[Step]| -> Result<Vec<Step>> {
-        // The commands a capture step runs are command lines of a shell.
-        let steps: Vec<Step> = steps
-            .iter()
-            .map(|s| match s {
-                Step::Capture { commands } => Ok(Step::Capture {
-                    commands: commands
-                        .iter()
-                        .map(|c| Ok(crate::plan::step::Capture { command: line(&c.command)?, ..c.clone() }))
-                        .collect::<Result<_>>()?,
-                }),
-                other => Ok(other.clone()),
-            })
-            .collect::<Result<_>>()?;
-        rewrite_step_strings(&steps, &mut |position, field, text| {
-            let names = param_refs(text);
-            if names.is_empty() && !text.contains(BUILD_DIR_REF) {
-                return Ok(None);
-            }
-            // The tools a command line needs are read off the line, and follow it.
-            if position == StepText::ShellLine || field == "requires" {
-                return line(text).map(Some);
-            }
-            for name in names {
-                let given = value(name)?;
-                if position == StepText::Other {
-                    bail!(
-                        "target `{target}`: the `{field}` of a step refers to the parameter `{name}`, and a \
-                         plan states that name itself: it cannot be left to a run"
-                    );
-                }
-                let word = parameters.get(name).is_some_and(|p| p.word);
-                if given.contains(|c| read_as_more(c, word, field)) {
-                    bail!(
-                        "target `{target}`: `{name}={given}` holds what a shell would read as more than the \
-                         plain text of {}, and a step takes it as that in its `{field}`",
-                        if word { "one word" } else { "a quoted word" }
-                    );
-                }
-            }
-            line(text).map(Some)
-        })
+    let run = Bound {
+        what: "parameter",
+        refs: &|text| param_refs(text).into_iter().map(str::to_string).collect(),
+        value: &value,
+        word: &|name| parameters.get(name).is_some_and(|p| p.word),
+        may_be_a_word: false,
+        line: &line,
+    };
+    let steps = |target: &str, steps: &[Step]| run.steps(target, steps);
+    // What a recipe gives and takes is text its steps, and those of others, are given.
+    let of_recipes = |variables: &mut crate::plan::RecipeVariables| -> Result<()> {
+        for text in variables.gives.values_mut().flatten().chain(variables.takes.values_mut().map(|t| &mut t.default)) {
+            *text = line(text)?;
+        }
+        Ok(())
     };
     for a in bound.artefacts.iter_mut().chain(bound.prerequisites.iter_mut()).chain(bound.pattern_targets.iter_mut()) {
         a.steps = steps(&a.target, &a.steps)?;
+        of_recipes(&mut a.recipe_variables)?;
         for branch in a.branches.iter_mut() {
             branch.steps = steps(&a.target, &branch.steps)?;
+            of_recipes(&mut branch.recipe_variables)?;
         }
     }
     for i in bound.imports.iter_mut() {
@@ -4238,13 +4326,14 @@ fn rebase_in_string(s: &str, from: &Path, to: &Path) -> String {
 /// `./check.sh` is a script of the directory the step runs in, `check.sh` a
 /// program found on the search path. So is `words`, the words a recipe lists
 /// as it runs: a pattern among them is listed from the directory the recipe
-/// runs in, and its names are words of that command line.
+/// runs in, and its names are words of that command line. So is what a recipe gives
+/// and takes (`recipe_variables`): it is text of the lines that read it.
 ///
 /// `variables` is deliberately NOT here. A recorded variable's value is a path or
 /// a list of them (`SRC`, `ROBOT`, `MIRRORDIR`, `VQUERIES`) — that is why it is
 /// recorded at all — so it is rebased as every other declared path is.
 fn is_free_text_key(key: &str) -> bool {
-    matches!(key, "command" | "message" | "args" | "requires" | "words")
+    matches!(key, "command" | "message" | "args" | "requires" | "words" | "recipe_variables")
 }
 
 /// Keys whose value is a LITERAL — an annotation's text, which may contain a `/`
@@ -5208,7 +5297,7 @@ mod tests {
             always: false,
             terminal: false,
             own_variables: Default::default(),
-            not_after: Default::default(),
+            recipe_variables: Default::default(),
             intermediate: false,
             branches: vec![],
         };
@@ -5634,7 +5723,7 @@ imports:
             always: false,
             terminal: false,
             own_variables: Default::default(),
-            not_after: Default::default(),
+            recipe_variables: Default::default(),
             intermediate: false,
             branches: vec![],
         };
@@ -5660,7 +5749,7 @@ imports:
             always: false,
             terminal: false,
             own_variables: Default::default(),
-            not_after: Default::default(),
+            recipe_variables: Default::default(),
             intermediate: false,
             branches: vec![],
         };
@@ -6511,10 +6600,11 @@ mod format_floor_tests {
         // field is as it was. An older build makes it first all the same, and so
         // builds a target this one fails for want of the file, so the floor stays.
         //
-        // A target and a branch may say after which other targets its steps no longer
-        // hold what its recipe reads (`not_after`). Neither takes a key an older build
-        // does not know, so that build refuses the file, and the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "8d31a582fb5f38dd";
+        // A target and a branch may say which variables its recipe gives to the recipes
+        // run after it and takes from those before it (`recipe_variables`), which its
+        // steps refer to as `{given:NAME}`. Neither takes a key an older build does not
+        // know, so that build refuses the file, and the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "8ad2ff7b769dc144";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -6582,7 +6672,12 @@ mod round_trip_tests {
                 always: true,
                 terminal: false,
                 own_variables: [("V".to_string(), Some("one".to_string())), ("W".to_string(), None)].into_iter().collect(),
-                not_after: [("L".to_string(), vec!["given.txt".to_string(), "%.ass".to_string()])].into_iter().collect(),
+                recipe_variables: crate::plan::RecipeVariables {
+                    gives: [("L".to_string(), Some("{given:L }more".to_string())), ("M".to_string(), None)].into_iter().collect(),
+                    overrides: ["L".to_string()].into_iter().collect(),
+                    takes: [("L".to_string(), crate::plan::Taken { default: "base".into(), word: true })].into_iter().collect(),
+                    holds: ["N".to_string()].into_iter().collect(),
+                },
                 intermediate: false,
                 branches: vec![],
             }],
@@ -6602,7 +6697,7 @@ mod round_trip_tests {
                 always: false,
                 terminal: false,
                 own_variables: Default::default(),
-                not_after: Default::default(),
+                recipe_variables: Default::default(),
                 intermediate: false,
                 branches: vec![
                     crate::plan::Branch {
@@ -6612,7 +6707,10 @@ mod round_trip_tests {
                         by_pattern: Some(false),
                         always: true,
                         own_variables: [("V".to_string(), Some("kept".to_string()))].into_iter().collect(),
-                        not_after: [("L".to_string(), vec!["given.txt".to_string()])].into_iter().collect(),
+                        recipe_variables: crate::plan::RecipeVariables {
+                            gives: [("L".to_string(), Some("kept".to_string()))].into_iter().collect(),
+                            ..Default::default()
+                        },
                         ..crate::plan::Branch::of(
                             crate::plan::BranchOf::Switch { flag: "BRI".into(), value: "false".into() },
                             &ArtefactSpec::named("tiny.owl").into_plan(),
@@ -6769,9 +6867,9 @@ mod round_trip_tests {
             "what a branch says of its target's making was dropped"
         );
         assert_eq!(
-            (&back.prerequisites[0].not_after, &back.artefacts[0].branches[0].not_after),
-            (&plan.prerequisites[0].not_after, &plan.artefacts[0].branches[0].not_after),
-            "a target would be made with a value another recipe of the run has replaced"
+            (&back.prerequisites[0].recipe_variables, &back.artefacts[0].branches[0].recipe_variables),
+            (&plan.prerequisites[0].recipe_variables, &plan.artefacts[0].branches[0].recipe_variables),
+            "a target would be made with another value than the recipes run before it give it"
         );
         assert_eq!(
             back.artefacts[0].branches[0].by_pattern,

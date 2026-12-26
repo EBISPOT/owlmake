@@ -23,12 +23,7 @@ use super::OdkRepo;
 pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     let plan = match repo.edit_file {
         Some(_) => build_edit_only(repo, only),
-        None => {
-            let mut plan = build_as_resolved(repo, only)?;
-            record_parameter_cases(repo, only, &mut plan)?;
-            record_recipe_assignments(repo, only, &mut plan)?;
-            plan
-        }
+        None => build_from_the_rules(repo, only)?,
     };
     // Whatever the rules spelled, a plan spells each path and each command
     // line one way, and lists its targets by the names that gives them.
@@ -36,6 +31,30 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     by_name(&mut plan.artefacts);
     by_name(&mut plan.prerequisites);
     Ok(plan)
+}
+
+/// The plan the rules of `repo` give under every value a run may give.
+///
+/// Which variables pass from one recipe to another ([`MakeModel::handed_over`]) is
+/// known once every recipe has been read, in every resolution of the configuration, and
+/// each recipe has to be read knowing it: where one does, the configuration is resolved
+/// and planned again.
+fn build_from_the_rules(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
+    let mut knowing: Option<OdkRepo> = None;
+    loop {
+        let repo = knowing.as_ref().unwrap_or(repo);
+        let plan = build_as_resolved(repo, only).and_then(|mut plan| {
+            record_parameter_cases(repo, only, &mut plan)?;
+            record_recipe_assignments(repo, only, &mut plan)?;
+            Ok(plan)
+        });
+        let handed = repo.make.handed_over();
+        if handed == repo.make.handed {
+            return plan;
+        }
+        let again = repo.handing_over(handed);
+        knowing = Some(again.ok_or_else(|| anyhow::anyhow!("internal: a configuration that was read could not be read again"))?);
+    }
 }
 
 /// The most resolutions of one configuration a plan is written from: the
@@ -1087,7 +1106,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                     always: false,
                     terminal: false,
                     own_variables: Default::default(),
-                    not_after: Default::default(),
+                    recipe_variables: Default::default(),
                     intermediate: false,
                     branches: vec![],
                 });
@@ -1269,10 +1288,9 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     }
     drop(unknown);
 
-    hold_until_another_recipe_assigns(
-        make,
-        artefacts.iter_mut().chain(&mut prerequisites).chain(&mut pattern_targets).collect(),
-    );
+    let targets = artefacts.iter().chain(&prerequisites).chain(&pattern_targets);
+    refuse_what_an_engine_hands_over(make, &targets.map(|a| a.target.as_str()).collect());
+    make.fix_what_recipes_assign();
     make.refuse_a_recipe_ignored_for_some();
     refuse_uncarried(make)?;
 
@@ -2182,32 +2200,26 @@ fn plan_rule_by(
     })
 }
 
-/// Say of each of `targets` whose recipe reads a variable other recipes assign
-/// (`$(eval NAME := …)`) which targets those are ([`ArtefactPlan::not_after`]). The value
-/// stays for every recipe run after the one that assigns it, so what such a target reads
-/// depends on which of them the run has made before it. A plan holds one value, the one
-/// there is before any of them runs, and the build knows whether one has.
-///
-/// The recipe of something the build makes with an engine of its own is not run as a
-/// target's is, so where one of the two is such a recipe the plan is refused.
-fn hold_until_another_recipe_assigns(make: &MakeModel, mut targets: Vec<&mut ArtefactPlan>) {
-    let planned: std::collections::HashSet<String> = targets.iter().map(|a| a.target.clone()).collect();
-    for (name, target, assigned_by) in make.settle_what_recipes_assign() {
-        let by_an_engine = assigned_by.iter().find(|by| !planned.contains(*by));
-        match (by_an_engine, targets.iter_mut().find(|a| a.target == target)) {
-            (None, Some(a)) => {
-                // A pattern target is named by its pattern: `{stem}` in a target would
-                // be the text of the name the target itself is made for.
-                let by = assigned_by.iter().map(|by| by.replace(crate::plan::stems::MARK, "%")).collect();
-                a.not_after.insert(name, by);
-            }
-            (by, _) => make.refuse(format!(
-                "the recipe of `{}` reads `$({name})`, which the recipe of `{}` assigns (`$(eval {name} …)`): what it holds \
-                 depends on whether that recipe has run before, and owlmake makes one of the two with an engine of its own",
-                crate::plan::stems::spelled(&target),
-                crate::plan::stems::spelled(by.or(assigned_by.first()).map_or("", String::as_str))
-            )),
+/// Refuse the plan where a variable passes between two recipes
+/// ([`MakeModel::handed_over`]) and one of them is of something the build makes with an
+/// engine of its own: that recipe is not run as a target's is, so it leaves the
+/// variable no value and is given none. `planned` are the targets that are.
+fn refuse_what_an_engine_hands_over(make: &MakeModel, planned: &std::collections::HashSet<&str>) {
+    for (name, passing) in &make.handed {
+        let an_engines = |of: &std::collections::BTreeSet<String>| of.iter().find(|t| !planned.contains(t.as_str())).cloned();
+        let (by, to) = (an_engines(&passing.by), an_engines(&passing.to));
+        if by.is_none() && to.is_none() {
+            continue;
         }
+        let one = |engines: Option<String>, of: &std::collections::BTreeSet<String>| {
+            crate::plan::stems::spelled(&engines.or(of.first().cloned()).unwrap_or_default())
+        };
+        make.refuse(format!(
+            "the recipe of `{}` reads `$({name})`, which the recipe of `{}` assigns (`$(eval {name} …)`): what it holds \
+             depends on whether that recipe has run before, and owlmake makes one of the two with an engine of its own",
+            one(to, &passing.to),
+            one(by, &passing.by)
+        ));
     }
 }
 
@@ -2267,7 +2279,7 @@ fn plan_rule_read(
             always: false,
             terminal: false,
             own_variables: Default::default(),
-            not_after: Default::default(),
+            recipe_variables: Default::default(),
             branches: Vec::new(),
             intermediate: false,
         });
@@ -2291,6 +2303,11 @@ fn plan_rule_read(
     // `cat: tmp: Is a directory` and the import seed loses the pattern terms.
     // `needs` below takes the full set, order-only included, because the graph
     // wants those edges.
+    //
+    // A variable that passes between recipes is read as what the run has: what this one
+    // gives and takes of them is known when its last line is read. What the target needs
+    // is part of the plan, so one read there is held.
+    let reading = make.read_a_recipe(target);
     let prereqs: Vec<String> = expanded_prereqs_opt(repo, rule, stem.as_ref(), target, false);
     let listed = listed_prereqs(repo, rule, stem.as_ref(), target);
     // The order-only half of the same expansion. It is recorded separately because
@@ -2524,6 +2541,7 @@ fn plan_rule_read(
         }
         steps.extend(line_steps);
     }
+    let (recipe_variables, assigned_here) = reading.done(&autos, &mut captures);
     let mut input = recipe_input.or(prereq_input);
     // A recipe whose ontology input is the target itself writes that file in an
     // earlier step of the same recipe — `git show master:… > $@` ahead of
@@ -2543,8 +2561,11 @@ fn plan_rule_read(
     // Only where none of them is given an assignment. `$(MAKE) t IMP=false`
     // starts a build under that value: a conditional may test it, and every
     // process a recipe of `t` starts has it in its environment, a script of the
-    // repository's among them. So the line stays the step that starts it.
+    // repository's among them. So the line stays the step that starts it. Nor where a
+    // variable passes between recipes: a make that is started has none of what the
+    // recipes before it gave.
     let all_make = !steps.is_empty()
+        && make.handed.is_empty()
         && steps.iter().all(|s| matches!(s, Step::OwlmakeCli { name, .. } if name == "make"));
     if all_make {
         let args: Vec<&String> = steps
@@ -2561,7 +2582,7 @@ fn plan_rule_read(
         }
     }
     resolve_build_config_branches(&mut steps, repo);
-    if !steps.is_empty() && !captures.commands.is_empty() {
+    if !(steps.is_empty() && recipe_variables.gives.is_empty()) && !captures.commands.is_empty() {
         steps.insert(0, Step::Capture { commands: captures.commands });
     }
     // Step-level gaps only. Term-file gaps need the full set of planned targets,
@@ -2611,9 +2632,8 @@ fn plan_rule_read(
         always: rule.runs_always(),
         // Said of the pattern target, and of no name made from it.
         terminal: rule.double_colon && target.contains(crate::plan::stems::MARK),
-        own_variables: make.own_variables_read(),
-        // Known once every recipe has been read ([`hold_until_another_recipe_assigns`]).
-        not_after: Default::default(),
+        own_variables: assigned_here.into_iter().chain(make.own_variables_read()).collect(),
+        recipe_variables,
     })
 }
 
@@ -2767,6 +2787,9 @@ fn given_to_what_it_needs(
 /// part of the release — a first rule that makes one artefact, or `all: <id>.owl`
 /// beside other products — is built as that part and no more.
 ///
+/// A goal that reaches a recipe which gives a variable to those run after it
+/// ([`crate::plan::RecipeVariables`]) is itself what a bare build makes.
+///
 /// Falls back to the release artefacts when the repo declares no goal, or a goal
 /// with no recipe that names nothing the plan runs on its own.
 fn default_targets(
@@ -2842,6 +2865,12 @@ fn default_targets(
                 .unwrap_or_default(),
         }
     };
+    // What a recipe takes from the ones before it depends on the order they run in: a
+    // goal that reaches one that gives is made as it stands, each target where the goal
+    // reaches it.
+    if crate::plan::reaches(std::slice::from_ref(&goal), &needs_of, &|t| make.gives_a_variable(t)) {
+        return vec![goal];
+    }
     // The release in the order a build of the goal makes it.
     let release = crate::plan::artefacts_as_made(artefacts, &members, &needs_of);
     // Whether the goal is the release. Only then does the release pipeline run,
@@ -2892,7 +2921,7 @@ fn default_targets(
             }
             false
         };
-        let groups = |t: &str| planned(t).is_some_and(|a| a.steps.is_empty());
+        let groups = |t: &str| planned(t).is_some_and(|a| !a.has_a_recipe());
         members
             .iter()
             .position(|m| reaches(m, &groups))
@@ -2901,7 +2930,7 @@ fn default_targets(
     });
 
     // A goal that names nothing, and has no recipe, is one with nothing to do.
-    if members.is_empty() && planned(&goal).is_some_and(|a| a.steps.is_empty()) {
+    if members.is_empty() && planned(&goal).is_some_and(|a| !a.has_a_recipe()) {
         return vec![goal];
     }
 
@@ -2909,7 +2938,7 @@ fn default_targets(
     let goal_runs = artefacts
         .iter()
         .chain(prerequisites.iter())
-        .any(|p| p.target == goal && !p.steps.is_empty());
+        .any(|p| p.target == goal && p.has_a_recipe());
 
     let mut out: Vec<String> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
@@ -2972,7 +3001,7 @@ fn default_targets(
             // the repository root, which is where the released files actually
             // live — expanding the target to its prerequisites and stopping there
             // would build all four and ship none of them.
-            if prerequisites.iter().any(|p| p.target == m && !p.steps.is_empty())
+            if prerequisites.iter().any(|p| p.target == m && p.has_a_recipe())
                 && seen.insert(m.clone())
             {
                 out.push(m);
@@ -3800,7 +3829,7 @@ impl OtherHalf {
 fn built_alike(a: &ArtefactPlan, b: &ArtefactPlan) -> bool {
     let written = |a: &ArtefactPlan| {
         let spec = crate::spec::ArtefactSpec::from_plan(a);
-        let mut said = serde_json::json!([a.needs, spec.steps, a.always, a.own_variables, a.not_after]);
+        let mut said = serde_json::json!([a.needs, spec.steps, a.always, a.own_variables, a.recipe_variables]);
         crate::plan::listing::canonical(&mut said);
         said
     };
@@ -4906,7 +4935,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         always: false,
         terminal: false,
         own_variables: Default::default(),
-        not_after: Default::default(),
+        recipe_variables: Default::default(),
         intermediate: false,
         // A repo with no build configuration has no conditionals to branch on.
         branches: Vec::new(),
@@ -4940,7 +4969,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         always: false,
         terminal: false,
         own_variables: Default::default(),
-        not_after: Default::default(),
+        recipe_variables: Default::default(),
         intermediate: false,
         // A repo with no build configuration has no conditionals to branch on.
         branches: Vec::new(),
@@ -4968,7 +4997,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
             always: false,
             terminal: false,
             own_variables: Default::default(),
-            not_after: Default::default(),
+            recipe_variables: Default::default(),
             intermediate: false,
             branches: Vec::new(),
         });
