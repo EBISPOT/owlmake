@@ -1,0 +1,2 @@
+PREFIX : <http://ex.org/>
+SELECT ?entity (:v AS ?property) ?value WHERE { ?entity :v|:w ?value }

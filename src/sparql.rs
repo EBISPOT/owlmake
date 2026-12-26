@@ -10,14 +10,16 @@ use anyhow::{anyhow, bail, Result};
 use oxigraph::model::{GraphName, Term, Variable};
 use oxigraph::sparql::{PreparedSparqlQuery, QueryResults, SparqlEvaluator};
 use oxigraph::store::Store;
-use spargebra::algebra::{Expression, GraphPattern, OrderExpression};
+use spargebra::algebra::{Expression, GraphPattern};
 use spargebra::{Query, SparqlParser};
 
 use crate::model::{Model, Str};
 
 mod order;
 mod patterns;
+mod sorted;
 pub(crate) use order::{grouped, rows as rows_in_order, solutions as solutions_in_order, Grouped};
+use order::Ordered;
 
 /// The Jena node hash of a literal: `label.hashCode() * 31`, where the label
 /// hashes its PARSED value, not its lexical form.
@@ -570,19 +572,19 @@ impl Queryable {
     /// row with `true`/`false`; SELECT returns the projected bindings; CONSTRUCT
     /// returns the triples as N-Triples.
     pub fn query_table(&self, sparql: &str) -> Result<QueryTable> {
-        self.table(PreparedQuery::parse(sparql)?)
+        self.table(sparql, |pattern| pattern)
     }
 
     /// The answer to a `GROUP BY` query over solutions in order.
     pub(crate) fn grouped_table(&self, sparql: &str, grouped: &Grouped) -> Result<QueryTable> {
-        self.table(PreparedQuery::parse_as(sparql, |_| grouped.pattern.clone())?)
+        self.table(sparql, |_| grouped.pattern.clone())
     }
 
     /// The rows of a `GROUP BY` query before its `DISTINCT`, `OFFSET` and
     /// `LIMIT` leave any out, with a column after the query's own for each
     /// variable it groups on and does not project.
     pub(crate) fn grouped_rows(&self, sparql: &str, grouped: Option<&Grouped>) -> Result<QueryTable> {
-        self.table(PreparedQuery::parse_as(sparql, |pattern| {
+        self.table(sparql, |pattern| {
             let mut rows = every_row(grouped.map_or(pattern, |g| g.pattern.clone()));
             if let GraphPattern::Project { inner, variables } = &mut rows {
                 for key in own_group(inner).map_or(&[][..], |group| group.keys) {
@@ -592,13 +594,13 @@ impl Queryable {
                 }
             }
             rows
-        })?)
+        })
     }
 
     /// How many groups a `GROUP BY` query forms, those its `HAVING` leaves out
     /// among them.
     pub(crate) fn group_count(&self, sparql: &str) -> Result<usize> {
-        let groups = PreparedQuery::parse_as(sparql, |pattern| {
+        let groups = self.table(sparql, |pattern| {
             let rows = every_row(pattern);
             let GraphPattern::Project { inner, .. } = &rows else { return rows };
             let Some(group) = own_group(inner) else { return rows };
@@ -608,62 +610,63 @@ impl Queryable {
                 variables: keys,
             }
         })?;
-        Ok(self.table(groups)?.rows.len())
+        Ok(groups.rows.len())
     }
 
-    fn table(&self, query: PreparedQuery) -> Result<QueryTable> {
-        let store = self.store_for(&query)?;
-        query.evaluate(store, |results| match results {
-            QueryResults::Boolean(b) => Ok(QueryTable {
+    /// The answer to a query with `rewrite` applied to its pattern.
+    fn table(&self, sparql: &str, rewrite: impl FnOnce(GraphPattern) -> GraphPattern) -> Result<QueryTable> {
+        Ok(match self.answer(sparql, rewrite)? {
+            Answer::Holds(holds) => QueryTable {
                 columns: vec!["result".to_string()],
-                rows: vec![vec![b.to_string()]],
+                rows: vec![vec![holds.to_string()]],
                 tsv_rows: Vec::new(),
                 select: false,
-            }),
-            QueryResults::Solutions(solutions) => {
-                let columns: Vec<String> = solutions
-                    .variables()
+            },
+            Answer::Solutions(solutions) => solutions.table(),
+            Answer::Graph(triples) => QueryTable {
+                columns: vec!["subject".into(), "predicate".into(), "object".into()],
+                rows: triples
                     .iter()
-                    .map(|v| v.as_str().to_string())
-                    .collect();
-                let mut rows = Vec::new();
-                let mut tsv_rows = Vec::new();
-                for sol in solutions {
-                    let sol = sol.map_err(|e| anyhow!("solution error: {e}"))?;
-                    let row = columns
-                        .iter()
-                        .map(|c| {
-                            sol.get(c.as_str())
-                                .map(term_to_string)
-                                .unwrap_or_default()
-                        })
-                        .collect();
-                    let tsv = columns
-                        .iter()
-                        .map(|c| sol.get(c.as_str()).map(term_to_tsv).unwrap_or_default())
-                        .collect();
-                    rows.push(row);
-                    tsv_rows.push(tsv);
-                }
-                Ok(QueryTable { columns, rows, tsv_rows, select: true })
+                    .map(|t| vec![term_to_string(&t.subject.clone().into()), t.predicate.to_string(), term_to_string(&t.object)])
+                    .collect(),
+                tsv_rows: Vec::new(),
+                select: false,
+            },
+        })
+    }
+
+    /// The answer to a query with `rewrite` applied to its pattern. The solutions
+    /// of a `SELECT` are in the order its `ORDER BY` puts them ([`sorted`]).
+    fn answer(&self, sparql: &str, rewrite: impl FnOnce(GraphPattern) -> GraphPattern) -> Result<Answer> {
+        let mut sorting = None;
+        let query = PreparedQuery::parse_as(sparql, |pattern| match sorted::Sorting::read(rewrite(pattern), sparql) {
+            Ok((read, solutions)) => {
+                sorting = Some(read);
+                solutions
             }
-            QueryResults::Graph(triples) => {
-                let mut rows = Vec::new();
-                for t in triples {
-                    let t = t.map_err(|e| anyhow!("triple error: {e}"))?;
-                    rows.push(vec![
-                        term_to_string(&t.subject.into()),
-                        t.predicate.to_string(),
-                        term_to_string(&t.object),
-                    ]);
+            Err(pattern) => pattern,
+        })?;
+        let store = self.store_for(&query)?;
+        let answer = query.evaluate(store, |results| {
+            Ok(match results {
+                QueryResults::Boolean(holds) => Answer::Holds(holds),
+                QueryResults::Solutions(solutions) => {
+                    let columns: Vec<String> = solutions.variables().iter().map(|v| v.as_str().to_string()).collect();
+                    let mut rows = Vec::new();
+                    for solution in solutions {
+                        let solution = solution.map_err(|e| anyhow!("solution error: {e}"))?;
+                        rows.push((0..columns.len()).map(|i| solution.get(i).cloned()).collect());
+                    }
+                    Answer::Solutions(Ordered { columns, rows })
                 }
-                Ok(QueryTable {
-                    columns: vec!["subject".into(), "predicate".into(), "object".into()],
-                    rows,
-                    tsv_rows: Vec::new(),
-                    select: false,
-                })
-            }
+                QueryResults::Graph(triples) => {
+                    Answer::Graph(triples.collect::<Result<_, _>>().map_err(|e| anyhow!("triple error: {e}"))?)
+                }
+            })
+        })?;
+        Ok(match (answer, sorting) {
+            (Answer::Solutions(solutions), Some(sorting)) => Answer::Solutions(sorting.apply(solutions)),
+            (answer, _) => answer,
         })
     }
 
@@ -820,21 +823,10 @@ impl Queryable {
         &self,
         sparql: &str,
     ) -> Result<(Vec<String>, Vec<Vec<Option<Term>>>)> {
-        let query = PreparedQuery::parse(sparql)?;
-        let store = self.store_for(&query)?;
-        query.evaluate(store, |results| {
-            let QueryResults::Solutions(solutions) = results else {
-                bail!("SELECT query expected (the query does not produce solutions)");
-            };
-            let vars: Vec<String> =
-                solutions.variables().iter().map(|v| v.as_str().to_string()).collect();
-            let mut rows = Vec::new();
-            for sol in solutions {
-                let sol = sol.map_err(|e| anyhow!("solution error: {e}"))?;
-                rows.push((0..vars.len()).map(|i| sol.get(i).cloned()).collect());
-            }
-            Ok((vars, rows))
-        })
+        match self.answer(sparql, |pattern| pattern)? {
+            Answer::Solutions(solutions) => Ok((solutions.columns, solutions.rows)),
+            _ => bail!("SELECT query expected (the query does not produce solutions)"),
+        }
     }
 
     /// Run a SPARQL CONSTRUCT query and serialize the resulting graph as RDF in
@@ -1230,6 +1222,14 @@ pub mod jena_order {
     }
 }
 
+/// What a query answers.
+enum Answer {
+    /// Of an `ASK`: whether there is a solution.
+    Holds(bool),
+    Solutions(Ordered),
+    Graph(Vec<oxigraph::model::Triple>),
+}
+
 /// A query parsed the way owlmake evaluates every query: its text through
 /// [`coerce_having_aliases`], and each `REGEX` and `REPLACE` in it evaluated by
 /// owlmake ([`patterns`]).
@@ -1543,11 +1543,11 @@ fn apply_edits(s: &str, mut edits: Vec<(usize, usize, String)>) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// HAVING / ORDER BY over a SELECT-expression alias
+// HAVING over a SELECT-expression alias
 // ---------------------------------------------------------------------------
 
-/// Inline a SELECT-expression alias where the same query level's `HAVING` (or
-/// `ORDER BY`) refers to it: `(COUNT(?x) AS ?n) … HAVING (?n > 1)` becomes
+/// Inline a SELECT-expression alias where the same query level's `HAVING` refers
+/// to it: `(COUNT(?x) AS ?n) … HAVING (?n > 1)` becomes
 /// `… HAVING ((COUNT(?x)) > 1)`.
 ///
 /// SPARQL 1.1 evaluates HAVING before the projection's `Extend`, so strictly
@@ -1559,8 +1559,8 @@ fn apply_edits(s: &str, mut edits: Vec<(usize, usize, String)>) -> String {
 ///
 /// This is exactly the shape of CL's and UBERON's
 /// `label-synonym-polysemy-violation.sparql` (a live SPARQL validation check in
-/// both) and of EFO's `multiple-label-violation.sparql`. ORDER BY gets the same
-/// treatment, for the same reason.
+/// both) and of EFO's `multiple-label-violation.sparql`. An `ORDER BY` is evaluated
+/// after the projection's `Extend` and sees the alias itself.
 ///
 /// Aliases are resolved PER QUERY LEVEL: a subquery's aliases are only inlined
 /// into that subquery's own modifiers, never into the enclosing query's.
@@ -1605,14 +1605,12 @@ pub fn coerce_having_aliases(sparql: &str) -> String {
         let end = (close + 1..bytes.len())
             .find(|&k| mask[k] && (bytes[k] == b'}' || bytes[k] == b'{'))
             .unwrap_or(bytes.len());
-        // Only from the first HAVING/ORDER onward: GROUP BY sits before them and
-        // must keep its own variables. LIMIT/OFFSET take integers, so including
-        // them costs nothing.
-        let Some(start) = (close + 1..end).find(|&k| {
-            keyword_at(&lower, &mask, k, "having") || keyword_at(&lower, &mask, k, "order")
-        }) else {
+        // The HAVING alone: the GROUP BY before it and the ORDER BY after it keep
+        // their own variables.
+        let Some(start) = (close + 1..end).find(|&k| keyword_at(&lower, &mask, k, "having")) else {
             continue;
         };
+        let end = (start..end).find(|&k| keyword_at(&lower, &mask, k, "order")).unwrap_or(end);
         collect_alias_edits(bytes, &mask, start, end, &aliases, &mut edits);
     }
     apply_edits(sparql, edits)
@@ -1705,21 +1703,13 @@ fn collect_alias_edits(
 // Solution modifiers
 // ---------------------------------------------------------------------------
 
-/// One `ORDER BY` condition.
-pub(crate) struct SortKey {
-    /// The variable sorted on; `None` when the condition is an expression.
-    pub variable: Option<String>,
-    pub descending: bool,
-}
-
 /// What a query says about grouping and ordering its solutions, read from the
 /// parsed query — so a keyword in a comment, a string literal or an IRI is never
 /// taken for a clause.
 #[derive(Default)]
 pub(crate) struct SolutionModifiers {
-    /// The query's own `ORDER BY` conditions, in order; `None` when it has none.
-    /// A subquery's `ORDER BY` is not the query's own.
-    pub order_by: Option<Vec<SortKey>>,
+    /// Whether the query has an `ORDER BY` of its own. A subquery's is not.
+    pub sorts: bool,
     /// Whether the query or any subquery of it has an `ORDER BY`.
     pub sorts_anywhere: bool,
     /// The variables the query's own `GROUP BY` groups on, in the order it names
@@ -1845,19 +1835,8 @@ pub(crate) fn solution_modifiers(sparql: &str) -> SolutionModifiers {
     }
     let GraphPattern::Project { inner, .. } = p else { return out };
     p = inner;
-    if let GraphPattern::OrderBy { inner, expression } = p {
-        let key = |key: &OrderExpression| {
-            let (e, descending) = match key {
-                OrderExpression::Asc(e) => (e, false),
-                OrderExpression::Desc(e) => (e, true),
-            };
-            let variable = match e {
-                Expression::Variable(v) => Some(v.as_str().to_string()),
-                _ => None,
-            };
-            SortKey { variable, descending }
-        };
-        out.order_by = Some(expression.iter().map(key).collect());
+    if let GraphPattern::OrderBy { inner, .. } = p {
+        out.sorts = true;
         p = inner;
     }
     if let Some(group) = own_group(p) {
@@ -2041,11 +2020,12 @@ SELECT ?entity ?property ?value WHERE {
         assert!(SparqlEvaluator::new().parse_query(&out).is_ok(), "{out}");
     }
 
+    /// An `ORDER BY` sees the alias itself.
     #[test]
-    fn inlines_into_order_by_too() {
-        let q = "SELECT ?s (COUNT(?o) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?s ORDER BY DESC(?n)";
+    fn an_order_by_keeps_its_alias() {
+        let q = "SELECT ?s (COUNT(?o) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?s HAVING (?n > 1) ORDER BY DESC(?n)";
         let out = coerce_having_aliases(q);
-        assert!(out.contains("DESC((COUNT(?o)))"), "{out}");
+        assert!(out.ends_with("HAVING ((COUNT(?o)) > 1) ORDER BY DESC(?n)"), "{out}");
     }
 
     /// A subquery alias must not leak into the ENCLOSING level's modifiers.
@@ -2182,32 +2162,23 @@ mod tsv_literal_tests {
 mod solution_modifier_tests {
     use super::{solution_modifiers, without_comments};
 
-    fn order(sparql: &str) -> Option<Vec<(Option<String>, bool)>> {
-        solution_modifiers(sparql).order_by.map(|keys| keys.into_iter().map(|k| (k.variable, k.descending)).collect())
-    }
-
     #[test]
     fn the_order_is_the_querys_own_clause() {
-        let v = |name: &str, descending: bool| (Some(name.to_string()), descending);
-        assert_eq!(order("SELECT ?s WHERE { ?s ?p ?o } ORDER BY ?s DESC(?o) LIMIT 3"), Some(vec![v("s", false), v("o", true)]));
-        assert_eq!(order("# it's\nSELECT ?s WHERE { ?s ?p \"Crohn's\" } ORDER BY ?s"), Some(vec![v("s", false)]));
-        assert_eq!(order("SELECT DISTINCT ?s WHERE { ?s ?p ?o } ORDER BY UCASE(STR(?s)) ?o"), Some(vec![(None, false), v("o", false)]));
-        // A SELECT alias sorted on is the variable the query names.
-        assert_eq!(
-            order("SELECT ?s (COUNT(?o) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?s HAVING (?n > 1) ORDER BY DESC(?n)"),
-            Some(vec![v("n", true)])
-        );
-        assert_eq!(order("CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o } ORDER BY ?s"), Some(vec![v("s", false)]));
-        assert_eq!(order("SELECT ?s WHERE { ?s ?p ?o }\n# ORDER BY ?s"), None);
-        assert_eq!(order("SELECT ?s WHERE { ?s ?p \"} ORDER BY ?s\" }"), None);
-        assert_eq!(order("SELECT ?s WHERE { ?s <http://x/ORDER%20BY> ?o }"), None);
+        let sorts = |sparql: &str| solution_modifiers(sparql).sorts;
+        assert!(sorts("SELECT ?s WHERE { ?s ?p ?o } ORDER BY ?s DESC(?o) LIMIT 3"));
+        assert!(sorts("# it's\nSELECT ?s WHERE { ?s ?p \"Crohn's\" } ORDER BY ?s"));
+        assert!(sorts("SELECT DISTINCT ?s WHERE { ?s ?p ?o } ORDER BY UCASE(STR(?s)) ?o"));
+        assert!(sorts("CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o } ORDER BY ?s"));
+        assert!(!sorts("SELECT ?s WHERE { ?s ?p ?o }\n# ORDER BY ?s"));
+        assert!(!sorts("SELECT ?s WHERE { ?s ?p \"} ORDER BY ?s\" }"));
+        assert!(!sorts("SELECT ?s WHERE { ?s <http://x/ORDER%20BY> ?o }"));
     }
 
     #[test]
     fn a_subquerys_clauses_are_not_the_querys_own() {
         let sub = "SELECT ?s WHERE { { SELECT ?s (COUNT(?o) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?s ORDER BY ?n } }";
         let m = solution_modifiers(sub);
-        assert!(m.order_by.is_none());
+        assert!(!m.sorts);
         assert!(m.sorts_anywhere);
         assert!(m.group_by.is_empty());
         let filtered = "SELECT ?s WHERE { { SELECT ?s WHERE { ?s ?p ?o } GROUP BY ?s } FILTER(isIRI(?s)) }";

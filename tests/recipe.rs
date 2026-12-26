@@ -4584,6 +4584,45 @@ fn a_planned_fetch_keeps_the_bytes_unless_it_asks_for_a_compressed_transfer() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// `reason --dump-unsatisfiable FILE` in a recipe writes the module the command
+/// writes typed, where there is an unsatisfiable class, and then fails; where there
+/// is none it writes no such file. The file may be the target, and the plan alone
+/// says so.
+#[test]
+fn a_recipe_writes_the_module_of_the_unsatisfiable_classes() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recipe-lines/imports");
+    let root = workdir("dump_unsatisfiable");
+    for name in ["x.ofn", "imp.ofn", "bad.ofn", "apart.ofn", "catalog-v001.xml"] {
+        std::fs::copy(fixture.join(name), root.join(name)).unwrap();
+    }
+    let om = |args: &[&str]| {
+        let out = std::process::Command::new(BIN).args(args).current_dir(&root).output().unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    assert!(!om(&["reason", "-i", "bad.ofn", "-D", "typed.owl"]).0);
+    let module = std::fs::read_to_string(root.join("typed.owl")).unwrap();
+    assert!(module.contains("http://e.org/x#A"), "{module}");
+    std::fs::write(
+        root.join("Makefile"),
+        "beside.ofn: bad.ofn\n\trobot reason -i $< --dump-unsatisfiable beside.du.owl -o $@\n\
+         target.owl: bad.ofn\n\trobot reason -i $< -D $@\n\
+         none.ofn: x.ofn\n\trobot reason -i $< -D none.du.owl -o $@\n",
+    )
+    .unwrap();
+    let (planned, said) = om(&["make", "--regenerate", "--plan-only"]);
+    assert!(planned, "{said}");
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+    for (target, dump) in [("beside.ofn", "beside.du.owl"), ("target.owl", "target.owl")] {
+        let (made, said) = om(&["make", target]);
+        assert!(!made && said.contains("1 unsatisfiable class"), "{target}: {said}");
+        assert_eq!(std::fs::read_to_string(root.join(dump)).unwrap(), module, "{target}");
+    }
+    assert!(!root.join("beside.ofn").exists());
+    let (made, said) = om(&["make", "none.ofn"]);
+    assert!(made && root.join("none.ofn").exists() && !root.join("none.du.owl").exists(), "{said}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A recipe that makes no ontology reasons over what its ontology imports, as one
 /// that makes one does: a `reason_test`, which throws away the file it reasons
 /// into, fails where an import makes a class unsatisfiable, however its line is
@@ -4621,9 +4660,12 @@ fn a_test_that_makes_no_ontology_fails_for_what_an_import_says() {
 /// An ontology command does the same on the command line and as the line of a
 /// recipe: `extract` with its options over an ontology that imports, under the
 /// catalog beside it or the one the line names, `template` with the names its
-/// input's imports give, and every command that reasons over an ontology with what
-/// that imports, whether the line writes an ontology or something else. `robot/`
-/// holds every file ROBOT 1.9.11 writes for the lines of `lines.txt`, each after
+/// input's imports give, every command that reasons over an ontology with what
+/// that imports, whether the line writes an ontology or something else, and
+/// `report --labels`, which names an entity by the label an import gives, and
+/// `measure`, alone and at the end of a chain. An ontology that cannot be read,
+/// or that imports one that cannot, stops every command but a `template`, which
+/// is built without it. `robot/` holds every file ROBOT 1.9.11 writes for the lines of `lines.txt`, each after
 /// the file it is for; a line that writes no such file fails, and one marked
 /// `fails` fails having written it. A line marked `refused` is one no plan can
 /// state, and its target fails by name.
@@ -4639,7 +4681,7 @@ fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
             })
             .collect()
     }
-    for set in ["extract", "template", "imports"] {
+    for set in ["extract", "template", "imports", "report", "unread"] {
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recipe-lines").join(set);
         let (inputs, robot) = (files(&fixture), files(&fixture.join("robot")));
         let lines: Vec<(&str, &str, &str)> = inputs["lines.txt"]
@@ -4664,6 +4706,13 @@ fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
         std::fs::write(made.join("Makefile"), makefile).unwrap();
         let out = std::process::Command::new(BIN).args(["make", "-k"]).current_dir(&made).output().unwrap();
         let said = String::from_utf8_lossy(&out.stderr);
+        // `Error: 2 target(s) failed: t3.ofn, t4.ofn`.
+        let failed: Vec<&str> =
+            said.lines().find_map(|l| l.split_once(" target(s) failed: ")).map_or(Vec::new(), |(_, all)| all.split(", ").collect());
+        for (target, line, how) in &lines {
+            let does = robot.contains_key(*target) && how.is_empty();
+            assert_eq!(!failed.contains(target), does, "{line} (in a recipe)\n{said}");
+        }
         for (dir, in_recipe) in [(&typed, false), (&made, true)] {
             let wrote = files(dir);
             for (target, line, how) in &lines {
