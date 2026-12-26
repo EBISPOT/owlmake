@@ -27,6 +27,8 @@
 //! * real repositories, named in `OM_ORACLE_REPOS` (colon-separated roots, each
 //!   holding `src/ontology`), for the shapes only a working repository has.
 
+mod scratch;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -91,12 +93,7 @@ fn repository_for(fixture: &Path, test: &str) -> std::path::PathBuf {
     let config = std::fs::read_to_string(fixture.join("config.yaml")).expect("config.yaml");
     // Its own line, since a configuration may repeat a key, which a YAML reader refuses.
     let id = config.lines().find_map(|line| line.strip_prefix("id:")).expect("a configuration names its id").trim();
-    let mut root = std::env::temp_dir();
-    root.push(format!(
-        "owlmake_builtin_{}_{test}_{}",
-        std::process::id(),
-        fixture.file_name().unwrap().to_string_lossy()
-    ));
+    let root = scratch::dir().join(format!("{test}_{}", fixture.file_name().unwrap().to_string_lossy()));
     let _ = std::fs::remove_dir_all(&root);
     let ont = root.join("src/ontology");
     std::fs::create_dir_all(&ont).unwrap();
@@ -700,8 +697,7 @@ fn a_file_written_with_no_pattern_folder_takes_the_patterns_added_later() {
 /// the standard build, with `targets` as its own; `name` keeps each test's
 /// scratch tree apart.
 fn tiny_repo(name: &str, targets: &str) -> std::path::PathBuf {
-    let mut root = std::env::temp_dir();
-    root.push(format!("owlmake_builtin_{}_{name}", std::process::id()));
+    let root = scratch::dir().join(name);
     let _ = std::fs::remove_dir_all(&root);
     let ont = root.join("src/ontology");
     std::fs::create_dir_all(&ont).unwrap();
@@ -838,8 +834,7 @@ fn a_standard_file_builds_a_release() {
 #[test]
 fn a_standard_file_without_an_odk_release_writes_instance_frames() {
     let repo = |name: &str, version_line: &str| {
-        let mut root = std::env::temp_dir();
-        root.push(format!("owlmake_builtin_{}_{name}", std::process::id()));
+        let root = scratch::dir().join(name);
         let _ = std::fs::remove_dir_all(&root);
         let ont = root.join("src/ontology");
         std::fs::create_dir_all(&ont).unwrap();
@@ -974,12 +969,7 @@ fn a_release_is_stamped_with_the_time_the_run_builds_at() {
 /// own rules and its configuration. Real repositories are too large to copy and
 /// must not be touched.
 fn without_build_files(root: &Path) -> std::path::PathBuf {
-    let mut scratch = std::env::temp_dir();
-    scratch.push(format!(
-        "owlmake_builtin_{}_real_{}",
-        std::process::id(),
-        root.file_name().unwrap().to_string_lossy()
-    ));
+    let scratch = scratch::dir().join(format!("real_{}", root.file_name().unwrap().to_string_lossy()));
     let _ = std::fs::remove_dir_all(&scratch);
     let link = |from: &Path, to: &Path| std::os::unix::fs::symlink(from, to).unwrap();
     let ont = scratch.join("src/ontology");
@@ -1277,7 +1267,7 @@ fn a_plan_has_the_targets_gnu_make_has() {
                         let root = repository_for(at, &format!("make-{}", named(at.parent().unwrap())));
                         (root.clone(), root.join("src/ontology"))
                     } else {
-                        let root = std::env::temp_dir().join(format!("owlmake_make_{}_{}", std::process::id(), named(at)));
+                        let root = scratch::dir().join(format!("make_{}", named(at)));
                         let (tree, dir) = match at.join("tree").is_dir() {
                             true => (at.join("tree"), root.clone()),
                             false => (at.clone(), root.join("src/ontology")),
@@ -1465,9 +1455,7 @@ fn tool_named_options_are_owlmakes_own_in_the_file() {
 /// relation.
 #[test]
 fn a_release_asserts_the_property_assertions_it_asks_for() {
-    let mut root = std::env::temp_dir();
-    root.push(format!("owlmake_builtin_{}_assertions", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let root = scratch::dir().join("assertions");
     let ont = root.join("src/ontology");
     std::fs::create_dir_all(&ont).unwrap();
     std::fs::write(
@@ -1553,9 +1541,7 @@ fn a_release_asserts_the_property_assertions_it_asks_for() {
 /// whether any module changed.
 #[test]
 fn a_kept_import_stage_says_whether_it_rebuilt_the_module() {
-    let mut root = std::env::temp_dir();
-    root.push(format!("owlmake_builtin_{}_kept_imports", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let root = scratch::dir().join("kept_imports");
     let ont = root.join("src/ontology");
     for dir in ["imports", "mirror"] {
         std::fs::create_dir_all(ont.join(dir)).unwrap();
@@ -1731,8 +1717,7 @@ fn a_configuration_without_dosdp_generates_no_patterns() {
 /// A two-class repository built from the `owlmake.yaml` given, in a scratch
 /// tree of its own; `name` keeps each test's tree apart.
 fn file_repo(name: &str, file: &str) -> std::path::PathBuf {
-    let mut root = std::env::temp_dir();
-    root.push(format!("owlmake_builtin_{}_{name}", std::process::id()));
+    let root = scratch::dir().join(name);
     let _ = std::fs::remove_dir_all(&root);
     let ont = root.join("src/ontology");
     std::fs::create_dir_all(&ont).unwrap();
@@ -2236,7 +2221,7 @@ fn a_build_with_no_src_variable_has_none_from_its_file() {
         ("tiny.owl: tiny-edit.ofn\n\trobot merge -i $< -o $@\n", None),
         ("SRC = tiny-edit.ofn\ntiny.owl: $(SRC)\n\trobot merge -i $< -o $@\n", Some("tiny-edit.ofn")),
     ] {
-        let root = std::env::temp_dir().join(format!("owlmake_builtin_{}_src_{}", std::process::id(), src.is_some()));
+        let root = scratch::dir().join(format!("src_{}", src.is_some()));
         let _ = std::fs::remove_dir_all(&root);
         let ont = root.join("src/ontology");
         std::fs::create_dir_all(&ont).unwrap();

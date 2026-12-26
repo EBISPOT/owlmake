@@ -5639,8 +5639,7 @@ mod tests {
     /// step before it may write the file, which holds something else by then.
     #[test]
     fn a_file_read_is_a_reference_to_that_file_not_a_value() {
-        let dir = std::env::temp_dir().join(format!("owlmake_vf_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::scratch::dir().join("vf");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("version.txt"), "3.92.0\n").unwrap();
         std::fs::write(dir.join("mondo_mirror_version.txt"), "http://example.org/mondo-base.owl\n").unwrap();
@@ -5760,8 +5759,7 @@ mod tests {
     /// reference to the version as it is for any configuration.
     #[test]
     fn a_version_variable_read_from_a_file_names_the_version_file() {
-        let dir = std::env::temp_dir().join(format!("owlmake_vv_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::scratch::dir().join("vv");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("version.txt"), "3.92.0\n").unwrap();
         let main = dir.join("Makefile");
@@ -5857,8 +5855,7 @@ mod tests {
     /// answer then: it is refused by name.
     #[test]
     fn a_command_of_a_recipe_line_is_carried_and_one_the_plan_depends_on_is_answered() {
-        let dir = std::env::temp_dir().join(format!("owlmake_made_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::scratch::dir().join("made");
         std::fs::create_dir_all(dir.join("in")).unwrap();
         std::fs::write(dir.join("version.txt"), "3.92.0\nrc1\n").unwrap();
         std::fs::write(dir.join("in/a.src"), "a\n").unwrap();
@@ -6110,7 +6107,7 @@ mod tests {
     /// asking for the names reads no variable for it.
     #[test]
     fn asking_which_mirror_names_are_needed_reads_no_variable_of_a_pattern_rule() {
-        let dir = std::env::temp_dir().join(format!("owlmake_mirror_names_{}", std::process::id()));
+        let dir = crate::scratch::dir().join("mirror_names");
         std::fs::create_dir_all(&dir).unwrap();
         let main = dir.join("Makefile");
         std::fs::write(
@@ -6140,7 +6137,7 @@ mod oba_shape_tests {
     /// merging would delete the ODK QC pipeline from the plan.
     #[test]
     fn an_included_rule_extends_rather_than_replaces() {
-        let dir = std::env::temp_dir().join(format!("om_mk_{}", std::process::id()));
+        let dir = crate::scratch::dir().join("mk");
         std::fs::create_dir_all(&dir).unwrap();
         let main = dir.join("Makefile");
         std::fs::write(
@@ -6167,7 +6164,7 @@ mod oba_shape_tests {
     /// recipe's only command line is silently dropped.
     #[test]
     fn a_recipe_guarded_by_a_conditional_is_collected() {
-        let dir = std::env::temp_dir().join(format!("om_mk2_{}", std::process::id()));
+        let dir = crate::scratch::dir().join("mk2");
         std::fs::create_dir_all(&dir).unwrap();
         let main = dir.join("Makefile");
         std::fs::write(
@@ -6194,7 +6191,7 @@ mod oba_shape_tests {
     /// so an empty result there names no artefact at all.
     #[test]
     fn sort_orders_and_deduplicates_so_the_release_products_expand() {
-        let dir = std::env::temp_dir().join(format!("om_mk3_{}", std::process::id()));
+        let dir = crate::scratch::dir().join("mk3");
         std::fs::create_dir_all(&dir).unwrap();
         let main = dir.join("Makefile");
         std::fs::write(
@@ -6219,7 +6216,7 @@ mod oba_shape_tests {
     /// reasoning command line, called for the ELK and for the HermiT build.
     #[test]
     fn call_expands_a_define_with_its_arguments() {
-        let dir = std::env::temp_dir().join(format!("om_mk_call_{}", std::process::id()));
+        let dir = crate::scratch::dir().join("mk_call");
         std::fs::create_dir_all(&dir).unwrap();
         let main = dir.join("Makefile");
         std::fs::write(
@@ -6277,7 +6274,7 @@ mod oba_shape_tests {
     /// quietly computes less.
     #[test]
     fn an_unimplemented_function_is_recorded_rather_than_silently_empty() {
-        let dir = std::env::temp_dir().join(format!("om_mk4_{}", std::process::id()));
+        let dir = crate::scratch::dir().join("mk4");
         std::fs::create_dir_all(&dir).unwrap();
         let main = dir.join("Makefile");
         std::fs::write(&main, "X = $(guess a,b)\n").unwrap();
@@ -6293,7 +6290,7 @@ mod oba_shape_tests {
     /// Trimmed, it would read `-ia -ib`, which is not `-i <file>`.
     #[test]
     fn addprefix_keeps_the_trailing_space_that_separates_a_flag_from_its_value() {
-        let dir = std::env::temp_dir().join(format!("om_mk5_{}", std::process::id()));
+        let dir = crate::scratch::dir().join("mk5");
         std::fs::create_dir_all(&dir).unwrap();
         let main = dir.join("Makefile");
         std::fs::write(&main, "SRCS = a.owl b.owl\nARGS = $(addprefix -i , $(SRCS))\nSUF = $(addsuffix .owl, a b)\n").unwrap();

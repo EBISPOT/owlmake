@@ -1344,7 +1344,7 @@ mod tests {
     use serde_json::json;
 
     fn scratch(name: &str, files: &[&str]) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("owlmake_each_{name}_{}", std::process::id()));
+        let dir = crate::scratch::dir().join(name);
         let _ = std::fs::remove_dir_all(&dir);
         for file in files {
             let path = dir.join(file);

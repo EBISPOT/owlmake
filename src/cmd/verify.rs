@@ -160,8 +160,7 @@ mod tests {
     /// edit file would otherwise flag every imported term.
     #[test]
     fn does_not_query_the_import_closure() {
-        let dir = std::env::temp_dir().join(format!("owlmake-verify-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::scratch::dir().join("verify");
         std::fs::create_dir_all(&dir).unwrap();
         let root = fixture(&dir);
         let query = dir.join("everything-violation.sparql");

@@ -970,8 +970,7 @@ equivalentTo:
 
     #[test]
     fn a_directory_of_patterns_is_globbed() {
-        let dir = std::env::temp_dir().join(format!("owlmake-patterns-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::scratch::dir().join("patterns");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a.yaml"), GOOD).unwrap();
         std::fs::write(dir.join("b.yml"), GOOD).unwrap();
@@ -990,8 +989,7 @@ equivalentTo:
     /// The invocation shape the `dosdp` PATH shim accepts: `dosdp validate -i <DIR>`.
     #[test]
     fn the_odk_invocation_is_accepted() {
-        let dir = std::env::temp_dir().join(format!("owlmake-patterns-cli-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::scratch::dir().join("patterns-cli");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a.yaml"), GOOD).unwrap();
         assert_eq!(

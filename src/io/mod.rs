@@ -1663,14 +1663,6 @@ fn ontology_id_as_made(model: &mut Model) -> Result<()> {
     Ok(())
 }
 
-/// Read back a document written from a model, whose literals are made already
-/// and stay as they are.
-pub(crate) fn reload<R: BufRead>(reader: R, fmt: Format) -> Result<Model> {
-    let mut model = guard_parse(fmt, move || load_from_raw(reader, fmt))?;
-    canonicalize_rules(&mut model);
-    Ok(model)
-}
-
 /// Each literal a document states, as it is made
 /// ([`crate::model::literal_as_made`]). An axiom that differs from another only
 /// in a literal made the same becomes that axiom.

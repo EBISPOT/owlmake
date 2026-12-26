@@ -1412,7 +1412,7 @@ mod catalog_tests {
     /// `café_import.owl`.
     #[test]
     fn a_catalog_uri_decodes_to_the_file_it_names() {
-        let dir = std::env::temp_dir().join(format!("om-catalog-uri-{}", std::process::id()));
+        let dir = crate::scratch::dir().join("catalog-uri");
         std::fs::create_dir_all(&dir).unwrap();
         let catalog = dir.join("catalog-v001.xml");
         std::fs::write(

@@ -7,7 +7,8 @@
 //! under the system's temporary directory ([`shims_dir`]). Each is made when it
 //! is first needed and removed when the run ends ([`RunDirs`]), and none is read
 //! by another run, so a build reads the same files whether or not one came
-//! before it.
+//! before it. A command line a caller of the library runs outside a build is a run
+//! of its own.
 //!
 //! A run that is killed removes nothing. A run therefore holds a lock on a file
 //! in each directory it makes, which the system releases when the process ends,
@@ -211,6 +212,11 @@ impl RunDirs {
         for base in bases {
             remove_abandoned(base, WORK);
         }
+        Self::within()
+    }
+
+    /// A part of the run under way, or a run of its own where none is.
+    pub(crate) fn within() -> Self {
         state().runs += 1;
         Self(())
     }
@@ -235,8 +241,7 @@ mod tests {
     /// stays, and so do one that has no lock file and one of another name.
     #[test]
     fn only_what_a_killed_run_left_is_removed() {
-        let parent = std::env::temp_dir().join(format!("owlmake-run-dirs-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&parent);
+        let parent = crate::scratch::dir().join("run-dirs");
         let made = |name: &str| {
             let dir = parent.join(name);
             std::fs::create_dir_all(&dir).unwrap();

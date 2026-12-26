@@ -165,7 +165,7 @@ mod tests {
     use super::*;
 
     fn write(name: &str, body: &str) -> PathBuf {
-        let p = std::env::temp_dir().join(format!("owlmake-rdfxml-{}-{name}", std::process::id()));
+        let p = crate::scratch::dir().join(name);
         std::fs::write(&p, body).unwrap();
         p
     }

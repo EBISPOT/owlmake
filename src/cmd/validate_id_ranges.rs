@@ -224,7 +224,7 @@ Datatype: idrange:1
 ";
 
     fn write(name: &str, body: &str) -> PathBuf {
-        let p = std::env::temp_dir().join(format!("owlmake-idpolicy-{}-{name}", std::process::id()));
+        let p = crate::scratch::dir().join(name);
         std::fs::write(&p, body).unwrap();
         p
     }

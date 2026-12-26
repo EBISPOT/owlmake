@@ -3270,15 +3270,7 @@ fn refresh_groups(
         if guarded_there.iter().any(|(flag, target)| flag == "MIR" && target == name) {
             return Some(true);
         }
-        let makefile_name = name
-            .strip_prefix("src/ontology/")
-            .map(str::to_string)
-            .or_else(|| name.strip_prefix("src/").map(|rest| format!("../{rest}")));
-        let rule = [Some(name.to_string()), makefile_name]
-            .into_iter()
-            .flatten()
-            .find_map(|n| make.rule_for(&n));
-        rule.map(|(r, _)| {
+        make.rule_for(name).map(|(r, _)| {
             r.guards.iter().any(|g| g == "MIR")
                 || r.recipe.iter().any(|l| l.contains("$(MIR)"))
         })
@@ -3323,21 +3315,7 @@ fn refresh_groups(
     // 22 MB biomappings set live and rebuilt a release artefact the reference
     // left untouched — content that drifts with every fetch.
     for a in artefacts.iter().chain(prerequisites) {
-        // Plan targets are repo-rooted (`src/mappings/…`); rules are keyed as the
-        // Makefile names them, relative to `src/ontology` (`../mappings/…`).
-        // Look the rule up under both spellings.
-        let t = a.target.as_str();
-        let makefile_name = t
-            .strip_prefix("src/ontology/")
-            .map(str::to_string)
-            .or_else(|| t.strip_prefix("src/").map(|rest| format!("../{rest}")));
-        let mir_guarded = [Some(t.to_string()), makefile_name]
-            .into_iter()
-            .flatten()
-            .any(|name| {
-                make.rule_for(&name)
-                    .is_some_and(|(r, _)| r.guards.iter().any(|g| g == "MIR"))
-            });
+        let mir_guarded = make.rule_for(&a.target).is_some_and(|(r, _)| r.guards.iter().any(|g| g == "MIR"));
         if mir_guarded && !mirrors.contains(&a.target) {
             mirrors.push(a.target.clone());
         }
@@ -3426,16 +3404,8 @@ fn refresh_groups(
     // A `mirror-<id>` that is a target of its own is no mirror: the mirror made from
     // what it leaves is, and says so by what its rule needs.
     let build_fetches_mirrors = mirrors.iter().filter(|m| !is_a_target_of_its_own(make, m)).any(|m| {
-        // Group targets are mirrordir-relative as built above; rules are keyed as
-        // the Makefile names them. Look under both spellings.
-        let makefile_name = m.strip_prefix("src/ontology/").unwrap_or(m);
-        let Some((name, (rule, stem))) = [m.as_str(), makefile_name]
-            .into_iter()
-            .find_map(|n| make.rule_for(n).map(|r| (n, r)))
-        else {
-            return false;
-        };
-        names_no_file(name)
+        let Some((rule, stem)) = make.rule_for(m) else { return false };
+        names_no_file(m)
             || rule.prereqs.iter().any(|p| match &stem {
                 Some(s) => names_no_file(s.names(p, "%").trim()),
                 None => names_no_file(p.trim()),
@@ -4642,10 +4612,7 @@ fn join_switch_groups(
     use crate::plan::{Freshness, RefreshGroup};
     for flag in &make.switch_vars {
         let guarded = |a: &ArtefactPlan| {
-            let name = a.target.strip_prefix("src/ontology/").unwrap_or(&a.target);
-            make.rule_for(&a.target)
-                .or_else(|| make.rule_for(name))
-                .is_some_and(|(r, _)| r.guards.iter().any(|g| g == flag))
+            make.rule_for(&a.target).is_some_and(|(r, _)| r.guards.iter().any(|g| g == flag))
         };
         let there: Vec<&String> =
             guarded_there.iter().filter(|(by, _)| by == flag).map(|(_, target)| target).collect();

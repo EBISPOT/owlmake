@@ -199,13 +199,9 @@ pub fn read(doc_path: &Path, doc: &[u8]) -> Option<Markers> {
 mod tests {
     use super::*;
 
-    /// A scratch directory on the build volume — never the system temp dir,
-    /// which on this machine is a RAM filesystem shared with everything else.
+    /// A working directory of a build: a document has a companion in no other.
     fn scratch(tag: &str) -> PathBuf {
-        let d = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("target")
-            .join(format!(".owlmake-work-omcache-test-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
+        let d = crate::scratch::dir().join(format!(".owlmake-work-{tag}"));
         std::fs::create_dir_all(&d).unwrap();
         d
     }
