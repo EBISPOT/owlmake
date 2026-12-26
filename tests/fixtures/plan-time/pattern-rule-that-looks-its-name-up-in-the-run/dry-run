@@ -1,0 +1,4 @@
+exit 0
+echo "NCBITaxon:9606 of src/one.txt" > human-view.txt
+echo "NCBITaxon:10116 of src/one.txt" > rat-view.txt
+echo " of src/one.txt src/two.txt src/three.txt" > yeast-view.txt

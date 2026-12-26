@@ -1,0 +1,8 @@
+-i
+src/one.txt
+-i
+src/two.txt
+-i
+src/three.txt
+src/two.txt.x
+src/three.txt.x

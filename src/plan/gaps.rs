@@ -402,6 +402,7 @@ mod tests {
             terminal: false,
             own_variables: Default::default(),
             by_pattern: None,
+            stem_values: Vec::new(),
         };
         let targets = [target("components/a.owl", &["a.tsv", "edit.owl"], "make-a"), target("a.tsv", &[], "make-tsv")];
         let gaps = || {

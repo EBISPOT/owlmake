@@ -6017,8 +6017,9 @@ fn a_target_runs_once_in_an_invocation() {
 /// (`ab%.out` over `a%.out` for `abc.out`), and of two that leave stems of one
 /// length, the first defined (`c%.res` over `%d.res` for `cxd.res`). A rule
 /// that reads what its stem holds — gives it to a function, or names a
-/// variable with it — is listed, and a name of its shape is refused, naming
-/// what the rule reads; the rest of the build is planned and built as ever.
+/// variable with it — makes each name as it does there. One that reads it in a
+/// way no plan states is listed, and a name of its shape is refused, naming what
+/// the rule reads; the rest of the build is planned and built as ever.
 #[test]
 fn a_name_only_a_pattern_rule_makes_is_built_by_the_rule_make_takes() {
     let root = scratch("pattern_rules");
@@ -6046,32 +6047,35 @@ fn a_name_only_a_pattern_rule_makes_is_built_by_the_rule_make_takes() {
          \techo $(subst _,:,$*) > $@\n\
          \n\
          taxa-%.txt:\n\
-         \techo $(TAXON_$*) > $@\n",
+         \techo $(TAXON_$*) > $@\n\
+         \n\
+         count-%.txt:\n\
+         \techo $(words $(TAXON_$*)) > $@\n",
     );
     let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&root).output().unwrap();
     let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
     let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap_or_default();
     let check = |how: &str| {
         let listed = String::from_utf8_lossy(&om(&["--list-targets"]).stdout).to_string();
-        for pattern in ["a{stem}.out", "ab{stem}.out", "c{stem}.res", "{stem}d.res", "codes-{stem}.txt", "taxa-{stem}.txt"] {
+        for pattern in ["a{stem}.out", "ab{stem}.out", "c{stem}.res", "{stem}d.res", "codes-{stem}.txt", "count-{stem}.txt"] {
             assert!(listed.lines().any(|l| l == pattern), "{how}: `{pattern}` is not listed:\n{listed}");
         }
-        for name in ["abc.out", "cxd.res", "base.txt"] {
+        for name in ["abc.out", "cxd.res", "base.txt", "codes-a_b.txt", "taxa-x.txt"] {
             let _ = std::fs::remove_file(root.join(name));
         }
-        let out = om(&["abc.out", "cxd.res", "all"]);
+        let out = om(&["abc.out", "cxd.res", "all", "codes-a_b.txt", "taxa-x.txt"]);
         assert!(out.status.success(), "{how}: the names were not built:\n{}", err(&out));
         assert_eq!(read("abc.out"), "second c\n", "{how}: `abc.out` was not built by the rule of the shortest stem");
         assert_eq!(read("cxd.res"), "first c xd\n", "{how}: `cxd.res` was not built by the first of two rules");
         assert_eq!(read("base.txt"), "base\n", "{how}: the rest of the build did not run");
-        for (name, read) in [("codes-a_b.txt", "$(subst _,:,$*)"), ("taxa-x.txt", "$(TAXON_$*)")] {
-            let out = om(&[name]);
-            assert!(
-                !out.status.success() && err(&out).contains(read) && !root.join(name).exists(),
-                "{how}: `{name}` was not refused for the rule reading `{read}`:\n{}",
-                err(&out)
-            );
-        }
+        assert_eq!(read("codes-a_b.txt"), "a:b\n", "{how}: a function of the stem");
+        assert_eq!(read("taxa-x.txt"), "9606\n", "{how}: a variable the stem names");
+        let out = om(&["count-x.txt"]);
+        assert!(
+            !out.status.success() && err(&out).contains("$(words ") && !root.join("count-x.txt").exists(),
+            "{how}: `count-x.txt` was not refused for the rule counting what the stem names:\n{}",
+            err(&out)
+        );
     };
     check("with the Makefile");
     let out = om(&["--plan-only", "--regenerate"]);

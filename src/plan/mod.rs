@@ -11,6 +11,7 @@ pub mod gaps;
 pub mod listing;
 pub mod made;
 pub mod names;
+pub mod stem_values;
 pub mod stems;
 pub mod step;
 
@@ -126,6 +127,9 @@ pub struct ArtefactPlan {
     /// value for every target, so a run that gives one of these another is refused
     /// where the target would be made.
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
+    /// Of a pattern target: what its rule computes from the text its name holds, in
+    /// the order the target's texts refer to them ([`stem_values`]).
+    pub stem_values: Vec<stem_values::StemValue>,
     /// What this target is built by where a run does not take the recipe
     /// above: under the other value of a switch, under another case of a
     /// parameter a conditional tests, or under values a recipe of the build
@@ -589,6 +593,8 @@ pub struct Branch {
     pub always: bool,
     pub terminal: bool,
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
+    /// What this branch of a pattern target computes from the text of the name.
+    pub stem_values: Vec<stem_values::StemValue>,
 }
 
 impl Branch {
@@ -609,6 +615,7 @@ impl Branch {
             always: plan.always,
             terminal: plan.terminal,
             own_variables: plan.own_variables.clone(),
+            stem_values: plan.stem_values.clone(),
         }
     }
 
@@ -681,6 +688,7 @@ impl ArtefactPlan {
         self.always = branch.always;
         self.terminal = branch.terminal;
         self.own_variables = branch.own_variables;
+        self.stem_values = branch.stem_values;
         self.own_rule = branch.own_rule;
         self.by_pattern = branch.by_pattern;
     }

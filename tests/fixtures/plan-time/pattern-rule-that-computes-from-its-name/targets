@@ -1,0 +1,16 @@
+all
+mouse-view.txt
+rat-view.txt
+by-UBERON_0000475.tsv
+by-a_b_x.tsv
+by-cell.tsv
+parts-human.txt
+parts-rat.txt
+only-mouse.txt
+only-rat.txt
+given-mouse.txt
+given-rat.txt
+in/a/b.c.d
+in/plain.d
+sub/human-view.txt
+sub/parts-mouse.txt
