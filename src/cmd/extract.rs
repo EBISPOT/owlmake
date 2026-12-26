@@ -210,8 +210,8 @@ pub fn step(
 ///    survives only when every named entity it mentions is a seed term — then add
 ///    the annotation axioms on those entities and copy the import declarations;
 /// 4. copy the annotation axioms the input itself has of every object, annotation and
-///    data property left in the result's signature, then `reduce` to drop subclass axioms the survivors
-///    already entail.
+///    data property left in the result's signature, then `reduce` to drop subclass
+///    axioms the survivors already entail.
 fn subset_module(
     model: crate::model::Model,
     seed: &HashSet<String>,
@@ -337,8 +337,8 @@ fn subset_module(
 }
 
 /// Every `AnnotationAssertion` `model` has itself, its imports' apart, whose subject is
-/// an object, annotation or data property — the candidate set for the property-annotation copy in
-/// `subset_module`.
+/// an object, annotation or data property — the candidate set for the
+/// property-annotation copy in `subset_module`.
 fn property_annotation_axioms(
     model: &crate::model::Model,
 ) -> Vec<horned_owl::model::AnnotatedComponent<horned_owl::model::RcStr>> {
