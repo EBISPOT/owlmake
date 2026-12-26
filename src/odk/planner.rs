@@ -3774,13 +3774,15 @@ fn attach_joint_branches(
     // The switches with another value under another one, each held to the value the
     // plan is written under, and the pairs of the two.
     let changed_by = |half: &OtherHalf, flag: &String| {
-        // One no conditional tests there is what the configuration makes it, or nothing.
+        // One no conditional tests there is what the configuration makes it, or nothing,
+        // which is no other value to a half that never reads it: a conditional on the one
+        // switch may hold all there is of the other.
         let there = &half.repo.make;
-        let value = there.cond_vars.get(flag).cloned().unwrap_or_else(|| match there.vars.contains_key(flag) {
-            true => there.default_of_assigned(flag),
-            false => String::new(),
+        let value = there.cond_vars.get(flag).cloned().or_else(|| match there.vars.contains_key(flag) {
+            true => Some(there.default_of_assigned(flag)),
+            false => there.reads_unassigned(flag).then(String::new),
         });
-        !half.values.contains_key(flag) && make.turned_on(flag, &value) != make.has_on(flag)
+        !half.values.contains_key(flag) && value.is_some_and(|value| make.turned_on(flag, &value) != make.has_on(flag))
     };
     let held: Vec<OtherHalf> = make
         .switch_vars

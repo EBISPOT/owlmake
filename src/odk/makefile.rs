@@ -6867,6 +6867,11 @@ impl MakeModel {
         self.parameter_default(name, &|| super::gate::Structural::plan_value(&format!("$({name})")))
     }
 
+    /// Whether this resolution reads the variable `name` where nothing assigns it.
+    pub(super) fn reads_unassigned(&self, name: &str) -> bool {
+        self.read_unassigned.borrow().contains(name)
+    }
+
     /// What the configuration assigns the variable `name`, with each parameter in it at
     /// its default and nothing said of them.
     pub(super) fn default_of_assigned(&self, name: &str) -> String {
