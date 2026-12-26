@@ -1,0 +1,4 @@
+env ODK_DEBUG=yes :: scripts/wrap.sh
+ODK_DEBUG=yes :: scripts/wrap.sh
+SHELL=scripts/wrap.sh :: scripts/wrap.sh
+.SHELLFLAGS=-ec :: .SHELLFLAGS=-ec
