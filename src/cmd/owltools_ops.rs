@@ -135,6 +135,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
     let mut out_format: Option<String> = None;
     let mut acts: Vec<OwltoolsAct> = Vec::new();
     let mut in_output = false;
+    let mut checked = true;
     let mut i = 0;
     while i < args.len() {
         let a = args[i].as_str();
@@ -143,7 +144,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
             // about the output changes. Failing on them (as an unknown `--` op)
             // stopped MONDO's `debug.owl` and `test_nomerge` before their first
             // real operation.
-            "--use-catalog" | "--no-check" | "--silence-elk" | "--no-logging" | "--log-error"
+            "--use-catalog" | "--silence-elk" | "--no-logging" | "--log-error"
             | "--log-warning" | "--log-info" | "--log-debug" | "--no-debug"
             | "--monitor-memory" => {}
             "--merge-support-ontologies" => {
@@ -400,6 +401,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                     i += 1;
                 }
             }
+            "-n" | "--no-check" if in_output => checked = false,
             // An operation owlmake does not implement must FAIL. Silently ignoring
             // it and exiting 0 turns "owlmake cannot do this" into "the check
             // passed": MONDO's test target reaches this parser for `debug.owl`,
@@ -423,7 +425,8 @@ fn owltools_run(args: &[String]) -> Result<i32> {
     }
 
     let (first, rest) = inputs.split_first().context("owltools: no input ontology given")?;
-    let mut model = crate::io::load(std::path::Path::new(first))
+    let input = std::path::Path::new(first);
+    let mut model = crate::cmd::load_before_imports(None, Some(input), || crate::io::load(input))
         .with_context(|| format!("owltools: loading {first}"))?;
     // The source ontology's own classes, before its closure joins the model: a
     // report over "the ontology" lists these and reasons over everything.
@@ -438,7 +441,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
     // sibling catalog when one exists): the reasoner and the module extractor
     // must see the closure's axioms, while a save still writes only the root
     // ontology's own components.
-    crate::cmd::resolve_imports_auto(&mut model, None, Some(std::path::Path::new(first)))
+    crate::cmd::resolve_imports_auto(&mut model, None, Some(input))
         .with_context(|| format!("owltools: resolving imports of {first}"))?;
     let mut support: Vec<Model> = Vec::new();
     for p in rest {
@@ -516,6 +519,19 @@ fn owltools_run(args: &[String]) -> Result<i32> {
         // every anonymous class expression is rendered in full at each reference
         // and the document carries no `rdf:nodeID` — see `Model::owlapi_456`.
         model.owlapi_456 = true;
+        // A document is written with a prefix map of its own and not the one of
+        // the file the ontology was read from, but for functional syntax, which
+        // has that file's, its default prefix included.
+        if fmt != crate::io::Format::Functional {
+            model.new_document_format();
+        }
+        // `--no-check` writes an OBO file from its own frames alone: they are not
+        // checked, and nothing but them names what a clause is about.
+        model.obo_structure_check = checked;
+        model.obo_axioms_labelled = checked;
+        if let Some(closure) = model.imports_closure.as_mut().filter(|_| !checked) {
+            closure.labels.clear();
+        }
         // The save writes the ROOT ontology: inlined-closure axioms come back
         // out and the `owl:imports` declarations go back in.
         crate::cmd::set_imports_apart(&mut model);
@@ -536,7 +552,7 @@ fn merge_imports_closure(mut model: Model) -> Result<Model> {
     for source in std::mem::take(&mut model.import_sources) {
         let imported = match &source.path {
             Some(path) => crate::io::load_import(path)?,
-            None => crate::io::load_iri(&source.iri, None)?,
+            None => crate::io::load_import_iri(&source.iri)?,
         };
         let (iri, version) = crate::cmd::annotate::ontology_iris(&imported);
         let iri = iri.with_context(|| {
@@ -1338,29 +1354,24 @@ fn class_sig(ce: &CE<Str>) -> HashSet<String> {
     out
 }
 
-/// `--remove-axiom-annotations`: replace every annotated axiom with its
-/// annotation-free version. Ontology annotations and annotation-assertion
-/// *values* are untouched; only the annotations attached to an axiom are cleared.
-///
-/// An axiom an import lent is the import's, and is left as it is.
+/// `--remove-axiom-annotations`: replace every annotated axiom of the ontology
+/// with its annotation-free version. Ontology annotations and
+/// annotation-assertion *values* are untouched; only the annotations attached to
+/// an axiom are cleared. An axiom an import lent is the import's, and is left as
+/// it is.
 pub fn remove_axiom_annotations(mut model: Model) -> Model {
-    let comps: Vec<AnnotatedComponent<Str>> = model
+    use horned_owl::model::MutableOntology;
+    let annotated: Vec<AnnotatedComponent<Str>> = model
         .ont
         .iter()
-        .map(|ac| {
-            let mut ac = ac.clone();
-            if !model.imported_components.contains(&ac) {
-                ac.ann = Default::default();
-            }
-            ac
-        })
+        .filter(|ac| !ac.ann.is_empty() && !model.imported_components.contains(*ac))
+        .cloned()
         .collect();
-    // The closure stays lent: what is rebuilt is the root that imports it.
-    let closure_lent = std::mem::take(&mut model.closure_lent);
-    let imports_closure = model.imports_closure.take();
-    let imported_components = std::mem::take(&mut model.imported_components);
-    let import_sources = std::mem::take(&mut model.import_sources);
-    Model { closure_lent, imports_closure, imported_components, import_sources, ..rebuild(model, comps) }
+    for ac in annotated {
+        model.ont.remove(&ac);
+        model.ont.insert(AnnotatedComponent { component: ac.component, ann: Default::default() });
+    }
+    model
 }
 
 /// Object-property IRIs used in a component's signature (not annotation

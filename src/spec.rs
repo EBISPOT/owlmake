@@ -4666,12 +4666,17 @@ impl OwlmakeSpec {
             if !t.needs.is_empty() {
                 read.push("when");
             }
+            // A name alone is what a pattern target makes, kept or not.
+            if t.is_named_alone() {
+                read.push("intermediate");
+            }
             let unread = unread(t, &read);
             if !unread.is_empty() {
                 bail!(
                     "target `{}` says `extends` and also {}, which would be read nowhere: such an entry adds \
                      `needs` to the standard target, under the switches `when` names, or releases it \
-                     (`artefact`). One that is built another way is stated whole, without `extends`",
+                     (`artefact`), or names what a pattern target makes, alone or with `intermediate`. One \
+                     that is built another way is stated whole, without `extends`",
                     t.target,
                     unread.join(", ")
                 );
@@ -5574,6 +5579,7 @@ imports:
             "targets: [{target: test, extends: true, needs: [x]}]",
             "targets: [{target: test, extends: true, needs: [x, tmp], order_only: [tmp], when: [imports]}]",
             "targets: [{target: tiny-base.owl, extends: true, artefact: true}]",
+            "targets: [{target: tmp/a.list, extends: true, intermediate: true}]",
             "targets: [{target: 'd-{stem}', extends: true, side_effect_only: true, steps: [{op: touch, paths: [a]}]}]",
             "imports: [{id: ro, extends: true, steps: [{op: relax}]}]",
         ] {
@@ -5587,6 +5593,7 @@ imports:
             ("targets: [{target: test, extends: true, needs: [x], steps: [{op: relax}]}]", "`steps`"),
             ("targets: [{target: test, extends: true, needs: [x], input: x, always: true}]", "`input`, `always`"),
             ("targets: [{target: test, extends: true, when: [imports]}]", "also `when`"),
+            ("targets: [{target: test, extends: true, needs: [x], intermediate: true}]", "also `intermediate`"),
             (
                 "imports: [{id: ro, extends: true, steps: [{op: relax}], source: 'http://example.org/ro.owl'}]",
                 "import `ro` says `extends` and also `source`",
@@ -6654,7 +6661,7 @@ mod format_floor_tests {
         // nothing: it makes the file where the target that needs it is up to date, and
         // keeps it. As for `netrc`, no released build reads the entry, so the floor
         // stays, and the release that ships it is the version to raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "d5fac7f7d8a88fcd";
+        const PLAN_SCHEMA_DIGEST: &str = "2665e82752ed464c";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

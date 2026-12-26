@@ -37,11 +37,21 @@
         <AnnotationProperty IRI="http://www.geneontology.org/formats/oboInOwl#inSubset"/>
     </Declaration>
     <Declaration>
+        <Datatype IRI="http://purl.obolibrary.org/obo/OTHER_0000007"/>
+    </Declaration>
+    <Declaration>
+        <DataProperty IRI="http://purl.obolibrary.org/obo/OTHER_0000009"/>
+    </Declaration>
+    <Declaration>
         <AnnotationProperty IRI="http://purl.obolibrary.org/obo/IAO_0000232"/>
     </Declaration>
     <Declaration>
         <AnnotationProperty IRI="http://www.geneontology.org/formats/oboInOwl#id"/>
     </Declaration>
+    <DataPropertyRange>
+        <DataProperty IRI="http://purl.obolibrary.org/obo/OTHER_0000009"/>
+        <Datatype IRI="http://purl.obolibrary.org/obo/OTHER_0000007"/>
+    </DataPropertyRange>
     <AnnotationAssertion>
         <AnnotationProperty abbreviatedIRI="rdfs:label"/>
         <IRI>http://purl.obolibrary.org/obo/TINY_0000001</IRI>

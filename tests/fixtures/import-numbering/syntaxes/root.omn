@@ -1,0 +1,18 @@
+Prefix: ex: <http://example.org/>
+Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+Prefix: owl: <http://www.w3.org/2002/07/owl#>
+
+Ontology: <http://example.org/root.owl>
+
+Import: <http://example.org/imp2.owl>
+Import: <http://example.org/imp1.owl>
+
+
+AnnotationProperty: rdfs:seeAlso
+
+Class: ex:C
+
+Individual: _:b
+
+    Types: 
+        ex:C
