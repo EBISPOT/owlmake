@@ -1,0 +1,9 @@
+Prefix(:=<http://example.org/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/below.owl>
+Import(<http://example.org/deep.owl>)
+Annotation(rdfs:comment "own")
+SubClassOf(:B :C)
+EquivalentClasses(ObjectIntersectionOf(:F :A) :E)
+SubClassOf(:D :E)
+)

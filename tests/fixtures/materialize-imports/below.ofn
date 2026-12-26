@@ -1,0 +1,10 @@
+Prefix(:=<http://example.org/>)
+Ontology(<http://example.org/below.owl>
+Declaration(Class(:A))
+Declaration(Class(:B))
+Declaration(Class(:C))
+Declaration(Class(:E))
+Declaration(ObjectProperty(:r))
+EquivalentClasses(:A ObjectIntersectionOf(:B ObjectSomeValuesFrom(:r :C)))
+SubClassOf(:C :E)
+)

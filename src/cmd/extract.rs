@@ -251,8 +251,7 @@ fn subset_module(
         const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
         // The graph follows a union to what every member of it is below; the reduce,
         // which classifies as `elk` does, follows none.
-        let _unions = crate::reason::el::eliminate_unions(true);
-        let reasoner = crate::reason::el::Reasoner::classify_linked(&model);
+        let reasoner = crate::ubergraph::edges::classify(&model);
         // A class that only a declaration names is no part of the graph, so a
         // reflexive property does not link it to itself.
         let mut links = reasoner.materialize_all(&relations);
