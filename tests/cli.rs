@@ -9878,6 +9878,18 @@ fn a_cardinality_on_an_annotation_property_annotates_a_node_read_by_something_el
     }
 }
 
+/// What an RDF document types `rdfs:Class` is a class: it is declared, an annotation of
+/// the type annotates the declaration, and a blank node of the type is a class
+/// expression. As the value of an annotation it is an IRI like any other. As ROBOT
+/// 1.9.11 writes the document.
+#[test]
+fn an_rdfs_class_is_declared_a_class() {
+    for format in ["ofn", "owl"] {
+        let made = convert_fixture("rdfs-class.owl", &format!("rdfs-class.{format}"), &[]);
+        assert_eq!(made, fixture_text(&format!("rdfs-class.robot.{format}")), "{format}");
+    }
+}
+
 /// A document that is not RDF leaves nothing unread, whatever the RDF document it
 /// imports does: `--strict` takes it, and nothing is named.
 #[test]

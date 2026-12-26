@@ -1,0 +1,48 @@
+Prefix(:=<http://example.org/schema#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/schema>
+
+Declaration(Class(:Alone))
+Declaration(Class(:Defined))
+Declaration(Class(:Individual))
+Declaration(Class(:Kind))
+Declaration(Annotation(rdfs:comment "of the type") Class(:Noted))
+Declaration(Class(:Twice))
+Declaration(NamedIndividual(:Individual))
+Declaration(AnnotationProperty(:p))
+
+
+############################
+#   Classes
+############################
+
+# Class: :Alone (alone)
+
+AnnotationAssertion(rdfs:label :Alone "alone")
+
+# Class: :Defined (:Defined)
+
+AnnotationAssertion(Annotation(rdfs:comment "of an annotation") :p :Defined rdfs:Class)
+EquivalentClasses(:Defined ObjectUnionOf(:Alone :Twice))
+
+# Class: :Individual (class and individual)
+
+AnnotationAssertion(rdfs:label :Individual "class and individual")
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: :Individual (class and individual)
+
+ClassAssertion(:Kind :Individual)
+
+
+)

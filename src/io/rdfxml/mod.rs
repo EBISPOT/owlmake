@@ -24,6 +24,8 @@ const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
 const XSD_BOOLEAN: &str = "http://www.w3.org/2001/XMLSchema#boolean";
 const OWL_IMPORTS: &str = "http://www.w3.org/2002/07/owl#imports";
 const OWL_FUNCTIONAL: &str = "http://www.w3.org/2002/07/owl#FunctionalProperty";
+const OWL_CLASS: &str = "http://www.w3.org/2002/07/owl#Class";
+const RDFS_CLASS: &str = "http://www.w3.org/2000/01/rdf-schema#Class";
 const OWL_DEPRECATED: &str = "http://www.w3.org/2002/07/owl#deprecated";
 const OWL_AXIOM_PARTS: [&str; 2] =
     ["http://www.w3.org/2002/07/owl#annotatedSource", "http://www.w3.org/2002/07/owl#annotatedTarget"];
@@ -258,6 +260,8 @@ pub(crate) struct Statements {
     /// predicate than the document's, by index, with what it files them under.
     refiled: FxHashMap<usize, Filed>,
     prefixes: Vec<(String, String)>,
+    /// Where an `owl:annotatedTarget` is `rdfs:Class`, among `statements`.
+    annotated_classes: Vec<usize>,
     /// Whether the document's untyped literals are `xsd:string`s.
     pub types_strings: bool,
     trace: bool,
@@ -278,6 +282,7 @@ impl Statements {
             spelling_ids: Default::default(),
             refiled: Default::default(),
             prefixes: Vec::new(),
+            annotated_classes: Vec::new(),
             types_strings: false,
             trace,
         }
@@ -342,10 +347,33 @@ impl Statements {
         hashset_order(&hashes).into_iter().filter_map(|at| found[at].take()).collect()
     }
 
+    /// Have each axiom node that annotates that something is an `rdfs:Class`
+    /// annotate that it is a class, as the statement itself says.
+    fn annotate_classes(&mut self) {
+        if self.annotated_classes.is_empty() {
+            return;
+        }
+        let (property, rdf_type) = (self.order.term(OWL_ANNOTATED_PROPERTY), self.order.term(RDF_TYPE));
+        let of_types: FxHashSet<Term> = self
+            .statements
+            .iter()
+            .filter(|(_, p, o)| *p == property && *o == Object::Node(rdf_type))
+            .map(|(s, _, _)| *s)
+            .collect();
+        let class = Object::Node(self.order.term(OWL_CLASS));
+        for at in std::mem::take(&mut self.annotated_classes) {
+            let (node, _, target) = &mut self.statements[at];
+            if of_types.contains(node) {
+                *target = class;
+            }
+        }
+    }
+
     /// The document read: its statements, each once where the document first
     /// makes it, each anonymous individual labelled with the name it takes.
     pub(crate) fn finish(mut self) -> Read {
         self.strings = Default::default();
+        self.annotate_classes();
         let mut names = self.order.end();
         // What is functional, and neither an object nor a data property, is no
         // functional property of either kind.
@@ -622,15 +650,20 @@ impl parse::Sink for Statements {
         }
         let (st, pt, ot) = (self.order.term(s), self.order.term(p), self.order.term(o));
         // A deprecated class or property is annotated `owl:deprecated true`, and
-        // its type says no more of it.
+        // its type says no more of it. An `rdfs:Class` is a class.
         let statement = if p == RDF_TYPE && DEPRECATED_TYPES.contains(&o) && !s.starts_with("_:") {
             let boolean = self.order.term(XSD_BOOLEAN);
             let spelling = self.spelling(Spelling { datatype: Some(boolean), lang: None });
             let literal = self.order.lit("true", None, Some(XSD_BOOLEAN));
             (st, self.order.term(OWL_DEPRECATED), Object::Literal(literal, spelling))
+        } else if p == RDF_TYPE && o == RDFS_CLASS && !crate::io::run_options().strict {
+            (st, pt, Object::Node(self.order.term(OWL_CLASS)))
         } else {
             (st, self.order.synonym(pt), Object::Node(self.order.synonym(ot)))
         };
+        if p == OWL_AXIOM_PARTS[1] && o == RDFS_CLASS && !crate::io::run_options().strict {
+            self.annotated_classes.push(self.statements.len());
+        }
         self.statements.push(statement);
         self.order.resource(st, pt, ot);
         // An imported document is numbered where its importer names it.
