@@ -160,11 +160,8 @@ pub fn step(
         }
         let opts = build_options(&model, args)?;
         if args.method.eq_ignore_ascii_case("subset") {
-            let mut module = subset_module(model, &seed)?;
-            if opts.annotate_with_source {
-                extract::annotate_with_source(&mut module, &opts.sources);
-            }
-            module
+            let header = extract::ontology_annotations(&model);
+            extract::finish_subset(subset_module(model, &seed)?, header, &opts)
         } else {
             let method = Method::parse(&args.method)
                 .ok_or_else(|| anyhow::anyhow!("unknown extract method: {}", args.method))?;

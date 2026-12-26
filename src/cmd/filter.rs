@@ -272,7 +272,7 @@ pub fn filter_with(
         for b in bridges {
             ont.insert(b);
         }
-        let mut out = crate::model::Model::from_parts(ont, model.prefixes);
+        let mut out = crate::model::Model::of_axioms(ont, &model);
         out.import_order = model.import_order;
         // NOT the document format's prefix map. `filter` builds a NEW ontology from
         // the retained axioms, and a new ontology has a fresh format — so its

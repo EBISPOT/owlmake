@@ -11,8 +11,8 @@
 use std::collections::HashSet;
 
 use horned_owl::model::{
-    Annotation, AnnotationAssertion, AnnotationSubject, AnnotationValue, ClassExpression as CE,
-    Component, Individual, MutableOntology, OntologyID, RcStr,
+    AnnotatedComponent, Annotation, AnnotationAssertion, AnnotationSubject, AnnotationValue,
+    ClassExpression as CE, Component, Individual, MutableOntology, OntologyID, RcStr,
 };
 use horned_owl::ontology::set::SetOntology;
 
@@ -397,7 +397,7 @@ fn build_output(
             ont.insert(ac.clone());
         }
     }
-    let mut out = Model::from_parts(ont, crate::model::clone_prefixes(&model.prefixes));
+    let mut out = Model::of_axioms(ont, model);
     // A module is a subset of the source, so the source's blank-node identity
     // evidence still describes the axioms it keeps; without it the numbering
     // pass has nothing but structural equality to go on.
@@ -553,11 +553,7 @@ fn intermediates(mut module: Model, seed: &HashSet<String>, mode: Intermediates)
 /// copied, and the ontology that defines each entity stated.
 fn annotated(mut module: Model, source: &Model, opts: &ExtractOptions) -> Model {
     if opts.copy_ontology_annotations {
-        for ac in source.ont.iter() {
-            if matches!(ac.component, Component::OntologyAnnotation(_)) {
-                module.ont.insert(ac.clone());
-            }
-        }
+        copy_header(&mut module, ontology_annotations(source));
     }
     if opts.annotate_with_source {
         annotate_with_source(&mut module, &opts.sources);
@@ -565,12 +561,42 @@ fn annotated(mut module: Model, source: &Model, opts: &ExtractOptions) -> Model 
     module
 }
 
+/// Apply to a `subset` module the options every module has. `header` is the
+/// source's [`ontology_annotations`]. They are copied once the ontology that
+/// defines each entity is stated, so none is stated of a property or a
+/// datatype only the header names.
+pub(crate) fn finish_subset(
+    mut module: Model,
+    header: Vec<AnnotatedComponent<RcStr>>,
+    opts: &ExtractOptions,
+) -> Model {
+    if opts.annotate_with_source {
+        annotate_with_source(&mut module, &opts.sources);
+    }
+    if opts.copy_ontology_annotations {
+        copy_header(&mut module, header);
+    }
+    named(module, opts)
+}
+
+/// The annotations `model` has on the ontology itself.
+pub(crate) fn ontology_annotations(model: &Model) -> Vec<AnnotatedComponent<RcStr>> {
+    model.ont.iter().filter(|ac| matches!(ac.component, Component::OntologyAnnotation(_))).cloned().collect()
+}
+
+/// Give `module` the ontology annotations `header`.
+fn copy_header(module: &mut Model, header: Vec<AnnotatedComponent<RcStr>>) {
+    for annotation in header {
+        module.ont.insert(annotation);
+    }
+}
+
 const IS_DEFINED_BY: &str = "http://www.w3.org/2000/01/rdf-schema#isDefinedBy";
 
 /// State of every entity `module` names, with an `rdfs:isDefinedBy`, which
 /// ontology defines it, unless the module states one: the one `sources` gives it,
 /// else the one its IRI says.
-pub(crate) fn annotate_with_source(module: &mut Model, sources: &std::collections::HashMap<String, String>) {
+fn annotate_with_source(module: &mut Model, sources: &std::collections::HashMap<String, String>) {
     let build: horned_owl::model::Build<RcStr> = horned_owl::model::Build::new();
     let mut entities: HashSet<String> =
         crate::io::entities::signature(module).into_iter().map(|(_, iri)| iri).collect();
@@ -629,7 +655,7 @@ fn named(mut module: Model, opts: &ExtractOptions) -> Model {
             viri: None,
         }));
         let carried = std::mem::replace(&mut module, Model::new());
-        module = Model::from_parts(ont, crate::model::clone_prefixes(&carried.prefixes));
+        module = Model::of_axioms(ont, &carried);
         // Setting `-O` rebuilds the ontology set; it must not also discard the
         // carried state (blank-node sharing, reification order, prefixes) that the
         // module reached here with.
@@ -822,5 +848,5 @@ pub fn mireot(
             _ => {}
         }
     }
-    Ok(Model::from_parts(ont, crate::model::clone_prefixes(&model.prefixes)))
+    Ok(Model::of_axioms(ont, &model))
 }

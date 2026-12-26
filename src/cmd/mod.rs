@@ -863,10 +863,10 @@ pub(crate) fn lend_import(model: &mut Model, source: crate::model::ImportSource,
     use horned_owl::model::HigherKinded;
     let state = crate::strings::agree(model, imported);
     let (mut stated, mut borrowed) = (Vec::new(), Vec::new());
-    for c in imported.ont.iter() {
-        match crate::strings::as_held(c, |c| model.ont.i().contains(c)) {
-            Some(held) => stated.push(held.into_owned()),
-            None => borrowed.push(state(c).into_owned()),
+    for c in imported.ont.iter().map(state) {
+        match crate::strings::as_held(&c, |c| model.ont.i().contains(c)).map(std::borrow::Cow::into_owned) {
+            Some(held) => stated.push(held),
+            None => borrowed.push(c.into_owned()),
         }
     }
     model.also_imported.extend(stated.into_iter().filter(|c| !c.is_meta() && !model.imported_components.contains(c)));

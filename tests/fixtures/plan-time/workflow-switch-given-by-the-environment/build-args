@@ -1,0 +1,5 @@
+env IMP=false
+env MIR=true
+env IMP_LARGE=false
+IMP_LARGE=true
+env COMP=true

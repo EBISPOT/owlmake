@@ -3640,6 +3640,33 @@ fn tsvalid_lints_a_table_as_the_tool_does() {
     assert!(err.contains("tsvalid: Validation failed: {'line_number': 2, 'column': 0, "), "{err}");
 }
 
+/// In a build that emulates ODK 1.5 the findings of `tsvalid` are on standard output, as
+/// the tool of that release (0.0.3) prints them, so the standard `validate-tsv`, which
+/// fails where there is any output, fails for a table whose lines end in a carriage
+/// return. Under a later release they are on standard error, and it passes.
+#[test]
+fn validate_tsv_fails_for_a_finding_under_odk_1_5() {
+    let dir = tmp("validate-tsv");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("crlf.tsv"), "a\tb\r\n1\t2\r\n").unwrap();
+    std::fs::write(dir.join("good.tsv"), "a\tb\n1\t2\n").unwrap();
+    let check = |release: &str, table: &str| {
+        let plan = format!(
+            "id: ex\nversion: '2026-10-05'\nuse_builtin_rules: false\nemulate_odk_version: {release}\ntargets:\n\
+             - target: validate-tsv\n  steps:\n  - op: shell\n    command: tsvalid {table} > said.txt; \
+             if [ -s said.txt ]; then cat said.txt && exit 1; fi\n"
+        );
+        std::fs::write(dir.join("owlmake.yaml"), plan).unwrap();
+        let out = bin().args(["make", "validate-tsv"]).current_dir(&dir).output().unwrap();
+        (out.status.success(), std::fs::read_to_string(dir.join("said.txt")).unwrap())
+    };
+    let found = "crlf.tsv:1:0: E1: Invalid line break in line 1.\ncrlf.tsv:2:0: E1: Invalid line break in line 2.\n";
+    assert_eq!(check("1.5.4", "crlf.tsv"), (false, found.to_string()));
+    assert_eq!(check("1.5.4", "good.tsv"), (true, String::new()));
+    assert_eq!(check("1.6.1", "crlf.tsv"), (true, String::new()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `context2csv` — a JSON-LD context as the prefix table the SQL export reads.
 #[test]
 fn context2csv_writes_the_prefix_table() {
@@ -16643,6 +16670,25 @@ fn owltools_removes_the_classes_and_the_annotations_of_an_ontology() {
         assert!(String::from_utf8_lossy(&ran.stderr).contains("--remove-annotation-assertions"), "{options:?}");
         assert!(!out.exists(), "{options:?}");
     }
+}
+
+/// The bar of the reasoner's first pass counts the axioms it has read.
+#[test]
+fn the_reasoners_normalize_bar_counts_axioms() {
+    let (input, output) = (tmp("normalize_bar.ofn"), tmp("normalize_bar.owl"));
+    std::fs::write(
+        &input,
+        "Ontology(<http://example.org/o.owl>\nDeclaration(Class(<http://example.org/A>))\n\
+         Declaration(Class(<http://example.org/B>))\nSubClassOf(<http://example.org/A> <http://example.org/B>)\n)\n",
+    )
+    .unwrap();
+    let out = bin().args(["reason", "--reasoner", "ELK", "-i"]).arg(&input).arg("-o").arg(&output).env_remove("OWLMAKE_PROGRESS").output().unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{said}");
+    let bar: Vec<&str> = said.lines().filter(|line| line.contains("normalize: [")).collect();
+    let last = bar.last().unwrap_or_else(|| panic!("no bar:\n{said}"));
+    assert!(last.contains("100%  4/4 axioms") && !last.contains("MB"), "{last}");
+    let _ = (std::fs::remove_file(&input), std::fs::remove_file(&output));
 }
 
 /// `measure --metrics all` gives the table ROBOT 1.9.11 gives, of an ontology with

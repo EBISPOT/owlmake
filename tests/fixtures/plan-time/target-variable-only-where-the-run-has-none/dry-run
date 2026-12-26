@@ -1,0 +1,6 @@
+exit 0
+echo "mild" > one.txt
+echo "two.txt sweet [$TASTE]" > two.txt
+echo "plain" > three.txt
+echo "[] [] []" > four.txt
+cat one.txt two.txt three.txt four.txt > out.txt

@@ -512,6 +512,8 @@ fn term_cols() -> usize {
 pub struct Progress {
     label: String,
     total: u64,
+    /// What a bar counts, where it is not bytes.
+    counts: Option<&'static str>,
     start: Instant,
     last: Instant,
     tty: bool,
@@ -520,11 +522,19 @@ pub struct Progress {
 }
 
 impl Progress {
+    /// A bar that goes to `total` of `what`: `normalize: […]  50%  12/24 axioms`.
+    pub fn counting(label: impl Into<String>, total: u64, what: &'static str) -> Self {
+        Progress { counts: Some(what), ..Progress::new(label, total) }
+    }
+
+    /// A bar that goes to `total` bytes, shown in megabytes, or with a `total` of 0 a
+    /// heartbeat.
     pub fn new(label: impl Into<String>, total: u64) -> Self {
         let now = Instant::now();
         Progress {
             label: label.into(),
             total,
+            counts: None,
             start: now,
             // Force the first render by backdating `last` well past the throttle
             // window. `checked_sub` (not `-`) so this can't underflow on the wasm
@@ -609,14 +619,16 @@ impl Progress {
             let frac = (done as f64 / self.total as f64).min(1.0);
             let w = 28usize;
             let filled = (frac * w as f64).round() as usize;
+            let of = match self.counts {
+                Some(what) => format!("{done}/{} {what}", self.total),
+                None => format!("{:.0}/{:.0} MB", done as f64 / 1.0e6, self.total as f64 / 1.0e6),
+            };
             format!(
-                "{}: [{}{}] {:>3.0}%  {:.0}/{:.0} MB  {:.0}s",
+                "{}: [{}{}] {:>3.0}%  {of}  {:.0}s",
                 self.label,
                 "#".repeat(filled),
                 "-".repeat(w - filled),
                 frac * 100.0,
-                done as f64 / 1.0e6,
-                self.total as f64 / 1.0e6,
                 el,
             )
         } else {

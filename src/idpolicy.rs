@@ -295,6 +295,72 @@ fn ranges(
     (ranges, notes)
 }
 
+/// What [`overlap`] reads of one definition of a datatype: the least and the greatest
+/// number its restriction names, each 0 where it names none.
+struct Interval {
+    iri: String,
+    min: i32,
+    max: i32,
+}
+
+impl std::fmt::Display for Interval {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Facet{{<{}>}}[min:{} max:{}]", self.iri, self.min, self.max)
+    }
+}
+
+/// The one question a repository's `validate_id_ranges.sc` asks of the policy file at
+/// `path`: whether the restrictions of two of its datatypes have a number in common.
+/// Each definition is told to `tested` before it is held against the ones before it, and
+/// the first that overlaps one of those is the error. Nothing else about the file is
+/// looked at: neither who a range is allocated to, nor whether it has an end. A
+/// Manchester document that uses a name it does not declare is not read, as for [`read`].
+pub fn overlap(path: &Path, tested: &mut dyn FnMut(&str)) -> Result<()> {
+    let bytes = std::fs::read(path).with_context(|| format!("reading ID-ranges file {}", path.display()))?;
+    let format = io::document_format(path, &bytes)?;
+    let mut model = io::load_from(&bytes[..], format).with_context(|| format!("parsing {}", path.display()))?;
+    let mut intervals: Vec<Interval> = Vec::new();
+    let mut defined = Vec::new();
+    for ac in model.ont.iter() {
+        if let Component::DatatypeDefinition(d) = &ac.component {
+            defined.push((d.kind.0.to_string(), d.range.clone()));
+        }
+    }
+    // In the order of their numbers, `…/2` before `…/10`.
+    defined.sort_by(|(a, _), (b, _)| (a.len(), a).cmp(&(b.len(), b)));
+    // An import that cannot be read fails the check, and its datatypes are not the file's.
+    crate::cmd::read_imports(&mut model, Some(path), None, &Default::default())?;
+    if format == io::Format::Manchester {
+        if let Some(undeclared) = undeclared_entities(&model).first() {
+            anyhow::bail!("{}: {undeclared}", path.display());
+        }
+    }
+    for (iri, range) in defined {
+        let mut interval = Interval { iri, min: 0, max: 0 };
+        let facets = match &range {
+            DataRange::DatatypeRestriction(_, facets) => &facets[..],
+            _ => &[],
+        };
+        for facet in facets {
+            let literal = facet.l.literal();
+            let bound: i32 = literal.parse().map_err(|_| anyhow::anyhow!("`{literal}` is no whole number"))?;
+            match facet.f {
+                Facet::MinInclusive => interval.min = bound,
+                Facet::MinExclusive => interval.min = bound.wrapping_add(1),
+                Facet::MaxInclusive => interval.max = bound,
+                Facet::MaxExclusive => interval.max = bound.wrapping_sub(1),
+                _ => tested(&format!("Unknown range restriction: {:?} {literal}", facet.f)),
+            }
+        }
+        tested(&format!("Testing range: {interval}"));
+        if let Some(before) = intervals.iter().find(|i| interval.min <= i.max && i.min <= interval.max) {
+            anyhow::bail!("{interval} overlaps with {before}!");
+        }
+        intervals.push(interval);
+    }
+    Ok(())
+}
+
 /// The number that names a range: what follows the last `/` of its IRI.
 fn number(iri: &str) -> Option<i32> {
     iri.rsplit_once('/')?.1.parse().ok()
@@ -371,6 +437,55 @@ mod tests {
             }
         }
         assert!(verdicts.lines().count() > 50, "{verdicts}");
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// Two datatypes whose restrictions have a number in common overlap, and nothing
+    /// else about a policy fails: a range owned by nobody, one with no end, or one with
+    /// no slash in its name.
+    #[test]
+    fn two_ranges_with_a_number_in_common_overlap() {
+        let of = |file: &str| {
+            let mut tested = Vec::new();
+            let said = overlap(&fixtures().join(file), &mut |line| tested.push(line.to_string()));
+            (said.map_err(|e| format!("{e:#}")), tested)
+        };
+        for file in ["two-ranges.owl", "ro-idranges.owl", "no-owner.owl", "facet-low-only.owl", "exclusive.owl"] {
+            let (said, tested) = of(file);
+            assert_eq!(said, Ok(()), "{file}: {tested:?}");
+            assert!(!tested.is_empty(), "{file}: no range was tested");
+        }
+        let (said, tested) = of("overlap.owl");
+        let range = |n: u32, min: u32, max: u32| {
+            format!("Facet{{<http://purl.obolibrary.org/obo/ro/idrange/{n}>}}[min:{min} max:{max}]")
+        };
+        let (first, second) = (range(1, 1, 1000), range(2, 900, 2000));
+        assert_eq!(said, Err(format!("{second} overlaps with {first}!")));
+        assert_eq!(tested, [format!("Testing range: {first}"), format!("Testing range: {second}")]);
+    }
+
+    /// Over the same files [`overlap`] fails for what no reader takes (`Cannot read
+    /// policy file` in `verdicts`) and passes every policy that passes there, but for
+    /// two: it holds a range below 0, and one of a datatype that is not
+    /// `xsd:integer`, against the others, and a policy allocates neither.
+    #[test]
+    fn the_overlap_check_agrees_with_the_policy_check_on_what_both_ask() {
+        let verdicts = std::fs::read_to_string(fixtures().join("verdicts")).unwrap();
+        let (mut unread, mut passed, mut wrong) = (0, 0, Vec::new());
+        for line in verdicts.lines() {
+            let [file, verdict, said] = line.split('\t').collect::<Vec<_>>()[..] else { panic!("{line}") };
+            let ok = overlap(&fixtures().join(file), &mut |_| {}).is_ok();
+            let expected = match (verdict, said) {
+                ("fail", "Cannot read policy file") => false,
+                ("pass", _) => !matches!(file, "negative-overlap.owl" | "other-datatype.owl"),
+                _ => continue,
+            };
+            (unread, passed) = (unread + usize::from(!expected), passed + usize::from(expected));
+            if ok != expected {
+                wrong.push(format!("{file}: {verdict} {said}"));
+            }
+        }
+        assert!(unread > 6 && passed > 20, "{unread} and {passed} files were held to a verdict");
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 

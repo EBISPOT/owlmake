@@ -662,8 +662,8 @@ impl MergedAxioms {
 
     /// Whether `ac` is already in `merged`, under any typing of its strings.
     pub(crate) fn holds(&self, merged: &Model, ac: &AnnotatedComponent<RcStr>) -> bool {
-        let untyped = strings::untyped(ac);
-        merged.ont.i().contains(&*untyped) || self.untyped.contains(&*untyped)
+        let compared = strings::compared(ac);
+        merged.ont.i().contains(&*compared) || self.untyped.contains(&*compared)
     }
 
     /// `ac` has been added to `merged`.
@@ -674,7 +674,7 @@ impl MergedAxioms {
 
 /// `ac` in the form it is compared in, where that is not the one it has.
 fn under_another_typing(ac: &AnnotatedComponent<RcStr>) -> Option<AnnotatedComponent<RcStr>> {
-    match strings::untyped(ac) {
+    match strings::compared(ac) {
         Cow::Owned(untyped) => Some(untyped),
         Cow::Borrowed(_) => None,
     }
@@ -715,12 +715,12 @@ pub fn merge_into(merged: &mut Model, other: &Model, opts: &MergeOptions) {
             // Secondary ontology annotations are added above.
             Component::OntologyAnnotation(_) => continue,
             _ => {
-                if present.holds(merged, component) {
+                let component = state(component);
+                if present.holds(merged, &component) {
                     continue;
                 }
-                let component = state(component).into_owned();
                 present.added(&component);
-                merged.ont.insert(component);
+                merged.ont.insert(component.into_owned());
             }
         }
     }

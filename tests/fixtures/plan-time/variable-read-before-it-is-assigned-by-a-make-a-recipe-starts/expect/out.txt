@@ -1,0 +1,4 @@
+the fast half
+early [caller], now [assigned]
+the other half
+early [assigned], now [assigned]
