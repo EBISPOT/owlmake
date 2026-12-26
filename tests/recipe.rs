@@ -2260,6 +2260,68 @@ fn a_copy_of_the_target_is_what_the_command_before_it_wrote() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// What a `convert` in a recipe is told of the OBO document it writes holds for
+/// that document: the commands chained after it have the whole ontology and the
+/// check of an OBO document's structure, from the Makefile and from the plan
+/// alone. The files are ROBOT 1.9.10's (`scripts/gen_clean_obo_fixture.sh`).
+#[test]
+fn a_cleaned_document_is_one_file_of_its_recipe() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clean-obo");
+    let dir = workdir("clean-obo-chain");
+    std::fs::copy(fixture.join("axioms.ofn"), dir.join("axioms.ofn")).unwrap();
+    let clean = |option: &str, out: &str| {
+        format!("robot convert -i $< --check false -f obo --clean-obo {option} -o {out}")
+    };
+    let makefile = format!(
+        "all: last.obo drop-untranslatable-axioms.obo\n\n\
+         last.obo: axioms.ofn\n\t{} convert --check false -o $@\n\n\
+         drop-untranslatable-axioms.obo: axioms.ofn\n\t{} convert -o next.ofn\n\n\
+         refused.obo: axioms.ofn\n\t{} annotate --annotation rdfs:comment x -o $@\n",
+        clean("simple", "simple.obo"),
+        clean("drop-untranslatable-axioms", "$@"),
+        clean("drop-untranslatable-axioms", "side.obo"),
+    );
+    let made = [
+        ("simple.obo", "simple.obo"),
+        ("last.obo", "simple.next.obo"),
+        ("drop-untranslatable-axioms.obo", "drop-untranslatable-axioms.obo"),
+        ("next.ofn", "drop-untranslatable-axioms.next.ofn"),
+    ];
+    let make = |how: &str| {
+        for (file, _) in made {
+            let _ = std::fs::remove_file(dir.join(file));
+        }
+        for (goal, succeeds) in [("all", true), ("refused.obo", false)] {
+            let out = std::process::Command::new(BIN)
+                .args(["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1", "make", "-B", goal])
+                .current_dir(&dir)
+                .output()
+                .expect("running om");
+            let said = String::from_utf8_lossy(&out.stderr);
+            assert_eq!(out.status.success(), succeeds, "{how}: {goal}:\n{said}");
+            assert_eq!(said.contains("multiple name tags not allowed"), !succeeds, "{how}: {goal}:\n{said}");
+        }
+        for (file, expected) in made {
+            assert_eq!(
+                std::fs::read_to_string(dir.join(file)).unwrap(),
+                std::fs::read_to_string(fixture.join(expected)).unwrap(),
+                "{how}: {file}"
+            );
+        }
+    };
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    make("from the Makefile");
+    let planned = std::process::Command::new(BIN)
+        .args(["make", "--regenerate", "--plan-only"])
+        .current_dir(&dir)
+        .output()
+        .expect("running om");
+    assert!(planned.status.success(), "{}", String::from_utf8_lossy(&planned.stderr));
+    std::fs::remove_file(dir.join("Makefile")).unwrap();
+    make("from the plan alone");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A rule that writes its target, copies it and writes the target again from
 /// the copy leaves the target as its last write made it, and the copy as the
 /// first. A chain that goes on past its `-o $@` to write another file leaves

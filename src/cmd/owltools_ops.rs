@@ -9,6 +9,10 @@
 //!   (composite `-basic`).
 //! - [`list_cycles`] — `--list-cycles [-f]` (UBERON's `uberon-basic-allcycles`
 //!   check).
+//! - [`extract_properties`] — `--extract-properties [-s] --list PROP… //` (RO's
+//!   `subsets/ro-*.owl`).
+//! - [`remove_tbox`] and [`keep_annotations`] — `--remove-tbox` and
+//!   `--remove-annotation-assertions -r -l -s -d` (RO's `subsets/ro-chado.obo`).
 //!
 //! Subset extraction here is a different operation from [`crate::cmd::subset`]:
 //! it keeps the tagged slice ∪ its full graph-ancestor closure and then prunes
@@ -22,8 +26,8 @@ use std::path::PathBuf;
 use anyhow::Result;
 use clap::Args as ClapArgs;
 use horned_owl::model::{
-    AnnotatedComponent, AnnotationSubject, AnnotationValue, ClassExpression as CE, Component, Literal,
-    ObjectPropertyExpression as OPE,
+    AnnotatedComponent, Annotation, AnnotationAssertion, AnnotationSubject, AnnotationValue, ClassExpression as CE,
+    Component, DeclareObjectProperty, Literal, ObjectPropertyExpression as OPE, SubObjectPropertyExpression,
 };
 
 use horned_owl::model::MutableOntology as _;
@@ -77,6 +81,13 @@ pub fn owltools_main(args: &[String]) -> i32 {
     }
 }
 
+/// A property `--extract-properties` is given, by its label, its shorthand or its
+/// identifier, and whether it is one of a `--list`.
+struct NamedProperty {
+    name: String,
+    listed: bool,
+}
+
 enum OwltoolsAct {
     Mingraph,
     RemoveAxiomAnnotations,
@@ -98,6 +109,16 @@ enum OwltoolsAct {
     RemoveDangling,
     /// `--list-cycles [-f|--fail-on-cycle]`.
     ListCycles { fail: bool },
+    /// `--extract-properties [-s|--subproperties] [--no-shorthand] [-p PROP]…
+    /// [--list PROP… //]`.
+    ExtractProperties { props: Vec<NamedProperty>, subproperties: bool, shorthand: bool },
+    /// `--remove-tbox`.
+    RemoveTbox,
+    /// `--remove-annotation-assertions -r [-l] [-s] [-d]`: the properties whose
+    /// assertions stay.
+    KeepAnnotations(Vec<&'static str>),
+    /// `--set-ontology-id [-v|--version-iri IRI] IRI`.
+    SetOntologyId { iri: String, version: Option<String> },
     /// `--export-parents [-p LIST] [-o FILE]`: a table of every class's direct
     /// inferred parents over each listed property.
     ExportParents { props: Vec<String>, output: Option<String> },
@@ -278,6 +299,72 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                 i = j;
                 continue;
             }
+            "--extract-properties" => {
+                let (mut props, mut subproperties, mut shorthand) = (Vec::new(), false, true);
+                let mut named = false;
+                i += 1;
+                while let Some(option) = args.get(i) {
+                    match option.as_str() {
+                        "-p" | "--prop" => {
+                            named = true;
+                            let name = args.get(i + 1).context("owltools --extract-properties -p names no property")?;
+                            props.push(NamedProperty { name: name.clone(), listed: false });
+                            i += 1;
+                        }
+                        // A list ends at `//` or at the next option.
+                        "--list" => {
+                            named = true;
+                            while let Some(name) = args.get(i + 1).filter(|a| *a != "//" && !a.starts_with('-')) {
+                                props.push(NamedProperty { name: name.clone(), listed: true });
+                                i += 1;
+                            }
+                            i += usize::from(args.get(i + 1).is_some_and(|a| a == "//"));
+                        }
+                        "-s" | "--subproperties" => subproperties = true,
+                        "--no-shorthand" => shorthand = false,
+                        _ => break,
+                    }
+                    i += 1;
+                }
+                if !named {
+                    anyhow::bail!("owltools --extract-properties: no property is named (`-p PROP`, `--list PROP… //`)");
+                }
+                acts.push(OwltoolsAct::ExtractProperties { props, subproperties, shorthand });
+                continue;
+            }
+            "--remove-tbox" => acts.push(OwltoolsAct::RemoveTbox),
+            "--remove-annotation-assertions" => {
+                let mut kept = OBSOLESCENCE.to_vec();
+                let mut relations = false;
+                while let Some(option) = args.get(i + 1) {
+                    match option.as_str() {
+                        "-r" | "--preserve-relations" => relations = true,
+                        "-l" | "--preserve-labels" => kept.push(RDFS_LABEL),
+                        "-s" | "--preserve-synonyms" => kept.extend(SYNONYMS),
+                        "-d" | "--preserve-definitions" => kept.push("http://purl.obolibrary.org/obo/IAO_0000115"),
+                        "-p" | "--preserve-property" => {
+                            anyhow::bail!("owltools --remove-annotation-assertions {option} is not supported")
+                        }
+                        _ => break,
+                    }
+                    i += 1;
+                }
+                if !relations {
+                    anyhow::bail!("owltools --remove-annotation-assertions is supported with -r alone");
+                }
+                acts.push(OwltoolsAct::KeepAnnotations(kept));
+            }
+            "--set-ontology-id" => {
+                let mut version = None;
+                if args.get(i + 1).is_some_and(|a| a == "-v" || a == "--version-iri") {
+                    version = args.get(i + 2).cloned();
+                    i += 2;
+                }
+                let iri = args.get(i + 1).filter(|a| !a.starts_with('-'));
+                let iri = iri.context("owltools --set-ontology-id names no IRI")?.clone();
+                acts.push(OwltoolsAct::SetOntologyId { iri, version });
+                i += 1;
+            }
             "--extract-ontology-subset" => {
                 let mut subset = String::new();
                 let mut fill_gaps = false;
@@ -366,6 +453,15 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                 export_parents(&model, &source_classes, &props, output.as_deref())?;
                 model
             }
+            OwltoolsAct::ExtractProperties { props, subproperties, shorthand } => {
+                extract_properties(&model, &props, subproperties, shorthand)?
+            }
+            OwltoolsAct::RemoveTbox => remove_tbox(model),
+            OwltoolsAct::KeepAnnotations(kept) => keep_annotations(model, &kept),
+            OwltoolsAct::SetOntologyId { iri, version } => {
+                set_ontology_id(&mut model, &iri, version.as_deref());
+                model
+            }
             OwltoolsAct::Mingraph => extract_mingraph(model),
             OwltoolsAct::RemoveAxiomAnnotations => remove_axiom_annotations(model),
             OwltoolsAct::MakeSubsetByProps(props) => make_subset_by_properties(model, &props),
@@ -433,6 +529,9 @@ fn owltools_run(args: &[String]) -> Result<i32> {
 /// merged, with the number of its axioms.
 fn merge_imports_closure(mut model: Model) -> Result<Model> {
     use anyhow::Context;
+    if model.import_sources.is_empty() {
+        return Ok(model);
+    }
     let mut comments: Vec<String> = Vec::new();
     for source in std::mem::take(&mut model.import_sources) {
         let imported = match &source.path {
@@ -465,6 +564,222 @@ fn merge_imports_closure(mut model: Model) -> Result<Model> {
     }
     model.detach_import_closure();
     crate::cmd::annotate::annotate(model, None, None, &comments, &[], false)
+}
+
+/// `owltools --set-ontology-id [-v VERSION] IRI`: the ontology's IRI, and its
+/// version IRI, which it has none of where none is given.
+fn set_ontology_id(model: &mut Model, iri: &str, version: Option<&str>) {
+    let old: Vec<_> =
+        model.ont.iter().filter(|ac| matches!(ac.component, Component::OntologyID(_))).cloned().collect();
+    for id in old {
+        model.ont.remove(&id);
+    }
+    model.ont.insert(Component::OntologyID(horned_owl::model::OntologyID {
+        iri: Some(model.build.iri(iri)),
+        viri: version.map(|v| model.build.iri(v)),
+    }));
+}
+
+/// `owltools --remove-tbox`: `model` without its classes — their declarations,
+/// their annotations and the axioms that relate one class expression to another.
+/// What a property, an individual or a key says of a class stays.
+fn remove_tbox(mut model: Model) -> Model {
+    let classes = crate::cmd::select::entities(&model).classes;
+    let gone: Vec<_> = model
+        .ont
+        .iter()
+        .filter(|ac| match &ac.component {
+            Component::DeclareClass(_)
+            | Component::SubClassOf(_)
+            | Component::EquivalentClasses(_)
+            | Component::DisjointClasses(_)
+            | Component::DisjointUnion(_) => true,
+            Component::AnnotationAssertion(a) => {
+                matches!(&a.subject, AnnotationSubject::IRI(iri) if classes.contains(&**iri))
+            }
+            _ => false,
+        })
+        .cloned()
+        .collect();
+    for ac in gone {
+        model.ont.remove(&ac);
+    }
+    model
+}
+
+/// What `--remove-annotation-assertions` always keeps: that an entity is obsolete
+/// and what to use for it.
+const OBSOLESCENCE: [&str; 3] = [
+    "http://www.w3.org/2002/07/owl#deprecated",
+    "http://purl.obolibrary.org/obo/IAO_0100001",
+    "http://www.geneontology.org/formats/oboInOwl#consider",
+];
+
+/// The synonyms `--remove-annotation-assertions -s` keeps.
+const SYNONYMS: [&str; 4] = [
+    "http://www.geneontology.org/formats/oboInOwl#hasExactSynonym",
+    "http://www.geneontology.org/formats/oboInOwl#hasRelatedSynonym",
+    "http://www.geneontology.org/formats/oboInOwl#hasBroadSynonym",
+    "http://www.geneontology.org/formats/oboInOwl#hasNarrowSynonym",
+];
+
+/// `owltools --remove-annotation-assertions -r`: `model` with no annotation of an
+/// entity but those of the properties `kept`, each with the annotations it
+/// carries itself. The ontology's own annotations stay.
+fn keep_annotations(mut model: Model, kept: &[&str]) -> Model {
+    let gone: Vec<_> = model
+        .ont
+        .iter()
+        .filter(|ac| matches!(&ac.component, Component::AnnotationAssertion(a) if !kept.contains(&&*a.ann.ap.0)))
+        .cloned()
+        .collect();
+    for ac in gone {
+        model.ont.remove(&ac);
+    }
+    model
+}
+
+/// The IRI of an ontology `--extract-properties` makes, until
+/// `--set-ontology-id` names it.
+const EXTRACTED_PROPERTIES: &str = "http://purl.obolibrary.org/obo/temporary/properties";
+
+/// `owltools --extract-properties`: a new ontology of the object properties
+/// `names` name, and of every property they are described with.
+///
+/// It takes, for each property, the annotations of it and the axioms about it —
+/// its super-properties, equivalents, disjoints and inverses, its domain and
+/// range, its characteristics — and goes on to every property one of those
+/// mentions; with `subproperties`, to the property's sub-properties too. The
+/// axioms are the source ontology's own, not those of what it imports. A property
+/// chain, a rule and an axiom about a class say nothing of one property and stay
+/// behind.
+///
+/// With `shorthand`, a property that has a label is given the identifier it has
+/// in OBO as an `oboInOwl:hasDbXref`, and, unless it has an `oboInOwl:shorthand`,
+/// its label with `_` for each space as that: OBO output then names it so.
+fn extract_properties(model: &Model, names: &[NamedProperty], subproperties: bool, shorthand: bool) -> Result<Model> {
+    use std::collections::{BTreeMap, BTreeSet};
+    const SHORTHAND: &str = "http://www.geneontology.org/formats/oboInOwl#shorthand";
+    const HAS_DBXREF: &str = "http://www.geneontology.org/formats/oboInOwl#hasDbXref";
+    const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
+
+    // What there is to say of each property, and its sub-properties.
+    let mut about: BTreeMap<String, Vec<&AnnotatedComponent<Str>>> = BTreeMap::new();
+    let mut subs: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let named = |ope: &OPE<Str>| match ope {
+        OPE::ObjectProperty(p) => Some(p.0.to_string()),
+        OPE::InverseObjectProperty(_) => None,
+    };
+    for ac in model.ont.iter().filter(|ac| !model.imported_components.contains(*ac)) {
+        let subjects: Vec<String> = match &ac.component {
+            Component::AnnotationAssertion(a) => match &a.subject {
+                AnnotationSubject::IRI(iri) => vec![iri.to_string()],
+                AnnotationSubject::AnonymousIndividual(_) => vec![],
+            },
+            Component::SubObjectPropertyOf(a) => {
+                let SubObjectPropertyExpression::ObjectPropertyExpression(sub) = &a.sub else { continue };
+                if let Some(sup) = named(&a.sup) {
+                    let Some(sub) = named(sub) else {
+                        if subproperties {
+                            anyhow::bail!(
+                                "owltools --extract-properties: the inverse of a property is a sub-property of <{sup}>, \
+                                 and only a property can be extracted"
+                            );
+                        }
+                        continue;
+                    };
+                    subs.entry(sup).or_default().push(sub);
+                }
+                named(sub).into_iter().collect()
+            }
+            Component::EquivalentObjectProperties(a) => a.0.iter().filter_map(named).collect(),
+            Component::DisjointObjectProperties(a) => a.0.iter().filter_map(named).collect(),
+            Component::InverseObjectProperties(a) => [&a.0, &a.1].into_iter().filter_map(named).collect(),
+            Component::ObjectPropertyDomain(a) => named(&a.ope).into_iter().collect(),
+            Component::ObjectPropertyRange(a) => named(&a.ope).into_iter().collect(),
+            Component::FunctionalObjectProperty(a) => named(&a.0).into_iter().collect(),
+            Component::InverseFunctionalObjectProperty(a) => named(&a.0).into_iter().collect(),
+            Component::ReflexiveObjectProperty(a) => named(&a.0).into_iter().collect(),
+            Component::IrreflexiveObjectProperty(a) => named(&a.0).into_iter().collect(),
+            Component::SymmetricObjectProperty(a) => named(&a.0).into_iter().collect(),
+            Component::AsymmetricObjectProperty(a) => named(&a.0).into_iter().collect(),
+            Component::TransitiveObjectProperty(a) => named(&a.0).into_iter().collect(),
+            _ => vec![],
+        };
+        for subject in subjects {
+            about.entry(subject).or_default().push(ac);
+        }
+    }
+
+    let known = crate::cmd::select::entities(model).object_properties;
+    let is_property = |iri: &String| known.contains(iri.as_str());
+    let mut waiting: Vec<String> = Vec::new();
+    for NamedProperty { name, listed } in names {
+        let named = resolve_property(model, name).filter(is_property);
+        match named.or_else(|| Some(crate::io::obo::expand_obo_id(name)).filter(is_property)) {
+            Some(iri) => waiting.push(iri),
+            // An IRI, or an identifier in a list, that no property has is one
+            // nothing is said of.
+            None if name.starts_with("http") || (*listed && !name.contains(' ')) => {
+                eprintln!("warning: owltools --extract-properties: no object property is called `{name}`");
+            }
+            None => anyhow::bail!("owltools --extract-properties: no object property is called `{name}`"),
+        }
+    }
+    let mut properties: BTreeSet<String> = BTreeSet::new();
+    let mut ont = crate::model::Onto::new();
+    while let Some(property) = waiting.pop() {
+        if !properties.insert(property.clone()) {
+            continue;
+        }
+        for ac in about.get(&property).into_iter().flatten() {
+            waiting.extend(object_properties_in(&ac.component));
+            ont.insert((*ac).clone());
+        }
+        if subproperties {
+            waiting.extend(subs.get(&property).into_iter().flatten().cloned());
+        }
+    }
+
+    let b = &model.build;
+    let labels = owltools_labels(model);
+    if shorthand {
+        let mut nameless = Model::new();
+        nameless.new_document_format();
+        let ids = crate::io::obo::IdCtx::new(&nameless);
+        for property in &properties {
+            let Some(label) = labels.get(property) else { continue };
+            let has_shorthand = about.get(property).into_iter().flatten().any(
+                |ac| matches!(&ac.component, Component::AnnotationAssertion(a) if &*a.ann.ap.0 == SHORTHAND),
+            );
+            let mut say = |ap: &str, text: String| {
+                ont.insert(Component::AnnotationAssertion(AnnotationAssertion {
+                    subject: b.iri(property.as_str()).into(),
+                    ann: Annotation {
+                        ap: b.annotation_property(ap),
+                        av: AnnotationValue::Literal(Literal::Datatype {
+                            literal: text,
+                            datatype_iri: b.iri(XSD_STRING),
+                        }),
+                        ann: Default::default(),
+                    },
+                }));
+            };
+            say(HAS_DBXREF, ids.id(property));
+            if !has_shorthand {
+                say(SHORTHAND, label.replace(' ', "_"));
+            }
+        }
+    }
+    for property in &properties {
+        ont.insert(Component::DeclareObjectProperty(DeclareObjectProperty(b.object_property(property.as_str()))));
+    }
+    crate::dosdp::declare_signature(&mut ont, b);
+    let mut out = Model::from_parts(ont, Default::default());
+    out.new_document_format();
+    out.banner_labels = labels.into_iter().filter(|(iri, _)| properties.contains(iri)).collect();
+    set_ontology_id(&mut out, EXTRACTED_PROPERTIES, None);
+    Ok(out)
 }
 
 /// `owltools --extract-mingraph` / `--remove-axiom-annotations` (no operands).

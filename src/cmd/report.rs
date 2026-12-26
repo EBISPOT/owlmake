@@ -1,5 +1,6 @@
 //! `report` — run the QC profile over an ontology and emit a violations report.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -249,7 +250,7 @@ fn render_html_report(
         sb.push_str(&format!("\t\t<td>{}</td>\n", anchor(&row.rule, &row.rule_url)));
         sb.push_str(&format!("\t\t<td>{}</td>\n", anchor(&row.subject, &link[0])));
         sb.push_str(&format!("\t\t<td>{}</td>\n", anchor(property, &link[1])));
-        sb.push_str(&format!("\t\t<td>{}</td>\n", anchor(&row.value, &link[2])));
+        sb.push_str(&format!("\t\t<td>{}</td>\n", anchor(&row.value_cell(), &link[2])));
         sb.push_str("\t</tr>\n");
     }
     sb.push_str("</table>\n");
@@ -276,7 +277,7 @@ fn label_map(model: &crate::model::Model) -> anyhow::Result<HashMap<String, Stri
 
 /// Print `n` violation rows, one per line, joined by the format's separator, under
 /// a `First N violations:` heading.
-fn print_n_violations(rows: &[[&str; 5]], mut n: usize, sep: &str) {
+fn print_n_violations(rows: &[[Cow<'_, str>; 5]], mut n: usize, sep: &str) {
     // `n` is a row count — the heading is printed in addition to the rows it
     // announces. Asking for more rows than exist is not an error: `n` is clamped
     // to the number of rows, so the heading never promises violations the report
@@ -429,7 +430,7 @@ pub fn step(
     // model the chain serializes. With an output file, rows are printed only on
     // request.
     let sep = if format == "csv" { "," } else { "\t" };
-    let rows: Vec<[&str; 5]> = result.table_rows().collect();
+    let rows: Vec<_> = result.table_rows().collect();
     if args.output.is_none() && !chained {
         let n = if args.print == 0 { rows.len() } else { args.print };
         print_n_violations(&rows, n, sep);
@@ -489,7 +490,7 @@ mod tests {
     fn print_n_violations_matches_robots_off_by_one() {
         // Asking for exactly as many rows as there are prints them all…
         let names: Vec<String> = (0..3).map(|i| format!("r{i}")).collect();
-        let rows: Vec<[&str; 5]> = names.iter().map(|n| [n.as_str(), "x", "", "", ""]).collect();
+        let rows: Vec<_> = names.iter().map(|n| [n.as_str(), "x", "", "", ""].map(Cow::Borrowed)).collect();
         print_n_violations(&rows, 3, "\t");
         // …and asking for more prints all of them too, never panicking.
         print_n_violations(&rows, 99, "\t");
