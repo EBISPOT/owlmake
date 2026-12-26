@@ -463,18 +463,22 @@ fn owltools_run(args: &[String]) -> Result<i32> {
     let mut support: Vec<Model> = Vec::new();
     for p in rest {
         let path = std::path::Path::new(p);
-        let mut read = crate::cmd::load_before_imports(None, Some(path), || crate::io::load(path))
+        let mut read = crate::cmd::load_before_imports(None, Some(input), || crate::io::load(path))
             .with_context(|| format!("owltools: loading {p}"))?;
-        // What it imports is read with it, and is not part of it.
-        crate::cmd::resolve_imports_auto(&mut read, None, Some(path))
+        // What it imports is found where the source ontology's imports are, is read
+        // with it, and is not part of it.
+        crate::cmd::resolve_imports_auto(&mut read, None, Some(input))
             .with_context(|| format!("owltools: resolving imports of {p}"))?;
         crate::cmd::set_imports_apart(&mut read);
         support.push(read);
     }
-    let names = ontology_names(std::iter::once(&model).chain(&support));
-    // A functional write names an entity by the labels of every document read.
-    if !support.is_empty() && model.banner_docs.is_empty() {
-        model.banner_docs.push(crate::cmd::banner_doc_of(&model, true));
+    let mut names = Vec::new();
+    if !support.is_empty() {
+        names = ontology_names(std::iter::once(&model).chain(&support));
+        // A functional write names an entity by the labels of every document read.
+        if model.banner_docs.is_empty() {
+            model.banner_docs.push(crate::cmd::banner_doc_of(&model, true));
+        }
     }
     for read in &support {
         add_documents(&mut model, Vec::from([crate::cmd::banner_doc_of(read, false)]));
@@ -504,7 +508,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                 extract_ontology_subset(model, &subset, fill_gaps)
             }
             OwltoolsAct::MergeSupport { keep_labels } => {
-                let named = std::mem::take(&mut support).into_iter().zip(&names[1..]);
+                let named = std::mem::take(&mut support).into_iter().zip(names.iter().skip(1));
                 let merged = merge_support_ontologies(model, named, keep_labels)?;
                 with_its_imports(merged, input).with_context(|| format!("owltools: resolving imports of {first}"))?
             }
