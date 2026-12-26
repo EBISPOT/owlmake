@@ -8,6 +8,7 @@ echo '[p #q]' > comment.txt
 printf '[%s]\n' 'p\tq \\' > backslashes.txt
 echo '[p  q ]' > blanks.txt
 echo '[see p #q #r there]' > beside-text.txt
+echo '[see	 p  q ] [see p #q] [p  q there]' > behind-text.txt
 echo '[p #q #r]' > when-read.txt
 echo '[p #q #r p #q #r]' > added.txt
 echo "[p 'q' (r) ; s]" > in-double-quotes.txt

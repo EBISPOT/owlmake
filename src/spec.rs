@@ -7260,16 +7260,16 @@ mod format_floor_tests {
         // reads one that does not as it did: a target it would try last is tried in its
         // place here, which tells only for a name two of them fit equally well.
         //
-        // What a command prints is read as the whole of an assignment's value or as a part
-        // of it (`as_assignment`), and a form field has no file that is sent on one line
-        // (`join_lines`): it has the text its recipe's own command prints. Each build
-        // refuses the other's form of the first, and this one refuses the second. An older
-        // build passes over a capture's `single_quoted` and stops, by name, at a text that
-        // holds a `"`, a `$`, a backtick or a backslash, so the floor stays.
+        // What a command prints is read as the text of an assignment, with what stands before
+        // and after it there (`as_assignment`), and a form field has no file that is sent on
+        // one line (`join_lines`): it has the text its recipe's own command prints. Each
+        // build refuses the other's form of the first, and this one refuses the second. An
+        // older build passes over a capture's `single_quoted` and stops, by name, at a text
+        // that holds a `"`, a `$`, a backtick or a backslash, so the floor stays.
         //
         // An `unmerge` may name the files a pattern does, as a `merge` does. An older build
         // takes a text there and refuses the file, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "fc3b33c2c5e46782";
+        const PLAN_SCHEMA_DIGEST: &str = "6d37113090347fc7";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -7506,7 +7506,10 @@ mod round_trip_tests {
                             command: "wc -l < a.txt".into(),
                             words: vec![],
                             requires: vec!["wc".into()],
-                            as_assignment: Some(crate::plan::step::Assigned::Part),
+                            as_assignment: Some(crate::plan::step::Assigned {
+                                before: crate::plan::step::Beside::Text,
+                                after: crate::plan::step::Beside::Nothing,
+                            }),
                             strip: false,
                             word: false,
                             single_quoted: true,

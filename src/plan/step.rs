@@ -624,27 +624,51 @@ pub struct Capture {
     pub single_quoted: bool,
 }
 
-/// What a command prints, read as a variable assignment is: a `\#` is a `#`, a `$$` a
-/// `$`, and a `$` before anything else refers to a variable, which fails the step.
+/// What a command prints, read as the text of a variable assignment: a `\#` is a `#`, a
+/// `#` by itself opens a comment, a `$$` is a `$`, and a `$` before anything else refers to
+/// a variable, which fails the step.
+///
+/// The value may hold other text besides, and what stands on either side of the command
+/// says what becomes of the blanks its output opens with and of a comment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Assigned {
+    /// What stands before it in the value. A value opens with no blank, so those of the
+    /// output go where there is nothing and stay behind text. Where that is not known, output
+    /// that opens with one, or with a `#`, fails the step.
+    pub before: Beside,
+    /// What stands after it. A comment takes all that follows with it, so output that holds
+    /// one fails the step unless there is nothing.
+    pub after: Beside,
+}
+
+/// What stands beside a command in the value of an assignment ([`Assigned`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
-pub enum Assigned {
-    /// It is the whole of the value: the blanks it opens with go, and a `#` by itself
-    /// opens a comment.
-    Whole,
-    /// Other text of the value stands beside it. Output that opens with a blank, or that
-    /// holds a comment, fails the step: what it does to that text no step says.
-    Part,
+pub enum Beside {
+    Nothing,
+    /// Text that is not blank.
+    Text,
+    /// What only the build knows, such as what another command prints, or a backslash, which
+    /// is read with what follows it.
+    Unknown,
+}
+
+impl Beside {
+    /// What is true of both.
+    pub fn or(self, other: Beside) -> Beside {
+        if self == other { self } else { Beside::Unknown }
+    }
 }
 
 impl Assigned {
     /// `printed` as it is read, or what in it no step can be given.
     pub fn read(self, printed: &str) -> Result<String, &'static str> {
         let blank = |c: char| matches!(c, ' ' | '\t');
-        let text = match self {
-            Assigned::Whole => printed.trim_start_matches(blank),
-            Assigned::Part if printed.starts_with(blank) => return Err("a blank it opens with"),
-            Assigned::Part => printed,
+        let text = match self.before {
+            Beside::Nothing => printed.trim_start_matches(blank),
+            Beside::Unknown if printed.starts_with([' ', '\t', '#']) => return Err("a blank or a `#` it opens with"),
+            _ => printed,
         };
         let mut out = String::with_capacity(text.len());
         let mut chars = text.chars().peekable();
@@ -653,9 +677,9 @@ impl Assigned {
                 '#' => {
                     let backslashes = out.len() - out.trim_end_matches('\\').len();
                     out.truncate(out.len() - backslashes.div_ceil(2));
-                    match (backslashes % 2, self) {
-                        (0, Assigned::Whole) => return Ok(out),
-                        (0, Assigned::Part) => return Err("a `#` that opens a comment"),
+                    match (backslashes % 2, self.after) {
+                        (0, Beside::Nothing) => return Ok(out),
+                        (0, _) => return Err("a `#` that opens a comment"),
                         _ => out.push('#'),
                     }
                 }
@@ -1576,29 +1600,39 @@ impl Condition {
 
 #[cfg(test)]
 mod tests {
-    use super::{with_one_blank_between_words, Assigned, Condition};
+    use super::{with_one_blank_between_words, Assigned, Beside, Condition};
 
-    /// What a command prints, read as the text of an assignment. What no step can be given
-    /// is refused by what it is. `command-output-read-as-an-assignment` holds the values to
-    /// what GNU Make builds.
+    /// What a command prints, read as the text of an assignment: by itself, behind text and
+    /// before it. What no step can be given is refused by what it is.
+    /// `command-output-read-as-an-assignment` holds the values to what GNU Make builds.
     #[test]
     fn what_a_command_prints_is_read_as_an_assignment_is() {
-        for (printed, whole, part) in [
-            ("a b", Ok("a b"), Ok("a b")),
-            ("a b ", Ok("a b "), Ok("a b ")),
-            (" \t a b", Ok("a b"), Err("a blank it opens with")),
-            (r"a \#b \#c", Ok("a #b #c"), Ok("a #b #c")),
-            (r"a\nb \\ c\", Ok(r"a\nb \\ c\"), Ok(r"a\nb \\ c\")),
-            (r"a \\\#b", Ok(r"a \#b"), Ok(r"a \#b")),
-            (r"a \\#b", Ok(r"a \"), Err("a `#` that opens a comment")),
-            ("a#b", Ok("a"), Err("a `#` that opens a comment")),
-            ("a $$ $$b", Ok("a $ $b"), Ok("a $ $b")),
-            ("a $b", Err("a `$` that refers to a variable"), Err("a `$` that refers to a variable")),
-            ("a # $b", Ok("a "), Err("a `#` that opens a comment")),
-            ("a$", Err("a `$` that refers to a variable"), Err("a `$` that refers to a variable")),
+        const BLANK: Result<&str, &str> = Err("a blank or a `#` it opens with");
+        const COMMENT: Result<&str, &str> = Err("a `#` that opens a comment");
+        const REFERENCE: Result<&str, &str> = Err("a `$` that refers to a variable");
+        for (printed, alone, behind, before) in [
+            ("a b ", Ok("a b "), Ok("a b "), Ok("a b ")),
+            (" \t a b", Ok("a b"), Ok(" \t a b"), Ok("a b")),
+            (r"a \#b \#c", Ok("a #b #c"), Ok("a #b #c"), Ok("a #b #c")),
+            (r"a\nb \\ c\", Ok(r"a\nb \\ c\"), Ok(r"a\nb \\ c\"), Ok(r"a\nb \\ c\")),
+            (r"a \\\#b", Ok(r"a \#b"), Ok(r"a \#b"), Ok(r"a \#b")),
+            (r"a \\#b", Ok(r"a \"), Ok(r"a \"), COMMENT),
+            ("a#b", Ok("a"), Ok("a"), COMMENT),
+            ("a $$ $$b", Ok("a $ $b"), Ok("a $ $b"), Ok("a $ $b")),
+            ("a # $b", Ok("a "), Ok("a "), COMMENT),
+            ("a $b", REFERENCE, REFERENCE, REFERENCE),
+            ("a$", REFERENCE, REFERENCE, REFERENCE),
         ] {
-            assert_eq!(Assigned::Whole.read(printed).as_deref(), whole.as_ref().map(|text| *text), "{printed}: whole");
-            assert_eq!(Assigned::Part.read(printed).as_deref(), part.as_ref().map(|text| *text), "{printed}: part");
+            for (before, after, read) in [
+                (Beside::Nothing, Beside::Nothing, alone),
+                (Beside::Text, Beside::Nothing, behind),
+                (Beside::Nothing, Beside::Text, before),
+                (Beside::Unknown, Beside::Nothing, if printed.starts_with(' ') { BLANK } else { alone }),
+                (Beside::Nothing, Beside::Unknown, before),
+            ] {
+                let assigned = Assigned { before, after };
+                assert_eq!(assigned.read(printed).as_deref(), read.as_ref().map(|text| *text), "{printed}: {assigned:?}");
+            }
         }
     }
 

@@ -3,7 +3,7 @@
 
 .PHONY: goals
 goals: on-one-line.txt with-commas.txt message.txt hash.txt comment.txt backslashes.txt blanks.txt \
-  beside-text.txt when-read.txt added.txt in-double-quotes.txt dollar.txt lines.txt path.txt
+  beside-text.txt behind-text.txt when-read.txt added.txt in-double-quotes.txt dollar.txt lines.txt path.txt
 
 query.rq: names.txt
 	printf 'PREFIX x: <http://example.org/x#>\nSELECT * WHERE { ?s ?p "%s" . }\n' "$$(cat $<)" > $@
@@ -40,6 +40,13 @@ blanks.txt:
 beside-text.txt:
 	$(eval X := see $(shell cat hash.in) there)
 	echo '[$(X)]' > $@
+
+# Behind other text the blanks stay, and a comment takes what follows it alone.
+behind-text.txt:
+	$(eval X := see$(shell cat blanks.in))
+	$(eval Y := see $(shell cat comment.in))
+	$(eval Z := $(shell cat blanks.in)there)
+	echo '[$(X)] [$(Y)] [$(Z)]' > $@
 
 when-read.txt:
 	$(eval X = $(shell cat hash.in))

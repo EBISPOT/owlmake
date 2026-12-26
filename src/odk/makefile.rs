@@ -16,7 +16,7 @@ use super::robot::before_comment;
 use crate::plan::listing::{first_prerequisite, names_a_listing_for};
 use crate::plan::shell;
 use crate::plan::stems::Stem;
-use crate::plan::step::{Assigned, Step, HELD_CLOSE, HELD_OPEN};
+use crate::plan::step::{Assigned, Beside, Step, HELD_CLOSE, HELD_OPEN};
 
 /// A variable a text of a configuration refers to ([`references`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2360,6 +2360,19 @@ impl MakeModel {
                 text.replace(&format!("{HELD_OPEN}{n}{HELD_CLOSE}"), &hold(h.kind, &h.key, &h.command))
             })
         };
+        // What a stretch of the text beside a command is, the marks of others in it left out.
+        let beside = |text: &str| {
+            let unmarked = |(n, part): (usize, &'_ str)| match part.split_once(HELD_CLOSE) {
+                Some((_, after)) if n > 0 => after.to_string(),
+                _ => part.to_string(),
+            };
+            let said: String = text.split(HELD_OPEN).enumerate().map(unmarked).collect();
+            match said.trim().is_empty() || text.ends_with('\\') {
+                _ if text.is_empty() => Beside::Nothing,
+                true => Beside::Unknown,
+                false => Beside::Text,
+            }
+        };
         for line in read.lines().map(strip_comment).filter(|line| !line.trim().is_empty()) {
             let Some((name, op, value)) = parse_assignment(&line) else {
                 return refuse("a plan has a value for a variable the recipe assigns, and nothing else it may state");
@@ -2370,13 +2383,15 @@ impl MakeModel {
             }
             for (n, h) in held.iter().enumerate().filter(|(_, h)| matches!(h.kind, HeldKind::Expanded | HeldKind::Stripped)) {
                 let mark = format!("{HELD_OPEN}{n}{HELD_CLOSE}");
-                if value.contains(&mark) {
-                    let assigned = if value == mark { Assigned::Whole } else { Assigned::Part };
-                    let mut read = self.read_as_assignment.borrow_mut();
-                    let as_it_was = *read.entry(h.key.clone()).or_insert(assigned);
-                    if as_it_was != assigned {
-                        read.insert(h.key.clone(), Assigned::Part);
-                    }
+                for (at, _) in value.match_indices(&mark) {
+                    let assigned = Assigned { before: beside(&value[..at]), after: beside(&value[at + mark.len()..]) };
+                    self.read_as_assignment
+                        .borrow_mut()
+                        .entry(h.key.clone())
+                        .and_modify(|read| {
+                            *read = Assigned { before: read.before.or(assigned.before), after: read.after.or(assigned.after) }
+                        })
+                        .or_insert(assigned);
                 }
             }
             let value = whole(value);

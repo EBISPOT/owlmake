@@ -6540,7 +6540,9 @@ fn a_plan_only_repo_builds_a_mirror_a_sparql_endpoint_answers() {
         "op: fetch",
         url.as_str(),
         "accept:text/turtle",
-        "- {command: \"tr '\\\\n' ' ' < tmp/q_sub.sparql | sed 's/\\\\#/\\\\\\\\#/g'\", as_assignment: whole, single_quoted: true}",
+        "- command: tr '\\n' ' ' < tmp/q_sub.sparql | sed 's/\\#/\\\\#/g'\n",
+        "as_assignment: {before: nothing, after: nothing}\n",
+        "single_quoted: true\n",
         "- {name: query, value: \"{capture:1}\"}",
     ] {
         assert!(ttl.contains(expected), "the endpoint's answer is not fetched as the rule asks for it ({expected}):\n{ttl}");
