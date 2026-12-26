@@ -64,9 +64,9 @@ const PARSE_TYPE_LITERAL: &str = " rdf:parseType=\"Literal\"";
 
 /// A literal as a property element states it: the attribute that types it —
 /// a language, a datatype other than `xsd:string`, or `rdf:parseType` for an
-/// `rdf:XMLLiteral` in a document that is kept — and its content, the text
-/// escaped, or an XML literal's markup as it stands. In the OWL API 4.5.6
-/// profile an `xsd:string` is typed as any other datatype is.
+/// `rdf:XMLLiteral` — and its content, the text escaped, or an XML literal's
+/// markup as it stands. In the OWL API 4.5.6 profile an `xsd:string` is typed as
+/// any other datatype is.
 fn literal_parts(l: &Literal<RcStr>) -> (String, String) {
     match l {
         Literal::Simple { literal } if inline_anon() && plain_datatype() == XSD_STRING => {
@@ -76,9 +76,7 @@ fn literal_parts(l: &Literal<RcStr>) -> (String, String) {
         Literal::Language { literal, lang } => (format!(" xml:lang=\"{lang}\""), esc(literal)),
         Literal::Datatype { literal, datatype_iri } => match datatype_iri.as_ref() {
             XSD_STRING if !inline_anon() => (String::new(), esc(literal)),
-            RDF_XML_LITERAL if !READ_AS_GRAPH.with(|c| c.get()) => {
-                (PARSE_TYPE_LITERAL.to_string(), literal.clone())
-            }
+            RDF_XML_LITERAL => (PARSE_TYPE_LITERAL.to_string(), literal.clone()),
             dt => (format!(" rdf:datatype=\"{}\"", esc_attr(dt)), esc(literal)),
         },
     }
@@ -424,25 +422,6 @@ thread_local! {
     /// wherever it is an object. One that appears once is written in place.
     static ANON_REPEATED: std::cell::RefCell<std::collections::HashSet<String>> =
         std::cell::RefCell::new(std::collections::HashSet::new());
-    /// Whether the document is read back as a graph rather than kept: an
-    /// `rdf:XMLLiteral` is then a literal like any other, its text escaped
-    /// under `rdf:datatype`, and markup that could not stand as element content
-    /// is no reason to refuse it.
-    static READ_AS_GRAPH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// Run `f` with every document written in it read back as a graph (see
-/// `READ_AS_GRAPH`).
-pub(crate) fn read_as_graph<T>(f: impl FnOnce() -> T) -> T {
-    struct Reset;
-    impl Drop for Reset {
-        fn drop(&mut self) {
-            READ_AS_GRAPH.with(|c| c.set(false));
-        }
-    }
-    READ_AS_GRAPH.with(|c| c.set(true));
-    let _reset = Reset;
-    f()
 }
 
 /// How many times each anonymous individual appears in the document: as either
@@ -1905,8 +1884,9 @@ pub fn write_header_and_ontology<W: Write>(
     // XML declaration + rdf:RDF with default namespace, xml:base, then every
     // document prefix on its own line (input order), the last closing the tag.
     write!(w, "<?xml version=\"1.0\"?>\n")?;
-    write!(w, "<rdf:RDF xmlns=\"{}#\"\n", esc_attr(&oiri))?;
-    write!(w, "     xml:base=\"{}\"", esc_attr(&oiri))?;
+    let default = model.default_namespace.clone().unwrap_or_else(|| format!("{oiri}#"));
+    write!(w, "<rdf:RDF xmlns=\"{}\"\n", esc_attr(&default))?;
+    write!(w, "     xml:base=\"{}\"", esc_attr(default.strip_suffix('#').unwrap_or(&default)))?;
     for (p, ns) in prefixes {
         if p.is_empty() {
             continue;
@@ -3043,10 +3023,10 @@ fn inverse_edge(c: &Component<RcStr>) -> Option<(&OPE<RcStr>, &'static str, &'st
 
 /// Whether a list an annotated axiom names twice — as the object of its triple
 /// and as its reification's target — is one node named by id and defined after
-/// the block (Turtle, and a document read back as a graph), rather than a
-/// collection written in both places (an RDF/XML file).
+/// the block (Turtle), rather than a collection written in both places (an
+/// RDF/XML file).
 fn named_lists() -> bool {
-    OBJECT_ENDS.with(|c| c.get()) || READ_AS_GRAPH.with(|c| c.get())
+    OBJECT_ENDS.with(|c| c.get())
 }
 
 /// A list named by id and defined on its own: its first item, then the rest as
@@ -3189,7 +3169,7 @@ fn render_data_range(tag: &str, dr: &horned_owl::model::DataRange<RcStr>) -> Str
 /// The datatypes the language defines: the OWL 2 datatype map, plus the two RDF
 /// datatypes and `rdfs:Literal`. Everything else is a datatype the document brings
 /// with it, and a document that mentions one renders the stub that types it.
-fn is_builtin_datatype(iri: &str) -> bool {
+pub(crate) fn is_builtin_datatype(iri: &str) -> bool {
     const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
     let rest = match iri.strip_prefix(XSD) {
         Some(r) => r,
@@ -4170,35 +4150,26 @@ fn annotation_body(
 /// sections, the untyped-annotation catch-all, the general axioms and the rules.
 /// Serialize `model` as RDF/XML.
 ///
-/// A document with no ontology IRI puts the OWL namespace in the default position
-/// and writes its OWL elements unprefixed, so that case is buffered and rewritten
-/// at the end (see [`strip_default_owl_prefix`]). Every other document streams
+/// A document with no ontology IRI puts the OWL namespace in the default position,
+/// as one may that is written with its own default namespace, and writes its OWL
+/// elements unprefixed, so that case is buffered and rewritten at the end (see
+/// [`strip_default_owl_prefix`]). Every other document streams
 /// straight out, which is all of them but UBERON's fourteen `*-minimal` subsets.
 ///
 /// When the model holds axioms whose shape this layout cannot state, nothing is
 /// written and they come back, in functional syntax.
 pub(crate) fn try_save<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<String>> {
-    if !READ_AS_GRAPH.with(|c| c.get()) {
-        check_xml_literals(model)?;
-    }
+    check_xml_literals(model)?;
     let has_iri = model.ont.iter().any(|ac| {
         matches!(&ac.component, Component::OntologyID(id) if id.iri.is_some())
     });
+    let owl_is_default = match &model.default_namespace {
+        Some(namespace) => namespace.strip_suffix('#') == Some(OWL_NS_BASE),
+        None => !has_iri,
+    };
     let anonymous = model.ont.iter().any(|ac| !crate::io::genid::referenced_anonymous(ac).is_empty());
-    if has_iri && !anonymous {
+    if !owl_is_default && !anonymous {
         return save_inner(model, w);
-    }
-    const UNWRITTEN: &str = "RDF/XML writer: an anonymous individual was not written";
-    // A graph is read as it is written, so a document with anonymous individuals
-    // streams too, checked as it goes; a file is only written once it is known
-    // to be whole.
-    if has_iri && READ_AS_GRAPH.with(|c| c.get()) {
-        let mut checked = PlaceholderCheck { out: w, last: [0; 2], found: false };
-        let unstated = save_inner(model, &mut checked)?;
-        if checked.found {
-            bail!("{UNWRITTEN}");
-        }
-        return Ok(unstated);
     }
     let mut buf: Vec<u8> = Vec::new();
     let unstated = save_inner(model, &mut buf)?;
@@ -4208,47 +4179,11 @@ pub(crate) fn try_save<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<Str
     let doc = String::from_utf8(buf)
         .map_err(|e| anyhow::anyhow!("RDF/XML output is not valid UTF-8: {e}"))?;
     if anonymous && doc.contains([ANON_SLOT, ANON_SEP, ROOT_KEY]) {
-        bail!("{UNWRITTEN}");
+        bail!("RDF/XML writer: an anonymous individual was not written");
     }
-    let doc = if has_iri { doc } else { strip_default_owl_prefix(&doc) };
+    let doc = if owl_is_default { strip_default_owl_prefix(&doc) } else { doc };
     w.write_all(doc.as_bytes())?;
     Ok(unstated)
-}
-
-/// A writer that notes whether a placeholder of an anonymous individual
-/// ([`ANON_SLOT`], [`ANON_SEP`], [`ROOT_KEY`]) goes through it.
-struct PlaceholderCheck<'a, W> {
-    out: &'a mut W,
-    /// The last two bytes written: a placeholder is three, and may be split
-    /// over two writes.
-    last: [u8; 2],
-    found: bool,
-}
-
-impl<W: Write> Write for PlaceholderCheck<'_, W> {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.write_all(bytes)?;
-        Ok(bytes.len())
-    }
-
-    fn write_all(&mut self, bytes: &[u8]) -> std::io::Result<()> {
-        // U+E000, U+E001 and U+E002 are EE 80 followed by 80, 81 and 82.
-        let placeholder = |w: &[u8]| matches!(w, [0xEE, 0x80, 0x80..=0x82]);
-        let mut joined = [self.last[0], self.last[1], 0, 0];
-        let head = bytes.len().min(2);
-        joined[2..2 + head].copy_from_slice(&bytes[..head]);
-        self.found |= joined[..2 + head].windows(3).any(placeholder)
-            || (bytes.contains(&0xEE) && bytes.windows(3).any(placeholder));
-        self.last = [joined[head], joined[head + 1]];
-        if let [.., a, b] = bytes {
-            self.last = [*a, *b];
-        }
-        self.out.write_all(bytes)
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        self.out.flush()
-    }
 }
 
 /// Report a document written without this layout because of `unstated`.
@@ -4258,6 +4193,11 @@ pub(crate) fn warn_unstated(format: &str, unstated: &[String]) {
         unstated.len(),
         unstated[0]
     );
+}
+
+/// Order this thread's untyped literals against typed ones as `model`'s are.
+pub(crate) fn key_untyped_literals_as(model: &Model) {
+    PLAIN_TYPED.with(|c| c.set(model.plain_literals_typed));
 }
 
 fn save_inner<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<String>> {
@@ -4271,7 +4211,7 @@ fn save_inner<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<String>> {
     let _anon_reset = AnonReset;
     // Which datatype this document's untyped literals key as; it decides their
     // sort position against typed ones (see `plain_datatype`).
-    PLAIN_TYPED.with(|c| c.set(model.plain_literals_typed));
+    key_untyped_literals_as(model);
     INLINE_ANON.with(|c| c.set(model.owlapi_456));
     let repeated: std::collections::HashSet<String> =
         anonymous_appearances(model).into_iter().filter(|(_, n)| *n > 1).map(|(id, _)| id).collect();
@@ -7664,76 +7604,6 @@ fn swrl_vars_of(atom: &horned_owl::model::Atom<RcStr>, out: &mut Vec<String>) {
     }
 }
 
-/// The type index for a SWRL atom (`SWRL` base 6000), which is the first key of
-/// the atom sort order.
-fn swrl_atom_index(atom: &horned_owl::model::Atom<RcStr>) -> u32 {
-    use horned_owl::model::Atom;
-    match atom {
-        Atom::ClassAtom { .. } => 6002,
-        Atom::DataRangeAtom { .. } => 6003,
-        Atom::ObjectPropertyAtom { .. } => 6004,
-        Atom::DataPropertyAtom { .. } => 6005,
-        Atom::BuiltInAtom { .. } => 6006,
-        Atom::SameIndividualAtom(..) => 6010,
-        Atom::DifferentIndividualsAtom(..) => 6011,
-    }
-}
-
-/// The sort key for a SWRL atom: the type index, then the predicate and arguments
-/// in order. An argument's own key is its type index (variable 6007 before
-/// individual 6008) then its IRI.
-fn swrl_atom_key(atom: &horned_owl::model::Atom<RcStr>) -> (u32, String, Vec<(u32, String)>) {
-    use horned_owl::model::{Atom, ClassExpression as CE, DArgument, IArgument, Individual,
-        ObjectPropertyExpression as OPE};
-    let ikey = |a: &IArgument<RcStr>| match a {
-        IArgument::Variable(v) => (6007u32, v.0.as_ref().to_string()),
-        IArgument::Individual(Individual::Named(n)) => (6008, n.0.as_ref().to_string()),
-        IArgument::Individual(Individual::Anonymous(x)) => (6008, x.0.as_ref().to_string()),
-    };
-    let dkey = |a: &DArgument<RcStr>| match a {
-        DArgument::Variable(v) => (6007u32, v.0.as_ref().to_string()),
-        DArgument::Literal(l) => (6009, l.literal().clone()),
-    };
-    let idx = swrl_atom_index(atom);
-    match atom {
-        Atom::ClassAtom { pred, arg } => {
-            let p = match pred {
-                CE::Class(c) => c.0.as_ref().to_string(),
-                _ => String::new(),
-            };
-            (idx, p, vec![ikey(arg)])
-        }
-        Atom::ObjectPropertyAtom { pred, args } => {
-            let p = match pred {
-                OPE::ObjectProperty(p) | OPE::InverseObjectProperty(p) => p.0.as_ref().to_string(),
-            };
-            (idx, p, vec![ikey(&args.0), ikey(&args.1)])
-        }
-        Atom::DataPropertyAtom { pred, args } => {
-            (idx, pred.0.as_ref().to_string(), vec![ikey(&args.0), dkey(&args.1)])
-        }
-        Atom::SameIndividualAtom(a, b) | Atom::DifferentIndividualsAtom(a, b) => {
-            (idx, String::new(), vec![ikey(a), ikey(b)])
-        }
-        Atom::BuiltInAtom { pred, args } => {
-            (idx, pred.as_ref().to_string(), args.iter().map(dkey).collect())
-        }
-        Atom::DataRangeAtom { arg, .. } => (idx, String::new(), vec![dkey(arg)]),
-    }
-}
-
-/// A rule's sort key: body then head, each compared as a SET — both sides are
-/// sorted first, so the rule's own atom order does NOT decide the comparison.
-pub(crate) fn owlapi_rule_key(
-    r: &horned_owl::model::Rule<RcStr>,
-) -> (Vec<(u32, String, Vec<(u32, String)>)>, Vec<(u32, String, Vec<(u32, String)>)>) {
-    let mut body: Vec<_> = r.body.iter().map(swrl_atom_key).collect();
-    let mut head: Vec<_> = r.head.iter().map(swrl_atom_key).collect();
-    body.sort();
-    head.sort();
-    (body, head)
-}
-
 /// The `Rules` section, or nothing when the ontology holds no SWRL rule.
 fn write_rules<W: Write>(
     model: &Model,
@@ -7754,17 +7624,18 @@ fn write_rules<W: Write>(
     if rules.is_empty() {
         return Ok(());
     }
-    // In `owlapi_rule_key` order, not horned-owl's derived `Ord`: the latter
+    // In the natural order of axioms, not horned-owl's derived `Ord`: the latter
     // compares the body as a LIST in the rule's own atom order, so a rule opening
     // with a `ClassAtom` would sort before one opening with an
-    // `ObjectPropertyAtom` whatever their predicates are. The atoms are sorted
-    // first here.
-    rules.sort_by_key(|(r, _)| owlapi_rule_key(r));
+    // `ObjectPropertyAtom` whatever their predicates are. A body and a head are
+    // sets, compared in their own sorted order.
+    let order = model.natural_order();
+    rules.sort_by(|(_, a), (_, b)| order.component(&a.component, &b.component));
     write_banner(w, "Rules")?;
 
     // Each rule is an anonymous node, and the section emits the anonymous roots in
     // the order their blank-node ids sort AS STRINGS. The ids run upwards in
-    // `owlapi_rule_key` order, so a section whose ids straddle a power of ten comes
+    // that order, so a section whose ids straddle a power of ten comes
     // out rotated: RO's twenty-five rules take genid868…genid1060, and the nine
     // from genid1000 on lead. `rule_ids` is the numbering pass's answer for the
     // same order this list is in, so the two zip positionally.
@@ -7832,31 +7703,4 @@ fn write_rules<W: Write>(
     let text = place_defs(&sorted_blocks(blocks), Some(&defs));
     write!(w, "{}", resolve_anon(crate::io::genid::RULES_GRAPH, &text))?;
     Ok(())
-}
-
-#[cfg(test)]
-mod placeholder_tests {
-    use super::*;
-
-    /// A placeholder is found however the writes cut it up, and what is close to
-    /// one is not taken for it.
-    #[test]
-    fn a_placeholder_is_found_across_writes() {
-        let found = |text: &str, size: usize| {
-            let mut out = Vec::new();
-            let mut check = PlaceholderCheck { out: &mut out, last: [0; 2], found: false };
-            for part in text.as_bytes().chunks(size) {
-                check.write_all(part).unwrap();
-            }
-            let found = check.found;
-            assert_eq!(out, text.as_bytes());
-            found
-        };
-        for size in 1..9 {
-            for placeholder in [ANON_SLOT, ANON_SEP, ROOT_KEY] {
-                assert!(found(&format!("<a>é{placeholder}</a>"), size), "{placeholder:?} by {size}");
-            }
-            assert!(!found("<a>\u{E003}\u{E100}é</a>", size), "by {size}");
-        }
-    }
 }

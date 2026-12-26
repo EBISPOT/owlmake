@@ -100,6 +100,7 @@ pub mod owlfunc;
 pub mod owlapi_ttl;
 pub mod owlrdf;
 pub mod owx;
+pub mod rdf_graph;
 pub(crate) mod rdfxml;
 pub(crate) mod shared_key;
 pub mod turtle;
@@ -247,7 +248,68 @@ fn read_ontology_bytes(path: &Path) -> Result<Vec<u8>> {
 
 pub fn load(path: &Path) -> Result<Model> {
     let _open = imports::alone(path);
-    read_document(path, None)
+    report_unread(read_document(path, None)?)
+}
+
+thread_local! {
+    /// The statements the document just read left unread.
+    static UNREAD: std::cell::RefCell<Vec<rdfxml::Unread>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Say which statements of the RDF document `model` was read from state nothing
+/// an ontology holds — an `owl:Annotation` block about nothing, a restriction
+/// nothing uses — with a hint where they are a mistake with a known remedy. They
+/// are an error under `--strict`. An import's are not reported: the document that
+/// imports it is the one that was asked for.
+fn report_unread(model: Model) -> Result<Model> {
+    let unread = UNREAD.with(|u| std::mem::take(&mut *u.borrow_mut()));
+    if unread.is_empty() {
+        return Ok(model);
+    }
+    let named = |node: &str| if node.starts_with("_:") { node.to_string() } else { format!("<{node}>") };
+    let mut lines = String::new();
+    for u in &unread {
+        let object = if u.literal { u.object.clone() } else { named(&u.object) };
+        lines += &format!("\n - {} {} {object}.", named(&u.subject), named(&u.predicate));
+    }
+    if unread.iter().any(|u| !u.literal && u.object == "http://www.w3.org/1999/02/22-rdf-syntax-ns#Statement") {
+        lines += "\n\nHint: you may be using RDF reification - try replacing 'rdf:Statement' with 'owl:Axiom'";
+    }
+    let vocabulary = [
+        "http://www.w3.org/2002/07/owl#",
+        "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+        "http://www.w3.org/2000/01/rdf-schema#",
+    ];
+    let mut undeclared: Vec<&str> = Vec::new();
+    for u in unread.iter().filter(|u| !vocabulary.iter().any(|ns| u.predicate.starts_with(ns))) {
+        if !undeclared.contains(&u.predicate.as_str()) {
+            undeclared.push(&u.predicate);
+        }
+    }
+    if !undeclared.is_empty() {
+        let declared: std::collections::HashSet<&str> = model
+            .ont
+            .iter()
+            .filter_map(|ac| entities::declaration(&ac.component).map(|(_, iri)| iri))
+            .collect();
+        undeclared.retain(|p| !declared.contains(p));
+    }
+    if !undeclared.is_empty() {
+        let hashes: Vec<i32> = undeclared.iter().map(|p| crate::owlapi_hash::iri_hash(p)).collect();
+        lines += "\n\nHint: you have undeclared predicates - try adding 'rdf:type' declarations to the following:";
+        for at in crate::owlapi_hash::hashset_order(&hashes) {
+            lines += &format!("\n - {}", undeclared[at]);
+        }
+    }
+    let count = unread.len();
+    if run_options().strict {
+        bail!("UNPARSED TRIPLES ERROR input ontology contains {count} triple(s) that could not be parsed:{lines}\n");
+    }
+    crate::cmd::reason::log_error(
+        "org.obolibrary.robot.IOHelper",
+        &format!("Input ontology contains {count} triple(s) that could not be parsed:{lines}\n"),
+    );
+    Ok(model)
 }
 
 /// Read the document at `path` in `format`, or in the format its name and
@@ -435,7 +497,7 @@ pub fn load_with(path: &Path, format: Option<&str>) -> Result<Model> {
         Some(name) => {
             let fmt = Format::from_name(name)?;
             let _open = imports::alone(path);
-            read_document(path, Some(fmt))
+            report_unread(read_document(path, Some(fmt))?)
         }
         None => load(path),
     }
@@ -516,7 +578,7 @@ pub fn load_iri(iri: &str, format: Option<&str>) -> Result<Model> {
     IN_IRI.with(|c| *c.borrow_mut() = Some(iri.to_string()));
     let r = load_bytes(bytes, fmt).with_context(|| format!("parsing {iri}"));
     IN_IRI.with(|c| *c.borrow_mut() = None);
-    r
+    report_unread(r?)
 }
 
 /// What a fetch does with the content coding a server applies to its answer
@@ -1499,24 +1561,27 @@ fn version_iri_statement(ont: &mut Onto) {
 
 /// Load an ontology of the given format from any buffered reader.
 pub fn load_from<R: BufRead>(reader: R, fmt: Format) -> Result<Model> {
-    loaded(guard_parse(fmt, move || load_from_raw(reader, fmt))?)
+    loaded(fmt, move || load_from_raw(reader, fmt))
 }
 
 /// [`load_from`] of a whole document in memory, which is let go as soon as it is
 /// read.
 pub(crate) fn load_bytes(bytes: Vec<u8>, fmt: Format) -> Result<Model> {
     match fmt {
-        Format::RdfXml => loaded(guard_parse(fmt, move || load_rdfxml(bytes))?),
+        Format::RdfXml => loaded(fmt, move || load_rdfxml(bytes)),
         _ => load_from(std::io::Cursor::new(bytes), fmt),
     }
 }
 
-/// What a parse gives, as an ontology that was read.
-fn loaded(mut model: Model) -> Result<Model> {
+/// The ontology `parse` gives, as a document of `fmt` that was read.
+fn loaded(fmt: Format, parse: impl FnOnce() -> Result<Model>) -> Result<Model> {
+    UNREAD.with(|u| u.borrow_mut().clear());
+    let mut model = guard_parse(fmt, parse)?;
     ontology_id_as_made(&mut model)?;
     literals_as_made(&mut model.ont);
     canonicalize_rules(&mut model);
     as_read(&mut model);
+    model.syntax = Some(fmt);
     Ok(model)
 }
 
@@ -1657,7 +1722,8 @@ fn canonicalize_rules(model: &mut Model) {
 /// The model a document's statements translate to, its anonymous individuals
 /// named as [`rdfxml::Statements`] named them; the run's counter goes on after
 /// them. `syntax` names the document's syntax in an error.
-pub(crate) fn model_from_statements(read: rdfxml::Read, syntax: &str) -> Result<Model> {
+pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Result<Model> {
+    UNREAD.with(|u| *u.borrow_mut() = std::mem::take(&mut read.unread));
     let b = horned_owl::model::Build::new_rc();
     let mut rdf_cfg = ParserConfiguration::new(&b);
     rdf_cfg.lax = !run_options().strict;
@@ -1926,6 +1992,7 @@ fn load_rdfxml(buf: Vec<u8>) -> Result<Model> {
     );
     let read = read?;
     let rdf_prefixes = rdfxml_prefixes(&read.prefixes);
+    let declared_default = read.prefixes.iter().rfind(|(name, _)| name.is_empty()).map(|(_, ns)| ns.clone());
     let idspaces = rdfxml_idspaces(&rdf_prefixes);
     // The SHARING scans are read on the same terms as the two above:
     // blank-node sharing is a property of the source that every later step
@@ -1941,6 +2008,7 @@ fn load_rdfxml(buf: Vec<u8>) -> Result<Model> {
     let mut model = model_from_statements(read, "RDF/XML")?;
     model.idspaces = idspaces;
     model.rdf_prefixes = rdf_prefixes;
+    model.declared_default = declared_default;
     model.owl_genid_refs = owl_genid_refs;
     model.owl_label_order = owl_label_order;
     model.owl_shared_owners = owl_shared_owners;
@@ -2481,30 +2549,17 @@ pub fn save_as(model: &mut Model, path: &Path, fmt: Format) -> Result<()> {
     Ok(())
 }
 
-/// The model's RDF rendering, which is what a query reads: the RDF/XML a file
-/// of the model holds, written as [`save_as`] writes it, read back as a graph
-/// (every XML literal a typed literal — see [`owlrdf::read_as_graph`]).
+/// Hand on the model's RDF graph, which is what a query reads: the statements the
+/// RDF rendering of the model makes, in order, each blank node under its number
+/// ([`rdf_graph`]), some at a time.
 ///
 /// The model is lent for it, and holds what it held once this returns: a copy
 /// would be as large as the ontology, at the moment the most else is in memory.
-pub(crate) fn rendering(model: &mut Model) -> Result<Vec<u8>> {
-    let mut rdf = Vec::new();
-    rendering_to(model, &mut rdf)?;
-    Ok(rdf)
-}
-
-/// [`rendering`], written to `writer` as it is rendered. A document with an IRI
-/// streams out front to back (see [`owlrdf::try_save`]), so a reader on another
-/// thread can follow the renderer.
-pub(crate) fn rendering_to<W: Write>(model: &mut Model, writer: W) -> Result<()> {
+pub fn statements(model: &mut Model, to: &mut dyn FnMut(Vec<rdf_graph::Statement>)) {
     let normalized = Normalized::normalize(model);
-    // The nodes a rendering shares are no record of those a file shares.
-    let shared_in_file = std::mem::take(&mut model.rdf_shared_anon);
-    let written =
-        owlrdf::read_as_graph(|| write_to_with(model, writer, Format::RdfXml, RdfXmlWriter::Owlapi));
-    model.rdf_shared_anon = shared_in_file;
+    owlrdf::key_untyped_literals_as(model);
+    genid::statements(model, to);
     normalized.undo(model);
-    written
 }
 
 /// Build a `CmOnto` view for the XML/functional writers WITHOUT emptying the
@@ -2686,14 +2741,10 @@ fn write_to_with<W: Write>(
             // A document merged in after the pipeline opened is one more the
             // banners draw from, so the labels are settled now, under the
             // identity the document is written with.
-            let labels = if !model.banner_docs.is_empty() {
-                let (iri, version) = crate::build::model_ontology_id(model);
-                let own = crate::cmd::doc_labels(model);
-                crate::cmd::fold_banner_docs(&model.banner_docs, iri.as_deref(), version.as_deref(), &own)
-            } else if !model.banner_labels.is_empty() {
-                model.banner_labels.clone()
-            } else {
+            let labels = if model.banner_docs.is_empty() && model.banner_labels.is_empty() {
                 crate::cmd::rdfs_labels(model)
+            } else {
+                crate::cmd::closure_labels(model)
             };
             if let Ok(dbg) = std::env::var("OM_BANNER_DEBUG") {
                 eprintln!(
@@ -2704,8 +2755,14 @@ fn write_to_with<W: Write>(
                 );
             }
             let labels_opt = if labels.is_empty() { None } else { Some(&labels) };
-            let order = model.import_order.clone();
-            let order_opt = if order.is_empty() { None } else { Some(order.as_slice()) };
+            // A document's imports are written in the order of their IRIs, by
+            // namespace and then by the rest, unless it has an order of its own.
+            let mut order = model.import_order.clone();
+            if order.is_empty() {
+                order = model.imports();
+                order.sort_by(|a, b| crate::owlapi_hash::iri_cmp(a, b));
+            }
+            let order_opt = Some(order.as_slice());
             // Carry the RDF/XML document prefixes (the verbatim input xmlns, incl.
             // unused ones like `its`/`swrl`) to the command a build hands this file
             // to. The owlrdf writer builds its xmlns block from
@@ -2984,8 +3041,11 @@ pub(crate) fn out_name() -> String {
 }
 
 /// The default (`:`) namespace a functional-syntax write binds: the ontology IRI
-/// plus `#`, unless the document already binds one.
+/// plus `#`, unless the document already binds one or is written with another.
 fn prefixes_default_ns(model: &Model, document: &PrefixMapping) -> Option<String> {
+    if model.default_namespace.is_some() {
+        return model.default_namespace.clone();
+    }
     if document.mappings().any(|(p, _)| p.is_empty()) {
         return None;
     }
@@ -3295,7 +3355,7 @@ mod coding_tests {
 }
 
 #[cfg(test)]
-mod rendering_tests {
+mod statements_tests {
     use super::*;
 
     /// The model as a file of it, or why it cannot be written.
@@ -3305,10 +3365,10 @@ mod rendering_tests {
         Ok(String::from_utf8(out).unwrap())
     }
 
-    /// A model a rendering is made of holds afterwards what it held before:
-    /// written to a file, it gives the file it gives with no rendering made.
+    /// A model lent for its graph holds afterwards what it held before: written
+    /// to a file, it gives the file it gives with no graph made of it.
     #[test]
-    fn a_model_lent_to_a_rendering_comes_back_as_it_was() {
+    fn a_model_lent_for_its_graph_comes_back_as_it_was() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/robot-1.9.11");
         let mut compared = 0;
         for entry in std::fs::read_dir(&dir).unwrap() {
@@ -3324,9 +3384,7 @@ mod rendering_tests {
             let Ok(mut kept) = read() else { continue };
             let kept = written(&mut kept);
             let mut lent = read().unwrap();
-            if rendering(&mut lent).is_err() {
-                continue;
-            }
+            statements(&mut lent, &mut |_| ());
             let lent = written(&mut lent);
             assert_eq!(kept, lent, "{name}");
             compared += 1;

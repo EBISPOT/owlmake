@@ -100,7 +100,8 @@ pub fn step(
     }
 
     if total_violations > 0 && fail {
-        bail!("verify failed: {total_violations} total violation(s)");
+        // Each rule's own line has said so.
+        return Err(crate::cmd::Reported(format!("verify failed: {total_violations} total violation(s)")).into());
     }
     if total_violations > 0 {
         status!("verify: {total_violations} violation(s) (not failing per --fail-on-violation)");

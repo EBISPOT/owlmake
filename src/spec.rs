@@ -345,10 +345,10 @@ pub struct OwlmakeSpec {
     /// Joined to the standard build's, the stated value winning.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub assigned: std::collections::BTreeMap<String, Option<String>>,
-    /// Other values of `assigned` variables that the build itself gives them:
-    /// each entry is what a make one of its recipes starts is given
-    /// (`$(MAKE) check TSV=data.tsv`), with what the make running the recipe
-    /// was given. The file describes the build under each, and a target that
+    /// Other values that the build itself gives `assigned` variables and
+    /// `parameters` that are `fixed`: each entry is what a make one of its
+    /// recipes starts is given (`$(MAKE) check TSV=data.tsv`), with what the
+    /// make running the recipe was given. The file describes the build under each, and a target that
     /// comes out differently says so with a branch whose `assigned` is the
     /// entry. A run that gives exactly an entry's values builds under it.
     /// Stated, it replaces the entries the build derives from its recipes. A
@@ -6492,7 +6492,11 @@ mod format_floor_tests {
         // `input` says that it is made first only where it is among `needs`. The
         // field is as it was. An older build makes it first all the same, and so
         // builds a target this one fails for want of the file, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "59ed4d07604c531c";
+        //
+        // An entry of `recipe_assignments` may name a parameter that is `fixed`.
+        // An older build reads the entry and refuses, by name, a run that gives the
+        // parameter a value, as it does without the entry, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "050bb541043d4053";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

@@ -2182,6 +2182,112 @@ fn a_mirror_is_made_from_the_file_its_command_names() {
     }
 }
 
+/// **The acceptance test applied to what is made from the mirrors.**
+///
+/// A run that fetches the mirrors again merges them again only where one of them
+/// is newer than the merged file, whether a rule leaves a mirror as it is
+/// because nothing was downloaded or because the download is the same document.
+/// `--rebuild mirrors` merges them again whatever their age. Each step is what
+/// GNU Make 4.3 does with the same files, but the last, which is an option of
+/// owlmake's own.
+#[test]
+fn mirrors_with_nothing_newer_are_not_merged_again() {
+    let root = scratch("mirrors_merged_once");
+    let ont = root.join("src/ontology");
+    let upstream = |id: &str, term: &str| {
+        write(
+            &ont.join(format!("up/{id}.ofn")),
+            &format!("Ontology(<http://example.org/{id}.owl>\nDeclaration(Class(<http://example.org/{id}/{term}>))\n)\n"),
+        );
+    };
+    upstream("a", "A_1");
+    upstream("b", "B_1");
+    write(
+        &ont.join("mm-odk.yaml"),
+        "id: mm\nimport_group:\n  products:\n    - {id: a}\n    - {id: b, mirror_type: custom}\n",
+    );
+    write(&ont.join("mm-edit.ofn"), "Ontology(<http://example.org/mm.owl>)\n");
+    write(
+        &ont.join("Makefile"),
+        "ONT = mm\n\
+         SRC = mm-edit.ofn\n\
+         ROBOT = robot\n\
+         MIR = true\n\
+         \n\
+         ifeq ($(MIR),true)\n\
+         .PHONY: download-mirror-a mirror-b\n\
+         download-mirror-a:\n\
+         \tmkdir -p tmp mirror && rm -f tmp/$@.ofn\n\
+         \tif [ ! -f mirror/a.owl ] || [ up/a.ofn -nt mirror/a.owl ]; then cp up/a.ofn tmp/$@.ofn; fi\n\
+         \n\
+         mirror/a.owl: download-mirror-a\n\
+         \tif [ -f tmp/download-mirror-a.ofn ]; then $(ROBOT) convert -i tmp/download-mirror-a.ofn -f ofn -o $@; fi\n\
+         \n\
+         mirror-b:\n\
+         \tmkdir -p tmp mirror\n\
+         \t$(ROBOT) convert -i up/b.ofn -f ofn -o tmp/$@.owl\n\
+         \n\
+         mirror/b.owl: mirror-b\n\
+         \tif [ -f tmp/mirror-b.owl ]; then if cmp -s tmp/mirror-b.owl $@ ; then echo same; else cp tmp/mirror-b.owl $@; fi; fi\n\
+         \n\
+         mirror/merged.owl: mirror/a.owl mirror/b.owl\n\
+         \t$(ROBOT) merge -i mirror/a.owl -i mirror/b.owl -o $@\n\
+         \techo merged >> log.txt\n\
+         endif\n\
+         \n\
+         imports/%_import.owl: mirror/%.owl\n\
+         \t$(ROBOT) convert -i $< -o $@\n\
+         \n\
+         mm.owl: $(SRC) mirror/merged.owl\n\
+         \t$(ROBOT) merge -i $(SRC) -i mirror/merged.owl -o $@\n\
+         \techo product >> log.txt\n",
+    );
+    let om = |args: &[&str]| {
+        let out = bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+        let log = String::from_utf8_lossy(&out.stderr).to_string();
+        assert!(out.status.success(), "`om make {}` failed:\n{log}", args.join(" "));
+    };
+    om(&["--plan-only", "--regenerate"]);
+    for file in ["Makefile", "mm-odk.yaml"] {
+        std::fs::rename(ont.join(file), root.join(format!("{file}.stash"))).unwrap();
+    }
+    // Every file there is, made older by an hour and still in the order it was
+    // made in, so that a file written now is newer than all of them.
+    let earlier = || {
+        for dir in ["up", "mirror", "tmp", "."] {
+            for entry in std::fs::read_dir(ont.join(dir)).into_iter().flatten().flatten() {
+                if let Some(at) = entry.metadata().ok().filter(|m| m.is_file()).and_then(|m| m.modified().ok()) {
+                    let file = std::fs::OpenOptions::new().write(true).open(entry.path()).unwrap();
+                    file.set_modified(at - std::time::Duration::from_secs(3600)).unwrap();
+                }
+            }
+        }
+    };
+    let runs = || std::fs::read_to_string(ont.join("log.txt")).unwrap_or_default().replace('\n', " ");
+    for (how, change, args, ran) in [
+        ("first", None, &["mm.owl"][..], "merged product "),
+        ("nothing newer", None, &["mm.owl"][..], ""),
+        ("nothing newer", None, &["mm.owl", "MIR=true", "IMP=true"][..], ""),
+        ("nothing newer", None, &["mirror/merged.owl"][..], ""),
+        ("nothing newer", None, &["mirror/merged.owl", "MIR=true"][..], ""),
+        ("a is newer", Some(("a", "A_2")), &["mm.owl"][..], "merged product "),
+        ("b is another document", Some(("b", "B_2")), &["mirror/merged.owl", "MIR=true"][..], "merged "),
+        ("the product follows", None, &["mm.owl"][..], "product "),
+        ("asked to", None, &["mirror/merged.owl", "--rebuild", "mirrors"][..], "merged "),
+    ] {
+        earlier();
+        let _ = std::fs::remove_file(ont.join("log.txt"));
+        if let Some((id, term)) = change {
+            upstream(id, term);
+        }
+        om(args);
+        assert_eq!(runs(), ran, "{how}: `om make {}`", args.join(" "));
+    }
+    let product = std::fs::read_to_string(ont.join("mm.owl")).unwrap();
+    assert!(product.contains("a/A_2") && product.contains("b/B_2"), "the product does not hold the last mirrors:\n{product}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// **The acceptance test applied to a mirror `odk-helper` downloads.**
 ///
 /// ODK 1.7's rules for a mirror: one target downloads what is newer than the

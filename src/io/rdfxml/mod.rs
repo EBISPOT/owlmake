@@ -44,6 +44,19 @@ pub(crate) struct Read {
     /// annotation of its individual and nothing else, and is translated as
     /// one where the model is made ([`crate::io::model_from_statements`]).
     pub individual_annotations: Vec<(Triple, bool)>,
+    /// The statements nothing is read from.
+    pub unread: Vec<Unread>,
+}
+
+/// A statement of the document the reader reads nothing from: its nodes by name,
+/// a literal by its lexical form.
+#[derive(Clone, Debug)]
+pub(crate) struct Unread {
+    pub subject: String,
+    pub predicate: String,
+    pub object: String,
+    /// Whether the object is a literal.
+    pub literal: bool,
 }
 
 /// The annotation properties OWL defines in its own namespace. A statement
@@ -69,6 +82,10 @@ pub(crate) enum Object {
     /// among the document's spellings.
     Literal(Lit, u32),
 }
+
+/// What the reader files a literal statement under: a subject, a predicate and
+/// the literal.
+type Filed = (Term, Term, Lit);
 
 /// How a document spells a literal beside its text: the datatype it states,
 /// and the language tag in force, in lower case.
@@ -189,8 +206,10 @@ pub(crate) struct Statements {
     spelling_ids: FxHashMap<Spelling, u32>,
     /// The literal statements the reader files under another subject or
     /// predicate than the document's, by index, with what it files them under.
-    refiled: FxHashMap<usize, (Term, Term, Lit)>,
+    refiled: FxHashMap<usize, Filed>,
     prefixes: Vec<(String, String)>,
+    /// Whether the document's untyped literals are `xsd:string`s.
+    pub types_strings: bool,
     trace: bool,
 }
 
@@ -209,15 +228,76 @@ impl Statements {
             spelling_ids: Default::default(),
             refiled: Default::default(),
             prefixes: Vec::new(),
+            types_strings: false,
             trace,
         }
+    }
+
+    /// Where the first literal statement filed under each of `wanted` is.
+    fn first_filed(&self, wanted: impl Iterator<Item = Filed>) -> FxHashMap<Filed, usize> {
+        let mut wanted: FxHashSet<Filed> = wanted.collect();
+        let mut found = FxHashMap::default();
+        for (i, &(s, p, o)) in self.statements.iter().enumerate() {
+            if wanted.is_empty() {
+                break;
+            }
+            if let Object::Literal(l, _) = o {
+                let filed = self.refiled.get(&i).copied().unwrap_or((s, p, l));
+                if wanted.remove(&filed) {
+                    found.insert(filed, i);
+                }
+            }
+        }
+        found
+    }
+
+    /// Whether the document states `xsd:string` as the datatype of this object.
+    fn is_typed_string(&self, o: Object) -> bool {
+        let Object::Literal(_, spelling) = o else { return false };
+        self.spellings[spelling as usize].datatype.is_some_and(|d| self.order.name(d) == XSD_STRING)
+    }
+
+    /// The statements the reader left, in the order a hash set of them iterates.
+    fn unread(&self, left: Vec<(Term, Term, Result<Term, u32>)>) -> Vec<Unread> {
+        use crate::owlapi_hash::{hashset_order, iri_hash, java_string_hash};
+        // A blank node's name is one word, where an IRI's hash is of its two halves.
+        let hash = |name: &str| if name.starts_with("_:") { java_string_hash(name) } else { iri_hash(name) };
+        let filed = self.first_filed(left.iter().filter_map(|(s, p, o)| Some((*s, *p, o.err()?))));
+        let mut found: Vec<(i32, Unread)> = Vec::with_capacity(left.len());
+        for (s, p, o) in left {
+            let (subject, predicate) = (self.order.name(s).to_string(), self.order.name(p).to_string());
+            let (of_object, object, literal) = match o {
+                Ok(o) => (hash(self.order.name(o)), self.order.name(o).to_string(), false),
+                Err(l) => {
+                    let (value, lang, datatype) = self.order.literal_parts(l);
+                    // A string the document gives no datatype is a plain literal, as a
+                    // tagged one is.
+                    let typed = self.types_strings
+                        || filed.get(&(s, p, l)).is_some_and(|&at| self.is_typed_string(self.statements[at].2));
+                    let datatype = if !lang.is_empty() || datatype == XSD_STRING && !typed {
+                        "http://www.w3.org/1999/02/22-rdf-syntax-ns#PlainLiteral"
+                    } else {
+                        datatype
+                    };
+                    let parts = [java_string_hash(value), java_string_hash(lang), hash(datatype)];
+                    let of_literal = parts.into_iter().fold(37i32, |h, part| h.wrapping_mul(37).wrapping_add(part));
+                    (of_literal, value.to_string(), true)
+                }
+            };
+            let own = hash(&subject).wrapping_mul(37).wrapping_add(hash(&predicate).wrapping_mul(17));
+            found.push((own.wrapping_add(of_object), Unread { subject, predicate, object, literal }));
+        }
+        let hashes: Vec<i32> = found.iter().map(|(h, _)| *h).collect();
+        let mut found: Vec<Option<Unread>> = found.into_iter().map(|(_, u)| Some(u)).collect();
+        hashset_order(&hashes).into_iter().filter_map(|at| found[at].take()).collect()
     }
 
     /// The document read: its statements, each once where the document first
     /// makes it, each anonymous individual labelled with the name it takes.
     pub(crate) fn finish(mut self) -> Read {
         self.strings = Default::default();
-        let names = self.order.end();
+        let mut names = self.order.end();
+        let unread = self.unread(std::mem::take(&mut names.unread));
         // The reader holds a document's statements as a set: a statement made
         // twice is one statement.
         let mut seen = FxHashSet::with_capacity_and_hasher(self.statements.len(), Default::default());
@@ -244,50 +324,28 @@ impl Statements {
         }
         drop(seen);
         // Where each literal statement a header copy repeats is, among those
-        // kept: the first filed as the copy names it.
-        let mut copied: FxHashMap<(Term, Term, Lit), Option<usize>> = names
-            .header_copies
-            .iter()
-            .filter_map(|copy| match copy {
-                order::HeaderCopy::Statement(s, p, l) => Some(((*s, *p, *l), None)),
+        // kept. The header comes first, so there is little before it to count.
+        let copied: FxHashMap<Filed, usize> = self
+            .first_filed(names.header_copies.iter().filter_map(|copy| match copy {
+                order::HeaderCopy::Statement(s, p, l) => Some((*s, *p, *l)),
                 order::HeaderCopy::Block(_) => None,
-            })
+            }))
+            .into_iter()
+            .filter(|(_, at)| kept[*at])
+            .map(|(filed, at)| (filed, kept[..at].iter().filter(|&&keep| keep).count()))
             .collect();
-        if !copied.is_empty() {
-            let mut wanted = copied.len();
-            let mut position = 0;
-            for (i, &(s, p, o)) in self.statements.iter().enumerate() {
-                if let Object::Literal(l, _) = o {
-                    let filed = self.refiled.get(&i).copied().unwrap_or((s, p, l));
-                    if let Some(at @ None) = copied.get_mut(&filed) {
-                        // A later statement filed alike is not looked for, kept
-                        // or not.
-                        *at = Some(if kept[i] { position } else { usize::MAX });
-                        wanted -= 1;
-                        if wanted == 0 {
-                            break;
-                        }
-                    }
-                }
-                position += usize::from(kept[i]);
-            }
-        }
         let mut keep = kept.into_iter();
         self.statements.retain(|_| keep.next().unwrap_or(true));
         drop(keep);
-        let typed: Vec<bool> = self
-            .spellings
-            .iter()
-            .map(|spelling| spelling.datatype.is_some_and(|d| self.order.name(d) == XSD_STRING))
-            .collect();
-        let is_typed_string = |o: Object| matches!(o, Object::Literal(_, spelling) if typed[spelling as usize]);
         let typed_strings = self
             .statements
             .iter()
             .enumerate()
-            .filter(|(_, (_, _, o))| is_typed_string(*o))
+            .filter(|(_, (_, _, o))| self.is_typed_string(*o))
             .map(|(i, _)| i)
             .collect();
+        let set_aside: Vec<(Statement, bool)> =
+            set_aside.into_iter().map(|t| (t, self.is_typed_string(t.2))).collect();
         let unlabel = |nodes: &[String]| -> Vec<String> {
             nodes.iter().map(|n| n.strip_prefix("_:").unwrap_or(n).to_string()).collect()
         };
@@ -295,9 +353,9 @@ impl Statements {
             .header_copies
             .iter()
             .filter_map(|copy| match copy {
-                order::HeaderCopy::Statement(s, p, l) => copied[&(*s, *p, *l)]
-                    .filter(|&position| position != usize::MAX)
-                    .map(horned_owl::io::rdf::reader::HeaderCopy::Statement),
+                order::HeaderCopy::Statement(s, p, l) => copied
+                    .get(&(*s, *p, *l))
+                    .map(|&position| horned_owl::io::rdf::reader::HeaderCopy::Statement(position)),
                 order::HeaderCopy::Block(b) => Some(horned_owl::io::rdf::reader::HeaderCopy::Block(
                     b.strip_prefix("_:").unwrap_or(b).to_string(),
                 )),
@@ -318,8 +376,8 @@ impl Statements {
             individuals: names.individuals,
         };
         let individual_annotations =
-            set_aside.into_iter().map(|t| (statements.triple(t), is_typed_string(t.2))).collect();
-        Read { statements, order, next: names.next, prefixes: self.prefixes, individual_annotations }
+            set_aside.into_iter().map(|(t, typed)| (statements.triple(t), typed)).collect();
+        Read { statements, order, next: names.next, prefixes: self.prefixes, individual_annotations, unread }
     }
 
     fn spelling(&mut self, spelling: Spelling) -> u32 {

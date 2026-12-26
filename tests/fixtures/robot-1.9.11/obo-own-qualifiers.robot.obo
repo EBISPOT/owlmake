@@ -1,0 +1,33 @@
+format-version: 1.2
+ontology: own
+
+[Term]
+id: OWN:1
+name: one
+def: "The first." [OWN:ref] {seeAlso="https://example.org/1", comment="kept"}
+synonym: "first" EXACT [] {seeAlso="https://example.org/2"}
+is_a: OWN:2 {seeAlso="https://example.org/4", undeclared="too", checked_by="me"} ! two
+relationship: near OWN:2 {near="really"} ! two
+property_value: seeAlso "https://example.org/3" xsd:string
+property_value: undeclared "https://example.org/5" xsd:string
+
+[Term]
+id: OWN:2
+name: two
+xref: X:1 {otherKey="not a relation", http://example.org/renamed="by its xref"}
+
+[Typedef]
+id: near
+name: near
+
+[Typedef]
+id: renamed
+name: renamed
+xref: http://example.org/renamed
+is_metadata_tag: true
+
+[Typedef]
+id: seeAlso
+name: see also
+is_metadata_tag: true
+

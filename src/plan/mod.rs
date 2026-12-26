@@ -793,7 +793,8 @@ pub struct Parameter {
     pub default: String,
     /// Part of the plan's shape was decided under the default: a target's
     /// name, a prerequisite, which rules exist, a path a step names. The plan
-    /// then describes the build under that value alone, and a run that gives
+    /// then describes the build under that value, and under each a recipe of
+    /// the build gives it ([`Plan::recipe_assignments`]), and a run that gives
     /// another is refused.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fixed: bool,
@@ -1180,17 +1181,19 @@ pub struct Plan {
     /// the parameter, which the environment may give a value; everywhere else it
     /// has the value here. A command line replaces it in both places.
     pub assigned: std::collections::BTreeMap<String, Option<String>>,
-    /// The other values of [`assigned`](Self::assigned) variables that the
-    /// build itself names: each entry is what one make a recipe starts is
-    /// given (`$(MAKE) check TSV=data.tsv`), together with what the make that
-    /// runs the recipe was given. The plan describes the build under each,
-    /// as it does under each value of a switch: a target that comes out
-    /// differently carries the entry as a branch ([`BranchOf::Assigned`]).
+    /// The other values that the build itself names, of
+    /// [`assigned`](Self::assigned) variables and of the parameters that
+    /// decided part of the plan's shape ([`Parameter::fixed`]). Each entry is
+    /// what one make a recipe starts is given (`$(MAKE) check TSV=data.tsv`),
+    /// together with what the make that runs the recipe was given. The plan
+    /// describes the build under each, as it does under each value of a
+    /// switch: a target that comes out differently carries the entry as a
+    /// branch ([`BranchOf::Assigned`]).
     ///
-    /// A run whose assignments to `assigned` variables, where they differ
-    /// from the values the plan is written under, are exactly one entry
-    /// builds under it. Any other value is still refused by name. A value
-    /// may refer to the release version (`{version}`).
+    /// A run whose assignments to those variables, where they differ from the
+    /// values the plan is written under, are exactly one entry builds under
+    /// it. Any other value is still refused by name. A value may refer to the
+    /// release version (`{version}`).
     pub recipe_assignments: Vec<std::collections::BTreeMap<String, String>>,
     /// The variables the build configuration marks `export`, each with its
     /// value: each is in the environment of every process a step starts, a make
