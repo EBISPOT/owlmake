@@ -4371,6 +4371,40 @@ fn a_report_names_the_entities_its_rules_find() {
     assert_eq!(report("entities", "curies", "html", "7").1, expected("printed.txt"));
 }
 
+/// RDF/XML is written with the prefixes its source binds: `dc:` stands for the
+/// namespace the source gives it, and the elements and attributes of the layout are
+/// named by the longest prefix, and the last of those of one length, that the source
+/// has for theirs. The documents are ROBOT's.
+#[test]
+fn rdfxml_is_written_with_the_prefixes_of_its_source() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/source-prefixes");
+    let mut sources: Vec<String> = std::fs::read_dir(&fixture)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| !name.ends_with(".out.owl"))
+        .collect();
+    sources.sort();
+    assert!(!sources.is_empty());
+    let mut differ = Vec::new();
+    for source in sources {
+        let expected = fixture.join(&source).with_extension("out.owl");
+        let out = tmp(&format!("source-prefixes.{source}.owl"));
+        let run = bin()
+            .args(["__emulate-robot-version=1.9.10", "convert", "-i"])
+            .arg(fixture.join(&source))
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{source}: {}", String::from_utf8_lossy(&run.stderr));
+        if std::fs::read_to_string(&out).unwrap() != std::fs::read_to_string(&expected).unwrap() {
+            differ.push(source);
+        }
+        let _ = std::fs::remove_file(&out);
+    }
+    assert!(differ.is_empty(), "written otherwise than ROBOT writes them: {differ:?}");
+}
+
 /// A quote in a label is escaped in YAML and in JSON, so that either reads back as
 /// the label.
 #[test]
