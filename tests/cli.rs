@@ -16274,6 +16274,89 @@ fn owltools_names_each_support_ontology_it_merges() {
     }
 }
 
+/// `owltools` states individuals that are the same, or that differ, in RDF/XML as the
+/// real one does (`owltools individuals.ofn -o OUT`): a difference is an
+/// `owl:AllDifferent` among the general axioms, however many it names and without its
+/// annotations; a sameness is an `owl:sameAs` for each pair of its members, and an
+/// annotated one is one block in the frame of each.
+#[test]
+fn owltools_states_which_individuals_are_the_same_and_which_differ() {
+    assert_eq!(
+        owltools_in("owltools-profile", &["individuals.ofn", "-o", "individuals.owltools.owl"]),
+        fixture_in("owltools-profile", "individuals.owltools.owl")
+    );
+}
+
+/// An expression that a source names once for several annotated axioms is one
+/// statement of the frame, and each of their blocks names it. `one-target.owl` and
+/// `one-target.ttl` are ROBOT's of one ontology; the other is what the real `owltools`
+/// writes of either (`owltools FILE -o OUT`).
+#[test]
+fn owltools_states_once_what_several_annotated_axioms_name_as_one_node() {
+    for source in ["one-target.owl", "one-target.ttl"] {
+        assert_eq!(
+            owltools_in("owltools-profile", &[source, "-o", "one-target.owltools.owl"]),
+            fixture_in("owltools-profile", "one-target.owltools.owl"),
+            "{source}"
+        );
+    }
+}
+
+/// Each `-o FILE` of an `owltools` command line writes the ontology as the operations
+/// before it leave it, in the format it names; a support ontology is loaded where the
+/// command line names it. The files are the real `owltools`'s, of this command line.
+#[test]
+fn owltools_writes_each_file_where_the_command_line_names_it() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-outputs");
+    let out = tmp("owltools-outputs");
+    let _ = std::fs::remove_dir_all(&out);
+    std::fs::create_dir_all(&out).unwrap();
+    let files = ["first.owltools.owl", "before.owltools.ofn", "merged.owltools.obo", "last.owltools.ofn"];
+    let run = bin()
+        .current_dir(&dir)
+        .args(["owltools", "main.ofn", "-o"])
+        .arg(out.join(files[0]))
+        .args(["support.ofn", "-o", "-f", "ofn"])
+        .arg(out.join(files[1]))
+        .args(["--merge-support-ontologies", "-o", "-f", "obo", "--no-check"])
+        .arg(out.join(files[2]))
+        .args(["--remove-axiom-annotations", "--output", "-f", "ofn"])
+        .arg(out.join(files[3]))
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    for file in files {
+        let written = std::fs::read_to_string(out.join(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
+        assert_eq!(written, fixture_in("owltools-outputs", file), "{file}");
+    }
+    let _ = std::fs::remove_dir_all(&out);
+}
+
+/// An `-o` that names no file, and an option `owltools` does not have, fail the
+/// command.
+#[test]
+fn owltools_refuses_an_output_without_a_file_and_an_unknown_option() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-outputs");
+    let out = tmp("owltools-refused.owl");
+    let _ = std::fs::remove_file(&out);
+    let of = |args: &[&str]| {
+        let run = bin().current_dir(&dir).args(["owltools", "main.ofn"]).args(args).output().unwrap();
+        (run.status.success(), String::from_utf8_lossy(&run.stderr).into_owned())
+    };
+    let file = out.to_str().unwrap();
+    for (args, named) in [
+        (&["-o"][..], "-o"),
+        (&["-o", "-f", "ofn"], "-o"),
+        (&["-z", "-o", file], "-z"),
+        (&["-o", "-f", "nosuch", file], "nosuch"),
+    ] {
+        let (done, said) = of(args);
+        assert!(!done, "{args:?} passed");
+        assert!(said.contains(named), "{args:?}: {said}");
+    }
+    assert!(!out.exists());
+}
+
 /// A property with several shorthands has the first of them as its OBO id, in the
 /// order its annotations are held: the same one in its frame and wherever a
 /// clause names it. As ROBOT 1.9.11 converts `obo-several-shorthands.ofn`.

@@ -3432,7 +3432,7 @@ fn data_range_statement(
     let target = match dr {
         DR::Datatype(d) => format!("        <owl:annotatedTarget rdf:resource=\"{}\"/>\n", esc_attr(d.0.as_ref())),
         _ if inline_anon() => {
-            out.edges = edge.repeat(usize::from(t.plain) + t.annotated.len());
+            out.edges = edge.repeat(t.own_edges());
             render_data_range_at("owl:annotatedTarget", dr, 8)
         }
         _ if t.annotated.is_empty() => String::new(),
@@ -3498,7 +3498,7 @@ fn class_statement(
     let target = match ce {
         CE::Class(c) => format!("        <owl:annotatedTarget rdf:resource=\"{}\"/>\n", esc_attr(c.0.as_ref())),
         _ if inline_anon() => {
-            out.edges = edge.repeat(usize::from(t.plain) + t.annotated.len());
+            out.edges = edge.repeat(t.own_edges());
             format!("        <owl:annotatedTarget>\n{}        </owl:annotatedTarget>\n", render_ce(ce, 12, &no_g))
         }
         _ if t.annotated.is_empty() => String::new(),
@@ -3578,14 +3578,27 @@ struct Twins<'a, T> {
     /// Whether an unannotated axiom states it.
     plain: bool,
     annotated: Vec<&'a [(String, AnnotationValue<RcStr>)]>,
+    /// Whether the source names one target for the annotated axioms, so that they state
+    /// one edge in an inline-anon document too ([`crate::model::Model::one_target`]).
+    one_target: bool,
 }
 
-/// `values` as one statement per distinct value, ordered by `cmp`: axioms that
+impl<T> Twins<'_, T> {
+    /// The edges an inline-anon document states of the value where it is anonymous: one
+    /// for each axiom, each with a copy of it.
+    fn own_edges(&self) -> usize {
+        usize::from(self.plain) + if self.one_target { self.annotated.len().min(1) } else { self.annotated.len() }
+    }
+}
+
+/// `values`, of an edge of which the source names `one_target` for its annotated axioms
+/// or does not, as one statement per distinct value, ordered by `cmp`: axioms that
 /// differ only in their annotations state one edge, of one node, and each
 /// annotated one reifies it.
 #[allow(clippy::type_complexity)]
 fn twins<'a, T>(
     values: &'a [(T, Vec<(String, AnnotationValue<RcStr>)>)],
+    one_target: bool,
     cmp: impl Fn(&T, &T) -> std::cmp::Ordering,
 ) -> Vec<Twins<'a, T>> {
     let mut sorted: Vec<(&'a T, Vec<(String, AnnotationValue<RcStr>)>, &'a [(String, AnnotationValue<RcStr>)])> =
@@ -3596,7 +3609,7 @@ fn twins<'a, T>(
     let mut out: Vec<Twins<'a, T>> = Vec::new();
     for (value, _, anns) in sorted {
         if !out.last().is_some_and(|t| cmp(t.value, value).is_eq()) {
-            out.push(Twins { value, plain: false, annotated: Vec::new() });
+            out.push(Twins { value, plain: false, annotated: Vec::new(), one_target });
         }
         let t = out.last_mut().expect("pushed above");
         if anns.is_empty() {
@@ -4772,6 +4785,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     let anon_objects = anonymous_objects(model);
     let nested_anon = |i: &str| anon_objects.contains(i);
     let mut chains: Vec<&AnnotatedComponent<RcStr>> = Vec::new();
+    let mut same: Vec<&AnnotatedComponent<RcStr>> = Vec::new();
     for ac in model.ont.iter() {
         // An annotation of an annotation is stated on the ontology, and on an
         // axiom the numbering pass numbered its nodes for.
@@ -5048,6 +5062,14 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 }));
                 disjoint_union.entry(du.0 .0.as_ref().to_string()).or_default().push((items, named, ax_anns(ac)));
             }
+            // An inline-anon document states every difference of named individuals
+            // as one node with its members, and none of its annotations.
+            Component::DifferentIndividuals(di) if inline_anon() && crate::io::genid::all_named(&di.0) => {
+                let members: Vec<String> = sorted_members(&di.0).into_iter().flatten().collect();
+                gci_blocks.push((ac, render_all_different(&members, "")));
+            }
+            // …and every pair of a sameness as an edge.
+            Component::SameIndividual(si) if inline_anon() && crate::io::genid::all_named(&si.0) => same.push(ac),
             Component::DifferentIndividuals(di) => {
                 let members = if anon_model { slot_members(&di.0) } else { sorted_members(&di.0) };
                 let slot = |m: &Option<String>| m.as_ref().is_some_and(|x| x.starts_with(ANON_SLOT));
@@ -5161,7 +5183,12 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 } else {
                     if annotated(ac) && named_pair {
                         if let (Some(subject), Some(object)) = (&members[0], &members[1]) {
-                            pair_reif(&mut edge_reifs, "http://www.w3.org/2002/07/owl#sameAs", subject, object, ac);
+                            edge_reifs.entry(subject.clone()).or_default().push((
+                                "http://www.w3.org/2002/07/owl#sameAs",
+                                subject.clone(),
+                                object.clone(),
+                                ax_anns(ac),
+                            ));
                         }
                     }
                     // The first pair is the host's own; the rest belong to the root
@@ -5752,6 +5779,32 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             _ => {}
         }
     }
+    // The samenesses an inline-anon document states every pair of, in the order of the
+    // axioms, which their edges keep: each edge is of the first of its two, and an
+    // annotated axiom has its block in the frame of each member.
+    same.sort_by(|a, b| crate::io::genid::cmp_annotated_axiom(a, b));
+    for ac in same {
+        const SAME_AS: &str = "http://www.w3.org/2002/07/owl#sameAs";
+        let Component::SameIndividual(si) = &ac.component else { unreachable!() };
+        let members: Vec<String> = sorted_members(&si.0).into_iter().flatten().collect();
+        for (i, a) in members.iter().enumerate() {
+            for b in &members[i + 1..] {
+                ind_identity.entry(a.clone()).or_default().push(("owl:sameAs", Some(b.clone())));
+            }
+        }
+        let (true, [a, b, rest @ ..]) = (annotated(ac), members.as_slice()) else { continue };
+        let target = |m: &String| format!("        <owl:annotatedTarget rdf:resource=\"{}\"/>\n", esc_attr(m));
+        let source = |m: &String| format!("        <owl:annotatedSource rdf:resource=\"{}\"/>\n", esc_attr(m));
+        // The pairs share one node: it states the first pair, its annotations, and then
+        // what the other pairs add.
+        let mut block = edge_reif(a, SAME_AS, &target(b), &ax_anns(ac), &prefixes);
+        let sources = if rest.is_empty() { &[][..] } else { &members[1..members.len() - 1] };
+        let more: String = rest.iter().map(target).chain(sources.iter().map(source)).collect();
+        block.insert_str(block.len() - "    </owl:Axiom>\n".len(), &more);
+        for frame in &members {
+            chain_roots.entry(frame.clone()).or_default().push_str(&block);
+        }
+    }
     // The equivalences of three or more members, in the order their axioms
     // take, which is the order their graphs number them in. Of axioms that
     // differ only in their annotations, in one graph, the first states the
@@ -6252,6 +6305,11 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     }
 
     let prefixes = &prefixes;
+    // Whether the annotated axioms of an edge of `iri` name one target in the source.
+    let source_edges = &model.one_target;
+    let one_target = |iri: &str, property: &str| {
+        !source_edges.is_empty() && source_edges.contains(&(iri.to_string(), property.to_string()))
+    };
     // The `owl:Axiom` blocks for this entity's annotated `rdf:type` axioms — its
     // `Declaration`, and each property characteristic it carries. They reify like
     // any other annotated axiom and sit with the rest of the entity's blocks.
@@ -6328,7 +6386,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             ("rdfs:domain", P_DOMAIN, ap_domain.get(iri)),
         ] {
             let by_iri = |a: &String, b: &String| iri_key(a).cmp(&iri_key(b));
-            for t in twins(vals.map_or(&[][..], Vec::as_slice), by_iri) {
+            for t in twins(vals.map_or(&[][..], Vec::as_slice), false, by_iri) {
                 body.push_str(&format!("        <{tag} rdf:resource=\"{}\"/>\n", esc_attr(t.value)));
                 let target = format!("        <owl:annotatedTarget rdf:resource=\"{}\"/>\n", esc_attr(t.value));
                 for anns in &t.annotated {
@@ -6366,7 +6424,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         // does.
         body.push_str(&abody);
         if let Some(defs) = datatype_defs.get(iri) {
-            for t in twins(defs, crate::io::owlfunc::cmp_dr) {
+            for t in twins(defs, one_target(iri, P_EQUIV_CLASS), crate::io::owlfunc::cmp_dr) {
                 let st = data_range_statement(
                     iri,
                     ("owl:equivalentClass", P_EQUIV_CLASS),
@@ -6480,7 +6538,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             ("rdfs:domain", P_DOMAIN, op_domain.get(iri)),
             ("rdfs:range", P_RANGE, op_range.get(iri)),
         ] {
-            for t in twins(vals.map_or(&[][..], Vec::as_slice), cmp_ce) {
+            for t in twins(vals.map_or(&[][..], Vec::as_slice), one_target(iri, prop), cmp_ce) {
                 let st = class_statement(
                     iri,
                     (tag, prop),
@@ -6595,7 +6653,8 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             let mut dr_reif = String::new();
             let mut dr_defs = String::new();
             let mut seq_pos = 0usize;
-            for t in twins(dp_domain.get(iri).map_or(&[][..], Vec::as_slice), cmp_ce) {
+            let domains = dp_domain.get(iri).map_or(&[][..], Vec::as_slice);
+            for t in twins(domains, one_target(iri, P_DOMAIN), cmp_ce) {
                 let st = class_statement(
                     iri,
                     ("rdfs:domain", P_DOMAIN),
@@ -6610,7 +6669,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 dr_reif.push_str(&st.reifs);
             }
             let ranges = dp_range.get(iri).map_or(&[][..], Vec::as_slice);
-            for t in twins(ranges, crate::io::owlfunc::cmp_dr) {
+            for t in twins(ranges, one_target(iri, P_RANGE), crate::io::owlfunc::cmp_dr) {
                 let st =
                     data_range_statement(iri, ("rdfs:range", P_RANGE), &t, shared_seq.get(iri.as_str()), &mut seq_pos, prefixes);
                 body.push_str(&st.edges);
@@ -6781,6 +6840,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         // Two annotated axioms over one node are one triple: the edge renders
         // once, each axiom keeps its own reification.
         let mut seen_ann_eq_gid: HashSet<String> = HashSet::new();
+        let (mut seen_inline_eq, mut seen_inline_sup): (HashSet<String>, HashSet<String>) = Default::default();
         // The node an annotated axiom of ANOTHER predicate gave this structure is
         // this edge's object only where the numbering pass shared it, on
         // identity; otherwise the edge has an object of its own.
@@ -6815,10 +6875,12 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     if inline_anon() {
                         // Inline-anon: every axiom renders its own full inline
                         // edge — two axioms over structurally-equal expressions
-                        // are two anonymous nodes — and the reification's
-                        // annotatedTarget carries its own copy.
+                        // are two anonymous nodes, unless the source names one for
+                        // both — and the reification's annotatedTarget carries its
+                        // own copy.
                         let inner = render_ce(eq, 12, &operand_map);
-                        if !inner.is_empty() {
+                        let stated = one_target(iri, P_EQUIV_CLASS) && !seen_inline_eq.insert(ce_sig(eq));
+                        if !inner.is_empty() && !stated {
                             body.push_str(&format!("        <owl:equivalentClass>\n{inner}        </owl:equivalentClass>\n"));
                         }
                         let target = format!("        <owl:annotatedTarget>\n{inner}        </owl:annotatedTarget>\n");
@@ -6911,10 +6973,12 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     if inline_anon() {
                         // Inline-anon: every axiom renders its own full inline
                         // edge — two axioms over structurally-equal expressions
-                        // are two anonymous nodes — and the reification's
-                        // annotatedTarget carries its own copy.
+                        // are two anonymous nodes, unless the source names one for
+                        // both — and the reification's annotatedTarget carries its
+                        // own copy.
                         let inner = render_ce(sup, 12, &operand_map);
-                        if !inner.is_empty() {
+                        let stated = one_target(iri, SUB_PROP) && !seen_inline_sup.insert(ce_sig(sup));
+                        if !inner.is_empty() && !stated {
                             body.push_str(&format!("        <rdfs:subClassOf>\n{inner}        </rdfs:subClassOf>\n"));
                         }
                         let target = format!("        <owl:annotatedTarget>\n{inner}        </owl:annotatedTarget>\n");
@@ -6973,7 +7037,11 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     // reification's annotatedTarget carries its own copy.
                     let inner = render_ce(dj, 12, &no_g);
                     let axioms = disjoint_class.get(iri).map_or(0, |v| v.iter().filter(|ce| ce_sig(ce) == sig).count());
-                    for _ in 0..axioms.max(twins.len()) {
+                    let mut edges = axioms.max(twins.len());
+                    if one_target(iri, pred) {
+                        edges -= twins.len() - 1;
+                    }
+                    for _ in 0..edges {
                         body.push_str(&format!("        <owl:disjointWith>\n{inner}        </owl:disjointWith>\n"));
                     }
                     let target = format!("        <owl:annotatedTarget>\n{inner}        </owl:annotatedTarget>\n");
@@ -7155,7 +7223,8 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             let mut type_defs = String::new();
             let mut ce_type_reif = String::new();
             let mut seq_pos = 0usize;
-            for t in twins(ind_types_anon.get(iri).map_or(&[][..], Vec::as_slice), cmp_ce) {
+            let types = ind_types_anon.get(iri).map_or(&[][..], Vec::as_slice);
+            for t in twins(types, one_target(iri, P_RDF_TYPE), cmp_ce) {
                 let st = class_statement(
                     iri,
                     ("rdf:type", P_RDF_TYPE),
@@ -7175,10 +7244,15 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 // `owl:sameAs` ranks ahead of `owl:differentFrom` among a
                 // subject's statements.
                 let rank = |p: &str| u8::from(p != "owl:sameAs");
-                edges.sort_by(|a, b| rank(a.0).cmp(&rank(b.0)).then_with(|| identity_key(&a.1).cmp(&identity_key(&b.1))));
+                if !inline_anon() {
+                    edges.sort_by(|a, b| {
+                        rank(a.0).cmp(&rank(b.0)).then_with(|| identity_key(&a.1).cmp(&identity_key(&b.1)))
+                    });
+                }
                 // Two axioms stating one edge of named members state it once;
                 // each unnamed member is a node of its own.
-                edges.dedup_by(|a, b| a.0 == b.0 && a.1.is_some() && a.1 == b.1);
+                let mut stated = HashSet::new();
+                edges.retain(|(p, o)| o.is_none() || stated.insert((*p, o.clone())));
                 for (pred, obj) in edges {
                     match obj {
                         Some(o) if o.starts_with(ANON_SLOT) => {

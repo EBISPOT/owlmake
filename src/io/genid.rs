@@ -356,6 +356,8 @@ pub struct Genids {
     /// later graph names too takes another there, as one that another axiom of the
     /// same graph states does.
     nodes_of_one_graph: bool,
+    /// [`crate::model::Model::one_target`].
+    one_target: std::collections::HashSet<(String, String)>,
     /// If set, the counter value at the start of each owning entity (owner → id).
     pub entity_start: HashMap<String, u64>,
     trace: Option<String>,
@@ -1790,6 +1792,7 @@ fn walk_in(
         debug_lo,
         debug_hi,
         nodes_of_one_graph,
+        one_target: if nodes_of_one_graph { model.one_target.clone() } else { Default::default() },
         trace: std::env::var("OM_GENID_TRACE").ok(),
         recording,
         ..Default::default()
@@ -1871,7 +1874,9 @@ fn walk_in(
         if let Some(owner) = body_owner(&ac.component) {
             bodied_entities.insert(owner);
         }
-        if let Some(owner) = owner_iri(&ac.component) {
+        let named_difference = |c: &Component<RcStr>| matches!(c, Component::DifferentIndividuals(d) if all_named(&d.0));
+        let owner = owner_iri(&ac.component).filter(|_| !nodes_of_one_graph || !named_difference(&ac.component));
+        if let Some(owner) = owner {
             if nodes_of_one_graph {
                 let framed: std::collections::BTreeSet<String> =
                     crate::io::frame_literals::framed_by(&ac.component).into_iter().collect();
@@ -2461,6 +2466,27 @@ fn body_owner(c: &Component<RcStr>) -> Option<String> {
     }
 }
 
+/// Whether the edge `c` states of `owner` is among `edges`, those of which a source
+/// names one target for several axioms ([`crate::model::Model::one_target`]).
+fn names_one_target(edges: &std::collections::HashSet<(String, String)>, owner: &str, c: &Component<RcStr>) -> bool {
+    let property = match c {
+        _ if edges.is_empty() => return false,
+        Component::SubClassOf(_) => P_SUBCLASS,
+        Component::EquivalentClasses(_) | Component::DatatypeDefinition(_) => P_EQUIV,
+        Component::DisjointClasses(_) => P_DISJOINT,
+        Component::ObjectPropertyDomain(_) | Component::DataPropertyDomain(_) => P_DOMAIN,
+        Component::ObjectPropertyRange(_) | Component::DataPropertyRange(_) => P_RANGE,
+        Component::ClassAssertion(_) => P_TYPE,
+        _ => return false,
+    };
+    edges.contains(&(owner.to_string(), property.to_string()))
+}
+
+/// Whether every one of `members` is a named individual.
+pub(crate) fn all_named(members: &[Individual<RcStr>]) -> bool {
+    members.iter().all(|m| matches!(m, Individual::Named(_)))
+}
+
 /// A component rendered in the general-axioms section (not attributed to any
 /// entity): a GCI (anonymous-subclass SubClassOf / all-anonymous Equivalent or
 /// Disjoint classes), a 3+-operand DisjointClasses, or DifferentIndividuals.
@@ -2516,7 +2542,8 @@ impl Genids {
     fn translate_axiom_nodes(&mut self, owner: &str, ac: &AnnotatedComponent<RcStr>) {
         // Where no node is shared between graphs, none is between two axioms that
         // state the same thing either: each has an edge and an object of its own.
-        if self.nodes_of_one_graph {
+        // Only the axioms of which the source names one target do.
+        if self.nodes_of_one_graph && !names_one_target(&self.one_target, owner, &ac.component) {
             self.twins.clear();
             self.eq_sigs.clear();
             self.sub_sigs.clear();
@@ -3083,7 +3110,10 @@ impl Genids {
             // are written as a single `owl:differentFrom` edge instead, which costs
             // nothing but the reification node an annotated axiom needs.
             Component::DifferentIndividuals(ax) => {
-                if ax.0.len() != 2 {
+                if self.nodes_of_one_graph && all_named(&ax.0) {
+                    self.fresh();
+                    self.translate_ind_list(&ax.0);
+                } else if ax.0.len() != 2 {
                     let node = self.fresh();
                     let list = self.translate_ind_list(&ax.0);
                     self.state_members(
@@ -3103,6 +3133,24 @@ impl Genids {
             }
             // A sameness is one `owl:sameAs` edge per consecutive pair of its
             // members in order, each reified on its own when annotated.
+            // Where no node is shared between graphs, an annotated sameness is one
+            // node however many pairs its members make, and its block names the
+            // second member first.
+            Component::SameIndividual(ax) if self.nodes_of_one_graph && ax.0.len() > 2 && all_named(&ax.0) => {
+                if !ac.ann.is_empty() {
+                    let node = self.fresh();
+                    let pairs = individual_pair_list(&ax.0[..], &ac.ann, true, self.order);
+                    if let Some(Individual::Named(second)) = pairs.iter().map(|(_, b)| *b).min_by(|a, b| cmp_individual(a, b)) {
+                        let sig = format!(
+                            "http://www.w3.org/2002/07/owl#sameAs\u{1}R\u{1}{}",
+                            crate::io::owlrdf::esc_attr(second.0.as_ref())
+                        );
+                        self.reif.entry(self.cur_owner.clone()).or_default().push((sig, node));
+                    }
+                    self.translate_node_annotations(node, &ac.ann);
+                }
+                self.also_from_individuals(&ax.0);
+            }
             Component::SameIndividual(ax) => {
                 self.individual_pairs(&ax.0, &ac.ann, true, "http://www.w3.org/2002/07/owl#sameAs");
                 self.also_from_individuals(&ax.0);

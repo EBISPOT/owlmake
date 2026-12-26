@@ -1818,6 +1818,7 @@ fn canonicalize_rules(model: &mut Model) {
 /// whether the order of the statements is the document's or only a graph's.
 pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str, ordered: bool) -> Result<Model> {
     UNREAD.with(|u| *u.borrow_mut() = std::mem::take(&mut read.unread));
+    let one_target = one_target(&read.statements);
     let b = horned_owl::model::Build::new_rc();
     let mut rdf_cfg = ParserConfiguration::new(&b);
     rdf_cfg.lax = !run_options().strict;
@@ -1872,7 +1873,44 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str, ordere
     // sharing is what stops a module with no shared node being treated like an
     // OBO source and falling back to structural equality.
     model.rdf_blank_node_identity = true;
+    model.one_target = one_target;
     Ok(model)
+}
+
+/// The subject and the property of each edge of which two or more annotated axioms of
+/// a document name one blank node as the target ([`Model::one_target`]).
+fn one_target(statements: &rdfxml::Triples) -> std::collections::HashSet<(String, String)> {
+    let term = |name: &str| statements.term(&format!("http://www.w3.org/2002/07/owl#{name}"));
+    let (Some(source), Some(property), Some(target)) =
+        (term("annotatedSource"), term("annotatedProperty"), term("annotatedTarget"))
+    else {
+        return Default::default();
+    };
+    let node = |o| match o {
+        rdfxml::Object::Node(t) => Some(t),
+        rdfxml::Object::Literal(..) => None,
+    };
+    // The axiom nodes that name each blank target, then what those of several say.
+    let mut naming: std::collections::HashMap<_, Vec<_>> = Default::default();
+    for (axiom, _, o) in statements.stated().filter(|(_, p, _)| *p == target) {
+        if let Some(t) = node(o).filter(|t| statements.is_blank(*t)) {
+            naming.entry(t).or_default().push(axiom);
+        }
+    }
+    let axioms: std::collections::HashSet<_> = naming.into_values().filter(|a| a.len() > 1).flatten().collect();
+    if axioms.is_empty() {
+        return Default::default();
+    }
+    let mut edges: std::collections::HashMap<_, (Option<String>, Option<String>)> = Default::default();
+    for (axiom, p, o) in statements.stated().filter(|(s, _, _)| axioms.contains(s)) {
+        let Some(named) = node(o).filter(|t| !statements.is_blank(*t)) else { continue };
+        if p == source {
+            edges.entry(axiom).or_default().0 = Some(statements.name(named).to_string());
+        } else if p == property {
+            edges.entry(axiom).or_default().1 = Some(statements.name(named).to_string());
+        }
+    }
+    edges.into_values().filter_map(|(source, property)| Some((source?, property?))).collect()
 }
 
 /// How the `rdfs:subPropertyOf` statements of a document are read.
