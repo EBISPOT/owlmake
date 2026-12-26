@@ -1128,18 +1128,16 @@ pub(crate) fn declared_idspaces(model: &Model) -> Vec<(String, String)> {
 /// The format prefixes an RDF/XML document declares: the entities of its
 /// internal subset and the namespace declarations of all its elements, in
 /// document order, a later binding of a name replacing an earlier one where
-/// the name was first bound. The default namespace binds no prefix, and the
-/// RDF namespace is always `rdf`, whatever the document calls it.
+/// the name was first bound. The default namespace binds no prefix.
 fn rdfxml_prefixes(declared: &[(String, String)]) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = Vec::new();
     for (prefix, ns) in declared {
         if prefix.is_empty() {
             continue;
         }
-        let prefix = if ns == "http://www.w3.org/1999/02/22-rdf-syntax-ns#" { "rdf" } else { prefix.as_str() };
         match out.iter_mut().find(|(p, _)| p == prefix) {
             Some(bound) => bound.1 = ns.clone(),
-            None => out.push((prefix.to_string(), ns.clone())),
+            None => out.push((prefix.clone(), ns.clone())),
         }
     }
     out

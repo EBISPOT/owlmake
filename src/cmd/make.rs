@@ -58,9 +58,10 @@ pub struct Args {
     pub jobs: usize,
 
     /// `-W`/`--assume-new`: pretend the named file was just modified. Targets
-    /// that depend on it run their recipes; what it is made from is brought up to
-    /// date, and the file itself is neither made nor touched. This is how
-    /// `recreate-components` forces the component recipes over their stamps.
+    /// that depend on it run their recipes, and what it is made from is brought up to
+    /// date. Its own recipe runs only where no date says whether it should: under
+    /// `-B`, and where it needs a phony target. This is how `recreate-components`
+    /// forces the component recipes over their stamps.
     #[arg(short = 'W', long = "assume-new", value_name = "FILE")]
     pub assume_new: Vec<String>,
 

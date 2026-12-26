@@ -1879,6 +1879,12 @@ fn xml_literal_markup(rest: &str) -> Option<(usize, usize)> {
     None
 }
 
+/// The namespace the ontology IRI `iri` gives a document: the IRI, with a `#` after
+/// it unless it ends in one or in a `/`.
+fn document_namespace(iri: &str) -> String {
+    if iri.ends_with(['#', '/']) { iri.to_string() } else { format!("{iri}#") }
+}
+
 /// Write the RDF/XML header, with the prefixes the document `declared`s, and the
 /// `owl:Ontology` block, rendered with `prefixes`. Returns the ontology IRI (for
 /// callers that continue with the entity sections).
@@ -1923,7 +1929,7 @@ fn write_header_and_ontology<W: Write>(
     // XML declaration + rdf:RDF with default namespace, xml:base, then every
     // document prefix on its own line (input order), the last closing the tag.
     write!(w, "<?xml version=\"1.0\"?>\n")?;
-    let default = model.default_namespace.clone().unwrap_or_else(|| format!("{oiri}#"));
+    let default = model.default_namespace.clone().unwrap_or_else(|| document_namespace(&oiri));
     write!(w, "<rdf:RDF xmlns=\"{}\"\n", esc_attr(&default))?;
     write!(w, "     xml:base=\"{}\"", esc_attr(default.strip_suffix('#').unwrap_or(&default)))?;
     for (p, ns) in declared {
@@ -4424,8 +4430,8 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         })
         .unwrap_or_default();
     let mut prefixes = written.rendered.clone();
-    // The document namespace is also the DEFAULT one — `xmlns="<ontology IRI>#"`
-    // in the header — so an element in it is written unprefixed even where the
+    // The document namespace ([`document_namespace`]) is also the DEFAULT one,
+    // `xmlns="…"` in the header, so an element in it is written unprefixed even where the
     // same namespace also has a named prefix. Binding it first is what makes
     // `qname` reach for the empty prefix ahead of the named one.
     //
@@ -4433,7 +4439,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     // position there, and `rename_prefixes` does that pass over the finished
     // document.
     if !hdr_iri.is_empty() {
-        prefixes.insert(0, (String::new(), format!("{hdr_iri}#")));
+        prefixes.insert(0, (String::new(), document_namespace(&hdr_iri)));
     }
     let prefixes = prefixes;
     // Compute genid blank-node numbering from the model (replaces the ids scanned
