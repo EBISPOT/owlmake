@@ -1,0 +1,2 @@
+exit 0
+echo "[local] [shared] [site]" > out.txt

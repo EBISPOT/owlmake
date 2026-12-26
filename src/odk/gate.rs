@@ -26,7 +26,8 @@ use std::path::Path;
 /// shape its answer decides.
 pub(crate) struct Structural {
     decides: String,
-    /// A conditional tests the answer.
+    /// The answer decides which rules and assignments there are: a conditional tests it, or
+    /// it names a file that is read for them.
     tests: bool,
     /// The answer is a name the plan states, or part of one, as it is given.
     is_a_name: bool,
@@ -62,6 +63,16 @@ impl Structural {
         }
     }
 
+    /// The output is part of the names of the files `line` includes, whose rules and
+    /// assignments are the configuration's.
+    pub(crate) fn included(line: &str) -> Structural {
+        Structural {
+            decides: format!("`{}` includes the files it names", line.trim()),
+            tests: true,
+            is_a_name: false,
+        }
+    }
+
     /// A function takes the output apart, and what it makes of it is part of
     /// the plan: a list walked word by word, a pattern applied to each name. One
     /// that gives back a word as it was given, with or without text beside it,
@@ -85,8 +96,8 @@ impl Structural {
         }
     }
 
-    /// Whether a conditional tests the answer: it then decides which rules
-    /// and assignments there are, and the names of a listing cannot be it.
+    /// Whether the answer decides which rules and assignments there are, as one a
+    /// conditional tests does: the names of a listing cannot be it.
     pub(crate) fn tests(&self) -> bool {
         self.tests
     }
