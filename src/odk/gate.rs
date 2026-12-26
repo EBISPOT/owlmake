@@ -97,6 +97,15 @@ impl Structural {
         self.is_a_name
     }
 
+    /// The output is, or is part of, the name of the variable the line `line` is about.
+    pub(crate) fn variable_of(line: &str) -> Structural {
+        Structural {
+            decides: format!("it names the variable of the line `{}`", line.trim()),
+            tests: false,
+            is_a_name: false,
+        }
+    }
+
     /// The plan states the value of `expression` outside any recipe: a
     /// product's name, a directory, a setting.
     pub(crate) fn plan_value(expression: &str) -> Structural {

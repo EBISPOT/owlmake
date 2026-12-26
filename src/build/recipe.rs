@@ -1496,10 +1496,11 @@ pub fn shell_test(test: &str, dir: &Path, robot_prefix: &str, env: &Environment)
 
 /// What `sub` prints, run through the step's shell ([`step_shell`]), as the
 /// one line a command substitution gives the text around it: the newlines it
-/// ends with dropped, every other newline a space. A command that exits with a
-/// failure has still printed what it printed; that it failed is said, and the
-/// build goes on with the text.
-pub fn capture_command(sub: &str, dir: &Path, robot_prefix: &str, env: &Environment) -> Result<String> {
+/// ends with dropped, every other newline a space. Of the output that is the value
+/// of a variable (`is_a_value`, [`crate::plan::step::Capture::expanded`]) the last
+/// newline alone is dropped. A command that exits with a failure has still printed
+/// what it printed; that it failed is said, and the build goes on with the text.
+pub fn capture_command(sub: &str, is_a_value: bool, dir: &Path, robot_prefix: &str, env: &Environment) -> Result<String> {
     let _quiet = crate::progress::Suspend::new();
     let _dirs = super::RunDirs::within();
     let (mut cmd, rewritten) = step_shell(sub, dir, &owlmake_exe(), robot_prefix, env)?;
@@ -1511,14 +1512,23 @@ pub fn capture_command(sub: &str, dir: &Path, robot_prefix: &str, env: &Environm
             exit_report(output.status)
         );
     }
-    Ok(substitution_text(&String::from_utf8_lossy(&output.stdout)))
+    let printed = String::from_utf8_lossy(&output.stdout);
+    Ok(match is_a_value {
+        true => on_one_line(printed.strip_suffix("\r\n").or(printed.strip_suffix('\n')).unwrap_or(&printed)),
+        false => substitution_text(&printed),
+    })
 }
 
 /// `text` as a command substitution hands it on: without the newlines it ends
 /// with, and with each other newline (a carriage return before it included)
 /// made a space.
 pub fn substitution_text(text: &str) -> String {
-    text.trim_end_matches(['\n', '\r']).replace("\r\n", " ").replace('\n', " ")
+    on_one_line(text.trim_end_matches(['\n', '\r']))
+}
+
+/// `text` with each newline (a carriage return before it included) made a space.
+fn on_one_line(text: &str) -> String {
+    text.replace("\r\n", " ").replace('\n', " ")
 }
 
 /// How a command that failed ended, for a message: `exit 3` when it exited with

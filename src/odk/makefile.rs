@@ -462,7 +462,8 @@ pub struct MakeModel {
     /// The values each of them had, in every resolution of the one configuration.
     held: std::rc::Rc<std::cell::RefCell<std::collections::BTreeMap<String, std::collections::BTreeSet<String>>>>,
     /// The variables an assignment inside a conditional on a switch gives a
-    /// value, in either half: the switch may give each another value, so the plan
+    /// value, in either half, or an `undefine` there takes from it, each as
+    /// [`read_in`] names one: the switch may give each another value, so the plan
     /// is written under the one it has ([`MakeModel::recipe_only_candidates`]).
     switched: std::collections::BTreeSet<String>,
     /// The release version this configuration produces when the run says nothing:
@@ -595,6 +596,11 @@ pub struct MakeModel {
     /// changes nothing below it. One that adds to what another line assigns
     /// (`override NAME += VALUE`) adds to what a command line gives there.
     settled: std::collections::HashSet<String>,
+    /// The variables that hold nothing because a line says `undefine NAME`, until one
+    /// assigns them again.
+    undefined: std::collections::HashSet<String>,
+    /// Every variable a line undefines, whatever a line below it says.
+    taken_away: std::collections::BTreeSet<String>,
     /// See [`MakeModel::read_under`].
     read_under: std::collections::BTreeMap<String, String>,
     /// See [`MakeModel::held_by_its_steps`]. `None` where what a step holds to its
@@ -1158,9 +1164,11 @@ impl MakeModel {
         self.asks_its_level |= lines.iter().any(|line| line.contains(crate::plan::MAKELEVEL));
         let mut open: Vec<Vec<String>> = Vec::new();
         for line in lines {
-            let directive = (!line.starts_with('\t')).then(|| parse_conditional(strip_comment(line).trim())).flatten();
+            let about = variable_line(line);
+            let is_directive = !line.starts_with('\t') && about.is_none();
+            let directive = is_directive.then(|| parse_conditional(strip_comment(line).trim())).flatten();
             let mut names = read_in(line);
-            names.extend(parse_assignment(line).map(|(name, _, _)| name.to_string()));
+            names.extend(about.map(|(_, says)| says.name_as_read()));
             if let Some(Directive::If(k) | Directive::ElseIf(k)) = &directive {
                 names.extend(Self::cond_var_names(k));
             }
@@ -1202,16 +1210,18 @@ impl MakeModel {
             if trimmed.is_empty() {
                 continue;
             }
-            // Conditional directives are handled first so the branch stack stays
+            // A line about a variable is that whatever the variable is called
+            // (`else = 1`). Conditional directives come next, so the branch stack stays
             // balanced even inside a currently-inactive region (nested `ifeq`s).
-            if let Some(dir) = parse_conditional(trimmed) {
+            let about = variable_line(&line);
+            if let Some(dir) = about.is_none().then(|| parse_conditional(trimmed)).flatten() {
                 self.take_conditional(dir, &mut cond);
                 continue;
             }
             let active = cond.iter().all(|c| c.active);
-            if let Some((name, _, _)) = parse_assignment(&line) {
+            if let Some((_, says)) = &about {
                 if cond.iter().flat_map(|c| &c.flags).any(|flag| self.switch_vars.contains(flag)) {
-                    self.switched.insert(name.to_string());
+                    self.switched.insert(says.name_as_read());
                 }
             }
             // A `define VAR … endef` multi-line variable. The block body is
@@ -1223,23 +1233,10 @@ impl MakeModel {
             // ("last wins"). Consume everything through the matching `endef`
             // regardless of `active` (so the body is never mis-parsed as rules);
             // only record the variable when the branch is active.
-            let (modifiers, unmodified) = modifiers(trimmed);
-            if unmodified == "define" || unmodified.starts_with("define ") {
-                let header = unmodified.strip_prefix("define").unwrap_or("").trim();
-                // The variable name is the first token. An assignment operator
-                // may follow it, and assigns the body as it assigns a value on
-                // one line; with none, the variable is recursive.
-                let name = header
-                    .split([' ', '\t', '=', ':', '+', '?'])
-                    .next()
-                    .unwrap_or("")
-                    .trim()
-                    .to_string();
-                let after_name = header[name.len()..].trim_start();
-                let op = ["::=", ":=", "+=", "?=", "="]
-                    .into_iter()
-                    .find(|op| after_name.starts_with(op))
-                    .unwrap_or("=");
+            if let Some((modifiers, Says::Defined(header))) = &about {
+                // An assignment operator may follow the name, and assigns the body as it
+                // assigns a value on one line; with none, the variable is recursive.
+                let (name, op) = variable_definition(header).map_or((*header, "="), |(name, op, _)| (name, op));
                 let mut body: Vec<String> = Vec::new();
                 while i < logical.len() {
                     let l = &logical[i];
@@ -1249,33 +1246,32 @@ impl MakeModel {
                     }
                     body.push(l.clone());
                 }
-                if active && !name.is_empty() {
-                    if modifiers.contains(&"export") {
-                        self.exports.insert(name.clone(), true);
-                    }
-                    self.apply_assignment(&name, op, &body.join("\n"));
+                if let Some(name) = active.then(|| self.name_on_a_line(name, trimmed)).flatten() {
+                    self.assign_as_marked(name.trim(), op, &body.join("\n"), modifiers);
                 }
                 continue;
             }
             if !active {
                 continue;
             }
+            match about {
+                Some((modifiers, Says::Assigned { name, op, value })) => {
+                    if let Some(name) = self.name_on_a_line(name, trimmed) {
+                        self.assign_as_marked(&name, op, value, &modifiers);
+                    }
+                    continue;
+                }
+                Some((modifiers, Says::Undefined(name))) => {
+                    if let Some(name) = self.name_on_a_line(name, trimmed) {
+                        self.undefine(name.trim(), modifiers.contains(&"override"));
+                    }
+                    continue;
+                }
+                Some((_, Says::Defined(_))) | None => {}
+            }
             // include directives are resolved by the caller (override overlay);
             // ignore here.
             if trimmed.starts_with("include ") || trimmed.starts_with("-include ") {
-                continue;
-            }
-            if let Some((name, op, val)) = parse_assignment(&line) {
-                if modifiers.contains(&"override") {
-                    self.overriding.insert(name.to_string());
-                    if op != "+=" || (!self.vars.contains_key(name) && self.is_left_to_the_caller(name)) {
-                        self.settled.insert(name.to_string());
-                    }
-                }
-                if modifiers.contains(&"export") {
-                    self.exports.insert(name.to_string(), true);
-                }
-                self.apply_assignment(name, op, val);
                 continue;
             }
             // `export NAME…` and `unexport NAME…` say it of variables assigned
@@ -1289,6 +1285,7 @@ impl MakeModel {
                 }
                 let names = self.expand_for(&named, &|| super::gate::Structural::plan_value(trimmed));
                 self.exports.extend(names.split_whitespace().map(|name| (name.to_string(), export)));
+                self.undefined.retain(|undefined| !names.split_whitespace().any(|name| name == undefined));
                 if !export {
                     self.withheld.extend(names.split_whitespace().map(str::to_string));
                 }
@@ -1893,12 +1890,128 @@ impl MakeModel {
         }
     }
 
+    /// The name `written` comes to, on a line of the configuration that is about the
+    /// variable: it may be made of other variables (`$(N)_A = 1`), and is part of what the
+    /// plan is written under. `None` where it is empty, which refuses the plan.
+    fn name_on_a_line(&self, written: &str, line: &str) -> Option<String> {
+        let name = self.expand_for(written, &|| super::gate::Structural::variable_of(line));
+        if name.trim().is_empty() {
+            self.refuse(format!("a variable whose name is empty (`{line}`)"));
+            return None;
+        }
+        (!self.is_named_by_a_listing(&name, line)).then_some(name)
+    }
+
+    /// Whether `name`, which a variable of the line `line` comes to, is made of the names a
+    /// listing gives, which refuses the plan: which variables there are would depend on the
+    /// files there are.
+    fn is_named_by_a_listing(&self, name: &str, line: &str) -> bool {
+        let listed = crate::plan::listing::holds_stand_in(name);
+        if listed {
+            self.refuse(format!("a variable whose name is made of the names of files (`{line}`)"));
+        }
+        listed
+    }
+
+    /// Assign `name` as a line does whose `modifiers` say `override` or `export`.
+    fn assign_as_marked(&mut self, name: &str, op: &str, value: &str, modifiers: &[&str]) {
+        if modifiers.contains(&"override") {
+            self.overriding.insert(name.to_string());
+            if op != "+=" || (!self.vars.contains_key(name) && self.is_left_to_the_caller(name)) {
+                self.settled.insert(name.to_string());
+            }
+        }
+        if modifiers.contains(&"export") {
+            self.exports.insert(name.to_string(), true);
+        }
+        self.apply_assignment(name, op, value);
+    }
+
+    /// `undefine NAME`: below the line the variable `name` holds nothing, whatever the
+    /// lines above it assign and the run's environment gives it, and is exported only where
+    /// a line below says so. What a command line gives it stands, unless the line is marked
+    /// `override`, and so does what an assignment marked so gives it.
+    fn undefine(&mut self, name: &str, overrides: bool) {
+        if MAKES_OWN.contains(&name) || Self::is_run_input(name) || matches!(name, "MAKE" | "SHELL" | CURDIR) {
+            return self.refuse(format!("`undefine {name}`: a plan has the value of `{name}` from the run or the build itself"));
+        }
+        if !overrides && (self.overriding.contains(name) || self.command_line_vars.contains(name)) {
+            return;
+        }
+        if overrides {
+            self.command_line_vars.remove(name);
+            self.overriding.insert(name.to_string());
+            self.settled.insert(name.to_string());
+        }
+        self.exports.remove(name);
+        self.apply_assignment(name, "=", "");
+        self.undefined.insert(name.to_string());
+        self.taken_away.insert(name.to_string());
+    }
+
+    /// Refuse the plan for each variable an `undefine` takes from the run's environment
+    /// and that a process is known to read there, where no line below exports it: a plan
+    /// states a value for it there, and not that there is none.
+    fn refuse_what_is_taken_away(&self) {
+        let exported = self.exported_names();
+        let given = |name: &String| exported.contains(name.as_str()) && !self.undefined.contains(name);
+        for name in self.taken_away.iter().filter(|name| self.exports.get(*name).is_none() && !given(name)) {
+            if self.reads_from_an_environment(name) {
+                self.refuse(format!(
+                    "`undefine {name}`: what a recipe runs reads `{name}` from its environment, and is to find none there"
+                ));
+            }
+        }
+    }
+
+    /// The variable `name` of a line that gives it what `command` prints (`NAME != COMMAND`).
+    /// The command runs once, as one of an immediate assignment does. The variable is
+    /// expanded where it is read, what was printed as well as what is added to it.
+    fn printed_variable(&self, name: &str, command: &str) -> Variable {
+        if self.reads_a_run_input(command) {
+            self.refuse(format!("`{name} != …`, whose command is given the release version or the day of the run"));
+        }
+        let command = self.expand_inner(command, &Autos::default(), 0);
+        if command.contains('\n') {
+            self.refuse(format!("`{name} != …`, whose command is of more than one line"));
+        }
+        let printed = self.substitution(HeldKind::Expanded, command.trim());
+        let named = pieces(&printed).into_iter().map(|piece| match piece {
+            Piece::Text(text) => text.to_string(),
+            Piece::Held(h) => {
+                let command = self.name_each_held(name, &h.command, true, false);
+                hold(HeldKind::Named, &self.name_of(name, &h, command, false, true), "")
+            }
+        });
+        Variable::recursive(named.collect::<String>())
+    }
+
+    /// Whether `text`, where it stands, reads the release version or the day of the run,
+    /// itself or through the variables it refers to.
+    fn reads_a_run_input(&self, text: &str) -> bool {
+        let mut seen = std::collections::HashSet::new();
+        let mut todo = read_in(text);
+        while let Some(name) = todo.pop() {
+            if Self::is_run_input(&name) {
+                return true;
+            }
+            if let Some(variable) = self.vars.get(&name).filter(|variable| !variable.simple) {
+                if seen.insert(name) {
+                    todo.extend(read_in(&variable.value));
+                }
+            }
+        }
+        false
+    }
+
     fn apply_assignment(&mut self, name: &str, op: &str, val: &str) {
         // A command-line assignment overrides every in-file one, whatever the
         // operator (`=`, `:=`, `?=`, `+=`).
         if self.command_line_vars.contains(name) {
             return;
         }
+        // One that a line above undefines has no value for a default to yield to.
+        let op = if self.undefined.remove(name) && op == "?=" { "=" } else { op };
         // `OWLTOOLS` names owlmake's own owltools, which runs no JVM, so a heap
         // size set in front of it sets nothing and is no part of its value.
         let val = if name == "OWLTOOLS" { without_heap_size(val) } else { val };
@@ -1938,6 +2051,10 @@ impl MakeModel {
             ":=" | "::=" => {
                 let value = self.expanded_variable(name, val);
                 self.vars.insert(name.to_string(), value);
+            }
+            "!=" => {
+                let printed = self.printed_variable(name, val);
+                self.vars.insert(name.to_string(), printed);
             }
             _ => {
                 self.vars.insert(name.to_string(), Variable::recursive(val));
@@ -2483,10 +2600,11 @@ impl MakeModel {
             }
         };
         for line in read.lines().map(strip_comment).filter(|line| !line.trim().is_empty()) {
-            let Some((name, op, value)) = parse_assignment(&line) else {
-                return refuse("a plan has a value for a variable the recipe assigns, and nothing else it may state");
+            let named = |name: &str| !name.contains(HELD_OPEN) && !crate::plan::listing::holds_stand_in(name);
+            let (modifiers, name, op, value) = match variable_line(&line) {
+                Some((modifiers, Says::Assigned { name, op, value })) if op != "!=" && named(name) => (modifiers, name, op, value),
+                _ => return refuse("a plan has a value for a variable the recipe assigns, and nothing else it may state"),
             };
-            let (modifiers, _) = modifiers(&line);
             if modifiers.contains(&"export") {
                 return refuse("it puts the variable in the environment of every recipe run after it (`export`)");
             }
@@ -4317,19 +4435,53 @@ fn strip_comment(line: &str) -> String {
     out
 }
 
-/// The modifiers an assignment or a `define` opens with, and the line after
-/// them: `override`, whose value stands whatever a command line says, and
-/// `export`, whose variable is in the environment of the recipes' commands.
-/// They may be combined.
-fn modifiers(line: &str) -> (Vec<&str>, &str) {
-    let (mut found, mut rest) = (Vec::new(), line.trim_start());
-    // Whitespace has to follow the word, so `exportFOO=1` and `override_x = 1`
-    // stay ordinary variable names.
-    while let Some((word @ ("export" | "override"), after)) = rest.split_once(char::is_whitespace) {
-        found.push(word);
+/// What a line about one variable says of it.
+#[derive(Debug, PartialEq)]
+enum Says<'a> {
+    /// `NAME = VALUE`, with the operator.
+    Assigned { name: &'a str, op: &'a str, value: &'a str },
+    /// `define NAME`: what the line holds after the word. The value is the lines below,
+    /// through `endef`.
+    Defined(&'a str),
+    /// `undefine NAME`.
+    Undefined(&'a str),
+}
+
+impl Says<'_> {
+    /// The variable, as [`read_in`] names one: of a name made of other variables, what it
+    /// opens with and a `*`.
+    fn name_as_read(&self) -> String {
+        let name = match self {
+            Says::Assigned { name, .. } | Says::Undefined(name) => name,
+            Says::Defined(header) => variable_definition(header).map_or(*header, |(name, _, _)| name),
+        };
+        match name.find('$') {
+            Some(at) => format!("{}*", &name[..at]),
+            None => name.to_string(),
+        }
+    }
+}
+
+/// `line` as one about a variable, under the words it opens with: `override`, whose
+/// variable no command line gives another value, and `export`, whose variable is in the
+/// environment of the recipes' commands. They may be combined. A word is itself the name
+/// where an operator follows it (`override = 1`), and one that nothing about a variable
+/// follows opens another line (`export NAME`).
+fn variable_line(line: &str) -> Option<(Vec<&str>, Says<'_>)> {
+    let (mut modifiers, mut rest) = (Vec::new(), line.trim_start());
+    loop {
+        if let Some((name, op, value)) = variable_definition(rest) {
+            return Some((modifiers, Says::Assigned { name, op, value }));
+        }
+        let (word, after) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+        match word {
+            "define" => return Some((modifiers, Says::Defined(after.trim()))),
+            "undefine" => return Some((modifiers, Says::Undefined(after.trim()))),
+            "export" | "override" => modifiers.push(word),
+            _ => return None,
+        }
         rest = after.trim_start();
     }
-    (found, rest)
 }
 
 /// The variables of its environment the recipe line `line` reads as its shell
@@ -4344,36 +4496,13 @@ fn environment_references(line: &str) -> Vec<String> {
         .collect()
 }
 
+/// The assignment `line` is, under what it opens with ([`variable_line`]): the name, the
+/// operator and the value.
 fn parse_assignment(line: &str) -> Option<(&str, &str, &str)> {
-    // The assignment under its modifiers. A bare `export FOO` (no operator)
-    // exports an existing variable and defines nothing, so it is none.
-    let (_, trimmed) = modifiers(line);
-    // Find the assignment operator before any ':' that would make it a rule.
-    // Operators: ::=, :=, ?=, +=, =
-    // variable name
-    let i = trimmed
-        .char_indices()
-        .find(|&(_, c)| !(c.is_alphanumeric() || c == '_' || c == '.' || c == '-'))
-        .map_or(trimmed.len(), |(i, _)| i);
-    if i == 0 {
-        return None;
+    match variable_line(line)?.1 {
+        Says::Assigned { name, op, value } => Some((name, op, value)),
+        Says::Defined(_) | Says::Undefined(_) => None,
     }
-    let name = &trimmed[..i];
-    let after = trimmed[i..].trim_start();
-    let off = trimmed.len() - after.len();
-    for op in ["::=", ":=", "?=", "+=", "="] {
-        if after.starts_with(op) {
-            // Reject `:=` confusion with rules: assignment ops here are explicit.
-            let val = after[op.len()..].trim_start();
-            // The name scan above stops at the first character a variable name
-            // cannot contain, so a second word (`FOO BAR = baz`) leaves `after`
-            // starting at `BAR`, which matches no operator and is therefore not
-            // an assignment.
-            let _ = off;
-            return Some((name, op, val));
-        }
-    }
-    None
 }
 
 /// The variable a rule's line gives its targets, from what the line has after
@@ -4402,7 +4531,7 @@ fn parse_target_variable(rest: &str) -> Option<(Given, &str, &str, &str)> {
 /// `line` as one that defines a variable: its name, the operator and the value.
 /// The name is all there is before the operator, whatever its characters, and a
 /// reference in it (`$(N)_A = 1`) is part of it, whatever stands in the reference.
-/// It is one word, and holds no colon but an operator's.
+/// It is one word, which may be empty, and holds no colon but an operator's.
 fn variable_definition(line: &str) -> Option<(&str, &str, &str)> {
     let mut at = 0;
     loop {
@@ -4410,8 +4539,7 @@ fn variable_definition(line: &str) -> Option<(&str, &str, &str)> {
         let blanks = rest.len() - rest.trim_start_matches([' ', '\t']).len();
         let operator = ["::=", ":=", "+=", "?=", "!=", "="].into_iter().find(|op| rest[blanks..].starts_with(op));
         if let Some(op) = operator {
-            let value = rest[blanks + op.len()..].trim_start();
-            return (at > 0).then_some((&line[..at], op, value));
+            return Some((&line[..at], op, rest[blanks + op.len()..].trim_start()));
         }
         let next = rest.chars().next().filter(|c| blanks == 0 && !matches!(c, ':' | '#'))?;
         at = match next == '$' && rest[1..].starts_with(['(', '{']) {
@@ -4806,6 +4934,8 @@ struct NamedCommand {
     chooses: bool,
     /// Only a text of a choice refers to it, and it runs where the choice takes that.
     on_demand: bool,
+    /// What it prints is expanded where it is read ([`MakeModel::printed_variable`]).
+    expanded: bool,
 }
 
 /// A piece of expanded text: plain text, or a held command.
@@ -5639,17 +5769,20 @@ impl MakeModel {
                     continue;
                 }
             };
-            out.push_str(&hold(HeldKind::Named, &self.name_of(variable, &h, command, on_demand), ""));
+            out.push_str(&hold(HeldKind::Named, &self.name_of(variable, &h, command, on_demand, false), ""));
         }
         out
     }
 
     /// The name of `command`, what a build runs once for `h` in the value of `variable`:
-    /// the one it has, or one made of the variable's.
-    fn name_of(&self, variable: &str, h: &Held, command: String, on_demand: bool) -> String {
+    /// the one it has, or one made of the variable's. What it prints may be `expanded`
+    /// where the variable is read ([`MakeModel::printed_variable`]).
+    fn name_of(&self, variable: &str, h: &Held, command: String, on_demand: bool, expanded: bool) -> String {
         let (strip, chooses) = (h.kind == HeldKind::Stripped, h.kind == HeldKind::Chosen);
         let mut named = self.named.borrow_mut();
-        let same = |n: &&mut NamedCommand| n.command == command && n.strip == strip && n.chooses == chooses;
+        let same = |n: &&mut NamedCommand| {
+            n.command == command && n.strip == strip && n.chooses == chooses && n.expanded == expanded
+        };
         if let Some(there) = named.iter_mut().find(same) {
             there.on_demand &= on_demand;
             return there.name.clone();
@@ -5661,7 +5794,7 @@ impl MakeModel {
             name = format!("{variable}.{n}");
         }
         let shell = self.shell_so_far();
-        named.push(NamedCommand { name: name.clone(), command, shell, strip, chooses, on_demand });
+        named.push(NamedCommand { name: name.clone(), command, shell, strip, chooses, on_demand, expanded });
         name
     }
 
@@ -5680,7 +5813,7 @@ impl MakeModel {
     /// each under its name, in the order the configuration made them.
     pub fn plan_captures(&self) -> Vec<(String, crate::plan::step::Capture)> {
         let mut out = self.stated_captures.clone();
-        for NamedCommand { name, command, strip, chooses, on_demand, .. } in self.named.borrow().iter() {
+        for NamedCommand { name, command, strip, chooses, on_demand, expanded, .. } in self.named.borrow().iter() {
             if out.iter().any(|(n, _)| n == name) {
                 continue;
             }
@@ -5698,6 +5831,7 @@ impl MakeModel {
                         on_demand: false,
                         requires,
                         as_assignment: None,
+                        expanded: false,
                         strip: *strip,
                         word: false,
                         single_quoted: false,
@@ -5705,6 +5839,7 @@ impl MakeModel {
                 }
             };
             capture.on_demand = *on_demand;
+            capture.expanded = *expanded;
             capture.word = self.bare_named.borrow().contains(name);
             out.push((name.clone(), capture));
         }
@@ -5789,6 +5924,7 @@ impl MakeModel {
                             on_demand: false,
                             requires,
                             as_assignment: self.read_as_assignment.borrow().get(&h.key).copied(),
+                            expanded: false,
                             strip: h.kind == HeldKind::Stripped,
                             word: false,
                             single_quoted: quoting == Quoting::Single,
@@ -5844,6 +5980,7 @@ impl MakeModel {
             on_demand: false,
             requires: Vec::new(),
             as_assignment: None,
+            expanded: false,
             strip: false,
             word: false,
             single_quoted: false,
@@ -6651,6 +6788,57 @@ mod tests {
         assert_eq!(m.expand("$(R)"), "a$b v c");
     }
 
+    /// A line is about a variable whatever the variable is called, and the words it opens
+    /// with say how, but where one of them is the name.
+    #[test]
+    fn a_line_about_a_variable_names_it() {
+        let assigned = |name, op, value| Some(Says::Assigned { name, op, value });
+        for (line, modifiers, says) in [
+            ("V = 1", vec![], assigned("V", "=", "1")),
+            ("V=", vec![], assigned("V", "=", "")),
+            ("  V::=a = b", vec![], assigned("V", "::=", "a = b")),
+            ("V != cat f", vec![], assigned("V", "!=", "cat f")),
+            ("V!=cat f", vec![], assigned("V", "!=", "cat f")),
+            ("$(N)_A += 1", vec![], assigned("$(N)_A", "+=", "1")),
+            ("$(subst a, b:c,$(N))= 1", vec![], assigned("$(subst a, b:c,$(N))", "=", "1")),
+            ("a/b,c%d ?= 1", vec![], assigned("a/b,c%d", "?=", "1")),
+            ("= 1", vec![], assigned("", "=", "1")),
+            ("export override V := 1", vec!["export", "override"], assigned("V", ":=", "1")),
+            ("override = 1", vec![], assigned("override", "=", "1")),
+            ("export export = 1", vec!["export"], assigned("export", "=", "1")),
+            ("define = 1", vec![], assigned("define", "=", "1")),
+            ("exportV = 1", vec![], assigned("exportV", "=", "1")),
+            ("define V", vec![], Some(Says::Defined("V"))),
+            ("override define $(N) :=", vec!["override"], Some(Says::Defined("$(N) :="))),
+            ("define", vec![], Some(Says::Defined(""))),
+            ("undefine V W ", vec![], Some(Says::Undefined("V W"))),
+            ("override undefine V", vec!["override"], Some(Says::Undefined("V"))),
+            ("export V", vec![], None),
+            ("export", vec![], None),
+            ("V W = 1", vec![], None),
+            ("x: V = 1", vec![], None),
+            ("x:V=1", vec![], None),
+            ("x: ; V=1", vec![], None),
+            ("ifeq ($(V),a = b)", vec![], None),
+            ("include f", vec![], None),
+            ("$(call f,a = b)", vec![], None),
+        ] {
+            assert_eq!(variable_line(line), says.map(|says| (modifiers, says)), "{line}");
+        }
+    }
+
+    /// A variable is named as what reads it names it: one whose name is made of others by
+    /// what that opens with.
+    #[test]
+    fn a_variable_a_conditional_holds_is_named_as_it_is_read() {
+        let mut m = MakeModel::default();
+        m.switch_vars.insert("S".to_string());
+        m.ingest("S = true\nifeq ($(S),true)\nA_$(N) = 1\ndefine B/C\nx\nendef\nundefine D\nendif\n").unwrap();
+        for (name, switched) in [("A_x", true), ("B/C", true), ("D", true), ("A", false), ("S", false)] {
+            assert_eq!(m.is_switched(name), switched, "{name}");
+        }
+    }
+
     /// The ODK template's release-asset chain is built entirely out of `$(sort)`.
     /// Without it every one of these expanded to the empty string, so UBERON's
     /// `all_main` and `all_subsets` had no prerequisites and its 92 `SUBSET_FILES`
@@ -7441,7 +7629,7 @@ impl MakeModel {
     /// Read `rest`, what a line has after the colon of `targets`, as a variable
     /// the line gives them, where it is one: `x: V = 1`. Whether it was.
     fn give_targets_a_variable(&mut self, targets: &str, rest: &str) -> bool {
-        let Some((how, name, op, value)) = parse_target_variable(rest) else { return false };
+        let Some((mut how, name, op, value)) = parse_target_variable(rest) else { return false };
         let targets = self.expand_for(targets, &|| super::gate::Structural::target_names(targets));
         for of in targets.split_whitespace().map(|name| crate::plan::plain_name(name).to_string()).collect::<Vec<_>>() {
             // What is read now is read with what the lines before gave this target
@@ -7452,14 +7640,19 @@ impl MakeModel {
             };
             // A name may be made of other variables, those the target has among them.
             let before = self.own.replace(so_far.clone());
-            let name = self.expand_for(name, &|| super::gate::Structural::plan_value(name));
+            let name = self.expand_for(name, &|| super::gate::Structural::variable_of(&format!("{of}: {}", rest.trim())));
             *self.own.borrow_mut() = before;
             let name = name.as_str();
+            if self.is_named_by_a_listing(name, &format!("{of}: {}", rest.trim())) {
+                continue;
+            }
             if name.is_empty() {
                 self.refuse(format!("a variable of `{of}` whose name is empty (`{of}: {}`)", rest.trim()));
                 continue;
             }
-            let has = so_far.contains_key(name) || self.vars.contains_key(name);
+            let undefined = self.undefined.contains(name);
+            how.yields &= !undefined;
+            let has = so_far.contains_key(name) || (self.vars.contains_key(name) && !undefined);
             if op == "?=" && has {
                 continue;
             }
@@ -7468,14 +7661,7 @@ impl MakeModel {
             let simple = so_far.get(name).and_then(|own| own.parts.last()).is_some_and(|part| part.simple);
             let before = self.own.replace(so_far);
             let value = match op {
-                // What a command prints, run once as an immediate assignment's is. It is
-                // held as a recursive variable's text, so what is added to it is read
-                // where it is used.
-                "!=" => {
-                    let command = self.expand_inner(value, &Autos::default(), 0);
-                    let printed = self.substitution(HeldKind::Expanded, command.trim());
-                    Variable::recursive(self.name_held(name, &printed))
-                }
+                "!=" => self.printed_variable(name, value),
                 ":=" | "::=" => self.expanded_variable(name, value),
                 "+=" if simple => self.expanded_variable(name, value),
                 _ => Variable::recursive(value),
@@ -7971,7 +8157,7 @@ impl MakeModel {
                     && !self.command_line_vars.contains(*name)
                     && !self.cond_vars.contains_key(*name)
                     && !self.switch_vars.contains(*name)
-                    && !self.switched.contains(*name)
+                    && !self.is_switched(name)
                     && !reads.contains(*name)
                     && !read_unassigned.contains(*name)
                     && !value.value.contains(['$', '`', '\n'])
@@ -7979,6 +8165,15 @@ impl MakeModel {
             })
             .map(|(name, value)| (name.as_str(), value.value.as_str()))
             .collect()
+    }
+
+    /// Whether an assignment inside a conditional on a switch may give `name` a value
+    /// ([`MakeModel::switched`]).
+    fn is_switched(&self, name: &str) -> bool {
+        self.switched.iter().any(|assigned| match assigned.strip_suffix('*') {
+            Some(opens) => name.starts_with(opens),
+            None => assigned == name,
+        })
     }
 
     /// The variables the configuration assigns that only its recipes read,
@@ -8253,6 +8448,7 @@ impl MakeModel {
     pub(super) fn exported(&self) -> std::collections::BTreeMap<String, crate::plan::Exported> {
         use crate::plan::Exported;
         let autos = Autos::bound();
+        self.refuse_what_is_taken_away();
         let mut out: std::collections::BTreeMap<String, Exported> = Default::default();
         let withheld = self.withheld.iter().filter(|name| self.exports.get(*name) == Some(&false));
         out.extend(withheld.map(|name| (name.clone(), Exported::Withheld(crate::plan::Withheld))));

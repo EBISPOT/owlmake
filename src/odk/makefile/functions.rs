@@ -272,6 +272,7 @@ impl MakeModel {
             on_demand: before,
             requires: Vec::new(),
             as_assignment: self.read_as_assignment.borrow().get(&h.key).copied(),
+            expanded: false,
             strip: false,
             word: false,
             single_quoted: false,

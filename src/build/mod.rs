@@ -4627,7 +4627,7 @@ fn plan_captures(repo: &Repo) -> Result<std::sync::Arc<Vec<(String, String)>>> {
         return Ok(values.clone());
     }
     let run = |name: &str, capture: &crate::plan::step::Capture, command: &str| match capture.words.is_empty() {
-        true => recipe::capture_command(command, &repo.dir, repo.launcher(command)?, &repo.environment_of_a_capture())
+        true => recipe::capture_command(command, capture.expanded, &repo.dir, repo.launcher(command)?, &repo.environment_of_a_capture())
             .with_context(|| format!("capture `{name}`")),
         false => capture.listed(&repo.dir, &|_| true).with_context(|| format!("capture `{name}`")),
     };
@@ -4680,7 +4680,8 @@ impl Running<'_> {
                 (self.run)(name, capture, &command)?
             }
         };
-        printed[nth] = Some((self.read)(capture, capture.given(text))?);
+        let text = capture.given(text)?;
+        printed[nth] = Some((self.read)(capture, text)?);
         Ok(())
     }
 
@@ -4720,7 +4721,7 @@ fn run_captures(
     named: &[(String, String)],
 ) -> Result<Vec<(String, String)>> {
     let run = |_: &str, capture: &crate::plan::step::Capture, command: &str| match capture.words.is_empty() {
-        true => match recipe::capture_command(command, &repo.dir, repo.launcher(command)?, &repo.environment_of_a_capture()) {
+        true => match recipe::capture_command(command, capture.expanded, &repo.dir, repo.launcher(command)?, &repo.environment_of_a_capture()) {
             Ok(text) => Ok(text),
             // What it reads may be what a recipe before this one makes, and in a
             // dry run made nothing.
@@ -10124,6 +10125,7 @@ mod capture_tests {
             on_demand,
             requires: Vec::new(),
             as_assignment: None,
+            expanded: false,
             strip: false,
             word: false,
             single_quoted: false,
@@ -10164,6 +10166,22 @@ mod capture_tests {
         };
         assert_eq!(made("text"), ("<ONE>".to_string(), 3, "asked; one".to_string()));
         assert_eq!(made(""), ("<of OTHER ONE>".to_string(), 5, "asked; one; other ONE".to_string()));
+    }
+
+    /// What a command prints for a variable that is expanded where it is read is its value
+    /// but where a `$` would open a reference in it.
+    #[test]
+    fn a_variables_value_holds_no_reference() {
+        let captures = [("V".to_string(), &Capture { expanded: true, ..command("say", false) })];
+        let printed = |text: &str| {
+            let run = |_: &str, _: &Capture, _: &str| Ok(text.to_string());
+            Running { captures: &captures, named: &[], run: &run, read: &|_, text| Ok(text) }.printed()
+        };
+        assert_eq!(printed("a # $$b").unwrap(), [("V".to_string(), "a # $b".to_string())]);
+        for text in ["a$(N)b", "$$$"] {
+            let refused = printed(text).unwrap_err().to_string();
+            assert!(refused.contains(&format!("`say` printed `{text}`")), "{refused}");
+        }
     }
 
     /// One of two texts is all a capture gives.

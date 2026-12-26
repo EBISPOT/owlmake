@@ -1,0 +1,5 @@
+exit 0
+echo "changed" > again.txt
+cat parts/a.txt again.txt > out.txt
+echo "changed, changed and later, read: changed, [a  b ], [a  b], three, <changed>, changed, changed" >> out.txt
+echo "$SAID" >> out.txt

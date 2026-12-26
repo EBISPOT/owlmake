@@ -615,6 +615,12 @@ pub struct Capture {
     /// used ([`Assigned`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub as_assignment: Option<Assigned>,
+    /// What the command prints is the value of a variable (`NAME != COMMAND`): of the
+    /// newlines it ends with only the last is dropped, and it is expanded where the
+    /// variable is read. A `$$` in it is a `$`, and output with a `$` that refers to a
+    /// variable fails the build.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub expanded: bool,
     /// What the command prints is used with one blank between its words and
     /// none before the first or after the last.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -803,12 +809,22 @@ impl Capture {
 
     /// What a step is given of `printed`, the output of the command as the one
     /// line a command substitution makes of it.
-    pub fn given(&self, printed: String) -> String {
+    pub fn given(&self, printed: String) -> anyhow::Result<String> {
+        if self.expanded {
+            let parts: Vec<&str> = printed.split("$$").collect();
+            anyhow::ensure!(
+                !parts.iter().any(|part| part.contains('$')),
+                "`{}` printed `{printed}`, the value of a variable that is expanded where it is read, and holds a `$` \
+                 that refers to a variable",
+                self.shown()
+            );
+            return Ok(parts.join("$"));
+        }
         if !self.strip {
-            return printed;
+            return Ok(printed);
         }
         let blank = |c: char| matches!(c, ' ' | '\t'..='\r');
-        printed.split(blank).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ")
+        Ok(printed.split(blank).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" "))
     }
 
     /// The choice the capture is, where it is one.

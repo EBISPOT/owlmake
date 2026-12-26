@@ -5933,6 +5933,7 @@ mod tests {
             on_demand: false,
             requires: Vec::new(),
             as_assignment: None,
+            expanded: false,
             strip: false,
             word: false,
             single_quoted: false,
@@ -7337,7 +7338,13 @@ mod format_floor_tests {
         //
         // An `unmerge` may name the files a pattern does, as a `merge` does. An older build
         // takes a text there and refuses the file, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "dd228f2d2c91345d";
+        //
+        // What a capture prints may be the value of a variable (`expanded`). A capture's
+        // unknown keys are ignored, so an older build runs the command, drops every newline
+        // the output ends with where one is dropped, and takes a `$` in it as it stands. As for
+        // `netrc`, no released build reads the field, so the floor stays, and the release
+        // that ships it is the version to raise it to.
+        const PLAN_SCHEMA_DIGEST: &str = "ea9fd01f9a8cf9bd";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -7581,6 +7588,7 @@ mod round_trip_tests {
                                 before: crate::plan::step::Beside::Text,
                                 after: crate::plan::step::Beside::Nothing,
                             }),
+                            expanded: false,
                             strip: false,
                             word: false,
                             single_quoted: true,
