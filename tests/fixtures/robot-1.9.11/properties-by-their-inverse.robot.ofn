@@ -1,0 +1,88 @@
+Prefix(:=<http://example.org/v#>)
+Prefix(ex:=<http://example.org/v#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/v>
+
+Declaration(Class(ex:A))
+Declaration(ObjectProperty(ex:above))
+Declaration(Annotation(rdfs:comment "declared") ObjectProperty(ex:below))
+Declaration(ObjectProperty(ex:beside))
+Declaration(ObjectProperty(ex:holds))
+Declaration(ObjectProperty(ex:near))
+Declaration(ObjectProperty(ex:rates))
+Declaration(ObjectProperty(ex:seen))
+Declaration(ObjectProperty(ex:touches))
+Declaration(DataProperty(ex:rated))
+Declaration(NamedIndividual(ex:x))
+Declaration(NamedIndividual(ex:y))
+Declaration(NamedIndividual(ex:z))
+Declaration(AnnotationProperty(ex:like))
+Declaration(AnnotationProperty(ex:seenBy))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: ex:above (ex:above)
+
+InverseObjectProperties(ex:above ex:below)
+
+# Object Property: ex:beside (ex:beside)
+
+InverseObjectProperties(ex:beside ex:near)
+
+# Object Property: ex:near (near)
+
+AnnotationAssertion(rdfs:label ex:near "near")
+
+# Object Property: ex:rated (ex:rated)
+
+InverseObjectProperties(ex:rated ex:rates)
+
+# Object Property: ex:seen (ex:seen)
+
+InverseObjectProperties(ex:seen ex:seenBy)
+
+
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:A (ex:A)
+
+SubClassOf(ex:A ObjectSomeValuesFrom(ObjectInverseOf(ex:holds) ex:A))
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: ex:x (ex:x)
+
+AnnotationAssertion(ex:like ex:x ex:y)
+AnnotationAssertion(ex:seenBy ex:x "a word")
+ObjectPropertyAssertion(ex:above ex:x ex:y)
+ObjectPropertyAssertion(ex:below ex:x ex:y)
+ObjectPropertyAssertion(ex:beside ex:x ex:z)
+ObjectPropertyAssertion(ex:holds ex:x ex:y)
+ObjectPropertyAssertion(ex:near ex:x ex:y)
+ObjectPropertyAssertion(ex:rated ex:x ex:y)
+ObjectPropertyAssertion(ex:seen ex:x ex:y)
+ObjectPropertyAssertion(ex:seenBy ex:x ex:y)
+DataPropertyAssertion(ex:rated ex:x "5")
+
+# Individual: ex:z (ex:z)
+
+ObjectPropertyAssertion(ex:touches ex:z ex:x)
+
+
+SubObjectPropertyOf(ObjectInverseOf(ex:near) ex:touches)
+)
