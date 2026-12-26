@@ -4862,6 +4862,41 @@ impl OpenedBy {
     }
 }
 
+/// The imports closure of the ontology a pipeline works on, read when a step or
+/// the write of the target first needs it, and once.
+#[derive(Default)]
+struct Closure(Option<Option<crate::model::Model>>);
+
+impl Closure {
+    /// What `model` imports, in one model; `None` when it imports nothing.
+    fn of(
+        &mut self,
+        repo: &Repo,
+        model: &crate::model::Model,
+        catalog: &BTreeMap<String, PathBuf>,
+    ) -> Result<Option<&crate::model::Model>> {
+        if self.0.is_none() {
+            self.0 = Some(load_closure(repo, model, catalog)?);
+        }
+        Ok(self.0.as_ref().and_then(Option::as_ref))
+    }
+
+    /// What `op` reasons over besides `model`: the closure, for an op that
+    /// reasons and a model that still declares its imports.
+    fn for_op(
+        &mut self,
+        repo: &Repo,
+        op: &Op,
+        model: &crate::model::Model,
+        catalog: &BTreeMap<String, PathBuf>,
+    ) -> Result<Option<&crate::model::Model>> {
+        match op {
+            Op::Reason { .. } | Op::Reduce { .. } | Op::Materialize { .. } if model_has_imports(model) => self.of(repo, model, catalog),
+            _ => Ok(None),
+        }
+    }
+}
+
 /// Sequence number for `OM_DUMP_STEPS` dumps.
 static DUMP_SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
 
@@ -4898,6 +4933,7 @@ fn run_steps(
     // So does the catalog the invocation's documents find their imports by.
     let planned = catalog;
     let mut opened_by: Option<OpenedBy> = None;
+    let mut closure = Closure::default();
     for (step_ix, step) in steps.iter().enumerate() {
         let catalog = opened_by.as_ref().map_or(planned, |by| &by.catalog);
         let before = *made;
@@ -4937,6 +4973,8 @@ fn run_steps(
                         pipe = None;
                     }
                 }
+                // Another document has a closure of its own.
+                closure = Closure::default();
                 if let Some(t) = target {
                     prime_banner_docs(repo, &mut model, catalog, t, steps)?;
                 }
@@ -4945,7 +4983,8 @@ fn run_steps(
                 // The documents the banners draw on survive a step that builds
                 // its result afresh.
                 let docs = model.banner_docs.clone();
-                model = apply_op(repo, op, model, catalog, work, None, pipe.as_deref())?;
+                let cl = closure.for_op(repo, op, &model, catalog)?;
+                model = apply_op(repo, op, model, catalog, work, cl, pipe.as_deref())?;
                 if model.banner_docs.is_empty() {
                     model.banner_docs = docs;
                 }
@@ -6568,37 +6607,7 @@ fn run_artefact_steps(
     // (`mondo.owl`). So while the model still declares (uncollapsed) imports,
     // reason/reduce treat them as a closure rather than folding them into — and
     // reducing — the root. Loaded lazily and cached.
-    let mut closure: Option<crate::model::Model> = None;
-    let mut closure_loaded = false;
-
-    // `reason -X` (exclude-external-entities) keeps no inferred axioms about
-    // imported classes. With an uncollapsed closure, reason/relax/reduce run over
-    // the union, and then — only if the recipe asked for `-X` — inferred axioms
-    // whose subject is an imported class are stripped once reduce is done (doing
-    // it before relax/reduce perturbs what those steps produce).
-    let exclude_external = a.steps.iter().any(|s| {
-        matches!(
-            s,
-            Step::Op(Op::Reason { exclude_external_entities: Some(true), .. })
-        )
-    });
-    // The ROOT ontology's signature (every entity it declares OR references),
-    // used as the "internal" set for `-X` (exclude-external-entities). An inferred
-    // `CHEBI ⊑ BFO_…` is kept when CHEBI is in the root signature (a MONDO
-    // definition references it) and dropped when CHEBI exists only in the
-    // import closure. Using the full signature — not just axiom subjects — is what
-    // distinguishes a referenced import class (kept) from a closure-only one
-    // (dropped); `crate::sig::signature` excludes annotation properties, which is
-    // fine since we only test class subjects.
-    let internal_classes: std::collections::HashSet<String> = if exclude_external {
-        let mut s = std::collections::HashSet::new();
-        for ac in model.ont.iter() {
-            s.extend(crate::sig::signature(&ac.component));
-        }
-        s
-    } else {
-        std::collections::HashSet::new()
-    };
+    let mut closure = Closure::default();
 
     // Where the target stands between the steps. One that a step leaves on disk —
     // written part way through, edited by a command, or put there by a `cp`, an
@@ -6648,7 +6657,7 @@ fn run_artefact_steps(
                 true => model.clone(),
                 false => std::mem::replace(&mut model, crate::model::Model::new()),
             };
-            complete_document(repo, a, &mut doc, format, &mut closure, &mut closure_loaded, catalog)?;
+            complete_document(repo, a, &mut doc, format, &mut closure, catalog)?;
             save_target(&mut doc, &here, format)?;
             made = after(made);
             continue;
@@ -6691,7 +6700,7 @@ fn run_artefact_steps(
                     }
                 }
                 // Another document has a closure of its own.
-                (closure, closure_loaded) = (None, false);
+                closure = Closure::default();
                 prime_banner_docs(repo, &mut model, catalog, &a.target, &a.steps)?;
                 made = after(made);
                 continue;
@@ -6784,14 +6793,7 @@ fn run_artefact_steps(
             }
             _ => bail!("internal: uncovered step reached executor: {}", step.label()),
         };
-        // Use the import closure only when the model still carries uncollapsed
-        // import declarations at a reason/reduce step.
-        let use_closure = matches!(op, Op::Reason { .. } | Op::Reduce { .. }) && model_has_imports(&model);
-        if use_closure && !closure_loaded {
-            closure = load_closure(repo, &model, catalog)?;
-            closure_loaded = true;
-        }
-        let cl = if use_closure { closure.as_ref() } else { None };
+        let cl = closure.for_op(repo, op, &model, catalog)?;
         let docs = model.banner_docs.clone();
         model = apply_op(repo, op, model, catalog, work, cl, threaded_from.as_deref())?;
         if model.banner_docs.is_empty() {
@@ -6800,12 +6802,9 @@ fn run_artefact_steps(
         dump_step(&a.target, &model);
         write_step_output(repo, op, &mut model, Some(&a.target), closing_write_follows)?;
         made = after(made);
-        if exclude_external && matches!(op, Op::Reduce { .. }) {
-            model = strip_external_subject_axioms(model, &internal_classes);
-        }
     }
     let catalog = opened_by.as_ref().map_or(planned, |by| &by.catalog);
-    write_artefact(repo, a, model, &mut closure, &mut closure_loaded, catalog, out, made, no_model_op)
+    write_artefact(repo, a, model, &mut closure, catalog, out, made, no_model_op)
 }
 
 /// Give `model` what the document written of `a`'s target in `format` states
@@ -6816,19 +6815,14 @@ fn complete_document(
     a: &crate::plan::ArtefactPlan,
     model: &mut crate::model::Model,
     format: Option<crate::io::Format>,
-    closure: &mut Option<crate::model::Model>,
-    closure_loaded: &mut bool,
+    closure: &mut Closure,
     catalog: &BTreeMap<String, PathBuf>,
 ) -> Result<()> {
     // Resolve the import closure before writing: the writer needs the closure's
     // entities to decide what a document that imports states of an entity it only
     // names, so a property the closure declares gets no declaration of its own.
     if model_has_imports(model) && writes_among_imports(format) {
-        if !*closure_loaded {
-            *closure = load_closure(repo, model, catalog)?;
-            *closure_loaded = true;
-        }
-        if let Some(cl) = &closure {
+        if let Some(cl) = closure.of(repo, model, catalog)? {
             model.imports_closure = Some(crate::model::ImportsClosure::of(cl));
             // A functional document names each entity's section after its label,
             // and an entity the root only REFERENCES is labelled by the ontology
@@ -6844,11 +6838,7 @@ fn complete_document(
     // MONDO's `filtered.obo` keeps its four imports, so its 34,000 clause
     // comments come from the closure.
     if a.target.ends_with(".obo") && model_has_imports(model) {
-        if !*closure_loaded {
-            *closure = load_closure(repo, model, catalog)?;
-            *closure_loaded = true;
-        }
-        if let Some(cl) = &closure {
+        if let Some(cl) = closure.of(repo, model, catalog)? {
             model.imports_closure = Some(crate::model::ImportsClosure::of(cl));
         }
     }
@@ -6882,8 +6872,7 @@ fn write_artefact(
     repo: &Repo,
     a: &crate::plan::ArtefactPlan,
     mut model: crate::model::Model,
-    closure: &mut Option<crate::model::Model>,
-    closure_loaded: &mut bool,
+    closure: &mut Closure,
     catalog: &BTreeMap<String, PathBuf>,
     out: &Path,
     made: Made,
@@ -6958,7 +6947,7 @@ fn write_artefact(
     if a.side_effect_only {
         return Ok(());
     }
-    complete_document(repo, a, &mut model, format, closure, closure_loaded, catalog)?;
+    complete_document(repo, a, &mut model, format, closure, catalog)?;
     save_target(&mut model, out, format)?;
     clear_staging(repo, a);
     Ok(())
@@ -7568,182 +7557,27 @@ fn lend_closure(repo: &Repo, model: &mut crate::model::Model, catalog: &BTreeMap
     Ok(())
 }
 
-/// `root` ∪ `closure` axioms (skipping the closure's ontology identity and its
-/// own import declarations). Used to give reason/reduce the full entailment set.
-pub(crate) fn union_with_closure(root: &crate::model::Model, closure: &crate::model::Model) -> crate::model::Model {
-    use horned_owl::model::{Component, MutableOntology};
-    let mut union = empty_model();
-    union.prefixes = root.prefixes.clone();
-    for ac in root.ont.iter() {
-        union.ont.insert(ac.clone());
-    }
-    for ac in closure.ont.iter() {
-        if matches!(
-            ac.component,
-            Component::OntologyID(_) | Component::DocIRI(_) | Component::OntologyAnnotation(_)
-                | Component::Import(_)
-        ) {
-            continue;
-        }
-        union.ont.insert(ac.clone());
-    }
-    union
-}
-
-/// Reason `root` with `closure` as a read-only entailment context. The inferred
-/// axioms are asserted into `root` only — the imported axioms are never folded in
-/// (they re-enter verbatim at the later collapsing merge). This is what `reason`
-/// means over an ontology whose `owl:imports` are loaded but not merged.
-fn reason_with_closure(
+/// Run `op`, which reasons, over `root` and what it imports, `closure`, as over
+/// one ontology, and hand on the root alone: its own axioms, as `op` left them,
+/// and those `op` gave it.
+fn over_closure(
     root: crate::model::Model,
     closure: &crate::model::Model,
-    reasoner: &str,
-    opts: &cmd::reason::ReasonOptions,
+    op: impl FnOnce(crate::model::Model) -> Result<crate::model::Model>,
 ) -> Result<crate::model::Model> {
-    use horned_owl::model::{Component, MutableOntology};
-    // Reason over root + the import closure, then assert the inferred axioms
-    // into the root only (the imported axioms re-enter verbatim at a later
-    // collapsing merge). NB: `-X` does NOT drop inferred axioms about imported
-    // classes at this point — MONDO's `reasoned.owl` keeps inferred
-    // `CHEBI ⊑ BFO_…` and the like.
-    //
-    // What counts as "inferred" follows `--exclude-duplicate-axioms`: with it,
-    // an axiom the union already asserts is a duplicate and stays out; without
-    // it, every generated inference lands in the root even when the closure
-    // asserts the same axiom — MONDO's `mondo-tags-reasoned.owl` carries
-    // 18,000 `hgnc ⊑ SO_0000704` edges re-asserted from its uncollapsed
-    // imports exactly that way.
-    let union = union_with_closure(&root, closure);
-    let mut out = root;
-    if opts.exclude_duplicate_axioms {
-        let before: std::collections::HashSet<_> = union.ont.iter().cloned().collect();
-        let reasoned = cmd::reason::reason_with(union, reasoner, opts)?;
-        for ac in reasoned.ont.iter() {
-            if !before.contains(ac) {
-                out.ont.insert(ac.clone());
-            }
-        }
-    } else {
-        let mut iopts = opts.clone();
-        iopts.create_new_ontology = true;
-        iopts.create_new_ontology_with_annotations = false;
-        let inferred = cmd::reason::reason_with(union, reasoner, &iopts)?;
-        for ac in inferred.ont.iter() {
-            if matches!(
-                ac.component,
-                Component::SubClassOf(_)
-                    | Component::EquivalentClasses(_)
-                    | Component::ClassAssertion(_)
-            ) {
-                out.ont.insert(ac.clone());
-            }
-        }
-        // The redundant-subclass sweep runs against the merged result, and the
-        // inferred model carries exactly the direct pairs it needs: an
-        // un-annotated asserted `C ⊑ X` that is not a proper direct super goes,
-        // the same rule the non-closure path applies to its own merge.
-        if opts.remove_redundant_subclass_axioms {
-            use horned_owl::model::ClassExpression as CE;
-            let mut direct_set: std::collections::HashSet<(String, String)> = Default::default();
-            for ac in inferred.ont.iter() {
-                if let Component::SubClassOf(sc) = &ac.component {
-                    if let (CE::Class(c), CE::Class(x)) = (&sc.sub, &sc.sup) {
-                        direct_set
-                            .insert((c.0.as_ref().to_string(), x.0.as_ref().to_string()));
-                    }
-                }
-            }
-            const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
-            const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
-            let doomed: Vec<_> = out
-                .ont
-                .iter()
-                .filter(|ac| {
-                    if !ac.ann.is_empty() {
-                        return false;
-                    }
-                    match &ac.component {
-                        Component::SubClassOf(sc) => match (&sc.sub, &sc.sup) {
-                            (CE::Class(c), CE::Class(x)) => {
-                                let (c, x) = (c.0.as_ref(), x.0.as_ref());
-                                let proper = direct_set
-                                    .contains(&(c.to_string(), x.to_string()))
-                                    && !direct_set.contains(&(x.to_string(), c.to_string()));
-                                x != OWL_THING && x != OWL_NOTHING && !proper
-                            }
-                            _ => false,
-                        },
-                        _ => false,
-                    }
-                })
-                .cloned()
-                .collect();
-            for ac in doomed {
-                out.ont.remove(&ac);
-            }
-        }
+    let mut model = root;
+    if !model.closure_lent {
+        let whole = crate::model::ImportSource { iri: String::new(), path: None, direct: false };
+        cmd::lend_import(&mut model, whole, closure);
+        model.import_sources = closure.import_sources.clone();
+        model.imports_closure = Some(crate::model::ImportsClosure::of(closure));
+        model.closure_lent = true;
     }
+    let mut out = op(model)?;
+    cmd::set_imports_apart(&mut out);
+    // The next step that needs the closure is given it anew.
+    out.imports_apart = None;
     Ok(out)
-}
-
-/// Reduce `root` using `closure` as a read-only entailment context, removing only
-/// redundant *root* axioms. The imported axioms are kept verbatim: a reduce over
-/// an import closure never reduces the closure.
-fn reduce_with_closure(
-    root: crate::model::Model,
-    closure: &crate::model::Model,
-    opts: &cmd::reduce::ReduceOptions,
-) -> Result<crate::model::Model> {
-    use horned_owl::model::MutableOntology;
-    let mut union = union_with_closure(&root, closure);
-    let root_set: std::collections::HashSet<_> = root.ont.iter().cloned().collect();
-    // What the closure lends is classified with the root, but is not the
-    // root's to reduce.
-    union.imported_components = union.ont.iter().filter(|ac| !root_set.contains(*ac)).cloned().collect();
-    let reduced = cmd::reduce::reduce_with_options(&union, opts)?;
-    let mut out = empty_model();
-    out.prefixes = root.prefixes.clone();
-    // The root's document state — blank-node sharing recorded by relax above
-    // all — describes axioms that survive into `out`; rebuilding from an empty
-    // model without it makes every relax-shared node render as two copies.
-    out.carry_meta_from(&root);
-    for ac in reduced.ont.iter() {
-        if root_set.contains(ac) {
-            out.ont.insert(ac.clone());
-        }
-    }
-    Ok(out)
-}
-
-/// Remove inferred subsumption axioms ALL of whose entities are external to the
-/// root ontology — `reason -X` (exclude-external-entities). An axiom is kept
-/// if it mentions any `internal` entity (the root signature); only fully-external
-/// inferences (e.g. `CHEBI ⊑ BFO_…` where neither is referenced by MONDO) are
-/// dropped, while a mixed `HP_… ⊑ MONDO_…` (internal superclass) is kept. The root
-/// (filtered.owl) asserts no subsumptions about purely-imported classes, so these
-/// are exactly the over-asserted inferences; the imported axioms re-enter verbatim
-/// at the later collapsing merge.
-fn strip_external_subject_axioms(
-    model: crate::model::Model,
-    internal: &std::collections::HashSet<String>,
-) -> crate::model::Model {
-    use horned_owl::model::{Component, MutableOntology};
-    let fully_external = |c: &Component<horned_owl::model::RcStr>| -> bool {
-        if !matches!(c, Component::SubClassOf(_) | Component::EquivalentClasses(_)) {
-            return false;
-        }
-        let sig = crate::sig::signature(c);
-        !sig.is_empty() && !sig.iter().any(|e| internal.contains(e))
-    };
-    let mut out = empty_model();
-    out.prefixes = model.prefixes.clone();
-    out.carry_meta_from(&model);
-    for ac in model.ont.iter() {
-        if !fully_external(&ac.component) {
-            out.ont.insert(ac.clone());
-        }
-    }
-    out
 }
 
 /// The path a `cp` or `mv` names, when that is the rule's own target: the file
@@ -8266,9 +8100,10 @@ fn run_op(
                 properties: properties.clone(),
                 ..Default::default()
             };
+            let reason = |model| cmd::reason::reason_with(model, reasoner, &ropts);
             let mut reasoned = match closure {
-                None => cmd::reason::reason_with(model, reasoner, &ropts)?,
-                Some(c) => reason_with_closure(model, c, reasoner, &ropts)?,
+                None => reason(model)?,
+                Some(c) => over_closure(model, c, reason)?,
             };
             reasoned.mark_root_changed();
             reasoned
@@ -8289,9 +8124,10 @@ fn run_op(
                 // explicit recipe value (e.g. UBERON's `--include-subproperties true`).
                 include_subproperties: include_subproperties.unwrap_or(false),
             };
+            let reduce = |model: crate::model::Model| cmd::reduce::reduce_with_options(&model, &opts);
             match closure {
-                None => cmd::reduce::reduce_with_options(&model, &opts)?,
-                Some(c) => reduce_with_closure(model, c, &opts)?,
+                None => reduce(model)?,
+                Some(c) => over_closure(model, c, reduce)?,
             }
         }
         Op::Materialize { reasoner, create_new_ontology, properties, term_files } => {
@@ -8302,7 +8138,12 @@ fn run_op(
             }
             let props: std::collections::HashSet<String> =
                 raw.iter().map(|t| cmd::select::expand(&model, t)).collect();
-            cmd::materialize::materialize_with(model, &props, kind, create_new_ontology.unwrap_or(false))?
+            let materialize =
+                |model| cmd::materialize::materialize_with(model, &props, kind, create_new_ontology.unwrap_or(false));
+            match closure {
+                None => materialize(model)?,
+                Some(c) => over_closure(model, c, materialize)?,
+            }
         }
         Op::Remove(spec) => cmd::remove::remove_with(
             model,
