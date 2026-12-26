@@ -459,10 +459,10 @@ pub fn without_a_rule(target: &str, needed_by: Option<&str>) -> anyhow::Error {
 /// Have `make` make each of `needs`, what a target needs, in order. The first that
 /// fails ends it. Under `-k` the others are made all the same, for whatever else
 /// needs them, and the target fails by the first.
-fn each_need<'n>(
+fn each_need<N>(
     repo: &Repo,
-    needs: impl IntoIterator<Item = &'n String>,
-    mut make: impl FnMut(&'n String) -> Result<()>,
+    needs: impl IntoIterator<Item = N>,
+    mut make: impl FnMut(N) -> Result<()>,
 ) -> Result<()> {
     let mut first = Ok(());
     for need in needs {
@@ -2086,17 +2086,17 @@ fn rebuild_imports_from_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Resul
 
     let catalog = load_catalog_planned(repo);
     let work = repo.work_dir(&opts.output_dir)?;
-    for imp in plan.imports.iter().filter(|i| !i.is_mirror_only()) {
+    each_need(repo, plan.imports.iter().filter(|i| !i.is_mirror_only()), |imp| {
         // A module this run has built already — a target before the release read
         // it through the edit file's imports — is built once.
         if memo_has(repo, &imp.output) {
-            continue;
+            return Ok(());
         }
         build_one_import(repo, plan, imp, &catalog, &work)
             .with_context(|| format!("rebuilding import module `{}`", imp.id))?;
         repo.built.lock().unwrap().insert(imp.output.clone());
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
 /// `refresh-imports` (and `refresh-imports-excluding-large`): rebuild the import
@@ -2128,10 +2128,10 @@ fn refresh_imports_planned(repo: &Repo, plan: &Plan, exclude_large: bool, named:
         let mut seen = std::collections::HashSet::new();
         let catalog = load_catalog_planned(repo);
         let work = repo.work_dir(&repo.output_dir)?;
-        for sub in &repo.target("all_imports").expect("checked by has_import_rules").needs {
+        return each_need(repo, &repo.target("all_imports").expect("checked by has_import_rules").needs, |sub| {
             if exclude_large && large.contains(&sub.as_str()) {
                 status!("import: skipping large import `{sub}`");
-                continue;
+                return Ok(());
             }
             // A module the plan records as an import PRODUCT is built by the
             // product's own pipeline (`ImportPlan::steps`): that is the pipeline
@@ -2149,11 +2149,10 @@ fn refresh_imports_planned(repo: &Repo, plan: &Plan, exclude_large: bool, named:
                         .with_context(|| format!("rebuilding import module `{}`", imp.id))?;
                     repo.built.lock().unwrap().insert(sub.clone());
                 }
-                continue;
+                return Ok(());
             }
-            run_target_recipe_inner(repo, sub, &mut seen)?;
-        }
-        return Ok(());
+            run_target_recipe_inner(repo, sub, &mut seen)
+        });
     }
     // `refresh-imports` IS the request to re-mirror from upstream, so the mirrors
     // are refreshed by definition here.
@@ -2165,13 +2164,13 @@ fn refresh_imports_planned(repo: &Repo, plan: &Plan, exclude_large: bool, named:
     if plan.imports.iter().any(|i| !i.steps.is_empty()) {
         let catalog = load_catalog_planned(repo);
         let work = repo.work_dir(&repo.output_dir)?;
-        for imp in &plan.imports {
+        return each_need(repo, &plan.imports, |imp| {
             if exclude_large && imp.product.as_ref().is_some_and(|p| p.is_large) {
                 status!("import: skipping large import `{}`", imp.output);
-                continue;
+                return Ok(());
             }
             if imp.steps.is_empty() {
-                continue;
+                return Ok(());
             }
             // Re-mirrored by definition, unless the mirrors are pinned: the
             // recipe says `MIR=false`, or leaves the switch to a run that does.
@@ -2179,8 +2178,8 @@ fn refresh_imports_planned(repo: &Repo, plan: &Plan, exclude_large: bool, named:
             build_one_import(repo, plan, imp, &catalog, &work)
                 .with_context(|| format!("rebuilding import module `{}`", imp.id))?;
             repo.built.lock().unwrap().insert(imp.output.clone());
-        }
-        return Ok(());
+            Ok(())
+        });
     }
     build_imports_fresh(repo, plan, exclude_large, true)
 }
