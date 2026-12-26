@@ -12219,6 +12219,79 @@ fn arq_keeps_the_spelling_of_a_number_and_matches_the_term() {
     }
 }
 
+/// Solutions an `ORDER BY` leaves equal go by every variable of the solution, in the
+/// order of the variables' names: the ones the query does not show, a blank node of
+/// its pattern and what an aggregate comes to among them. With `DISTINCT` and
+/// conditions on what is shown alone, only what is shown is left to go by. Each
+/// table is ROBOT 1.9.11's, the same three times over.
+#[test]
+fn query_orders_the_rows_an_order_by_leaves_equal() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-order");
+    for name in [
+        "aggregate", "blank-node", "distinct", "distinct-hidden", "expression", "group", "hidden-key",
+        "hidden-variable", "limit", "numbers", "optional", "path", "unbound-key",
+    ] {
+        let out = tmp(&format!("ties-{name}.tsv"));
+        let run = bin()
+            .args(["query", "-i"])
+            .arg(fixtures.join("ties.ttl"))
+            .arg("--query")
+            .arg(fixtures.join(format!("ties-{name}.sparql")))
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            std::fs::read_to_string(fixtures.join(format!("ties-{name}.robot.tsv"))).unwrap(),
+            "{name}"
+        );
+    }
+}
+
+/// `verify` and `report` give a query's rows in the order `query` does, and a report
+/// writes a number with its datatype. Each file is ROBOT 1.9.11's, the same three
+/// times over.
+#[test]
+fn verify_and_report_give_a_querys_rows_in_its_order() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-order");
+    let dir = tmp("verified-rows");
+    let run = bin()
+        .args(["verify", "--fail-on-violation", "false", "-i"])
+        .arg(fixtures.join("ties.ttl"))
+        .arg("--queries")
+        .args([fixtures.join("verified-rows.sparql"), fixtures.join("verified-groups.sparql")])
+        .arg("--output-dir")
+        .arg(&dir)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    for name in ["verified-rows", "verified-groups"] {
+        assert_eq!(
+            std::fs::read_to_string(dir.join(format!("{name}.csv"))).unwrap(),
+            std::fs::read_to_string(fixtures.join(format!("{name}.robot.csv"))).unwrap(),
+            "{name}"
+        );
+    }
+
+    let (profile, report) = (tmp("reported-profile.txt"), tmp("reported.tsv"));
+    std::fs::write(&profile, format!("ERROR\tfile:{}\n", fixtures.join("reported.sparql").display())).unwrap();
+    let run = bin()
+        .args(["report", "--fail-on", "none", "-i"])
+        .arg(fixtures.join("ties.ttl"))
+        .arg("--profile")
+        .arg(&profile)
+        .arg("--output")
+        .arg(&report)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(
+        std::fs::read_to_string(&report).unwrap(),
+        std::fs::read_to_string(fixtures.join("reported.robot.tsv")).unwrap()
+    );
+}
+
 /// Numbers sort by value among themselves and as written against a string, so
 /// over values of several kinds the comparison is no total order: `2` comes
 /// before `10`, `10` before `"1x"`, and `"1x"` before `2`. Such a query is

@@ -65,9 +65,9 @@ pub fn step(
     for qpath in &args.queries {
         let sparql = std::fs::read_to_string(qpath)
             .with_context(|| format!("reading query {}", qpath.display()))?;
-        let table = q
-            .query_table(&sparql)
+        let mut table = crate::cmd::query::ordered_table(&q, &sparql, None)
             .with_context(|| format!("running query {}", qpath.display()))?;
+        crate::cmd::query::renumber_blank_nodes(&mut table);
         // The rule name is the query path exactly as it appeared on the command
         // line, not its basename, so a failing check in a CI log names the file
         // to open.

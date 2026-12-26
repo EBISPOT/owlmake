@@ -286,8 +286,8 @@ fn answer(
             Ok(holds.to_string().into_bytes())
         }
         QueryForm::Select => {
-            let mut table = q.query_table(sparql)?;
-            finish_table(&mut table, q, sparql, tdb_order);
+            let mut table = ordered_table(q, sparql, tdb_order)?;
+            renumber_blank_nodes(&mut table);
             let syntax = syntax_named(name, false);
             if table.rows.is_empty() {
                 return Ok(Vec::new());
@@ -391,14 +391,25 @@ fn render_results_xml(table: &QueryTable) -> String {
     out
 }
 
-/// Put a solution table into its release order, then hand it back for rendering.
+/// A query's answer with its rows in order: the order its `ORDER BY` puts them in,
+/// or the one the graph, or the table a `GROUP BY` gathers its groups in, gives
+/// them in.
 ///
-/// Every query path comes through here — `--query`, `-s`/`--select` and
-/// `-Q`/`--queries` alike — so a `GROUP_CONCAT` report reproduces whichever flag
-/// ran it: MONDO's `mondo_obsoletioncandidates.tsv` and EFO's
-/// `reports/basic-report.tsv` (a `group_concat` over `hasDbXref`, run via `-s`)
-/// depend on that.
-fn finish_table(
+/// Every command that shows a query's rows takes them from here — `query` under
+/// each of its flags, `verify` and `report` alike.
+pub(crate) fn ordered_table(
+    q: &Queryable,
+    sparql: &str,
+    tdb_order: Option<&std::collections::HashMap<String, usize>>,
+) -> anyhow::Result<QueryTable> {
+    let mut table = q.query_table(sparql)?;
+    if table.select && !table.rows.is_empty() {
+        order_rows(&mut table, q, sparql, tdb_order);
+    }
+    Ok(table)
+}
+
+fn order_rows(
     table: &mut QueryTable,
     q: &Queryable,
     sparql: &str,
@@ -423,13 +434,11 @@ fn finish_table(
     if let Some(answer) = in_order.as_ref().and_then(|g| q.grouped_table(sparql, g).ok()) {
         *table = answer;
     }
-    let grouped = modifiers.order_by.is_none()
-        && apply_jena_group_order(table, q, sparql, &modifiers, in_order.as_ref());
-    // An `ORDER BY` sorts by its conditions and then, for solutions those leave
-    // equal, by the whole binding — see `apply_order_by_tiebreak`.
-    if let Some(order) = &modifiers.order_by {
-        apply_order_by_tiebreak(table, order);
+    if table.rows.len() < 2 {
+        return;
     }
+    let grouped = !modifiers.sorts
+        && apply_jena_group_order(table, q, sparql, &modifiers, in_order.as_ref());
     match tdb_order {
         Some(o) => {
             if !modifiers.sorts_anywhere && !grouped {
@@ -447,7 +456,6 @@ fn finish_table(
             }
         }
     }
-    renumber_blank_nodes(table);
 }
 
 /// Name every blank node the result mentions for the position it first appears at.
@@ -456,7 +464,7 @@ fn finish_table(
 /// how the document was read. What reaches the file is the order the rows mention
 /// it in, so a result that returns a blank node says the same thing every time it
 /// is run, whatever the store called it.
-fn renumber_blank_nodes(table: &mut QueryTable) {
+pub(crate) fn renumber_blank_nodes(table: &mut QueryTable) {
     if !table.select {
         return;
     }
@@ -589,23 +597,9 @@ fn apply_jena_group_order(
     true
 }
 
-/// The kind rank an RDF term sorts under: unbound first, then blank nodes, IRIs
-/// and literals.
-fn term_rank(t: &str) -> u8 {
-    if t.is_empty() {
-        0
-    } else if t.starts_with("_:") {
-        1
-    } else if t.starts_with('<') {
-        2
-    } else {
-        3
-    }
-}
-
 /// A literal cell split into (lexical form, language, datatype IRI). A bare
 /// number or boolean is the abbreviated form of its XSD datatype.
-fn literal_parts(t: &str) -> (String, Option<String>, String) {
+pub(crate) fn literal_parts(t: &str) -> (String, Option<String>, String) {
     const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
     if let Some(body) = t.strip_prefix('"') {
         let mut lex = String::new();
@@ -646,127 +640,6 @@ fn literal_parts(t: &str) -> (String, Option<String>, String) {
         "integer"
     };
     (t.to_string(), None, format!("{XSD}{dt}"))
-}
-
-/// Two solution cells in RDF-term order: unbound before bound, then blank nodes,
-/// IRIs and literals. Literals compare by lexical form, then a plain string
-/// before a tagged or typed one, then language tag (case-insensitively first),
-/// then datatype IRI.
-fn compare_rdf_terms(a: &str, b: &str) -> std::cmp::Ordering {
-    use std::cmp::Ordering;
-    let (ra, rb) = (term_rank(a), term_rank(b));
-    if ra != rb {
-        return ra.cmp(&rb);
-    }
-    match ra {
-        0 => Ordering::Equal,
-        1 => a[2..].cmp(&b[2..]),
-        2 => a[1..a.len() - 1].cmp(&b[1..b.len() - 1]),
-        _ => {
-            if a == b {
-                return Ordering::Equal;
-            }
-            let (la, lga, da) = literal_parts(a);
-            let (lb, lgb, db) = literal_parts(b);
-            let x = la.cmp(&lb);
-            if x != Ordering::Equal {
-                return x;
-            }
-            const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
-            let simple = |lang: &Option<String>, dt: &str| lang.is_none() && dt == XSD_STRING;
-            if simple(&lga, &da) {
-                return Ordering::Less;
-            }
-            if simple(&lgb, &db) {
-                return Ordering::Greater;
-            }
-            match (&lga, &lgb) {
-                (Some(x), Some(y)) => {
-                    let ci = x.to_lowercase().cmp(&y.to_lowercase());
-                    if ci != Ordering::Equal {
-                        return ci;
-                    }
-                    x.cmp(y)
-                }
-                (Some(_), None) => Ordering::Less,
-                (None, Some(_)) => Ordering::Greater,
-                (None, None) => da.cmp(&db),
-            }
-        }
-    }
-}
-
-/// Break the ties an `ORDER BY` leaves.
-///
-/// Sorting is by the conditions the query names, and two solutions equal on all
-/// of them are then compared VARIABLE BY VARIABLE, in variable-name order, in
-/// RDF-term order — so the sequence is total and does not depend on the order the
-/// solutions arrived in. EFO's `reports/obsoletes.tsv` orders by `?cls` alone and
-/// has up to three rows per class; without the tie-break their order is whatever
-/// the graph handed back.
-///
-/// `order` is the query's own `ORDER BY`. The sort keys are read out of the
-/// projected columns, so nothing is done when a condition is an expression or a
-/// variable the query does not project.
-fn apply_order_by_tiebreak(table: &mut QueryTable, order: &[crate::sparql::SortKey]) {
-    if table.tsv_rows.len() != table.rows.len() {
-        return;
-    }
-    let Some(order) = order_by_tiebreak(&table.columns, &table.tsv_rows, order) else { return };
-    let rows: Vec<Vec<String>> = order.iter().map(|&i| table.rows[i].clone()).collect();
-    let tsv: Vec<Vec<String>> = order.iter().map(|&i| table.tsv_rows[i].clone()).collect();
-    table.rows = rows;
-    table.tsv_rows = tsv;
-}
-
-/// The order [`apply_order_by_tiebreak`] puts sorted rows in, each row given
-/// by its cells in SPARQL-TSV form: a permutation of the rows, or `None` when
-/// it leaves them as they are.
-pub(crate) fn order_by_tiebreak(
-    columns: &[String],
-    tsv_rows: &[Vec<String>],
-    order: &[crate::sparql::SortKey],
-) -> Option<Vec<usize>> {
-    let n = tsv_rows.len();
-    if n < 2 {
-        return None;
-    }
-    let mut key_cols: Vec<usize> = Vec::with_capacity(order.len());
-    for key in order {
-        let i = key.variable.as_ref().and_then(|v| columns.iter().position(|c| c == v))?;
-        key_cols.push(i);
-    }
-    // The comparison runs over every variable, in NAME order.
-    let mut by_name: Vec<usize> = (0..columns.len()).collect();
-    by_name.sort_by(|a, b| columns[*a].cmp(&columns[*b]));
-
-    let cell = |r: usize, c: usize| -> &str { tsv_rows[r].get(c).map(String::as_str).unwrap_or("") };
-    let keys: Vec<Vec<&str>> = (0..n).map(|r| key_cols.iter().map(|&c| cell(r, c)).collect()).collect();
-    let syntactic = |a: usize, b: usize| -> std::cmp::Ordering {
-        for &c in &by_name {
-            let o = compare_rdf_terms(cell(a, c), cell(b, c));
-            if o != std::cmp::Ordering::Equal {
-                return o;
-            }
-        }
-        std::cmp::Ordering::Equal
-    };
-    let mut order: Vec<usize> = (0..n).collect();
-    let mut i = 0usize;
-    while i < n {
-        let mut j = i + 1;
-        while j < n && keys[j] == keys[i] {
-            j += 1;
-        }
-        if j - i > 1 {
-            order[i..j].sort_by(|&a, &b| syntactic(a, b));
-        }
-        i = j;
-    }
-    if order.iter().enumerate().all(|(k, &v)| k == v) {
-        return None;
-    }
-    Some(order)
 }
 
 pub fn step(
@@ -1212,7 +1085,7 @@ fn constructed_graph(q: &Queryable, sparql: &str) -> anyhow::Result<Option<crate
         // The parser reports what is wrong with it.
         return Ok(None);
     };
-    let sorted = crate::sparql::solution_modifiers(sparql).order_by.is_some();
+    let sorted = crate::sparql::solution_modifiers(sparql).sorts;
     let in_order = if sorted { None } else { crate::sparql::solutions_in_order(q, &select).ok().flatten() };
     let (vars, rows) = match in_order {
         Some(found) => (found.columns, found.rows),

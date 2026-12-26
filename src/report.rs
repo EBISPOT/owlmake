@@ -477,25 +477,23 @@ fn unbound(plain: &str, tsv: Option<&str>) -> bool {
 /// then `@lang` for a language-tagged literal, or `^^<datatype>` for a typed one
 /// that is not `xsd:string`. An IRI or blank node renders as itself.
 ///
-/// `plain` is the lexical form (oxigraph's `term_to_string`), `tsv` the same term
-/// in SPARQL-TSV form (`"lex"@en`, `"lex"^^<dt>`, `<iri>`), which is where the
-/// tag and datatype survive.
+/// `plain` is the term as a table writes it, `tsv` the same term in SPARQL-TSV form
+/// (`"lex"@en`, `"lex"^^<dt>`, `<iri>`), which is where the tag and datatype
+/// survive.
 fn term_display(plain: &str, tsv: Option<&str>) -> String {
-    let Some(tsv) = tsv else { return plain.to_string() };
-    if !tsv.starts_with('"') {
-        return plain.to_string();
+    let Some(tsv) = tsv.filter(|tsv| is_literal(tsv)) else { return plain.to_string() };
+    match crate::cmd::query::literal_parts(tsv) {
+        (_, Some(language), _) => format!("{plain}@{language}"),
+        (_, None, datatype) if datatype == "http://www.w3.org/2001/XMLSchema#string" => plain.to_string(),
+        // The datatype IRI is written bare, without angle brackets.
+        (_, None, datatype) => format!("{plain}^^{datatype}"),
     }
-    let Some(close) = tsv.rfind('"') else { return plain.to_string() };
-    let suffix = &tsv[close + 1..];
-    if let Some(lang) = suffix.strip_prefix('@') {
-        return format!("{plain}@{lang}");
-    }
-    if let Some(dt) = suffix.strip_prefix("^^<").and_then(|d| d.strip_suffix('>')) {
-        // The datatype IRI is written bare, without angle brackets, and is
-        // omitted entirely for xsd:string (which the TSV form already does).
-        return format!("{plain}^^{dt}");
-    }
-    plain.to_string()
+}
+
+/// Whether a term in SPARQL-TSV form is a literal. A number or a boolean stands
+/// there without quotes.
+fn is_literal(tsv: &str) -> bool {
+    !tsv.is_empty() && !tsv.starts_with('<') && !tsv.starts_with("_:")
 }
 
 /// Run the report over a model, using the default rule set.
@@ -509,9 +507,7 @@ pub fn run_report(model: &Model) -> Result<ReportResult> {
 pub fn run_report_with_profile(model: &Model, rules: &[ReportRule]) -> Result<ReportResult> {
     let q = Queryable::from_model(model)?;
     // One bucket per rule, each holding that rule's violations in query order.
-    // Each bucket also records whether its query ordered by `?entity`, which
-    // decides how the rows it left tied are settled.
-    let mut buckets: Vec<(&ReportRule, bool, Vec<ReportRow>)> = Vec::new();
+    let mut buckets: Vec<(&ReportRule, Vec<ReportRow>)> = Vec::new();
 
     for rule in rules {
         let query = match &rule.source {
@@ -523,8 +519,7 @@ pub fn run_report_with_profile(model: &Model, rules: &[ReportRule]) -> Result<Re
         // A query that cannot be run stops the report. Skipping the rule with a
         // warning would be invisible in both the report and the exit code, which
         // is the whole failure mode for a repo's custom rules.
-        let table = q
-            .query_table(&query)
+        let table = crate::cmd::query::ordered_table(&q, &query, None)
             .with_context(|| format!("report: rule '{}' could not be run", rule.name))?;
 
         let entity_idx = table.columns.iter().position(|c| c == "entity");
@@ -574,8 +569,7 @@ pub fn run_report_with_profile(model: &Model, rules: &[ReportRule]) -> Result<Re
             };
             let property = binding(prop_idx);
             let value = binding(value_idx).unwrap_or_default();
-            // A term's TSV form opens with a quote exactly where it is a literal.
-            let literal = value_idx.and_then(|idx| cell(idx).1).is_some_and(|tsv| tsv.starts_with('"'));
+            let literal = value_idx.and_then(|idx| cell(idx).1).is_some_and(is_literal);
 
             rows.push(ReportRow {
                 level: rule.severity,
@@ -587,11 +581,7 @@ pub fn run_report_with_profile(model: &Model, rules: &[ReportRule]) -> Result<Re
                 literal,
             });
         }
-        let by_entity = crate::sparql::solution_modifiers(&query)
-            .order_by
-            .and_then(|keys| keys.into_iter().next())
-            .is_some_and(|key| !key.descending && key.variable.as_deref() == Some("entity"));
-        buckets.push((rule, by_entity, rows));
+        buckets.push((rule, rows));
     }
 
     // The ERROR rules come first, then WARN, then INFO, with only the RULE NAMES
@@ -601,53 +591,8 @@ pub fn run_report_with_profile(model: &Model, rules: &[ReportRule]) -> Result<Re
     // re-sorting every row by subject would rewrite blocks like CL's
     // `duplicate_exact_synonym` into an order its released report does not have.
     buckets.sort_by(|a, b| a.0.severity.cmp(&b.0.severity).then_with(|| a.0.name.cmp(&b.0.name)));
-    for (_, by_entity, rows) in buckets.iter_mut() {
-        break_order_ties(rows, *by_entity);
-    }
-    let rows: Vec<ReportRow> = buckets.into_iter().flat_map(|(_, _, rows)| rows).collect();
+    let rows: Vec<ReportRow> = buckets.into_iter().flat_map(|(_, rows)| rows).collect();
     Ok(ReportResult { rows })
-}
-
-
-/// Order the rows a rule's `ORDER BY` leaves TIED.
-///
-/// A query that orders by `?value` alone leaves every row sharing a value tied,
-/// and one that orders by `?entity` leaves every row sharing a subject tied.
-/// Either way the tie is settled by the columns the ORDER BY did not name, in
-/// the order the report prints them: subject for a value-ordered query, and
-/// property then value for an entity-ordered one — so UBERON's `UBERON:0035925`
-/// lists its six `hasExactSynonym` duplicates before its six `hasRelatedSynonym`
-/// ones, each block by value.
-fn break_order_ties(rows: &mut [ReportRow], by_entity: bool) {
-    let mut i = 0;
-    while i < rows.len() {
-        let mut j = i + 1;
-        while j < rows.len()
-            && if by_entity {
-                rows[j].subject == rows[i].subject
-            } else {
-                rows[j].property == rows[i].property
-                    && rows[j].value.to_uppercase() == rows[i].value.to_uppercase()
-            }
-        {
-            j += 1;
-        }
-        if j - i > 1 {
-            if by_entity {
-                rows[i..j].sort_by(|a, b| {
-                    a.property.cmp(&b.property).then_with(|| a.value.cmp(&b.value))
-                });
-            } else {
-                // Equal subjects break the tie on the value, case-sensitively:
-                // two spellings that fold to one duplicate ("MGA1"/"Mga1")
-                // order uppercase first.
-                rows[i..j].sort_by(|a, b| {
-                    a.subject.cmp(&b.subject).then_with(|| a.value.cmp(&b.value))
-                });
-            }
-        }
-        i = j;
-    }
 }
 
 #[cfg(test)]

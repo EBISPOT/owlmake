@@ -384,14 +384,17 @@ pub fn measure(model: &Model) -> Result<String> {
 /// Run a SPARQL SELECT/ASK query over the ontology (`om query`), returning
 /// the result table as TSV (tab-separated, with a header row).
 pub fn query(model: &Model, sparql: &str) -> Result<String> {
-    Ok(crate::sparql::Queryable::from_model(model)?.query_table(sparql)?.render(false))
+    Ok(query_table(model, sparql)?.render(false))
 }
 
 /// Run a SPARQL SELECT query, returning the structured [`QueryTable`]
 /// (`columns` + `rows`) — the form the bindings turn into records / DataFrames
 /// (pandas, polars). See [`query`] for the TSV rendering.
 pub fn query_table(model: &Model, sparql: &str) -> Result<QueryTable> {
-    Ok(crate::sparql::Queryable::from_model(model)?.query_table(sparql)?)
+    let q = crate::sparql::Queryable::from_model(model)?;
+    let mut table = crate::cmd::query::ordered_table(&q, sparql, None)?;
+    crate::cmd::query::renumber_blank_nodes(&mut table);
+    Ok(table)
 }
 
 /// Classify `model` with `reasoner`, then run a SPARQL SELECT over the entailed
