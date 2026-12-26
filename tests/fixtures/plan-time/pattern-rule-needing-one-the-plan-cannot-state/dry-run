@@ -1,0 +1,4 @@
+exit 0
+cat bridge/collected-v-hdr.txt a.txt b.txt > tmp/collected-v.txt
+cat tmp/collected-v.txt merges.txt > tmp/composite-v.txt
+(echo released; cat tmp/composite-v.txt) > composite-v.txt

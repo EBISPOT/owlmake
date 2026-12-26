@@ -27,6 +27,7 @@ use horned_owl::model::{
     ObjectPropertyExpression as OPE, SubClassOf,
 };
 use horned_owl::model::MutableOntology;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::cmd::babelon::expand_curie;
 use crate::model::{Model, Str};
@@ -205,68 +206,97 @@ pub fn ops_from_taxa_yaml(text: &str) -> Result<Vec<MergeOp>> {
 
 /// Run every merge operation in sequence, each over each of its link properties;
 /// every unfold sees the model the previous one produced.
+///
+/// The model is classified once for as long as no unfold changes it: each unfold
+/// defines its own class of taxon parts on top of that classification.
 pub fn merge_species(mut model: Model, ops: &[MergeOp], opts: &Options) -> Result<Model> {
-    for op in ops {
+    let total = ops.len();
+    let links: Vec<&str> = ops.iter().flat_map(|op| op.link_properties.iter().map(String::as_str)).collect();
+    let mut classified: Option<el::Definable> = None;
+    for (i, op) in ops.iter().enumerate() {
         for link in &op.link_properties {
-            model = merge_one(model, &op.taxon, link, &op.label, &op.included_properties, opts)?;
+            if classified.is_none() {
+                classified = el::Definable::of(&model, links.iter().copied());
+            }
+            let of = format!("merge-species: {} ({} of {total})", op.label, i + 1);
+            if merge_one(&mut model, classified.as_mut(), op, link, opts, &of)? {
+                classified = None;
+            }
         }
     }
     Ok(model)
 }
 
-/// One unfold: fold the classes specific to `taxon` (via `link`) into their
-/// taxon-neutral counterparts.
+/// An ontology classified with the definition of a taxon's parts in it.
+enum Classified<'a> {
+    Defined(el::Defined<'a>),
+    Whole(el::Reasoner),
+}
+
+impl std::ops::Deref for Classified<'_> {
+    type Target = el::Reasoner;
+
+    fn deref(&self) -> &el::Reasoner {
+        match self {
+            Classified::Defined(d) => d,
+            Classified::Whole(r) => r,
+        }
+    }
+}
+
+/// One unfold: fold the classes specific to `op`'s taxon (via `link`) into their
+/// taxon-neutral counterparts. `classified` is the classification of `model`,
+/// where it takes definitions. Says whether the model changed in a way a
+/// classification of it could show.
 fn merge_one(
-    mut model: Model,
-    taxon: &str,
+    model: &mut Model,
+    classified: Option<&mut el::Definable>,
+    op: &MergeOp,
     link: &str,
-    suffix: &str,
-    included: &[String],
     opts: &Options,
-) -> Result<Model> {
+    of: &str,
+) -> Result<bool> {
     let b = Build::new();
+    let (taxon, suffix, included) = (op.taxon.as_str(), op.label.as_str(), op.included_properties.as_slice());
     let tx_root = format!("{taxon}-part");
 
     // 1. Classify with a temporary `tx_root ≡ link some taxon` to enumerate the
     //    taxon-specific classes (all inferred subclasses of tx_root).
-    let temp: AnnotatedComponent<Str> = Component::EquivalentClasses(EquivalentClasses(vec![
-        CE::Class(b.class(tx_root.as_str())),
-        CE::ObjectSomeValuesFrom {
-            ope: OPE::ObjectProperty(b.object_property(link)),
-            bce: Box::new(CE::Class(b.class(taxon))),
-        },
-    ]))
-    .into();
-    model.ont.insert(temp.clone());
-
-    let reasoner = el::Reasoner::classify(&model);
-    let unsat: Vec<String> = reasoner.unsatisfiable();
-    let all_subs = reasoner.all_subsumptions();
-    let dir_subs = reasoner.direct_subsumptions();
-    drop(reasoner);
-    model.ont.remove(&temp);
+    let reasoner = match classified {
+        Some(ontology) => Classified::Defined(ontology.define(&tx_root, link, taxon)),
+        None => {
+            let temp: AnnotatedComponent<Str> = Component::EquivalentClasses(EquivalentClasses(vec![
+                CE::Class(b.class(tx_root.as_str())),
+                CE::ObjectSomeValuesFrom {
+                    ope: OPE::ObjectProperty(b.object_property(link)),
+                    bce: Box::new(CE::Class(b.class(taxon))),
+                },
+            ]))
+            .into();
+            model.ont.insert(temp.clone());
+            let reasoner = el::Reasoner::classify(model);
+            model.ont.remove(&temp);
+            Classified::Whole(reasoner)
+        }
+    };
+    let unsat = reasoner.unsatisfiable();
     if !unsat.is_empty() {
         anyhow::bail!("merge-species: ontology has {} unsatisfiable class(es)", unsat.len());
     }
 
-    // Superclass tables from the classification.
-    let mut sup_all: HashMap<String, HashSet<String>> = HashMap::new();
-    for (sub, sup) in all_subs {
-        sup_all.entry(sub).or_default().insert(sup);
-    }
-    let mut sup_dir: HashMap<String, HashSet<String>> = HashMap::new();
-    for (sub, sup) in dir_subs {
-        sup_dir.entry(sub).or_default().insert(sup);
-    }
     // The classes are taken in the order a set of them is iterated in — bucket
     // order over the class hashes — because an axiom two classes translate
     // alike is kept as the FIRST class's object, with what that object shares.
-    let mut tx_classes: Vec<String> = sup_all
-        .iter()
-        .filter(|(_, sups)| sups.contains(&tx_root))
-        .map(|(c, _)| c.clone())
-        .collect();
-    tx_classes.sort();
+    let tx_classes = reasoner.subclasses(&tx_root);
+    if tx_classes.is_empty() {
+        // Nothing to fold, and no general class axiom names a folded class.
+        status!("{of}: no class is specific to it");
+        return Ok(false);
+    }
+    let mut sup_dir: HashMap<String, Vec<String>> = HashMap::new();
+    for (sub, sup) in reasoner.direct_subsumptions_of(&tx_classes) {
+        sup_dir.entry(sub).or_default().push(sup);
+    }
     let hashes: Vec<i32> = tx_classes.iter().map(|c| crate::owlapi_hash::class_hash(c)).collect();
     let tx_classes: Vec<String> = crate::owlapi_hash::hashset_order_of(&hashes, tx_classes.len())
         .into_iter()
@@ -341,30 +371,54 @@ fn merge_one(
         }
     }
 
-    // Asserted SubClassOf axioms indexed by named subclass (for the redundancy
-    // check), and the "skippable" upper-level/non-informative classes.
-    let mut sub_axioms: HashMap<String, Vec<CE<Str>>> = HashMap::new();
+    // In one pass over the axioms: what each superclass expression is asserted
+    // above (for the redundancy check), the "skippable" upper-level and
+    // non-informative classes, and the axioms about each taxon-specific class,
+    // in the order the model iterates in.
+    let mut asserted: FxHashMap<&CE<Str>, FxHashSet<&str>> = FxHashMap::default();
     let mut skippable: HashSet<String> = HashSet::new();
+    let mut about: FxHashMap<&str, Vec<&AnnotatedComponent<Str>>> =
+        tx_classes.iter().map(|c| (c.as_str(), Vec::new())).collect();
     for ac in model.ont.iter() {
         match &ac.component {
             Component::SubClassOf(sc) => {
                 if let CE::Class(c) = &sc.sub {
-                    sub_axioms.entry(c.0.as_ref().to_string()).or_default().push(sc.sup.clone());
+                    asserted.entry(&sc.sup).or_default().insert(c.0.as_ref());
+                    if let Some(axioms) = about.get_mut(c.0.as_ref()) {
+                        axioms.push(ac);
+                    }
+                }
+            }
+            Component::EquivalentClasses(eqc) => {
+                for (i, member) in eqc.0.iter().enumerate() {
+                    let CE::Class(c) = member else { continue };
+                    // An axiom is about a class once, however often it names it.
+                    if eqc.0[..i].contains(member) {
+                        continue;
+                    }
+                    if let Some(axioms) = about.get_mut(c.0.as_ref()) {
+                        axioms.push(ac);
+                    }
                 }
             }
             Component::AnnotationAssertion(aa) => {
+                let AnnotationSubject::IRI(subject) = &aa.subject else { continue };
                 if aa.ann.ap.0.as_ref() == IN_SUBSET {
-                    if let (AnnotationSubject::IRI(s), AnnotationValue::IRI(v)) = (&aa.subject, &aa.ann.av) {
+                    if let AnnotationValue::IRI(v) = &aa.ann.av {
                         let v = v.as_ref();
                         if v.contains("upper_level") || v.contains("non_informative") || v.contains("early_development") {
-                            skippable.insert(s.as_ref().to_string());
+                            skippable.insert(subject.as_ref().to_string());
                         }
                     }
+                }
+                if let Some(axioms) = about.get_mut(subject.as_ref()) {
+                    axioms.push(ac);
                 }
             }
             _ => {}
         }
     }
+    let hierarchy = Hierarchy { classified: &reasoner, asserted: &asserted };
 
     // Keyed by the axiom's identity; the first record is the one that counts,
     // because the first insertion of an axiom is the object the ontology keeps.
@@ -380,9 +434,10 @@ fn merge_one(
     // 3. Process each taxon-specific class.
     let mut to_remove: Vec<AnnotatedComponent<Str>> = Vec::new();
     let mut to_add: Vec<AnnotatedComponent<Str>> = Vec::new();
-    let empty = HashSet::new();
+    let mut bar = crate::progress::Progress::new("merge-species", 0);
 
-    for c in &tx_classes {
+    for (n, c) in tx_classes.iter().enumerate() {
+        bar.line(&format!("{of}: {n} of {} classes", tx_classes.len()));
         // Gather the axioms "about" C: its asserted SubClassOf/EquivalentClasses/
         // annotations, plus its inferred direct named superclasses.
         // Each axiom about C travels WITH its own annotations: a synonym's
@@ -390,34 +445,17 @@ fn merge_one(
         // component instead silently unreified every assertion the species merge
         // rewrote — 29,004 annotated `hasExactSynonym` in `composite-metazoan.owl`
         // kept their text and lost their source.
-        let mut about: Vec<(Component<Str>, std::collections::BTreeSet<Annotation<Str>>)> =
+        let mut axioms: Vec<(Component<Str>, std::collections::BTreeSet<Annotation<Str>>)> =
             Vec::new();
-        for ac in model.ont.iter() {
-            match &ac.component {
-                Component::SubClassOf(sc) if matches!(&sc.sub, CE::Class(x) if x.0.as_ref() == c) => {
-                    about.push((ac.component.clone(), ac.ann.clone()));
-                    to_remove.push(ac.clone());
-                }
-                Component::EquivalentClasses(eqc)
-                    if eqc.0.iter().any(|e| matches!(e, CE::Class(x) if x.0.as_ref() == c)) =>
-                {
-                    about.push((ac.component.clone(), ac.ann.clone()));
-                    to_remove.push(ac.clone());
-                }
-                Component::AnnotationAssertion(aa)
-                    if matches!(&aa.subject, AnnotationSubject::IRI(s) if s.as_ref() == c) =>
-                {
-                    about.push((ac.component.clone(), ac.ann.clone()));
-                    to_remove.push(ac.clone());
-                }
-                _ => {}
-            }
+        for ac in &about[c.as_str()] {
+            axioms.push((ac.component.clone(), ac.ann.clone()));
+            to_remove.push((*ac).clone());
         }
-        for p in sup_dir.get(c).unwrap_or(&empty) {
+        for p in sup_dir.get(c).into_iter().flatten() {
             if p != &tx_root {
                 // Synthesised from the inferred hierarchy, so it carries no
                 // annotations of its own.
-                about.push((
+                axioms.push((
                     Component::SubClassOf(SubClassOf {
                         sub: CE::Class(b.class(c.as_str())),
                         sup: CE::Class(b.class(p.as_str())),
@@ -431,16 +469,17 @@ fn merge_one(
         }
 
         let merged = ec_map.contains_key(c);
-        for (axiom, anns) in about {
-            let Some(t) = tr.translate_axiom(&axiom, c, suffix, &sup_all, &sub_axioms, included) else {
+        for (axiom, anns) in axioms {
+            let Some(t) = tr.translate_axiom(&axiom, c, suffix, Some(&hierarchy), included) else {
                 continue;
             };
+            let named = class_iris(&t);
             // Drop translations that pull in an upper-level/non-informative class.
-            if merged && class_iris(&t).iter().any(|s| skippable.contains(s)) {
+            if merged && named.iter().any(|s| skippable.contains(s)) {
                 continue;
             }
             // Never re-introduce the temporary tx_root.
-            if class_iris(&t).contains(&tx_root) {
+            if named.contains(&tx_root) {
                 continue;
             }
             // A translated LOGICAL axiom is re-asserted BARE: the translation
@@ -461,16 +500,22 @@ fn merge_one(
         }
     }
 
+    drop(reasoner);
+    status!("{of}: {} class(es) specific to it, {} of them merged", tx_classes.len(), {
+        tx_classes.iter().filter(|c| ec_map.contains_key(*c)).count()
+    });
+
     // Apply the per-class removals and translated re-adds BEFORE the general-
     // class-axiom phase: the phase runs over the live ontology, so a translated
     // equivalence the merge just added is itself re-examined — and one whose
     // sides now translate to the SAME expression collapses to unary and is
     // dropped, which is how the anonymous taxon-bridge equivalences disappear.
+    let mut change = Change::default();
     for r in to_remove.drain(..) {
-        remove_translated(&mut model, &r);
+        remove_translated(model, r, &mut change);
     }
     for a in to_add.drain(..) {
-        insert_translated(&mut model, a, &mut shared_recs);
+        insert_translated(model, a, &mut shared_recs, &mut change);
     }
 
     // 4. General class axioms referencing a merged class: a SubClassOf with an
@@ -498,7 +543,7 @@ fn merge_one(
             }
             to_remove.push(ac.clone());
             if opts.gca_mode == GcaMode::Translate {
-                if let Some(t) = tr.translate_axiom(&ac.component, "", suffix, &sup_all, &sub_axioms, included) {
+                if let Some(t) = tr.translate_axiom(&ac.component, "", suffix, None, included) {
                     let ac = AnnotatedComponent { component: t, ann: ac.ann.clone() };
                     tr.record_shared(&ac, &mut shared_recs);
                     to_add.push(ac);
@@ -507,20 +552,43 @@ fn merge_one(
         }
     }
 
-    for r in &to_remove {
-        remove_translated(&mut model, r);
+    for r in to_remove {
+        remove_translated(model, r, &mut change);
     }
     for a in to_add {
-        insert_translated(&mut model, a, &mut shared_recs);
+        insert_translated(model, a, &mut shared_recs, &mut change);
     }
-    Ok(model)
+    Ok(change.shows())
+}
+
+/// How many times over a merge put each axiom in the ontology, less how many
+/// times it took it out, as far as a classification reads axioms: annotations
+/// say nothing to it, whether they are assertions or an axiom's own.
+#[derive(Default)]
+struct Change(HashMap<Component<Str>, isize>);
+
+impl Change {
+    fn count(&mut self, axiom: Component<Str>, times: isize) {
+        if !matches!(axiom, Component::AnnotationAssertion(_)) {
+            *self.0.entry(axiom).or_default() += times;
+        }
+    }
+
+    /// Whether an axiom may have gone that did not come back, or come that was
+    /// not there.
+    fn shows(&self) -> bool {
+        self.0.values().any(|&times| times != 0)
+    }
 }
 
 /// Remove an axiom the translation replaces, and with it the record of what it
 /// shared: whatever comes back for it is built afresh.
-fn remove_translated(model: &mut Model, a: &AnnotatedComponent<Str>) {
-    model.ont.remove(a);
-    model.shared_occurrences.remove(&crate::io::genid::axiom_identity(a));
+fn remove_translated(model: &mut Model, a: AnnotatedComponent<Str>, change: &mut Change) {
+    let removed = model.ont.remove(&a);
+    model.shared_occurrences.remove(&crate::io::genid::axiom_identity(&a));
+    if removed {
+        change.count(a.component, -1);
+    }
 }
 
 /// Insert a translated axiom, recording its substituted occurrences only when
@@ -533,13 +601,37 @@ fn insert_translated(
     model: &mut Model,
     a: AnnotatedComponent<Str>,
     recs: &mut HashMap<u64, Vec<crate::model::SharedNode>>,
+    change: &mut Change,
 ) {
     let id = crate::io::genid::axiom_identity(&a);
-    if model.ont.insert(a) {
+    if model.ont.insert(a.clone()) {
+        change.count(a.component, 1);
         model.shared_occurrences.remove(&id);
         if let Some(used) = recs.remove(&id) {
             model.shared_occurrences.insert(id, used);
         }
+    }
+}
+
+/// The class hierarchy a merge starts from, as its redundancy check reads it.
+struct Hierarchy<'a> {
+    classified: &'a el::Reasoner,
+    /// The named classes the ontology asserts each expression a superclass of.
+    asserted: &'a FxHashMap<&'a CE<Str>, FxHashSet<&'a str>>,
+}
+
+impl Hierarchy<'_> {
+    /// Whether `sup` is above `class` and not equivalent to it.
+    fn strictly_above(&self, sup: &str, class: &str) -> bool {
+        self.classified.superclasses(class).any(|s| s == sup)
+            && !self.classified.superclasses(sup).any(|s| s == class)
+    }
+
+    /// Whether `class`, or a class above it, is asserted to be a subclass of
+    /// `sup`.
+    fn asserts(&self, class: &str, sup: &CE<Str>) -> bool {
+        let Some(subs) = self.asserted.get(sup) else { return false };
+        subs.contains(class) || self.classified.superclasses(class).any(|c| subs.contains(c))
     }
 }
 
@@ -566,14 +658,15 @@ impl Translator<'_> {
     }
 
     /// Translate one axiom about class `subject`. Returns `None` if it can't be
-    /// fully translated (then it is simply dropped).
+    /// fully translated (then it is simply dropped). `hierarchy` is what the
+    /// translation of a named class's superclass is checked against; a general
+    /// class axiom needs none.
     fn translate_axiom(
         &self,
         comp: &Component<Str>,
         subject: &str,
         suffix: &str,
-        sup_all: &HashMap<String, HashSet<String>>,
-        sub_axioms: &HashMap<String, Vec<CE<Str>>>,
+        hierarchy: Option<&Hierarchy>,
         included: &[String],
     ) -> Option<Component<Str>> {
         // The substitutions of a translation that is then dropped belong to no
@@ -634,7 +727,7 @@ impl Translator<'_> {
                 let was_translated = !ce_eq(&tr_sub, &sc.sub);
                 if was_translated {
                     if let CE::Class(orig) = &sc.sub {
-                        if let Some(n) = self.ec_map.get(orig.0.as_ref()) {
+                        if let (Some(n), Some(hierarchy)) = (self.ec_map.get(orig.0.as_ref()), hierarchy) {
                             // N already has a NAMED tr_sup as an inferred STRICT
                             // superclass. An equivalent is not a superclass here:
                             // `S ≡ N` still gets its translated `(N ⊓ tax) ⊑ S`.
@@ -642,12 +735,9 @@ impl Translator<'_> {
                                 let trs = trs.0.as_ref();
                                 // owl:Thing is a strict superclass of every
                                 // satisfiable class.
-                                if trs == "http://www.w3.org/2002/07/owl#Thing" {
-                                    return None;
-                                }
-                                let above = sup_all.get(n).map(|s| s.contains(trs)).unwrap_or(false);
-                                let below = sup_all.get(trs).map(|s| s.contains(n.as_str())).unwrap_or(false);
-                                if above && !below {
+                                if trs == "http://www.w3.org/2002/07/owl#Thing"
+                                    || hierarchy.strictly_above(trs, n)
+                                {
                                     return None;
                                 }
                             }
@@ -657,23 +747,8 @@ impl Translator<'_> {
                             // translations: its original axioms are still asserted
                             // while it is being processed, and `(N ⊓ tax) ⊑ S`
                             // says nothing `N ⊑ S` doesn't.
-                            let mut ancs: HashSet<&String> = HashSet::new();
-                            ancs.insert(n);
-                            if let Some(s) = sup_all.get(n) {
-                                ancs.extend(s.iter());
-                                // Inferred equivalents: mutual subsumption.
-                                for e in s.iter() {
-                                    if sup_all.get(e).is_some_and(|se| se.contains(n)) {
-                                        ancs.insert(e);
-                                    }
-                                }
-                            }
-                            for p in ancs {
-                                if let Some(sups) = sub_axioms.get(p) {
-                                    if sups.iter().any(|s| ce_eq(s, &tr_sup)) {
-                                        return None;
-                                    }
-                                }
+                            if hierarchy.asserts(n, &tr_sup) {
+                                return None;
                             }
                         }
                     }

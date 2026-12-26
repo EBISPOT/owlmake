@@ -317,12 +317,18 @@ pub(crate) fn restrictions(model: &Model) -> Vec<Restriction> {
 /// The hash of each restriction `state` holds a class for, by that class
 /// ([`whelk_order::restriction_hash`]). A restriction names in its filler only
 /// restrictions whose keys are shorter than its own, so taken shortest first,
-/// each one's filler is hashed with those it names already in place.
+/// each one's filler is hashed with those it names already in place, the data
+/// restrictions first.
 fn restriction_hashes(model: &Model, state: &ReasonerState) -> HashMap<ConceptId, i32> {
     let mut memo: HashMap<ConceptId, i32> = HashMap::new();
     let mut restrictions = restrictions(model);
     restrictions.sort_by_key(|r| r.atom.len());
     let mut interner = state.interner.clone();
+    for (iri, hash) in data_restriction_hashes(model) {
+        if let Some(atom) = interner.find_concept(&ConceptData::AtomicConcept(iri)) {
+            memo.insert(atom, hash);
+        }
+    }
     for r in restrictions {
         let Some(atom) = interner.find_concept(&ConceptData::AtomicConcept(r.atom.clone())) else { continue };
         let Some(filler) = whelk::whelk::owl::convert_expression(&r.filler, &mut interner) else { continue };
@@ -330,6 +336,25 @@ fn restriction_hashes(model: &Model, state: &ReasonerState) -> HashMap<ConceptId
         memo.insert(atom, hash);
     }
     memo
+}
+
+/// The hash of each data restriction `model` names, by the IRI of the class it is
+/// read as ([`whelk_order::data_restriction_hash`]).
+fn data_restriction_hashes(model: &Model) -> Vec<(String, i32)> {
+    struct Collect(Vec<(String, i32)>, crate::io::natural_order::NaturalOrder);
+    impl Visit<RcStr> for Collect {
+        fn visit_class_expression(&mut self, ce: &CE<RcStr>) {
+            let hash = whelk_order::data_restriction_hash(ce, self.1);
+            if let (Some(hash), Some(CE::Class(atom))) = (hash, read_expression(ce)) {
+                self.0.push((atom.0.to_string(), hash));
+            }
+        }
+    }
+    let mut walk = Walk::new(Collect(Vec::new(), model.natural_order()));
+    for ac in crate::reason::owl_axioms(model).iter() {
+        walk.component(&ac.component);
+    }
+    walk.into_visit().0
 }
 
 /// The class named `iri`.

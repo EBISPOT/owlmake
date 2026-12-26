@@ -1,0 +1,13 @@
+exit 0
+make validate-tsv TSV="data/a.tsv data/b.tsv"
+for FILE in data/a.tsv data/b.tsv ; do echo "checked $FILE loose" >> checked.txt ; done
+make first-tsv TSV="data/a.tsv data/b.tsv" MODE=strict
+echo "first data/a.tsv" >> checked.txt
+make validate-tsv TSV="data/a.tsv data/b.tsv" MODE=strict
+for FILE in data/a.tsv data/b.tsv ; do echo "checked $FILE strict" >> checked.txt ; done
+make validate-tsv TSV=
+for FILE in  ; do echo "checked $FILE loose" >> checked.txt ; done
+make named NAME=one WHO=recipe
+echo "one by recipe:" >> checked.txt
+cat lists/one.txt >> checked.txt
+cat checked.txt > out.txt

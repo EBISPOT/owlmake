@@ -89,8 +89,8 @@ pub fn step(
         }
     }
 
-    // `--clean-obo`: drop axioms that don't translate to OBO before writing OBO
-    // output. Cleaning only applies when the output format is OBO.
+    // `--clean-obo`: what the OBO document leaves out. Cleaning only applies when
+    // the output format is OBO.
     if let Some(spec) = &args.clean_obo {
         let writing_obo = match (args.format.as_deref(), args.output.as_deref()) {
             (Some(name), _) => crate::io::Format::from_name(name)
@@ -163,7 +163,8 @@ struct CleanOptions {
     drop_extra_comments: bool,
     /// Join a subject's comments into one.
     merge_comments: bool,
-    /// Drop the axioms that would otherwise go to the `owl-axioms:` header.
+    /// Leave the `owl-axioms:` header out of the document, and with it the axioms
+    /// it would carry. The ontology keeps them.
     drop_untranslatable: bool,
     /// Drop general concept inclusion axioms.
     drop_gci: bool,
@@ -228,19 +229,16 @@ pub fn apply_clean_obo(model: &mut crate::model::Model, spec: &str) {
         }
     }
     let o = clean_options(spec);
-    // Supernumerary single-valued annotations go FIRST, and in particular before
-    // the untranslatable drop. Which of a subject's two `rdfs:comment`s survives
-    // is decided over EVERY value the subject carries — including the ones that
-    // write nothing. A `def:`/`comment:`/`synonym:` whose value is the empty
-    // string is untranslatable, but it still occupies its frame's one slot, and
-    // being the lexically smallest value it is the one that wins it: `CEPH:0000138`
-    // holds `rdfs:comment ""` beside `rdfs:comment "The siphon of Cephalopoda"`,
-    // and the frame ends up with no `comment:` line at all. Dropping the empty
-    // value first hands the slot to the other one and writes a line the frame
-    // should not have.
+    // Which of a subject's two `rdfs:comment`s survives is decided over EVERY
+    // value the subject carries, the ones that write nothing included: a
+    // `def:`/`comment:`/`synonym:` whose value is the empty string has no clause,
+    // but it still occupies its frame's one slot, and being the lexically
+    // smallest value it is the one that wins it. `CEPH:0000138` holds
+    // `rdfs:comment ""` beside `rdfs:comment "The siphon of Cephalopoda"`, and its
+    // frame has no `comment:` line at all.
     //
-    // It also goes before the comment merge: a subject left with one comment has
-    // nothing to merge.
+    // The extras go before the comments are merged: a subject left with one
+    // comment has nothing to merge.
     let mut single: Vec<&str> = Vec::new();
     if o.drop_extra_labels {
         single.push(RDFS_LABEL);
@@ -257,8 +255,11 @@ pub fn apply_clean_obo(model: &mut crate::model::Model, spec: &str) {
     if o.merge_comments {
         merge_comments(model);
     }
-    clean_obo(model, o.drop_untranslatable, o.drop_gci);
+    if o.drop_gci {
+        drop_gci_axioms(model);
+    }
     model.obo_drop_untranslatable |= o.drop_untranslatable;
+    model.obo_cleaned = true;
 }
 
 const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
@@ -463,43 +464,15 @@ fn lexical(v: &AnnotationValue<crate::model::Str>) -> String {
     }
 }
 
-/// Drop axioms that the OBO writer cannot represent (and, when requested, GCI
-/// axioms whose SubClassOf subject is a class expression rather than a named
-/// class) — the work behind `--clean-obo drop-untranslatable-axioms` /
-/// `drop-gci-axioms`. The set of OBO-translatable axioms tracks what
-/// [`crate::io::obo::save`] actually renders.
-fn clean_obo(model: &mut crate::model::Model, drop_untranslatable: bool, drop_gci: bool) {
+/// Drop every general concept inclusion — a SubClassOf whose subject is a class
+/// expression rather than a named class — which is `--clean-obo drop-gci-axioms`.
+fn drop_gci_axioms(model: &mut crate::model::Model) {
     let before = model.ont.iter().count();
-    // `drop-untranslatable-axioms` removes exactly what the OBO writer would
-    // otherwise divert into the `owl-axioms:` header — NOT everything with no
-    // dedicated OBO tag. Use the writer's own collector as the authority.
-    let untranslatable = if drop_untranslatable {
-        crate::io::obo::untranslatable_axioms(model)
-    } else {
-        Default::default()
-    };
-    let kept: Vec<_> = model
-        .ont
-        .iter()
-        .filter(|ac| {
-            // A GCI is a SubClassOf whose subject is a non-named class expression.
-            let is_gci = matches!(
-                &ac.component,
-                Component::SubClassOf(sc) if !matches!(sc.sub, CE::Class(_))
-            );
-            if drop_gci && is_gci {
-                return false;
-            }
-            if drop_untranslatable && untranslatable.contains(*ac) {
-                return false;
-            }
-            true
-        })
-        .cloned()
-        .collect();
     let mut ont = horned_owl::ontology::set::SetOntology::new();
-    for ac in kept {
-        ont.insert(ac);
+    for ac in model.ont.iter() {
+        if !matches!(&ac.component, Component::SubClassOf(sc) if !matches!(sc.sub, CE::Class(_))) {
+            ont.insert(ac.clone());
+        }
     }
     let after = ont.iter().count();
     model.ont = ont;

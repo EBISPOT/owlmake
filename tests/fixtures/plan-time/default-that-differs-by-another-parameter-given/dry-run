@@ -1,0 +1,3 @@
+exit 0
+echo "told, named, a" > out.txt
+echo "[soon] soon" >> out.txt

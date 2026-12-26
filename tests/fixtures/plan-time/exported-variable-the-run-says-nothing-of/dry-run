@@ -1,0 +1,7 @@
+exit 0
+echo "$NAME/$GREETING/$OTHER/$LATER/$FORCED/$DEFAULTED/$NOW/$UNDONE/$NEVER/$ADDED/$LEFT" > out.txt
+sh said.sh >> out.txt
+if [ "$NAME" = value ]; then echo yes >> out.txt; else echo no >> out.txt; fi
+make inner.txt
+echo "inner $NAME value $WHO" > inner.txt
+cat inner.txt >> out.txt

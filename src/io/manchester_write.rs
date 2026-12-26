@@ -445,8 +445,9 @@ impl<'m> Index<'m> {
     }
 }
 
-/// The node ids of the anonymous individuals `model` refers to, wherever they
-/// appear.
+/// The node ids of the anonymous individuals the axioms of `model` refer to,
+/// wherever they appear. One only an annotation of the ontology names is not
+/// among them.
 fn anonymous_individuals(model: &Model) -> BTreeSet<String> {
     use horned_owl::model::AnonymousIndividual;
     use horned_owl::visitor::immutable::{Visit, Walk};
@@ -458,7 +459,9 @@ fn anonymous_individuals(model: &Model) -> BTreeSet<String> {
     }
     let mut walk = Walk::new(V(BTreeSet::new()));
     for ac in model.ont.iter() {
-        walk.annotated_component(ac);
+        if !matches!(ac.component, Component::OntologyAnnotation(_)) {
+            walk.annotated_component(ac);
+        }
     }
     walk.into_visit().0
 }

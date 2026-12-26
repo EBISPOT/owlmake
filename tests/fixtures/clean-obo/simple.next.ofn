@@ -1,0 +1,128 @@
+Prefix(:=<http://purl.obolibrary.org/obo/t.owl#>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/t.owl>
+
+Declaration(Class(obo:T_0000001))
+Declaration(Class(obo:T_0000002))
+Declaration(Class(obo:T_0000003))
+Declaration(Class(obo:T_0000004))
+Declaration(Class(obo:T_0000005))
+Declaration(Class(obo:T_0000006))
+Declaration(Class(obo:T_0000007))
+Declaration(Class(obo:T_0000008))
+Declaration(Class(obo:T_0000009))
+Declaration(Class(obo:T_0000010))
+Declaration(Class(obo:T_0000011))
+Declaration(Class(obo:T_0000012))
+Declaration(Class(obo:T_0000013))
+Declaration(Class(obo:T_0000014))
+Declaration(Class(obo:T_0000015))
+Declaration(Class(obo:T_0000016))
+Declaration(Class(obo:T_0000017))
+Declaration(Class(obo:T_0000018))
+Declaration(Class(obo:T_0000019))
+Declaration(Class(obo:T_0000020))
+Declaration(ObjectProperty(obo:T_1000001))
+Declaration(ObjectProperty(obo:T_1000002))
+Declaration(ObjectProperty(obo:T_1000003))
+Declaration(ObjectProperty(obo:T_1000004))
+Declaration(ObjectProperty(obo:T_1000005))
+Declaration(ObjectProperty(obo:T_1000006))
+Declaration(ObjectProperty(obo:T_1000007))
+Declaration(ObjectProperty(obo:T_1000008))
+Declaration(AnnotationProperty(obo:IAO_0000115))
+Declaration(AnnotationProperty(oio:hasDbXref))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: obo:T_1000005 (obo:T_1000005)
+
+IrreflexiveObjectProperty(obo:T_1000005)
+
+# Object Property: obo:T_1000006 (obo:T_1000006)
+
+ObjectPropertyDomain(obo:T_1000006 ObjectUnionOf(obo:T_0000001 obo:T_0000002))
+
+# Object Property: obo:T_1000007 (obo:T_1000007)
+
+ObjectPropertyRange(obo:T_1000007 ObjectUnionOf(obo:T_0000001 obo:T_0000002))
+
+# Object Property: obo:T_1000008 (p a)
+
+AnnotationAssertion(rdfs:label obo:T_1000008 "p a")
+DisjointObjectProperties(obo:T_1000008 ObjectInverseOf(obo:T_1000001))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:T_0000001 (one)
+
+AnnotationAssertion(rdfs:label obo:T_0000001 "one")
+EquivalentClasses(obo:T_0000001 obo:T_0000004 obo:T_0000005)
+
+# Class: obo:T_0000002 (two a)
+
+AnnotationAssertion(obo:IAO_0000115 obo:T_0000002 "d a")
+AnnotationAssertion(rdfs:comment obo:T_0000002 "c a")
+AnnotationAssertion(rdfs:label obo:T_0000002 "two a")
+SubClassOf(obo:T_0000002 ObjectComplementOf(obo:T_0000001))
+
+# Class: obo:T_0000003 (obo:T_0000003)
+
+AnnotationAssertion(rdfs:comment obo:T_0000003 "")
+EquivalentClasses(obo:T_0000003 ObjectIntersectionOf(obo:T_0000001 ObjectSomeValuesFrom(obo:T_1000001 ObjectComplementOf(obo:T_0000001))))
+
+# Class: obo:T_0000006 (obo:T_0000006)
+
+
+# Class: obo:T_0000007 (obo:T_0000007)
+
+
+# Class: obo:T_0000008 (obo:T_0000008)
+
+
+# Class: obo:T_0000009 (obo:T_0000009)
+
+DisjointClasses(obo:T_0000009 ObjectSomeValuesFrom(obo:T_1000001 obo:T_0000001))
+
+# Class: obo:T_0000013 (thirteen)
+
+AnnotationAssertion(rdfs:label obo:T_0000013 "thirteen")
+
+# Class: obo:T_0000014 (obo:T_0000014)
+
+DisjointUnion(obo:T_0000014 obo:T_0000015 obo:T_0000016)
+
+# Class: obo:T_0000017 (obo:T_0000017)
+
+AnnotationAssertion(obo:IAO_0000115 obo:T_0000017 "")
+
+# Class: obo:T_0000018 (obo:T_0000018)
+
+SubClassOf(obo:T_0000018 owl:Thing)
+
+# Class: obo:T_0000019 (obo:T_0000019)
+
+SubClassOf(obo:T_0000019 ObjectComplementOf(obo:T_0000001))
+
+# Class: obo:T_0000020 (obo:T_0000020)
+
+EquivalentClasses(obo:T_0000020 ObjectIntersectionOf(obo:T_0000001 ObjectSomeValuesFrom(obo:T_1000001 ObjectComplementOf(obo:T_0000001))))
+
+
+DisjointClasses(obo:T_0000006 obo:T_0000007 obo:T_0000008)
+SubObjectPropertyOf(ObjectPropertyChain(obo:T_1000003 obo:T_1000003 obo:T_1000003) obo:T_1000004)
+)

@@ -1,0 +1,7 @@
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/root.owl>
+Import(<http://example.org/imp.owl>)
+Declaration(Class(<http://example.org/A>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/chebi/3_STAR>))
+AnnotationAssertion(<http://purl.obolibrary.org/obo/chebi/3_STAR> <http://example.org/A> "used here")
+)

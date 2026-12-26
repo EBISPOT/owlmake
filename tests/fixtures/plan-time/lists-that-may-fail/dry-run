@@ -1,0 +1,16 @@
+exit 0
+false && echo one > first-skipped.txt || true
+echo done > first-fails.txt
+cp missing.txt copied.txt && echo two > file-skipped.txt || true
+echo done > file-commands.txt
+echo one > part-one.txt && mv missing.txt part-two.txt && echo three > part-three.txt || :
+echo done > part-way.txt
+echo one > all-one.txt && echo two > all-two.txt || true
+echo done > all-succeed.txt
+false && echo one > on-one.txt || true && echo two > goes-on.txt
+false || echo one > or-one.txt && cp missing.txt or-two.txt || true
+echo done > or-first.txt
+true || echo one > skipped-one.txt || true
+echo done > or-skips.txt
+if [ -f Makefile ] || [ -f owlmake.yaml ]; then false && echo one > branch-one.txt || true; echo two > in-a-branch.txt; fi
+false && echo one > another-one.txt || echo two > or-another-command.txt

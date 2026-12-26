@@ -1,0 +1,8 @@
+PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX : <http://example.org/>
+CONSTRUCT { ?s ?q ?v }
+WHERE {
+  ?s ?p ?o . FILTER(STRSTARTS(STR(?p), "http://example.org/"))
+  BIND(IF(?p = :first, rdf:first, IF(?p = :rest, rdf:rest, ?p)) AS ?q)
+  BIND(IF(sameTerm(?o, :nil), rdf:nil, ?o) AS ?v)
+}
