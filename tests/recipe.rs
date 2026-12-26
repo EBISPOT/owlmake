@@ -72,6 +72,37 @@ fn external_script_resolves_bundled_tool_via_shim() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `egrep` and `fgrep` are owlmake's `grep -E` and `grep -F`, on a recipe's line and in a
+/// script it runs, whether or not the machine has either.
+#[test]
+fn egrep_and_fgrep_are_grep_with_its_syntax() {
+    let dir = workdir("egrep");
+    std::fs::write(dir.join("in.txt"), "id: X:1\nname: a\nxref: a|b\n").unwrap();
+    std::fs::write(dir.join("nested.sh"), "#!/bin/sh\negrep '^(id|name):' in.txt\nfgrep 'a|b' in.txt\n").unwrap();
+    // An `egrep` of the machine's, which would say so.
+    let machines = dir.join("bin");
+    std::fs::create_dir_all(&machines).unwrap();
+    for name in ["egrep", "fgrep"] {
+        std::fs::write(machines.join(name), "#!/bin/sh\necho the machine\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(machines.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+    let path = format!("{}:{}", machines.display(), std::env::var("PATH").unwrap());
+    let run = |line: &str| {
+        let environment = [("PATH".to_string(), path.clone())];
+        recipe::run_line(line, &dir, Path::new(BIN), "robot", &environment).expect(line);
+    };
+    run("egrep '^(id|name):' in.txt > line.txt; fgrep 'a|b' in.txt >> line.txt");
+    run("sh nested.sh > script.txt");
+    for out in ["line.txt", "script.txt"] {
+        assert_eq!(std::fs::read_to_string(dir.join(out)).unwrap(), "id: X:1\nname: a\nxref: a|b\n", "{out}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `&&`/`;`-separated commands run in sequence, and a line that fails is an error.
 #[test]
 fn commands_run_in_sequence_and_a_line_that_fails_is_an_error() {

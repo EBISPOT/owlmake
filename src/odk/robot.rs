@@ -180,7 +180,7 @@ pub(crate) const BUNDLED: &[&str] = &[
     // A recipe's own `make`, which builds from this repository's plan.
     "make",
     "robot", "jq", "arq", "sssom", "sssom-cli", "kgx", "dosdp-tools", "dosdp",
-    "owltools", "ontology-release-runner", "sed", "grep", "comm", "gzip", "gunzip", "zcat",
+    "owltools", "ontology-release-runner", "sed", "grep", "egrep", "fgrep", "comm", "gzip", "gunzip", "zcat",
     // A recipe's fetches, in every shape it gives them.
     "curl", "wget",
     // Helper command words a recipe can spell inline. Nothing else on the machine
