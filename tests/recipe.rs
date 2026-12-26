@@ -856,30 +856,27 @@ fn a_merge_after_another_command_types_what_the_imports_name() {
 /// writes them (`scripts/gen_undeclared_in_imports_fixture.sh`).
 #[test]
 fn a_filter_types_what_the_imports_declare() {
+    let filter = "filter -i edit.ofn --term http://example.org/A --trim false";
+    let kept = "filter -i edit.ofn --term http://example.org/A --select imports --select self --trim false";
     let commands = [
-        ("filter -i edit.ofn --term http://example.org/A --trim false", "filtered.owl"),
-        ("filter -i edit.ofn --term http://example.org/A --trim false", "filtered.ttl"),
-        ("filter -i edit.ofn --term http://example.org/A --trim false", "filtered.ofn"),
+        (filter, "filtered.owl"),
+        (filter, "filtered.ttl"),
+        (filter, "filtered.ofn"),
+        (kept, "filtered-imports.owl"),
+        (kept, "filtered-imports.ttl"),
+        (kept, "filtered-imports.ofn"),
         ("reason -i edit.ofn filter --term http://example.org/A --trim false", "reasoned-filtered.owl"),
     ];
     let commands = commands.map(|(command, name)| (command.to_string(), name.to_string(), name.to_string()));
-    let dir = written_as_robot_writes("undeclared-in-imports", &commands);
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/undeclared-in-imports/robot");
-    for name in ["filtered-imports.owl", "filtered-imports.ttl", "filtered-imports.ofn"] {
-        let filter = "filter -i edit.ofn --term http://example.org/A --select imports --select self --trim false";
-        let out = std::process::Command::new(BIN).args(filter.split(' ')).args(["-o", name]).current_dir(&dir).output().unwrap();
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-        let read = |path: PathBuf| std::fs::read_to_string(path).unwrap();
-        assert_eq!(read(dir.join(name)), read(fixtures.join(name)), "{name}");
-    }
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("undeclared-in-imports", &commands));
 }
 
 /// The ontology `reason --create-new-ontology` makes imports nothing and still has the
 /// imports closure of the one it was made from: a merge merges it and a module takes from
-/// it, whatever commands stand between that leave it be. A command that reasons, repairs or updates the ontology, gives
-/// it an IRI or makes another of it ends that closure, and a merge after it finds none. As
-/// ROBOT 1.9.11 writes them (`scripts/gen_undeclared_in_imports_fixture.sh`).
+/// it, whatever commands stand between that leave it be. A command that reasons, repairs
+/// or updates the ontology, gives it an IRI or makes another of it ends that closure, and
+/// a merge after it finds none. As ROBOT 1.9.11 writes them
+/// (`scripts/gen_undeclared_in_imports_fixture.sh`).
 #[test]
 fn a_merge_finds_the_closure_a_new_ontology_was_made_over() {
     let new = "reason -i edit.ofn --create-new-ontology true";
