@@ -736,6 +736,50 @@ fn a_file_taken_as_new_is_made_again_under_always_make() {
     }
 }
 
+/// A merged import the run takes as new is left as it is, there or not, and its mirror
+/// and its term list are brought up to date, as make does for any file.
+#[test]
+fn a_merged_import_taken_as_new_is_left_and_what_it_is_made_from_is_made() {
+    let dir = workdir("new-merged-import");
+    for (file, text) in [
+        (
+            "owlmake.yaml",
+            "use_builtin_rules: false\nid: x\nversion: '1'\nedit_file: x-edit.ofn\nontology_iri: http://e.org/x.owl\n\
+             gating_flags: {IMP: 'true'}\nuse_base_merging: true\nmerged_import: imports/merged_import.owl\nimports:\n\
+             - id: a\n  source: http://e.org/a.owl\n  output: imports/a_import.owl\n\
+             \x20 steps: [{op: extract, method: BOT, term_files: [terms.txt]}]\n\
+             \x20 product: {id: a, mirror_from: 'http://e.org/a.owl'}\n\
+             \x20 mirror_steps: [{op: shell, command: 'mkdir -p tmp && cp a.ofn tmp/mirror-a.owl'}]\n\
+             targets:\n- target: terms.txt\n  needs: [a.txt]\n  steps: [{op: shell, command: 'cp a.txt terms.txt'}]\n\
+             refresh_groups:\n- {name: mirrors, flag: MIR, targets: [mirror/a.owl], default: keep}\n\
+             - {name: imports, flag: IMP, targets: [imports/merged_import.owl], default: keep}\n",
+        ),
+        ("x-edit.ofn", "Ontology(<http://e.org/x.owl>)\n"),
+        ("a.ofn", "Ontology(<http://e.org/a.owl>\nDeclaration(Class(<http://e.org/A>))\n)\n"),
+        ("a.txt", "http://e.org/A\n"),
+    ] {
+        std::fs::write(dir.join(file), text).unwrap();
+    }
+    let build = |args: &[&str]| {
+        let out = std::process::Command::new(BIN).arg("make").args(args).current_dir(&dir).output().unwrap();
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    };
+    let module = dir.join("imports/merged_import.owl");
+    build(&["IMP=false", "-W", "imports/merged_import.owl", "imports/merged_import.owl"]);
+    assert!(!dir.join("mirror/a.owl").exists() && !dir.join("terms.txt").exists());
+    build(&["-W", "imports/merged_import.owl", "imports/merged_import.owl"]);
+    assert!(!module.exists());
+    for (made, from) in [("mirror/a.owl", "a.ofn"), ("terms.txt", "a.txt")] {
+        assert_eq!(std::fs::read(dir.join(made)).ok(), std::fs::read(dir.join(from)).ok(), "{made}");
+    }
+    build(&["imports/merged_import.owl"]);
+    assert!(std::fs::read_to_string(&module).unwrap().contains("http://e.org/A"));
+    std::fs::write(&module, "kept").unwrap();
+    build(&["-W", "imports/merged_import.owl", "imports/merged_import.owl"]);
+    assert_eq!(std::fs::read_to_string(&module).unwrap(), "kept");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A prerequisite whose build is under way for the target that needs it is
 /// dropped from that target's prerequisites, and the build goes on, as GNU Make
 /// 4.3 does: `Circular y <- x dependency dropped.`, and the files it writes. With

@@ -417,25 +417,11 @@ pub(super) fn say_merged_import(
     exclude_large: bool,
     refresh_mirrors: bool,
 ) -> Result<()> {
-    let import_dir = repo.dir.join("imports");
-    let mut inputs: Vec<String> = Vec::new();
-    for product in products.iter().filter(|p| !(exclude_large && p.is_large)) {
-        let custom = product.mirror_type.as_deref() == Some("custom");
-        if let Some(module) = custom.then(|| cached_module(&import_dir, &product.id)).flatten() {
-            inputs.push(repo.named(&module));
-        } else if let Some(imp) = plan.imports.iter().find(|i| i.id == product.id) {
-            inputs.push(repo.named(&ensure_mirror(repo, imp, refresh_mirrors)?));
-        }
-    }
-    let mut term_files: Vec<String> = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    for imp in &plan.imports {
-        for file in imp.seed_term_files() {
-            seed_list(repo, plan, imp, &file, &mut seen)?;
-            term_files.push(file);
-        }
-    }
-    let merged = plan.merged_import.as_deref().unwrap_or("imports/merged_import.owl");
+    let products: Vec<crate::odk::ImportProduct> =
+        products.iter().filter(|p| !(exclude_large && p.is_large)).cloned().collect();
+    let (inputs, term_files) = merged_import_inputs(repo, plan, &products, refresh_mirrors)?;
+    let inputs: Vec<String> = inputs.iter().map(|input| repo.named(input)).collect();
+    let merged = merged_import_of(plan);
     let dir_rel = repo.dir.strip_prefix(&repo.root).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
     let (iri, version_iri) =
         merged_import_iris(&plan.ontology_iri, &plan.version, plan.merged_import_iri.as_deref(), merged, &dir_rel);

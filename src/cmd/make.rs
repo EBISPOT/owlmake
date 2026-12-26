@@ -1037,11 +1037,6 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             Kind::RefreshImports { exclude_large } => {
                 build::refresh_imports(repo, plan, t, *exclude_large, &run_opts)
             }
-            // The merged import is left as it stands too.
-            Kind::AllImports if assume_new.iter().any(|file| file == t) => {
-                status!("make: `{t}` is taken as new: nothing to be done");
-                Ok(())
-            }
             Kind::AllImports => build::build_all_imports(repo, plan, &run_opts),
             Kind::UpdateRepo if dry_run => {
                 println!("om update-repo");

@@ -2053,7 +2053,7 @@ fn rebuild_imports_from_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Resul
         // the standard mirror→module pipeline is synthesized from them. This is
         // the ONE case that builder is for, and saying so is the point of the
         // branch.
-        return build_imports_fresh(repo, plan, false, opts.refresh_mirrors);
+        return ensure_merged_import(repo, plan, opts.refresh_mirrors);
     }
 
     // With a MERGED import configured, the per-import modules are not inputs to
@@ -2072,7 +2072,7 @@ fn rebuild_imports_from_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Resul
             .filter(|g| g.name == "imports")
             .any(|g| g.targets.iter().any(|t| names_one_file(repo, t, merged)));
         if in_group {
-            return build_imports_fresh(repo, plan, false, opts.refresh_mirrors);
+            return ensure_merged_import(repo, plan, opts.refresh_mirrors);
         }
         return Ok(());
     }
@@ -2232,7 +2232,7 @@ fn build_all_imports_planned(repo: &Repo, plan: &Plan) -> Result<()> {
     // eighteen files nothing reads and leaves the one file the release does read
     // untouched, so `all_imports` refreshes nothing.
     if plan.merged_import.is_some() {
-        return build_imports_fresh(repo, plan, false, repo.refresh_mirrors);
+        return ensure_merged_import(repo, plan, repo.refresh_mirrors);
     }
     // With a MERGED import configured, it is the only product — the same rule
     // `refresh_imports` applies. HPO says so directly (`IMPORT_ROOTS =
@@ -2558,9 +2558,18 @@ fn ensure_import_module(
         && (!imp.mirror_steps.is_empty() || imp.has_no_mirror_rule());
     // A module the run takes as new is newer than what it is made from, and is left
     // as it is, there or not. What its rule makes it from is brought up to date, as
-    // it is for any file.
+    // it is for any file. It is made again only for a mirror that is not there and
+    // that is out of date whenever a run looks at it
+    // ([`crate::plan::ImportPlan::mirror_intermediate`]).
     if assumed_new(repo, name) && !made_again_anyway(repo, name) {
-        if repo.refresh_imports || follows_its_rule {
+        let looked_at = repo.refresh_imports || follows_its_rule;
+        let mirror = repo.dir.join(mirror_file(repo.plan, imp));
+        if looked_at && imp.mirror_intermediate && !repo.mirrors_pinned && !repo.there(&mirror) {
+            make_module(repo, imp)?;
+            held.succeed();
+            return Ok(true);
+        }
+        if looked_at {
             ensure_mirror(repo, imp, repo.refresh_mirrors)
                 .with_context(|| format!("building what `{name}` is made from"))?;
             import_rule_prerequisites(repo, imp, name, seen, false)?;
@@ -2632,12 +2641,17 @@ fn ensure_import_module(
     if !present && !repo.refresh_imports {
         status!("make: `{name}` is kept by default (IMP) but absent — building it from its pipeline this once");
     }
+    make_module(repo, imp)?;
+    held.succeed();
+    Ok(true)
+}
+
+/// Make the module of `imp`, whatever is there.
+fn make_module(repo: &Repo, imp: &crate::plan::ImportPlan) -> Result<()> {
     let catalog = load_catalog_planned(repo);
     let work = repo.work_dir(&repo.output_dir)?;
     build_one_import(repo, repo.plan, imp, &catalog, &work)
-        .with_context(|| format!("building import module `{}`", imp.id))?;
-    held.succeed();
-    Ok(true)
+        .with_context(|| format!("building import module `{}`", imp.id))
 }
 
 /// Bring up to date what the import module `target` is made from
@@ -3103,11 +3117,6 @@ fn run_own_steps(repo: &Repo, target: &str, a: &ArtefactPlan, out_of_date: bool)
     Ok(())
 }
 
-/// Rebuild `imports/merged_import.owl` from upstream: download each product's
-/// mirror, reduce make-base/base-iris products to their base module, merge, drop
-/// excluded IRIs, then extract a ⊥-locality module over the seed signature
-/// (the committed `imports/*_terms.txt` plus the edit ontology's own signature).
-/// Mirrors are cached under `mirror/`.
 /// The ontology IRI and version IRI to stamp on the merged import module.
 ///
 /// A plan may name the IRI outright (`merged_import_iri`): EFO's modules live
@@ -3137,6 +3146,68 @@ fn cached_module(import_dir: &Path, id: &str) -> Option<PathBuf> {
     [format!("{id}_import.owl"), format!("{id}_import.owl.gz")].into_iter().map(|f| import_dir.join(f)).find(|c| c.exists())
 }
 
+/// Make the one module every import of the build is in, unless the run takes it as
+/// new. It is then left as it is, there or not, and what it is made from is brought up
+/// to date, as it is for any file. A run that pins the imports makes none of that.
+fn ensure_merged_import(repo: &Repo, plan: &Plan, refresh_mirrors: bool) -> Result<()> {
+    let merged = merged_import_of(plan);
+    if !assumed_new(repo, merged) || made_again_anyway(repo, merged) {
+        return build_imports_fresh(repo, plan, false, refresh_mirrors);
+    }
+    if !repo.imports_pinned {
+        merged_import_inputs(repo, plan, &import_products(plan), refresh_mirrors)
+            .with_context(|| format!("building what `{merged}` is made from"))?;
+    }
+    status!("make: `{merged}` is taken as new");
+    Ok(())
+}
+
+/// The one module every import of the build is in, where imports are merged.
+fn merged_import_of(plan: &Plan) -> &str {
+    plan.merged_import.as_deref().unwrap_or("imports/merged_import.owl")
+}
+
+/// The import products, as the plan recorded them (`ImportPlan::product`): the
+/// repository's import-group configuration is an input of the plan and not of a build.
+fn import_products(plan: &Plan) -> Vec<crate::odk::ImportProduct> {
+    plan.imports.iter().filter_map(|i| i.product.clone()).collect()
+}
+
+/// Bring up to date what the merged import is made from, and name it: the mirror of
+/// each of `products`, or the module the repository holds of one nothing fetches, and
+/// the term list of each import.
+fn merged_import_inputs(
+    repo: &Repo,
+    plan: &Plan,
+    products: &[crate::odk::ImportProduct],
+    refresh_mirrors: bool,
+) -> Result<(Vec<PathBuf>, Vec<String>)> {
+    let import_dir = repo.dir.join("imports");
+    let mut inputs = Vec::new();
+    for product in products {
+        let custom = product.mirror_type.as_deref() == Some("custom");
+        if let Some(module) = custom.then(|| cached_module(&import_dir, &product.id)).flatten() {
+            inputs.push(module);
+        } else if let Some(imp) = plan.imports.iter().find(|i| i.id == product.id) {
+            inputs.push(ensure_mirror(repo, imp, refresh_mirrors)?);
+        }
+    }
+    let mut term_files = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for imp in &plan.imports {
+        for file in imp.seed_term_files() {
+            seed_list(repo, plan, imp, &file, &mut seen)?;
+            term_files.push(file);
+        }
+    }
+    Ok((inputs, term_files))
+}
+
+/// Rebuild `imports/merged_import.owl` from upstream: download each product's
+/// mirror, reduce make-base/base-iris products to their base module, merge, drop
+/// excluded IRIs, then extract a ⊥-locality module over the seed signature
+/// (the committed `imports/*_terms.txt` plus the edit ontology's own signature).
+/// Mirrors are cached under `mirror/`.
 fn build_imports_fresh(
     repo: &Repo,
     plan: &Plan,
@@ -3152,7 +3223,7 @@ fn build_imports_fresh(
         return Ok(());
     }
     // It is stamped with the release version.
-    refuse_without_a_version(repo, plan.merged_import.as_deref().unwrap_or("imports/merged_import.owl"))?;
+    refuse_without_a_version(repo, merged_import_of(plan))?;
 
     // The plan's `$(MIRRORDIR)` when the repo sets one; the conventional
     // `mirror/` otherwise.
@@ -3170,11 +3241,7 @@ fn build_imports_fresh(
         if b.is_empty() { "http://purl.obolibrary.org/obo".to_string() } else { b.to_string() }
     };
 
-    // The import products, as the plan recorded them (`ImportPlan::product`) —
-    // the repo's import-group configuration is an ingest-time input, not a
-    // build-time one.
-    let products: Vec<crate::odk::ImportProduct> =
-        plan.imports.iter().filter_map(|i| i.product.clone()).collect();
+    let products = import_products(plan);
 
     if !repo.builds() {
         return dry_run::say_merged_import(repo, plan, &products, exclude_large, refresh_mirrors);
@@ -3327,7 +3394,7 @@ fn build_imports_fresh(
     // conventional spelling. A repo that sets `$(IMPORTDIR)` or renames the product
     // keeps its module somewhere else, and writing to the default would leave that
     // one stale.
-    let rel = plan.merged_import.as_deref().unwrap_or("imports/merged_import.owl");
+    let rel = merged_import_of(plan);
     let out = repo.dir.join(rel);
     let dir_rel = repo
         .dir
@@ -5634,8 +5701,7 @@ fn seed_list(
             .with_context(|| format!("import `{}`: building its seed {file}", imp.id));
     }
     if !repo.there(&repo.dir.join(file)) {
-        let merged = plan.merged_import.as_deref().unwrap_or("imports/merged_import.owl");
-        bail!("no rule to make target `{file}`, needed by `{merged}`");
+        bail!("no rule to make target `{file}`, needed by `{}`", merged_import_of(plan));
     }
     Ok(())
 }
