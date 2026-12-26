@@ -210,6 +210,13 @@ refused by the name of `EXTRA`. A switch nothing depends on, `IMP` in a reposito
 that imports nothing, is no switch of the plan, and a run may name it with any
 value.
 
+A value selects the half make takes for it, which is told by the text it is compared
+with and not by what it sounds like: `QUICK=yes` is off under `ifeq ($(QUICK),true)`,
+and `KEEP=no` is on under `ifneq ($(KEEP),false)`. The plan states the texts under
+`switch_words` where they are not `true` alone. A value the configuration tells from
+both of the ones the plan is stated under is refused by name, and so is one whose own
+text a step would hold in place of the stated one's.
+
 A variable the configuration also reads where it does not assign it is both:
 MONDO's `OTHER_SRC` stands in a prerequisite list above its assignment, and
 uPheno assigns `DOSDP_OWL_FILES_DEFAULT` only where `PAT` is on. There it is a
