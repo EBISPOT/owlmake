@@ -168,6 +168,29 @@ struct Spelling {
     lang: Option<String>,
 }
 
+impl Read {
+    /// Leave out the statements at `places`, in ascending order and counted as
+    /// [`Triples::stated`] gives them. `order` names statements by where they are, so
+    /// what it names after one of them moves up.
+    pub(crate) fn leave_out(&mut self, places: &[usize]) {
+        if places.is_empty() {
+            return;
+        }
+        let mut at = 0;
+        self.statements.statements.retain(|_| {
+            at += 1;
+            places.binary_search(&(at - 1)).is_err()
+        });
+        let moved = |at: usize| places.binary_search(&at).err().map(|before| at - before);
+        self.order.typed_strings = self.order.typed_strings.iter().filter_map(|&at| moved(at)).collect();
+        for copy in &mut self.order.header_copies {
+            if let horned_owl::io::rdf::reader::HeaderCopy::Statement(at) = copy {
+                *at = moved(*at).unwrap_or(*at);
+            }
+        }
+    }
+}
+
 /// A document's statements by the numbers of their terms and literals, with
 /// what each number stands for. Each term's name and each literal's text is
 /// held once, however many statements it is in, and a statement becomes a
@@ -190,15 +213,6 @@ impl Triples {
     /// The IRI `t` stands for; a blank node's name starts `_:`.
     pub(crate) fn name(&self, t: Term) -> &str {
         &self.names[t as usize]
-    }
-
-    /// Leave out the statements at `places`, counted as [`Self::stated`] gives them.
-    pub(crate) fn leave_out(&mut self, places: &std::collections::HashSet<usize>) {
-        let mut at = 0;
-        self.statements.retain(|_| {
-            at += 1;
-            !places.contains(&(at - 1))
-        });
     }
 
     /// The text of `o`, where it is a literal.

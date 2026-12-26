@@ -1646,7 +1646,7 @@ fn guard_parse<F: FnOnce() -> Result<Model>>(fmt: Format, parse: F) -> Result<Mo
 /// named as [`rdfxml::Statements`] named them; the run's counter goes on after
 /// them. `syntax` names the document's syntax in an error.
 pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Result<Model> {
-    let undefining = shared_key::define_once(&mut read.statements, &read.definitions, &read.annotated_by_cardinality);
+    let undefining = shared_key::define_once(&mut read);
     read.unread.extend(undefining.into_iter().map(|(subject, predicate, object)| rdfxml::Unread {
         subject,
         predicate,

@@ -9983,6 +9983,18 @@ fn an_expression_with_a_label_is_an_expression_and_an_individual() {
     }
 }
 
+/// A header that follows a class expression with two definitions, of which one is read,
+/// has its own annotations and no other statement of the document among them. As ROBOT
+/// 1.9.11 writes the document.
+#[test]
+fn a_header_after_an_expression_with_two_definitions_keeps_its_annotations() {
+    for format in ["ofn", "owl"] {
+        let to = format!("two-definitions-before-the-header.{format}");
+        let made = convert_fixture("two-definitions-before-the-header.ttl", &to, &[]);
+        assert_eq!(made, fixture_text(&format!("two-definitions-before-the-header.robot.{format}")), "{format}");
+    }
+}
+
 /// A document that is not RDF leaves nothing unread, whatever the RDF document it
 /// imports does: `--strict` takes it, and nothing is named.
 #[test]
