@@ -734,6 +734,12 @@ impl ArtefactPlan {
         !self.steps.is_empty() || !self.recipe_variables.gives.is_empty()
     }
 
+    /// What dates the target: each thing it needs but the order-only ones, whose age says
+    /// nothing.
+    pub fn dating_needs(&self) -> impl Iterator<Item = &str> {
+        self.needs.iter().filter(|need| !self.order_only.contains(need)).map(String::as_str)
+    }
+
     /// This target, as a pattern target makes it, with what `own`, the rule of
     /// its own, gives it to need after what it needs already. A name both give
     /// stands once, and is order-only only where each says so.
@@ -824,9 +830,10 @@ pub struct ImportPlan {
     /// makes it, and never what dates the mirror. The directory the mirrors are in is
     /// none of these where its rule only makes it, since the build does.
     pub mirror_order_only: Vec<String>,
-    /// The mirror's file is named by pattern rules alone and a phony target makes it
-    /// (`mirror/%.owl: mirror-%`): an intermediate that is out of date on every run.
-    /// While it is not there, the module is made again however new the module is.
+    /// The mirror's file is named by pattern rules alone (`mirror/%.owl: mirror-%`,
+    /// `mirror/%.owl: pin`): an intermediate. While it is not there, the module is made
+    /// again only where what the mirror is made from is newer than the module, as what a
+    /// phony target makes always is.
     pub mirror_intermediate: bool,
 }
 
