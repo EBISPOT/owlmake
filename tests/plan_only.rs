@@ -7302,6 +7302,39 @@ fn serve(body: &'static str) -> u16 {
     port
 }
 
+/// The mirror of an import that is made from a file is up to date while it is newer than
+/// the file, whether or not a run says `MIR=true`, and a `mirror-<id>` beside it, which
+/// it is not made from, changes nothing of that. GNU Make does nothing here either.
+#[test]
+fn an_imports_mirror_made_from_a_file_goes_by_its_age() {
+    let root = scratch("imports_mirror_by_age");
+    let ont = root.join("src/ontology");
+    let makefile = "ONT = x\nSRC = x-edit.owl\nMIR = true\nIMP = true\n.PHONY: mirror-a all\nall: imports/a_import.owl\n\
+                    imports/a_import.owl: mirror/a.owl\n\tcp $< $@\nifeq ($(MIR),true)\nmirror/a.owl: pin\n\techo fetched >> log\n\
+                    \tcp $< $@\nmirror-a: pin\n\techo named >> log\nendif\n";
+    let config = "id: x\nimport_group:\n  products:\n    - id: a\n      mirror_type: custom\n";
+    write(&ont.join("Makefile"), makefile);
+    write(&ont.join("x-odk.yaml"), config);
+    for (file, seconds) in [("x-edit.owl", 40), ("pin", 30), ("mirror/a.owl", 20), ("imports/a_import.owl", 10)] {
+        write(&ont.join(file), file);
+        age(&ont.join(file), seconds);
+    }
+    let om = |args: &[&str]| {
+        let out = bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+        assert!(out.status.success(), "`om make {}`:\n{}", args.join(" "), String::from_utf8_lossy(&out.stderr));
+    };
+    om(&["--regenerate", "--plan-only"]);
+    for how in ["with the build configuration", "from the plan alone"] {
+        for args in [&["all"][..], &["all", "MIR=true"]] {
+            om(args);
+            assert!(!ont.join("log").exists(), "{args:?} {how} ran {}", std::fs::read_to_string(ont.join("log")).unwrap());
+        }
+        let _ = std::fs::remove_file(ont.join("Makefile"));
+        let _ = std::fs::remove_file(ont.join("x-odk.yaml"));
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// **The acceptance test applied to the switches an engine's recipes test.**
 ///
 /// A build whose mirror, module and pattern recipes test `MIR`, `IMP` and `PAT`

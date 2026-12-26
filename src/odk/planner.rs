@@ -3296,7 +3296,9 @@ fn refresh_groups(
                 && n.extension().is_none()
                 && make.rule_for(name).is_some())
     };
-    let build_fetches_mirrors = mirrors.iter().any(|m| {
+    // A `mirror-<id>` that is a target of its own is no mirror: the mirror made from
+    // what it leaves is, and says so by what its rule needs.
+    let build_fetches_mirrors = mirrors.iter().filter(|m| !is_a_target_of_its_own(make, m)).any(|m| {
         // Group targets are mirrordir-relative as built above; rules are keyed as
         // the Makefile names them. Look under both spellings.
         let makefile_name = m.strip_prefix("src/ontology/").unwrap_or(m);
