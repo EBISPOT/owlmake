@@ -111,6 +111,8 @@ pub fn step(piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     }
 
     // 3. Reason with the EL reasoner --------------------------------------------
+    // The merged ontology states what follows without the reading of unions the
+    // relation graph has, so each is classified for itself.
     let props: HashSet<String> = args
         .term
         .iter()
@@ -120,7 +122,7 @@ pub fn step(piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     let subprop = subproperty_closure(&model);
 
     status!("ubergraph: classifying with the EL reasoner …");
-    let reasoner = Reasoner::classify_linked(&model);
+    let reasoner = Reasoner::classify(&model);
     if !reasoner.is_consistent() {
         bail!("ubergraph: merged ontology is inconsistent");
     }
@@ -146,8 +148,9 @@ pub fn step(piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     io::save_as(&mut merged, &out.join("ontologies-merged.ttl"), Format::Turtle)?;
 
     // 4. Redundant + non-redundant property graphs ------------------------------
+    drop(reasoner);
     status!("ubergraph: materializing redundant relation graph …");
-    let redundant = edges::redundant_graph(&reasoner, &props);
+    let redundant = edges::redundant_graph(&merged, &edges::classify(&merged), &props);
     status!("ubergraph: redundant graph has {} edge(s)", redundant.len());
     let nonredundant = prune::nonredundant(&redundant, &transitive, &subprop);
     status!("ubergraph: non-redundant graph has {} edge(s)", nonredundant.len());

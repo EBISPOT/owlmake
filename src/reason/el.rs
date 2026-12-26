@@ -558,8 +558,20 @@ impl Reasoner {
         out
     }
 
-    /// Every satisfiable named class IRI (excluding ⊤/⊥). Used to emit reflexive
-    /// `C rdfs:subClassOf C` edges in the "redundant" graph.
+    /// Every named class IRI (excluding ⊤/⊥), unsatisfiable ones included, sorted.
+    pub fn named_classes(&self) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .named
+            .iter()
+            .filter(|&&c| self.names_class(c))
+            .filter_map(|&c| self.class_iri[c as usize].clone())
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    /// Every satisfiable named class IRI (excluding ⊤/⊥), sorted.
     pub fn satisfiable_named_classes(&self) -> Vec<String> {
         let mut out = Vec::new();
         for &c in &self.named {
