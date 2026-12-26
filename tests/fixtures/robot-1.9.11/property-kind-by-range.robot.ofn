@@ -1,0 +1,77 @@
+Prefix(:=<http://example.org/terms#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/terms>
+
+Declaration(Class(:Agent))
+Declaration(ObjectProperty(:contributor))
+Declaration(ObjectProperty(:creator))
+Declaration(DataProperty(:date))
+Declaration(DataProperty(:issued))
+Declaration(NamedIndividual(:author))
+Declaration(NamedIndividual(:book))
+Declaration(AnnotationProperty(:note))
+Declaration(Datatype(xsd:date))
+############################
+#   Annotation Properties
+############################
+
+# Annotation Property: :note (:note)
+
+AnnotationPropertyRange(:note rdfs:Literal)
+
+
+############################
+#   Object Properties
+############################
+
+# Object Property: :contributor (:contributor)
+
+ObjectPropertyRange(:contributor :Agent)
+
+# Object Property: :creator (:creator)
+
+SubObjectPropertyOf(:creator :contributor)
+ObjectPropertyRange(:creator :Agent)
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: :date (date)
+
+AnnotationAssertion(rdfs:label :date "date")
+DataPropertyRange(:date rdfs:Literal)
+
+# Data Property: :issued (:issued)
+
+SubDataPropertyOf(:issued :date)
+DataPropertyRange(:issued xsd:date)
+
+# Data Property: :printed (:printed)
+
+SubDataPropertyOf(:printed :issued)
+
+
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: :book (:book)
+
+AnnotationAssertion(:note :book "a note")
+AnnotationAssertion(:printed :book "a printing")
+ObjectPropertyAssertion(:creator :book :author)
+DataPropertyAssertion(:date :book "a date")
+DataPropertyAssertion(:issued :book "an issue")
+
+
+)

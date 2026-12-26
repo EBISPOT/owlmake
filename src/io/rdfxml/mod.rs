@@ -69,6 +69,9 @@ pub(crate) struct Read {
     /// no other statement gives a kind. A statement read as the document is parsed,
     /// as an `rdfs:subPropertyOf` is, does not have it.
     pub annotation_by_domain: Vec<Term>,
+    /// The object and the data properties that are one by their `rdfs:range`, where
+    /// no statement read before it gives a kind.
+    pub by_range: Vec<(Kind, Term)>,
     /// The statements nothing is read from.
     pub unread: Vec<Unread>,
     /// The classes the reader made, in the order it made them: each stands where
@@ -510,6 +513,7 @@ impl Statements {
             individual_annotations,
             lent,
             annotation_by_domain: names.annotation_by_domain,
+            by_range: names.by_range,
             unread,
             made_classes: made_classes.into_iter().map(|(_, class)| class).collect(),
             made: before + names.made,

@@ -9890,6 +9890,32 @@ fn an_rdfs_class_is_declared_a_class() {
     }
 }
 
+/// A property that no statement gives a kind has the one its `rdfs:range` is of: a data
+/// property where that is a data range, an object property where it is a class. Its
+/// values are then data or individuals, and its sub-properties are of the same kind,
+/// while an `owl:equivalentProperty` to one without a kind relates nothing. One declared
+/// an annotation property stays one. As ROBOT 1.9.11 writes the document.
+#[test]
+fn a_property_without_a_kind_has_that_of_its_range() {
+    for format in ["ofn", "owl"] {
+        let made = convert_fixture("property-kind-by-range.owl", &format!("kind-by-range.{format}"), &[]);
+        assert_eq!(made, fixture_text(&format!("property-kind-by-range.robot.{format}")), "{format}");
+    }
+    let (input, output) = (tmp("kind-by-range-strict.ttl"), tmp("kind-by-range-strict.ofn"));
+    let document = "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+        <http://example.org/date> rdfs:range rdfs:Literal .\n";
+    std::fs::write(&input, document).unwrap();
+    for (strict, kinds) in [(false, 1), (true, 0)] {
+        let mut run = bin();
+        run.arg("convert").args(strict.then_some("--strict")).arg("-i").arg(&input).arg("-o").arg(&output);
+        assert!(run.output().unwrap().status.success());
+        let made = std::fs::read_to_string(&output).unwrap();
+        assert_eq!(made.matches("Declaration(DataProperty(").count(), kinds, "strict: {strict}");
+    }
+    let _ = std::fs::remove_file(&input);
+    let _ = std::fs::remove_file(&output);
+}
+
 /// A document that is not RDF leaves nothing unread, whatever the RDF document it
 /// imports does: `--strict` takes it, and nothing is named.
 #[test]

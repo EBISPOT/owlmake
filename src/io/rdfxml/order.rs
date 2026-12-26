@@ -560,9 +560,13 @@ pub(crate) struct Names {
     /// The properties whose `rdfs:domain` alone says what they are: annotation
     /// properties.
     pub annotation_by_domain: Vec<Term>,
+    /// The object and the data properties whose `rdfs:range` alone says what they
+    /// are: it is a class, or a data range.
+    pub by_range: Vec<(Kind, Term)>,
     /// The `owl:equivalentProperty` and `owl:propertyDisjointWith` statements that
-    /// relate nothing, an annotation property at either end: two properties are
-    /// equivalent or disjoint as object or as data properties.
+    /// relate nothing, an annotation property at either end or one whose range alone
+    /// says its kind: two properties are equivalent or disjoint as object or as data
+    /// properties.
     pub unrelated: HashSet<(Term, Term, Term)>,
     /// The `owl:Axiom` nodes that annotate a statement of that kind.
     pub unrelated_blocks: HashSet<Term>,
@@ -617,6 +621,8 @@ pub(crate) struct Order {
     annotation_properties: HashSet<Term>,
     /// [`Names::annotation_by_domain`].
     annotation_by_domain: Vec<Term>,
+    /// [`Names::by_range`].
+    by_range: Vec<(Kind, Term)>,
     data_ranges: HashSet<Term>,
     individuals: HashSet<Term>,
     restrictions: HashSet<Term>,
@@ -697,6 +703,7 @@ impl Order {
             data_properties: HashSet::default(),
             annotation_properties: HashSet::default(),
             annotation_by_domain: Vec::new(),
+            by_range: Vec::new(),
             data_ranges: HashSet::default(),
             individuals: HashSet::default(),
             restrictions: HashSet::default(),
@@ -1618,11 +1625,14 @@ impl Order {
     }
 
     /// Whether `s p o` would relate two properties and does not: a statement of
-    /// equivalent or disjoint properties, one of them for annotations, that are
-    /// neither both object properties nor both data properties.
+    /// equivalent or disjoint properties, one of them for annotations or of a kind
+    /// its range alone says, that are neither both object properties nor both data
+    /// properties.
     fn relates_nothing(&self, s: Term, p: Term, o: Term) -> bool {
         [self.v.owl_equivalentproperty, self.v.owl_propertydisjointwith].contains(&p)
-            && (self.is_annotation_property(s) || self.is_annotation_property(o))
+            && (self.is_annotation_property(s)
+                || self.is_annotation_property(o)
+                || self.by_range.iter().any(|(_, t)| [s, o].contains(t)))
             && !(self.object_properties.contains(&s) && self.object_properties.contains(&o))
             && !(self.data_properties.contains(&s) && self.data_properties.contains(&o))
     }
@@ -1940,10 +1950,10 @@ impl Order {
         } else if (self.is_annotation_property(s) || self.annotation_property_only(s)) && !self.blank(o) {
             self.consume(s, p, o);
         } else if self.class_lax(o) {
-            self.object_properties.insert(s);
+            self.kind_by_range(s, Kind::ObjectProperty);
             object_range(self);
         } else if self.data_range_lax(o) {
-            self.data_properties.insert(s);
+            self.kind_by_range(s, Kind::DataProperty);
             data_range(self);
         } else if self.object_properties.contains(&s) {
             object_range(self);
@@ -1952,6 +1962,18 @@ impl Order {
         } else {
             self.annotation_properties.insert(s);
             self.consume(s, p, o);
+        }
+    }
+
+    /// Take the property `s` for one of `kind`, which its range is of. A strict
+    /// reading takes no kind from a range.
+    fn kind_by_range(&mut self, s: Term, kind: Kind) {
+        let known = match kind {
+            Kind::ObjectProperty => &mut self.object_properties,
+            _ => &mut self.data_properties,
+        };
+        if known.insert(s) && !self.blank(s) && !crate::io::run_options().strict {
+            self.by_range.push((kind, s));
         }
     }
 
@@ -2057,6 +2079,7 @@ impl Order {
             made: self.made,
             cardinalities: std::mem::take(&mut self.cardinalities),
             annotation_by_domain: std::mem::take(&mut self.annotation_by_domain),
+            by_range: std::mem::take(&mut self.by_range),
             individuals: std::mem::take(&mut self.named),
             axiom_nodes: self.axiom_nodes.iter().map(|t| self.name(*t).to_string()).collect(),
             annotation_nodes: self.annotation_order.iter().map(|t| self.name(*t).to_string()).collect(),

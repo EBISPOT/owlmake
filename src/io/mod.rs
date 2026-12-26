@@ -1706,12 +1706,13 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     // statements a property, are stated for the translation and taken back out of
     // what it makes.
     let sub_properties =
-        if rdf_cfg.lax { sub_property_kinds(&read.statements, &read.lent) } else { Default::default() };
+        if rdf_cfg.lax { sub_property_kinds(&read.statements, &read.lent, &read.by_range) } else { Default::default() };
     let by_domain = read.annotation_by_domain.iter().map(|&t| (entities::Kind::AnnotationProperty, t));
     let lent: Vec<(entities::Kind, String)> = read
         .lent
         .iter()
         .chain(&sub_properties.lent)
+        .chain(&read.by_range)
         .copied()
         .chain(by_domain)
         .map(|(kind, t)| (kind, read.statements.name(t).to_string()))
@@ -1774,7 +1775,8 @@ struct SubPropertyKinds {
 
 /// The kinds the `rdfs:subPropertyOf` statements of a document give properties,
 /// and which of the statements relate annotation properties. `lent` is what the
-/// document's imports take an IRI for.
+/// document's imports take an IRI for, and `by_range` the kinds properties have by
+/// their ranges, which are read once the document is.
 ///
 /// A property has a kind by its type, by standing in an `owl:inverseOf`, or by an
 /// existential restriction to a datatype; every type but `owl:FunctionalProperty`,
@@ -1791,6 +1793,7 @@ struct SubPropertyKinds {
 fn sub_property_kinds(
     statements: &rdfxml::Triples,
     lent: &[(entities::Kind, rdfxml::order::Term)],
+    by_range: &[(entities::Kind, rdfxml::order::Term)],
 ) -> SubPropertyKinds {
     use entities::Kind::{self, AnnotationProperty as Annotation, DataProperty as Data, ObjectProperty as Object};
     use rdfxml::order::Term;
@@ -1887,6 +1890,9 @@ fn sub_property_kinds(
             pass(&mut known, s, o);
             sub_properties.push((s, o));
         }
+    }
+    for &(kind, t) in by_range {
+        known.entry(t).or_default().add(kind);
     }
     let mut read = SubPropertyKinds::default();
     let mut seen: FxHashSet<Term> = FxHashSet::default();
