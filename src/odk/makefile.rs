@@ -573,8 +573,9 @@ pub struct MakeModel {
     /// The variables a process is known to read from its environment, once asked for
     /// ([`MakeModel::read_from_environments`]).
     environment_reads: std::cell::OnceCell<std::collections::HashSet<String>>,
-    /// Whether a recipe starts a make, once asked for ([`MakeModel::is_read_by_a_make`]).
-    starts_a_make: std::cell::OnceCell<bool>,
+    /// Whether a recipe of the configuration may start a make, whichever half of a
+    /// conditional it stands in.
+    pub(super) starts_a_make: bool,
     /// The variables of the environment the recipes of the targets a
     /// configuration keeps for managing itself read ([`SELF_MANAGEMENT`]).
     read_to_manage: std::collections::BTreeSet<String>,
@@ -966,8 +967,11 @@ impl MakeModel {
 
     /// Note what the conditionals of `lines` hold ([`MakeModel::inside_conditionals`]):
     /// each line, whichever half of a conditional it is in and whether or not that
-    /// is the half this resolution takes.
+    /// is the half this resolution takes. So is noted whether one starts a make.
     fn note_what_conditionals_hold(&mut self, lines: &[String]) {
+        self.starts_a_make |= lines.iter().any(|line| {
+            line.contains("(MAKE") || line.contains("{MAKE") || (line.starts_with('\t') && names_a_make(line))
+        });
         let mut open: Vec<Vec<String>> = Vec::new();
         for line in lines {
             let directive = (!line.starts_with('\t')).then(|| parse_conditional(strip_comment(line).trim())).flatten();
@@ -2507,7 +2511,7 @@ impl MakeModel {
     /// assigns for every other target, whose value a command line alone replaces. One it
     /// gives only a default, or none, has the environment's value for the others and its
     /// own for this one, which no one telling says.
-    fn yields_to_a_run(&self, name: &str, own: &OwnVariable) -> bool {
+    pub(super) fn yields_to_a_run(&self, name: &str, own: &OwnVariable) -> bool {
         let assigned = self.vars.contains_key(name)
             && !self.defaulted.contains(name)
             && !self.command_line_vars.contains(name)
@@ -6524,6 +6528,11 @@ const MAKES_OWN: [&str; 43] = [
     "CWEAVE", "TANGLE", "CTANGLE", "RM", "LD", "OBJC", "COFLAGS",
 ];
 
+/// Whether the recipe line `line` may start a make.
+fn names_a_make(line: &str) -> bool {
+    line.contains("MAKE") || line.contains("make")
+}
+
 /// The variable make sets to the directory it runs in.
 const CURDIR: &str = "CURDIR";
 
@@ -7106,16 +7115,11 @@ impl MakeModel {
         self.read_from_environments().contains(name) || self.is_read_by_a_make(name)
     }
 
-    /// Whether a make that a recipe starts reads the variable `name` from its
-    /// environment: the configuration reads it where nothing has assigned it yet, or
-    /// gives it only a default.
+    /// Whether a make that a recipe starts reads the variable `name`, which the
+    /// configuration assigns, from its environment: one it reads above the line that
+    /// assigns it.
     fn is_read_by_a_make(&self, name: &str) -> bool {
-        let starts_one = || {
-            let mut lines = self.rules.values().chain(&self.pattern_rules).flat_map(|rule| &rule.recipe);
-            lines.any(|line| line.contains("MAKE") || line.contains("make"))
-        };
-        let of_the_caller = self.defaulted.contains(name) || self.read_unassigned.borrow().contains(name);
-        of_the_caller && *self.starts_a_make.get_or_init(starts_one)
+        self.starts_a_make && self.assigns(name) && self.read_unassigned.borrow().contains(name)
     }
 
     /// The variables a process is known to read from its environment.
@@ -7258,10 +7262,17 @@ impl MakeModel {
         let own = self.own.borrow().clone();
         let mut names = self.exports_of_the_target().clone();
         if !own.is_empty() {
+            // A make its recipe starts reads there each variable the configuration does
+            // not assign.
+            let starts_a_make =
+                self.rule_for(target).is_some_and(|(rule, _)| rule.recipe.iter().any(|line| names_a_make(line)));
+            let may_be_read = |name: &String| {
+                self.reads_from_an_environment(name) || (starts_a_make && (!self.vars.contains_key(name) || self.defaulted.contains(name)))
+            };
             let stated = |name: &String, own: &OwnVariable| {
                 own.how.exported
                     || self.exports(name)
-                    || (self.reads_from_an_environment(name) && self.exports.get(name) != Some(&false))
+                    || (may_be_read(name) && self.exports.get(name) != Some(&false))
             };
             names.extend(own.iter().filter(|(name, own)| stated(name, own)).map(|(name, _)| name.clone()));
         }
