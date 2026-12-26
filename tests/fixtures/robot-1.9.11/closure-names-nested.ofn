@@ -1,0 +1,7 @@
+Prefix(:=<http://purl.obolibrary.org/obo/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Ontology(<http://purl.obolibrary.org/obo/tiny/nested.owl>
+AnnotationAssertion(rdfs:label :A_0000003 "gamma, nested")
+)

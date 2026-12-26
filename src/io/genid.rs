@@ -1877,17 +1877,19 @@ fn walk(
         // itself annotated, so that block reifies and takes the document's FIRST
         // blank node.
         //
-        // A property or an individual that an imported ontology has is walked for
-        // the axioms this one states about it: RO's edit file states chains of
-        // properties its components declare.
+        // An entity that an imported ontology has is walked for the axioms this
+        // one states about it: RO's edit file states chains of properties its
+        // components declare.
         let keep = |of: Of, key: &str, i: &String| bodied_entities.contains(i) || (undeclared(key, i) && own(of, i));
         let stated = |of: Of, key: &str, i: &String| keep(of, key, i) || (by_entity.contains_key(i) && own(of, i));
         ann_props.extend(sig.annotation_properties.iter().filter(|i| keep(Of::AnnotationProperty, "ap", i)).cloned());
         obj_props.extend(sig.object_properties.iter().filter(|i| stated(Of::ObjectProperty, "op", i)).cloned());
         data_props.extend(sig.data_properties.iter().filter(|i| stated(Of::DataProperty, "dp", i)).cloned());
-        classes.extend(sig.classes.iter().filter(|i| keep(Of::Class, "class", i)).cloned());
+        classes.extend(
+            sig.classes.iter().filter(|i| by_entity.contains_key(*i) || keep(Of::Class, "class", i)).cloned(),
+        );
         individuals.extend(sig.individuals.iter().filter(|i| stated(Of::NamedIndividual, "ni", i)).cloned());
-        datatypes.extend(sig_datatypes.iter().filter(|i| own(Of::Datatype, i) && undeclared("dt", i)).cloned());
+        datatypes.extend(sig_datatypes.iter().filter(|i| own(Of::Datatype, i) && stated(Of::Datatype, "dt", i)).cloned());
     }
 
     // Each section is ordered by its IRI split at the NCName boundary — the same
@@ -2043,10 +2045,6 @@ fn walk(
         // of its own, of those statements, in node order. A difference of
         // more than two, or of two of which it is the second, is passed
         // over.
-        let pos = |id: &str| {
-            let bare = id.strip_prefix("_:").unwrap_or(id);
-            model.anon_doc_order.iter().position(|l| l == bare).unwrap_or(usize::MAX)
-        };
         let mut naming: HashMap<String, Vec<&AnnotatedComponent<RcStr>>> = HashMap::new();
         for ac in model.ont.iter() {
             for x in referenced_anonymous(ac) {
@@ -2054,7 +2052,7 @@ fn walk(
             }
         }
         let mut ids: Vec<String> = naming.keys().cloned().collect();
-        ids.sort_by(|a, b| pos(a).cmp(&pos(b)).then_with(|| a.cmp(b)));
+        ids.sort();
         for x in ids {
             let mut refs = naming[&x].clone();
             refs.sort_by(|a, b| cmp_annotated_axiom(a, b));

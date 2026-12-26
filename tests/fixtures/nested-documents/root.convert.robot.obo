@@ -1,0 +1,23 @@
+format-version: 1.2
+idspace: EX http://example.org/root_ 
+import: http://example.org/imported.obo
+ontology: nested
+
+[Term]
+id: EX:1
+name: one
+relationship: EX:beside EX:2
+relationship: near EX:2
+property_value: note "said here" xsd:string {seeAlso="x"}
+
+[Term]
+id: EX:2
+
+[Typedef]
+id: near
+
+[Typedef]
+id: seeAlso
+xref: rdfs:seeAlso
+is_metadata_tag: true
+

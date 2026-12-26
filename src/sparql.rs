@@ -698,7 +698,7 @@ impl Queryable {
                     GraphDoc::Root(m) => Ok(m.clone()),
                     GraphDoc::Import(src) => match &src.path {
                         Some(p) => crate::io::load(p),
-                        None => crate::io::load_iri(&src.iri, None),
+                        None => crate::io::load_import_iri(&src.iri),
                     },
                 };
                 let Ok(model) = model else { return Vec::new() };

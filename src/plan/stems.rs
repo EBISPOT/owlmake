@@ -75,12 +75,20 @@ pub struct Stem {
     pub text: String,
 }
 
+/// `pattern` around the word `any`: `%` in a rule, [`STEM`] in a plan.
+fn around<'p>(pattern: &'p str, any: &str) -> Option<(&'p str, &'p str)> {
+    match any {
+        "%" => crate::plan::around_the_percent(pattern),
+        _ => pattern.split_once(any),
+    }
+}
+
 impl Stem {
     /// The stem of `name` under `pattern`, in which `any` is the word any text
     /// stands for: `%` in a rule, [`STEM`] in a plan. The text is what is left
     /// once the text around the word is taken off each end, and is never empty.
     pub fn of(pattern: &str, any: &str, name: &str) -> Option<Stem> {
-        let (opens, closes) = pattern.split_once(any)?;
+        let (opens, closes) = around(pattern, any)?;
         let within = if pattern.contains('/') { 0 } else { name.rfind('/').map_or(0, |slash| slash + 1) };
         let (folder, last) = name.split_at(within);
         let fits = last.len() > opens.len() + closes.len() && last.starts_with(opens) && last.ends_with(closes);
@@ -105,7 +113,7 @@ impl Stem {
     /// The name `pattern`, a prerequisite, gives for it: the text in place of
     /// the word `any`, and the folder in front. One without the word is a name.
     pub fn names(&self, pattern: &str, any: &str) -> String {
-        match pattern.split_once(any) {
+        match around(pattern, any) {
             Some((opens, closes)) => format!("{}{opens}{}{closes}", self.folder, self.text),
             None => pattern.to_string(),
         }
@@ -285,10 +293,11 @@ fn read_in(value: &mut serde_json::Value, read: &dyn Fn(&str) -> String) {
 ///
 /// Returns the names added, or `None` where no pattern target builds `goal`
 /// and the plan is as it was. A name the plan already holds a target for,
-/// whether or not it has a rule, is the plan's to build and gets none. `goals` is
-/// what the run was asked for by name ([`PatternMade::of`]).
+/// whether or not it has a rule, is the plan's to build and gets none, and no
+/// pattern target is for a phony name. `goals` is what the run was asked for by
+/// name ([`PatternMade::of`]).
 pub fn add_targets_for(plan: &mut Plan, goal: &str, goals: &[String], dir: &Path) -> Result<Option<Vec<String>>> {
-    if target_of(plan, goal).is_some() || fits(&plan.pattern_targets, goal).is_empty() {
+    if target_of(plan, goal).is_some() || plan.is_phony(goal) || fits(&plan.pattern_targets, goal).is_empty() {
         return Ok(None);
     }
     let known = PatternMade::of(plan, HashSet::new(), goals)?;
