@@ -1623,9 +1623,15 @@ pub fn load_from<R: BufRead>(reader: R, fmt: Format) -> Result<Model> {
 /// read.
 pub(crate) fn load_bytes(bytes: Vec<u8>, fmt: Format) -> Result<Model> {
     match fmt {
-        Format::RdfXml => loaded(fmt, move || load_rdfxml(bytes)),
+        Format::RdfXml => loaded(fmt, move || load_rdfxml(bytes, true)),
         _ => load_from(std::io::Cursor::new(bytes), fmt),
     }
+}
+
+/// The ontology a graph written as RDF/XML is. A document's statements are read in
+/// their order; a graph's have none.
+pub(crate) fn load_graph(rdfxml: Vec<u8>) -> Result<Model> {
+    loaded(Format::RdfXml, move || load_rdfxml(rdfxml, false))
 }
 
 /// The ontology `parse` gives, as a document of `fmt` that was read.
@@ -1815,18 +1821,25 @@ fn canonicalize_rules(model: &mut Model) {
 
 /// The model a document's statements translate to, its anonymous individuals
 /// named as [`rdfxml::Statements`] named them; the run's counter goes on after
-/// them. `syntax` names the document's syntax in an error.
-pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Result<Model> {
+/// them. `syntax` names the document's syntax in an error, and `ordered` says
+/// whether the order of the statements is the document's or only a graph's.
+pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str, ordered: bool) -> Result<Model> {
     UNREAD.with(|u| *u.borrow_mut() = std::mem::take(&mut read.unread));
     let b = horned_owl::model::Build::new_rc();
     let mut rdf_cfg = ParserConfiguration::new(&b);
     rdf_cfg.lax = !run_options().strict;
     rdf_cfg.hold_ontology_annotations = Some(crate::owlapi_annotations::hold);
-    // What the document's imports take an IRI for is stated for the translation
-    // and taken back out of what it makes.
-    let kindless = if rdf_cfg.lax { kindless_sub_properties(&read.statements, &read.lent) } else { Vec::new() };
-    let lent: Vec<(entities::Kind, String)> =
-        read.lent.iter().map(|&(kind, t)| (kind, read.statements.name(t).to_string())).collect();
+    // The kinds the document's imports give an IRI, and its sub-property
+    // statements a property, are stated for the translation and taken back out of
+    // what it makes.
+    let sub_properties =
+        if rdf_cfg.lax { sub_property_kinds(&read.statements, &read.lent, ordered) } else { Default::default() };
+    let lent: Vec<(entities::Kind, String)> = read
+        .lent
+        .iter()
+        .chain(&sub_properties.lent)
+        .map(|&(kind, t)| (kind, read.statements.name(t).to_string()))
+        .collect();
     let statements = read.statements.into_iter().chain(lent.iter().map(|(kind, iri)| {
         use oxigraph::model::{NamedNode, Triple};
         let named = rdfxml::DECLARED.iter().find(|(_, k)| k == kind).map(|(name, _)| *name).unwrap_or_default();
@@ -1846,7 +1859,7 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
         use horned_owl::model::MutableOntology;
         ont.remove(&entities::declaration_of(&b, *kind, iri).into());
     }
-    annotation_sub_properties(&b, &mut ont, &kindless);
+    annotation_sub_properties(&b, &mut ont, &sub_properties.annotation);
     // What the document states of an anonymous individual under OWL's own
     // annotation properties annotates it. Those statements are translated
     // here, each on its own: the translation above reads a blank node holding
@@ -1866,150 +1879,185 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     Ok(model)
 }
 
-/// The `rdfs:subPropertyOf` statements of a document between properties it
-/// gives no kind: each as (sub-property, super-property).
-///
-/// A document gives a property a kind by typing it an object or a data
-/// property, by using it — as a predicate, in a restriction, an inverse, an
-/// equivalence, a disjointness, a chain, a domain or a range — or by relating
-/// it under `rdfs:subPropertyOf`, however many steps away, to a property that
-/// has one. Any other type leaves a property as it was: one typed an annotation
-/// property, a class or an individual, or typed only `owl:FunctionalProperty`,
-/// which an object and a data property share. Properties related only to each
-/// other have no kind, and a read that is not strict takes them for annotation
-/// properties ([`annotation_sub_properties`]).
-fn kindless_sub_properties(statements: &rdfxml::Triples, lent: &[(entities::Kind, rdfxml::order::Term)]) -> Vec<(String, String)> {
-    use rdfxml::order::Term;
-    use rustc_hash::{FxHashMap, FxHashSet};
-    const SUB_PROPERTY: &str = "http://www.w3.org/2000/01/rdf-schema#subPropertyOf";
-    const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
-    const OWL: &str = "http://www.w3.org/2002/07/owl#";
-    /// The namespaces whose properties have their kind without a statement.
-    const BUILT_IN: [&str; 4] = [
-        OWL,
-        "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
-        "http://www.w3.org/2000/01/rdf-schema#",
-        "http://www.w3.org/2001/XMLSchema#",
-    ];
-    /// The types that make their subject an object or a data property.
-    const KIND: [&str; 8] = [
-        "http://www.w3.org/2002/07/owl#ObjectProperty",
-        "http://www.w3.org/2002/07/owl#DatatypeProperty",
-        "http://www.w3.org/2002/07/owl#TransitiveProperty",
-        "http://www.w3.org/2002/07/owl#SymmetricProperty",
-        "http://www.w3.org/2002/07/owl#AsymmetricProperty",
-        "http://www.w3.org/2002/07/owl#ReflexiveProperty",
-        "http://www.w3.org/2002/07/owl#IrreflexiveProperty",
-        "http://www.w3.org/2002/07/owl#InverseFunctionalProperty",
-    ];
-    /// The predicates whose subject is a property.
-    const OF_A_PROPERTY: [&str; 6] = [
-        "http://www.w3.org/2002/07/owl#inverseOf",
-        "http://www.w3.org/2002/07/owl#equivalentProperty",
-        "http://www.w3.org/2002/07/owl#propertyDisjointWith",
-        "http://www.w3.org/2002/07/owl#propertyChainAxiom",
-        "http://www.w3.org/2000/01/rdf-schema#domain",
-        "http://www.w3.org/2000/01/rdf-schema#range",
-    ];
-    /// The predicates whose object is a property.
-    const TO_A_PROPERTY: [&str; 5] = [
-        "http://www.w3.org/2002/07/owl#onProperty",
-        "http://www.w3.org/2002/07/owl#inverseOf",
-        "http://www.w3.org/2002/07/owl#equivalentProperty",
-        "http://www.w3.org/2002/07/owl#propertyDisjointWith",
-        "http://www.w3.org/2002/07/owl#annotatedProperty",
-    ];
-    let Some(sub_property) = statements.term(SUB_PROPERTY) else { return Vec::new() };
-    // The IRI a node is, and nothing for a blank node or a literal.
-    let iri = |t: Term| (!statements.is_blank(t)).then_some(t);
-    let object_iri = |o: rdfxml::Object| match o {
-        rdfxml::Object::Node(t) => iri(t),
-        rdfxml::Object::Literal(..) => None,
-    };
-    // The statements between two named properties, and every property they name.
-    let mut edges: Vec<(Term, Term)> = Vec::new();
-    let mut kinded: FxHashSet<Term> = FxHashSet::default();
-    let mut named: FxHashSet<Term> = FxHashSet::default();
-    for (s, _, o) in statements.stated().filter(|(_, p, _)| *p == sub_property) {
-        match (iri(s), object_iri(o)) {
-            (Some(s), Some(o)) => {
-                edges.push((s, o));
-                named.extend([s, o]);
-            }
-            // A property related to an expression has the expression's kind.
-            (Some(s), None) => {
-                kinded.insert(s);
-            }
-            (None, Some(o)) => {
-                kinded.insert(o);
-            }
-            (None, None) => {}
-        }
-    }
-    if edges.is_empty() {
-        return Vec::new();
-    }
-    kinded.extend(named.iter().copied().filter(|&p| BUILT_IN.iter().any(|ns| statements.name(p).starts_with(ns))));
-    let of_an_import = lent
-        .iter()
-        .filter(|(kind, _)| matches!(kind, entities::Kind::ObjectProperty | entities::Kind::DataProperty));
-    kinded.extend(of_an_import.map(|(_, p)| *p).filter(|p| named.contains(p)));
-    let terms = |names: &[&str]| -> Vec<Term> { names.iter().filter_map(|n| statements.term(n)).collect() };
-    let rdf_type = statements.term(RDF_TYPE);
-    let (kinds, of_a_property, to_a_property) = (terms(&KIND), terms(&OF_A_PROPERTY), terms(&TO_A_PROPERTY));
-    for (s, p, o) in statements.stated() {
-        if named.contains(&p) {
-            kinded.insert(p);
-        }
-        if named.contains(&s) {
-            let typed = Some(p) == rdf_type && object_iri(o).is_some_and(|o| kinds.contains(&o));
-            if typed || of_a_property.contains(&p) {
-                kinded.insert(s);
-            }
-        }
-        if let Some(o) = object_iri(o).filter(|o| named.contains(o)) {
-            if to_a_property.contains(&p) {
-                kinded.insert(o);
-            }
-        }
-    }
-    // A kind reaches every property related to the one that has it.
-    let mut related: FxHashMap<Term, Vec<Term>> = FxHashMap::default();
-    for &(s, o) in &edges {
-        related.entry(s).or_default().push(o);
-        related.entry(o).or_default().push(s);
-    }
-    let mut reach: Vec<Term> = kinded.iter().copied().collect();
-    while let Some(p) = reach.pop() {
-        for &q in related.get(&p).into_iter().flatten() {
-            if kinded.insert(q) {
-                reach.push(q);
-            }
-        }
-    }
-    edges
-        .into_iter()
-        .filter(|(s, _)| !kinded.contains(s))
-        .map(|(s, o)| (statements.name(s).to_string(), statements.name(o).to_string()))
-        .collect()
+/// How the `rdfs:subPropertyOf` statements of a document are read.
+#[derive(Default)]
+struct SubPropertyKinds {
+    /// The kind each property has by the statements, that it is not typed.
+    lent: Vec<(entities::Kind, rdfxml::order::Term)>,
+    /// The statements between two annotation properties: each as (sub-property,
+    /// super-property).
+    annotation: Vec<(String, String)>,
 }
 
-/// Restate each of `kindless` ([`kindless_sub_properties`]) as a statement
+/// The kinds the `rdfs:subPropertyOf` statements of a document give properties,
+/// and which of the statements relate annotation properties. `lent` is what the
+/// document's imports take an IRI for.
+///
+/// A property has a kind by its type, by standing in an `owl:inverseOf`, or by an
+/// existential restriction to a datatype; every type but `owl:FunctionalProperty`,
+/// which an object and a data property share, says which. Each
+/// `rdfs:subPropertyOf` passes a kind on, in document order: the super-property's
+/// to the sub-property, and where the super-property has none yet, the
+/// sub-property's to it. A super-property that is a data property passes nothing
+/// down. In statements that are not `ordered`, every kind is passed on, however
+/// the statements stand. What a property is used for says nothing: one that is
+/// the predicate of a statement about a class or an individual is no object
+/// property by that.
+///
+/// The statement is between object properties where the super-property is one,
+/// else between data properties where that is one, else between annotation
+/// properties.
+fn sub_property_kinds(
+    statements: &rdfxml::Triples,
+    lent: &[(entities::Kind, rdfxml::order::Term)],
+    ordered: bool,
+) -> SubPropertyKinds {
+    use entities::Kind::{self, AnnotationProperty as Annotation, DataProperty as Data, ObjectProperty as Object};
+    use rdfxml::order::Term;
+    use rustc_hash::{FxHashMap, FxHashSet};
+    const OWL: &str = "http://www.w3.org/2002/07/owl#";
+    const TYPES: [(&str, Kind); 9] = [
+        ("ObjectProperty", Object),
+        ("TransitiveProperty", Object),
+        ("SymmetricProperty", Object),
+        ("AsymmetricProperty", Object),
+        ("ReflexiveProperty", Object),
+        ("IrreflexiveProperty", Object),
+        ("InverseFunctionalProperty", Object),
+        ("DatatypeProperty", Data),
+        ("AnnotationProperty", Annotation),
+    ];
+    let sub_property = statements.term("http://www.w3.org/2000/01/rdf-schema#subPropertyOf");
+    if !statements.stated().any(|(_, p, _)| Some(p) == sub_property) {
+        return Default::default();
+    }
+    let owl = |name: &str| statements.term(&format!("{OWL}{name}"));
+    let rdf_type = statements.term("http://www.w3.org/1999/02/22-rdf-syntax-ns#type");
+    let [inverse_of, equivalent, disjoint, on_property, some_values_from, functional] =
+        ["inverseOf", "equivalentProperty", "propertyDisjointWith", "onProperty", "someValuesFrom", "FunctionalProperty"]
+            .map(owl);
+    let types = TYPES.map(|(name, kind)| (owl(name), kind));
+    let nodes = || {
+        statements.stated().filter_map(|(s, p, o)| match o {
+            rdfxml::Object::Node(o) => Some((s, Some(p), o)),
+            rdfxml::Object::Literal(..) => None,
+        })
+    };
+    let named = |t: &Term| !statements.is_blank(*t);
+    let to_a_datatype: FxHashSet<Term> = nodes()
+        .filter(|(_, p, o)| *p == some_values_from && owlrdf::is_builtin_datatype(statements.name(*o)))
+        .map(|(s, _, _)| s)
+        .collect();
+
+    let mut known: FxHashMap<Term, imports::KindSet> = FxHashMap::default();
+    // The kinds a property has without a statement of `lent`.
+    let mut typed: FxHashSet<(Kind, Term)> = lent.iter().copied().collect();
+    for &(kind, t) in lent {
+        known.entry(t).or_default().add(kind);
+    }
+    let is = |known: &FxHashMap<Term, imports::KindSet>, kind: Kind, t: Term| {
+        known.get(&t).is_some_and(|k| k.has(kind)) || entities::is_builtin(kind, statements.name(t))
+    };
+    // The property each restriction to a datatype is on, once the document says.
+    let mut restricted: FxHashMap<Term, Term> = match ordered {
+        true => FxHashMap::default(),
+        false => nodes().filter(|(s, p, _)| *p == on_property && to_a_datatype.contains(s)).map(|(s, _, o)| (s, o)).collect(),
+    };
+    // What a statement of an object or a data property is about: one that is an
+    // annotation property is not read as one there.
+    let mut structural: FxHashSet<Term> = FxHashSet::default();
+    let mut sub_properties: Vec<(Term, Term)> = Vec::new();
+    let pass = |known: &mut FxHashMap<Term, imports::KindSet>, s: Term, o: Term| {
+        let (t, kind) = if is(known, Object, o) {
+            (s, Object)
+        } else if is(known, Data, o) {
+            return false;
+        } else if is(known, Annotation, o) {
+            (s, Annotation)
+        } else if let Some(kind) = [Object, Data, Annotation].into_iter().find(|kind| is(known, *kind, s)) {
+            (o, kind)
+        } else {
+            return false;
+        };
+        let new = !is(known, kind, t);
+        known.entry(t).or_default().add(kind);
+        new
+    };
+    for (s, p, o) in nodes() {
+        if p == rdf_type {
+            if !named(&s) {
+                continue;
+            }
+            if let Some((_, kind)) = types.iter().find(|(name, _)| *name == Some(o)) {
+                known.entry(s).or_default().add(*kind);
+                typed.insert((*kind, s));
+            } else if Some(o) == functional {
+                structural.insert(s);
+            }
+        } else if p == inverse_of {
+            for t in [s, o].into_iter().filter(named) {
+                known.entry(t).or_default().add(Object);
+            }
+        } else if p == equivalent || p == disjoint {
+            structural.extend([s, o].into_iter().filter(named));
+        } else if p == on_property {
+            if to_a_datatype.contains(&s) {
+                restricted.insert(s, o);
+            }
+        } else if p == some_values_from {
+            if let Some(property) = restricted.get(&s).filter(|_| owlrdf::is_builtin_datatype(statements.name(o))) {
+                known.entry(*property).or_default().add(Data);
+            }
+        } else if p == sub_property && named(&s) && named(&o) {
+            if ordered {
+                pass(&mut known, s, o);
+            }
+            sub_properties.push((s, o));
+        }
+    }
+    let mut passed = !ordered;
+    while passed {
+        passed = false;
+        for &(s, o) in &sub_properties {
+            passed |= pass(&mut known, s, o);
+        }
+    }
+    let mut read = SubPropertyKinds::default();
+    let mut seen: FxHashSet<Term> = FxHashSet::default();
+    for (s, o) in sub_properties {
+        if !is(&known, Object, o) && !is(&known, Data, o) {
+            read.annotation.push((statements.name(s).to_string(), statements.name(o).to_string()));
+        }
+        for property in [s, o].into_iter().filter(|t| seen.insert(*t)) {
+            for kind in [Object, Data, Annotation] {
+                if known.get(&property).is_some_and(|k| k.has(kind))
+                    && !typed.contains(&(kind, property))
+                    && !(kind == Annotation && structural.contains(&property))
+                {
+                    read.lent.push((kind, property));
+                }
+            }
+        }
+    }
+    read
+}
+
+/// Restate each of `between` ([`SubPropertyKinds::annotation`]) as a statement
 /// between annotation properties, keeping its annotations.
 fn annotation_sub_properties(
     b: &horned_owl::model::Build<horned_owl::model::RcStr>,
     ont: &mut Onto,
-    kindless: &[(String, String)],
+    between: &[(String, String)],
 ) {
     use horned_owl::model::{
         Component, MutableOntology, ObjectPropertyExpression as Ope, SubAnnotationPropertyOf,
         SubObjectPropertyExpression as Sope,
     };
-    if kindless.is_empty() {
+    if between.is_empty() {
         return;
     }
     let pairs: std::collections::HashSet<(&str, &str)> =
-        kindless.iter().map(|(s, o)| (s.as_str(), o.as_str())).collect();
+        between.iter().map(|(s, o)| (s.as_str(), o.as_str())).collect();
     let stated: Vec<_> = ont
         .iter()
         .filter(|ac| match &ac.component {
@@ -2086,8 +2134,8 @@ fn individual_annotation(
     .into()
 }
 
-/// Read an RDF/XML document.
-fn load_rdfxml(buf: Vec<u8>) -> Result<Model> {
+/// Read an RDF/XML document, or a graph written as one, which is not `ordered`.
+fn load_rdfxml(buf: Vec<u8>, ordered: bool) -> Result<Model> {
     // Read unconditionally, for the same reason the SHARING scan below is:
     // these describe the SOURCE, and every RDF/XML file owlmake writes goes
     // through the writer that consumes them. Anything that made the scans
@@ -2120,7 +2168,7 @@ fn load_rdfxml(buf: Vec<u8>) -> Result<Model> {
     drop(definitions);
     // Everything the text says is read.
     drop(buf);
-    let mut model = model_from_statements(read, "RDF/XML")?;
+    let mut model = model_from_statements(read, "RDF/XML", ordered)?;
     model.idspaces = idspaces;
     model.rdf_prefixes = rdf_prefixes;
     model.declared_default = declared_default;
@@ -2148,7 +2196,7 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
         Format::RdfXml => {
             let mut buf = Vec::new();
             reader.read_to_end(&mut buf)?;
-            load_rdfxml(buf)
+            load_rdfxml(buf, true)
         }
         Format::OwlXml => {
             // Every IRI is made absolute before the document is parsed, so the
