@@ -355,15 +355,12 @@ fn run_config_steps(
     Ok(())
 }
 
-/// Insert every component of `other` into `model`; returns the number added.
+/// Insert every component of `other` that `model` does not hold into it; returns the
+/// number added.
 fn merge_into(model: &mut Model, other: &Model) -> usize {
-    let mut n = 0;
-    for ac in other.ont.iter() {
-        if model.ont.insert(ac.clone()) {
-            n += 1;
-        }
-    }
-    n
+    let state = crate::strings::agree(model, other);
+    let mut held = crate::identity::Held::of(model.ont.iter());
+    other.ont.iter().filter(|ac| held.insert(&mut model.ont, state(ac).into_owned())).count()
 }
 
 /// `rdfs:label` lookup over a model, for DOSDP variable filling.
