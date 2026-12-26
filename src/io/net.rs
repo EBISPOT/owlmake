@@ -27,13 +27,14 @@ use anyhow::{bail, Context, Result};
 use std::env::VarError;
 use std::net::IpAddr;
 
-/// The `NAME=value` assignments of this run. Held for the run and not passed to
+/// What this run gives the variables of a step's environment, `None` for one no
+/// step has ([`crate::plan::Exported::Withheld`]). Held for the run and not passed to
 /// each of the loaders that may fetch, as [`super::RunOptions`] is: a loader
 /// that was not handed them would take another route and not say so.
-static ASSIGNED: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+static ASSIGNED: std::sync::Mutex<Vec<(String, Option<String>)>> = std::sync::Mutex::new(Vec::new());
 
 /// Take the assignments of the run that starts, in place of the last one's.
-pub(crate) fn set_run_assignments(given: &[(String, String)]) {
+pub(crate) fn set_run_assignments(given: &[(String, Option<String>)]) {
     *ASSIGNED.lock().unwrap_or_else(|e| e.into_inner()) = given.to_vec();
 }
 
@@ -42,7 +43,7 @@ pub(crate) fn set_run_assignments(given: &[(String, String)]) {
 fn variable(name: &'static str, inherited: Result<String, VarError>) -> Option<(&'static str, String)> {
     let assigned = ASSIGNED.lock().unwrap_or_else(|e| e.into_inner());
     let given = assigned.iter().rev().find(|(n, _)| n == name).map(|(_, value)| value.clone());
-    given.or_else(|| inherited.ok()).filter(|value| !value.is_empty()).map(|value| (name, value))
+    given.unwrap_or_else(|| inherited.ok()).filter(|value| !value.is_empty()).map(|value| (name, value))
 }
 
 /// The proxy the address of `host` under `scheme` is reached through; `None`

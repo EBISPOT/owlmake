@@ -1,0 +1,9 @@
+exit 0
+cat xb.txt yb.txt > both.txt
+cat xb.txt yb.txt > inner.txt
+cat xb.txt > deep.txt
+echo "xb.txt yb.txt xb.txt and yb.txt" > said.txt
+echo "[$WORD]" > word.txt
+cat one.txt xb.txt yb.txt > one.sum
+cp xa.txt z.txt
+touch all
