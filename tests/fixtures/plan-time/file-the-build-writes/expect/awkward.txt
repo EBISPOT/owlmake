@@ -1,0 +1,2 @@
+a;b *.rq 'c' "d" $HOME
+a;b  *.rq 'c' "d" $HOME

@@ -72,19 +72,15 @@ fn external_script_resolves_bundled_tool_via_shim() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// `&&`/`;`-separated commands run in sequence, and a leading `-` makes a failing
-/// line non-fatal (the ignore-errors prefix a recipe line may carry).
+/// `&&`/`;`-separated commands run in sequence, and a line that fails is an error.
 #[test]
-fn sequencing_and_ignore_errors() {
+fn commands_run_in_sequence_and_a_line_that_fails_is_an_error() {
     let dir = workdir("seq");
     run("mkdir -p a/b && touch a/b/c.txt ; touch a/d.txt", &dir);
     assert!(dir.join("a/b/c.txt").exists());
     assert!(dir.join("a/d.txt").exists());
 
-    // A bare failing line aborts…
     assert!(recipe::run_line("rm does-not-exist", &dir, Path::new(BIN), "robot", &[]).is_err());
-    // …but with the `-` prefix it is ignored.
-    recipe::run_line("-rm does-not-exist", &dir, Path::new(BIN), "robot", &[]).unwrap();
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -161,10 +157,12 @@ fn a_lines_redirections_are_applied_as_the_shell_applies_them() {
 
 /// `robot … 2> FILE` makes FILE and writes there what the command says on
 /// standard error: nothing when it has nothing to say, whatever progress it
-/// would show a terminal, and otherwise its errors, with no time of day. What
-/// the recipe builds is what it builds without the redirection, byte for byte,
-/// whether it is one command or several and whichever of them is redirected.
-/// Built from the plan alone, with the Makefile gone.
+/// would show a terminal, and otherwise the violations it finds, with no time of
+/// day. What the recipe builds is what it builds without the redirection, byte
+/// for byte, whether it is one command or several and whichever of them is
+/// redirected. Why a command failed is said on standard output, by the command
+/// and by a script that calls it. Built from the plan alone, with the Makefile
+/// gone.
 #[test]
 fn an_ontology_command_writes_its_errors_to_the_file_it_is_given() {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/hermit_faithfulness/bfo.owl");
@@ -210,8 +208,25 @@ fn an_ontology_command_writes_its_errors_to_the_file_it_is_given() {
 
     let log = |dir: &Path| std::fs::read_to_string(dir.join("1.log")).unwrap_or_default();
     let (dir, ok, err) = build("errors-failed", "out.owl", "\trobot convert -i nosuch.owl -o $@ 2> 1.log\n");
-    assert!(!ok && log(&dir).contains("nosuch.owl"), "the error is not in the file: {:?}\n{err}", log(&dir));
+    assert!(!ok && log(&dir).is_empty(), "the file holds the error: {:?}\n{err}", log(&dir));
     let _ = std::fs::remove_dir_all(&dir);
+    for (i, recipe) in [
+        "\trobot convert -i nosuch.owl -o x.owl > $@ || true\n",
+        "\tprintf '#!/bin/sh\\nrobot convert -i nosuch.owl -o x.owl\\n' > say.sh\n\tsh say.sh > $@ || true\n",
+        "\trobot query -i in.owl --format tsv --query things.rq x.tsv > $@ || true\n",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let name = format!("errors-printed-{i}");
+        let construct = "CONSTRUCT { ?s a ?o } WHERE { ?s a ?o }";
+        let recipe = format!("\techo '{construct}' > things.rq\n{recipe}");
+        let (dir, ok, err) = build(&name, "out.txt", &recipe);
+        let printed = std::fs::read_to_string(dir.join("out.txt")).unwrap_or_default();
+        let why = if recipe.contains("--format tsv") { "No output format for Lang:TSV" } else { "nosuch.owl" };
+        assert!(ok && printed.contains(why), "`{recipe}` prints {printed:?}\n{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     let recipe = "\trobot verify -i in.owl --queries classes.rq --output-dir . 2> 1.log || true\n\techo done > $@\n";
     let (dir, ok, err) = build("errors-verify", "out.txt", recipe);
     assert!(ok, "{err}");
@@ -529,6 +544,77 @@ fn a_robot_line_opens_over_its_input_file_before_an_input_iri() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A merge reads each input once for each time the command names it. The input
+/// the recipe opens on is the one reading the pipeline made of it: an IRI at the
+/// start of the first line or of a later one brings its anonymous individuals
+/// once. A document named twice, or named beside an ontology that imports it,
+/// brings them twice, and so does one named again after another command has
+/// worked on it. After a template it is read whole. As ROBOT 1.9.11 runs the
+/// same commands.
+#[test]
+fn a_merge_reads_an_input_once_for_each_time_it_is_named() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/robot-1.9.11");
+    let dir = workdir("merge-mentions");
+    for name in ["merge-mentions-a.owl", "merge-mentions-b.owl", "merge-mentions.tsv"] {
+        std::fs::copy(fixtures.join(name), dir.join(name)).unwrap();
+    }
+    std::fs::copy(fixtures.join("merge-mentions-catalog.xml"), dir.join("catalog-v001.xml")).unwrap();
+    let iri = |name: &str| format!("http://example.org/merge-mentions/{name}.owl");
+    let file = "merge-mentions-b.owl";
+    let commands = [
+        ("iri", format!("robot merge -I {} -o $@", iri("b"))),
+        ("iri-twice", format!("robot merge -I {0} -I {0} -o $@", iri("b"))),
+        ("file-twice", format!("robot merge -i {file} -i {file} -o $@")),
+        ("imported", format!("robot merge -I {} -i {file} -o $@", iri("a"))),
+        ("after-remove", format!("robot merge -i {file} remove --term http://example.org/B merge -i {file} -o $@")),
+        ("after-template", format!("robot template --template merge-mentions.tsv merge -i {file} -o $@")),
+    ];
+    let mut makefile = String::from("all:");
+    let mut rules = String::new();
+    let mut targets = Vec::new();
+    for (name, command) in &commands {
+        for (at, recipe) in [
+            ("first", format!("\t{command}\n")),
+            ("later", format!("\trobot convert -i {file} -o before.ofn\n\t{command}\n")),
+        ] {
+            let target = format!("{name}-{at}.ofn");
+            makefile += &format!(" {target}");
+            rules += &format!("\n{target}:\n{recipe}");
+            targets.push((target, format!("merge-mentions.{name}.robot.ofn")));
+        }
+    }
+    let (built, said) = make_from_makefile(&dir, &format!("{makefile}\n{rules}"), &["all"]);
+    assert!(built, "{said}");
+    // A recipe that opens with a template has read the file once before the merge
+    // does, so its anonymous individuals are compared by their order alone.
+    let in_order = |text: String| {
+        let mut ids: Vec<&str> = Vec::new();
+        let mut out = String::new();
+        for (i, part) in text.split("_:genid").enumerate() {
+            let digits = part.find(|c: char| !c.is_ascii_digit()).unwrap_or(part.len());
+            if i == 0 {
+                out += part;
+                continue;
+            }
+            let at = ids.iter().position(|id| *id == &part[..digits]).unwrap_or_else(|| {
+                ids.push(&part[..digits]);
+                ids.len() - 1
+            });
+            out += &format!("_:{at}{}", &part[digits..]);
+        }
+        out
+    };
+    for (target, robot) in &targets {
+        let mut texts =
+            [dir.join(target), fixtures.join(robot)].map(|file| std::fs::read_to_string(file).unwrap());
+        if target.starts_with("after-template") {
+            texts = texts.map(in_order);
+        }
+        assert_eq!(texts[0], texts[1], "{target}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `om make <args>` in `dir`, given `secs` seconds to finish: whether the build
 /// succeeded and what it said, or `None` where it was still running then and
 /// was stopped. A build that never ends fails a test instead of holding it up.
@@ -635,6 +721,322 @@ fn a_circular_prerequisite_is_dropped_as_make_drops_it() {
         assert!(err.contains("make: Circular y <- x dependency dropped."), "{jobs}: the cycle is not named:\n{err}");
         for (file, made) in [("x", "x-from-y-from-\n"), ("y", "y-from-\n"), ("z", "z\n")] {
             assert_eq!(std::fs::read_to_string(dir.join(file)).unwrap(), made, "{jobs}: {file}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// A missing `.INTERMEDIATE` file is no reason to make again what needs it, unless a
+/// file behind it is to be made: one that is missing, or older than what it is made
+/// from, is newer than the target once it is made. As GNU Make 4.3 does, with the
+/// files of each case dated as given, in hours before now.
+#[test]
+fn a_change_behind_a_missing_declared_intermediate_makes_its_target_again() {
+    let makefile = ".INTERMEDIATE: mid\n\
+                    top: mid\n\tcat $< > $@\n\
+                    mid: part\n\tcat $< > $@\n\
+                    part: src\n\tcat $< > $@\n";
+    let cases: [(&str, &[(&str, u64)], bool); 4] = [
+        ("nothing is newer", &[("src", 3), ("part", 2), ("top", 1)], false),
+        ("the file it is made from is missing", &[("src", 3), ("top", 1)], true),
+        ("that file is older than its source", &[("part", 3), ("src", 2), ("top", 1)], true),
+        ("that file is newer", &[("src", 3), ("top", 2), ("part", 1)], true),
+    ];
+    for (case, files, remade) in cases {
+        let dir = workdir("behind-an-intermediate");
+        for (file, hours) in files {
+            let path = dir.join(file);
+            std::fs::write(&path, format!("committed {file}\n")).unwrap();
+            let at = std::time::SystemTime::now() - std::time::Duration::from_secs(hours * 3600);
+            std::fs::OpenOptions::new().write(true).open(&path).unwrap().set_modified(at).unwrap();
+        }
+        let (ok, said) = make_from_makefile(&dir, makefile, &["top"]);
+        assert!(ok, "{case}:\n{said}");
+        let top = std::fs::read_to_string(dir.join("top")).unwrap();
+        assert_eq!(top != "committed top\n", remade, "{case}: `top` holds {top:?}\n{said}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// A rule for one target that repeats what a pattern rule does for its name, as
+/// UBERON's `composite-metazoan.owl` does, is a rule all the same: without the file
+/// it needs the build fails, where a file only the pattern rule makes stands. As GNU
+/// Make 4.3 does, from the Makefile and from the plan alone.
+#[test]
+fn a_rule_that_repeats_a_pattern_rule_fails_for_want_of_what_it_needs() {
+    let dir = workdir("repeated-rule");
+    let makefile = "made-%.txt: src-%.txt\n\tcat $< > $@\n\
+                    made-own.txt: src-own.txt\n\tcat $< > $@\n\
+                    own: made-own.txt\n\
+                    other: made-other.txt\n";
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    for file in ["made-own.txt", "made-other.txt"] {
+        std::fs::write(dir.join(file), "committed\n").unwrap();
+    }
+    let (ok, said) = make_within(&dir, &["--regenerate", "--plan-only"], 30).expect("planning");
+    assert!(ok, "{said}");
+    for how in ["with the Makefile", "from the plan alone"] {
+        if how == "from the plan alone" {
+            std::fs::remove_file(dir.join("Makefile")).unwrap();
+        }
+        let (ok, said) = make_within(&dir, &["other"], 30).expect("building `other`");
+        assert!(ok, "{how}: `made-other.txt` did not stand:\n{said}");
+        let (ok, said) = make_within(&dir, &["own"], 30).expect("building `own`");
+        assert!(!ok, "{how}: `made-own.txt` stood without `src-own.txt`:\n{said}");
+        assert!(said.contains("no rule to make target `src-own.txt`, needed by `made-own.txt`"), "{how}:\n{said}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `%.y: a.y` makes `a.y` too, without itself, where something names `a.y`: a rule of
+/// the build, or the command line. Reached only through another pattern rule, it has
+/// no rule, and nor has what is made from it. As GNU Make 4.3 does, from the Makefile
+/// and from the plan alone.
+#[test]
+fn a_pattern_rule_that_needs_its_own_target_makes_it_only_where_it_is_named() {
+    let rules = "%.z: %.y\n\techo made-$@ > $@\n%.y: a.y\n\techo made-$@ > $@\n";
+    // What the first rule names, what is asked for, and the files that leaves or
+    // what is missing.
+    let cases: [(&str, &[&str], Result<&[&str], &str>); 6] = [
+        ("a.z", &["all"], Err("no rule to make target `a.z`")),
+        ("b.y", &["all"], Err("no rule to make target `b.y`")),
+        ("a.y", &["all"], Ok(&["a.y"])),
+        ("a.y b.y", &["all"], Ok(&["a.y", "b.y"])),
+        ("a.z", &["a.y"], Ok(&["a.y"])),
+        ("other.txt", &["a.y"], Ok(&["a.y"])),
+    ];
+    for (named, asked, made) in cases {
+        let dir = workdir("own-target");
+        std::fs::write(dir.join("Makefile"), format!("all: {named}\n{rules}")).unwrap();
+        std::fs::write(dir.join("other.txt"), "").unwrap();
+        let (ok, said) = make_within(&dir, &["--regenerate", "--plan-only"], 30).expect("planning");
+        assert!(ok, "{said}");
+        for how in ["with the Makefile", "from the plan alone"] {
+            let (ok, said) = make_within(&dir, asked, 30).expect("building");
+            let how = format!("`all: {named}`, asked for {asked:?}, {how}");
+            assert_eq!(ok, made.is_ok(), "{how}:\n{said}");
+            for file in ["a.y", "a.z", "b.y"] {
+                let there = std::fs::remove_file(dir.join(file)).is_ok();
+                assert_eq!(there, made.is_ok_and(|m| m.contains(&file)), "{how}: {file}\n{said}");
+            }
+            if let Err(missing) = made {
+                assert!(said.contains(missing), "{how}:\n{said}");
+            }
+            let _ = std::fs::remove_file(dir.join("Makefile"));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// What a build leaves of `files`, each written an hour later than the one before it:
+/// `om make` with `args` over `makefile`, and then from the plan alone. Each build has the
+/// files afresh, and both have to succeed.
+fn left_of_dated_files(name: &str, makefile: &str, files: &[(&str, &str)], args: &[&str]) -> [Vec<(String, String)>; 2] {
+    use std::time::{Duration, SystemTime};
+    let dir = workdir(name);
+    let lay_out = || {
+        for file in std::fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().path()) {
+            let kept = file.ends_with("Makefile") || file.ends_with("owlmake.yaml") || file.is_dir();
+            if !kept {
+                std::fs::remove_file(file).unwrap();
+            }
+        }
+        for (file, age) in files.iter().zip((1..=files.len() as u64).rev()) {
+            std::fs::write(dir.join(file.0), file.1).unwrap();
+            let dated = std::fs::File::options().write(true).open(dir.join(file.0)).unwrap();
+            dated.set_modified(SystemTime::now() - Duration::from_secs(3600 * age)).unwrap();
+        }
+    };
+    let left = || {
+        let mut left: Vec<(String, String)> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|file| file.is_file() && !file.ends_with("Makefile") && !file.ends_with("owlmake.yaml"))
+            .map(|file| (file.file_name().unwrap().to_string_lossy().into_owned(), std::fs::read_to_string(&file).unwrap()))
+            .collect();
+        left.sort();
+        left
+    };
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    lay_out();
+    let (ok, said) = make_within(&dir, &["--regenerate", "--plan-only"], 30).expect("planning");
+    assert!(ok, "{name}: {said}");
+    let made = ["with the Makefile", "from the plan alone"].map(|how| {
+        lay_out();
+        let (ok, said) = make_within(&dir, args, 30).expect("building");
+        assert!(ok, "{name}, {how}:\n{said}");
+        let _ = std::fs::remove_file(dir.join("Makefile"));
+        left()
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+    made
+}
+
+/// A file that is there is a target like any other where a pattern rule makes it: one
+/// a target made for a goal of the command line needs is made again when what it is
+/// made from is newer, and so is what that needs. The files are GNU Make 4.3's.
+#[test]
+fn a_file_a_goal_is_made_from_is_made_again_when_it_is_old() {
+    let rules = "all: other\n%.out: %.txt\n\tcp $< $@\n%.txt: %.tsv\n\tcp $< $@\n%.tsv: %.raw\n\tcp $< $@\n";
+    let left = |files: &[&str]| -> Vec<(String, String)> {
+        files.iter().map(|f| (f.to_string(), "new".to_string())).chain([("other".to_string(), String::new())]).collect()
+    };
+    for (name, files, made) in [
+        ("old-file", &[("other", ""), ("a.txt", "old"), ("a.tsv", "new")][..], left(&["a.out", "a.tsv", "a.txt"])),
+        (
+            "old-files",
+            &[("other", ""), ("a.txt", "old"), ("a.tsv", "old"), ("a.raw", "new")],
+            left(&["a.out", "a.raw", "a.tsv", "a.txt"]),
+        ),
+        ("old-goal", &[("other", ""), ("a.txt", "old"), ("a.out", "old"), ("a.tsv", "new")], left(&["a.out", "a.tsv", "a.txt"])),
+    ] {
+        for (how, left) in ["with the Makefile", "from the plan alone"].iter().zip(left_of_dated_files(name, rules, files, &["a.out"])) {
+            assert_eq!(left, made, "{name}, {how}");
+        }
+    }
+    // So is one a target of the plan needs, where a rule for any name makes it. `all` is
+    // made by none: nothing is there to make `all.gen` from.
+    let rules = "all: b\n%.gen: %.txt\n\tcp $< $@\n%: %.gen\n\tcp $< $@\n";
+    let files = [("b.txt", "old"), ("b.txt.gen", "new")];
+    let made: Vec<(String, String)> = ["b", "b.txt", "b.txt.gen"].map(|f| (f.to_string(), "new".to_string())).into();
+    for (how, left) in ["with the Makefile", "from the plan alone"].iter().zip(left_of_dated_files("old-for-any-name", rules, &files, &["all"])) {
+        assert_eq!(left, made, "for any name, {how}");
+    }
+}
+
+/// A file `.SECONDARY` names is no reason to make again what needs it while it is
+/// missing, and stays when it is made: `.SECONDARY` alone says so of every file. One
+/// `.INTERMEDIATE` names goes once the build is done, also where the default goal asks
+/// for it, and stays where the command line does. A pattern among the names of either is
+/// no name of a file. The files are GNU Make 4.3's.
+#[test]
+fn secondary_files_stay_and_are_no_reason_to_build() {
+    let chain = "all: out\nout: mid\n\tcp $< $@\nmid: a\n\tcp $< $@\n";
+    let by_pattern = "all: a.out\n%.out: %.mid\n\tcp $< $@\n%.mid: %.in\n\tcp $< $@\n";
+    let up_to_date = &[("a", "new"), ("out", "old")][..];
+    let stale = &[("out", "old"), ("a", "new")][..];
+    let one = &[("a", "new")][..];
+    let of_pattern = &[("a.in", "new")][..];
+    for (name, says, rules, files, goal, made) in [
+        ("secondary", ".SECONDARY: mid", chain, up_to_date, "all", up_to_date),
+        ("secondary-stale", ".SECONDARY: mid", chain, stale, "all", &[("a", "new"), ("mid", "new"), ("out", "new")]),
+        ("secondary-goal", ".SECONDARY: mid", chain, up_to_date, "mid", &[("a", "new"), ("mid", "new"), ("out", "old")]),
+        ("all-secondary", ".SECONDARY:", chain, up_to_date, "all", up_to_date),
+        ("all-secondary-pattern", ".SECONDARY:", by_pattern, of_pattern, "all", &[("a.in", "new"), ("a.mid", "new"), ("a.out", "new")]),
+        ("secondary-named-as-a-pattern", ".SECONDARY: %.mid", by_pattern, of_pattern, "all", &[("a.in", "new"), ("a.out", "new")]),
+        ("intermediate", ".INTERMEDIATE: mid out", chain, one, "all", one),
+        ("intermediate-goal", ".INTERMEDIATE: mid out", chain, one, "out", &[("a", "new"), ("out", "new")]),
+        ("intermediate-named-as-a-pattern", ".INTERMEDIATE: %id", chain, one, "all", &[("a", "new"), ("mid", "new"), ("out", "new")]),
+        ("intermediate-and-secondary", ".INTERMEDIATE: mid\n.SECONDARY: mid", chain, one, "all", &[("a", "new"), ("mid", "new"), ("out", "new")]),
+    ] {
+        let made: Vec<(String, String)> = made.iter().map(|(file, text)| (file.to_string(), text.to_string())).collect();
+        let makefile = format!("{rules}{says}\n");
+        for (how, left) in ["with the Makefile", "from the plan alone"].iter().zip(left_of_dated_files(name, &makefile, files, &[goal])) {
+            assert_eq!(left, made, "{name}, {how}");
+        }
+    }
+}
+
+/// A rule for any name at all (`%: %.gen`) that stands under a switch gives a name one
+/// more to be made from without end, and a plan that names such a target is written.
+/// With the switch on it makes the file `all` names, and not `all`, for which there is
+/// no such file.
+#[test]
+fn a_plan_is_written_with_a_rule_for_any_name_under_a_switch() {
+    let dir = workdir("any-name-under-a-switch");
+    let makefile = "X = false\nall: a.out\nifeq ($(X),true)\n%: %.gen\n\tcp $< $@\nendif\n";
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    std::fs::write(dir.join("a.out.gen"), "gen").unwrap();
+    let planned = make_within(&dir, &["--regenerate", "--plan-only"], 30);
+    let (ok, said) = planned.expect("the plan is not written after 30 seconds");
+    assert!(ok, "{said}");
+    for how in ["with the Makefile", "from the plan alone"] {
+        let (ok, said) = make_within(&dir, &["all", "X=true"], 30).expect("building");
+        assert!(ok, "{how}:\n{said}");
+        assert_eq!(std::fs::read_to_string(dir.join("a.out")).unwrap(), "gen", "{how}");
+        assert!(!dir.join("all").exists(), "{how}");
+        std::fs::remove_file(dir.join("a.out")).unwrap();
+        let _ = std::fs::remove_file(dir.join("Makefile"));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// There is nothing to be done for a goal that is a file no rule makes, as GNU Make 4.3
+/// says of it. A name nothing makes and that is no file is refused, and so is what an
+/// option or a command of owlmake's own asks for: a folder `test` is not the
+/// repository's QC.
+#[test]
+fn nothing_is_to_be_done_for_a_file_no_rule_makes() {
+    let dir = workdir("no-rule-goal");
+    std::fs::write(dir.join("Makefile"), "out.txt: in.txt\n\tcp $< $@\n").unwrap();
+    std::fs::write(dir.join("in.txt"), "in\n").unwrap();
+    std::fs::create_dir(dir.join("test")).unwrap();
+    let (ok, said) = make_within(&dir, &["--regenerate", "--plan-only"], 30).expect("planning");
+    assert!(ok, "{said}");
+    let nothing = |name: &str| format!("nothing to be done for `{name}`");
+    for how in ["with the Makefile", "from the plan alone"] {
+        for (args, said_of) in [(&["in.txt", "out.txt"][..], "in.txt"), (&["./test"], "test")] {
+            let (ok, said) = make_within(&dir, args, 30).expect("building");
+            assert!(ok && said.contains(&nothing(said_of)), "`om make {args:?}` {how}:\n{said}");
+        }
+        assert!(std::fs::remove_file(dir.join("out.txt")).is_ok(), "`out.txt` {how}");
+        for args in [&["absent.txt"][..], &["-a", "in.txt"]] {
+            let (ok, said) = make_within(&dir, args, 30).expect("building");
+            assert!(!ok && said.contains("no rule to make target"), "`om make {args:?}` {how}:\n{said}");
+        }
+        let test = std::process::Command::new(BIN).arg("test").current_dir(&dir).output().expect("running om");
+        let said = String::from_utf8_lossy(&test.stderr);
+        assert!(!test.status.success() && said.contains("no rule to make target `test`"), "`om test` {how}:\n{said}");
+        let _ = std::fs::remove_file(dir.join("Makefile"));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A prerequisite with a wildcard that names no file is a file of that name, as it is
+/// for GNU Make 4.3: what needs it fails, and nothing else does.
+#[test]
+fn a_wildcard_that_names_no_file_is_a_prerequisite_that_is_not_there() {
+    let dir = workdir("wildcard-of-nothing");
+    std::fs::write(dir.join("Makefile"), "out.txt: in.txt *.none\n\tcp $< $@\nother.txt: in.txt\n\tcp $< $@\n").unwrap();
+    std::fs::write(dir.join("in.txt"), "in\n").unwrap();
+    let (ok, said) = make_within(&dir, &["--regenerate", "--plan-only"], 30).expect("planning");
+    assert!(ok, "{said}");
+    for how in ["with the Makefile", "from the plan alone"] {
+        let (ok, said) = make_within(&dir, &["out.txt"], 30).expect("building");
+        assert!(!ok && said.contains("no rule to make target `*.none`, needed by `out.txt`"), "{how}:\n{said}");
+        assert!(!dir.join("out.txt").exists(), "{how}");
+        let (ok, said) = make_within(&dir, &["other.txt"], 30).expect("building");
+        assert!(ok && std::fs::remove_file(dir.join("other.txt")).is_ok(), "{how}:\n{said}");
+        let _ = std::fs::remove_file(dir.join("Makefile"));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A name no rule makes is looked for when its turn comes, since the recipe of a goal
+/// before it may write the file. What comes before one that is not there is made, and
+/// under `-k` what comes after it too. As GNU Make 4.3 has it.
+#[test]
+fn a_goal_may_be_a_file_that_a_goal_before_it_writes() {
+    let makefile = "a.out:\n\techo a | tee log.txt > $@\nb.out:\n\techo b > $@\n";
+    for (name, args, ok, made) in [
+        ("written", &["a.out", "log.txt"][..], true, &["a.out", "log.txt"][..]),
+        ("not-yet", &["log.txt", "a.out"], false, &[]),
+        ("absent", &["a.out", "absent.txt", "b.out"], false, &["a.out", "log.txt"]),
+        ("absent-and-going-on", &["-k", "absent.txt", "a.out"], false, &["a.out", "log.txt"]),
+    ] {
+        let dir = workdir(&format!("goal-in-its-turn-{name}"));
+        std::fs::write(dir.join("Makefile"), makefile).unwrap();
+        let (planned, said) = make_within(&dir, &["--regenerate", "--plan-only"], 30).expect("planning");
+        assert!(planned, "{said}");
+        for how in ["with the Makefile", "from the plan alone"] {
+            let (built, said) = make_within(&dir, args, 30).expect("building");
+            assert_eq!(built, ok, "`om make {args:?}` {how}:\n{said}");
+            assert!(ok || said.contains("no rule to make target"), "`om make {args:?}` {how}:\n{said}");
+            for file in ["a.out", "b.out", "log.txt"] {
+                let there = std::fs::remove_file(dir.join(file)).is_ok();
+                assert_eq!(there, made.contains(&file), "`{file}` after `om make {args:?}` {how}:\n{said}");
+            }
+            let _ = std::fs::remove_file(dir.join("Makefile"));
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1012,6 +1414,307 @@ ontology.owl: a.owl
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// A shell reads the whole of a line before it runs any of it, so one with a quote
+/// or a substitution left open, or a command missing beside an operator, runs
+/// nothing and fails its target. As GNU Make 4.3 builds each goal with the `sh` of
+/// odklite v1.6.1, from the Makefile and from the plan alone: the build fails, and
+/// the goal's file and the one its line would move are as they were.
+#[test]
+fn a_line_the_shell_refuses_runs_none_of_its_commands() {
+    let refused = [
+        ("single", "echo 'a > $@"),
+        ("double", "echo \"a > $@"),
+        ("backtick", "echo `echo a > $@"),
+        ("substitution", "echo $$(echo a > $@"),
+        ("apostrophe", "echo it's > $@"),
+        ("variable", "echo $(CUT) > $@"),
+        ("before", "echo a > $@; echo 'b"),
+        ("tolerated", "echo 'a > $@ || true"),
+        ("copied", "cp 'kept.txt $@"),
+        ("moved", "mv kept.txt $@ ; echo \"moved"),
+        ("ontology", "robot annotate -i a.owl --ontology-iri \"http://example.org/x -o $@"),
+        ("and-nothing", "echo a > $@ &&"),
+        ("or-nothing", "echo a > $@ ||"),
+        ("nothing-and", "&& echo a > $@"),
+        ("nothing-semicolon", "; echo a > $@"),
+        ("and-semicolon", "echo a > $@ && ; echo b"),
+        ("two-semicolons", "echo a > $@ ;; echo b"),
+    ];
+    let mut makefile = "CUT = '# cut short'\n".to_string();
+    for (goal, line) in refused {
+        makefile += &format!("{goal}.txt:\n\t{line}\n");
+    }
+    let dir = workdir("lines-the-shell-refuses");
+    std::fs::write(dir.join("a.owl"), A_OWL).unwrap();
+    std::fs::write(dir.join("kept.txt"), "kept\n").unwrap();
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    for from in ["the Makefile", "the plan alone"] {
+        if from == "the plan alone" {
+            let (wrote, err) = make_within(&dir, &["--plan-only", "--regenerate"], 60).expect("a plan");
+            assert!(wrote, "writing the plan failed:\n{err}");
+            std::fs::remove_file(dir.join("Makefile")).unwrap();
+        }
+        for (goal, line) in refused {
+            let goal = format!("{goal}.txt");
+            let (ok, err) = make_within(&dir, &[&goal], 60).expect("a build that ends");
+            assert!(!ok, "`{line}` from {from}: the build succeeded\n{err}");
+            assert!(!dir.join(&goal).exists(), "`{line}` from {from} wrote its target\n{err}");
+            assert!(dir.join("kept.txt").exists(), "`{line}` from {from} moved a file\n{err}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A recipe that reads a file its rule does not name reads it as it stands. One that
+/// is not there fails the recipe, though another rule makes it, and nothing is made in
+/// its place; one that is there and newer is no reason to make the target again; and
+/// one that something the target does need has made is read. As GNU Make 4.3 and ROBOT
+/// 1.9.10 build each goal, from the Makefile and from the plan alone.
+#[test]
+fn a_file_a_target_does_not_need_is_read_as_it_stands() {
+    let makefile = "\
+opened.ofn: a.ofn
+\trobot annotate -i tmp/conv.owl --ontology-iri http://example.org/x -o $@
+bare.ofn:
+\trobot annotate -i tmp/conv.owl --ontology-iri http://example.org/x -o $@
+later.ofn: a.ofn
+\techo begun > begun.txt
+\trobot annotate -i tmp/conv.owl --ontology-iri http://example.org/x -o $@
+merged.ofn: a.ofn
+\trobot merge -i $< -i tmp/conv.owl -o $@
+unmerged.ofn: a.ofn
+\trobot unmerge -i $< -i tmp/conv.owl -o $@
+branched.ofn: a.ofn
+\tif [ -f a.ofn ]; then robot merge -i a.ofn -i tmp/conv.owl -o $@; fi
+filtered.ofn: a.ofn
+\trobot filter -i $< -T tmp/seed.txt -o $@
+queried.csv: a.ofn
+\trobot query -i tmp/conv.owl --query q.sparql $@
+together.txt: opened.ofn tmp/conv.owl
+\techo made > $@
+tolerated.txt: a.ofn
+\t-robot annotate -i tmp/conv.owl --ontology-iri http://example.org/x -o side.ofn
+\techo made > $@
+needed.ofn: tmp/conv.owl
+\trobot annotate -i $< --ontology-iri http://example.org/x -o $@
+ordered.ofn: a.ofn | tmp/conv.owl
+\trobot merge -i $< -i tmp/conv.owl -o $@
+through.ofn: needed.ofn
+\trobot annotate -i tmp/conv.owl --ontology-iri http://example.org/x -o $@
+seeded.ofn: a.ofn tmp/seed.txt
+\trobot filter -i $< -T tmp/seed.txt -o $@
+kept.ofn: a.ofn
+\trobot annotate -i newer.ofn --ontology-iri http://example.org/x -o $@
+uses-kept.txt: kept.ofn
+\techo made > $@
+newer.ofn:
+\trobot convert -i a.ofn -o $@
+tmp/conv.owl: a.ofn
+\trobot convert -i $< -o $@
+tmp/seed.txt: a.ofn
+\trobot query -i $< --query q.sparql $@
+";
+    let set_up = |name: &str| {
+        let dir = workdir(name);
+        std::fs::create_dir_all(dir.join("tmp")).unwrap();
+        for (file, held) in [("a.ofn", SOURCE), ("kept.ofn", "kept\n"), ("newer.ofn", SOURCE)] {
+            std::fs::write(dir.join(file), held).unwrap();
+        }
+        std::fs::write(dir.join("q.sparql"), "SELECT ?s WHERE { ?s a <http://www.w3.org/2002/07/owl#Class> }\n").unwrap();
+        for (file, age) in [("a.ofn", 3000), ("kept.ofn", 2000), ("newer.ofn", 1000)] {
+            let then = std::time::SystemTime::now() - std::time::Duration::from_secs(age);
+            std::fs::File::options().write(true).open(dir.join(file)).unwrap().set_modified(then).unwrap();
+        }
+        std::fs::write(dir.join("Makefile"), makefile).unwrap();
+        dir
+    };
+    let not_there = [
+        ("opened.ofn", "tmp/conv.owl"),
+        ("bare.ofn", "tmp/conv.owl"),
+        ("later.ofn", "tmp/conv.owl"),
+        ("merged.ofn", "tmp/conv.owl"),
+        ("unmerged.ofn", "tmp/conv.owl"),
+        ("branched.ofn", "tmp/conv.owl"),
+        ("filtered.ofn", "tmp/seed.txt"),
+        ("queried.csv", "tmp/conv.owl"),
+    ];
+    let read = ["needed.ofn", "ordered.ofn", "through.ofn", "seeded.ofn"];
+    for from in ["Makefile", "plan"] {
+        let build = |goal: &str| {
+            let dir = set_up(&format!("not-needed-{from}-{goal}"));
+            if from == "plan" {
+                let (wrote, err) = make_within(&dir, &["--plan-only", "--regenerate"], 60).expect("a plan");
+                assert!(wrote, "writing the plan failed:\n{err}");
+                std::fs::remove_file(dir.join("Makefile")).unwrap();
+            }
+            let (ok, err) = make_within(&dir, &[goal], 60).expect("a build that ends");
+            (dir, ok, err)
+        };
+        for (goal, file) in not_there {
+            let (dir, ok, err) = build(goal);
+            assert!(!ok, "`{goal}` from the {from} was built without `{file}`:\n{err}");
+            assert!(err.contains(&format!("`{file}`")), "`{goal}` from the {from} does not name `{file}`:\n{err}");
+            assert!(!dir.join(goal).exists(), "`{goal}` from the {from} was written:\n{err}");
+            let made: Vec<_> = std::fs::read_dir(dir.join("tmp")).unwrap().map(|f| f.unwrap().file_name()).collect();
+            assert!(made.is_empty(), "`{goal}` from the {from} made {made:?}:\n{err}");
+            assert_eq!(dir.join("begun.txt").exists(), goal == "later.ofn", "{goal}: the lines before the one that fails");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        for goal in read {
+            let (dir, ok, err) = build(goal);
+            assert!(ok && dir.join(goal).exists(), "`{goal}` from the {from}:\n{err}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        let (dir, ok, err) = build("together.txt");
+        assert!(!ok && !dir.join("opened.ofn").exists(), "made before the file the first is made from, from the {from}:\n{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+        let (dir, ok, err) = build("tolerated.txt");
+        assert!(ok && dir.join("tolerated.txt").exists(), "the line may fail, from the {from}:\n{err}");
+        assert!(!dir.join("side.ofn").exists() && !dir.join("tmp/conv.owl").exists(), "from the {from}:\n{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+        let (dir, ok, err) = build("uses-kept.txt");
+        assert!(ok, "from the {from}:\n{err}");
+        assert_eq!(std::fs::read_to_string(dir.join("kept.ofn")).unwrap(), "kept\n", "made again, from the {from}:\n{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// A variable a recipe assigns is read through another one, and by no recipe but its
+/// own, however many times a run plans the configuration: once for the whole of it and
+/// again for each batch of release goals.
+#[test]
+fn a_variable_a_recipe_assigns_is_read_through_another() {
+    let makefile = "\
+SHOW = echo $(T)
+all: out.owl one.txt two.txt
+out.owl: a.ofn
+\trobot annotate -i $< --ontology-iri http://example.org/out.owl -o $@
+one.txt:
+\t$(eval T := 1)
+\t$(SHOW) > $@
+two.txt:
+\t$(eval T := 2)
+\t$(SHOW) > $@
+";
+    for goals in [&["one.txt", "out.owl", "two.txt"][..], &["all"], &[]] {
+        let dir = workdir("assigned-and-read-through-another");
+        std::fs::write(dir.join("a.ofn"), SOURCE).unwrap();
+        std::fs::write(dir.join("Makefile"), makefile).unwrap();
+        let (ok, err) = make_within(&dir, goals, 60).expect("a build that ends");
+        assert!(ok && dir.join("out.owl").exists(), "building {goals:?}:\n{err}");
+        for (file, held) in [("one.txt", "1\n"), ("two.txt", "2\n")] {
+            assert_eq!(std::fs::read_to_string(dir.join(file)).unwrap(), held, "{file}, building {goals:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// What an `$(eval …)` does that no plan can state refuses the plan by name: one that
+/// no recipe holds, one that does more than give a variable a value, one whose value
+/// the run decides, and one whose value another recipe reads, which holds it only in a
+/// run that has made the first target before. A command line's value for a variable a
+/// recipe assigns stands in the recipe's place under make, so a build from the plan
+/// refuses it by name.
+#[test]
+fn an_eval_no_plan_can_state_is_refused_by_name() {
+    let dir = workdir("an-eval-refused");
+    for (makefile, named) in [
+        ("$(eval X := 1)\na.txt:\n\techo $(X) > $@\n", "$(eval X := 1)"),
+        ("Y := $(eval X := 1)y\na.txt:\n\techo $(X)$(Y) > $@\n", "$(eval X := 1)"),
+        ("define rule\n$(1):\n\techo $(1) > $$@\nendef\n$(foreach n,a.txt b.txt,$(eval $(call rule,$(n))))\n", "$(call rule,$(n))"),
+        ("a.txt:\n\t@$(eval export X := 1)\n\techo $$X > $@\n", "export X := 1"),
+        ("X = 0\na.txt:\n\t$(eval undefine X)\n\techo a$(X) > $@\n", "undefine X"),
+        ("export X = 0\na.txt:\n\t$(eval X := 1)\n\techo $$X > $@\n", "`X` is in the environment of every recipe"),
+        ("export SHOWN = $(PART)\nPART = $(X)\na.txt:\n\t$(eval X := 1)\n\techo $$SHOWN > $@\n", "`SHOWN` is in the environment of every recipe"),
+        (".EXPORT_ALL_VARIABLES:\na.txt:\n\t$(eval X := 1)\n\techo $$X > $@\n", "`X` is in the environment of every recipe"),
+        ("a.txt:\n\t$(eval b.txt: X := 1)\n\techo a > $@\n", "b.txt: X := 1"),
+        ("a.txt:\n\t$(eval X ?= 1)\n\techo $(X) > $@\n", "X ?= 1"),
+        ("a.txt: b.txt\n\techo $(X) > $@\nb.txt:\n\t$(eval X := 1)\n\techo b > $@\n", "the recipe of `a.txt` reads `$(X)`"),
+    ] {
+        std::fs::write(dir.join("Makefile"), makefile).unwrap();
+        let (ok, err) = make_within(&dir, &["a.txt"], 60).expect("a build that ends");
+        assert!(!ok && err.contains(named), "a build that names `{named}` was expected:\n{makefile}\n{err}");
+        assert!(!dir.join("a.txt").exists(), "the build made its target:\n{makefile}");
+    }
+    let makefile = "\
+X = 0
+a.txt:
+\t@$(eval X := 1)
+\t@$(eval Y := 2)
+\techo $(X) $(Y) > $@
+b.txt:
+\t$(eval override Z := 3)
+\techo $(Z) > $@
+c.txt:
+\techo c$(Y3)$(eval Y3 := 3) > $@
+";
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    let (wrote, err) = make_within(&dir, &["--plan-only", "--regenerate"], 60).expect("a plan");
+    assert!(wrote, "writing the plan failed:\n{err}");
+    std::fs::remove_file(dir.join("Makefile")).unwrap();
+    for (goal, given) in [("a.txt", "X=0"), ("a.txt", "Y=5"), ("c.txt", "Y3=5")] {
+        let (ok, err) = make_within(&dir, &[goal, given], 60).expect("a build that ends");
+        assert!(!ok && err.contains(&format!("`{given}`")), "`{given}` was not refused:\n{err}");
+    }
+    for (goal, given, held) in [("a.txt", "OTHER=5", "1 2\n"), ("b.txt", "Z=5", "3\n"), ("c.txt", "OTHER=5", "c\n")] {
+        let (ok, err) = make_within(&dir, &[goal, given], 60).expect("a build that ends");
+        assert!(ok, "`{goal} {given}` failed:\n{err}");
+        assert_eq!(std::fs::read_to_string(dir.join(goal)).unwrap(), held, "{goal} {given}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What a file holds is read when the recipe that uses it is about to run, so one
+/// that is not there is no concern of any other target. A step that takes what it
+/// holds as one word, an address or an IRI, fails by the file's name, and only the
+/// line it is of where the recipe lets that line fail; so does one given a file that
+/// holds several words. Built from the Makefile and from the plan alone.
+#[test]
+fn a_file_that_is_not_there_fails_only_the_target_that_reads_it() {
+    let makefile = "\
+NOW := $(shell cat pin.txt)
+other.txt:
+\techo other > $@
+fetched.txt:
+\techo begun > begun.txt
+\tcurl -sfL `cat pin.txt` -o $@
+named.owl: a.owl
+\trobot annotate -i $< --ontology-iri http://example.org/`cat pin.txt`/a.owl -o $@
+several.owl: a.owl
+\trobot annotate -i $< --ontology-iri http://example.org/`cat several.in`/a.owl -o $@
+tolerated.txt:
+\t-curl -sfL `cat pin.txt` -o side.txt
+\techo made > $@
+";
+    let dir = workdir("a-file-that-is-not-there");
+    std::fs::write(dir.join("a.owl"), A_OWL).unwrap();
+    std::fs::write(dir.join("several.in"), "a b\n").unwrap();
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    for from in ["the Makefile", "the plan alone"] {
+        if from == "the plan alone" {
+            let (wrote, err) = make_within(&dir, &["--plan-only", "--regenerate"], 60).expect("a plan");
+            assert!(wrote, "writing the plan failed:\n{err}");
+            std::fs::remove_file(dir.join("Makefile")).unwrap();
+        }
+        for (goal, says) in [
+            ("other.txt", None),
+            ("tolerated.txt", None),
+            ("fetched.txt", Some("pin.txt")),
+            ("named.owl", Some("pin.txt")),
+            ("several.owl", Some("several.in holds several words")),
+        ] {
+            let (ok, err) = make_within(&dir, &[goal], 60).expect("a build that ends");
+            assert_eq!(ok, says.is_none(), "`{goal}` from {from}:\n{err}");
+            assert_eq!(dir.join(goal).exists(), says.is_none(), "`{goal}` from {from}:\n{err}");
+            assert!(says.is_none_or(|text| err.contains(text)), "`{goal}` from {from} does not say `{says:?}`:\n{err}");
+            let _ = std::fs::remove_file(dir.join(goal));
+        }
+        assert!(dir.join("begun.txt").exists(), "from {from}: the lines before the fetch did not run");
+        std::fs::remove_file(dir.join("begun.txt")).unwrap();
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A file no rule makes, and that a recipe may write before it is needed, is
@@ -1602,8 +2305,8 @@ fn make_own_plan_under(root: &Path, fields: &str, targets: &str, goals: &[&str],
 /// A target made by shell commands alone is the file they leave, whatever its
 /// extension. A `.json` names OBO Graphs JSON as an ontology format, but a later
 /// command that merely names the file (`cat`, `ls`) gives nothing a model to read,
-/// so the file is not parsed as one — with `side_effect_only` as without — and a
-/// file that would parse is not cached as an ontology either.
+/// so the file is not parsed as one, with `side_effect_only` as without, and
+/// nothing is written beside it.
 #[test]
 fn a_shell_built_data_file_is_not_read_as_an_ontology() {
     let root = workdir("shell-json");
@@ -1636,10 +2339,13 @@ fn a_shell_built_data_file_is_not_read_as_an_ontology() {
     ] {
         assert_eq!(std::fs::read_to_string(root.join(file)).unwrap().trim(), json, "{file}");
     }
-    let cached: Vec<_> = std::fs::read_dir(root.join(".owlmake-odk-tmp"))
-        .map(|d| d.filter_map(Result::ok).map(|e| e.file_name()).filter(|n| n != ".gitignore").collect())
-        .unwrap_or_default();
-    assert!(cached.is_empty(), "the build cached the data files as ontologies: {cached:?}");
+    let mut left: Vec<_> = std::fs::read_dir(&root).unwrap().flatten().map(|e| e.file_name()).collect();
+    left.sort();
+    assert_eq!(
+        left,
+        ["graph.json", "listed.json", "marked.json", "owlmake.yaml", "source.ofn", "stats.json"],
+        "the build left files beside its targets"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -2776,6 +3482,64 @@ fn a_program_called_robot_or_owltools_is_owlmakes_own_however_a_step_reaches_it(
         "java -Xmx1G -jar bin/other.jar a b\n",
         "what ran besides owlmake"
     );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A program called `ontology-release-runner` is owlmake's own however a step
+/// reaches it: bare, by a path, through an assignment ahead of a command, and
+/// through a launcher the repository holds, which names its main class on a
+/// class path or the jar of that class alone. Neither a file of that name in the
+/// repository nor the machine's `java` runs.
+#[test]
+#[cfg(unix)]
+fn a_program_called_ontology_release_runner_is_owlmakes_own_however_a_step_reaches_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = workdir("release-runner-by-path");
+    let script = |path: &str, body: &str| {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, body).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    script("tools/ontology-release-runner", "#!/bin/sh\necho \"tools/ontology-release-runner $*\" >> ran.log\nexit 1\n");
+    script(
+        "class/ontology-release-runner",
+        "#!/bin/sh\nexec java -Xmx4G -cp /odk/tools/owltools.jar owltools.ontologyrelease.OboOntologyReleaseRunner \"$@\"\n",
+    );
+    script(
+        "jar/ontology-release-runner",
+        "#!/bin/sh\nexec java -Xms2G -DentityExpansionLimit=4086000 -jar \"$(dirname \"$0\")/owltools-oort-all.jar\" \"$@\"\n",
+    );
+    script("machine/java", "#!/bin/sh\necho \"java $*\" >> ran.log\nexit 1\n");
+    std::fs::write(
+        root.join("tiny.obo"),
+        "format-version: 1.2\ndata-version: releases/2020-01-02\nontology: tiny\n\n[Term]\nid: TINY:0000001\nname: a\n",
+    )
+    .unwrap();
+    let path = format!("{}:{}", root.join("machine").display(), std::env::var("PATH").unwrap());
+    let routes = [
+        ("bare", "ontology-release-runner ARGS"),
+        ("path", "tools/ontology-release-runner ARGS"),
+        ("named", "OORT=tools/ontology-release-runner sh -c '$OORT ARGS'"),
+        ("class", "sh -c 'class/ontology-release-runner ARGS'"),
+        ("jar", "sh -c 'jar/ontology-release-runner ARGS'"),
+    ];
+    let targets: String = routes
+        .iter()
+        .map(|(name, line)| {
+            let line = line.replace("ARGS", &format!("tiny.obo --reasoner elk --skip-release-folder --outdir {name}"));
+            format!("  - target: {name}-made\n    steps:\n      - op: shell\n        command: {line}\n")
+        })
+        .collect();
+    let goals: Vec<String> = routes.iter().map(|(name, _)| format!("{name}-made")).collect();
+    let goals: Vec<&str> = goals.iter().map(String::as_str).collect();
+    let (ok, err) = make_own_plan_under(&root, "", &targets, &goals, &[("PATH", path)]);
+    assert!(ok, "the build failed:\n{err}");
+    let bare = std::fs::read(root.join("bare/tiny.owl")).unwrap();
+    for (name, _) in routes {
+        assert_eq!(std::fs::read(root.join(name).join("tiny.owl")).ok().as_ref(), Some(&bare), "{name}:\n{err}");
+    }
+    assert!(!root.join("ran.log").exists(), "ran besides owlmake: {}", std::fs::read_to_string(root.join("ran.log")).unwrap());
     let _ = std::fs::remove_dir_all(&root);
 }
 

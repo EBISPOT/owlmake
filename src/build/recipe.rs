@@ -70,21 +70,31 @@ pub enum FileOp {
     Touch { paths: Vec<String> },
     /// `cat SRC... >> DST` (append) or `cat SRC... > DST` (overwrite) — concatenate
     /// files into a destination natively.
+    ///
+    /// DST is opened before any file is read, as a shell opens it, so it is there,
+    /// and without `append` empty, whatever then goes wrong. A file that is not
+    /// there is passed over and the step fails once it has done the others. So is
+    /// one that is DST itself, where there is anything in it to read.
     Concat {
         src: Vec<String>,
         dst: String,
         #[serde(default)]
         append: bool,
     },
-    /// `sort [-u] [-o OUT] [IN]` (or `sort … > OUT`) — a deterministic,
-    /// locale-independent (byte-wise) line sort, so output doesn't drift between
-    /// platforms the way the system `sort` can.
+    /// `sort [-u] [IN...] > OUT` (or `-o OUT`) — a deterministic,
+    /// locale-independent (byte-wise) sort of the lines of every IN together, so
+    /// output doesn't drift between platforms the way the system `sort` can.
+    ///
+    /// OUT is opened, and emptied, before anything is read, as a shell opens it.
+    /// With `reads_first` (`-o`) it is written once everything has been read, so it
+    /// may be one of the files, and one that is not there leaves it as it was.
     Sort {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        input: Option<String>,
+        input: Vec<String>,
         output: String,
         #[serde(default)]
         unique: bool,
+        #[serde(default)]
+        reads_first: bool,
     },
     /// `wget URL -O DST` / `curl [-sSL] URL -o DST` (or either with a `> DST`
     /// redirect) — fetch a URL to a file, natively over owlmake's own HTTP and
@@ -522,7 +532,7 @@ impl FileOp {
                 }
                 Some(FileOp::Concat { src: rest.to_vec(), dst: dst.to_string(), append })
             }
-            // `sort [-u] [-o OUT] [IN]` (or `sort … > OUT`). Modelled only when an
+            // `sort [-u] [-o OUT] [IN...]` (or `sort … > OUT`). Modelled only when an
             // output target is given (a `-o`/redirect); a sort to stdout is not a
             // build file op. Bails on any sort flag we don't reproduce exactly
             // (numeric/field/reverse sorts), so those fall back to the shell. The
@@ -542,12 +552,12 @@ impl FileOp {
                         _ => operands.push(a.clone()),
                     }
                 }
-                let output = match (output, stdout) {
-                    (output, None) => output?,
-                    (None, Some((to, false))) => to.to_string(),
+                let (output, reads_first) = match (output, stdout) {
+                    (output, None) => (output?, true),
+                    (None, Some((to, false))) => (to.to_string(), false),
                     _ => return None,
                 };
-                Some(FileOp::Sort { input: operands.into_iter().next(), output, unique })
+                Some(FileOp::Sort { input: operands, output, unique, reads_first })
             }
             // `echo [-n] MSG... [>|>> DST]`.
             "echo" => {
@@ -614,10 +624,10 @@ impl FileOp {
             FileOp::Concat { src, dst, append } => {
                 format!("cat {} {} {dst}", src.join(" "), if *append { ">>" } else { ">" })
             }
-            FileOp::Sort { input, output, unique } => format!(
+            FileOp::Sort { input, output, unique, .. } => format!(
                 "sort{} {} → {output}",
                 if *unique { " -u" } else { "" },
-                input.as_deref().unwrap_or("-")
+                if input.is_empty() { "-".to_string() } else { input.join(" ") }
             ),
             FileOp::Print { message, dst, .. } => match dst {
                 Some(d) => format!("echo … → {d}"),
@@ -850,46 +860,48 @@ impl FileOp {
                 every_operand(touched)?;
             }
             FileOp::Concat { src, dst, append } => {
-                let mut buf = Vec::new();
-                for s in src {
+                use std::io::Write;
+                let to = p(dst);
+                let mut out = opened_by_a_redirection(&to, *append)?;
+                every_operand(src.iter().map(|s| {
                     let from = p(s);
-                    buf.extend(
-                        std::fs::read(&from)
-                            .with_context(|| format!("cat {}", from.display()))?,
-                    );
-                }
-                let dst = p(dst);
-                if *append {
-                    use std::io::Write;
-                    let mut f = std::fs::OpenOptions::new()
-                        .create(true)
-                        .append(true)
-                        .open(&dst)
-                        .with_context(|| format!("append to {}", dst.display()))?;
-                    f.write_all(&buf)?;
-                } else {
-                    std::fs::write(&dst, &buf)
-                        .with_context(|| format!("write {}", dst.display()))?;
-                }
+                    if same_file(&from, &to) && std::fs::metadata(&from).is_ok_and(|m| m.len() > 0) {
+                        bail!("cat: {s}: input file is output file");
+                    }
+                    let held = std::fs::read(&from).with_context(|| format!("cat {}", from.display()))?;
+                    out.write_all(&held).with_context(|| format!("write {}", to.display()))
+                }))?;
             }
-            FileOp::Sort { input, output, unique } => {
-                let text = match input {
-                    Some(i) => std::fs::read_to_string(p(i))
-                        .with_context(|| format!("sort: reading {i}"))?,
-                    None => String::new(),
-                };
+            FileOp::Sort { input, output, unique, reads_first } => {
+                use std::io::Write;
+                let to = p(output);
+                let opened = if *reads_first { None } else { Some(opened_by_a_redirection(&to, false)?) };
+                let texts = input
+                    .iter()
+                    .map(|i| std::fs::read(p(i)).with_context(|| format!("sort: reading {i}")))
+                    .collect::<Result<Vec<_>>>()?;
                 // Deterministic byte-wise (LC_ALL=C-equivalent) sort, so output is
-                // identical on every platform.
-                let mut lines: Vec<&str> = text.lines().collect();
+                // identical on every platform. A line is what stands before a line
+                // feed, or after the last one, a carriage return among it.
+                let mut lines: Vec<&[u8]> = texts
+                    .iter()
+                    .filter(|text| !text.is_empty())
+                    .flat_map(|text| text.strip_suffix(b"\n").unwrap_or(text).split(|b| *b == b'\n'))
+                    .collect();
                 lines.sort_unstable();
                 if *unique {
                     lines.dedup();
                 }
-                let mut out = lines.join("\n");
-                if !out.is_empty() {
-                    out.push('\n');
+                let mut sorted = Vec::with_capacity(texts.iter().map(Vec::len).sum::<usize>() + 1);
+                for line in lines {
+                    sorted.extend_from_slice(line);
+                    sorted.push(b'\n');
                 }
-                std::fs::write(p(output), out).with_context(|| format!("sort → {output}"))?;
+                let mut out = match opened {
+                    Some(out) => out,
+                    None => opened_by_a_redirection(&to, false)?,
+                };
+                out.write_all(&sorted).with_context(|| format!("sort → {output}"))?;
             }
             FileOp::Print { message, dst, append, newline } => {
                 let mut text = message.clone();
@@ -1075,6 +1087,20 @@ fn same_file_refusal(command: &str, from: &Path, to: &Path) -> anyhow::Error {
     anyhow::anyhow!("{command}: '{}' and '{}' are the same file", from.display(), to.display())
 }
 
+/// The file a command's output goes to (`> FILE`, or `>> FILE` with `append`), as a
+/// shell opens it before it runs the command: made where it is not there, and
+/// emptied unless it is added to.
+fn opened_by_a_redirection(path: &Path, append: bool) -> Result<std::fs::File> {
+    let mut open = std::fs::OpenOptions::new();
+    open.create(true).write(true);
+    if append {
+        open.append(true);
+    } else {
+        open.truncate(true);
+    }
+    open.open(path).with_context(|| format!("{} {}", if append { "append to" } else { "write" }, path.display()))
+}
+
 /// A command over several operands does every one it can: it goes on past an
 /// operand that fails, and then fails with what went wrong for each.
 fn every_operand(results: impl Iterator<Item = Result<()>>) -> Result<()> {
@@ -1184,9 +1210,7 @@ pub fn materialise_served_asset(path: &str, dir: &Path) -> Option<std::path::Pat
     if Path::new(path).exists() || dir.join(path).exists() {
         return None;
     }
-    let dest = crate::build::made_work_dir(dir).ok()?.join("obo.epm.json");
-    std::fs::write(&dest, crate::sssom::converter::obo_epm()).ok()?;
-    Some(dest)
+    super::run_dirs::shared_file(dir, "obo.epm.json", |file| Ok(std::fs::write(file, crate::sssom::converter::obo_epm())?)).ok()
 }
 
 /// Rewrite every served-asset path a recipe line names to the materialised copy.
@@ -1217,47 +1241,22 @@ pub fn run_line(
     env: &[(String, String)],
 ) -> Result<()> {
     let line = &serve_image_assets(robot::before_comment(line), dir);
-    // Strip the per-line recipe prefixes: `@` (silent), `+` (always run), and a
-    // leading `-` (ignore errors).
-    let mut l = line.trim();
-    let mut ignore_err = false;
-    loop {
-        match l.chars().next() {
-            Some('@') | Some('+') => l = l[1..].trim_start(),
-            Some('-') => {
-                ignore_err = true;
-                l = l[1..].trim_start();
-            }
-            _ => break,
-        }
-    }
+    // The per-line recipe prefixes `@` (silent) and `+` (always run) come off. A
+    // line that may fail, which a recipe marks with a `-`, is a step that says so.
+    let l = line.trim().trim_start_matches([' ', '\t', '@', '+']);
     // A line containing a shell control construct (`if … then … fi`,
     // `for … do … done`, `case … esac`) must run as a whole through the shell;
     // splitting it on `;`/`&&`/`||` would tear the construct apart.
     if l.split_whitespace().any(is_control_keyword) {
-        let r = run_shell(l, dir, exe, robot_prefix, env);
-        if let Err(e) = r {
-            if ignore_err {
-                status!("make:   (ignored) {e:#}");
-            } else {
-                return Err(e);
-            }
-        }
-        return Ok(());
+        return run_shell(l, dir, exe, robot_prefix, env);
     }
 
     // A line whose parts share the shell they run in — an `exit`, a `cd`, an
     // assignment, a `$?` — runs as one shell, as make runs it (see
-    // `robot::shares_shell_state`).
-    if robot::shares_shell_state(l) {
-        let r = run_shell(l, dir, exe, robot_prefix, env);
-        return match r {
-            Err(e) if ignore_err => {
-                status!("make:   (ignored) {e:#}");
-                Ok(())
-            }
-            other => other,
-        };
+    // `robot::shares_shell_state`). One that shell refuses is given to it whole,
+    // so that no part of it runs.
+    if robot::shares_shell_state(l) || robot::is_refused_by_the_shell(l) {
+        return run_shell(l, dir, exe, robot_prefix, env);
     }
     // Otherwise each part runs on its own, natively where owlmake has the
     // command, with `&&`/`||`/`;` short-circuiting as a shell applies it.
@@ -1288,14 +1287,7 @@ pub fn run_line(
             }
         }
     }
-    if let Some(e) = pending_err {
-        if ignore_err {
-            status!("make:   (ignored) {e:#}");
-        } else {
-            return Err(e);
-        }
-    }
-    Ok(())
+    pending_err.map_or(Ok(()), Err)
 }
 
 /// Execute one `;`/`&&`/`||`-delimited command.
@@ -1339,7 +1331,8 @@ fn run_sub(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &[(String
         return run_shell(sub, dir, exe, robot_prefix, env);
     };
     if robot::is_robot(argv, robot_prefix) {
-        let args = robot::robot_subcommand_args(argv, robot_prefix);
+        let mut args = vec!["robot".to_string()];
+        args.extend(robot::robot_subcommand_args(argv, robot_prefix));
         return run_tool(exe, &args, sub, dir, &redir, env);
     }
     if is_jq(head) {
@@ -1441,6 +1434,19 @@ fn run_tool(exe: &Path, args: &[String], shown: &str, dir: &Path, redir: &Redire
     Ok(())
 }
 
+/// The shell of a step: the one make has unless it is told of another, named by its
+/// path and not looked up on the `PATH` the step is given.
+///
+/// A program that is looked up on a `PATH` of its own is started by copying this
+/// process, and a build on many threads is one a system can refuse to copy. Each
+/// thread reserves gigabytes for its stack, and stacks that lie beside each other
+/// with no guard mapping between them are one mapping, larger than the machine's
+/// memory. A program named by its path is started without a copy.
+#[cfg(not(windows))]
+const SHELL: &str = "/bin/sh";
+#[cfg(windows)]
+const SHELL: &str = "sh";
+
 /// The shell every command line of a step is given to: `sh -c` in `dir`, with
 /// the text it runs. The tools the line names are this binary
 /// ([`rewrite_tools`]), and so is a program called `robot` or `owltools` that
@@ -1461,7 +1467,7 @@ fn step_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &[(Str
     let rewritten = served_in_assignments(&rewrite_tools(sub, exe, robot_prefix), dir, &shims)?;
     let om = format!("'{}'", shims.join("om").display().to_string().replace('\'', r"'\''"));
     let rewritten = super::held_fetch::hold(&rewritten, &om);
-    let mut cmd = Command::new("sh");
+    let mut cmd = Command::new(SHELL);
     cmd.arg("-c").arg(&rewritten).current_dir(dir);
     // The shim directory leads whichever `PATH` the shell is to have: the
     // run's own assignment of it, or this process's.
@@ -1578,39 +1584,27 @@ fn signal_name(number: i32) -> Option<&'static str> {
 // Bundled-tool shims (for tools reached *inside* an external script).
 // ---------------------------------------------------------------------------
 
-/// The directory of shims for `exe` under this run's emulation, made once for
-/// each binary and emulation: a script for each tool owlmake serves, under the
-/// tool's name, that starts `exe`. A step's shell has it first on its `PATH`
-/// ([`step_shell`]). That it cannot be made is an error: without it a script a
-/// step starts would reach whatever the machine has under those names.
+/// The directory of shims for `exe` under this run's emulation, made once in a
+/// run for each binary and emulation and removed when the run ends: a script for
+/// each tool owlmake serves, under the tool's name, that starts `exe`. A step's
+/// shell has it first on its `PATH` ([`step_shell`]). That it cannot be made is
+/// an error: without it a script a step starts would reach whatever the machine
+/// has under those names.
 fn shim_dir(exe: &Path) -> Result<PathBuf> {
-    type Key = (PathBuf, Vec<String>);
-    static CACHE: OnceLock<std::sync::Mutex<std::collections::HashMap<Key, PathBuf>>> =
-        OnceLock::new();
-    let mut cache = CACHE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
-    let key = (exe.to_path_buf(), crate::build::emulation_args());
-    if let Some(d) = cache.get(&key) {
-        return Ok(d.clone());
-    }
-    let dir = install_shims(&key.0, &key.1)
-        .context("writing the directory owlmake serves its commands from, under the temporary directory")?;
-    cache.insert(key, dir.clone());
-    Ok(dir)
+    use std::hash::{Hash, Hasher};
+    let emulation = crate::build::emulation_args();
+    let mut kind = std::collections::hash_map::DefaultHasher::new();
+    (exe, &emulation).hash(&mut kind);
+    super::run_dirs::shims_dir(kind.finish(), |dir| install_shims(dir, exe, &emulation))
+        .context("writing the directory owlmake serves its commands from, under the temporary directory")
 }
 
 /// Write tiny `robot`/`jq`/`sssom`/`sed`/`grep`/`comm` shell scripts that re-exec
 /// `exe`'s matching subcommand (`robot <sub> …` maps to `owlmake <sub> …`, since
-/// owlmake's chaining harness carries those subcommand names), and return their
-/// directory. Each starts `exe` with `emulation` ahead of the subcommand, so a
-/// script a recipe runs writes as the build does.
-fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    exe.hash(&mut h);
-    emulation.hash(&mut h);
-    let dir = std::env::temp_dir()
-        .join(format!("owlmake-shims-{}-{:x}", std::process::id(), h.finish()));
-    std::fs::create_dir_all(&dir)?;
+/// owlmake's chaining harness carries those subcommand names) into `dir`. Each
+/// starts `exe` with `emulation` ahead of the subcommand, so a script a recipe
+/// runs writes as the build does.
+fn install_shims(dir: &Path, exe: &Path, emulation: &[String]) -> std::io::Result<()> {
     let exe = format!("{exe:?}{}", emulation.iter().map(|a| format!(" {a}")).collect::<String>());
     // The machine's program `name`: the first on the `PATH` after this
     // directory, given what the shim was given.
@@ -1628,11 +1622,13 @@ fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
     };
     // The launchers of the programs owlmake serves under any path, as they
     // start `java`: the ontology command's (`java … -jar …/robot.jar ARGS`, or
-    // its main class on a class path) is this binary given ARGS, and the
-    // `owltools` launcher's (its main class on a class path) is this binary's
-    // `owltools`. A program of those names that a script reaches by a path no
-    // command line of a step names is such a launcher, and comes here. Any
-    // other use of `java` is the machine's.
+    // its main class on a class path) is this binary given ARGS, the `owltools`
+    // launcher's (its main class on a class path) is this binary's `owltools`,
+    // and the release runner's (`java … -jar …/owltools-oort-all.jar ARGS`, or
+    // its main class on a class path) is this binary's
+    // `ontology-release-runner`. A program of those names that a script reaches
+    // by a path no command line of a step names is such a launcher, and comes
+    // here. Any other use of `java` is the machine's.
     let java = format!(
         "#!/bin/sh\n\
          n=0\n\
@@ -1640,7 +1636,10 @@ fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
          for a in \"$@\"; do\n\
          \x20 n=$((n + 1))\n\
          \x20 if [ \"$value\" = jar ]; then\n\
-         \x20   case \"$a\" in robot.jar|*/robot.jar) shift \"$n\"; exec {exe} \"$@\";; esac\n\
+         \x20   case \"$a\" in\n\
+         \x20     robot.jar|*/robot.jar) shift \"$n\"; exec {exe} robot \"$@\";;\n\
+         \x20     owltools-oort-all.jar|*/owltools-oort-all.jar) shift \"$n\"; exec {exe} ontology-release-runner \"$@\";;\n\
+         \x20   esac\n\
          \x20   break\n\
          \x20 fi\n\
          \x20 if [ -n \"$value\" ]; then value=; continue; fi\n\
@@ -1648,8 +1647,9 @@ fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
          \x20   -jar) value=jar;;\n\
          \x20   -cp|-classpath|--class-path|-p|--module-path|--upgrade-module-path|--add-modules) value=path;;\n\
          \x20   -*) ;;\n\
-         \x20   org.obolibrary.robot.CommandLineInterface) shift \"$n\"; exec {exe} \"$@\";;\n\
+         \x20   org.obolibrary.robot.CommandLineInterface) shift \"$n\"; exec {exe} robot \"$@\";;\n\
          \x20   owltools.cli.CommandLineInterface) shift \"$n\"; exec {exe} owltools \"$@\";;\n\
+         \x20   owltools.ontologyrelease.OboOntologyReleaseRunner) shift \"$n\"; exec {exe} ontology-release-runner \"$@\";;\n\
          \x20   *) break;;\n\
          \x20 esac\n\
          done\n\
@@ -1677,13 +1677,13 @@ fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
          {}",
         machines("perl")
     );
-    let shims: [(&str, String); 33] = [
+    let shims: [(&str, String); 35] = [
         ("java", java),
         ("perl", perl),
         // A recipe's fetches, which owlmake makes itself.
         ("curl", format!("#!/bin/sh\nexec {exe} curl \"$@\"\n")),
         ("wget", format!("#!/bin/sh\nexec {exe} wget \"$@\"\n")),
-        ("robot", format!("#!/bin/sh\nexec {exe} \"$@\"\n")),
+        ("robot", format!("#!/bin/sh\nexec {exe} robot \"$@\"\n")),
         ("jq", format!("#!/bin/sh\nexec {exe} jq \"$@\"\n")),
         // A command-line SPARQL runner: MONDO's `mirror-ncbigene` is the only
         // recipe that calls one, and owlmake answers it with its own engine so
@@ -1702,6 +1702,7 @@ fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
         ("dosdp-tools", format!("#!/bin/sh\nexec {exe} dosdp \"$@\"\n")),
         ("sssom-cli", format!("#!/bin/sh\nexec {exe} sssom transform \"$@\"\n")),
         ("owltools", format!("#!/bin/sh\nexec {exe} owltools \"$@\"\n")),
+        ("ontology-release-runner", format!("#!/bin/sh\nexec {exe} ontology-release-runner \"$@\"\n")),
         ("sed", format!("#!/bin/sh\nexec {exe} sed \"$@\"\n")),
         ("grep", format!("#!/bin/sh\nexec {exe} grep \"$@\"\n")),
         ("comm", format!("#!/bin/sh\nexec {exe} comm \"$@\"\n")),
@@ -1732,6 +1733,7 @@ fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
         // Helpers of ODK's own that the standard build's recipes name.
         ("tsvalid", format!("#!/bin/sh\nexec {exe} tsvalid \"$@\"\n")),
         ("context2csv", format!("#!/bin/sh\nexec {exe} context2csv \"$@\"\n")),
+        ("odk-helper", format!("#!/bin/sh\nexec {exe} odk-helper \"$@\"\n")),
         (
             "make-release-assets.py",
             format!("#!/bin/sh\nexec {exe} make-release-assets.py \"$@\"\n"),
@@ -1746,18 +1748,21 @@ fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;
         }
     }
-    Ok(dir)
+    Ok(())
 }
 
 /// The programs that are owlmake's own under any path, by file name, each
-/// with what this binary is given ahead of the program's arguments to be it:
-/// nothing for the ontology command, whose commands are this binary's.
+/// with what this binary is given ahead of the program's arguments to be it.
 ///
 /// A program of one of these names is owlmake's wherever a step names one:
 /// bare or by a path, as a command word, in an assignment ahead of a command,
 /// and in an assignment of the run that the processes of a step have in
 /// their environment.
-const SERVED_BY_PATH: [(&str, &str); 2] = [("robot", ""), ("owltools", " owltools")];
+pub(crate) const SERVED_BY_PATH: [(&str, &str); 3] = [
+    ("robot", " robot"),
+    ("owltools", " owltools"),
+    (crate::cmd::release_runner::NAME, " ontology-release-runner"),
+];
 
 /// The program of [`SERVED_BY_PATH`] that `word` names by a path, where the
 /// path is no directory of `dir`: such a word names a program, and the
@@ -1860,14 +1865,14 @@ pub fn rewrite_tools(sub: &str, exe: &Path, robot_prefix: &str) -> String {
             // A multi-token launcher is specific enough to substitute as a
             // substring — but only its LAUNCHER part. The launcher routinely
             // carries options: MONDO's is `robot --catalog catalog-v001.xml`, and
-            // replacing the whole prefix with `<exe>` would drop the catalog, so a
+            // replacing the whole prefix with `<exe> robot` would drop the catalog, so a
             // shelled recipe would resolve `owl:imports` by downloading the
             // published file instead of reading the committed one. (`java -jar
             // robot.jar` has no such tail, so it is unaffected.)
             //
             // Keep every token after the launcher. The launcher is the last token
             // before the first option, so `java -jar robot.jar --catalog x` maps to
-            // `<exe> --catalog x` and `robot --catalog x` to the same.
+            // `<exe> robot --catalog x` and `robot --catalog x` to the same.
             if out.contains(robot_prefix) {
                 let toks: Vec<&str> = robot_prefix.split_whitespace().collect();
                 // The tail is the longest suffix beginning with a `--long` option.
@@ -1876,15 +1881,15 @@ pub fn rewrite_tools(sub: &str, exe: &Path, robot_prefix: &str) -> String {
                 // `--catalog x` and leaves a JVM launcher alone.
                 let start = toks.iter().position(|t| t.starts_with("--"));
                 let repl = match start {
-                    Some(i) if i > 0 => format!("{exe} {}", toks[i..].join(" ")),
-                    _ => exe.clone(),
+                    Some(i) if i > 0 => format!("{exe} robot {}", toks[i..].join(" ")),
+                    _ => format!("{exe} robot"),
                 };
                 out = out.replace(robot_prefix, &repl);
             }
         } else {
             // A bare launcher word (`robot`) — only at command position, so a
             // filename like `robot.owl` is left untouched.
-            out = replace_command_word(&out, robot_prefix, &exe);
+            out = replace_command_word(&out, robot_prefix, &format!("{exe} robot"));
         }
     }
     // A program owlmake serves under any path, bare or by one.
@@ -1914,7 +1919,7 @@ pub fn rewrite_tools(sub: &str, exe: &Path, robot_prefix: &str) -> String {
     out = replace_command_word(&out, "semsql", &format!("{exe} semsql"));
     // A recursive `make` builds from this repository's plan.
     out = replace_command_word(&out, "make", &format!("{exe} make"));
-    for tool in ["tsvalid", "context2csv", "make-release-assets.py"] {
+    for tool in ["tsvalid", "context2csv", "odk-helper", "make-release-assets.py"] {
         out = replace_command_word(&out, tool, &format!("{exe} {tool}"));
     }
     // A repository's `obo-grep.pl`, called bare or by path (`../scripts/obo-grep.pl`),
@@ -2310,7 +2315,9 @@ mod tests {
     /// nothing.
     #[test]
     fn every_shimmed_tool_is_bundled() {
-        let dir = install_shims(Path::new("/bin/true"), &["--shim-test".to_string()]).unwrap();
+        let dir = std::env::temp_dir().join(format!("owlmake_shims_served_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        install_shims(&dir, Path::new("/bin/true"), &["--shim-test".to_string()]).unwrap();
         let mut names: Vec<String> = std::fs::read_dir(&dir)
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
@@ -2648,7 +2655,7 @@ mod tests {
     fn rewrite_substitutes_robot_prefix() {
         let exe = Path::new("/opt/owlmake");
         let r = rewrite_tools("java -jar robot.jar merge -i a -o b", exe, "java -jar robot.jar");
-        assert_eq!(r, "/opt/owlmake merge -i a -o b");
+        assert_eq!(r, "/opt/owlmake robot merge -i a -o b");
     }
 
     #[test]
@@ -2656,7 +2663,7 @@ mod tests {
         let exe = Path::new("/opt/owlmake");
         // The launcher word at the start is rewritten…
         let r = rewrite_tools("robot merge -i robot.owl -o out.owl", exe, "robot");
-        assert_eq!(r, "/opt/owlmake merge -i robot.owl -o out.owl");
+        assert_eq!(r, "/opt/owlmake robot merge -i robot.owl -o out.owl");
         // …but a filename containing the word is left intact.
         assert!(r.contains("robot.owl"));
     }
@@ -2676,24 +2683,30 @@ mod tests {
         assert_eq!(r, "cp sed.txt grep.bak");
     }
 
-    /// A file called `robot` is the ontology command under any path, and one
-    /// called `owltools` is this binary's `owltools`: as a command word,
+    /// A file called `robot` is the ontology command under any path, one called
+    /// `owltools` is this binary's `owltools`, and one called
+    /// `ontology-release-runner` its release runner: as a command word,
     /// whatever the launcher is. An assignment ahead of a command is no
     /// command word.
     #[test]
-    fn a_command_called_robot_or_owltools_is_this_binary_under_any_path() {
+    fn a_command_owlmake_serves_by_name_is_this_binary_under_any_path() {
         let exe = Path::new("/opt/owlmake");
         for (line, launcher, expected) in [
-            ("../../bin/robot merge -i a.owl -o b.owl", "robot", "/opt/owlmake merge -i a.owl -o b.owl"),
-            ("../../bin/robot merge -i a.owl -o b.owl", "../../bin/robot", "/opt/owlmake merge -i a.owl -o b.owl"),
-            ("cd x && /tools/robot convert -i robot.owl -o tmp/robot", "robot", "cd x && /opt/owlmake convert -i robot.owl -o tmp/robot"),
-            ("X=1 ./robot --version | cat", "robot", "X=1 /opt/owlmake --version | cat"),
+            ("../../bin/robot merge -i a.owl -o b.owl", "robot", "/opt/owlmake robot merge -i a.owl -o b.owl"),
+            ("../../bin/robot merge -i a.owl -o b.owl", "../../bin/robot", "/opt/owlmake robot merge -i a.owl -o b.owl"),
+            ("cd x && /tools/robot convert -i robot.owl -o tmp/robot", "robot", "cd x && /opt/owlmake robot convert -i robot.owl -o tmp/robot"),
+            ("X=1 ./robot --version | cat", "robot", "X=1 /opt/owlmake robot --version | cat"),
             ("ROBOT=../../bin/robot python3 x.py", "../../bin/robot", "ROBOT=../../bin/robot python3 x.py"),
             ("ROBOT=robot python3 x.py", "robot", "ROBOT=robot python3 x.py"),
             ("cp ../../bin/robot backup/robot", "robot", "cp ../../bin/robot backup/robot"),
             ("../../bin/owltools a.owl -o b.owl", "robot", "/opt/owlmake owltools a.owl -o b.owl"),
             ("OWLTOOLS_MEMORY=20G owltools a.owl -o b.owl", "robot", "OWLTOOLS_MEMORY=20G /opt/owlmake owltools a.owl -o b.owl"),
             ("OWLTOOLS=../../bin/owltools sh x.sh", "robot", "OWLTOOLS=../../bin/owltools sh x.sh"),
+            (
+                "mkdir -p oort && /tools/ontology-release-runner a.owl --outdir oort",
+                "robot",
+                "mkdir -p oort && /opt/owlmake ontology-release-runner a.owl --outdir oort",
+            ),
         ] {
             assert_eq!(rewrite_tools(line, exe, launcher), expected, "{line}");
         }
@@ -2725,6 +2738,7 @@ mod tests {
         let given = |value: &str| exported(&[("ROBOT".to_string(), value.to_string())], &dir, shims)[0].1.clone();
         assert_eq!(given("../../bin/robot"), "/shims/robot");
         assert_eq!(given("../../bin/owltools"), "/shims/owltools");
+        assert_eq!(given("bin/ontology-release-runner"), "/shims/ontology-release-runner");
         assert_eq!(given("bin/robot --catalog catalog-v001.xml"), "/shims/robot --catalog catalog-v001.xml");
         assert_eq!(given("robot --catalog catalog-v001.xml"), "robot --catalog catalog-v001.xml");
         assert_eq!(given("reports/robot"), "reports/robot");
@@ -2743,7 +2757,7 @@ mod tests {
             .to_string_lossy()
             .into_owned();
         let first = Path::new(path.split(':').next().unwrap());
-        for tool in ["robot", "jq", "sssom", "sed", "grep", "comm", "dicer-cli", "dosdp", "check-rdfxml", "odk-info", "sha256sum", "tsvalid", "context2csv", "make-release-assets.py", "obo-grep.pl", "java", "perl"] {
+        for tool in ["robot", "jq", "sssom", "sed", "grep", "comm", "dicer-cli", "dosdp", "check-rdfxml", "odk-info", "sha256sum", "tsvalid", "context2csv", "odk-helper", "make-release-assets.py", "obo-grep.pl", "java", "perl", "owltools", "ontology-release-runner"] {
             assert!(first.join(tool).is_file(), "shim dir missing {tool}");
         }
     }
@@ -2763,7 +2777,7 @@ mod robot_prefix_tests {
             exe,
             "robot --catalog catalog-v001.xml",
         );
-        assert_eq!(got, "/opt/om --catalog catalog-v001.xml merge -i x.obo -o y.owl");
+        assert_eq!(got, "/opt/om robot --catalog catalog-v001.xml merge -i x.obo -o y.owl");
     }
 
     /// A command whose text is not ASCII is rewritten around that text and keeps
@@ -2779,7 +2793,7 @@ mod robot_prefix_tests {
         );
         assert_eq!(
             got,
-            "/opt/om convert -i à.owl && echo \"changes — please normalise\" | /opt/om jq ."
+            "/opt/om robot convert -i à.owl && echo \"changes — please normalise\" | /opt/om jq ."
         );
     }
 
@@ -2792,7 +2806,7 @@ mod robot_prefix_tests {
             exe,
             "java -jar robot.jar",
         );
-        assert_eq!(got, "/opt/om merge -i x.obo");
+        assert_eq!(got, "/opt/om robot merge -i x.obo");
     }
 }
 

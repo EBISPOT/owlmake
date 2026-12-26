@@ -50,8 +50,27 @@ impl Recipes {
     }
 }
 
+/// Whether `step`, or a step it holds, names `file` as one it writes.
+pub(crate) fn names_as_written(step: &Step, file: &str) -> bool {
+    match step {
+        Step::Branch { then_steps, else_steps, .. } => {
+            then_steps.iter().chain(else_steps).any(|s| names_as_written(s, file))
+        }
+        Step::MayFail(steps) => steps.iter().any(|s| names_as_written(s, file)),
+        Step::OrElse { steps, command, .. } => {
+            steps.iter().any(|s| names_as_written(s, file))
+                || names_as_written(&crate::odk::robot::answering_step(command), file)
+        }
+        step => {
+            FileUse::of(step, &|f| f == file).writes
+                || step_outputs(std::slice::from_ref(step)).contains(file)
+                || crate::build::step_built_paths(std::slice::from_ref(step)).iter().any(|f| f == file)
+        }
+    }
+}
+
 /// Whether `step` may write `file`.
-fn may_write(step: &Step, file: &str) -> bool {
+pub(crate) fn may_write(step: &Step, file: &str) -> bool {
     match step {
         Step::Capture { commands } => commands.iter().any(|c| !c.requires.is_empty()),
         Step::Branch { then_steps, else_steps, .. } => then_steps.iter().chain(else_steps).any(|s| may_write(s, file)),
@@ -68,11 +87,7 @@ fn may_write(step: &Step, file: &str) -> bool {
         {
             true
         }
-        step => {
-            FileUse::of(step, &|f| f == file).writes
-                || step_outputs(std::slice::from_ref(step)).contains(file)
-                || crate::build::step_built_paths(std::slice::from_ref(step)).iter().any(|f| f == file)
-        }
+        step => names_as_written(step, file),
     }
 }
 
@@ -382,6 +397,7 @@ mod tests {
             always: false,
             terminal: false,
             own_variables: Default::default(),
+            by_pattern: None,
         };
         let targets = [target("components/a.owl", &["a.tsv", "edit.owl"], "make-a"), target("a.tsv", &[], "make-tsv")];
         let gaps = || {
@@ -426,6 +442,7 @@ mod tests {
                 netrc: false,
             })],
             mirror_inputs: vec!["src/ontology/mondo_mirror_version.txt".into()],
+            mirror_order_only: vec![],
         };
         let (cached, gaps) = import_state(Path::new("/nonexistent"), "mirror", &imp, false);
         assert!(!cached);

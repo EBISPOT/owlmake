@@ -6,6 +6,7 @@
 //! `owlmake.yaml` ([`crate::spec`]) — and once it exists nothing else is consulted:
 //! the executor ([`crate::build`]) has no route back to whatever produced it.
 
+pub(crate) mod command;
 pub mod gaps;
 pub mod listing;
 pub mod made;
@@ -68,7 +69,8 @@ pub struct ArtefactPlan {
     /// when it does not exist and the target that needs it is otherwise up to
     /// date, the chain does not run and the file is never created. ECTO's
     /// `tmp/stamp-component-<x>.owl` markers are the shape — a build whose
-    /// components are all present creates no stamps.
+    /// components are all present creates no stamps. The build configuration may
+    /// say it of any file (`.SECONDARY: mid.txt`).
     pub intermediate: bool,
     /// The recipe never names its own target as something it writes (`$@`
     /// appears nowhere in it, nor the target path itself): it produces only the
@@ -100,6 +102,17 @@ pub struct ArtefactPlan {
     /// ([`stems::choose_for_the_files`]); what this says of the target is true
     /// whichever it is, and is all there is to it where there is none.
     pub own_rule: Option<OwnRule>,
+    /// Whether a pattern target makes this target, said where the steps the plan
+    /// states for the two would tell it wrong; otherwise a target with the steps of
+    /// a pattern target its name fits is made by it, and any other is not.
+    ///
+    /// `true` where the pattern target is one the plan cannot state for every name
+    /// ([`Step::Refused`]), or what is known of this name lets its steps say more.
+    /// Such a target has no rule of its own: while what it needs is not there it
+    /// has none, and a file of its name is a file of the repository. `false` for a
+    /// rule of the target's own that does what the pattern target would: it is there
+    /// whatever is missing, and the build fails for want of it.
+    pub by_pattern: Option<bool>,
     /// The target is made each time a run reaches it, however new its file is: its
     /// rule needs nothing and is run all the same (`log::`, a double colon).
     pub always: bool,
@@ -191,6 +204,62 @@ impl Case {
     }
 }
 
+/// The value of a variable the build configuration exports
+/// ([`Plan::exported`]).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum Exported {
+    /// The text. It may refer to what a run gives and to what the plan's own
+    /// captures printed, as a step does.
+    Text(String),
+    /// A text with more to say of it.
+    Made {
+        value: String,
+        /// The commands whose output `value` is made of, each run when the recipe
+        /// of a target is about to run: it refers to the N-th of them as
+        /// `{capture:N}`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        commands: Vec<step::Capture>,
+        /// The configuration marks the assignment `override`: the value stands
+        /// whatever a run's command line gives the variable.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        overrides: bool,
+    },
+}
+
+impl Exported {
+    pub fn value(&self) -> &str {
+        match self {
+            Exported::Text(value) | Exported::Made { value, .. } => value,
+        }
+    }
+
+    /// Whether the value stands over one a run's command line gives.
+    pub fn overrides(&self) -> bool {
+        matches!(self, Exported::Made { overrides: true, .. })
+    }
+
+    pub fn commands(&self) -> &[step::Capture] {
+        match self {
+            Exported::Text(_) => &[],
+            Exported::Made { commands, .. } => commands,
+        }
+    }
+}
+
+/// What the build configuration exports for a run other than the default one
+/// ([`Plan::exported_cases`]), where that differs: under the other value of a
+/// switch, under one choice of parameter cases, or under values a recipe
+/// gives.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExportCase {
+    /// What a run gives that selects these.
+    pub of: BranchOf,
+    /// Each variable that differs, with its value there; none where it is not
+    /// exported.
+    pub exported: std::collections::BTreeMap<String, Option<Exported>>,
+}
+
 /// What a bare build makes for a run other than the default one
 /// ([`Plan::default_target_cases`]): under the other value of a switch, or
 /// under one choice of parameter cases.
@@ -199,6 +268,53 @@ pub struct GoalCase {
     /// What a run gives that selects these targets.
     pub of: BranchOf,
     pub targets: Vec<String>,
+}
+
+impl ExportCase {
+    /// How `other` differs from `exported`, for a run that `of` selects; `None`
+    /// where it does not.
+    pub fn between(
+        of: BranchOf,
+        exported: &std::collections::BTreeMap<String, Exported>,
+        other: &std::collections::BTreeMap<String, Exported>,
+    ) -> Option<ExportCase> {
+        let differs: std::collections::BTreeMap<String, Option<Exported>> = exported
+            .keys()
+            .chain(other.keys())
+            .filter(|name| exported.get(*name) != other.get(*name))
+            .map(|name| (name.clone(), other.get(name).cloned()))
+            .collect();
+        (!differs.is_empty()).then_some(ExportCase { of, exported: differs })
+    }
+}
+
+impl Plan {
+    /// The release artefacts that are published from the root of the repository. One
+    /// in a folder of the build directory (`subsets/…`, `reports/…`) stays there:
+    /// the root has no folder for it.
+    pub fn published(&self) -> impl Iterator<Item = &ArtefactPlan> {
+        self.artefacts.iter().filter(|a| !a.missing_rule && !a.target.contains('/'))
+    }
+
+    /// Export what the cases that `selects` a run by say in place of what the
+    /// plan exports otherwise, and drop every case `of_its_kind` with them.
+    pub fn take_exports(
+        &mut self,
+        of_its_kind: impl Fn(&BranchOf) -> bool,
+        selects: impl Fn(&BranchOf) -> bool,
+    ) {
+        let (cases, others): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut self.exported_cases).into_iter().partition(|case| of_its_kind(&case.of));
+        self.exported_cases = others;
+        for case in cases.into_iter().filter(|case| selects(&case.of)) {
+            for (name, value) in case.exported {
+                match value {
+                    Some(value) => self.exported.insert(name, value),
+                    None => self.exported.remove(&name),
+                };
+            }
+        }
+    }
 }
 
 impl GoalCase {
@@ -257,7 +373,13 @@ pub struct Branch {
     pub missing_rule: bool,
     pub side_effect_only: bool,
     pub stdout_file: Option<String>,
+    /// The rule of its own the target has under this branch beside the pattern
+    /// target that makes it there ([`ArtefactPlan::own_rule`]).
+    pub own_rule: Option<OwnRule>,
     pub intermediate: bool,
+    /// As [`ArtefactPlan::by_pattern`], of the target as this branch builds it and the
+    /// pattern targets there are in the run that selects it.
+    pub by_pattern: Option<bool>,
     pub always: bool,
     pub terminal: bool,
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
@@ -275,7 +397,9 @@ impl Branch {
             missing_rule: plan.missing_rule,
             side_effect_only: plan.side_effect_only,
             stdout_file: plan.stdout_file.clone(),
+            own_rule: plan.own_rule.clone(),
             intermediate: plan.intermediate,
+            by_pattern: plan.by_pattern,
             always: plan.always,
             terminal: plan.terminal,
             own_variables: plan.own_variables.clone(),
@@ -351,8 +475,8 @@ impl ArtefactPlan {
         self.always = branch.always;
         self.terminal = branch.terminal;
         self.own_variables = branch.own_variables;
-        // A branch says the whole of what the target needs.
-        self.own_rule = None;
+        self.own_rule = branch.own_rule;
+        self.by_pattern = branch.by_pattern;
     }
 }
 
@@ -397,6 +521,11 @@ pub struct ImportPlan {
     /// from `mondo_mirror_version.txt`, the address of the release it fetches,
     /// so a build after that file is edited fetches the release it now names.
     pub mirror_inputs: Vec<String>,
+    /// What has to be there before the mirror's steps run and is not what the mirror
+    /// is made from (`mirror-<id>: | tmp`): made first where it is missing and a rule
+    /// makes it, and never what dates the mirror. The directory the mirrors are in is
+    /// none of these where its rule only makes it, since the build does.
+    pub mirror_order_only: Vec<String>,
 }
 
 impl ImportPlan {
@@ -415,6 +544,17 @@ impl ImportPlan {
     /// never fetches it, and has no target of its name.
     pub fn has_no_mirror_rule(&self) -> bool {
         self.source == "<custom mirror script>" && self.mirror_steps.is_empty()
+    }
+
+    /// The file the first command of the module's pipeline opens, where that is not
+    /// the mirror: MONDO's rule for `imports/%_import.owl` reads
+    /// `mirror/merged.owl`, every mirror in one.
+    pub fn opens(&self) -> Option<&str> {
+        let first = self.steps.iter().find(|s| matches!(s, Step::Boundary { .. } | Step::Op(_) | Step::MayFail(_)))?;
+        match first {
+            Step::Boundary { input } => input.as_deref(),
+            _ => None,
+        }
     }
 
     /// The seed term-file path(s) this import extracts over — the `--term-file`
@@ -578,7 +718,9 @@ pub fn bind_clock(text: &str, at: &jiff::Zoned) -> anyhow::Result<String> {
 
 /// How a string in a plan refers to what a repository file holds when the
 /// build runs: `{file:PATH}`, PATH as a recipe names the file, from the
-/// directory the build runs in.
+/// directory the build runs in. The file is read when the recipe of the target
+/// whose step holds the reference is about to run, and as the run starts where
+/// the reference is outside any step.
 ///
 /// The file is repository content a curator edits — EFO pins the MONDO release
 /// its import is cut from as one address in `mondo_mirror_version.txt`, and
@@ -587,6 +729,11 @@ pub fn bind_clock(text: &str, at: &jiff::Zoned) -> anyhow::Result<String> {
 /// said on the day the plan was written. A run binds the reference
 /// ([`bind_files`]), so moving the pin changes what the next build fetches
 /// without the plan changing.
+///
+/// The reference is to the one plain word the file holds, and a step fails where
+/// the file holds anything else, or is not there. What a recipe reads any other
+/// way — as the words of a command line, or from a file its own steps write — is a
+/// command of the line's shell or a capture, as every other command is.
 ///
 /// The release version is the one thing a file holds that the plan refers to
 /// otherwise: it is a run input a caller may name, so references to
@@ -597,6 +744,14 @@ pub fn file_ref(path: &str) -> String {
 
 /// How a `{file:PATH}` reference opens.
 const FILE_REF_OPEN: &str = "{file:";
+
+/// Whether `text` refers to something only a run knows: its version, its day or its
+/// clock, the directory it is in, a parameter, or what a file holds.
+pub fn holds_run_reference(text: &str) -> bool {
+    [VERSION_REF, VERSION_TODAY, VERSION_CLOCK, CLOCK_REF_OPEN, FILE_REF_OPEN, BUILD_DIR_REF, PARAM_REF_OPEN]
+        .iter()
+        .any(|reference| text.contains(reference))
+}
 
 /// The files `text` refers to the contents of, in the order it names them.
 pub fn file_refs(text: &str) -> Vec<&str> {
@@ -658,7 +813,8 @@ pub struct Parameter {
     pub default: String,
     /// Part of the plan's shape was decided under the default: a target's
     /// name, a prerequisite, which rules exist, a path a step names. The plan
-    /// then describes the build under that value alone, and a run that gives
+    /// then describes the build under that value, and under each a recipe of
+    /// the build gives it ([`Plan::recipe_assignments`]), and a run that gives
     /// another is refused.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fixed: bool,
@@ -761,6 +917,16 @@ pub fn bind_params(text: &str, value: &dyn Fn(&str) -> anyhow::Result<String>) -
 /// program its recipe lines open with, and the options every chain of
 /// commands opens with.
 pub const LAUNCHER: &str = "ROBOT";
+
+/// `name` as the name of a target or of a file one needs: without the `./` it opens
+/// with, which names the same file. A `./` that nothing follows is the directory itself.
+pub fn plain_name(name: &str) -> &str {
+    let mut plain = name;
+    while let Some(rest) = plain.strip_prefix("./").map(|rest| rest.trim_start_matches('/')).filter(|rest| !rest.is_empty()) {
+        plain = rest;
+    }
+    plain
+}
 
 /// Whether `given` is the ontology command `planned` is, to every step of a
 /// plan whose catalog is `catalog` (relative to the directory the build runs
@@ -1028,19 +1194,40 @@ pub struct Plan {
     /// does: a run's `NAME=value` for a name that is no switch, no parameter,
     /// no input of every run and none of these reaches no step's text, and
     /// is given to the environment of each process a step starts.
-    pub assigned: std::collections::BTreeMap<String, Option<String>>,
-    /// The other values of [`assigned`](Self::assigned) variables that the
-    /// build itself names: each entry is what one make a recipe starts is
-    /// given (`$(MAKE) check TSV=data.tsv`), together with what the make that
-    /// runs the recipe was given. The plan describes the build under each,
-    /// as it does under each value of a switch: a target that comes out
-    /// differently carries the entry as a branch ([`BranchOf::Assigned`]).
     ///
-    /// A run whose assignments to `assigned` variables, where they differ
-    /// from the values the plan is written under, are exactly one entry
-    /// builds under it. Any other value is still refused by name. A value
-    /// may refer to the release version (`{version}`).
+    /// One that is also a [parameter](Self::parameters) is a variable the
+    /// configuration also reads where it does not assign it: before its
+    /// assignment, or under a switch that leaves the assignment out. There it is
+    /// the parameter, which the environment may give a value; everywhere else it
+    /// has the value here. A command line replaces it in both places.
+    pub assigned: std::collections::BTreeMap<String, Option<String>>,
+    /// The other values that the build itself names, of
+    /// [`assigned`](Self::assigned) variables and of the parameters that
+    /// decided part of the plan's shape ([`Parameter::fixed`]). Each entry is
+    /// what one make a recipe starts is given (`$(MAKE) check TSV=data.tsv`),
+    /// together with what the make that runs the recipe was given. The plan
+    /// describes the build under each, as it does under each value of a
+    /// switch: a target that comes out differently carries the entry as a
+    /// branch ([`BranchOf::Assigned`]).
+    ///
+    /// A run whose assignments to those variables, where they differ from the
+    /// values the plan is written under, are exactly one entry builds under
+    /// it. Any other value is still refused by name. A value may refer to the
+    /// release version (`{version}`).
     pub recipe_assignments: Vec<std::collections::BTreeMap<String, String>>,
+    /// The variables the build configuration marks `export`, each with its
+    /// value: each is in the environment of every process a step starts, a make
+    /// among them, and names the proxy a download of owlmake's own goes
+    /// through. What a run assigns the variable on its command line stands in
+    /// its place, and one the configuration only gives a default refers to the
+    /// run's value.
+    ///
+    /// The commands of a capture run as they would before any recipe line does,
+    /// and are given none of these.
+    pub exported: std::collections::BTreeMap<String, Exported>,
+    /// What is exported otherwise under the other value of a switch, under
+    /// other cases of parameters, or under values a recipe gives.
+    pub exported_cases: Vec<ExportCase>,
     /// Targets declared `.PHONY` by the repo: they name no file and are always
     /// out of date. Carried so execution can apply the up-to-date rule to real
     /// file targets without ever treating a phony aggregate as satisfied.
@@ -1049,7 +1236,8 @@ pub struct Plan {
     ///
     /// A file the build configuration reaches only through a pattern carries one
     /// step's output to the next and goes once the chain that needed it is done;
-    /// one named outright — read by another rule, or declared precious — stays.
+    /// one named outright — read by another rule, or declared precious — stays,
+    /// unless it is said to go (`.INTERMEDIATE: mid.txt`).
     /// EFO's imports leave eleven ⊥-modules in the tree where a release keeps two.
     pub transient_targets: Vec<String>,
     /// Paths the build produces that no recorded rule names, because owlmake
@@ -1564,6 +1752,22 @@ impl fmt::Display for Plan {
 
 #[cfg(test)]
 mod tests {
+    /// As GNU Make 4.3 reads each of these as a goal.
+    #[test]
+    fn a_name_is_read_without_the_folder_it_is_in_anyway() {
+        for (name, plain) in [
+            ("./a.txt", "a.txt"),
+            (".//./a.txt", "a.txt"),
+            ("./", "./"),
+            ("././", "./"),
+            ("../a.txt", "../a.txt"),
+            (".a/b", ".a/b"),
+            ("a/./b", "a/./b"),
+        ] {
+            assert_eq!(super::plain_name(name), plain, "{name}");
+        }
+    }
+
     /// A launcher is the same command to a plan's steps under another path to
     /// the same program, other logging, and a catalog that is the plan's own;
     /// another program, another catalog or another option is another command.

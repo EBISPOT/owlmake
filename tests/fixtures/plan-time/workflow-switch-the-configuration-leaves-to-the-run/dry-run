@@ -1,0 +1,4 @@
+exit 0
+echo "imports false patterns true" > out.txt
+if [ "true" = true ]; then echo "patterns" >> out.txt; fi
+if [ false = true ]; then echo "imports" >> out.txt; fi

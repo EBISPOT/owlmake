@@ -1,0 +1,11 @@
+exit 0
+robot merge -i parts/a.ofn -i parts/b.ofn -i parts/c.ofn -o first-line.ofn
+touch later-line.txt
+robot merge -i parts/a.ofn -i parts/b.ofn -i parts/c.ofn -o later-line.ofn
+touch later-command.txt && robot merge -i parts/a.ofn -i parts/b.ofn -i parts/c.ofn -o later-command.ofn
+if [ -d parts ]; then robot merge -i parts/a.ofn -i parts/b.ofn -i parts/c.ofn -o in-a-branch.ofn; fi
+robot merge -i parts/a.ofn -i parts/b.ofn -i parts/c.ofn -o tolerated.ofn || true
+robot merge -i parts/a.ofn -i parts/b.ofn -i parts/c.ofn -o no-prerequisites.ofn
+robot merge  -i base.ofn -o none-listed.ofn
+touch none-listed-later.txt && robot merge  -i base.ofn -o none-listed-later.ofn
+robot merge -i parts/a.ofn -i parts/b.ofn -i parts/c.ofn -o listed.merged.ofn

@@ -1,0 +1,6 @@
+        <rdfs:label>a</rdfs:label>
+        <rdfs:label>shared, by a</rdfs:label>
+        <rdfs:label>shared, by b</rdfs:label>
+        <rdfs:label>b</rdfs:label>
+        <rdfs:label>shared, by a</rdfs:label>
+        <rdfs:label>shared, by b</rdfs:label>

@@ -22,11 +22,18 @@ pub struct FileUse {
     pub needs: bool,
     /// It leaves a file there, or may.
     pub writes: bool,
+    /// Nothing it says shows which files it works on, so the file may be one of
+    /// them: it runs a script, names files by a pattern, lists a folder.
+    pub looks: bool,
 }
 
 impl FileUse {
     fn and(self, other: FileUse) -> FileUse {
-        FileUse { needs: self.needs || other.needs, writes: self.writes || other.writes }
+        FileUse {
+            needs: self.needs || other.needs,
+            writes: self.writes || other.writes,
+            looks: self.looks || other.looks,
+        }
     }
 
     /// What `step` does with the file `is_file` names. A command line says which
@@ -38,11 +45,13 @@ impl FileUse {
         match step {
             Step::File(op) => FileUse::of_operation(op, is_file),
             Step::Shell { command, .. } => FileUse::of_line(command, is_file),
-            Step::Jq(args) => FileUse { needs: args.iter().any(|a| is_file(a)), writes: false },
+            Step::Jq(args) => FileUse { needs: args.iter().any(|a| is_file(a)), ..FileUse::default() },
             Step::Sssom(args) => {
                 let named = args.iter().any(|a| is_file(a));
-                FileUse { needs: named, writes: named }
+                FileUse { needs: named, writes: named, looks: false }
             }
+            // The targets a sub-make builds may be made from any file.
+            Step::OwlmakeCli { name, .. } if name == "make" => FileUse { looks: true, ..FileUse::default() },
             Step::MayFail(steps) => all(steps),
             Step::OrElse { steps, command, .. } => {
                 all(steps).and(FileUse::of(&crate::odk::robot::answering_step(command), is_file))
@@ -55,7 +64,8 @@ impl FileUse {
                     | Condition::DirExists(f) => is_file(f),
                     Condition::Shell(test) => words(test).iter().any(|w| is_file(&w.text)),
                 };
-                FileUse { needs: asked, writes: false }.and(all(then_steps)).and(all(else_steps))
+                let looks = matches!(condition, Condition::Shell(test) if works_beyond_its_words(test));
+                FileUse { needs: asked, writes: false, looks }.and(all(then_steps)).and(all(else_steps))
             }
             _ => FileUse::default(),
         }
@@ -70,7 +80,7 @@ impl FileUse {
             FileOp::Mkdir { .. } => (false, false),
             FileOp::Touch { paths } => (any(paths), any(paths)),
             FileOp::Concat { src, dst, append } => (any(src) || (*append && is_file(dst)), is_file(dst)),
-            FileOp::Sort { input, output, .. } => (optional(input), is_file(output)),
+            FileOp::Sort { input, output, .. } => (any(input), is_file(output)),
             FileOp::Fetch { dst, .. } => (false, is_file(dst)),
             FileOp::BabelonMerge { inputs, output, .. } => (any(inputs), is_file(output)),
             FileOp::BabelonPrepare {
@@ -81,17 +91,20 @@ impl FileUse {
             ),
             FileOp::Print { dst, append, .. } => (*append && optional(dst), optional(dst)),
         };
-        FileUse { needs, writes }
+        // What a folder holds is taken with it.
+        let looks = matches!(op, FileOp::Copy { recursive: true, .. } | FileOp::Remove { recursive: true, .. });
+        FileUse { needs, writes, looks }
     }
 
     fn of_line(command: &str, is_file: &dyn Fn(&str) -> bool) -> FileUse {
         let mut used = FileUse::default();
         for word in words(command).iter().filter(|w| is_file(&w.text)) {
             used = used.and(match word.redirection {
-                Some(Redirection::Replaces) => FileUse { needs: false, writes: true },
-                Some(Redirection::Appends) | None => FileUse { needs: true, writes: true },
+                Some(Redirection::Replaces) => FileUse { needs: false, writes: true, looks: false },
+                Some(Redirection::Appends) | None => FileUse { needs: true, writes: true, looks: false },
             });
         }
+        used.looks = works_beyond_its_words(command);
         let line = command.trim_start().trim_start_matches(['@', '+']).trim_start();
         let program = line.split_whitespace().next().unwrap_or_default();
         let only_text = crate::odk::robot::SimpleCommand::read(line).is_some_and(|c| c.redirections.is_empty())
@@ -104,6 +117,29 @@ impl FileUse {
         }
         used
     }
+}
+
+/// The programs that work on the files their words name and on no others.
+const WORKS_ON_WHAT_IT_NAMES: &[&str] = &[
+    "echo", "printf", "true", "false", ":", "test", "[", "date", "sleep", "exit", "mkdir", "touch", "cat", "tee", "cp",
+    "mv", "rm", "ln", "head", "tail", "cut", "sort", "uniq", "comm", "join", "paste", "wc", "tr", "fold", "rev", "tac",
+    "nl", "dirname", "basename", "sed", "grep", "egrep", "fgrep", "obo-grep.pl", "obo-grep", "jq", "gzip", "gunzip",
+    "zcat", "sha256sum", "curl", "wget",
+];
+
+/// Whether a command line may work on files that none of its words names: the
+/// shell makes a name of one (a pattern, a variable, what a command prints), or
+/// it runs a program whose words do not say what it works on, as a script's do
+/// not.
+fn works_beyond_its_words(command: &str) -> bool {
+    has_shell_expansion(command)
+        || crate::odk::robot::programs_of(command).iter().any(|(program, words)| {
+            let name = program.rsplit('/').next().unwrap_or(program);
+            // With `-r`, what a folder holds.
+            let recursive = |w: &String| w == "--recursive" || (!w.starts_with("--") && w.starts_with('-') && w.contains(['r', 'R']));
+            !WORKS_ON_WHAT_IT_NAMES.contains(&name)
+                || (matches!(name, "grep" | "egrep" | "fgrep" | "cp" | "rm") && words.iter().any(recursive))
+        })
 }
 
 /// How a command line opens a word of it for the output of a command.
@@ -271,12 +307,13 @@ impl Made {
 }
 
 /// Whether `later`, the steps after one that writes the target, go on past that
-/// write: one of them works on the target's file, or on an ontology. The write is
-/// then made where it stands. Otherwise nothing tells it from the closing one.
+/// write: one of them works on the target's file or may, or on an ontology. The
+/// write is then made where it stands. Otherwise nothing tells it from the closing
+/// one.
 pub fn goes_on_past(later: &[Step], is_target: &dyn Fn(&str) -> bool) -> bool {
     later.iter().any(|s| {
         let used = FileUse::of(s, is_target);
-        crate::build::works_on_model(s) || used.needs || used.writes
+        crate::build::works_on_model(s) || used.needs || used.writes || used.looks
     })
 }
 
@@ -371,6 +408,47 @@ mod tests {
         }
     }
 
+    /// A line whose words say which files it works on, and one that may work on any.
+    #[test]
+    fn a_command_line_that_may_work_on_any_file_is_told_from_one_that_names_them() {
+        let looks = |line: &str| parse_command(line, "robot").iter().any(|s| FileUse::of(s, &|_| false).looks);
+        for line in [
+            "./count.sh",
+            "sh count.sh",
+            ". ./count.sh",
+            "perl count.pl",
+            "python3 count.py",
+            "wc -l *.ofn > n.txt",
+            "f=t; wc -l < $f.ofn",
+            "echo `ls`",
+            "ls > names.txt",
+            "find . -name x | sort",
+            "grep -rl x . > names.txt",
+            "cp -r . copy",
+            "cd tmp && cat t.ofn",
+            "make other.txt",
+            "grep x y.txt | xargs cat",
+            "FOO=1 ./count.sh",
+            "false || ./count.sh",
+            "./count.sh || true",
+            "if [ -f x ]; then ./count.sh; fi",
+            "if [ -n \"$(ls *.ofn)\" ]; then touch y; fi",
+        ] {
+            assert!(looks(line), "{line}");
+        }
+        for line in [
+            "sed -i s/a/b/ x.ofn",
+            "grep -v x y.txt | sort -u > z.txt",
+            "LC_ALL=C sort x.txt > y.txt",
+            "echo '*.ofn' > x.txt",
+            "test -f x || touch y",
+            "mkdir -p tmp && cp x.ofn tmp/",
+            "if [ -s x.txt ]; then grep y x.txt > z.txt; fi",
+        ] {
+            assert!(!looks(line), "{line}");
+        }
+    }
+
     #[test]
     fn the_closing_write_makes_a_target_that_is_still_in_the_model() {
         let closing = |lines: &[&str]| closing_write_follows(&steps(lines), &|f| f == "t.ofn");
@@ -392,6 +470,8 @@ mod tests {
             // Another file is made after the target was.
             &["robot convert -i a.ofn -o t.ofn", "robot merge -i a.ofn -i b.ofn -o x.ofn"],
             &["./gen.sh t.ofn", "robot merge -i a.ofn -i b.ofn -o x.ofn"],
+            // A script may work on it.
+            &["robot merge -i a.ofn -o t.ofn", "./count.sh"],
             // The target is read and nothing is made of it.
             &["robot merge -i a.ofn -o t.ofn", "robot query -i t.ofn --query q.rq q.csv"],
             // A file put there is changed only by a write that says so.

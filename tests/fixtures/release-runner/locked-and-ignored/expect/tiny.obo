@@ -1,0 +1,13 @@
+format-version: 1.2
+data-version: releases/2020-01-02
+ontology: tiny
+
+[Term]
+id: TINY:0000001
+name: a
+
+[Term]
+id: TINY:0000002
+name: b
+is_a: TINY:0000001 ! a
+

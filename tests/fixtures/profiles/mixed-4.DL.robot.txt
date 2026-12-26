@@ -1,0 +1,4 @@
+OWL 2 DL Profile Report: Ontology and imports closure NOT in profile. The following violations are present:
+Use of non-simple property in an axiom <http://e.org/p> [DisjointObjectProperties(Annotation(rdfs:comment "1.5"^^xsd:double) <http://e.org/p> <http://e.org/s>) in OntologyID(OntologyIRI(<http://e.org/t19.owl>) VersionIRI(<null>))]
+Use of non-simple property in a restriction: ObjectMinCardinality(1 ObjectInverseOf(<http://e.org/q>) <http://e.org/C>) [SubClassOf(Annotation(<http://e.org/src> "1.5"^^xsd:double) <http://e.org/D> ObjectMinCardinality(1 ObjectInverseOf(<http://e.org/q>) <http://e.org/C>)) in OntologyID(OntologyIRI(<http://e.org/t19.owl>) VersionIRI(<null>))]
+Use of undeclared class: <http://e.org/B> [SubClassOf(ObjectOneOf(<http://e.org/j>) <http://e.org/B>) in OntologyID(OntologyIRI(<http://e.org/t19.owl>) VersionIRI(<null>))]

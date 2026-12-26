@@ -1,127 +1,145 @@
-//! `mirror` — download the ontologies an input's `owl:imports` name into a local
-//! directory and write an XML catalog binding each import IRI to its local copy,
-//! so a later run resolves those imports from disk instead of the network.
+//! `mirror` — write an ontology and everything it imports, directly or not, into
+//! a directory, with an XML catalog that names each copy, so a later run reads
+//! them from there.
 //!
-//! Only the input document's own imports are fetched: the downloaded copies are
-//! not themselves parsed, so an import of an import is left to resolve over the
-//! network. A download that fails is reported and its IRI left out of the catalog,
-//! which leaves that import unmirrored rather than failing the run.
+//! Each import is read where the command's catalog finds it. A copy is in the
+//! syntax its document was read in, at the path its ontology IRI gives:
+//! `http://purl.obolibrary.org/obo/ro.owl` is `purl.obolibrary.org/obo/ro.owl`
+//! under the directory.
 
-use std::collections::HashSet;
-use std::io::Write as _;
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{bail, Context, Result};
 use clap::Args as ClapArgs;
-use horned_owl::model::Component;
+
+use crate::cmd::merge::Input;
+use crate::model::{ImportsClosure, Model};
 
 #[derive(ClapArgs)]
 pub struct Args {
     #[arg(short, long)]
     pub input: Option<PathBuf>,
-    /// Directory to write mirrored imports into.
-    #[arg(short, long, default_value = "mirror")]
+    /// Directory to write the ontology and its imports into.
+    #[arg(short, long, default_value = ".")]
     pub directory: PathBuf,
-    /// Output catalog path (XML catalog v001).
+    /// Catalog to write (`catalog-v001.xml` in the directory if it is not given).
     #[arg(short, long)]
     pub output: Option<PathBuf>,
     #[command(flatten)]
     pub common: crate::cmd::CommonArgs,
 }
 
-pub fn run(args: Args) -> anyhow::Result<()> {
+pub fn run(args: Args) -> Result<()> {
     step(None, &args)?;
     Ok(())
 }
 
-pub fn step(
-    piped: Option<crate::model::Model>,
-    args: &Args,
-) -> anyhow::Result<Option<crate::model::Model>> {
-    let mut model = crate::cmd::take_or_load(piped, args.input.as_deref(), &args.common)?;
-    args.common.apply(&mut model)?;
-    std::fs::create_dir_all(&args.directory)?;
+pub fn step(piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
+    let given_iri = if piped.is_none() { args.common.input_iri.first().cloned() } else { None };
+    let mut read = crate::cmd::take_or_load_documents(piped, args.input.as_deref(), &args.common)?;
+    args.common.apply(&mut read.doc)?;
+    stand_among_their_imports(&mut read);
 
-    let imports: Vec<String> = model
-        .ont
-        .iter()
-        .filter_map(|ac| match &ac.component {
-            Component::Import(iri) => Some(iri.0.as_ref().to_string()),
-            _ => None,
-        })
-        .collect::<HashSet<_>>()
-        .into_iter()
-        .collect();
-
-    if imports.is_empty() {
-        status!("mirror: no owl:imports found");
-    }
-
-    let mut catalog_entries: Vec<(String, String)> = Vec::new();
-    for iri in &imports {
-        let file_name = sanitize(iri);
-        let dest = args.directory.join(&file_name);
-        status!("mirror: downloading {iri}");
-        match download(iri) {
-            Ok(bytes) => {
-                std::fs::write(&dest, &bytes)?;
-                catalog_entries.push((iri.clone(), file_name));
-                status!("  -> {} ({} bytes)", dest.display(), bytes.len());
+    // The IRIs a copy is found by, each once, with its path under the directory.
+    let mut catalog: Vec<(String, String)> = Vec::new();
+    let mut documents = vec![(given_iri, &read.doc)];
+    documents.extend(read.imports.iter().map(|import| (Some(import.source.iri.clone()), &import.doc)));
+    documents.sort_by_cached_key(|(_, doc)| crate::cmd::annotate::ontology_iris(doc));
+    for (asked_for, doc) in documents {
+        let named = crate::cmd::annotate::ontology_iris(doc).0;
+        // An ontology without an IRI is named by the one it was read by, and one
+        // read by none is a copy no catalog can name.
+        let path = match named.as_deref().or(asked_for.as_deref()) {
+            Some(iri) => mirror_path(iri)?,
+            None => args
+                .input
+                .as_deref()
+                .and_then(Path::file_name)
+                .map_or_else(|| "ontology.owl".to_string(), |name| name.to_string_lossy().into_owned()),
+        };
+        let file = args.directory.join(path.trim_end_matches('/'));
+        if let Some(parent) = file.parent() {
+            std::fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
+        }
+        let mut copy = doc.clone();
+        copy.default_namespace = own_default_namespace(doc);
+        crate::io::save_as(&mut copy, &file, doc.syntax.unwrap_or(crate::io::Format::RdfXml))?;
+        for iri in named.into_iter().chain(asked_for) {
+            if !catalog.iter().any(|(known, _)| *known == iri) {
+                catalog.push((iri, path.clone()));
             }
-            Err(e) => status!("  ! failed: {e}"),
         }
     }
 
-    let catalog = build_catalog(&catalog_entries);
-    let catalog_path = args
-        .output
-        .clone()
-        .unwrap_or_else(|| args.directory.join("catalog-v001.xml"));
-    let mut f = std::fs::File::create(&catalog_path)?;
-    f.write_all(catalog.as_bytes())?;
-    status!(
-        "mirror: {} import(s) mirrored, catalog at {}",
-        catalog_entries.len(),
-        catalog_path.display()
-    );
-    Ok(Some(model))
-}
-
-/// An import's document, as it is read when the import is loaded: a coded
-/// answer is decoded.
-fn download(url: &str) -> Result<Vec<u8>> {
-    crate::io::http_get(url, crate::io::Coding::Decoded)
-}
-
-fn sanitize(iri: &str) -> String {
-    let base = iri.rsplit('/').next().unwrap_or(iri);
-    let base = if base.is_empty() { "import" } else { base };
-    let mut name: String = base
-        .chars()
-        .map(|c| if c.is_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '_' })
-        .collect();
-    if !name.ends_with(".owl") && !name.ends_with(".obo") && !name.ends_with(".ttl") {
-        name.push_str(".owl");
+    let output = args.output.clone().unwrap_or_else(|| args.directory.join("catalog-v001.xml"));
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
     }
-    name
+    std::fs::write(&output, catalog_text(&catalog)).with_context(|| format!("writing {}", output.display()))?;
+    status!("mirror: {} ontologies mirrored, catalog at {}", 1 + read.imports.len(), output.display());
+    Ok(Some(read.doc))
 }
 
-fn build_catalog(entries: &[(String, String)]) -> String {
-    let mut s = String::from(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<catalog prefer=\"public\" xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n",
+/// Give each document what its writer needs of the others: the entities of the
+/// ontologies it imports, and every document opened with it for the labels.
+fn stand_among_their_imports(read: &mut Input) {
+    let mut opened = vec![crate::cmd::banner_doc_of(&read.doc, false)];
+    opened.extend(read.imports.iter().map(|import| crate::cmd::banner_doc_of(&import.doc, false)));
+    let closure_of = |members: &mut dyn Iterator<Item = usize>| {
+        let mut members = members.peekable();
+        members.peek()?;
+        let mut closure = ImportsClosure::default();
+        for i in members {
+            closure.add(read.imports[i].source.clone(), &read.imports[i].doc);
+        }
+        Some(closure)
+    };
+    let mut closures = vec![closure_of(&mut (0..read.imports.len()))];
+    closures.extend(read.imports.iter().map(|import| closure_of(&mut import.nested.iter().copied())));
+    let docs = std::iter::once(&mut read.doc).chain(read.imports.iter_mut().map(|import| &mut import.doc));
+    for (i, (doc, closure)) in docs.zip(closures).enumerate() {
+        doc.imports_closure = closure;
+        doc.banner_docs = opened.clone();
+        doc.banner_docs[i].root = true;
+    }
+}
+
+/// The default namespace a document declares, which its copy keeps.
+fn own_default_namespace(doc: &Model) -> Option<String> {
+    let bound = || doc.prefixes.mappings().find(|(name, _)| name.is_empty()).map(|(_, ns)| ns.clone());
+    doc.declared_default.clone().or_else(bound)
+}
+
+/// The path under the directory of the ontology `iri` names: the IRI without its
+/// `http://` or `https://`, `:` and `\` as `_`.
+fn mirror_path(iri: &str) -> Result<String> {
+    let path = iri.replacen("http://", "", 1).replacen("https://", "", 1).replace([':', '\\'], "_");
+    if Path::new(&path).components().any(|part| !matches!(part, Component::Normal(_) | Component::CurDir)) {
+        bail!("mirror: the ontology <{iri}> has no place under the directory: its IRI gives the path {path}");
+    }
+    Ok(path)
+}
+
+/// The catalog naming each IRI's copy. The entries are in the order of a
+/// `java.util.HashMap` keyed on the IRIs.
+fn catalog_text(entries: &[(String, String)]) -> String {
+    let mut text = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n\
+         <catalog prefer=\"public\" xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n",
     );
-    for (iri, file) in entries {
-        s.push_str(&format!(
-            "    <uri name=\"{}\" uri=\"{}\"/>\n",
+    let hashes: Vec<i32> = entries.iter().map(|(iri, _)| crate::owlapi_hash::iri_hash(iri)).collect();
+    for i in crate::owlapi_hash::hashset_order(&hashes) {
+        let (iri, path) = &entries[i];
+        text.push_str(&format!(
+            "\n  <!-- generated mapping -->\n  <uri name=\"{}\" uri=\"{}\"/>\n",
             xml_escape(iri),
-            xml_escape(file)
+            xml_escape(path)
         ));
     }
-    s.push_str("</catalog>\n");
-    s
+    text.push_str("</catalog>\n\n");
+    text
 }
 
 fn xml_escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;")
 }
-

@@ -1,25 +1,23 @@
 //! SPARQL querying over an ontology, backed by the pure-Rust oxigraph engine.
 //!
-//! The ontology is serialized to RDF/XML and loaded into an in-memory store,
-//! then queries are evaluated against it. This powers `query`, `verify` and
-//! `report`.
+//! The ontology's RDF graph ([`crate::io::statements`]) is loaded into an
+//! in-memory store, then queries are evaluated against it. This powers `query`,
+//! `verify` and `report`.
 
 use std::sync::Arc;
 
 use anyhow::{anyhow, bail, Result};
-use oxigraph::io::RdfParser;
 use oxigraph::model::{GraphName, Term, Variable};
 use oxigraph::sparql::{PreparedSparqlQuery, QueryResults, SparqlEvaluator};
 use oxigraph::store::Store;
 use spargebra::algebra::{Expression, GraphPattern, OrderExpression};
 use spargebra::{Query, SparqlParser};
 
-use crate::io::Format;
-use crate::model::Model;
+use crate::model::{Model, Str};
 
+mod order;
 mod patterns;
-
-/// An in-memory RDF store loaded from an ontology.
+pub(crate) use order::{grouped, rows as rows_in_order, solutions as solutions_in_order, Grouped};
 
 /// The Jena node hash of a literal: `label.hashCode() * 31`, where the label
 /// hashes its PARSED value, not its lexical form.
@@ -151,311 +149,12 @@ fn date_time_hash(value: &str) -> Option<i32> {
     Some(31i32.wrapping_add(over_fields))
 }
 
-/// The subjects an RDF/XML document types with each `rdf:type` object, in
-/// document order.
-///
-/// A typed node element (`<owl:Class rdf:about="…">`) states the type triple at
-/// its own position; an anonymous one (`<owl:Class>` nested in a restriction)
-/// states it too, and is recorded as `None` because its label is not
-/// reproducible. Node elements sit at even nesting depth and property elements at
-/// odd, which the writer's four-space indentation makes readable directly.
-/// The value of `key="…"` on a start tag, with XML entities resolved.
-fn tag_attr(tag: &str, key: &str) -> Option<String> {
-    let mut from = 0usize;
-    while let Some(rel) = tag[from..].find(key) {
-        let at = from + rel;
-        from = at + key.len();
-        // The name must stand alone: `rdf:about` must not match `rdf:aboutEach`,
-        // and it must start an attribute rather than end another one.
-        let before_ok = at == 0 || tag[..at].ends_with([' ', '\t', '\n', '\r']);
-        let rest = &tag[at + key.len()..];
-        let rest = rest.trim_start();
-        if !before_ok || !rest.starts_with('=') {
-            continue;
-        }
-        let rest = rest[1..].trim_start();
-        let quote = rest.chars().next()?;
-        if quote != '"' && quote != '\'' {
-            continue;
-        }
-        let val = &rest[1..];
-        let end = val.find(quote)?;
-        return Some(unescape_xml(&val[..end]));
-    }
-    None
-}
-
-/// The five XML entities, which is all an IRI or a prefix declaration can carry.
-fn unescape_xml(s: &str) -> String {
-    if !s.contains('&') {
-        return s.to_string();
-    }
-    s.replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&apos;", "'")
-        .replace("&amp;", "&")
-}
-
-/// Every triple with a named object, in document order, grouped by object.
-///
-/// Striping again: node elements sit at odd depth and property elements at even,
-/// so a property element's subject is the node element one level above it. That
-/// enclosing node is tracked per level — a restriction nested inside a class
-/// introduces its own blank subject, and the class's own properties resume under
-/// the class once it closes.
-fn scan_object_order(rdf: &[u8]) -> ObjectOrder {
-    const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
-    const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
-    enum Frame {
-        Node(u32),
-        /// An open property element. Until a child node element or an
-        /// `rdf:resource`/`rdf:parseType`/`rdf:nodeID` claims its object
-        /// (`done`), the element is a literal in waiting: `text_start` marks
-        /// where its lexical form begins, and the datatype and language tag
-        /// were read off the open tag.
-        Prop { pred: u32, text_start: usize, dt: Option<String>, has_lang: bool, done: bool },
-    }
-    let text = String::from_utf8_lossy(rdf);
-    let mut out = ObjectOrder::default();
-    let type_id = out.intern(RDF_TYPE);
-    let mut ns: std::collections::HashMap<String, String> = Default::default();
-    let mut stack: Vec<Frame> = Vec::new();
-    // The default `xmlns` in scope, one entry per open element; an unprefixed
-    // element name resolves against the innermost one.
-    let mut defaults: Vec<Option<String>> = Vec::new();
-    let expand = |ns: &std::collections::HashMap<String, String>,
-                  default: &Option<String>,
-                  qname: &str|
-     -> Option<String> {
-        match qname.split_once(':') {
-            Some((pre, local)) => ns.get(pre).map(|base| format!("{base}{local}")),
-            None => default.as_ref().map(|base| format!("{base}{qname}")),
-        }
-    };
-    let mut i = 0usize;
-    while let Some(rel) = text[i..].find('<') {
-        let open = i + rel;
-        let Some(rel_end) = text[open..].find('>') else { break };
-        let close = open + rel_end;
-        let tag = &text[open + 1..close];
-        i = close + 1;
-        if tag.starts_with('?') || tag.starts_with('!') {
-            continue;
-        }
-        if tag.starts_with('/') {
-            // A property element closing with its object still unclaimed held a
-            // literal: everything between its open tag and here is the lexical
-            // form. The predicate index records it under the enclosing subject.
-            if let Some(Frame::Prop { pred, text_start, dt, has_lang, done: false }) = stack.pop()
-            {
-                if let Some(Frame::Node(s)) = stack.last() {
-                    let lex = unescape_xml(&text[text_start..open]);
-                    let dt = dt.as_deref().unwrap_or(XSD_STRING);
-                    out.push_unkeyed(pred, *s, PObj::literal(&lex, dt, has_lang));
-                }
-            }
-            defaults.pop();
-            continue;
-        }
-        let empty = tag.ends_with('/');
-        let name = tag.split([' ', '\t', '\n', '\r', '/']).next().unwrap_or("");
-        for part in tag.split_whitespace() {
-            if let Some(rest) = part.strip_prefix("xmlns:") {
-                if let Some((pre, val)) = rest.split_once("=\"") {
-                    if let Some(val) = val.split('"').next() {
-                        ns.insert(pre.to_string(), unescape_xml(val));
-                    }
-                }
-            }
-        }
-        let default = match tag_attr(tag, "xmlns") {
-            Some(d) => Some(d),
-            None => defaults.last().cloned().flatten(),
-        };
-        let element_depth = stack.len();
-        if element_depth == 0 {
-            if !empty {
-                // A placeholder, so the document's own children sit at odd depth.
-                stack.push(Frame::Prop {
-                    pred: type_id,
-                    text_start: i,
-                    dt: None,
-                    has_lang: false,
-                    done: true,
-                });
-                defaults.push(default);
-            }
-            continue;
-        }
-        if element_depth % 2 == 1 {
-            // A node element. Its `rdf:about` is its subject; without one it is a
-            // blank node, which names no subject but still fills a slot.
-            let subject = match tag_attr(tag, "rdf:about") {
-                Some(iri) => out.intern(&iri),
-                None => NO_SUBJECT,
-            };
-            // The element's own name types it, unless it is `rdf:Description`.
-            if name != "rdf:Description" {
-                if let Some(t) = expand(&ns, &default, name) {
-                    let o = out.intern(&t);
-                    out.push(o, subject, type_id);
-                }
-            }
-            // Nested inside a property element, it is that property's object.
-            if stack.len() >= 2 {
-                let at = stack.len() - 1;
-                let (below, top) = stack.split_at_mut(at);
-                if let (Frame::Node(s), Frame::Prop { pred, done, .. }) =
-                    (&below[at - 1], &mut top[0])
-                {
-                    if subject != NO_SUBJECT {
-                        out.push(subject, *s, *pred);
-                    } else if !*done {
-                        // A blank object holds a slot in the predicate index even
-                        // though its label reproduces no hash.
-                        out.push_unkeyed(*pred, *s, PObj::Anon);
-                    }
-                    *done = true;
-                }
-            }
-            if !empty {
-                stack.push(Frame::Node(subject));
-                defaults.push(default);
-            }
-        } else {
-            // A property element. `rdf:resource` is the whole triple;
-            // `rdf:parseType` and `rdf:nodeID` give it a blank object; anything
-            // else is a literal or a nested node.
-            let pred = match expand(&ns, &default, name) {
-                Some(p) => out.intern(&p),
-                None => out.intern(name),
-            };
-            let mut done = false;
-            if let Some(r) = tag_attr(tag, "rdf:resource") {
-                if let Some(Frame::Node(s)) = stack.last() {
-                    let o = out.intern(&r);
-                    out.push(o, *s, pred);
-                }
-                done = true;
-            } else if tag_attr(tag, "rdf:parseType").is_some()
-                || tag_attr(tag, "rdf:nodeID").is_some()
-            {
-                if let Some(Frame::Node(s)) = stack.last() {
-                    out.push_unkeyed(pred, *s, PObj::Anon);
-                }
-                done = true;
-            }
-            let dt = tag_attr(tag, "rdf:datatype");
-            let has_lang = tag_attr(tag, "xml:lang").is_some();
-            if empty && !done {
-                // A self-closing property element with no object attribute is an
-                // empty literal.
-                if let Some(Frame::Node(s)) = stack.last() {
-                    let dt = dt.as_deref().unwrap_or(XSD_STRING);
-                    out.push_unkeyed(pred, *s, PObj::literal("", dt, has_lang));
-                }
-            }
-            if !empty {
-                stack.push(Frame::Prop { pred, text_start: i, dt, has_lang, done });
-                defaults.push(default);
-            }
-        }
-    }
-    out
-}
-
-fn scan_type_order(rdf: &[u8]) -> std::collections::HashMap<String, Vec<Option<String>>> {
-    let text = String::from_utf8_lossy(rdf);
-    let mut out: std::collections::HashMap<String, Vec<Option<String>>> =
-        std::collections::HashMap::new();
-    let mut ns: std::collections::HashMap<String, String> = std::collections::HashMap::new();
-    // Striping: the document element is depth 0, node elements sit at odd depth and
-    // property elements at even, so a start tag's own depth says which it is.
-    let mut depth = 0usize;
-    let mut subject: Option<String> = None;
-    let bytes = text.as_bytes();
-    let mut i = 0usize;
-    while let Some(rel) = text[i..].find('<') {
-        let open = i + rel;
-        let Some(rel_end) = text[open..].find('>') else { break };
-        let close = open + rel_end;
-        let tag = &text[open + 1..close];
-        i = close + 1;
-        if tag.starts_with('?') || tag.starts_with('!') {
-            continue;
-        }
-        if let Some(name) = tag.strip_prefix('/') {
-            let _ = name;
-            depth = depth.saturating_sub(1);
-            continue;
-        }
-        let empty = tag.ends_with('/');
-        let name = tag.split([' ', '\t', '\n', '\r', '/']).next().unwrap_or("");
-        let element_depth = depth;
-        if !empty {
-            depth += 1;
-        }
-        if element_depth == 0 {
-            for part in tag.split_whitespace() {
-                if let Some(rest) = part.strip_prefix("xmlns:") {
-                    if let Some((pre, val)) = rest.split_once("=\"") {
-                        if let Some(val) = val.split('"').next() {
-                            ns.insert(pre.to_string(), val.to_string());
-                        }
-                    }
-                }
-            }
-            continue;
-        }
-        if element_depth % 2 == 1 {
-            // A node element. Its own name is its type, unless it is the untyped
-            // `rdf:Description`.
-            subject = attr_value(tag, "rdf:about=\"");
-            if name == "rdf:Description" {
-                continue;
-            }
-            let Some((pre, local)) = name.split_once(':') else { continue };
-            let Some(base) = ns.get(pre) else { continue };
-            out.entry(format!("{base}{local}")).or_default().push(subject.clone());
-        } else if name == "rdf:type" {
-            if let Some(t) = attr_value(tag, "rdf:resource=\"") {
-                out.entry(t).or_default().push(subject.clone());
-            }
-        }
-    }
-    let _ = bytes;
-    out
-}
-
-/// The value of an attribute in a start tag, with XML entities resolved.
-fn attr_value(tag: &str, attr: &str) -> Option<String> {
-    let at = tag.find(attr)? + attr.len();
-    let end = tag[at..].find('"')?;
-    Some(
-        tag[at..at + end]
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&quot;", "\"")
-            .replace("&apos;", "'")
-            .replace("&amp;", "&"),
-    )
-}
-
+/// An in-memory RDF store loaded from an ontology.
 pub struct Queryable {
     store: Store,
-    /// Per `rdf:type` object IRI, the subjects the source document typed with it,
-    /// in the order the document states them — `None` for a blank node, whose
-    /// label is not reproducible but which still fills a slot.
-    ///
-    /// A query whose driving pattern is `?x a <T>` reads that type's triples out of
-    /// the store in one bunch, and the bunch's layout follows the order they went
-    /// in. Nothing else recovers that order: the store answers by value, not by
-    /// position.
-    type_order: std::collections::HashMap<String, Vec<Option<String>>>,
-    /// Every triple with a NAMED object, grouped by that object, in the order the
-    /// document states them — what a pattern with a bound object is answered from.
-    object_order: ObjectOrder,
+    /// The graph's statements in the order they went in, which decides the order
+    /// it answers a pattern in.
+    order: StatementOrder,
     /// The documents queried as named graphs under `--use-graphs`, whose union
     /// the query's default graph is: built from `graph_docs` when first needed.
     named_graphs: std::cell::OnceCell<Vec<Queryable>>,
@@ -470,305 +169,229 @@ pub enum GraphDoc {
     Import(crate::model::ImportSource),
 }
 
-/// The subject id standing for a blank node.
-const NO_SUBJECT: u32 = u32::MAX;
-
-/// The document's triples that have a NAMED object, grouped by that object and
-/// kept in the order the document states them.
+/// The statements of a graph in the order they went in, their nodes interned.
 ///
-/// The graph answers `(?, p, o)` from the object index: every triple with `o` as
-/// its object sits in one bunch, and the bunch is read back in slot order, which
-/// follows the order the triples went in. The store answers by value and cannot
-/// recover that order, so it is recorded here at load.
-///
-/// Nodes are interned. A blank-node subject is `NO_SUBJECT`: its label is minted
-/// fresh by the parser and is not reproducible, but the triple still fills a slot.
+/// The graph answers a pattern from the statements that share its bound node: all
+/// of one subject, one predicate or one object sit in a bunch, and the bunch is
+/// read back in an order that follows the order the statements went in
+/// ([`jena_order::bunch_order`]). The store answers by value and does not hold
+/// that order, so it is recorded here at load.
 #[derive(Default)]
-struct ObjectOrder {
-    names: Vec<String>,
-    ids: std::collections::HashMap<String, u32>,
-    /// object id -> (subject id, predicate id), in document order
-    bunches: std::collections::HashMap<u32, Vec<(u32, u32)>>,
-    /// predicate id -> (subject id, object), in document order — EVERY triple
-    /// under the predicate, including those whose subject or object is a blank
-    /// node or a literal. A pattern with only its predicate bound is answered
-    /// from this index, so the whole bunch matters: a triple with no
-    /// reproducible hash still fills a slot and drives the table's growth.
-    pred_bunches: std::collections::HashMap<u32, Vec<(u32, PObj)>>,
+struct StatementOrder {
+    names: Vec<Str>,
+    ids: std::collections::HashMap<Str, u32>,
+    statements: Vec<(u32, u32, OrderObject)>,
+    /// The statements' positions, grouped by subject, by predicate and by object
+    /// and in order within each group; each made when it is first asked for.
+    by: [std::cell::OnceCell<Vec<u32>>; 3],
 }
 
-/// The object of a triple as the predicate index sees it: a named node, a
-/// blank node (no reproducible hash), or a literal with its value hash where
-/// the datatype models one, and a digest of how it is written, which tells `01`
-/// from `1`.
-#[derive(Clone, Copy)]
-enum PObj {
-    Named(u32),
-    Anon,
-    Lit(Option<i32>, u32),
+/// The id of blank node N is this bit and N.
+const BLANK: u32 = 1 << 31;
+
+/// The object of a statement: a node, or a literal with its value hash where the
+/// datatype models one and a digest of how it is written, which tells `01` from
+/// `1`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum OrderObject {
+    Node(u32),
+    Literal(Option<i32>, u32),
 }
 
-impl PObj {
-    fn literal(value: &str, datatype: &str, has_lang: bool) -> PObj {
+impl OrderObject {
+    fn literal(l: &oxigraph::model::Literal) -> OrderObject {
         use std::hash::{Hash, Hasher};
         let mut written = rustc_hash::FxHasher::default();
-        (value, if has_lang { "" } else { datatype }).hash(&mut written);
-        PObj::Lit(literal_value_hash(value, datatype, has_lang), written.finish() as u32)
+        (l.value(), l.language().unwrap_or_default(), l.datatype().as_str()).hash(&mut written);
+        let value = literal_value_hash(l.value(), l.datatype().as_str(), l.language().is_some());
+        OrderObject::Literal(value, written.finish() as u32)
     }
 }
 
-impl ObjectOrder {
-    fn intern(&mut self, s: &str) -> u32 {
+/// Which node of a statement a bunch shares.
+#[derive(Clone, Copy, Debug)]
+enum Bound {
+    Subject,
+    Predicate,
+    Object,
+}
+
+impl StatementOrder {
+    fn intern(&mut self, s: &Str) -> u32 {
         if let Some(id) = self.ids.get(s) {
             return *id;
         }
         let id = self.names.len() as u32;
-        self.names.push(s.to_string());
-        self.ids.insert(s.to_string(), id);
+        self.names.push(s.clone());
+        self.ids.insert(s.clone(), id);
         id
     }
 
-    fn name(&self, id: u32) -> &str {
-        &self.names[id as usize]
+    /// The id of a node by its name, `_:genidN` for a blank node.
+    fn id(&self, name: &str) -> Option<u32> {
+        match name.strip_prefix("_:genid") {
+            Some(n) => n.parse::<u32>().ok().map(|n| BLANK | n),
+            None => self.ids.get(name).copied(),
+        }
     }
 
-    fn push(&mut self, object: u32, subject: u32, predicate: u32) {
-        self.bunches.entry(object).or_default().push((subject, predicate));
-        self.pred_bunches.entry(predicate).or_default().push((subject, PObj::Named(object)));
+    fn name(&self, id: u32) -> String {
+        if id & BLANK != 0 {
+            format!("_:genid{}", id & !BLANK)
+        } else {
+            self.names[id as usize].to_string()
+        }
     }
 
-    /// Record a triple whose object names nothing the object index can key on —
-    /// a blank node or a literal. Only the predicate index holds it.
-    fn push_unkeyed(&mut self, predicate: u32, subject: u32, object: PObj) {
-        self.pred_bunches.entry(predicate).or_default().push((subject, object));
+    /// The hash of a node. A blank node has none: its label in the graph is
+    /// minted for each run.
+    fn hash(&self, id: u32) -> Option<i32> {
+        (id & BLANK == 0).then(|| jena_order::node_hash(&self.names[id as usize]))
     }
 
-    fn bunch(&self, object: &str) -> Option<&[(u32, u32)]> {
-        let id = self.ids.get(object)?;
-        self.bunches.get(id).map(|v| v.as_slice())
+    fn object_hash(&self, object: OrderObject) -> Option<i32> {
+        match object {
+            OrderObject::Node(id) => self.hash(id),
+            OrderObject::Literal(value, _) => value,
+        }
     }
 
-    fn pred_bunch(&self, predicate: &str) -> Option<&[(u32, PObj)]> {
-        let id = self.ids.get(predicate)?;
-        self.pred_bunches.get(id).map(|v| v.as_slice())
+    /// The statements that share a node, in the order the graph reads them back:
+    /// a bunch of fewer than ten the last one in first, a larger one by the slots
+    /// of its hash table. A statement with a node of no reproducible hash has its
+    /// place in the first kind and no known slot in the second, which leaves it
+    /// out.
+    fn bunch(&self, bound: Bound, node: OrderObject) -> Vec<(u32, u32, OrderObject)> {
+        let number = |object: OrderObject| match object {
+            OrderObject::Node(id) => id as u64,
+            OrderObject::Literal(_, written) => 1 << 32 | written as u64,
+        };
+        let key = |at: u32| {
+            let (s, p, o) = self.statements[at as usize];
+            match bound {
+                Bound::Subject => s as u64,
+                Bound::Predicate => p as u64,
+                Bound::Object => number(o),
+            }
+        };
+        let index = self.by[bound as usize].get_or_init(|| {
+            let mut index: Vec<u32> = (0..self.statements.len() as u32).collect();
+            index.sort_by_key(|&at| key(at));
+            index
+        });
+        let node = number(node);
+        let from = index.partition_point(|&at| key(at) < node);
+        // A statement made again is not a second one.
+        let mut seen: rustc_hash::FxHashSet<(u32, u32, OrderObject)> = Default::default();
+        let bunch: Vec<(u32, u32, OrderObject)> = index[from..]
+            .iter()
+            .take_while(|&&at| key(at) == node)
+            .map(|&at| self.statements[at as usize])
+            .filter(|statement| seen.insert(*statement))
+            .collect();
+        let hashes: Vec<Option<i32>> = bunch
+            .iter()
+            .map(|(s, p, o)| Some(jena_order::triple_hash(self.hash(*s)?, self.hash(*p)?, self.object_hash(*o)?)))
+            .collect();
+        jena_order::bunch_order(&hashes).into_iter().map(|at| bunch[at]).collect()
+    }
+
+    /// Every statement, in the order the graph reads itself back: subject by
+    /// subject, by the slots of the table that finds a subject's bunch.
+    fn every(&self) -> Vec<(u32, u32, OrderObject)> {
+        let mut seen: rustc_hash::FxHashSet<u32> = Default::default();
+        let subjects: Vec<u32> = self.statements.iter().map(|(s, _, _)| *s).filter(|s| seen.insert(*s)).collect();
+        let hashes: Vec<Option<i32>> = subjects.iter().map(|s| self.hash(*s)).collect();
+        jena_order::bunch_map_order(&hashes)
+            .into_iter()
+            .flat_map(|at| self.bunch(Bound::Subject, OrderObject::Node(subjects[at])))
+            .collect()
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-use threaded::{render_and_load, side_by_side};
-#[cfg(target_arch = "wasm32")]
-use unthreaded::{render_and_load, side_by_side};
-
-/// A model's rendering and the store read from it, on a platform with threads:
-/// the renderer writes the document front to back (see `io::rendering_to`), so
-/// the graph is read from it as it is written, on a thread of its own. Rendering
-/// and reading overlap and cost the longer of the two, the rendering by some
-/// way, not their sum. The document is kept whole as well, for the scans that
-/// read it side by side once it is complete.
-#[cfg(not(target_arch = "wasm32"))]
-mod threaded {
-    use super::*;
-
-    /// How the renderer's bytes reach the reader on the other thread: a
-    /// megabyte at a time, this many megabytes ahead at most.
-    const CHUNK: usize = 1 << 20;
-    const CHUNKS_AHEAD: usize = 16;
-
-    /// A writer that keeps the whole document and hands it, chunk by chunk, to
-    /// a reader on another thread. Once the reader is gone, writing fails, so a
-    /// renderer whose reader failed stops instead of rendering for nobody.
-    struct Tee {
-        out: Vec<u8>,
-        chunk: Vec<u8>,
-        tx: Option<std::sync::mpsc::SyncSender<Vec<u8>>>,
-        reader_gone: bool,
-    }
-
-    impl Tee {
-        fn new(tx: std::sync::mpsc::SyncSender<Vec<u8>>) -> Tee {
-            Tee { out: Vec::new(), chunk: Vec::with_capacity(CHUNK), tx: Some(tx), reader_gone: false }
-        }
-
-        fn send(&mut self) {
-            if self.chunk.is_empty() {
-                return;
-            }
-            let chunk = std::mem::replace(&mut self.chunk, Vec::with_capacity(CHUNK));
-            if let Some(tx) = &self.tx {
-                if tx.send(chunk).is_err() {
-                    self.reader_gone = true;
-                    self.tx = None;
-                }
-            }
-        }
-
-        /// The rest of the document goes to the reader, which then sees its end.
-        fn finish(&mut self) {
-            self.send();
-            self.tx = None;
-        }
-    }
-
-    impl std::io::Write for Tee {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            if self.reader_gone {
-                return Err(std::io::Error::other("the reader of the rendering stopped"));
-            }
-            self.out.extend_from_slice(bytes);
-            if self.tx.is_some() {
-                self.chunk.extend_from_slice(bytes);
-                if self.chunk.len() >= CHUNK {
-                    self.send();
-                }
-            }
-            Ok(bytes.len())
-        }
-
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
-    /// The reader's end of a [`Tee`].
-    struct Chunks {
-        rx: std::sync::mpsc::Receiver<Vec<u8>>,
-        chunk: Vec<u8>,
-        at: usize,
-    }
-
-    impl std::io::Read for Chunks {
-        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-            while self.at >= self.chunk.len() {
-                match self.rx.recv() {
-                    Ok(chunk) => {
-                        self.chunk = chunk;
-                        self.at = 0;
-                    }
-                    Err(_) => return Ok(0),
-                }
-            }
-            let n = buf.len().min(self.chunk.len() - self.at);
-            buf[..n].copy_from_slice(&self.chunk[self.at..self.at + n]);
-            self.at += n;
-            Ok(n)
-        }
-    }
-
-    /// The rendering of `model`, and its store, read as the renderer writes it.
-    pub(super) fn render_and_load(model: &Model) -> Result<(Vec<u8>, Store)> {
-        let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(CHUNKS_AHEAD);
-        std::thread::scope(|scope| -> Result<(Vec<u8>, Store)> {
-            let loading = scope.spawn(move || load_rendering(Chunks { rx, chunk: Vec::new(), at: 0 }));
-            let mut tee = Tee::new(tx);
-            let rendered = crate::io::rendering_to(model, &mut tee);
-            tee.finish();
-            let loaded = loading.join().map_err(|_| anyhow!("loading ontology triples: the reader panicked"))?;
-            // A reader that failed stops the renderer as well: its error is the cause.
-            match (rendered, loaded) {
-                (Err(e), _) if !tee.reader_gone => Err(e),
-                (_, Err(e)) => Err(e),
-                (Err(e), Ok(_)) => Err(e),
-                (Ok(()), Ok(store)) => Ok((tee.out, store)),
-            }
-        })
-    }
-
-    /// `a` and `b`, run on two threads.
-    pub(super) fn side_by_side<A: Send, B>(a: impl FnOnce() -> A + Send, b: impl FnOnce() -> B) -> (A, B) {
-        std::thread::scope(|scope| {
-            let a = scope.spawn(a);
-            let b = b();
-            (a.join().expect("scanning the rendering"), b)
-        })
-    }
+/// The store of a model's graph.
+pub(crate) fn store_of(model: &mut Model) -> Result<Store> {
+    Ok(load_graph(model, |_| true)?.0)
 }
 
-/// The same on a platform without threads (wasm32): the document is rendered
-/// whole and read afterwards, and the scans run one after the other.
-#[cfg(target_arch = "wasm32")]
-mod unthreaded {
-    use super::*;
-
-    /// The rendering of `model`, and its store, read once it is rendered.
-    pub(super) fn render_and_load(model: &Model) -> Result<(Vec<u8>, Store)> {
-        let rdf = crate::io::rendering(model)?;
-        let store = load_rendering(rdf.as_slice())?;
-        Ok((rdf, store))
-    }
-
-    /// `a` and `b`, run one after the other.
-    pub(super) fn side_by_side<A, B>(a: impl FnOnce() -> A, b: impl FnOnce() -> B) -> (A, B) {
-        (a(), b())
-    }
-}
-
-/// The store of a rendering, read as the renderer writes it.
+/// The store and the statement order of a model's graph, each literal found by
+/// its value: a pattern that asks for `1` is answered with `01` too. (`arq` reads
+/// its data into a graph of terms, where `1` finds `1` alone.)
 ///
-/// The parser names an unlabelled blank node for itself, and those names are
-/// drawn fresh every run — so a query that returns one would answer differently
-/// each time it ran. Number them by the order the document introduces them
-/// instead: the same document always gets the same names.
+/// A blank node is named for its number in the graph, `genid` and the number.
+/// `ORDER BY` puts two blank nodes in the order of their names, compared as
+/// text, so `genid10` comes before `genid2`.
 ///
-/// An ontology's graph finds a literal by its value: a pattern that asks for `1`
-/// is answered with `01` too. (`arq` reads its data into a graph of terms, where
-/// `1` finds `1` alone.)
-fn load_rendering(rendering: impl std::io::Read) -> Result<Store> {
-    use oxigraph::model::{BlankNode, Quad};
+/// The type of an entity `declared` denies is left out.
+///
+/// The model is lent for it ([`crate::io::statements`]), and the store is filled
+/// while the graph is still being made.
+fn load_graph(model: &mut Model, declared: impl Fn(&str) -> bool) -> Result<(Store, StatementOrder)> {
+    use crate::io::rdf_graph::{Node, Statement};
+    use horned_owl::model::Literal as L;
+    use oxigraph::model::{vocab::rdf, BlankNode, Literal, NamedNode, NamedOrBlankNode, Quad};
+    const ENTITY_TYPES: [&str; 6] = [
+        "http://www.w3.org/2002/07/owl#Class",
+        "http://www.w3.org/2002/07/owl#ObjectProperty",
+        "http://www.w3.org/2002/07/owl#DatatypeProperty",
+        "http://www.w3.org/2002/07/owl#AnnotationProperty",
+        "http://www.w3.org/2002/07/owl#NamedIndividual",
+        "http://www.w3.org/2000/01/rdf-schema#Datatype",
+    ];
     let store = Store::matching_values().map_err(|e| anyhow!("store init: {e}"))?;
-    let mut names: std::collections::HashMap<String, BlankNode> = Default::default();
-    let mut next = 0usize;
-    let mut rename = |b: &BlankNode| -> BlankNode {
-        if let Some(n) = names.get(b.as_str()) {
-            return n.clone();
+    let mut order = StatementOrder::default();
+    let blank = |n: u64| BlankNode::new_unchecked(format!("genid{n}"));
+    // A statement as the store takes it, its place in the order noted.
+    let mut quad = |(s, p, o): Statement| -> Option<Quad> {
+        if let (Node::Iri(s), Node::Iri(o)) = (&s, &o) {
+            if *p == *rdf::TYPE.as_str() && ENTITY_TYPES.contains(&o.as_ref()) && !declared(s) {
+                return None;
+            }
         }
-        let n = BlankNode::new_unchecked(format!("b{next}"));
-        next += 1;
-        names.insert(b.as_str().to_string(), n.clone());
-        n
+        let predicate = order.intern(&p);
+        let (subject_id, subject) = match &s {
+            Node::Iri(iri) => (
+                order.intern(iri),
+                NamedOrBlankNode::NamedNode(NamedNode::new_unchecked(iri.as_ref())),
+            ),
+            Node::Blank(n) => (BLANK | *n as u32, NamedOrBlankNode::BlankNode(blank(*n))),
+            Node::Literal(_) => unreachable!("a literal is the subject of no statement"),
+        };
+        let (object_id, object) = match &o {
+            Node::Iri(iri) => (
+                OrderObject::Node(order.intern(iri)),
+                Term::NamedNode(NamedNode::new_unchecked(iri.as_ref())),
+            ),
+            Node::Blank(n) => (OrderObject::Node(BLANK | *n as u32), Term::BlankNode(blank(*n))),
+            Node::Literal(l) => {
+                let l = match l {
+                    L::Simple { literal } => Literal::new_simple_literal(literal),
+                    L::Language { literal, lang } => {
+                        Literal::new_language_tagged_literal_unchecked(literal, lang.to_ascii_lowercase())
+                    }
+                    L::Datatype { literal, datatype_iri } => {
+                        Literal::new_typed_literal(literal, NamedNode::new_unchecked(datatype_iri.as_ref()))
+                    }
+                };
+                (OrderObject::literal(&l), Term::Literal(l))
+            }
+        };
+        order.statements.push((subject_id, predicate, object_id));
+        Some(Quad::new(subject, NamedNode::new_unchecked(p.as_ref()), object, GraphName::DefaultGraph))
     };
-    let parser = RdfParser::from_format(oxigraph::io::RdfFormat::RdfXml).for_reader(std::io::BufReader::new(rendering));
-    for quad in parser {
-        let q = quad.map_err(|e| anyhow!("loading ontology triples: {e}"))?;
-        let subject = match q.subject {
-            oxigraph::model::NamedOrBlankNode::BlankNode(b) => rename(&b).into(),
-            s => s,
-        };
-        let object = match q.object {
-            Term::BlankNode(b) => Term::BlankNode(rename(&b)),
-            o => o,
-        };
-        store
-            .insert(&Quad::new(subject, q.predicate, object, q.graph_name))
-            .map_err(|e| anyhow!("loading ontology triples: {e}"))?;
-    }
-    Ok(store)
-}
-
-/// Type as an `rdf:List` every list cell the document leaves untyped. The
-/// RDF/XML layout writes a list as a collection, whose cells it states no type
-/// of, while the graph it renders types each one.
-pub(crate) fn type_list_cells(store: &Store) -> Result<()> {
-    use oxigraph::model::{vocab::rdf, GraphName, Quad};
-    let mut untyped = Vec::new();
-    for q in store.quads_for_pattern(None, Some(rdf::FIRST), None, None) {
-        let q = q.map_err(|e| anyhow!("scanning list cells: {e}"))?;
-        if store.quads_for_pattern(Some(q.subject.as_ref()), Some(rdf::TYPE), None, None).next().is_none() {
-            untyped.push(q.subject);
-        }
-    }
-    for cell in untyped {
-        store
-            .insert(&Quad::new(cell, rdf::TYPE, rdf::LIST, GraphName::DefaultGraph))
-            .map_err(|e| anyhow!("typing a list cell: {e}"))?;
-    }
-    Ok(())
+    let (filled, ()) = crate::handed_over(
+        |quads: &mut dyn Iterator<Item = Quad>| store.extend(quads),
+        |to| crate::io::statements(model, &mut |some| some.into_iter().filter_map(&mut quad).for_each(&mut *to)),
+    );
+    filled.map_err(|e| anyhow!("loading ontology triples: {e}"))?;
+    Ok((store, order))
 }
 
 impl Queryable {
-    /// Build a queryable store from a model's RDF rendering (see
-    /// [`crate::io::rendering`]).
+    /// Build a queryable store from a model's RDF graph (see
+    /// [`crate::io::statements`]).
     ///
-    /// The rendering states the type of an entity the ontology only REFERENCES
+    /// The graph states the type of an entity the ontology only REFERENCES
     /// (an undeclared property used in a restriction, or named as a
     /// property-chain member) unless an ontology it imports has the entity in
     /// its signature. An ontology that imports is therefore queried with its
@@ -784,92 +407,45 @@ impl Queryable {
     /// carrying them then keeps axioms `filter` should drop, all the way into
     /// `mondo-simple.owl`.
     pub fn from_model(model: &Model) -> Result<Queryable> {
-        // The graph is read from the rendering (see `render_and_load`), which
-        // is then kept whole for the two scans.
-        let (rdf, store) = render_and_load(model)?;
-        type_list_cells(&store)?;
-        let (type_order, object_order) = side_by_side(|| scan_type_order(&rdf), || scan_object_order(&rdf));
-        let q = Queryable {
-            store,
-            type_order,
-            object_order,
-            named_graphs: Default::default(),
-            graph_docs: Vec::new(),
-        };
-        q.drop_synthesised_types(model)?;
-        Ok(q)
+        Self::from_lent_model(&mut model.clone())
     }
 
-    /// Remove the rendering's `rdf:type` triples for entities the model does not
-    /// itself declare, when the ontology has imports and its closure is unread —
-    /// see `from_model`.
-    fn drop_synthesised_types(&self, model: &Model) -> Result<()> {
+    /// [`Queryable::from_model`] of a model the caller can lend, which spares a
+    /// second copy of the ontology. The model holds what it held once this
+    /// returns.
+    pub fn from_lent_model(model: &mut Model) -> Result<Queryable> {
         use horned_owl::model::Component;
         use std::collections::HashSet;
-        if model.imports_closure.is_some()
-            || !model.ont.iter().any(|ac| matches!(ac.component, Component::Import(_)))
-        {
-            return Ok(());
-        }
-        // EVERY entity the model does not declare itself, not just the ones whose
-        // sole appearance is a property chain. Whether an entity is missing a type
-        // is a question about the whole IMPORT CLOSURE — so for an ontology with
-        // imports nothing referenced from the closure gets a type triple, however
-        // it is referenced.
-        //
-        // The criterion is DECLAREDNESS, not where the entity appears: the subject
-        // of a synthesised type triple that the model carries no `Declare*` for is
-        // dropped however else it occurs, including as the subject of axioms of
-        // its own. Beyond the property-chain pair that catches 14 in MONDO's
-        // `reasoned.owl` — `IAO_0000231`, `IAO_0000233`, `IAO_0000589`,
+        let closure_unread = model.imports_closure.is_none()
+            && model.ont.iter().any(|ac| matches!(ac.component, Component::Import(_)));
+        // Whether an entity is missing a type is a question about the whole import
+        // closure, so while that is unread, EVERY entity the model does not declare
+        // itself goes untyped, however else it occurs — as the subject of axioms of
+        // its own included. Beyond the property-chain pair above that is 14 in
+        // MONDO's `reasoned.owl` — `IAO_0000231`, `IAO_0000233`, `IAO_0000589`,
         // `IAO_0000700`, `IAO_0006012`, four `RO_*`, three `dc:*`,
         // `dcterms:license`, `foaf:homepage` — entities used there only as a
         // predicate, with their declarations in the closure. A seed carrying them
-        // keeps annotation assertions `filter` must drop, and `mondo-simple.owl`
-        // differs by exactly those.
-        let mut declared: HashSet<String> = HashSet::new();
-        for ac in model.ont.iter() {
-            let iri = match &ac.component {
-                Component::DeclareClass(d) => d.0 .0.as_ref().to_string(),
-                Component::DeclareObjectProperty(d) => d.0 .0.as_ref().to_string(),
-                Component::DeclareDataProperty(d) => d.0 .0.as_ref().to_string(),
-                Component::DeclareAnnotationProperty(d) => d.0 .0.as_ref().to_string(),
-                Component::DeclareNamedIndividual(d) => d.0 .0.as_ref().to_string(),
-                Component::DeclareDatatype(d) => d.0 .0.as_ref().to_string(),
-                _ => continue,
-            };
-            declared.insert(iri);
-        }
-        const TYPES: [&str; 6] = [
-            "http://www.w3.org/2002/07/owl#Class",
-            "http://www.w3.org/2002/07/owl#ObjectProperty",
-            "http://www.w3.org/2002/07/owl#DatatypeProperty",
-            "http://www.w3.org/2002/07/owl#AnnotationProperty",
-            "http://www.w3.org/2002/07/owl#NamedIndividual",
-            "http://www.w3.org/2000/01/rdf-schema#Datatype",
-        ];
-        let mut doomed = Vec::new();
-        for t in TYPES {
-            let obj = oxigraph::model::NamedNode::new(t)
-                .map_err(|e| anyhow!("bad type IRI {t}: {e}"))?;
-            for q in self.store.quads_for_pattern(
-                None,
-                Some(oxigraph::model::vocab::rdf::TYPE),
-                Some((&obj).into()),
-                None,
-            ) {
-                let q = q.map_err(|e| anyhow!("scanning type triples: {e}"))?;
-                if let oxigraph::model::Subject::NamedNode(n) = &q.subject {
-                    if !declared.contains(n.as_str()) {
-                        doomed.push(q);
-                    }
-                }
-            }
-        }
-        for q in doomed {
-            self.store.remove(&q).map_err(|e| anyhow!("removing type triple: {e}"))?;
-        }
-        Ok(())
+        // keeps annotation assertions `filter` must drop.
+        let declared: HashSet<Str> = if closure_unread {
+            model
+                .ont
+                .iter()
+                .filter_map(|ac| match &ac.component {
+                    Component::DeclareClass(d) => Some(d.0 .0.underlying()),
+                    Component::DeclareObjectProperty(d) => Some(d.0 .0.underlying()),
+                    Component::DeclareDataProperty(d) => Some(d.0 .0.underlying()),
+                    Component::DeclareAnnotationProperty(d) => Some(d.0 .0.underlying()),
+                    Component::DeclareNamedIndividual(d) => Some(d.0 .0.underlying()),
+                    Component::DeclareDatatype(d) => Some(d.0 .0.underlying()),
+                    _ => None,
+                })
+                .collect()
+        } else {
+            HashSet::new()
+        };
+        let (store, order) = load_graph(model, |iri| !closure_unread || declared.contains(iri))?;
+        Ok(Queryable { store, order, named_graphs: Default::default(), graph_docs: Vec::new() })
     }
 
     /// Execute a SPARQL query, returning a tabular rendering. ASK returns one
@@ -879,12 +455,17 @@ impl Queryable {
         self.table(PreparedQuery::parse(sparql)?)
     }
 
+    /// The answer to a `GROUP BY` query over solutions in order.
+    pub(crate) fn grouped_table(&self, sparql: &str, grouped: &Grouped) -> Result<QueryTable> {
+        self.table(PreparedQuery::parse_as(sparql, |_| grouped.pattern.clone())?)
+    }
+
     /// The rows of a `GROUP BY` query before its `DISTINCT`, `OFFSET` and
     /// `LIMIT` leave any out, with a column after the query's own for each
     /// variable it groups on and does not project.
-    pub(crate) fn grouped_rows(&self, sparql: &str) -> Result<QueryTable> {
+    pub(crate) fn grouped_rows(&self, sparql: &str, grouped: Option<&Grouped>) -> Result<QueryTable> {
         self.table(PreparedQuery::parse_as(sparql, |pattern| {
-            let mut rows = every_row(pattern);
+            let mut rows = every_row(grouped.map_or(pattern, |g| g.pattern.clone()));
             if let GraphPattern::Project { inner, variables } = &mut rows {
                 for key in own_group(inner).map_or(&[][..], |group| group.keys) {
                     if !variables.contains(key) {
@@ -972,214 +553,132 @@ impl Queryable {
         Ok(self.query_table(sparql)?.rows.len())
     }
 
-    /// How many quads in the store have `subject` as their subject — the count
-    /// that fixes the capacity, and so the slot order, [`jena_order`] computes for
-    /// that subject's multi-value cells.
-    pub fn subject_triple_count(&self, subject: &str) -> usize {
-        let Ok(n) = oxigraph::model::NamedNodeRef::new(subject) else { return 0 };
-        self.store
-            .quads_for_pattern(Some(n.into()), None, None, None)
-            .filter(|q| q.is_ok())
-            .count()
+    /// The statements that share a node, in the order the graph reads them back
+    /// ([`StatementOrder::bunch`]): graph by graph where the query is asked of a
+    /// union of graphs, each statement where it is first found.
+    fn bunch(&self, bound: Bound, node: OrderObject) -> Vec<(u32, u32, OrderObject)> {
+        self.union(|q| {
+            let node = match node {
+                OrderObject::Node(id) => OrderObject::Node(q.order.id(&self.order.name(id))?),
+                literal => literal,
+            };
+            Some(q.order.bunch(bound, node))
+        })
+        .unwrap_or_else(|| self.order.bunch(bound, node))
     }
 
-    /// How many quads in the store have `object` as their object — the count that
-    /// fixes the capacity of the bunch a `?v <p> <o>` pattern scans, and so the
-    /// order it hands its subjects back in.
-    pub fn object_triple_count(&self, object: &str) -> usize {
-        let Ok(n) = oxigraph::model::NamedNodeRef::new(object) else { return 0 };
-        self.store
-            .quads_for_pattern(None, None, Some(n.into()), None)
-            .filter(|q| q.is_ok())
-            .count()
-    }
-
-    /// Every triple with `subject`, in the order the document writes them, as
-    /// (predicate IRI, object lexical form, object node hash) — the whole bunch the
-    /// store keeps for that subject, which is what decides the slot order of any
-    /// one of its triples.
-    ///
-    /// The order is the entity's own render order: its type triple, then its named
-    /// superclasses, then its annotations by property and value. `None` when an
-    /// object's hash is not computable — a blank node, whose label is minted per
-    /// run, or a typed literal whose hash keys on the parsed value rather than the
-    /// lexical form.
-    /// The subjects the source document typed with `type_iri`, in document order.
-    /// See [`Queryable::type_order`].
-    pub fn typed_in_order(&self, type_iri: &str) -> Option<&[Option<String>]> {
-        self.type_order.get(type_iri).map(|v| v.as_slice())
-    }
-
-    /// The nodes a `<start> <predicate>* ?x` path reaches, in the order the
-    /// graph enumerates them: the start node first (the zero-length path), then
-    /// a depth-first walk that takes each node's outgoing `predicate` edges in
-    /// that node's bunch slot order. A node is emitted once, at its first
-    /// visit; an edge to a blank node has no reproducible hash and is not
-    /// walked.
-    pub fn forward_path_order(&self, start: &str, predicate: &str) -> Vec<String> {
-        use crate::sparql::jena_order as jo;
-        let mut out: Vec<String> = Vec::new();
-        let mut seen: std::collections::HashSet<String> = Default::default();
-        // Depth-first with an explicit stack: a node's children are pushed
-        // reversed, so its first-slot child is visited (and emitted) first.
-        let mut stack: Vec<String> = vec![start.to_string()];
-        while let Some(x) = stack.pop() {
-            if !seen.insert(x.clone()) {
-                continue;
-            }
-            out.push(x.clone());
-            let Some(bunch) = self.subject_bunch(&x) else { continue };
-            let s = jo::node_hash(&x);
-            let hashes: Vec<Option<i32>> = bunch
-                .iter()
-                .map(|(pred, _, oh)| oh.map(|oh| jo::triple_hash(s, jo::node_hash(pred), oh)))
-                .collect();
-            let mut children: Vec<String> = Vec::new();
-            for &i in &jo::bunch_order(&hashes) {
-                let (pred, lex, _) = &bunch[i];
-                if pred == predicate && !seen.contains(lex) {
-                    children.push(lex.clone());
-                }
-            }
-            for c in children.into_iter().rev() {
-                stack.push(c);
-            }
-        }
-        out
-    }
-
-    /// The subjects of `(?, predicate, object)`, in the order the graph answers
-    /// that pattern. A triple whose subject is a blank node has no reproducible
-    /// hash: it holds its place in the bunch but names no subject.
-    pub fn object_subjects(&self, object: &str, predicate: &str) -> Option<Vec<String>> {
-        use crate::sparql::jena_order as jo;
-        let bunch = self.object_order.bunch(object)?;
-        let oh = jo::node_hash(object);
-        let hashes: Vec<Option<i32>> = bunch
-            .iter()
-            .map(|(s, p)| {
-                (*s != NO_SUBJECT).then(|| {
-                    jo::triple_hash(
-                        jo::node_hash(self.object_order.name(*s)),
-                        jo::node_hash(self.object_order.name(*p)),
-                        oh,
-                    )
-                })
-            })
-            .collect();
-        Some(
-            jo::bunch_order(&hashes)
-                .into_iter()
-                .filter(|&i| self.object_order.name(bunch[i].1) == predicate)
-                .map(|i| self.object_order.name(bunch[i].0).to_string())
-                .collect(),
-        )
-    }
-
-    /// The (subject, object) pairs of `(?, predicate, ?)`, in the order the
-    /// graph answers a pattern with only its predicate bound. The predicate's
-    /// whole bunch is replayed: a triple with a blank node at either end, or a
-    /// literal whose datatype models no value hash, fills its slot and drives
-    /// the table's growth but names no pair in the result.
-    pub fn predicate_pairs(&self, predicate: &str) -> Option<Vec<(String, String)>> {
-        use crate::sparql::jena_order as jo;
-        let bunch = self.object_order.pred_bunch(predicate)?;
-        let ph = jo::node_hash(predicate);
-        let hashes: Vec<Option<i32>> = bunch
-            .iter()
-            .map(|(s, o)| {
-                if *s == NO_SUBJECT {
-                    return None;
-                }
-                let oh = match o {
-                    PObj::Named(id) => Some(jo::node_hash(self.object_order.name(*id))),
-                    PObj::Lit(h, _) => *h,
-                    PObj::Anon => None,
-                }?;
-                Some(jo::triple_hash(jo::node_hash(self.object_order.name(*s)), ph, oh))
-            })
-            .collect();
-        Some(
-            jo::bunch_order(&hashes)
-                .into_iter()
-                .filter_map(|i| {
-                    let (s, o) = &bunch[i];
-                    let PObj::Named(oid) = o else { return None };
-                    Some((
-                        self.object_order.name(*s).to_string(),
-                        self.object_order.name(*oid).to_string(),
-                    ))
-                })
-                .collect(),
-        )
-    }
-
-    /// [`Queryable::predicate_pairs`] with each object in its solution-table
-    /// form (see [`term_to_tsv`]), and literal objects included: a literal is
-    /// read back from the store among its subject's values under the predicate,
-    /// by how it is written. A literal whose value hash is not modelled fills its
-    /// slot but names no pair.
-    pub fn predicate_terms(&self, predicate: &str) -> Option<Vec<(String, String)>> {
-        use crate::sparql::jena_order as jo;
-        let bunch = self.object_order.pred_bunch(predicate)?;
-        let p = oxigraph::model::NamedNodeRef::new(predicate).ok()?;
-        let ph = jo::node_hash(predicate);
-        let hashes: Vec<Option<i32>> = bunch
-            .iter()
-            .map(|(s, o)| {
-                if *s == NO_SUBJECT {
-                    return None;
-                }
-                let oh = match o {
-                    PObj::Named(id) => Some(jo::node_hash(self.object_order.name(*id))),
-                    PObj::Lit(h, _) => *h,
-                    PObj::Anon => None,
-                }?;
-                Some(jo::triple_hash(jo::node_hash(self.object_order.name(*s)), ph, oh))
-            })
-            .collect();
-        // Each subject's literals under the predicate, each with its cell, handed
-        // out as the bunch reaches them.
-        let mut held: std::collections::HashMap<u32, Vec<(PObj, String)>> = Default::default();
-        let mut out = Vec::new();
-        for i in jo::bunch_order(&hashes) {
-            let (s, o) = &bunch[i];
-            let subject = self.object_order.name(*s);
-            match o {
-                PObj::Named(oid) => {
-                    out.push((subject.to_string(), format!("<{}>", self.object_order.name(*oid))))
-                }
-                PObj::Lit(Some(h), written) => {
-                    let values = held.entry(*s).or_insert_with(|| {
-                        let Ok(sn) = oxigraph::model::NamedNodeRef::new(subject) else {
-                            return Vec::new();
-                        };
-                        self.store
-                            .quads_for_pattern(Some(sn.into()), Some(p), None, None)
-                            .filter_map(|q| q.ok())
-                            .filter_map(|q| match &q.object {
-                                Term::Literal(l) => Some((
-                                    PObj::literal(l.value(), l.datatype().as_str(), l.language().is_some()),
-                                    term_to_tsv(&q.object),
-                                )),
-                                _ => None,
-                            })
-                            .collect()
-                    });
-                    let is = |l: &(PObj, String)| matches!(l.0, PObj::Lit(Some(vh), w) if vh == *h && w == *written);
-                    if let Some(at) = values.iter().position(is) {
-                        out.push((subject.to_string(), values.remove(at).1));
+    /// The statements about `subject`, in the order the graph reads them back: the
+    /// predicate and the object of each. A blank node is named `_:genidN`.
+    pub(crate) fn statements_about(&self, subject: &str) -> Result<Vec<(String, Term)>> {
+        use oxigraph::model::{BlankNode, NamedNode, NamedOrBlankNode};
+        // Among several graphs a blank node belongs to one of them.
+        if !self.graph_docs.is_empty() {
+            let mut found: Vec<(String, Term)> = Vec::new();
+            for graph in self.named_graphs() {
+                for statement in graph.statements_about(subject)? {
+                    if !found.contains(&statement) {
+                        found.push(statement);
                     }
                 }
-                PObj::Lit(None, _) | PObj::Anon => {}
+            }
+            return Ok(found);
+        }
+        let Some(id) = self.order.id(subject) else { return Ok(Vec::new()) };
+        let node = match subject.strip_prefix("_:") {
+            Some(label) => NamedOrBlankNode::BlankNode(BlankNode::new_unchecked(label)),
+            None => NamedOrBlankNode::NamedNode(NamedNode::new_unchecked(subject)),
+        };
+        let mut terms: std::collections::HashMap<(String, OrderObject), Term> = Default::default();
+        for quad in self.store.quads_for_pattern(Some(node.as_ref()), None, None, None) {
+            let quad = quad.map_err(|e| anyhow!("reading the graph: {e}"))?;
+            let object = match &quad.object {
+                Term::NamedNode(n) => self.order.id(n.as_str()).map(OrderObject::Node),
+                Term::BlankNode(b) => self.order.id(&format!("_:{}", b.as_str())).map(OrderObject::Node),
+                Term::Literal(l) => Some(OrderObject::literal(l)),
+                #[allow(unreachable_patterns)]
+                _ => None,
+            };
+            if let Some(object) = object {
+                terms.insert((quad.predicate.as_str().to_string(), object), quad.object);
             }
         }
-        Some(out)
+        let bunch = self.order.bunch(Bound::Subject, OrderObject::Node(id));
+        Ok(bunch
+            .into_iter()
+            .filter_map(|(_, p, o)| terms.remove_entry(&(self.order.name(p), o)).map(|((p, _), term)| (p, term)))
+            .collect())
     }
 
-    /// The nodes an arbitrary-length path `?v <pred>* <root>` binds, in the order
-    /// it binds them.
-    ///
+    /// The nodes a `DESCRIBE` describes: what its variables are bound to, in the
+    /// order of the solutions, and the IRIs it names, which it describes whether or
+    /// not its pattern has a solution.
+    pub(crate) fn described(&self, sparql: &str) -> Result<Vec<Term>> {
+        let Query::Describe { dataset, pattern, base_iri } =
+            SparqlParser::new().parse_query(sparql).map_err(|e| anyhow!("SPARQL syntax error: {e}"))?
+        else {
+            bail!("DESCRIBE query expected");
+        };
+        // The parser binds each IRI the query names to a variable of its own, which
+        // the text does not mention.
+        let mut named = Vec::new();
+        let mut inner = &pattern;
+        loop {
+            inner = match inner {
+                GraphPattern::Slice { inner, .. }
+                | GraphPattern::Distinct { inner }
+                | GraphPattern::Project { inner, .. }
+                | GraphPattern::OrderBy { inner, .. } => inner,
+                GraphPattern::Extend { inner, variable, expression } => {
+                    if let Expression::NamedNode(iri) = expression {
+                        if !sparql.contains(variable.as_str()) {
+                            named.push(Term::NamedNode(iri.clone()));
+                        }
+                    }
+                    inner
+                }
+                _ => break,
+            };
+        }
+        let select = Query::Select { dataset, pattern, base_iri }.to_string();
+        let (_, rows) = self.raw_solutions(&select)?;
+        let mut seen: std::collections::HashSet<Term> = Default::default();
+        Ok(rows.into_iter().flatten().flatten().chain(named).filter(|term| seen.insert(term.clone())).collect())
+    }
+
+    /// Every statement, in the order the graph reads itself back.
+    fn every_statement(&self) -> Vec<(u32, u32, OrderObject)> {
+        self.union(|q| Some(q.order.every())).unwrap_or_else(|| self.order.every())
+    }
+
+    /// What `read` gives for each of the graphs a query is asked of the union of,
+    /// their nodes named as this graph names them. `None` without `--use-graphs`.
+    fn union(
+        &self,
+        read: impl Fn(&Queryable) -> Option<Vec<(u32, u32, OrderObject)>>,
+    ) -> Option<Vec<(u32, u32, OrderObject)>> {
+        if self.graph_docs.is_empty() {
+            return None;
+        }
+        let mut seen: rustc_hash::FxHashSet<(u32, u32, OrderObject)> = Default::default();
+        let mut found = Vec::new();
+        for graph in self.named_graphs() {
+            // A blank node is numbered in its own graph, and has no name in this one.
+            let id = |id: u32| if id & BLANK != 0 { None } else { self.order.id(&graph.order.name(id)) };
+            for (s, p, o) in read(graph).unwrap_or_default() {
+                let o = match o {
+                    OrderObject::Node(o) => id(o).map(OrderObject::Node),
+                    literal => Some(literal),
+                };
+                if let (Some(s), Some(p), Some(o)) = (id(s), id(p), o) {
+                    if seen.insert((s, p, o)) {
+                        found.push((s, p, o));
+                    }
+                }
+            }
+        }
+        Some(found)
+    }
+
     /// Query `docs` as named graphs: the default graph becomes their union.
     pub fn set_graph_docs(&mut self, docs: Vec<GraphDoc>) {
         self.graph_docs = docs;
@@ -1228,100 +727,6 @@ impl Queryable {
         })
     }
 
-    /// `path_order` over the union of the named graphs: each step finds the
-    /// reachers graph by graph, in the order the union reads the graphs, keeping
-    /// a triple only the first time it is found.
-    pub fn union_path_order(graphs: &[Queryable], root: &str, predicate: &str) -> Vec<String> {
-        let mut out: Vec<String> = Vec::new();
-        let mut seen: std::collections::HashSet<String> = Default::default();
-        let mut stack = vec![root.to_string()];
-        while let Some(node) = stack.pop() {
-            if !seen.insert(node.clone()) {
-                continue;
-            }
-            out.push(node.clone());
-            let mut reachers: Vec<String> = Vec::new();
-            for g in graphs {
-                for r in g.object_subjects(&node, predicate).unwrap_or_default() {
-                    if !reachers.contains(&r) {
-                        reachers.push(r);
-                    }
-                }
-            }
-            for r in reachers.into_iter().rev() {
-                stack.push(r);
-            }
-        }
-        out
-    }
-
-    /// The path is walked backwards from `root`: a node is emitted when it is
-    /// first reached, and each of its own reachers is then walked in turn, depth
-    /// first — so a node always precedes everything that only it reaches.
-    pub fn path_order(&self, root: &str, predicate: &str) -> Vec<String> {
-        let mut out: Vec<String> = Vec::new();
-        let mut seen: std::collections::HashSet<String> = Default::default();
-        let mut stack = vec![root.to_string()];
-        while let Some(node) = stack.pop() {
-            if !seen.insert(node.clone()) {
-                continue;
-            }
-            out.push(node.clone());
-            if let Some(reachers) = self.object_subjects(&node, predicate) {
-                for r in reachers.into_iter().rev() {
-                    stack.push(r);
-                }
-            }
-        }
-        out
-    }
-
-    pub fn subject_bunch(&self, subject: &str) -> Option<Vec<(String, String, Option<i32>)>> {
-        use crate::sparql::jena_order as jo;
-        const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
-        const SUBCLASS: &str = "http://www.w3.org/2000/01/rdf-schema#subClassOf";
-        const SUBPROP: &str = "http://www.w3.org/2000/01/rdf-schema#subPropertyOf";
-        const EQUIV: &str = "http://www.w3.org/2002/07/owl#equivalentClass";
-        const DISJOINT: &str = "http://www.w3.org/2002/07/owl#disjointWith";
-        let n = oxigraph::model::NamedNodeRef::new(subject).ok()?;
-        let mut out: Vec<(u8, String, bool, String, Option<i32>)> = Vec::new();
-        for q in self.store.quads_for_pattern(Some(n.into()), None, None, None) {
-            let q = q.ok()?;
-            let pred = q.predicate.as_str().to_string();
-            // An object whose hash cannot be reproduced — an anonymous class
-            // expression, a literal of a datatype whose value is not modelled —
-            // still holds its place. It fills a slot, so it decides when the bunch
-            // stops being a flat array and when the table grows, even though which
-            // slot it takes is unknown. Anonymous objects follow the named ones
-            // under the same property, as they are written.
-            let (anon, lex, hash) = match &q.object {
-                Term::NamedNode(o) => {
-                    (false, o.as_str().to_string(), Some(jo::node_hash(o.as_str())))
-                }
-                Term::BlankNode(b) => (true, b.as_str().to_string(), None),
-                Term::Literal(l) => {
-                    let dt = l.datatype();
-                    let vh = literal_value_hash(l.value(), dt.as_str(), l.language().is_some());
-                    (false, l.value().to_string(), vh)
-                }
-                _ => return None,
-            };
-            // The entity's axioms are written in their own order — its declaration,
-            // then its class axioms, then everything else — and only within the last
-            // group does the property decide.
-            let rank = match pred.as_str() {
-                RDF_TYPE => 0u8,
-                EQUIV => 1,
-                SUBCLASS | SUBPROP => 2,
-                DISJOINT => 3,
-                _ => 4,
-            };
-            out.push((rank, pred, anon, lex, hash));
-        }
-        out.sort();
-        Some(out.into_iter().map(|(_, p, _, l, h)| (p, l, h)).collect())
-    }
-
     /// Dump the evaluation plan a query compiles to, when `OWLMAKE_EXPLAIN_SPARQL`
     /// is set. The plan decides whether an `OPTIONAL` is evaluated once per left
     /// solution with its variables bound, or once in full with them unbound — a
@@ -1340,47 +745,6 @@ impl Queryable {
         let mut buf = Vec::new();
         if explanation.write_in_json(&mut buf).is_ok() {
             status!("sparql plan: {}", String::from_utf8_lossy(&buf));
-        }
-    }
-
-    /// Run a query of ANY form and return either a solution table or a serialized
-    /// graph. `query --query <FILE> <OUT>` accepts every query form and writes
-    /// whatever the form produces — a CONSTRUCT there yields RDF in `--format`, not
-    /// a three-column table. MONDO's `mirror-hgnc` is
-    /// `merge -i hgnc_gene.nt query --format ttl --query construct-hgnc.sparql
-    /// mirror/hgnc.owl`; rendering that as a table would write a TSV with a
-    /// `subject predicate object` header where the next step reads Turtle.
-    pub fn run_query(
-        &self,
-        sparql: &str,
-        rdf_fmt: oxigraph::io::RdfFormat,
-    ) -> Result<QueryOutput> {
-        self.explain_if_asked(sparql);
-        let graph = PreparedQuery::parse(sparql)?.evaluate(&self.store, |results| {
-            let QueryResults::Graph(triples) = results else { return Ok(None) };
-            // A constructed graph takes its prefix map from the QUERY, and the
-            // serializer writes that map into the file, so the prefixes survive
-            // into whatever reads it back. uPheno's `components/upheno-bridge.owl`
-            // is one of these graphs re-serialised, and `semapv:` reaches its
-            // `Prefix(…)` block only because the construct's prologue declared it.
-            let mut ser = oxigraph::io::RdfSerializer::from_format(rdf_fmt);
-            for (name, iri) in query_prefixes(sparql) {
-                ser = ser
-                    .with_prefix(&name, &iri)
-                    .map_err(|e| anyhow!("PREFIX {name}: <{iri}>: {e}"))?;
-            }
-            let mut serializer = ser.for_writer(Vec::new());
-            for t in triples {
-                let t = t.map_err(|e| anyhow!("triple error: {e}"))?;
-                serializer.serialize_triple(&t).map_err(|e| anyhow!("serializing: {e}"))?;
-            }
-            Ok(Some(serializer.finish().map_err(|e| anyhow!("finishing: {e}"))?))
-        })?;
-        match graph {
-            Some(rdf) => Ok(QueryOutput::Graph(rdf)),
-            // Not a graph query — re-run through the table path (cheap: the store
-            // is in memory and the query has already been validated).
-            None => Ok(QueryOutput::Table(self.query_table(sparql)?)),
         }
     }
 
@@ -1507,6 +871,8 @@ pub(crate) fn tsv_escape(v: &str) -> String {
 /// A term as a SPARQL-TSV cell writes it.
 pub(crate) fn term_to_tsv(t: &Term) -> String {
     match t {
+        // A blank node among the solutions of a group (see [`order::grouped`]).
+        Term::NamedNode(n) if n.as_str().starts_with("_:") => n.as_str().to_string(),
         Term::NamedNode(n) => format!("<{}>", n.as_str()),
         Term::BlankNode(b) => format!("_:{}", b.as_str()),
         Term::Literal(l) => {
@@ -1652,11 +1018,12 @@ pub mod jena_order {
     /// over its threshold, and each growth REHASHES by walking the old table's
     /// slots in ascending order. Reading is slot by slot, ascending.
     ///
-    /// Returned as indices into `hashes`, in iteration order.
+    /// Returned as indices into `hashes`, in iteration order. In a table, a triple
+    /// with no hash has no known slot and is left out.
     pub fn bunch_order(hashes: &[Option<i32>]) -> Vec<usize> {
         let n = hashes.len();
         if n < 10 {
-            return (0..n).rev().filter(|i| hashes[*i].is_some()).collect();
+            return (0..n).rev().collect();
         }
         let mut cap = next_size((9.0 / 0.5) as i32);
         let mut threshold = (cap as f64 * 0.5) as usize;
@@ -1738,8 +1105,9 @@ pub mod jena_order {
     /// or below `hash * 127`, and when the subject count REACHES the threshold
     /// the map regrows to the next prime above twice its capacity, re-placing
     /// the subjects by walking the old slots in ascending order. Reading is slot
-    /// by slot, ascending. Returned as indices into `hashes`.
-    pub fn bunch_map_order(hashes: &[i32]) -> Vec<usize> {
+    /// by slot, ascending. Returned as indices into `hashes`, a subject with no
+    /// hash left out.
+    pub fn bunch_map_order(hashes: &[Option<i32>]) -> Vec<usize> {
         let mut cap: i32 = 10;
         let mut threshold = (cap as f64 * 0.5) as usize;
         let mut keys: Vec<Option<usize>> = vec![None; cap as usize];
@@ -1755,8 +1123,10 @@ pub mod jena_order {
             i as usize
         };
         for (idx, &h) in hashes.iter().enumerate() {
-            let slot = find_slot(&keys, cap, h);
-            keys[slot] = Some(idx);
+            if let Some(h) = h {
+                let slot = find_slot(&keys, cap, h);
+                keys[slot] = Some(idx);
+            }
             size += 1;
             if size == threshold {
                 let old = std::mem::take(&mut keys);
@@ -1764,7 +1134,8 @@ pub mod jena_order {
                 threshold = (cap as f64 * 0.5) as usize;
                 keys = vec![None; cap as usize];
                 for cell in old.into_iter().flatten() {
-                    let s = find_slot(&keys, cap, hashes[cell]);
+                    let Some(h) = hashes[cell] else { continue };
+                    let s = find_slot(&keys, cap, h);
                     keys[s] = Some(cell);
                 }
             }
@@ -1788,14 +1159,6 @@ pub mod jena_order {
         let spread = h ^ ((h as u32) >> 16) as i32;
         (spread as usize) & (capacity - 1)
     }
-}
-
-/// What a query of arbitrary form produced.
-pub enum QueryOutput {
-    /// A SELECT/ASK solution table.
-    Table(QueryTable),
-    /// A CONSTRUCT/DESCRIBE graph, already serialized.
-    Graph(Vec<u8>),
 }
 
 /// A query parsed the way owlmake evaluates every query: its text through
@@ -2226,6 +1589,9 @@ pub(crate) struct SolutionModifiers {
     pub group_by: Vec<String>,
     /// Whether a `HAVING`, or a `VALUES` after the query, may leave groups out.
     pub filters_groups: bool,
+    /// Whether a group puts its solutions together one after another: a
+    /// `GROUP_CONCAT` or a `SAMPLE`.
+    pub accumulates: bool,
     /// Whether the query is a `SELECT DISTINCT`.
     pub distinct: bool,
     /// Whether the query is a `SELECT REDUCED`.
@@ -2242,6 +1608,8 @@ struct OwnGroup<'a> {
     solutions: &'a GraphPattern,
     /// The variables it groups them on.
     keys: &'a [Variable],
+    /// What it works out of each group.
+    aggregates: &'a [(Variable, spargebra::algebra::AggregateExpression)],
     /// Whether a `HAVING`, or a `VALUES` after the query, may leave groups out.
     filtered: bool,
 }
@@ -2262,8 +1630,8 @@ fn own_group(mut read: &GraphPattern) -> Option<OwnGroup<'_>> {
                 filtered = true;
                 left
             }
-            GraphPattern::Group { inner, variables, .. } => {
-                return Some(OwnGroup { solutions: inner, keys: variables, filtered })
+            GraphPattern::Group { inner, variables, aggregates } => {
+                return Some(OwnGroup { solutions: inner, keys: variables, aggregates, filtered })
             }
             _ => return None,
         };
@@ -2278,6 +1646,14 @@ fn every_row(mut pattern: GraphPattern) -> GraphPattern {
         pattern = *inner;
     }
     pattern
+}
+
+/// The template of a `CONSTRUCT`, its patterns in the order the query writes them.
+pub(crate) fn construct_template(sparql: &str) -> Option<Vec<spargebra::term::TriplePattern>> {
+    match SparqlParser::new().parse_query(sparql).ok()? {
+        Query::Construct { template, .. } => Some(order::in_order_written(template)),
+        _ => None,
+    }
 }
 
 /// The [`SolutionModifiers`] of `sparql`. A text that is not a query has none.
@@ -2347,6 +1723,10 @@ pub(crate) fn solution_modifiers(sparql: &str) -> SolutionModifiers {
     if let Some(group) = own_group(p) {
         out.group_by = group.keys.iter().map(|v| v.as_str().to_string()).collect();
         out.filters_groups = group.filtered;
+        out.accumulates = group.aggregates.iter().any(|(_, a)| {
+            use spargebra::algebra::{AggregateExpression as A, AggregateFunction as F};
+            matches!(a, A::FunctionCall { name: F::GroupConcat { .. } | F::Sample, .. })
+        });
     }
     out
 }
@@ -2560,7 +1940,7 @@ SELECT ?entity ?property ?value WHERE {
         let store = Store::new().unwrap();
         store
             .load_from_slice(
-                RdfParser::from_format(oxigraph::io::RdfFormat::NTriples),
+                oxigraph::io::RdfParser::from_format(oxigraph::io::RdfFormat::NTriples),
                 b"<http://x/1> <http://x/p> \"a\" .\n\
                   <http://x/1> <http://x/p> \"b\" .\n\
                   <http://x/2> <http://x/p> \"c\" .\n" as &[u8],
@@ -2568,8 +1948,7 @@ SELECT ?entity ?property ?value WHERE {
             .unwrap();
         let q = Queryable {
             store,
-            type_order: Default::default(),
-            object_order: Default::default(),
+            order: Default::default(),
             named_graphs: Default::default(),
             graph_docs: Vec::new(),
         };

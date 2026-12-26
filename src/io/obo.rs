@@ -132,13 +132,39 @@ thread_local! {
     /// `http://purl.obolibrary.org/obo/<ontology>#`, the ontology being the
     /// header's `ontology:` id as written, or `TEMP`.
     static DEFAULT_ID_SPACE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
-    /// The bare `[Typedef]` ids of the document being parsed that an `xref`
-    /// renames, with the IRI each names. OWL API resolves an unprefixed tag or
-    /// qualifier key through such a typedef (its relation-shorthand rule), so
-    /// UBERON's `{seeAlso="…"}` is `rdfs:seeAlso`, the xref of its `seeAlso`
-    /// typedef, not `oboInOwl:seeAlso`. Empty outside a read.
-    static TYPEDEF_XREF_IRIS: std::cell::RefCell<HashMap<String, String>> =
+    /// The unprefixed names the document being parsed gives its relations, in a
+    /// `[Typedef]`, a `relationship:`, an `intersection_of:` or a
+    /// `property_value:`, with the IRI each names. A tag or qualifier key of one of
+    /// these names is that relation: UBERON's `{seeAlso="…"}` is `rdfs:seeAlso`,
+    /// the xref of its `seeAlso` typedef, and CL's is `obo:cl#seeAlso`, as its
+    /// `property_value: seeAlso …` is; neither is `oboInOwl:seeAlso`. Empty
+    /// outside a read.
+    static RELATION_IRIS: std::cell::RefCell<HashMap<String, String>> =
         std::cell::RefCell::new(HashMap::new());
+    /// Whether documents are read in the OWL API 4.5.6 profile ([`reading_456`]).
+    static READS_456: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run `read` with every OBO document it reads taken as the OWL API 4.5.6
+/// profile takes it ([`Model::owlapi_456`]):
+///
+///  * `replaced_by:` and `consider:` give the id they hold, a string, and not
+///    the IRI of what it names;
+///  * `idspace:` lines bind nothing, and an `owl:`, `rdf:`, `rdfs:` or `xsd:` id
+///    names what any other prefix does;
+///  * an id whose local part holds a `_` is `PREFIX#_LOCAL` under the OBO base;
+///  * a tag or a qualifier outside the OBO vocabulary is in the oboInOwl
+///    namespace, whatever a `[Typedef]` of its name says;
+///  * `id`, `created_by` and `creation_date` are given no label.
+pub(crate) fn reading_456<T>(read: impl FnOnce() -> T) -> T {
+    let before = READS_456.with(|r| r.replace(true));
+    let out = read();
+    READS_456.with(|r| r.set(before));
+    out
+}
+
+fn reads_456() -> bool {
+    READS_456.with(|r| r.get())
 }
 
 /// `prop`, recorded as introduced by a tag of the document being parsed.
@@ -160,10 +186,13 @@ fn expand_curie(id: &str) -> String {
     if ["http:", "https:", "ftp:", "urn:"].iter().any(|scheme| id.starts_with(scheme)) {
         return id.to_string();
     }
-    if let Some(iri) = vocabulary_iri(id) {
+    if let Some(iri) = vocabulary_iri(id).filter(|_| !reads_456()) {
         return iri;
     }
     match id.split_once(':') {
+        Some((pre, local)) if local.contains('_') && reads_456() => {
+            format!("{OBO_BASE}{pre}#_{}", url_encode_local(local))
+        }
         Some((pre, local)) => {
             if let Some(ns) = IDSPACES.with(|m| m.borrow().get(pre).cloned()) {
                 return format!("{ns}{local}");
@@ -264,13 +293,15 @@ const XSD_TERMS: &[&str] = &[
 /// `rdfs:label`, `comment` `rdfs:comment`, `is_obsolete` `owl:deprecated`, `def`
 /// `IAO:0000115`, `xref` `oboInOwl:hasDbXref` and so on through the OBO
 /// annotation vocabulary; an id with a prefix or a scheme expands as an id; a
-/// bare name that a `[Typedef]` with an `xref` declares is that xref's IRI
-/// (OWL API's `oboIdToIRI` with its typedef lookup); any other name is in the
-/// oboInOwl namespace. A name with a space names no property, and the read
-/// fails ([`load`] reports it).
+/// bare name the document gives a relation is that relation's IRI; any other
+/// name is in the oboInOwl namespace. A name with a space names no property, and
+/// the read fails ([`load`] reports it).
 fn tag_iri(tag: &str) -> String {
     if let Some(iri) = annotation_vocabulary(tag) {
         return iri.to_string();
+    }
+    if reads_456() {
+        return format!("{OIO}{tag}");
     }
     if tag.contains(' ') {
         READ_ERROR.with(|e| {
@@ -279,7 +310,7 @@ fn tag_iri(tag: &str) -> String {
     }
     if tag.contains(':') {
         expand_curie(tag)
-    } else if let Some(iri) = TYPEDEF_XREF_IRIS.with(|t| t.borrow().get(tag).cloned()) {
+    } else if let Some(iri) = RELATION_IRIS.with(|t| t.borrow().get(tag).cloned()) {
         iri
     } else {
         format!("{OIO}{}", url_encode_local(tag))
@@ -773,12 +804,12 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
     // `idspace: PREFIX NAMESPACE [description]` header lines: the document's own
     // CURIE bindings, consulted by `expand_curie` for the rest of the parse.
     TAG_PROPERTIES.with(|t| t.borrow_mut().clear());
-    TYPEDEF_XREF_IRIS.with(|t| t.borrow_mut().clear());
+    RELATION_IRIS.with(|t| t.borrow_mut().clear());
     READ_ERROR.with(|e| e.borrow_mut().take());
     IDSPACES.with(|m| {
         let mut m = m.borrow_mut();
         m.clear();
-        for line in header.all("idspace") {
+        for line in header.all("idspace").into_iter().filter(|_| !reads_456()) {
             let mut it = line.split_whitespace();
             if let (Some(prefix), Some(ns)) = (it.next(), it.next()) {
                 m.insert(prefix.to_string(), ns.to_string());
@@ -919,9 +950,6 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
                     let xref = shorthand_xref(id, st);
                     let i = typedef_iri(id, xref.as_deref(), onto_ns.as_deref());
                     rel_map.insert(id.to_string(), i.clone());
-                    if xref.is_some() {
-                        TYPEDEF_XREF_IRIS.with(|t| t.borrow_mut().insert(id.to_string(), i.clone()));
-                    }
                     i
                 };
                 if st.get("is_metadata_tag") == Some("true") {
@@ -962,6 +990,17 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
             }
         }
     }
+
+    // Those names, and the predicates of the `property_value:` lines, are the
+    // relations a tag or qualifier key can name.
+    let mut relations = rel_map.clone();
+    if let Some(ns) = onto_ns.as_deref() {
+        let lines = header.all("property_value").chain(stanzas.iter().flat_map(|(_, st)| st.all("property_value")));
+        for name in lines.filter_map(|line| line.split_whitespace().next()).filter(|name| !name.contains(':')) {
+            relations.entry(name.to_string()).or_insert_with(|| format!("{ns}{name}"));
+        }
+    }
+    RELATION_IRIS.with(|t| *t.borrow_mut() = relations);
 
     // The header's annotations, each with the tag it is read from: a header
     // `property_value:`/`remark:` line is an ontology-level annotation, so the
@@ -1055,7 +1094,7 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
         }
     }
 
-    TYPEDEF_XREF_IRIS.with(|t| t.borrow_mut().clear());
+    RELATION_IRIS.with(|t| t.borrow_mut().clear());
     if let Some(e) = READ_ERROR.with(|e| e.borrow_mut().take()) {
         anyhow::bail!("could not read the OBO document: {e}");
     }
@@ -1146,7 +1185,11 @@ fn obo_builtin_annotation_properties() -> [(String, &'static str); 31] {
 /// `[Typedef]` frame and a `property_value:` predicate stay undeclared, and a
 /// writer declares what the written axioms name.
 fn declare_tag_properties(b: &Build<RcStr>, ont: &mut SetOntology<RcStr>) {
-    let labels: HashMap<String, &str> = obo_builtin_annotation_properties().into_iter().collect();
+    let unlabelled = |iri: &str| {
+        reads_456() && ["id", "created_by", "creation_date"].iter().any(|tag| iri.strip_prefix(OIO) == Some(tag))
+    };
+    let labels: HashMap<String, &str> =
+        obo_builtin_annotation_properties().into_iter().filter(|(iri, _)| !unlabelled(iri)).collect();
     let labelled: HashSet<String> = ont
         .iter()
         .filter_map(|ac| match &ac.component {
@@ -1419,6 +1462,23 @@ fn assert_ann_with(
         }),
         ann: axiom_anns.into_iter().collect(),
     });
+}
+
+/// The pointer a `replaced_by:` or a `consider:` makes from `subj` to the entity
+/// `id` names: its IRI, or in the OWL API 4.5.6 profile the id ([`reading_456`]).
+fn assert_pointer(
+    b: &Build<RcStr>,
+    ont: &mut SetOntology<RcStr>,
+    subj: &str,
+    prop: &str,
+    id: &str,
+    axiom_anns: Vec<Annotation<RcStr>>,
+) {
+    if reads_456() {
+        assert_ann_with(b, ont, subj, prop, id, axiom_anns);
+    } else {
+        assert_ann_iri_with(b, ont, subj, prop, &expand_curie(id), axiom_anns);
+    }
 }
 
 /// Like [`assert_ann_with`] but with an IRI value (e.g. `consider`/`replaced_by`
@@ -2081,11 +2141,11 @@ fn frame_annotations_to_owl(
     // `<obo/UBERON_0000965>`), not a literal id string.
     for rb in st.all("replaced_by") {
         let t = rb.split_whitespace().next().unwrap_or(rb);
-        assert_ann_iri_with(b, ont, iri, IAO_TERM_REPLACED_BY, &expand_curie(t), qualifier_anns(b, rb));
+        assert_pointer(b, ont, iri, IAO_TERM_REPLACED_BY, t, qualifier_anns(b, rb));
     }
     for c in st.all("consider") {
         let t = c.split_whitespace().next().unwrap_or(c);
-        assert_ann_iri_with(b, ont, iri, &format!("{OIO}consider"), &expand_curie(t), qualifier_anns(b, c));
+        assert_pointer(b, ont, iri, &format!("{OIO}consider"), t, qualifier_anns(b, c));
     }
     assert_clauses(b, ont, iri, st, "alt_id", &format!("{OIO}hasAlternativeId"));
 }
@@ -2406,11 +2466,11 @@ fn typedef_to_owl(
     boolean_tags(b, ont, &iri, st, &[("is_obsolete", OWL_DEPRECATED), ("builtin", OIO_BUILTIN), ("is_anonymous", OIO_IS_ANONYMOUS)]);
     for rb in st.all("replaced_by") {
         let t = rb.split_whitespace().next().unwrap_or(rb);
-        assert_ann_iri_with(b, ont, &iri, IAO_TERM_REPLACED_BY, &expand_curie(t), qualifier_anns(b, rb));
+        assert_pointer(b, ont, &iri, IAO_TERM_REPLACED_BY, t, qualifier_anns(b, rb));
     }
     for c in st.all("consider") {
         let t = c.split_whitespace().next().unwrap_or(c);
-        assert_ann_iri_with(b, ont, &iri, &format!("{OIO}consider"), &expand_curie(t), qualifier_anns(b, c));
+        assert_pointer(b, ont, &iri, &format!("{OIO}consider"), t, qualifier_anns(b, c));
     }
     // The OBO macro tags map back to their IAO annotation properties (the value is
     // a quoted Manchester template, so the leading `"` must be consumed).
@@ -2850,21 +2910,23 @@ impl Ctx {
     /// different one.
     fn individual_id(&self, iri: &str) -> String {
         let id = self.curie(iri);
-        let expands_back = if id.starts_with("http://") || id.starts_with("https://") {
-            id == iri
-        } else {
-            match id.split_once(':') {
-                Some((prefix, local)) => match self.idspaces.iter().find(|(p, _)| p == prefix) {
-                    Some((_, ns)) => format!("{ns}{local}") == iri,
-                    None => expand_obo_id(&id) == iri,
-                },
-                None => expand_obo_id(&id) == iri,
-            }
-        };
-        if expands_back {
+        if self.expands_to(&id, iri) {
             id
         } else {
             iri.to_string()
+        }
+    }
+    /// Whether the reader expands `id` to `iri`.
+    fn expands_to(&self, id: &str, iri: &str) -> bool {
+        if id.starts_with("http://") || id.starts_with("https://") {
+            return id == iri;
+        }
+        let declared = id
+            .split_once(':')
+            .and_then(|(prefix, local)| Some((self.idspaces.iter().find(|(p, _)| p == prefix)?, local)));
+        match declared {
+            Some(((_, ns), local)) => iri.strip_prefix(ns.as_str()) == Some(local),
+            None => expand_obo_id(id) == iri,
         }
     }
     /// The IRI shortened against a namespace the DOCUMENT declares, or `None` when
@@ -3606,6 +3668,30 @@ fn unspellable_datatype(av: &AnnotationValue<RcStr>) -> bool {
     }
 }
 
+/// The `oboInOwl:id`s that are not the id of the frame they are stated of,
+/// which the OWL API 4.5.6 profile keeps among the `owl-axioms:`.
+fn conflicting_ids<'a>(ctx: &Ctx, model: &'a Model) -> Vec<&'a horned_owl::model::AnnotatedComponent<RcStr>> {
+    let id = format!("{OIO}id");
+    let translated = translated_subjects(model);
+    model
+        .ont
+        .iter()
+        .filter(|ac| {
+            let Component::AnnotationAssertion(aa) = &ac.component else { return false };
+            let AnnotationSubject::IRI(subject) = &aa.subject else { return false };
+            let stated = match &aa.ann.av {
+                AnnotationValue::Literal(l) => l.literal().clone(),
+                AnnotationValue::IRI(i) => ctx.id(i),
+                AnnotationValue::AnonymousIndividual(_) => return false,
+            };
+            aa.ann.ap.0.as_ref() == id
+                && translated.contains(subject.as_ref())
+                && !stated.trim().is_empty()
+                && ctx.id(subject) != stated
+        })
+        .collect()
+}
+
 fn collect_untranslatable(
     model: &Model,
 ) -> Vec<&horned_owl::model::AnnotatedComponent<RcStr>> {
@@ -3832,6 +3918,24 @@ fn pv_literal_token(val: &str, owlapi_456: bool) -> String {
     }
 }
 
+/// The token an id is as the value of a `property_value:`. A document written
+/// under the OWL API 4.5.6 profile quotes one with a space in it or no `:`, as
+/// it quotes a literal.
+fn pv_id_token(id: &str, owlapi_456: bool) -> String {
+    if owlapi_456 {
+        pv_literal_token(id, true)
+    } else {
+        id.to_string()
+    }
+}
+
+thread_local! {
+    /// [`Model::owlapi_456`](crate::model::Model::owlapi_456) of the document
+    /// being written, for the escapes: that profile leaves a `}` in a value and
+    /// a `[` in a list of xrefs as they are.
+    static FEWER_ESCAPES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// A frame may carry at most one of its single-valued tags: a term with two
 /// definitions cannot be written as OBO, nor a [Typedef] (each frame is paired
 /// with whether it is one) with two domains. The document is refused before a
@@ -3906,6 +4010,7 @@ fn check_frame_structure<'a>(
 }
 
 pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
+    FEWER_ESCAPES.set(model.owlapi_456);
     if let Some(ac) = model.ont.iter().find(|ac| relates_through_an_inverse(&ac.component)) {
         anyhow::bail!(
             "the ontology cannot be saved in OBO format: {} relates its class through an inverse \
@@ -4041,21 +4146,10 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
         header.push(HeaderClause::new("import", imp, None, imp.clone()));
     }
     {
-        // The ontology id strips the OBO PURL base UNCONDITIONALLY and strips a
-        // trailing `.owl` only when there is one. Requiring both would leave any
-        // non-`.owl` OBO IRI unshortened: HPO's `test_obo` target annotates with
-        // `…/obo/test_obo`, and `hp.obo`'s own rule with `…/obo/hp.obo`, which must
-        // come out as `ontology: test_obo` / `ontology: hp.obo`. An ANONYMOUS
-        // ontology still has the tag, with an empty value: the fourteen
-        // `*-minimal.obo` subsets are written from ontologies that carry no IRI, and
-        // each has a bare `ontology: ` line.
-        let short = match &ont_iri {
-            Some(iri) => match iri.strip_prefix(OBO_BASE) {
-                Some(rest) => rest.strip_suffix(".owl").unwrap_or(rest).to_string(),
-                None => iri.clone(),
-            },
-            None => String::new(),
-        };
+        // An ANONYMOUS ontology still has the tag, with an empty value: the
+        // fourteen `*-minimal.obo` subsets are written from ontologies that carry
+        // no IRI, and each has a bare `ontology: ` line.
+        let short = ont_iri.as_deref().map(ontology_name).unwrap_or_default();
         header.push(HeaderClause::new("ontology", &short, None, short.clone()));
     }
     if let Some(dv) = data_version(ont_iri.as_deref(), ont_version_iri.as_deref()) {
@@ -4150,14 +4244,21 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
             }
         }
     }
-    // A clause target with no stanza of its own — an entity declared and
-    // labelled by an import — is commented from the closure's labels, while the
-    // document imports them. The document's own label wins where both exist.
+    // A clause target with no label here — an entity its import declares and
+    // labels — is commented from the labels of the closure, while the document
+    // imports it and its id says which entity it is. A cleaned document is
+    // written from its own frames and names nothing else. The ids are only
+    // compared, so they use none of the document's prefixes.
     let importing = model.ont.iter().any(|ac| matches!(ac.component, horned_owl::model::Component::Import(_)));
-    if importing {
-        for (iri, label) in &model.banner_labels {
-            labels.entry(ctx.id(iri)).or_insert_with(|| label.clone());
+    if importing && !model.obo_cleaned {
+        let used = ctx.used.borrow().clone();
+        for (iri, label) in crate::cmd::closure_labels(model) {
+            let id = ctx.id(&iri);
+            if ctx.expands_to(&id, &iri) {
+                labels.entry(id).or_insert(label);
+            }
         }
+        *ctx.used.borrow_mut() = used;
     }
 
     // The body is buffered because the header's `idspace:` lines can only be
@@ -4326,7 +4427,11 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
                 .iter()
                 .chain(individuals.iter())
                 .map(|s| (s, false))
-                .chain(obj_props.iter().chain(ann_props.iter()).map(|s| (s, true))),
+                .chain(obj_props.iter().map(|s| (s, true)))
+                // An annotation property has a frame only as a metadata tag.
+                .chain(
+                    typedefs.iter().filter(|(_, _, k)| *k == Stanza2::AnnotationProperty).map(|(_, iri, _)| (iri, true)),
+                ),
         )?;
     }
     // The trailing space is deliberate: `idspace:` has an optional third
@@ -4426,8 +4531,11 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
     // remainder away instead of parking it here, so the clause is omitted
     // entirely (see `Model::obo_drop_untranslatable`).
     {
-        let unt =
+        let mut unt =
             if model.obo_drop_untranslatable { Vec::new() } else { collect_untranslatable(model) };
+        if model.owlapi_456 && !model.obo_drop_untranslatable {
+            unt.extend(conflicting_ids(&ctx, model));
+        }
         if let Some(block) = crate::io::owlfunc::render_owl_axioms(&unt, model.plain_literals_typed)? {
             header.push(HeaderClause::new("owl-axioms", &block, None, escape_name(&block)));
         }
@@ -4549,7 +4657,7 @@ fn header_annotation_clause(
         let (val, is_iri, dt) = ann_value_ctx(ctx, &ann.av);
         let text = match &ann.av {
             AnnotationValue::AnonymousIndividual(_) => None,
-            _ if is_iri => Some(format!("{pred} {val}{rendered}")),
+            _ if is_iri => Some(format!("{pred} {}{rendered}", pv_id_token(&val, owlapi_456))),
             // A literal `property_value` must carry a datatype — a bare quoted
             // value is misread as an IRI. Default to xsd:string.
             _ => Some(format!(
@@ -4633,6 +4741,20 @@ fn header_annotation_clause(
     Some(clause)
 }
 
+/// The name the `ontology:` tag gives an ontology: an IRI under the OBO PURL
+/// base without the base, wherever in the IRI it stands, and without a trailing
+/// `.owl` when there is one; any other IRI whole. HPO's `…/obo/test_obo` is
+/// `test_obo` and its `…/obo/hp.obo` is `hp.obo`; a subset of RO's that is named
+/// by an IRI, `…/obo/ro/subsets/http://purl.obolibrary.org/obo/valid_for_gocam.owl`,
+/// is `ro/subsets/valid_for_gocam`.
+fn ontology_name(iri: &str) -> String {
+    if !iri.starts_with(OBO_BASE) {
+        return iri.to_string();
+    }
+    let name = iri.replace(OBO_BASE, "");
+    name.strip_suffix(".owl").unwrap_or(&name).to_string()
+}
+
 /// The `data-version:` header value: the version IRI relative to the ontology
 /// id. An IRI under the OBO PURL base is read without the base. The id is the
 /// `ontology:` value, a name for an ontology under that base and the whole IRI
@@ -4643,12 +4765,9 @@ fn header_annotation_clause(
 /// `http://www.ebi.ac.uk/efo/efo.owl` holds neither and stands whole.
 fn data_version(ont_iri: Option<&str>, version_iri: Option<&str>) -> Option<String> {
     let version = version_iri?;
-    let version = version.strip_prefix(OBO_BASE).unwrap_or(version);
-    let Some(iri) = ont_iri else { return Some(version.to_string()) };
-    let id = match iri.strip_prefix(OBO_BASE) {
-        Some(name) => name.strip_suffix(".owl").unwrap_or(name),
-        None => iri,
-    };
+    let version = version.replace(OBO_BASE, "");
+    let Some(iri) = ont_iri else { return Some(version) };
+    let id = ontology_name(iri);
     Some(version.replacen(&format!("{id}/"), "", 1).replace(&format!("/{id}.owl"), ""))
 }
 
@@ -5035,7 +5154,8 @@ fn record_ac(
                                 // superclass. Inside a conjunction every conjunct
                                 // is a PLAIN `relationship:` clause:
                                 //   C ⊑ (∃R.Y ⊓ ∀R.Z)  →  `R Y` and `R Z`, unqualified.
-                                if !in_inter {
+                                // Nor is one flagged under the 4.5.6 profile.
+                                if !in_inter && !ctx.owlapi_456 {
                                     q.push(("all_only".to_string(), "true".to_string()));
                                 }
                                 e.relationships.push((
@@ -5221,6 +5341,11 @@ fn record_ac(
                     let e = typedef_frame(obj_props, data, sup.0.as_ref());
                     let hash = crate::owlapi_hash::axiom_hash(comp, axanns, ctx.order).unwrap_or_default();
                     e.chains.push((toks, axanns.clone(), hash));
+                }
+                // Under the 4.5.6 profile a property has a frame for each chain
+                // that implies it, also for one of no spelling.
+                (SOPE::ObjectPropertyChain(_), OPE::ObjectProperty(sup)) if ctx.owlapi_456 => {
+                    typedef_frame(obj_props, data, sup.0.as_ref());
                 }
                 _ => {}
             }
@@ -5959,8 +6084,12 @@ fn ann_pieces(
                 // (`source`, `notes`, `created_by` …), else a plain CURIE — never an
                 // `oboInOwl:shorthand` (so `editor_note` → `IAO:0000116`,
                 // `dc-contributor` → `terms:contributor`).
+                // Under the OWL API 4.5.6 profile a property with neither is
+                // named by its whole IRI.
                 let key = if let Some(tag) = qualifier_key_tag(p) {
                     tag.to_string()
+                } else if ctx.owlapi_456 && !p.starts_with(OIO) {
+                    p.to_string()
                 } else if p == RDFS_SEEALSO {
                     "seeAlso".to_string()
                 } else if let Some(local) = p.strip_prefix(OIO) {
@@ -7031,7 +7160,7 @@ fn write_stanza<W: Write>(
         let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
         let quals = quals_with_xrefs(&dbxrefs, &quals);
         let line = if is_iri {
-            format!("{pred} {val}{}", render_quals(&quals))
+            format!("{pred} {}{}", pv_id_token(val, ctx.owlapi_456), render_quals(&quals))
         } else {
             let dt_tok = dt.clone().unwrap_or_else(|| "xsd:string".into());
             format!(
@@ -7516,10 +7645,12 @@ fn escape_unquoted(s: &str) -> String {
     // header line, never inside a clause value — RO:0002120's macro-expansion
     // comment carries an indented multi-line body with real tabs. Newlines still
     // escape, since a bare one would end the clause.
-    s.replace('\\', "\\\\")
-        .replace('{', "\\{")
-        .replace('}', "\\}")
-        .replace('\n', "\\n")
+    let s = s.replace('\\', "\\\\").replace('{', "\\{").replace('\n', "\\n");
+    if FEWER_ESCAPES.get() {
+        s
+    } else {
+        s.replace('}', "\\}")
+    }
 }
 
 /// Escaping for an unquoted value other than a `comment:` (`name:`,
@@ -7587,6 +7718,7 @@ fn escape_xref(s: &str, in_list: bool) -> String {
                 out.push('\\');
                 out.push(c);
             }
+            '[' if in_list && FEWER_ESCAPES.get() => out.push(c),
             '[' | ']' if in_list => {
                 out.push('\\');
                 out.push(c);

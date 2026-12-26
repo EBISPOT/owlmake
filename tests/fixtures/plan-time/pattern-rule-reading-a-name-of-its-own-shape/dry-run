@@ -1,0 +1,5 @@
+exit 0
+cat cache/x-a.txt > x-a.txt
+cat z-b.r > b.r
+cat cache/x-b.txt > list.txt
+cat x-a.txt b.r list.txt > out.txt

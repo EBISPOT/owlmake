@@ -138,6 +138,8 @@ pub struct OdkRepo {
     /// for the first rather than racing it or taking a half-written file for a
     /// finished one. See [`crate::build::Claims`].
     pub claims: crate::build::Claims,
+    /// What a run that only says what it would do has taken for made.
+    pub pretended: crate::build::Pretended,
     /// The `src/ontology` directory.
     pub dir: PathBuf,
     /// The repository root — where `owlmake.json` lives (the nearest `.git`
@@ -382,6 +384,7 @@ fn configuration_under(
                         order_only: t.order_only.iter().map(pattern).collect(),
                         recipe: Vec::new(),
                         guards,
+                        double_colon: t.terminal,
                         ..Default::default()
                     });
                     continue;
@@ -474,6 +477,7 @@ impl OdkRepo {
             built: Default::default(),
             captured: Default::default(),
             claims: Default::default(),
+            pretended: Default::default(),
             failed: Default::default(),
             dir,
             root,
@@ -550,6 +554,7 @@ impl OdkRepo {
                     built: Default::default(),
                     captured: Default::default(),
             claims: Default::default(),
+            pretended: Default::default(),
                     failed: Default::default(),
                     dir,
                     root,
@@ -589,6 +594,7 @@ impl OdkRepo {
                     built: Default::default(),
                     captured: Default::default(),
             claims: Default::default(),
+            pretended: Default::default(),
                     failed: Default::default(),
                     dir,
                     root,
@@ -623,11 +629,11 @@ impl OdkRepo {
         // `$(COMPONENTS)`, `$(MAIN_PRODUCTS)`, `$(REASONER)` — so synthesize the
         // config from it when no yaml is present.
         let mut yaml: OdkYaml = match find_odk_yaml(&dir) {
-            Ok(yaml_path) => match serde_yaml::from_str(&std::fs::read_to_string(&yaml_path)?) {
+            Ok(yaml_path) => match odk_options(&std::fs::read_to_string(&yaml_path)?) {
                 Ok(y) => y,
-                // A malformed `<id>-odk.yaml` (e.g. OGMS's duplicate `import_group`)
-                // shouldn't block the build: the generated Makefile encodes the same
-                // information, so fall back to synthesizing the config from it.
+                // An `<id>-odk.yaml` that cannot be read doesn't block the build: the
+                // generated Makefile encodes the same information, so the config is
+                // synthesized from it.
                 Err(e) => {
                     status!(
                         "plan: {} is malformed ({e}); using the Makefile instead",
@@ -652,6 +658,7 @@ impl OdkRepo {
             built: Default::default(),
             captured: Default::default(),
             claims: Default::default(),
+            pretended: Default::default(),
             failed: Default::default(),
             dir,
             root,
@@ -752,6 +759,7 @@ impl OdkRepo {
             built: Default::default(),
             captured: Default::default(),
             claims: Default::default(),
+            pretended: Default::default(),
             failed: Default::default(),
             dir,
             root,
@@ -860,7 +868,8 @@ impl OdkRepo {
     /// is stated too ([`OwlmakeSpec::state_rest`]). That catches what reading the
     /// repository's own rules for targets would miss — a standard target that came
     /// out differently because the repository reassigned a variable it reads — and
-    /// leaves out everything the file's own statements imply.
+    /// leaves out everything the file's own statements imply
+    /// ([`OwlmakeSpec::state_what_is_not_implied`]).
     pub fn plan_file(&self, full: &crate::plan::Plan) -> Result<OwlmakeSpec> {
         let standard = self.builtin_rules_underlie(full);
         let options = match &standard {
@@ -911,7 +920,20 @@ impl OdkRepo {
         spec.state_build(mine, &base);
         let derived = resolve(&spec)?;
         spec.state_rest(mine, &derived);
-        Ok(spec)
+        // Of the switches a target is said to exist under, and of the variables,
+        // those the file implies without saying them are left out: a module is
+        // of the `imports` group because it is an import's, whatever switch the
+        // repository has.
+        let whole = resolve(&spec)?;
+        let mut short = spec.clone();
+        short.targets.iter_mut().for_each(|t| t.when.clear());
+        short.variables.clear();
+        let implied = resolve(&short)?;
+        short.state_what_is_not_implied(&spec, &implied);
+        match builtin::comparable(&resolve(&short)?) == builtin::comparable(&whole) {
+            true => Ok(short),
+            false => Ok(spec),
+        }
     }
 
     /// Whether the built-in rules underlie this repository's file, and if so
@@ -970,7 +992,7 @@ impl OdkRepo {
             }
         };
         let text = std::fs::read_to_string(self.dir.join(&config_file)).ok()?;
-        let raw: serde_json::Value = serde_yaml::from_str(&text).ok()?;
+        let raw = serde_json::to_value(odk_document(&text).ok()?).ok()?;
         // The options under owlmake's names: what configures a tool owlmake does
         // not run is left out here, with a note.
         let stated = builtin::from_odk_options(raw, true);
@@ -1044,6 +1066,7 @@ impl OdkRepo {
             captured: Default::default(),
             failed: Default::default(),
             claims: Default::default(),
+            pretended: Default::default(),
             dir: self.dir.clone(),
             root: self.root.clone(),
             yaml: self.yaml.clone(),
@@ -1067,6 +1090,7 @@ impl OdkRepo {
             captured: Default::default(),
             failed: Default::default(),
             claims: Default::default(),
+            pretended: Default::default(),
             dir: self.dir.clone(),
             root: self.root.clone(),
             yaml: self.yaml.clone(),
@@ -1115,6 +1139,7 @@ impl OdkRepo {
             captured: Default::default(),
             failed: Default::default(),
             claims: Default::default(),
+            pretended: Default::default(),
             dir: self.dir.clone(),
             root: self.root.clone(),
             yaml: self.yaml.clone(),
@@ -1863,9 +1888,26 @@ fn read_odk_yaml(path: &Path) -> Result<OdkYaml> {
     parse_odk_yaml(&text, path)
 }
 
+/// The one YAML document of an `<id>-odk.yaml`, as ODK reads it: a key given
+/// more than once takes its last value, at the top level and inside a mapping,
+/// and a `<<` entry merges the mapping it names.
+pub(crate) fn odk_document(text: &str) -> Result<serde_yaml::Value> {
+    let mut documents = crate::dosdp::yaml_documents(text)?.into_iter();
+    let document = documents.next().unwrap_or(serde_yaml::Value::Null);
+    if documents.next().is_some() {
+        bail!("a configuration is one YAML document, and this holds more than one");
+    }
+    Ok(document)
+}
+
+/// The options this module reads from the text of an `<id>-odk.yaml`.
+fn odk_options(text: &str) -> Result<OdkYaml> {
+    crate::dosdp::decode(odk_document(text)?)
+}
+
 /// [`read_odk_yaml`] over the text already read from `path`.
 fn parse_odk_yaml(text: &str, path: &Path) -> Result<OdkYaml> {
-    let yaml: OdkYaml = serde_yaml::from_str(text)
+    let yaml = odk_options(text)
         .with_context(|| format!("{} is not a readable ODK configuration", path.display()))?;
     if yaml.id.trim().is_empty() {
         bail!("{} names no `id`", path.display());
