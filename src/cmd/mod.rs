@@ -929,6 +929,7 @@ pub(crate) fn fold_import_labels(model: &mut Model) {
             version,
             labels: Default::default(),
             imports: imports_of(model),
+            syntax: model.syntax,
             root: true,
         };
         model.banner_labels = fold_banner_docs(&model.banner_docs, &root);
@@ -996,6 +997,7 @@ pub(crate) fn banner_doc_of(model: &Model, root: bool) -> crate::model::BannerDo
         version,
         labels: std::sync::Arc::new(doc_labels(model)),
         imports: imports_of(model),
+        syntax: model.syntax,
         root,
     }
 }

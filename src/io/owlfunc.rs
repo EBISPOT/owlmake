@@ -124,23 +124,28 @@ pub(crate) fn cmp_annotation_value(a: &AnnotationValue<RcStr>, b: &AnnotationVal
     match (a, b) {
         (AnnotationValue::IRI(x), AnnotationValue::IRI(y)) => iri_cmp(x.as_ref(), y.as_ref()),
         (AnnotationValue::AnonymousIndividual(x), AnnotationValue::AnonymousIndividual(y)) => x.0.cmp(&y.0),
-        // Two literals compare on their DATATYPE first, then on the lexical form,
-        // then on the language. Two literals that render the same can still order
-        // differently: `xsd:string` (what the OBO parser builds) sorts after
-        // `rdf:PlainLiteral` (what the functional and RDF/XML parsers build), which
-        // is what puts a pattern-derived synonym before an edit-file one on the
-        // same OBA class.
+        // Two literals that render the same can still order differently: `xsd:string`
+        // (what the OBO parser builds) sorts after `rdf:PlainLiteral` (what the
+        // functional and RDF/XML parsers build), which is what puts a
+        // pattern-derived synonym before an edit-file one on the same OBA class.
         (AnnotationValue::Literal(x), AnnotationValue::Literal(y)) => cmp_literal(x, y),
         _ => rank(a).cmp(&rank(b)),
     }
 }
 
 /// Two literals compare on their DATATYPE first, then on the lexical form, then
-/// on the language.
+/// on the language. Where the document orders them by text
+/// ([`crate::io::owlrdf::literals_by_text`]), the lexical form comes first, and a
+/// plain literal and the `xsd:string` one of its text are equal.
 pub(crate) fn cmp_literal(x: &Literal<RcStr>, y: &Literal<RcStr>) -> Ordering {
-    iri_cmp(lit_datatype(x), lit_datatype(y))
-        .then_with(|| x.literal().cmp(y.literal()))
-        .then_with(|| lit_lang(x).cmp(lit_lang(y)))
+    let datatype = || iri_cmp(lit_datatype(x), lit_datatype(y));
+    let text = || x.literal().cmp(y.literal());
+    let order = match crate::io::owlrdf::literals_by_text() {
+        true if crate::strings::is_string(x) && crate::strings::is_string(y) => text(),
+        true => text().then_with(datatype),
+        false => datatype().then_with(text),
+    };
+    order.then_with(|| lit_lang(x).cmp(lit_lang(y)))
 }
 
 /// Orders class expressions by `typeIndex`, then by their components: a

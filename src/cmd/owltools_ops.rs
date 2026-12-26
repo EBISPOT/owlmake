@@ -94,8 +94,9 @@ enum OwltoolsAct {
     RemoveAxiomAnnotations,
     MakeSubsetByProps(Vec<String>),
     OntologySubset { subset: String, fill_gaps: bool },
-    /// `--merge-support-ontologies`: fold every ontology after the first into it.
-    MergeSupport,
+    /// `--merge-support-ontologies [-l]`: fold every ontology after the first into
+    /// it; with `-l`, but for the labels of what the first labels itself.
+    MergeSupport { keep_labels: bool },
     /// `--merge-imports-closure`: the axioms of every ontology the source
     /// imports become the source's own.
     MergeImportsClosure,
@@ -153,12 +154,12 @@ fn owltools_run(args: &[String]) -> Result<i32> {
             | "--log-warning" | "--log-info" | "--log-debug" | "--no-debug"
             | "--monitor-memory" => {}
             "--merge-support-ontologies" => {
-                acts.push(OwltoolsAct::MergeSupport);
-                // `-l|--labels` selects the label policy; owlmake keeps every
-                // label either way, which is `ALLOW_DUPLICATES`, the default.
-                if args.get(i + 1).map(|a| a == "-l" || a == "--labels").unwrap_or(false) {
+                let mut keep_labels = false;
+                while args.get(i + 1).is_some_and(|a| a == "-l" || a == "--labels") {
+                    keep_labels = true;
                     i += 1;
                 }
+                acts.push(OwltoolsAct::MergeSupport { keep_labels });
             }
             "--merge-imports-closure" | "--merge-import-closure" => {
                 acts.push(OwltoolsAct::MergeImportsClosure);
@@ -473,10 +474,27 @@ fn owltools_run(args: &[String]) -> Result<i32> {
         .with_context(|| format!("owltools: resolving imports of {first}"))?;
     let mut support: Vec<Model> = Vec::new();
     for p in rest {
-        support.push(
-            crate::io::load(std::path::Path::new(p))
-                .with_context(|| format!("owltools: loading {p}"))?,
-        );
+        let path = std::path::Path::new(p);
+        let mut read = crate::cmd::load_before_imports(None, Some(input), || crate::io::load(path))
+            .with_context(|| format!("owltools: loading {p}"))?;
+        // What it imports is found where the source ontology's imports are, is read
+        // with it, and is not part of it.
+        crate::cmd::resolve_imports_auto(&mut read, None, Some(input))
+            .with_context(|| format!("owltools: resolving imports of {p}"))?;
+        crate::cmd::set_imports_apart(&mut read);
+        support.push(read);
+    }
+    let mut names = Vec::new();
+    if !support.is_empty() {
+        names = ontology_names(std::iter::once(&model).chain(&support));
+        // A functional write names an entity by the labels of every document read.
+        if model.banner_docs.is_empty() {
+            model.banner_docs.push(crate::cmd::banner_doc_of(&model, true));
+        }
+    }
+    for read in &support {
+        add_documents(&mut model, Vec::from([crate::cmd::banner_doc_of(read, false)]));
+        add_documents(&mut model, read.banner_docs.iter().filter(|doc| !doc.root).cloned().collect());
     }
     for act in acts {
         model = match act {
@@ -501,13 +519,10 @@ fn owltools_run(args: &[String]) -> Result<i32> {
             OwltoolsAct::OntologySubset { subset, fill_gaps } => {
                 extract_ontology_subset(model, &subset, fill_gaps)
             }
-            OwltoolsAct::MergeSupport => {
-                let opts = crate::cmd::merge::MergeOptions::default();
-                for s in &support {
-                    crate::cmd::merge::merge_into(&mut model, s, &opts);
-                }
-                support.clear();
-                model
+            OwltoolsAct::MergeSupport { keep_labels } => {
+                let named = std::mem::take(&mut support).into_iter().zip(names.iter().skip(1));
+                let merged = merge_support_ontologies(model, named, keep_labels)?;
+                with_its_imports(merged, input).with_context(|| format!("owltools: resolving imports of {first}"))?
             }
             OwltoolsAct::MergeImportsClosure => merge_imports_closure(model)?,
             OwltoolsAct::MergeAxiomAnnotations => crate::cmd::repair::repair_with(
@@ -575,6 +590,153 @@ fn take_profile(model: &mut Model, format: crate::io::Format) {
     }
 }
 
+/// What the run calls each of the ontologies it was given, in the order they were
+/// read: by its IRI and its version IRI, and one with no IRI by a number,
+/// `Anonymous-4`.
+///
+/// Reading a document takes as many numbers as its syntax needs, and one more in
+/// functional or Manchester syntax where the ontology has no IRI; the documents it
+/// imports, those not read before, take theirs after it. An ontology is called by
+/// the first, second or third of its document's own. An OBO document always gives
+/// its ontology an IRI.
+fn ontology_names<'a>(inputs: impl Iterator<Item = &'a Model>) -> Vec<String> {
+    use crate::io::Format;
+    let mut taken = 0;
+    let mut read: Vec<crate::model::BannerDoc> = Vec::new();
+    let mut names = Vec::new();
+    for input in inputs {
+        let own = crate::cmd::banner_doc_of(input, true);
+        let imported = input.banner_docs.iter().filter(|doc| !doc.root).cloned();
+        let mut docs = Vec::from([own]);
+        docs.extend(imported.filter(|doc| !read.contains(doc)));
+        for (i, doc) in docs.iter().enumerate() {
+            let named = doc.iri.is_some();
+            let (own, takes) = match doc.syntax {
+                Some(Format::Functional) => (2, if named { 2 } else { 3 }),
+                Some(Format::Manchester) => (3, if named { 3 } else { 4 }),
+                Some(Format::Obo) => (1, 4),
+                _ => (1, 2),
+            };
+            if i == 0 {
+                names.push(match (&doc.iri, doc.syntax) {
+                    (Some(iri), _) => ontology_name(iri, doc.version.as_deref()),
+                    (None, Some(Format::Obo)) => ontology_name(OBO_WITH_NO_NAME, None),
+                    (None, _) => format!("Anonymous-{}", taken + own),
+                });
+            }
+            taken += takes;
+        }
+        read.append(&mut docs);
+    }
+    names
+}
+
+/// The IRI of an OBO document's ontology where its header has no `ontology:`.
+const OBO_WITH_NO_NAME: &str = "http://purl.obolibrary.org/obo/TEMP";
+
+/// What an ontology is called by its IRI and its version IRI.
+fn ontology_name(iri: &str, version: Option<&str>) -> String {
+    format!("OntologyIRI(<{iri}>) VersionIRI(<{}>)", version.unwrap_or("null"))
+}
+
+/// The comment that says an ontology holds `merged`, called `name`
+/// ([`ontology_names`]): how many axioms it has, and how many of those are
+/// logical. A plain string and the same one typed `xsd:string` make one axiom.
+fn includes(merged: &Model, name: &str) -> String {
+    let (mut axioms, mut logical) = (0, 0);
+    let mut typed: HashSet<AnnotatedComponent<Str>> = HashSet::new();
+    for ac in merged.ont.iter() {
+        if matches!(
+            ac.component,
+            Component::OntologyID(_) | Component::DocIRI(_) | Component::Import(_) | Component::OntologyAnnotation(_)
+        ) {
+            continue;
+        }
+        if let std::borrow::Cow::Owned(untyped) = crate::strings::untyped(ac) {
+            if merged.ont.i().contains(&untyped) || !typed.insert(untyped) {
+                continue;
+            }
+        }
+        axioms += 1;
+        logical += usize::from(crate::cmd::select::is_logical(&ac.component));
+    }
+    format!("Includes Ontology(OntologyID({name})) [Axioms: {axioms} Logical Axioms: {logical}]")
+}
+
+/// `owltools --merge-support-ontologies [-l]`: `model` with the axioms and the
+/// imports of each of `support`, and a comment that names it and counts its axioms.
+/// With `keep_labels`, an entity that has a label is given no other.
+///
+/// The ontology that is returned holds none of what its imports lent it: what it
+/// imports may have changed ([`with_its_imports`]).
+fn merge_support_ontologies<'a>(
+    mut model: Model,
+    support: impl Iterator<Item = (Model, &'a String)>,
+    keep_labels: bool,
+) -> Result<Model> {
+    crate::cmd::set_imports_apart(&mut model);
+    let label_of = |ac: &AnnotatedComponent<Str>| match &ac.component {
+        Component::AnnotationAssertion(a) if &*a.ann.ap.0 == RDFS_LABEL => match (&a.subject, &a.ann.av) {
+            (AnnotationSubject::IRI(iri), AnnotationValue::Literal(_)) => Some(iri.to_string()),
+            _ => None,
+        },
+        _ => None,
+    };
+    let mut comments: Vec<String> = Vec::new();
+    for (mut merged, name) in support {
+        comments.push(RDFS_COMMENT.to_string());
+        comments.push(includes(&merged, name));
+        if keep_labels {
+            let labelled: HashSet<String> = model.ont.iter().filter_map(label_of).collect();
+            let gone: Vec<_> = merged
+                .ont
+                .iter()
+                .filter(|ac| match &ac.component {
+                    Component::AnnotationAssertion(a) if &*a.ann.ap.0 == RDFS_LABEL => {
+                        matches!(&a.subject, AnnotationSubject::IRI(iri) if labelled.contains(&**iri))
+                    }
+                    _ => false,
+                })
+                .cloned()
+                .collect();
+            for ac in gone {
+                merged.ont.remove(&ac);
+            }
+        }
+        crate::cmd::merge::merge_into(&mut model, &merged, &Default::default());
+        for ac in merged.ont.iter().filter(|ac| matches!(ac.component, Component::Import(_))) {
+            model.ont.insert(ac.clone());
+        }
+    }
+    if comments.is_empty() {
+        return Ok(model);
+    }
+    crate::cmd::annotate::annotate(model, None, None, &comments, &[], false)
+}
+
+/// Add `read` to the documents that name what `model` holds, each once.
+fn add_documents(model: &mut Model, read: Vec<crate::model::BannerDoc>) {
+    for doc in read {
+        if !model.banner_docs.contains(&doc) {
+            model.banner_docs.push(doc);
+        }
+    }
+}
+
+/// `model` with what its imports lend it: the content held apart from it, or, where
+/// it has come to import something else, that of the closure read anew from where
+/// the ontology at `input` finds its imports.
+fn with_its_imports(mut model: Model, input: &std::path::Path) -> Result<Model> {
+    if !crate::cmd::take_imports_back(&mut model) {
+        model.imports_closure = None;
+        let (root, read) = std::mem::take(&mut model.banner_docs).into_iter().partition(|doc| doc.root);
+        model.banner_docs = root;
+        crate::cmd::resolve_imports_auto(&mut model, None, Some(input))?;
+        add_documents(&mut model, read);
+    }
+    Ok(model)
+}
+
 /// `owltools --merge-imports-closure`: what `model`'s imports lent it becomes
 /// its own, and it imports nothing. A comment on the ontology names each one
 /// merged, with the number of its axioms.
@@ -593,25 +755,8 @@ fn merge_imports_closure(mut model: Model) -> Result<Model> {
         let iri = iri.with_context(|| {
             format!("owltools --merge-imports-closure: the import <{}> is an ontology with no IRI", source.iri)
         })?;
-        let axioms = imported
-            .ont
-            .iter()
-            .filter(|ac| {
-                !matches!(
-                    ac.component,
-                    Component::OntologyID(_)
-                        | Component::DocIRI(_)
-                        | Component::Import(_)
-                        | Component::OntologyAnnotation(_)
-                )
-            })
-            .count();
-        let logical = imported.ont.iter().filter(|ac| crate::cmd::select::is_logical(&ac.component)).count();
         comments.push(RDFS_COMMENT.to_string());
-        comments.push(format!(
-            "Includes Ontology(OntologyID(OntologyIRI(<{iri}>) VersionIRI(<{}>))) [Axioms: {axioms} Logical Axioms: {logical}]",
-            version.as_deref().unwrap_or("null")
-        ));
+        comments.push(includes(&imported, &ontology_name(&iri, version.as_deref())));
     }
     model.detach_import_closure();
     crate::cmd::annotate::annotate(model, None, None, &comments, &[], false)
@@ -1674,7 +1819,8 @@ fn run_reasoner(
             let seeds: HashSet<String> = unsats.iter().cloned().collect();
             let mut m = crate::extract::extract(&model, &seeds, crate::extract::Method::Bot);
             // The module is a NEW, anonymous ontology — it does not inherit the
-            // input's ontology IRI.
+            // input's ontology IRI, and imports nothing.
+            m.detach_import_closure();
             let ids: Vec<AnnotatedComponent<Str>> = m
                 .ont
                 .iter()
