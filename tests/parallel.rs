@@ -1,6 +1,8 @@
 //! Builds of several targets at once (`-j`): the files are the ones the same
 //! build makes one target at a time, whichever targets run together.
 
+mod scratch;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -67,9 +69,9 @@ fn files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
     out
 }
 
-/// A directory of a test's own, removed when the test passes.
+/// A directory of a test's own.
 fn scratch(test: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("owlmake_parallel_{}_{test}", std::process::id()));
+    let dir = scratch::dir().join(test);
     let _ = std::fs::remove_dir_all(&dir);
     dir
 }

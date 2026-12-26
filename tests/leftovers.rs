@@ -4,6 +4,8 @@
 //! Each test plans a small repository from its Makefile, moves the Makefile out
 //! of the tree, runs with a temporary directory of its own and lists both.
 
+mod scratch;
+
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -59,7 +61,7 @@ struct Tree {
 impl Tree {
     /// The repository of [`MAKEFILE`], planned, with its Makefile gone.
     fn planned(test: &str) -> Tree {
-        let base = std::env::temp_dir().join(format!("owlmake_leftovers_{}_{test}", std::process::id()));
+        let base = scratch::dir().join(test);
         let _ = std::fs::remove_dir_all(&base);
         let tree = Tree { root: base.join("repo"), temp: base.join("temp"), base };
         std::fs::create_dir_all(&tree.root).unwrap();
@@ -205,4 +207,29 @@ fn what_a_killed_run_left_goes_with_the_next() {
     assert_eq!(own(&tree.holds()), working, "a killed run removes nothing");
     tree.runs(&["clean"]);
     assert_eq!(tree.holds(), names(&[]));
+}
+
+/// The working files of a test go with the thread it ran on, those of one that failed
+/// too, and no other thread is given its folder.
+#[test]
+fn a_test_leaves_none_of_its_working_files() {
+    let own = scratch::dir();
+    for fails in [false, true] {
+        let thread = std::thread::spawn(move || {
+            let folder = scratch::dir();
+            std::fs::create_dir_all(folder.join("repo/tmp")).unwrap();
+            std::fs::write(folder.join("repo/tmp/x.ofn"), "Ontology()").unwrap();
+            if fails {
+                std::panic::resume_unwind(Box::new(folder));
+            }
+            folder
+        });
+        let folder = match thread.join() {
+            Ok(folder) => folder,
+            Err(thrown) => *thrown.downcast::<PathBuf>().unwrap(),
+        };
+        assert_ne!(folder, own);
+        assert!(!folder.exists(), "{} is still there", folder.display());
+    }
+    assert!(own.is_dir());
 }

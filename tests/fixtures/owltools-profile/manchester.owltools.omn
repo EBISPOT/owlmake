@@ -1,0 +1,99 @@
+Prefix: owl: <http://www.w3.org/2002/07/owl#>
+Prefix: rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+Prefix: xml: <http://www.w3.org/XML/1998/namespace>
+Prefix: xsd: <http://www.w3.org/2001/XMLSchema#>
+
+
+
+Ontology: <http://purl.obolibrary.org/obo/manchester.owl>
+
+
+Annotations: 
+    rdfs:comment "one"^^xsd:string,
+    rdfs:comment "two"
+
+AnnotationProperty: <http://purl.obolibrary.org/obo/q>
+
+    
+AnnotationProperty: rdfs:comment
+
+    
+Datatype: rdf:PlainLiteral
+
+    
+Datatype: xsd:string
+
+    
+ObjectProperty: <http://purl.obolibrary.org/obo/p>
+
+    
+DataProperty: <http://purl.obolibrary.org/obo/d>
+
+    
+Class: <http://purl.obolibrary.org/obo/C>
+
+    Annotations: 
+        <http://purl.obolibrary.org/obo/q> "both"^^xsd:string
+    
+    SubClassOf: 
+        <http://purl.obolibrary.org/obo/p> some  Self ,
+        <http://purl.obolibrary.org/obo/d> value "v"^^xsd:string
+    
+    Individuals: 
+        
+            Annotations: <http://purl.obolibrary.org/obo/q> "1"
+        _:genid2147483648
+    
+    
+Class: <http://purl.obolibrary.org/obo/D>
+
+    Annotations: 
+        <http://purl.obolibrary.org/obo/q> "both"
+    
+    
+Individual: <http://purl.obolibrary.org/obo/i>
+
+    Types: 
+        <http://purl.obolibrary.org/obo/C>
+    
+    Facts:  
+     <http://purl.obolibrary.org/obo/p>  _:genid2147483648,
+     <http://purl.obolibrary.org/obo/d>  "v"^^xsd:string
+    
+    SameAs: 
+        <http://purl.obolibrary.org/obo/j>,
+        <http://purl.obolibrary.org/obo/k>
+    
+    DifferentFrom: 
+        <http://purl.obolibrary.org/obo/k>
+    
+    
+Individual: <http://purl.obolibrary.org/obo/j>
+
+    SameAs: 
+        <http://purl.obolibrary.org/obo/i>,
+        <http://purl.obolibrary.org/obo/k>
+    
+    
+Individual: <http://purl.obolibrary.org/obo/k>
+
+    SameAs: 
+        <http://purl.obolibrary.org/obo/i>,
+        <http://purl.obolibrary.org/obo/j>
+    
+    DifferentFrom: 
+        <http://purl.obolibrary.org/obo/i>
+    
+    
+Individual: _:genid2147483648
+
+    Types: 
+        
+            Annotations: <http://purl.obolibrary.org/obo/q> "1"
+        <http://purl.obolibrary.org/obo/C>
+    
+    
+DifferentIndividuals: 
+    <http://purl.obolibrary.org/obo/i>,<http://purl.obolibrary.org/obo/j>,<http://purl.obolibrary.org/obo/k>
+

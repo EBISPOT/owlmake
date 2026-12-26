@@ -789,7 +789,7 @@ mod tests {
     /// `café.sparql`.
     #[test]
     fn a_file_url_decodes_to_the_file_it_names() {
-        let dir = std::env::temp_dir().join(format!("om-report-url-{}", std::process::id()));
+        let dir = crate::scratch::dir().join("report-url");
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("café.sparql");
         std::fs::write(&file, "SELECT * WHERE { ?s ?p ?o }").unwrap();
@@ -818,7 +818,7 @@ mod tests {
     fn profile_splits_on_tab_only() {
         // A `file:` path may contain spaces, so a line splits on TAB alone;
         // splitting on any whitespace would truncate the path and lose the rule.
-        let dir = std::env::temp_dir().join("om_report_profile_tab");
+        let dir = crate::scratch::dir().join("profile_tab");
         std::fs::create_dir_all(&dir).unwrap();
         let query = dir.join("my rule.sparql");
         std::fs::write(&query, "SELECT ?entity WHERE {}").unwrap();
