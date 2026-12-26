@@ -3282,21 +3282,19 @@ fn build_imports_fresh(
                 // leaving plain subclasses that a second BOT pass over the same
                 // seed drops. Seeding every class the module declares keeps the
                 // merged import a superset of what the recipe produced.
-                if !crate::io::is_empty_ontology_file(&cached) {
-                    let other = crate::io::load(&cached)?;
-                    let before = cached_seed.len();
-                    for ac in other.ont.iter() {
-                        if let horned_owl::model::Component::DeclareClass(d) = &ac.component {
-                            cached_seed.insert(d.0 .0.as_ref().to_string());
-                        }
+                let other = crate::io::load(&cached)?;
+                let before = cached_seed.len();
+                for ac in other.ont.iter() {
+                    if let horned_owl::model::Component::DeclareClass(d) = &ac.component {
+                        cached_seed.insert(d.0 .0.as_ref().to_string());
                     }
-                    status!(
-                        "import: {} (custom) — seeding its {} declared classes",
-                        p.id,
-                        cached_seed.len() - before
-                    );
-                    merge_loaded_into_as(&mut merged, &other, MergeRole::Input)?;
                 }
+                status!(
+                    "import: {} (custom) — seeding its {} declared classes",
+                    p.id,
+                    cached_seed.len() - before
+                );
+                merge_loaded_into_as(&mut merged, &other, MergeRole::Input)?;
                 continue;
             }
         }
@@ -5738,6 +5736,8 @@ pub(crate) fn empty_model() -> crate::model::Model {
     )
 }
 
+/// Merge the axioms of `other` into `model`, which keeps its own identity and is
+/// written with its own prefixes.
 fn merge_model_into(model: &mut crate::model::Model, other: crate::model::Model) {
     use horned_owl::model::{Component, MutableOntology};
     for ac in other.ont.iter() {
@@ -5748,16 +5748,6 @@ fn merge_model_into(model: &mut crate::model::Model, other: crate::model::Model)
             continue;
         }
         model.ont.insert(ac.clone());
-    }
-    for (prefix, value) in other.prefixes.mappings() {
-        let _ = model.prefixes.add_prefix(prefix, value);
-    }
-    // RDF/XML sources surface their `xmlns:` bindings in `idspaces`, not the
-    // formal prefix map — carry those too, so a component's non-OBO prefix (e.g.
-    // a brain-atlas taxonomy `CCN20230722`, or `swrl`) survives the merge and can
-    // reach the OBO `idspace:` header.
-    for (prefix, ns) in &other.idspaces {
-        let _ = model.prefixes.add_prefix(prefix, ns);
     }
 }
 
@@ -7589,9 +7579,6 @@ pub(crate) fn load_closure(
     let mut seen: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
     let mut closure = empty_model();
     for f in import_closure_of_model(model, dir, catalog, &mut seen)? {
-        if crate::io::is_empty_ontology_file(&f) {
-            continue;
-        }
         let imported = crate::io::load_import(&f)?;
         // Where each document was read from, for a writer that renders each
         // ontology of the closure on its own.
@@ -7613,9 +7600,6 @@ fn lend_closure(repo: &Repo, model: &mut crate::model::Model, catalog: &BTreeMap
         return Ok(());
     }
     for file in import_closure_of_model(model, &repo.dir, catalog, &mut std::collections::HashSet::new())? {
-        if crate::io::is_empty_ontology_file(&file) {
-            continue;
-        }
         let imported = crate::io::load_import(&file)?;
         let source = crate::model::ImportSource {
             iri: crate::cmd::merge::ontology_iri(&imported).unwrap_or_default(),
@@ -8034,10 +8018,6 @@ fn run_op(
             if let Some(opened) = opened {
                 sources.remove(opened);
             }
-            // A *stamp* — an empty marker a rule `touch`es whose real outputs are
-            // written elsewhere (UBERON's `collected-%.owl` merges `$^`, which
-            // includes the 0-byte `tmp/bridges`) — holds no ontology to read.
-            sources.retain(|(p, _)| !p.as_deref().is_some_and(crate::io::is_empty_ontology_file));
             // The files `doc` imports, at every depth.
             let closure_of = |doc: &crate::model::Model| {
                 import_closure_of_model(doc, &repo.dir, catalog, &mut std::collections::HashSet::new())
@@ -8056,7 +8036,7 @@ fn run_op(
                 let mut settled: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
                 let mut merge_closure = |model: &mut crate::model::Model, files: Vec<PathBuf>| -> Result<()> {
                     for f in files {
-                        if settled.contains(&f) || crate::io::is_empty_ontology_file(&f) {
+                        if settled.contains(&f) {
                             continue;
                         }
                         let import = crate::io::load_import(&f)?;
@@ -8992,7 +8972,7 @@ pub(crate) enum MergeRole {
 }
 
 /// Merge the axioms of an ontology the caller has loaded into `model`, without
-/// that ontology's own identity and annotations.
+/// that ontology's own identity, annotations and prefixes.
 pub(crate) fn merge_loaded_into_as(
     model: &mut crate::model::Model,
     other: &crate::model::Model,
@@ -9018,15 +8998,6 @@ pub(crate) fn merge_loaded_into_as(
         }
         model.ont.insert(ac.clone());
         present.added(ac);
-    }
-    for (prefix, value) in other.prefixes.mappings() {
-        let _ = model.prefixes.add_prefix(prefix, value);
-    }
-    // RDF/XML inputs surface their `xmlns:` bindings in `idspaces`, not the formal
-    // prefix map — carry those so a component's non-OBO prefix (e.g. the
-    // `CCN20230722` brain-atlas taxonomy, `swrl`) reaches the OBO `idspace:` header.
-    for (prefix, ns) in &other.idspaces {
-        let _ = model.prefixes.add_prefix(prefix, ns);
     }
     crate::cmd::merge::carry_shared_anon(model, other);
     Ok(())
