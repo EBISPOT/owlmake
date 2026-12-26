@@ -6,13 +6,12 @@
 //! a group matched (`\1`), or is written for `-P`, is matched by `fancy-regex`, which
 //! looks back and ahead.
 
-mod pattern;
-
 use std::collections::VecDeque;
 use std::io::{self, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 
-use pattern::Syntax;
+use super::options::{long_option, said, Long, Takes};
+use super::pattern::{self, Syntax};
 
 /// Run `grep` with `args`, what follows the command's name. Returns its exit status: 0
 /// where a line was selected, 1 where none was, 2 on an error.
@@ -115,7 +114,7 @@ struct Options {
 
 /// Every long option, with the letter that does the same and whether it takes a value.
 /// Those without a letter have a name of their own in [`Options::take`].
-const LONG: &[(&str, &str, Takes)] = &[
+const LONG: &[Long] = &[
     ("after-context", "A", Takes::Value),
     ("basic-regexp", "G", Takes::Nothing),
     ("before-context", "B", Takes::Value),
@@ -167,13 +166,6 @@ const LONG: &[(&str, &str, Takes)] = &[
     ("word-regexp", "w", Takes::Nothing),
 ];
 
-#[derive(Clone, Copy, PartialEq)]
-enum Takes {
-    Nothing,
-    Value,
-    MaybeValue,
-}
-
 /// The letters that take a value.
 const WITH_VALUE: &str = "ABCDdefm";
 
@@ -194,7 +186,7 @@ impl Options {
                     Some((name, value)) => (name, Some(value.to_string())),
                     None => (long, None),
                 };
-                let (full, letter, takes) = long_option(name)?;
+                let (full, letter, takes) = long_option(LONG, name)?;
                 let value = match (takes, value) {
                     (Takes::Nothing, Some(_)) => return Err(format!("option '--{full}' doesn't allow an argument")),
                     (Takes::Value, None) => {
@@ -389,22 +381,6 @@ impl Options {
     }
 }
 
-/// The long option `name` names, in full or by an opening that names no other.
-fn long_option(name: &str) -> Result<(&'static str, &'static str, Takes), String> {
-    if let Some(option) = LONG.iter().find(|(full, ..)| *full == name) {
-        return Ok(*option);
-    }
-    let fit: Vec<_> = LONG.iter().filter(|(full, ..)| full.starts_with(name)).collect();
-    match fit.as_slice() {
-        [] => Err(format!("unrecognized option '--{name}'")),
-        [first, rest @ ..] if rest.iter().all(|other| other.1 == first.1) => Ok(**first),
-        _ => {
-            let could_be: Vec<String> = fit.iter().map(|(full, ..)| format!("'--{full}'")).collect();
-            Err(format!("option '--{name}' is ambiguous; possibilities: {}", could_be.join(" ")))
-        }
-    }
-}
-
 /// The patterns `text` holds, one a line.
 fn lines(text: &str) -> Vec<String> {
     text.split('\n').map(str::to_string).collect()
@@ -452,15 +428,6 @@ fn width_of(file: Option<std::fs::Metadata>) -> usize {
     size.to_string().len()
 }
 
-/// What the system says of `e`, without its number.
-fn said(e: &io::Error) -> String {
-    let text = e.to_string();
-    match text.rfind(" (os error") {
-        Some(at) => text[..at].to_string(),
-        None => text,
-    }
-}
-
 /// What a line is looked at for.
 enum Wanted {
     /// Nothing: there is no pattern, and no line matches.
@@ -479,8 +446,9 @@ impl Wanted {
     fn of(o: &Options) -> Result<Wanted, String> {
         let syntax = o.syntax.unwrap_or(Syntax::Basic);
         let mut warnings = Vec::new();
-        let read: Vec<(String, bool)> =
-            o.patterns.iter().map(|p| pattern::read(p, syntax, !o.null_data, &mut warnings)).collect::<Result<_, _>>()?;
+        let command = pattern::Command::Grep { in_a_line: !o.null_data };
+        let read: Vec<pattern::Read> =
+            o.patterns.iter().map(|p| pattern::read(p, syntax, command, &mut warnings)).collect::<Result<_, _>>()?;
         warnings.iter().for_each(|w| eprintln!("grep: warning: {w}"));
         if read.is_empty() {
             return Ok(Wanted::Nothing);
@@ -494,14 +462,14 @@ impl Wanted {
             let last = e.lines().last().unwrap_or_default().trim_start_matches("error: ").to_string();
             format!("owlmake's grep does not read this pattern: {last}")
         };
-        if read.iter().any(|(_, refers)| *refers) {
-            let of_one = |(p, _): &(String, bool)| {
+        if read.iter().any(|p| p.refers) {
+            let of_one = |p: &pattern::Read| {
                 let either_case = if o.ignore_case { "(?i)" } else { "" };
-                fancy_regex::Regex::new(&format!("{either_case}{}", whole(p))).map_err(|e| refused(e.to_string()))
+                fancy_regex::Regex::new(&format!("{either_case}{}", whole(&p.text))).map_err(|e| refused(e.to_string()))
             };
             return Ok(Wanted::AnyOf(read.iter().map(of_one).collect::<Result<_, _>>()?));
         }
-        let any = read.iter().map(|(p, _)| format!("(?:{p})")).collect::<Vec<_>>().join("|");
+        let any = read.iter().map(|p| format!("(?:{})", p.text)).collect::<Vec<_>>().join("|");
         let whole = match (o.whole_line, o.word) {
             (false, true) => format!(r"\b{{start-half}}(?:{any})\b{{end-half}}"),
             _ => whole(&any),

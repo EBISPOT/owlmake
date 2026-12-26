@@ -1,0 +1,6 @@
+xay Hello World a.b aab+c foo/bar
+	id: X:001 ! name
+name: a b  c
+
+(x) [y] {z} a|b $5 ^t
+last line

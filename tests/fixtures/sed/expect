@@ -1,0 +1,3747 @@
+$ sed 's/a/<\!>/' lines.txt
+ x<!>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<!>me
+ n<!>me: a b  c
+ 
+ (x) [y] {z} <!>|b $5 ^t
+ l<!>st line
+exit 0
+$ sed 's/a/<\">/' lines.txt
+ x<">y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<">me
+ n<">me: a b  c
+ 
+ (x) [y] {z} <">|b $5 ^t
+ l<">st line
+exit 0
+$ sed 's/a/<\#>/' lines.txt
+ x<#>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<#>me
+ n<#>me: a b  c
+ 
+ (x) [y] {z} <#>|b $5 ^t
+ l<#>st line
+exit 0
+$ sed 's/a/<\$>/' lines.txt
+ x<$>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<$>me
+ n<$>me: a b  c
+ 
+ (x) [y] {z} <$>|b $5 ^t
+ l<$>st line
+exit 0
+$ sed 's/a/<\%>/' lines.txt
+ x<%>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<%>me
+ n<%>me: a b  c
+ 
+ (x) [y] {z} <%>|b $5 ^t
+ l<%>st line
+exit 0
+$ sed 's/a/<\'"'"'>/' lines.txt
+ x<'>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<'>me
+ n<'>me: a b  c
+ 
+ (x) [y] {z} <'>|b $5 ^t
+ l<'>st line
+exit 0
+$ sed 's/a/<\(>/' lines.txt
+ x<(>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<(>me
+ n<(>me: a b  c
+ 
+ (x) [y] {z} <(>|b $5 ^t
+ l<(>st line
+exit 0
+$ sed 's/a/<\)>/' lines.txt
+ x<)>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<)>me
+ n<)>me: a b  c
+ 
+ (x) [y] {z} <)>|b $5 ^t
+ l<)>st line
+exit 0
+$ sed 's/a/<\*>/' lines.txt
+ x<*>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<*>me
+ n<*>me: a b  c
+ 
+ (x) [y] {z} <*>|b $5 ^t
+ l<*>st line
+exit 0
+$ sed 's/a/<\+>/' lines.txt
+ x<+>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<+>me
+ n<+>me: a b  c
+ 
+ (x) [y] {z} <+>|b $5 ^t
+ l<+>st line
+exit 0
+$ sed 's/a/<\,>/' lines.txt
+ x<,>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<,>me
+ n<,>me: a b  c
+ 
+ (x) [y] {z} <,>|b $5 ^t
+ l<,>st line
+exit 0
+$ sed 's/a/<\->/' lines.txt
+ x<->y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<->me
+ n<->me: a b  c
+ 
+ (x) [y] {z} <->|b $5 ^t
+ l<->st line
+exit 0
+$ sed 's/a/<\.>/' lines.txt
+ x<.>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<.>me
+ n<.>me: a b  c
+ 
+ (x) [y] {z} <.>|b $5 ^t
+ l<.>st line
+exit 0
+$ sed 's/a/<\:>/' lines.txt
+ x<:>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<:>me
+ n<:>me: a b  c
+ 
+ (x) [y] {z} <:>|b $5 ^t
+ l<:>st line
+exit 0
+$ sed 's/a/<\;>/' lines.txt
+ x<;>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<;>me
+ n<;>me: a b  c
+ 
+ (x) [y] {z} <;>|b $5 ^t
+ l<;>st line
+exit 0
+$ sed 's/a/<\<>/' lines.txt
+ x<<>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<<>me
+ n<<>me: a b  c
+ 
+ (x) [y] {z} <<>|b $5 ^t
+ l<<>st line
+exit 0
+$ sed 's/a/<\=>/' lines.txt
+ x<=>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<=>me
+ n<=>me: a b  c
+ 
+ (x) [y] {z} <=>|b $5 ^t
+ l<=>st line
+exit 0
+$ sed 's/a/<\>>/' lines.txt
+ x<>>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<>>me
+ n<>>me: a b  c
+ 
+ (x) [y] {z} <>>|b $5 ^t
+ l<>>st line
+exit 0
+$ sed 's/a/<\?>/' lines.txt
+ x<?>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<?>me
+ n<?>me: a b  c
+ 
+ (x) [y] {z} <?>|b $5 ^t
+ l<?>st line
+exit 0
+$ sed 's/a/<\@>/' lines.txt
+ x<@>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<@>me
+ n<@>me: a b  c
+ 
+ (x) [y] {z} <@>|b $5 ^t
+ l<@>st line
+exit 0
+$ sed 's/a/<\E>/' lines.txt
+ x<>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<>me
+ n<>me: a b  c
+ 
+ (x) [y] {z} <>|b $5 ^t
+ l<>st line
+exit 0
+$ sed 's/a/<\L>/' lines.txt
+ x<>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<>me
+ n<>me: a b  c
+ 
+ (x) [y] {z} <>|b $5 ^t
+ l<>st line
+exit 0
+$ sed 's/a/<\U>/' lines.txt
+ x<>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<>me
+ n<>me: a b  c
+ 
+ (x) [y] {z} <>|b $5 ^t
+ l<>st line
+exit 0
+$ sed 's/a/<\[>/' lines.txt
+ x<[>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<[>me
+ n<[>me: a b  c
+ 
+ (x) [y] {z} <[>|b $5 ^t
+ l<[>st line
+exit 0
+$ sed 's/a/<\]>/' lines.txt
+ x<]>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<]>me
+ n<]>me: a b  c
+ 
+ (x) [y] {z} <]>|b $5 ^t
+ l<]>st line
+exit 0
+$ sed 's/a/<\^>/' lines.txt
+ x<^>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<^>me
+ n<^>me: a b  c
+ 
+ (x) [y] {z} <^>|b $5 ^t
+ l<^>st line
+exit 0
+$ sed 's/a/<\_>/' lines.txt
+ x<_>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<_>me
+ n<_>me: a b  c
+ 
+ (x) [y] {z} <_>|b $5 ^t
+ l<_>st line
+exit 0
+$ sed 's/a/<\`>/' lines.txt
+ x<`>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<`>me
+ n<`>me: a b  c
+ 
+ (x) [y] {z} <`>|b $5 ^t
+ l<`>st line
+exit 0
+$ sed 's/a/<\a>/' lines.txt
+ x<\x07>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<\x07>me
+ n<\x07>me: a b  c
+ 
+ (x) [y] {z} <\x07>|b $5 ^t
+ l<\x07>st line
+exit 0
+$ sed 's/a/<\b>/' lines.txt
+ x<b>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<b>me
+ n<b>me: a b  c
+ 
+ (x) [y] {z} <b>|b $5 ^t
+ l<b>st line
+exit 0
+$ sed 's/a/<\e>/' lines.txt
+ x<e>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<e>me
+ n<e>me: a b  c
+ 
+ (x) [y] {z} <e>|b $5 ^t
+ l<e>st line
+exit 0
+$ sed 's/a/<\f>/' lines.txt
+ x<\x0c>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<\x0c>me
+ n<\x0c>me: a b  c
+ 
+ (x) [y] {z} <\x0c>|b $5 ^t
+ l<\x0c>st line
+exit 0
+$ sed 's/a/<\l>/' lines.txt
+ x<>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<>me
+ n<>me: a b  c
+ 
+ (x) [y] {z} <>|b $5 ^t
+ l<>st line
+exit 0
+$ sed 's/a/<\n>/' lines.txt
+ x<
+ >y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<
+ >me
+ n<
+ >me: a b  c
+ 
+ (x) [y] {z} <
+ >|b $5 ^t
+ l<
+ >st line
+exit 0
+$ sed 's/a/<\q>/' lines.txt
+ x<q>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<q>me
+ n<q>me: a b  c
+ 
+ (x) [y] {z} <q>|b $5 ^t
+ l<q>st line
+exit 0
+$ sed 's/a/<\r>/' lines.txt
+ x<\x0d>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<\x0d>me
+ n<\x0d>me: a b  c
+ 
+ (x) [y] {z} <\x0d>|b $5 ^t
+ l<\x0d>st line
+exit 0
+$ sed 's/a/<\t>/' lines.txt
+ x<	>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<	>me
+ n<	>me: a b  c
+ 
+ (x) [y] {z} <	>|b $5 ^t
+ l<	>st line
+exit 0
+$ sed 's/a/<\u>/' lines.txt
+ x<>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<>me
+ n<>me: a b  c
+ 
+ (x) [y] {z} <>|b $5 ^t
+ l<>st line
+exit 0
+$ sed 's/a/<\v>/' lines.txt
+ x<\x0b>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<\x0b>me
+ n<\x0b>me: a b  c
+ 
+ (x) [y] {z} <\x0b>|b $5 ^t
+ l<\x0b>st line
+exit 0
+$ sed 's/a/<\z>/' lines.txt
+ x<z>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<z>me
+ n<z>me: a b  c
+ 
+ (x) [y] {z} <z>|b $5 ^t
+ l<z>st line
+exit 0
+$ sed 's/a/<\{>/' lines.txt
+ x<{>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<{>me
+ n<{>me: a b  c
+ 
+ (x) [y] {z} <{>|b $5 ^t
+ l<{>st line
+exit 0
+$ sed 's/a/<\|>/' lines.txt
+ x<|>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<|>me
+ n<|>me: a b  c
+ 
+ (x) [y] {z} <|>|b $5 ^t
+ l<|>st line
+exit 0
+$ sed 's/a/<\}>/' lines.txt
+ x<}>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<}>me
+ n<}>me: a b  c
+ 
+ (x) [y] {z} <}>|b $5 ^t
+ l<}>st line
+exit 0
+$ sed 's/a/<\~>/' lines.txt
+ x<~>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<~>me
+ n<~>me: a b  c
+ 
+ (x) [y] {z} <~>|b $5 ^t
+ l<~>st line
+exit 0
+$ sed 's/a/<\ >/' lines.txt
+ x< >y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n< >me
+ n< >me: a b  c
+ 
+ (x) [y] {z} < >|b $5 ^t
+ l< >st line
+exit 0
+$ sed 's/a/<\é>/' lines.txt
+ x<é>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<é>me
+ n<é>me: a b  c
+ 
+ (x) [y] {z} <é>|b $5 ^t
+ l<é>st line
+exit 0
+$ sed 's/a/<é\#é>/' lines.txt
+ x<é#é>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<é#é>me
+ n<é#é>me: a b  c
+ 
+ (x) [y] {z} <é#é>|b $5 ^t
+ l<é#é>st line
+exit 0
+$ sed 's/a/<\&>/' lines.txt
+ x<&>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<&>me
+ n<&>me: a b  c
+ 
+ (x) [y] {z} <&>|b $5 ^t
+ l<&>st line
+exit 0
+$ sed 's/a/<\\>/' lines.txt
+ x<\>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<\>me
+ n<\>me: a b  c
+ 
+ (x) [y] {z} <\>|b $5 ^t
+ l<\>st line
+exit 0
+$ sed 's/a/<\\\#>/' lines.txt
+ x<\#>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<\#>me
+ n<\#>me: a b  c
+ 
+ (x) [y] {z} <\#>|b $5 ^t
+ l<\#>st line
+exit 0
+$ sed 's|a|<\|>|' lines.txt
+ x<|>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<|>me
+ n<|>me: a b  c
+ 
+ (x) [y] {z} <|>|b $5 ^t
+ l<|>st line
+exit 0
+$ sed 's,a,<\,>,' lines.txt
+ x<,>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<,>me
+ n<,>me: a b  c
+ 
+ (x) [y] {z} <,>|b $5 ^t
+ l<,>st line
+exit 0
+$ sed 's/a/<\/>/' lines.txt
+ x</>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n</>me
+ n</>me: a b  c
+ 
+ (x) [y] {z} </>|b $5 ^t
+ l</>st line
+exit 0
+$ sed 's#a#<\#>#' lines.txt
+ x<#>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<#>me
+ n<#>me: a b  c
+ 
+ (x) [y] {z} <#>|b $5 ^t
+ l<#>st line
+exit 0
+$ sed 's/a/<\
+> >/' lines.txt
+ x<
+ >y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<
+ >me
+ n<
+ >me: a b  c
+ 
+ (x) [y] {z} <
+ >|b $5 ^t
+ l<
+ >st line
+exit 0
+$ sed 's/a/<\\
+> >/' lines.txt
+!sed: -e expression #1, char 7: unterminated `s' command
+exit 1
+$ sed 's/a/\-\-/2g' lines.txt
+ xay Hello World --.b ----b+c foo/b--r
+ 	id: X:001 ! name
+ name: -- b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/a/\$(X)/' lines.txt
+ x$(X)y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n$(X)me
+ n$(X)me: a b  c
+ 
+ (x) [y] {z} $(X)|b $5 ^t
+ l$(X)st line
+exit 0
+$ sed 's/a/\"b\"/' lines.txt
+ x"b"y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n"b"me
+ n"b"me: a b  c
+ 
+ (x) [y] {z} "b"|b $5 ^t
+ l"b"st line
+exit 0
+$ sed 's/a/\'"'"'/' lines.txt
+ x'y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n'me
+ n'me: a b  c
+ 
+ (x) [y] {z} '|b $5 ^t
+ l'st line
+exit 0
+$ sed 's/a/<\x41>/' lines.txt
+ x<A>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<A>me
+ n<A>me: a b  c
+ 
+ (x) [y] {z} <A>|b $5 ^t
+ l<A>st line
+exit 0
+$ sed 's/a/<\x26>/' lines.txt
+ x<&>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<&>me
+ n<&>me: a b  c
+ 
+ (x) [y] {z} <&>|b $5 ^t
+ l<&>st line
+exit 0
+$ sed 's/a/<\x5c>/' lines.txt
+ x<\>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<\>me
+ n<\>me: a b  c
+ 
+ (x) [y] {z} <\>|b $5 ^t
+ l<\>st line
+exit 0
+$ sed 's/a/<\x4>/' lines.txt
+ x<\x04>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<\x04>me
+ n<\x04>me: a b  c
+ 
+ (x) [y] {z} <\x04>|b $5 ^t
+ l<\x04>st line
+exit 0
+$ sed 's/a/<\xzz>/' lines.txt
+ x<xzz>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<xzz>me
+ n<xzz>me: a b  c
+ 
+ (x) [y] {z} <xzz>|b $5 ^t
+ l<xzz>st line
+exit 0
+$ sed 's/a/<\o101>/' lines.txt
+ x<A>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<A>me
+ n<A>me: a b  c
+ 
+ (x) [y] {z} <A>|b $5 ^t
+ l<A>st line
+exit 0
+$ sed 's/a/<\o1>/' lines.txt
+ x<\x01>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<\x01>me
+ n<\x01>me: a b  c
+ 
+ (x) [y] {z} <\x01>|b $5 ^t
+ l<\x01>st line
+exit 0
+$ sed 's/a/<\d065>/' lines.txt
+ x<A>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<A>me
+ n<A>me: a b  c
+ 
+ (x) [y] {z} <A>|b $5 ^t
+ l<A>st line
+exit 0
+$ sed 's/a/<\d6>/' lines.txt
+ x<\x06>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<\x06>me
+ n<\x06>me: a b  c
+ 
+ (x) [y] {z} <\x06>|b $5 ^t
+ l<\x06>st line
+exit 0
+$ sed 's/a/<\cA>/' lines.txt
+ x<\x01>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<\x01>me
+ n<\x01>me: a b  c
+ 
+ (x) [y] {z} <\x01>|b $5 ^t
+ l<\x01>st line
+exit 0
+$ sed 's/a/<\c\\>/' lines.txt
+ x<\x1c>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<\x1c>me
+ n<\x1c>me: a b  c
+ 
+ (x) [y] {z} <\x1c>|b $5 ^t
+ l<\x1c>st line
+exit 0
+$ sed 's/a/<\oz>/' lines.txt
+ x<oz>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<oz>me
+ n<oz>me: a b  c
+ 
+ (x) [y] {z} <oz>|b $5 ^t
+ l<oz>st line
+exit 0
+$ sed 's/a/<\dz>/' lines.txt
+ x<dz>y Hello World a.b aab+c foo/bar
+ 	id: X:001 ! n<dz>me
+ n<dz>me: a b  c
+ 
+ (x) [y] {z} <dz>|b $5 ^t
+ l<dz>st line
+exit 0
+$ sed 's/hello/\U&/I' lines.txt
+ xay HELLO World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/\(Hello\) \(World\)/\U\1\E \2/' lines.txt
+ xay HELLO World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/\(Hello\) \(World\)/\L\1 \2/' lines.txt
+ xay hello world a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/\(name\)/\u\1/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! Name
+ Name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/Hello/\l&/' lines.txt
+ xay hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/\([a-z]*\) /\u\1-/g' lines.txt
+ Xay-HEllo-WOrld-a.B-aab+C-foo/bar
+ 	id:-X:001-!-name
+ name:-A-B--c
+ 
+ (x)-[y]-{z}-a|B-$5-^t
+ Last-line
+exit 0
+$ sed 's/hello world/\u\L&/I' lines.txt
+ xay hello world a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/Hello/\L\u&/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/World/\Uab\Ecd\lEF/' lines.txt
+ xay Hello ABcdeF a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/a/\u/' lines.txt
+ xy Hello World a.b aab+c foo/bar
+ 	id: X:001 ! nme
+ nme: a b  c
+ 
+ (x) [y] {z} |b $5 ^t
+ lst line
+exit 0
+$ sed 's/xay/\Uq&\n&/' lines.txt
+ QXAY
+ XAY Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/a/\Uu\u/' lines.txt
+ xUy Hello World a.b aab+c foo/bar
+ 	id: X:001 ! nUme
+ nUme: a b  c
+ 
+ (x) [y] {z} U|b $5 ^t
+ lUst line
+exit 0
+$ sed 's/Hello/\U\l&/' lines.txt
+ xay hELLO World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/a/\E/' lines.txt
+ xy Hello World a.b aab+c foo/bar
+ 	id: X:001 ! nme
+ nme: a b  c
+ 
+ (x) [y] {z} |b $5 ^t
+ lst line
+exit 0
+$ sed 's/\(x\)\(a\)/\u\1\2\U\2\1/' lines.txt
+ XaAXy Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/name/\uabc \Udef/g' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! Abc DEF
+ Abc DEF: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/\(a\)\(b\)*/[\1\2]/g' lines.txt
+ x[a]y Hello World [a].b [a][ab]+c foo/b[a]r
+ 	id: X:001 ! n[a]me
+ n[a]me: [a] b  c
+ 
+ (x) [y] {z} [a]|b $5 ^t
+ l[a]st line
+exit 0
+$ sed 's/a/\0\0/' lines.txt
+ xaay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! naame
+ naame: a b  c
+ 
+ (x) [y] {z} aa|b $5 ^t
+ laast line
+exit 0
+$ sed 's/a/\1/' lines.txt
+!sed: -e expression #1, char 7: invalid reference \1 on `s' command's RHS
+exit 1
+$ sed 's/\(a\)/\2/' lines.txt
+!sed: -e expression #1, char 11: invalid reference \2 on `s' command's RHS
+exit 1
+$ sed 's/a\+/Q/g' lines.txt
+ xQy Hello World Q.b Qb+c foo/bQr
+ 	id: X:001 ! nQme
+ nQme: Q b  c
+ 
+ (x) [y] {z} Q|b $5 ^t
+ lQst line
+exit 0
+$ sed 's/a\?b/Q/g' lines.txt
+ xay Hello World a.Q aQ+c foo/Qar
+ 	id: X:001 ! name
+ name: a Q  c
+ 
+ (x) [y] {z} a|Q $5 ^t
+ last line
+exit 0
+$ sed 's/a\|b/Q/g' lines.txt
+ xQy Hello World Q.Q QQQ+c foo/QQr
+ 	id: X:001 ! nQme
+ nQme: Q Q  c
+ 
+ (x) [y] {z} Q|Q $5 ^t
+ lQst line
+exit 0
+$ sed 's/a\{2\}/Q/' lines.txt
+ xay Hello World a.b Qb+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/a\{1,\}/Q/g' lines.txt
+ xQy Hello World Q.b Qb+c foo/bQr
+ 	id: X:001 ! nQme
+ nQme: Q b  c
+ 
+ (x) [y] {z} Q|b $5 ^t
+ lQst line
+exit 0
+$ sed 's/a{2}/Q/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/(x)/Q/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ Q [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/a|b/Q/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} Q $5 ^t
+ last line
+exit 0
+$ sed s/a+/Q/ lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/\$5/Q/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b Q ^t
+ last line
+exit 0
+$ sed 's/\^t/Q/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 Q
+ last line
+exit 0
+$ sed 's/^\t/Q/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ Qid: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/^\s*/Q/' lines.txt
+ Qxay Hello World a.b aab+c foo/bar
+ Qid: X:001 ! name
+ Qname: a b  c
+ Q
+ Q(x) [y] {z} a|b $5 ^t
+ Qlast line
+exit 0
+$ sed 's/\s\+$/Q/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/\w\+/Q/g' lines.txt
+ Q Q Q Q.Q Q+Q Q/Q
+ 	Q: Q:Q ! Q
+ Q: Q Q  Q
+ 
+ (Q) [Q] {Q} Q|Q $Q ^Q
+ Q Q
+exit 0
+$ sed 's/\W/Q/g' lines.txt
+ xayQHelloQWorldQaQbQaabQcQfooQbar
+ QidQQXQ001QQQname
+ nameQQaQbQQc
+ 
+ QxQQQyQQQzQQaQbQQ5QQt
+ lastQline
+exit 0
+$ sed 's/\bb/Q/g' lines.txt
+ xay Hello World a.Q aab+c foo/Qar
+ 	id: X:001 ! name
+ name: a Q  c
+ 
+ (x) [y] {z} a|Q $5 ^t
+ last line
+exit 0
+$ sed 's/\<a/Q/g' lines.txt
+ xay Hello World Q.b Qab+c foo/bar
+ 	id: X:001 ! name
+ name: Q b  c
+ 
+ (x) [y] {z} Q|b $5 ^t
+ last line
+exit 0
+$ sed 's/a\>/Q/g' lines.txt
+ xay Hello World Q.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: Q b  c
+ 
+ (x) [y] {z} Q|b $5 ^t
+ last line
+exit 0
+$ sed 's/[[:space:]]\+/_/g' lines.txt
+ xay_Hello_World_a.b_aab+c_foo/bar
+ _id:_X:001_!_name
+ name:_a_b_c
+ 
+ (x)_[y]_{z}_a|b_$5_^t
+ last_line
+exit 0
+$ sed 's/[^:]*: //' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ X:001 ! name
+ a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/[.]b/Q/' lines.txt
+ xay Hello World aQ aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/[\.]b/Q/' lines.txt
+ xay Hello World aQ aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/[/]/Q/' lines.txt
+ xay Hello World a.b aab+c fooQbar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/a\.b/Q/' lines.txt
+ xay Hello World Q aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/\/bar/Q/' lines.txt
+ xay Hello World a.b aab+c fooQ
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/*/Q/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/^*/Q/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/\(*\)/Q/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/x*/Q/g' lines.txt
+ QaQyQ QHQeQlQlQoQ QWQoQrQlQdQ QaQ.QbQ QaQaQbQ+QcQ QfQoQoQ/QbQaQrQ
+ Q	QiQdQ:Q QXQ:Q0Q0Q1Q Q!Q QnQaQmQeQ
+ QnQaQmQeQ:Q QaQ QbQ Q QcQ
+ Q
+ Q(Q)Q Q[QyQ]Q Q{QzQ}Q QaQ|QbQ Q$Q5Q Q^QtQ
+ QlQaQsQtQ QlQiQnQeQ
+exit 0
+$ sed 's/b*/Q/2' lines.txt
+ xQay Hello World a.b aab+c foo/bar
+ 	Qid: X:001 ! name
+ nQame: a b  c
+ 
+ (Qx) [y] {z} a|b $5 ^t
+ lQast line
+exit 0
+$ sed 's/\(a\|x\)y/Q/' lines.txt
+ xQ Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/\(^x\|t$\)/Q/g' lines.txt
+ Qay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^Q
+ last line
+exit 0
+$ sed 's/[]]/Q/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [yQ {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/[^]]*]/Q/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ Q {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/\./Q/g' lines.txt
+ xay Hello World aQb aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/\-/Q/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/\#/Q/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/\!/Q/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 Q name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/\:/Q/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	idQ X:001 ! name
+ nameQ a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/\//Q/g' lines.txt
+ xay Hello World a.b aab+c fooQbar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/\"/Q/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/\n/Q/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/a$/Q/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/e$/Q/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! namQ
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last linQ
+exit 0
+$ sed 's/\'"'"'/Q/' lines.txt
+ xay Hello World a.b aab+c foo/barQ
+ 	id: X:001 ! nameQ
+ name: a b  cQ
+ Q
+ (x) [y] {z} a|b $5 ^tQ
+ last lineQ
+exit 0
+$ sed 's/\`/Q/' lines.txt
+ Qxay Hello World a.b aab+c foo/bar
+ Q	id: X:001 ! name
+ Qname: a b  c
+ Q
+ Q(x) [y] {z} a|b $5 ^t
+ Qlast line
+exit 0
+$ sed 's/\S*$/Q/' lines.txt
+ xay Hello World a.b aab+c Q
+ 	id: X:001 ! Q
+ name: a b  Q
+ Q
+ (x) [y] {z} a|b $5 Q
+ last Q
+exit 0
+$ sed 's/[\n]/Q/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/[a\]/Q/' lines.txt
+ xQy Hello World a.b aab+c foo/bar
+ 	id: X:001 ! nQme
+ nQme: a b  c
+ 
+ (x) [y] {z} Q|b $5 ^t
+ lQst line
+exit 0
+$ sed 's/\x41/Q/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/\x61/Q/' lines.txt
+ xQy Hello World a.b aab+c foo/bar
+ 	id: X:001 ! nQme
+ nQme: a b  c
+ 
+ (x) [y] {z} Q|b $5 ^t
+ lQst line
+exit 0
+$ sed 's/a\{0\}/Q/' lines.txt
+ Qxay Hello World a.b aab+c foo/bar
+ Q	id: X:001 ! name
+ Qname: a b  c
+ Q
+ Q(x) [y] {z} a|b $5 ^t
+ Qlast line
+exit 0
+$ sed 's/\Bb/Q/g' lines.txt
+ xay Hello World a.b aaQ+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/\({z}\)/<\1>/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] <{z}> a|b $5 ^t
+ last line
+exit 0
+$ sed 's/a^/Q/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/$5/Q/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b Q ^t
+ last line
+exit 0
+$ sed 's/a\(b\)\1/Q/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/\(a\)\1/Q/' lines.txt
+ xay Hello World a.b Qb+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed -E s/a+/Q/g lines.txt
+ xQy Hello World Q.b Qb+c foo/bQr
+ 	id: X:001 ! nQme
+ nQme: Q b  c
+ 
+ (x) [y] {z} Q|b $5 ^t
+ lQst line
+exit 0
+$ sed -E 's/(a|b)+/[\1]/g' lines.txt
+ x[a]y Hello World [a].[b] [b]+c foo/[a]r
+ 	id: X:001 ! n[a]me
+ n[a]me: [a] [b]  c
+ 
+ (x) [y] {z} [a]|[b] $5 ^t
+ l[a]st line
+exit 0
+$ sed -r 's/^(\w+): /\1=/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name=a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed -E 's/a{2}/Q/' lines.txt
+ xay Hello World a.b Qb+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed -E 's/\{z\}/Q/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] Q a|b $5 ^t
+ last line
+exit 0
+$ sed -E 's/\(x\)/Q/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ Q [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed -E 's/()/Q/' lines.txt
+ Qxay Hello World a.b aab+c foo/bar
+ Q	id: X:001 ! name
+ Qname: a b  c
+ Q
+ Q(x) [y] {z} a|b $5 ^t
+ Qlast line
+exit 0
+$ sed -E 's/a|/Q/g' lines.txt
+ QxQyQ QHQeQlQlQoQ QWQoQrQlQdQ Q.QbQ QQbQ+QcQ QfQoQoQ/QbQrQ
+ Q	QiQdQ:Q QXQ:Q0Q0Q1Q Q!Q QnQmQeQ
+ QnQmQeQ:Q Q QbQ Q QcQ
+ Q
+ Q(QxQ)Q Q[QyQ]Q Q{QzQ}Q Q|QbQ Q$Q5Q Q^QtQ
+ QlQsQtQ QlQiQnQeQ
+exit 0
+$ sed -E 's/(a)(b)?/\1<\2>/g' lines.txt
+ xa<>y Hello World a<>.b a<>a<b>+c foo/ba<>r
+ 	id: X:001 ! na<>me
+ na<>me: a<> b  c
+ 
+ (x) [y] {z} a<>|b $5 ^t
+ la<>st line
+exit 0
+$ sed -E 's/\$5/Q/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b Q ^t
+ last line
+exit 0
+$ sed -E 's/\s+/ /g' lines.txt
+ xay Hello World a.b aab+c foo/bar
+  id: X:001 ! name
+ name: a b c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed -E 's/\<a/Q/g' lines.txt
+ xay Hello World Q.b Qab+c foo/bar
+ 	id: X:001 ! name
+ name: Q b  c
+ 
+ (x) [y] {z} Q|b $5 ^t
+ last line
+exit 0
+$ sed -E 's/x(a)y/\U\1/' lines.txt
+ A Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed -E 's/[+]/\-/' lines.txt
+ xay Hello World a.b aab-c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed -E 's/a{,2}/Q/' lines.txt
+ Qxay Hello World a.b aab+c foo/bar
+ Q	id: X:001 ! name
+ Qname: a b  c
+ Q
+ Q(x) [y] {z} a|b $5 ^t
+ Qlast line
+exit 0
+$ sed -E 's/^|$/"/g' lines.txt
+ "xay Hello World a.b aab+c foo/bar"
+ "	id: X:001 ! name"
+ "name: a b  c"
+ "
+ "(x) [y] {z} a|b $5 ^t"
+ "last line"
+exit 0
+$ sed -E 's/a{1/Q/' lines.txt
+!sed: -e expression #1, char 8: Unmatched \{
+exit 1
+$ sed -E 's/(a)\1/Q/' lines.txt
+ xay Hello World a.b Qb+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed s/a/Q/2 lines.txt
+ xay Hello World Q.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: Q b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed s/a/Q/2g lines.txt
+ xay Hello World Q.b QQb+c foo/bQr
+ 	id: X:001 ! name
+ name: Q b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed s/A/Q/I lines.txt
+ xQy Hello World a.b aab+c foo/bar
+ 	id: X:001 ! nQme
+ nQme: a b  c
+ 
+ (x) [y] {z} Q|b $5 ^t
+ lQst line
+exit 0
+$ sed s/A/Q/i lines.txt
+ xQy Hello World a.b aab+c foo/bar
+ 	id: X:001 ! nQme
+ nQme: a b  c
+ 
+ (x) [y] {z} Q|b $5 ^t
+ lQst line
+exit 0
+$ sed s/a/Q/gI lines.txt
+ xQy Hello World Q.b QQb+c foo/bQr
+ 	id: X:001 ! nQme
+ nQme: Q b  c
+ 
+ (x) [y] {z} Q|b $5 ^t
+ lQst line
+exit 0
+$ sed -n s/a/Q/p lines.txt
+ xQy Hello World a.b aab+c foo/bar
+ 	id: X:001 ! nQme
+ nQme: a b  c
+ (x) [y] {z} Q|b $5 ^t
+ lQst line
+exit 0
+$ sed -n s/a/Q/gp lines.txt
+ xQy Hello World Q.b QQb+c foo/bQr
+ 	id: X:001 ! nQme
+ nQme: Q b  c
+ (x) [y] {z} Q|b $5 ^t
+ lQst line
+exit 0
+$ sed s/a/Q/gg lines.txt
+!sed: -e expression #1, char 8: multiple `g' options to `s' command
+exit 1
+$ sed s/a/Q/0 lines.txt
+!sed: -e expression #1, char 7: number option to `s' command may not be zero
+exit 1
+$ sed 's/a/Q/w /dev/stdout' lines.txt
+ xQy Hello World a.b aab+c foo/bar
+ xQy Hello World a.b aab+c foo/bar
+ 	id: X:001 ! nQme
+ 	id: X:001 ! nQme
+ nQme: a b  c
+ nQme: a b  c
+ 
+ (x) [y] {z} Q|b $5 ^t
+ (x) [y] {z} Q|b $5 ^t
+ lQst line
+ lQst line
+exit 0
+$ sed 's/^./Q/M' lines.txt
+ Qay Hello World a.b aab+c foo/bar
+ Qid: X:001 ! name
+ Qame: a b  c
+ 
+ Qx) [y] {z} a|b $5 ^t
+ Qast line
+exit 0
+$ sed 1d lines.txt
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed '$d' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+exit 0
+$ sed 2,3d lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed /name/d lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed '/name/!d' lines.txt
+ 	id: X:001 ! name
+ name: a b  c
+exit 0
+$ sed '/^$/d' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed -n 2p lines.txt
+ 	id: X:001 ! name
+exit 0
+$ sed -n '$p' lines.txt
+ last line
+exit 0
+$ sed -n '/id/,/^$/p' lines.txt
+ 	id: X:001 ! name
+ name: a b  c
+ 
+exit 0
+$ sed -n '$=' lines.txt
+ 6
+exit 0
+$ sed = lines.txt
+ 1
+ xay Hello World a.b aab+c foo/bar
+ 2
+ 	id: X:001 ! name
+ 3
+ name: a b  c
+ 4
+ 
+ 5
+ (x) [y] {z} a|b $5 ^t
+ 6
+ last line
+exit 0
+$ sed '1i\top' lines.txt
+ top
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed '1i top' lines.txt
+ top
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed '1a\
+> bottom' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ bottom
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed '$a end' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+ end
+exit 0
+$ sed '2c\changed' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ changed
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed '2c changed' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ changed
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed '1a\  two blanks' lines.txt
+ xay Hello World a.b aab+c foo/bar
+   two blanks
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed '1i\\tb' lines.txt
+ 	b
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed y/abc/xyz/ lines.txt
+ xxy Hello World x.y xxy+z foo/yxr
+ 	id: X:001 ! nxme
+ nxme: x y  z
+ 
+ (x) [y] {z} x|y $5 ^t
+ lxst line
+exit 0
+$ sed 'y/\n/ /' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 'y,/,\,,' lines.txt
+ xay Hello World a.b aab+c foo,bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 'y/a\/b/123/' lines.txt
+ x1y Hello World 1.3 113+c foo231r
+ 	id: X:001 ! n1me
+ n1me: 1 3  c
+ 
+ (x) [y] {z} 1|3 $5 ^t
+ l1st line
+exit 0
+$ sed 1q lines.txt
+ xay Hello World a.b aab+c foo/bar
+exit 0
+$ sed 2q5 lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+exit 5
+$ sed 1Q lines.txt
+exit 0
+$ sed '1~2d' lines.txt
+ 	id: X:001 ! name
+ 
+ last line
+exit 0
+$ sed '2~3d' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ name: a b  c
+ 
+ last line
+exit 0
+$ sed 2,+1d lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed '2,~2d' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 0,/a/d lines.txt
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed /id/I,+1d lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 'N;s/\n/ /' lines.txt
+ xay Hello World a.b aab+c foo/bar 	id: X:001 ! name
+ name: a b  c 
+ (x) [y] {z} a|b $5 ^t last line
+exit 0
+$ sed '$!N;s/\n/|/;P;D' lines.txt
+ xay Hello World a.b aab+c foo/bar|	id: X:001 ! name
+ name: a b  c|
+ (x) [y] {z} a|b $5 ^t|last line
+exit 0
+$ sed ':a;N;$!ba;s/\n/ /g' lines.txt
+ xay Hello World a.b aab+c foo/bar 	id: X:001 ! name name: a b  c  (x) [y] {z} a|b $5 ^t last line
+exit 0
+$ sed '1h;2G' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ xay Hello World a.b aab+c foo/bar
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed '1{h;d};$G' lines.txt
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+ xay Hello World a.b aab+c foo/bar
+exit 0
+$ sed 'x;p;x' lines.txt
+ 
+ xay Hello World a.b aab+c foo/bar
+ 
+ 	id: X:001 ! name
+ 
+ name: a b  c
+ 
+ 
+ 
+ (x) [y] {z} a|b $5 ^t
+ 
+ last line
+exit 0
+$ sed 'n;d' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ name: a b  c
+ (x) [y] {z} a|b $5 ^t
+exit 0
+$ sed l lines.txt
+ xay Hello World a.b aab+c foo/bar$
+ xay Hello World a.b aab+c foo/bar
+ \tid: X:001 ! name$
+ 	id: X:001 ! name
+ name: a b  c$
+ name: a b  c
+ $
+ 
+ (x) [y] {z} a|b $5 ^t$
+ (x) [y] {z} a|b $5 ^t
+ last line$
+ last line
+exit 0
+$ sed 'l 10' lines.txt
+ xay Hello\
+  World a.\
+ b aab+c f\
+ oo/bar$
+ xay Hello World a.b aab+c foo/bar
+ \tid: X:0\
+ 01 ! name$
+ 	id: X:001 ! name
+ name: a b\
+   c$
+ name: a b  c
+ $
+ 
+ (x) [y] {\
+ z} a|b $5\
+  ^t$
+ (x) [y] {z} a|b $5 ^t
+ last line$
+ last line
+exit 0
+$ sed -n l lines.txt
+ xay Hello World a.b aab+c foo/bar$
+ \tid: X:001 ! name$
+ name: a b  c$
+ $
+ (x) [y] {z} a|b $5 ^t$
+ last line$
+exit 0
+$ sed '1r /dev/null' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/a/Q/;t;s/b/R/' lines.txt
+ xQy Hello World a.b aab+c foo/bar
+ 	id: X:001 ! nQme
+ nQme: a b  c
+ 
+ (x) [y] {z} Q|b $5 ^t
+ lQst line
+exit 0
+$ sed ':x;s/a/Q/;tx' lines.txt
+ xQy Hello World Q.b QQb+c foo/bQr
+ 	id: X:001 ! nQme
+ nQme: Q b  c
+ 
+ (x) [y] {z} Q|b $5 ^t
+ lQst line
+exit 0
+$ sed 's/z/Q/;T;s/a/R/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {Q} R|b $5 ^t
+ last line
+exit 0
+$ sed '/x/{s/a/Q/;s/b/R/}' lines.txt
+ xQy Hello World a.R aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} Q|R $5 ^t
+ last line
+exit 0
+$ sed '/x/{s/a/Q/;s/b/R/;}' lines.txt
+ xQy Hello World a.R aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} Q|R $5 ^t
+ last line
+exit 0
+$ sed '2{p}' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed '2{p;}' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed '1,3{/id/d}' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed '1!G;h;$!d' lines.txt
+ last line
+ (x) [y] {z} a|b $5 ^t
+ 
+ name: a b  c
+ 	id: X:001 ! name
+ xay Hello World a.b aab+c foo/bar
+exit 0
+$ sed -e 1d -e 2d lines.txt
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed -s 1d lines.txt
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed -z 's/\n/,/g' lines.txt
+ xay Hello World a.b aab+c foo/bar,	id: X:001 ! name,name: a b  c,,(x) [y] {z} a|b $5 ^t,last line,
+(no newline at the end)
+exit 0
+$ sed --expression=1d lines.txt
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed -n -e 1p lines.txt
+ xay Hello World a.b aab+c foo/bar
+exit 0
+$ sed -ne 1p lines.txt
+ xay Hello World a.b aab+c foo/bar
+exit 0
+$ sed -nE 's/(a)/\1\1/p' lines.txt
+ xaay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! naame
+ naame: a b  c
+ (x) [y] {z} aa|b $5 ^t
+ laast line
+exit 0
+$ sed --quiet 1p lines.txt
+ xay Hello World a.b aab+c foo/bar
+exit 0
+$ sed '#n
+> 1p' lines.txt
+ xay Hello World a.b aab+c foo/bar
+exit 0
+$ sed '1d # note' lines.txt
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed '1d;# note' lines.txt
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 'p;p' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ xay Hello World a.b aab+c foo/bar
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ 	id: X:001 ! name
+ 	id: X:001 ! name
+ name: a b  c
+ name: a b  c
+ name: a b  c
+ 
+ 
+ 
+ (x) [y] {z} a|b $5 ^t
+ (x) [y] {z} a|b $5 ^t
+ (x) [y] {z} a|b $5 ^t
+ last line
+ last line
+ last line
+exit 0
+$ sed '\,name,d' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed '\|a|d' lines.txt
+ 
+exit 0
+$ sed '/a/I d' lines.txt
+ 
+exit 0
+$ sed '$ d' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+exit 0
+$ sed '1,2 d' lines.txt
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed '1 , 2d' lines.txt
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed F lines.txt
+ lines.txt
+ xay Hello World a.b aab+c foo/bar
+ lines.txt
+ 	id: X:001 ! name
+ lines.txt
+ name: a b  c
+ lines.txt
+ 
+ lines.txt
+ (x) [y] {z} a|b $5 ^t
+ lines.txt
+ last line
+exit 0
+$ sed z lines.txt
+ 
+ 
+ 
+ 
+ 
+ 
+exit 0
+$ sed 's/a/Q/ ; s/b/R/' lines.txt
+ xQy Hello World a.R aab+c foo/bar
+ 	id: X:001 ! nQme
+ nQme: a R  c
+ 
+ (x) [y] {z} Q|R $5 ^t
+ lQst line
+exit 0
+$ sed 2,1d lines.txt
+ xay Hello World a.b aab+c foo/bar
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed /name/,1d lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 2,/id/d lines.txt
+ xay Hello World a.b aab+c foo/bar
+exit 0
+$ sed v lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed '1e echo hi' lines.txt
+ hi
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed '$!d' lines.txt
+ last line
+exit 0
+$ sed '1,$!d' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed '1,2!s/a/Q/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ nQme: a b  c
+ 
+ (x) [y] {z} Q|b $5 ^t
+ lQst line
+exit 0
+$ sed '/[/]/d' lines.txt
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed s/a/b lines.txt
+!sed: -e expression #1, char 5: unterminated `s' command
+exit 1
+$ sed k lines.txt
+!sed: -e expression #1, char 1: unknown command: `k'
+exit 1
+$ sed s/a lines.txt
+!sed: -e expression #1, char 3: unterminated `s' command
+exit 1
+$ sed '}' lines.txt
+!sed: -e expression #1, char 1: unexpected `}'
+exit 1
+$ sed '{p' lines.txt
+!sed: -e expression #1, char 0: unmatched `{'
+exit 1
+$ sed bnowhere lines.txt
+!sed: can't find label for jump to `nowhere'
+exit 4
+$ sed 1a lines.txt
+!sed: -e expression #1, char 2: expected \ after `a', `c' or `i'
+exit 1
+$ sed 'a\' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed 's/\(a/b/' lines.txt
+!sed: -e expression #1, char 8: Unmatched ( or \(
+exit 1
+$ sed 3,2p lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ name: a b  c
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed '/x/,/y/{s/a/Q/}' lines.txt
+ xQy Hello World a.b aab+c foo/bar
+ 	id: X:001 ! nQme
+ nQme: a b  c
+ 
+ (x) [y] {z} Q|b $5 ^t
+ last line
+exit 0
+$ sed 's/a**/X/' marks.txt
+!sed: -e expression #1, char 8: Invalid preceding regular expression
+exit 1
+$ sed 's/**/X/' marks.txt
+ Xa/b]c[d|e\f a*+?{1}|()b{,2}a{x}aab
+ X2
+ X3
+ X4
+ X5
+ X6
+exit 0
+$ sed 's/\{1\}/X/' marks.txt
+!sed: -e expression #1, char 10: Invalid preceding regular expression
+exit 1
+$ sed 's/a\+*/X/' marks.txt
+!sed: -e expression #1, char 9: Invalid preceding regular expression
+exit 1
+$ sed 's/a*\+/X/' marks.txt
+ X/b]c[d|e\f a*+?{1}|()b{,2}a{x}aab
+ X2
+ X3
+ X4
+ X5
+ X6
+exit 0
+$ sed 's/a\{1\}\{2\}/X/' marks.txt
+!sed: -e expression #1, char 16: Invalid preceding regular expression
+exit 1
+$ sed 's/\(\+\)/X/' marks.txt
+ a/b]c[d|e\f a*X?{1}|()b{,2}a{x}aab
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed 's/\(a\|*\)/X/' marks.txt
+ X/b]c[d|e\f a*+?{1}|()b{,2}a{x}aab
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed 's/^*/X/' marks.txt
+ a/b]c[d|e\f a*+?{1}|()b{,2}a{x}aab
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed 's/^\{1\}/X/' marks.txt
+!sed: -e expression #1, char 11: Invalid preceding regular expression
+exit 1
+$ sed 's/a\{\}/X/' marks.txt
+!sed: -e expression #1, char 10: Invalid content of \{\}
+exit 1
+$ sed 's/a\{,\}/X/' marks.txt
+ X/b]c[d|e\f a*+?{1}|()b{,2}a{x}aab
+ X2
+ X3
+ X4
+ X5
+ X6
+exit 0
+$ sed 's/a\{1,2,3\}/X/' marks.txt
+!sed: -e expression #1, char 15: Invalid content of \{\}
+exit 1
+$ sed 's/a\{1 \}/X/' marks.txt
+!sed: -e expression #1, char 12: Invalid content of \{\}
+exit 1
+$ sed 's/a\{x/X/' marks.txt
+!sed: -e expression #1, char 9: Unmatched \{
+exit 1
+$ sed 's/a\{2,1\}/X/' marks.txt
+!sed: -e expression #1, char 13: Invalid content of \{\}
+exit 1
+$ sed 's/a\{99999\}/X/' marks.txt
+!sed: -e expression #1, char 15: Regular expression too big
+exit 1
+$ sed 's/[a/X/' marks.txt
+!sed: -e expression #1, char 7: unterminated `s' command
+exit 1
+$ sed 's/[]/X/' marks.txt
+!sed: -e expression #1, char 7: unterminated `s' command
+exit 1
+$ sed 's/[]a]/X/' marks.txt
+ X/b]c[d|e\f a*+?{1}|()b{,2}a{x}aab
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed 's/[^]a]/X/' marks.txt
+ aXb]c[d|e\f a*+?{1}|()b{,2}a{x}aab
+ X
+ X
+ X
+ X
+ X
+exit 0
+$ sed 's/[a-c-e]/X/' marks.txt
+!sed: -e expression #1, char 12: Invalid range end
+exit 1
+$ sed 's/[c-a]/X/' marks.txt
+!sed: -e expression #1, char 10: Invalid range end
+exit 1
+$ sed 's/[[.a.]]/X/' marks.txt
+ X/b]c[d|e\f a*+?{1}|()b{,2}a{x}aab
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed 's/[[=a=]]/X/' marks.txt
+ X/b]c[d|e\f a*+?{1}|()b{,2}a{x}aab
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed 's/[[.ab.]]/X/' marks.txt
+!sed: -e expression #1, char 13: Invalid collation character
+exit 1
+$ sed 's/[[:foo:]]/X/' marks.txt
+!sed: -e expression #1, char 14: Invalid character class name
+exit 1
+$ sed 's/[:alpha:]/X/' marks.txt
+!sed: character class syntax is [[:space:]], not [:space:]
+exit 4
+$ sed 's/[[:alpha:]/X/' marks.txt
+!sed: -e expression #1, char 15: unterminated `s' command
+exit 1
+$ sed 's/\(a/X/' marks.txt
+!sed: -e expression #1, char 8: Unmatched ( or \(
+exit 1
+$ sed 's/a\)/X/' marks.txt
+!sed: -e expression #1, char 8: Unmatched ) or \)
+exit 1
+$ sed 's/\(a\)\2/X/' marks.txt
+!sed: -e expression #1, char 12: Invalid back reference
+exit 1
+$ sed 's/\(a\)\|b\1/X/' marks.txt
+!sed: -e expression #1, char 15: Invalid back reference
+exit 1
+$ sed 's/\(a\1\)/X/' marks.txt
+!sed: -e expression #1, char 12: Invalid back reference
+exit 1
+$ sed 's/\b*/X/' marks.txt
+ a/b]c[d|e\f aX+?{1}|()b{,2}a{x}aab
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed 's/\<*a/X/' marks.txt
+ a/b]c[d|e\f a*+?{1}|()b{,2}a{x}aab
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed 's/a$*b/X/' marks.txt
+ a/b]c[d|e\f a*+?{1}|()b{,2}a{x}aX
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed 's/a\/X/' marks.txt
+!sed: -e expression #1, char 7: unterminated `s' command
+exit 1
+$ sed -E 's/a**/X/' marks.txt
+ X/b]c[d|e\f a*+?{1}|()b{,2}a{x}aab
+ X2
+ X3
+ X4
+ X5
+ X6
+exit 0
+$ sed -E 's/*/X/' marks.txt
+!sed: -e expression #1, char 6: Invalid preceding regular expression
+exit 1
+$ sed -E s/+/X/ marks.txt
+!sed: -e expression #1, char 6: Invalid preceding regular expression
+exit 1
+$ sed -E 's/?/X/' marks.txt
+!sed: -e expression #1, char 6: Invalid preceding regular expression
+exit 1
+$ sed -E 's/{1}/X/' marks.txt
+!sed: -e expression #1, char 8: Invalid preceding regular expression
+exit 1
+$ sed -E 's/a|*/X/' marks.txt
+!sed: -e expression #1, char 8: Invalid preceding regular expression
+exit 1
+$ sed -E 's/(+)/X/' marks.txt
+!sed: -e expression #1, char 8: Invalid preceding regular expression
+exit 1
+$ sed -E 's/(|a)/X/' marks.txt
+ X/b]c[d|e\f a*+?{1}|()b{,2}a{x}aab
+ X2
+ X3
+ X4
+ X5
+ X6
+exit 0
+$ sed -E 's/()/X/' marks.txt
+ Xa/b]c[d|e\f a*+?{1}|()b{,2}a{x}aab
+ X2
+ X3
+ X4
+ X5
+ X6
+exit 0
+$ sed -E 's/^*/X/' marks.txt
+!sed: -e expression #1, char 7: Invalid preceding regular expression
+exit 1
+$ sed -E 's/a+*/X/' marks.txt
+ X/b]c[d|e\f a*+?{1}|()b{,2}a{x}aab
+ X2
+ X3
+ X4
+ X5
+ X6
+exit 0
+$ sed -E 's/a{1}{2}/X/' marks.txt
+ a/b]c[d|e\f a*+?{1}|()b{,2}a{x}Xb
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed -E 's/a{}/X/' marks.txt
+!sed: -e expression #1, char 8: Invalid content of \{\}
+exit 1
+$ sed -E 's/a{x}/X/' marks.txt
+!sed: -e expression #1, char 9: Invalid content of \{\}
+exit 1
+$ sed -E 's/a{x,/X/' marks.txt
+!sed: -e expression #1, char 9: Invalid content of \{\}
+exit 1
+$ sed -E 's/a{1/X/' marks.txt
+!sed: -e expression #1, char 8: Unmatched \{
+exit 1
+$ sed -E 's/a{1,2,3}/X/' marks.txt
+!sed: -e expression #1, char 13: Invalid content of \{\}
+exit 1
+$ sed -E 's/{x/X/' marks.txt
+!sed: -e expression #1, char 7: Invalid preceding regular expression
+exit 1
+$ sed -E 's/(a/X/' marks.txt
+!sed: -e expression #1, char 7: Unmatched ( or \(
+exit 1
+$ sed -E 's/a)/X/' marks.txt
+!sed: -e expression #1, char 7: Unmatched ) or \)
+exit 1
+$ sed -E 's/)/X/' marks.txt
+!sed: -e expression #1, char 6: Unmatched ) or \)
+exit 1
+$ sed -E 's/a|b|/X/' marks.txt
+ X/b]c[d|e\f a*+?{1}|()b{,2}a{x}aab
+ X2
+ X3
+ X4
+ X5
+ X6
+exit 0
+$ sed -E 's/||/X/' marks.txt
+ Xa/b]c[d|e\f a*+?{1}|()b{,2}a{x}aab
+ X2
+ X3
+ X4
+ X5
+ X6
+exit 0
+$ sed -E 's/\{1/X/' marks.txt
+ a/b]c[d|e\f a*+?X}|()b{,2}a{x}aab
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed -E 's/\<+/X/' marks.txt
+!sed: -e expression #1, char 8: Invalid preceding regular expression
+exit 1
+$ sed -E 's/a$+/X/' marks.txt
+!sed: -e expression #1, char 8: Invalid preceding regular expression
+exit 1
+$ sed -E 's/(a)\1/X/' marks.txt
+ a/b]c[d|e\f a*+?{1}|()b{,2}a{x}Xb
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed -E 's/\1/X/' marks.txt
+!sed: -e expression #1, char 7: Invalid back reference
+exit 1
+$ sed -E 's/(a)|b\1/X/' marks.txt
+!sed: -e expression #1, char 12: Invalid back reference
+exit 1
+$ sed -E 's/}/X/' marks.txt
+ a/b]c[d|e\f a*+?{1X|()b{,2}a{x}aab
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed -E 's/]/X/' marks.txt
+ a/bXc[d|e\f a*+?{1}|()b{,2}a{x}aab
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed 's/[/]/X/' marks.txt
+ aXb]c[d|e\f a*+?{1}|()b{,2}a{x}aab
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed 's|[|]|X|' marks.txt
+ a/b]c[dXe\f a*+?{1}|()b{,2}a{x}aab
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed 's|a\|b|X|' marks.txt
+ a/b]c[d|e\f a*+?{1}|()b{,2}a{x}aab
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed 's+a\+b+X+' marks.txt
+ a/b]c[d|e\f a*+?{1}|()b{,2}a{x}aab
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed 's.a\.b.X.' marks.txt
+ X]c[d|e\f a*+?{1}|()b{,2}a{x}aab
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed 's*a\*b*X*' marks.txt
+ a/X]c[d|e\f a*+?{1}|()b{,2}a{x}aab
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed 's,[^,/]*,X,2' marks.txt
+ a/X,2}a{x}aab
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed 's/[a\/]/X/g' marks.txt
+ XXb]c[d|eXf X*+?{1}|()b{,2}X{x}XXb
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed 's/[\]/X/' marks.txt
+ a/b]c[d|eXf a*+?{1}|()b{,2}a{x}aab
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed 's/[]/]/X/g' marks.txt
+ aXbXc[d|e\f a*+?{1}|()b{,2}a{x}aab
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed 's/[^]/]/X/g' marks.txt
+ X/X]XXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
+ X
+ X
+ X
+ X
+ X
+exit 0
+$ sed 's][/]]X]' marks.txt
+ aXb]c[d|e\f a*+?{1}|()b{,2}a{x}aab
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed 's/x[/]/' marks.txt
+!sed: -e expression #1, char 7: unterminated `s' command
+exit 1
+$ sed 's/a[/b/' marks.txt
+!sed: -e expression #1, char 7: unterminated `s' command
+exit 1
+$ sed snanXn marks.txt
+ X/b]c[d|e\f a*+?{1}|()b{,2}a{x}aab
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed 's&a&<\&>&' marks.txt
+ <&>/b]c[d|e\f a*+?{1}|()b{,2}a{x}aab
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed 's1\(a\)1<\1>1' marks.txt
+ <1>/b]c[d|e\f a*+?{1}|()b{,2}a{x}aab
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed s marks.txt
+!sed: -e expression #1, char 1: unterminated `s' command
+exit 1
+$ sed s/a marks.txt
+!sed: -e expression #1, char 3: unterminated `s' command
+exit 1
+$ sed s/a/b marks.txt
+!sed: -e expression #1, char 5: unterminated `s' command
+exit 1
+$ sed 's/a/x
+> y/' marks.txt
+!sed: -e expression #1, char 5: unterminated `s' command
+exit 1
+$ sed 's/a/x\
+> y/' marks.txt
+ x
+ y/b]c[d|e\f a*+?{1}|()b{,2}a{x}aab
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed 'y/[/]/xy/' marks.txt
+!sed: -e expression #1, char 7: extra characters after command
+exit 1
+$ sed y/ab/x/ marks.txt
+!sed: -e expression #1, char 7: strings for `y' command are different lengths
+exit 1
+$ sed y/a/b/g marks.txt
+!sed: -e expression #1, char 7: extra characters after command
+exit 1
+$ sed y/aa/bc/ marks.txt
+ b/b]c[d|e\f b*+?{1}|()b{,2}b{x}bbb
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed 'y,a\,,b\\,' marks.txt
+ b/b]c[d|e\f b*+?{1}|()b{\2}b{x}bbb
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed 'y/a\bb/123/' marks.txt
+ 1/2]c[d|e\f 1*+?{1}|()2{,2}1{x}112
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed '\,a,d' marks.txt
+ 2
+ 3
+ 4
+ 5
+ 6
+exit 0
+$ sed '\a\ab' marks.txt
+!sed: -e expression #1, char 5: unterminated address regex
+exit 1
+$ sed /a marks.txt
+!sed: -e expression #1, char 2: unterminated address regex
+exit 1
+$ sed 1atop one.txt
+ one
+ top
+ two
+(no newline at the end)
+exit 0
+$ sed '1a top' one.txt
+ one
+ top
+ two
+(no newline at the end)
+exit 0
+$ sed '1a\top' one.txt
+ one
+ top
+ two
+(no newline at the end)
+exit 0
+$ sed '1a\  top' one.txt
+ one
+   top
+ two
+(no newline at the end)
+exit 0
+$ sed '1a \  top' one.txt
+ one
+   top
+ two
+(no newline at the end)
+exit 0
+$ sed '1a\
+>   top' one.txt
+ one
+   top
+ two
+(no newline at the end)
+exit 0
+$ sed '1a\
+> top\
+> two' one.txt
+ one
+ top
+ two
+ two
+(no newline at the end)
+exit 0
+$ sed '1a to\tp\n\q\\z' one.txt
+ one
+ to	p
+ q\z
+ two
+(no newline at the end)
+exit 0
+$ sed '1a\to\tp' one.txt
+ one
+ to	p
+ two
+(no newline at the end)
+exit 0
+$ sed 1a one.txt
+!sed: -e expression #1, char 2: expected \ after `a', `c' or `i'
+exit 1
+$ sed '1a\' one.txt
+ one
+ two
+(no newline at the end)
+exit 0
+$ sed '1a\
+> ' one.txt
+ one
+ 
+ two
+(no newline at the end)
+exit 0
+$ sed '1a x\' one.txt
+ one
+ x
+ two
+(no newline at the end)
+exit 0
+$ sed '1a \\x' one.txt
+ one
+ x
+ two
+(no newline at the end)
+exit 0
+$ sed '1{a x}' one.txt
+!sed: -e expression #1, char 0: unmatched `{'
+exit 1
+$ sed '1{a x
+> }' one.txt
+ one
+ x
+ two
+(no newline at the end)
+exit 0
+$ sed '1,2c C' one.txt
+ C
+exit 0
+$ sed '1,2!c C' one.txt
+ one
+ two
+(no newline at the end)
+exit 0
+$ sed '2,$c C' one.txt
+ one
+ C
+exit 0
+$ sed '1,2{c C
+> }' one.txt
+ C
+ C
+exit 0
+$ sed '$!{$!N;c\
+> C
+> }' one.txt
+ C
+exit 0
+$ sed '$a x' one.txt
+ one
+ two
+ x
+exit 0
+$ sed '$i x' one.txt
+ one
+ x
+ two
+(no newline at the end)
+exit 0
+$ sed '$!d;a x' one.txt
+ two
+ x
+exit 0
+$ sed 'i\' one.txt
+ one
+ two
+(no newline at the end)
+exit 0
+$ sed 'c\' one.txt
+exit 0
+$ sed -e '1a\' -e 'x y' one.txt
+ one
+ x y
+ two
+(no newline at the end)
+exit 0
+$ sed -e '1a x' -e p one.txt
+ one
+ one
+ x
+ two
+ two
+(no newline at the end)
+exit 0
+$ sed -n '2,~2=' listed.txt
+ 2
+ 3
+ 4
+exit 0
+$ sed -n '2,~0=' listed.txt
+ 2
+exit 0
+$ sed -n '4,~4=' listed.txt
+ 4
+ 5
+ 6
+ 7
+ 8
+exit 0
+$ sed -n 2,+0= listed.txt
+ 2
+exit 0
+$ sed -n '/[24]/,+1=' listed.txt
+ 2
+ 3
+ 4
+ 5
+exit 0
+$ sed -n 1,/1/= listed.txt
+ 1
+ 2
+ 3
+ 4
+ 5
+ 6
+ 7
+ 8
+ 9
+exit 0
+$ sed -n 0,/1/= listed.txt
+ 1
+exit 0
+$ sed -n 0,/2/= listed.txt
+ 1
+ 2
+exit 0
+$ sed -n 2,1= listed.txt
+ 2
+exit 0
+$ sed -n '$,1=' listed.txt
+ 9
+exit 0
+$ sed -n '2,4{2,3=}' listed.txt
+ 2
+ 3
+exit 0
+$ sed -n 'n;1,5=' listed.txt
+ 2
+ 4
+exit 0
+$ sed -n 'n;n;1,2=' listed.txt
+exit 0
+$ sed -n 'n;n;n;1,6=' listed.txt
+ 4
+exit 0
+$ sed -n 'n;1,+1=' listed.txt
+ 2
+ 4
+exit 0
+$ sed -n 'n;n;1,~2=' listed.txt
+ 3
+ 6
+exit 0
+$ sed -n '4,${1,3=}' listed.txt
+exit 0
+$ sed -n '4,${2,/6/=}' listed.txt
+ 4
+ 5
+ 6
+exit 0
+$ sed -n '5,${3,5=}' listed.txt
+ 5
+exit 0
+$ sed -n '5,${3~1,6=}' listed.txt
+ 5
+ 6
+ 7
+ 8
+ 9
+exit 0
+$ sed -n '3~3,7c X' listed.txt
+ X
+ X
+exit 0
+$ sed -n '3~3,$c X' listed.txt
+ X
+exit 0
+$ sed -n '$!N;2,5c X' listed.txt
+exit 0
+$ sed -n '8,20c X' listed.txt
+exit 0
+$ sed -n '/3/,/5/!c X' listed.txt
+ X
+ X
+ X
+ X
+ X
+ X
+exit 0
+$ sed -n '$,$c X' listed.txt
+ X
+exit 0
+$ sed -n '0~3=' listed.txt
+ 3
+ 6
+ 9
+exit 0
+$ sed -n 0p listed.txt
+!sed: -e expression #1, char 2: invalid usage of line address 0
+exit 1
+$ sed -n 0,2p listed.txt
+!sed: -e expression #1, char 4: invalid usage of line address 0
+exit 1
+$ sed -n +1p listed.txt
+!sed: -e expression #1, char 2: invalid usage of +N or ~N as first address
+exit 1
+$ sed -n 1,p listed.txt
+!sed: -e expression #1, char 3: unexpected `,'
+exit 1
+$ sed -n '1!!p' listed.txt
+!sed: -e expression #1, char 3: multiple `!'s
+exit 1
+$ sed 's/1/x/;n;tz;s/2/y/;:z' listed.txt
+ x
+ y
+ 3
+ 4
+ 5
+ 6
+ 7
+ 8
+ 9
+exit 0
+$ sed '$!N;s/\n/+/;P;D' listed.txt
+ 1+2
+ 3+4
+ 5+6
+ 7+8
+ 9
+exit 0
+$ sed 'N;N;N;N;s/\n/+/g' listed.txt
+ 1+2+3+4+5
+ 6
+ 7
+ 8
+ 9
+exit 0
+$ sed ':a;s/^/-/;/--/b;ba' listed.txt
+ --1
+ --2
+ --3
+ --4
+ --5
+ --6
+ --7
+ --8
+ --9
+exit 0
+$ sed 'b x' listed.txt
+!sed: can't find label for jump to `x'
+exit 4
+$ sed 'bx;:x' listed.txt
+ 1
+ 2
+ 3
+ 4
+ 5
+ 6
+ 7
+ 8
+ 9
+exit 0
+$ sed ':a b;p' listed.txt
+ 1
+ 2
+ 3
+ 4
+ 5
+ 6
+ 7
+ 8
+ 9
+exit 0
+$ sed : listed.txt
+!sed: -e expression #1, char 1: ":" lacks a label
+exit 1
+$ sed ': a' listed.txt
+ 1
+ 2
+ 3
+ 4
+ 5
+ 6
+ 7
+ 8
+ 9
+exit 0
+$ sed ':a}' listed.txt
+!sed: -e expression #1, char 3: unexpected `}'
+exit 1
+$ sed '{b a};:a' listed.txt
+ 1
+ 2
+ 3
+ 4
+ 5
+ 6
+ 7
+ 8
+ 9
+exit 0
+$ sed 2q listed.txt
+ 1
+ 2
+exit 0
+$ sed 2q5 listed.txt
+ 1
+ 2
+exit 5
+$ sed 'q 5' listed.txt
+ 1
+exit 5
+$ sed 2,3q listed.txt
+!sed: -e expression #1, char 4: command only uses one address
+exit 1
+$ sed 3Q listed.txt
+ 1
+ 2
+exit 0
+$ sed 'n;n;s/^/>/' listed.txt
+ 1
+ 2
+ >3
+ 4
+ 5
+ >6
+ 7
+ 8
+ >9
+exit 0
+$ sed '$!n;s/^/>/' listed.txt
+ 1
+ >2
+ 3
+ >4
+ 5
+ >6
+ 7
+ >8
+ >9
+exit 0
+$ sed 'G;h;$!d' listed.txt
+ 9
+ 8
+ 7
+ 6
+ 5
+ 4
+ 3
+ 2
+ 1
+ 
+exit 0
+$ sed '1!G;h;$!d' listed.txt
+ 9
+ 8
+ 7
+ 6
+ 5
+ 4
+ 3
+ 2
+ 1
+exit 0
+$ sed '{p' listed.txt
+!sed: -e expression #1, char 0: unmatched `{'
+exit 1
+$ sed 'p}' listed.txt
+!sed: -e expression #1, char 2: unexpected `}'
+exit 1
+$ sed '{p}p' listed.txt
+!sed: -e expression #1, char 4: extra characters after command
+exit 1
+$ sed =5 listed.txt
+!sed: -e expression #1, char 2: extra characters after command
+exit 1
+$ sed 'v 4.2' listed.txt
+ 1
+ 2
+ 3
+ 4
+ 5
+ 6
+ 7
+ 8
+ 9
+exit 0
+$ sed 'v 9.0' listed.txt
+!sed: -e expression #1, char 5: expected newer version of sed
+exit 1
+$ sed k listed.txt
+!sed: -e expression #1, char 1: unknown command: `k'
+exit 1
+$ sed 1 listed.txt
+!sed: -e expression #1, char 1: missing command
+exit 1
+$ sed '#n
+> p' listed.txt
+ 1
+ 2
+ 3
+ 4
+ 5
+ 6
+ 7
+ 8
+ 9
+exit 0
+$ sed '#n' listed.txt
+exit 0
+$ sed 'l 1' listed.txt
+ \
+ 1$
+ 1
+ \
+ 2$
+ 2
+ \
+ 3$
+ 3
+ \
+ 4$
+ 4
+ \
+ 5$
+ 5
+ \
+ 6$
+ 6
+ \
+ 7$
+ 7
+ \
+ 8$
+ 8
+ \
+ 9$
+ 9
+exit 0
+$ sed 'l 3' listed.txt
+ 1$
+ 1
+ 2$
+ 2
+ 3$
+ 3
+ 4$
+ 4
+ 5$
+ 5
+ 6$
+ 6
+ 7$
+ 7
+ 8$
+ 8
+ 9$
+ 9
+exit 0
+$ sed p one.txt two.txt
+ one
+ one
+ two
+ two
+ three
+ three
+ four
+ four
+exit 0
+$ sed -n '$p' one.txt empty.txt two.txt nofile
+ four
+!sed: can't read nofile: No such file or directory
+exit 2
+$ sed -s -n '$p' one.txt two.txt
+ two
+ four
+exit 0
+$ sed -n '$=' one.txt empty.txt
+ 2
+exit 0
+$ sed -s = one.txt two.txt
+ 1
+ one
+ 2
+ two
+ 1
+ three
+ 2
+ four
+exit 0
+$ sed -s 1d one.txt two.txt
+ two
+ four
+exit 0
+$ sed 'F;=' one.txt two.txt
+ one.txt
+ 1
+ one
+ one.txt
+ 2
+ two
+ two.txt
+ 3
+ three
+ two.txt
+ 4
+ four
+exit 0
+$ sed -s 'N;s/\n/+/' one.txt two.txt
+ one+two
+ three+four
+exit 0
+$ sed -s '0,/o/d' one.txt two.txt
+ two
+(no newline at the end)
+exit 0
+$ sed '1!G;h;$!d' one.txt two.txt
+ four
+ three
+ two
+ one
+exit 0
+$ sed p < one.txt
+ one
+ one
+ two
+ two
+(no newline at the end)
+exit 0
+$ printf 'a\nb' | sed p - two.txt
+ a
+ a
+ b
+ b
+ three
+ three
+ four
+ four
+exit 0
+$ sed p nofile
+!sed: can't read nofile: No such file or directory
+exit 2
+$ sed p .
+!sed: read error on .: Is a directory
+exit 4
+$ sed 'r two.txt' one.txt
+ one
+ three
+ four
+ two
+ three
+ four
+exit 0
+$ sed '1r two.txt' one.txt
+ one
+ three
+ four
+ two
+(no newline at the end)
+exit 0
+$ sed 'r nofile' one.txt
+ one
+ two
+exit 0
+$ sed 'R two.txt' one.txt
+ one
+ three
+ two
+ four
+exit 0
+$ sed 'R two.txt
+> R two.txt' one.txt two.txt
+ one
+ three
+ four
+ two
+ three
+ four
+exit 0
+$ sed '1r one.txt' two.txt
+ three
+ one
+ twofour
+exit 0
+$ sed 'w out' one.txt; cat out
+ one
+ twoone
+ two
+(no newline at the end)
+exit 0
+$ sed 'w out
+> w out' one.txt; cat out
+ one
+ twoone
+ one
+ two
+ two
+(no newline at the end)
+exit 0
+$ sed -n '/o/w o1
+> /t/w o2' one.txt two.txt; cat o1 o2
+ one
+ two
+ four
+ two
+ three
+exit 0
+$ sed '1w /dev/stdout' one.txt
+ one
+ one
+ two
+(no newline at the end)
+exit 0
+$ sed 's/o/0/w out' one.txt; cat out
+ 0ne
+ tw00ne
+ tw0
+(no newline at the end)
+exit 0
+$ sed 's/o/0/w out;p' one.txt; ls
+ 0ne
+ tw0empty.txt
+ letters.txt
+ lines.txt
+ listed.txt
+ marks.txt
+ nul.dat
+ one.txt
+ out;p
+ script.sed
+ text.sed
+ two.txt
+ wrong.sed
+exit 0
+$ sed 'N;W out' one.txt; cat out
+ one
+ twoone
+exit 0
+$ sed w one.txt
+!sed: -e expression #1, char 1: missing filename in r/R/w/W commands
+exit 1
+$ sed '9w out' one.txt; ls
+ one
+ twoempty.txt
+ letters.txt
+ lines.txt
+ listed.txt
+ marks.txt
+ nul.dat
+ one.txt
+ out
+ script.sed
+ text.sed
+ two.txt
+ wrong.sed
+exit 0
+$ sed -i 's/o/0/' one.txt two.txt; cat one.txt two.txt; ls
+ 0ne
+ tw0three
+ f0ur
+ empty.txt
+ letters.txt
+ lines.txt
+ listed.txt
+ marks.txt
+ nul.dat
+ one.txt
+ script.sed
+ text.sed
+ two.txt
+ wrong.sed
+exit 0
+$ sed -i.bak 's/o/0/' one.txt; cat one.txt one.txt.bak
+ 0ne
+ tw0one
+ two
+(no newline at the end)
+exit 0
+$ sed -i'x_*' 1d one.txt; cat one.txt x_one.txt
+ twoone
+ two
+(no newline at the end)
+exit 0
+$ sed --in-place=.q '1d;=' one.txt; cat one.txt; ls
+ 2
+ twoempty.txt
+ letters.txt
+ lines.txt
+ listed.txt
+ marks.txt
+ nul.dat
+ one.txt
+ one.txt.q
+ script.sed
+ text.sed
+ two.txt
+ wrong.sed
+exit 0
+$ sed -n -i p one.txt; cat one.txt
+ one
+ two
+(no newline at the end)
+exit 0
+$ sed -i 's/o/0/w /dev/stdout' one.txt; cat one.txt
+ 0ne
+ tw00ne
+ tw0
+(no newline at the end)
+exit 0
+$ sed -i -e '1i x' -e '$a y' one.txt; cat one.txt
+ x
+ one
+ two
+ y
+exit 0
+$ sed -i 1d nofile one.txt; cat one.txt
+ two
+(no newline at the end)
+!sed: can't read nofile: No such file or directory
+exit 0
+$ sed -i 1d
+!sed: no input files
+exit 4
+$ sed -i 1d .
+!sed: couldn't edit .: not a regular file
+exit 4
+$ sed -i 1q one.txt two.txt; cat one.txt two.txt
+ one
+ three
+ four
+exit 0
+$ sed -i 1d one.txt two.txt; cat one.txt two.txt
+ twofour
+exit 0
+$ chmod 751 one.txt; sed -i 1d one.txt; ls -l one.txt | cut -c1-10
+ -rwxr-x--x
+exit 0
+$ ln -s one.txt link; sed -i 1d link; cat one.txt link; ls -l link | cut -c1
+ one
+ twotwo-
+exit 0
+$ ln -s one.txt link; sed -i --follow-symlinks 1d link; cat one.txt; ls -l link | cut -c1
+ twol
+exit 0
+$ sed -i 's/a/b' one.txt; cat one.txt; ls
+ one
+ twoempty.txt
+ letters.txt
+ lines.txt
+ listed.txt
+ marks.txt
+ nul.dat
+ one.txt
+ script.sed
+ text.sed
+ two.txt
+ wrong.sed
+!sed: -e expression #1, char 5: unterminated `s' command
+exit 0
+$ sed -f script.sed one.txt
+ 0ne
+ tw0
+(no newline at the end)
+exit 0
+$ sed -f text.sed one.txt
+ one
+ one
+ x
+ y
+ two
+ two
+(no newline at the end)
+exit 0
+$ sed -f wrong.sed one.txt
+!sed: file wrong.sed line 2: unterminated `s' command
+exit 1
+$ sed -f nofile one.txt
+!sed: couldn't open file nofile: No such file or directory
+exit 4
+$ sed -f text.sed -e = one.txt
+ one
+ 1
+ one
+ x
+ y
+ two
+ 2
+ two
+(no newline at the end)
+exit 0
+$ sed -- p one.txt
+ one
+ one
+ two
+ two
+(no newline at the end)
+exit 0
+$ sed p -n one.txt
+ one
+ two
+(no newline at the end)
+exit 0
+$ sed -e p -- -n one.txt
+ one
+ one
+ two
+ two
+(no newline at the end)
+!sed: can't read -n: No such file or directory
+exit 2
+$ sed --quiet --expression p one.txt
+ one
+ two
+(no newline at the end)
+exit 0
+$ sed --exp=p one.txt
+ one
+ one
+ two
+ two
+(no newline at the end)
+exit 0
+$ sed -nep one.txt
+ one
+ two
+(no newline at the end)
+exit 0
+$ sed -Ene 's/(o)/\1\1/p' one.txt
+ oone
+ twoo
+(no newline at the end)
+exit 0
+$ sed -l 5 -n l lines.txt
+ xay \
+ Hell\
+ o Wo\
+ rld \
+ a.b \
+ aab+\
+ c fo\
+ o/ba\
+ r$
+ \tid\
+ : X:\
+ 001 \
+ ! na\
+ me$
+ name\
+ : a \
+ b  c$
+ $
+ (x) \
+ [y] \
+ {z} \
+ a|b \
+ $5 ^\
+ t$
+ last\
+  lin\
+ e$
+exit 0
+$ sed -l5 -n 'l;l 0;l 1;l 2' one.txt
+ one$
+ one$
+ \
+ o\
+ n\
+ e$
+ o\
+ n\
+ e$
+ two$
+ two$
+ \
+ t\
+ w\
+ o$
+ t\
+ w\
+ o$
+exit 0
+$ sed --line-length=3 -n l one.txt
+ on\
+ e$
+ tw\
+ o$
+exit 0
+$ sed -u 1q one.txt
+ one
+exit 0
+$ sed --posix p one.txt
+ one
+ one
+ two
+ two
+(no newline at the end)
+exit 0
+$ sed --sandbox 'w x' one.txt
+!sed: -e expression #1, char 1: e/r/w commands disabled in sandbox mode
+exit 1
+$ sed --sandbox p one.txt
+ one
+ one
+ two
+ two
+(no newline at the end)
+exit 0
+$ sed -e p -e 's/a/b/z' one.txt
+!sed: -e expression #2, char 7: unknown option to `s'
+exit 1
+$ sed -e 'p;{' -e p one.txt
+!sed: -e expression #1, char 0: unmatched `{'
+exit 1
+$ sed -z 's/\n/,/g' nul.dat | tr '\000' '@'
+ a,b@c,d
+(no newline at the end)
+exit 0
+$ sed -z = nul.dat | tr '\000' '@'
+ 1@a
+ b@2@c
+ d
+(no newline at the end)
+exit 0
+$ sed -z F nul.dat | tr '\000' '@'
+ nul.dat@a
+ b@nul.dat@c
+ d
+(no newline at the end)
+exit 0
+$ sed -z l nul.dat | tr '\000' '@'
+ a\nb$@a
+ b@c\nd$@c
+ d
+(no newline at the end)
+exit 0
+$ sed -z 'i x' nul.dat | tr '\000' '@'
+ x@a
+ b@x@c
+ d
+(no newline at the end)
+exit 0
+$ sed -z 'a x' nul.dat | tr '\000' '@'
+ a
+ b@x
+ c
+ d@x
+exit 0
+$ sed -z 'c x' nul.dat | tr '\000' '@'
+ x@x@
+(no newline at the end)
+exit 0
+$ sed -z P nul.dat | tr '\000' '@'
+ a
+ b@a
+ b@c
+ d@c
+ d
+(no newline at the end)
+exit 0
+$ sed -z G nul.dat | tr '\000' '@'
+ a
+ b@@c
+ d@@
+(no newline at the end)
+exit 0
+$ sed -z 's/^/>/g' nul.dat | tr '\000' '@'
+ >a
+ b@>c
+ d
+(no newline at the end)
+exit 0
+$ sed -z 's/^/>/mg' nul.dat | tr '\000' '@'
+ >a
+ b@>c
+ d
+(no newline at the end)
+exit 0
+$ sed -z 's/$/</mg' nul.dat | tr '\000' '@'
+ a
+ b<@c
+ d<
+(no newline at the end)
+exit 0
+$ sed -z '$!d' nul.dat | tr '\000' '@'
+ c
+ d
+(no newline at the end)
+exit 0
+$ sed -z 'N;s/\x00/+/' nul.dat | tr '\000' '@'
+ a
+ b+c
+ d
+(no newline at the end)
+exit 0
+$ sed s/./X/g letters.txt
+ XXXXXXX
+ XX
+exit 0
+$ sed 's/\w\+/X/g' letters.txt
+ X X X
+ X
+exit 0
+$ sed 's/.*/\U&/' letters.txt
+ ÉA ß ÉB
+ AB
+exit 0
+$ sed 's/.*/\L&/' letters.txt
+ éa ß éb
+ ab
+exit 0
+$ sed 's/.*/\u&/' letters.txt
+ Éa ß Éb
+ Ab
+exit 0
+$ sed 's/é/e/Ig' letters.txt
+ ea ß eb
+ ab
+exit 0
+$ sed 'y/éß/es/' letters.txt
+ ea s Éb
+ ab
+exit 0
+$ sed 's/\xc3\xa9/X/' letters.txt
+ Xa ß Éb
+ ab
+exit 0
+$ sed 's/[^a]/X/g' letters.txt
+ XaXXXXX
+ aX
+exit 0
+$ sed 's/[[:alpha:]]*/X/' letters.txt
+ X ß Éb
+ X
+exit 0
+$ sed l letters.txt
+ \303\251a \303\237 \303\211b$
+ éa ß Éb
+ ab$
+ ab
+exit 0
+$ sed 's/a\b/X/' letters.txt
+ éX ß Éb
+ ab
+exit 0
+$ sed '1e echo hi' one.txt
+ hi
+ one
+ two
+(no newline at the end)
+exit 0
+$ sed '1s/.*/echo "&"/e' one.txt
+ one
+ two
+(no newline at the end)
+exit 0
+$ sed 's/.*/printf "<%s>" &/e' one.txt
+ <one>
+ <two>
+(no newline at the end)
+exit 0
+$ printf 'HP_1\nHP_2\n' | tr '\n' '-' | sed -r 's/[-]+/\|/g'
+ HP_1|HP_2|
+(no newline at the end)
+exit 0
+$ sed -r "/^[(]x[)] ([[]y[]]|[{]z[}]) /d" lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ name: a b  c
+ 
+ last line
+exit 0
+$ sed -n '/^\tid: /s/.*: \([A-Z]\{1,\}\):\([0-9]\+\) ! .*/\1_\2/p' lines.txt
+ X_001
+exit 0
+$ sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]\+/ /g' -e '/^$/d' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ id: X:001 ! name
+ name: a b c
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0
+$ sed '1!N;s/name/NAME/2;ta;b;:a;s/$/ # twice/' lines.txt
+ xay Hello World a.b aab+c foo/bar
+ 	id: X:001 ! name
+ NAME: a b  c # twice
+ 
+ (x) [y] {z} a|b $5 ^t
+ last line
+exit 0

@@ -232,7 +232,7 @@ pub enum Command {
     /// because that grammar takes positional inputs.
     #[command(disable_help_flag = true)]
     Sssom(SssomArgs),
-    /// Run the bundled `sed` (uutils' POSIX/GNU stream editor).
+    /// Edit lines by a script, as GNU `sed` does.
     ///
     /// Satisfies the `sed` invocations in build recipes from inside the binary.
     /// Handled before chaining (see `run_argv`); this variant only makes the
