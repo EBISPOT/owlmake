@@ -1,0 +1,25 @@
+Level	Rule Name	Subject	Property	Value
+ERROR	deprecated_class_reference	three	rdfs:subClassOf	one
+ERROR	duplicate_label	three	rdfs:label	three
+ERROR	duplicate_label	three	rdfs:label	three
+ERROR	duplicate_label	see see two	rdfs:label	see see two
+ERROR	duplicate_label	see see two	rdfs:label	see see two
+ERROR	missing_ontology_description	http://e.org/x.owl	dc:description	
+ERROR	missing_ontology_license	http://e.org/x.owl	dc:license	
+ERROR	missing_ontology_title	http://e.org/x.owl	dc:title	
+ERROR	multiple_definitions	one	definition	Def one
+ERROR	multiple_definitions	one	definition	Def one again
+WARN	annotation_whitespace	three	definition	 lower
+WARN	duplicate_exact_synonym	three	oboInOwl:hasExactSynonym	syn
+WARN	duplicate_exact_synonym	it is five	oboInOwl:hasExactSynonym	syn
+WARN	missing_definition	two	definition	
+WARN	missing_definition	it is five	definition	
+WARN	missing_definition	see see two	definition	
+WARN	missing_definition	see see two	definition	
+WARN	missing_definition	definition	definition	
+WARN	missing_obsolete_label	three	rdfs:label	three
+INFO	lowercase_definition	three	definition	 lower
+INFO	missing_superclass	three	rdfs:subClassOf	
+INFO	missing_superclass	it is five	rdfs:subClassOf	
+INFO	missing_superclass	see see two	rdfs:subClassOf	
+INFO	missing_superclass	see see two	rdfs:subClassOf	

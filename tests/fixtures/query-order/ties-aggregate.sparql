@@ -1,0 +1,3 @@
+PREFIX : <http://ex.org/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?b (MAX(?w) AS ?z) (MIN(?l) AS ?a) WHERE { ?b :w ?w ; rdfs:label ?l } GROUP BY ?b ORDER BY ?q
