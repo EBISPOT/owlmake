@@ -4777,6 +4777,15 @@ fn run_cli_robot_step(
     // child therefore has to resolve the same closure the parent did, and the
     // repo's catalog is what resolves it — the chain file sits in owlmake's own
     // working directory, so there is no importing-file neighbour to fall back on.
+    // What the steps have added to an import is in no file of the repository, so the
+    // command is given those imports, and the catalog that leads to them.
+    let gained = GainedImports::written(repo, &model, &argv, work)?;
+    if let Some(gained) = &gained {
+        match argv.iter().position(|a| a == "--catalog") {
+            Some(named) if named + 1 < argv.len() => argv[named + 1] = arg_path(&gained.catalog),
+            _ => argv.extend(["--catalog".to_string(), arg_path(&gained.catalog)]),
+        }
+    }
     if !argv.iter().any(|a| a == "--catalog") {
         if let Some(cat) = repo.plan.catalog_file.as_deref() {
             let p = repo.dir.join(cat);
@@ -4804,7 +4813,56 @@ fn run_cli_robot_step(
     if terminal || !piped_out.exists() {
         return Ok(model);
     }
-    crate::io::load(&piped_out)
+    let mut handed_on = crate::io::load(&piped_out)?;
+    handed_on.imports_gained = model.imports_gained;
+    Ok(handed_on)
+}
+
+/// The imports of a pipeline's model that its steps have added axioms to
+/// ([`crate::model::ImportsGained`]), written with them for a command that reads the
+/// model's imports closure from files.
+struct GainedImports {
+    /// The catalog the command finds the imports by: these, and every other import where
+    /// it was.
+    catalog: StepFile,
+    _documents: Vec<StepFile>,
+}
+
+impl GainedImports {
+    /// Those of `model`, for the command line `argv`; none where its imports are as
+    /// their files state them.
+    fn written(repo: &Repo, model: &crate::model::Model, argv: &[String], work: &Path) -> Result<Option<GainedImports>> {
+        let sources = model.imports_gained.sources();
+        if sources.is_empty() {
+            return Ok(None);
+        }
+        let named = argv.iter().position(|a| a == "--catalog").and_then(|i| argv.get(i + 1)).map(|c| repo.dir.join(c));
+        let mut catalog = match &named {
+            Some(file) => read_catalog(file.parent().unwrap_or(&repo.dir), file),
+            None => load_catalog_planned(repo),
+        };
+        let mut documents = Vec::new();
+        for source in sources {
+            let mut import = match &source.path {
+                Some(path) => crate::io::load_import(path)?,
+                None => crate::io::load_import_iri(&source.iri)?,
+            };
+            model.imports_gained.give(source, &mut import);
+            let file = StepFile::new(work, "import.ofn");
+            crate::io::save_as(&mut import, &file, crate::io::Format::Functional)?;
+            for path in catalog.values_mut().filter(|path| crate::model::ImportSource::file(path).is_of(source)) {
+                *path = file.to_path_buf();
+            }
+            let (iri, version) = crate::cmd::annotate::ontology_iris(&import);
+            for iri in iri.into_iter().chain(version).chain([source.iri.clone()]) {
+                catalog.insert(iri, file.to_path_buf());
+            }
+            documents.push(file);
+        }
+        let file = StepFile::new(work, "catalog.xml");
+        std::fs::write(&*file, crate::cmd::catalog_text(&catalog)?)?;
+        Ok(Some(GainedImports { catalog: file, _documents: documents }))
+    }
 }
 
 /// The command text a step would run, for deciding whether it touches a given
@@ -5050,7 +5108,12 @@ impl OpenedBy {
 /// The imports closure of the ontology a pipeline works on, read when a step or
 /// the write of the target first needs it, and once.
 #[derive(Default)]
-struct Closure(Option<Option<crate::model::Model>>);
+struct Closure {
+    read: Option<Option<crate::model::Model>>,
+    /// How much of what the steps have added to the imports it holds
+    /// ([`crate::model::ImportsGained`]).
+    gained: usize,
+}
 
 impl Closure {
     /// What `model` imports, in one model; `None` when it imports nothing.
@@ -5060,10 +5123,18 @@ impl Closure {
         model: &crate::model::Model,
         catalog: &BTreeMap<String, PathBuf>,
     ) -> Result<Option<&crate::model::Model>> {
-        if self.0.is_none() {
-            self.0 = Some(load_closure(repo, model, catalog)?);
+        use horned_owl::model::MutableOntology;
+        match &mut self.read {
+            None => self.read = Some(load_closure(repo, model, catalog)?),
+            Some(None) => {}
+            Some(Some(closure)) => {
+                for axiom in model.imports_gained.since(self.gained) {
+                    closure.ont.insert(axiom.clone());
+                }
+            }
         }
-        Ok(self.0.as_ref().and_then(Option::as_ref))
+        self.gained = model.imports_gained.len();
+        Ok(self.read.as_ref().and_then(Option::as_ref))
     }
 
     /// What `op` reasons over besides `model`: the closure, for an op that
@@ -7696,15 +7767,13 @@ pub(crate) fn load_closure(
     let mut seen: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
     let mut closure = empty_model();
     let mut held = Held::default();
-    for f in import_closure_of_model(model, dir, catalog, &mut seen)? {
-        let imported = crate::io::load_import(&f)?;
+    for (iri, f) in import_closure_of_model(model, dir, catalog, &mut seen)? {
+        let mut imported = crate::io::load_import(&f)?;
         // Where each document was read from, for a writer that renders each
         // ontology of the closure on its own.
-        closure.import_sources.push(crate::model::ImportSource {
-            iri: crate::cmd::merge::ontology_iri(&imported).unwrap_or_default(),
-            path: Some(f),
-            direct: false,
-        });
+        let source = crate::model::ImportSource { iri, path: Some(f), direct: false };
+        model.imports_gained.give(&source, &mut imported);
+        closure.import_sources.push(source);
         closure.banner_docs.push(crate::cmd::banner_doc_of(&imported, false));
         merge_loaded_into(&mut closure, &mut held, &imported);
     }
@@ -7718,13 +7787,10 @@ fn lend_closure(repo: &Repo, model: &mut crate::model::Model, catalog: &BTreeMap
         return Ok(());
     }
     let mut held = Held::of(model.ont.iter());
-    for file in import_closure_of_model(model, &repo.dir, catalog, &mut std::collections::HashSet::new())? {
-        let imported = crate::io::load_import(&file)?;
-        let source = crate::model::ImportSource {
-            iri: crate::cmd::merge::ontology_iri(&imported).unwrap_or_default(),
-            path: Some(file),
-            direct: false,
-        };
+    for (iri, file) in import_closure_of_model(model, &repo.dir, catalog, &mut std::collections::HashSet::new())? {
+        let mut imported = crate::io::load_import(&file)?;
+        let source = crate::model::ImportSource { iri, path: Some(file), direct: false };
+        model.imports_gained.give(&source, &mut imported);
         cmd::lend_import(model, &mut held, source, &imported);
     }
     cmd::finish_lending(model);
@@ -8198,7 +8264,7 @@ fn run_op(
             if let Some(opened) = opened {
                 sources.remove(opened);
             }
-            // The files `doc` imports, at every depth.
+            // The files `doc` imports, at every depth, each with the IRI that names it.
             let closure_of = |doc: &crate::model::Model| {
                 import_closure_of_model(doc, &repo.dir, catalog, &mut std::collections::HashSet::new())
             };
@@ -8214,13 +8280,18 @@ fn run_op(
                 // adds nothing but its anonymous individuals, so one without any is
                 // read once.
                 let mut settled: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
-                let mut read_closure = |model: &mut crate::model::Model, files: Vec<PathBuf>| -> Result<Vec<crate::model::Model>> {
+                let mut read_closure = |model: &mut crate::model::Model,
+                                        files: Vec<(String, PathBuf)>,
+                                        gained: &crate::model::ImportsGained|
+                 -> Result<Vec<crate::model::Model>> {
                     let mut closure = Vec::new();
-                    for f in files {
+                    for (iri, f) in files {
                         if settled.contains(&f) {
                             continue;
                         }
-                        let import = crate::io::load_import(&f)?;
+                        let mut import = crate::io::load_import(&f)?;
+                        let source = crate::model::ImportSource { iri, path: Some(f.clone()), direct: false };
+                        gained.give(&source, &mut import);
                         // It is opened with the document, and is one more the
                         // banners draw from.
                         if !model.banner_docs.is_empty() {
@@ -8235,13 +8306,16 @@ fn run_op(
                 };
                 let mut held = Held::of(model.ont.iter());
                 let files = closure_of(&model)?;
-                let imports = read_closure(&mut model, files)?;
+                // What the steps before added to the model's imports is of those
+                // alone: another input is read with its imports as they are written.
+                let gained = std::mem::take(&mut model.imports_gained);
+                let imports = read_closure(&mut model, files, &gained)?;
                 crate::cmd::merge::merge_closure(&mut model, &mut held, imports);
                 for source in &sources {
                     let other = read(source)?;
                     let files = closure_of(&other)?;
                     let mut closure = vec![other];
-                    closure.extend(read_closure(&mut model, files)?);
+                    closure.extend(read_closure(&mut model, files, &Default::default())?);
                     crate::cmd::merge::merge_closure(&mut model, &mut held, closure);
                 }
                 drop_imports(model)
@@ -8252,10 +8326,11 @@ fn run_op(
                 let read_closure = |doc: &crate::model::Model| -> Result<Vec<(crate::model::ImportSource, crate::model::Model)>> {
                     closure_of(doc)?
                         .into_iter()
-                        .map(|f| {
-                            let m = crate::io::load_import(&f)?;
-                            let iri = crate::cmd::merge::ontology_iri(&m).unwrap_or_default();
-                            Ok((crate::model::ImportSource { iri, path: Some(f), direct: false }, m))
+                        .map(|(iri, f)| {
+                            let mut m = crate::io::load_import(&f)?;
+                            let source = crate::model::ImportSource { iri, path: Some(f), direct: false };
+                            doc.imports_gained.give(&source, &mut m);
+                            Ok((source, m))
                         })
                         .collect()
                 };
@@ -8779,7 +8854,7 @@ fn run_op(
             let mut maps = cmd::rewrite_def::Maps::default();
             maps.collect(&model);
             let mut seen: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
-            for f in import_closure_of_model(&model, &repo.dir, catalog, &mut seen)? {
+            for (_, f) in import_closure_of_model(&model, &repo.dir, catalog, &mut seen)? {
                 if let Ok(imp) = crate::io::load_import(&f) {
                     maps.collect(&imp);
                 }
@@ -9058,7 +9133,7 @@ fn closure_banner_docs(
 ) -> Result<Vec<crate::model::BannerDoc>> {
     let mut docs = vec![crate::cmd::banner_doc_of(model, true)];
     let mut seen = std::collections::HashSet::new();
-    for f in &import_closure_of_model(model, dir, catalog, &mut seen)? {
+    for (_, f) in &import_closure_of_model(model, dir, catalog, &mut seen)? {
         let m = crate::io::load_import(f).with_context(|| format!("loading import {}", f.display()))?;
         docs.push(crate::cmd::banner_doc_of(&m, false));
     }
@@ -9079,12 +9154,14 @@ pub(crate) fn model_ontology_id(model: &crate::model::Model) -> (Option<String>,
     (None, None)
 }
 
+/// The local path of each ontology `model` imports, at any depth, with the IRI it is
+/// imported under where it is first reached.
 fn import_closure_of_model(
     model: &crate::model::Model,
     dir: &Path,
     catalog: &BTreeMap<String, PathBuf>,
     seen: &mut std::collections::HashSet<PathBuf>,
-) -> Result<Vec<PathBuf>> {
+) -> Result<Vec<(String, PathBuf)>> {
     use horned_owl::model::Component;
     let mut out = Vec::new();
     let iris: Vec<String> = model
@@ -9098,7 +9175,7 @@ fn import_closure_of_model(
     for iri in iris {
         let p = resolve_import(&iri, dir, catalog)?;
         if seen.insert(p.clone()) {
-            out.push(p.clone());
+            out.push((iri, p.clone()));
             out.extend(import_closure(&p, dir, catalog, seen)?);
         }
     }
@@ -9655,13 +9732,14 @@ pub(crate) fn percent_decode(s: &str) -> String {
 }
 
 /// Resolve the import closure of `file` to local paths, each import as
-/// [`resolve_import`] resolves it.
+/// [`resolve_import`] resolves it, and each with the IRI it is imported under where
+/// it is first reached.
 fn import_closure(
     file: &Path,
     dir: &Path,
     catalog: &BTreeMap<String, PathBuf>,
     seen: &mut std::collections::HashSet<PathBuf>,
-) -> Result<Vec<PathBuf>> {
+) -> Result<Vec<(String, PathBuf)>> {
     let mut out = Vec::new();
     let mut stack = vec![file.to_path_buf()];
     while let Some(f) = stack.pop() {
@@ -9680,7 +9758,7 @@ fn import_closure(
                 p
             };
             if seen.insert(p.clone()) {
-                out.push(p.clone());
+                out.push((iri, p.clone()));
                 stack.push(p);
             }
         }

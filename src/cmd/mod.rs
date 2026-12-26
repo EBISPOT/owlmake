@@ -321,7 +321,8 @@ pub(crate) fn take_or_load_documents(
     let from = root.imports_from.clone().unwrap_or_default();
     let (map, base) = import_resolution(from.catalog.as_deref(), from.input.as_deref())?;
     let mut read = Vec::new();
-    for_each_import(imports_of(&root), &command_import_rule(&map, &base), |source, doc, _| {
+    for_each_import(imports_of(&root), &command_import_rule(&map, &base), |source, mut doc, _| {
+        root.imports_gained.give(&source, &mut doc);
         read.push((source, doc));
         Ok(())
     })?;
@@ -707,8 +708,9 @@ pub(crate) fn resolve_import_closure(model: &mut Model, resolve: &ImportRule) ->
     }
     let mut merged_any = false;
     let mut held = crate::identity::Held::of(model.ont.iter());
-    for_each_import(queue, resolve, |source, imported, from| {
+    for_each_import(queue, resolve, |source, mut imported, from| {
         let iri = source.iri.clone();
+        model.imports_gained.give(&source, &mut imported);
         lend_import(model, &mut held, source, &imported);
         merged_any = true;
         if crate::progress::verbosity() >= 1 {
@@ -837,18 +839,21 @@ pub(crate) fn closure_documents(model: &Model) -> Result<(Model, Vec<(crate::mod
         return Ok((root, Vec::new()));
     }
     set_imports_apart(&mut root);
-    let imports = model
-        .import_sources
-        .iter()
-        .map(|source| {
-            let imported = match &source.path {
-                Some(path) => crate::io::load_import(path)?,
-                None => crate::io::load_iri(&source.iri, None)?,
-            };
-            Ok((source.clone(), imported))
-        })
-        .collect::<Result<_>>()?;
-    Ok((root, imports))
+    Ok((root, imported_documents(model)?))
+}
+
+/// Each ontology of the imports closure lent to `model`, read again from where the
+/// closure was read from, with what the commands before have added to it.
+pub(crate) fn imported_documents(model: &Model) -> Result<Vec<(crate::model::ImportSource, Model)>> {
+    let read = |source: &crate::model::ImportSource| -> Result<_> {
+        let mut imported = match &source.path {
+            Some(path) => crate::io::load_import(path)?,
+            None => crate::io::load_iri(&source.iri, None)?,
+        };
+        model.imports_gained.give(source, &mut imported);
+        Ok((source.clone(), imported))
+    };
+    model.import_sources.iter().map(read).collect()
 }
 
 /// Lend `model` the content of an ontology it imports, read from `source`,
@@ -1303,6 +1308,23 @@ pub(crate) fn catalog_entries(text: &str) -> Vec<(String, String)> {
     let mut all = entries("<rewriteURI", "uriStartString", "rewritePrefix", CATALOG_REWRITE_KEY);
     all.extend(entries("<uri", "name", "uri", ""));
     all
+}
+
+/// The text of an XML catalog of the entries of `map`, as [`catalog_entries`] reads one.
+/// Each path is given in full.
+pub(crate) fn catalog_text(map: &std::collections::BTreeMap<String, std::path::PathBuf>) -> Result<String> {
+    let mut text = String::from("<catalog prefer=\"public\" xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n");
+    for (iri, path) in map {
+        // `absolute` leaves a prefix that ends with `/` ending with it.
+        let path = std::path::absolute(path)?.display().to_string();
+        let path = path.replace('%', "%25").replace('"', "%22").replace('<', "%3C").replace('>', "%3E");
+        text.push_str(&match iri.strip_prefix(CATALOG_REWRITE_KEY) {
+            Some(start) => format!("  <rewriteURI uriStartString=\"{start}\" rewritePrefix=\"{path}\"/>\n"),
+            None => format!("  <uri name=\"{iri}\" uri=\"{path}\"/>\n"),
+        });
+    }
+    text.push_str("</catalog>\n");
+    Ok(text)
 }
 
 /// Marker prefix under which a catalog map carries its `rewriteURI` rules: the

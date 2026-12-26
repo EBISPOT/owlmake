@@ -77,6 +77,73 @@ pub struct ImportSource {
     pub direct: bool,
 }
 
+impl ImportSource {
+    /// The import read from the file `path`, whatever IRI names it.
+    pub(crate) fn file(path: &std::path::Path) -> ImportSource {
+        ImportSource { iri: String::new(), path: Some(path.to_path_buf()), direct: false }
+    }
+
+    /// Whether this is the document of `other`, however the two spell its path.
+    pub(crate) fn is_of(&self, other: &ImportSource) -> bool {
+        self.origin().is_some_and(|origin| other.origin() == Some(origin))
+    }
+
+    /// Where the document is, the same however its path is spelled.
+    fn origin(&self) -> Option<crate::io::imports::Origin> {
+        use crate::io::imports::Origin;
+        match &self.path {
+            Some(path) => Origin::File(path.clone()).settled(),
+            None => Origin::Web(self.iri.clone()).settled(),
+        }
+    }
+}
+
+/// What the commands of a chain have added to the ontologies a model imports: the axioms
+/// of each addition, with the document of the ontology that has them. The documents do
+/// not state them, so whatever reads one again as an import of the model gives it its own.
+#[derive(Clone, Debug, Default)]
+pub struct ImportsGained(Vec<(ImportSource, Vec<AnnotatedComponent<RcStr>>)>);
+
+impl ImportsGained {
+    /// The ontology read from `source` has `axioms` as well.
+    pub(crate) fn add(&mut self, source: ImportSource, axioms: Vec<AnnotatedComponent<RcStr>>) {
+        if !axioms.is_empty() {
+            self.0.push((source, axioms));
+        }
+    }
+
+    /// Give `ontology`, read from `source`, what it has gained.
+    pub(crate) fn give(&self, source: &ImportSource, ontology: &mut Model) {
+        use horned_owl::model::MutableOntology;
+        for (_, axioms) in self.0.iter().filter(|(gained, _)| gained.is_of(source)) {
+            for axiom in axioms {
+                ontology.ont.insert(axiom.clone());
+            }
+        }
+    }
+
+    /// The documents whose ontologies have gained something, each once.
+    pub(crate) fn sources(&self) -> Vec<&ImportSource> {
+        let mut sources: Vec<&ImportSource> = Vec::new();
+        for (source, _) in &self.0 {
+            if !sources.iter().any(|known| known.is_of(source)) {
+                sources.push(source);
+            }
+        }
+        sources
+    }
+
+    /// How many additions there have been.
+    pub(crate) fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// The axioms of every addition after the first `known`.
+    pub(crate) fn since(&self, known: usize) -> impl Iterator<Item = &AnnotatedComponent<RcStr>> {
+        self.0.iter().skip(known).flat_map(|(_, axioms)| axioms)
+    }
+}
+
 /// The entities of an ontology's imports closure: every ontology it imports,
 /// directly or not, leaving out the ontology itself. A document is written
 /// among them:
@@ -304,6 +371,8 @@ pub struct Model {
     /// a command that works on the root alone, and a save, leave it here for the
     /// next command that works on the closure.
     pub imports_apart: Option<ImportsApart>,
+    /// What the commands before have added to the ontologies this one imports.
+    pub imports_gained: ImportsGained,
     /// Where the imports of this document are found, for a command that works on
     /// the closure of a document read without it.
     pub imports_from: Option<ImportsFrom>,
@@ -558,6 +627,7 @@ impl Model {
             imported_components: Default::default(),
             also_imported: Default::default(),
             imports_apart: None,
+            imports_gained: Default::default(),
             imports_from: None,
             owl_shared_owners: std::collections::HashMap::new(),
             import_order: Vec::new(),
@@ -620,6 +690,7 @@ impl Model {
             imported_components: Default::default(),
             also_imported: Default::default(),
             imports_apart: None,
+            imports_gained: Default::default(),
             imports_from: None,
             owl_shared_owners: std::collections::HashMap::new(),
             import_order: Vec::new(),
@@ -668,6 +739,7 @@ impl Model {
         self.imported_components = other.imported_components.clone();
         self.also_imported = other.also_imported.clone();
         self.imports_apart = other.imports_apart.clone();
+        self.imports_gained = other.imports_gained.clone();
         self.imports_from = other.imports_from.clone();
         self.owl_shared_owners = other.owl_shared_owners.clone();
         self.import_order = other.import_order.clone();
@@ -731,6 +803,7 @@ impl Model {
         self.also_imported.clear();
         self.import_sources.clear();
         self.imports_apart = None;
+        self.imports_gained = Default::default();
         // The closure's entities described a document that still imported;
         // once the closure's axioms are the document's own, an entity the
         // closure declared is declared HERE, and suppressing its stub or its

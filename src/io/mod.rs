@@ -2462,9 +2462,14 @@ pub(crate) fn closure_documents(model: &Model, consequence: &str) -> Result<Vec<
     }
     documents
         .iter()
-        .map(|source| match &source.path {
-            Some(path) => load(path).with_context(|| format!("reading import <{}> from {}", source.iri, path.display())),
-            None => load_import_iri(&source.iri),
+        .map(|source| {
+            let mut imported = match &source.path {
+                Some(path) => load(path)
+                    .with_context(|| format!("reading import <{}> from {}", source.iri, path.display()))?,
+                None => load_import_iri(&source.iri)?,
+            };
+            model.imports_gained.give(source, &mut imported);
+            Ok(imported)
         })
         .collect()
 }

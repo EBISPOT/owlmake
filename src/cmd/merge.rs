@@ -264,6 +264,38 @@ pub(crate) struct Imported {
     pub nested: Vec<usize>,
 }
 
+/// For each ontology of an imports closure, `imports`, those of the closure it imports
+/// in turn, directly or not: an import IRI names the ontology read for it, and an
+/// ontology is also named by its own IRIs.
+pub(crate) fn nested_imports(imports: &[(crate::model::ImportSource, Model)]) -> Vec<Vec<usize>> {
+    let mut by_name: std::collections::HashMap<String, usize> = Default::default();
+    for (i, (source, m)) in imports.iter().enumerate() {
+        by_name.entry(source.iri.clone()).or_insert(i);
+        let (iri, version) = crate::cmd::annotate::ontology_iris(m);
+        for name in iri.into_iter().chain(version) {
+            by_name.entry(name).or_insert(i);
+        }
+    }
+    let direct: Vec<Vec<usize>> = imports
+        .iter()
+        .map(|(_, m)| crate::cmd::imports_of(m).iter().filter_map(|iri| by_name.get(iri).copied()).collect())
+        .collect();
+    let mut nested_of = Vec::with_capacity(imports.len());
+    for i in 0..imports.len() {
+        let mut nested = Vec::new();
+        let mut seen: HashSet<usize> = HashSet::from([i]);
+        let mut stack: Vec<usize> = direct[i].clone();
+        while let Some(j) = stack.pop() {
+            if seen.insert(j) {
+                nested.push(j);
+                stack.extend(direct[j].iter().copied());
+            }
+        }
+        nested_of.push(nested);
+    }
+    nested_of
+}
+
 /// The entities the `i`th ontology of a closure reports as its signature.
 fn imported_signature(imports: &[Imported], i: usize) -> BTreeSet<String> {
     let mut sig = entity_iris(&imports[i].doc);
@@ -281,33 +313,7 @@ impl Input {
         imports: Vec<(crate::model::ImportSource, Model)>,
         read_here: bool,
     ) -> Input {
-        // The ontologies each import imports in turn: an import IRI names the
-        // ontology read for it, and an ontology is also named by its own IRIs.
-        let mut by_name: std::collections::HashMap<String, usize> = Default::default();
-        for (i, (source, m)) in imports.iter().enumerate() {
-            by_name.entry(source.iri.clone()).or_insert(i);
-            let (iri, version) = crate::cmd::annotate::ontology_iris(m);
-            for name in iri.into_iter().chain(version) {
-                by_name.entry(name).or_insert(i);
-            }
-        }
-        let direct: Vec<Vec<usize>> = imports
-            .iter()
-            .map(|(_, m)| crate::cmd::imports_of(m).iter().filter_map(|iri| by_name.get(iri).copied()).collect())
-            .collect();
-        let mut nested_of = Vec::with_capacity(imports.len());
-        for i in 0..imports.len() {
-            let mut nested = Vec::new();
-            let mut seen: HashSet<usize> = HashSet::from([i]);
-            let mut stack: Vec<usize> = direct[i].clone();
-            while let Some(j) = stack.pop() {
-                if seen.insert(j) {
-                    nested.push(j);
-                    stack.extend(direct[j].iter().copied());
-                }
-            }
-            nested_of.push(nested);
-        }
+        let nested_of = nested_imports(&imports);
         let imports: Vec<Imported> = imports
             .into_iter()
             .zip(nested_of)
@@ -335,15 +341,17 @@ impl Input {
                 return Ok((Input { doc, imports: Vec::new(), fresh: false }, true));
             }
             let sources = std::mem::take(&mut doc.import_sources);
+            let gained = std::mem::take(&mut doc.imports_gained);
             crate::cmd::set_imports_apart(&mut doc);
             doc.detach_import_closure();
             doc.banner_docs.truncate(1);
             let mut read = Vec::new();
             for source in sources {
-                let m = match &source.path {
+                let mut m = match &source.path {
                     Some(p) => io::load_import(p)?,
                     None => io::load_import_iri(&source.iri)?,
                 };
+                gained.give(&source, &mut m);
                 read.push((source, m));
             }
             return Ok((Input::new(doc, read, false), false));
@@ -357,7 +365,8 @@ impl Input {
         crate::cmd::for_each_import(
             crate::cmd::imports_of(&doc),
             &crate::cmd::command_import_rule(&map, &base),
-            |source, m, _| {
+            |source, mut m, _| {
+                doc.imports_gained.give(&source, &mut m);
                 read.push((source, m));
                 Ok(())
             },
@@ -385,7 +394,7 @@ fn reported_signature(doc: &Model, fresh: bool, imports: &[Imported]) -> BTreeSe
 /// The order an ontology's imports closure is walked in: by ontology ID, as
 /// the ID is spelled `OntologyID(OntologyIRI(<…>) VersionIRI(<…>))`, compared
 /// character by character, with an ontology that has no IRI first.
-fn closure_order<'a>(closure: impl Iterator<Item = &'a Model>) -> Vec<usize> {
+pub(crate) fn closure_order<'a>(closure: impl Iterator<Item = &'a Model>) -> Vec<usize> {
     let key = |m: &Model| -> Option<Vec<u16>> {
         let (iri, version) = crate::cmd::annotate::ontology_iris(m);
         iri.map(|iri| {

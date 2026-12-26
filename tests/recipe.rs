@@ -733,6 +733,28 @@ fn an_unmerge_subtracts_what_an_ontology_imports() {
     let _ = std::fs::remove_dir_all(written_as_robot_writes("unmerge-imports", &commands));
 }
 
+/// Each ontology an import closure holds is materialized before the one that imports it, as
+/// an ontology of its own, and what it comes to state is the import's: the ontology that
+/// imports it does not state it again, and a later command of the chain finds it there. As
+/// ROBOT 1.9.11 writes them (`scripts/gen_materialize_imports_fixture.sh`).
+#[test]
+fn a_materialization_leaves_an_import_what_it_entails() {
+    let commands = [
+        ("materialize -i edit.ofn", "all.ofn"),
+        ("materialize -i edit.ofn --term http://example.org/r", "one.ofn"),
+        ("materialize -i edit.ofn --reasoner hermit", "hermit.ofn"),
+        ("materialize -i edit.ofn --create-new-ontology true", "new.ofn"),
+        ("materialize -i ring.ofn", "ring.ofn"),
+        ("materialize -i edit.ofn materialize", "twice.ofn"),
+        ("materialize -i edit.ofn reduce", "reduced.ofn"),
+        ("materialize -i edit.ofn merge", "merged.owl"),
+        ("materialize -i edit.ofn merge --annotate-defined-by true", "merged-defined-by.ofn"),
+        ("materialize -i edit.ofn measure", "measured.tsv"),
+    ];
+    let commands = commands.map(|(command, name)| (command.to_string(), name.to_string(), name.to_string()));
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("materialize-imports", &commands));
+}
+
 /// `extract --method subset` takes the options of every module: the ontology's
 /// annotations copied, the ontology IRI given, and the ontology that defines each entity
 /// stated, which it is not of a property only the copied annotations name. As ROBOT 1.9.10
