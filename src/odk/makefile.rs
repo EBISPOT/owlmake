@@ -571,6 +571,12 @@ pub struct MakeModel {
     /// The variables a process is known to read from its environment, once asked for
     /// ([`MakeModel::read_from_environments`]).
     environment_reads: std::cell::OnceCell<std::collections::HashSet<String>>,
+    /// Those, and the variables it exports, once asked for
+    /// ([`MakeModel::names_a_process_has`]).
+    names_a_process_has: std::cell::OnceCell<std::collections::BTreeSet<String>>,
+    /// The variables the value of each reads where it is used, for those asked for
+    /// ([`MakeModel::made_of`]).
+    makings: std::cell::RefCell<std::collections::HashMap<String, std::collections::HashSet<String>>>,
     /// The variables of the environment the recipes of the targets a
     /// configuration keeps for managing itself read ([`SELF_MANAGEMENT`]).
     read_to_manage: std::collections::BTreeSet<String>,
@@ -665,8 +671,10 @@ struct ByRecipes {
     read: OfRecipes,
     /// The names a line of theirs has its shell read (`$$NAME`).
     read_by_a_shell: OfRecipes,
-    /// Those a program of theirs may read in its environment.
-    read_by_a_program: OfRecipes,
+    /// The targets whose recipes start a process, and the names one may read in its
+    /// environment.
+    start_a_process: std::collections::BTreeSet<String>,
+    read_by_a_process: std::collections::BTreeSet<String>,
 }
 
 /// The variables one recipe assigns and another reads, by name.
@@ -2261,10 +2269,12 @@ impl MakeModel {
         let mut handed = self.handed.clone();
         for (name, by) in &by_recipes.assign {
             let mut to = by_recipes.read.get(name).cloned().unwrap_or_default();
-            for (read, there) in by_recipes.read_by_a_shell.iter().chain(&by_recipes.read_by_a_program) {
-                if read == name || self.made_of(read, name) {
-                    to.extend(there.iter().cloned());
-                }
+            let holds = |read: &String| read == name || self.made_of(read, name);
+            for (_, there) in by_recipes.read_by_a_shell.iter().filter(|(read, _)| holds(read)) {
+                to.extend(there.iter().cloned());
+            }
+            if by_recipes.read_by_a_process.iter().any(holds) {
+                to.extend(by_recipes.start_a_process.iter().cloned());
             }
             if to.iter().any(|target| others_than(by, target)) {
                 let passing = handed.entry(name.clone()).or_default();
@@ -2280,10 +2290,11 @@ impl MakeModel {
     /// its environment; a download goes through the proxy that names.
     pub(super) fn an_engines_recipe_reads(&self, target: &str, name: &str) -> bool {
         let by_recipes = self.by_recipes.borrow();
-        let proxies = by_recipes.read_by_a_program.iter().filter(|(read, _)| read.to_ascii_lowercase().ends_with("_proxy"));
+        let holds = |read: &String| read == name || self.made_of(read, name);
+        let mut proxies = by_recipes.read_by_a_process.iter().filter(|read| read.to_ascii_lowercase().ends_with("_proxy"));
         by_recipes.read.get(name).is_some_and(|to| to.contains(target))
-            || (by_recipes.read_by_a_shell.iter().chain(proxies))
-                .any(|(read, to)| to.contains(target) && (read == name || self.made_of(read, name)))
+            || by_recipes.read_by_a_shell.iter().any(|(read, to)| to.contains(target) && holds(read))
+            || (by_recipes.start_a_process.contains(target) && proxies.any(holds))
     }
 
     /// Whether the recipe of `target` gives a variable to the recipes run after it
@@ -2303,9 +2314,8 @@ impl MakeModel {
     /// are the ones the configuration exports, and those that stand in the place of one
     /// the run's environment has ([`crate::plan::Exported::replaces`]) where a process
     /// reads it: `named`, which the recipe's lines have their shells read, and, where the
-    /// recipe `starts_a_process`, each one a process is known to read
-    /// ([`MakeModel::read_from_environments`]). The commands that make a value join
-    /// `captures`.
+    /// recipe `starts_a_process`, each one a process is known to read. The commands that
+    /// make a value join `captures`.
     pub(super) fn environment_recipes_assign(
         &self,
         target: &str,
@@ -2314,18 +2324,27 @@ impl MakeModel {
         autos: &Autos,
         captures: &mut Captures,
     ) -> std::collections::BTreeMap<String, crate::plan::Exported> {
-        let mut read = named.clone();
-        if starts_a_process {
-            read.extend(self.read_from_environments().iter().cloned());
-            read.extend(self.exported_names().into_iter().map(str::to_string));
-        }
-        for name in &read {
+        for name in &named {
             let mut by_recipes = self.by_recipes.borrow_mut();
-            let by_recipes = &mut *by_recipes;
-            let there = if named.contains(name) { &mut by_recipes.read_by_a_shell } else { &mut by_recipes.read_by_a_program };
-            there.entry(name.clone()).or_default().insert(target.to_string());
+            by_recipes.read_by_a_shell.entry(name.clone()).or_default().insert(target.to_string());
+        }
+        if starts_a_process {
+            let first = self.names_a_process_has.get().is_none();
+            let names = self.names_a_process_has();
+            let mut by_recipes = self.by_recipes.borrow_mut();
+            by_recipes.start_a_process.insert(target.to_string());
+            if first {
+                by_recipes.read_by_a_process.extend(names.iter().cloned());
+            }
         }
         let assigned: Vec<String> = self.by_recipes.borrow().assign.keys().chain(self.handed.keys()).cloned().collect();
+        if assigned.is_empty() {
+            return Default::default();
+        }
+        let mut read = named;
+        if starts_a_process {
+            read.extend(self.names_a_process_has().iter().cloned());
+        }
         let of_a_recipe = |name: &String| {
             assigned.iter().any(|one| one == name || self.made_of(name, one))
                 && !self.own.borrow().contains_key(name)
@@ -7274,10 +7293,23 @@ impl MakeModel {
         })
     }
 
+    /// The variables a process may read in its environment that the configuration gives
+    /// a value there: the ones it exports, and the ones a process is known to read.
+    fn names_a_process_has(&self) -> &std::collections::BTreeSet<String> {
+        self.names_a_process_has.get_or_init(|| {
+            let mut names: std::collections::BTreeSet<String> = self.read_from_environments().iter().cloned().collect();
+            names.extend(self.exported_names().into_iter().map(str::to_string));
+            names
+        })
+    }
+
     /// Whether the value of the variable `made` reads `name` where it is used, itself or
     /// through another it reads.
     fn made_of(&self, made: &str, name: &str) -> bool {
-        let mut seen = std::collections::BTreeSet::new();
+        if let Some(makings) = self.makings.borrow().get(made) {
+            return makings.contains(name);
+        }
+        let mut makings = std::collections::HashSet::new();
         let mut todo = vec![made];
         while let Some(next) = todo.pop() {
             let Some(variable) = self.vars.get(next).filter(|variable| !variable.simple) else { continue };
@@ -7285,15 +7317,14 @@ impl MakeModel {
                 Reference::Variable(read) => Some(read),
                 _ => None,
             }) {
-                if read == name {
-                    return true;
-                }
-                if seen.insert(read) {
+                if makings.insert(read.to_string()) {
                     todo.push(read);
                 }
             }
         }
-        false
+        let holds = makings.contains(name);
+        self.makings.borrow_mut().insert(made.to_string(), makings);
+        holds
     }
 
     /// Whether the configuration exports the variable `name` wherever it has a value: by
