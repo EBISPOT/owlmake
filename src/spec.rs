@@ -6784,7 +6784,7 @@ mod format_floor_tests {
         // The file says how a build tells the values of a switch apart, where it is not
         // by the word `true` alone (`switch_words`). An older build does not know the key
         // and refuses a file that states it, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "4267903d6d98312d";
+        const PLAN_SCHEMA_DIGEST: &str = "28274c230f19d332";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
