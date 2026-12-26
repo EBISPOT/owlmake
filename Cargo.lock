@@ -2972,6 +2972,7 @@ dependencies = [
  "hex",
  "json-event-parser",
  "md-5",
+ "num-bigint",
  "oxiri",
  "oxrdf",
  "oxsdatatypes",

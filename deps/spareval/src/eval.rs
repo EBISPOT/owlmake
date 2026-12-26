@@ -18,7 +18,8 @@ use oxrdf::vocab::xsd;
 #[cfg(feature = "sparql-12")]
 use oxrdf::NamedOrBlankNode;
 use oxrdf::{BlankNode, GraphName, Literal, NamedNode, Term, Triple, Variable};
-use oxsdatatypes::{DateTime, DayTimeDuration, Decimal, Double, Float, Integer};
+use crate::number::Decimal;
+use oxsdatatypes::{DateTime, DayTimeDuration, Double, Float, Integer};
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet, FxHasher};
 use spargebra::algebra::{AggregateFunction, PropertyPathExpression};
 #[cfg(feature = "sparql-12")]
@@ -2469,14 +2470,21 @@ impl Accumulator for CountAccumulator {
     }
 }
 
+/// The sum of one value alone is that value, as it is written.
 struct SumAccumulator {
+    /// `None` once a value that is no number has been met.
     sum: Option<ExpressionTerm>,
+    /// The value, while there is one alone.
+    only: Option<Term>,
+    is_empty: bool,
 }
 
 impl Default for SumAccumulator {
     fn default() -> Self {
         Self {
             sum: Some(ExpressionTerm::IntegerLiteral(Integer::default())),
+            only: None,
+            is_empty: true,
         }
     }
 }
@@ -2486,6 +2494,8 @@ impl Accumulator for SumAccumulator {
         let Some(sum) = &self.sum else {
             return;
         };
+        self.only = self.is_empty.then(|| element.clone());
+        self.is_empty = false;
         self.sum = if let Some(operands) = NumericBinaryOperands::new(sum.clone(), element.into()) {
             // TODO: unify with addition?
             match operands {
@@ -2497,7 +2507,7 @@ impl Accumulator for SumAccumulator {
                     v1.checked_add(v2).map(ExpressionTerm::IntegerLiteral)
                 }
                 NumericBinaryOperands::Decimal(v1, v2) => {
-                    v1.checked_add(v2).map(ExpressionTerm::DecimalLiteral)
+                    Some(ExpressionTerm::DecimalLiteral(v1.add(&v2)))
                 }
                 #[cfg(feature = "sep-0002")]
                 _ => None,
@@ -2508,7 +2518,8 @@ impl Accumulator for SumAccumulator {
     }
 
     fn finish(&mut self) -> Option<Term> {
-        self.sum.take().map(Term::from)
+        let sum = Term::from(self.sum.take()?);
+        Some(self.only.take().unwrap_or(sum))
     }
 }
 
@@ -2540,10 +2551,10 @@ impl Accumulator for AvgAccumulator {
                     ExpressionTerm::DoubleLiteral(sum / Double::from(count))
                 }
                 ExpressionTerm::IntegerLiteral(sum) => {
-                    ExpressionTerm::DecimalLiteral(Decimal::from(sum).checked_div(count)?)
+                    ExpressionTerm::DecimalLiteral(Decimal::from(sum).checked_div(&count.into())?)
                 }
                 ExpressionTerm::DecimalLiteral(sum) => {
-                    ExpressionTerm::DecimalLiteral(sum.checked_div(count)?)
+                    ExpressionTerm::DecimalLiteral(sum.checked_div(&count.into())?)
                 }
                 _ => return None,
             }

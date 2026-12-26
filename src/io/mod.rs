@@ -1838,7 +1838,8 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str, ordere
         .chain(by_domain)
         .map(|(kind, t)| (kind, read.statements.name(t).to_string()))
         .collect();
-    let statements = read.statements.into_iter().chain(lent.iter().map(|(kind, iri)| {
+    let several = property_kinds::Several::of(&read.statements, &read.sides);
+    let statements = read.statements.into_iter().filter(|t| several.states(t)).chain(lent.iter().map(|(kind, iri)| {
         use oxigraph::model::{NamedNode, Triple};
         let named = rdfxml::DECLARED.iter().find(|(_, k)| k == kind).map(|(name, _)| *name).unwrap_or_default();
         Triple::new(
@@ -1858,6 +1859,7 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str, ordere
         ont.remove(&entities::declaration_of(&b, *kind, iri).into());
     }
     annotation_sub_properties(&b, &mut ont, &sub_properties.annotation);
+    several.restate(&b, &mut ont);
     // What the document states of an anonymous individual under OWL's own
     // annotation properties annotates it. Those statements are translated
     // here, each on its own: the translation above reads a blank node holding

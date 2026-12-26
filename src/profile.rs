@@ -240,16 +240,18 @@ struct Doc<'m> {
     declared: HashSet<(Kind, String)>,
 }
 
+/// An ontology's ID as a report names it; one with no IRI is `unnamed`.
+pub(crate) fn ontology_id_text(iri: Option<&str>, version: Option<&str>, unnamed: &str) -> String {
+    match iri {
+        Some(iri) => format!("OntologyID(OntologyIRI(<{iri}>) VersionIRI(<{}>))", version.unwrap_or("null")),
+        None => format!("OntologyID({unnamed})"),
+    }
+}
+
 impl<'m> Doc<'m> {
     fn of(model: &'m Model, unnamed: &str) -> Doc<'m> {
         let (iri, version) = crate::build::model_ontology_id(model);
-        let id = match &iri {
-            Some(iri) => format!(
-                "OntologyID(OntologyIRI(<{iri}>) VersionIRI(<{}>))",
-                version.as_deref().unwrap_or("null")
-            ),
-            None => format!("OntologyID({unnamed})"),
-        };
+        let id = ontology_id_text(iri.as_deref(), version.as_deref(), unnamed);
         Doc { model, iri, version, id, signature: signature(model), declared: declared(model) }
     }
 }

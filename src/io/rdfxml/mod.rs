@@ -61,6 +61,8 @@ pub(crate) struct Read {
     /// no other statement gives a kind. A statement read as the document is parsed,
     /// as an `rdfs:subPropertyOf` is, does not have it.
     pub annotation_by_domain: Vec<Term>,
+    /// What each `rdfs:domain` and `rdfs:range` statement is read as.
+    pub sides: Vec<order::Side>,
     /// The statements nothing is read from.
     pub unread: Vec<Unread>,
 }
@@ -419,6 +421,7 @@ impl Statements {
             individual_annotations,
             lent,
             annotation_by_domain: names.annotation_by_domain,
+            sides: names.sides,
             unread,
         }
     }
