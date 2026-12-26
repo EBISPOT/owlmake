@@ -2600,15 +2600,12 @@ fn ensure_import_module(
     // out of date, and the module with it. A run that fetches the mirrors again
     // fetches this one here, and the module is cut again where what came differs
     // from the mirror there was.
-    if present
-        && (repo.refresh_imports || follows_its_rule)
-        && (repo.refresh_mirrors || !imp.mirror_steps.is_empty())
-        && !repo.mirrors_pinned
-    {
+    let looked_at = repo.refresh_imports || follows_its_rule || (!present && !repo.imports_pinned);
+    if looked_at && (repo.refresh_mirrors || !imp.mirror_steps.is_empty()) && !repo.mirrors_pinned {
         ensure_mirror(repo, imp, repo.refresh_mirrors)
             .with_context(|| format!("building import module `{}`", imp.id))?;
     }
-    if !present || repo.refresh_imports || follows_its_rule {
+    if looked_at {
         import_rule_prerequisites(repo, imp, name, seen, false)?;
     }
     if present && !repo.refresh_imports && !(follows_its_rule && import_module_is_stale(repo, imp, name)) {
