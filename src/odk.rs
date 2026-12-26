@@ -1150,6 +1150,7 @@ impl OdkRepo {
             recipe_only: Some(&recipe_only),
             first: Some(&self.make),
             engines: self.make.has_engines(),
+            without_blanks: Some(&self.make.without_blanks),
         };
         // A parameter another resolution reads is a parameter of this build,
         // and a text one compares it with is one its values are told apart by.
@@ -1167,11 +1168,25 @@ impl OdkRepo {
     /// another ([`makefile::MakeModel::handed_over`]). `None` as for
     /// [`OdkRepo::configuration_under`].
     pub(crate) fn handing_over(&self, handed: makefile::HandedOver) -> Option<OdkRepo> {
+        let mut again = self.read_again(&self.make.without_blanks)?;
+        again.make.handed = handed;
+        again.make.ending_blanks = self.make.ending_blanks.clone();
+        Some(again)
+    }
+
+    /// This repository with its configuration read again, the variables `without_blanks`
+    /// without the blank their value ends with ([`makefile::Under::without_blanks`]).
+    /// `None` as for [`OdkRepo::configuration_under`].
+    pub(crate) fn read_again(&self, without_blanks: &std::collections::BTreeSet<String>) -> Option<OdkRepo> {
         let recipe_only = self.make.recipe_only();
-        let engines = self.make.has_engines();
-        let under = makefile::Under { cases: &self.assumed, recipe_only: Some(&recipe_only), engines, ..Default::default() };
-        let mut make = self.resolved_under(under)?;
-        make.handed = handed;
+        let under = makefile::Under {
+            cases: &self.assumed,
+            recipe_only: Some(&recipe_only),
+            engines: self.make.has_engines(),
+            without_blanks: Some(without_blanks),
+            ..Default::default()
+        };
+        let make = self.resolved_under(under)?;
         Some(OdkRepo {
             built: Default::default(),
             captured: Default::default(),
@@ -1203,9 +1218,12 @@ impl OdkRepo {
         seeded_vars.extend(values.iter().cloned());
         let recipe_only = self.make.recipe_only();
         let engines = self.make.has_engines();
-        let under = makefile::Under { cases: &self.assumed, recipe_only: Some(&recipe_only), engines, ..Default::default() };
+        let without_blanks = Some(&self.make.without_blanks);
+        let under =
+            makefile::Under { cases: &self.assumed, recipe_only: Some(&recipe_only), engines, without_blanks, ..Default::default() };
         let mut make = self.resolved_with(&seeded_vars, under)?;
         make.share_recipe_variables(&self.make);
+        make.ending_blanks = self.make.ending_blanks.clone();
         Some(OdkRepo {
             built: Default::default(),
             captured: Default::default(),

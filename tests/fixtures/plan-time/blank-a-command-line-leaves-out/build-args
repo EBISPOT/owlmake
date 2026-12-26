@@ -1,2 +1,4 @@
 SOURCE=src.txt
 MODE=slow
+LABEL=a
+OWN=own

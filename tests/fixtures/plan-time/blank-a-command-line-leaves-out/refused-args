@@ -1,1 +1,0 @@
-LABEL=a :: the build gives `LABEL` the value `a `

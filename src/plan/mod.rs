@@ -1334,6 +1334,21 @@ pub fn bind_params(text: &str, value: &dyn Fn(&str) -> anyhow::Result<String>) -
     bind_refs_opened_by(PARAM_REF_OPEN, text, value)
 }
 
+/// How a text of a plan holds `blank`, the blank the value of each of the variables
+/// `names` ends with there (`SRC = a.owl # the edit file`): `{param:SRC }`, the names a
+/// comma apart and then the blank itself. A run that gives one of them its value without
+/// it has none there.
+pub fn blank_ref(names: &str, blank: &str) -> String {
+    param_ref(&format!("{names}{blank}"))
+}
+
+/// What `reference`, one of [`param_refs`], names where it is to the blank a value ends
+/// with ([`blank_ref`]): the variables, and the blank.
+pub fn read_blank_ref(reference: &str) -> Option<(&str, &str)> {
+    let names = reference.trim_end_matches([' ', '\t']);
+    (names.len() < reference.len()).then(|| reference.split_at(names.len()))
+}
+
 /// How a step refers to the value the recipes run before it have left the variable
 /// `name` ([`RecipeVariables::takes`]).
 ///
@@ -1444,13 +1459,12 @@ pub fn same_launcher(planned: &str, given: &str, catalog: Option<&str>) -> bool 
 }
 
 /// Whether `given`, which a command line gives a variable, is the value `stated` that
-/// the plan is written under for it. The blank a value ends with is stated where the
-/// build shows it, and a run that names the value without it is given another build.
+/// the plan is written under for it. The blank a value ends with is stated where it is all
+/// of the value, and where the build without it is another set of the plan's or none.
 pub fn same_value(stated: &str, given: &str) -> bool {
-    match stated.ends_with([' ', '\t']) {
-        true => stated.trim_start() == given.trim_start(),
-        false => stated.trim() == given.trim(),
-    }
+    let ends_with_one = |value: &str| value.ends_with([' ', '\t']);
+    // Blanks ahead of a value are none of it, so a command line gives no blank alone.
+    stated.trim() == given.trim() && (!ends_with_one(stated) || ends_with_one(given.trim_start()))
 }
 
 /// Whether `name` can be a parameter: a name a command line can assign.

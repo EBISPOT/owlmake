@@ -282,17 +282,37 @@ pub struct Variable {
     /// (`=`, `?=`, a `define` that names no operator): it holds its value as
     /// written, and each reference expands it where it is read.
     pub simple: bool,
+    /// The text without the blanks that the values it was made of end with, or that it
+    /// ended with itself ahead of what a line adds, where it holds one
+    /// ([`MakeModel::without_blanks`]).
+    bare: Option<String>,
 }
 
 impl Variable {
     /// A recursive variable holding `value` as written.
     pub fn recursive(value: impl Into<String>) -> Variable {
-        Variable { value: value.into(), simple: false }
+        Variable { value: value.into(), simple: false, bare: None }
     }
 
     /// A simply expanded variable holding `value`, already expanded.
     pub fn simple(value: impl Into<String>) -> Variable {
-        Variable { value: value.into(), simple: true }
+        Variable { value: value.into(), simple: true, bare: None }
+    }
+
+    /// Add `text` to what the variable holds, a blank between the two where each is
+    /// something.
+    fn add(&mut self, text: &Variable) {
+        if text.value.is_empty() {
+            return;
+        }
+        let bare = self.bare.as_deref().unwrap_or(&self.value).trim_end_matches([' ', '\t']);
+        if !self.value.is_empty() && (bare.len() < self.value.len() || text.bare.is_some()) {
+            self.bare = Some(format!("{bare} {}", text.bare.as_ref().unwrap_or(&text.value)));
+        }
+        if !self.value.is_empty() {
+            self.value.push(' ');
+        }
+        self.value.push_str(&text.value);
     }
 }
 
@@ -610,6 +630,20 @@ pub struct MakeModel {
     /// configuration, as the parameters are: one only a branch another switch
     /// value selects reads is read by the build.
     reads: std::rc::Rc<std::cell::RefCell<std::collections::BTreeSet<String>>>,
+    /// The variables whose value holds a blank that a value ends with
+    /// (`SRC = a.owl # the edit file`), its own or that of one it is made of, and that a
+    /// step reads where it may show ([`MakeModel::as_words`]). Shared by every resolution
+    /// of the one configuration, as the parameters are.
+    pub(super) ending_blanks: std::rc::Rc<std::cell::RefCell<std::collections::BTreeSet<String>>>,
+    /// Those this resolution reads without such a blank ([`Under::without_blanks`]).
+    pub(super) without_blanks: std::collections::BTreeSet<String>,
+    /// Whether every value is read without the blank it ends with, being part of one that
+    /// is, and how many were read with theirs.
+    bare: std::cell::Cell<bool>,
+    blanks_read: std::cell::Cell<usize>,
+    /// Whether what is being expanded comes to stand where words are read apart, outside
+    /// quotes and with a blank after it: one more blank shows nowhere there.
+    as_words: std::cell::Cell<bool>,
     /// Whether the build makes something with an engine of owlmake's own
     /// ([`Under::engines`]).
     engines: bool,
@@ -761,12 +795,15 @@ pub struct Under<'a> {
     /// The build makes something with an engine of owlmake's own, which its workflow
     /// switches say whether to run ([`MakeModel::take_for_a_switch`]).
     pub engines: bool,
+    /// The variables read without the blank their value ends with, or a value they are made
+    /// of does, as a run whose command line gives each the same value without it reads them.
+    pub without_blanks: Option<&'a std::collections::BTreeSet<String>>,
 }
 
 impl<'a> Under<'a> {
     /// A resolution with `flags` bound and every parameter at its default.
     pub fn flags(flags: &'a [(&'a str, &'a str)]) -> Under<'a> {
-        Under { flags, cases: &[], recipe_only: None, first: None, engines: false }
+        Under { flags, ..Default::default() }
     }
 }
 
@@ -1015,7 +1052,9 @@ impl MakeModel {
         m.assumed = under.cases.iter().cloned().collect();
         m.recipe_only = under.recipe_only.unwrap_or_default().iter().cloned().collect();
         m.engines = under.engines;
+        m.without_blanks = under.without_blanks.cloned().unwrap_or_default();
         if let Some(first) = under.first {
+            m.ending_blanks = first.ending_blanks.clone();
             (m.defaults, m.computed, m.untold) = (first.defaults.clone(), first.computed.clone(), first.untold.clone());
             m.replaced_by_command_line = first.replaced_by_command_line.clone();
         }
@@ -1326,14 +1365,14 @@ impl MakeModel {
                 // Expand the target/prereq lists now (they rarely depend on
                 // automatic variables).
                 let targets: Vec<String> = self
-                    .expand_for(&targets_s, &|| super::gate::Structural::target_names(&targets_s))
+                    .expand_words_for(&targets_s, &|| super::gate::Structural::target_names(&targets_s))
                     .split_whitespace()
                     .map(|name| crate::plan::plain_name(name).to_string())
                     .collect();
                 // `target: normal… | order-only…` — split on the separator
                 // token. `|` is punctuation, never a filename.
                 let mut needs =
-                    self.expand_for(&rest, &|| super::gate::Structural::prerequisites(&targets.join(" ")));
+                    self.expand_words_for(&rest, &|| super::gate::Structural::prerequisites(&targets.join(" ")));
                 // A variable among the prerequisites may bring the `;` and the
                 // recipe line after it.
                 let may_bring_one = own_recipe.is_none();
@@ -1833,24 +1872,21 @@ impl MakeModel {
                 // none, which makes it recursive — is kept as written. A blank
                 // parts the two, and with no text to append there is neither.
                 let text = match self.vars.get(name) {
-                    Some(var) if var.simple => self.expanded_once(name, val),
+                    Some(var) if var.simple => self.expanded_variable(name, val),
                     // Added to what the run's environment gives the variable, where
                     // it gives it something.
                     None if self.is_left_to_the_caller(name) && !self.compared(&format!("$({name})"), "") => {
-                        let given = hold(HeldKind::Param, name, "");
-                        if val.is_empty() { given } else { format!("{given} {val}") }
+                        let mut given = Variable::recursive(hold(HeldKind::Param, name, ""));
+                        given.add(&Variable::recursive(val));
+                        given
                     }
-                    _ => val.to_string(),
+                    _ => Variable::recursive(val),
                 };
-                let var = self.vars.entry(name.to_string()).or_insert_with(|| Variable::recursive(""));
-                if !var.value.is_empty() && !text.is_empty() {
-                    var.value.push(' ');
-                }
-                var.value.push_str(&text);
+                self.vars.entry(name.to_string()).or_insert_with(|| Variable::recursive("")).add(&text);
             }
             ":=" | "::=" => {
-                let value = self.expanded_once(name, val);
-                self.vars.insert(name.to_string(), Variable::simple(value));
+                let value = self.expanded_variable(name, val);
+                self.vars.insert(name.to_string(), value);
             }
             _ => {
                 self.vars.insert(name.to_string(), Variable::recursive(val));
@@ -1873,15 +1909,42 @@ impl MakeModel {
         self.name_held(name, &self.expand_inner(val, &Autos::default(), 0))
     }
 
+    /// [`MakeModel::expanded_once`], as the simply expanded variable that holds it.
+    fn expanded_variable(&self, name: &str, val: &str) -> Variable {
+        let before = self.blanks_read.get();
+        let mut variable = Variable::simple(self.expanded_once(name, val));
+        // A command has its name from the reading above.
+        if self.blanks_read.get() != before && !variable.value.contains(HELD_OPEN) {
+            variable.bare = Some(self.read_bare(|| self.expand_inner(val, &Autos::default(), 0)));
+        }
+        variable
+    }
+
     /// What a reference to `var` gives: a simply expanded variable's value as
     /// it stands, and a recursive one's expanded where it is read, with
     /// `autos` bound.
     fn value_of(&self, var: &Variable, autos: &Autos, depth: usize) -> String {
+        let text = match &var.bare {
+            Some(bare) if self.bare.get() => bare,
+            Some(_) => {
+                self.blanks_read.set(self.blanks_read.get() + 1);
+                &var.value
+            }
+            None => &var.value,
+        };
         if var.simple {
-            var.value.clone()
+            text.clone()
         } else {
-            self.expand_inner(&var.value, autos, depth)
+            self.expand_inner(text, autos, depth)
         }
+    }
+
+    /// What `read` gives with every value it reads without the blank that ends with.
+    fn read_bare<T>(&self, read: impl FnOnce() -> T) -> T {
+        let before = self.bare.replace(true);
+        let made = read();
+        self.bare.set(before);
+        made
     }
 
     /// Whether a concrete file name is spelled out in the build configuration —
@@ -2223,10 +2286,11 @@ impl MakeModel {
     /// The question is the planner's own — whether the configuration names an
     /// edit file, a catalog, a list of products — so a variable `s` itself
     /// names that the configuration never assigns answers with nothing, and
-    /// is no parameter the configuration reads.
+    /// is no parameter the configuration reads. The blanks between the words of the answer
+    /// and around it are no part of it.
     pub fn expand(&self, s: &str) -> String {
         let asked = self.without_unassigned(s);
-        self.expand_for(&asked, &|| super::gate::Structural::plan_value(s))
+        self.expand_words_for(&asked, &|| super::gate::Structural::plan_value(s))
     }
 
     /// `s` without the references it makes itself to variables the
@@ -2266,6 +2330,11 @@ impl MakeModel {
         self.settle(&self.expand_inner(s, &Autos::default(), 0), why)
     }
 
+    /// As [`expand_for`](Self::expand_for), where what `s` gives is read word by word.
+    pub(super) fn expand_words_for(&self, s: &str, why: &dyn Fn() -> super::gate::Structural) -> String {
+        self.settle(&self.read_as(true, || self.expand_inner(s, &Autos::default(), 0)), why)
+    }
+
     /// What a recipe line expands to. No command it names runs: each is held
     /// in the text ([`park`], [`MakeModel::carry`]), the ones its shell would
     /// run between backticks among them.
@@ -2276,7 +2345,7 @@ impl MakeModel {
             self.tested_with.borrow_mut().entry(name.clone()).or_default().insert(text.clone());
         }
         *self.tested.borrow_mut() = tests.into_iter().map(|(name, _)| name).collect();
-        let expanded = self.expand_inner(s, alone.as_ref().unwrap_or(autos), 0);
+        let expanded = self.read_as(true, || self.expand_inner(s, alone.as_ref().unwrap_or(autos), 0));
         self.tested.borrow_mut().clear();
         self.hold_backticks(&expanded)
     }
@@ -2316,7 +2385,7 @@ impl MakeModel {
         // The text as it is read, each command it holds standing as one mark: what
         // the command itself is made of is none of the assignment's.
         let mut held: Vec<Held> = Vec::new();
-        let expanded = self.expand_inner(text, autos, depth + 1);
+        let expanded = self.read_as(false, || self.expand_inner(text, autos, depth + 1));
         let mut read = String::new();
         for piece in pieces(&expanded) {
             match piece {
@@ -2380,7 +2449,7 @@ impl MakeModel {
                     }
                     let follows = || given.as_ref().map(|given| format!("{} ", given.value)).unwrap_or_default();
                     let added = if flavor { now(&value) } else { value };
-                    Variable { value: format!("{}{added}", taken.unwrap_or_else(follows)), simple: flavor }
+                    Variable { value: format!("{}{added}", taken.unwrap_or_else(follows)), simple: flavor, bare: None }
                 }
                 "+=" => {
                     let mut variable = before.unwrap_or_else(|| {
@@ -2550,13 +2619,13 @@ impl MakeModel {
     }
 
     /// Record that the recipe read with `autos` reads the variable `name` as `value`,
-    /// which it has assigned it, `written` so, where the variable passes between
-    /// recipes: a command line that names it another gives the recipe that.
-    fn read_as_the_recipe_assigns_it(&self, name: &str, value: &str, written: Option<&Variable>, autos: &Autos) {
+    /// which it has assigned it, where the variable passes between recipes: a command
+    /// line that names it another gives the recipe that.
+    fn read_as_the_recipe_assigns_it(&self, name: &str, value: &str, autos: &Autos) {
         if autos.recipe_of().is_none() || !self.handed.contains_key(name) || autos.overrides(name) {
             return;
         }
-        let value = self.stated_value(value, written);
+        let value = self.stated_value(value);
         let its_own = &mut self.taking.borrow_mut().its_own;
         let held = its_own.entry(name.to_string()).or_insert_with(|| value.clone());
         // One line may read it as another value than the next.
@@ -2691,6 +2760,13 @@ impl MakeModel {
         let bytes = s.as_bytes();
         let mut out = String::with_capacity(s.len());
         let mut i = 0;
+        // What is open at the end of `out`, and how much of that was read for it.
+        let as_words = self.as_words.get();
+        let mut open: (Option<char>, usize) = (None, 0);
+        let mut stands_as_words = |out: &str, after: &str| {
+            open = (quote_open_after(open.0, &out[open.1..]), out.len());
+            open.0.is_none() && after.chars().next().is_none_or(char::is_whitespace)
+        };
         while i < bytes.len() {
             // A command the text holds is the build's to run, and a `$` in it no
             // reference of the configuration.
@@ -2704,7 +2780,8 @@ impl MakeModel {
                 let c = bytes[i + 1];
                 if c == b'(' || c == b'{' {
                     let (inner, end) = read_balanced(s, i + 1);
-                    out.push_str(&self.eval_ref(&inner, autos, depth));
+                    let as_words = as_words && stands_as_words(&out, &s[end..]);
+                    out.push_str(&self.read_as(as_words, || self.eval_ref(&inner, autos, depth)));
                     i = end;
                     continue;
                 } else if c == b'$' {
@@ -2717,8 +2794,10 @@ impl MakeModel {
                     // `$V` is `$(V)`: a name of one character, automatic or not.
                     let name = s[i + 1..].chars().next().expect("a character follows `$`");
                     let name = name.to_string();
-                    out.push_str(&self.named_value(&name, autos, depth));
-                    i += 1 + name.len();
+                    let end = i + 1 + name.len();
+                    let as_words = as_words && stands_as_words(&out, &s[end..]);
+                    out.push_str(&self.read_as(as_words, || self.named_value(&name, autos, depth)));
+                    i = end;
                     continue;
                 }
             }
@@ -2744,7 +2823,7 @@ impl MakeModel {
             }
         }
         // Variable reference (the name itself may be computed, e.g. `$($(x))`).
-        let name = self.expand_inner(inner, autos, depth + 1);
+        let name = self.read_as(false, || self.expand_inner(inner, autos, depth + 1));
         if let Some(made) = self.substitution_reference(inner, &name, autos, depth) {
             return made;
         }
@@ -2788,7 +2867,7 @@ impl MakeModel {
         let why = || super::gate::Structural::function(inner);
         let (name, from, to) = parts(&self.settle(expanded, &why))?;
         let (from, to) = if is_pattern(&from) { (from, to) } else { (format!("%{from}"), format!("%{to}")) };
-        let of = self.settle(&self.named_value(&name, autos, depth), &why);
+        let of = self.settle(&self.read_as(true, || self.named_value(&name, autos, depth)), &why);
         if [&from, &to, &of].iter().any(|text| text.contains(crate::plan::stems::MARK))
             && reads_the_stem("patsubst", &[&from, &to, &of])
         {
@@ -2820,8 +2899,9 @@ impl MakeModel {
             return value;
         }
         if let Some(given) = autos.given(name) {
-            let value = self.value_of(&given, autos, depth + 1);
-            self.read_as_the_recipe_assigns_it(name, &value, Some(&given), autos);
+            let read = || self.value_of(&given, autos, depth + 1);
+            let value = if autos.overrides(name) { read() } else { self.with_its_blanks(name, read) };
+            self.read_as_the_recipe_assigns_it(name, &value, autos);
             // What the value lists, it lists again where it is read. The name the target
             // is made for is that name wherever it stands.
             let of_target: Vec<usize> =
@@ -2836,40 +2916,44 @@ impl MakeModel {
     fn own_value(&self, name: &str, autos: &Autos, depth: usize) -> Option<String> {
         let own = self.own.borrow().get(name).cloned()?;
         self.own_read.borrow_mut().insert(name.to_string());
-        // What is added to follows a blank only where there is something to follow, which
-        // of a variable the configuration leaves to its caller is a case of it.
-        let first = own.after_the_builds.then(|| {
-            let value = self.value_of_the_builds(name, autos, depth);
-            if takes_a_variable(&value) {
-                self.taking.borrow_mut().variables.holds.insert(name.to_string());
+        let read = || {
+            // What is added to follows a blank only where there is something to follow, which
+            // of a variable the configuration leaves to its caller is a case of it.
+            let first = own.after_the_builds.then(|| {
+                let value = self.value_of_the_builds(name, autos, depth);
+                if takes_a_variable(&value) {
+                    self.taking.borrow_mut().variables.holds.insert(name.to_string());
+                }
+                let value = match self.recipe_only.contains(name) {
+                    true => self.with_its_blanks(name, || self.at_defaults(&value)),
+                    false => value,
+                };
+                // What an `override` adds to is what a command line gives, where one does.
+                let value = match own.how.overriding && self.tells_a_command_line(name) {
+                    true => self.told_by_a_command_line(name, value),
+                    false => value,
+                };
+                let holds_text = pieces(&value).iter().any(|piece| matches!(piece, Piece::Text(text) if !text.trim().is_empty()));
+                match sole_parameter(&value).as_deref() == Some(name) {
+                    true if self.is_of_the_text(name, "") => String::new(),
+                    true => value,
+                    false if holds_text => value,
+                    false => self.settle_parameters(&value, &|| super::gate::Structural::plan_value(&format!("$({name})"))),
+                }
+            });
+            // A line that adds no text adds no blank either. One is between the value of
+            // the build and what the lines give, though they give nothing.
+            let parts = own.parts.iter().filter(|part| !part.value.is_empty()).map(|part| {
+                let value = self.with_its_blanks(name, || self.value_of(part, autos, depth + 1));
+                crate::plan::listing::read_again(&value, &mut || self.next_reading())
+            });
+            let given = parts.collect::<Vec<_>>().join(" ");
+            match first.filter(|first| !first.is_empty()) {
+                Some(first) => format!("{first} {given}"),
+                None => given,
             }
-            let value = match self.recipe_only.contains(name) {
-                true => self.at_defaults(&value),
-                false => value,
-            };
-            // What an `override` adds to is what a command line gives, where one does.
-            let value = match own.how.overriding && self.tells_a_command_line(name) {
-                true => self.told_by_a_command_line(name, value),
-                false => value,
-            };
-            let holds_text = pieces(&value).iter().any(|piece| matches!(piece, Piece::Text(text) if !text.trim().is_empty()));
-            match sole_parameter(&value).as_deref() == Some(name) {
-                true if self.is_of_the_text(name, "") => String::new(),
-                true => value,
-                false if holds_text => value,
-                false => self.settle_parameters(&value, &|| super::gate::Structural::plan_value(&format!("$({name})"))),
-            }
-        });
-        // A line that adds no text adds no blank either. One is between the value of
-        // the build and what the lines give, though they give nothing.
-        let parts = own.parts.iter().filter(|part| !part.value.is_empty()).map(|part| {
-            crate::plan::listing::read_again(&self.value_of(part, autos, depth + 1), &mut || self.next_reading())
-        });
-        let given = parts.collect::<Vec<_>>().join(" ");
-        let value = match first.filter(|first| !first.is_empty()) {
-            Some(first) => format!("{first} {given}"),
-            None => given,
         };
+        let value = if own.how.overriding { read() } else { self.with_its_blanks(name, read) };
         Some(match own.yields_alone() {
             true => self.told_by_name(name, value),
             false if self.yields_to_a_command_line(name, &own) => self.told_by_a_command_line(name, value),
@@ -2916,10 +3000,15 @@ impl MakeModel {
                 if !self.reads.borrow().contains(name) {
                     self.reads.borrow_mut().insert(name.to_string());
                 }
-                let value = self.value_of(var, autos, depth + 1);
                 let among = |names: &std::cell::RefCell<Vec<String>>| names.borrow().iter().any(|n| n == name);
-                let compared = among(&self.comparing) || (depth == 0 && among(&self.tested));
-                if !compared && self.taken.borrow_mut().insert(name.to_string()) {
+                let compared = among(&self.comparing);
+                let read = || self.value_of(var, autos, depth + 1);
+                let value = match compared || self.left_to_the_run(name) {
+                    true => read(),
+                    false => self.with_its_blanks(name, read),
+                };
+                let tested = depth == 0 && among(&self.tested);
+                if !compared && !tested && self.taken.borrow_mut().insert(name.to_string()) {
                     let mut held = self.held.borrow_mut();
                     held.entry(name.to_string()).or_default().insert(value.trim().to_string());
                 }
@@ -2942,6 +3031,41 @@ impl MakeModel {
             }
             None => self.unassigned(name),
         }
+    }
+
+    /// What `read` gives, the value of the variable `name`, which a step is given and a
+    /// command line that names the variable replaces: recorded where it holds a blank that a
+    /// value ends with and that may show ([`MakeModel::ending_blanks`]), and without each
+    /// where this resolution reads the variable so ([`Under::without_blanks`]).
+    fn with_its_blanks(&self, name: &str, read: impl Fn() -> String) -> String {
+        let bare = |value: &str| match value.trim_end_matches([' ', '\t']) {
+            text if text.trim().is_empty() => value.len(),
+            text => text.len(),
+        };
+        let stands = self.command_line_vars.contains(name) || self.overriding.contains(name);
+        if self.bare.get() || (!stands && self.without_blanks.contains(name)) {
+            let mut value = self.read_bare(read);
+            value.truncate(bare(&value));
+            return value;
+        }
+        let before = self.blanks_read.get();
+        let value = read();
+        if bare(&value) < value.len() {
+            self.blanks_read.set(self.blanks_read.get() + 1);
+        }
+        if self.blanks_read.get() != before && !stands && !self.as_words.get() {
+            self.ending_blanks.borrow_mut().insert(name.to_string());
+        }
+        value
+    }
+
+    /// What `read` gives where what it expands is read `as_words` or not
+    /// ([`MakeModel::as_words`]).
+    fn read_as<T>(&self, as_words: bool, read: impl FnOnce() -> T) -> T {
+        let before = self.as_words.replace(as_words);
+        let made = read();
+        self.as_words.set(before);
+        made
     }
 
     /// What a reading of the parameter `name` gives, which the configuration makes
@@ -2967,7 +3091,7 @@ impl MakeModel {
         self.tests.borrow_mut().entry(name.to_string()).or_default();
         match self.assumed.get(name) {
             Some(Case::Is(_) | Case::Other | Case::Replaced(_)) => hold(HeldKind::Param, name, ""),
-            Some(Case::Unnamed) | None => value,
+            Some(Case::Unnamed) | None => self.with_its_blanks(name, || value.clone()),
         }
     }
 
@@ -3189,8 +3313,8 @@ impl MakeModel {
         if name == "foreach" {
             let a = arguments(name, args);
             if a.len() == 3 {
-                let var = self.expand_inner(a[0], autos, depth + 1).trim().to_string();
-                let list = self.expand_inner(a[1], autos, depth + 1);
+                let var = self.read_as(false, || self.expand_inner(a[0], autos, depth + 1)).trim().to_string();
+                let list = self.read_as(true, || self.expand_inner(a[1], autos, depth + 1));
                 // The list is walked word by word, so a command it holds is
                 // answered now.
                 let list = self.settle(&list, &|| super::gate::Structural::function(&format!("foreach {args}")));
@@ -3228,7 +3352,7 @@ impl MakeModel {
         // the ELK and the HermiT builds each a `$(call reason_release,…)` of it.
         if name == "call" {
             let a = split_top_commas(args);
-            let var = self.expand_inner(a[0], autos, depth + 1).trim().to_string();
+            let var = self.read_as(false, || self.expand_inner(a[0], autos, depth + 1)).trim().to_string();
             // A built-in function called by name runs as that function, on the
             // arguments as written (it expands its own).
             if var != "call" && is_make_function(&var) {
@@ -3244,7 +3368,7 @@ impl MakeModel {
                 }
             } else {
                 // As is one the recipe has assigned, whatever it was called with.
-                self.read_as_the_recipe_assigns_it(&var, "\n", None, autos);
+                self.read_as_the_recipe_assigns_it(&var, "\n", autos);
             }
             let Some(called) = given.as_ref().or_else(|| self.vars.get(&var)) else {
                 return String::new();
@@ -3252,7 +3376,7 @@ impl MakeModel {
             let mut sub = autos.without_parameters();
             sub.set("0", &var);
             for (n, arg) in a[1..].iter().enumerate() {
-                sub.set(&(n + 1).to_string(), &self.expand_inner(arg, autos, depth + 1));
+                sub.set(&(n + 1).to_string(), &self.read_as(false, || self.expand_inner(arg, autos, depth + 1)));
             }
             // A simply expanded variable gives its value as it stands, so
             // the parameters bound here reach nothing in it.
@@ -3271,7 +3395,11 @@ impl MakeModel {
         }
         // All other functions: expand each argument first.
         let given = arguments(name, args);
-        let expanded: Vec<String> = given.iter().map(|a| self.expand_inner(a, autos, depth + 1)).collect();
+        let expand = |(n, a): (usize, &&str)| {
+            let is_a_list = n + 1 == given.len() && reads_words(name);
+            self.read_as(is_a_list, || self.expand_inner(a, autos, depth + 1))
+        };
+        let expanded: Vec<String> = given.iter().enumerate().map(expand).collect();
         // A function computes on text, so a command its arguments hold is
         // answered now. `shell` takes one as part of its own command, and
         // `wildcard` is itself held: what its patterns
@@ -4538,6 +4666,36 @@ fn pieces(text: &str) -> Vec<Piece<'_>> {
     out
 }
 
+/// Whether the last argument of the function `name` is a list of words, however many
+/// blanks part them.
+fn reads_words(name: &str) -> bool {
+    matches!(
+        name,
+        "addprefix" | "addsuffix" | "basename" | "dir" | "filter" | "filter-out" | "firstword" | "lastword" | "notdir"
+            | "patsubst" | "sort" | "strip" | "suffix" | "word" | "wordlist" | "words"
+    )
+}
+
+/// The quote or backtick that stands open at the end of `text`, `open` being the one that
+/// does ahead of it.
+fn quote_open_after(mut open: Option<char>, text: &str) -> Option<char> {
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        let length = match c {
+            HELD_OPEN => held_length(rest),
+            '\\' if open != Some('\'') => 1 + rest[1..].chars().next().map_or(0, char::len_utf8),
+            _ => c.len_utf8(),
+        };
+        match (c, open) {
+            ('"' | '\'' | '`', None) => open = Some(c),
+            (c, Some(opened)) if c == opened => open = None,
+            _ => {}
+        }
+        rest = &rest[length..];
+    }
+    open
+}
+
 /// How much of `text`, which opens with [`HELD_OPEN`], the held command it opens
 /// with is.
 fn held_length(text: &str) -> usize {
@@ -5511,7 +5669,8 @@ impl MakeModel {
     /// variables bound, as its second expansion is: it names the targets the
     /// rule needs, so a command it holds is answered now.
     pub(super) fn expand_prerequisites(&self, s: &str, autos: &Autos, rule: &str) -> String {
-        self.settle(&self.expand_inner(s, autos, 0), &|| super::gate::Structural::prerequisites(rule))
+        let expanded = self.read_as(true, || self.expand_inner(s, autos, 0));
+        self.settle(&expanded, &|| super::gate::Structural::prerequisites(rule))
     }
 
     /// A recipe line of `target` as its commands are read, and the steps
@@ -7062,9 +7221,9 @@ impl MakeModel {
             let simple = so_far.get(name).and_then(|own| own.parts.last()).is_some_and(|part| part.simple);
             let value = if matches!(op, ":=" | "::=") || (op == "+=" && simple) {
                 let before = self.own.replace(so_far);
-                let value = self.expanded_once(name, value);
+                let value = self.expanded_variable(name, value);
                 *self.own.borrow_mut() = before;
-                Variable::simple(value)
+                value
             } else {
                 Variable::recursive(value)
             };
@@ -7165,8 +7324,7 @@ impl MakeModel {
             .into_iter()
             .filter(|name| own.get(name).is_some_and(|own| !own.how.overriding && !own.yields_alone()))
             .map(|name| {
-                let value = self.own_value(&name, &Autos::bound(), 0).unwrap_or_default();
-                let value = self.stated_value(&value, own.get(&name).and_then(|own| own.parts.last()));
+                let value = self.stated_value(&self.read_bare(|| self.own_value(&name, &Autos::bound(), 0)).unwrap_or_default());
                 (name, value)
             })
             .collect()
@@ -7193,9 +7351,10 @@ impl MakeModel {
 
     /// `value`, a variable's, where a command line can spell it: `None` for one
     /// made of what a command prints, of the files a pattern names, of the run's
-    /// version or clock, of the target being built, or of several lines. The blank it
-    /// ends with is part of it where the text it is `written` as ends with one.
-    fn stated_value(&self, value: &str, written: Option<&Variable>) -> Option<String> {
+    /// version or clock, of the target being built, or of several lines. The blank it ends
+    /// with is no part of it but where it is nothing else, and it is read without those of
+    /// the values it is made of ([`MakeModel::read_bare`]).
+    fn stated_value(&self, value: &str) -> Option<String> {
         use crate::plan::{step::CAPTURE_REF_OPEN, BUILD_DIR_REF, PARAM_REF_OPEN, VERSION_CLOCK, VERSION_REF, VERSION_TODAY};
         let references = [VERSION_REF, VERSION_TODAY, VERSION_CLOCK, BUILD_DIR_REF, PARAM_REF_OPEN, CAPTURE_REF_OPEN];
         let spelled = !holds_command(value)
@@ -7203,8 +7362,8 @@ impl MakeModel {
             && !crate::plan::listing::holds_stand_in(value)
             && !value.contains(NO_TARGET)
             && !references.iter().any(|r| value.contains(r));
-        let ends_with_one = written.is_some_and(|text| text.value.ends_with([' ', '\t']));
-        spelled.then(|| if ends_with_one { value.trim_start() } else { value.trim() }.to_string())
+        let text = value.trim();
+        spelled.then(|| if text.is_empty() { value } else { text }.to_string())
     }
 
     /// What a reference to `name` expands to when no assignment of the
@@ -7237,7 +7396,7 @@ impl MakeModel {
     /// it assigns only after it was read (`PATH := tools:$(PATH)`) was unset where it
     /// was read.
     fn parameter_default(&self, name: &str, why: &dyn Fn() -> super::gate::Structural) -> String {
-        if let Some(default) = self.defaults.borrow().get(name) {
+        if let Some(default) = self.defaults.borrow().get(name).filter(|_| !self.bare.get()) {
             return default.clone();
         }
         match self.vars.get(name).filter(|_| self.left_to_the_run(name) || self.run_switches.contains_key(name)) {
@@ -7263,16 +7422,25 @@ impl MakeModel {
             ));
             return String::new();
         }
-        let default = self.parameter_default(name, &|| super::gate::Structural::plan_value(&format!("$({name})")));
+        let default = || self.parameter_default(name, &|| super::gate::Structural::plan_value(&format!("$({name})")));
+        let read = || {
+            let value = default();
+            if !self.bare.get() && self.read_bare(default) != value {
+                self.blanks_read.set(self.blanks_read.get() + 1);
+            }
+            value
+        };
+        let value = self.with_its_blanks(name, read);
         if let Some(held) = &self.held_by_its_steps {
-            held.borrow_mut().insert(name.to_string(), default.clone());
-            return default;
+            held.borrow_mut().insert(name.to_string(), default());
+            return value;
         }
+        let default = default();
         let mut params = self.params.borrow_mut();
         let parameter = params.entry(name.to_string()).or_default();
-        parameter.default = default.clone();
+        parameter.default = default;
         parameter.fixed = true;
-        default
+        value
     }
 
     /// The reference a step writes for the parameter `name`.
@@ -7469,6 +7637,18 @@ impl MakeModel {
     /// its default and nothing said of them.
     pub(super) fn default_of_assigned(&self, name: &str) -> String {
         self.vars.get(name).map_or(String::new(), |var| self.at_defaults(&self.value_anywhere(var)))
+    }
+
+    /// The default of the parameter `name` read so ([`MakeModel::read_bare`]).
+    pub(super) fn bare_parameter_default(&self, name: &str) -> String {
+        let why = || super::gate::Structural::plan_value(&format!("$({name})"));
+        self.read_bare(|| self.parameter_default(name, &why))
+    }
+
+    /// [`MakeModel::default_of_assigned`], without the blank it or a value it is made of ends
+    /// with.
+    pub(super) fn bare_default_of_assigned(&self, name: &str) -> String {
+        self.read_bare(|| self.default_of_assigned(name)).trim().to_string()
     }
 
     /// Whether this resolution of the configuration assigns `name` a value
@@ -7907,7 +8087,7 @@ impl MakeModel {
             }
             // One this resolution does not assign is read from the run here.
             let Some(var) = self.vars.get(&name) else { continue };
-            let value = self.stated_value(&self.value_of(var, &autos, 0), Some(var));
+            let value = self.stated_value(&self.read_bare(|| self.value_of(var, &autos, 0)));
             out.insert(name, value);
         }
         // One a recipe assigns holds that in the recipe, and would hold a command

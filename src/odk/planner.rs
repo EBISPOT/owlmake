@@ -20,13 +20,24 @@ use super::robot;
 use super::workflows::Version;
 use super::OdkRepo;
 
+mod blanks;
+
 pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     let plan = match repo.edit_file {
-        Some(_) => build_edit_only(repo, only),
-        None => build_from_the_rules(repo, only)?,
+        Some(_) => spelled(build_edit_only(repo, only), repo)?,
+        None => planned_from_the_rules(repo, only)?,
     };
-    // Whatever the rules spelled, a plan spells each path and each command
-    // line one way, and lists its targets by the names that gives them.
+    blanks::state_whose_each_is(repo, only, plan)
+}
+
+/// The plan the rules of `repo` give, spelled as a file states it.
+fn planned_from_the_rules(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
+    spelled(build_from_the_rules(repo, only)?, repo)
+}
+
+/// `plan` with each path and each command line spelled one way, whatever the rules
+/// spelled, and its targets listed by the names that gives them.
+fn spelled(plan: Plan, repo: &OdkRepo) -> Result<Plan> {
     let mut plan = crate::spec::spell_one_way(&plan, &repo.dir)?;
     by_name(&mut plan.artefacts);
     by_name(&mut plan.prerequisites);
@@ -76,7 +87,6 @@ fn build_from_the_rules(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         let repo = knowing.as_ref().unwrap_or(repo);
         let plan = build_as_resolved(repo, only).and_then(|mut plan| {
             record_parameter_cases(repo, only, &mut plan)?;
-            state_the_blanks_that_show(repo, only, &mut plan);
             record_recipe_assignments(repo, only, &mut plan)?;
             state_run_switches(&repo.make, &mut plan);
             Ok(plan)
@@ -635,16 +645,7 @@ fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -
             }
         }
     }
-    for (target, branch) in branches {
-        match plan.prerequisites.iter_mut().chain(plan.artefacts.iter_mut()).find(|a| a.target == target) {
-            Some(a) => a.branches.push(branch),
-            None => plan.prerequisites.push(ArtefactPlan {
-                missing_rule: true,
-                branches: vec![branch],
-                ..crate::spec::ArtefactSpec::named(&target).into_plan()
-            }),
-        }
-    }
+    add_branches(plan, branches);
     plan.default_target_cases.extend(goals);
     plan.exported_cases.extend(exports);
     let mut declared: Vec<Values> = planned.into_iter().map(|(values, _, _)| values).collect();
@@ -653,31 +654,17 @@ fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -
     Ok(())
 }
 
-/// Take the blank a value ends with (`SRC = a.owl # the edit file`) out of what the
-/// plan states the configuration assigns ([`Plan::assigned`]), where the build is the
-/// same without it: a run then names the value with the blank or without. It stays
-/// where the build shows it, in the quotes of a recipe say.
-fn state_the_blanks_that_show(repo: &OdkRepo, only: &[String], plan: &mut Plan) {
-    let without_its_blank = |(name, value): (&String, &Option<String>)| {
-        let value = value.as_deref()?;
-        let bare = value.trim_end();
-        (bare != value).then(|| (name.clone(), bare.to_string()))
-    };
-    let ends_with_one: Vec<(String, String)> = plan.assigned.iter().filter_map(without_its_blank).collect();
-    let mut asked = vec![ends_with_one];
-    while let Some(mut names) = asked.pop() {
-        if names.is_empty() {
-            continue;
-        }
-        let values: Values = names.iter().cloned().collect();
-        let of = crate::plan::BranchOf::Assigned(values.clone());
-        let given = plan_given(repo, only, &values);
-        let differs = given.map(|given| recipe_assignment_branches(plan, &given, &of));
-        if matches!(differs, Some(Ok(Some((targets, None, None)))) if targets.is_empty()) {
-            plan.assigned.extend(names.into_iter().map(|(name, value)| (name, Some(value))));
-        } else if names.len() > 1 {
-            asked.push(names.split_off(names.len() / 2));
-            asked.push(names);
+/// Give each target named in `branches` its branch there. One `plan` has no target of the
+/// name for is a target with no rule otherwise.
+fn add_branches(plan: &mut Plan, branches: Vec<(String, crate::plan::Branch)>) {
+    for (target, branch) in branches {
+        match plan.prerequisites.iter_mut().chain(plan.artefacts.iter_mut()).find(|a| a.target == target) {
+            Some(a) => a.branches.push(branch),
+            None => plan.prerequisites.push(ArtefactPlan {
+                missing_rule: true,
+                branches: vec![branch],
+                ..crate::spec::ArtefactSpec::named(&target).into_plan()
+            }),
         }
     }
 }
