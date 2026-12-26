@@ -3266,13 +3266,25 @@ fn refresh_groups(
     // builds a file made from a mirror under every value a run gives `IMP`:
     // chebi_obo_slim's `chebi_slim.owl` is made from `mirror/chebi.owl` by an
     // ordinary rule that no switch touches.
+    // Nor is a target the switch's that a second rule for names of its shape makes
+    // from no mirror: which of the two makes it is for the files there are to say, and
+    // the second runs whatever `IMP` is. COB cuts `imports/BFO_import.owl` by a query
+    // of its own (`imports/%_import.owl: imports/%_ontofox.txt`), the standard rule for
+    // the name being short of its term file.
     if make.reads_variable("IMP") {
+        use crate::plan::stems::MARK;
+        let from_mirror = |a: &ArtefactPlan| {
+            a.needs.iter().any(|n| Path::new(n).parent().is_some_and(|p| p == Path::new(&mirrordir)))
+        };
+        let shapes: Vec<&ArtefactPlan> = prerequisites.iter().filter(|p| p.target.contains(MARK)).collect();
+        let made_from_none = |a: &ArtefactPlan| {
+            let fits = |p: &&&ArtefactPlan| p.target == a.target || Stem::of(&p.target, MARK, &a.target).is_some();
+            let mut fitting = shapes.iter().filter(fits).copied();
+            let Some(first) = fitting.clone().find(|p| from_mirror(p)) else { return false };
+            fitting.any(|p| p.target == first.target && !from_mirror(p))
+        };
         for a in prerequisites {
-            let from_mirror = a
-                .needs
-                .iter()
-                .any(|n| Path::new(n).parent().is_some_and(|p| p == Path::new(&mirrordir)));
-            if from_mirror && leaves_a_file(a) && !import_targets.contains(&a.target) {
+            if from_mirror(a) && leaves_a_file(a) && !made_from_none(a) && !import_targets.contains(&a.target) {
                 import_targets.push(a.target.clone());
             }
         }
