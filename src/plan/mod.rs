@@ -11,12 +11,14 @@ pub mod gaps;
 pub mod listing;
 pub mod made;
 pub mod names;
+pub mod shell;
 pub mod stems;
 pub mod step;
 
 use std::fmt;
 
 pub use listing::Each;
+pub use shell::RecipeShell;
 pub use step::{Op, Step};
 use step as robot;
 
@@ -375,7 +377,13 @@ pub struct ExportCase {
     /// Each variable that differs, with its value there; none where it is not
     /// exported.
     pub exported: std::collections::BTreeMap<String, Option<Exported>>,
+    /// The shell its command lines run in ([`Plan::shell`]), where that differs.
+    pub shell: Option<RecipeShell>,
 }
+
+/// What a build exports and the shell its command lines run in: what every process
+/// a step starts runs under.
+pub type Surroundings<'a> = (&'a std::collections::BTreeMap<String, Exported>, &'a RecipeShell);
 
 /// What a bare build makes for a run other than the default one
 /// ([`Plan::default_target_cases`]): under the other value of a switch, or
@@ -388,20 +396,18 @@ pub struct GoalCase {
 }
 
 impl ExportCase {
-    /// How `other` differs from `exported`, for a run that `of` selects; `None`
-    /// where it does not.
-    pub fn between(
-        of: BranchOf,
-        exported: &std::collections::BTreeMap<String, Exported>,
-        other: &std::collections::BTreeMap<String, Exported>,
-    ) -> Option<ExportCase> {
+    /// How `there` differs from `here`, for a run that `of` selects; `None` where it
+    /// does not.
+    pub fn between(of: BranchOf, here: Surroundings, there: Surroundings) -> Option<ExportCase> {
+        let ((exported, shell), (other, other_shell)) = (here, there);
+        let shell = (shell != other_shell).then(|| other_shell.clone());
         let differs: std::collections::BTreeMap<String, Option<Exported>> = exported
             .keys()
             .chain(other.keys())
             .filter(|name| exported.get(*name) != other.get(*name))
             .map(|name| (name.clone(), other.get(name).cloned()))
             .collect();
-        (!differs.is_empty()).then_some(ExportCase { of, exported: differs })
+        (!differs.is_empty() || shell.is_some()).then_some(ExportCase { of, exported: differs, shell })
     }
 }
 
@@ -423,14 +429,24 @@ pub struct SwitchVariables {
 }
 
 impl Plan {
+    /// What every process a step starts runs under.
+    pub fn surroundings(&self) -> Surroundings<'_> {
+        (&self.exported, &self.shell)
+    }
+
     /// Export what the `cases` a run is under say in place of what the plan
     /// exports otherwise.
     fn export_as(&mut self, cases: Vec<ExportCase>) {
-        for (name, value) in cases.into_iter().flat_map(|case| case.exported) {
-            match value {
-                Some(value) => self.exported.insert(name, value),
-                None => self.exported.remove(&name),
-            };
+        for case in cases {
+            for (name, value) in case.exported {
+                match value {
+                    Some(value) => self.exported.insert(name, value),
+                    None => self.exported.remove(&name),
+                };
+            }
+            if let Some(shell) = case.shell {
+                self.shell = shell;
+            }
         }
     }
 
@@ -1851,6 +1867,9 @@ pub struct Plan {
     /// The options every run of the build has beside its own: the build configuration
     /// gives them itself (`MAKEFLAGS += -k`).
     pub run_options: Vec<RunOption>,
+    /// The shell the build's command lines run in, with the options it is given:
+    /// `SHELL` and `.SHELLFLAGS` of the build configuration. Empty for `/bin/sh -c`.
+    pub shell: RecipeShell,
     /// What the variables of the configuration are otherwise under other values of
     /// the switches. A run is held to these as it is to
     /// [`assigned`](Self::assigned): it gives a variable the value stated for its
@@ -1868,6 +1887,15 @@ pub struct Plan {
     /// unless it is said to go (`.INTERMEDIATE: mid.txt`).
     /// EFO's imports leave eleven ⊥-modules in the tree where a release keeps two.
     pub transient_targets: Vec<String>,
+    /// Whether a recipe that fails takes the file it was making with it
+    /// (`.DELETE_ON_ERROR`), so that no later run finds it newer than what it is made
+    /// from and takes it for made. Otherwise such a file stays as the recipe left it.
+    pub delete_on_error: bool,
+    /// The targets whose files stay as they are when their recipe does not finish: it
+    /// fails in a build that says [`delete_on_error`](Self::delete_on_error), or the run
+    /// is interrupted. A name with [`stems::STEM`] in it is that of a pattern target,
+    /// and says it of every target made from that one.
+    pub precious: Vec<String>,
     /// Paths the build produces that no recorded rule names, because owlmake
     /// writes them from its own engines: the DOSDP pattern products and seed
     /// files, and the per-import mirrors.
