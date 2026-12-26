@@ -544,6 +544,94 @@ fn a_robot_line_opens_over_its_input_file_before_an_input_iri() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Hold what each of `commands` writes to a file of `fixture`'s `robot` folder, run as a
+/// command and as the recipe of a build from the plan alone. A command is given with the
+/// name of its output and that of the file it is held to; the fixture's other files are
+/// where it runs. Returns that directory.
+fn written_as_robot_writes(fixture: &str, commands: &[(String, String, String)]) -> PathBuf {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(fixture);
+    let dir = workdir(fixture);
+    for file in std::fs::read_dir(&fixtures).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_file()) {
+        std::fs::copy(&file, dir.join(file.file_name().unwrap())).unwrap();
+    }
+    let same = |by: &str| {
+        for (command, wrote, robot) in commands {
+            let read = |path: PathBuf| std::fs::read_to_string(path).unwrap_or_default();
+            let recorded = std::fs::read_to_string(fixtures.join("robot").join(robot)).unwrap();
+            assert_eq!(read(dir.join(by).join(wrote)), recorded, "{by}: {command} -> {wrote}");
+        }
+    };
+    let om = |line: &str| {
+        let args: Vec<&str> = line.split(' ').collect();
+        let out = std::process::Command::new(BIN).args(args).current_dir(&dir).output().unwrap();
+        assert!(out.status.success(), "om {line}: {}", String::from_utf8_lossy(&out.stderr));
+    };
+    std::fs::create_dir_all(dir.join("command")).unwrap();
+    for (command, wrote, _) in commands {
+        om(&format!("{command} -o command/{wrote}"));
+    }
+    same("command");
+
+    let targets: Vec<String> = commands.iter().map(|(_, wrote, _)| format!("build/{wrote}")).collect();
+    let mut makefile = format!("all: {}\n", targets.join(" "));
+    for ((command, _, _), target) in commands.iter().zip(&targets) {
+        makefile += &format!("\n{target}:\n\tmkdir -p build && robot {command} -o $@\n");
+    }
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    om("make --plan-only --regenerate");
+    std::fs::remove_file(dir.join("Makefile")).unwrap();
+    om("make all");
+    same("build");
+    dir
+}
+
+/// What a merge writes has the identity of its first input and the prefixes that one
+/// declares, and none of the others'. An empty file, whatever its name, is an ontology
+/// with neither, first or on its own, and only an empty JSON file is refused. As ROBOT
+/// 1.9.10 writes them (`scripts/gen_merge_first_input_fixture.sh`).
+#[test]
+fn a_merge_is_written_as_its_first_input() {
+    let mut merges: Vec<(String, String, String)> = Vec::new();
+    for first in ["empty.ttl", "bare.ofn"] {
+        for format in ["ttl", "ofn", "owl", "obo", "owx"] {
+            let file = format!("{first}.{format}");
+            merges.push((format!("merge -i {first} -i second.ttl"), file.clone(), file));
+        }
+    }
+    for first in ["stamp", "blank.ofn"] {
+        let merge = format!("merge -i {first} -i second.ttl");
+        merges.push((merge, format!("{first}.ttl"), "empty.ttl.ttl".to_string()));
+    }
+    merges.push(("merge -i empty.ttl -i stamp".into(), "nothing.ttl".into(), "nothing.ttl".into()));
+    let dir = written_as_robot_writes("merge-first-input", &merges);
+    let refused = ["merge", "-i", "empty.json", "-i", "second.ttl", "-o", "none.ttl"];
+    let out = std::process::Command::new(BIN).args(refused).current_dir(&dir).output().unwrap();
+    assert!(!out.status.success() && !dir.join("none.ttl").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The strings of a merge keep the datatype their own document gives them, which their
+/// order goes by, whichever input is the Turtle one, and so do those of an import. An
+/// axiom both inputs state is there once under either typing, wherever its strings
+/// stand, and `unmerge` takes it out again. As ROBOT 1.9.10 writes them
+/// (`scripts/gen_merge_strings_fixture.sh`).
+#[test]
+fn a_merge_keeps_the_datatype_of_each_inputs_strings() {
+    let case = |command: &str, name: &str| (command.to_string(), name.to_string(), name.to_string());
+    let mut commands = vec![
+        case("merge -i a.ofn -i c.ttl unmerge -i c.ttl", "unmerged.ofn"),
+        case("merge -i a.ofn -i c.ttl --annotate-derived-from true", "derived.ofn"),
+    ];
+    for format in ["ttl", "ofn", "owl", "omn"] {
+        commands.push(case("merge -i a.ofn -i c.ttl", &format!("typed-second.{format}")));
+        commands.push(case("merge -i a.ttl -i c.ofn", &format!("typed-first.{format}")));
+    }
+    for format in ["ttl", "ofn"] {
+        commands.push(case("reason -i root.ofn", &format!("typed-import.{format}")));
+    }
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("merge-strings", &commands));
+}
+
 /// A merge reads each input once for each time the command names it. The input
 /// the recipe opens on is the one reading the pipeline made of it: an IRI at the
 /// start of the first line or of a later one brings its anonymous individuals

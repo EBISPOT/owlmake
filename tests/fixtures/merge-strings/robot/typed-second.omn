@@ -1,0 +1,88 @@
+Prefix: ex: <http://example.org/>
+Prefix: owl: <http://www.w3.org/2002/07/owl#>
+Prefix: rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+Prefix: xml: <http://www.w3.org/XML/1998/namespace>
+Prefix: xsd: <http://www.w3.org/2001/XMLSchema#>
+Prefix: : <http://example.org/a.owl>
+
+
+
+Ontology: <http://example.org/a.owl>
+
+
+Annotations: 
+    ex:meta "of a",
+    rdfs:comment "said by both"
+
+AnnotationProperty: ex:meta
+
+    
+AnnotationProperty: ex:note
+
+    
+AnnotationProperty: rdfs:comment
+
+    
+AnnotationProperty: rdfs:label
+
+    
+Datatype: rdf:PlainLiteral
+
+    
+Datatype: xsd:integer
+
+    
+Datatype: xsd:string
+
+    
+DataProperty: ex:d
+
+    
+Class: ex:A
+
+    Annotations: 
+        
+            Annotations: ex:meta "why"
+        ex:note "annotated shared",
+        ex:note "m of a",
+        
+            Annotations: 
+                         Annotations: ex:meta "deep"
+                                     
+                                     ex:meta "nested"
+        ex:note "nested shared",
+        ex:note "shared",
+        ex:note "tag"@en,
+        ex:note 5,
+        ex:note "b of c",
+        ex:note "z of c",
+        rdfs:label "label",
+        rdfs:label "a label too"
+    
+    SubClassOf: 
+        ex:d value "value shared"
+    
+    
+Class: ex:B
+
+    Annotations: 
+        rdfs:label "b label"
+    
+    SubClassOf: 
+        
+            Annotations: ex:meta 5, 
+                         ex:meta "b meta"
+        ex:A,
+        ex:d some {"one" , "two"},
+        ex:d value "value of c"
+    
+    
+Individual: ex:i
+
+    Facts:  
+     ex:d  "data shared",
+     ex:d  "m data of a",
+     ex:d  "b data of c"
+    
+    
