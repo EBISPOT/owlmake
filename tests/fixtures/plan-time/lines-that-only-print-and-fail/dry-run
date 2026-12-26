@@ -1,0 +1,17 @@
+exit 0
+make -k number.txt format.txt options.txt operands.txt and.txt or.txt ignored.txt parted.txt nested.txt
+printf '%d\n' abc
+touch number.txt
+printf '100%\n'
+touch format.txt
+ls --nosuch
+touch options.txt
+date +%Y +%m
+touch operands.txt
+printf '%d\n' abc && echo after > and.txt
+printf '%d\n' abc || echo instead > or.txt
+printf '%d\n' abc
+echo ignored > ignored.txt
+printf '%d\n' abc; echo parted > parted.txt
+printf '%s\n' "$(echo from the shell > side.txt)"
+echo nested > nested.txt

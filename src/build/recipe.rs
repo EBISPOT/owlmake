@@ -2654,6 +2654,47 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Several files go into a directory. `cp` and `mv` touch none of them where there is
+    /// none, and `rsync` makes it, as it does for a name that ends in `/`, but not in the
+    /// place of a file.
+    #[test]
+    fn several_files_go_into_a_directory() {
+        for (line, left) in [
+            ("cp a.txt b.txt nowhere", Err("cp: target 'nowhere' is not a directory")),
+            ("mv a.txt b.txt nowhere", Err("mv: target 'nowhere' is not a directory")),
+            ("mv a.txt b.txt c.txt", Err("mv: target 'c.txt' is not a directory")),
+            ("rsync a.txt b.txt c.txt", Err("rsync: target 'c.txt' is not a directory")),
+            ("rsync a.txt b.txt nowhere", Ok(["nowhere/a.txt", "nowhere/b.txt"])),
+            ("rsync -a a.txt nowhere/", Ok(["nowhere/a.txt", "a.txt"])),
+            ("mv a.txt b.txt there", Ok(["there/a.txt", "there/b.txt"])),
+        ] {
+            let dir = crate::scratch::dir().join("several-files");
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(dir.join("there")).unwrap();
+            for name in ["a.txt", "b.txt", "c.txt"] {
+                std::fs::write(dir.join(name), name).unwrap();
+            }
+            let ran = FileOp::parse(&tok(line)).unwrap().run(&dir);
+            let holds = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap_or_default();
+            match left {
+                Ok(files) => {
+                    ran.unwrap();
+                    for file in files {
+                        assert_eq!(holds(file), file.rsplit('/').next().unwrap(), "{line}: {file}");
+                    }
+                }
+                Err(why) => {
+                    assert_eq!(ran.unwrap_err().to_string(), why, "{line}");
+                    for name in ["a.txt", "b.txt", "c.txt"] {
+                        assert_eq!(holds(name), name, "{line}: {name}");
+                    }
+                    assert!(!dir.join("nowhere").exists(), "{line}");
+                }
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
     #[test]
     fn pipe_and_redirect_parsing() {
         assert!(has_pipe("robot convert -i x | jq ."));
