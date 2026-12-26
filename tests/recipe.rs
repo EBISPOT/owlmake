@@ -633,7 +633,7 @@ fn a_robot_line_opens_over_its_input_file_before_an_input_iri() {
 /// where it runs. Returns that directory.
 fn written_as_robot_writes(fixture: &str, commands: &[(String, String, String)]) -> PathBuf {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(fixture);
-    let dir = workdir(fixture);
+    let dir = workdir(&format!("{fixture}-{}", commands[0].1));
     for file in std::fs::read_dir(&fixtures).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_file()) {
         std::fs::copy(&file, dir.join(file.file_name().unwrap())).unwrap();
     }
@@ -697,7 +697,7 @@ fn a_merge_is_written_as_its_first_input() {
 /// order goes by, whichever input is the Turtle one, and so do those of an import. An
 /// axiom both inputs state is there once under either typing, wherever its strings
 /// stand, and `unmerge` takes it out again. As ROBOT 1.9.10 writes them
-/// (`scripts/gen_merge_strings_fixture.sh`).
+/// (`scripts/gen_strings_fixture.sh`).
 #[test]
 fn a_merge_keeps_the_datatype_of_each_inputs_strings() {
     let case = |command: &str, name: &str| (command.to_string(), name.to_string(), name.to_string());
@@ -712,7 +712,45 @@ fn a_merge_keeps_the_datatype_of_each_inputs_strings() {
     for format in ["ttl", "ofn"] {
         commands.push(case("reason -i root.ofn", &format!("typed-import.{format}")));
     }
-    let _ = std::fs::remove_dir_all(written_as_robot_writes("merge-strings", &commands));
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("strings", &commands));
+}
+
+/// An axiom is two, one in each typing of its strings, where the typing puts its
+/// annotations, or the members of an expression, in another order: a merge holds both
+/// and `unmerge` leaves the one it is not given. Where the order is the same it is one.
+/// A new ontology made of axioms of a Turtle document has strings of the datatype they
+/// have there. As ROBOT 1.9.10 writes them (`scripts/gen_strings_fixture.sh`).
+#[test]
+fn an_ontologys_strings_are_told_apart_by_their_datatype() {
+    let commands = [
+        ("merge -i twice.ofn -i twice.ttl", "twice-merged.ofn"),
+        ("unmerge -i twice.ofn -i twice.ttl", "twice-plain-left.ofn"),
+        ("unmerge -i twice.ttl -i twice.ofn", "twice-typed-left.ofn"),
+        ("filter -i notes.ttl --axioms annotation", "filtered.ofn"),
+        ("filter -i notes.ttl --term http://example.org/B --trim false", "filtered-term.ttl"),
+        ("extract -i notes.ttl --method subset --term http://example.org/B", "subset.ofn"),
+        (
+            "extract -i notes.ttl --method MIREOT --lower-term http://example.org/C --upper-term http://example.org/A",
+            "mireot.ofn",
+        ),
+    ];
+    let commands = commands.map(|(command, name)| (command.to_string(), name.to_string(), name.to_string()));
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("strings", &commands));
+}
+
+/// `extract --method subset` takes the options of every module: the ontology's
+/// annotations copied, the ontology IRI given, and the ontology that defines each entity
+/// stated, which it is not of a property only the copied annotations name. As ROBOT 1.9.10
+/// writes them (`scripts/gen_strings_fixture.sh`).
+#[test]
+fn a_subset_module_takes_the_options_of_every_module() {
+    let subset = "extract -i notes.ttl --method subset --term http://example.org/B --copy-ontology-annotations true";
+    let commands = [
+        (format!("{subset} --output-iri http://example.org/part.owl"), "subset-header.ofn"),
+        (format!("{subset} --annotate-with-source true"), "subset-sources.ofn"),
+    ];
+    let commands = commands.map(|(command, name)| (command, name.to_string(), name.to_string()));
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("strings", &commands));
 }
 
 /// A merge reads each input once for each time the command names it. The input

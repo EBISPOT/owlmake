@@ -908,7 +908,7 @@ fn fill_gaps_subset(model: &Model, seed: &HashSet<String>, fill_gaps: bool) -> M
     for ac in axioms {
         ont.insert(ac);
     }
-    let mut out = Model::from_parts(ont, crate::model::clone_prefixes(&model.prefixes));
+    let mut out = Model::of_axioms(ont, &model);
     // Two axioms that name the SAME anonymous expression name the same node, and
     // which expressions are shared that way is a property of the content, not of
     // how it got here — so the subset keeps the source's sharing.
