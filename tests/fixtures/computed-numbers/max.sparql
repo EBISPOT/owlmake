@@ -1,0 +1,3 @@
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+PREFIX : <http://ex.org/>
+SELECT ?g (MAX(?v) AS ?x) (MAX(DISTINCT ?v) AS ?y) WHERE { ?s :g ?g ; :v ?v } GROUP BY ?g ORDER BY ?g

@@ -273,10 +273,6 @@ pub fn filter_with(
             ont.insert(b);
         }
         let mut out = crate::model::Model::of_axioms(ont, &model);
-        // The banner labels are NOT carried: a filter keeps a subset, and a
-        // label it dropped is not one the written document has. The writer
-        // names each section from what it writes, and from the closure where
-        // imports remain.
         out.import_order = model.import_order;
         // NOT the document format's prefix map. `filter` builds a NEW ontology from
         // the retained axioms, and a new ontology has a fresh format — so its
@@ -309,6 +305,9 @@ pub fn filter_with(
     };
 
     drops.apply(&mut kept)?;
+    // A label the filter dropped, or one an import gives, is not one the new
+    // ontology has.
+    crate::cmd::stand_alone(&mut kept);
     Ok(kept)
 }
 

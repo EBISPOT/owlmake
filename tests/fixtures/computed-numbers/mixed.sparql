@@ -1,0 +1,3 @@
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+PREFIX : <http://ex.org/>
+SELECT (4611686018427387904*2.0 AS ?x0) (isNumeric(1.0+1) AS ?x1) (isNumeric("x") AS ?x2) (+"x" AS ?x3) ("07"^^xsd:integer + 0 AS ?x4) ("07"^^xsd:integer AS ?x5) ("1.50"^^xsd:decimal AS ?x6) ("1.50"^^xsd:decimal * 1 AS ?x7) (SUBSTR("abcdef", 2, 1+1) AS ?x8) (STRLEN("abc")*1.0 AS ?x9) WHERE {}

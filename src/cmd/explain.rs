@@ -363,7 +363,7 @@ pub fn step(
     }
     let mut out = Model::from_parts(just, horned_owl::curie::PrefixMapping::default());
     out.plain_literals_typed = plain_literals_typed;
-    out.banner_labels = crate::cmd::rdfs_labels(&out);
+    out.banner_labels = crate::cmd::doc_labels(&out);
     Ok(Some(out))
 }
 
