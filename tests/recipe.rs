@@ -655,6 +655,21 @@ fn an_ontologys_strings_are_told_apart_by_their_datatype() {
     let _ = std::fs::remove_dir_all(written_as_robot_writes("strings", &commands));
 }
 
+/// `extract --method subset` takes the options of every module: the ontology's
+/// annotations copied, the ontology IRI given, and the ontology that defines each entity
+/// stated, which it is not of a property only the copied annotations name. As ROBOT 1.9.10
+/// writes them (`scripts/gen_strings_fixture.sh`).
+#[test]
+fn a_subset_module_takes_the_options_of_every_module() {
+    let subset = "extract -i notes.ttl --method subset --term http://example.org/B --copy-ontology-annotations true";
+    let commands = [
+        (format!("{subset} --output-iri http://example.org/part.owl"), "subset-header.ofn"),
+        (format!("{subset} --annotate-with-source true"), "subset-sources.ofn"),
+    ];
+    let commands = commands.map(|(command, name)| (command, name.to_string(), name.to_string()));
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("strings", &commands));
+}
+
 /// A merge reads each input once for each time the command names it. The input
 /// the recipe opens on is the one reading the pipeline made of it: an IRI at the
 /// start of the first line or of a later one brings its anonymous individuals

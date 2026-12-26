@@ -34,6 +34,10 @@ robot unmerge -i twice.ttl -i twice.ofn -o robot/twice-typed-left.ofn
 robot filter -i notes.ttl --axioms annotation -o robot/filtered.ofn
 robot filter -i notes.ttl --term http://example.org/B --trim false -o robot/filtered-term.ttl
 robot extract -i notes.ttl --method subset --term http://example.org/B -o robot/subset.ofn
+robot extract -i notes.ttl --method subset --term http://example.org/B \
+    --copy-ontology-annotations true --output-iri http://example.org/part.owl -o robot/subset-header.ofn
+robot extract -i notes.ttl --method subset --term http://example.org/B \
+    --copy-ontology-annotations true --annotate-with-source true -o robot/subset-sources.ofn
 robot extract -i notes.ttl --method MIREOT --lower-term http://example.org/C \
     --upper-term http://example.org/A -o robot/mireot.ofn
 IN_IMAGE
