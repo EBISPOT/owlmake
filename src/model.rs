@@ -302,25 +302,6 @@ pub struct Model {
     /// Where the imports of this document are found, for a command that works on
     /// the closure of a document read without it.
     pub imports_from: Option<ImportsFrom>,
-    /// Whether this model came from a source that EXPRESSES blank-node identity
-    /// at all — an RDF/XML document, where two occurrences are one node only if
-    /// the document says so with an `rdf:nodeID`.
-    ///
-    /// Distinct from `owl_shared_owners` being non-empty, and the distinction is
-    /// load-bearing. That map is the list of owners which DID share; reading its
-    /// emptiness as "this source records nothing" conflates an RDF/XML document
-    /// that simply shares no node with an OBO or functional one that cannot
-    /// express sharing in the first place. The first must keep its expressions
-    /// separate; only the second may fall back to structural equality.
-    ///
-    /// EFO's `mondo_import.owl` is the case. `robot remove` reads an RDF/XML
-    /// module in which nothing is shared, so the map came out empty, the
-    /// permissive rule applied, and four `predisposes_towards` restrictions
-    /// belonging to two DIFFERENT classes (MONDO_0013920 and MONDO_0013921 —
-    /// four distinct `rdf:nodeID`s in the source) collapsed into one shared
-    /// node: 159 restrictions where ROBOT writes 163, and 1,032 bytes that
-    /// propagated into `efo.owl` and `efo.obo`.
-    pub rdf_blank_node_identity: bool,
     /// Classes whose RDF/XML source referenced one `rdf:nodeID` twice in the same
     /// body — positive evidence that two structurally-equal anonymous expressions
     /// really are ONE blank node. Absent that evidence, each occurrence is a node
@@ -577,7 +558,6 @@ impl Model {
             also_imported: Default::default(),
             imports_apart: None,
             imports_from: None,
-            rdf_blank_node_identity: false,
             owl_shared_owners: std::collections::HashMap::new(),
             one_target: std::collections::HashSet::new(),
             import_order: Vec::new(),
@@ -641,7 +621,6 @@ impl Model {
             also_imported: Default::default(),
             imports_apart: None,
             imports_from: None,
-            rdf_blank_node_identity: false,
             owl_shared_owners: std::collections::HashMap::new(),
             one_target: std::collections::HashSet::new(),
             import_order: Vec::new(),
@@ -691,7 +670,6 @@ impl Model {
         self.also_imported = other.also_imported.clone();
         self.imports_apart = other.imports_apart.clone();
         self.imports_from = other.imports_from.clone();
-        self.rdf_blank_node_identity = other.rdf_blank_node_identity;
         self.owl_shared_owners = other.owl_shared_owners.clone();
         self.one_target = other.one_target.clone();
         self.import_order = other.import_order.clone();

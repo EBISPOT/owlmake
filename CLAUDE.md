@@ -139,6 +139,12 @@ default. Ingest is never handed a caller's assignment or environment, so
 conditional, a path — the plan is written under the default and says so
 (`fixed`), and a run that gives another value is refused by name.
 
+A default may be made of something else: another variable (`NAME ?= $(OTHER)`),
+what a command prints, the files a pattern names, the target. Or it may be one
+value here and another there, as another variable's value or the line it is read
+on decides. The plan then says so (`computed`), the steps hold what makes it, and
+each target that reads it says how it is built in a run that names a value.
+
 A command line belongs to the repository: its workflows keep the lines they
 have, with `om make` where `make` stood, so every `NAME=value` on one is taken
 as make takes it. A variable the build configuration assigns and the build
@@ -195,7 +201,11 @@ variable like any other, so MONDO's `if [ $(IMP) = true ]` is a branch of the
 plan. The recipes of what owlmake builds with an engine of its own — a mirror, an
 import module, the pattern products — are read with their switches on, and the
 plan says under `gating_flags` which they test: whether the engine runs is what a
-run says of the switch.
+run says of the switch. In a build that makes any of those, one the configuration
+gives only a default (`IMP ?= true`), or tests and never assigns, takes its value
+from the environment of a run as well, and is off where nothing gives it one; the
+plan states it under `parameters` too (`switch: true`). In any other build it is a
+variable like any the configuration leaves to its caller.
 
 A run may give any switch either value, and several of them at once. Ingest reads
 the configuration under the other value of each switch, and under those of two or
@@ -206,7 +216,10 @@ and a run is built by the one that names the most of its own. What the variables
 the configuration are under those values is stated as well (`switch_variables`), so
 a run is held to the value a variable has in the half it builds: with `X = false`
 and `extra.txt: $(EXTRA)` inside `ifeq ($(X),true)`, `X=true EXTRA=a.txt` is
-refused by the name of `EXTRA`. A switch nothing depends on, `IMP` in a repository
+refused by the name of `EXTRA`. That holds for another switch too: with
+`PAT = $(IMP)`, a run given `IMP=false` has `PAT` off, and one given
+`IMP=false PAT=true` has it on, so ingest reads the configuration under the two as
+well. A switch nothing depends on, `IMP` in a repository
 that imports nothing, is no switch of the plan, and a run may name it with any
 value.
 
@@ -222,8 +235,10 @@ MONDO's `OTHER_SRC` stands in a prerequisite list above its assignment, and
 uPheno assigns `DOSDP_OWL_FILES_DEFAULT` only where `PAT` is on. There it is a
 parameter, unset unless the environment gives it a value; elsewhere it has the
 assigned value. The plan states it under `parameters`
-and under `assigned`, and a command line, which replaces it in both places, gives
-the one value both have or is refused by name.
+and under `assigned`. A command line replaces it in both places, and each target
+that reads it says how it is built then (`computed`), as one that a line gives a
+value of its own does (`x: NAME = own`). Where the plan's shape depends on it, a
+command line gives the one value both have or is refused by name.
 
 A make a recipe starts runs under the command line of the make that started it.
 Every process a step starts has `MAKEFLAGS` in its environment as make writes
@@ -468,11 +483,14 @@ is this binary. Every shell a step starts is made in one place
 those names. A route that reached the machine's ROBOT or OWLTools would be a
 build that needs them again and does not say so.
 
-The OBO stanza filter is the one script of a repository's that is owlmake's too.
-A file called `obo-grep.pl` is owlmake's `obo-grep` bare, by a path
+Two scripts of a repository's are owlmake's too: the OBO stanza filter and the ID
+range check. A file called `obo-grep.pl` is owlmake's `obo-grep` bare, by a path
 (`../scripts/obo-grep.pl`) and handed to `perl` (MONDO's
 `perl ../scripts/obo-grep.pl`): the copy a repository commits is not what runs.
-Every other use of `perl` is the machine's.
+A file called `validate_id_ranges.sc` handed to `amm` (`amm
+../scripts/validate_id_ranges.sc x-idranges.owl`, in repositories an ODK 1.5 set
+up) is owlmake's check that no two ranges overlap. Every other use of `perl` and
+of `amm` is the machine's.
 
 ## A number is only as good as what it was measured over
 

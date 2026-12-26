@@ -1191,3 +1191,48 @@ fn a_test_makes_its_working_files_in_a_folder_of_its_own() {
     }
     assert!(elsewhere.is_empty(), "take the folder from `scratch::dir()` here:\n{}", elsewhere.join("\n"));
 }
+
+/// The repository holds what is named here at its top and nothing else. A test that
+/// writes into the directory it runs in leaves a file there, which `git add -A` takes
+/// with the change.
+#[test]
+fn the_repository_holds_no_stray_file() {
+    const AT_THE_TOP: &[&str] = &[
+        ".cargo",
+        ".dockerignore",
+        ".gitattributes",
+        ".github",
+        ".gitignore",
+        "CLAUDE.md",
+        "Cargo.lock",
+        "Cargo.toml",
+        "Dockerfile",
+        "LICENSE",
+        "README.md",
+        "crates",
+        "deps",
+        "docs",
+        "measurements",
+        "rust-toolchain.toml",
+        "scripts",
+        "src",
+        "tests",
+    ];
+    let listed = std::process::Command::new("git")
+        .args(["ls-files", "-z"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .expect("git lists the files of the repository");
+    assert!(listed.status.success(), "git ls-files: {}", String::from_utf8_lossy(&listed.stderr));
+    let files = String::from_utf8_lossy(&listed.stdout).into_owned();
+    assert!(files.split('\0').any(|file| file == "Cargo.toml"), "git lists none of the repository's files");
+    let stray: Vec<&str> = files
+        .split('\0')
+        .filter(|file| !file.is_empty() && !AT_THE_TOP.contains(&file.split('/').next().unwrap_or(file)))
+        .collect();
+    assert!(
+        stray.is_empty(),
+        "tracked, and in none of the repository's own entries: remove them, or name the entry in this test:\n  {}",
+        stray.join("\n  ")
+    );
+}

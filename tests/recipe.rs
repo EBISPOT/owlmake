@@ -4627,6 +4627,52 @@ fn a_script_called_obo_grep_pl_is_owlmakes_own_when_perl_is_handed_it() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A script called `validate_id_ranges.sc` that `amm` is handed is owlmake's own check of
+/// the ranges a repository allocates: two that have a number in common fail the target, on
+/// a command line of a step and in a script the step starts. The file of that name in the
+/// repository is not what runs, and neither is the machine's `amm`; any other script takes
+/// the machine's.
+#[test]
+#[cfg(unix)]
+fn a_script_called_validate_id_ranges_sc_is_owlmakes_own_when_amm_is_handed_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = workdir("amm-id-ranges");
+    let script = |path: &str, body: &str| {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, body).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    script("scripts/validate_id_ranges.sc", "#!/usr/bin/env amm\nprintln(\"the repository's script ran\")\n");
+    script("machine/amm", "#!/bin/sh\necho \"amm $*\" >> ran.log\n");
+    script("held.sh", "amm ./scripts/validate_id_ranges.sc \"$1\"\n");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/id-ranges");
+    for file in ["two-ranges.owl", "overlap.owl"] {
+        std::fs::copy(fixtures.join(file), root.join(file)).unwrap();
+    }
+    let path = format!("{}:{}", root.join("machine").display(), std::env::var("PATH").unwrap());
+    let env = [("PATH", path)];
+    let target = |name: &str, line: &str| {
+        format!("  - target: {name}\n    steps:\n      - op: shell\n        command: {line} && touch {name}\n")
+    };
+    let targets = target("apart", "amm scripts/validate_id_ranges.sc two-ranges.owl")
+        + &target("held-apart", "sh held.sh two-ranges.owl")
+        + &target("overlapping", "amm scripts/validate_id_ranges.sc overlap.owl")
+        + &target("held-overlapping", "sh held.sh overlap.owl")
+        + &target("other", "amm scripts/other.sc validate_id_ranges.sc");
+    let (ok, err) = make_own_plan_under(&root, "", &targets, &["apart", "held-apart", "other"], &env);
+    assert!(ok, "the build failed:\n{err}");
+    for goal in ["overlapping", "held-overlapping"] {
+        let (ok, err) = make_own_plan_under(&root, "", &targets, &[goal], &env);
+        assert!(!ok, "{goal}: two ranges that overlap pass:\n{err}");
+        assert!(err.contains("overlaps with Facet{<http://purl.obolibrary.org/obo/ro/idrange/1>}"), "{goal}:\n{err}");
+        assert!(!root.join(goal).exists(), "{goal}");
+    }
+    let ran = std::fs::read_to_string(root.join("ran.log")).unwrap_or_default();
+    assert_eq!(ran, "amm scripts/other.sc validate_id_ranges.sc\n", "what ran besides owlmake");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A plan's shell step runs its command line as one shell, so a `cd` in it
 /// reaches the commands after it.
 #[test]

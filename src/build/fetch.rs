@@ -55,6 +55,133 @@ enum Data {
     File { path: String, strip_line_breaks: bool },
 }
 
+/// One part of a form curl sends as `multipart/form-data` (`-F`, `--form-string`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FormPart {
+    name: String,
+    content: PartContent,
+    /// `;type=`: the part's `Content-Type`. Without one a file's is told by its name.
+    media_type: Option<String>,
+    /// `;filename=`: the name the file is sent under. Without one a file sent by `@` has
+    /// its own, and any other part has none.
+    filename: Option<String>,
+}
+
+/// What a [`FormPart`] sends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum PartContent {
+    Text(String),
+    /// `NAME=@FILE`: the file, with its name.
+    File(String),
+    /// `NAME=<FILE`: the text the file holds, as if it were written in the line.
+    TextOf(String),
+}
+
+impl FormPart {
+    /// The part a `-F` argument sends. `None` for one that owlmake does not send as curl
+    /// does: no `=`, standard input, several files, a quoted value, a nested form, and
+    /// any `;` that is neither `;type=` nor `;filename=`.
+    fn from_curl(arg: &str) -> Option<FormPart> {
+        let (name, rest) = arg.split_once('=')?;
+        let mut pieces = rest.split(';');
+        let written = pieces.next().unwrap_or_default();
+        // Blanks around a value are none of it, but one ahead of an `@` or a `<` makes
+        // that part of a text.
+        let blanks = [' ', '\t'];
+        let file = |file: &str| (!matches!(file, "" | "-") && !file.contains(['"', ','])).then(|| file.to_string());
+        let content = match (written.strip_prefix('@'), written.strip_prefix('<'), written.trim_matches(blanks)) {
+            (Some(named), ..) => PartContent::File(file(named.trim_matches(blanks))?),
+            (_, Some(named), _) => PartContent::TextOf(file(named.trim_matches(blanks))?),
+            (_, _, text) if text.starts_with(['"', '(']) => return None,
+            (_, _, text) => PartContent::Text(text.to_string()),
+        };
+        let mut part = FormPart { name: name.to_string(), content, media_type: None, filename: None };
+        for piece in pieces {
+            let (key, value) = piece.split_once('=').map(|(k, v)| (k.trim_matches(blanks), v.trim_matches(blanks)))?;
+            if value.contains('"') {
+                return None;
+            }
+            match key {
+                "type" => part.media_type = Some(value.to_string()),
+                "filename" => part.filename = Some(value.to_string()),
+                _ => return None,
+            }
+        }
+        Some(part)
+    }
+
+    /// The part as it is sent, its content read from `dir` where it is a file's.
+    fn encode(&self, dir: &Path) -> Result<Vec<u8>> {
+        let read = |file: &str| {
+            let path = dir.join(file);
+            std::fs::read(&path).with_context(|| format!("reading {} for the form field `{}`", path.display(), self.name))
+        };
+        let (bytes, own_name) = match &self.content {
+            PartContent::Text(text) => (text.clone().into_bytes(), None),
+            PartContent::TextOf(file) => (read(file)?, None),
+            PartContent::File(file) => (read(file)?, Some(file.rsplit('/').next().unwrap_or(file))),
+        };
+        let quoted = |text: &str| text.replace('"', "%22").replace('\r', "%0D").replace('\n', "%0A");
+        let mut head = "Content-Disposition: form-data".to_string();
+        if !self.name.is_empty() {
+            head += &format!("; name=\"{}\"", quoted(&self.name));
+        }
+        let filename = self.filename.as_deref().or(own_name);
+        if let Some(filename) = filename {
+            head += &format!("; filename=\"{}\"", quoted(filename));
+        }
+        let told_by_name = || {
+            let names = [filename, own_name];
+            let known = names.into_iter().flatten().find_map(media_type_of);
+            own_name.map(|_| known.unwrap_or("application/octet-stream"))
+        };
+        if let Some(media_type) = self.media_type.as_deref().or_else(told_by_name) {
+            head += &format!("\r\nContent-Type: {media_type}");
+        }
+        Ok([head.as_bytes(), b"\r\n\r\n", &bytes].concat())
+    }
+}
+
+/// The `Content-Type` curl gives a file by the end of its name, where it knows one.
+fn media_type_of(name: &str) -> Option<&'static str> {
+    let name = name.to_ascii_lowercase();
+    let known = [
+        (".gif", "image/gif"),
+        (".jpg", "image/jpeg"),
+        (".jpeg", "image/jpeg"),
+        (".png", "image/png"),
+        (".svg", "image/svg+xml"),
+        (".txt", "text/plain"),
+        (".htm", "text/html"),
+        (".html", "text/html"),
+        (".pdf", "application/pdf"),
+        (".xml", "application/xml"),
+    ];
+    known.into_iter().find(|(end, _)| name.ends_with(end)).map(|(_, media_type)| media_type)
+}
+
+/// `parts` as one `multipart/form-data` body, and the boundary between them: the first of
+/// `…owlmake0`, `…owlmake1`, … that no part holds, so that one form is one request.
+fn multipart(parts: &[FormPart], dir: &Path) -> Result<(String, Vec<u8>)> {
+    let parts: Vec<Vec<u8>> = parts.iter().map(|part| part.encode(dir)).collect::<Result<_>>()?;
+    let holds = |part: &Vec<u8>, boundary: &str| part.windows(boundary.len()).any(|at| at == boundary.as_bytes());
+    let boundary = (0u64..)
+        .map(|n| format!("------------------------owlmake{n}"))
+        .find(|boundary| !parts.iter().any(|part| holds(part, boundary)))
+        .expect("a form holds no more than so many boundaries");
+    let mut body = Vec::new();
+    for part in &parts {
+        body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+        body.extend_from_slice(part);
+        body.extend_from_slice(b"\r\n");
+    }
+    body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+    Ok((boundary, body))
+}
+
+/// The media type of the form `-F` sends.
+const MULTIPART: &str = "multipart/form-data";
+
 /// A `curl` or `wget` command line as owlmake reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FetchLine {
@@ -70,6 +197,8 @@ pub(crate) struct FetchLine {
     method: Option<String>,
     headers: Vec<String>,
     data: Vec<Data>,
+    /// curl's `-F` and `--form-string`: the parts of a form, which is the request's body.
+    form: Vec<FormPart>,
     /// curl's `-u USER:PASSWORD`, sent as basic authorization.
     user: Option<String>,
     /// curl's `-n`, `--netrc` or `--netrc-optional`. See
@@ -130,6 +259,7 @@ impl FetchLine {
             method: None,
             headers: Vec::new(),
             data: Vec::new(),
+            form: Vec::new(),
             user: None,
             netrc: false,
             compressed: false,
@@ -208,6 +338,19 @@ impl FetchLine {
         if !dynamic && line.url_list.is_none() && line.urls.is_empty() {
             unread.push("(no URL)".to_string());
         }
+        // curl sends a form or data, not both, and a form as the media type a header of
+        // the line gives it.
+        if !line.form.is_empty() && !line.data.is_empty() {
+            unread.push("-F and -d together".to_string());
+        }
+        if !line.form.is_empty() {
+            for header in &line.headers {
+                let other = |(name, value): (&str, &str)| name.eq_ignore_ascii_case("content-type") && value != MULTIPART;
+                if header_parts(header).is_some_and(other) {
+                    unread.push(format!("-F with -H {header}"));
+                }
+            }
+        }
         for url in &line.urls {
             if !is_late(url) && !is_fetched(url) {
                 unread.push(url.clone());
@@ -237,6 +380,7 @@ impl FetchLine {
             (_, "-o" | "--output") if self.tool == Tool::Curl => true,
             (Tool::Wget, "-O" | "--output-document") => true,
             (Tool::Curl, "-X" | "--request" | "-H" | "--header" | "-u" | "--user") => true,
+            (Tool::Curl, "-F" | "--form" | "--form-string") => true,
             (Tool::Curl, "-d" | "--data" | "--data-ascii" | "--data-binary" | "--data-raw" | "--data-urlencode") => true,
             (Tool::Wget, "-i" | "--input-file" | "-P" | "--directory-prefix" | "--backups" | "--compression") => true,
             // How a transfer is retried and how long it may take: never what
@@ -279,6 +423,21 @@ impl FetchLine {
             }
             "--data-urlencode" => match FormField::from_curl(value) {
                 Some(field) => self.data.push(Data::Form(field)),
+                None => return refused(),
+            },
+            // A part the shell writes is read when the line runs.
+            "-F" | "--form" if is_late(value) && !value.contains('=') => self.late_option = true,
+            "-F" | "--form" => match FormPart::from_curl(value) {
+                Some(part) => self.form.push(part),
+                None => return refused(),
+            },
+            "--form-string" => match value.split_once('=') {
+                Some((name, text)) => self.form.push(FormPart {
+                    name: name.to_string(),
+                    content: PartContent::Text(text.to_string()),
+                    media_type: None,
+                    filename: None,
+                }),
                 None => return refused(),
             },
             "--data-raw" => self.data.push(Data::Text(value.to_string())),
@@ -358,6 +517,7 @@ impl FetchLine {
         if written.into_iter().any(|w| is_dynamic(w))
             || self.method.is_some()
             || self.user.is_some()
+            || !self.form.is_empty()
             || self.url_list.is_some()
             || self.prefix.is_some()
             || self.backups != 0
@@ -426,8 +586,17 @@ impl FetchLine {
                 header_parts(h).with_context(|| format!("`{h}` is not a request header (`Name: value`)"))?;
             headers.push((name.to_string(), value.to_string()));
         }
+        let body = if !self.form.is_empty() {
+            let (boundary, body) = multipart(&self.form, dir)?;
+            headers.retain(|(name, _)| !name.eq_ignore_ascii_case("content-type"));
+            headers.push(("Content-Type".to_string(), format!("{MULTIPART}; boundary={boundary}")));
+            Some(body)
+        } else if self.data.is_empty() {
+            None
+        } else {
+            Some(self.body(dir)?)
+        };
         let headers: Vec<(&str, &str)> = headers.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
-        let body = if self.data.is_empty() { None } else { Some(self.body(dir)?) };
         let method = match (&self.method, &body) {
             (Some(m), _) => m.as_str(),
             (None, Some(_)) => "POST",
@@ -796,6 +965,17 @@ mod tests {
         assert_eq!(unread("curl --data-binary @- http://x/q"), ["--data-binary @-"]);
         assert_eq!(unread("curl -u me http://x/q"), ["-u me"]);
         assert_eq!(unread("curl -H 'Accept:' http://x/q -o q"), ["-H Accept:"]);
+        // A form curl reads in a way of its own, and two bodies for one request.
+        assert_eq!(unread("curl -F a http://x/q"), ["-F a"]);
+        assert_eq!(unread("curl -F f=@- http://x/q"), ["-F f=@-"]);
+        assert_eq!(unread("curl -F 'f=@a.txt,b.txt' http://x/q"), ["-F f=@a.txt,b.txt"]);
+        assert_eq!(unread("curl -F 'f=\"a;b\"' http://x/q"), ["-F f=\"a;b\""]);
+        assert_eq!(unread("curl -F 'f=a;headers=\"X: y\"' http://x/q"), ["-F f=a;headers=\"X: y\""]);
+        assert_eq!(unread("curl -F a=b -d c=d http://x/q"), ["-F and -d together"]);
+        assert_eq!(
+            unread("curl -F a=b -H 'Content-Type: text/turtle' http://x/q"),
+            ["-F with -H Content-Type: text/turtle"]
+        );
         assert_eq!(unread("wget -q"), ["(no URL)"]);
         // In a shell line, by the command that has it.
         let in_line = |commands: &[&str]| {
@@ -809,6 +989,62 @@ mod tests {
         assert_eq!(in_line(&["2>&1 >log.txt wget http://x/a -O a < /dev/null"]), None);
         // An operator in quotes is part of an argument.
         assert_eq!(in_line(&["curl -T '>x' http://x/upload"]), Some((Tool::Curl, vec!["-T".into(), ">x".into()])));
+    }
+
+    /// The body a form is sent as, `B` standing for the boundary between its parts, is the
+    /// one curl 8.5.0 sent for each of these lines.
+    #[test]
+    fn a_multipart_form_is_sent_as_curl_sends_it() {
+        let dir = std::env::temp_dir().join(format!("owlmake_fetch_form_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, held) in [("in.txt", "one\n"), ("x.xml", "<a/>\n"), ("in.owl", "owl")] {
+            std::fs::write(dir.join(name), held).unwrap();
+        }
+        let sent = |line: &str| {
+            let line = read(&format!("{line} http://x/upload")).unwrap_or_else(|unread| panic!("{line}: {unread:?}"));
+            let (boundary, body) = multipart(&line.form, &dir).unwrap();
+            String::from_utf8(body).unwrap().replace(&boundary, "B")
+        };
+        for (line, parts) in [
+            ("curl -F a=b", &["; name=\"a\"\r\n\r\nb"][..]),
+            ("curl --form file=@in.txt", &["; name=\"file\"; filename=\"in.txt\"\r\nContent-Type: text/plain\r\n\r\none\n"]),
+            (
+                "curl -F f=@./in.owl",
+                &["; name=\"f\"; filename=\"in.owl\"\r\nContent-Type: application/octet-stream\r\n\r\nowl"],
+            ),
+            (
+                "curl -F 'f=@x.xml;type=text/x;filename=n.t'",
+                &["; name=\"f\"; filename=\"n.t\"\r\nContent-Type: text/x\r\n\r\n<a/>\n"],
+            ),
+            ("curl -F 'f=<in.txt'", &["; name=\"f\"\r\n\r\none\n"]),
+            ("curl -F 'f= x ;type=text/y'", &["; name=\"f\"\r\nContent-Type: text/y\r\n\r\nx"]),
+            ("curl --form-string 'a=@b;c'", &["; name=\"a\"\r\n\r\n@b;c"]),
+            ("curl -F =b", &["\r\n\r\nb"]),
+            (
+                "curl -F 'f=@in.txt;filename=n.zz'",
+                &["; name=\"f\"; filename=\"n.zz\"\r\nContent-Type: text/plain\r\n\r\none\n"],
+            ),
+            (
+                "curl -F 'na\"me=1' -F g=@x.xml",
+                &[
+                    "; name=\"na%22me\"\r\n\r\n1",
+                    "; name=\"g\"; filename=\"x.xml\"\r\nContent-Type: application/xml\r\n\r\n<a/>\n",
+                ],
+            ),
+        ] {
+            let expected: String =
+                parts.iter().map(|part| format!("--B\r\nContent-Disposition: form-data{part}\r\n")).collect();
+            assert_eq!(sent(line), expected + "--B--\r\n", "{line}");
+        }
+        // A part that holds the boundary has another between it and the next.
+        let line = read("curl --form-string a=------------------------owlmake0 http://x/upload").unwrap();
+        assert_eq!(multipart(&line.form, &dir).unwrap().0, "------------------------owlmake1");
+        // A form is no download of one URL to one file, which a step of its own is.
+        assert!(read("curl -F a=b http://x/upload -o a.txt").unwrap().as_file_op(None).is_none());
+        let missing = read("curl -F f=@gone.txt http://x/upload").unwrap();
+        let err = format!("{:#}", missing.run(&dir, &mut Vec::new()).unwrap_err());
+        assert!(err.contains("gone.txt for the form field `f`"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// An ftp URL that is not read where the plan is made, because the shell

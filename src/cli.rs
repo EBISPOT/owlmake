@@ -404,6 +404,11 @@ pub fn run_argv(mut argv: Vec<String>) -> i32 {
     match argv.first().map(String::as_str) {
         // `dicer-cli policy … <idranges.owl>` — the ID-policy check OBA and CL run.
         Some("dicer-cli") => return crate::cmd::validate_id_ranges::dicer_main(&argv[1..]),
+        // `amm ../scripts/validate_id_ranges.sc <idranges.owl>` — the same question,
+        // of repositories that ask it by a script.
+        Some(crate::cmd::validate_id_ranges::SCRIPT) => {
+            return crate::cmd::validate_id_ranges::script_main(&argv[1..])
+        }
         // `fastobo-validator <ont>.obo` — the OBO 1.4 syntax check in HPO's
         // `test` target.
         Some("fastobo-validator") => return crate::cmd::fastobo_validator::main(&argv[1..]),

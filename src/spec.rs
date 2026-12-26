@@ -2932,16 +2932,21 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
 }
 
 /// Select, for each target, the recipe the cases of this run's parameters call
-/// for: `values` is the value the run gives each parameter the plan declares.
+/// for: `values` is the value the run gives each parameter the plan declares, and
+/// `named` the parameters it names one for itself.
 ///
 /// A target that is built differently by the case of a parameter carries each
 /// way; this swaps in the one whose cases are exactly the run's, and a target
 /// with none for them is built as the plan's own entry says.
-pub fn bind_cases(mut plan: Plan, values: &[(String, String)]) -> Plan {
+pub fn bind_cases(
+    mut plan: Plan,
+    values: &[(String, String)],
+    named: &std::collections::BTreeSet<String>,
+) -> Plan {
     use crate::plan::Case;
     let run: std::collections::BTreeMap<&str, Case> = values
         .iter()
-        .filter_map(|(name, value)| Some((name.as_str(), Case::of(value, &plan.parameters.get(name)?.cases))))
+        .filter_map(|(name, value)| Some((name.as_str(), plan.parameters.get(name)?.case(value, named.contains(name)))))
         .collect();
     for a in plan.artefacts.iter_mut().chain(plan.prerequisites.iter_mut()).chain(plan.pattern_targets.iter_mut()) {
         let chosen = a
@@ -6981,7 +6986,16 @@ mod format_floor_tests {
         // run after it and takes from those before it (`recipe_variables`), which its
         // steps refer to as `{given:NAME}`. Neither takes a key an older build does not
         // know, so that build refuses the file, and the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "8a46c59555cc527a";
+        //
+        // A parameter may say that it is a switch (`switch`), which the environment of a
+        // run turns on or off. A parameter takes no key an older build does not know, so
+        // that build refuses the file, and the floor stays.
+        //
+        // One may say that the configuration makes its default of something else
+        // (`computed`), and a case that it is the one of a run that names no value
+        // (`unnamed`). Neither takes a key an older build does not know, so that build
+        // refuses the file, and the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "630d3ea0dc93e971";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
