@@ -15973,6 +15973,15 @@ fn ubergraph_reads_an_only_restriction_as_a_class_of_its_own() {
     }
 }
 
+/// The relation graph follows a union to a restriction the ontology asks about: one that
+/// defines a class, is on the left of an axiom or is in a union. It does not follow one to
+/// a restriction that is only in what another leads to, in a domain, in a range or in a
+/// complement, nor a range's own union to what its members are.
+#[test]
+fn ubergraph_follows_a_union_to_the_restrictions_the_ontology_asks_about() {
+    ubergraph_matches_the_relation_graph_of("nested");
+}
+
 /// The reference count of a term is the number of classes that refer to it, itself among
 /// them, each once however many properties link it to the term: by a property and the
 /// ones above it, by two that have nothing to do with each other, or as a subclass too.

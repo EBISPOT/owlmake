@@ -1,0 +1,54 @@
+Prefix(:=<http://example.org/nested.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/nested.owl>
+
+Declaration(Class(<http://example.org/Coast>))
+Declaration(Class(<http://example.org/Inlet>))
+Declaration(Class(<http://example.org/Lake>))
+Declaration(Class(<http://example.org/Place>))
+Declaration(Class(<http://example.org/River>))
+Declaration(Class(<http://example.org/Shore>))
+Declaration(Class(<http://example.org/WaterBody>))
+Declaration(Class(<http://example.org/Waterside>))
+Declaration(ObjectProperty(<http://example.org/has_part>))
+Declaration(ObjectProperty(<http://example.org/next_to>))
+Declaration(ObjectProperty(<http://example.org/opens_to>))
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/Coast> (<http://example.org/Coast>)
+
+SubClassOf(<http://example.org/Coast> ObjectSomeValuesFrom(<http://example.org/has_part> ObjectIntersectionOf(<http://example.org/Place> ObjectSomeValuesFrom(<http://example.org/next_to> ObjectUnionOf(<http://example.org/Lake> <http://example.org/River>)))))
+
+# Class: <http://example.org/Inlet> (<http://example.org/Inlet>)
+
+SubClassOf(<http://example.org/Inlet> <http://example.org/Waterside>)
+SubClassOf(<http://example.org/Inlet> ObjectUnionOf(ObjectSomeValuesFrom(<http://example.org/opens_to> <http://example.org/Lake>) ObjectSomeValuesFrom(<http://example.org/opens_to> <http://example.org/River>)))
+
+# Class: <http://example.org/Lake> (<http://example.org/Lake>)
+
+SubClassOf(<http://example.org/Lake> <http://example.org/WaterBody>)
+
+# Class: <http://example.org/River> (<http://example.org/River>)
+
+SubClassOf(<http://example.org/River> <http://example.org/WaterBody>)
+
+# Class: <http://example.org/Shore> (<http://example.org/Shore>)
+
+SubClassOf(<http://example.org/Shore> ObjectUnionOf(ObjectSomeValuesFrom(<http://example.org/next_to> <http://example.org/Lake>) ObjectSomeValuesFrom(<http://example.org/next_to> <http://example.org/River>)))
+
+# Class: <http://example.org/Waterside> (<http://example.org/Waterside>)
+
+EquivalentClasses(<http://example.org/Waterside> ObjectSomeValuesFrom(<http://example.org/opens_to> <http://example.org/WaterBody>))
+SubClassOf(<http://example.org/Waterside> ObjectSomeValuesFrom(<http://example.org/opens_to> <http://example.org/WaterBody>))
+
+
+)
