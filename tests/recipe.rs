@@ -2077,6 +2077,26 @@ tolerated.txt:
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A step that states a key it does not have is refused, whatever it would have
+/// done without it, and nothing is built.
+#[test]
+fn a_step_with_a_key_it_does_not_have_is_refused() {
+    let dir = workdir("step-key");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/uberon-plugin");
+    std::fs::copy(fixtures.join("equivalent-sets.ofn"), dir.join("sets.ofn")).unwrap();
+    for (key, taken) in [("iri_priority", true), ("set_prefix", false)] {
+        let target = format!(
+            "- target: merged.ofn\n  input: sets.ofn\n  needs: [sets.ofn]\n  steps:\n  \
+             - {{op: merge-equivalent-sets, {key}: [CL=9]}}\n"
+        );
+        let (ok, err) = make_own_plan_stating(&dir, "default_targets: [merged.ofn]\n", &target, &["merged.ofn"]);
+        assert_eq!(ok, taken, "{key}:\n{err}");
+        assert_eq!(dir.join("merged.ofn").exists(), taken, "{key}:\n{err}");
+        assert!(taken || err.contains(key), "{key}:\n{err}");
+        let _ = std::fs::remove_file(dir.join("merged.ofn"));
+    }
+}
+
 /// A file no rule makes, and that a recipe may write before it is needed, is
 /// asked for when the turn of the target that needs it comes. A release starts
 /// without it, says so, and makes the product once the file is there; where no
@@ -2087,7 +2107,7 @@ fn a_release_asks_for_a_file_a_recipe_may_write_when_its_turn_comes() {
     let release = |writes: &str| {
         format!(
             "- target: first.txt\n  artefact: true\n  steps:\n  - {{op: shell, command: '{writes}'}}\n  \
-             - {{op: print, message: made, dst: first.txt, newline: true}}\n\
+             - {{op: print, message: made, dst: first.txt}}\n\
              - target: second.ofn\n  artefact: true\n  input: side.ofn\n  needs: [side.ofn, first.txt]\n  \
              steps:\n  - {{op: annotate, ontology_iri: 'http://example.org/second.owl'}}\n"
         )
@@ -4337,4 +4357,107 @@ fn a_planned_fetch_keeps_the_bytes_unless_it_asks_for_a_compressed_transfer() {
     assert!(std::fs::read(root.join("up.owl.gz")).unwrap() == gz, "the fetch did not keep the gzip file as sent");
     assert_eq!(std::fs::read_to_string(root.join("decoded.owl")).unwrap(), CODED_DOCUMENT);
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A recipe that makes no ontology reasons over what its ontology imports, as one
+/// that makes one does: a `reason_test`, which throws away the file it reasons
+/// into, fails where an import makes a class unsatisfiable, however its line is
+/// put. The class is satisfiable by the ontology's own axioms alone.
+#[test]
+fn a_test_that_makes_no_ontology_fails_for_what_an_import_says() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recipe-lines/imports");
+    let root = workdir("reason_test_imports");
+    for name in ["x.ofn", "imp.ofn", "bad.ofn", "apart.ofn", "catalog-v001.xml"] {
+        std::fs::copy(fixture.join(name), root.join(name)).unwrap();
+    }
+    std::fs::write(
+        root.join("Makefile"),
+        "SRC = bad.ofn\n\
+         .PHONY: discarded unwritten branch second\n\
+         discarded: $(SRC)\n\trobot reason --input $< --reasoner ELK --output test.owl && rm test.owl\n\
+         unwritten: $(SRC)\n\trobot reason --input $< --reasoner ELK\n\
+         branch: $(SRC)\n\tif [ -f $< ]; then robot reason --input $< --output branch.owl; fi\n\
+         second: $(SRC)\n\trobot reason --input x.ofn --output first.owl\n\trobot reason --input $< --output second.owl\n",
+    )
+    .unwrap();
+    for target in ["discarded", "unwritten", "branch", "second"] {
+        let run = |src: &str| {
+            std::process::Command::new(BIN).args(["make", target, src]).current_dir(&root).output().unwrap()
+        };
+        let bad = run("SRC=bad.ofn");
+        let said = String::from_utf8_lossy(&bad.stderr);
+        assert!(!bad.status.success(), "`{target}` passed over an unsatisfiable class:\n{said}");
+        assert!(said.contains("1 unsatisfiable class"), "{target}: {said}");
+    }
+    assert!(!root.join("second.owl").exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// An ontology command does the same on the command line and as the line of a
+/// recipe: `extract` with its options over an ontology that imports, under the
+/// catalog beside it or the one the line names, `template` with the names its
+/// input's imports give, and every command that reasons over an ontology with what
+/// that imports, whether the line writes an ontology or something else. `robot/`
+/// holds every file ROBOT 1.9.11 writes for the lines of `lines.txt`, each after
+/// the file it is for; a line that writes no such file fails, and one marked
+/// `fails` fails having written it. A line marked `refused` is one no plan can
+/// state, and its target fails by name.
+#[test]
+fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
+    fn files(dir: &Path) -> std::collections::BTreeMap<String, String> {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.is_file())
+            .map(|path| {
+                (path.file_name().unwrap().to_string_lossy().into_owned(), std::fs::read_to_string(path).unwrap())
+            })
+            .collect()
+    }
+    for set in ["extract", "template", "imports"] {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recipe-lines").join(set);
+        let (inputs, robot) = (files(&fixture), files(&fixture.join("robot")));
+        let lines: Vec<(&str, &str, &str)> = inputs["lines.txt"]
+            .lines()
+            .map(|line| {
+                let mut parts = line.split('\t');
+                (parts.next().unwrap(), parts.next().unwrap(), parts.next().unwrap_or_default())
+            })
+            .collect();
+        let (typed, made) = (workdir(&format!("lines-{set}-typed")), workdir(&format!("lines-{set}-made")));
+        for dir in [&typed, &made] {
+            for (name, text) in &inputs {
+                std::fs::write(dir.join(name), text).unwrap();
+            }
+        }
+        let mut makefile = format!("ROBOT=robot\nall: {}\n\n", lines.iter().map(|l| l.0).collect::<Vec<_>>().join(" "));
+        for (target, line, how) in &lines {
+            let ran = std::process::Command::new(BIN).args(line.split_whitespace()).current_dir(&typed).output().unwrap();
+            assert_eq!(ran.status.success(), robot.contains_key(*target) && *how != "fails", "{line}");
+            makefile.push_str(&format!("{target}:\n\t$(ROBOT) {line}\n"));
+        }
+        std::fs::write(made.join("Makefile"), makefile).unwrap();
+        let out = std::process::Command::new(BIN).args(["make", "-k"]).current_dir(&made).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        for (dir, in_recipe) in [(&typed, false), (&made, true)] {
+            let wrote = files(dir);
+            for (target, line, how) in &lines {
+                // `t9.ofn` and what else that line writes: `t9.x.ofn`.
+                let stem = format!("{}.", target.split('.').next().unwrap());
+                let of_line = |files: &std::collections::BTreeMap<String, String>| -> Vec<(String, String)> {
+                    files
+                        .iter()
+                        .filter(|(name, _)| name.starts_with(&stem) && !inputs.contains_key(*name))
+                        .map(|(name, text)| (name.clone(), text.clone()))
+                        .collect()
+                };
+                if *how == "refused" && in_recipe {
+                    assert!(said.contains(&format!("cannot run target `{target}`")), "{line}: {said}");
+                    assert!(of_line(&wrote).is_empty(), "{line}");
+                } else {
+                    assert_eq!(of_line(&wrote), of_line(&robot), "{line} (in a recipe: {in_recipe})\n{said}");
+                }
+            }
+        }
+    }
 }

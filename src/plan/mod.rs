@@ -758,7 +758,7 @@ impl ImportPlan {
     pub fn opens(&self) -> Option<&str> {
         let first = self.steps.iter().find(|s| matches!(s, Step::Boundary { .. } | Step::Op(_) | Step::MayFail(_)))?;
         match first {
-            Step::Boundary { input } => input.as_deref(),
+            Step::Boundary { input, .. } => input.as_deref(),
             _ => None,
         }
     }

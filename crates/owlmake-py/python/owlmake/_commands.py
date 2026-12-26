@@ -2134,11 +2134,11 @@ def extract(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = 
     branch_from_term: (--branch-from-term / -b) MIREOT branch term (repeatable): its descendants are extracted
     branch_from_terms: (--branch-from-terms / -B) File(s) of branch root terms (repeatable)
     copy_ontology_annotations: (--copy-ontology-annotations / -c) Copy the source ontology's ontology-level annotations into the module (`<bool>`, default false)
-    annotate_with_source: (--annotate-with-source / -a) Annotate extracted terms with rdfs:isDefinedBy / oboInOwl:source = their source ontology IRI (`true` or `yes` in any case; default false)
+    annotate_with_source: (--annotate-with-source / -a) State with rdfs:isDefinedBy which ontology defines each entity of the module, by its IRI (`true` or `yes` in any case; default false)
     individuals: (--individuals / -n) Handle individuals: include|minimal|definitions|exclude
     imports: (--imports / -M) Handle imports: `include` takes the module from the document and everything it imports, `exclude` from the document alone
     intermediates: (--intermediates / -N) Handle intermediate terms: all|minimal|none
-    sources: (--sources / -s) Mapping file of term→source ontology IRI, one `TERM<tab/space>SOURCE_IRI` per line, used by --annotate-with-source
+    sources: (--sources / -s) A .tsv or .csv table with a header, of entities and the ontology that defines each, a prefix or an IRI, for --annotate-with-source
     force: (--force / -f) Extract even when the ontology names none of the terms (`true` or `yes` in any case; default false)
     output_iri: (--output-iri / -O) Set the module's ontology IRI
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
@@ -2205,11 +2205,11 @@ def _chain_extract(self, *, input: Optional[StrOrPath] = None, output: Optional[
     branch_from_term: (--branch-from-term / -b) MIREOT branch term (repeatable): its descendants are extracted
     branch_from_terms: (--branch-from-terms / -B) File(s) of branch root terms (repeatable)
     copy_ontology_annotations: (--copy-ontology-annotations / -c) Copy the source ontology's ontology-level annotations into the module (`<bool>`, default false)
-    annotate_with_source: (--annotate-with-source / -a) Annotate extracted terms with rdfs:isDefinedBy / oboInOwl:source = their source ontology IRI (`true` or `yes` in any case; default false)
+    annotate_with_source: (--annotate-with-source / -a) State with rdfs:isDefinedBy which ontology defines each entity of the module, by its IRI (`true` or `yes` in any case; default false)
     individuals: (--individuals / -n) Handle individuals: include|minimal|definitions|exclude
     imports: (--imports / -M) Handle imports: `include` takes the module from the document and everything it imports, `exclude` from the document alone
     intermediates: (--intermediates / -N) Handle intermediate terms: all|minimal|none
-    sources: (--sources / -s) Mapping file of term→source ontology IRI, one `TERM<tab/space>SOURCE_IRI` per line, used by --annotate-with-source
+    sources: (--sources / -s) A .tsv or .csv table with a header, of entities and the ontology that defines each, a prefix or an IRI, for --annotate-with-source
     force: (--force / -f) Extract even when the ontology names none of the terms (`true` or `yes` in any case; default false)
     output_iri: (--output-iri / -O) Set the module's ontology IRI
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
@@ -3200,14 +3200,14 @@ def query(*, input: Optional[StrOrPath] = None, query: Optional[Sequence[Sequenc
     input: (--input / -i)
     query: (--query / -q) Run a SPARQL query. The two-value form takes a query `<FILE>` and an `<OUTPUT>` file (repeatable); a lone `--query <FILE>` writes the result to --output / stdout instead
     query_string: (--query-string) Inline SPARQL query string
-    construct: (--construct / -c) Run a SPARQL CONSTRUCT query (REPEATABLE), writing each constructed RDF graph to its OUTPUT (or, with a lone trailing FILE, to --output / stdout). The serialization format follows --format when it names an RDF syntax (ttl/turtle, nt/ntriples, rdfxml/owl, jsonld), else the OUTPUT extension, else Turtle
+    construct: (--construct / -c) Run a SPARQL CONSTRUCT query (REPEATABLE), writing each constructed RDF graph to its OUTPUT (or, with a lone trailing FILE, to --output / stdout). The serialization format follows --format (ttl, nt, nq, xml or jsonld), else the OUTPUT extension, else Turtle
     select: (--select / -s) Run a SPARQL SELECT query (REPEATABLE), writing each result table to its OUTPUT (or, with a lone trailing FILE, to --output / stdout). Equivalent to --query for a SELECT. EFO's `all_reports` and CL's `custom_reports` pass seven and five pairs
     query_pair: (--query-pair) Run one or more SPARQL queries `<FILE> <OUTPUT>` (repeatable). Each pair runs the query in FILE and writes its result table to OUTPUT in the chosen --format
     queries: (--queries / -Q) Run one or more SPARQL query files (repeatable). Each result goes to a file in --output-dir, or in the working directory, named for the query and its format
     update: (--update / -u) Apply one or more SPARQL UPDATE files to the model before output (repeatable). The updated model is what gets passed along the chain and saved by --output
     output: (--output / -o) Output file for a single query (defaults to stdout)
     output_dir: (--output-dir / -O) Directory for query outputs. Used by --queries
-    format: (--format / -f) Result format: csv, tsv, sxml or json for a SELECT, and ttl, nt, nq, xml or jsonld for a CONSTRUCT or a DESCRIBE; an ASK writes `true` or `false` whatever it is. The default is EMPTY, meaning "not given": an absent `--format` means "derive it", from the OUTPUT file's extension and then from the query form (see [`format_name`]). A hard `tsv` default would silently write TSV into every `.csv` output. `allow_hyphen_values`, because the next token is taken whatever it looks like, and OBA's build writes `--format --csv` — a typo whose `tmp/pre_seed.txt` is expected to come out as CSV
+    format: (--format / -f) Result format: csv, tsv or sxml for a SELECT, and ttl, nt, nq, xml or jsonld for a CONSTRUCT or a DESCRIBE; an ASK writes `true` or `false` whatever it is. Any other name is csv for a SELECT and ttl for the triples of the others. The default is EMPTY, meaning "not given": an absent `--format` means "derive it", from the OUTPUT file's extension and then from the query form (see [`format_name`]). A hard `tsv` default would silently write TSV into every `.csv` output. `allow_hyphen_values`, because the next token is taken whatever it looks like, and OBA's build writes `--format --csv` — a typo whose `tmp/pre_seed.txt` is expected to come out as CSV
     use_graphs: (--use-graphs / -g) Load imports as named graphs and set the DEFAULT graph to the union of them all, so the query sees the root ontology plus its whole import closure; without the flag it sees only the root's own axioms. CL, UBERON and OBA all use `query -f tsv --use-graphs true` for their SPARQL exports
     tdb: (--tdb / -t) Load RDF onto disk via TDB. Accepted for compatibility; owlmake always evaluates in memory
     keep_tdb_mappings: (--keep-tdb-mappings / -k) Keep the TDB directory. No-op (no TDB)
@@ -3265,14 +3265,14 @@ def _chain_query(self, *, input: Optional[StrOrPath] = None, query: Optional[Seq
     input: (--input / -i)
     query: (--query / -q) Run a SPARQL query. The two-value form takes a query `<FILE>` and an `<OUTPUT>` file (repeatable); a lone `--query <FILE>` writes the result to --output / stdout instead
     query_string: (--query-string) Inline SPARQL query string
-    construct: (--construct / -c) Run a SPARQL CONSTRUCT query (REPEATABLE), writing each constructed RDF graph to its OUTPUT (or, with a lone trailing FILE, to --output / stdout). The serialization format follows --format when it names an RDF syntax (ttl/turtle, nt/ntriples, rdfxml/owl, jsonld), else the OUTPUT extension, else Turtle
+    construct: (--construct / -c) Run a SPARQL CONSTRUCT query (REPEATABLE), writing each constructed RDF graph to its OUTPUT (or, with a lone trailing FILE, to --output / stdout). The serialization format follows --format (ttl, nt, nq, xml or jsonld), else the OUTPUT extension, else Turtle
     select: (--select / -s) Run a SPARQL SELECT query (REPEATABLE), writing each result table to its OUTPUT (or, with a lone trailing FILE, to --output / stdout). Equivalent to --query for a SELECT. EFO's `all_reports` and CL's `custom_reports` pass seven and five pairs
     query_pair: (--query-pair) Run one or more SPARQL queries `<FILE> <OUTPUT>` (repeatable). Each pair runs the query in FILE and writes its result table to OUTPUT in the chosen --format
     queries: (--queries / -Q) Run one or more SPARQL query files (repeatable). Each result goes to a file in --output-dir, or in the working directory, named for the query and its format
     update: (--update / -u) Apply one or more SPARQL UPDATE files to the model before output (repeatable). The updated model is what gets passed along the chain and saved by --output
     output: (--output / -o) Output file for a single query (defaults to stdout)
     output_dir: (--output-dir / -O) Directory for query outputs. Used by --queries
-    format: (--format / -f) Result format: csv, tsv, sxml or json for a SELECT, and ttl, nt, nq, xml or jsonld for a CONSTRUCT or a DESCRIBE; an ASK writes `true` or `false` whatever it is. The default is EMPTY, meaning "not given": an absent `--format` means "derive it", from the OUTPUT file's extension and then from the query form (see [`format_name`]). A hard `tsv` default would silently write TSV into every `.csv` output. `allow_hyphen_values`, because the next token is taken whatever it looks like, and OBA's build writes `--format --csv` — a typo whose `tmp/pre_seed.txt` is expected to come out as CSV
+    format: (--format / -f) Result format: csv, tsv or sxml for a SELECT, and ttl, nt, nq, xml or jsonld for a CONSTRUCT or a DESCRIBE; an ASK writes `true` or `false` whatever it is. Any other name is csv for a SELECT and ttl for the triples of the others. The default is EMPTY, meaning "not given": an absent `--format` means "derive it", from the OUTPUT file's extension and then from the query form (see [`format_name`]). A hard `tsv` default would silently write TSV into every `.csv` output. `allow_hyphen_values`, because the next token is taken whatever it looks like, and OBA's build writes `--format --csv` — a typo whose `tmp/pre_seed.txt` is expected to come out as CSV
     use_graphs: (--use-graphs / -g) Load imports as named graphs and set the DEFAULT graph to the union of them all, so the query sees the root ontology plus its whole import closure; without the flag it sees only the root's own axioms. CL, UBERON and OBA all use `query -f tsv --use-graphs true` for their SPARQL exports
     tdb: (--tdb / -t) Load RDF onto disk via TDB. Accepted for compatibility; owlmake always evaluates in memory
     keep_tdb_mappings: (--keep-tdb-mappings / -k) Keep the TDB directory. No-op (no TDB)
@@ -3524,13 +3524,13 @@ def _chain_report(self, *, input: Optional[StrOrPath] = None, output: Optional[S
 Chain.report = _chain_report
 
 
-def template(*, template: Optional[Sequence[StrOrPath]] = None, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, force: Optional[StrOrPath] = None, errors: Optional[StrOrPath] = None, external_template: Optional[Sequence[StrOrPath]] = None, ontology_iri: Optional[StrOrPath] = None, version_iri: Optional[StrOrPath] = None, merge_before: bool = False, merge_after: bool = False, ancestors: bool = False, include_annotations: Optional[bool] = None, collapse_import_closure: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+def template(*, template: Optional[Sequence[StrOrPath]] = None, input: Optional[StrOrPath] = None, output: Optional[Sequence[StrOrPath]] = None, format: Optional[StrOrPath] = None, force: Optional[StrOrPath] = None, errors: Optional[StrOrPath] = None, external_template: Optional[Sequence[StrOrPath]] = None, ontology_iri: Optional[StrOrPath] = None, version_iri: Optional[StrOrPath] = None, merge_before: bool = False, merge_after: bool = False, ancestors: bool = False, include_annotations: Optional[bool] = None, collapse_import_closure: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Generate OWL from a template table (TSV/CSV)
 
     Flags:
     template: (--template / -t) Template table(s) (.tsv or.csv). Repeatable; all tables are applied into the same output ontology
     input: (--input / -i) Optional input ontology to merge the generated axioms into
-    output: (--output / -o)
+    output: (--output / -o) Where to write the ontology: under `--merge-after`, the generated axioms alone. Each `--output` names one file
     format: (--format) Output format. Long-only: `-f` is taken by `--force` on `template`
     force: (--force / -f) Log template errors and continue instead of aborting (`true` or `yes` in any case)
     errors: (--errors / -e) Write template errors to this file (TSV or CSV)
@@ -3583,13 +3583,13 @@ def template(*, template: Optional[Sequence[StrOrPath]] = None, input: Optional[
     }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
-def _chain_template(self, *, template: Optional[Sequence[StrOrPath]] = None, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, force: Optional[StrOrPath] = None, errors: Optional[StrOrPath] = None, external_template: Optional[Sequence[StrOrPath]] = None, ontology_iri: Optional[StrOrPath] = None, version_iri: Optional[StrOrPath] = None, merge_before: bool = False, merge_after: bool = False, ancestors: bool = False, include_annotations: Optional[bool] = None, collapse_import_closure: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+def _chain_template(self, *, template: Optional[Sequence[StrOrPath]] = None, input: Optional[StrOrPath] = None, output: Optional[Sequence[StrOrPath]] = None, format: Optional[StrOrPath] = None, force: Optional[StrOrPath] = None, errors: Optional[StrOrPath] = None, external_template: Optional[Sequence[StrOrPath]] = None, ontology_iri: Optional[StrOrPath] = None, version_iri: Optional[StrOrPath] = None, merge_before: bool = False, merge_after: bool = False, ancestors: bool = False, include_annotations: Optional[bool] = None, collapse_import_closure: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
     """Generate OWL from a template table (TSV/CSV)
 
     Flags:
     template: (--template / -t) Template table(s) (.tsv or.csv). Repeatable; all tables are applied into the same output ontology
     input: (--input / -i) Optional input ontology to merge the generated axioms into
-    output: (--output / -o)
+    output: (--output / -o) Where to write the ontology: under `--merge-after`, the generated axioms alone. Each `--output` names one file
     format: (--format) Output format. Long-only: `-f` is taken by `--force` on `template`
     force: (--force / -f) Log template errors and continue instead of aborting (`true` or `yes` in any case)
     errors: (--errors / -e) Write template errors to this file (TSV or CSV)
