@@ -884,8 +884,14 @@ pub(crate) fn finish_lending(model: &mut Model) {
 pub(crate) fn fold_import_labels(model: &mut Model) {
     if model.banner_labels.is_empty() {
         let (iri, version) = crate::build::model_ontology_id(model);
-        let none = std::collections::HashMap::new();
-        model.banner_labels = fold_banner_docs(&model.banner_docs, iri.as_deref(), version.as_deref(), &none);
+        let root = crate::model::BannerDoc {
+            iri,
+            version,
+            labels: Default::default(),
+            imports: imports_of(model),
+            root: true,
+        };
+        model.banner_labels = fold_banner_docs(&model.banner_docs, &root);
     }
 }
 
@@ -945,41 +951,73 @@ pub(crate) fn fold_labels<'d>(
 /// The banner-label document for `model` as it stands.
 pub(crate) fn banner_doc_of(model: &Model, root: bool) -> crate::model::BannerDoc {
     let (iri, version) = crate::build::model_ontology_id(model);
-    crate::model::BannerDoc { iri, version, labels: std::sync::Arc::new(doc_labels(model)), root }
+    crate::model::BannerDoc {
+        iri,
+        version,
+        labels: std::sync::Arc::new(doc_labels(model)),
+        imports: imports_of(model),
+        root,
+    }
 }
 
 /// The label a functional write banners each entity with, over every loaded
-/// document: the documents stand in the order a set of them is iterated in,
-/// keyed on each one's identity, and [`fold_labels`] settles each entity's
-/// label over them. The document being written is the root, under the
-/// identity it is written with (`root_iri`/`root_version`), and its labels are
-/// the ones it carries as written (`root_labels`): an entity's set of
-/// annotation assertions is sized by what the entity holds when the write
-/// asks for it, whatever it held when the document was loaded. Every other
-/// document keeps the labels it was loaded with.
+/// document. The documents stand in the order a set of them is iterated in, keyed
+/// on each one's identity, and each gives the labels of all it reaches by its
+/// imports, itself among them, in the order of their identities: what an ontology
+/// imports may name an entity before the ontology does. [`fold_labels`] settles
+/// each entity's label over them. The document being written is `root`, under the
+/// identity it is written with, with the imports it has then, and its labels are
+/// the ones it carries as written: an entity's set of annotation assertions is
+/// sized by what the entity holds when the write asks for it, whatever it held when
+/// the document was loaded. Every other document keeps the labels it was loaded
+/// with.
 pub(crate) fn fold_banner_docs(
     docs: &[crate::model::BannerDoc],
-    root_iri: Option<&str>,
-    root_version: Option<&str>,
-    root_labels: &std::collections::HashMap<String, crate::model::DocLabel>,
+    root: &crate::model::BannerDoc,
 ) -> std::collections::HashMap<String, String> {
-    let root_id = (root_iri.map(str::to_string), root_version.map(str::to_string));
-    let mut seen: std::collections::HashSet<(Option<String>, Option<String>)> = Default::default();
-    seen.insert(root_id.clone());
-    let others: Vec<&crate::model::BannerDoc> = docs
+    use crate::model::{BannerDoc, DocLabel};
+    let mut seen: std::collections::HashSet<(Option<&str>, Option<&str>)> = Default::default();
+    seen.insert((root.iri.as_deref(), root.version.as_deref()));
+    // Two documents in one place of the set stand in the order they were opened.
+    let mut opened: Vec<&BannerDoc> = docs
         .iter()
         .filter(|d| !d.root)
-        .filter(|d| d.iri.is_none() || seen.insert((d.iri.clone(), d.version.clone())))
+        .filter(|d| d.iri.is_none() || seen.insert((d.iri.as_deref(), d.version.as_deref())))
         .collect();
-    // Two documents in one place of the set stand in the order they were opened.
-    let opened_before_root = docs.iter().position(|d| d.root).unwrap_or(0).min(others.len());
-    let mut opened: Vec<_> =
-        others.iter().map(|d| (d.iri.as_deref(), d.version.as_deref(), &*d.labels)).collect();
-    opened.insert(opened_before_root, (root_iri, root_version, root_labels));
-    let hashes: Vec<i32> =
-        opened.iter().map(|(iri, version, _)| crate::owlapi_hash::ontology_id_hash(*iri, *version)).collect();
-    let ordered = crate::owlapi_hash::ontology_set_order(&hashes).into_iter().map(|i| opened[i].2);
-    fold_labels(ordered).into_iter().map(|(subj, label)| (subj, label.short_form())).collect()
+    let opened_before_root = docs.iter().position(|d| d.root).unwrap_or(0).min(opened.len());
+    opened.insert(opened_before_root, root);
+    let mut by_iri: std::collections::HashMap<&str, usize> = Default::default();
+    for (i, doc) in opened.iter().enumerate() {
+        for iri in [&doc.iri, &doc.version].into_iter().flatten() {
+            by_iri.entry(iri).or_insert(i);
+        }
+    }
+    let imports_closure = |from: usize| -> Vec<usize> {
+        let mut reached = vec![from];
+        let mut at = 0;
+        while let Some(&i) = reached.get(at) {
+            for import in opened[i].imports.iter().filter_map(|iri| by_iri.get(iri.as_str())) {
+                if !reached.contains(import) {
+                    reached.push(*import);
+                }
+            }
+            at += 1;
+        }
+        reached.sort_by_key(|&i| crate::model::identity_key(opened[i].iri.as_deref(), opened[i].version.as_deref()));
+        reached
+    };
+    let hashes: Vec<i32> = opened
+        .iter()
+        .map(|d| crate::owlapi_hash::ontology_id_hash(d.iri.as_deref(), d.version.as_deref()))
+        .collect();
+    // A document met again gives no literal label it has not given, and may give
+    // an IRI one again.
+    let mut given = vec![false; opened.len()];
+    let ordered = crate::owlapi_hash::ontology_set_order(&hashes).into_iter().flat_map(imports_closure).filter(|&i| {
+        !std::mem::replace(&mut given[i], true) || opened[i].labels.values().any(|l| matches!(l, DocLabel::Iri(_)))
+    });
+    let labels: Vec<_> = ordered.map(|i| &*opened[i].labels).collect();
+    fold_labels(labels).into_iter().map(|(subj, label)| (subj, label.short_form())).collect()
 }
 
 /// The label each entity has among `model` and the documents opened with it, as
@@ -989,8 +1027,7 @@ pub(crate) fn closure_labels(model: &Model) -> std::collections::HashMap<String,
     if model.banner_docs.is_empty() {
         return model.banner_labels.clone();
     }
-    let (iri, version) = crate::build::model_ontology_id(model);
-    fold_banner_docs(&model.banner_docs, iri.as_deref(), version.as_deref(), &doc_labels(model))
+    fold_banner_docs(&model.banner_docs, &banner_doc_of(model, true))
 }
 
 /// Resolve the `owl:imports` closure with no catalog named on the command line.

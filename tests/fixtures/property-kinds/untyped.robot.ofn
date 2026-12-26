@@ -1,0 +1,68 @@
+Prefix(:=<http://example.org/untyped#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/untyped>
+
+Declaration(Class(:C))
+Declaration(Class(:D))
+Declaration(Class(:old))
+Declaration(ObjectProperty(:by-domain-and-range))
+Declaration(ObjectProperty(:functional-object))
+Declaration(ObjectProperty(:object))
+Declaration(AnnotationProperty(:by-domain))
+Declaration(AnnotationProperty(:deprecated-annotation))
+Declaration(AnnotationProperty(:under-by-domain))
+############################
+#   Annotation Properties
+############################
+
+# Annotation Property: :by-domain (:by-domain)
+
+AnnotationPropertyDomain(:by-domain :C)
+
+# Annotation Property: :deprecated-annotation (:deprecated-annotation)
+
+AnnotationAssertion(owl:deprecated :deprecated-annotation "true"^^xsd:boolean)
+
+# Annotation Property: :under-by-domain (:under-by-domain)
+
+SubAnnotationPropertyOf(:under-by-domain :by-domain)
+
+
+############################
+#   Object Properties
+############################
+
+# Object Property: :by-domain-and-range (:by-domain-and-range)
+
+ObjectPropertyDomain(:by-domain-and-range :C)
+ObjectPropertyRange(:by-domain-and-range :D)
+
+# Object Property: :functional-object (:functional-object)
+
+FunctionalObjectProperty(:functional-object)
+
+# Object Property: :object (:object)
+
+ObjectPropertyDomain(:object :C)
+
+
+
+############################
+#   Classes
+############################
+
+# Class: :old (:old)
+
+AnnotationAssertion(owl:deprecated :old "true"^^xsd:boolean)
+SubClassOf(:old :C)
+
+
+AnnotationAssertion(owl:deprecated :deprecated "true"^^xsd:boolean)
+AnnotationAssertion(rdfs:label :functional "says no kind")
+)
