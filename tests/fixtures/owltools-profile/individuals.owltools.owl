@@ -1,0 +1,178 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://purl.obolibrary.org/obo/individuals.owl#"
+     xml:base="http://purl.obolibrary.org/obo/individuals.owl"
+     xmlns:obo="http://purl.obolibrary.org/obo/"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://purl.obolibrary.org/obo/individuals.owl"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Annotation properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/a -->
+
+    <owl:AnnotationProperty rdf:about="http://purl.obolibrary.org/obo/a"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/C -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/C"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Individuals
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/i -->
+
+    <owl:NamedIndividual rdf:about="http://purl.obolibrary.org/obo/i">
+        <owl:sameAs rdf:resource="http://purl.obolibrary.org/obo/j"/>
+        <owl:sameAs rdf:resource="http://purl.obolibrary.org/obo/k"/>
+        <owl:sameAs rdf:resource="http://purl.obolibrary.org/obo/m"/>
+        <owl:sameAs rdf:resource="http://purl.obolibrary.org/obo/l"/>
+    </owl:NamedIndividual>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/i"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://purl.obolibrary.org/obo/j"/>
+        <obo:a>1</obo:a>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/i"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://purl.obolibrary.org/obo/j"/>
+        <obo:a>2</obo:a>
+        <owl:annotatedTarget rdf:resource="http://purl.obolibrary.org/obo/k"/>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/j"/>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/j -->
+
+    <owl:NamedIndividual rdf:about="http://purl.obolibrary.org/obo/j">
+        <rdf:type rdf:resource="http://purl.obolibrary.org/obo/C"/>
+        <owl:sameAs rdf:resource="http://purl.obolibrary.org/obo/k"/>
+        <owl:sameAs rdf:resource="http://purl.obolibrary.org/obo/m"/>
+    </owl:NamedIndividual>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/j"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/>
+        <owl:annotatedTarget rdf:resource="http://purl.obolibrary.org/obo/C"/>
+        <obo:a>5</obo:a>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/i"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://purl.obolibrary.org/obo/j"/>
+        <obo:a>1</obo:a>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/i"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://purl.obolibrary.org/obo/j"/>
+        <obo:a>2</obo:a>
+        <owl:annotatedTarget rdf:resource="http://purl.obolibrary.org/obo/k"/>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/j"/>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/k -->
+
+    <owl:NamedIndividual rdf:about="http://purl.obolibrary.org/obo/k">
+        <owl:sameAs rdf:resource="http://purl.obolibrary.org/obo/m"/>
+        <owl:sameAs rdf:resource="http://purl.obolibrary.org/obo/l"/>
+    </owl:NamedIndividual>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/i"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#sameAs"/>
+        <owl:annotatedTarget rdf:resource="http://purl.obolibrary.org/obo/j"/>
+        <obo:a>2</obo:a>
+        <owl:annotatedTarget rdf:resource="http://purl.obolibrary.org/obo/k"/>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/j"/>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/l -->
+
+    <owl:NamedIndividual rdf:about="http://purl.obolibrary.org/obo/l"/>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/m -->
+
+    <owl:NamedIndividual rdf:about="http://purl.obolibrary.org/obo/m"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // General axioms
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    <rdf:Description>
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#AllDifferent"/>
+        <owl:distinctMembers rdf:parseType="Collection">
+            <rdf:Description rdf:about="http://purl.obolibrary.org/obo/j"/>
+            <rdf:Description rdf:about="http://purl.obolibrary.org/obo/l"/>
+            <rdf:Description rdf:about="http://purl.obolibrary.org/obo/m"/>
+        </owl:distinctMembers>
+    </rdf:Description>
+    <rdf:Description>
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#AllDifferent"/>
+        <owl:distinctMembers rdf:parseType="Collection">
+            <rdf:Description rdf:about="http://purl.obolibrary.org/obo/l"/>
+            <rdf:Description rdf:about="http://purl.obolibrary.org/obo/m"/>
+        </owl:distinctMembers>
+    </rdf:Description>
+    <rdf:Description>
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#AllDifferent"/>
+        <owl:distinctMembers rdf:parseType="Collection">
+            <rdf:Description rdf:about="http://purl.obolibrary.org/obo/l"/>
+            <rdf:Description rdf:about="http://purl.obolibrary.org/obo/m"/>
+        </owl:distinctMembers>
+    </rdf:Description>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.6) https://github.com/owlcs/owlapi -->
+

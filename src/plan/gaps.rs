@@ -380,8 +380,7 @@ mod tests {
     /// those of what it is made from that is not there either.
     #[test]
     fn a_component_is_a_gap_only_where_it_has_to_be_made() {
-        let dir = std::env::temp_dir().join(format!("owlmake_component_gaps_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::scratch::dir().join("component_gaps");
         std::fs::create_dir_all(dir.join("components")).unwrap();
         let target = |name: &str, needs: &[&str], command: &str| ArtefactPlan {
             target: name.into(),
@@ -456,7 +455,7 @@ mod tests {
         let (_, gaps) = import_state(Path::new("/nonexistent"), "mirror", &imp, false);
         assert_eq!(gaps.len(), 1, "{gaps:?}");
         assert!(gaps[0].contains("`mirror/mondo.owl` is absent and has no rule to build"), "{gaps:?}");
-        let dir = std::env::temp_dir().join(format!("owlmake_gaps_held_mirror_{}", std::process::id()));
+        let dir = crate::scratch::dir().join("gaps_held_mirror");
         std::fs::create_dir_all(dir.join("upstream")).unwrap();
         std::fs::write(dir.join("upstream/mondo.owl"), "").unwrap();
         let (cached, gaps) = import_state(&dir, "upstream", &imp, false);
