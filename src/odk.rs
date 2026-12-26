@@ -320,7 +320,9 @@ fn configuration_under(
                 if !make.command_line_vars.contains(name) {
                     make.vars.insert(name.clone(), makefile::Variable::recursive(value.as_str()));
                 }
-                let value = make.expand(&format!("$({name})")).trim().to_string();
+                // Read as a conditional reads it: what the file states a switch to be puts
+                // its value in no step.
+                let value = make.value_compared(name);
                 make.cond_vars.entry(name.clone()).or_insert(value);
             }
             for (name, words) in &spec.switch_words {
