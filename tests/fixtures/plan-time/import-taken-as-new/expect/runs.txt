@@ -1,0 +1,13 @@
+fetched a
+made imports/a_terms.txt
+made imports/a_import.owl
+fetched b
+made imports/b_terms.txt
+made imports/b_import.owl
+fetched a
+made imports/a_terms.txt
+fetched b
+fetched b
+made imports/b_import.owl
+fetched a
+made imports/a_terms.txt

@@ -1,0 +1,72 @@
+Level	Rule Name	Subject	Property	Value
+ERROR	file:any-subject	blank node	obo:Q_1000002	of an odd subject
+ERROR	file:any-subject	two's <label> & =	obo:Q_1000002	ex:foo
+ERROR	file:any-subject	two's <label> & =	obo:Q_1000002	http://other.org/x
+ERROR	file:any-subject	two's <label> & =	obo:Q_1000002	imported label
+ERROR	file:any-subject	two's <label> & =	obo:Q_1000002	three spaced
+ERROR	file:any-subject	two's <label> & =	obo:Q_1000002	http://a.org/tagged@en
+ERROR	file:any-subject	two's <label> & =	obo:Q_1000002	http://a.org/typed^^http://www.w3.org/2001/XMLSchema#anyURI
+ERROR	file:any-subject	four in the import	the property	 GO:0008150
+ERROR	file:any-subject	four in the import	the property	https://a.org/lead
+ERROR	file:any-subject	four in the import	the property	GO:
+ERROR	file:any-subject	four in the import	the property	biological_process
+ERROR	file:any-subject	four in the import	the property	GO:0008150 
+ERROR	file:any-subject	four in the import	the property	HTTP://UPPER.org/x
+ERROR	file:any-subject	four in the import	the property	MF:
+ERROR	file:any-subject	four in the import	the property	_:blank
+ERROR	file:any-subject	four in the import	the property	a:b
+ERROR	file:any-subject	four in the import	the property	dc:title
+ERROR	file:any-subject	four in the import	the property	ex:foo
+ERROR	file:any-subject	four in the import	the property	file:x
+ERROR	file:any-subject	four in the import	the property	ftp://x.org/y
+ERROR	file:any-subject	four in the import	the property	http:
+ERROR	file:any-subject	four in the import	the property	imported label
+ERROR	file:any-subject	four in the import	the property	three spaced
+ERROR	file:any-subject	four in the import	the property	obo:Q_0000003 and more
+ERROR	file:any-subject	four in the import	the property	http:x
+ERROR	file:any-subject	four in the import	the property	https://a.org/newline
+ERROR	file:any-subject	four in the import	the property	https://a.org/trail 
+ERROR	file:any-subject	four in the import	the property	https://a.org/two spaces here
+ERROR	file:any-subject	four in the import	the property	"it's <b> & = \""q\"""
+ERROR	file:any-subject	four in the import	the property	jar:file:x!/y
+ERROR	file:any-subject	four in the import	the property	mailto:a@b.c
+ERROR	file:any-subject	four in the import	the property	biological_process
+ERROR	file:any-subject	four in the import	the property	two's <label> & =
+ERROR	file:any-subject	four in the import	the property	see http://a.org/x
+ERROR	file:any-subject	four in the import	the property	url:http://a.org/x
+ERROR	file:any-subject	four in the import	the property	urn:bad
+ERROR	file:any-subject	four in the import	the property	urn:isbn:0451450523
+ERROR	file:any-subject	http://purl.obolibrary.org/obo/q.owl	the property	http://a.org/ont
+ERROR	file:any-subject	http://purl.obolibrary.org/obo/q.owl	the property	of the ontology
+INFO	file:texts-as-subjects	blank node	rdfs:label	
+INFO	file:texts-as-subjects	http://a.org/ont	rdfs:label	
+INFO	file:texts-as-subjects	https://a.org/lead	rdfs:label	
+INFO	file:texts-as-subjects	GO:	rdfs:label	
+INFO	file:texts-as-subjects	biological_process	rdfs:label	
+INFO	file:texts-as-subjects	GO:0008150 	rdfs:label	
+INFO	file:texts-as-subjects	HTTP://UPPER.org/x	rdfs:label	
+INFO	file:texts-as-subjects	MF:	rdfs:label	
+INFO	file:texts-as-subjects	blank node	rdfs:label	
+INFO	file:texts-as-subjects	blank node	rdfs:label	
+INFO	file:texts-as-subjects	dc:title	rdfs:label	
+INFO	file:texts-as-subjects	blank node	rdfs:label	
+INFO	file:texts-as-subjects	file:x	rdfs:label	
+INFO	file:texts-as-subjects	ftp://x.org/y	rdfs:label	
+INFO	file:texts-as-subjects	http:	rdfs:label	
+INFO	file:texts-as-subjects	imported label	rdfs:label	
+INFO	file:texts-as-subjects	three spaced	rdfs:label	
+INFO	file:texts-as-subjects	obo:Q_0000003 and more	rdfs:label	
+INFO	file:texts-as-subjects	http:x	rdfs:label	
+INFO	file:texts-as-subjects	https://a.org/newline	rdfs:label	
+INFO	file:texts-as-subjects	https://a.org/trail 	rdfs:label	
+INFO	file:texts-as-subjects	https://a.org/two spaces here	rdfs:label	
+INFO	file:texts-as-subjects	blank node	rdfs:label	
+INFO	file:texts-as-subjects	jar:file:x!/y	rdfs:label	
+INFO	file:texts-as-subjects	mailto:a@b.c	rdfs:label	
+INFO	file:texts-as-subjects	biological_process	rdfs:label	
+INFO	file:texts-as-subjects	two's <label> & =	rdfs:label	
+INFO	file:texts-as-subjects	blank node	rdfs:label	
+INFO	file:texts-as-subjects	blank node	rdfs:label	
+INFO	file:texts-as-subjects	url:http://a.org/x	rdfs:label	
+INFO	file:texts-as-subjects	blank node	rdfs:label	
+INFO	file:texts-as-subjects	urn:isbn:0451450523	rdfs:label	

@@ -189,7 +189,7 @@ pub(crate) fn esc_attr(s: &str) -> String {
 /// Abbreviate a property IRI to `prefix:local`: split off the NCName suffix (see
 /// [`ncname_split`]) and look the remaining namespace up EXACTLY. Falls back to
 /// the full IRI when the namespace is undeclared, which is only ever reachable
-/// if [`owlapi_prefixes`] has a gap, since the result is not a well-formed
+/// if [`document_prefixes`] has a gap, since the result is not a well-formed
 /// element name.
 fn qname(iri: &str, prefixes: &[(String, String)]) -> String {
     let (ns, local) = ncname_split(iri);
@@ -1488,15 +1488,24 @@ pub(crate) fn plain_datatype() -> &'static str {
 /// document types its untyped literals `xsd:string`.
 const RDF_PLAIN_LITERAL: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#PlainLiteral";
 
-/// The namespaces of the elements and attributes that every document is written
-/// with, whatever the ontology holds.
-const STRUCTURAL: [&str; 5] = [
-    "http://www.w3.org/XML/1998/namespace",
-    "http://www.w3.org/2002/07/owl#",
-    "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
-    "http://www.w3.org/2000/01/rdf-schema#",
-    "http://www.w3.org/2001/XMLSchema#",
+/// The namespaces every document declares, whatever the ontology holds, each with
+/// the prefix it has where the source binds none to it.
+const STRUCTURAL: [(&str, &str); 5] = [
+    ("xml", XML_NS),
+    ("owl", OWL_NS),
+    ("rdf", RDF_NS),
+    ("rdfs", RDFS_NS),
+    ("xsd", "http://www.w3.org/2001/XMLSchema#"),
 ];
+
+/// The namespaces with a prefix of their own where the source binds none to them.
+/// No other namespace is given one of these prefixes unless the source does.
+const WELL_KNOWN: [(&str, &str); 2] =
+    [("dc", "http://purl.org/dc/elements/1.1/"), ("skos", "http://www.w3.org/2004/02/skos/core#")];
+
+const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
+const OWL_NS: &str = "http://www.w3.org/2002/07/owl#";
+const RDFS_NS: &str = "http://www.w3.org/2000/01/rdf-schema#";
 
 /// `prefixes` with the first alone of those that name one namespace.
 fn first_of_each_namespace(mut prefixes: Vec<(String, String)>) -> Vec<(String, String)> {
@@ -1505,37 +1514,50 @@ fn first_of_each_namespace(mut prefixes: Vec<(String, String)>) -> Vec<(String, 
     prefixes
 }
 
-/// The xmlns block this writer declares for `model`, as `(prefix, namespace)`
-/// pairs in document order.
-///
-/// The set = the input document's format prefixes (`model.rdf_prefixes`, kept
-/// verbatim even when unused, e.g. `its`/`swrl`) ∪ entity-derived prefixes for
-/// the namespaces of every signature entity + annotation property not already
-/// declared (named from the built-in owl/rdfs/rdf/xsd/dc/skos bindings or by
-/// `generate_prefix`) ∪ the structural `xml` namespace. Order: by prefix length,
-/// then lexicographically; of the prefixes a format has for one namespace, the
-/// last in that order is the one declared and written with.
-fn owlapi_prefixes(model: &Model) -> Vec<(String, String)> {
-    // namespace -> prefix, seeded with the built-in bindings.
-    let mut ns2p: BTreeMap<String, String> = BTreeMap::new();
-    for (p, ns) in [
-        ("owl", "http://www.w3.org/2002/07/owl#"),
-        ("rdfs", "http://www.w3.org/2000/01/rdf-schema#"),
-        ("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#"),
-        ("xsd", "http://www.w3.org/2001/XMLSchema#"),
-        ("dc", "http://purl.org/dc/elements/1.1/"),
-        // NOT `dcterms`. The built-in bindings are owl/rdfs/rdf/xsd/
-        // dc(=elements/1.1/)/skos only; `http://purl.org/dc/terms/` goes through
-        // `generate_prefix`, which takes the trailing NCName run and so yields
-        // `terms` — the prefix released OBO files declare that namespace under
-        // when the document format carries none of its own.
-        ("oboInOwl", "http://www.geneontology.org/formats/oboInOwl#"),
-        ("skos", "http://www.w3.org/2004/02/skos/core#"),
-        ("xml", "http://www.w3.org/XML/1998/namespace"),
-    ] {
-        ns2p.insert(ns.to_string(), p.to_string());
+/// The prefixes a document is written with.
+struct DocumentPrefixes {
+    /// The xmlns block, as `(prefix, namespace)` in document order.
+    declared: Vec<(String, String)>,
+    /// The same namespaces, each with the prefix the body is rendered with. The
+    /// elements of the layout are rendered as `owl:`, `rdf:` and `rdfs:`, so
+    /// another namespace of one of these names has a name no document can bind.
+    rendered: Vec<(String, String)>,
+}
+
+impl DocumentPrefixes {
+    fn of(declared: Vec<(String, String)>) -> Self {
+        let layout = |ns: &str| STRUCTURAL.iter().find(|(_, n)| [OWL_NS, RDF_NS, RDFS_NS].contains(n) && *n == ns);
+        let rendered = declared
+            .iter()
+            .map(|(p, ns)| match layout(ns) {
+                Some((name, _)) => (name.to_string(), ns.clone()),
+                None if ["owl", "rdf", "rdfs"].contains(&p.as_str()) => (format!("{p}*"), ns.clone()),
+                None => (p.clone(), ns.clone()),
+            })
+            .collect();
+        DocumentPrefixes { declared, rendered }
     }
 
+    /// Each prefix of the rendered body that the document writes another way, with
+    /// the one it is written with: `default` is the document's default namespace,
+    /// whose elements have none.
+    fn renamed(&self, default: Option<&str>) -> Vec<(&str, &str)> {
+        let mut out: Vec<(&str, &str)> = self
+            .rendered
+            .iter()
+            .zip(&self.declared)
+            .map(|((rendered, _), (written, ns))| (rendered.as_str(), if default == Some(ns) { "" } else { written }))
+            .collect();
+        out.retain(|(rendered, written)| rendered != written);
+        out
+    }
+}
+
+/// The prefixes the source of `model` binds, with those its command line adds and
+/// those of [`STRUCTURAL`] whose names neither gives another namespace, in the
+/// order in which a later one names the namespace of an earlier one: by length,
+/// then lexicographically.
+fn format_prefixes(model: &Model) -> Vec<(String, String)> {
     // Format prefixes from the input document, kept verbatim (prefix -> ns). When
     // the source carried an RDF/XML xmlns it lives in `rdf_prefixes`; but an
     // OBO-sourced `om make` pipeline (mondo-edit.obo → … → mondo.owl) never has an
@@ -1596,36 +1618,42 @@ fn owlapi_prefixes(model: &Model) -> Vec<(String, String)> {
         .filter(|(p, _)| !model.added_prefixes.iter().any(|(a, _)| a == p))
         .chain(model.added_prefixes.iter().cloned())
         .collect();
+    let built_in: Vec<(String, String)> = STRUCTURAL
+        .iter()
+        .filter(|(name, _)| !format_prefixes.iter().any(|(p, _)| p == name))
+        .map(|(p, ns)| (p.to_string(), ns.to_string()))
+        .collect();
+    format_prefixes.extend(built_in);
     format_prefixes.sort_by(|(a, _), (b, _)| (a.encode_utf16().count(), a).cmp(&(b.encode_utf16().count(), b)));
-    let mut out_map: BTreeMap<String, String> = BTreeMap::new();
-    for (p, ns) in &format_prefixes {
-        // The structural elements are written under the names their namespaces
-        // are built in with, so no other name is declared for one.
-        if p.is_empty() || STRUCTURAL.iter().any(|structural| structural == ns && ns2p[ns] != *p) {
-            continue;
+    format_prefixes
+}
+
+/// The prefixes `model` is written with ([`DocumentPrefixes`]).
+///
+/// They are those its source binds, used or not, the last alone where several name
+/// one namespace ([`format_prefixes`]); those of the namespaces of
+/// [`STRUCTURAL`]; and one for the namespace of every annotation property in the
+/// signature, and of every property an assertion states of an individual, that has
+/// none: its own where it is of [`WELL_KNOWN`], else one made of it
+/// ([`generate_prefix`]).
+fn document_prefixes(model: &Model) -> DocumentPrefixes {
+    // namespace -> prefix.
+    let mut bound: BTreeMap<String, String> =
+        STRUCTURAL.iter().map(|(p, ns)| (ns.to_string(), p.to_string())).collect();
+    for (p, ns) in format_prefixes(model) {
+        // XML reserves `xml` for the namespace it has here, which no other prefix
+        // may name, and `xmlns` for none (XML Names §3). EFO's
+        // `components/gwas_import.owl` has `Prefix(xml:=<https://www.w3.org/TR/xml#>)`.
+        if !p.is_empty() && p != "xml" && p != "xmlns" && ns != XML_NS {
+            bound.insert(ns, p);
         }
-        // One namespace per prefix. A format map that points an already-taken
-        // prefix NAME at some other namespace cannot steal it: om's CURIE map binds
-        // `dc` to dc/TERMS/ (that is what `dc:contributor` expands with) while the
-        // built-in binding above holds `dc` for dc/elements/1.1/. Letting it
-        // through would declare `xmlns:dc="…/dc/terms/"`, the entity sweep below
-        // would overwrite the same key with elements/1.1/, and dc/terms/ would be
-        // left with NO prefix at all — so the writer would emit the raw IRI as an
-        // element name, which is not well-formed XML and which om could not read
-        // back. Both are declared instead: `dc` for elements/1.1/ and the
-        // generated `terms` for dc/terms/.
-        if out_map.contains_key(p) || ns2p.iter().any(|(k, v)| v == p && k != ns) {
-            continue;
-        }
-        // …and one prefix per namespace, the last: MONDO's `config/prefixes.jsonld` has
-        // `ICD11` and `icd11.foundation` for one, and `icd11.foundation` is
-        // declared.
-        if let Some(earlier) = ns2p.insert(ns.clone(), p.clone()) {
-            out_map.remove(&earlier);
-        }
-        out_map.insert(p.clone(), ns.clone());
     }
-    let mut declared_ns: HashSet<String> = out_map.values().cloned().collect();
+    // The SWRL vocabularies are declared as a pair, and only where the ontology
+    // carries a rule. No entity is in either.
+    if model.ont.iter().any(|ac| matches!(ac.component, Component::Rule(_))) {
+        bound.insert("http://www.w3.org/2003/11/swrl#".to_string(), "swrl".to_string());
+        bound.insert("http://www.w3.org/2003/11/swrlb#".to_string(), "swrlb".to_string());
+    }
 
     // Entity-derived namespaces, collected from ONLY: object properties used in
     // ObjectPropertyAssertion axioms, data properties used in
@@ -1638,7 +1666,6 @@ fn owlapi_prefixes(model: &Model) -> Vec<(String, String)> {
     const PRIME_DATA_PROPERTY: u32 = 4073;
     const PRIME_OBJECT_PROPERTY: u32 = 4153;
     const PRIME_ANNOTATION_PROPERTY: u32 = 6067;
-    let mut sig_ns: BTreeSet<String> = BTreeSet::new();
     // …and the ENTITIES behind them, because the order they are visited decides
     // which namespace keeps the bare prefix. The entity set is walked in hash-
     // bucket order and each namespace is given a prefix, with a SHARED,
@@ -1656,11 +1683,9 @@ fn owlapi_prefixes(model: &Model) -> Vec<(String, String)> {
                     OPE::ObjectProperty(p) => p.0.as_ref().to_string(),
                     OPE::InverseObjectProperty(p) => p.0.as_ref().to_string(),
                 };
-                sig_ns.insert(ncname_split(&op).0.to_string());
                 sig_ents.insert((PRIME_OBJECT_PROPERTY, op));
             }
             Component::DataPropertyAssertion(dpa) => {
-                sig_ns.insert(ncname_split(dpa.dp.0.as_ref()).0.to_string());
                 sig_ents.insert((PRIME_DATA_PROPERTY, dpa.dp.0.as_ref().to_string()));
             }
             _ => {}
@@ -1676,7 +1701,6 @@ fn owlapi_prefixes(model: &Model) -> Vec<(String, String)> {
     // them `xmlns:sssom` goes undeclared and the writer emits the raw IRI as an
     // element name, which is not well-formed XML.
     for iri in crate::sig::annotation_properties_of(model.ont.iter()) {
-        sig_ns.insert(ncname_split(&iri).0.to_string());
         sig_ents.insert((PRIME_ANNOTATION_PROPERTY, iri));
     }
     // …and the annotation properties of the ontologies it imports, used here or
@@ -1684,33 +1708,10 @@ fn owlapi_prefixes(model: &Model) -> Vec<(String, String)> {
     // `xmlns:protege`: the properties are in the signatures of
     // `merged_import.owl` and `omo_import.owl`, imported but not collapsed.
     for iri in model.imports_closure.iter().flat_map(|closure| closure.annotation_properties()) {
-        sig_ns.insert(ncname_split(iri).0.to_string());
         sig_ents.insert((PRIME_ANNOTATION_PROPERTY, iri.to_string()));
     }
-    // The structural namespaces every document declares, whatever the ontology
-    // contains: `xml`, and the four RDF/OWL vocabularies. They usually arrive via
-    // the document format's prefix map, but a fresh ontology has none
-    // (`Model::format_prefixes_cleared`) and all five must still be written. The
-    // output of MONDO's mondo-simple `filter` shows it: its xmlns block is
-    // `xmlns=`, dc, obo, owl, rdf, xml, xsd, foaf, rdfs, skos, mondo, sssom, terms,
-    // vocab, oboInOwl: everything but owl/rdf/rdfs/xsd/xml is used by some entity.
-    sig_ns.extend(STRUCTURAL.map(String::from));
-    // The SWRL vocabularies are declared as a PAIR, and only when the ontology
-    // carries at least one rule. Across OBA's release: `oba-full.owl`
-    // and `oba.owl` hold 42 rules (they merge `imports/merged_import.owl`, which
-    // brings RO's) and declare both `swrl` and `swrlb`; `oba-base.owl` and
-    // `oba-basic.owl` hold none and declare neither, as does the whole of MONDO.
-    // Neither namespace appears on an entity, so the sweep above cannot find them.
-    if model.ont.iter().any(|ac| matches!(ac.component, Component::Rule(_))) {
-        sig_ns.insert("http://www.w3.org/2003/11/swrl#".to_string());
-        sig_ns.insert("http://www.w3.org/2003/11/swrlb#".to_string());
-    }
-
-    // Visit order: the entities first, in hash-bucket order (bucket index over
-    // `h ^ (h >> 16)`, masked to the entity set's table size). Namespaces with no
-    // entity behind them — the five structural vocabularies and SWRL — cannot be
-    // placed in that order, so they follow, sorted; none of them collides, since
-    // all have a prefix of their own.
+    // The namespaces, each where the first entity of it stands in hash-bucket order
+    // (bucket index over `h ^ (h >> 16)`, masked to the entity set's table size).
     let ordered_ns: Vec<String> = {
         let cap = crate::io::obo::owlapi_set_cap(sig_ents.len());
         let mut buckets: Vec<Vec<&str>> = vec![Vec::new(); cap];
@@ -1729,105 +1730,128 @@ fn owlapi_prefixes(model: &Model) -> Vec<(String, String)> {
                 out.push(ns);
             }
         }
-        for ns in &sig_ns {
-            if !seen.contains(ns) {
-                out.push(ns.clone());
-            }
-        }
         out
     };
-    // One counter shared across every generated prefix, not one per base. A
-    // namespace bound only to the empty prefix — the document's default one
-    // included — gets a prefix of its own like any other.
+    // One counter shared across every generated prefix, not one per base.
     let mut candidate_index = 1u32;
+    let mut generated = |ns: &str, bound: &BTreeMap<String, String>| {
+        let base = generate_prefix(ns);
+        let mut candidate = base.clone();
+        while bound.values().any(|p| *p == candidate) || WELL_KNOWN.iter().any(|(p, _)| *p == candidate) {
+            candidate = format!("{base}{candidate_index}");
+            candidate_index += 1;
+        }
+        candidate
+    };
+    // A namespace bound only to the empty prefix — the document's default one
+    // included — gets a prefix of its own like any other.
     for ns in &ordered_ns {
-        if ns.is_empty() || declared_ns.contains(ns) {
+        if ns.is_empty() || bound.contains_key(ns) {
             continue;
         }
-        // The prefix for this namespace: its registered name, or `generate_prefix`
-        // plus a counter. A registered name another namespace has already taken is
-        // not usable either, so fall through to generation — which is how the two
-        // dc/terms/ namespaces OBA's edit file carries end up as `terms` and
-        // `terms1`.
-        let prefix = match ns2p.get(ns) {
-            Some(p) if !out_map.contains_key(p) => p.clone(),
-            _ => {
-                let base = generate_prefix(ns);
-                let mut cand = base.clone();
-                while out_map.contains_key(&cand)
-                    || ns2p.iter().any(|(k2, v)| v == &cand && k2 != ns)
-                {
-                    cand = format!("{base}{candidate_index}");
-                    candidate_index += 1;
-                }
-                cand
-            }
+        let prefix = match WELL_KNOWN.iter().find(|(_, known)| known == ns) {
+            Some((p, _)) => p.to_string(),
+            None => generated(ns, &bound),
         };
-        out_map.insert(prefix.clone(), ns.clone());
-        declared_ns.insert(ns.clone());
+        bound.insert(ns.clone(), prefix);
+    }
+    // A name the source gives another namespace than the one it is built in for is
+    // that one's where the document is written with both. The other has a prefix
+    // made of it where a property is written with one, and none else.
+    let built_in: Vec<&(&str, &str)> = STRUCTURAL.iter().chain(&WELL_KNOWN).collect();
+    let taken: Vec<String> = bound
+        .iter()
+        .filter(|(ns, p)| {
+            built_in.iter().any(|(name, own)| name == p && own != ns && bound.get(*own) == Some(*p))
+        })
+        .map(|(ns, _)| ns.clone())
+        .collect();
+    for ns in taken {
+        bound.remove(&ns);
+        if ordered_ns.contains(&ns) {
+            let prefix = generated(&ns, &bound);
+            bound.insert(ns, prefix);
+        }
     }
 
     // The OWL 1.1 namespaces are never declared, whatever binds them.
-    let mut out: Vec<(String, String)> = out_map
+    let mut declared: Vec<(String, String)> = bound
         .into_iter()
-        .filter(|(_, ns)| ns != "http://www.w3.org/2006/12/owl11#" && ns != "http://www.w3.org/2006/12/owl11-xml#")
+        .filter(|(ns, _)| ns != "http://www.w3.org/2006/12/owl11#" && ns != "http://www.w3.org/2006/12/owl11-xml#")
+        .map(|(ns, p)| (p, ns))
         .collect();
-    out.sort_by(|a, b| a.0.len().cmp(&b.0.len()).then_with(|| a.0.cmp(&b.0)));
-    out
+    declared.sort_by(|a, b| a.0.len().cmp(&b.0.len()).then_with(|| a.0.cmp(&b.0)));
+    DocumentPrefixes::of(declared)
 }
 
 /// The OWL namespace, without its trailing `#` — the `xml:base` a document with
 /// no ontology IRI of its own carries.
 pub(crate) const OWL_NS_BASE: &str = "http://www.w3.org/2002/07/owl";
 
-/// Rewrite `<owl:X …>`/`</owl:X>` to `<X …>`/`</X>` throughout a finished
-/// document.
-///
-/// Applied only when the OWL namespace is the document's DEFAULT namespace, where
-/// the prefixed and unprefixed spellings denote the same element and the reference
-/// writer uses the unprefixed one.
+/// Write the names of a finished document with the prefixes it declares: each of
+/// `renamed` is a prefix the body is rendered with and the one it is written with
+/// ([`DocumentPrefixes::renamed`]), empty for none.
 ///
 /// Done here, at the boundary, rather than at each of the ~140 places the writer
-/// emits a tag — and deliberately so. The writer keeps ONE internal spelling, which
-/// is also the spelling its own reification helpers (`reif_signature`,
-/// `nested_key`) scan for; renaming at emission would leave those
-/// matching text that no longer exists, and they would fail silently.
+/// emits a tag. The writer keeps ONE internal spelling, which is also the spelling
+/// its own reification helpers (`reif_signature`, `nested_key`) scan for; renaming
+/// at emission would leave those matching text that no longer exists, and they
+/// would fail silently.
 ///
-/// Safe as a textual pass because `<` occurs in well-formed XML only where a tag
-/// opens: an attribute value cannot contain it, and character data escapes it as
-/// `&lt;`. The tags of an XML literal's markup are the literal's, and are
-/// copied through as they stand.
-fn strip_default_owl_prefix(doc: &str) -> String {
+/// The tags of an XML literal's markup are the literal's, and are copied through
+/// as they stand, as is a comment.
+fn rename_prefixes(doc: &str, renamed: &[(&str, &str)]) -> String {
+    let name = |out: &mut String, name: &str| match name.split_once(':') {
+        Some((prefix, local)) => match renamed.iter().find(|(rendered, _)| *rendered == prefix) {
+            Some((_, "")) => out.push_str(local),
+            Some((_, written)) => {
+                out.push_str(written);
+                out.push(':');
+                out.push_str(local);
+            }
+            None => out.push_str(name),
+        },
+        None => out.push_str(name),
+    };
+    // A start or end tag, from its `<` to its `>`: its own name, then the name
+    // before each quoted value.
+    let tag = |out: &mut String, tag: &str| {
+        let opens = if tag.starts_with("</") { 2 } else { 1 };
+        out.push_str(&tag[..opens]);
+        let mut rest = &tag[opens..];
+        while !rest.is_empty() {
+            let end = rest.find(|c: char| c.is_whitespace() || matches!(c, '=' | '>' | '/')).unwrap_or(rest.len());
+            name(out, &rest[..end]);
+            let mut next = end;
+            if rest[next..].starts_with("=\"") {
+                next += rest[next + 2..].find('"').map_or(rest.len() - next, |quote| quote + 3);
+            }
+            next += rest[next..].find(|c: char| !(c.is_whitespace() || matches!(c, '>' | '/'))).unwrap_or(rest.len() - next);
+            out.push_str(&rest[end..next]);
+            rest = &rest[next..];
+        }
+    };
     let mut out = String::with_capacity(doc.len());
     let mut rest = doc;
     while let Some(i) = rest.find('<') {
         out.push_str(&rest[..i]);
         rest = &rest[i..];
-        // The markup of an XML literal is the literal's own: the element
-        // holding it loses the prefix, what it holds keeps every one.
-        if let Some((content, end)) = xml_literal_markup(rest) {
-            match rest[..content].strip_prefix("<owl:") {
-                Some(r) => {
-                    out.push('<');
-                    out.push_str(r);
-                }
-                None => out.push_str(&rest[..content]),
-            }
-            out.push_str(&rest[content..end]);
+        if rest.starts_with("<!") || rest.starts_with("<?") {
+            let end = rest.find(if rest.starts_with("<!--") { "-->" } else { ">" }).unwrap_or(rest.len());
+            out.push_str(&rest[..end]);
             rest = &rest[end..];
             continue;
         }
-        let after = if let Some(r) = rest.strip_prefix("</owl:") {
-            out.push_str("</");
-            r
-        } else if let Some(r) = rest.strip_prefix("<owl:") {
-            out.push('<');
-            r
-        } else {
-            out.push('<');
-            &rest[1..]
-        };
-        rest = after;
+        // The markup of an XML literal is the literal's own: the element
+        // holding it is renamed, what it holds is not.
+        if let Some((content, end)) = xml_literal_markup(rest) {
+            tag(&mut out, &rest[..content]);
+            out.push_str(&rest[content..end]);
+            rest = &rest[end..];
+        }
+        let end = rest.find('>').map_or(rest.len(), |gt| gt + 1);
+        tag(&mut out, &rest[..end]);
+        rest = &rest[end..];
     }
     out.push_str(rest);
     out
@@ -1867,13 +1891,21 @@ fn xml_literal_markup(rest: &str) -> Option<(usize, usize)> {
     None
 }
 
+/// The namespace the ontology IRI `iri` gives a document: the IRI, with a `#` after
+/// it unless it ends in one or in a `/`.
+fn document_namespace(iri: &str) -> String {
+    if iri.ends_with(['#', '/']) { iri.to_string() } else { format!("{iri}#") }
+}
+
 /// The id of an ontology with no IRI. Every other node takes a number from 1.
 const ONTOLOGY_NODE: &str = "genid0";
 
-/// Write the RDF/XML header and `owl:Ontology` block. Returns the ontology IRI
-/// (for callers that continue with the entity sections).
-pub fn write_header_and_ontology<W: Write>(
+/// Write the RDF/XML header, with the prefixes the document `declared`s, and the
+/// `owl:Ontology` block, rendered with `prefixes`. Returns the ontology IRI (for
+/// callers that continue with the entity sections).
+fn write_header_and_ontology<W: Write>(
     model: &Model,
+    declared: &[(String, String)],
     prefixes: &[(String, String)],
     w: &mut W,
 ) -> Result<Option<String>> {
@@ -1907,7 +1939,7 @@ pub fn write_header_and_ontology<W: Write>(
     // the OWL namespace takes the position — `xmlns="…owl#"`, `xml:base="…owl"`.
     // Writing the empty string instead produced `xmlns="#"`, and it is not a
     // cosmetic difference: with OWL as the default namespace every OWL element is
-    // written UNPREFIXED, which is what [`strip_default_owl_prefix`] then does.
+    // written UNPREFIXED, which is what [`rename_prefixes`] then does.
     // UBERON's fourteen `*-minimal.owl` subsets are all of them — their recipe
     // (`$(SUBSETCMD)`) has no `annotate` step, so none of them has an IRI.
     let oiri = ont_iri.clone().unwrap_or_else(|| OWL_NS_BASE.to_string());
@@ -1915,21 +1947,10 @@ pub fn write_header_and_ontology<W: Write>(
     // XML declaration + rdf:RDF with default namespace, xml:base, then every
     // document prefix on its own line (input order), the last closing the tag.
     write!(w, "<?xml version=\"1.0\"?>\n")?;
-    let default = model.default_namespace.clone().unwrap_or_else(|| format!("{oiri}#"));
+    let default = model.default_namespace.clone().unwrap_or_else(|| document_namespace(&oiri));
     write!(w, "<rdf:RDF xmlns=\"{}\"\n", esc_attr(&default))?;
     write!(w, "     xml:base=\"{}\"", esc_attr(default.strip_suffix('#').unwrap_or(&default)))?;
-    for (p, ns) in prefixes {
-        if p.is_empty() {
-            continue;
-        }
-        // XML Names §3 reserves `xml` (bindable only to its own namespace) and
-        // `xmlns` (not bindable at all). An OWL prefix map may carry either —
-        // EFO's `components/gwas_import.owl` has
-        // `Prefix(xml:=<https://www.w3.org/TR/xml#>)` — and emitting one makes the
-        // document unreadable to every XML parser, so it is dropped here.
-        if p == "xmlns" || (p == "xml" && ns != "http://www.w3.org/XML/1998/namespace") {
-            continue;
-        }
+    for (p, ns) in declared {
         write!(w, "\n     xmlns:{p}=\"{}\"", esc_attr(ns))?;
     }
     write!(w, ">\n")?;
@@ -4184,11 +4205,11 @@ fn annotation_body(
 /// sections, the untyped-annotation catch-all, the general axioms and the rules.
 /// Serialize `model` as RDF/XML.
 ///
-/// A document with no ontology IRI puts the OWL namespace in the default position,
-/// as one may that is written with its own default namespace, and writes its OWL
-/// elements unprefixed, so that case is buffered and rewritten at the end (see
-/// [`strip_default_owl_prefix`]). Every other document streams
-/// straight out, which is all of them but UBERON's fourteen `*-minimal` subsets.
+/// The body is rendered with one spelling of the layout's names, `owl:`, `rdf:` and
+/// `rdfs:`. A document that has another prefix for one of them, or has one of them
+/// for its default namespace, as one with no ontology IRI has OWL's, is buffered and
+/// its names written at the end ([`rename_prefixes`]). Every other document streams
+/// straight out.
 ///
 /// When the model holds axioms whose shape this layout cannot state, nothing is
 /// written and they come back, in functional syntax.
@@ -4211,16 +4232,18 @@ fn save_document<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<String>> 
     let has_iri = model.ont.iter().any(|ac| {
         matches!(&ac.component, Component::OntologyID(id) if id.iri.is_some())
     });
-    let owl_is_default = match &model.default_namespace {
-        Some(namespace) => namespace.strip_suffix('#') == Some(OWL_NS_BASE),
-        None => !has_iri,
+    let prefixes = document_prefixes(model);
+    let default = match &model.default_namespace {
+        Some(namespace) => Some(namespace.as_str()),
+        None => (!has_iri).then_some(OWL_NS),
     };
+    let renamed = prefixes.renamed(default);
     let anonymous = model.ont.iter().any(|ac| !crate::io::genid::referenced_anonymous(ac).is_empty());
-    if !owl_is_default && !anonymous {
-        return save_inner(model, w);
+    if renamed.is_empty() && !anonymous {
+        return save_inner(model, &prefixes, w);
     }
     let mut buf: Vec<u8> = Vec::new();
-    let unstated = save_inner(model, &mut buf)?;
+    let unstated = save_inner(model, &prefixes, &mut buf)?;
     if !unstated.is_empty() {
         return Ok(unstated);
     }
@@ -4229,7 +4252,7 @@ fn save_document<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<String>> 
     if anonymous && doc.contains([ANON_SLOT, ANON_SEP, ROOT_KEY]) {
         bail!("RDF/XML writer: an anonymous individual was not written");
     }
-    let doc = if owl_is_default { strip_default_owl_prefix(&doc) } else { doc };
+    let doc = if renamed.is_empty() { doc } else { rename_prefixes(&doc, &renamed) };
     w.write_all(doc.as_bytes())?;
     Ok(unstated)
 }
@@ -4248,7 +4271,7 @@ pub(crate) fn key_untyped_literals_as(model: &Model) {
     PLAIN_TYPED.with(|c| c.set(model.plain_literals_typed));
 }
 
-fn save_inner<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<String>> {
+fn save_inner<W: Write>(model: &mut Model, written: &DocumentPrefixes, w: &mut W) -> Result<Vec<String>> {
     struct AnonReset;
     impl Drop for AnonReset {
         fn drop(&mut self) {
@@ -4419,8 +4442,6 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         }
     }
 
-    // Compute the document prefixes once; used for the xmlns block and for
-    // abbreviating every property/element qname in the body.
     let hdr_iri: String = model
         .ont
         .iter()
@@ -4429,17 +4450,17 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             _ => None,
         })
         .unwrap_or_default();
-    let mut prefixes = owlapi_prefixes(model);
-    // The document namespace is also the DEFAULT one — `xmlns="<ontology IRI>#"`
-    // in the header — so an element in it is written unprefixed even where the
+    let mut prefixes = written.rendered.clone();
+    // The document namespace ([`document_namespace`]) is also the DEFAULT one,
+    // `xmlns="…"` in the header, so an element in it is written unprefixed even where the
     // same namespace also has a named prefix. Binding it first is what makes
     // `qname` reach for the empty prefix ahead of the named one.
     //
     // An ontology with no IRI is left alone: the OWL namespace takes the default
-    // position there, and `strip_default_owl_prefix` does that pass over the
-    // finished document.
+    // position there, and `rename_prefixes` does that pass over the finished
+    // document.
     if !hdr_iri.is_empty() {
-        prefixes.insert(0, (String::new(), format!("{hdr_iri}#")));
+        prefixes.insert(0, (String::new(), document_namespace(&hdr_iri)));
     }
     let prefixes = prefixes;
     // Compute genid blank-node numbering from the model (replaces the ids scanned
@@ -5949,7 +5970,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         left_out.retain(|ac| seen.insert(*ac as *const _));
         return Ok(left_out.iter().map(|ac| crate::io::owlfunc::render_component_line(ac)).collect());
     }
-    let ont_iri = write_header_and_ontology(model, &prefixes, w)?;
+    let ont_iri = write_header_and_ontology(model, &written.declared, &prefixes, w)?;
     // An annotation of the ontology that is annotated is a node of its own
     // after the ontology's, whose source is the ontology. The nodes come in the
     // order a hash set of the header's triples holds their `owl:annotatedSource`

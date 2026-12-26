@@ -1,0 +1,18 @@
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(owlns:=<http://www.w3.org/2002/07/owl#>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(dct:=<http://purl.org/dc/terms/>)
+Prefix(unused:=<http://example.org/unused#>)
+
+Ontology(<http://purl.obolibrary.org/obo/prefixes.owl>
+Annotation(oio:date "a day")
+Declaration(Class(obo:X_1))
+Declaration(AnnotationProperty(oio:hasDbXref))
+AnnotationAssertion(rdfs:label obo:X_1 "a class")
+AnnotationAssertion(oio:hasDbXref obo:X_1 "A:1")
+AnnotationAssertion(dct:title obo:X_1 "a title")
+)
