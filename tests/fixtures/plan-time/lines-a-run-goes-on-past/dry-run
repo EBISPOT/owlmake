@@ -1,0 +1,21 @@
+exit 0
+make -i one-line.txt
+cp nowhere left.txt && cp a.txt one-line-after.txt
+cp a.txt one-line.txt
+make --ignore-errors two-lines.txt
+cp nowhere left.txt
+cp a.txt two-lines-after.txt
+cp a.txt two-lines.txt
+make -i what-needs-it.txt
+echo begun > begun.txt && false && echo not this >> begun.txt
+test -f nowhere; cp a.txt never.txt.beside
+test -f nowhere
+make handed-down.txt
+test -f nowhere; cp a.txt handed-down.txt.beside
+test -f nowhere
+cp a.txt what-needs-it.txt
+make stops.txt
+cp nowhere left.txt
+cp a.txt stops-after.txt
+make -i nothing-makes-it.txt
+cp a.txt out.txt
