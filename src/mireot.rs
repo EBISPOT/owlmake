@@ -156,6 +156,9 @@ impl<'a> Source<'a> {
 /// imports closure read. A model its imports are
 /// merged into, or that imports nothing, is its own closure.
 pub(crate) fn closure_of(model: &Model) -> Result<Option<Model>> {
+    if model.closure_lent {
+        return Ok(None);
+    }
     let mut ont = Onto::new();
     if let Some(apart) = &model.imports_apart {
         for ac in model.ont.iter().chain(&apart.components) {

@@ -399,6 +399,11 @@ fn a_recipe_merges_equivalent_sets_across_an_import() {
         ("imports", "-s UBERON=10 -s CL=9 -l UBERON=10 -l CL=9"),
         ("imports.merged", "-s UBERON=10 -s CL=9 merge"),
         ("imports.reasoned", "-s UBERON=10 -s CL=9 -l UBERON=10 reason -r ELK reduce relax"),
+        ("imports.module", "-s UBERON=10 -s CL=9 extract -m BOT --term http://purl.obolibrary.org/obo/UBERON_1"),
+        (
+            "imports.climbed",
+            "-s UBERON=10 -s CL=9 extract -m MIREOT --lower-term http://purl.obolibrary.org/obo/UBERON_3",
+        ),
         (
             "imports.options",
             "--iri-priority UBERON --iri-priority CL --comment-priority CL --preserve ZFA --reasoner hermit",

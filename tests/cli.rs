@@ -1933,6 +1933,13 @@ fn equivalent_sets_are_merged_as_uberons_plugin_merges_them() {
         ("prefixes.owl", "prefixes", vec!["-s", "CL=9", "-l", "CL=9"]),
         ("imports.ofn", "imports", vec!["-s", "UBERON=10", "-s", "CL=9", "-l", "UBERON=10", "-l", "CL=9"]),
         ("imports.ofn", "imports.merged", vec!["-s", "UBERON=10", "-s", "CL=9", "merge"]),
+        (
+            "imports.ofn",
+            "imports.climbed",
+            "-s UBERON=10 -s CL=9 extract -m MIREOT --lower-term http://purl.obolibrary.org/obo/UBERON_3"
+                .split(' ')
+                .collect(),
+        ),
     ];
     for (input, name, args) in cases {
         let run = bin()

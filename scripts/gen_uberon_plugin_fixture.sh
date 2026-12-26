@@ -34,5 +34,8 @@ merge prefixes.owl prefixes -s CL=9 -l CL=9
 merge imports.ofn imports -s UBERON=10 -s CL=9 -l UBERON=10 -l CL=9
 merge imports.ofn imports.merged -s UBERON=10 -s CL=9 merge
 merge imports.ofn imports.reasoned -s UBERON=10 -s CL=9 -l UBERON=10 reason -r ELK reduce relax
+merge imports.ofn imports.module -s UBERON=10 -s CL=9 extract -m BOT --term http://purl.obolibrary.org/obo/UBERON_1
+merge imports.ofn imports.climbed -s UBERON=10 -s CL=9 \
+  extract -m MIREOT --lower-term http://purl.obolibrary.org/obo/UBERON_3
 merge imports.ofn imports.options \
   --iri-priority UBERON --iri-priority CL --comment-priority CL --preserve ZFA --reasoner hermit
