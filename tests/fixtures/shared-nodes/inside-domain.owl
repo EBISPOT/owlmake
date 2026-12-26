@@ -1,0 +1,34 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://e.org/s#" xml:base="http://e.org/s" xmlns:s="http://e.org/s#" xmlns:owl="http://www.w3.org/2002/07/owl#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+<owl:Ontology rdf:about="http://e.org/s"/>
+<owl:AnnotationProperty rdf:about="http://e.org/s#src"/>
+<owl:NamedIndividual rdf:about="http://e.org/s#i"></owl:NamedIndividual>
+<owl:ObjectProperty rdf:about="http://e.org/s#p4"><rdfs:domain rdf:nodeID="x0"/><rdfs:domain rdf:nodeID="x2"/></owl:ObjectProperty>
+<owl:NamedIndividual rdf:about="http://e.org/s#j"></owl:NamedIndividual>
+<owl:ObjectProperty rdf:about="http://e.org/s#p1"></owl:ObjectProperty>
+<owl:Class rdf:about="http://e.org/s#C1"><rdfs:subClassOf rdf:nodeID="x1"/><rdfs:subClassOf rdf:nodeID="x2"/></owl:Class>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://e.org/s#p4"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#domain"/><owl:annotatedTarget rdf:nodeID="x0"/><s:src>7</s:src></owl:Axiom>
+<owl:Class rdf:about="http://e.org/s#C0"><rdfs:subClassOf rdf:nodeID="x1"/></owl:Class>
+<owl:Class rdf:nodeID="x1"><owl:unionOf rdf:parseType="Collection"><rdf:Description rdf:about="http://e.org/s#C0"/><rdf:Description rdf:nodeID="x0"/></owl:unionOf></owl:Class>
+<owl:Class rdf:about="http://e.org/s#C6"></owl:Class>
+<owl:Class rdf:about="http://e.org/s#C4"></owl:Class>
+<owl:Restriction rdf:nodeID="x2"><owl:onProperty rdf:resource="http://e.org/s#p2"/><owl:allValuesFrom rdf:nodeID="x1"/></owl:Restriction>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://e.org/s#p4"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#domain"/><owl:annotatedTarget rdf:nodeID="x0"/><s:src>6</s:src></owl:Axiom>
+<owl:ObjectProperty rdf:about="http://e.org/s#p3"></owl:ObjectProperty>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://e.org/s#C3"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/><owl:annotatedTarget rdf:nodeID="x1"/><s:src>6</s:src></owl:Axiom>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://e.org/s#C3"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/><owl:annotatedTarget rdf:nodeID="x1"/><s:src>2</s:src></owl:Axiom>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://e.org/s#C1"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/><owl:annotatedTarget rdf:nodeID="x2"/><s:src>8</s:src></owl:Axiom>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://e.org/s#C5"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/><owl:annotatedTarget rdf:nodeID="x2"/><s:src>7</s:src></owl:Axiom>
+<owl:Class rdf:about="http://e.org/s#C3"><rdfs:subClassOf rdf:nodeID="x1"/></owl:Class>
+<owl:ObjectProperty rdf:about="http://e.org/s#p2"></owl:ObjectProperty>
+<owl:NamedIndividual rdf:about="http://e.org/s#k"><rdf:type rdf:nodeID="x2"/></owl:NamedIndividual>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://e.org/s#C5"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/><owl:annotatedTarget rdf:nodeID="x2"/><s:src>2</s:src></owl:Axiom>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://e.org/s#k"/><owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/><owl:annotatedTarget rdf:nodeID="x2"/><s:src>1</s:src></owl:Axiom>
+<owl:Restriction rdf:nodeID="x0"><owl:onProperty rdf:resource="http://e.org/s#p0"/><owl:allValuesFrom rdf:resource="http://e.org/s#C2"/></owl:Restriction>
+<owl:ObjectProperty rdf:about="http://e.org/s#p5"></owl:ObjectProperty>
+<owl:Class rdf:about="http://e.org/s#C2"></owl:Class>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://e.org/s#C1"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/><owl:annotatedTarget rdf:nodeID="x1"/><s:src>1</s:src></owl:Axiom>
+<owl:Class rdf:about="http://e.org/s#C5"><rdfs:subClassOf rdf:nodeID="x2"/></owl:Class>
+<owl:ObjectProperty rdf:about="http://e.org/s#p0"></owl:ObjectProperty>
+<owl:Axiom><owl:annotatedSource rdf:resource="http://e.org/s#C1"/><owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/><owl:annotatedTarget rdf:nodeID="x1"/><s:src>2</s:src></owl:Axiom>
+</rdf:RDF>
