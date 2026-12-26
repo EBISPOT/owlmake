@@ -1,0 +1,4 @@
+exit 0
+mkdir -p tmp
+for FILE in  ; do echo "checked $FILE" >> checked.txt ; done
+echo "all= tsv=" >> checked.txt

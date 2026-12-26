@@ -1,3 +1,1 @@
-TSV=data/a.tsv :: TSV
-env TSV=data/a.tsv :: TSV
 NAME=two :: NAME
