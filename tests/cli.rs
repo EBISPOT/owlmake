@@ -12418,6 +12418,44 @@ SELECT DISTINCT ?xref WHERE {
 ");
 }
 
+/// The ontology a chain works on is the one its first command names: `--input` on
+/// a command after it fails, and nothing that command would write is written.
+/// `merge` and `unmerge` take the ontologies they name besides, on any command.
+#[test]
+fn an_input_names_the_ontology_of_the_first_command_alone() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/chains");
+    let dir = tmp("chained-input");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for file in ["x.ofn", "shapes.ofn", "imp.ofn", "deep.ofn"] {
+        std::fs::copy(fixtures.join(file), dir.join(file)).unwrap();
+    }
+    std::fs::copy(fixtures.join("closure.xml"), dir.join("catalog-v001.xml")).unwrap();
+    for then in ["annotate --ontology-iri http://e.org/q", "relax", "reason -r ELK", "convert", "reduce -r ELK"] {
+        let run = bin()
+            .current_dir(&dir)
+            .args(["relax", "-i", "x.ofn"])
+            .args(then.split(' '))
+            .args(["-i", "imp.ofn", "-o", "out.ofn"])
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&run.stderr);
+        assert!(!run.status.success(), "{then}");
+        assert!(said.contains("CHAINED INPUT ERROR do not use an --input option for chained commands"), "{then}: {said}");
+        assert!(!dir.join("out.ofn").exists(), "{then}");
+    }
+    for then in ["merge", "unmerge"] {
+        let run = bin()
+            .current_dir(&dir)
+            .args(["relax", "-i", "x.ofn", then, "-i", "imp.ofn", "-o", "out.ofn"])
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{then}: {}", String::from_utf8_lossy(&run.stderr));
+        std::fs::remove_file(dir.join("out.ofn")).unwrap();
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// What `query` answers where a path has no step to take, where a query names the
 /// ontology's graph or, under `--use-graphs`, those of the ontologies it imports,
 /// where a `GROUP BY` names what nothing binds, where an `OPTIONAL` comes first, and

@@ -3967,7 +3967,11 @@ fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
                 // `t9.ofn` and what else that line writes: `t9.x.ofn`.
                 let stem = format!("{}.", target.split('.').next().unwrap());
                 let of_line = |files: &std::collections::BTreeMap<String, String>| -> Vec<(String, String)> {
-                    files.iter().filter(|(name, _)| name.starts_with(&stem)).map(|(n, t)| (n.clone(), t.clone())).collect()
+                    files
+                        .iter()
+                        .filter(|(name, _)| name.starts_with(&stem) && !inputs.contains_key(*name))
+                        .map(|(name, text)| (name.clone(), text.clone()))
+                        .collect()
                 };
                 if *refused && in_recipe {
                     assert!(said.contains(&format!("cannot run target `{target}`")), "{line}: {said}");

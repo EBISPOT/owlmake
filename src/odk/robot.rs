@@ -1700,7 +1700,8 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             // MIREOT names no module IRI and neither trims nor annotates its
             // module as a locality module's options do: given, they are read
             // and set nothing.
-            if method.eq_ignore_ascii_case("MIREOT") {
+            let mireot = method.eq_ignore_ascii_case("MIREOT");
+            if mireot {
                 take(&["--output-iri", "--annotate-with-source", "--sources", "--imports"]);
             }
             Step::Op(Op::Extract {
@@ -1718,9 +1719,9 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
                 intermediates: val("--intermediates"),
                 // Read as ROBOT reads it: `true` or `yes`, in any case.
                 force: val2("--force", "-f").is_some_and(|v| crate::cmd::option_is_true(&v)),
-                exclude_imports: val("--imports").is_some_and(|v| v.eq_ignore_ascii_case("exclude")),
-                annotate_with_source: lenient("--annotate-with-source", true, false).unwrap_or(false),
-                sources: val("--sources"),
+                exclude_imports: !mireot && val("--imports").is_some_and(|v| v.eq_ignore_ascii_case("exclude")),
+                annotate_with_source: !mireot && lenient("--annotate-with-source", true, false).unwrap_or(false),
+                sources: val("--sources").filter(|_| !mireot),
             })
         }
         "collapse" => Step::Op(Op::Collapse {
