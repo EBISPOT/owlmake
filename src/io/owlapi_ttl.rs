@@ -118,8 +118,18 @@ pub fn save<W: std::io::Write>(model: &mut Model, prefixes: &[(String, String)],
     let (items, trailer) = parse(&xml, &declared_aps)?;
     let ontology_iri = crate::cmd::merge::ontology_iri(model);
 
-    let pm = PrefixManager::new(ontology_iri.as_deref(), prefixes);
-    let mut out = Out { buf: String::new(), len: 0, last_nl: 0, tabs: Vec::new(), level: 0, pm, ontology_iri };
+    let default = ontology_iri.as_deref().map(|iri| crate::io::default_namespace(model, iri));
+    let pm = PrefixManager::new(default, prefixes);
+    let mut out = Out {
+        buf: String::new(),
+        len: 0,
+        last_nl: 0,
+        tabs: Vec::new(),
+        level: 0,
+        pm,
+        ontology_iri,
+        strings_typed: model.owlapi_456,
+    };
     for (name, ns) in out.pm.names.clone() {
         out.write("@prefix ");
         out.write(&name);
@@ -438,14 +448,12 @@ struct PrefixManager {
 }
 
 impl PrefixManager {
-    fn new(ontology_iri: Option<&str>, prefixes: &[(String, String)]) -> PrefixManager {
+    fn new(default: Option<String>, prefixes: &[(String, String)]) -> PrefixManager {
         let mut bindings: Vec<(String, String)> = BUILTIN_PREFIXES
             .iter()
             .map(|(p, ns)| (format!("{p}:"), ns.to_string()))
             .collect();
-        if let Some(iri) = ontology_iri {
-            bindings.push((":".to_string(), crate::io::with_terminating_hash(iri)));
-        }
+        bindings.extend(default.map(|ns| (":".to_string(), ns)));
         bindings.extend(prefixes.iter().filter(|(p, _)| !p.is_empty()).map(|(p, ns)| (format!("{p}:"), ns.clone())));
         let mut names: Vec<(String, String)> = Vec::new();
         let mut reverse: Vec<(String, String)> = Vec::new();
@@ -552,6 +560,9 @@ struct Out {
     level: usize,
     pm: PrefixManager,
     ontology_iri: Option<String>,
+    /// Whether an `xsd:string` literal states its datatype, as it does under the
+    /// OWL API 4.5.6 profile ([`Model::owlapi_456`](crate::model::Model::owlapi_456)).
+    strings_typed: bool,
 }
 
 impl Out {
@@ -623,7 +634,7 @@ impl Out {
         if let Some(lang) = lang {
             self.write("@");
             self.write(lang);
-        } else if let Some(dt) = datatype.filter(|dt| *dt != format!("{XSD}string")) {
+        } else if let Some(dt) = datatype.filter(|dt| self.strings_typed || *dt != format!("{XSD}string")) {
             self.write("^^");
             self.iri(dt);
         }

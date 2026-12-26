@@ -2817,6 +2817,41 @@ struct Ctx {
 /// document's own prefixes, or the full IRI.
 pub struct IdCtx(Ctx);
 
+/// The shorthand that is the id of each of `entities`, which have several: the
+/// first of them, in the order the ontology holds an entity's annotations.
+fn first_shorthands(model: &Model, entities: &std::collections::HashSet<&str>) -> HashMap<String, String> {
+    if entities.is_empty() {
+        return HashMap::new();
+    }
+    let order = model.natural_order();
+    let mut assertions = 0;
+    let mut of: HashMap<&str, Vec<(i32, Option<&str>)>> = HashMap::new();
+    for ac in model.ont.iter() {
+        let Component::AnnotationAssertion(aa) = &ac.component else { continue };
+        assertions += 1;
+        let AnnotationSubject::IRI(entity) = &aa.subject else { continue };
+        if !entities.contains(entity.as_ref()) {
+            continue;
+        }
+        let property = aa.ann.ap.0.as_ref();
+        let hash = crate::owlapi_hash::annotation_assertion_hash(entity, property, &aa.ann.av, &ac.ann, order);
+        let shorthand = match &aa.ann.av {
+            AnnotationValue::Literal(l) if property.strip_prefix(OIO) == Some("shorthand") => Some(l.literal().as_str()),
+            _ => None,
+        };
+        of.entry(entity).or_default().push((hash, shorthand));
+    }
+    let mut first = HashMap::new();
+    for (entity, annotations) in of {
+        let hashes: Vec<i32> = annotations.iter().map(|(hash, _)| *hash).collect();
+        let held = crate::owlapi_hash::subject_assertion_order(&hashes, hashes.len(), assertions);
+        if let Some(shorthand) = held.into_iter().find_map(|i| annotations[i].1) {
+            first.insert(entity.to_string(), shorthand.to_string());
+        }
+    }
+    first
+}
+
 impl IdCtx {
     pub fn new(model: &Model) -> IdCtx {
         IdCtx(Ctx::new(model))
@@ -2905,6 +2940,7 @@ impl Ctx {
                 .then_with(|| b.0.cmp(&a.0))
         });
         let mut shorthands = HashMap::new();
+        let mut several: std::collections::HashSet<&str> = Default::default();
         let mut metadata_tags: std::collections::HashSet<String> = std::collections::HashSet::new();
         for ac in model.ont.iter() {
             if let Component::AnnotationAssertion(aa) = &ac.component {
@@ -2917,7 +2953,9 @@ impl Ctx {
                             Literal::Language { literal, .. } => literal,
                             Literal::Datatype { literal, .. } => literal,
                         };
-                        shorthands.insert(subj.as_ref().to_string(), text.clone());
+                        if shorthands.insert(subj.as_ref().to_string(), text.clone()).is_some() {
+                            several.insert(subj.as_ref());
+                        }
                     }
                 } else if aa.ann.ap.0.as_ref() == format!("{OIO}is_metadata_tag") {
                     if let AnnotationSubject::IRI(subj) = &aa.subject {
@@ -2926,6 +2964,7 @@ impl Ctx {
                 }
             }
         }
+        shorthands.extend(first_shorthands(model, &several));
         // The ontology-level `oboInOwl:default-namespace` annotation, if present.
         let default_namespace = model.ont.iter().find_map(|ac| {
             if let Component::OntologyAnnotation(oa) = &ac.component {
@@ -5974,7 +6013,7 @@ fn qualifier_iri_value(ctx: &Ctx, iri: &str) -> String {
 ///   parts joined by `_`, the last by `:` (`NCBITaxon_Union_0000030` →
 ///   `NCBITaxon_Union:0000030`).
 /// - Else the IRI itself.
-fn iri_identifier(iri: &str) -> String {
+pub(crate) fn iri_identifier(iri: &str) -> String {
     let id = match iri.rfind('/') {
         Some(i) => &iri[i + 1..],
         None => iri,
