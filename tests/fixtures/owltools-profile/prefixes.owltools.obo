@@ -1,0 +1,9 @@
+format-version: 1.2
+ontology: prefixes
+
+[Term]
+id: X:1
+name: a class
+xref: A:1
+property_value: http://purl.org/dc/terms/title "a title" xsd:string
+

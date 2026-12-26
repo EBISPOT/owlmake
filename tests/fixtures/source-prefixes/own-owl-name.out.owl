@@ -1,0 +1,223 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/own-owl-name.owl#"
+     xml:base="http://example.org/own-owl-name.owl"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+     xmlns:swrl="http://www.w3.org/2003/11/swrl#"
+     xmlns:owlns="http://www.w3.org/2002/07/owl#"
+     xmlns:swrlb="http://www.w3.org/2003/11/swrlb#"
+     xmlns:example="http://example.org/">
+    <owlns:Ontology rdf:about="http://example.org/own-owl-name.owl"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Annotation properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/q -->
+
+    <owlns:AnnotationProperty rdf:about="http://example.org/q"/>
+    
+
+
+    <!-- http://example.org/r -->
+
+    <owlns:AnnotationProperty rdf:about="http://example.org/r"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Object Properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/p -->
+
+    <owlns:ObjectProperty rdf:about="http://example.org/p">
+        <owlns:propertyChainAxiom rdf:parseType="Collection">
+            <rdf:Description rdf:about="http://example.org/p"/>
+            <rdf:Description rdf:about="http://example.org/p"/>
+        </owlns:propertyChainAxiom>
+    </owlns:ObjectProperty>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/A -->
+
+    <owlns:Class rdf:about="http://example.org/A">
+        <owlns:equivalentClass>
+            <owlns:Class>
+                <owlns:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/B"/>
+                    <rdf:Description rdf:about="http://example.org/C"/>
+                </owlns:unionOf>
+            </owlns:Class>
+        </owlns:equivalentClass>
+        <rdfs:subClassOf rdf:nodeID="genid6"/>
+        <example:q rdf:parseType="Literal"><owl:x xmlns:owl="urn:x"/></example:q>
+        <example:q rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</example:q>
+        <example:r>
+            <rdf:Description>
+                <example:r>of z</example:r>
+            </rdf:Description>
+        </example:r>
+        <rdfs:label>in text, &lt;/owl:Class&gt; is text</rdfs:label>
+    </owlns:Class>
+    <owlns:Restriction rdf:nodeID="genid6">
+        <owlns:onProperty rdf:resource="http://example.org/p"/>
+        <owlns:someValuesFrom>
+            <owlns:Class>
+                <owlns:complementOf rdf:resource="http://example.org/B"/>
+            </owlns:Class>
+        </owlns:someValuesFrom>
+    </owlns:Restriction>
+    <owlns:Axiom>
+        <owlns:annotatedSource rdf:resource="http://example.org/A"/>
+        <owlns:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owlns:annotatedTarget rdf:nodeID="genid6"/>
+        <rdfs:comment>s</rdfs:comment>
+    </owlns:Axiom>
+    <owlns:Axiom>
+        <owlns:annotatedSource rdf:resource="http://example.org/A"/>
+        <owlns:annotatedProperty rdf:resource="http://example.org/q"/>
+        <owlns:annotatedTarget rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</owlns:annotatedTarget>
+        <rdfs:comment>c</rdfs:comment>
+    </owlns:Axiom>
+    
+
+
+    <!-- http://example.org/B -->
+
+    <owlns:Class rdf:about="http://example.org/B"/>
+    
+
+
+    <!-- http://example.org/C -->
+
+    <owlns:Class rdf:about="http://example.org/C"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Individuals
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/i -->
+
+    <owlns:NamedIndividual rdf:about="http://example.org/i">
+        <example:p>
+            <rdf:Description/>
+        </example:p>
+    </owlns:NamedIndividual>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // General axioms
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    <owlns:Restriction>
+        <owlns:onProperty rdf:resource="http://example.org/p"/>
+        <owlns:someValuesFrom rdf:resource="http://example.org/B"/>
+        <rdfs:subClassOf rdf:resource="http://example.org/C"/>
+    </owlns:Restriction>
+    <rdf:Description>
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#AllDisjointClasses"/>
+        <owlns:members rdf:parseType="Collection">
+            <rdf:Description rdf:about="http://example.org/A"/>
+            <rdf:Description rdf:about="http://example.org/B"/>
+            <rdf:Description rdf:about="http://example.org/C"/>
+        </owlns:members>
+    </rdf:Description>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Rules
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    <rdf:Description rdf:about="urn:swrl#x">
+        <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#Variable"/>
+    </rdf:Description>
+    <rdf:Description rdf:about="urn:swrl#y">
+        <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#Variable"/>
+    </rdf:Description>
+    <rdf:Description>
+        <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#Imp"/>
+        <swrl:body>
+            <rdf:Description>
+                <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#AtomList"/>
+                <rdf:first>
+                    <rdf:Description>
+                        <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#IndividualPropertyAtom"/>
+                        <swrl:propertyPredicate rdf:resource="http://example.org/p"/>
+                        <swrl:argument1 rdf:resource="urn:swrl#x"/>
+                        <swrl:argument2 rdf:resource="urn:swrl#y"/>
+                    </rdf:Description>
+                </rdf:first>
+                <rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/>
+            </rdf:Description>
+        </swrl:body>
+        <swrl:head>
+            <rdf:Description>
+                <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#AtomList"/>
+                <rdf:first>
+                    <rdf:Description>
+                        <rdf:type rdf:resource="http://www.w3.org/2003/11/swrl#IndividualPropertyAtom"/>
+                        <swrl:propertyPredicate rdf:resource="http://example.org/p"/>
+                        <swrl:argument1 rdf:resource="urn:swrl#y"/>
+                        <swrl:argument2 rdf:resource="urn:swrl#x"/>
+                    </rdf:Description>
+                </rdf:first>
+                <rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/>
+            </rdf:Description>
+        </swrl:head>
+    </rdf:Description>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+
