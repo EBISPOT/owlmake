@@ -2231,6 +2231,46 @@ fn a_target_a_pattern_target_makes_is_stated_by_its_name_alone() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A target stated by its name alone spells the files its rule needs, as one written
+/// out does. A mirror that is made in every build and reached by patterns alone is
+/// removed when the build is done, unless the Makefile keeps it (UBERON's
+/// `mirror/fbbt.owl`), and the file alone says the same of each.
+#[test]
+fn a_name_alone_spells_what_its_rule_needs() {
+    let root = std::env::temp_dir().join(format!("owlmake_builtin_{}_named_mirrors", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let ont = root.join("src/ontology");
+    std::fs::create_dir_all(&ont).unwrap();
+    std::fs::write(
+        ont.join("Makefile"),
+        "all: out/local-a.owl out/local-b.owl\n\
+         .PHONY: mirror-a mirror-b\n\
+         .PRECIOUS: mirror/a.owl\n\
+         mirror-a mirror-b:\n\
+         \tcurl -L http://example.org/$@.owl --create-dirs -o $@-download.owl\n\
+         \trobot convert -i $@-download.owl -o $@.tmp.owl && mv $@.tmp.owl tmp/$@.owl\n\
+         mirror/%.owl: mirror-%\n\
+         \tif [ -f tmp/mirror-$*.owl ]; then if cmp -s tmp/mirror-$*.owl $@ ; then echo \"Mirror identical, \
+         ignoring.\"; else echo \"Mirrors different, updating.\" && cp tmp/mirror-$*.owl $@; fi; fi\n\
+         out/local-%.owl: mirror/%.owl\n\
+         \trobot remove -i $< --axioms external -o $@\n",
+    )
+    .unwrap();
+    std::fs::write(ont.join("x-edit.ofn"), "Ontology(<http://example.org/x-edit.owl>)\n").unwrap();
+    let plan = OdkRepo::load(&root).unwrap().plan(&[]).unwrap();
+    let gone = |plan: &owlmake::plan::Plan| -> Vec<String> {
+        plan.transient_targets.iter().filter(|t| t.starts_with("mirror/") && !t.contains('{')).cloned().collect()
+    };
+    assert_eq!(gone(&plan), ["mirror/b.owl"]);
+    let spec = OdkRepo::spec_for(&root).expect("writing the file");
+    let alone: Vec<&str> = spec.targets.iter().filter(|t| t.is_named_alone()).map(|t| t.target.as_str()).collect();
+    assert_eq!(alone, ["out/local-a.owl", "out/local-b.owl"]);
+    owlmake::spec::save(&spec, &root.join("owlmake.yaml")).expect("saving owlmake.yaml");
+    std::fs::remove_file(ont.join("Makefile")).unwrap();
+    assert_eq!(gone(&OdkRepo::load(&root).unwrap().plan(&[]).unwrap()), ["mirror/b.owl"]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// An unquoted `yes`, `no`, `on` or `off` in an ODK configuration is a boolean,
 /// wherever it stands: every configuration there is a fixture of decides the same
 /// build with its booleans spelled that way. A quoted one is text, which no

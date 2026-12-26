@@ -26,6 +26,7 @@ pub mod builtin;
 pub mod update;
 pub(crate) mod robot;
 pub(crate) mod robot_cli;
+mod run_text;
 pub(crate) mod workflows;
 mod yaml;
 
@@ -387,6 +388,9 @@ fn configuration_under(
                 // rule that makes it, a pattern rule among them, is still the
                 // standard build's.
                 if t.extends && t.needs.is_empty() && t.order_only.is_empty() {
+                    if t.is_named_alone() {
+                        make.named_alone.push(t.target.clone());
+                    }
                     continue;
                 }
                 let needs: Vec<String> =
@@ -408,6 +412,7 @@ fn configuration_under(
                     make.rules.insert(t.target.clone(), rule);
                 }
             }
+            make.mirrors_made_of = spec.imports.iter().filter_map(crate::spec::ImportSpec::mirror_made_of).collect();
         }
     }
     make.name_prerequisites_as_ruled();
@@ -818,7 +823,7 @@ impl OdkRepo {
         if !rule.recipe.is_empty() {
             return None;
         }
-        let stated = |pattern: &String| pattern.replacen('%', STEM, 1);
+        let stated = |pattern: &String| crate::plan::percent_replaced(pattern, STEM);
         let needs: Vec<String> = rule.prereqs.iter().map(stated).collect();
         self.own_targets().iter().find(|t| {
             holds_stem(&t.target)
@@ -895,9 +900,11 @@ impl OdkRepo {
         let resolve = |spec: &OwlmakeSpec| -> Result<crate::plan::Plan> {
             OdkRepo::from_file(spec.clone(), self.root.clone(), self.dir.clone())?.symbolic_plan(&[])
         };
+        let mut mirrors_others_need = Default::default();
         let mine = match &standard {
             Some((_, changed)) => {
                 let own = Self::load_builtin(&self.dir, changed.clone())?;
+                mirrors_others_need = own.make.mirrors_others_need().clone();
                 // The reasoner is an option every rule reads as `REASONER`, so
                 // rules of its own that give the variable another value state
                 // the option.
@@ -932,6 +939,18 @@ impl OdkRepo {
             true => short,
             false => spec,
         };
+        // That a target needs `mirror-<id>` is what makes a target of that name, and
+        // the import's mirror one made from it: the target that needs it says so. An
+        // import that states a mirror made from the name says it of the name alone.
+        let made_of: std::collections::HashSet<String> =
+            stated.imports.iter().filter_map(crate::spec::ImportSpec::mirror_made_of).collect();
+        let is_said = |name: &String| mirrors_others_need.contains(name) || made_of.contains(name);
+        let mut short = stated.clone();
+        short.targets.retain(|t| !is_said(&t.target));
+        short.imports.retain(|i| !mirrors_others_need.contains(&format!("mirror-{}", i.id)));
+        let says_it_all = |short: &OwlmakeSpec| resolve(short).is_ok_and(|plan| builtin::comparable(&plan) == whole);
+        let any_said = !mirrors_others_need.is_empty() || !made_of.is_empty();
+        let stated = if any_said && says_it_all(&short) { short } else { stated };
         // A target a pattern target of the build makes is stated by its name, and
         // the rule once, by the pattern target. Any that comes out otherwise that
         // way is stated whole.
