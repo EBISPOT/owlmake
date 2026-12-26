@@ -1,0 +1,21 @@
+format-version: 1.2
+ontology: imported
+idspace: EX http://example.org/imported_
+default-namespace: imported
+
+[Term]
+id: EX:1
+name: another one
+synonym: "a synonym" EXACT []
+relationship: near EX:2 {seeAlso="x"}
+
+[Term]
+id: EX:2
+
+[Typedef]
+id: near
+
+[Typedef]
+id: seeAlso
+xref: RO:0000009
+is_metadata_tag: true

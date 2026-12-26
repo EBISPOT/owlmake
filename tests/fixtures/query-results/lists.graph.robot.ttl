@@ -1,0 +1,14 @@
+@prefix :      <http://example.org/> .
+@prefix rdf:   <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+:c      :has    () .
+
+:a      :has                            ( :b
+                                          [ :has    :b ;
+                                            :says   "in a list"
+                                          ]
+                                          ( "x" "y" )
+                                        ) ;
+        :hasAPropertyWithAVeryLongName  [ :says  "two" , "one" ] .
+
+:d      :has    []  .

@@ -1,0 +1,11 @@
+?a	?b
+<http://example.org/r#C6>	<http://example.org/r#C6>
+<http://example.org/r#C6>	<http://example.org/r#C26>
+<http://example.org/r#C26>	<http://example.org/r#C6>
+<http://example.org/r#C26>	<http://example.org/r#C26>
+<http://example.org/r#C21>	<http://example.org/r#C21>
+<http://example.org/r#C21>	<http://example.org/r#C1>
+<http://example.org/r#C16>	<http://example.org/r#C16>
+<http://example.org/r#C11>	<http://example.org/r#C11>
+<http://example.org/r#C1>	<http://example.org/r#C21>
+<http://example.org/r#C1>	<http://example.org/r#C1>

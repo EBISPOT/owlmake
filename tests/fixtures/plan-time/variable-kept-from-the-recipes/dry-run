@@ -1,0 +1,5 @@
+exit 0
+echo "[$SECRET] [$SHOWN] [$NEVER] [$MODE] [assigned]" > out.txt
+make inner.txt
+echo "[$SECRET] [$NEVER] [given] [$MODE]" > inner.txt
+cp inner.txt made.txt

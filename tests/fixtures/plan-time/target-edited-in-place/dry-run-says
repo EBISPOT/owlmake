@@ -1,0 +1,12 @@
+# A step writes the target where the recipe writes a staging file and moves it there.
+echo made > made.txt
+robot --catalog catalog-v001.xml annotate --input annotated.ofn --ontology-iri http://example.org/x.owl --output annotated.ofn
+robot --catalog catalog-v001.xml annotate --input beside-another.ofn --ontology-iri http://example.org/x.owl --output beside-another.ofn
+robot --catalog catalog-v001.xml merge --input merged.ofn --input b.ofn --output merged.ofn
+robot --catalog catalog-v001.xml annotate --input twice.ofn --ontology-iri http://example.org/x.owl --output twice.ofn
+robot --catalog catalog-v001.xml annotate --input twice.ofn --version-iri http://example.org/y.owl --output twice.ofn
+robot --catalog catalog-v001.xml merge --input staged.ofn --input b.ofn --output staged.ofn
+robot --catalog catalog-v001.xml annotate --input tolerated.ofn --ontology-iri http://example.org/x.owl --output tolerated.ofn || true
+robot --catalog catalog-v001.xml query --input queried.ofn --query classes.rq queried.csv
+robot --catalog catalog-v001.xml verify --input verified.ofn --queries nothing.rq --output-dir .
+robot --catalog catalog-v001.xml annotate --input absent.ofn --ontology-iri http://example.org/x.owl --output absent.ofn || echo absent > absent.txt

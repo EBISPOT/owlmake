@@ -1,0 +1,6 @@
+exit 0
+mkdir -p mirror && cp data.txt mirror/data.txt
+mkdir -p mirror && cp hp-source.owl mirror/hp.owl
+cp mirror/hp.owl hp.txt
+cp data.txt patterns.txt
+cat mirror/data.txt hp.txt patterns.txt > out.txt

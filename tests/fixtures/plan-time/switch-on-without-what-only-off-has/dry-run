@@ -1,0 +1,2 @@
+exit 0
+cp a.in a.out

@@ -322,46 +322,29 @@ impl<'o> Release<'o> {
 /// where `--catalog-xml` maps it and from its own IRI where nothing does: a
 /// catalog beside the ontology is not one the run names.
 fn read(options: &Options) -> Result<(Model, Vec<Model>)> {
-    use crate::io::{anon_counter, set_anon_counter};
     let input = options.input.as_str();
     let fetched = ["http:", "https:"].iter().any(|scheme| input.starts_with(scheme));
     let path = crate::io::file_iri_path(input).unwrap_or_else(|| input.into());
-    let read_root = || {
-        let none = Default::default();
-        crate::io::imports::through(&none, || match fetched {
-            true => crate::io::load_iri(input, None),
-            false => crate::io::load(&path),
-        })
-    };
-    let first = anon_counter();
-    let mut root = read_root()?;
     let catalog = match &options.catalog {
         Some(c) => crate::cmd::parse_catalog(c).with_context(|| format!("reading catalog {}", c.display()))?,
         None => Default::default(),
     };
-    let rule =
-        |iri: &str| Ok(crate::cmd::catalog_resolve(&catalog, iri).or_else(|| crate::io::file_iri_path(iri)));
-    let mut documents = Vec::new();
-    let mut imports = Vec::new();
-    let own = anon_counter();
-    crate::cmd::for_each_import(crate::cmd::imports_of(&root), &rule, |source, imported, _| {
-        documents.push(source);
-        imports.push(imported);
-        Ok(())
+    let places = crate::io::imports::Places { catalog: catalog.clone(), folder: None, web: true };
+    let mut root = crate::io::imports::through(places, || match fetched {
+        true => crate::io::load_iri(input, None),
+        false => crate::io::load(&path),
     })?;
-    // The ontology's blank nodes are numbered after those of what it imports,
-    // which it names ahead of everything it states.
-    let imported = anon_counter() - own;
-    if imported > 0 && root.ont.iter().any(|ac| !crate::io::genid::referenced_anonymous(ac).is_empty()) {
-        set_anon_counter(first + imported);
-        root = read_root()?;
-    }
     if !fetched && matches!(crate::io::format_of(&path)?, Format::Functional | Format::Obo) {
         order_rule_atoms(&mut root);
     }
-    for (source, imported) in documents.into_iter().zip(&imports) {
-        root.imports_closure.get_or_insert_with(Default::default).add(source, imported);
-    }
+    let rule =
+        |iri: &str| Ok(crate::cmd::catalog_resolve(&catalog, iri).or_else(|| crate::io::file_iri_path(iri)));
+    let mut imports = Vec::new();
+    crate::cmd::for_each_import(crate::cmd::imports_of(&root), &rule, |source, imported, _| {
+        root.imports_closure.get_or_insert_with(Default::default).add(source, &imported);
+        imports.push(imported);
+        Ok(())
+    })?;
     Ok((root, imports))
 }
 

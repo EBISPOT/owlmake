@@ -155,7 +155,7 @@ impl Side {
 /// unnamed ontology, Manchester syntax one for any ontology and one more for an
 /// unnamed one, and every other format none, an unnamed ontology keeping the
 /// last ID its load minted.
-fn ids_read(format: Option<io::Format>, unnamed: bool) -> u32 {
+pub(crate) fn ids_read(format: Option<io::Format>, unnamed: bool) -> u32 {
     match format {
         Some(io::Format::Functional) => u32::from(unnamed),
         Some(io::Format::Manchester) => 1 + u32::from(unnamed),
@@ -177,8 +177,8 @@ fn load_side(
     common: &crate::cmd::CommonArgs,
 ) -> anyhow::Result<Side> {
     let mut model = match (path, iri) {
-        (Some(p), None) => io::load(p)?,
-        (None, Some(i)) => io::load_iri(i, None)?,
+        (Some(p), None) => crate::cmd::load_before_imports(catalog, path, || io::load(p))?,
+        (None, Some(i)) => crate::cmd::load_before_imports(catalog, None, || io::load_iri(i, None))?,
         (Some(_), Some(_)) => {
             anyhow::bail!("diff: provide only one of --{which} or --{which}-iri")
         }

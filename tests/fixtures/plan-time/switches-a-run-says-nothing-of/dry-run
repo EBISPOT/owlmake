@@ -1,0 +1,8 @@
+exit 0
+echo "mirrors made" > mirrors.txt
+echo "imports made" > imports.txt
+echo "products kept" > products.txt
+echo "bridges kept" > bridges.txt
+mkdir -p imports
+cat mirror/x.txt > imports/x.txt
+cat mirrors.txt imports.txt products.txt bridges.txt imports/x.txt > out.txt

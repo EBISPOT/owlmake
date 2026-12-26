@@ -123,6 +123,7 @@ pub(crate) fn cmp_annotation_value(a: &AnnotationValue<RcStr>, b: &AnnotationVal
     }
     match (a, b) {
         (AnnotationValue::IRI(x), AnnotationValue::IRI(y)) => iri_cmp(x.as_ref(), y.as_ref()),
+        (AnnotationValue::AnonymousIndividual(x), AnnotationValue::AnonymousIndividual(y)) => x.0.cmp(&y.0),
         // Two literals compare on their DATATYPE first, then on the lexical form,
         // then on the language. Two literals that render the same can still order
         // differently: `xsd:string` (what the OBO parser builds) sorts after
@@ -252,18 +253,35 @@ pub(crate) fn cmp_dr(a: &DR<RcStr>, b: &DR<RcStr>) -> Ordering {
         }
         (DR::DatatypeRestriction(dx, fx), DR::DatatypeRestriction(dy, fy)) => {
             iri_cmp(dx.0.as_ref(), dy.0.as_ref()).then_with(|| {
-                let key = |f: &horned_owl::model::FacetRestriction<RcStr>| {
-                    (crate::io::owlrdf::facet_rank(f.f.as_ref()), crate::io::owlrdf::literal_key(&f.l))
-                };
-                let mut x: Vec<_> = fx.iter().map(key).collect();
-                let mut y: Vec<_> = fy.iter().map(key).collect();
-                x.sort();
-                y.sort();
-                cmp_sorted(&x, &y, |p, q| p.cmp(q))
+                let mut x: Vec<_> = fx.iter().collect();
+                let mut y: Vec<_> = fy.iter().collect();
+                x.sort_by(|p, q| cmp_facet(p, q));
+                y.sort_by(|p, q| cmp_facet(p, q));
+                cmp_sorted(&x, &y, |p, q| cmp_facet(p, q))
             })
         }
         _ => Ordering::Equal,
     }
+}
+
+/// The restrictions of a datatype restriction: by facet, then by value.
+pub(crate) fn cmp_facet(
+    a: &horned_owl::model::FacetRestriction<RcStr>,
+    b: &horned_owl::model::FacetRestriction<RcStr>,
+) -> Ordering {
+    let key = |f: &horned_owl::model::FacetRestriction<RcStr>| {
+        (crate::io::owlrdf::facet_rank(f.f.as_ref()), crate::io::owlrdf::literal_key(&f.l))
+    };
+    key(a).cmp(&key(b))
+}
+
+/// Two sets of individuals, compared in their own sorted order.
+fn cmp_individual_set(a: &[Individual<RcStr>], b: &[Individual<RcStr>]) -> Ordering {
+    let mut a: Vec<&Individual<RcStr>> = a.iter().collect();
+    let mut b: Vec<&Individual<RcStr>> = b.iter().collect();
+    a.sort_by(|x, y| cmp_individual(x, y));
+    b.sort_by(|x, y| cmp_individual(x, y));
+    cmp_sorted(&a, &b, |x, y| cmp_individual(x, y))
 }
 
 /// Two sorted sets, element by element and then by size.
@@ -402,29 +420,11 @@ pub(crate) fn cmp_component(a: &Component<RcStr>, b: &Component<RcStr>) -> Order
         (Component::ClassAssertion(x), Component::ClassAssertion(y)) => {
             cmp_individual(&x.i, &y.i).then_with(|| cmp_ce(&x.ce, &y.ce))
         }
-        (Component::SameIndividual(x), Component::SameIndividual(y)) => {
-            let n = x.0.len().min(y.0.len());
-            for k in 0..n {
-                let o = cmp_individual(&x.0[k], &y.0[k]);
-                if o != Ordering::Equal {
-                    return o;
-                }
-            }
-            x.0.len().cmp(&y.0.len())
-        }
+        (Component::SameIndividual(x), Component::SameIndividual(y)) => cmp_individual_set(&x.0, &y.0),
         (Component::IrreflexiveObjectProperty(x), Component::IrreflexiveObjectProperty(y)) => {
             cmp_ope(&x.0, &y.0)
         }
-        (Component::DifferentIndividuals(x), Component::DifferentIndividuals(y)) => {
-            let n = x.0.len().min(y.0.len());
-            for k in 0..n {
-                let o = cmp_individual(&x.0[k], &y.0[k]);
-                if o != Ordering::Equal {
-                    return o;
-                }
-            }
-            x.0.len().cmp(&y.0.len())
-        }
+        (Component::DifferentIndividuals(x), Component::DifferentIndividuals(y)) => cmp_individual_set(&x.0, &y.0),
         (Component::SubAnnotationPropertyOf(x), Component::SubAnnotationPropertyOf(y)) => {
             iri_cmp(x.sub.0.as_ref(), y.sub.0.as_ref()).then_with(|| iri_cmp(x.sup.0.as_ref(), y.sup.0.as_ref()))
         }
@@ -617,6 +617,7 @@ fn render_component_styled(ac: &AnnotatedComponent<RcStr>, style: horned_owl::io
 pub fn render_owl_axioms(
     untranslatable: &[&AnnotatedComponent<RcStr>],
     plain_literals_typed: bool,
+    labels: Option<&std::collections::HashMap<String, String>>,
 ) -> anyhow::Result<Option<String>> {
     use horned_owl::model::MutableOntology;
     if untranslatable.is_empty() {
@@ -630,7 +631,7 @@ pub fn render_owl_axioms(
     let cm: crate::model::CmOnto = ont.into();
     horned_owl::io::ofn::writer::set_plain_literals_typed(plain_literals_typed);
     let prefixes = crate::io::ofn_prefix_block(&Default::default(), None);
-    let out = horned_owl::io::ofn::writer::write_with_labels(Vec::new(), &cm, Some(&prefixes), None, None)
+    let out = horned_owl::io::ofn::writer::write_with_labels(Vec::new(), &cm, Some(&prefixes), labels, None)
         .map_err(|e| anyhow::anyhow!("Functional Syntax write error: {e}"))?;
     Ok(Some(String::from_utf8(out)?))
 }

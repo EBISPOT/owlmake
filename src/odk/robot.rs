@@ -78,7 +78,7 @@ fn only_prints(toks: &[String]) -> bool {
 
 /// The make command word, however the recipe spells it (`$(MAKE)` expands to
 /// `make`; a path-qualified `/usr/bin/gmake` is the same tool).
-fn is_make(tok: &str) -> bool {
+pub(crate) fn is_make(tok: &str) -> bool {
     matches!(tok, "make" | "gmake") || tok.ends_with("/make") || tok.ends_with("/gmake")
 }
 
@@ -1135,17 +1135,27 @@ pub(crate) fn is_env_assignment(t: &str) -> bool {
     }
 }
 
+/// Whether `toks` is a chain of ontology commands: a launcher — the expanded
+/// `$(ROBOT)`, or a word that names `robot` or `run.sh` — whose first word past
+/// its own options is a command. `robot --version`, `robot help merge` and a
+/// line whose first word names no command read no ontology and make none. The
+/// step's shell runs those, and the command line answers them.
 pub(crate) fn is_robot(toks: &[String], robot_prefix: &str) -> bool {
-    // The command is a `robot` invocation if it begins with the expanded $(ROBOT)
-    // launcher, or its launcher token mentions robot/run.sh, or a known
-    // subcommand appears right after a recognisable launcher.
     let prefix_toks: Vec<String> = tokenize(robot_prefix);
-    if !prefix_toks.is_empty() && toks.len() >= prefix_toks.len() && toks[..prefix_toks.len()] == prefix_toks[..] {
-        return true;
+    let mut i = if !prefix_toks.is_empty() && toks.starts_with(&prefix_toks) {
+        prefix_toks.len()
+    } else if toks[0].contains("robot") || toks[0].ends_with("run.sh") {
+        1 + toks[1..].iter().take_while(|t| t.rsplit('/').next() == Some("robot")).count()
+    } else {
+        return false;
+    };
+    while let Some(option) = toks.get(i).filter(|t| t.starts_with('-')) {
+        if matches!(option.as_str(), "--version" | "-V" | "--help" | "-h") {
+            return false;
+        }
+        i += if crate::cmd::GLOBAL_OPTIONS.contains(&(option, true)) { 2 } else { 1 };
     }
-    let first = &toks[0];
-    (first.contains("robot") || first.ends_with("run.sh"))
-        && toks.iter().any(|t| is_subcommand_token(t))
+    toks.get(i).is_some_and(|t| is_subcommand_token(t))
 }
 
 /// A token that begins a new subcommand in a `robot` command line: either a
@@ -1481,9 +1491,6 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
         }
         steps.push(step);
         steps.extend(subtractions);
-        let find = |a: &str, b: &str| -> Option<String> {
-            opts.iter().find(|(k, _)| k == a || k == b).and_then(|(_, v)| v.first().cloned())
-        };
         let unread_value = |keys: &[&str]| -> Option<String> {
             opts.iter()
                 .zip(&read)
@@ -1497,12 +1504,12 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
         if ontology_iri.is_some() || version_iri.is_some() {
             steps.push(Step::Op(Op::Annotate(AnnotateSpec { ontology_iri, version_iri, ..Default::default() })));
         }
-        // `-o` writes the file where the command stands, and the chain goes on
+        // Each `-o` writes a file where the command stands, and the chain goes on
         // with the model. (The rule's final `-o $@` is dropped by the caller —
         // the pipeline's closing write already is that write.)
         if !models_own_output {
-            if let Some(out) = find("--output", "-o") {
-                steps.push(Step::Op(Op::Write { path: out }));
+            for (_, values) in opts.iter().filter(|(option, _)| option == "--output" || option == "-o") {
+                steps.extend(values.first().map(|path| Step::Op(Op::Write { path: path.clone() })));
             }
         }
     }
@@ -1834,7 +1841,8 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
                 lenient("--preserve-annotated-axioms", false, false);
                 lenient("--exclude-duplicate-axioms", true, false)
             },
-            axiom_generators: { let mut g = all("--axiom-generators"); g.extend(all("-A")); g },
+            // The generators are one value, a list, and the first one given is read.
+            axiom_generators: val2("--axiom-generators", "-A").into_iter().collect(),
             properties: all("--properties"),
         }),
         "relax" => Step::Op(Op::Relax {
@@ -1906,6 +1914,9 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
                 annotate_defined_by,
                 annotate_derived_from,
             }))
+        }
+        "convert" if all2("--output", "-o").len() > 1 => {
+            Step::Refused { message: "OUTPUT ERROR only one output file is allowed".into() }
         }
         "convert" => match val2("--output", "-o") {
             None => Step::Refused { message: crate::cmd::convert::NO_OUTPUT.into() },

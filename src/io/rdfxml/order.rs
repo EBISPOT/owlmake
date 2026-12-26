@@ -35,21 +35,26 @@
 //! properties — so that is kept as the reader keeps it, including what it
 //! infers from where an IRI is used.
 //!
-//! The order is computed for one document alone. A document it imports is not
-//! read in the middle of it, and what that declares does not inform this one;
-//! the import's nodes take their numbers where this one names it
-//! ([`crate::io::imports`]), so the nodes after that statement are numbered
-//! after them.
+//! A document it imports is read where this one names it
+//! ([`crate::io::imports`]): the import's nodes take their numbers there, so the
+//! nodes after that statement are numbered after them, and what the import's
+//! ontologies take an IRI for is learned with the rest ([`Order::learn`]).
+
+use std::rc::Rc;
+use std::sync::Arc;
 
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use anyhow::Result;
 
+use crate::io::entities::Kind;
+use crate::io::imports::{KindSet, Kinds};
+
 use super::parse::{self, Sink};
 use crate::owlapi_hash::{iri_split, java_hashset_capacity, java_string_hash, literal_parts_hash};
 
 pub(crate) type Term = u32;
-type Lit = u32;
+pub(crate) type Lit = u32;
 
 const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 const RDFS: &str = "http://www.w3.org/2000/01/rdf-schema#";
@@ -230,8 +235,8 @@ const LEGACY_NAMES: &[(&str, &str)] = &[
 /// The terms of a document: every IRI and blank node it names.
 #[derive(Default)]
 struct Terms {
-    ids: HashMap<Box<str>, Term>,
-    names: Vec<Box<str>>,
+    ids: HashMap<Rc<str>, Term>,
+    names: Vec<Rc<str>>,
     hashes: Vec<i32>,
     blank: Vec<bool>,
     reserved: Vec<bool>,
@@ -248,8 +253,9 @@ impl Terms {
         self.hashes.push(java_string_hash(ns).wrapping_add(java_string_hash(local)));
         self.reserved.push([OWL, RDF, RDFS, XSD].contains(&ns));
         self.blank.push(parse::is_blank(name));
-        self.names.push(name.into());
-        self.ids.insert(name.into(), t);
+        let name: Rc<str> = name.into();
+        self.names.push(name.clone());
+        self.ids.insert(name, t);
         t
     }
 }
@@ -257,60 +263,122 @@ impl Terms {
 /// The keys of a `java.util.HashMap` and the order it iterates them in: by
 /// bucket over the table the map grew to at its largest, and in insertion
 /// order within a bucket.
+///
+/// A document files a table for each subject and one for each of its
+/// predicates, nearly all of them of a key or a few, so those are a list; a
+/// table that outgrows [`FEW`] keys is indexed.
 struct JMap<V> {
+    entries: Entries<V>,
+    max: u32,
+}
+
+/// How many keys a table holds as a list.
+const FEW: usize = 16;
+
+enum Entries<V> {
+    /// The keys in insertion order.
+    Few(Vec<(Term, V)>),
+    Many(Box<Many<V>>),
+}
+
+struct Many<V> {
+    /// Every key ever inserted, in order. A key that was removed is no longer
+    /// in the index, or is there at a later slot.
     slots: Vec<Term>,
-    index: HashMap<Term, (usize, V)>,
-    max: usize,
+    index: HashMap<Term, (u32, V)>,
 }
 
 impl<V> Default for JMap<V> {
     fn default() -> Self {
-        JMap { slots: Vec::new(), index: HashMap::default(), max: 0 }
+        JMap { entries: Entries::Few(Vec::new()), max: 0 }
     }
 }
 
 impl<V> JMap<V> {
     fn get(&self, k: Term) -> Option<&V> {
-        self.index.get(&k).map(|(_, v)| v)
+        match &self.entries {
+            Entries::Few(list) => list.iter().find(|(key, _)| *key == k).map(|(_, v)| v),
+            Entries::Many(many) => many.index.get(&k).map(|(_, v)| v),
+        }
     }
 
     fn get_mut(&mut self, k: Term) -> Option<&mut V> {
-        self.index.get_mut(&k).map(|(_, v)| v)
+        match &mut self.entries {
+            Entries::Few(list) => list.iter_mut().find(|(key, _)| *key == k).map(|(_, v)| v),
+            Entries::Many(many) => many.index.get_mut(&k).map(|(_, v)| v),
+        }
     }
 
     fn contains(&self, k: Term) -> bool {
-        self.index.contains_key(&k)
+        self.get(k).is_some()
+    }
+
+    fn len(&self) -> usize {
+        match &self.entries {
+            Entries::Few(list) => list.len(),
+            Entries::Many(many) => many.index.len(),
+        }
     }
 
     fn insert_with(&mut self, k: Term, f: impl FnOnce() -> V) -> &mut V {
-        if !self.index.contains_key(&k) {
-            self.index.insert(k, (self.slots.len(), f()));
-            self.slots.push(k);
-            self.max = self.max.max(self.index.len());
+        if !self.contains(k) {
+            self.insert_new(k, f());
         }
-        &mut self.index.get_mut(&k).expect("inserted").1
+        self.get_mut(k).expect("inserted")
+    }
+
+    fn insert_new(&mut self, k: Term, v: V) {
+        if let Entries::Few(list) = &mut self.entries {
+            if list.len() == FEW {
+                let list = std::mem::take(list);
+                self.entries = Entries::Many(Box::new(Many {
+                    slots: list.iter().map(|(k, _)| *k).collect(),
+                    index: list.into_iter().enumerate().map(|(slot, (k, v))| (k, (slot as u32, v))).collect(),
+                }));
+            }
+        }
+        match &mut self.entries {
+            Entries::Few(list) => {
+                if list.capacity() == 0 {
+                    list.reserve_exact(1);
+                }
+                list.push((k, v));
+            }
+            Entries::Many(many) => {
+                many.index.insert(k, (many.slots.len() as u32, v));
+                many.slots.push(k);
+            }
+        }
+        self.max = self.max.max(self.len() as u32);
     }
 
     fn remove(&mut self, k: Term) -> Option<V> {
-        self.index.remove(&k).map(|(_, v)| v)
+        match &mut self.entries {
+            Entries::Few(list) => list.iter().position(|(key, _)| *key == k).map(|i| list.remove(i).1),
+            Entries::Many(many) => many.index.remove(&k).map(|(_, v)| v),
+        }
     }
 
     fn is_empty(&self) -> bool {
-        self.index.is_empty()
+        self.len() == 0
     }
 
     fn order(&self, hashes: &[i32]) -> Vec<Term> {
-        let mask = java_hashset_capacity(self.max) as u32 - 1;
-        let mut live: Vec<(u32, Term)> = self
-            .slots
-            .iter()
-            .enumerate()
-            .filter(|(i, k)| self.index.get(k).is_some_and(|(slot, _)| slot == i))
-            .map(|(_, &k)| {
-                let h = hashes[k as usize] as u32;
-                ((h ^ (h >> 16)) & mask, k)
-            })
-            .collect();
+        let mask = java_hashset_capacity(self.max as usize) as u32 - 1;
+        let bucket = |k: Term| {
+            let h = hashes[k as usize] as u32;
+            (h ^ (h >> 16)) & mask
+        };
+        let mut live: Vec<(u32, Term)> = match &self.entries {
+            Entries::Few(list) => list.iter().map(|&(k, _)| (bucket(k), k)).collect(),
+            Entries::Many(many) => many
+                .slots
+                .iter()
+                .enumerate()
+                .filter(|(i, k)| many.index.get(k).is_some_and(|(slot, _)| *slot as usize == *i))
+                .map(|(_, &k)| (bucket(k), k))
+                .collect(),
+        };
         live.sort_by_key(|(bucket, _)| *bucket);
         live.into_iter().map(|(_, k)| k).collect()
     }
@@ -449,9 +517,9 @@ enum PredKind {
 /// A literal's identity: lexical form, datatype, language.
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct LitKey {
-    value: Box<str>,
+    value: Rc<str>,
     datatype: Term,
-    lang: Box<str>,
+    lang: Rc<str>,
 }
 
 /// A cardinality restriction: its cardinality predicate, whether it is
@@ -472,7 +540,7 @@ pub(crate) enum HeaderCopy {
 /// What reading a document made of its anonymous individuals and axiom nodes.
 pub(crate) struct Names {
     /// Each anonymous individual's blank node, with the number its name takes.
-    pub individuals: HashMap<String, u64>,
+    pub individuals: HashMap<Term, u64>,
     /// The axiom nodes, in the order the reader translated them.
     pub axiom_nodes: Vec<String>,
     /// The `owl:Annotation` nodes, in the order the reader translated them.
@@ -482,6 +550,8 @@ pub(crate) struct Names {
     pub header_copies: Vec<HeaderCopy>,
     /// The count after the document: the next blank node's number.
     pub next: u64,
+    /// The statements no axiom, annotation or expression is read from.
+    pub unread: Vec<(Term, Term, Result<Term, Lit>)>,
 }
 
 pub(crate) struct Order {
@@ -507,6 +577,9 @@ pub(crate) struct Order {
     first_res: HashMap<Term, Term>,
     first_lit: HashMap<Term, Lit>,
     rest: HashMap<Term, Term>,
+
+    /// What the ontologies of the document's imports take each IRI for.
+    lent: Vec<Arc<Kinds>>,
 
     // what the reader knows of each term
     class_expressions: HashSet<Term>,
@@ -575,6 +648,7 @@ impl Order {
             first_res: HashMap::default(),
             first_lit: HashMap::default(),
             rest: HashMap::default(),
+            lent: Vec::new(),
             class_expressions: HashSet::default(),
             object_properties: HashSet::default(),
             data_properties: HashSet::default(),
@@ -825,7 +899,54 @@ impl Order {
     // -- the parse's statements, as they come ---------------------------------
 
     pub(crate) fn term(&mut self, name: &str) -> Term {
-        self.terms.id(name)
+        let known = self.terms.names.len();
+        let t = self.terms.id(name);
+        if t as usize == known {
+            self.learn_of(t, 0);
+        }
+        t
+    }
+
+    /// Take each IRI from here on for what the ontology of an import does,
+    /// beside what the document has made of it.
+    pub(crate) fn learn(&mut self, kinds: Vec<Arc<Kinds>>) {
+        let before = self.lent.len();
+        self.lent.extend(kinds);
+        for t in 0..self.terms.names.len() {
+            self.learn_of(t as Term, before);
+        }
+    }
+
+    /// Take `t` for what the imported ontologies from the `from`-th on do.
+    fn learn_of(&mut self, t: Term, from: usize) {
+        for i in from..self.lent.len() {
+            let Some(kinds) = self.lent[i].get(self.name(t)) else { continue };
+            for (kind, known) in [
+                (Kind::Class, &mut self.class_expressions),
+                (Kind::ObjectProperty, &mut self.object_properties),
+                (Kind::DataProperty, &mut self.data_properties),
+                (Kind::AnnotationProperty, &mut self.annotation_properties),
+                (Kind::Datatype, &mut self.data_ranges),
+                (Kind::NamedIndividual, &mut self.individuals),
+            ] {
+                if kinds.has(kind) {
+                    known.insert(t);
+                }
+            }
+        }
+    }
+
+    /// Each IRI the document names outside the built-in vocabularies that an
+    /// imported ontology has in its signature, with the kinds it has there.
+    pub(crate) fn lent(&self) -> impl Iterator<Item = (Term, KindSet)> + '_ {
+        let terms = if self.lent.is_empty() { 0 } else { self.terms.names.len() };
+        (0..terms as Term).filter(|&t| !self.reserved(t)).filter_map(|t| {
+            let mut kinds = KindSet::default();
+            for known in &self.lent {
+                kinds.join(known.get(self.name(t)).unwrap_or_default());
+            }
+            (kinds != KindSet::default()).then_some((t, kinds))
+        })
     }
 
     pub(crate) fn name(&self, t: Term) -> &str {
@@ -854,6 +975,12 @@ impl Order {
         n
     }
 
+    /// The names of the document's terms and the texts of its literals, by
+    /// their numbers, without what was filed of them.
+    pub(crate) fn into_names(self) -> (Vec<Rc<str>>, Vec<Rc<str>>) {
+        (self.terms.names, self.lits.into_iter().map(|l| l.value).collect())
+    }
+
     /// The number the next blank node takes.
     pub(crate) fn next(&self) -> u64 {
         self.next
@@ -865,13 +992,9 @@ impl Order {
         self.next = next;
     }
 
-    pub(crate) fn resource(&mut self, s: &str, p: &str, o: &str) {
-        let s = self.terms.id(s);
-        let s = self.remap_subject(s);
-        let p = self.terms.id(p);
-        let p = self.synonym(p);
-        let o = self.terms.id(o);
-        let o = self.synonym(o);
+    /// File the statement `s p o`.
+    pub(crate) fn resource(&mut self, s: Term, p: Term, o: Term) {
+        let (s, p, o) = (self.remap_subject(s), self.synonym(p), self.synonym(o));
         self.stream_resource(s, p, o);
     }
 
@@ -879,16 +1002,13 @@ impl Order {
     /// takes, the predicate, and the literal, as returned.
     pub(crate) fn literal(
         &mut self,
-        s: &str,
-        p: &str,
+        s: Term,
+        p: Term,
         value: &str,
         lang: Option<&str>,
         datatype: Option<&str>,
     ) -> (Term, Term, Lit) {
-        let s = self.terms.id(s);
-        let s = self.remap_subject(s);
-        let p = self.terms.id(p);
-        let p = self.synonym(p);
+        let (s, p) = (self.remap_subject(s), self.synonym(p));
         let l = self.lit(value, lang, datatype);
         if p == self.v.rdf_first {
             self.first_lit.insert(s, l);
@@ -900,7 +1020,7 @@ impl Order {
 
     fn lit(&mut self, value: &str, lang: Option<&str>, datatype: Option<&str>) -> Lit {
         let (datatype, lang) = match datatype {
-            Some(d) => (self.terms.id(d), String::new()),
+            Some(d) => (self.term(d), String::new()),
             None => (self.v.xsd_string, lang.unwrap_or("").to_ascii_lowercase()),
         };
         let key = LitKey { value: value.into(), datatype, lang: lang.into() };
@@ -1808,13 +1928,30 @@ impl Order {
                 this.pred_handle(PredKind::InverseOf, s, p, o);
             }
         });
+        let unread = self.unread();
         Names {
-            individuals: self.named.iter().map(|(t, n)| (self.name(*t).to_string(), *n)).collect(),
+            unread,
+            individuals: std::mem::take(&mut self.named),
             axiom_nodes: self.axiom_nodes.iter().map(|t| self.name(*t).to_string()).collect(),
             annotation_nodes: self.annotation_order.iter().map(|t| self.name(*t).to_string()).collect(),
             header_copies: std::mem::take(&mut self.header_copies),
             next: self.next,
         }
+    }
+
+    /// The statements still filed once every other is read: by subject, predicate
+    /// and object, or literal.
+    fn unread(&mut self) -> Vec<(Term, Term, Result<Term, Lit>)> {
+        let mut left = Vec::new();
+        self.each_resource(|_, s, p, o| left.push((s, p, Ok(o))));
+        self.each_literal(|_, s, p, l| left.push((s, p, Err(l))));
+        left
+    }
+
+    /// The lexical form of a literal, its language and its datatype.
+    pub(crate) fn literal_parts(&self, l: Lit) -> (&str, &str, &str) {
+        let LitKey { value, datatype, lang } = &self.lits[l as usize];
+        (value, lang, self.name(*datatype))
     }
 
     /// Walk the filed resource statements: subjects, then each subject's
@@ -2290,11 +2427,13 @@ impl Sink for Order {
     }
 
     fn resource(&mut self, s: &str, p: &str, o: &str) -> Result<()> {
+        let (s, p, o) = (self.term(s), self.term(p), self.term(o));
         Order::resource(self, s, p, o);
         Ok(())
     }
 
     fn literal(&mut self, s: &str, p: &str, value: &str, lang: Option<&str>, datatype: Option<&str>) -> Result<()> {
+        let (s, p) = (self.term(s), self.term(p));
         Order::literal(self, s, p, value, lang, datatype);
         Ok(())
     }

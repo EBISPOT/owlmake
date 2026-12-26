@@ -1,0 +1,3 @@
+PREFIX obo: <http://purl.obolibrary.org/obo/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?entity ?property ?value WHERE { VALUES ?property { obo:Q_1000001 rdfs:label } ?entity ?property ?value } ORDER BY ?entity ?property ?value
