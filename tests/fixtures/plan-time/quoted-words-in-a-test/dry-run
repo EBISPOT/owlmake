@@ -1,0 +1,11 @@
+exit 0
+if [ "yes" = yes ]; then echo equal > equal.txt; else echo differs > equal.txt; fi
+if [ "yes" != 'yes' ]; then echo differs > unequal.txt; else echo equal > unequal.txt; fi
+if test "a"b = 'ab'; then echo equal > spelled.txt; else echo differs > spelled.txt; fi
+if [ "a" = b ] || [ 'c  d' = "c  d" ]; then echo one > joined.txt; else echo none > joined.txt; fi
+if [ -f "there.in" ]; then echo there > there.txt; else echo missing > there.txt; fi
+if [ ! -f 'late one.in' ]; then echo missing > missing.txt; else echo there > missing.txt; fi
+if [ -s "empty.in" ]; then echo holds > holds.txt; else echo empty > holds.txt; fi
+if [ -d "." ]; then echo folder > folder.txt; else echo none > folder.txt; fi
+if [ -f "*.in" ]; then echo named > pattern.txt; else echo none > pattern.txt; fi
+if [ a\ b = "a b" ]; then echo equal > escaped.txt; else echo differs > escaped.txt; fi

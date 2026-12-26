@@ -1,0 +1,3 @@
+exit 0
+mkdir -p reports && cp data.txt reports/map.txt
+cat bridge/map.txt reports/map.txt > out.txt

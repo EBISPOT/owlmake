@@ -2,17 +2,14 @@
 //! (`<ont>-idranges.owl`), and the `dicer-cli policy` spelling a repository's QC
 //! recipes reach it by.
 //!
-//! OBA and CL run the check from their `test` target as
+//! Repositories run the check from their `test` target as
 //!
 //! ```text
 //! dicer-cli policy --assume-manchester --show-owlapi-error <ont>-idranges.owl
 //! ```
 //!
-//! so that argv has to be accepted verbatim. [`dicer_main`] takes it and runs the
-//! checker in [`crate::idpolicy`]; the two flags are accepted and ignored, since
-//! both select an OWL-loading and error-rendering path owlmake has no counterpart
-//! for — it parses the small Manchester subset these files use directly (see the
-//! module docs on `idpolicy`).
+//! and [`dicer_main`] takes that argv. [`crate::idpolicy`] reads the file and says
+//! what is wrong with it.
 
 use std::path::PathBuf;
 
@@ -32,13 +29,12 @@ pub struct Args {
     #[arg(short = 'i', long = "input", value_name = "FILE")]
     pub input: Vec<PathBuf>,
 
-    /// Accepted for `dicer-cli policy` compatibility and ignored: it selects a
-    /// Manchester loading path, which is the only syntax owlmake reads anyway.
-    #[arg(long = "assume-manchester", hide = true)]
+    /// Read each file as OWL Manchester syntax, whatever its name and first lines
+    /// say it is.
+    #[arg(long = "assume-manchester")]
     pub assume_manchester: bool,
 
-    /// Accepted for `dicer-cli policy` compatibility and ignored: owlmake reports
-    /// its own diagnostics rather than a loader stack trace.
+    /// Accepted and changes nothing: why a file cannot be read is always said.
     #[arg(long = "show-owlapi-error", hide = true)]
     pub show_owlapi_error: bool,
 
@@ -71,27 +67,31 @@ pub fn run(a: &Args) -> Result<()> {
     }
     let mut failed = 0usize;
     for path in &files {
-        // A QC recipe may guard the call with `if [ -f … ]`, but the command can
-        // also be run directly; a missing file is an error, not a silent pass.
-        let violations = crate::idpolicy::check_file(path)?;
-        if violations.is_empty() {
-            let policy = crate::idpolicy::parse(&std::fs::read_to_string(path)?);
-            let n = policy.ranges.len();
-            status!("validate-id-ranges: {} — {n} range(s), policy OK", path.display());
+        // A file that is missing or cannot be read fails the check as a policy
+        // that breaks a rule does.
+        let policy = match crate::idpolicy::read(path, a.assume_manchester) {
+            Ok(policy) => policy,
+            Err(e) => {
+                eprintln!("validate-id-ranges: {e:#}");
+                failed += 1;
+                continue;
+            }
+        };
+        for note in &policy.notes {
+            eprintln!("warning: {}", note.render(path));
+        }
+        if policy.violations.is_empty() {
+            status!("validate-id-ranges: {} — {} range(s), policy OK", path.display(), policy.ranges.len());
             if a.json {
                 println!("{}", as_json(path, &policy));
             }
             continue;
         }
         failed += 1;
-        for v in &violations {
+        for v in &policy.violations {
             eprintln!("{}", v.render(path));
         }
-        eprintln!(
-            "validate-id-ranges: {} — {} policy violation(s)",
-            path.display(),
-            violations.len()
-        );
+        eprintln!("validate-id-ranges: {} — {} policy violation(s)", path.display(), policy.violations.len());
     }
     if failed > 0 {
         bail!("{failed} ID-policy file(s) failed validation");
@@ -99,8 +99,8 @@ pub fn run(a: &Args) -> Result<()> {
     Ok(())
 }
 
-/// A policy as `--json` prints it. The ranges are in file order, and their
-/// bounds are the inclusive ones the parser normalises every facet to.
+/// A policy as `--json` prints it: the ranges in file order, their bounds
+/// inclusive.
 fn as_json(path: &std::path::Path, policy: &crate::idpolicy::IdPolicy) -> serde_json::Value {
     let ranges: Vec<serde_json::Value> = policy
         .ranges
@@ -155,8 +155,8 @@ fn dicer_run(args: &[String]) -> Result<()> {
                 "dicer-cli (owlmake {}) — OBO ID-policy checking\n\n\
                  Usage: dicer-cli policy [options] <idranges.owl>...\n\n\
                  Options:\n\
-                 \x20 --assume-manchester    accepted and ignored (owlmake reads Manchester)\n\
-                 \x20 --show-owlapi-error    accepted and ignored (owlmake has no OWL API)\n",
+                 \x20 --assume-manchester    read the file as OWL Manchester syntax\n\
+                 \x20 --show-owlapi-error    accepted: why a file cannot be read is always said\n",
                 env!("CARGO_PKG_VERSION")
             );
             return Ok(());
@@ -169,11 +169,11 @@ fn dicer_run(args: &[String]) -> Result<()> {
     }
 
     let mut files: Vec<PathBuf> = Vec::new();
+    let mut assume_manchester = false;
     for tok in rest {
         match tok.as_str() {
-            // Loader and error-rendering switches: they name nothing owlmake's
-            // checker has, so they change nothing here.
-            "--assume-manchester" | "--show-owlapi-error" => {}
+            "--assume-manchester" => assume_manchester = true,
+            "--show-owlapi-error" => {}
             t if t.starts_with('-') => bail!("unrecognised dicer-cli policy option `{t}`"),
             t => files.push(PathBuf::from(t)),
         }
@@ -181,7 +181,7 @@ fn dicer_run(args: &[String]) -> Result<()> {
     run(&Args {
         files,
         input: Vec::new(),
-        assume_manchester: false,
+        assume_manchester,
         show_owlapi_error: false,
         json: false,
     })
@@ -203,11 +203,19 @@ mod tests {
 
     const GOOD: &str = "\
 Prefix: idrange: <http://x/idrange/>
+Prefix: allocatedto: <http://purl.obolibrary.org/obo/IAO_0000597>
+Prefix: iddigits: <http://purl.obolibrary.org/obo/IAO_0000596>
+Prefix: idprefix: <http://purl.obolibrary.org/obo/IAO_0000599>
+Prefix: idsfor: <http://purl.obolibrary.org/obo/IAO_0000598>
 Ontology: <http://x/x-idranges.owl>
 Annotations:
     idprefix: \"http://x/X_\",
     iddigits: 7,
     idsfor: \"X\"
+AnnotationProperty: allocatedto:
+AnnotationProperty: iddigits:
+AnnotationProperty: idprefix:
+AnnotationProperty: idsfor:
 Datatype: idrange:1
     Annotations:
         allocatedto: \"Alice\"

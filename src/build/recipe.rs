@@ -1434,6 +1434,19 @@ fn run_tool(exe: &Path, args: &[String], shown: &str, dir: &Path, redir: &Redire
     Ok(())
 }
 
+/// The shell of a step: the one make has unless it is told of another, named by its
+/// path and not looked up on the `PATH` the step is given.
+///
+/// A program that is looked up on a `PATH` of its own is started by copying this
+/// process, and a build on many threads is one a system can refuse to copy. Each
+/// thread reserves gigabytes for its stack, and stacks that lie beside each other
+/// with no guard mapping between them are one mapping, larger than the machine's
+/// memory. A program named by its path is started without a copy.
+#[cfg(not(windows))]
+const SHELL: &str = "/bin/sh";
+#[cfg(windows)]
+const SHELL: &str = "sh";
+
 /// The shell every command line of a step is given to: `sh -c` in `dir`, with
 /// the text it runs. The tools the line names are this binary
 /// ([`rewrite_tools`]), and so is a program called `robot` or `owltools` that
@@ -1454,7 +1467,7 @@ fn step_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &[(Str
     let rewritten = served_in_assignments(&rewrite_tools(sub, exe, robot_prefix), dir, &shims)?;
     let om = format!("'{}'", shims.join("om").display().to_string().replace('\'', r"'\''"));
     let rewritten = super::held_fetch::hold(&rewritten, &om);
-    let mut cmd = Command::new("sh");
+    let mut cmd = Command::new(SHELL);
     cmd.arg("-c").arg(&rewritten).current_dir(dir);
     // The shim directory leads whichever `PATH` the shell is to have: the
     // run's own assignment of it, or this process's.
@@ -1587,10 +1600,8 @@ fn shim_dir(exe: &Path) -> Result<PathBuf> {
 }
 
 /// Write tiny `robot`/`jq`/`sssom`/`sed`/`grep`/`comm` shell scripts that re-exec
-/// `exe`'s matching subcommand (`robot <sub> …` maps to `owlmake <sub> …`, since
-/// owlmake's chaining harness carries those subcommand names) into `dir`. Each
-/// starts `exe` with `emulation` ahead of the subcommand, so a script a recipe
-/// runs writes as the build does.
+/// `exe`'s matching subcommand into `dir`. Each starts `exe` with `emulation`
+/// ahead of the subcommand, so a script a recipe runs writes as the build does.
 fn install_shims(dir: &Path, exe: &Path, emulation: &[String]) -> std::io::Result<()> {
     let exe = format!("{exe:?}{}", emulation.iter().map(|a| format!(" {a}")).collect::<String>());
     // The machine's program `name`: the first on the `PATH` after this
@@ -1834,7 +1845,7 @@ fn exported(env: &[(String, String)], dir: &Path, shims: &Path) -> Vec<(String, 
 }
 
 /// Substitute the bundled tools into a shell command by explicit binary path:
-/// the launcher text at command position becomes `<exe>`, and bare `jq`/`sssom`
+/// the launcher text at command position becomes `<exe> robot`, and bare `jq`/`sssom`
 /// words become `<exe> jq` / `<exe> sssom`. An explicit path rather than a `PATH`
 /// shim, so a recipe cannot pick up a same-named binary from the environment.
 /// `<exe>` carries this run's emulation (`build::emulation_args`), so what the

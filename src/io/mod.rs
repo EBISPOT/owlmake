@@ -96,6 +96,7 @@ pub mod obo;
 pub mod obograph;
 pub mod ofncache;
 pub mod frame_twins;
+pub mod frame_literals;
 pub mod owlfunc;
 pub mod owlapi_ttl;
 pub mod owlrdf;
@@ -405,7 +406,7 @@ pub(crate) fn format_of(path: &Path) -> Result<Format> {
 /// The format of a document read from `path` as `bytes`: its extension's,
 /// unless its leading bytes settle another, or theirs when the extension names
 /// none.
-fn document_format(path: &Path, bytes: &[u8]) -> Result<Format> {
+pub(crate) fn document_format(path: &Path, bytes: &[u8]) -> Result<Format> {
     match Format::from_path(path) {
         Ok(f) => Ok(disambiguate(f, bytes)),
         Err(_) => sniff(bytes).with_context(|| format!("cannot determine ontology format of {}", path.display())),
@@ -2587,6 +2588,7 @@ fn restore_cm(_model: &mut Model, _cm: CmOnto) {}
 pub fn write_to_ref<W: Write>(model: &Model, writer: W, fmt: Format) -> Result<()> {
     let mut tmp = Model::from_parts(model.ont.clone(), crate::model::clone_prefixes(&model.prefixes));
     tmp.obo_structure_check = model.obo_structure_check;
+    tmp.obo_drop_untranslatable = model.obo_drop_untranslatable;
     tmp.plain_literals_typed = model.plain_literals_typed;
     write_to_with(&mut tmp, writer, fmt, RdfXmlWriter::Horned)
 }

@@ -1,0 +1,23 @@
+exit 0
+false ; echo one > one.txt
+cp nosuch.txt x.txt ; echo done > file-command.txt
+mkdir folder ; mkdir folder ; echo done > folder.txt
+echo first > several.txt ; false ; ls nosuch ; echo last >> several.txt
+false ; true
+echo next > next-line.txt
+echo ended > ended.txt ;
+echo first > list.txt && false && echo no >> list.txt ; echo last >> list.txt
+false ; false || true ; echo last > tolerated.txt
+false || { echo answered > answered.txt; false; } ; echo last >> answered.txt
+if [ -f a.ofn ]; then false ; echo inside > in-an-if.txt ; fi
+if [ -f a.ofn ]; then false ; fi ; echo after > after-an-if.txt
+if [ -s empty.txt ]; then grep x empty.txt > left.txt ; if [ -s left.txt ]; then echo some > nothing-left.txt ; else echo none > nothing-left.txt ; fi ; fi
+make -s nosuch ; echo made > make.txt
+robot convert -i nosuch.ofn -o missing-input.side.ofn ; robot convert -i a.ofn -o missing-input.ofn
+robot verify -i a.ofn --queries classes.rq -O . ; robot merge -i a.ofn -i b.ofn -o failing-check.ofn
+robot merge -i a.ofn -o target-first.ofn ; robot merge -i a.ofn -i b.ofn -o target-first.side.ofn
+robot merge -i a.ofn -o target-twice.ofn ; robot annotate -i target-twice.ofn --ontology-iri http://example.org/x.owl -o target-twice.ofn
+robot merge -i a.ofn -o not-written.ofn
+robot merge -i nosuch.ofn -o not-written.ofn ; echo tried > not-written.txt
+if [ -f a.ofn ]; then robot convert -i nosuch.ofn -o ontology-in-an-if.ofn ; robot convert -i b.ofn -o ontology-in-an-if.ofn ; fi
+robot merge -i a.ofn -o command-between.ofn ; false ; echo '# a comment' >> command-between.ofn

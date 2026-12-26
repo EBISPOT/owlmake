@@ -1,0 +1,5 @@
+exit 0
+make rel IMP=false
+echo "module ${IMP:-unset}" > module.txt
+echo "rel $IMP" > rel.txt
+sh said.sh > said.txt

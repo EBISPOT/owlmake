@@ -42,6 +42,13 @@ pub struct Args {
     #[arg(short = 'k', long = "keep-going")]
     pub keep_going: bool,
 
+    /// `-n`/`--dry-run`: print the recipes this run would carry out, in the order
+    /// it would, and carry out none. What a target is made from is looked at as a
+    /// build looks at it, taking each target whose recipe is printed for made, and
+    /// a make that a recipe starts prints its own. Nothing is written.
+    #[arg(short = 'n', long = "dry-run", visible_aliases = ["just-print", "recon"], conflicts_with_all = ["plan_only", "regenerate"])]
+    pub dry_run: bool,
+
     /// `-j`/`--jobs`: build up to this many targets at once. A target starts
     /// once everything it needs is built, and targets that need nothing of each
     /// other run side by side; with one job, targets are built one after another:
@@ -51,9 +58,9 @@ pub struct Args {
     pub jobs: usize,
 
     /// `-W`/`--assume-new`: pretend the named file was just modified. Targets
-    /// that depend on it run their recipes; the file itself is neither rebuilt
-    /// nor touched. This is how `recreate-components` forces the component
-    /// recipes over their stamps.
+    /// that depend on it run their recipes; what it is made from is brought up to
+    /// date, and the file itself is neither made nor touched. This is how
+    /// `recreate-components` forces the component recipes over their stamps.
     #[arg(short = 'W', long = "assume-new", value_name = "FILE")]
     pub assume_new: Vec<String>,
 
@@ -297,16 +304,21 @@ fn pattern_product_targets(plan: &Plan) -> Vec<String> {
 }
 
 /// The import id `target` names, when it is one of that import's mirror targets:
-/// `mirror-<id>`, or `<mirrordir>/<id>.owl` under whichever directory the plan's
-/// `mirrors` group puts them in. The merged mirror is NOT one of these — it has a
-/// rule of its own and runs as an ordinary recipe. Neither is a mirror nothing in
-/// the build makes, which is a file, nor a `mirror-<id>` the build does not
-/// define: the plan's `native_targets` hold each one it does.
+/// `mirror-<id>`, or `<id>.owl` in the directory the plan keeps its mirrors in
+/// ([`spec::mirror_dir`]). A file of that name in any other directory is another
+/// target: `components/hp.owl` is no mirror. The merged mirror is NOT one of these
+/// — it has a rule of its own and runs as an ordinary recipe. Neither is a mirror
+/// nothing in the build makes, which is a file, nor a `mirror-<id>` the build does
+/// not define: the plan's `native_targets` hold each one it does.
 fn mirror_target_id(plan: &Plan, target: &str) -> Option<String> {
-    let name = std::path::Path::new(target).file_name()?.to_str()?;
-    let (id, phony) = match name.strip_prefix("mirror-") {
-        Some(rest) if target == name => (rest.to_string(), true),
-        _ => (name.strip_suffix(".owl")?.to_string(), false),
+    let target = crate::plan::plain_name(target);
+    let mirrors = crate::plan::plain_name(spec::mirror_dir(&plan.variables)).trim_end_matches('/');
+    let (id, phony) = match target.strip_prefix("mirror-").filter(|id| !id.contains('/')) {
+        Some(id) => (id.to_string(), true),
+        None => {
+            let file = target.strip_prefix(mirrors)?.strip_prefix('/')?;
+            (file.strip_suffix(".owl").filter(|id| !id.contains('/'))?.to_string(), false)
+        }
     };
     if id == "merged" {
         return None;
@@ -451,8 +463,12 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // flags, and what its options said of the rebuild switches.
     let handed_down = handed_down();
     let mut options = GroupOptions::of(args)?;
-    let always_make = args.always_make || handed_down.always_make;
-    let keep_going = args.keep_going || handed_down.keep_going;
+    let flags = Flags {
+        always_make: args.always_make || handed_down.flags.always_make,
+        keep_going: args.keep_going || handed_down.flags.keep_going,
+        dry_run: args.dry_run || handed_down.flags.dry_run,
+    };
+    let Flags { always_make, keep_going, dry_run } = flags;
     let given: Vec<String> = handed_down
         .assignments
         .iter()
@@ -579,7 +595,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         };
         has_switch(&flag) && make_vars.all.iter().any(|(name, _)| *name == flag)
     });
-    make_vars.env.push((MAKEFLAGS.to_string(), makeflags(always_make, keep_going, &options, &make_vars.all)));
+    make_vars.env.push((MAKEFLAGS.to_string(), makeflags(flags, &options, &make_vars.all)));
 
     // An `IMP=`/`MIR=`/`PAT=` assignment overrides the flag default; otherwise the
     // `--imports`/`--patterns` flags apply.
@@ -760,6 +776,8 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             .map(|g| g.name.clone())
             .collect()
     };
+    let assume_new: Vec<String> =
+        args.assume_new.iter().map(|file| file.trim_start_matches("./").to_string()).collect();
     let as_this_run_builds = |plan: Plan| -> Result<Plan> {
         let mut plan = spec::bind_switches(plan, &switches);
         let ruleless = crate::build::ruleless(&plan, mirrors_pinned, imports_pinned, &kept_groups(&plan));
@@ -767,6 +785,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         if rebuild_what_is_read {
             crate::odk::planner::closure_module_needs(&repo.dir, &mut plan);
         }
+        build::assume_new(&mut plan, &assume_new, &repo.dir, &repo.root);
         Ok(plan)
     };
     let full_plan = as_this_run_builds(full_plan)?;
@@ -951,7 +970,8 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             if full_plan.artefacts.is_empty() { "this build has none" } else { "this run makes none" }
         );
     }
-    let _run_dirs = crate::build::RunDirs::begin(&[&output_dir, &repo.dir]);
+    let build_dirs: &[&Path] = if dry_run { &[] } else { &[&output_dir, &repo.dir] };
+    let _run_dirs = crate::build::RunDirs::begin(build_dirs);
 
     // One selection, run in three phases so the repo's declared order is kept
     // while the release artefacts still share a single merge/reason pipeline:
@@ -976,13 +996,19 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         output_dir: output_dir.clone(),
         run_env: make_vars.env.clone(),
         always_make,
+        dry_run,
         keep_going,
         jobs: args.jobs,
-        assume_new: args.assume_new.clone(),
+        assume_new: assume_new.clone(),
         asked_for: goals.clone(),
         goals: artefacts.clone(),
         rebuild_imports: options.rebuilds("imports"),
         rebuild_mirrors: options.rebuilds("mirrors"),
+    };
+    // A run that builds nothing takes each target it has said the recipe of for made.
+    let there = |t: &str| {
+        let path = repo.dir.join(t);
+        path.exists() || repo.pretended.made(&path).is_some()
     };
     let run_one = |t: &str, kind: &Kind, repo: &OdkRepo, plan: &Plan| -> Result<()> {
         match kind {
@@ -990,7 +1016,18 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             Kind::RefreshImports { exclude_large } => {
                 build::refresh_imports(repo, plan, t, *exclude_large, &run_opts)
             }
+            // What an engine of owlmake's own makes is left as it stands too.
+            Kind::Mirror(_) | Kind::ImportModule(_) | Kind::AllImports | Kind::Patterns
+                if assume_new.iter().any(|file| file == t) =>
+            {
+                status!("make: `{t}` is taken as new: nothing to be done");
+                Ok(())
+            }
             Kind::AllImports => build::build_all_imports(repo, plan, &run_opts),
+            Kind::UpdateRepo if dry_run => {
+                println!("om update-repo");
+                Ok(())
+            }
             #[cfg(not(target_arch = "wasm32"))]
             Kind::UpdateRepo => crate::odk::update::update_repo(repo),
             #[cfg(target_arch = "wasm32")]
@@ -1005,7 +1042,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             Kind::ImportModule(id) => build::build_import_module(repo, plan, id, &run_opts),
             Kind::Recipe => build::run_target_recipe(repo, plan, t, &run_opts),
             Kind::Steps { .. } => build::run_target_steps(repo, plan, t, &run_opts),
-            Kind::Source if repo.dir.join(t).exists() => {
+            Kind::Source if there(t) => {
                 if !defaulted {
                     status!("make: nothing to be done for `{t}`");
                 }
@@ -1014,7 +1051,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             Kind::Source if defaulted => bail!("no rule to make target `{t}`, needed by the default build"),
             Kind::Source => Err(build::without_a_rule(t, None)),
             // It may be there by now, where an earlier goal wrote it.
-            Kind::File { needed_by } => match repo.dir.join(t).exists() {
+            Kind::File { needed_by } => match there(t) {
                 true => Ok(()),
                 false => Err(build::without_a_rule(t, Some(needed_by))),
             },
@@ -1143,7 +1180,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // excluding the targets the caller named, which are goals rather than
     // intermediates however the plan classifies them. What a goal needs is none:
     // `all: out.txt` keeps no `out.txt` the build says it removes.
-    build::sweep_transients(&repo, &full_plan, &goals, &there_before);
+    build::sweep_transients(&repo, &full_plan, &goals, &there_before, dry_run);
     if !failures.is_empty() || artefact_err.is_some() {
         let mut parts: Vec<String> = Vec::new();
         if let Some(e) = &artefact_err {
@@ -1185,6 +1222,7 @@ fn make_target(
         targets: std::iter::once(target.to_string()).chain(assignments.iter().cloned()).collect(),
         always_make: false,
         keep_going: false,
+        dry_run: false,
         jobs: 1,
         assume_new: Vec::new(),
         repo: repo.to_path_buf(),
@@ -1910,14 +1948,24 @@ impl GroupOptions {
     }
 }
 
+/// The flags of a run that hold for every make it starts.
+#[derive(Default, Clone, Copy, Debug, PartialEq)]
+struct Flags {
+    /// `-B`.
+    always_make: bool,
+    /// `-k`.
+    keep_going: bool,
+    /// `-n`.
+    dry_run: bool,
+}
+
 /// What the make that started this one hands down to it.
 #[derive(Default, Debug, PartialEq)]
 struct HandedDown {
     /// The assignments of its command line, which are this run's too unless
     /// its own command line names the variable.
     assignments: Vec<(String, String)>,
-    always_make: bool,
-    keep_going: bool,
+    flags: Flags,
     /// What its options say of the rebuild switches, which holds here for
     /// each switch this run's own command line says nothing of.
     options: GroupOptions,
@@ -1981,9 +2029,10 @@ fn read_makeflags(flags: &str) -> HandedDown {
         }
         match word.as_str() {
             "--" => flags_ended = true,
-            "--always-make" => out.always_make = true,
-            "--keep-going" => out.keep_going = true,
-            "--no-keep-going" | "--stop" => out.keep_going = false,
+            "--always-make" => out.flags.always_make = true,
+            "--keep-going" => out.flags.keep_going = true,
+            "--no-keep-going" | "--stop" => out.flags.keep_going = false,
+            "--dry-run" | "--just-print" | "--recon" => out.flags.dry_run = true,
             long if long.starts_with("--") => match long.split_once('=') {
                 Some(("--rebuild", names)) => out.options.rebuild.extend(groups(names)),
                 Some(("--keep", names)) => out.options.keep.extend(groups(names)),
@@ -2001,9 +2050,10 @@ fn read_makeflags(flags: &str) -> HandedDown {
                 }
                 for letter in letters.chars() {
                     match letter {
-                        'B' => out.always_make = true,
-                        'k' => out.keep_going = true,
-                        'S' => out.keep_going = false,
+                        'B' => out.flags.always_make = true,
+                        'k' => out.flags.keep_going = true,
+                        'S' => out.flags.keep_going = false,
+                        'n' => out.flags.dry_run = true,
                         _ => {}
                     }
                 }
@@ -2021,12 +2071,7 @@ fn read_makeflags(flags: &str) -> HandedDown {
 /// is the one the run takes. In a value a blank and a backslash follow a
 /// backslash and a `$` is doubled, which [`read_makeflags`] reads back as
 /// the value.
-fn makeflags(
-    always_make: bool,
-    keep_going: bool,
-    options: &GroupOptions,
-    assignments: &[(String, String)],
-) -> String {
+fn makeflags(flags: Flags, options: &GroupOptions, assignments: &[(String, String)]) -> String {
     let quoted = |value: &str| -> String {
         let mut out = String::with_capacity(value.len());
         for c in value.chars() {
@@ -2041,13 +2086,8 @@ fn makeflags(
         }
         out
     };
-    let mut flags = String::new();
-    if always_make {
-        flags.push('B');
-    }
-    if keep_going {
-        flags.push('k');
-    }
+    let letters = [('B', flags.always_make), ('k', flags.keep_going), ('n', flags.dry_run)];
+    let mut flags: String = letters.iter().filter(|(_, on)| *on).map(|(letter, _)| letter).collect();
     for (option, names) in [("rebuild", &options.rebuild), ("keep", &options.keep)] {
         if !names.is_empty() {
             flags.push_str(&format!(" --{option}={}", quoted(&names.join(","))));
@@ -2236,6 +2276,13 @@ fn build_plan(repo: &OdkRepo, plan: &Plan, opts: &ExecOpts, publish: bool) -> Re
             gaps.join("\n  ")
         );
     }
+    if opts.dry_run {
+        build::execute(repo, plan, opts)?;
+        if publish && opts.output_dir == repo.dir && repo.root != repo.dir {
+            build::say_published(repo, plan);
+        }
+        return Ok(());
+    }
     if plan.id.is_empty() {
         status!("make: executing the release plan");
     } else {
@@ -2257,15 +2304,7 @@ fn build_plan(repo: &OdkRepo, plan: &Plan, opts: &ExecOpts, publish: bool) -> Re
 /// from is no artefact and is not published, wherever it is.
 fn publish_release(repo: &OdkRepo, plan: &Plan, output_dir: &Path) -> Result<()> {
     let mut n = 0;
-    for a in &plan.artefacts {
-        if a.missing_rule {
-            continue;
-        }
-        // An artefact in a folder of the build directory (`subsets/…`,
-        // `reports/…`) stays there: the root has no folder for it.
-        if a.target.contains('/') {
-            continue;
-        }
+    for a in plan.published() {
         let src = output_dir.join(&a.target);
         if !src.exists() {
             continue;
@@ -2586,38 +2625,47 @@ mod tests {
         let pairs = |given: &[(&str, &str)]| -> Vec<(String, String)> {
             given.iter().map(|(name, value)| (name.to_string(), value.to_string())).collect()
         };
-        let handed = |assignments: &[(&str, &str)], always_make: bool, keep_going: bool| HandedDown {
+        let flags = |letters: &str| Flags {
+            always_make: letters.contains('B'),
+            keep_going: letters.contains('k'),
+            dry_run: letters.contains('n'),
+        };
+        let handed = |assignments: &[(&str, &str)], letters: &str| HandedDown {
             assignments: pairs(assignments),
-            always_make,
-            keep_going,
+            flags: flags(letters),
             options: GroupOptions::default(),
         };
         let none = GroupOptions::default();
         // What `make show`, `make show X=1`, `make -B show X=1 'Y=a b'`,
         // `make -k -B show 'Y=a$$b' "Z=it's"` and their recursive makes hold.
         assert_eq!(read_makeflags(""), HandedDown::default());
-        assert_eq!(read_makeflags(" -- X=1"), handed(&[("X", "1")], false, false));
-        assert_eq!(read_makeflags("B -- Y=a\\ b X=1"), handed(&[("Y", "a b"), ("X", "1")], true, false));
-        assert_eq!(read_makeflags("Bks -- Y=a$$$$b Z=it's"), handed(&[("Y", "a$$b"), ("Z", "it's")], true, true));
-        assert_eq!(read_makeflags("s --no-print-directory -- X=1 Q="), handed(&[("X", "1"), ("Q", "")], false, false));
+        assert_eq!(read_makeflags(" -- X=1"), handed(&[("X", "1")], ""));
+        assert_eq!(read_makeflags("B -- Y=a\\ b X=1"), handed(&[("Y", "a b"), ("X", "1")], "B"));
+        assert_eq!(read_makeflags("Bks -- Y=a$$$$b Z=it's"), handed(&[("Y", "a$$b"), ("Z", "it's")], "Bk"));
+        assert_eq!(read_makeflags("s --no-print-directory -- X=1 Q="), handed(&[("X", "1"), ("Q", "")], ""));
+        // What `make -n -B -k show` and `make -n show X=1` hold.
+        assert_eq!(read_makeflags("Bkn"), handed(&[], "Bkn"));
+        assert_eq!(read_makeflags("n -- X=1"), handed(&[("X", "1")], "n"));
         // What a shell profile sets.
-        assert_eq!(read_makeflags("-j8 -k"), handed(&[], false, true));
-        assert_eq!(read_makeflags("--always-make --jobs=4"), handed(&[], true, false));
+        assert_eq!(read_makeflags("-j8 -k"), handed(&[], "k"));
+        assert_eq!(read_makeflags("--always-make --jobs=4"), handed(&[], "B"));
+        assert_eq!(read_makeflags("--dry-run"), handed(&[], "n"));
 
-        assert_eq!(makeflags(false, false, &none, &[]), "");
-        assert_eq!(makeflags(true, true, &none, &[]), "Bk");
-        assert_eq!(makeflags(false, false, &none, &pairs(&[("X", "1")])), " -- X=1");
-        assert_eq!(makeflags(true, false, &none, &pairs(&[("X", "1"), ("Y", "a b")])), "B -- Y=a\\ b X=1");
-        assert_eq!(makeflags(true, true, &none, &pairs(&[("Y", "a$$b"), ("Z", "it's")])), "Bk -- Z=it's Y=a$$$$b");
+        assert_eq!(makeflags(flags(""), &none, &[]), "");
+        assert_eq!(makeflags(flags("Bk"), &none, &[]), "Bk");
+        assert_eq!(makeflags(flags("Bkn"), &none, &[]), "Bkn");
+        assert_eq!(makeflags(flags(""), &none, &pairs(&[("X", "1")])), " -- X=1");
+        assert_eq!(makeflags(flags("B"), &none, &pairs(&[("X", "1"), ("Y", "a b")])), "B -- Y=a\\ b X=1");
+        assert_eq!(makeflags(flags("Bk"), &none, &pairs(&[("Y", "a$$b"), ("Z", "it's")])), "Bk -- Z=it's Y=a$$$$b");
         // What `make show X=1 X=2` and `make show X=1 Y=2 X=3` hold: the last
         // value of a variable, where the variable was first named.
-        assert_eq!(makeflags(false, false, &none, &pairs(&[("X", "1"), ("X", "2")])), " -- X=2");
-        assert_eq!(makeflags(false, false, &none, &pairs(&[("X", "1"), ("Y", "2"), ("X", "3")])), " -- Y=2 X=3");
+        assert_eq!(makeflags(flags(""), &none, &pairs(&[("X", "1"), ("X", "2")])), " -- X=2");
+        assert_eq!(makeflags(flags(""), &none, &pairs(&[("X", "1"), ("Y", "2"), ("X", "3")])), " -- Y=2 X=3");
         // Whatever a value holds, it is read back as it was given.
         let given = pairs(&[("A", "a b\tc"), ("B", "back\\slash"), ("C", "$(X) $$ `x`"), ("D", "")]);
-        let back = read_makeflags(&makeflags(true, false, &none, &given));
+        let back = read_makeflags(&makeflags(flags("B"), &none, &given));
         assert_eq!(back.assignments.iter().rev().cloned().collect::<Vec<_>>(), given);
-        assert!(back.always_make && !back.keep_going);
+        assert_eq!(back.flags, flags("B"));
     }
 
     /// What a run's options say of the rebuild switches is handed down as
@@ -2632,12 +2680,13 @@ mod tests {
             imports: imports.map(str::to_string),
         };
         let given = vec![("X".to_string(), "1".to_string())];
-        let flags = makeflags(false, true, &options(&["mirrors"], &["patterns", "bridges"], Some("cached")), &given);
+        let keep_going = Flags { keep_going: true, ..Flags::default() };
+        let flags = makeflags(keep_going, &options(&["mirrors"], &["patterns", "bridges"], Some("cached")), &given);
         assert_eq!(flags, "k --rebuild=mirrors --keep=patterns,bridges --imports=cached -- X=1");
         let back = read_makeflags(&flags);
         assert_eq!(back.options, options(&["mirrors"], &["patterns", "bridges"], Some("cached")));
-        assert!(back.keep_going && back.assignments == given);
-        assert_eq!(makeflags(false, false, &options(&[], &["imports"], None), &[]), " --keep=imports");
+        assert!(back.flags == keep_going && back.assignments == given);
+        assert_eq!(makeflags(Flags::default(), &options(&[], &["imports"], None), &[]), " --keep=imports");
 
         let handed = || options(&["mirrors"], &["imports", "bridges"], None);
         let taken = |mut own: GroupOptions, assigned: &str| {

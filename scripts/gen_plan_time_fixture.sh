@@ -3,6 +3,8 @@
 #
 #   scripts/gen_plan_time_fixture.sh [<name> ...]      (default: every fixture)
 #
+# With DRY_RUN_ONLY set it records what `make -n` says, and nothing else.
+#
 # A fixture is a directory holding
 #
 #   tree/        a repository whose build is a Makefile
@@ -33,6 +35,8 @@
 #   build-args   what the build runs under, in the same form: GNU Make is given the same
 #   refused-args `ARGS :: TEXT` a line: a build given ARGS (in that form, ` ; ` between
 #                two) is refused, and the refusal names TEXT
+#   dry-run-says what `om make -n <targets>` prints where it is another recipe than `make -n`
+#                prints, with the reason on lines that open with `#`
 #
 # and this script writes, from GNU Make run over copies of it,
 #
@@ -42,6 +46,9 @@
 #   expect-unrelated/   every file `make <unrelated>` wrote in the tree
 #   expect-grown/       every file `make <targets>` wrote in tree + grown
 #   expect-gone/        every file `make <targets>` wrote in the tree without the files of `gone`
+#   dry-run             what `make -n <targets>` says of tree + world: `exit STATUS`, then the
+#                       lines it prints but for its own (`make[1]: …`), `{tree}` where it names
+#                       the directory it runs in
 #   make-refused        for each line of `refused-args`, what GNU Make does given the same:
 #                       its exit status and what it says
 #   MAKE_VERSION        the Make that wrote them
@@ -106,6 +113,20 @@ for name in "${names[@]}"; do
 
   cp -R "$fixture/tree" "$work/before"
   [ -d "$fixture/world" ] && cp -R "$fixture/world/." "$work/before/"
+
+  cp -R "$work/before" "$work/dry"
+  status=0
+  # shellcheck disable=SC2086
+  said="$(cd "$work/dry" && env "${envs[@]}" make -n $targets "${args[@]}" 2>/dev/null)" || status=$?
+  {
+    echo "exit $status"
+    printf '%s\n' "$said" | sed -e "s|$work/dry|{tree}|g" -e '/^make\(\[[0-9]*\]\)\{0,1\}: /d'
+  } > "$fixture/dry-run"
+  if [ -n "${DRY_RUN_ONLY:-}" ]; then
+    echo "$name: recorded what \`make -n\` says"
+    continue
+  fi
+
   cp -R "$work/before" "$work/after"
   # shellcheck disable=SC2086
   (cd "$work/after" && env "${envs[@]}" make -s $targets "${args[@]}")

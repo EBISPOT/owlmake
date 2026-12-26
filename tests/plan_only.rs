@@ -2692,7 +2692,8 @@ fn a_plan_only_repo_reads_what_its_files_hold_when_it_runs() {
     let out = run(&["check_up"]);
     let err = String::from_utf8_lossy(&out.stderr).to_string();
     assert!(
-        !out.status.success() && err.contains("up_version.txt") && err.contains("cannot be read"),
+        !out.status.success()
+            && err.contains("no rule to make target `up_version.txt`, needed by `mirror/up.owl`"),
         "a file the plan reads that is not there fails the build, by name:\n{err}"
     );
 
@@ -9007,4 +9008,113 @@ fn a_plan_only_repo_logs_in_with_the_netrc_of_whoever_runs_it() {
     for dir in [&root, &home, &stash] {
         let _ = std::fs::remove_dir_all(dir);
     }
+}
+
+/// A recipe may ask `robot` for its version or its help, or name no command it
+/// has, on a line of its own, after the options its launcher holds, or inside a
+/// shell line. From the plan alone each target is what the same Makefile makes
+/// with ROBOT 1.9.10: the version the plan emulates, status 0 for help, and
+/// status 1 for a word that is no command, which is never a target to build.
+#[test]
+fn a_plan_only_repo_asks_robot_for_its_version_and_its_help() {
+    let root = scratch("robot_questions");
+    write(
+        &root.join("Makefile"),
+        "ROBOT = robot --catalog catalog-v001.xml\n\
+         all: version.txt options.txt looped.txt word.txt help.txt command.txt unknown.txt unknown-help.txt\n\n\
+         version.txt:\n\trobot --version > $@\n\
+         options.txt:\n\t$(ROBOT) --version > $@\n\
+         looped.txt:\n\tfor x in 1 2; do robot -V; done > $@\n\
+         word.txt:\n\trobot version | cat > $@\n\
+         help.txt:\n\tfor x in 1; do robot help > /dev/null || exit 1; done; echo helped > $@\n\
+         command.txt:\n\t$(ROBOT) help merge > /dev/null && echo helped > $@\n\
+         unknown.txt:\n\trobot nosuch > /dev/null 2>&1; echo $$? > $@\n\
+         unknown-help.txt:\n\trobot help nosuch > /dev/null 2>&1; echo $$? > $@\n",
+    );
+    write(&root.join("catalog-v001.xml"), "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"/>\n");
+    let om = |args: &[&str]| {
+        let out = bin().arg("make").args(args).current_dir(&root).output().unwrap();
+        assert!(out.status.success(), "{args:?}:\n{}", String::from_utf8_lossy(&out.stderr));
+    };
+    om(&["--plan-only", "--regenerate"]);
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    write(&root.join("owlmake.yaml"), &format!("emulate_robot_version: 1.9.10\n{plan}"));
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+    om(&["all"]);
+    for (file, text) in [
+        ("version.txt", "ROBOT version 1.9.10\n"),
+        ("options.txt", "ROBOT version 1.9.10\n"),
+        ("looped.txt", "ROBOT version 1.9.10\nROBOT version 1.9.10\n"),
+        ("word.txt", "ROBOT version 1.9.10\n"),
+        ("help.txt", "helped\n"),
+        ("command.txt", "helped\n"),
+        ("unknown.txt", "1\n"),
+        ("unknown-help.txt", "1\n"),
+    ] {
+        assert_eq!(std::fs::read_to_string(root.join(file)).unwrap(), text, "{file}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The rule of a file the run takes as new (`--assume-new`) makes what the file is
+/// made from and does not run: whether the file is there or not, as a goal and on
+/// the way to one, and what needs it is made again. A file with no rule may be
+/// taken as new without being there. Each line leaves what GNU Make 4.3 leaves.
+#[test]
+fn a_file_taken_as_new_is_not_made_and_what_needs_it_is() {
+    let root = scratch("taken_as_new");
+    write(
+        &root.join("Makefile"),
+        "all: c.txt\n\
+         a.txt:\n\techo a > $@\n\
+         b.txt: a.txt\n\tcat a.txt > $@ || echo without > $@\n\
+         c.txt: b.txt\n\techo c > $@\n\
+         s.txt: src.txt\n\techo s > $@\n\
+         after.txt: | a.txt\n\techo after > $@\n\
+         .PHONY: said\n\
+         said:\n\techo said\n\
+         p.txt: said\n\techo p > $@\n",
+    );
+    let om = |args: &[&str]| {
+        let out = bin().arg("make").args(args).current_dir(&root).output().unwrap();
+        assert!(out.status.success(), "{args:?}:\n{}", String::from_utf8_lossy(&out.stderr));
+    };
+    om(&["--plan-only", "--regenerate"]);
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+    let files = ["a.txt", "b.txt", "c.txt", "s.txt", "after.txt", "p.txt"];
+    for (there, args, leaves) in [
+        ("", "-W a.txt a.txt", ""),
+        ("", "-W a.txt c.txt", "b=without c=c"),
+        ("", "-W b.txt b.txt", "a=a"),
+        ("", "-W b.txt c.txt", "a=a c=c"),
+        ("", "-W c.txt all", "a=a b=a"),
+        ("", "-W src.txt s.txt", "s=s"),
+        ("", "-W said p.txt", "p=p"),
+        ("", "-W a.txt after.txt", "after=after"),
+        ("", "-k -W a.txt c.txt after.txt", "b=without c=c after=after"),
+        ("b.txt c.txt", "-W b.txt c.txt", "a=a b=old c=c"),
+        ("b.txt c.txt", "-W b.txt b.txt", "a=a b=old c=old"),
+        ("a.txt b.txt c.txt", "-W a.txt c.txt", "a=old b=old c=c"),
+        ("a.txt b.txt c.txt", "-W ./b.txt c.txt", "a=old b=old c=c"),
+        ("a.txt b.txt c.txt", "-W c.txt c.txt", "a=old b=old c=old"),
+        ("a.txt after.txt", "-W a.txt after.txt", "a=old after=old"),
+        ("s.txt", "-W src.txt s.txt", "s=s"),
+    ] {
+        for file in files {
+            let _ = std::fs::remove_file(root.join(file));
+        }
+        for file in there.split_whitespace() {
+            write(&root.join(file), "old\n");
+        }
+        om(&args.split(' ').collect::<Vec<_>>());
+        let left: Vec<String> = files
+            .iter()
+            .filter_map(|f| {
+                let text = std::fs::read_to_string(root.join(f)).ok()?;
+                Some(format!("{}={}", f.trim_end_matches(".txt"), text.trim_end()))
+            })
+            .collect();
+        assert_eq!(left.join(" "), leaves, "with [{there}], make {args}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
 }
