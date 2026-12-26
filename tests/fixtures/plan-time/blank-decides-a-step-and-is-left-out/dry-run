@@ -1,0 +1,4 @@
+exit 0
+cat part.txt > out.txt
+if [ "yes" = yes ]; then echo "is yes" >> out.txt; else echo "is [yes]" >> out.txt; fi
+echo "[part]" >> out.txt

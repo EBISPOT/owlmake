@@ -1,0 +1,5 @@
+[a  x] [a  y]
+[a  b] [a  c]
+[own  more] [own  less]
+[f ] [F ]
+[a ] [b ]
