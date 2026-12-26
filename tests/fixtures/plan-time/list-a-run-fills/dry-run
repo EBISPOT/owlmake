@@ -1,0 +1,4 @@
+exit 0
+mkdir -p tmp
+for FILE in data/b.tsv ; do echo "checked $FILE" >> checked.txt ; done
+echo "all=data/b.tsv data/a.tsv tsv=data/b.tsv data/a.tsv data/b.tsv" >> checked.txt

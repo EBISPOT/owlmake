@@ -216,13 +216,21 @@ fn telling_recipe_only_variables(
     held: &[&str],
     resolve: &dyn Fn(makefile::Under) -> Result<makefile::MakeModel>,
 ) -> Result<makefile::MakeModel> {
+    let resolved = |under| -> Result<makefile::MakeModel> {
+        let make = resolve(under)?;
+        make.hold_lists_left();
+        Ok(make)
+    };
     if under.recipe_only.is_some() {
-        return resolve(under);
+        return resolved(under);
     }
     let mut first = resolve(makefile::Under { recipe_only: Some(&[]), ..under })?;
-    let Some(names) = planner::recipe_only(&mut first) else { return Ok(first) };
+    let Some(names) = planner::recipe_only(&mut first) else {
+        first.hold_lists_left();
+        return Ok(first);
+    };
     let names: Vec<String> = names.into_iter().filter(|name| !held.contains(&name.as_str())).collect();
-    resolve(makefile::Under { recipe_only: Some(&names), ..under })
+    resolved(makefile::Under { recipe_only: Some(&names), ..under })
 }
 
 fn parse_configuration_under(
@@ -1189,8 +1197,22 @@ impl OdkRepo {
     /// pattern will give ([`OdkRepo::symbolic_plan`]), and the names are read
     /// off the tree here, once, whichever way the rules were obtained — a
     /// build file, the built-in rules, the plan file alone.
+    ///
+    /// Each parameter has its default. The plan of a run is
+    /// [`OdkRepo::plan_for`] it.
     pub fn plan(&self, only: &[String]) -> Result<crate::plan::Plan> {
-        resolve(&self.symbolic_plan(only)?, &self.dir, &self.root)
+        self.plan_for(only, &|_, parameter| parameter.default.clone())
+    }
+
+    /// [`OdkRepo::plan`], for a run that gives each parameter the value `given`
+    /// says: a list of files the configuration leaves to a run (`TSV=`) is the
+    /// names the run gives it.
+    pub fn plan_for(
+        &self,
+        only: &[String],
+        given: &dyn Fn(&str, &crate::plan::Parameter) -> String,
+    ) -> Result<crate::plan::Plan> {
+        resolve(&self.symbolic_plan(only)?, &self.dir, &self.root, given)
     }
 
     /// The plan with a stand-in name wherever a name of a listed pattern would
@@ -1252,12 +1274,23 @@ impl OdkRepo {
 /// of a list, a pattern outside the repository — so that a build with its
 /// build files in the tree and one from the plan file alone accept the same
 /// configurations.
-fn resolve(symbolic: &crate::plan::Plan, dir: &Path, root: &Path) -> Result<crate::plan::Plan> {
+fn resolve(
+    symbolic: &crate::plan::Plan,
+    dir: &Path,
+    root: &Path,
+    given: &dyn Fn(&str, &crate::plan::Parameter) -> String,
+) -> Result<crate::plan::Plan> {
     use crate::plan::listing;
     let mut document = serde_json::to_value(OwlmakeSpec::from_plan(symbolic))?;
     let mut as_a_file_states_it = document.clone();
     listing::state(&mut as_a_file_states_it)?;
     refuse_patterns_outside(&as_a_file_states_it, dir, root)?;
+    listing::give(&mut document, &|name| {
+        let parameter = symbolic.parameters.get(name).with_context(|| {
+            format!("the plan takes the names `{name}` gives, and declares no parameter of that name")
+        })?;
+        Ok(given(name, parameter))
+    })?;
     listing::expand(&mut document, Some(dir))?;
     listing::holds_none(&document)?;
     let spec: OwlmakeSpec = serde_json::from_value(document)?;
@@ -1290,6 +1323,7 @@ fn refuse_patterns_outside(document: &serde_json::Value, dir: &Path, root: &Path
     let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let mut outside: Vec<String> = stated
         .iter()
+        .filter(|each| each.parameter().is_none())
         .filter(|each| !crate::spec::normalize(&here.join(&each.pattern)).starts_with(&root))
         .map(|each| each.shown())
         .collect();

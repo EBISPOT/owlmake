@@ -1,0 +1,2 @@
+checked data/b.tsv
+all=data/b.tsv data/a.tsv data/c.tsv tsv=data/b.tsv data/*.tsv

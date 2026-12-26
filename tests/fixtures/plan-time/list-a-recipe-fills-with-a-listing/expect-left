@@ -1,0 +1,7 @@
+Makefile
+check.sh
+checked.txt
+data/a.tsv
+data/b.tsv
+data/c.tsv
+tmp/validate.txt

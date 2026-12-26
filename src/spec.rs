@@ -6456,6 +6456,10 @@ mod format_floor_tests {
         // Its fields are as they were, and an older build stops at the step too, so
         // the floor stays.
         //
+        // What an `each` names may be a parameter (`{param:TSV}`): the names a run
+        // gives it. An older build says that it cannot be left to a run and
+        // refuses the file, so the floor stays.
+        //
         // `emulate_robot_version` says that a stated version, whichever it is,
         // writes no OBO `[Instance]` frames, and a file states it also where it is
         // the generation a build that states none follows. The field is as it was.
@@ -6496,7 +6500,7 @@ mod format_floor_tests {
         // An entry of `recipe_assignments` may name a parameter that is `fixed`.
         // An older build reads the entry and refuses, by name, a run that gives the
         // parameter a value, as it does without the entry, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "d5fac7f7d8a88fcd";
+        const PLAN_SCHEMA_DIGEST: &str = "2eac3041768e5f17";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
