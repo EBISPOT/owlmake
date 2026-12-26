@@ -232,7 +232,8 @@ pub struct Reasoner {
     /// Ids that correspond to real named classes (not fresh/auxiliary).
     named: Vec<CId>,
     /// Whether each concept id is one of `named`. An individual's nominal has
-    /// an IRI too, but is no class.
+    /// an IRI too, but is no class, and so has a class that stands for a
+    /// restriction ([`axioms_read`](crate::reason::whelk::axioms_read)).
     is_named: Vec<bool>,
     /// Ids that stand for asserted individuals (nominals). An unsatisfiable
     /// individual makes the whole ontology inconsistent.
@@ -2116,8 +2117,10 @@ impl Builder {
             state.r_pred = HashMap::default();
         }
         let n_classes = self.class_iri.len();
+        // What stands for a restriction in the axioms given is no class either.
+        let is_class = |iri: &String| !crate::reason::whelk::is_atom(iri);
         let named: Vec<CId> = (0..n_classes as CId)
-            .filter(|&c| self.class_iri[c as usize].is_some() && !self.individuals.contains(&c))
+            .filter(|&c| self.class_iri[c as usize].as_ref().is_some_and(is_class) && !self.individuals.contains(&c))
             .collect();
         let mut is_named = vec![false; n_classes];
         for &c in &named {

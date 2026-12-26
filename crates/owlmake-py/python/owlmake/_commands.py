@@ -284,7 +284,7 @@ def unmerge(*, input: Optional[Sequence[StrOrPath]] = None, second_input: Option
     """Remove the axioms of a second ontology from the first
 
     Flags:
-    input: (--input / -i) Input ontology files (repeatable). The FIRST is the base; every subsequent input has its axioms subtracted from it. When a model is piped in, the piped model is the base and all `-i` inputs are subtracted
+    input: (--input / -i) Input ontology files (repeatable). The FIRST is the base; every subsequent input has its axioms, and those of what it imports, subtracted from it. When a model is piped in, the piped model is the base and all `-i` inputs are subtracted
     second_input: (--second-input) The ontology whose axioms are subtracted from the input (owlmake alias; equivalent to giving a second `-i`)
     inputs: (--inputs / -p) Subtract every ontology matching this glob pattern
     output: (--output / -o)
@@ -325,7 +325,7 @@ def _chain_unmerge(self, *, input: Optional[Sequence[StrOrPath]] = None, second_
     """Remove the axioms of a second ontology from the first
 
     Flags:
-    input: (--input / -i) Input ontology files (repeatable). The FIRST is the base; every subsequent input has its axioms subtracted from it. When a model is piped in, the piped model is the base and all `-i` inputs are subtracted
+    input: (--input / -i) Input ontology files (repeatable). The FIRST is the base; every subsequent input has its axioms, and those of what it imports, subtracted from it. When a model is piped in, the piped model is the base and all `-i` inputs are subtracted
     second_input: (--second-input) The ontology whose axioms are subtracted from the input (owlmake alias; equivalent to giving a second `-i`)
     inputs: (--inputs / -p) Subtract every ontology matching this glob pattern
     output: (--output / -o)

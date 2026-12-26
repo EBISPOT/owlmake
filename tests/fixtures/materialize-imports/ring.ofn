@@ -1,0 +1,9 @@
+Prefix(:=<http://example.org/>)
+Ontology(<http://example.org/ring.owl>
+Import(<http://example.org/back.owl>)
+Declaration(Class(:A))
+Declaration(Class(:B))
+Declaration(Class(:C))
+Declaration(ObjectProperty(:r))
+EquivalentClasses(:A ObjectIntersectionOf(:B ObjectSomeValuesFrom(:r :C)))
+)

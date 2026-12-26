@@ -112,6 +112,7 @@ pub mod html_escape;
 /// OBO ID-policy files (`<ont>-idranges.owl`) — parsing and checking, behind
 /// `om validate-id-ranges`.
 pub mod idpolicy;
+pub(crate) mod identity;
 pub mod io;
 pub(crate) mod iri_syntax;
 pub mod java_number;
