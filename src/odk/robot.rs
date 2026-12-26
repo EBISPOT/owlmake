@@ -1897,6 +1897,7 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
                 lenient("--exclude-duplicate-axioms", true, false)
             },
             include_indirect: lenient("--include-indirect", true, false),
+            dump_unsatisfiable: val2("--dump-unsatisfiable", "-D"),
             // The generators are one value, a list, and the first one given is read.
             axiom_generators: val2("--axiom-generators", "-A").into_iter().collect(),
             properties: all("--properties"),
@@ -3377,7 +3378,7 @@ mod tests {
             let _ = std::fs::remove_file(&file);
             let absent = parse_command(&line, "robot");
             let outputs: Vec<String> =
-                absent.iter().filter_map(|s| if let Step::Op(op) = s { Some(op.query_outputs()) } else { None }).flatten().collect();
+                absent.iter().filter_map(|s| if let Step::Op(op) = s { Some(op.side_outputs()) } else { None }).flatten().collect();
             assert_eq!(outputs, written, "`{line}`: {absent:?}");
             for holds in ["SELECT ?s WHERE { ?s ?p ?o }", "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }", "ASK { ?s ?p ?o }", ""] {
                 std::fs::write(&file, holds).unwrap();
@@ -4099,14 +4100,11 @@ mod tests {
     /// message that says why.
     #[test]
     fn an_option_no_step_reads_is_named_and_an_unreadable_line_refused() {
-        let steps = parse_command("robot reason -i x.owl --preserve-annotated-axioms true -D unsat.txt -o y.owl", "robot");
+        let steps = parse_command("robot reason -i x.owl --preserve-annotated-axioms true -o y.owl", "robot");
         let gaps: Vec<String> = steps.iter().flat_map(Step::unrunnable_gaps).collect();
         assert_eq!(
             gaps,
-            [
-                "unsupported option `reason --preserve-annotated-axioms true`",
-                "unsupported option `reason --dump-unsatisfiable unsat.txt`"
-            ],
+            ["unsupported option `reason --preserve-annotated-axioms true`"],
             "{steps:?}"
         );
         for (line, message) in [
@@ -4862,7 +4860,7 @@ mod redirection_tests {
             assert!(matches!(&step, Step::Op(Op::Convert { .. })), "{line}: {step:?}");
             assert!(!keep_what_they_say(&[step], "robot"), "{line}");
         }
-        let steps = parse_command("robot reason -i a.owl --dump-unsatisfiable u.owl -o b.owl 2> err.log", "robot");
+        let steps = parse_command("robot reason -i a.owl --preserve-annotated-axioms true -o b.owl 2> err.log", "robot");
         assert!(steps.iter().any(|s| matches!(s, Step::UnsupportedOptions { .. })), "{steps:?}");
     }
 

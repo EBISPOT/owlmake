@@ -6118,9 +6118,7 @@ fn step_writes_target(steps: &[Step], target: &str) -> bool {
     }
     let written = step_built_paths(steps);
     steps.iter().any(|s| match s {
-        Step::Op(op @ Op::Query { .. }) | Step::Partial { op: op @ Op::Query { .. }, .. } => {
-            op.query_outputs().iter().any(|out| out == target)
-        }
+        Step::Op(op) | Step::Partial { op, .. } if op.side_outputs().iter().any(|out| out == target) => true,
         // `babelon convert --output-format json` writes the babelon PROFILE — a
         // table, not an ontology — so the model write that normally stands in for
         // a step's output would replace it with OBO Graphs JSON.
@@ -6231,9 +6229,6 @@ pub(crate) fn step_built_paths(steps: &[Step]) -> Vec<String> {
             Step::Op(Op::Write { path, .. }) | Step::Partial { op: Op::Write { path, .. }, .. } => {
                 out.push(path.clone());
             }
-            Step::Op(op @ Op::Query { .. }) | Step::Partial { op: op @ Op::Query { .. }, .. } => {
-                out.extend(op.query_outputs());
-            }
             Step::Op(Op::Babelon { output: Some(o), .. })
             | Step::Partial { op: Op::Babelon { output: Some(o), .. }, .. } => out.push(o.clone()),
             Step::OwlmakeCli { args, .. } => {
@@ -6243,6 +6238,7 @@ pub(crate) fn step_built_paths(steps: &[Step]) -> Vec<String> {
                     }
                 }
             }
+            Step::Op(op) | Step::Partial { op, .. } => out.extend(op.side_outputs()),
             Step::File(crate::build::recipe::FileOp::Fetch { dst, .. }) => out.push(dst.clone()),
             // A shell line's `> FILE` redirect is the file that line builds.
             Step::Shell { .. } | Step::OrElse { .. } => {
@@ -8173,6 +8169,7 @@ fn run_op(
             create_new_ontology_with_annotations,
             exclude_duplicate_axioms,
             include_indirect,
+            dump_unsatisfiable,
             axiom_generators,
             properties,
         } => {
@@ -8202,6 +8199,7 @@ fn run_op(
                     .unwrap_or(false),
                 exclude_duplicate_axioms: exclude_duplicate_axioms.unwrap_or(false),
                 include_indirect: include_indirect.unwrap_or(false),
+                dump_unsatisfiable: dump_unsatisfiable.as_ref().map(|file| repo.dir.join(file)),
                 exclude_external_entities: exclude_external_entities.unwrap_or(false),
                 exclude_owl_thing: exclude_owl_thing.unwrap_or(false),
                 axiom_generators: axiom_generators.clone(),
@@ -8885,9 +8883,20 @@ fn stages_functional_syntax(steps: &[Step]) -> bool {
     })
 }
 
+/// Does a step of this recipe name entities by their labels: a `report --labels`?
+fn names_by_labels(steps: &[Step]) -> bool {
+    Step::flattened(steps).any(|step| match step {
+        Step::Branch { then_steps, else_steps, .. } => names_by_labels(then_steps) || names_by_labels(else_steps),
+        Step::OwlmakeCli { name, args } => {
+            name == "report" && args.iter().any(|arg| ["-l", "--labels"].contains(&arg.as_str()))
+        }
+        _ => false,
+    })
+}
+
 /// Give a model the documents its banners draw on — itself and its import
 /// closure — when the recipe writes functional syntax, at its target or on the
-/// way, and it does not have them yet.
+/// way, or names entities by their labels, and it does not have them yet.
 fn prime_banner_docs(
     repo: &Repo,
     model: &mut crate::model::Model,
@@ -8895,7 +8904,8 @@ fn prime_banner_docs(
     target: &str,
     steps: &[Step],
 ) -> Result<()> {
-    if model.banner_docs.is_empty() && (writes_functional_syntax(target, steps) || stages_functional_syntax(steps)) {
+    let read = writes_functional_syntax(target, steps) || stages_functional_syntax(steps) || names_by_labels(steps);
+    if model.banner_docs.is_empty() && read {
         let mark = crate::io::anon_counter();
         model.banner_docs = closure_banner_docs(model, &repo.dir, catalog)?;
         crate::io::set_anon_counter(mark);

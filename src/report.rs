@@ -705,6 +705,9 @@ pub fn run_report_with_profile(model: &Model, rules: &[ReportRule]) -> Result<Re
         let table = crate::cmd::query::ordered_table(&q, &query, None)
             .with_context(|| format!("report: rule '{}' could not be run", rule.name))?;
 
+        if !table.select {
+            bail!("report: MISSING ENTITY BINDING query '{}' must include an '?entity'", rule.name);
+        }
         let entity_idx = table.columns.iter().position(|c| c == "entity");
         let prop_idx = table.columns.iter().position(|c| c == "property");
         let value_idx = table.columns.iter().position(|c| c == "value");

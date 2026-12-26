@@ -262,10 +262,9 @@ impl Made {
                     }
                 }
                 Op::Convert { .. } => self,
+                _ if op.side_outputs().iter().any(|out| is_target(out)) => Made::Put,
                 Op::Query { updates, .. } => {
-                    if op.query_outputs().iter().any(|out| is_target(out)) {
-                        Made::Put
-                    } else if updates.is_empty() {
+                    if updates.is_empty() {
                         self
                     } else {
                         in_model

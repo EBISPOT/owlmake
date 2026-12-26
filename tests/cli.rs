@@ -12473,6 +12473,46 @@ fn verify_and_report_give_a_querys_rows_in_its_order() {
     );
 }
 
+/// `verify` counts the rows of a query, which only a `SELECT` gives: any other query
+/// stops it, whether or not it finds anything, with what the queries before it
+/// said. A `report` rule that is no `SELECT` stops the report. The messages are
+/// ROBOT 1.9.11's.
+#[test]
+fn a_check_that_gives_no_rows_stops_verify_and_report() {
+    let dir = tmp("no-rows");
+    std::fs::create_dir_all(&dir).unwrap();
+    let input = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-order/ties.ttl");
+    std::fs::copy(input, dir.join("x.ttl")).unwrap();
+    for (name, query) in [
+        ("passes", "SELECT ?s WHERE { ?s a <http://nowhere> }"),
+        ("CONSTRUCT", "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o . ?s a <http://nowhere> }"),
+        ("ASK", "ASK { ?s ?p ?o }"),
+        ("DESCRIBE", "DESCRIBE <http://nowhere>"),
+    ] {
+        std::fs::write(dir.join(format!("{name}.rq")), query).unwrap();
+        std::fs::write(dir.join(format!("{name}.txt")), format!("ERROR\tfile:{}/{name}.rq\n", dir.display())).unwrap();
+    }
+    for form in ["CONSTRUCT", "ASK", "DESCRIBE"] {
+        let query = format!("{form}.rq");
+        let run = bin().args(["verify", "-i", "x.ttl", "--queries", "passes.rq", &query]).current_dir(&dir).output().unwrap();
+        let said = format!("{}{}", String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr));
+        assert!(!run.status.success(), "{form}: {said}");
+        assert!(said.contains("PASS Rule passes.rq: 0 violation(s)"), "{form}: {said}");
+        assert!(said.contains(&format!("Attempt to have ResultSet from a {form} query")), "{form}: {said}");
+        assert!(!said.contains(&format!("Rule {query}")), "{form}: {said}");
+
+        let profile = format!("{form}.txt");
+        let run = bin()
+            .args(["report", "-i", "x.ttl", "--fail-on", "none", "--output", "out.tsv", "--profile", &profile])
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&run.stderr);
+        assert!(!run.status.success() && !dir.join("out.tsv").exists(), "{form}: {said}");
+        assert!(said.contains(&format!("MISSING ENTITY BINDING query '{form}'")), "{form}: {said}");
+    }
+}
+
 /// Numbers sort by value among themselves and as written against a string, so
 /// over values of several kinds the comparison is no total order: `2` comes
 /// before `10`, `10` before `"1x"`, and `"1x"` before `2`. Such a query is

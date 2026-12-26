@@ -2281,7 +2281,9 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             // these bytes. It supersedes the inline form, which is still read so
             // that a `.ofn` written by an older binary — or by a build already in
             // flight — keeps working.
+            let mut banner_labels = std::collections::HashMap::new();
             if let Some(mk) = in_path().and_then(|p| ofncache::read(&p, text.as_bytes())) {
+                banner_labels = mk.labels;
                 syntax = mk.syntax;
                 prefixes_cleared = mk.prefixes_cleared;
                 rdf_prefixes = mk.rdf_prefixes;
@@ -2328,6 +2330,7 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
                 bare_labels(&mut ont);
             }
             let mut model = Model::from_parts(ont, prefixes);
+            model.banner_labels = banner_labels;
             model.idspaces = idspaces;
             // A document owlmake wrote carries its source's xmlns in `#rdfxmlns`.
             // A GENUINE Functional document (HPO edits `hp-edit.owl` in OFN) has no
@@ -2952,6 +2955,11 @@ fn write_to_with<W: Write>(
                 };
                 mk.anonshare = shared_anon.into_iter().collect();
                 mk.sharedowner = model.owl_shared_owners.clone().into_iter().collect();
+                // The labels of what the ontology imported are out of reach of the
+                // command once it imports nothing.
+                if model.banner_docs.len() > 1 && order.is_empty() {
+                    mk.labels = labels.clone();
+                }
                 PENDING_MARKERS.with(|c| *c.borrow_mut() = Some(mk));
             }
             // The entities the document declares although the ontology does

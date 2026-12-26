@@ -40,6 +40,9 @@ pub struct Markers {
     pub anonshare: HashMap<String, HashSet<u64>>,
     /// owner IRI → the `(class, property, filler)` keys the RDF scan derived.
     pub sharedowner: HashMap<String, HashSet<String>>,
+    /// entity IRI → its label among the ontology and those it once imported, where
+    /// it imports none of them any more.
+    pub labels: HashMap<String, String>,
 }
 
 impl Markers {
@@ -51,6 +54,7 @@ impl Markers {
             && self.idspaces.is_empty()
             && self.anonshare.is_empty()
             && self.sharedowner.is_empty()
+            && self.labels.is_empty()
     }
 }
 
@@ -152,6 +156,13 @@ pub fn write(doc_path: &Path, doc: &[u8], m: &Markers) {
         }
         out.push_str(&format!("#sharedowner {owner} {}\n", v.join(" ")));
     }
+    let mut labels: Vec<_> = m.labels.iter().collect();
+    labels.sort();
+    for (iri, label) in labels {
+        if !iri.contains(' ') {
+            out.push_str(&format!("#label {iri} {}\n", serde_json::Value::from(label.as_str())));
+        }
+    }
     if let Some(dir) = p.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
@@ -191,6 +202,8 @@ pub fn read(doc_path: &Path, doc: &[u8]) -> Option<Markers> {
                     it.filter_map(|h| u64::from_str_radix(h, 16).ok()).collect(),
                 );
             }
+        } else if let Some((iri, label)) = l.strip_prefix("#label ").and_then(|r| r.split_once(' ')) {
+            m.labels.extend(serde_json::from_str(label).ok().map(|label| (iri.to_string(), label)));
         } else if let Some(r) = l.strip_prefix("#sharedowner ") {
             let mut it = r.split_whitespace();
             if let Some(owner) = it.next() {
@@ -224,6 +237,7 @@ mod tests {
         m.rdf_prefixes = vec![("obo".into(), "http://purl.obolibrary.org/obo/".into())];
         m.anonshare.insert("http://x/A".into(), [1u64, 2].into_iter().collect());
         m.sharedowner.insert("http://x/B".into(), ["k1\u{1}k2".to_string()].into_iter().collect());
+        m.labels.insert("http://x/C".into(), "a \"label\"\nof two lines".into());
         m
     }
 
@@ -240,6 +254,7 @@ mod tests {
         assert_eq!(back.rdf_prefixes.len(), 1);
         assert_eq!(back.anonshare["http://x/A"].len(), 2);
         assert_eq!(back.sharedowner["http://x/B"].iter().next().unwrap(), "k1\u{1}k2");
+        assert_eq!(back.labels, sample().labels);
     }
 
     /// The guard that makes a companion honest: another step rewrites the

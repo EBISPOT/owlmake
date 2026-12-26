@@ -19,3 +19,8 @@ t18.tsv	measure -i full.ofn --metrics some -o t18.tsv
 t19.tsv	measure -i full.ofn --format xls -o t19.tsv
 t20.tsv	measure -i full.ofn -r nosuch -o t20.tsv
 t21.txt	validate-profile -i twice.ofn --profile DL -o t21.txt	fails
+t22.tsv	remove -i x.ofn --select imports report --fail-on none --labels true -o t22.tsv
+t23.html	remove -i x.ofn --select imports report --fail-on none -l true -f html -o t23.html
+t24.tsv	remove -i x.ofn --select imports annotate --ontology-iri http://e.org/q report --fail-on none --labels true -o t24.tsv
+t25.tsv	remove -i x.ofn --select imports -o t25.y.ofn report --fail-on none --labels true -o t25.tsv
+t26.tsv	merge -i x.ofn --collapse-import-closure false remove --select imports report --fail-on none --labels true -o t26.tsv

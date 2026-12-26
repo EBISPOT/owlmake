@@ -1281,7 +1281,12 @@ pub enum ReasonerChoice {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<String>,
         /// Assert every superclass and type, not the direct ones alone.
-        include_indirect: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        include_indirect: Option<bool>,
+        /// The file a module of the unsatisfiable classes is written to where there
+        /// are any.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dump_unsatisfiable: Option<String>,
     },
 }
 
@@ -3022,7 +3027,7 @@ const DATA_FIELDS: [&str; 10] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 104] = [
+const STATED_FIELDS: [&str; 105] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -3046,6 +3051,7 @@ const STATED_FIELDS: [&str; 104] = [
     "datatype",
     "definition_prefix",
     "dst",
+    "dump_unsatisfiable",
     "each",
     "equivalent_classes_allowed",
     "except",
@@ -3397,12 +3403,17 @@ impl StepSpec {
                 create_new_ontology_with_annotations,
                 exclude_duplicate_axioms,
                 include_indirect,
+                dump_unsatisfiable,
                 axiom_generators,
                 properties,
             } => StepSpec::Reason {
-                reasoner: match include_indirect {
-                    None => reasoner.clone().map(ReasonerChoice::Named),
-                    Some(all) => Some(ReasonerChoice::With { name: reasoner.clone(), include_indirect: *all }),
+                reasoner: match (include_indirect, dump_unsatisfiable) {
+                    (None, None) => reasoner.clone().map(ReasonerChoice::Named),
+                    (include_indirect, dump_unsatisfiable) => Some(ReasonerChoice::With {
+                        name: reasoner.clone(),
+                        include_indirect: *include_indirect,
+                        dump_unsatisfiable: dump_unsatisfiable.clone(),
+                    }),
                 },
                 equivalent_classes_allowed: equivalent_classes_allowed.clone(),
                 exclude_tautologies: exclude_tautologies.clone(),
@@ -3713,14 +3724,17 @@ impl StepSpec {
                 axiom_generators,
                 properties,
             } => {
-                let (reasoner, include_indirect) = match reasoner {
-                    None => (None, None),
-                    Some(ReasonerChoice::Named(name)) => (Some(name), None),
-                    Some(ReasonerChoice::With { name, include_indirect }) => (name, Some(include_indirect)),
+                let (reasoner, include_indirect, dump_unsatisfiable) = match reasoner {
+                    None => (None, None, None),
+                    Some(ReasonerChoice::Named(name)) => (Some(name), None, None),
+                    Some(ReasonerChoice::With { name, include_indirect, dump_unsatisfiable }) => {
+                        (name, include_indirect, dump_unsatisfiable)
+                    }
                 };
                 Step::Op(Op::Reason {
                     reasoner,
                     include_indirect,
+                    dump_unsatisfiable,
                     equivalent_classes_allowed,
                     exclude_tautologies,
                     annotate_inferred_axioms,
@@ -6824,7 +6838,8 @@ mod format_floor_tests {
         // and refuses a file that states it, so the floor stays.
         //
         // A `reason`'s `reasoner` may say, besides its name, that every superclass is
-        // asserted and not the direct ones alone. An older build takes a text there and
+        // asserted and not the direct ones alone, and which file a module of the
+        // unsatisfiable classes is written to. An older build takes a text there and
         // refuses the file, so the floor stays.
         const PLAN_SCHEMA_DIGEST: &str = "a5c6dcb614132e01";
         let actual = super::schema_digest();
@@ -7288,7 +7303,7 @@ mod round_trip_tests {
             }),
             Step::UnsupportedOptions {
                 command: "reason".into(),
-                options: vec!["--include-indirect true".into(), "--dump-unsatisfiable unsat.txt".into()],
+                options: vec!["--preserve-annotated-axioms true".into()],
             },
             Step::Refused { message: "UNKNOWN ARG ERROR unknown command or option: --no-check".into() },
         ];

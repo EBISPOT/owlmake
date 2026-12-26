@@ -371,6 +371,7 @@ impl<'a> Lines<'a, '_> {
                 create_new_ontology_with_annotations,
                 exclude_duplicate_axioms,
                 include_indirect,
+                dump_unsatisfiable,
                 axiom_generators,
                 properties,
             } => {
@@ -386,6 +387,7 @@ impl<'a> Lines<'a, '_> {
                 o.switch("--create-new-ontology-with-annotations", *create_new_ontology_with_annotations);
                 o.switch("--exclude-duplicate-axioms", *exclude_duplicate_axioms);
                 o.switch("--include-indirect", *include_indirect);
+                o.one("--dump-unsatisfiable", dump_unsatisfiable);
                 o.all("--axiom-generators", axiom_generators);
                 o.all("--properties", properties);
                 ("reason", &[])
