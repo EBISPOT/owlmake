@@ -61,7 +61,12 @@ pub struct ArtefactPlan {
     /// seed and the 44 MB merged import on every build.
     pub order_only: Vec<String>,
     pub steps: Vec<Step>,
+    /// What of its steps owlmake cannot do, each as it is said.
     pub gaps: Vec<String>,
+    /// The files it needs that are not there and that nothing makes, each as a printed
+    /// plan says it. No build is refused for one: the target fails when its turn comes,
+    /// and what comes before it is made.
+    pub absent: Vec<String>,
     /// Set when no rule for the target was found.
     pub missing_rule: bool,
     /// The target is reached only by instantiating pattern rules — its concrete
@@ -809,7 +814,9 @@ pub struct ImportPlan {
     /// of its own is made before the pipeline reads it.
     pub steps: Vec<Step>,
     pub cached: bool,
-    pub gaps: Vec<String>,
+    /// That neither the module nor the mirror it is cut from is there and that nothing
+    /// makes the mirror, as a printed plan says it ([`ArtefactPlan::absent`]).
+    pub absent: Option<String>,
     /// The import product behind this module (mirror URL/type, base-IRI flags,
     /// `is_large`), resolved at ingest. Recorded so an `--imports fresh` run
     /// re-mirrors from the plan and nothing else.
@@ -1995,15 +2002,10 @@ impl Plan {
         self.phony.iter().any(|p| p == target)
     }
 
-    /// All gaps that block the requested release: the imports', the components',
-    /// and those of the release path.
+    /// All gaps that block the requested release: the components' and those of the
+    /// release path.
     pub fn blocking_gaps(&self) -> Vec<String> {
         let mut g = Vec::new();
-        for imp in &self.imports {
-            for gap in &imp.gaps {
-                g.push(format!("import {}: {gap}", imp.id));
-            }
-        }
         for gap in &self.component_gaps {
             g.push(gap.clone());
         }
@@ -2331,7 +2333,7 @@ impl fmt::Display for Plan {
             if !extra.is_empty() {
                 writeln!(f, "║       steps: {}", extra.join(" → "))?;
             }
-            for g in &imp.gaps {
+            for g in &imp.absent {
                 writeln!(f, "║       ⚠ {g}")?;
             }
         }
@@ -2357,7 +2359,7 @@ impl fmt::Display for Plan {
         for a in &self.artefacts {
             let mark = if a.missing_rule {
                 "?"
-            } else if a.gaps.is_empty() {
+            } else if a.gaps.is_empty() && a.absent.is_empty() {
                 "✓"
             } else {
                 "✗"
@@ -2424,6 +2426,12 @@ impl fmt::Display for Plan {
                 writeln!(f, "║     - {target}: {}", why.join("; "))?;
             }
             writeln!(f, "║       (the committed copy is used as-is; it will not be refreshed)")?;
+        }
+        // A file nothing makes and that is not there is found out when the turn of the
+        // target that needs it comes, once what comes before that is made.
+        let path = release_path(&self.artefacts, &self.prerequisites);
+        for (a, what) in path.iter().flat_map(|a| a.absent.iter().map(move |what| (a, what))) {
+            writeln!(f, "║   ! {} {what}: it fails when its turn comes", a.target)?;
         }
         if gaps.is_empty() {
             writeln!(f, "║   ✓ every step on the release path maps to owlmake")?;

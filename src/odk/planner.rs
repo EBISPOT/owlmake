@@ -1186,7 +1186,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                 cached,
                 // What it lacks is a fact about the checkout, settled where the
                 // plan is resolved over it ([`crate::plan::gaps::import_state`]).
-                gaps: Vec::new(),
+                absent: None,
                 product: Some(p.clone()),
                 mirror_steps: mirror_steps(repo, &p.id),
                 mirror_inputs: mirror_inputs(repo, &p.id),
@@ -1263,6 +1263,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                     order_only: vec![],
                     steps: vec![],
                     gaps: vec![],
+                    absent: Vec::new(),
                     missing_rule: true,
                     side_effect_only: false,
                     stdout_file: None,
@@ -1416,8 +1417,8 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             imports.iter().filter(|i| !i.steps.is_empty()).map(|i| i.output.clone()).collect();
         let recipes = crate::plan::gaps::Recipes::of(artefacts.iter().chain(prerequisites.iter()));
         for a in artefacts.iter_mut().chain(prerequisites.iter_mut()) {
-            a.gaps.extend(crate::plan::gaps::term_file_gaps(&repo.dir, &a.steps, &planned, &recipes));
-            a.gaps.extend(crate::plan::gaps::prerequisite_gaps(
+            a.absent.extend(crate::plan::gaps::absent_term_files(&repo.dir, &a.steps, &planned, &recipes));
+            a.absent.extend(crate::plan::gaps::absent_prerequisites(
                 &repo.dir, &a.target, &a.needs, &planned, &phony, &products, &recipes,
             ));
         }
@@ -2531,6 +2532,7 @@ fn plan_rule_read(
             order_only: Vec::new(),
             steps: Vec::new(),
             gaps: Vec::new(),
+            absent: Vec::new(),
             missing_rule: false,
             side_effect_only: false,
             stdout_file: None,
@@ -2873,7 +2875,7 @@ fn plan_rule_read(
     }
     // Step-level gaps only. Term-file gaps need the full set of planned targets,
     // which does not exist yet, so they are added once at the end of `build` —
-    // by `crate::plan::gaps::term_file_gaps`, the same function the loader calls,
+    // by `crate::plan::gaps::absent_term_files`, the same function the loader calls,
     // so a plan cannot report different gaps depending on how it was obtained.
     let gaps: Vec<String> = steps.iter().flat_map(|s| s.gaps()).collect();
     // Only a recipe that THREADS A MODEL can be side-effect only in the sense
@@ -2902,6 +2904,7 @@ fn plan_rule_read(
         order_only,
         steps,
         gaps,
+        absent: Vec::new(),
         missing_rule: false,
         side_effect_only,
         stdout_file,
@@ -5901,6 +5904,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
             Step::Op(ann_primary()),
         ],
         gaps: vec![],
+        absent: Vec::new(),
         missing_rule: false,
         side_effect_only: false,
         stdout_file: None,
@@ -5935,6 +5939,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
             Step::Op(ann(&base_target)),
         ],
         gaps: vec![],
+        absent: Vec::new(),
         missing_rule: false,
         side_effect_only: false,
         stdout_file: None,
@@ -5963,6 +5968,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         order_only: vec![],
         steps: vec![Step::Op(Op::Convert { format: Some(fmt.clone()), clean_obo: None, output: None, check: None })],
             gaps: vec![],
+            absent: Vec::new(),
             missing_rule: false,
         side_effect_only: false,
             stdout_file: None,
@@ -6398,7 +6404,7 @@ fn mirror_only(repo: &OdkRepo, id: &str, source: String, steps: Vec<Step>) -> Im
         output: String::new(),
         steps: Vec::new(),
         cached: repo.dir.join(format!("{}/{id}.owl", mirror_dir(&repo.make))).exists(),
-        gaps: Vec::new(),
+        absent: None,
         product: None,
         mirror_steps: steps,
         mirror_inputs: mirror_inputs(repo, id),

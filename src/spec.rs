@@ -821,16 +821,16 @@ impl ImportSpec {
             output: self.output,
             steps: self.steps.into_iter().map(StepSpec::into_step).collect(),
             cached: false,
-            gaps: Vec::new(),
+            absent: None,
             product: self.product,
             mirror_steps: self.mirror_steps.into_iter().map(StepSpec::into_step).collect(),
             mirror_inputs: self.mirror_inputs,
             mirror_order_only: self.mirror_order_only,
             mirror_intermediate: self.mirror_intermediate,
         };
-        let (cached, gaps) = crate::plan::gaps::import_state(dir, mirror_dir, &plan, merged_cached);
+        let (cached, absent) = crate::plan::gaps::import_state(dir, mirror_dir, &plan, merged_cached);
         plan.cached = cached;
-        plan.gaps = gaps;
+        plan.absent = absent;
         plan
     }
 }
@@ -845,6 +845,7 @@ impl ArtefactSpec {
             order_only: Vec::new(),
             steps: Vec::new(),
             gaps: Vec::new(),
+            absent: Vec::new(),
             missing_rule: false,
             intermediate: false,
             side_effect_only: false,
@@ -871,6 +872,7 @@ impl ArtefactSpec {
             order_only: self.order_only,
             steps,
             gaps,
+            absent: Vec::new(),
             missing_rule: self.missing_rule,
             side_effect_only: self.side_effect_only,
             stdout_file: self.stdout_file,
@@ -2256,8 +2258,8 @@ impl OwlmakeSpec {
                 imports.iter().filter(|i| !i.steps.is_empty()).map(|i| i.output.clone()).collect();
             let recipes = crate::plan::gaps::Recipes::of(artefacts.iter().chain(prerequisites.iter()));
             for a in artefacts.iter_mut().chain(prerequisites.iter_mut()) {
-                a.gaps.extend(crate::plan::gaps::term_file_gaps(dir, &a.steps, &planned, &recipes));
-                a.gaps.extend(crate::plan::gaps::prerequisite_gaps(
+                a.absent.extend(crate::plan::gaps::absent_term_files(dir, &a.steps, &planned, &recipes));
+                a.absent.extend(crate::plan::gaps::absent_prerequisites(
                     dir, &a.target, &a.needs, &planned, &phony, &products, &recipes,
                 ));
             }
@@ -5625,6 +5627,7 @@ mod tests {
             order_only: vec![],
             steps,
             gaps: vec![],
+            absent: Vec::new(),
             missing_rule: false,
             side_effect_only: false,
             stdout_file: None,
@@ -6100,6 +6103,7 @@ imports:
                 Step::Op(Op::Remove(remove.clone())),
             ],
             gaps: vec![],
+            absent: Vec::new(),
             missing_rule: false,
             side_effect_only: false,
             stdout_file: None,
@@ -6126,6 +6130,7 @@ imports:
                 rsync: false,
             })],
             gaps: vec![],
+            absent: Vec::new(),
             missing_rule: false,
             side_effect_only: false,
             stdout_file: None,
@@ -7094,7 +7099,7 @@ mod round_trip_tests {
                 output: "imports/hp_import.owl".into(),
                 steps: vec![Step::Op(Op::plain_merge(vec!["mirror/hp.owl".into()]))],
                 cached: false,
-                gaps: vec![],
+                absent: None,
                 product: None,
                 mirror_steps: vec![Step::File(crate::build::recipe::FileOp::Touch { paths: vec!["mirror/hp.owl".into()] })],
                 mirror_inputs: vec!["hp_version.txt".into()],
@@ -7118,6 +7123,7 @@ mod round_trip_tests {
                     paths: vec!["tmp/seed.txt".into()],
                 })],
                 gaps: vec![],
+                absent: Vec::new(),
                 missing_rule: false,
                 side_effect_only: false,
                 stdout_file: None,
@@ -7147,6 +7153,7 @@ mod round_trip_tests {
                 order_only: vec![],
                 steps: vec![Step::Op(Op::plain_merge(vec!["tiny-edit.ofn".into()]))],
                 gaps: vec![],
+                absent: Vec::new(),
                 missing_rule: false,
                 side_effect_only: false,
                 stdout_file: None,

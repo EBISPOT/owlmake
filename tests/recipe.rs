@@ -2756,13 +2756,12 @@ tolerated.txt:
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A file no rule makes, and that a recipe may write before it is needed, is
-/// asked for when the turn of the target that needs it comes. A release starts
-/// without it, says so, and makes the product once the file is there; where no
-/// recipe wrote it, the product fails by the file's name with what comes before
-/// it made. Where no recipe could write the file, nothing is started.
+/// A file no rule makes is asked for when the turn of the target that needs it comes. A
+/// release starts without it, says so, and makes the product where a recipe has written
+/// the file by then; where none has, the product fails by the file's name with what comes
+/// before it made.
 #[test]
-fn a_release_asks_for_a_file_a_recipe_may_write_when_its_turn_comes() {
+fn a_release_asks_for_a_file_no_rule_makes_when_its_turn_comes() {
     let release = |writes: &str| {
         format!(
             "- target: first.txt\n  artefact: true\n  steps:\n  - {{op: shell, command: '{writes}'}}\n  \
@@ -2772,10 +2771,10 @@ fn a_release_asks_for_a_file_a_recipe_may_write_when_its_turn_comes() {
         )
     };
     let says = "`second.ofn` needs `side.ofn`, which is not there and which no rule makes";
-    for (what, script, writes, made, starts) in [
-        ("written", "cp source.ofn side.ofn", "sh write.sh", true, true),
-        ("not written", ":", "sh write.sh", false, true),
-        ("no recipe to write it", ":", "test -f source.ofn", false, false),
+    for (what, script, writes, made) in [
+        ("written", "cp source.ofn side.ofn", "sh write.sh", true),
+        ("not written", ":", "sh write.sh", false),
+        ("no recipe to write it", ":", "test -f source.ofn", false),
     ] {
         let dir = workdir(&format!("side-file-{}", what.replace(' ', "-")));
         std::fs::write(dir.join("write.sh"), format!("{script}\n")).unwrap();
@@ -2787,15 +2786,9 @@ fn a_release_asks_for_a_file_a_recipe_may_write_when_its_turn_comes() {
         );
         assert_eq!(ok, made, "{what}:\n{err}");
         assert_eq!(dir.join("second.ofn").exists(), made, "{what}:\n{err}");
-        assert_eq!(dir.join("first.txt").exists(), starts, "{what}:\n{err}");
-        assert_eq!(err.contains(says), starts, "{what}:\n{err}");
-        if !made {
-            let refusal = match starts {
-                true => "no rule to make target `side.ofn`, needed by `second.ofn`",
-                false => "second.ofn: needs `side.ofn`, which is absent and has no rule to build",
-            };
-            assert!(err.contains(refusal), "{what}:\n{err}");
-        }
+        assert!(dir.join("first.txt").exists(), "{what}:\n{err}");
+        assert!(err.contains(says), "{what}:\n{err}");
+        assert_eq!(err.contains("no rule to make target `side.ofn`, needed by `second.ofn`"), !made, "{what}:\n{err}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

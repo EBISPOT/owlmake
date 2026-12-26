@@ -1844,7 +1844,12 @@ impl<'r> Release<'r> {
         // under its name on the way.
         let before: Vec<_> =
             std::iter::once(&out).chain(&repo.made_with(&a.target)).map(|made| repo.modified(made)).collect();
-        each_need(repo, &a.needs, |need| needed_by(&a.target, self.prerequisite(need)))?;
+        each_need(repo, &a.needs, |need| {
+            if !can_be_had(repo, need) {
+                return Err(no_rule(need, &a.target));
+            }
+            needed_by(&a.target, self.prerequisite(need))
+        })?;
         refuse_without_its_prerequisites(repo, a)?;
         // A prerequisite that FAILED is not a prerequisite that is merely absent.
         // Both look identical to the staleness test below — no file to stat — and
@@ -2660,7 +2665,7 @@ fn is_newer_than(repo: &Repo, need: &str, target: &str) -> bool {
 }
 
 /// Take a file the run is told is new (`--assume-new`) for one that is there, in
-/// what `plan` says its targets lack. `dir` is the directory the build runs in, under
+/// what `plan` says of the files its targets lack. `dir` is the directory the build runs in, under
 /// `root`.
 pub(crate) fn assume_new(plan: &mut Plan, files: &[String], dir: &Path, root: &Path) {
     let dir_rel = dir_within(dir, root);
@@ -2668,7 +2673,7 @@ pub(crate) fn assume_new(plan: &mut Plan, files: &[String], dir: &Path, root: &P
     for a in plan.artefacts.iter_mut().chain(&mut plan.prerequisites) {
         let there: Vec<String> =
             a.needs.iter().filter(|n| is_new(n)).map(|n| crate::plan::gaps::absent_prerequisite(n)).collect();
-        a.gaps.retain(|gap| !there.contains(gap));
+        a.absent.retain(|absent| !there.contains(absent));
     }
 }
 
@@ -4923,7 +4928,7 @@ fn run_cli_robot_step(
     // and `-i` says something else to it.
     if is_sub_make(name) {
         let argv: Vec<String> = std::iter::once(name.to_string()).chain(resolve_published_argv(repo, args)).collect();
-        recipe::run_owlmake_args_printing_to(&argv, &repo.dir, &repo.environment()?, console_file())
+        recipe::run_owlmake_args_printing_to(&argv, &repo.dir, &repo.environment_with(environment)?, console_file())
             .with_context(|| format!("step: robot {name}"))?;
         return Ok(model);
     }
@@ -4996,9 +5001,7 @@ fn run_cli_robot_step(
         });
         i += 1;
     }
-    // A sub-make reads no ontology at all — handing it the chain file would be
-    // an argument it does not take.
-    if !saw_input && !unopened && name != "make" {
+    if !saw_input && !unopened {
         argv.push("--input".to_string());
         argv.push(arg_path(&piped_in));
     }
@@ -9946,6 +9949,7 @@ mod aggregate_tests {
             order_only: vec![],
             steps,
             gaps: vec![],
+            absent: Vec::new(),
             missing_rule: false,
             side_effect_only: false,
             stdout_file: None,
@@ -10089,6 +10093,7 @@ mod sequence_tests {
             order_only: Vec::new(),
             steps: Vec::new(),
             gaps: Vec::new(),
+            absent: Vec::new(),
             missing_rule: false,
             intermediate: false,
             side_effect_only: false,

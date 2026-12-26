@@ -8622,7 +8622,7 @@ fn an_import_is_cut_from_a_mirror_the_repository_holds() {
         std::fs::rename(root.join("x.stash"), ont.join("upstream/x.owl")).unwrap();
         let log = err(&out);
         assert!(
-            !out.status.success() && log.contains("upstream/x.owl` is absent and has no rule to build"),
+            !out.status.success() && log.contains("made from `upstream/x.owl`, which is not there and which nothing makes"),
             "{how}: a release with no mirror was not refused by the file it lacks:\n{log}"
         );
         assert!(!ont.join("tiny.owl").exists(), "{how}: a release was made without its import:\n{log}");
@@ -8877,13 +8877,13 @@ fn what_a_release_artefact_is_made_from_is_built_and_not_released() {
             );
         }
 
-        // With nothing to make `prep.owl` from, the release is refused before
-        // anything is built.
+        // With nothing to make `prep.owl` from, the release fails at it, by the name of
+        // the file it needs.
         std::fs::remove_file(ont.join("source.ofn")).unwrap();
         let out = om(&["prepare_release"]);
         let log = err(&out);
         assert!(
-            !out.status.success() && log.contains("prep.owl: needs `source.ofn`, which is absent"),
+            !out.status.success() && log.contains("no rule to make target `source.ofn`, needed by `prep.owl`"),
             "{how}: a release that cannot make its input was not refused:\n{log}"
         );
     };

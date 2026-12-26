@@ -476,9 +476,9 @@ fn replace(plan: &mut Plan, mut target: ArtefactPlan, own: &OwnRule, dir: &Path)
             .chain(own.needs.iter().filter(|n| built_otherwise(plan, n)).cloned())
             .collect();
         let recipes = super::gaps::Recipes::of(plan.artefacts.iter().chain(&plan.prerequisites));
-        let gaps =
-            super::gaps::prerequisite_gaps(dir, &target.target, &own.needs, &there, &HashSet::new(), &[], &recipes);
-        target.gaps.extend(gaps);
+        let absent =
+            super::gaps::absent_prerequisites(dir, &target.target, &own.needs, &there, &HashSet::new(), &[], &recipes);
+        target.absent.extend(absent);
     }
     if let Some(stated) = plan.artefacts.iter_mut().chain(&mut plan.prerequisites).find(|a| a.target == target.target) {
         // What another run builds it by has the needs of its own rule already.
@@ -1203,9 +1203,9 @@ mod tests {
                 [Step::Refused { .. }] => "refused".to_string(),
                 _ => String::new(),
             };
-            (command, made.needs.join(" "), made.order_only.join(" "), made.gaps.len())
+            (command, made.needs.join(" "), made.order_only.join(" "), made.absent.len())
         };
-        let is = |command: &str, needs: &str, gaps: usize| (command.to_string(), needs.to_string(), "dir".to_string(), gaps);
+        let is = |command: &str, needs: &str, absent: usize| (command.to_string(), needs.to_string(), "dir".to_string(), absent);
         assert_eq!(chosen(&stated, &["a.one", "extra", "dir"]), is("one a.one extra", "a.one extra dir", 0));
         assert_eq!(chosen(&stated, &["a.two", "extra", "dir"]), is("two a", "a.two extra dir", 0));
         assert_eq!(chosen(&stated, &["extra", "dir"]), is("", "extra dir", 0));
