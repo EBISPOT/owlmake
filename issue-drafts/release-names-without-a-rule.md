@@ -37,8 +37,8 @@ owner's own plans, so #394 left this as it was.
 ## Who is affected
 
 Only repositories whose build has no target of that name. Every repository made
-with ODK has both. A mistyped or missing target is the likely harm: a workflow
-line that fails under make passes under owlmake.
+with ODK has both. The harm is a workflow line that names a target the build has
+lost or never had: it fails under make and passes under owlmake.
 
 ## How to reproduce
 
