@@ -39,6 +39,21 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     Ok(plan)
 }
 
+/// Whether the build of `repo` makes something with an engine of owlmake's own: a
+/// mirror, an import module or the pattern products. One no plan can be written of
+/// without its switches is taken for one that does.
+pub(super) fn makes_with_an_engine(repo: &OdkRepo) -> bool {
+    let mirrors = mirror_dir(&repo.make);
+    let a_mirror = |target: &str| {
+        target.starts_with("mirror-") || Path::new(target).parent().is_some_and(|folder| folder == Path::new(&mirrors))
+    };
+    let of_an_engine = |plan: Plan| {
+        let mut targets = plan.artefacts.iter().chain(&plan.prerequisites).chain(&plan.pattern_targets);
+        !plan.imports.is_empty() || plan.dosdp.is_some() || targets.any(|a| a_mirror(&a.target))
+    };
+    build_as_resolved(repo, &[]).map_or(true, of_an_engine)
+}
+
 /// State each switch the configuration leaves to the run among the parameters, so
 /// that a run's environment gives it a value ([`crate::plan::Parameter::switch`]). One
 /// the plan describes a single half of is held to the value it has there.
@@ -3467,7 +3482,7 @@ fn refresh_groups(
                 make.rule_for(&name)
                     .is_some_and(|(r, _)| r.guards.iter().any(|g| g == "MIR"))
             });
-        if mir_guarded && !mirrors.contains(&a.target) {
+        if mir_guarded && make.cond_vars.contains_key("MIR") && !mirrors.contains(&a.target) {
             mirrors.push(a.target.clone());
         }
     }

@@ -613,14 +613,18 @@ impl OdkRepo {
                 dir.display()
             );
         }
-        let mut make = parse_configuration(&main_mk, &dir, &[], makefile::Under::default())?;
-        // Without an ODK configuration, `ONT` is the ontology's id only where the
-        // configuration reads it. An `ONT` nothing reads changes nothing make
-        // does, so it changes nothing the plan does: the build has no id, names
-        // no product after one, and a bare build is its default goal.
-        if find_odk_yaml(&dir).is_err() && !configuration_reads_ont(&main_mk, &dir, &[], &make) {
-            make.vars.remove("ONT");
-        }
+        let read = |under: makefile::Under| -> Result<makefile::MakeModel> {
+            let mut make = parse_configuration(&main_mk, &dir, &[], under)?;
+            // Without an ODK configuration, `ONT` is the ontology's id only where the
+            // configuration reads it. An `ONT` nothing reads changes nothing make
+            // does, so it changes nothing the plan does: the build has no id, names
+            // no product after one, and a bare build is its default goal.
+            if find_odk_yaml(&dir).is_err() && !configuration_reads_ont(&main_mk, &dir, &[], &make) {
+                make.vars.remove("ONT");
+            }
+            Ok(make)
+        };
+        let make = read(makefile::Under::default())?;
 
         // The ODK `<id>-odk.yaml` is the preferred config, but many repos (GO,
         // MONDO, …) commit only the generated Makefile. The ODK Makefile encodes
@@ -653,13 +657,13 @@ impl OdkRepo {
         }
 
         let root = repo_root(&dir);
-        Ok(OdkRepo {
+        let mut repo = OdkRepo {
             built: Default::default(),
             captured: Default::default(),
             claims: Default::default(),
             pretended: Default::default(),
             failed: Default::default(),
-            dir,
+            dir: dir.clone(),
             root,
             yaml,
             make,
@@ -670,7 +674,12 @@ impl OdkRepo {
             spec: None,
             builtin: None,
             changed_in_generated: Vec::new(),
-        })
+        };
+        // A switch left to the run is one of the engines' where the build has any.
+        if repo.make.tests_a_switch_of_the_run() && planner::makes_with_an_engine(&repo) {
+            repo.make = read(makefile::Under { engines: true, ..Default::default() })?;
+        }
+        Ok(repo)
     }
 
     /// What the repository at `path` commits as its `owlmake.yaml`: its options,
@@ -1140,6 +1149,7 @@ impl OdkRepo {
             cases: if under.cases.is_empty() { &self.assumed } else { under.cases },
             recipe_only: Some(&recipe_only),
             first: Some(&self.make),
+            engines: self.make.has_engines(),
         };
         // A parameter another resolution reads is a parameter of this build,
         // and a text one compares it with is one its values are told apart by.
@@ -1162,7 +1172,8 @@ impl OdkRepo {
         let mut seeded_vars = self.seeded_vars.clone();
         seeded_vars.extend(values.iter().cloned());
         let recipe_only = self.make.recipe_only();
-        let under = makefile::Under { cases: &self.assumed, recipe_only: Some(&recipe_only), ..Default::default() };
+        let engines = self.make.has_engines();
+        let under = makefile::Under { cases: &self.assumed, recipe_only: Some(&recipe_only), engines, ..Default::default() };
         Some(OdkRepo {
             built: Default::default(),
             captured: Default::default(),

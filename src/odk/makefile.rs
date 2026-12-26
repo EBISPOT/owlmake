@@ -586,6 +586,9 @@ pub struct MakeModel {
     /// configuration, as the parameters are: one only a branch another switch
     /// value selects reads is read by the build.
     reads: std::rc::Rc<std::cell::RefCell<std::collections::BTreeSet<String>>>,
+    /// Whether the build makes something with an engine of owlmake's own
+    /// ([`Under::engines`]).
+    engines: bool,
     /// The workflow switches a conditional tests whose value the configuration leaves
     /// to the run, each with whether it gives it a default
     /// ([`MakeModel::take_for_a_switch`]).
@@ -638,12 +641,15 @@ pub struct Under<'a> {
     /// The resolution this one is another of, whose parameters have the defaults they
     /// have here ([`MakeModel::default_of`]).
     pub first: Option<&'a MakeModel>,
+    /// The build makes something with an engine of owlmake's own, which its workflow
+    /// switches say whether to run ([`MakeModel::take_for_a_switch`]).
+    pub engines: bool,
 }
 
 impl<'a> Under<'a> {
     /// A resolution with `flags` bound and every parameter at its default.
     pub fn flags(flags: &'a [(&'a str, &'a str)]) -> Under<'a> {
-        Under { flags, cases: &[], recipe_only: None, first: None }
+        Under { flags, cases: &[], recipe_only: None, first: None, engines: false }
     }
 }
 
@@ -723,13 +729,28 @@ impl MakeModel {
         Self::RELEASE_VERSION_VARS.contains(&name)
     }
 
-    /// Take `name` for a switch, which a conditional tests. A workflow switch the
-    /// configuration gives only a default (`PAT ?= true`), or no value at all, which
-    /// leaves it off, is one all the same: the rules under its other value are the
-    /// half of the build it selects, whoever gives it that value
-    /// ([`MakeModel::run_switches`]).
+    /// Whether a conditional tests a workflow switch whose value the configuration
+    /// leaves to the run, asked once it is read.
+    pub(super) fn tests_a_switch_of_the_run(&self) -> bool {
+        let (tests, params) = (self.tests.borrow(), self.params.borrow());
+        let tested = |name: &&str| tests.contains_key(*name) || params.contains_key(*name);
+        Self::WORKFLOW_FLAGS.iter().filter(|name| self.left_to_the_run(name)).any(|name| tested(name))
+    }
+
+    /// Whether the build makes something with an engine of owlmake's own.
+    pub(super) fn has_engines(&self) -> bool {
+        self.engines
+    }
+
+    /// Take `name` for a switch, which a conditional tests, in a build that makes
+    /// something with an engine: whether the engine runs is what its workflow switches
+    /// say. One the configuration gives only a default (`PAT ?= true`), or no value at
+    /// all, which leaves it off, is a switch there all the same: the rules under its
+    /// other value are the half of the build it selects, whoever gives it that value
+    /// ([`MakeModel::run_switches`]). In any other build it is a parameter like any
+    /// variable the configuration leaves to the run, whose cases the plan states.
     pub(super) fn take_for_a_switch(&mut self, name: &str) {
-        if !Self::WORKFLOW_FLAGS.contains(&name) || !self.left_to_the_run(name) {
+        if !self.engines || !Self::WORKFLOW_FLAGS.contains(&name) || !self.left_to_the_run(name) {
             return;
         }
         let given = self.vars.contains_key(name);
@@ -876,6 +897,7 @@ impl MakeModel {
         let mut m = MakeModel::default();
         m.assumed = under.cases.iter().cloned().collect();
         m.recipe_only = under.recipe_only.unwrap_or_default().iter().cloned().collect();
+        m.engines = under.engines;
         if let Some(first) = under.first {
             (m.defaults, m.computed, m.untold) = (first.defaults.clone(), first.computed.clone(), first.untold.clone());
         }
@@ -1408,15 +1430,17 @@ impl MakeModel {
     /// that selects the branch whose rules the plan records, and a later
     /// assignment may move it.
     ///
-    /// A parameter is not recorded: the configuration gives it no value, and
-    /// what a conditional makes of the run's is said by the parameter's cases.
+    /// A parameter is not recorded: the configuration gives it no value, or one a run
+    /// replaces, and what a conditional makes of the run's is said by the parameter's
+    /// cases.
     fn consulted(&mut self, k: &CondKind) {
         let names = Self::cond_var_names(k);
         names.iter().for_each(|name| self.take_for_a_switch(name));
         let is_switch = self.tests_a_boolean(k);
         for name in names {
             let tested = format!("$({name})");
-            if sole_parameter(&self.expand_inner(&tested, &Autos::default(), 0)).is_some() {
+            let of_the_run = sole_parameter(&self.expand_inner(&tested, &Autos::default(), 0)).is_some();
+            if of_the_run || (self.computed(&name) && self.left_to_the_run(&name)) {
                 continue;
             }
             let value = self.expand_for(&tested, &|| super::gate::Structural::conditional(&tested)).trim().to_string();
@@ -3478,6 +3502,7 @@ fn parse_cond_kind(s: &str) -> Option<CondKind> {
             let rest = rest.trim_start();
             if rest.starts_with('(') || rest.starts_with('"') || rest.starts_with('\'') {
                 let (a, b) = parse_eq_operands(rest)?;
+                let (a, b) = (within_strip(&a).to_string(), within_strip(&b).to_string());
                 return Some(if eq { CondKind::Eq(a, b) } else { CondKind::Ne(a, b) });
             }
             return None;
@@ -4085,6 +4110,22 @@ fn stripped_command(text: &str) -> Option<String> {
 /// Whether `text` holds a read of a parameter, at any depth.
 fn holds_parameter(text: &str) -> bool {
     text.contains(&format!("{HELD_OPEN}p"))
+}
+
+/// `operand`, a conditional's, without the `$(strip …)` that is all of it: what is compared
+/// is compared without the white space around it.
+fn within_strip(operand: &str) -> &str {
+    let called = operand.trim();
+    let inner = called.strip_prefix("$(strip ").and_then(|rest| rest.strip_suffix(')'));
+    // The bracket that closes the operand is the one that opens it.
+    let whole = |inner: &str| {
+        let mut open = 0i32;
+        inner.chars().all(|c| {
+            open += i32::from(c == '(') - i32::from(c == ')');
+            open >= 0
+        }) && open == 0
+    };
+    inner.filter(|inner| whole(inner)).map_or(operand, str::trim)
 }
 
 /// Whether `text` holds a command the build runs.
@@ -7156,6 +7197,14 @@ impl MakeModel {
                     out.insert(name.to_string(), exported);
                 }
             }
+        }
+        // One an `export` names and nothing gives a value is the run's, or empty.
+        let unset = self.exports.iter().filter(|(name, exported)| {
+            **exported && !self.vars.contains_key(*name) && !MAKES_OWN.contains(&name.as_str()) && !Self::is_run_input(name)
+        });
+        for name in unset.map(|(name, _)| name).filter(|name| crate::plan::is_parameter_name(name)) {
+            let value = self.value_of_the_builds(name, &autos, 0);
+            out.insert(name.clone(), Exported::Text(self.written(&value, &mut Captures::default(), Some(""))));
         }
         out
     }

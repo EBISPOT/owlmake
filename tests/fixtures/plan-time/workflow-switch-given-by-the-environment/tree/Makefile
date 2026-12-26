@@ -1,4 +1,5 @@
-# Three switches have a default, and the last two none.
+# Three switches have a default, and the last two none. The mirror is one of what
+# owlmake makes with an engine of its own where a rule says how.
 IMP ?= true
 MIR ?= false
 IMP_LARGE ?= true
@@ -42,3 +43,6 @@ endif
 out.txt: $(MODULES) mir.txt imp-large.txt pat.txt comp.txt
 	cat $^ > $@
 	echo "in the environment: [$$IMP] [$$MIR]" >> $@
+mirror/source.txt:
+	mkdir -p mirror
+	echo "a mirror" > $@
