@@ -291,8 +291,8 @@ impl<'a> Lines<'a, '_> {
                 self.line(format!("# {}", step.label()), step);
             }
             // What a capture prints stands where the steps take it, and what a recipe
-            // exports is in no line of it.
-            Step::Capture { .. } | Step::Export { .. } | Step::Inert(_) => {}
+            // exports, or which of several rules it is, is in no line of it.
+            Step::Capture { .. } | Step::Export { .. } | Step::Rule { .. } | Step::Inert(_) => {}
         }
     }
 

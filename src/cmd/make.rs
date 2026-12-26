@@ -2662,7 +2662,8 @@ fn splice(
     let name = t.replace('-', "_");
     if matches!(name.as_str(), "all" | "prepare_release" | "prepare_release_fast") {
         match release_entry(plan, t) {
-            Some(a) if !a.needs.is_empty() && name != "prepare_release_fast" => {
+            // One with several rules runs the steps of each before it makes what the next needs.
+            Some(a) if !a.needs.is_empty() && name != "prepare_release_fast" && a.rules().is_none() => {
                 // A prerequisite that leads back to the target is dropped.
                 if stack.contains(&a.target) {
                     return Ok(());

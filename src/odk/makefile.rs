@@ -181,10 +181,10 @@ pub struct Rule {
     /// for a name whose prerequisites are there without another pattern rule to
     /// make them.
     pub double_colon: bool,
-    /// Where the target has several double-colon rules, how many lines of the
-    /// recipe are each one's, and what it needs, in the order they are written:
-    /// `recipe` and `prereqs` hold those of all of them. Empty for one rule.
-    pub several: Vec<(usize, Vec<String>)>,
+    /// Where the target has several double-colon rules, each of them, in the order
+    /// they are written: `recipe`, `prereqs` and `order_only` hold those of all of
+    /// them. Empty for one rule.
+    pub several: Vec<Rule>,
 }
 
 impl Rule {
@@ -192,9 +192,9 @@ impl Rule {
     /// holds.
     fn and_then(&mut self, next: &Rule) {
         if self.several.is_empty() {
-            self.several.push((self.recipe.len(), self.prereqs.clone()));
+            self.several.push(self.clone());
         }
-        self.several.push((next.recipe.len(), next.prereqs.clone()));
+        self.several.push(next.clone());
         self.recipe.extend(next.recipe.iter().cloned());
         let add = |into: &mut Vec<String>, from: &[String]| {
             for name in from {
@@ -244,9 +244,10 @@ impl Rule {
     }
 
     /// Whether the target is made every time it is reached: by a double-colon
-    /// rule that needs nothing, or several that all need nothing.
+    /// rule that needs nothing, not so much as an order-only prerequisite, or several
+    /// that all need nothing.
     pub fn runs_always(&self) -> bool {
-        self.double_colon && self.prereqs.is_empty() && !self.recipe.is_empty()
+        self.double_colon && self.prereqs.is_empty() && self.order_only.is_empty() && !self.recipe.is_empty()
     }
 
     /// This pattern rule for the target `stem` stands for, with what `own`, the
@@ -2590,7 +2591,7 @@ impl MakeModel {
 
     /// Whether expanding `text` runs an `$(eval …)`: it holds one, or reads a
     /// variable whose text does.
-    fn holds_an_eval(&self, text: &str) -> bool {
+    pub(super) fn holds_an_eval(&self, text: &str) -> bool {
         let holds = |text: &str| text.contains("$(eval") || text.contains("${eval");
         let reads = |name: &str| refers_to(text, name) || text.contains(&format!("call {name}"));
         holds(text) || self.vars.iter().any(|(name, variable)| !variable.simple && holds(&variable.value) && reads(name))
@@ -3669,7 +3670,7 @@ impl Autos {
     /// Bind what the target needs, those of its prerequisites that are not
     /// order-only: `$^` has each name once, `$+` every name its rule gives, and `$?` is
     /// the build's to say ([`HeldKind::Newer`]).
-    pub(super) fn set_needs(&mut self, needs: &Needed) {
+    fn set_needs(&mut self, needs: &Needed) {
         self.set("<", needs.once.first().map_or("", String::as_str));
         self.set("^", &needs.once.join(" "));
         self.set("+", &needs.every.join(" "));

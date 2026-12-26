@@ -1314,7 +1314,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                 if !keep.contains(&a.target) {
                     continue;
                 }
-                for n in a.needs.iter().chain(a.input.iter()) {
+                for n in a.needs.iter().chain(a.inputs()) {
                     if !keep.contains(n) && artefacts.iter().any(|b| b.target == *n) {
                         keep.insert(n.clone());
                         grew = true;
@@ -1809,7 +1809,7 @@ pub(crate) fn closure_module_needs(dir: &Path, plan: &mut Plan) {
         pa.canonicalize().ok() == b.canonicalize().ok() || pa == b
     };
     let opens_closure = |a: &crate::plan::ArtefactPlan| {
-        let opens_edit = a.input.as_deref().is_some_and(|i| same_file(i, &edit_path))
+        let opens_edit = a.inputs().any(|i| same_file(i, &edit_path))
             || Step::flattened(&a.steps).any(|s| match s {
                 Step::Op(Op::Merge { inputs, .. }) | Step::Partial { op: Op::Merge { inputs, .. }, .. } => {
                     inputs.iter().any(|i| same_file(i, &edit_path))
@@ -1853,7 +1853,7 @@ pub(crate) fn closure_module_needs(dir: &Path, plan: &mut Plan) {
                 return true;
             }
             queue.extend(a.needs.iter().cloned());
-            queue.extend(a.input.iter().cloned());
+            queue.extend(a.inputs().cloned());
         }
         false
     };
@@ -2104,9 +2104,21 @@ fn drop_inert_targets(plan: &mut Plan) {
     plan.prerequisites.retain(|a| keep(&a.target));
     plan.artefacts.retain(|a| keep(&a.target));
     plan.pattern_targets.retain(|a| keep(&a.target));
+    let of_rules = |steps: &mut Vec<Step>| {
+        for step in steps {
+            if let Step::Rule { needs, order_only, input, .. } = step {
+                needs.retain(keep);
+                order_only.retain(keep);
+                if input.as_ref().is_some_and(|i| dropped.contains(i)) {
+                    *input = needs.iter().find(|n| !order_only.contains(n)).cloned();
+                }
+            }
+        }
+    };
     for a in plan.prerequisites.iter_mut().chain(plan.artefacts.iter_mut()).chain(plan.pattern_targets.iter_mut()) {
         a.needs.retain(keep);
         a.order_only.retain(keep);
+        of_rules(&mut a.steps);
         // The input is the first prerequisite; with that one gone, the next is.
         if a.input.as_ref().is_some_and(|i| dropped.contains(i)) {
             a.input = a.needs.iter().find(|n| !a.order_only.contains(n)).cloned();
@@ -2114,6 +2126,7 @@ fn drop_inert_targets(plan: &mut Plan) {
         for b in &mut a.branches {
             b.needs.retain(keep);
             b.order_only.retain(keep);
+            of_rules(&mut b.steps);
             if b.input.as_ref().is_some_and(|i| dropped.contains(i)) {
                 b.input = None;
             }
@@ -2545,6 +2558,9 @@ fn plan_rule_read(
             intermediate: false,
         });
     }
+    if !rule.several.is_empty() && !rule.recipe.is_empty() {
+        return plan_several(repo, make, robot_prefix, target, rule);
+    }
     let _own = make.reading_for(target);
     // For a pattern rule, make substitutes the stem for `%` in the prerequisites
     // before they reach `$<`/`$^` — AND, under `.SECONDEXPANSION`, expands what
@@ -2583,15 +2599,6 @@ fn plan_rule_read(
     let without_itself = |names: Vec<String>| -> Vec<String> { names.into_iter().filter(|n| n != target).collect() };
     let order_only = without_itself(order_only);
     let mut autos = Autos::of_rule(target, &listed, &order_only, stem.as_ref().or(rule.stem.as_ref()));
-    // Where the target has several double-colon rules, the recipe holds the lines
-    // of each in turn, and each has what that rule needs: the line each begins at.
-    let mut begins: std::collections::BTreeMap<usize, Needed> = Default::default();
-    let mut at = 0;
-    for (lines, needs) in &rule.several {
-        let one = super::makefile::Rule { prereqs: needs.clone(), order_only: Vec::new(), ..rule.clone() };
-        begins.insert(at, listed_prereqs(repo, &one, stem.as_ref(), target));
-        at += lines;
-    }
     // A recorded recipe says HOW to build this target; WHETHER to build it is the
     // executor's decision, taken from the run's modes. So a switch a conditional
     // tests is on here by construction: if the switch that gates this target were
@@ -2632,10 +2639,7 @@ fn plan_rule_read(
     // `ArtefactPlan::side_effect_only`.
     let mut names_target = false;
     let as_lines = runs_as_lines(make, &rule.recipe, &autos, target, robot_prefix);
-    for (at, line) in rule.recipe.iter().enumerate() {
-        if let Some(needs) = begins.get(&at) {
-            autos.set_needs(needs);
-        }
+    for line in &rule.recipe {
         // The line as its commands are read: each command it holds for the
         // build to run stands as one word, and is written into the steps as
         // what the plan says of it once the line is read.
@@ -2910,6 +2914,73 @@ fn plan_rule_read(
     })
 }
 
+/// [`plan_rule_read`] for a target that `rule` holds several double-colon rules of:
+/// each planned as the target's one rule would be, under a step that says what it needs
+/// ([`Step::Rule`]).
+fn plan_several(
+    repo: &OdkRepo,
+    make: &super::makefile::MakeModel,
+    robot_prefix: &str,
+    target: &str,
+    rule: &super::makefile::Rule,
+) -> Option<ArtefactPlan> {
+    use crate::plan::listing::same_prerequisite;
+    // A variable one of the recipes assigns is the next one's to read. Rules that need
+    // nothing are all run each time, and are one recipe.
+    if may_pass_variables(make, rule) && !need_anything(rule) {
+        let one = super::makefile::Rule { several: Vec::new(), ..rule.clone() };
+        return plan_rule_read(repo, make, robot_prefix, target, Some((&one, None)));
+    }
+    let mut whole: Option<ArtefactPlan> = None;
+    // Those a rule needs that are not order-only, of every rule so far.
+    let mut normal: Vec<String> = Vec::new();
+    for one in &rule.several {
+        let planned = plan_rule_read(repo, make, robot_prefix, target, Some((one, None)))?;
+        let of_one = planned.needs.iter().filter(|need| !planned.order_only.contains(need));
+        normal.extend(of_one.cloned());
+        let begins = Step::Rule {
+            needs: planned.needs.clone(),
+            order_only: planned.order_only.clone(),
+            input: planned.input.clone(),
+            side_effect_only: planned.side_effect_only,
+            stdout_file: planned.stdout_file.clone(),
+        };
+        let steps = std::iter::once(begins).chain(planned.steps);
+        let Some(whole) = whole.as_mut() else {
+            let (input, stdout_file) = (None, None);
+            let steps = steps.collect();
+            whole = Some(ArtefactPlan { input, stdout_file, side_effect_only: false, always: false, steps, ..planned });
+            continue;
+        };
+        whole.steps.extend(steps);
+        whole.gaps.extend(planned.gaps);
+        for (all, own) in [(&mut whole.needs, planned.needs), (&mut whole.order_only, planned.order_only)] {
+            for need in own {
+                if !all.iter().any(|n| same_prerequisite(n, &need)) {
+                    all.push(need);
+                }
+            }
+        }
+        whole.own_variables.extend(planned.own_variables);
+        whole.recipe_variables.takes.extend(planned.recipe_variables.takes);
+        whole.recipe_variables.holds.extend(planned.recipe_variables.holds);
+    }
+    let mut whole = whole?;
+    whole.order_only.retain(|need| !normal.iter().any(|n| same_prerequisite(n, need)));
+    Some(whole)
+}
+
+/// Whether any of the several rules `rule` holds needs anything.
+fn need_anything(rule: &super::makefile::Rule) -> bool {
+    !rule.prereqs.is_empty() || !rule.order_only.is_empty()
+}
+
+/// Whether a recipe of the several rules `rule` holds may assign a variable that the
+/// one after it reads.
+fn may_pass_variables(make: &MakeModel, rule: &super::makefile::Rule) -> bool {
+    rule.recipe.iter().any(|line| make.holds_an_eval(line))
+}
+
 /// Why no plan can state how `planned`, made by a rule of `make`, is made: what
 /// the lines that give it variables of its own do besides, and several rules that
 /// are each run for reasons of their own. Empty where one can.
@@ -2917,25 +2988,29 @@ fn not_stated(repo: &OdkRepo, make: &MakeModel, robot_prefix: &str, planned: &Ar
     let target = planned.target.as_str();
     let shown = crate::plan::stems::spelled(target);
     let mut why = Vec::new();
-    // Several double-colon rules are one where each of them is run whenever the
-    // target is reached and only the first needs anything.
-    if let Some(rule) = make.rules.get(target).filter(|rule| !rule.several.is_empty() && !rule.recipe.is_empty()) {
-        let needs = |of: &[(usize, Vec<String>)]| of.iter().any(|(_, needs)| !needs.is_empty());
-        if needs(&rule.several[1..]) || (needs(&rule.several[..1]) && !make.phony.contains(target)) {
+    if let Some(rule) = make.rules.get(target).filter(|rule| !rule.several.is_empty()) {
+        let several = format!("`{shown}` has {} double-colon rules", rule.several.len());
+        if !rule.recipe.is_empty() && may_pass_variables(make, rule) && need_anything(rule) {
             why.push(format!(
-                "`{shown}` has {} double-colon rules, each with what it needs itself made once the one before it has \
-                 run, and run where that is newer: a plan has one list of what a target needs, made first, and runs \
-                 all of its steps or none",
-                rule.several.len()
+                "{several}, and the recipe of one of them assigns a variable (`$(eval …)`): whether the next one has \
+                 it depends on whether that one was run"
+            ));
+        }
+        let recipes = make.made_by_patterns(target).into_iter().map(|(rule, ..)| rule);
+        let by_a_pattern = !make.phony.contains(target)
+            && recipes.chain(make.pattern_rules_for(target).into_iter().map(|(rule, _)| rule)).any(|r| !r.recipe.is_empty());
+        if by_a_pattern && rule.several.iter().any(|one| one.recipe.is_empty()) {
+            why.push(format!(
+                "{several}, one of them with no recipe, which a pattern rule then gives it: a plan has a pattern \
+                 rule make a target, and not one of its several rules"
             ));
         }
     }
-    let nothing = Default::default();
-    let exported = planned.steps.iter().find_map(|step| match step {
+    let exported = planned.steps.iter().filter_map(|step| match step {
         Step::Export { exported } => Some(exported),
         _ => None,
     });
-    let exported = exported.unwrap_or(&nothing);
+    let exported: std::collections::BTreeMap<_, _> = exported.flatten().collect();
     for (name, _) in exported.iter().filter(|(_, value)| crate::plan::listing::holds_stand_in(value.value())) {
         why.push(format!(
             "its recipe has `{name}` in its environment (`export`) with a value made of the names of the files a \
@@ -3653,8 +3728,7 @@ fn refresh_groups(
         let bare = t.parent().is_none_or(|p| p.as_os_str().is_empty()) && t.extension().is_none();
         !bare
             && !make.phony.contains(&a.target)
-            && !a.side_effect_only
-            && !crate::plan::steps_write_nothing(&a.target, &a.steps)
+            && a.writes_its_name()
     };
     //
     // Only where the configuration reads `IMP`. One that never mentions it

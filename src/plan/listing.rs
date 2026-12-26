@@ -967,7 +967,13 @@ fn expand_among(plan: &mut Value, dir: Option<&Path>, among: &Prerequisites) -> 
             let spans = spans(&taken)?;
             let mut out = Vec::with_capacity(taken.len());
             let mut at = 0;
+            // The steps after a `rule` are of a rule with prerequisites of its own.
+            let mut of_a_rule = None;
             while at < taken.len() {
+                if let Some(rule) = taken[at].as_object().filter(|step| step.get("op").is_some_and(|op| op == "rule")) {
+                    of_a_rule = Some(Prerequisites::of(rule, dir)?);
+                }
+                let among = of_a_rule.as_ref().unwrap_or(among);
                 match &spans[at] {
                     Some(span) => {
                         for name in span.mark.each.names_under(dir)? {
@@ -991,8 +997,10 @@ fn expand_among(plan: &mut Value, dir: Option<&Path>, among: &Prerequisites) -> 
             *items = out;
         }
         Value::Object(fields) => {
-            // A target and each of its branches has prerequisites of its own.
-            let own = match fields.contains_key("target") || fields.contains_key("needs") {
+            // A target, each of its branches and each of several rules has prerequisites
+            // of its own.
+            let is_a_rule = fields.get("op").is_some_and(|op| op == "rule");
+            let own = match fields.contains_key("target") || fields.contains_key("needs") || is_a_rule {
                 true => Some(Prerequisites::of(fields, dir)?),
                 false => None,
             };

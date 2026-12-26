@@ -1,0 +1,3 @@
+logged
+second old.in old.in new.in new.in
+third other.in other.in new.in new.in dir

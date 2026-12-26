@@ -2060,6 +2060,30 @@ pub enum StepSpec {
     /// with in their environment, in the place of what the plan exports to every
     /// target.
     Export { exported: std::collections::BTreeMap<String, crate::plan::Exported> },
+    /// The start of one of several rules that make the target. The steps after it, up to
+    /// the next `rule`, are that rule's. The rules are taken in order: what one `needs`
+    /// is made once the one before it has run, and its steps run where one of its
+    /// `needs` is newer than the target's file was before any of the rules ran, or
+    /// where there was no such file. A rule that needs nothing runs each time. The
+    /// target's first step is then a `rule`, and its own `needs` are those of all of
+    /// them.
+    Rule {
+        /// What this rule needs, made before its steps run.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        needs: Vec<String>,
+        /// Which of its `needs` are order-only.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        order_only: Vec<String>,
+        /// As a target's own `input`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        input: Option<String>,
+        /// As a target's own `side_effect_only`.
+        #[serde(default, skip_serializing_if = "is_false")]
+        side_effect_only: bool,
+        /// As a target's own `stdout_file`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stdout_file: Option<String>,
+    },
     /// An ontology subcommand owlmake implements on its CLI but not as a pipeline
     /// op; executed by invoking the owlmake binary's matching subcommand with
     /// `args` (the invocation's own option tokens, in argv order).
@@ -3191,7 +3215,7 @@ const DATA_FIELDS: [&str; 11] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 105] = [
+const STATED_FIELDS: [&str; 108] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -3250,6 +3274,7 @@ const STATED_FIELDS: [&str; 105] = [
     "matching",
     "method",
     "name",
+    "needs",
     "new",
     "newer",
     "no_expand_term_files",
@@ -3258,6 +3283,7 @@ const STATED_FIELDS: [&str; 105] = [
     "old",
     "ont_id",
     "options",
+    "order_only",
     "output",
     "output_dir",
     "output_not_translated",
@@ -3283,6 +3309,7 @@ const STATED_FIELDS: [&str; 105] = [
     "signature",
     "sources",
     "src",
+    "stdout_file",
     "subset",
     "suffix",
     "taxon",
@@ -3437,6 +3464,13 @@ impl StepSpec {
             Step::Refused { message } => StepSpec::Refused { message: message.clone() },
             Step::Capture { commands } => StepSpec::Capture { commands: commands.clone() },
             Step::Export { exported } => StepSpec::Export { exported: exported.clone() },
+            Step::Rule { needs, order_only, input, side_effect_only, stdout_file } => StepSpec::Rule {
+                needs: needs.clone(),
+                order_only: order_only.clone(),
+                input: input.clone(),
+                side_effect_only: *side_effect_only,
+                stdout_file: stdout_file.clone(),
+            },
             Step::OwlmakeCli { name, args, environment } => {
                 let command = match environment.is_empty() {
                     true => CliCommand::Named(name.clone()),
@@ -4166,6 +4200,9 @@ impl StepSpec {
             StepSpec::Refused { message } => Step::Refused { message },
             StepSpec::Capture { commands } => Step::Capture { commands },
             StepSpec::Export { exported } => Step::Export { exported },
+            StepSpec::Rule { needs, order_only, input, side_effect_only, stdout_file } => {
+                Step::Rule { needs, order_only, input, side_effect_only, stdout_file }
+            }
             StepSpec::OwlmakeCli { command, args } => {
                 let (name, environment) = match command {
                     CliCommand::Named(name) => (name, Vec::new()),
@@ -5115,6 +5152,48 @@ impl OwlmakeSpec {
             }
         }
         for t in &self.targets {
+            let of_branches = t.branches.iter().map(|b| (&b.steps, &b.needs));
+            for (steps, needs) in std::iter::once((&t.steps, &t.needs)).chain(of_branches) {
+                let is_rule = |s: &&StepSpec| matches!(s, StepSpec::Rule { .. });
+                if steps.iter().any(|s| is_rule(&s)) && !steps.first().is_some_and(|s| is_rule(&s)) {
+                    bail!(
+                        "target `{}` has steps before its first `rule`: where a target has several, each of its \
+                         steps is one rule's",
+                        t.target
+                    );
+                }
+                let among = |list: &[String], n: &String| {
+                    list.iter().any(|m| crate::plan::listing::same_prerequisite(m, n))
+                };
+                let of_rules: Vec<&Vec<String>> = steps
+                    .iter()
+                    .filter_map(|step| match step {
+                        StepSpec::Rule { needs, .. } => Some(needs),
+                        _ => None,
+                    })
+                    .collect();
+                if let Some(need) = needs.iter().find(|n| !of_rules.is_empty() && !of_rules.iter().any(|own| among(own, n))) {
+                    bail!(
+                        "target `{}` needs `{}` and none of its rules (`op: rule`) lists it: each thing \
+                         such a target needs is made for the rule that needs it",
+                        t.target,
+                        crate::plan::listing::shown(need)
+                    );
+                }
+                for step in steps {
+                    let StepSpec::Rule { needs: own, order_only, .. } = step else { continue };
+                    let unlisted = own.iter().find(|n| !among(needs, n));
+                    if let Some(need) = unlisted.or(order_only.iter().find(|n| !among(own, n))) {
+                        let (need, of) = (crate::plan::listing::shown(need), match unlisted {
+                            Some(_) => "`needs`, which are those of all its rules",
+                            None => "`needs` of that rule",
+                        });
+                        bail!("a `rule` of target `{}` lists `{need}`, and it is not among the {of}", t.target);
+                    }
+                }
+            }
+        }
+        for t in &self.targets {
             let Some(maker) = &t.made_by else { continue };
             if !t.steps.is_empty() {
                 bail!(
@@ -5896,6 +5975,32 @@ imports:
             let file: OwlmakeSpec = serde_yaml::from_str(&format!("id: tiny\ntargets: [{target}]\n")).unwrap();
             let said = file.check().expect_err(target).to_string();
             assert!(said.contains(says) && !said.contains("  "), "{target}: {said}");
+        }
+    }
+
+    /// A target of several rules says which of them each of its steps and each of its
+    /// `needs` is for, and is refused in one plain sentence where it does not.
+    #[test]
+    fn a_target_of_several_rules_says_what_each_is_for() {
+        let check = |of_target: &str| -> Result<(), String> {
+            let file: OwlmakeSpec =
+                serde_yaml::from_str(&format!("id: tiny\ntargets: [{{target: a, {of_target}}}]\n")).unwrap();
+            file.check().map_err(|e| e.to_string())
+        };
+        let step = "{op: touch, paths: [a]}";
+        let taken = format!("needs: [b, c, d], order_only: [d], steps: [{{op: rule, needs: [b, c]}}, {step}, {{op: rule, needs: [c, d], order_only: [d]}}, {step}]");
+        check(&taken).unwrap();
+        for (refused, says) in [
+            (format!("needs: [b], steps: [{step}, {{op: rule, needs: [b]}}, {step}]"), "steps before its first `rule`"),
+            (format!("needs: [b, c], steps: [{{op: rule, needs: [b]}}, {step}]"), "needs `c` and none of its rules"),
+            (format!("needs: [b], steps: [{{op: rule, needs: [b, c]}}, {step}]"), "lists `c`, and it is not among the `needs`, which"),
+            (
+                format!("needs: [b, c], steps: [{{op: rule, needs: [b, c], order_only: [z]}}, {step}]"),
+                "lists `z`, and it is not among the `needs` of that rule",
+            ),
+        ] {
+            let said = check(&refused).expect_err(&refused);
+            assert!(said.contains(says) && !said.contains("  "), "{refused}: {said}");
         }
     }
 
@@ -7045,7 +7150,11 @@ mod format_floor_tests {
         // The `command` of an `owlmake-cli` step may say, besides its name, what the
         // command finds in its environment. An older build takes a text there and refuses
         // the file, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "e132e8780aa27b5f";
+        //
+        // A target may have several rules, each opened by a `rule` step that says what
+        // the rule needs. An older build knows no such step and refuses the file, so the
+        // floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "425bf073051a530c";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -7133,6 +7242,23 @@ mod round_trip_tests {
                 },
                 intermediate: false,
                 branches: vec![],
+            }, ArtefactPlan {
+                target: "tmp/log.txt".into(),
+                needs: vec!["a.txt".into(), "tmp".into()],
+                order_only: vec!["tmp".into()],
+                steps: vec![
+                    Step::Rule {
+                        needs: vec!["a.txt".into(), "tmp".into()],
+                        order_only: vec!["tmp".into()],
+                        input: Some("a.txt".into()),
+                        side_effect_only: true,
+                        stdout_file: Some("tmp/said.txt".into()),
+                    },
+                    Step::Shell { command: "./say.sh a.txt".into(), requires: vec![] },
+                    Step::Rule { needs: vec![], order_only: vec![], input: None, side_effect_only: false, stdout_file: None },
+                    Step::Shell { command: "date >> tmp/log.txt".into(), requires: vec![] },
+                ],
+                ..ArtefactSpec::named("tmp/log.txt").into_plan()
             }],
             artefacts: vec![ArtefactPlan {
                 target: "tiny.owl".into(),
@@ -7335,12 +7461,17 @@ mod round_trip_tests {
             "by_pattern was dropped: a target a pattern target makes would then have a rule while what it \
              is made from is not there"
         );
-        assert_eq!(back.prerequisites.len(), 1, "the prerequisite was not read back as one");
+        assert_eq!(back.prerequisites.len(), 2, "the prerequisites were not read back as two");
         assert_eq!(back.prerequisites[0].target, "tmp/seed.txt");
         assert_eq!(
             back.prerequisites[0].own_rule, plan.prerequisites[0].own_rule,
             "own_rule was dropped: a target no pattern target can make would then fail, though its \
              own rule gives it nothing to run"
+        );
+        assert_eq!(
+            format!("{:?}", back.prerequisites[1].steps),
+            format!("{:?}", plan.prerequisites[1].steps),
+            "what one of a target's rules says of itself was dropped: it would be run for the needs of another"
         );
         assert_eq!(
             (back.prerequisites[0].always, &back.prerequisites[0].own_variables),

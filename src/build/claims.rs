@@ -17,6 +17,7 @@
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
+use std::time::SystemTime;
 
 use super::{failed_has, memo_has, same_target, Repo};
 
@@ -67,6 +68,9 @@ pub struct Claims {
     /// The variables the recipes of this run have given a value, each with what the
     /// last of them gave it.
     given: Mutex<std::collections::BTreeMap<String, Given>>,
+    /// Each target whose several rules are being run, with when it was made before any
+    /// of them was, or `None` where it was not there.
+    before_its_rules: Mutex<std::collections::HashMap<String, Option<SystemTime>>>,
 }
 
 /// What a recipe of the run gave a variable
@@ -83,6 +87,21 @@ pub(crate) struct Given {
 }
 
 impl Claims {
+    /// Record that `target` was made at `made`, before any of its several rules is run.
+    pub(crate) fn begin_its_rules(&self, target: &str, made: Option<SystemTime>) {
+        self.before_its_rules.lock().unwrap().insert(target.to_string(), made);
+    }
+
+    /// Record that the rules of `target` have been run.
+    pub(crate) fn end_its_rules(&self, target: &str) {
+        self.before_its_rules.lock().unwrap().remove(target);
+    }
+
+    /// When `target` was made before its rules, where they are being run.
+    pub(crate) fn before_its_rules(&self, target: &str) -> Option<Option<SystemTime>> {
+        self.before_its_rules.lock().unwrap().get(target).copied()
+    }
+
     /// Record what the recipe of `target`, which starts, gives, those of `overrides` in
     /// place of any value.
     pub(crate) fn give(

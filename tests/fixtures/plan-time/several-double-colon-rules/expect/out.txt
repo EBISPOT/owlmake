@@ -1,0 +1,22 @@
+logged
+second old.in old.in new.in new.in
+third other.in other.in new.in new.in dir
+old, changed
+told
+first
+old, changed
+each time
+x
+y
+opens old.in
+x from parts/x.in
+part too, from old.in
+y from parts/y.in
+own own.txt from old.in old, changed
+own own.txt from other.in other
+test-one
+one
+test-two
+two
+test-three
+three

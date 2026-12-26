@@ -286,8 +286,12 @@ impl<'a> Repo<'a> {
     /// of the files its steps write where they write several. `None` while any
     /// of them is missing. A target that is a directory was made at the
     /// directory's own time, which a file added to it or taken out moves and a
-    /// change to a file in it does not.
+    /// change to a file in it does not. One whose several rules are being run was
+    /// made before any of them was ([`make_by_each_rule`]).
     fn made_at(&self, target: &str) -> Option<std::time::SystemTime> {
+        if let Some(made) = self.claims.before_its_rules(target) {
+            return made;
+        }
         let own = self.target_file(target)?;
         let mut oldest = self.modified(&own)?;
         for file in self.made_with(target) {
@@ -859,13 +863,8 @@ fn is_past_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
     if !repo.is_intermediate(na) {
         return false;
     }
-    let Some(tm) = repo
-        .target_file(target)
-        .filter(|p| repo.is_file(p))
-        .and_then(|p| repo.modified(&p))
-    else {
-        return false;
-    };
+    let file_at = || repo.target_file(target).filter(|p| repo.is_file(p)).and_then(|p| repo.modified(&p));
+    let Some(tm) = repo.claims.before_its_rules(target).unwrap_or_else(file_at) else { return false };
     // Is the target out of date against the intermediate's own prerequisites?
     // Walked transitively through further missing intermediates; anything
     // unresolvable builds the chain rather than silently skipping it. A file that
@@ -1704,6 +1703,16 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
             }
             return stands(stage);
         }
+        // What each of several rules needs is made between them.
+        if a.rules().is_some() {
+            return match run_target_recipe_inner(repo, &a.target, &mut Default::default()) {
+                Ok(()) => stands(stage),
+                Err(e) => {
+                    stage.finish_err();
+                    Err(e)
+                }
+            };
+        }
         // Resolve this artefact's prerequisites now rather than in one pass up
         // front: a prerequisite may itself depend on an *artefact*
         // (`subsets/%-tags.ofn` is built from `cl-full.owl`), so it can only be
@@ -2425,7 +2434,8 @@ fn names_one_file(repo: &Repo, a: &str, b: &str) -> bool {
 /// newer, or names no file, or the target is made whatever its age.
 fn is_newer_than(repo: &Repo, need: &str, target: &str) -> bool {
     let written = |name: &str| repo.target_file(name).and_then(|file| repo.modified(&file));
-    let (Some(made), Some(need_made)) = (written(target), written(need)) else { return true };
+    let made = repo.claims.before_its_rules(target).unwrap_or_else(|| written(target));
+    let (Some(made), Some(need_made)) = (made, written(need)) else { return true };
     made_again_anyway(repo, target) || repo.is_always_made(need) || need_made > made
 }
 
@@ -2912,6 +2922,46 @@ fn visit_target_recipe(
         }
     }
 
+    match a.rules() {
+        Some(rules) => make_by_each_rule(repo, target, &rules, seen),
+        None => make_by_a_rule(repo, target, a, seen),
+    }
+}
+
+/// Make `target` by each of its `rules` ([`ArtefactPlan::rules`]), in order: what one of
+/// them needs is looked at once the one before it has run, and its steps run where the
+/// target, as it was before any of them ran, is out of date by that rule. The first that
+/// fails ends it; under `-k` the others are run, and the target has failed.
+fn make_by_each_rule(
+    repo: &Repo,
+    target: &str,
+    rules: &[ArtefactPlan],
+    seen: &mut std::collections::HashSet<String>,
+) -> Result<()> {
+    repo.claims.begin_its_rules(target, repo.made_at(target));
+    let mut outcome = Ok(());
+    for rule in rules {
+        match (make_by_a_rule(repo, target, rule, seen), &outcome) {
+            (Ok(()), _) => continue,
+            (failed, Ok(())) => outcome = failed,
+            (Err(e), Err(_)) => status!("make: *** [{target}] {e:#}"),
+        }
+        if !repo.keep_going {
+            break;
+        }
+    }
+    repo.claims.end_its_rules(target);
+    outcome
+}
+
+/// Make `target` by the rule `a`: bring what it needs up to date, and run its steps
+/// where the target is out of date.
+fn make_by_a_rule(
+    repo: &Repo,
+    target: &str,
+    a: &ArtefactPlan,
+    seen: &mut std::collections::HashSet<String>,
+) -> Result<()> {
     // An AGGREGATE target — prerequisites plus nothing but bookkeeping (EFO's
     // `qc: sparql_test all_reports label_synonym_dup_check check_mondo_obsoletes`,
     // a `test:` roll-up and its `echo "Finished…"`) — says of each member whether it
@@ -5297,7 +5347,7 @@ fn run_steps(
             Step::Refused { message } => bail!("{message}"),
             // The commands a target captures have run, and its steps been
             // rewritten with what they printed, before any step is reached.
-            Step::Capture { .. } | Step::Export { .. } => {
+            Step::Capture { .. } | Step::Export { .. } | Step::Rule { .. } => {
                 bail!("internal: a step that leads a recipe reached the steps it is run ahead of")
             }
             s if is_shell_step(s) => {
@@ -6975,7 +7025,7 @@ fn run_artefact_steps(
             Step::Refused { message } => bail!("{message}"),
             // The commands a target captures have run, and its steps been
             // rewritten with what they printed, before any step is reached.
-            Step::Capture { .. } | Step::Export { .. } => {
+            Step::Capture { .. } | Step::Export { .. } | Step::Rule { .. } => {
                 bail!("internal: a step that leads a recipe reached the steps it is run ahead of")
             }
             _ => bail!("internal: uncovered step reached executor: {}", step.label()),
@@ -7246,6 +7296,10 @@ fn visit_prerequisite(
     work: &Path,
     opts: &ExecOpts,
 ) -> Result<()> {
+    // What each of several rules needs is made between them.
+    if by_target.get(target).is_some_and(|p| p.rules().is_some()) {
+        return run_target_recipe_inner(repo, target, &mut Default::default());
+    }
     // A target whose recipe already ran — or was already judged up to date — earlier
     // in THIS invocation is settled and is never revisited. HPO reaches `hp.obo`
     // three times in one build: `test_obo` writes it as a redirect side effect,
@@ -7373,6 +7427,9 @@ fn build_prerequisite(
     work: &Path,
     output_dir: &Path,
 ) -> Result<()> {
+    if let Some(rules) = p.rules() {
+        return make_by_each_rule(repo, &p.target, &rules, &mut Default::default());
+    }
     // The same refusal as the recipe path: a prerequisite that neither exists
     // nor has a rule fails the target BEFORE its recipe runs, so a doomed
     // recipe's redirect and staging files are never created.
