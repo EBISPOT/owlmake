@@ -208,7 +208,7 @@ impl<'m> Doc<'m> {
 }
 
 /// What a violation can name.
-trait Text {
+pub(crate) trait Text {
     fn text(&self) -> String;
 }
 
@@ -228,7 +228,7 @@ text!(
 );
 
 /// `x` as a violation names it.
-fn text(x: &impl Text) -> String {
+pub(crate) fn text(x: &impl Text) -> String {
     x.text()
 }
 

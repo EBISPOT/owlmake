@@ -876,12 +876,39 @@ fn run_clap_chain(
         // normal clap CLI would, instead of surfacing them as errors.
         let cli = match Cli::try_parse_from(std::iter::once("owlmake".to_string()).chain(seg)) {
             Ok(cli) => cli,
-            Err(e) => e.exit(),
+            Err(e) => answer_unparsed(&seg_name, e),
         };
         let builds = cli.command.builds_targets();
         state = dispatch(state, cli.command).map_err(|e| if builds { BuildFailed(e).into() } else { e })?;
     }
     Ok(state)
+}
+
+/// End the process with what clap has to say of the arguments of `command`: help
+/// and the version it was asked for, or an error. An ontology command that cannot
+/// read its arguments fails with 1, as it fails of anything else, and names an
+/// argument it does not know as `UNKNOWN ARG ERROR`. `make` fails with 2.
+fn answer_unparsed(command: &str, e: clap::Error) -> ! {
+    use clap::error::{ContextKind, ContextValue, ErrorKind};
+    if command == "make" || !e.use_stderr() {
+        e.exit();
+    }
+    let unknown = match (e.kind(), e.get(ContextKind::InvalidArg)) {
+        (ErrorKind::UnknownArgument, Some(ContextValue::String(arg))) => Some(arg.clone()),
+        _ => None,
+    };
+    match unknown {
+        // What follows the first line is how the command is used.
+        Some(arg) => {
+            let text = e.render().to_string();
+            let usage = text.split_once('\n').map_or("", |(_, usage)| usage);
+            eprintln!("error: UNKNOWN ARG ERROR unknown command or option: {arg}\n{usage}");
+        }
+        None => {
+            let _ = e.print();
+        }
+    }
+    std::process::exit(1)
 }
 
 /// Emit the complete CLI surface (every subcommand and every flag, with arity,

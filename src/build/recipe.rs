@@ -1730,7 +1730,7 @@ fn install_shims(dir: &Path, exe: &Path, emulation: &[String]) -> std::io::Resul
         machines("amm"),
         script = crate::cmd::validate_id_ranges::SCRIPT,
     );
-    let shims: [(&str, String); 36] = [
+    let shims: [(&str, String); 38] = [
         ("java", java),
         ("perl", perl),
         ("amm", amm),
@@ -1759,6 +1759,8 @@ fn install_shims(dir: &Path, exe: &Path, emulation: &[String]) -> std::io::Resul
         ("ontology-release-runner", format!("#!/bin/sh\nexec {exe} ontology-release-runner \"$@\"\n")),
         ("sed", format!("#!/bin/sh\nexec {exe} sed \"$@\"\n")),
         ("grep", format!("#!/bin/sh\nexec {exe} grep \"$@\"\n")),
+        ("egrep", format!("#!/bin/sh\nexec {exe} grep -E \"$@\"\n")),
+        ("fgrep", format!("#!/bin/sh\nexec {exe} grep -F \"$@\"\n")),
         ("comm", format!("#!/bin/sh\nexec {exe} comm \"$@\"\n")),
         // gzip: a release asset is published compressed, and the header a system
         // gzip writes carries the clock — so two builds of one database would
@@ -2014,8 +2016,10 @@ pub fn rewrite_tools(sub: &str, exe: &Path, robot_prefix: &str) -> String {
     // implementations, which accept the script dialect recipes are written in, so
     // builds don't rely on the machine's own text utilities (absent on Windows,
     // BSD-flavoured on macOS).
-    for tool in ["sed", "grep", "comm"] {
-        out = replace_command_word(&out, tool, &format!("{exe} {tool}"));
+    for (tool, runs) in
+        [("sed", "sed"), ("grep", "grep"), ("egrep", "grep -E"), ("fgrep", "grep -F"), ("comm", "comm")]
+    {
+        out = replace_command_word(&out, tool, &format!("{exe} {runs}"));
     }
     out
 }
@@ -2845,7 +2849,7 @@ mod tests {
             .to_string_lossy()
             .into_owned();
         let first = Path::new(path.split(':').next().unwrap());
-        for tool in ["robot", "jq", "sssom", "sed", "grep", "comm", "dicer-cli", "dosdp", "check-rdfxml", "odk-info", "sha256sum", "tsvalid", "context2csv", "odk-helper", "make-release-assets.py", "obo-grep.pl", "java", "perl", "owltools", "ontology-release-runner"] {
+        for tool in ["robot", "jq", "sssom", "sed", "grep", "egrep", "fgrep", "comm", "dicer-cli", "dosdp", "check-rdfxml", "odk-info", "sha256sum", "tsvalid", "context2csv", "odk-helper", "make-release-assets.py", "obo-grep.pl", "java", "perl", "owltools", "ontology-release-runner"] {
             assert!(first.join(tool).is_file(), "shim dir missing {tool}");
         }
     }

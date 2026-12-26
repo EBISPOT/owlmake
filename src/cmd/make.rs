@@ -859,14 +859,10 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // copied to the repository root but by a recipe that says so: a build given no
     // target leaves what it makes where it makes it.
     let mut publish = false;
-    // Which of the goals named each entry of the selection is of. What a bare build
-    // makes is one.
-    let mut goal_of: Vec<usize> = Vec::new();
     let selection: Vec<Goal> = {
         let mut spliced = Vec::with_capacity(selection.len());
-        for (at, t) in selection.iter().enumerate() {
+        for t in &selection {
             splice(&repo, &full_plan, t, None, &mut spliced, &mut publish, &mut Vec::new())?;
-            goal_of.resize(spliced.len(), if defaulted { 0 } else { at });
         }
         spliced
     };
@@ -1080,16 +1076,10 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         }
     };
 
-    // A goal the run names that fails ends it: what is named after it is not made,
-    // unless the run keeps going (`-k`).
-    //
-    // Within what one goal makes, or a bare build, a QC failure is REPORTED and the
-    // build carries on to the artefacts, exiting non-zero at the end. The phase
-    // order still matters — HPO's `test` writes `hp.obo` as a side effect and must
-    // precede `all_assets` — but a check that fails is not evidence that the RELEASE
-    // cannot be built, and aborting on one would leave `om make` unable to produce
-    // any artefact on a repo with a single failing check (HPO: `hp_error`,
-    // `fastobo`; OBA: `check_children_oba`).
+    // The first that fails ends the run, a check like any other: what comes after it is
+    // not made, unless the run keeps going (`-k`), which exits non-zero at the end. A
+    // repository with one failing check (HPO: `hp_error`, `fastobo`; OBA:
+    // `check_children_oba`) has its release built under `-k`.
     let mut failures: Vec<String> = Vec::new();
     // A file that is there before anything is built is not one the build made on
     // its way to something else, whatever the plan says of its name.
@@ -1117,13 +1107,8 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             .iter()
             .filter(|a| !a.missing_rule)
             .all(|a| kinds.iter().any(|(t, _)| *t == a.target));
-    let mut failed_goal: Option<usize> = None;
     let mut i = 0usize;
     while i < kinds.len() {
-        if failed_goal.is_some_and(|failed| goal_of[i] > failed) {
-            status!("make: stopping here: what comes after it is not made (`-k` goes on)");
-            break;
-        }
         let (t, kind) = &kinds[i];
         if !matches!(kind, Kind::Artefact) {
             i += 1;
@@ -1147,12 +1132,6 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
                 }
                 failures.push(t.to_string());
                 if !keep_going {
-                    failed_goal.get_or_insert(goal_of[i - 1]);
-                }
-                // A check that fails says nothing of whether the release can be
-                // built. A target there is no rule for does: the build is not
-                // made as the plan states it, and nothing after it is.
-                if !keep_going && (matches!(kind, Kind::Source) || build::lacks_a_rule(&e)) {
                     if i < kinds.len() {
                         status!("make: stopping here: what comes after it is not made (`-k` goes on)");
                     }
