@@ -1,0 +1,85 @@
+Prefix: owl: <http://www.w3.org/2002/07/owl#>
+Prefix: rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+Prefix: xml: <http://www.w3.org/XML/1998/namespace>
+Prefix: xsd: <http://www.w3.org/2001/XMLSchema#>
+
+
+
+Ontology: <http://purl.obolibrary.org/obo/literals.owl>
+
+
+Annotations: 
+    <http://purl.obolibrary.org/obo/q> "a"^^xsd:anyURI,
+    <http://purl.obolibrary.org/obo/q> "b",
+    <http://purl.obolibrary.org/obo/q> "b"@en,
+    <http://purl.obolibrary.org/obo/q> "c"^^xsd:string
+
+AnnotationProperty: <http://purl.obolibrary.org/obo/q>
+
+    
+AnnotationProperty: rdfs:comment
+
+    
+AnnotationProperty: rdfs:label
+
+    
+Datatype: rdf:PlainLiteral
+
+    
+Datatype: xsd:anyURI
+
+    
+Datatype: xsd:integer
+
+    
+Datatype: xsd:string
+
+    
+ObjectProperty: <http://purl.obolibrary.org/obo/p>
+
+    
+DataProperty: <http://purl.obolibrary.org/obo/d>
+
+    
+Class: <http://purl.obolibrary.org/obo/X_1>
+
+    Annotations: 
+        <http://purl.obolibrary.org/obo/q> 10,
+        <http://purl.obolibrary.org/obo/q> 9,
+        <http://purl.obolibrary.org/obo/q> "a",
+        <http://purl.obolibrary.org/obo/q> "a b"^^xsd:string,
+        <http://purl.obolibrary.org/obo/q> "b"@en,
+        <http://purl.obolibrary.org/obo/q> "b"^^xsd:anyURI,
+        <http://purl.obolibrary.org/obo/q> "say \"hi\" \\ there"^^xsd:string,
+        rdfs:label "plain"
+    
+    SubClassOf: 
+        <http://purl.obolibrary.org/obo/d> value 1,
+        <http://purl.obolibrary.org/obo/d> value "u",
+        <http://purl.obolibrary.org/obo/d> value "v"^^xsd:string
+    
+    
+Class: <http://purl.obolibrary.org/obo/X_2>
+
+    Annotations: 
+        
+            Annotations: <http://purl.obolibrary.org/obo/q> "y"^^xsd:string, 
+                         <http://purl.obolibrary.org/obo/q> "z"
+        <http://purl.obolibrary.org/obo/q> "both",
+        
+            Annotations: <http://purl.obolibrary.org/obo/q> "z"
+        <http://purl.obolibrary.org/obo/q> "both",
+        rdfs:label "typed"^^xsd:string
+    
+    SubClassOf: 
+        <http://purl.obolibrary.org/obo/d> some {"a" , "b"^^xsd:string , "c"@en}
+    
+    
+Individual: <http://purl.obolibrary.org/obo/i>
+
+    Facts:  
+     <http://purl.obolibrary.org/obo/d>  "fact",
+     <http://purl.obolibrary.org/obo/d>  "stated"^^xsd:string
+    
+    

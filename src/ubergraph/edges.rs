@@ -31,10 +31,8 @@ use crate::ubergraph::{iri, IriTriple};
 pub fn redundant_graph(reasoner: &Reasoner, props: &HashSet<String>) -> Vec<IriTriple> {
     let mut out: Vec<IriTriple> = Vec::new();
 
-    // Existential relation edges (full closure).
-    for (c, r, d) in reasoner.materialize_all(props) {
-        out.push((c, r, d));
-    }
+    // Existential relation edges (full closure), but those of a class to itself.
+    out.extend(reasoner.materialize_all(props).into_iter().filter(|(c, _, d)| c != d));
 
     // Subclass closure: every entailed strict subsumption (both directions for
     // equivalents, since `all_subsumptions` returns each entailed pair).

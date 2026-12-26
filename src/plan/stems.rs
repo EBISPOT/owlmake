@@ -1115,7 +1115,7 @@ mod tests {
     }
 
     fn empty_dir(test: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("owlmake_stems_{}_{test}", std::process::id()));
+        let dir = crate::scratch::dir().join(test);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir

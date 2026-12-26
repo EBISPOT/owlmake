@@ -17,6 +17,8 @@
 //! process state, so a test sharing a process with others that parse or write
 //! ontologies would both perturb them and be perturbed by them.
 
+mod scratch;
+
 use owlmake::build::Emulation;
 use owlmake::io::{self, RunOptions};
 
@@ -34,7 +36,7 @@ fn an_invocation_starts_from_the_defaults() {
     assert!(latched.strict && latched.xml_entities, "latching is what `activate` does");
 
     // The next invocation clears them, before it dispatches anything.
-    let dir = std::env::temp_dir().join(format!("owlmake_invopts_{}", std::process::id()));
+    let dir = scratch::dir().join("invopts");
     std::fs::create_dir_all(&dir).unwrap();
     let inp = dir.join("in.ofn");
     std::fs::write(
@@ -70,7 +72,7 @@ fn an_invocation_starts_from_the_defaults() {
 #[test]
 fn an_invocation_runs_under_the_emulation_it_is_started_with() {
     let _turn = PROCESS_STATE.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("owlmake_invemu_{}", std::process::id()));
+    let dir = scratch::dir().join("invemu");
     std::fs::create_dir_all(&dir).unwrap();
     let inp = dir.join("in.ofn");
     std::fs::write(

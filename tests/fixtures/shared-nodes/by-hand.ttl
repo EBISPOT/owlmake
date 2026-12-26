@@ -1,0 +1,577 @@
+@prefix : <http://example.org/shared#> .
+@prefix s: <http://example.org/shared#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xml: <http://www.w3.org/XML/1998/namespace> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@base <http://example.org/shared> .
+
+<http://example.org/shared> rdf:type owl:Ontology .
+
+#################################################################
+#    Annotation properties
+#################################################################
+
+###  http://example.org/shared#src
+s:src rdf:type owl:AnnotationProperty .
+
+
+#################################################################
+#    Object Properties
+#################################################################
+
+###  http://example.org/shared#domain-r
+s:domain-r rdf:type owl:ObjectProperty ;
+           rdfs:domain _:genid1 ;
+           rdfs:range _:genid1 .
+
+_:genid1 rdf:type owl:Restriction ;
+          owl:onProperty s:p ;
+          owl:someValuesFrom s:F .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:domain-r ;
+   owl:annotatedProperty rdfs:domain ;
+   owl:annotatedTarget _:genid1 ;
+   s:src "2"
+ ] .
+
+
+###  http://example.org/shared#domain-t
+s:domain-t rdf:type owl:ObjectProperty ;
+           rdfs:domain [ rdf:type owl:Restriction ;
+                         owl:onProperty s:p ;
+                         owl:someValuesFrom s:F
+                       ] .
+
+
+###  http://example.org/shared#everything-r
+s:everything-r rdf:type owl:ObjectProperty ;
+               rdfs:domain _:genid3 .
+
+_:genid3 rdf:type owl:Restriction ;
+          owl:onProperty s:p ;
+          owl:someValuesFrom s:F .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:everything-r ;
+   owl:annotatedProperty rdfs:domain ;
+   owl:annotatedTarget _:genid3 ;
+   s:src "1"
+ ] .
+
+
+###  http://example.org/shared#p
+s:p rdf:type owl:ObjectProperty .
+
+
+###  http://example.org/shared#q
+s:q rdf:type owl:ObjectProperty .
+
+
+#################################################################
+#    Data properties
+#################################################################
+
+###  http://example.org/shared#ddomain-u
+s:ddomain-u rdf:type owl:DatatypeProperty ;
+            rdfs:domain _:genid5 .
+
+_:genid5 rdf:type owl:Restriction ;
+          owl:onProperty s:p ;
+          owl:someValuesFrom s:F .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:ddomain-u ;
+   owl:annotatedProperty rdfs:domain ;
+   owl:annotatedTarget _:genid5 ;
+   s:src "2"
+ ] .
+
+
+###  http://example.org/shared#ddomain-v
+s:ddomain-v rdf:type owl:DatatypeProperty ;
+            rdfs:domain _:genid5 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:ddomain-v ;
+   owl:annotatedProperty rdfs:domain ;
+   owl:annotatedTarget _:genid5 ;
+   s:src "3"
+ ] .
+
+
+###  http://example.org/shared#everything-u
+s:everything-u rdf:type owl:DatatypeProperty ;
+               rdfs:domain _:genid3 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:everything-u ;
+   owl:annotatedProperty rdfs:domain ;
+   owl:annotatedTarget _:genid3 ;
+   s:src "2"
+ ] .
+
+
+#################################################################
+#    Classes
+#################################################################
+
+###  http://example.org/shared#F
+s:F rdf:type owl:Class .
+
+
+###  http://example.org/shared#across-A
+s:across-A rdf:type owl:Class ;
+           rdfs:subClassOf _:genid9 .
+
+_:genid9 rdf:type owl:Restriction ;
+          owl:onProperty s:p ;
+          owl:someValuesFrom s:F .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:across-A ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid9 ;
+   s:src "1"
+ ] .
+
+
+###  http://example.org/shared#across-B
+s:across-B rdf:type owl:Class ;
+           rdfs:subClassOf _:genid9 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:across-B ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid9 ;
+   s:src "2"
+ ] .
+
+
+###  http://example.org/shared#across-C
+s:across-C rdf:type owl:Class ;
+           rdfs:subClassOf [ rdf:type owl:Restriction ;
+                             owl:onProperty s:p ;
+                             owl:someValuesFrom s:F
+                           ] .
+
+
+###  http://example.org/shared#bigcard-A
+s:bigcard-A rdf:type owl:Class ;
+            rdfs:subClassOf _:genid12 .
+
+_:genid12 rdf:type owl:Restriction ;
+           owl:onProperty s:p ;
+           owl:maxCardinality "3"^^xsd:nonNegativeInteger .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:bigcard-A ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid12 ;
+   s:src "1"
+ ] .
+
+
+###  http://example.org/shared#bigcard-B
+s:bigcard-B rdf:type owl:Class ;
+            rdfs:subClassOf _:genid14 ,
+                            _:genid12 .
+
+_:genid14 rdf:type owl:Restriction ;
+           owl:onProperty s:p ;
+           owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ;
+           owl:onClass _:genid12 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:bigcard-B ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid14 ;
+   s:src "3"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:bigcard-B ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid12 ;
+   s:src "2"
+ ] .
+
+
+###  http://example.org/shared#card-A
+s:card-A rdf:type owl:Class ;
+         owl:equivalentClass _:genid17 ;
+         rdfs:subClassOf _:genid17 .
+
+_:genid17 rdf:type owl:Restriction ;
+           owl:onProperty s:p ;
+           owl:minQualifiedCardinality "2"^^xsd:nonNegativeInteger ;
+           owl:onClass s:F .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:card-A ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid17 ;
+   s:src "1"
+ ] .
+
+
+###  http://example.org/shared#card-B
+s:card-B rdf:type owl:Class ;
+         rdfs:subClassOf _:genid17 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:card-B ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid17 ;
+   s:src "2"
+ ] .
+
+
+###  http://example.org/shared#ddomain-A
+s:ddomain-A rdf:type owl:Class ;
+            rdfs:subClassOf [ rdf:type owl:Restriction ;
+                              owl:onProperty s:p ;
+                              owl:someValuesFrom s:F
+                            ] .
+
+
+###  http://example.org/shared#disjoint-A
+s:disjoint-A rdf:type owl:Class ;
+             owl:disjointWith _:genid20 .
+
+_:genid20 rdf:type owl:Restriction ;
+           owl:onProperty s:p ;
+           owl:someValuesFrom s:F .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:disjoint-A ;
+   owl:annotatedProperty owl:disjointWith ;
+   owl:annotatedTarget _:genid20 ;
+   s:src "2"
+ ] .
+
+
+###  http://example.org/shared#disjoint-B
+s:disjoint-B rdf:type owl:Class ;
+             rdfs:subClassOf _:genid20 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:disjoint-B ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid20 ;
+   s:src "2"
+ ] .
+
+
+###  http://example.org/shared#domain-A
+s:domain-A rdf:type owl:Class ;
+           rdfs:subClassOf _:genid1 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:domain-A ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid1 ;
+   s:src "1"
+ ] .
+
+
+###  http://example.org/shared#everything-A
+s:everything-A rdf:type owl:Class ;
+               rdfs:subClassOf _:genid3 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:everything-A ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid3 ;
+   s:src "4"
+ ] .
+
+
+###  http://example.org/shared#everything-B
+s:everything-B rdf:type owl:Class ;
+               owl:equivalentClass _:genid3 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:everything-B ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget _:genid3 ;
+   s:src "5"
+ ] .
+
+
+###  http://example.org/shared#nested-A
+s:nested-A rdf:type owl:Class ;
+           rdfs:subClassOf _:genid26 .
+
+_:genid26 rdf:type owl:Restriction ;
+           owl:onProperty s:p ;
+           owl:someValuesFrom [ rdf:type owl:Restriction ;
+                                owl:onProperty s:p ;
+                                owl:someValuesFrom s:F
+                              ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:nested-A ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid26 ;
+   s:src "1"
+ ] .
+
+
+###  http://example.org/shared#nested-B
+s:nested-B rdf:type owl:Class ;
+           rdfs:subClassOf _:genid29 .
+
+_:genid29 rdf:type owl:Restriction ;
+           owl:onProperty s:q ;
+           owl:someValuesFrom [ rdf:type owl:Restriction ;
+                                owl:onProperty s:p ;
+                                owl:someValuesFrom s:F
+                              ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:nested-B ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid29 ;
+   s:src "2"
+ ] .
+
+
+###  http://example.org/shared#oneof-A
+s:oneof-A rdf:type owl:Class ;
+          rdfs:subClassOf _:genid31 .
+
+_:genid31 rdf:type owl:Class ;
+           owl:oneOf ( s:oneof-i
+                       s:oneof-j
+                     ) .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:oneof-A ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid31 ;
+   s:src "1"
+ ] .
+
+
+###  http://example.org/shared#oneof-B
+s:oneof-B rdf:type owl:Class ;
+          rdfs:subClassOf _:genid31 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:oneof-B ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid31 ;
+   s:src "2"
+ ] .
+
+
+###  http://example.org/shared#operand-A
+s:operand-A rdf:type owl:Class ;
+            owl:equivalentClass [ owl:intersectionOf ( s:operand-G
+                                                       _:genid40
+                                                     ) ;
+                                  rdf:type owl:Class
+                                ] ;
+            rdfs:subClassOf _:genid40 .
+
+_:genid40 rdf:type owl:Restriction ;
+           owl:onProperty s:p ;
+           owl:someValuesFrom s:F .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:operand-A ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid40 ;
+   s:src "1"
+ ] .
+
+
+###  http://example.org/shared#operand-B
+s:operand-B rdf:type owl:Class ;
+            rdfs:subClassOf _:genid40 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:operand-B ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid40 ;
+   s:src "2"
+ ] .
+
+
+###  http://example.org/shared#operand-G
+s:operand-G rdf:type owl:Class .
+
+
+###  http://example.org/shared#self-A
+s:self-A rdf:type owl:Class ;
+         rdfs:subClassOf _:genid44 .
+
+_:genid44 rdf:type owl:Restriction ;
+           owl:onProperty s:p ;
+           owl:hasSelf "true"^^xsd:boolean .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:self-A ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid44 ;
+   s:src "1"
+ ] .
+
+
+###  http://example.org/shared#self-B
+s:self-B rdf:type owl:Class ;
+         rdfs:subClassOf _:genid44 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:self-B ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid44 ;
+   s:src "2"
+ ] .
+
+
+###  http://example.org/shared#types-A
+s:types-A rdf:type owl:Class ;
+          rdfs:subClassOf _:genid47 .
+
+_:genid47 rdf:type owl:Restriction ;
+           owl:onProperty s:p ;
+           owl:someValuesFrom s:F .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:types-A ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid47 ;
+   s:src "1"
+ ] .
+
+
+###  http://example.org/shared#union-A
+s:union-A rdf:type owl:Class ;
+          rdfs:subClassOf _:genid49 .
+
+_:genid49 rdf:type owl:Class ;
+           owl:unionOf ( s:F
+                         [ rdf:type owl:Restriction ;
+                           owl:onProperty s:p ;
+                           owl:someValuesFrom s:F
+                         ]
+                       ) .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:union-A ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid49 ;
+   s:src "1"
+ ] .
+
+
+###  http://example.org/shared#union-B
+s:union-B rdf:type owl:Class ;
+          rdfs:subClassOf _:genid49 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:union-B ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid49 ;
+   s:src "2"
+ ] .
+
+
+###  http://example.org/shared#value-A
+s:value-A rdf:type owl:Class ;
+          rdfs:subClassOf _:genid57 .
+
+_:genid57 rdf:type owl:Restriction ;
+           owl:onProperty s:p ;
+           owl:hasValue s:value-i .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:value-A ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid57 ;
+   s:src "1"
+ ] .
+
+
+###  http://example.org/shared#value-B
+s:value-B rdf:type owl:Class ;
+          rdfs:subClassOf _:genid57 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:value-B ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid57 ;
+   s:src "2"
+ ] .
+
+
+###  http://example.org/shared#within-A
+s:within-A rdf:type owl:Class ;
+           owl:equivalentClass _:genid60 ;
+           rdfs:subClassOf _:genid60 .
+
+_:genid60 rdf:type owl:Restriction ;
+           owl:onProperty s:p ;
+           owl:someValuesFrom s:F .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:within-A ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget _:genid60 ;
+   s:src "1"
+ ] .
+
+
+#################################################################
+#    Individuals
+#################################################################
+
+###  http://example.org/shared#everything-i
+s:everything-i rdf:type owl:NamedIndividual ,
+                        _:genid3 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:everything-i ;
+   owl:annotatedProperty rdf:type ;
+   owl:annotatedTarget _:genid3 ;
+   s:src "3"
+ ] .
+
+
+###  http://example.org/shared#oneof-i
+s:oneof-i rdf:type owl:NamedIndividual .
+
+
+###  http://example.org/shared#oneof-j
+s:oneof-j rdf:type owl:NamedIndividual .
+
+
+###  http://example.org/shared#types-i
+s:types-i rdf:type owl:NamedIndividual ,
+                   _:genid47 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource s:types-i ;
+   owl:annotatedProperty rdf:type ;
+   owl:annotatedTarget _:genid47 ;
+   s:src "2"
+ ] .
+
+
+###  http://example.org/shared#types-j
+s:types-j rdf:type owl:NamedIndividual ,
+                   [ rdf:type owl:Restriction ;
+                     owl:onProperty s:p ;
+                     owl:someValuesFrom s:F
+                   ] .
+
+
+###  http://example.org/shared#value-i
+s:value-i rdf:type owl:NamedIndividual .
+
+
+###  Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi

@@ -239,10 +239,12 @@ impl<'a> Lines<'a, '_> {
                 self.chain = Some(Chain { opens: input.clone(), catalog: catalog.clone(), ..Chain::default() });
             }
             Step::Op(op) | Step::Partial { op, .. } => self.op(op, step),
-            Step::OwlmakeCli { name, args } if name == "make" => {
-                self.line(joined("make", args), step);
+            Step::OwlmakeCli { name, args, environment } if name == "make" => {
+                let given = environment.iter().filter_map(|given| given.split_once('='));
+                let given: String = given.map(|(name, value)| format!("{name}={} ", word(value))).collect();
+                self.line(given + &joined("make", args), step);
             }
-            Step::OwlmakeCli { name, args } => {
+            Step::OwlmakeCli { name, args, .. } => {
                 // One that names what it opens is a program of its own.
                 let opens = |a: &String| {
                     matches!(a.as_str(), "--input" | "-i" | "--input-iri" | "-I" | "--left" | "-l" | "--left-iri" | "-L")

@@ -26,8 +26,12 @@
 //! behind the `ERROR:root:` or `WARNING:root:` a Python logger puts there; only
 //! the `--summary` goes to standard output. Findings do not fail the command
 //! unless `--fail` is given, which stops at the first. Both are as the tool has
-//! them, and the second is why ODK's `validate-tsv`, which tests whether
+//! them, and the first is why ODK's `validate-tsv`, which tests whether
 //! standard output is empty, passes whatever the file holds.
+//!
+//! A build that emulates an ODK release before 1.6 has the findings on standard
+//! output with nothing ahead of them, as the tool of those releases (0.0.3) puts
+//! them there, and its `validate-tsv` fails for a file that has any.
 //!
 //! Where the tool's bookkeeping shows in its output it is kept: the empty-line
 //! check runs one line late and leaves the line number behind it, so a finding
@@ -75,6 +79,8 @@ struct Run<'a> {
     encoding: &'a str,
     skip: Vec<regex::Regex>,
     fail: bool,
+    /// Findings go to standard output, as a release before ODK 1.6 has them.
+    to_stdout: bool,
     line: usize,
     column: usize,
     /// Findings per check, in the order each was first made.
@@ -104,8 +110,12 @@ impl Run<'_> {
         if let Some(e) = self.exception {
             text = format!("{text} Exception: \"{e}\".");
         }
+        let finding = format!("{}:{}:{}: {}: {text}", self.file, self.line, self.column, check.code);
         let level = if check.code.starts_with('E') { "ERROR" } else { "WARNING" };
-        eprintln!("{level}:root:{}:{}:{}: {}: {text}", self.file, self.line, self.column, check.code);
+        match self.to_stdout {
+            true => println!("{finding}"),
+            false => eprintln!("{level}:root:{finding}"),
+        }
         match self.summary.iter_mut().find(|(c, _)| c.id == check.id) {
             Some((_, n)) => *n += 1,
             None => self.summary.push((check, 1)),
@@ -332,6 +342,7 @@ pub fn main(argv: &[String]) -> i32 {
         encoding,
         skip,
         fail,
+        to_stdout: crate::build::emulation().and_then(|e| e.odk).is_some_and(|odk| odk < (1, 6, 0)),
         line: 0,
         column: 0,
         summary: Vec::new(),

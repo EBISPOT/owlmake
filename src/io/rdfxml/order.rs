@@ -537,6 +537,9 @@ pub(crate) enum HeaderCopy {
     Block(String),
 }
 
+/// A statement an expression is read by: its node, predicate, and object or literal.
+pub(crate) type Definition = (Term, Term, Result<Term, Lit>);
+
 /// What reading a document made of its anonymous individuals and axiom nodes.
 pub(crate) struct Names {
     /// Each anonymous individual's blank node, with the number its name takes.
@@ -552,6 +555,8 @@ pub(crate) struct Names {
     pub next: u64,
     /// The statements no axiom, annotation or expression is read from.
     pub unread: Vec<(Term, Term, Result<Term, Lit>)>,
+    /// The statements each blank node was read by as an expression.
+    pub definitions: Vec<Definition>,
     /// The properties whose `rdfs:domain` alone says what they are: annotation
     /// properties.
     pub annotation_by_domain: Vec<Term>,
@@ -626,6 +631,7 @@ pub(crate) struct Order {
     /// The `owl:Axiom` block whose statement the reader is handling.
     block: Option<Term>,
     header_copies: Vec<HeaderCopy>,
+    definitions: Vec<Definition>,
     trace: bool,
 }
 
@@ -689,6 +695,7 @@ impl Order {
             annotated_ontologies: HashSet::default(),
             block: None,
             header_copies: Vec::new(),
+            definitions: Vec::new(),
             trace,
         };
         o.setup();
@@ -1466,6 +1473,20 @@ impl Order {
         Some(l)
     }
 
+    /// [`Self::resource_object`], consumed as a part of the expression `n` is.
+    fn definition(&mut self, n: Term, p: Term) -> Option<Term> {
+        let o = self.resource_object(n, p, true)?;
+        self.definitions.push((n, p, Ok(o)));
+        Some(o)
+    }
+
+    /// [`Self::literal_object`], consumed as a part of the expression `n` is.
+    fn literal_definition(&mut self, n: Term, p: Term) -> Option<Lit> {
+        let l = self.literal_object(n, p, true)?;
+        self.definitions.push((n, p, Err(l)));
+        Some(l)
+    }
+
     /// Consume the statement `s p o`.
     fn consume(&mut self, s: Term, p: Term, o: Term) {
         if let Some(map) = self.single.get_mut(&p) {
@@ -1945,6 +1966,7 @@ impl Order {
             axiom_nodes: self.axiom_nodes.iter().map(|t| self.name(*t).to_string()).collect(),
             annotation_nodes: self.annotation_order.iter().map(|t| self.name(*t).to_string()).collect(),
             header_copies: std::mem::take(&mut self.header_copies),
+            definitions: std::mem::take(&mut self.definitions),
             next: self.next,
         }
     }
@@ -2158,25 +2180,25 @@ impl Order {
         let (svf, avf, hasvalue, onp, hasself) =
             (v.owl_somevaluesfrom, v.owl_allvaluesfrom, v.owl_hasvalue, v.owl_onproperty, v.owl_hasself);
         if self.resource_object(n, inter, false).is_some() {
-            if let Some(list) = self.resource_object(n, inter, true) {
+            if let Some(list) = self.definition(n, inter) {
                 self.translate_class_list(list);
             }
             return;
         }
         if self.resource_object(n, union, false).is_some() {
-            if let Some(list) = self.resource_object(n, union, true) {
+            if let Some(list) = self.definition(n, union) {
                 self.translate_class_list(list);
             }
             return;
         }
         if self.resource_object(n, compl, false).is_some() && self.class_lax(n) {
-            if let Some(c) = self.resource_object(n, compl, true) {
+            if let Some(c) = self.definition(n, compl) {
                 self.translate_class(c);
             }
             return;
         }
         if self.resource_object(n, oneof, false).is_some() {
-            if let Some(list) = self.resource_object(n, oneof, true) {
+            if let Some(list) = self.definition(n, oneof) {
                 self.translate_individual_list(list);
             }
             return;
@@ -2185,10 +2207,10 @@ impl Order {
             let object = self.resource_object(n, filler, false);
             let on = self.resource_object(n, onp, false).is_some();
             if (object.is_some_and(|f| self.class_lax(f)) && on) || (self.object_properties.contains(&n) && object.is_some()) {
-                if let Some(prop) = self.resource_object(n, onp, true) {
+                if let Some(prop) = self.definition(n, onp) {
                     self.translate_property(prop);
                 }
-                if let Some(f) = self.resource_object(n, filler, true) {
+                if let Some(f) = self.definition(n, filler) {
                     self.translate_class(f);
                 }
                 return;
@@ -2196,17 +2218,17 @@ impl Order {
         }
         let on = self.resource_object(n, onp, false);
         if on.is_some() && self.resource_object(n, hasvalue, false).is_some() {
-            if let Some(value) = self.resource_object(n, hasvalue, true) {
+            if let Some(value) = self.definition(n, hasvalue) {
                 self.individual(value);
             }
-            if let Some(prop) = self.resource_object(n, onp, true) {
+            if let Some(prop) = self.definition(n, onp) {
                 self.translate_property(prop);
             }
             return;
         }
         if on.is_some() && self.literal_object(n, hasself, false).is_some() {
-            self.literal_object(n, hasself, true);
-            if let Some(prop) = self.resource_object(n, onp, true) {
+            self.literal_definition(n, hasself);
+            if let Some(prop) = self.definition(n, onp) {
                 self.translate_property(prop);
             }
             return;
@@ -2215,11 +2237,11 @@ impl Order {
             let on_object = on.is_some_and(|p| self.object_properties.contains(&p));
             let filler_ok = !qualified || self.resource_object(n, filler, false).is_some_and(|f| self.class_lax(f));
             if self.non_negative_integer(n, cardinality) && on_object && filler_ok {
-                self.literal_object(n, cardinality, true);
-                if let Some(prop) = self.resource_object(n, onp, true) {
+                self.literal_definition(n, cardinality);
+                if let Some(prop) = self.definition(n, onp) {
                     self.translate_property(prop);
                 }
-                if let Some(f) = self.resource_object(n, filler, true) {
+                if let Some(f) = self.definition(n, filler) {
                     self.translate_class(f);
                 }
                 return;
@@ -2229,25 +2251,25 @@ impl Order {
             let object = self.resource_object(n, filler, false);
             let on_data = on.is_some_and(|p| self.data_properties.contains(&p));
             if (object.is_some_and(|f| self.data_range_lax(f)) && on.is_some()) || (on_data && object.is_some()) {
-                self.resource_object(n, onp, true);
-                if let Some(f) = self.resource_object(n, filler, true) {
+                self.definition(n, onp);
+                if let Some(f) = self.definition(n, filler) {
                     self.translate_data_range(f);
                 }
                 return;
             }
         }
         if self.literal_object(n, hasvalue, false).is_some() {
-            self.literal_object(n, hasvalue, true);
-            self.resource_object(n, onp, true);
+            self.literal_definition(n, hasvalue);
+            self.definition(n, onp);
             return;
         }
         for (cardinality, qualified, filler) in self.data_cardinalities.clone() {
             let on_data = on.is_some_and(|p| self.data_properties.contains(&p));
             let filler_ok = !qualified || self.resource_object(n, filler, false).is_some_and(|f| self.data_range_lax(f));
             if self.non_negative_integer(n, cardinality) && on_data && filler_ok {
-                self.literal_object(n, cardinality, true);
-                self.resource_object(n, onp, true);
-                if let Some(f) = self.resource_object(n, filler, true) {
+                self.literal_definition(n, cardinality);
+                self.definition(n, onp);
+                if let Some(f) = self.definition(n, filler) {
                     self.translate_data_range(f);
                 }
                 return;
@@ -2270,29 +2292,29 @@ impl Order {
         let (inter, union, dcompl, compl, oneof) =
             (v.owl_intersectionof, v.owl_unionof, v.owl_datatypecomplementof, v.owl_complementof, v.owl_oneof);
         let (ondt, withr) = (v.owl_ondatatype, v.owl_withrestrictions);
-        if let Some(list) = self.resource_object(n, inter, true) {
+        if let Some(list) = self.definition(n, inter) {
             self.translate_list(list, Item::DataRange);
             return;
         }
-        if let Some(list) = self.resource_object(n, union, true) {
+        if let Some(list) = self.definition(n, union) {
             self.translate_list(list, Item::DataRange);
             return;
         }
-        let complement = self.resource_object(n, dcompl, true).or_else(|| self.resource_object(n, compl, true));
+        let complement = self.definition(n, dcompl).or_else(|| self.definition(n, compl));
         if let Some(c) = complement {
             self.translate_data_range(c);
             return;
         }
-        if let Some(list) = self.resource_object(n, oneof, true) {
+        if let Some(list) = self.definition(n, oneof) {
             self.translate_list(list, Item::Ignore);
             return;
         }
-        if let Some(dt) = self.resource_object(n, ondt, true) {
+        if let Some(dt) = self.definition(n, ondt) {
             if self.blank(dt) {
                 return;
             }
             self.translate_data_range(dt);
-            if let Some(list) = self.resource_object(n, withr, true) {
+            if let Some(list) = self.definition(n, withr) {
                 self.translate_list(list, Item::Facet);
             } else {
                 for facet in self.facets.clone() {
