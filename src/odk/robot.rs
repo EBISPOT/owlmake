@@ -269,11 +269,16 @@ pub(crate) const BUNDLED: &[&str] = &[
 /// word, so `git show x | robot convert` reports `git` and not `robot`.
 fn unvouched_tools(line: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for seg in split_commands(line) {
+    for (nth, seg) in split_commands(line).into_iter().enumerate() {
         // The command word is the first word that is no assignment; a
         // redirection, wherever it stands, is no word of the command.
         let words = SimpleCommand::read_loosely(&seg).words;
         let Some(word) = words.iter().find(|t| !is_env_assignment(t)) else { continue };
+        // An option stands where a command does past an `&` no quotes hold: the shell
+        // looks for a program of that name, and no machine has one to give it.
+        if nth > 0 && word.starts_with('-') {
+            continue;
+        }
         // `!` negates a command in POSIX sh (`! grep -q x file`), so it is trimmed
         // off the command word rather than reported as a tool the machine needs.
         let word = word.trim_start_matches(['@', '+', '-', '(', '!']);
@@ -4721,6 +4726,15 @@ mod requires_tests {
         assert_eq!(requires("git show HEAD:x.owl | robot convert -o y.owl"), vec!["git"]);
         assert_eq!(requires("rsync a b && gzip -d a; docker ps"), vec!["rsync", "docker"]);
         assert_eq!(requires("FOO=1 ./run.sh | sort"), vec!["./run.sh"]);
+    }
+
+    /// An option that stands where a command does names no program: the quotes around the
+    /// address close before its `&`, so the shell reads what follows as commands.
+    #[test]
+    fn an_option_where_a_command_stands_is_no_program() {
+        let line = r#"wget ""http://127.0.0.1/t.tsv?gid=0&single=true&output=tsv"" -O t.tsv"#;
+        assert!(requires(line).is_empty(), "{:?}", requires(line));
+        assert_eq!(requires("-mytool a & other b"), ["mytool", "other"]);
     }
 
     /// The script that checks a repository's ID ranges is one owlmake answers, so a line
