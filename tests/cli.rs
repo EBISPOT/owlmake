@@ -10008,6 +10008,18 @@ fn a_property_declared_as_something_else_too_keeps_its_kind() {
     }
 }
 
+/// A property at either end of an `owl:inverseOf`, that of an anonymous inverse too, is
+/// an object property, whether nothing else says its kind or it is declared an
+/// annotation property. As ROBOT 1.9.11 writes the document.
+#[test]
+fn a_property_with_an_inverse_is_an_object_property() {
+    for format in ["ofn", "owl"] {
+        let to = format!("properties-by-their-inverse.{format}");
+        let made = convert_fixture("properties-by-their-inverse.owl", &to, &[]);
+        assert_eq!(made, fixture_text(&format!("properties-by-their-inverse.robot.{format}")), "{format}");
+    }
+}
+
 /// A document that is not RDF leaves nothing unread, whatever the RDF document it
 /// imports does: `--strict` takes it, and nothing is named.
 #[test]

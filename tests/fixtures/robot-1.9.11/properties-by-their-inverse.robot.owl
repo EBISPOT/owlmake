@@ -1,0 +1,212 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/v#"
+     xml:base="http://example.org/v"
+     xmlns:ex="http://example.org/v#"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://example.org/v"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Annotation properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/v#like -->
+
+    <owl:AnnotationProperty rdf:about="http://example.org/v#like"/>
+    
+
+
+    <!-- http://example.org/v#seenBy -->
+
+    <owl:AnnotationProperty rdf:about="http://example.org/v#seenBy"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Object Properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/v#above -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/v#above">
+        <owl:inverseOf rdf:resource="http://example.org/v#below"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://example.org/v#below -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/v#below"/>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/v#below"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/>
+        <owl:annotatedTarget rdf:resource="http://www.w3.org/2002/07/owl#ObjectProperty"/>
+        <rdfs:comment>declared</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/v#beside -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/v#beside">
+        <owl:inverseOf rdf:resource="http://example.org/v#near"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://example.org/v#holds -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/v#holds"/>
+    
+
+
+    <!-- http://example.org/v#near -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/v#near">
+        <rdfs:label>near</rdfs:label>
+    </owl:ObjectProperty>
+    <rdf:Description>
+        <owl:inverseOf rdf:resource="http://example.org/v#near"/>
+        <rdfs:subPropertyOf rdf:resource="http://example.org/v#touches"/>
+    </rdf:Description>
+    
+
+
+    <!-- http://example.org/v#rated -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/v#rated">
+        <owl:inverseOf rdf:resource="http://example.org/v#rates"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://example.org/v#rates -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/v#rates"/>
+    
+
+
+    <!-- http://example.org/v#seen -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/v#seen">
+        <owl:inverseOf rdf:resource="http://example.org/v#seenBy"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://example.org/v#touches -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/v#touches"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Data properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/v#rated -->
+
+    <owl:DatatypeProperty rdf:about="http://example.org/v#rated"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/v#A -->
+
+    <owl:Class rdf:about="http://example.org/v#A">
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/v#holds"/>
+                    </rdf:Description>
+                </owl:onProperty>
+                <owl:someValuesFrom rdf:resource="http://example.org/v#A"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+    </owl:Class>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Individuals
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/v#x -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/v#x">
+        <above rdf:resource="http://example.org/v#y"/>
+        <below rdf:resource="http://example.org/v#y"/>
+        <beside rdf:resource="http://example.org/v#z"/>
+        <holds rdf:resource="http://example.org/v#y"/>
+        <near rdf:resource="http://example.org/v#y"/>
+        <rated rdf:resource="http://example.org/v#y"/>
+        <seen rdf:resource="http://example.org/v#y"/>
+        <seenBy rdf:resource="http://example.org/v#y"/>
+        <rated>5</rated>
+        <like rdf:resource="http://example.org/v#y"/>
+        <seenBy>a word</seenBy>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://example.org/v#y -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/v#y"/>
+    
+
+
+    <!-- http://example.org/v#z -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/v#z">
+        <touches rdf:resource="http://example.org/v#x"/>
+    </owl:NamedIndividual>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+

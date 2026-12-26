@@ -1665,6 +1665,7 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     // what it makes.
     let sub_properties =
         if rdf_cfg.lax { sub_property_kinds(&read.statements, &read.lent, &read.by_range) } else { Default::default() };
+    let by_inverse = by_inverse_alone(&read.statements, &read.by_inverse, &read.lent);
     let by_domain = read.annotation_by_domain.iter().map(|&t| (entities::Kind::AnnotationProperty, t));
     let stand_ins = read.stand_ins.iter().map(|&t| (entities::Kind::AnnotationProperty, t));
     let lent: Vec<(entities::Kind, rdfxml::order::Term)> = read
@@ -1672,6 +1673,7 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
         .iter()
         .chain(&sub_properties.lent)
         .chain(&read.by_range)
+        .chain(&by_inverse)
         .copied()
         .chain(by_domain)
         .chain(stand_ins)
@@ -1679,7 +1681,7 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     // Which expressions are one node is a property of the source that every later
     // step needs, and the expressions the statements translate to do not say it.
     let sharing = shared_key::sharing(&read.statements);
-    let several = property_kinds::Several::of(&read.statements, &read.sides);
+    let several = property_kinds::Several::of(&read.statements, &read.sides, &read.by_inverse);
     read.statements.lend(&lent);
     let mut lent: Vec<(entities::Kind, String)> =
         lent.into_iter().map(|(kind, t)| (kind, read.statements.name(t).to_string())).collect();
@@ -1757,6 +1759,45 @@ fn one_target(statements: &rdfxml::Triples) -> std::collections::HashSet<(String
     edges.into_values().filter_map(|(source, property)| Some((source?, property?))).collect()
 }
 
+/// The kind of property each type of OWL's that says one gives its subject.
+const PROPERTY_TYPES: [(&str, entities::Kind); 9] = [
+    ("ObjectProperty", entities::Kind::ObjectProperty),
+    ("TransitiveProperty", entities::Kind::ObjectProperty),
+    ("SymmetricProperty", entities::Kind::ObjectProperty),
+    ("AsymmetricProperty", entities::Kind::ObjectProperty),
+    ("ReflexiveProperty", entities::Kind::ObjectProperty),
+    ("IrreflexiveProperty", entities::Kind::ObjectProperty),
+    ("InverseFunctionalProperty", entities::Kind::ObjectProperty),
+    ("DatatypeProperty", entities::Kind::DataProperty),
+    ("AnnotationProperty", entities::Kind::AnnotationProperty),
+];
+
+/// Those of `by_inverse`, the object properties a document has by an `owl:inverseOf`,
+/// that no type says are. One that an import has as a data property is left out: the
+/// translation has one kind for a property, and what the document says of it is read
+/// by the import's.
+fn by_inverse_alone(
+    statements: &rdfxml::Triples,
+    by_inverse: &[rdfxml::order::Term],
+    lent: &[(entities::Kind, rdfxml::order::Term)],
+) -> Vec<(entities::Kind, rdfxml::order::Term)> {
+    use entities::Kind::{AnnotationProperty, ObjectProperty};
+    if by_inverse.is_empty() {
+        return Vec::new();
+    }
+    let rdf_type = statements.term("http://www.w3.org/1999/02/22-rdf-syntax-ns#type");
+    let types: Vec<_> = PROPERTY_TYPES
+        .iter()
+        .filter(|(_, kind)| *kind == ObjectProperty)
+        .filter_map(|(name, _)| statements.term(&format!("http://www.w3.org/2002/07/owl#{name}")))
+        .map(rdfxml::Object::Node)
+        .collect();
+    let typed = statements.stated().filter(|(_, p, o)| Some(*p) == rdf_type && types.contains(o)).map(|(s, _, _)| s);
+    let lent = lent.iter().filter(|(kind, _)| *kind != AnnotationProperty).map(|(_, t)| *t);
+    let known: rustc_hash::FxHashSet<rdfxml::order::Term> = typed.chain(lent).collect();
+    by_inverse.iter().filter(|t| !known.contains(t)).map(|t| (ObjectProperty, *t)).collect()
+}
+
 /// How the `rdfs:subPropertyOf` statements of a document are read.
 #[derive(Default)]
 struct SubPropertyKinds {
@@ -1793,17 +1834,6 @@ fn sub_property_kinds(
     use rdfxml::order::Term;
     use rustc_hash::{FxHashMap, FxHashSet};
     const OWL: &str = "http://www.w3.org/2002/07/owl#";
-    const TYPES: [(&str, Kind); 9] = [
-        ("ObjectProperty", Object),
-        ("TransitiveProperty", Object),
-        ("SymmetricProperty", Object),
-        ("AsymmetricProperty", Object),
-        ("ReflexiveProperty", Object),
-        ("IrreflexiveProperty", Object),
-        ("InverseFunctionalProperty", Object),
-        ("DatatypeProperty", Data),
-        ("AnnotationProperty", Annotation),
-    ];
     let sub_property = statements.term("http://www.w3.org/2000/01/rdf-schema#subPropertyOf");
     if !statements.stated().any(|(_, p, _)| Some(p) == sub_property) {
         return Default::default();
@@ -1813,7 +1843,7 @@ fn sub_property_kinds(
     let [inverse_of, equivalent, disjoint, on_property, some_values_from, functional] =
         ["inverseOf", "equivalentProperty", "propertyDisjointWith", "onProperty", "someValuesFrom", "FunctionalProperty"]
             .map(owl);
-    let types = TYPES.map(|(name, kind)| (owl(name), kind));
+    let types = PROPERTY_TYPES.map(|(name, kind)| (owl(name), kind));
     let nodes = || {
         statements.stated().filter_map(|(s, p, o)| match o {
             rdfxml::Object::Node(o) => Some((s, Some(p), o)),
@@ -1867,7 +1897,7 @@ fn sub_property_kinds(
                 structural.insert(s);
             }
         } else if p == inverse_of {
-            for t in [s, o].into_iter().filter(named) {
+            for t in [s, o] {
                 known.entry(t).or_default().add(Object);
             }
         } else if p == equivalent || p == disjoint {
@@ -1880,7 +1910,7 @@ fn sub_property_kinds(
             if let Some(property) = restricted.get(&s).filter(|_| owlrdf::is_builtin_datatype(statements.name(o))) {
                 known.entry(*property).or_default().add(Data);
             }
-        } else if p == sub_property && named(&s) && named(&o) {
+        } else if p == sub_property {
             pass(&mut known, s, o);
             sub_properties.push((s, o));
         }
@@ -1891,10 +1921,10 @@ fn sub_property_kinds(
     let mut read = SubPropertyKinds::default();
     let mut seen: FxHashSet<Term> = FxHashSet::default();
     for (s, o) in sub_properties {
-        if !is(&known, Object, o) && !is(&known, Data, o) {
+        if named(&s) && named(&o) && !is(&known, Object, o) && !is(&known, Data, o) {
             read.annotation.push((statements.name(s).to_string(), statements.name(o).to_string()));
         }
-        for property in [s, o].into_iter().filter(|t| seen.insert(*t)) {
+        for property in [s, o].into_iter().filter(|t| named(t) && seen.insert(*t)) {
             for kind in [Object, Data, Annotation] {
                 if known.get(&property).is_some_and(|k| k.has(kind))
                     && !typed.contains(&(kind, property))
