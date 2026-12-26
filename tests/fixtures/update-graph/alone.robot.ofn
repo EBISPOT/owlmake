@@ -1,0 +1,87 @@
+Prefix(:=<http://example.org/alone#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/alone>
+
+Declaration(Class(:A))
+Declaration(Class(:B))
+Declaration(ObjectProperty(:p))
+Declaration(NamedIndividual(:brain))
+Declaration(NamedIndividual(:eye))
+Declaration(NamedIndividual(:heart))
+Declaration(NamedIndividual(:kidney))
+Declaration(NamedIndividual(:liver))
+Declaration(NamedIndividual(:lung))
+Declaration(NamedIndividual(:spleen))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: :A (labelled)
+
+AnnotationAssertion(rdfs:label :A "labelled")
+
+# Class: :B (labelled)
+
+AnnotationAssertion(rdfs:label :B "labelled")
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: :brain (:brain)
+
+ObjectPropertyAssertion(:p :brain _:genid2147483662)
+
+# Individual: :eye (:eye)
+
+ObjectPropertyAssertion(:p :eye _:genid2147483661)
+
+# Individual: :heart (:heart)
+
+ObjectPropertyAssertion(:p :heart _:genid2147483659)
+
+# Individual: :kidney (:kidney)
+
+ObjectPropertyAssertion(:p :kidney _:genid2147483663)
+
+# Individual: :liver (:liver)
+
+ObjectPropertyAssertion(:p :liver _:genid2147483658)
+
+# Individual: :lung (:lung)
+
+ObjectPropertyAssertion(:p :lung _:genid2147483657)
+
+# Individual: :spleen (:spleen)
+
+ObjectPropertyAssertion(:p :spleen _:genid2147483656)
+
+
+ClassAssertion(:A _:genid2147483656)
+ClassAssertion(:B _:genid2147483657)
+ClassAssertion(:B _:genid2147483658)
+ClassAssertion(:A _:genid2147483659)
+ClassAssertion(:A _:genid2147483660)
+ClassAssertion(:A _:genid2147483661)
+ClassAssertion(:B _:genid2147483662)
+ClassAssertion(:A _:genid2147483663)
+ObjectPropertyAssertion(:p _:genid2147483659 _:genid2147483660)
+AnnotationAssertion(rdfs:comment _:genid2147483656 "of spleen")
+AnnotationAssertion(rdfs:comment _:genid2147483657 "of lung")
+AnnotationAssertion(rdfs:comment _:genid2147483658 "of liver")
+AnnotationAssertion(rdfs:comment _:genid2147483659 "of heart")
+AnnotationAssertion(rdfs:comment _:genid2147483660 "of what is of heart")
+AnnotationAssertion(rdfs:comment _:genid2147483661 "of eye")
+AnnotationAssertion(rdfs:comment _:genid2147483662 "of brain")
+AnnotationAssertion(rdfs:comment _:genid2147483663 "of kidney")
+)

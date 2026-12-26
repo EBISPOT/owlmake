@@ -63,6 +63,8 @@ pub(crate) struct Read {
     pub annotation_by_domain: Vec<Term>,
     /// The statements nothing is read from.
     pub unread: Vec<Unread>,
+    /// The statements each blank node is read by as an expression.
+    pub definitions: Vec<order::Definition>,
 }
 
 /// A statement of the document the reader reads nothing from: its nodes by name,
@@ -134,6 +136,23 @@ impl Triples {
     /// The IRI `t` stands for; a blank node's name starts `_:`.
     pub(crate) fn name(&self, t: Term) -> &str {
         &self.names[t as usize]
+    }
+
+    /// Leave out the statements at `places`, counted as [`Self::stated`] gives them.
+    pub(crate) fn leave_out(&mut self, places: &std::collections::HashSet<usize>) {
+        let mut at = 0;
+        self.statements.retain(|_| {
+            at += 1;
+            !places.contains(&(at - 1))
+        });
+    }
+
+    /// The text of `o`, where it is a literal.
+    pub(crate) fn text(&self, o: Object) -> Option<&str> {
+        match o {
+            Object::Literal(l, _) => Some(&self.texts[l as usize]),
+            Object::Node(_) => None,
+        }
     }
 
     /// Whether `t` is a blank node.
@@ -420,6 +439,7 @@ impl Statements {
             lent,
             annotation_by_domain: names.annotation_by_domain,
             unread,
+            definitions: names.definitions,
         }
     }
 

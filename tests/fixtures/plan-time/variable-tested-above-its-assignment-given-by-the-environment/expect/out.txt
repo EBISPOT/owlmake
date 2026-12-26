@@ -1,0 +1,4 @@
+the fast half
+imports on, above [true], below [false]
+mode plain
+own mode own

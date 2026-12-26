@@ -687,7 +687,9 @@ fn separate_rewritten(
         });
         !shared.is_empty()
     });
-    model.cross_shared.retain(|k, _| k.split_once('\u{1}').is_some_and(|(owner, key)| across(owner, key)));
+    model.cross_shared.retain(|k, _| k.split_once('\u{1}').is_some_and(|(owner, key)| {
+        across(owner, crate::io::shared_key::of_entry(key))
+    }));
 }
 
 /// The classes whose sections state an axiom about classes.
