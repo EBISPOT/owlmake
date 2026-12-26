@@ -1,0 +1,64 @@
+Prefix(:=<http://example.org/l#>)
+Prefix(ex:=<http://example.org/l#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/l>
+
+Declaration(Class(ex:A))
+Declaration(Class(ex:B))
+Declaration(Class(ex:C))
+Declaration(Class(ex:D))
+Declaration(Class(ex:E))
+Declaration(ObjectProperty(ex:r))
+Declaration(DataProperty(ex:d))
+Declaration(NamedIndividual(ex:x))
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: ex:d (ex:d)
+
+DataPropertyRange(ex:d DataOneOf("a"))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:A (ex:A)
+
+EquivalentClasses(ex:A ObjectIntersectionOf(ex:B ObjectMinCardinality(2 ObjectInverseOf(ex:r))))
+SubClassOf(ex:A ObjectSomeValuesFrom(ex:r ex:B))
+
+# Class: ex:D (ex:D)
+
+AnnotationAssertion(rdfs:seeAlso ex:D _:genid2147483661)
+SubClassOf(ex:D ObjectAllValuesFrom(ex:r ex:C))
+
+# Class: ex:E (ex:E)
+
+SubClassOf(Annotation(rdfs:comment "of the axiom") ex:E ObjectAllValuesFrom(ex:r ex:C))
+
+
+
+SubClassOf(DataHasValue(ex:d "v") ex:C)
+ClassAssertion(ex:C _:genid2147483651)
+ObjectPropertyAssertion(ex:r _:genid2147483651 ex:x)
+AnnotationAssertion(rdfs:label _:genid2147483651 "some B")
+AnnotationAssertion(owl:deprecated _:genid2147483651 "true"^^xsd:boolean)
+AnnotationAssertion(Annotation(rdfs:comment "of the label") rdfs:label _:genid2147483661 "only C")
+AnnotationAssertion(rdfs:label _:genid2147483662 "inverse")
+AnnotationAssertion(rdfs:label _:genid2147483663 "inner")
+AnnotationAssertion(rdfs:label _:genid2147483664 "a letter")
+AnnotationAssertion(rdfs:label _:genid2147483665 "nothing but a label")
+AnnotationAssertion(rdfs:label _:genid2147483666 "cell")
+AnnotationAssertion(rdfs:label _:genid2147483667 "outer")
+)

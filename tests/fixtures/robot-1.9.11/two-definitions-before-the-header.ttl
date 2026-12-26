@@ -1,0 +1,17 @@
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+ex:B a owl:Class .
+ex:C a owl:Class .
+# Two definitions of one node, ahead of the header and of its annotated annotations.
+ex:A a owl:Class ;
+  rdfs:label "one"^^xsd:string , "two" ;
+  rdfs:subClassOf [ a owl:Class ; owl:unionOf ( ex:B ex:C ) ; owl:intersectionOf ( ex:B ex:C ) ] .
+ex:o a owl:Ontology ;
+  rdfs:comment "five" , "six" ;
+  rdfs:label "seven" , "eight"^^xsd:string .
+[] a owl:Axiom ; owl:annotatedSource ex:o ; owl:annotatedProperty rdfs:comment ;
+  owl:annotatedTarget "five" ; rdfs:label "why" .
+[] a owl:Axiom ; owl:annotatedSource ex:o ; owl:annotatedProperty rdfs:label ;
+  owl:annotatedTarget "seven" ; rdfs:label "how" .

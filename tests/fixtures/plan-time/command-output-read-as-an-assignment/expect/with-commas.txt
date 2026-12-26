@@ -1,0 +1,1 @@
+[PREFIX x: <http://example.org/x#>,SELECT * WHERE { ?s ?p "two" . },]

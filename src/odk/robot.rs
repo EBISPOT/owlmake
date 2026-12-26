@@ -195,7 +195,7 @@ pub(crate) fn shell_step(command: String) -> Step {
     if let Some(refused) = unread_fetch(&command).or_else(|| unread_release_runner(&command)) {
         return refused;
     }
-    let requires = unvouched_tools(&command);
+    let requires = unvouched_tools_nested(&command);
     Step::Shell { command, requires }
 }
 
@@ -255,11 +255,16 @@ pub(crate) const BUNDLED: &[&str] = &[
 /// word, so `git show x | robot convert` reports `git` and not `robot`.
 fn unvouched_tools(line: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for seg in split_commands(line) {
+    for (nth, seg) in split_commands(line).into_iter().enumerate() {
         // The command word is the first word that is no assignment; a
         // redirection, wherever it stands, is no word of the command.
         let words = SimpleCommand::read_loosely(&seg).words;
         let Some(word) = words.iter().find(|t| !is_env_assignment(t)) else { continue };
+        // An option stands where a command does past an `&` no quotes hold: the shell
+        // looks for a program of that name, and no machine has one to give it.
+        if nth > 0 && word.starts_with('-') {
+            continue;
+        }
         // `!` negates a command in POSIX sh (`! grep -q x file`), so it is trimmed
         // off the command word rather than reported as a tool the machine needs.
         let word = word.trim_start_matches(['@', '+', '-', '(', '!']);
@@ -766,7 +771,7 @@ fn parse_lists(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
             }
             let list = steps.split_off(list_steps);
             if !list.is_empty() {
-                let requires = unvouched_tools(sub);
+                let requires = unvouched_tools_nested(sub);
                 steps.push(Step::OrElse { steps: list, command: sub.to_string(), requires });
             }
             continue;
@@ -1475,7 +1480,8 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
         };
         let opens = named(["--input", "-i"]).or_else(|| named(["--input-iri", "-I"]));
         let is_op = matches!(step, Step::Op(_) | Step::Partial { .. });
-        let catalog_is_read = is_op && (ahead.is_some() || first_command || opens.is_none());
+        let opens_nothing = opens.is_none() && !opts.iter().any(|(k, _)| k == "--inputs");
+        let catalog_is_read = is_op && (ahead.is_some() || first_command || opens_nothing);
         let own = named(["--catalog", "--catalog"]);
         let own_document = opened_by(own.clone());
         if first_command {
@@ -1539,20 +1545,27 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
             }
         }
         // `unmerge` takes its inputs in this order: every `--input`, then every
-        // `--input-iri`. When it opens the chain, the first of them is the
-        // ontology the chain opens with, and every other one is subtracted from
-        // it. Later in the chain, every one is subtracted from the chain's
-        // ontology. Each subtraction is a step of its own.
+        // `--input-iri`, then the files the first `--inputs` pattern names. When it
+        // opens the chain, the first of them is the ontology the chain opens with,
+        // and every other one is subtracted from it. Later in the chain, every one
+        // is subtracted from the chain's ontology. Each subtraction is a step of its
+        // own, and that of a pattern's files one.
         let mut subtractions: Vec<Step> = Vec::new();
-        if let Step::Op(Op::Unmerge { second_input }) = &mut step {
+        if let Step::Op(Op::Unmerge { second_input, matching }) = &mut step {
             let named = |keys: &[&str]| -> Vec<String> {
                 opts.iter().filter(|(k, _)| keys.contains(&k.as_str())).filter_map(|(_, v)| v.first().cloned()).collect()
             };
             let mut inputs = named(&["--input", "-i"]);
             inputs.extend(named(&["--input-iri", "-I"]));
             let mut subtracted = inputs.into_iter().skip(usize::from(first_command));
+            let pattern = named(&["--inputs"]).into_iter().next();
             *second_input = subtracted.next();
-            subtractions.extend(subtracted.map(|input| Step::Op(Op::Unmerge { second_input: Some(input) })));
+            subtractions.extend(subtracted.map(|input| Step::Op(Op::Unmerge { second_input: Some(input), matching: None })));
+            match second_input {
+                None => *matching = pattern,
+                Some(_) => subtractions
+                    .extend(pattern.map(|pattern| Step::Op(Op::Unmerge { second_input: None, matching: Some(pattern) }))),
+            }
         }
         first_command = false;
         // A command reads its CURIEs with the chain's prefix options and its own,
@@ -1955,12 +1968,12 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             annotate_derived_from: switch("--annotate-derived-from", true, false) == Some(true),
             annotate_defined_by: switch("--annotate-defined-by", true, false) == Some(true),
         }),
-        // Every `--input` and `--input-iri` is read. Which of them are
-        // subtracted depends on where the command stands in its chain, so
+        // Every `--input` and `--input-iri` is read, and the first `--inputs`. Which of
+        // them are subtracted depends on where the command stands in its chain, so
         // `parse_robot_chain` names them on the step.
         "unmerge" => {
-            take(&["--input", "-i", "--input-iri", "-I"]);
-            Step::Op(Op::Unmerge { second_input: None })
+            take(&["--input", "-i", "--input-iri", "-I", "--inputs"]);
+            Step::Op(Op::Unmerge { second_input: None, matching: None })
         }
         "reason" => Step::Op(Op::Reason {
             reasoner: val2("--reasoner", "-r"),
@@ -4509,6 +4522,24 @@ mod tests {
         );
     }
 
+    /// A command later in a chain opens the documents it names by the catalog it names, which
+    /// no step states, so it is refused by name, whether it names files or a pattern. One
+    /// that opens nothing reads the option and does nothing with it.
+    #[test]
+    fn a_later_command_that_opens_documents_by_a_catalog_of_its_own_is_refused() {
+        let gaps = |line: &str| -> Vec<String> { parse_command(line, "robot").iter().flat_map(Step::unrunnable_gaps).collect() };
+        for command in ["merge", "unmerge"] {
+            for opened in ["-i b.owl", "--inputs 'b*.owl'"] {
+                let line = format!("robot merge -i a.owl {command} --catalog c.xml {opened} -o out.owl");
+                let gaps = gaps(&line);
+                assert!(gaps.len() == 1 && gaps[0].contains("--catalog c.xml"), "{line}: {gaps:?}");
+            }
+            let line = format!("robot {command} --catalog c.xml --inputs 'b*.owl' -o out.owl");
+            assert!(gaps(&line).is_empty(), "{line}");
+        }
+        assert!(gaps("robot merge -i a.owl reduce --catalog c.xml -o out.owl").is_empty());
+    }
+
     /// `unmerge` subtracts each ontology it is given, one step for each, and
     /// takes every `--input` before every `--input-iri`. When it opens the
     /// chain, its first input is the ontology the chain opens with, and the
@@ -4516,7 +4547,11 @@ mod tests {
     #[test]
     fn unmerge_subtracts_every_input_but_the_one_its_chain_opens_with() {
         for (line, subtracted) in [
-            ("robot unmerge -i a.owl -i b.owl -o out.owl", &[Some("b.owl")][..]),
+            ("robot unmerge -i a.owl --inputs 'b*.owl' -o out.owl", &[Some("matching b*.owl")][..]),
+            ("robot unmerge --inputs 'b*.owl' --inputs 'c*.owl' -i a.owl -i d.owl -o out.owl", &[Some("d.owl"), Some("matching b*.owl")]),
+            ("robot unmerge --inputs 'b*.owl' -o out.owl", &[Some("matching b*.owl")]),
+            ("robot merge -i a.owl unmerge --inputs 'b*.owl' -o out.owl", &[Some("matching b*.owl")]),
+            ("robot unmerge -i a.owl -i b.owl -o out.owl", &[Some("b.owl")]),
             ("robot unmerge -i a.owl -i b.owl -i c.owl -o out.owl", &[Some("b.owl"), Some("c.owl")]),
             ("robot unmerge -i a.owl -i a.owl -o out.owl", &[Some("a.owl")]),
             ("robot unmerge -i a.owl -o out.owl", &[None]),
@@ -4525,13 +4560,16 @@ mod tests {
             ("robot merge -i a.owl unmerge -I http://x.org/b.owl -i c.owl -o out.owl", &[Some("c.owl"), Some("http://x.org/b.owl")]),
         ] {
             let steps = parse_command(line, "robot");
-            let found: Vec<Option<&str>> = steps
+            let found: Vec<Option<String>> = steps
                 .iter()
                 .filter_map(|s| match s {
-                    Step::Op(Op::Unmerge { second_input }) => Some(second_input.as_deref()),
+                    Step::Op(Op::Unmerge { second_input, matching }) => {
+                        Some(second_input.clone().or_else(|| matching.as_ref().map(|pattern| format!("matching {pattern}"))))
+                    }
                     _ => None,
                 })
                 .collect();
+            let found: Vec<Option<&str>> = found.iter().map(Option::as_deref).collect();
             assert_eq!(found, subtracted, "`{line}`: the ontologies its unmerge steps subtract");
             assert!(steps.iter().all(|s| s.unrunnable_gaps().is_empty()), "`{line}`: {steps:?}");
         }
@@ -4750,6 +4788,29 @@ mod requires_tests {
         assert_eq!(requires("git show HEAD:x.owl | robot convert -o y.owl"), vec!["git"]);
         assert_eq!(requires("rsync a b && gzip -d a; docker ps"), vec!["rsync", "docker"]);
         assert_eq!(requires("FOO=1 ./run.sh | sort"), vec!["./run.sh"]);
+    }
+
+    /// A program that runs inside `$(…)` is one the line needs, as one between backticks
+    /// is, however deep it stands, and arithmetic runs none. A list that goes on past a
+    /// command that fails needs those of its commands too.
+    #[test]
+    fn a_program_run_for_its_output_is_seen() {
+        assert_eq!(requires("echo \"$(git --version)\" > out.txt"), ["git"]);
+        assert_eq!(requires("x=$(mytool 2 'a \"b'); echo $x"), ["mytool"]);
+        assert_eq!(requires("test \"$(sort a | mytool $(ruby -v))\" = '' && othertool b"), ["othertool", "mytool", "ruby"]);
+        assert!(requires("echo '$(git --version)' $((1 + 2)) $(sort a)").is_empty());
+        let steps = parse_command("robot convert -i a.owl -o b.owl || echo \"$(git log -1)\" > b.owl", "robot");
+        let [Step::OrElse { requires, .. }] = steps.as_slice() else { panic!("{steps:?}") };
+        assert_eq!(*requires, ["git"]);
+    }
+
+    /// An option that stands where a command does names no program: the quotes around the
+    /// address close before its `&`, so the shell reads what follows as commands.
+    #[test]
+    fn an_option_where_a_command_stands_is_no_program() {
+        let line = r#"wget ""http://127.0.0.1/t.tsv?gid=0&single=true&output=tsv"" -O t.tsv"#;
+        assert!(requires(line).is_empty(), "{:?}", requires(line));
+        assert_eq!(requires("-mytool a & other b"), ["mytool", "other"]);
     }
 
     /// The script that checks a repository's ID ranges is one owlmake answers, so a line
