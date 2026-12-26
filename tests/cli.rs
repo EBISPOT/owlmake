@@ -1292,7 +1292,7 @@ Declaration(Class(<http://purl.obolibrary.org/obo/GEN_1>))\\n)\\n')\n",
     .unwrap();
 
     let outdir = root.join("out");
-    let out = bin().arg("make").arg("-C").arg(&root).arg("-o").arg(&outdir).output().unwrap();
+    let out = bin().arg("make").arg("-C").arg(&root).arg("--output-dir").arg(&outdir).output().unwrap();
     assert!(
         out.status.success(),
         "odk python build failed: {}",
@@ -1643,7 +1643,7 @@ fn a_rule_merging_its_own_input_reads_it_once() {
     .unwrap();
 
     let outdir = root.join("out");
-    let out = bin().arg("make").arg("-C").arg(&root).arg("-o").arg(&outdir).output().unwrap();
+    let out = bin().arg("make").arg("-C").arg(&root).arg("--output-dir").arg(&outdir).output().unwrap();
     assert!(out.status.success(), "build failed: {}", String::from_utf8_lossy(&out.stderr));
 
     let direct = root.join("direct.owl");

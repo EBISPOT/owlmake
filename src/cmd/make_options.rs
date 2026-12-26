@@ -129,6 +129,32 @@ impl Reporting {
 /// The letters of the options of `om make` that take no value.
 const NO_VALUE: &str = "BSiknv";
 
+/// What is said of a letter of `words` that is make's option for something `om make` does
+/// not do, and that this program has another use for in its other commands. A line that
+/// has one is refused by name.
+pub fn refused(words: &[String]) -> Option<String> {
+    let given = words.iter().take_while(|word| *word != "--");
+    given.filter_map(|word| word.strip_prefix('-')).find_map(|letters| {
+        match letters.trim_start_matches(|c| NO_VALUE.contains(c) || TELLS.contains(c)).chars().next()? {
+            'o' => Some(
+                "`-o FILE` is make's option to take a file for older than anything, which `om make` has not. The \
+                 directory a run writes its release targets in is `--output-dir`"
+                    .to_string(),
+            ),
+            'I' => Some(
+                "`-I DIR` is make's option for where a build configuration finds what it includes, which `om make` has \
+                 not: the plan is the whole of the build"
+                    .to_string(),
+            ),
+            _ => None,
+        }
+    })
+}
+
+/// The letters of the options that say how make reports and take no value, and of those
+/// it takes and does nothing by.
+const TELLS: &str = "bdmrRsw";
+
 /// The option that carries what [`plain`] took off a command line.
 pub const REPORTING: &str = "--reporting";
 
@@ -229,6 +255,27 @@ mod tests {
             let others_said: Vec<&str> = said.words().map(String::as_str).collect();
             let found = (rest.join(" "), single.into_iter().collect::<String>(), others_said.join(" "));
             assert_eq!(found, (left.to_string(), letters.to_string(), others.to_string()), "{line}");
+        }
+    }
+
+    /// `-o` and `-I` are refused as the options of make they are, wherever they stand, and
+    /// a value that looks like one is none.
+    #[test]
+    fn what_make_means_otherwise_is_refused_by_name() {
+        for (line, says) in [
+            ("-o a.txt b", Some("`-o FILE`")),
+            ("b -oa.txt", Some("`-o FILE`")),
+            ("-ksoa.txt b", Some("`-o FILE`")),
+            ("-I inc b", Some("`-I DIR`")),
+            ("-Iinc", Some("`-I DIR`")),
+            ("-Cout b", None),
+            ("-Oline b", None),
+            ("-Wfoo --output-dir out b", None),
+            ("-- -o", None),
+        ] {
+            let found = refused(&words(line));
+            assert_eq!(found.is_some(), says.is_some(), "{line}: {found:?}");
+            assert!(says.is_none_or(|says| found.unwrap().contains(says)), "{line}");
         }
     }
 }

@@ -1212,6 +1212,9 @@ fn segment(
         let mut seg = vec![name.clone()];
         i += 1;
         if name == "make" {
+            if let Some(why) = crate::cmd::make_options::refused(&argv[i..]) {
+                return Err(BuildFailed(anyhow::anyhow!(why)).into());
+            }
             seg.extend(crate::cmd::make_options::plain(&argv[i..]));
             segments.push(seg);
             break;

@@ -167,7 +167,7 @@ pub struct Args {
     pub patterns: String,
 
     /// Output directory for built artefacts (default: the ontology directory).
-    #[arg(short, long)]
+    #[arg(long)]
     pub output_dir: Option<PathBuf>,
 
     /// Restrict to specific release artefacts (repeatable). The flag form of the
