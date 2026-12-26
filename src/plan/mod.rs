@@ -8,6 +8,7 @@
 
 pub(crate) mod command;
 pub mod gaps;
+pub mod lines;
 pub mod listing;
 pub mod made;
 pub mod names;
@@ -62,7 +63,12 @@ pub struct ArtefactPlan {
     /// seed and the 44 MB merged import on every build.
     pub order_only: Vec<String>,
     pub steps: Vec<Step>,
+    /// What of its steps owlmake cannot do, each as it is said.
     pub gaps: Vec<String>,
+    /// The files it needs that are not there and that nothing makes, each as a printed
+    /// plan says it. No build is refused for one: the target fails when its turn comes,
+    /// and what comes before it is made.
+    pub absent: Vec<String>,
     /// Set when no rule for the target was found.
     pub missing_rule: bool,
     /// The target is reached only by instantiating pattern rules — its concrete
@@ -277,6 +283,8 @@ pub enum RunOption {
     AlwaysMake,
     /// `-n`: the recipes are said and not run.
     DryRun,
+    /// `-i`: a run goes on past a line of a recipe that fails.
+    IgnoreErrors,
     /// `-k`: what does not need a target that failed is still made.
     KeepGoing,
 }
@@ -876,7 +884,9 @@ pub struct ImportPlan {
     /// of its own is made before the pipeline reads it.
     pub steps: Vec<Step>,
     pub cached: bool,
-    pub gaps: Vec<String>,
+    /// That neither the module nor the mirror it is cut from is there and that nothing
+    /// makes the mirror, as a printed plan says it ([`ArtefactPlan::absent`]).
+    pub absent: Option<String>,
     /// The import product behind this module (mirror URL/type, base-IRI flags,
     /// `is_large`), resolved at ingest. Recorded so an `--imports fresh` run
     /// re-mirrors from the plan and nothing else.
@@ -2098,15 +2108,10 @@ impl Plan {
         self.phony.iter().any(|p| p == target)
     }
 
-    /// All gaps that block the requested release: the imports', the components',
-    /// and those of the release path.
+    /// All gaps that block the requested release: the components' and those of the
+    /// release path.
     pub fn blocking_gaps(&self) -> Vec<String> {
         let mut g = Vec::new();
-        for imp in &self.imports {
-            for gap in &imp.gaps {
-                g.push(format!("import {}: {gap}", imp.id));
-            }
-        }
         for gap in &self.component_gaps {
             g.push(gap.clone());
         }
@@ -2164,10 +2169,11 @@ pub fn release_path<'a>(artefacts: &'a [ArtefactPlan], prerequisites: &'a [Artef
 }
 
 /// The release artefacts by name, in the order a build of `goals` one target at a
-/// time makes them: the goals in the order given, each after what it needs, and
-/// what it needs in the order it lists it. An artefact no goal reaches follows,
-/// by name. `needs_of` gives what a target needs.
-pub fn artefacts_as_made(
+/// time comes to them: the goals in the order given, each ahead of what it needs, and
+/// what it needs in the order it lists it. So a build that takes them as its goals makes
+/// what stands before one of them among those needs first. An artefact no goal reaches
+/// follows, by name. `needs_of` gives what a target needs.
+pub fn artefacts_as_reached(
     artefacts: &[ArtefactPlan],
     goals: &[String],
     needs_of: &dyn Fn(&str) -> Vec<String>,
@@ -2176,17 +2182,14 @@ pub fn artefacts_as_made(
     let released: HashSet<&str> = artefacts.iter().map(|a| a.target.as_str()).collect();
     let mut out: Vec<String> = Vec::new();
     let mut reached: HashSet<String> = HashSet::new();
-    // Each target with whether what it needs has been looked at, the next one last.
-    let mut todo: Vec<(String, bool)> = goals.iter().rev().map(|g| (g.clone(), false)).collect();
-    while let Some((target, made)) = todo.pop() {
-        if made {
+    // What is still to be looked at, the next one last.
+    let mut todo: Vec<String> = goals.iter().rev().cloned().collect();
+    while let Some(target) = todo.pop() {
+        if reached.insert(target.clone()) {
+            todo.extend(needs_of(&target).into_iter().rev());
             if released.contains(target.as_str()) {
                 out.push(target);
             }
-        } else if reached.insert(target.clone()) {
-            let needs = needs_of(&target);
-            todo.push((target, true));
-            todo.extend(needs.into_iter().rev().map(|n| (n, false)));
         }
     }
     let mut unreached: Vec<&str> = released.into_iter().filter(|t| !reached.contains(*t)).collect();
@@ -2433,7 +2436,7 @@ impl fmt::Display for Plan {
             if !extra.is_empty() {
                 writeln!(f, "║       steps: {}", extra.join(" → "))?;
             }
-            for g in &imp.gaps {
+            for g in &imp.absent {
                 writeln!(f, "║       ⚠ {g}")?;
             }
         }
@@ -2459,7 +2462,7 @@ impl fmt::Display for Plan {
         for a in &self.artefacts {
             let mark = if a.missing_rule {
                 "?"
-            } else if a.gaps.is_empty() {
+            } else if a.gaps.is_empty() && a.absent.is_empty() {
                 "✓"
             } else {
                 "✗"
@@ -2526,6 +2529,12 @@ impl fmt::Display for Plan {
                 writeln!(f, "║     - {target}: {}", why.join("; "))?;
             }
             writeln!(f, "║       (the committed copy is used as-is; it will not be refreshed)")?;
+        }
+        // A file nothing makes and that is not there is found out when the turn of the
+        // target that needs it comes, once what comes before that is made.
+        let path = release_path(&self.artefacts, &self.prerequisites);
+        for (a, what) in path.iter().flat_map(|a| a.absent.iter().map(move |what| (a, what))) {
+            writeln!(f, "║   ! {} {what}: it fails when its turn comes", a.target)?;
         }
         if gaps.is_empty() {
             writeln!(f, "║   ✓ every step on the release path maps to owlmake")?;
