@@ -336,8 +336,12 @@ fn locality_module(
     candidate.iter().copied().filter(|&i| in_module[i]).collect()
 }
 
-/// Assemble the output ontology from the module axioms, plus declarations and
-/// annotation assertions for every entity in the module signature and seed.
+/// Assemble the output ontology from the module axioms, plus the declarations and
+/// annotation assertions the source has for every entity in the module signature
+/// and seed. An entity the source does not declare, or one only an annotation
+/// assertion names, stays undeclared: a document that declares what it names adds
+/// the declaration when it is written
+/// ([`missing_declarations`](crate::io::entities::missing_declarations)).
 fn build_output(
     model: &Model,
     comps: &[Component<RcStr>],
@@ -367,15 +371,7 @@ fn build_output(
     // Annotation assertions are matched by SUBJECT IRI, untyped.
     let module_sig: HashSet<String> = sigma.iris();
 
-    let build: horned_owl::model::Build<RcStr> = horned_owl::model::Build::new();
     let mut ont = SetOntology::new();
-    // Every annotation property in the retained module's signature is declared (even
-    // ones the source left undeclared), but NOT the OWL/RDFS built-in annotation
-    // properties. Collect the properties referenced by the *kept* axioms: each kept
-    // axiom's inline (axiom) annotations plus the asserted property of each kept
-    // annotation assertion.
-    let mut declare_props: HashSet<String> = HashSet::new();
-    let mut module_sig_props: HashSet<String> = HashSet::new();
     for (i, ac) in model.ont.iter().enumerate() {
         // Keep the ontology IRI, but drop the versionIRI: a module is a subset of one
         // release of its source, not a version of it, so it is emitted un-versioned.
@@ -398,51 +394,8 @@ fn build_output(
             || is_individual_identity_on(&ac.component, &sigma)
             || matches!(ac.component, Component::DocIRI(_));
         if keep {
-            for a in ac.ann.iter() {
-                declare_props.insert(a.ap.0.as_ref().to_string());
-                // The MODULE signature, which is what decides whether a built-in
-                // annotation property keeps its declaration. The signature grows only
-                // from the signature of each non-local LOGICAL axiom — which includes
-                // the properties of that axiom's own annotations — and the source's
-                // declarations are added afterwards for the entities in it.
-                // Annotation ASSERTIONS come back in that same later pass and never
-                // extend the signature, so a property used only in assertions does
-                // not qualify.
-                if module.contains(&i) {
-                    module_sig_props.insert(a.ap.0.as_ref().to_string());
-                }
-            }
-            if let Component::AnnotationAssertion(aa) = &ac.component {
-                declare_props.insert(aa.ann.ap.0.as_ref().to_string());
-            }
             ont.insert(ac.clone());
         }
-    }
-    // A built-in annotation property is declared in the module exactly when the
-    // SOURCE declares it: no declaration is synthesised for the OWL/RDFS vocabulary,
-    // but one the source ontology already made is carried through. OBA declares
-    // `rdfs:label` and `rdfs:comment` (and not `rdfs:seeAlso`), and its BOT module
-    // keeps precisely those two; exempting the built-ins outright would drop both.
-    let source_declares: HashSet<&str> = model
-        .ont
-        .iter()
-        .filter_map(|ac| match &ac.component {
-            Component::DeclareAnnotationProperty(d) => Some(d.0 .0.as_ref()),
-            _ => None,
-        })
-        .collect();
-    // A built-in annotation property is declared only when the source declares it
-    // AND it is in the module signature (see above): OBA declares `rdfs:label`,
-    // `rdfs:comment` and `owl:deprecated`, and its BOT module keeps the first two —
-    // `owl:deprecated` appears only in annotation assertions. UBERON declares
-    // `rdfs:label` too, and its module drops it for the same reason.
-    for ap in declare_props.iter().filter(|p| {
-        !is_builtin_annotation_property(p)
-            || (source_declares.contains(p.as_str()) && module_sig_props.contains(p.as_str()))
-    }) {
-        ont.insert(Component::DeclareAnnotationProperty(
-            horned_owl::model::DeclareAnnotationProperty(build.annotation_property(ap.as_str())),
-        ));
     }
     let mut out = Model::from_parts(ont, crate::model::clone_prefixes(&model.prefixes));
     // A module is a subset of the source, so the source's blank-node identity

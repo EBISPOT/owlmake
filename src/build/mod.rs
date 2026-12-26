@@ -6920,9 +6920,6 @@ fn complete_document(
         }
     }
 
-    // Every referenced entity is declared: an annotation property a merged non-OBO
-    // file introduced (skos:exactMatch …) must get a Declaration.
-    declare_used_annotation_properties(model);
     Ok(())
 }
 
@@ -7413,89 +7410,6 @@ fn is_up_to_date(
     true
 }
 
-/// Whether the model carries (uncollapsed) `owl:imports` declarations.
-/// Declare every annotation property used (in an assertion, axiom/ontology
-/// annotation, or sub-property axiom) but not yet declared — a released ontology
-/// carries a Declaration for every signature entity. owlmake's OBO reader already
-/// does this for OBO inputs, but properties introduced by a merged non-OBO file
-/// (MONDO's `skos.ttl`: skos:exactMatch/closeMatch/…) would otherwise stay
-/// undeclared.
-fn declare_used_annotation_properties(model: &mut crate::model::Model) {
-    use horned_owl::model::{Component, DeclareAnnotationProperty, MutableOntology};
-    // Well-known annotation properties that owlmake's RDF/Turtle reader otherwise
-    // types as object properties when they appear in a plain `s p o` triple with an
-    // IRI object (MONDO's skos.ttl uses skos:exactMatch/closeMatch/…). They are
-    // annotation properties and need an AnnotationProperty declaration, without
-    // which the assertion triples do not round-trip.
-    const KNOWN_ANN: &[&str] = &[
-        "http://www.w3.org/2004/02/skos/core#exactMatch",
-        "http://www.w3.org/2004/02/skos/core#closeMatch",
-        "http://www.w3.org/2004/02/skos/core#broadMatch",
-        "http://www.w3.org/2004/02/skos/core#narrowMatch",
-        "http://www.w3.org/2004/02/skos/core#relatedMatch",
-    ];
-    let mut used: std::collections::BTreeSet<String> = Default::default();
-    let mut declared: std::collections::BTreeSet<String> = Default::default();
-    for ac in model.ont.iter() {
-        for a in ac.ann.iter() {
-            used.insert(a.ap.0.to_string());
-        }
-        match &ac.component {
-            Component::AnnotationAssertion(ax) => {
-                used.insert(ax.ann.ap.0.to_string());
-            }
-            Component::SubAnnotationPropertyOf(s) => {
-                used.insert(s.sub.0.to_string());
-                used.insert(s.sup.0.to_string());
-            }
-            Component::DeclareAnnotationProperty(d) => {
-                declared.insert(d.0 .0.to_string());
-            }
-            Component::ObjectPropertyAssertion(opa) => {
-                if let horned_owl::model::ObjectPropertyExpression::ObjectProperty(p) = &opa.ope {
-                    let iri = p.0.to_string();
-                    if KNOWN_ANN.contains(&iri.as_str()) {
-                        used.insert(iri);
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    // The OWL 2 built-in annotation properties are part of the reserved
-    // vocabulary, so no declaration is emitted for them even when they are used
-    // (otherwise ECTO gains spurious rdfs:seeAlso / rdfs:isDefinedBy /
-    // owl:deprecated declarations that belong in no release).
-    const BUILTIN_ANN: &[&str] = &[
-        "http://www.w3.org/2000/01/rdf-schema#label",
-        "http://www.w3.org/2000/01/rdf-schema#comment",
-        "http://www.w3.org/2000/01/rdf-schema#seeAlso",
-        "http://www.w3.org/2000/01/rdf-schema#isDefinedBy",
-        "http://www.w3.org/2002/07/owl#deprecated",
-        "http://www.w3.org/2002/07/owl#versionInfo",
-        "http://www.w3.org/2002/07/owl#priorVersion",
-        "http://www.w3.org/2002/07/owl#backwardCompatibleWith",
-        "http://www.w3.org/2002/07/owl#incompatibleWith",
-    ];
-    let b: horned_owl::model::Build<horned_owl::model::RcStr> = horned_owl::model::Build::new();
-    for ap in used.difference(&declared) {
-        if BUILTIN_ANN.contains(&ap.as_str()) {
-            continue;
-        }
-        // Nor when the IMPORT CLOSURE already declares it. An ontology is read
-        // together with its imports, so an `IAO_0000231` declared in
-        // `omo_import.owl` needs no declaration in `filtered.owl`; adding one puts
-        // a bare `<owl:AnnotationProperty rdf:about="…"/>` stub in every
-        // intermediate.
-        if model.imports_have(&format!("ap\u{0}{ap}")) {
-            continue;
-        }
-        model.ont.insert(Component::DeclareAnnotationProperty(DeclareAnnotationProperty(
-            b.annotation_property(ap.as_str()),
-        )));
-    }
-}
-
 /// Whether a document written in `fmt` (`None`: RDF/XML, the default) depends
 /// on the ontologies it imports: RDF/XML and Turtle state an entity's type, and
 /// functional syntax and OWL/XML its declaration, according to them, and OBO
@@ -7508,6 +7422,7 @@ fn writes_among_imports(fmt: Option<crate::io::Format>) -> bool {
     )
 }
 
+/// Whether the model carries (uncollapsed) `owl:imports` declarations.
 fn model_has_imports(model: &crate::model::Model) -> bool {
     use horned_owl::model::Component;
     model.ont.iter().any(|ac| matches!(ac.component, Component::Import(_)))
