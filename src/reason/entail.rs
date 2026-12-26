@@ -29,7 +29,7 @@ use horned_owl::model::{
 };
 use horned_owl::ontology::set::SetOntology;
 
-use crate::model::{clone_prefixes, Model};
+use crate::model::Model;
 // The DL consistency check below uses hermit-rs, which is not compiled into the
 // wasm build; there it falls back to the built-in EL reasoner's consistency.
 #[cfg(not(target_arch = "wasm32"))]
@@ -108,7 +108,7 @@ fn consistent_after(premise: &Model, extra: &[Component<RcStr>]) -> bool {
     for c in extra {
         ont.insert(c.clone());
     }
-    let model = Model::from_parts(ont, clone_prefixes(&premise.prefixes));
+    let model = Model::of_axioms(ont, &premise);
     DlReasoner::classify(&model).is_consistent()
 }
 

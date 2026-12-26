@@ -597,6 +597,14 @@ impl Model {
         Model { unopened: true, ..Model::new() }
     }
 
+    /// An ontology of its own that holds `ont`, axioms of `source`: written with that
+    /// one's prefixes, and its strings are of the datatype they have there.
+    pub fn of_axioms(ont: Onto, source: &Model) -> Self {
+        let mut model = Model::from_parts(ont, clone_prefixes(&source.prefixes));
+        model.plain_literals_typed = source.plain_literals_typed;
+        model
+    }
+
     pub fn from_parts(ont: Onto, prefixes: PrefixMapping) -> Self {
         Model {
             ont,

@@ -4,17 +4,22 @@
 //! `xsd:string`, as the format it was read from says for the whole document
 //! ([`Model::plain_literals_typed`]). Both are written bare and are one literal, so two
 //! axioms that differ in nothing else are one axiom. The order of literals tells them
-//! apart: that of the datatypes comes before that of the texts.
+//! apart: that of the datatypes comes before that of the texts. The members of a set,
+//! such as an axiom's annotations, are compared in their order, so where the typing of
+//! a string moves one of them ([`reorders`]) there are two axioms.
 //!
 //! An ontology that holds strings of both states the `xsd:string` ones, and its untyped
 //! ones are the others.
 
 use std::borrow::Cow;
 
-use horned_owl::model::{AnnotatedComponent, Build, Literal, MutableOntology, RcStr, IRI};
+use horned_owl::model::{
+    AnnotatedComponent, Annotation, Atom, Build, ClassExpression, DataRange, Literal, MutableOntology, RcStr, IRI,
+};
 use horned_owl::visitor::immutable::{Visit, Walk};
 use horned_owl::visitor::mutable::{VisitMut, WalkMut};
 
+use crate::io::natural_order::NaturalOrder;
 use crate::model::Model;
 
 type Axiom = AnnotatedComponent<RcStr>;
@@ -61,8 +66,61 @@ impl VisitMut<RcStr> for Type {
     }
 }
 
-/// `ac` with each string that states its datatype untyped: the form in which two
-/// axioms are compared.
+/// Whether a walk came to a set whose members come in another order where the untyped
+/// strings are `xsd:string` than where they are not.
+struct Reordered(bool);
+
+impl Reordered {
+    fn look<'a, T: 'a>(
+        &mut self,
+        members: impl IntoIterator<Item = &'a T>,
+        cmp: fn(&NaturalOrder, &T, &T) -> std::cmp::Ordering,
+    ) {
+        let mut members: Vec<&T> = members.into_iter().collect();
+        members.sort_by(|a, b| cmp(&NaturalOrder::new(false), a, b));
+        self.0 |= members.windows(2).any(|pair| cmp(&NaturalOrder::new(true), pair[0], pair[1]).is_gt());
+    }
+}
+
+impl Visit<RcStr> for Reordered {
+    fn visit_annotation_set(&mut self, set: &std::collections::BTreeSet<Annotation<RcStr>>) {
+        self.look(set, NaturalOrder::annotation);
+    }
+    fn visit_annotation(&mut self, a: &Annotation<RcStr>) {
+        self.look(&a.ann, NaturalOrder::annotation);
+    }
+    fn visit_class_expression_vec(&mut self, members: &Vec<ClassExpression<RcStr>>) {
+        self.look(members, NaturalOrder::ce);
+    }
+    fn visit_data_range_vec(&mut self, members: &Vec<DataRange<RcStr>>) {
+        self.look(members, NaturalOrder::dr);
+    }
+    fn visit_literal_vec(&mut self, members: &Vec<Literal<RcStr>>) {
+        self.look(members, NaturalOrder::literal);
+    }
+    fn visit_atom_vec(&mut self, members: &Vec<Atom<RcStr>>) {
+        self.look(members, NaturalOrder::atom);
+    }
+}
+
+/// Whether the typing of its strings puts the members of a set of `ac` in another
+/// order, so that `ac` is one axiom under one typing and another under the other.
+fn reorders(ac: &Axiom) -> bool {
+    let mut walk = Walk::new(Reordered(false));
+    walk.annotated_component(&untyped(ac));
+    walk.into_visit().0
+}
+
+/// The form in which `ac` is compared with an axiom whose strings may be typed
+/// otherwise.
+pub(crate) fn compared(ac: &Axiom) -> Cow<'_, Axiom> {
+    match untyped(ac) {
+        Cow::Owned(_) if reorders(ac) => Cow::Borrowed(ac),
+        form => form,
+    }
+}
+
+/// `ac` with each string that states its datatype untyped.
 pub(crate) fn untyped(ac: &Axiom) -> Cow<'_, Axiom> {
     if !any(ac, states_string) {
         return Cow::Borrowed(ac);
@@ -88,7 +146,7 @@ pub(crate) fn as_held(ac: &Axiom, held: impl Fn(&Axiom) -> bool) -> Option<Cow<'
     if held(ac) {
         return Some(Cow::Borrowed(ac));
     }
-    [untyped(ac), typed(ac)].into_iter().find(|form| matches!(form, Cow::Owned(ac) if held(ac)))
+    [untyped(ac), typed(ac)].into_iter().find(|form| matches!(form, Cow::Owned(other) if held(other) && !reorders(ac)))
 }
 
 /// State the datatype of the strings `model` leaves untyped, where that is

@@ -444,7 +444,7 @@ fn build_output(
             horned_owl::model::DeclareAnnotationProperty(build.annotation_property(ap.as_str())),
         ));
     }
-    let mut out = Model::from_parts(ont, crate::model::clone_prefixes(&model.prefixes));
+    let mut out = Model::of_axioms(ont, &model);
     // A module is a subset of the source, so the source's blank-node identity
     // evidence still describes the axioms it keeps; without it the numbering
     // pass has nothing but structural equality to go on.
@@ -676,7 +676,7 @@ fn named(mut module: Model, opts: &ExtractOptions) -> Model {
             viri: None,
         }));
         let carried = std::mem::replace(&mut module, Model::new());
-        module = Model::from_parts(ont, crate::model::clone_prefixes(&carried.prefixes));
+        module = Model::of_axioms(ont, &carried);
         // Setting `-O` rebuilds the ontology set; it must not also discard the
         // carried state (blank-node sharing, reification order, prefixes) that the
         // module reached here with.
@@ -869,5 +869,5 @@ pub fn mireot(
             _ => {}
         }
     }
-    Ok(Model::from_parts(ont, crate::model::clone_prefixes(&model.prefixes)))
+    Ok(Model::of_axioms(ont, &model))
 }

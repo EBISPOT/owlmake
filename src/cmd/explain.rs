@@ -243,6 +243,7 @@ pub fn step(
     let mut explained: Vec<crate::cmd::explain_markdown::Explained> = Vec::new();
     // The union of all justification axioms across targets: the ontology the
     // next command in a chain receives.
+    let plain_literals_typed = model.plain_literals_typed;
     let mut justification_axioms: Vec<AnnotatedComponent<RcStr>> = Vec::new();
 
     // One ⊥-module for the signature of EVERY target, extracted from the input
@@ -358,6 +359,7 @@ pub fn step(
         }
     }
     let mut out = Model::from_parts(just, horned_owl::curie::PrefixMapping::default());
+    out.plain_literals_typed = plain_literals_typed;
     out.banner_labels = crate::cmd::rdfs_labels(&out);
     Ok(Some(out))
 }
@@ -659,7 +661,7 @@ fn explain_one(
                         ont.insert(decl.clone());
                     }
                 }
-                let m = Model::from_parts(ont, clone_prefixes(&module.prefixes));
+                let m = Model::of_axioms(ont, &module);
                 goal.holds(backend, &m)
             };
             match goal {
