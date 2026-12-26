@@ -12451,8 +12451,8 @@
             "false"
           ],
           "defaults": [],
-          "hidden": true,
-          "help": "Accepted for `dicer-cli policy` compatibility and ignored: it selects a Manchester loading path, which is the only syntax owlmake reads anyway"
+          "hidden": false,
+          "help": "Read each file as OWL Manchester syntax, whatever its name and first lines say it is"
         },
         {
           "id": "show_owlapi_error",
@@ -12474,7 +12474,7 @@
           ],
           "defaults": [],
           "hidden": true,
-          "help": "Accepted for `dicer-cli policy` compatibility and ignored: owlmake reports its own diagnostics rather than a loader stack trace"
+          "help": "Accepted and changes nothing: why a file cannot be read is always said"
         },
         {
           "id": "json",
@@ -16801,6 +16801,32 @@
           "help": "`-k`/`--keep-going`: when a target fails, carry on with the targets that do not depend on it, then exit non-zero. A release with one unbuildable artefact still produces the rest"
         },
         {
+          "id": "dry_run",
+          "longs": [
+            "dry-run",
+            "just-print",
+            "recon"
+          ],
+          "shorts": [
+            "n"
+          ],
+          "action": "set_true",
+          "value_names": [
+            "DRY_RUN"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "`-n`/`--dry-run`: print the recipes this run would carry out, in the order it would, and carry out none. What a target is made from is looked at as a build looks at it, taking each target whose recipe is printed for made, and a make that a recipe starts prints its own. Nothing is written"
+        },
+        {
           "id": "jobs",
           "longs": [
             "jobs"
@@ -16842,7 +16868,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "`-W`/`--assume-new`: pretend the named file was just modified. Targets that depend on it run their recipes; the file itself is neither rebuilt nor touched. This is how `recreate-components` forces the component recipes over their stamps"
+          "help": "`-W`/`--assume-new`: pretend the named file was just modified. Targets that depend on it run their recipes; what it is made from is brought up to date, and the file itself is neither made nor touched. This is how `recreate-components` forces the component recipes over their stamps"
         },
         {
           "id": "repo",

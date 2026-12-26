@@ -829,7 +829,7 @@ pub fn step(
     // passed along the chain / saved by --output. We round-trip through an
     // oxigraph store: load triples, apply updates, dump back, reparse.
     if !args.update.is_empty() {
-        let store = crate::sparql::store_of(&model)?;
+        let store = crate::sparql::store_of(&mut model)?;
         for upath in &args.update {
             let sparql = std::fs::read_to_string(upath)
                 .with_context(|| format!("reading update {}", upath.display()))?;
@@ -873,7 +873,8 @@ pub fn step(
         store
             .dump_graph_to_writer(GraphNameRef::DefaultGraph, RdfFormat::RdfXml, &mut dumped)
             .map_err(|e| anyhow!("dumping updated store: {e}"))?;
-        let updated = crate::io::load_from(std::io::Cursor::new(dumped), Format::RdfXml)?;
+        drop(store);
+        let updated = crate::io::load_graph(dumped)?;
         // Preserve the original prefix map and document metadata for downstream
         // serialization — `from_parts` alone would drop the scanned xmlns/idspaces
         // the RDF/XML and OBO writers need.
@@ -969,80 +970,9 @@ pub fn step(
         model = out;
     }
 
-    // `--use-graphs`: the root and each ontology of its imports closure are graphs of
-    // their own, and the default graph is their union.
-    let q = if use_graphs {
-        Queryable::from_documents(&crate::cmd::documents_among_imports(&model)?)?
-    } else {
-        Queryable::from_model(&model)?
-    };
-
-    // `--tdb true` puts a SELECT with no `ORDER BY` into DOCUMENT order rather than
-    // the store's own order: rows sort on the first column's term, keyed by where
-    // that term first appears in the `--input` file — on MONDO's
-    // `release-report.sparql` over `mondo-base.owl`, all 36,079 rows. The key is a
-    // byte scan of `--input`, so a model piped in from a previous step has no
-    // document to key on and `--tdb true` leaves its solution order untouched.
-    // Only built when `--tdb true` is actually given, so no other query is
-    // re-ordered.
-    let tdb_order: Option<std::collections::HashMap<String, usize>> =
-        if on_disk { args.input.as_deref().and_then(first_appearance_order) } else { None };
-
-    let mut ran_any = false;
-    let result = |path: &std::path::Path, out: Option<&std::path::Path>| -> anyhow::Result<(String, Vec<u8>)> {
-        let sparql =
-            std::fs::read_to_string(path).with_context(|| format!("reading query {}", path.display()))?;
-        let name = format_name(&args.format, out, &sparql);
-        let written = answer(&q, &sparql, &name, tdb_order.as_ref())
-            .with_context(|| format!("running query {}", path.display()))?;
-        Ok((name, written))
-    };
-
-    // `-q,--query <FILE> <OUTPUT>` pairs (repeatable), via either the canonical
-    // `--query` (when given an OUTPUT) or the explicit `--query-pair`. Each takes
-    // any query form: a CONSTRUCT writes its triples, not a table of them
-    // (MONDO's `mirror-hgnc` is one). A lone `--query <FILE>` (single value) is
-    // the to-`--output`/stdout form, handled with `--query-string` below.
-    let query_as_pairs: &[PathBuf] = if args.query.len() >= 2 { &args.query } else { &[] };
-    for pair in args.query_pairs.chunks(2).chain(query_as_pairs.chunks(2)) {
-        let [path, out] = pair else { bail!("--query expects FILE and OUTPUT") };
-        std::fs::write(out, result(path, Some(out))?.1)?;
-        ran_any = true;
-    }
-
-    // `-Q,--queries <FILE>...`: each to a file in the output directory, or in the
-    // working directory where none is given, named for the query and its format.
-    for path in &args.queries {
-        let (name, written) = result(path, None)?;
-        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-        // The folder is the caller's to make.
-        let out = args.output_dir.clone().unwrap_or_default().join(format!("{stem}.{name}"));
-        std::fs::write(&out, written).with_context(|| format!("writing {}", out.display()))?;
-        ran_any = true;
-    }
-
-    // `-c,--construct <FILE> <OUTPUT>` and `-s,--select <FILE> <OUTPUT>`
-    // (repeatable): as `--query`. A trailing lone FILE goes to --output/stdout.
-    for (path, out) in query_pairs(&args.construct).into_iter().chain(query_pairs(&args.select)) {
-        let out = out.or(args.output.as_deref());
-        write_result(out, &result(path, out)?.1)?;
-        ran_any = true;
-    }
-
-    // Single query (a lone `--query <FILE>`, or an inline string) → --output/stdout.
-    let single = match (args.query.as_slice(), &args.query_string) {
-        ([path], _) => Some(std::fs::read_to_string(path)?),
-        (_, Some(s)) => Some(s.clone()),
-        _ => None,
-    };
-    if let Some(sparql) = single {
-        let out = args.output.as_deref();
-        let name = format_name(&args.format, out, &sparql);
-        write_result(out, &answer(&q, &sparql, &name, tdb_order.as_ref())?)?;
-        ran_any = true;
-    }
-
-    if !ran_any && args.update.is_empty() {
+    if asks_a_query(args) {
+        run_queries(&mut model, args, use_graphs, on_disk)?;
+    } else if args.update.is_empty() {
         bail!("query requires --query/--query-string, --construct, --select, --query-pair, --queries, or --update");
     }
 
@@ -1061,6 +991,91 @@ pub fn step(
     crate::cmd::cleanup_tdb(tdb, keep_tdb_mappings);
 
     Ok(Some(model))
+}
+
+/// Whether the command line gives a query to run, beside the updates.
+fn asks_a_query(args: &Args) -> bool {
+    args.query_string.is_some()
+        || [&args.query, &args.query_pairs, &args.queries, &args.construct, &args.select]
+            .iter()
+            .any(|given| !given.is_empty())
+}
+
+/// Run every query `args` gives over `model`, each to its own output.
+fn run_queries(
+    model: &mut crate::model::Model,
+    args: &Args,
+    use_graphs: bool,
+    on_disk: bool,
+) -> anyhow::Result<()> {
+    // `--use-graphs`: the root and each ontology of its imports closure are graphs of
+    // their own, and the default graph is their union.
+    let q = if use_graphs && !model.import_sources.is_empty() {
+        Queryable::from_documents(crate::cmd::documents_among_imports(model)?)?
+    } else {
+        Queryable::from_lent_model(model)?
+    };
+
+    // `--tdb true` puts a SELECT with no `ORDER BY` into DOCUMENT order rather than
+    // the store's own order: rows sort on the first column's term, keyed by where
+    // that term first appears in the `--input` file — on MONDO's
+    // `release-report.sparql` over `mondo-base.owl`, all 36,079 rows. The key is a
+    // byte scan of `--input`, so a model piped in from a previous step has no
+    // document to key on and `--tdb true` leaves its solution order untouched.
+    // Only built when `--tdb true` is actually given, so no other query is
+    // re-ordered.
+    let tdb_order: Option<std::collections::HashMap<String, usize>> =
+        if on_disk { args.input.as_deref().and_then(first_appearance_order) } else { None };
+
+    let result = |path: &std::path::Path, out: Option<&std::path::Path>| -> anyhow::Result<(String, Vec<u8>)> {
+        let sparql =
+            std::fs::read_to_string(path).with_context(|| format!("reading query {}", path.display()))?;
+        let name = format_name(&args.format, out, &sparql);
+        let written = answer(&q, &sparql, &name, tdb_order.as_ref())
+            .with_context(|| format!("running query {}", path.display()))?;
+        Ok((name, written))
+    };
+
+    // `-q,--query <FILE> <OUTPUT>` pairs (repeatable), via either the canonical
+    // `--query` (when given an OUTPUT) or the explicit `--query-pair`. Each takes
+    // any query form: a CONSTRUCT writes its triples, not a table of them
+    // (MONDO's `mirror-hgnc` is one). A lone `--query <FILE>` (single value) is
+    // the to-`--output`/stdout form, handled with `--query-string` below.
+    let query_as_pairs: &[PathBuf] = if args.query.len() >= 2 { &args.query } else { &[] };
+    for pair in args.query_pairs.chunks(2).chain(query_as_pairs.chunks(2)) {
+        let [path, out] = pair else { bail!("--query expects FILE and OUTPUT") };
+        std::fs::write(out, result(path, Some(out))?.1)?;
+    }
+
+    // `-Q,--queries <FILE>...`: each to a file in the output directory, or in the
+    // working directory where none is given, named for the query and its format.
+    for path in &args.queries {
+        let (name, written) = result(path, None)?;
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        // The folder is the caller's to make.
+        let out = args.output_dir.clone().unwrap_or_default().join(format!("{stem}.{name}"));
+        std::fs::write(&out, written).with_context(|| format!("writing {}", out.display()))?;
+    }
+
+    // `-c,--construct <FILE> <OUTPUT>` and `-s,--select <FILE> <OUTPUT>`
+    // (repeatable): as `--query`. A trailing lone FILE goes to --output/stdout.
+    for (path, out) in query_pairs(&args.construct).into_iter().chain(query_pairs(&args.select)) {
+        let out = out.or(args.output.as_deref());
+        write_result(out, &result(path, out)?.1)?;
+    }
+
+    // Single query (a lone `--query <FILE>`, or an inline string) → --output/stdout.
+    let single = match (args.query.as_slice(), &args.query_string) {
+        ([path], _) => Some(std::fs::read_to_string(path)?),
+        (_, Some(s)) => Some(s.clone()),
+        _ => None,
+    };
+    if let Some(sparql) = single {
+        let out = args.output.as_deref();
+        let name = format_name(&args.format, out, &sparql);
+        write_result(out, &answer(&q, &sparql, &name, tdb_order.as_ref())?)?;
+    }
+    Ok(())
 }
 
 /// The `CONSTRUCT { … }` template block, braces included.

@@ -1,0 +1,46 @@
+format-version: 1.2
+subsetdef: slim "a slim" {inheader="1"}
+ontology: f
+property_value: headfirst "h" xsd:string
+
+[Term]
+id: F:0
+synonym: "s" RELATED [] {idfirst="x"}
+property_value: idfirst "c" xsd:string
+property_value: inheader "d" xsd:string
+property_value: intypedef "e" xsd:string
+
+[Term]
+id: F:1
+name: one
+is_a: F:2 {headfirst="5", intypedef="3", qfirst="1", slim="7", typed="6", both="8", idfirst="2", inheader="4"}
+property_value: both "b" xsd:string {both="9"}
+property_value: qfirst "a" xsd:string
+
+[Term]
+id: F:2
+relationship: rel F:1 {rel="r"} ! one
+property_value: mytag "a value" xsd:string {mytag="q"}
+property_value: mytag "f" xsd:string
+
+[Term]
+id: F:9
+name: b(\{[(2R)]methyl
+synonym: "x{y" EXACT []
+property_value: quoted F:2
+property_value: quoted "g" xsd:string {quoted="y"}
+created_by: me
+created_by: you
+
+[Typedef]
+id: later
+
+[Typedef]
+id: plain
+name: plain {later="0"}
+
+[Typedef]
+id: typed
+property_value: intypedef "z" xsd:string
+is_metadata_tag: true
+

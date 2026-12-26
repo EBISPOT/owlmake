@@ -335,14 +335,12 @@ pub fn run_argv(mut argv: Vec<String>) -> i32 {
         eprintln!("Error: {e:?}");
         return 2;
     }
-    // A leading `robot` token is accepted and dropped, so an existing invocation
-    // spelled `owlmake robot reason …` behaves exactly like `owlmake reason …`.
+    // `robot ARGS` is a chain of ontology commands, which `om ARGS` runs, or a
+    // question about them. It is never a build.
     let as_robot = argv.first().map(String::as_str) == Some("robot");
     if as_robot {
-        let rest = &argv[1..];
-        if rest.is_empty() || is_help_token(rest.first()) {
-            print_robot_help();
-            return 0;
+        if let Some(status) = answer_robot(&argv[1..]) {
+            return status;
         }
         argv.remove(0);
     }
@@ -637,6 +635,59 @@ pub fn print_robot_help() {
     println!("Run `om --help` for every command, including owlmake/ODK extensions.");
 }
 
+/// Answer `robot ARGS` where ARGS name no chain of commands: a request for help
+/// or for the version, or a word that is no command. The status is the one the
+/// process exits with; `None` leaves ARGS to be run.
+///
+/// The version is the one the build's conventions are of, where a plan states
+/// it: that is the version whose output the commands write.
+fn answer_robot(args: &[String]) -> Option<i32> {
+    let mut at = 0;
+    while let Some(option) = args.get(at) {
+        match crate::cmd::GLOBAL_OPTIONS.iter().find(|(name, _)| option.split('=').next() == Some(name)) {
+            Some((name, takes_value)) => at += if *takes_value && option == name { 2 } else { 1 },
+            None => break,
+        }
+    }
+    let rest = args.get(at..).unwrap_or_default();
+    let known = |word: &String| {
+        let (names, _) = introspect();
+        let bare = word.split_once(':').filter(|(plugin, _)| COMMAND_PLUGINS.contains(plugin));
+        names.contains_key(bare.map_or(word.as_str(), |(_, bare)| bare)) || is_sssom_command(word)
+    };
+    let unknown = |word: &String| {
+        println!("`{word}` is no ontology command (`om robot help` lists them)");
+        Some(1)
+    };
+    match rest {
+        [] => print_robot_help(),
+        [help] if is_help_token(Some(help)) => print_robot_help(),
+        [help, ..] if matches!(help.as_str(), "--help" | "-h") => print_robot_help(),
+        [help, command, ..] if help == "help" => {
+            if !known(command) {
+                return unknown(command);
+            }
+            match Cli::try_parse_from(["om", command.as_str(), "--help"]) {
+                Err(e) => print!("{}", e.render()),
+                Ok(_) => return unknown(command),
+            }
+        }
+        [version, ..] if matches!(version.as_str(), "--version" | "-V" | "version") => {
+            match crate::build::emulation().and_then(|e| e.robot) {
+                Some((major, minor, patch)) => println!("ROBOT version {major}.{minor}.{patch}"),
+                None => println!("owlmake {}", env!("CARGO_PKG_VERSION")),
+            }
+        }
+        [word, ..] if !known(word) => return unknown(word),
+        _ => return None,
+    }
+    Some(0)
+}
+
+/// The plugins whose commands owlmake has under their bare names: `odk:subset`
+/// is `subset`.
+const COMMAND_PLUGINS: [&str; 4] = ["odk", "uberon", "kgcl", "upheno"];
+
 /// Entry point: split `argv` (without the program name) into chained commands and
 /// execute them, threading one `Model`.
 pub fn run_chain(argv: &[String]) -> Result<()> {
@@ -656,7 +707,7 @@ pub fn run_chain(argv: &[String]) -> Result<()> {
         .map(|tok| {
             tok.split_once(':')
                 .filter(|(p, bare)| {
-                    matches!(*p, "odk" | "uberon" | "kgcl" | "upheno") && names.contains_key(*bare)
+                    COMMAND_PLUGINS.contains(p) && names.contains_key(*bare)
                 })
                 .map(|(_, bare)| bare.to_string())
                 .unwrap_or_else(|| tok.clone())
@@ -675,7 +726,7 @@ pub fn run_chain(argv: &[String]) -> Result<()> {
     // `subsets/mondo-rare.*` artefact differs.
     //
     // Hoist the leading globals onto the first command instead. Only the tokens
-    // listed in `GLOBAL_OPTIONS` move — the long forms and the `-v`/`-vv`/`-vvv`
+    // listed in `crate::cmd::GLOBAL_OPTIONS` move — the long forms and the `-v`/`-vv`/`-vvv`
     // short forms alike — and only when a recognised command follows them, so
     // `om --help` / `om --version` and a bare `om` are left alone. The prefix
     // options among them are given to every later command too (see
@@ -788,7 +839,9 @@ fn run_clap_chain(
         if initial.is_some() {
             return Ok(initial);
         }
-        Cli::parse();
+        if let Err(e) = Cli::try_parse_from(std::iter::once("om".to_string()).chain(argv.iter().cloned())) {
+            e.exit();
+        }
         return Ok(None);
     }
 
@@ -802,6 +855,7 @@ fn run_clap_chain(
         if let Some(model) = state.as_mut() {
             model.context = Default::default();
             model.added_prefixes.clear();
+            model.begin_command();
             if flags.get(&seg[0]).is_some_and(|f| f.contains_key("--add-prefix")) {
                 seg.splice(1..1, chain_prefixes.iter().cloned());
             }
@@ -1014,25 +1068,6 @@ fn is_sssom_command(token: &str) -> bool {
 
 const PLUGIN_CHAIN_STEPS: &[&str] = &["rename", "inject", "xref-extract"];
 
-/// The global options, which may precede the first command. Each maps to a
-/// field of owlmake's per-command `CommonArgs`, so they are hoisted onto the
-/// first command; the prefix options are given to every later command as well
-/// ([`leading_prefix_options`]).
-const GLOBAL_OPTIONS: &[(&str, bool)] = &[
-    ("--catalog", true),
-    ("--prefix", true),
-    ("--prefixes", true),
-    ("--add-prefix", true),
-    ("--add-prefixes", true),
-    ("--noprefixes", false),
-    ("--strict", false),
-    ("--xml-entities", false),
-    ("--verbose", false),
-    ("-v", false),
-    ("-vv", false),
-    ("-vvv", false),
-];
-
 /// The prefix options among the global options that precede the first command,
 /// as they are written.
 fn leading_prefix_options(argv: &[String]) -> Vec<String> {
@@ -1046,7 +1081,7 @@ fn leading_prefix_options(argv: &[String]) -> Vec<String> {
             Some((n, _)) => (n, true),
             None => (tok, false),
         };
-        let Some((_, takes_value)) = GLOBAL_OPTIONS.iter().find(|(g, _)| *g == name) else {
+        let Some((_, takes_value)) = crate::cmd::GLOBAL_OPTIONS.iter().find(|(g, _)| *g == name) else {
             break;
         };
         let end = if *takes_value && !inline { i + 2 } else { i + 1 };
@@ -1070,7 +1105,7 @@ fn hoist_global_options(argv: &[String], names: &HashMap<String, ()>) -> Option<
             Some((n, _)) => (n, true),
             None => (tok, false),
         };
-        let Some((_, takes_value)) = GLOBAL_OPTIONS.iter().find(|(g, _)| *g == name) else {
+        let Some((_, takes_value)) = crate::cmd::GLOBAL_OPTIONS.iter().find(|(g, _)| *g == name) else {
             break;
         };
         globals.push(argv[i].clone());

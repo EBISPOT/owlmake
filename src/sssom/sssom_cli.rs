@@ -79,8 +79,8 @@ fn parse_update_spec(spec: &str) -> OntologyUpdate {
 /// Apply one `--update-from-ontology` to the set.
 fn apply_ontology_update(set: &mut MappingSet, u: &OntologyUpdate) -> Result<()> {
     let path = std::path::Path::new(&u.path);
-    let mut model =
-        crate::io::load(path).with_context(|| format!("reading ontology {}", u.path))?;
+    let mut model = crate::cmd::load_before_imports(None, Some(path), || crate::io::load(path))
+        .with_context(|| format!("reading ontology {}", u.path))?;
     // An ontology is its import closure. A term an edit file gets from a
     // component or a generated pattern file exists just as much as one written
     // in the edit file itself, and its label lives there too, so the closure is

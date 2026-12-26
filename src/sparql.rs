@@ -318,15 +318,14 @@ impl StatementOrder {
 }
 
 /// The store of a model's graph.
-pub(crate) fn store_of(model: &Model) -> Result<Store> {
-    let (quads, _) = graph_of(model, |_| true, 0)?;
-    new_store(quads)
+pub(crate) fn store_of(model: &mut Model) -> Result<Store> {
+    let store = new_store()?;
+    load_graph(&store, model, |_| true, 0, None)?;
+    Ok(store)
 }
 
-fn new_store(quads: Vec<oxigraph::model::Quad>) -> Result<Store> {
-    let store = Store::matching_values().map_err(|e| anyhow!("store init: {e}"))?;
-    store.extend(quads).map_err(|e| anyhow!("loading ontology triples: {e}"))?;
-    Ok(store)
+fn new_store() -> Result<Store> {
+    Store::matching_values().map_err(|e| anyhow!("store init: {e}"))
 }
 
 /// The statements of a model's graph and their order. The store they go into finds
@@ -338,12 +337,19 @@ fn new_store(quads: Vec<oxigraph::model::Quad>) -> Result<Store> {
 /// names, compared as text, so `genid10` comes before `genid2`.
 ///
 /// The type of an entity `declared` denies is left out.
-fn graph_of(
-    model: &Model,
+///
+/// The statements go into `store`, in the default graph and, where the graph has a
+/// `name`, in the graph of that name too. The model is lent for it
+/// ([`crate::io::statements`]), and the store is filled while the graph is still
+/// being made.
+fn load_graph(
+    store: &Store,
+    model: &mut Model,
     declared: impl Fn(&str) -> bool,
     blanks: u64,
-) -> Result<(Vec<oxigraph::model::Quad>, StatementOrder)> {
-    use crate::io::rdf_graph::Node;
+    name: Option<&str>,
+) -> Result<StatementOrder> {
+    use crate::io::rdf_graph::{Node, Statement};
     use horned_owl::model::Literal as L;
     use oxigraph::model::{vocab::rdf, BlankNode, Literal, NamedNode, NamedOrBlankNode, Quad};
     const ENTITY_TYPES: [&str; 6] = [
@@ -357,11 +363,12 @@ fn graph_of(
     let mut order = StatementOrder::default();
     let blank = |n: u64| BlankNode::new_unchecked(format!("genid{}", n + blanks));
     let blank_id = |n: u64| BLANK | (n + blanks) as u32;
-    let mut quads = Vec::new();
-    for (s, p, o) in crate::io::statements(model) {
+    let named = name.map(|name| GraphName::NamedNode(NamedNode::new_unchecked(name)));
+    // A statement as the store takes it, its place in the order noted.
+    let mut quad = |(s, p, o): Statement| -> Option<Quad> {
         if let (Node::Iri(s), Node::Iri(o)) = (&s, &o) {
             if *p == *rdf::TYPE.as_str() && ENTITY_TYPES.contains(&o.as_ref()) && !declared(s) {
-                continue;
+                return None;
             }
         }
         let predicate = order.intern(&p);
@@ -371,7 +378,7 @@ fn graph_of(
                 NamedOrBlankNode::NamedNode(NamedNode::new_unchecked(iri.as_ref())),
             ),
             Node::Blank(n) => (blank_id(*n), NamedOrBlankNode::BlankNode(blank(*n))),
-            Node::Literal(_) => bail!("internal: a literal is the subject of a statement"),
+            Node::Literal(_) => unreachable!("a literal is the subject of no statement"),
         };
         let (object_id, object) = match &o {
             Node::Iri(iri) => (
@@ -393,21 +400,29 @@ fn graph_of(
             }
         };
         order.statements.push((subject_id, predicate, object_id));
-        quads.push(Quad::new(subject, NamedNode::new_unchecked(p.as_ref()), object, GraphName::DefaultGraph));
-    }
-    Ok((quads, order))
+        Some(Quad::new(subject, NamedNode::new_unchecked(p.as_ref()), object, GraphName::DefaultGraph))
+    };
+    let (filled, ()) = crate::handed_over(
+        |quads: &mut dyn Iterator<Item = Quad>| store.extend(quads),
+        |to| {
+            crate::io::statements(model, &mut |some| {
+                for quad in some.into_iter().filter_map(&mut quad) {
+                    if let Some(graph_name) = &named {
+                        to(Quad { graph_name: graph_name.clone(), ..quad.clone() });
+                    }
+                    to(quad);
+                }
+            })
+        },
+    );
+    filled.map_err(|e| anyhow!("loading ontology triples: {e}"))?;
+    Ok(order)
 }
 
 /// The name of the graph of `model`, the `at`th of a query's: its IRI. A model
 /// without one has a name of its own that no ontology has.
 fn graph_name(model: &Model, at: usize) -> String {
     crate::build::model_ontology_id(model).0.unwrap_or_else(|| format!("urn:uuid:00000000-0000-0000-0000-{at:012}"))
-}
-
-/// `quads` of the default graph as quads of the graph `name`.
-fn in_graph(quads: impl IntoIterator<Item = oxigraph::model::Quad>, name: &str) -> Vec<oxigraph::model::Quad> {
-    let graph = GraphName::NamedNode(oxigraph::model::NamedNode::new_unchecked(name));
-    quads.into_iter().map(|quad| oxigraph::model::Quad { graph_name: graph.clone(), ..quad }).collect()
 }
 
 impl Queryable {
@@ -430,9 +445,17 @@ impl Queryable {
     /// carrying them then keeps axioms `filter` should drop, all the way into
     /// `mondo-simple.owl`.
     pub fn from_model(model: &Model) -> Result<Queryable> {
-        let (quads, order) = Queryable::statements_of(model, 0)?;
+        Self::from_lent_model(&mut model.clone())
+    }
+
+    /// [`Queryable::from_model`] of a model the caller can lend, which spares a
+    /// second copy of the ontology. The model holds what it held once this
+    /// returns.
+    pub fn from_lent_model(model: &mut Model) -> Result<Queryable> {
+        let store = new_store()?;
+        let order = Queryable::read_into(&store, model, 0, None)?;
         Ok(Queryable {
-            store: new_store(quads)?,
+            store,
             order,
             name: graph_name(model, 0),
             union_of: Vec::new(),
@@ -446,25 +469,27 @@ impl Queryable {
     /// The union reads the graphs in the order of the table keyed by graph name,
     /// filled in the order of the set of ontologies (keyed by ontology identity)
     /// they come from.
-    pub fn from_documents(documents: &[Model]) -> Result<Queryable> {
+    pub fn from_documents(mut documents: Vec<Model>) -> Result<Queryable> {
         use crate::owlapi_hash::{java_hashset_capacity, ontology_id_hash};
-        if let [alone] = documents {
-            return Queryable::from_model(alone);
+        if let [alone] = documents.as_mut_slice() {
+            return Queryable::from_lent_model(alone);
         }
+        let slots = java_hashset_capacity(documents.len());
         let slot = |h: i32| {
             let h = h as u32;
-            (h ^ (h >> 16)) as usize & (java_hashset_capacity(documents.len()) - 1)
+            (h ^ (h >> 16)) as usize & (slots - 1)
         };
-        let mut set: Vec<&Model> = documents.iter().collect();
-        set.sort_by_key(|model| {
+        documents.sort_by_key(|model| {
             let (iri, version) = crate::build::model_ontology_id(model);
             slot(ontology_id_hash(iri.as_deref(), version.as_deref()))
         });
+        let store = new_store()?;
         let mut order = StatementOrder::default();
-        let (mut all, mut union_of) = (Vec::new(), Vec::new());
+        let mut union_of = Vec::new();
         let mut blanks = 0;
-        for (at, model) in set.into_iter().enumerate() {
-            let (quads, own) = Queryable::statements_of(model, blanks)?;
+        for (at, mut model) in documents.into_iter().enumerate() {
+            let name = graph_name(&model, at);
+            let own = Queryable::read_into(&store, &mut model, blanks, Some(&name))?;
             for (s, _, o) in &own.statements {
                 for node in [Some(*s), if let OrderObject::Node(o) = o { Some(*o) } else { None }] {
                     if let Some(node) = node.filter(|n| n & BLANK != 0) {
@@ -475,19 +500,10 @@ impl Queryable {
             for name in &own.names {
                 order.intern(name);
             }
-            let name = graph_name(model, at);
-            all.extend(in_graph(quads.iter().cloned(), &name));
-            all.extend(quads);
             union_of.push(NamedGraph { name, order: own });
         }
         union_of.sort_by_key(|graph| slot(jena_order::node_hash(&graph.name)));
-        Ok(Queryable {
-            store: new_store(all)?,
-            order,
-            name: String::new(),
-            union_of,
-            by_name: Default::default(),
-        })
+        Ok(Queryable { store, order, name: String::new(), union_of, by_name: Default::default() })
     }
 
     /// The names of the graphs a query can name, in the order they are read.
@@ -498,23 +514,25 @@ impl Queryable {
 
     /// The store that answers `query`.
     fn store_for(&self, query: &PreparedQuery) -> Result<&Store> {
+        use oxigraph::model::{NamedNode, Quad};
         if !query.names_graphs || !self.union_of.is_empty() {
             return Ok(&self.store);
         }
         if let Some(store) = self.by_name.get() {
             return Ok(store);
         }
-        let quads: Vec<oxigraph::model::Quad> =
+        let store = new_store()?;
+        let graph = GraphName::NamedNode(NamedNode::new_unchecked(&self.name));
+        let quads: Vec<Quad> =
             self.store.iter().collect::<std::result::Result<_, _>>().map_err(|e| anyhow!("reading the graph: {e}"))?;
-        let mut all = in_graph(quads.iter().cloned(), &self.name);
-        all.extend(quads);
-        let store = new_store(all)?;
+        let both = quads.into_iter().flat_map(|quad| [Quad { graph_name: graph.clone(), ..quad.clone() }, quad]);
+        store.extend(both).map_err(|e| anyhow!("naming the graph: {e}"))?;
         Ok(self.by_name.get_or_init(|| store))
     }
 
-    /// The statements of `model`'s graph as [`from_model`](Self::from_model)
-    /// describes it, its blank nodes counted on from `blanks`.
-    fn statements_of(model: &Model, blanks: u64) -> Result<(Vec<oxigraph::model::Quad>, StatementOrder)> {
+    /// Read into `store` the graph of `model` as [`from_model`](Self::from_model)
+    /// describes it, as [`load_graph`] does.
+    fn read_into(store: &Store, model: &mut Model, blanks: u64, name: Option<&str>) -> Result<StatementOrder> {
         use horned_owl::model::Component;
         use std::collections::HashSet;
         let closure_unread = model.imports_closure.is_none()
@@ -545,7 +563,7 @@ impl Queryable {
         } else {
             HashSet::new()
         };
-        graph_of(model, |iri| !closure_unread || declared.contains(iri), blanks)
+        load_graph(store, model, |iri| !closure_unread || declared.contains(iri), blanks, name)
     }
 
     /// Execute a SPARQL query, returning a tabular rendering. ASK returns one

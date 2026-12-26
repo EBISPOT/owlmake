@@ -57,7 +57,7 @@ pub fn step(
     let mut model =
         crate::cmd::take_or_load_no_imports(piped, args.input.as_deref(), &args.common)?;
     args.common.apply(&mut model)?;
-    let q = Queryable::from_model(&model)?;
+    let q = Queryable::from_lent_model(&mut model)?;
 
     let fail = args.fail_on_violation.unwrap_or(true);
 

@@ -123,6 +123,7 @@ pub(crate) fn cmp_annotation_value(a: &AnnotationValue<RcStr>, b: &AnnotationVal
     }
     match (a, b) {
         (AnnotationValue::IRI(x), AnnotationValue::IRI(y)) => iri_cmp(x.as_ref(), y.as_ref()),
+        (AnnotationValue::AnonymousIndividual(x), AnnotationValue::AnonymousIndividual(y)) => x.0.cmp(&y.0),
         // Two literals compare on their DATATYPE first, then on the lexical form,
         // then on the language. Two literals that render the same can still order
         // differently: `xsd:string` (what the OBO parser builds) sorts after
@@ -616,6 +617,7 @@ fn render_component_styled(ac: &AnnotatedComponent<RcStr>, style: horned_owl::io
 pub fn render_owl_axioms(
     untranslatable: &[&AnnotatedComponent<RcStr>],
     plain_literals_typed: bool,
+    labels: Option<&std::collections::HashMap<String, String>>,
 ) -> anyhow::Result<Option<String>> {
     use horned_owl::model::MutableOntology;
     if untranslatable.is_empty() {
@@ -629,7 +631,7 @@ pub fn render_owl_axioms(
     let cm: crate::model::CmOnto = ont.into();
     horned_owl::io::ofn::writer::set_plain_literals_typed(plain_literals_typed);
     let prefixes = crate::io::ofn_prefix_block(&Default::default(), None);
-    let out = horned_owl::io::ofn::writer::write_with_labels(Vec::new(), &cm, Some(&prefixes), None, None)
+    let out = horned_owl::io::ofn::writer::write_with_labels(Vec::new(), &cm, Some(&prefixes), labels, None)
         .map_err(|e| anyhow::anyhow!("Functional Syntax write error: {e}"))?;
     Ok(Some(String::from_utf8(out)?))
 }

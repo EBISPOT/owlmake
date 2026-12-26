@@ -1,0 +1,9 @@
+exit 0
+cp in.txt once.txt
+echo stamped > stamp
+echo "first in.txt in.txt" >> tidied.txt
+echo "second  " >> tidied.txt
+echo more >> tidied.txt
+sed 's/^/from src: /' a.src > a.res
+sed 's/^/from mid: /' b.mid > b.res
+cat once.txt stamp a.res b.res > out.txt

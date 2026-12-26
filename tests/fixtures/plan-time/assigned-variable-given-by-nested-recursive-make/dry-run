@@ -1,0 +1,6 @@
+exit 0
+make mid.txt A=2
+make inner.txt B=2
+echo "a=2 b=2" > inner.txt
+cat inner.txt > mid.txt
+cat mid.txt > out.txt

@@ -2984,32 +2984,36 @@ def _chain_validate_profile(self, *, input: Optional[StrOrPath] = None, profile:
 Chain.validate_profile = _chain_validate_profile
 
 
-def validate_id_ranges(*, files: Optional[Sequence[StrOrPath]] = None, input: Optional[Sequence[StrOrPath]] = None, json: bool = False, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+def validate_id_ranges(*, files: Optional[Sequence[StrOrPath]] = None, input: Optional[Sequence[StrOrPath]] = None, assume_manchester: bool = False, json: bool = False, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Check an OBO ID-policy file (`<ont>-idranges.owl`) — the ID-policy check a repo's `test` target runs
 
     Flags:
     files: The ID-policy file(s) to check (`<ont>-idranges.owl`)
     input: (--input / -i) Same, spelled as an option (`-i`), so the command reads like every other owlmake command in a recipe
+    assume_manchester: (--assume-manchester) Read each file as OWL Manchester syntax, whatever its name and first lines say it is
     json: (--json) Print each policy that passes as one line of JSON on standard output: `file`, what it allocates for (`idsfor`), the IRI stem (`idprefix`), the digit width (`iddigits`) and its `ranges`, each with its `id`, its `owner` (the `allocatedto:` name) and its inclusive `low` and `high`. For a program that hands out IDs and must know where a range ends
     """
     return _rt.run_command('validate-id-ranges', {
         "files": files,
         "input": input,
+        "assume_manchester": assume_manchester,
         "json": json,
     }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
-def _chain_validate_id_ranges(self, *, files: Optional[Sequence[StrOrPath]] = None, input: Optional[Sequence[StrOrPath]] = None, json: bool = False) -> 'Chain':
+def _chain_validate_id_ranges(self, *, files: Optional[Sequence[StrOrPath]] = None, input: Optional[Sequence[StrOrPath]] = None, assume_manchester: bool = False, json: bool = False) -> 'Chain':
     """Check an OBO ID-policy file (`<ont>-idranges.owl`) — the ID-policy check a repo's `test` target runs
 
     Flags:
     files: The ID-policy file(s) to check (`<ont>-idranges.owl`)
     input: (--input / -i) Same, spelled as an option (`-i`), so the command reads like every other owlmake command in a recipe
+    assume_manchester: (--assume-manchester) Read each file as OWL Manchester syntax, whatever its name and first lines say it is
     json: (--json) Print each policy that passes as one line of JSON on standard output: `file`, what it allocates for (`idsfor`), the IRI stem (`idprefix`), the digit width (`iddigits`) and its `ranges`, each with its `id`, its `owner` (the `allocatedto:` name) and its inclusive `low` and `high`. For a program that hands out IDs and must know where a range ends
     """
     return self._add('validate-id-ranges', {
         "files": files,
         "input": input,
+        "assume_manchester": assume_manchester,
         "json": json,
     })
 
@@ -4106,15 +4110,16 @@ def _chain_ubergraph(self, *, input: Optional[Sequence[StrOrPath]] = None, mirro
 Chain.ubergraph = _chain_ubergraph
 
 
-def make(*, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = False, keep_going: bool = False, jobs: Optional[StrOrPath] = None, assume_new: Optional[Sequence[StrOrPath]] = None, directory: Optional[StrOrPath] = None, rebuild: Optional[Sequence[StrOrPath]] = None, keep: Optional[Sequence[StrOrPath]] = None, list_targets: bool = False, list_files: bool = False, plan_only: bool = False, plan_format: Optional[StrOrPath] = None, regenerate: bool = False, imports: Optional[StrOrPath] = None, patterns: Optional[StrOrPath] = None, output_dir: Optional[StrOrPath] = None, artefact: Optional[Sequence[StrOrPath]] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+def make(*, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = False, keep_going: bool = False, dry_run: bool = False, jobs: Optional[StrOrPath] = None, assume_new: Optional[Sequence[StrOrPath]] = None, directory: Optional[StrOrPath] = None, rebuild: Optional[Sequence[StrOrPath]] = None, keep: Optional[Sequence[StrOrPath]] = None, list_targets: bool = False, list_files: bool = False, plan_only: bool = False, plan_format: Optional[StrOrPath] = None, regenerate: bool = False, imports: Optional[StrOrPath] = None, patterns: Optional[StrOrPath] = None, output_dir: Optional[StrOrPath] = None, artefact: Optional[Sequence[StrOrPath]] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Build an ontology's release artefacts: resolve the repo's plan (its `owlmake.yaml`, or one generated from its build configuration), then run the requested targets. Defaults to the current directory
 
     Flags:
     targets: Targets to build: e.g. `owlmake oba.owl oba-base.owl oba.obo`. As well as release artefacts (matched by filename `oba.owl`, artefact name `base`, or export format `obo`), the standard build targets are accepted here too (`refresh-imports`, `prepare-release`, `test`, …), as is any other target the repository defines. With no targets, every artefact configured in the repo is built
     always_make: (--always-make / -B) `-B`/`--always-make`: run every target's recipe even when its output is newer than its prerequisites. Execution applies the up-to-date test to recipe targets, so without this there is no way to force a rebuild (MONDO's CI passes `-B`)
     keep_going: (--keep-going / -k) `-k`/`--keep-going`: when a target fails, carry on with the targets that do not depend on it, then exit non-zero. A release with one unbuildable artefact still produces the rest
+    dry_run: (--dry-run / --just-print / --recon / -n) `-n`/`--dry-run`: print the recipes this run would carry out, in the order it would, and carry out none. What a target is made from is looked at as a build looks at it, taking each target whose recipe is printed for made, and a make that a recipe starts prints its own. Nothing is written
     jobs: (--jobs / -j) `-j`/`--jobs`: build up to this many targets at once. A target starts once everything it needs is built, and targets that need nothing of each other run side by side; with one job, targets are built one after another: the goals in the order given, each after what it needs, in the order it lists them
-    assume_new: (--assume-new / -W) `-W`/`--assume-new`: pretend the named file was just modified. Targets that depend on it run their recipes; the file itself is neither rebuilt nor touched. This is how `recreate-components` forces the component recipes over their stamps
+    assume_new: (--assume-new / -W) `-W`/`--assume-new`: pretend the named file was just modified. Targets that depend on it run their recipes; what it is made from is brought up to date, and the file itself is neither made nor touched. This is how `recreate-components` forces the component recipes over their stamps
     directory: (--directory / --repo / -C) Directory of the ontology repo to build (its root, the `src/ontology` directory, or the `<id>-odk.yaml` file). Defaults to the current directory
     rebuild: (--rebuild) Rebuild these target groups even where their outputs are present, e.g. `--rebuild imports --rebuild mirrors`
     keep: (--keep) Reuse these groups' existing outputs instead of rebuilding them
@@ -4143,6 +4148,7 @@ def make(*, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = F
         "targets": targets,
         "always_make": always_make,
         "keep_going": keep_going,
+        "dry_run": dry_run,
         "jobs": jobs,
         "assume_new": assume_new,
         "repo": directory,
@@ -4171,15 +4177,16 @@ def make(*, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = F
     }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
-def _chain_make(self, *, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = False, keep_going: bool = False, jobs: Optional[StrOrPath] = None, assume_new: Optional[Sequence[StrOrPath]] = None, directory: Optional[StrOrPath] = None, rebuild: Optional[Sequence[StrOrPath]] = None, keep: Optional[Sequence[StrOrPath]] = None, list_targets: bool = False, list_files: bool = False, plan_only: bool = False, plan_format: Optional[StrOrPath] = None, regenerate: bool = False, imports: Optional[StrOrPath] = None, patterns: Optional[StrOrPath] = None, output_dir: Optional[StrOrPath] = None, artefact: Optional[Sequence[StrOrPath]] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+def _chain_make(self, *, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = False, keep_going: bool = False, dry_run: bool = False, jobs: Optional[StrOrPath] = None, assume_new: Optional[Sequence[StrOrPath]] = None, directory: Optional[StrOrPath] = None, rebuild: Optional[Sequence[StrOrPath]] = None, keep: Optional[Sequence[StrOrPath]] = None, list_targets: bool = False, list_files: bool = False, plan_only: bool = False, plan_format: Optional[StrOrPath] = None, regenerate: bool = False, imports: Optional[StrOrPath] = None, patterns: Optional[StrOrPath] = None, output_dir: Optional[StrOrPath] = None, artefact: Optional[Sequence[StrOrPath]] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
     """Build an ontology's release artefacts: resolve the repo's plan (its `owlmake.yaml`, or one generated from its build configuration), then run the requested targets. Defaults to the current directory
 
     Flags:
     targets: Targets to build: e.g. `owlmake oba.owl oba-base.owl oba.obo`. As well as release artefacts (matched by filename `oba.owl`, artefact name `base`, or export format `obo`), the standard build targets are accepted here too (`refresh-imports`, `prepare-release`, `test`, …), as is any other target the repository defines. With no targets, every artefact configured in the repo is built
     always_make: (--always-make / -B) `-B`/`--always-make`: run every target's recipe even when its output is newer than its prerequisites. Execution applies the up-to-date test to recipe targets, so without this there is no way to force a rebuild (MONDO's CI passes `-B`)
     keep_going: (--keep-going / -k) `-k`/`--keep-going`: when a target fails, carry on with the targets that do not depend on it, then exit non-zero. A release with one unbuildable artefact still produces the rest
+    dry_run: (--dry-run / --just-print / --recon / -n) `-n`/`--dry-run`: print the recipes this run would carry out, in the order it would, and carry out none. What a target is made from is looked at as a build looks at it, taking each target whose recipe is printed for made, and a make that a recipe starts prints its own. Nothing is written
     jobs: (--jobs / -j) `-j`/`--jobs`: build up to this many targets at once. A target starts once everything it needs is built, and targets that need nothing of each other run side by side; with one job, targets are built one after another: the goals in the order given, each after what it needs, in the order it lists them
-    assume_new: (--assume-new / -W) `-W`/`--assume-new`: pretend the named file was just modified. Targets that depend on it run their recipes; the file itself is neither rebuilt nor touched. This is how `recreate-components` forces the component recipes over their stamps
+    assume_new: (--assume-new / -W) `-W`/`--assume-new`: pretend the named file was just modified. Targets that depend on it run their recipes; what it is made from is brought up to date, and the file itself is neither made nor touched. This is how `recreate-components` forces the component recipes over their stamps
     directory: (--directory / --repo / -C) Directory of the ontology repo to build (its root, the `src/ontology` directory, or the `<id>-odk.yaml` file). Defaults to the current directory
     rebuild: (--rebuild) Rebuild these target groups even where their outputs are present, e.g. `--rebuild imports --rebuild mirrors`
     keep: (--keep) Reuse these groups' existing outputs instead of rebuilding them
@@ -4208,6 +4215,7 @@ def _chain_make(self, *, targets: Optional[Sequence[StrOrPath]] = None, always_m
         "targets": targets,
         "always_make": always_make,
         "keep_going": keep_going,
+        "dry_run": dry_run,
         "jobs": jobs,
         "assume_new": assume_new,
         "repo": directory,

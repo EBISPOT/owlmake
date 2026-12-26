@@ -1,0 +1,9 @@
+format-version: 1.2
+ontology: l
+
+[Term]
+id: L:1
+name: caf� noir
+def: "�( x �" []
+is_a: L:2
+

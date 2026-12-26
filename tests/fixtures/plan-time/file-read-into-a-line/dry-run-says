@@ -1,0 +1,28 @@
+# A step holds a reference to the file, and is said with what the file holds. `make -n`
+# prints the backticks the line reads it with.
+echo `cat name.txt` > backticks.txt
+echo "`cat name.txt`" >> backticks.txt
+echo b a now when > shell.txt
+echo two >> shell.txt
+echo "two vtwo" > by-function.txt
+echo `cat name.txt` | tr a c > piped.txt
+echo `cat semicolon.in.txt` | cat >> piped.txt
+echo "`cat spaced.in.txt`" > spaced.txt
+echo `cat spaced.in.txt` >> spaced.txt
+echo `cat semicolon.in.txt` > semicolon.txt
+echo `cat pattern.in.txt` > pattern.txt
+for w in `cat words.in.txt`; do echo $w >> looped.txt; done
+cp `cat path.in.txt` copied.txt
+cat `cat paths.in.txt` > several.txt
+touch x.tmp y.tmp
+mkdir -p gone
+mv `cat gone.in.txt` gone/
+echo done > moved.txt
+cat b.txt > needs.txt
+robot annotate -i a.ofn --annotation rdfs:comment "`cat spaced.in.txt`" -o args.ofn
+robot annotate -i a.ofn `cat options.in.txt` -o option.ofn
+robot --catalog catalog-v001.xml annotate --input a.ofn --ontology-iri http://example.org/two --output iri.ofn
+robot --catalog catalog-v001.xml annotate --input a.ofn --ontology-iri http://example.org/two/x.owl --output iri-by-make.ofn
+robot annotate -i a.ofn --ontology-iri "http://example.org/`cat word.txt`/x.owl" -o iri-quoted.ofn
+robot convert -i `cat ont.txt` -o input.ofn
+robot convert -i a.ofn -o input-by-make.ofn

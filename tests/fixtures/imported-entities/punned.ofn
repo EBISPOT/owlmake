@@ -1,0 +1,68 @@
+Prefix(:=<http://example.org/root.owl#>)
+Prefix(x:=<http://example.org/x#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/root.owl>
+Import(<http://example.org/punned-imp.owl>)
+
+Declaration(NamedIndividual(x:i))
+Declaration(NamedIndividual(x:j))
+Declaration(AnnotationProperty(x:op3))
+############################
+#   Annotation Properties
+############################
+
+# Annotation Property: x:ap (ap label)
+
+AnnotationAssertion(rdfs:label x:ap "ap label")
+
+# Annotation Property: x:dp (dp label)
+
+AnnotationAssertion(rdfs:label x:dp "dp label")
+
+# Annotation Property: x:op (op label)
+
+AnnotationAssertion(rdfs:label x:op "op label")
+
+# Annotation Property: x:op2 (op2 label)
+
+AnnotationAssertion(rdfs:label x:op2 "op2 label")
+
+# Annotation Property: x:op3 (op3 label)
+
+AnnotationAssertion(rdfs:label x:op3 "op3 label")
+
+
+############################
+#   Object Properties
+############################
+
+# Object Property: x:op3 (op3 label)
+
+SubObjectPropertyOf(x:op3 x:op)
+
+
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: x:i (x:i)
+
+AnnotationAssertion(x:ap x:i "a")
+AnnotationAssertion(x:dp x:i x:j)
+AnnotationAssertion(x:op x:i "lit")
+AnnotationAssertion(x:op2 x:i "lit")
+ObjectPropertyAssertion(x:op x:i x:j)
+DataPropertyAssertion(x:dp x:i "v")
+
+
+AnnotationAssertion(rdfs:label x:C "C label")
+AnnotationAssertion(rdfs:label x:nowhere "nowhere label")
+)

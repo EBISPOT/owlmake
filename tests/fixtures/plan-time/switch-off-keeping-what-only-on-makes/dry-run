@@ -1,0 +1,6 @@
+exit 0
+echo base > base.txt
+cp base.txt out.txt
+sed 's/^/other /' plain.other > plain.gen
+echo off > half.txt
+cp in.txt kept.txt

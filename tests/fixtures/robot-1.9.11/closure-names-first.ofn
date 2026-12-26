@@ -1,0 +1,9 @@
+Prefix(:=<http://purl.obolibrary.org/obo/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Ontology(<http://purl.obolibrary.org/obo/a_first.owl>
+AnnotationAssertion(rdfs:label :A_0000002 "beta by a_first")
+AnnotationAssertion(rdfs:label :TINY_0000002 "two by a_first")
+AnnotationAssertion(rdfs:label :RO_0000001 "relates")
+)

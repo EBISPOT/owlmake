@@ -1,0 +1,4 @@
+exit 0
+echo full > full.txt
+echo extra > extra.txt
+cat full.txt extra.txt > out.txt
