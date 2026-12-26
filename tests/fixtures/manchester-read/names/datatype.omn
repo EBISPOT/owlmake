@@ -1,0 +1,17 @@
+Prefix: e: <http://e.org/>
+Prefix: xsd: <http://www.w3.org/2001/XMLSchema#>
+Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+Prefix: owl: <http://www.w3.org/2002/07/owl#>
+Prefix: skos: <http://www.w3.org/2004/02/skos/core#>
+
+Ontology: <http://e.org/o>
+
+Class: e:A
+ObjectProperty: e:p
+DataProperty: e:d
+AnnotationProperty: e:q
+Individual: e:i
+Datatype: e:t
+
+Class: e:X
+    Annotations: e:q "x"^^e:u

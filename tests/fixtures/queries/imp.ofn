@@ -1,0 +1,11 @@
+Prefix(:=<http://e.org/i#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://e.org/imp.ofn> <http://e.org/imp/1>
+Annotation(rdfs:comment "an import")
+Declaration(Class(:I))
+Declaration(Class(:J))
+Declaration(ObjectProperty(:p))
+AnnotationAssertion(rdfs:label :I "i")
+SubClassOf(:I ObjectSomeValuesFrom(:p :J))
+)

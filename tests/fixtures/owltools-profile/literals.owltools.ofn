@@ -1,0 +1,63 @@
+Prefix(:=<http://purl.obolibrary.org/obo/literals.owl#>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/literals.owl>
+Annotation(obo:q "a"^^xsd:anyURI)
+Annotation(obo:q "b")
+Annotation(obo:q "b"@en)
+Annotation(obo:q "c"^^xsd:string)
+
+Declaration(Class(obo:X_1))
+Declaration(Class(obo:X_2))
+Declaration(ObjectProperty(obo:p))
+Declaration(DataProperty(obo:d))
+Declaration(NamedIndividual(obo:i))
+Declaration(AnnotationProperty(obo:q))
+
+
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:X_1 (plain)
+
+AnnotationAssertion(obo:q obo:X_1 "10"^^xsd:integer)
+AnnotationAssertion(obo:q obo:X_1 "9"^^xsd:integer)
+AnnotationAssertion(obo:q obo:X_1 "a")
+AnnotationAssertion(obo:q obo:X_1 "a b"^^xsd:string)
+AnnotationAssertion(obo:q obo:X_1 "b"@en)
+AnnotationAssertion(obo:q obo:X_1 "b"^^xsd:anyURI)
+AnnotationAssertion(obo:q obo:X_1 "say \"hi\" \\ there"^^xsd:string)
+AnnotationAssertion(rdfs:label obo:X_1 "plain")
+SubClassOf(obo:X_1 DataHasValue(obo:d "1"^^xsd:integer))
+SubClassOf(obo:X_1 DataHasValue(obo:d "u"))
+SubClassOf(obo:X_1 DataHasValue(obo:d "v"^^xsd:string))
+
+# Class: obo:X_2 (typed)
+
+AnnotationAssertion(Annotation(obo:q "y"^^xsd:string) Annotation(obo:q "z") obo:q obo:X_2 "both")
+AnnotationAssertion(Annotation(obo:q "z") obo:q obo:X_2 "both"^^xsd:string)
+AnnotationAssertion(rdfs:label obo:X_2 "typed"^^xsd:string)
+SubClassOf(obo:X_2 DataSomeValuesFrom(obo:d DataOneOf("a" "b"^^xsd:string "c"@en)))
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: obo:i (obo:i)
+
+DataPropertyAssertion(obo:d obo:i "fact")
+DataPropertyAssertion(obo:d obo:i "stated"^^xsd:string)
+
+
+SubClassOf(Annotation(rdfs:comment "a"^^xsd:anyURI) Annotation(rdfs:comment "plain") Annotation(rdfs:comment "typed"^^xsd:string) ObjectSomeValuesFrom(obo:p obo:X_1) obo:X_2)
+)

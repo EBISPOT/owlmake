@@ -1,0 +1,52 @@
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://e.org/n1>))
+Declaration(Class(<http://e.org/n2>))
+Declaration(Class(<http://e.org/i#I>))
+Declaration(Class(<http://e.org/i#J>))
+Declaration(ObjectProperty(<http://e.org/i#p>))
+Declaration(ObjectProperty(owl:topObjectProperty))
+Declaration(AnnotationProperty(rdfs:comment))
+Declaration(AnnotationProperty(rdfs:label))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://e.org/i#p> (<http://e.org/i#p>)
+
+SubObjectPropertyOf(<http://e.org/i#p> owl:topObjectProperty)
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://e.org/n1> (n one)
+
+AnnotationAssertion(rdfs:comment <http://e.org/n1> "x")
+AnnotationAssertion(rdfs:label <http://e.org/n1> "n one")
+SubClassOf(<http://e.org/n1> <http://e.org/i#I>)
+SubClassOf(<http://e.org/n1> ObjectSomeValuesFrom(<http://e.org/i#p> <http://e.org/i#J>))
+
+# Class: <http://e.org/n2> (n two)
+
+AnnotationAssertion(rdfs:comment <http://e.org/n2> "y")
+AnnotationAssertion(rdfs:label <http://e.org/n2> "n two")
+SubClassOf(<http://e.org/n2> <http://e.org/n1>)
+SubClassOf(<http://e.org/n2> ObjectSomeValuesFrom(<http://e.org/i#p> <http://e.org/n1>))
+
+# Class: <http://e.org/i#I> (i)
+
+AnnotationAssertion(rdfs:label <http://e.org/i#I> "i")
+SubClassOf(<http://e.org/i#I> owl:Thing)
+
+
+)

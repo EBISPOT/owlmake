@@ -152,14 +152,21 @@ impl<'a> Source<'a> {
 }
 
 /// The closure `model` is read with when it is not `model` itself: `model`
-/// with the documents its imports closure read. A model its imports are
+/// with the content of its imports, held apart from it or in the documents its
+/// imports closure read. A model its imports are
 /// merged into, or that imports nothing, is its own closure.
 pub(crate) fn closure_of(model: &Model) -> Result<Option<Model>> {
+    let mut ont = Onto::new();
+    if let Some(apart) = &model.imports_apart {
+        for ac in model.ont.iter().chain(&apart.components) {
+            ont.insert(ac.clone());
+        }
+        return Ok(Some(Model::from_parts(ont, crate::model::clone_prefixes(&model.prefixes))));
+    }
     let documents = crate::io::closure_documents(model, "the ancestors its imports give cannot be read")?;
     if documents.is_empty() {
         return Ok(None);
     }
-    let mut ont = Onto::new();
     for ac in model.ont.iter().chain(documents.iter().flat_map(|d| d.ont.iter())) {
         ont.insert(ac.clone());
     }

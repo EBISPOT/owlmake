@@ -1,0 +1,9 @@
+Prefix(:=<http://example.org/itself#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/itself>
+Declaration(ObjectProperty(:p))
+Declaration(Class(:C))
+ObjectPropertyAssertion(:p _:x _:x)
+ObjectPropertyAssertion(:p _:x _:y)
+ClassAssertion(:C _:x)
+)

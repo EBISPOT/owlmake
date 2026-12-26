@@ -9203,7 +9203,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Annotate extracted terms with rdfs:isDefinedBy / oboInOwl:source = their source ontology IRI (`true` or `yes` in any case; default false)"
+          "help": "State with rdfs:isDefinedBy which ontology defines each entity of the module, by its IRI (`true` or `yes` in any case; default false)"
         },
         {
           "id": "individuals",
@@ -9293,7 +9293,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Mapping file of term\u2192source ontology IRI, one `TERM<tab/space>SOURCE_IRI` per line, used by --annotate-with-source"
+          "help": "A .tsv or .csv table with a header, of entities and the ontology that defines each, a prefix or an IRI, for --annotate-with-source"
         },
         {
           "id": "force",
@@ -12851,7 +12851,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Run a SPARQL CONSTRUCT query (REPEATABLE), writing each constructed RDF graph to its OUTPUT (or, with a lone trailing FILE, to --output / stdout). The serialization format follows --format when it names an RDF syntax (ttl/turtle, nt/ntriples, rdfxml/owl, jsonld), else the OUTPUT extension, else Turtle"
+          "help": "Run a SPARQL CONSTRUCT query (REPEATABLE), writing each constructed RDF graph to its OUTPUT (or, with a lone trailing FILE, to --output / stdout). The serialization format follows --format (ttl, nt, nq, xml or jsonld), else the OUTPUT extension, else Turtle"
         },
         {
           "id": "select",
@@ -13000,7 +13000,7 @@
             ""
           ],
           "hidden": false,
-          "help": "Result format: csv, tsv, sxml or json for a SELECT, and ttl, nt, nq, xml or jsonld for a CONSTRUCT or a DESCRIBE; an ASK writes `true` or `false` whatever it is. The default is EMPTY, meaning \"not given\": an absent `--format` means \"derive it\", from the OUTPUT file's extension and then from the query form (see [`format_name`]). A hard `tsv` default would silently write TSV into every `.csv` output. `allow_hyphen_values`, because the next token is taken whatever it looks like, and OBA's build writes `--format --csv` \u2014 a typo whose `tmp/pre_seed.txt` is expected to come out as CSV"
+          "help": "Result format: csv, tsv or sxml for a SELECT, and ttl, nt, nq, xml or jsonld for a CONSTRUCT or a DESCRIBE; an ASK writes `true` or `false` whatever it is. Any other name is csv for a SELECT and ttl for the triples of the others. The default is EMPTY, meaning \"not given\": an absent `--format` means \"derive it\", from the OUTPUT file's extension and then from the query form (see [`format_name`]). A hard `tsv` default would silently write TSV into every `.csv` output. `allow_hyphen_values`, because the next token is taken whatever it looks like, and OBA's build writes `--format --csv` \u2014 a typo whose `tmp/pre_seed.txt` is expected to come out as CSV"
         },
         {
           "id": "use_graphs",
@@ -14275,7 +14275,7 @@
           "shorts": [
             "o"
           ],
-          "action": "set",
+          "action": "append",
           "value_names": [
             "OUTPUT"
           ],
@@ -14286,7 +14286,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": null
+          "help": "Where to write the ontology: under `--merge-after`, the generated axioms alone. Each `--output` names one file"
         },
         {
           "id": "format",
@@ -16868,7 +16868,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "`-W`/`--assume-new`: pretend the named file was just modified. Targets that depend on it run their recipes; what it is made from is brought up to date, and the file itself is neither made nor touched. This is how `recreate-components` forces the component recipes over their stamps"
+          "help": "`-W`/`--assume-new`: pretend the named file was just modified. Targets that depend on it run their recipes, and what it is made from is brought up to date. Its own recipe runs only where no date says whether it should: under `-B`, and where it needs a phony target. This is how `recreate-components` forces the component recipes over their stamps"
         },
         {
           "id": "repo",

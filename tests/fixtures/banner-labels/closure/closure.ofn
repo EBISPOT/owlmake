@@ -1,0 +1,12 @@
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(:=<http://e.org/t#>)
+Ontology(<http://e.org/n1>
+Import(<http://e.org/n1/import.owl>)
+Import(<http://e.org/z.owl>)
+Import(<http://e.org/a.owl>)
+Declaration(Class(:A)) Declaration(Class(:B)) Declaration(Class(:C)) Declaration(Class(:D))
+AnnotationAssertion(rdfs:label :A "A of the root")
+AnnotationAssertion(rdfs:label :B "B of the root")
+AnnotationAssertion(rdfs:label :C "C of the root")
+SubClassOf(:A :B)
+)

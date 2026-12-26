@@ -58,9 +58,10 @@ pub struct Args {
     pub jobs: usize,
 
     /// `-W`/`--assume-new`: pretend the named file was just modified. Targets
-    /// that depend on it run their recipes; what it is made from is brought up to
-    /// date, and the file itself is neither made nor touched. This is how
-    /// `recreate-components` forces the component recipes over their stamps.
+    /// that depend on it run their recipes, and what it is made from is brought up to
+    /// date. Its own recipe runs only where no date says whether it should: under
+    /// `-B`, and where it needs a phony target. This is how `recreate-components`
+    /// forces the component recipes over their stamps.
     #[arg(short = 'W', long = "assume-new", value_name = "FILE")]
     pub assume_new: Vec<String>,
 
@@ -1026,13 +1027,6 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             Kind::Artefact | Kind::Release => Ok(()), // phase 2 / spliced above
             Kind::RefreshImports { exclude_large } => {
                 build::refresh_imports(repo, plan, t, *exclude_large, &run_opts)
-            }
-            // What an engine of owlmake's own makes is left as it stands too.
-            Kind::Mirror(_) | Kind::ImportModule(_) | Kind::AllImports
-                if assume_new.iter().any(|file| file == t) =>
-            {
-                status!("make: `{t}` is taken as new: nothing to be done");
-                Ok(())
             }
             Kind::AllImports => build::build_all_imports(repo, plan, &run_opts),
             Kind::UpdateRepo if dry_run => {

@@ -43,7 +43,7 @@ pub(crate) struct Ordered {
 
 /// The rows of a `SELECT` in the order the graph gives them, `OFFSET` and `LIMIT`
 /// counted in that order. `None` for a query whose order is decided otherwise —
-/// by an `ORDER BY`, a `GROUP BY` or a subquery — or that names a graph to ask.
+/// by an `ORDER BY`, a `GROUP BY` or a subquery.
 pub(crate) fn rows(q: &Queryable, sparql: &str) -> Result<Option<QueryTable>> {
     let Some(Ordered { columns, rows }) = solutions(q, sparql)? else { return Ok(None) };
     let cells = |cell: fn(&Term) -> String| -> Vec<Vec<String>> {
@@ -243,9 +243,10 @@ fn ordered(
         }
     })?;
     let Some(select) = read else { return Ok(None) };
-    let mut places = Places { q, bunches: Default::default(), paths: Default::default(), nodes: None };
+    let mut places = Places::new(q, None);
     let mut found: Vec<(Vec<u32>, Vec<Option<Term>>)> = Vec::new();
-    query.evaluate(&q.store, |results| {
+    let store = q.store_for(&query)?;
+    query.evaluate(store, |results| {
         let QueryResults::Solutions(solutions) = results else { return Ok(()) };
         for solution in solutions {
             let solution = solution.map_err(|e| anyhow!("solution error: {e}"))?;
@@ -340,6 +341,16 @@ enum Op {
     Minus(Box<Op>, Box<Op>),
     /// A pattern that has one node where it had the variable.
     Assign(String, Box<Op>),
+    /// A `GRAPH`: each graph with the name asked in turn, in the order the dataset
+    /// holds them.
+    Graph(Name, Box<Op>),
+}
+
+/// What names the graph of a `GRAPH`.
+#[derive(Clone, Debug)]
+enum Name {
+    Var(String),
+    Iri(String),
 }
 
 /// One condition of a filter: the variables it mentions, and what it says where
@@ -471,6 +482,17 @@ impl Reader<'_> {
                     row.push(Some(GroundTerm::Literal(Literal::from(number as i64))));
                 }
                 (GraphPattern::Values { variables, bindings }, Op::Table(names, mark))
+            }
+            GraphPattern::Graph { name, inner } => {
+                let (inner, op) = self.read(*inner)?;
+                let node = match &name {
+                    NamedNodePattern::Variable(v) => {
+                        self.show(v.as_str());
+                        Name::Var(v.as_str().to_string())
+                    }
+                    NamedNodePattern::NamedNode(n) => Name::Iri(n.as_str().to_string()),
+                };
+                (GraphPattern::Graph { name, inner: Box::new(inner) }, Op::Graph(node, Box::new(op)))
             }
             GraphPattern::Extend { inner, variable, expression } => {
                 let (inner, op) = self.read(*inner)?;
@@ -758,10 +780,11 @@ impl Usage {
                 }
             }
             Op::OneOf(_, parts) => parts.iter().for_each(|(_, p)| u.add(Usage::of(p))),
-            Op::Assign(v, inner) => {
+            Op::Assign(v, inner) | Op::Graph(Name::Var(v), inner) => {
                 u = Usage::of(inner);
                 u.fixed.insert(v.clone());
             }
+            Op::Graph(Name::Iri(_), inner) => u = Usage::of(inner),
             Op::Filter(tests, inner) => {
                 u = Usage::of(inner);
                 u.tests(tests, &Vars::new());
@@ -812,6 +835,7 @@ fn map(op: Op, f: &mut impl FnMut(Op) -> Op) -> Op {
         Op::Extend(inner, v, from) => Op::Extend(each(inner), v, from),
         Op::Minus(a, b) => Op::Minus(each(a), each(b)),
         Op::Assign(v, inner) => Op::Assign(v, each(inner)),
+        Op::Graph(name, inner) => Op::Graph(name, each(inner)),
         leaf @ (Op::Unit | Op::Block(_) | Op::Path(..) | Op::Table(..)) => leaf,
     }
 }
@@ -852,7 +876,7 @@ fn takes_a_node(op: &Op, v: &str) -> bool {
                 safe(a, v) && safe(b, v) && Usage::of(a).visible().contains(v)
             }
             Op::Filter(_, inner) => safe(inner, v),
-            Op::OneOf(..) | Op::Assign(..) => false,
+            Op::OneOf(..) | Op::Assign(..) | Op::Graph(..) => false,
         }
     }
     Usage::of(op).visible().contains(v) && safe(op, v)
@@ -910,7 +934,9 @@ fn join_strategy(op: Op) -> Op {
                 has_minus(a) || has_minus(b)
             }
             Op::OneOf(_, parts) => parts.iter().any(|(_, p)| has_minus(p)),
-            Op::Filter(_, inner) | Op::Extend(inner, ..) | Op::Assign(_, inner) => has_minus(inner),
+            Op::Filter(_, inner) | Op::Extend(inner, ..) | Op::Assign(_, inner) | Op::Graph(_, inner) => {
+                has_minus(inner)
+            }
         }
     }
     fn linear(a: &Op, b: &Op) -> bool {
@@ -1079,7 +1105,7 @@ fn place(mut tests: Vec<Test>, op: Op) -> (Op, Vec<Test>) {
             let op = wrap(&mut tests, &vars.clone(), Some(Op::Table(vars, mark))).unwrap_or(Op::Unit);
             (op, tests)
         }
-        op @ (Op::Unit | Op::Path(..) | Op::Minus(..)) => (op, tests),
+        op @ (Op::Unit | Op::Path(..) | Op::Minus(..) | Op::Graph(..)) => (op, tests),
     }
 }
 
@@ -1148,6 +1174,8 @@ enum Plan {
     Side(String, Vec<Plan>),
     /// The first of these nodes the variable has, then the place its part gives.
     OneOf(String, Vec<(OrderObject, Plan)>),
+    /// The place of the graph, then the place in it.
+    Graph(Name, Box<Plan>),
 }
 
 #[derive(Debug)]
@@ -1264,7 +1292,14 @@ fn plan(op: &Op, bound: &mut Bindings) -> Option<Plan> {
         Op::Conditional(a, b) | Op::LeftJoin(a, b, _) => {
             let a = plan(a, bound)?;
             let mut own = if matches!(op, Op::Conditional(..)) { bound.clone() } else { Bindings::default() };
+            let first = matches!(a, Plan::Each(ref parts) if parts.is_empty());
             let b = plan(b, &mut own)?;
+            if first {
+                // A query that opens with an `OPTIONAL`: what follows is asked for each of
+                // its solutions, and one has all it binds.
+                bound.fixed.extend(own.fixed);
+                own.fixed = Vars::new();
+            }
             bound.maybe.extend(own.fixed.into_iter().chain(own.maybe).filter(|v| !bound.fixed.contains(v)));
             Plan::Each(vec![a, b])
         }
@@ -1292,6 +1327,15 @@ fn plan(op: &Op, bound: &mut Bindings) -> Option<Plan> {
             inner
         }
         Op::Minus(a, _) => plan(a, bound)?,
+        Op::Graph(name, inner) => {
+            if let Name::Var(v) = name {
+                if bound.maybe.contains(v) {
+                    return None;
+                }
+                bound.fixed.insert(v.clone());
+            }
+            Plan::Graph(name.clone(), Box::new(plan(inner, bound)?))
+        }
     })
 }
 
@@ -1302,6 +1346,10 @@ const NO_PLACE: u32 = u32::MAX;
 /// each order worked out when it is first asked for.
 struct Places<'a> {
     q: &'a Queryable,
+    /// The graph that is read, where it is one of several, by its place.
+    graph: Option<usize>,
+    /// The places in each graph a `GRAPH` reads.
+    graphs: FxHashMap<usize, Places<'a>>,
     bunches: FxHashMap<Option<(u8, OrderObject)>, Bunch>,
     /// What each path reaches from a node, by the path, the node and whether the
     /// path is walked forwards.
@@ -1330,7 +1378,18 @@ impl Bunch {
     }
 }
 
-impl Places<'_> {
+impl<'a> Places<'a> {
+    fn new(q: &'a Queryable, graph: Option<usize>) -> Places<'a> {
+        Places {
+            q,
+            graph,
+            graphs: Default::default(),
+            bunches: Default::default(),
+            paths: Default::default(),
+            nodes: None,
+        }
+    }
+
     /// Add the place of `solution` to `place`. What a part binds that this
     /// solution leaves unbound — an `OPTIONAL` with no match — adds nothing.
     fn of(&mut self, plan: &Plan, solution: &QuerySolution, place: &mut Vec<u32>) {
@@ -1346,11 +1405,11 @@ impl Places<'_> {
                         Bound::Predicate => (1, p),
                         Bound::Object => (2, o),
                     });
-                    let q = self.q;
+                    let (q, graph) = (self.q, self.graph);
                     let held = self.bunches.entry(bunch).or_insert_with(|| {
                         Bunch::new(match (by, bunch) {
-                            (Some(by), Some((_, node))) => q.bunch(*by, node),
-                            _ => q.every_statement(),
+                            (Some(by), Some((_, node))) => q.bunch(graph, *by, node),
+                            _ => q.every_statement(graph),
                         })
                     });
                     place.push(held.place((s_id, p_id, o)));
@@ -1371,6 +1430,19 @@ impl Places<'_> {
                     place.push(at as u32);
                     self.of(&parts[at].1, solution, place);
                 }
+            }
+            Plan::Graph(name, inner) => {
+                let q = self.q;
+                let at = match name {
+                    Name::Iri(iri) => q.graph_names().position(|graph| graph == iri),
+                    Name::Var(v) => match solution.get(v.as_str()) {
+                        Some(Term::NamedNode(n)) => q.graph_names().position(|graph| graph == n.as_str()),
+                        _ => None,
+                    },
+                };
+                let Some(at) = at else { return };
+                place.push(at as u32);
+                self.graphs.entry(at).or_insert_with(|| Places::new(q, Some(at))).of(inner, solution, place);
             }
         }
     }
@@ -1407,10 +1479,10 @@ impl Places<'_> {
 
     /// The place of `end` among the nodes `path` reaches from `start`.
     fn reached(&mut self, path: &PropertyPathExpression, start: OrderObject, end: OrderObject, forward: bool) -> u32 {
-        let q = self.q;
+        let (q, graph) = (self.q, self.graph);
         let reached = self.paths.entry((path, start, forward)).or_insert_with(|| {
             let mut places = FxHashMap::default();
-            for (at, node) in walk(q, path, start, forward).into_iter().enumerate() {
+            for (at, node) in walk(q, graph, path, start, forward).into_iter().enumerate() {
                 places.entry(node).or_insert(at as u32);
             }
             places
@@ -1434,11 +1506,11 @@ impl Places<'_> {
             },
             _ => None,
         };
-        let q = self.q;
+        let (q, graph) = (self.q, self.graph);
         if let Some((p, backwards)) = step {
             let starts = self.paths.entry((path, OrderObject::Node(NO_PLACE), true)).or_insert_with(|| {
                 let mut places = FxHashMap::default();
-                let bunch = q.order.id(p.as_str()).map(|p| q.bunch(Bound::Predicate, OrderObject::Node(p)));
+                let bunch = q.order.id(p.as_str()).map(|p| q.bunch(graph, Bound::Predicate, OrderObject::Node(p)));
                 for (s, _, o) in bunch.unwrap_or_default() {
                     let next = places.len() as u32;
                     places.entry(if backwards { o } else { OrderObject::Node(s) }).or_insert(next);
@@ -1452,7 +1524,7 @@ impl Places<'_> {
             let mut seen: rustc_hash::FxHashSet<OrderObject> = Default::default();
             // Those no place is known for count too: the set is as large as they
             // make it.
-            for (s, _, o) in q.every_statement().into_iter().chain(q.order.statements.iter().copied()) {
+            for (s, _, o) in q.every_statement(graph).into_iter().chain(q.order.statements.iter().copied()) {
                 all.extend([OrderObject::Node(s), o].into_iter().filter(|n| seen.insert(*n)));
             }
             by_hash(q, all, 1024)
@@ -1475,11 +1547,17 @@ fn by_hash(q: &Queryable, nodes: Vec<OrderObject>, room: usize) -> FxHashMap<Ord
 }
 
 /// The nodes a path reaches from `start`, in the order it reaches them.
-fn walk(q: &Queryable, path: &PropertyPathExpression, start: OrderObject, forward: bool) -> Vec<OrderObject> {
+fn walk(
+    q: &Queryable,
+    graph: Option<usize>,
+    path: &PropertyPathExpression,
+    start: OrderObject,
+    forward: bool,
+) -> Vec<OrderObject> {
     use PropertyPathExpression as P;
     // The statements that leave a node, each by its predicate and other end.
     let leaving = |node: OrderObject| -> Vec<(u32, OrderObject)> {
-        let bunch = q.bunch(if forward { Bound::Subject } else { Bound::Object }, node);
+        let bunch = q.bunch(graph, if forward { Bound::Subject } else { Bound::Object }, node);
         bunch.into_iter().map(|(s, p, o)| (p, if forward { o } else { OrderObject::Node(s) })).collect()
     };
     let closure = |step: &P, from: Vec<OrderObject>| {
@@ -1489,7 +1567,7 @@ fn walk(q: &Queryable, path: &PropertyPathExpression, start: OrderObject, forwar
         while let Some(node) = stack.pop() {
             if seen.insert(node) {
                 out.push(node);
-                stack.extend(walk(q, step, node, forward).into_iter().rev());
+                stack.extend(walk(q, graph, step, node, forward).into_iter().rev());
             }
         }
         out
@@ -1499,20 +1577,20 @@ fn walk(q: &Queryable, path: &PropertyPathExpression, start: OrderObject, forwar
             let p = q.order.id(p.as_str());
             leaving(start).into_iter().filter(|(q, _)| Some(*q) == p).map(|(_, end)| end).collect()
         }
-        P::Reverse(path) => walk(q, path, start, !forward),
+        P::Reverse(path) => walk(q, graph, path, start, !forward),
         P::Sequence(a, b) => {
             let (first, second) = if forward { (a, b) } else { (b, a) };
-            walk(q, first, start, forward).into_iter().flat_map(|n| walk(q, second, n, forward)).collect()
+            walk(q, graph, first, start, forward).into_iter().flat_map(|n| walk(q, graph, second, n, forward)).collect()
         }
         P::Alternative(a, b) => {
-            let mut out = walk(q, a, start, forward);
-            out.extend(walk(q, b, start, forward));
+            let mut out = walk(q, graph, a, start, forward);
+            out.extend(walk(q, graph, b, start, forward));
             out
         }
         P::ZeroOrMore(step) => closure(step, vec![start]),
-        P::OneOrMore(step) => closure(step, walk(q, step, start, forward)),
+        P::OneOrMore(step) => closure(step, walk(q, graph, step, start, forward)),
         P::ZeroOrOne(step) => {
-            let mut nodes = walk(q, step, start, forward);
+            let mut nodes = walk(q, graph, step, start, forward);
             nodes.push(start);
             let mut seen: rustc_hash::FxHashSet<OrderObject> = Default::default();
             nodes.retain(|n| seen.insert(*n));

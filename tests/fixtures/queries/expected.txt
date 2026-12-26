@@ -1,0 +1,819 @@
+### paths	false		SELECT * WHERE { ?s rdfs:subClassOf* ?o }
+s,o
+http://www.w3.org/2002/07/owl#Ontology,http://www.w3.org/2002/07/owl#Ontology
+http://www.w3.org/2002/07/owl#Class,http://www.w3.org/2002/07/owl#Class
+http://e.org/x#C,http://e.org/x#C
+http://e.org/x#D,http://e.org/x#D
+http://e.org/x#D,http://e.org/x#C
+http://e.org/x#A,http://e.org/x#A
+http://e.org/x#A,http://e.org/x#B
+http://e.org/x#A,http://e.org/x#C
+http://e.org/x,http://e.org/x
+http://e.org/x#B,http://e.org/x#B
+http://e.org/x#B,http://e.org/x#C
+a,a
+b,b
+### paths	false		SELECT * WHERE { ?s rdfs:subClassOf* "a" }
+s
+a
+### paths	false		ASK { :A rdfs:subClassOf* :C }
+true
+### paths	false		SELECT * WHERE { :C rdfs:subClassOf* ?o }
+o
+http://e.org/x#C
+### paths	false		ASK { :C rdfs:subClassOf* "a" }
+false
+### paths	false		SELECT * WHERE { :N rdfs:subClassOf* ?o }
+o
+http://e.org/x#N
+### paths	false		ASK { :N rdfs:subClassOf* :C }
+false
+### paths	false		ASK { :N rdfs:subClassOf* "a" }
+false
+### paths	false		SELECT * WHERE { ?s rdfs:subClassOf? ?o }
+s,o
+http://www.w3.org/2002/07/owl#Ontology,http://www.w3.org/2002/07/owl#Ontology
+http://www.w3.org/2002/07/owl#Class,http://www.w3.org/2002/07/owl#Class
+http://e.org/x#C,http://e.org/x#C
+http://e.org/x#D,http://e.org/x#C
+http://e.org/x#D,http://e.org/x#D
+http://e.org/x#A,http://e.org/x#A
+http://e.org/x#A,http://e.org/x#B
+http://e.org/x,http://e.org/x
+http://e.org/x#B,http://e.org/x#B
+http://e.org/x#B,http://e.org/x#C
+a,a
+b,b
+### paths	false		SELECT * WHERE { ?s rdfs:subClassOf? "a" }
+s
+a
+### paths	false		ASK { :A rdfs:subClassOf? :C }
+false
+### paths	false		SELECT * WHERE { :C rdfs:subClassOf? ?o }
+o
+http://e.org/x#C
+### paths	false		ASK { :C rdfs:subClassOf? "a" }
+false
+### paths	false		SELECT * WHERE { :N rdfs:subClassOf? ?o }
+o
+http://e.org/x#N
+### paths	false		ASK { :N rdfs:subClassOf? :C }
+false
+### paths	false		ASK { :N rdfs:subClassOf? "a" }
+false
+### paths	false		SELECT * WHERE { ?s rdfs:subClassOf+ ?o }
+s,o
+http://e.org/x#D,http://e.org/x#C
+http://e.org/x#B,http://e.org/x#C
+http://e.org/x#A,http://e.org/x#B
+http://e.org/x#A,http://e.org/x#C
+### paths	false		SELECT * WHERE { ?s rdfs:subClassOf+ "a" }
+### paths	false		ASK { :A rdfs:subClassOf+ :C }
+true
+### paths	false		SELECT * WHERE { :C rdfs:subClassOf+ ?o }
+### paths	false		ASK { :C rdfs:subClassOf+ "a" }
+false
+### paths	false		SELECT * WHERE { :N rdfs:subClassOf+ ?o }
+### paths	false		ASK { :N rdfs:subClassOf+ :C }
+false
+### paths	false		ASK { :N rdfs:subClassOf+ "a" }
+false
+### paths	false		SELECT * WHERE { ?s (rdfs:subClassOf|rdfs:seeAlso)* ?o }
+s,o
+http://www.w3.org/2002/07/owl#Ontology,http://www.w3.org/2002/07/owl#Ontology
+http://www.w3.org/2002/07/owl#Class,http://www.w3.org/2002/07/owl#Class
+http://e.org/x#C,http://e.org/x#C
+http://e.org/x#D,http://e.org/x#D
+http://e.org/x#D,http://e.org/x#C
+http://e.org/x#A,http://e.org/x#A
+http://e.org/x#A,http://e.org/x#B
+http://e.org/x#A,http://e.org/x#C
+http://e.org/x,http://e.org/x
+http://e.org/x#B,http://e.org/x#B
+http://e.org/x#B,http://e.org/x#C
+a,a
+b,b
+### paths	false		SELECT * WHERE { ?s (rdfs:subClassOf|rdfs:seeAlso)* "a" }
+s
+a
+### paths	false		ASK { :A (rdfs:subClassOf|rdfs:seeAlso)* :C }
+true
+### paths	false		SELECT * WHERE { :C (rdfs:subClassOf|rdfs:seeAlso)* ?o }
+o
+http://e.org/x#C
+### paths	false		ASK { :C (rdfs:subClassOf|rdfs:seeAlso)* "a" }
+false
+### paths	false		SELECT * WHERE { :N (rdfs:subClassOf|rdfs:seeAlso)* ?o }
+o
+http://e.org/x#N
+### paths	false		ASK { :N (rdfs:subClassOf|rdfs:seeAlso)* :C }
+false
+### paths	false		ASK { :N (rdfs:subClassOf|rdfs:seeAlso)* "a" }
+false
+### paths	false		SELECT * WHERE { ?s (rdfs:subClassOf/rdfs:subClassOf)? ?o }
+s,o
+http://www.w3.org/2002/07/owl#Ontology,http://www.w3.org/2002/07/owl#Ontology
+http://www.w3.org/2002/07/owl#Class,http://www.w3.org/2002/07/owl#Class
+http://e.org/x#C,http://e.org/x#C
+http://e.org/x#D,http://e.org/x#D
+http://e.org/x#A,http://e.org/x#A
+http://e.org/x#A,http://e.org/x#C
+http://e.org/x,http://e.org/x
+http://e.org/x#B,http://e.org/x#B
+a,a
+b,b
+### paths	false		SELECT * WHERE { ?s (rdfs:subClassOf/rdfs:subClassOf)? "a" }
+s
+a
+### paths	false		ASK { :A (rdfs:subClassOf/rdfs:subClassOf)? :C }
+true
+### paths	false		SELECT * WHERE { :C (rdfs:subClassOf/rdfs:subClassOf)? ?o }
+o
+http://e.org/x#C
+### paths	false		ASK { :C (rdfs:subClassOf/rdfs:subClassOf)? "a" }
+false
+### paths	false		SELECT * WHERE { :N (rdfs:subClassOf/rdfs:subClassOf)? ?o }
+o
+http://e.org/x#N
+### paths	false		ASK { :N (rdfs:subClassOf/rdfs:subClassOf)? :C }
+false
+### paths	false		ASK { :N (rdfs:subClassOf/rdfs:subClassOf)? "a" }
+false
+### paths	false		SELECT * WHERE { ?s ^rdfs:subClassOf* ?o }
+s,o
+http://www.w3.org/2002/07/owl#Ontology,http://www.w3.org/2002/07/owl#Ontology
+http://www.w3.org/2002/07/owl#Class,http://www.w3.org/2002/07/owl#Class
+http://e.org/x#C,http://e.org/x#C
+http://e.org/x#D,http://e.org/x#D
+http://e.org/x#C,http://e.org/x#D
+http://e.org/x#A,http://e.org/x#A
+http://e.org/x#B,http://e.org/x#A
+http://e.org/x#C,http://e.org/x#A
+http://e.org/x,http://e.org/x
+http://e.org/x#B,http://e.org/x#B
+http://e.org/x#C,http://e.org/x#B
+a,a
+b,b
+### paths	false		SELECT * WHERE { ?s ^rdfs:subClassOf* "a" }
+s
+a
+### paths	false		ASK { :A ^rdfs:subClassOf* :C }
+false
+### paths	false		SELECT * WHERE { :C ^rdfs:subClassOf* ?o }
+o
+http://e.org/x#C
+http://e.org/x#D
+http://e.org/x#B
+http://e.org/x#A
+### paths	false		ASK { :C ^rdfs:subClassOf* "a" }
+false
+### paths	false		SELECT * WHERE { :N ^rdfs:subClassOf* ?o }
+o
+http://e.org/x#N
+### paths	false		ASK { :N ^rdfs:subClassOf* :C }
+false
+### paths	false		ASK { :N ^rdfs:subClassOf* "a" }
+false
+### paths	false		SELECT * WHERE { ?s (rdfs:subClassOf*)/rdfs:label ?o }
+s,o
+http://e.org/x#A,a
+http://e.org/x#A,b
+http://e.org/x#B,b
+### paths	false		SELECT * WHERE { ?s (rdfs:subClassOf*)/rdfs:label "a" }
+s
+http://e.org/x#A
+### paths	false		ASK { :A (rdfs:subClassOf*)/rdfs:label :C }
+false
+### paths	false		SELECT * WHERE { :C (rdfs:subClassOf*)/rdfs:label ?o }
+### paths	false		ASK { :C (rdfs:subClassOf*)/rdfs:label "a" }
+false
+### paths	false		SELECT * WHERE { :N (rdfs:subClassOf*)/rdfs:label ?o }
+### paths	false		ASK { :N (rdfs:subClassOf*)/rdfs:label :C }
+false
+### paths	false		ASK { :N (rdfs:subClassOf*)/rdfs:label "a" }
+false
+### paths	false		SELECT * WHERE { ?s rdfs:subClassOf*/rdfs:seeAlso? ?o }
+s,o
+http://www.w3.org/2002/07/owl#Ontology,http://www.w3.org/2002/07/owl#Ontology
+http://www.w3.org/2002/07/owl#Class,http://www.w3.org/2002/07/owl#Class
+http://e.org/x#C,http://e.org/x#C
+http://e.org/x#D,http://e.org/x#D
+http://e.org/x#D,http://e.org/x#C
+http://e.org/x#A,http://e.org/x#A
+http://e.org/x#A,http://e.org/x#B
+http://e.org/x#A,http://e.org/x#C
+http://e.org/x#A,http://e.org/x#C
+http://e.org/x,http://e.org/x
+http://e.org/x#B,http://e.org/x#B
+http://e.org/x#B,http://e.org/x#C
+http://e.org/x#B,http://e.org/x#C
+a,a
+b,b
+### paths	false		SELECT * WHERE { ?s rdfs:subClassOf*/rdfs:seeAlso? "a" }
+s
+a
+### paths	false		ASK { :A rdfs:subClassOf*/rdfs:seeAlso? :C }
+true
+### paths	false		SELECT * WHERE { :C rdfs:subClassOf*/rdfs:seeAlso? ?o }
+o
+http://e.org/x#C
+### paths	false		ASK { :C rdfs:subClassOf*/rdfs:seeAlso? "a" }
+false
+### paths	false		SELECT * WHERE { :N rdfs:subClassOf*/rdfs:seeAlso? ?o }
+o
+http://e.org/x#N
+### paths	false		ASK { :N rdfs:subClassOf*/rdfs:seeAlso? :C }
+false
+### paths	false		ASK { :N rdfs:subClassOf*/rdfs:seeAlso? "a" }
+false
+### paths	false		SELECT * WHERE { ?s (rdfs:label?) ?o }
+s,o
+http://www.w3.org/2002/07/owl#Ontology,http://www.w3.org/2002/07/owl#Ontology
+http://www.w3.org/2002/07/owl#Class,http://www.w3.org/2002/07/owl#Class
+http://e.org/x#C,http://e.org/x#C
+http://e.org/x#D,http://e.org/x#D
+http://e.org/x#A,http://e.org/x#A
+http://e.org/x#A,a
+http://e.org/x,http://e.org/x
+http://e.org/x#B,http://e.org/x#B
+http://e.org/x#B,b
+a,a
+b,b
+### paths	false		SELECT * WHERE { ?s (rdfs:label?) "a" }
+s
+http://e.org/x#A
+a
+### paths	false		ASK { :A (rdfs:label?) :C }
+false
+### paths	false		SELECT * WHERE { :C (rdfs:label?) ?o }
+o
+http://e.org/x#C
+### paths	false		ASK { :C (rdfs:label?) "a" }
+false
+### paths	false		SELECT * WHERE { :N (rdfs:label?) ?o }
+o
+http://e.org/x#N
+### paths	false		ASK { :N (rdfs:label?) :C }
+false
+### paths	false		ASK { :N (rdfs:label?) "a" }
+false
+### paths	false		SELECT * WHERE { ?s (!rdfs:label)* ?o }
+s,o
+http://www.w3.org/2002/07/owl#Ontology,http://www.w3.org/2002/07/owl#Ontology
+http://www.w3.org/2002/07/owl#Class,http://www.w3.org/2002/07/owl#Class
+http://e.org/x#C,http://e.org/x#C
+http://e.org/x#C,http://www.w3.org/2002/07/owl#Class
+http://e.org/x#D,http://e.org/x#D
+http://e.org/x#D,http://e.org/x#C
+http://e.org/x#D,http://www.w3.org/2002/07/owl#Class
+http://e.org/x#A,http://e.org/x#A
+http://e.org/x#A,http://e.org/x#B
+http://e.org/x#A,http://e.org/x#C
+http://e.org/x#A,http://www.w3.org/2002/07/owl#Class
+http://e.org/x#A,http://e.org/x#D
+http://e.org/x,http://e.org/x
+http://e.org/x,http://www.w3.org/2002/07/owl#Ontology
+http://e.org/x#B,http://e.org/x#B
+http://e.org/x#B,http://e.org/x#C
+http://e.org/x#B,http://www.w3.org/2002/07/owl#Class
+a,a
+b,b
+### paths	false		SELECT * WHERE { ?s (!rdfs:label)* "a" }
+s
+a
+### paths	false		ASK { :A (!rdfs:label)* :C }
+true
+### paths	false		SELECT * WHERE { :C (!rdfs:label)* ?o }
+o
+http://e.org/x#C
+http://www.w3.org/2002/07/owl#Class
+### paths	false		ASK { :C (!rdfs:label)* "a" }
+false
+### paths	false		SELECT * WHERE { :N (!rdfs:label)* ?o }
+o
+http://e.org/x#N
+### paths	false		ASK { :N (!rdfs:label)* :C }
+false
+### paths	false		ASK { :N (!rdfs:label)* "a" }
+false
+### paths	false		SELECT * WHERE { ?s (rdfs:subClassOf?)* ?o }
+s,o
+http://www.w3.org/2002/07/owl#Ontology,http://www.w3.org/2002/07/owl#Ontology
+http://www.w3.org/2002/07/owl#Class,http://www.w3.org/2002/07/owl#Class
+http://e.org/x#C,http://e.org/x#C
+http://e.org/x#D,http://e.org/x#D
+http://e.org/x#D,http://e.org/x#C
+http://e.org/x#A,http://e.org/x#A
+http://e.org/x#A,http://e.org/x#B
+http://e.org/x#A,http://e.org/x#C
+http://e.org/x,http://e.org/x
+http://e.org/x#B,http://e.org/x#B
+http://e.org/x#B,http://e.org/x#C
+a,a
+b,b
+### paths	false		SELECT * WHERE { ?s (rdfs:subClassOf?)* "a" }
+s
+a
+### paths	false		ASK { :A (rdfs:subClassOf?)* :C }
+true
+### paths	false		SELECT * WHERE { :C (rdfs:subClassOf?)* ?o }
+o
+http://e.org/x#C
+### paths	false		ASK { :C (rdfs:subClassOf?)* "a" }
+false
+### paths	false		SELECT * WHERE { :N (rdfs:subClassOf?)* ?o }
+o
+http://e.org/x#N
+### paths	false		ASK { :N (rdfs:subClassOf?)* :C }
+false
+### paths	false		ASK { :N (rdfs:subClassOf?)* "a" }
+false
+### paths	false		SELECT * WHERE { ?s a owl:Class . ?s rdfs:subClassOf* :N }
+### paths	false		SELECT * WHERE { ?s rdfs:label ?l . ?l rdfs:subClassOf* ?m }
+s,l,m
+http://e.org/x#B,b,b
+http://e.org/x#A,a,a
+### paths	false		SELECT * WHERE { OPTIONAL { :N rdfs:subClassOf* ?x } }
+x
+http://e.org/x#N
+### paths	false		SELECT * WHERE { ?s ^rdfs:subClassOf ?o }
+s,o
+http://e.org/x#C,http://e.org/x#D
+http://e.org/x#C,http://e.org/x#B
+http://e.org/x#B,http://e.org/x#A
+### paths	false		SELECT * WHERE { ?s rdfs:label ?l . ?a rdfs:subClassOf ?s }
+s,l,a
+http://e.org/x#B,b,http://e.org/x#A
+### paths	false		SELECT * WHERE { ?z rdfs:subClassOf ?y ; rdfs:label ?b }
+z,y,b
+http://e.org/x#B,http://e.org/x#C,b
+http://e.org/x#A,http://e.org/x#B,a
+### paths	false		SELECT * WHERE { ?z rdfs:label ?y OPTIONAL { ?z rdfs:seeAlso ?a }  }
+z,y,a
+http://e.org/x#B,b,http://e.org/x#C
+http://e.org/x#A,a,
+### paths	false		SELECT * WHERE { BIND(1 AS ?z) ?b rdfs:label ?a }
+z,b,a
+1,http://e.org/x#B,b
+1,http://e.org/x#A,a
+### paths	false		SELECT * WHERE { ?b rdfs:label ?a BIND(1 AS ?q) ?b rdfs:subClassOf ?c }
+b,a,q,c
+http://e.org/x#B,b,1,http://e.org/x#C
+http://e.org/x#A,a,1,http://e.org/x#B
+### paths	false		SELECT * WHERE { { ?z rdfs:label ?y } UNION { ?a rdfs:subClassOf ?z } }
+z,y,a
+http://e.org/x#B,b,
+http://e.org/x#A,a,
+http://e.org/x#C,,http://e.org/x#D
+http://e.org/x#C,,http://e.org/x#B
+http://e.org/x#B,,http://e.org/x#A
+### paths	false		SELECT * WHERE { ?z rdfs:label ?y FILTER(?y != "q") }
+z,y
+http://e.org/x#B,b
+http://e.org/x#A,a
+### paths	false		SELECT * WHERE { ?z rdfs:label ?y MINUS { ?z rdfs:seeAlso ?a } }
+z,y
+http://e.org/x#A,a
+### paths	false		SELECT * WHERE { VALUES (?z ?a) { (:A 1) } ?z rdfs:label ?b }
+z,a,b
+http://e.org/x#A,1,a
+### paths	false		SELECT * WHERE { ?z rdfs:label ?b VALUES (?q ?a) { (:A 1) } }
+z,b,q,a
+http://e.org/x#B,b,http://e.org/x#A,1
+http://e.org/x#A,a,http://e.org/x#A,1
+### paths	false		SELECT * WHERE { { SELECT ?z ?a WHERE { ?a rdfs:label ?z } } ?a rdfs:subClassOf ?b }
+z,a,b
+b,http://e.org/x#B,http://e.org/x#C
+a,http://e.org/x#A,http://e.org/x#B
+### paths	false		SELECT * WHERE { ?b a owl:Class { SELECT ?z ?b (COUNT(?z) AS ?n) WHERE { ?b rdfs:label ?z } GROUP BY ?b ?z } }
+b,z,n
+http://e.org/x#A,a,1
+http://e.org/x#B,b,1
+### paths	false		SELECT * WHERE { ?z owl:equivalentClass [ rdfs:subClassOf ?y ; a ?a ] }
+z,y,a
+http://e.org/x#A,http://e.org/x#C,http://www.w3.org/2002/07/owl#Class
+### paths	false		SELECT * WHERE { [ rdfs:label ?y ] rdfs:subClassOf ?a }
+y,a
+b,http://e.org/x#C
+a,http://e.org/x#B
+### paths	false		SELECT * WHERE { ?z rdfs:subClassOf ?y . ?y rdfs:subClassOf* ?x . ?x rdfs:label ?a }
+z,y,x,a
+http://e.org/x#A,http://e.org/x#B,http://e.org/x#B,b
+### paths	false		SELECT * WHERE { ?z ?y ?x . ?x ?w ?v }
+z,y,x,w,v
+http://e.org/x#A,http://www.w3.org/2000/01/rdf-schema#subClassOf,http://e.org/x#B,http://www.w3.org/2000/01/rdf-schema#seeAlso,http://e.org/x#C
+http://e.org/x#A,http://www.w3.org/2000/01/rdf-schema#subClassOf,http://e.org/x#B,http://www.w3.org/2000/01/rdf-schema#label,b
+http://e.org/x#A,http://www.w3.org/2000/01/rdf-schema#subClassOf,http://e.org/x#B,http://www.w3.org/2000/01/rdf-schema#subClassOf,http://e.org/x#C
+http://e.org/x#A,http://www.w3.org/2000/01/rdf-schema#subClassOf,http://e.org/x#B,http://www.w3.org/1999/02/22-rdf-syntax-ns#type,http://www.w3.org/2002/07/owl#Class
+http://e.org/x#A,http://www.w3.org/2002/07/owl#equivalentClass,http://e.org/x#D,http://www.w3.org/2000/01/rdf-schema#subClassOf,http://e.org/x#C
+http://e.org/x#A,http://www.w3.org/2002/07/owl#equivalentClass,http://e.org/x#D,http://www.w3.org/1999/02/22-rdf-syntax-ns#type,http://www.w3.org/2002/07/owl#Class
+http://e.org/x#D,http://www.w3.org/2000/01/rdf-schema#subClassOf,http://e.org/x#C,http://www.w3.org/1999/02/22-rdf-syntax-ns#type,http://www.w3.org/2002/07/owl#Class
+http://e.org/x#B,http://www.w3.org/2000/01/rdf-schema#seeAlso,http://e.org/x#C,http://www.w3.org/1999/02/22-rdf-syntax-ns#type,http://www.w3.org/2002/07/owl#Class
+http://e.org/x#B,http://www.w3.org/2000/01/rdf-schema#subClassOf,http://e.org/x#C,http://www.w3.org/1999/02/22-rdf-syntax-ns#type,http://www.w3.org/2002/07/owl#Class
+### paths	false		SELECT * WHERE { ?z rdfs:label ?y FILTER EXISTS { ?z rdfs:seeAlso ?a } }
+z,y
+http://e.org/x#B,b
+### paths	false		SELECT * WHERE { { ?z rdfs:label ?y } { ?z rdfs:subClassOf ?a } }
+z,y,a
+http://e.org/x#B,b,http://e.org/x#C
+http://e.org/x#A,a,http://e.org/x#B
+### paths	false		SELECT * WHERE { ?z rdfs:subClassOf ?y, ?x }
+z,y,x
+http://e.org/x#D,http://e.org/x#C,http://e.org/x#C
+http://e.org/x#B,http://e.org/x#C,http://e.org/x#C
+http://e.org/x#A,http://e.org/x#B,http://e.org/x#B
+### paths	false		SELECT * WHERE { ?z rdfs:label ?y . OPTIONAL { ?z rdfs:subClassOf ?b BIND(2 AS ?a) } ?z a ?c }
+z,y,b,a,c
+http://e.org/x#B,b,http://e.org/x#C,2,http://www.w3.org/2002/07/owl#Class
+http://e.org/x#A,a,http://e.org/x#B,2,http://www.w3.org/2002/07/owl#Class
+### paths	false		SELECT * WHERE { GRAPH ?g { ?s rdfs:label ?a } }
+s,a,g
+http://e.org/x#B,b,http://e.org/x
+http://e.org/x#A,a,http://e.org/x
+### paths	false		SELECT * WHERE { ?q rdfs:label ?z GRAPH ?g { ?s rdfs:label ?a } }
+q,z,s,a,g
+http://e.org/x#B,b,http://e.org/x#B,b,http://e.org/x
+http://e.org/x#B,b,http://e.org/x#A,a,http://e.org/x
+http://e.org/x#A,a,http://e.org/x#B,b,http://e.org/x
+http://e.org/x#A,a,http://e.org/x#A,a,http://e.org/x
+### paths	false		SELECT * WHERE { ?z (rdfs:subClassOf/rdfs:label) ?a }
+z,a
+http://e.org/x#A,b
+### paths	false		SELECT * WHERE { (?z ?a) rdfs:label ?b }
+### paths	false		SELECT * WHERE { ?z rdfs:label ?y FILTER NOT EXISTS { ?z rdfs:seeAlso ?a } BIND(STR(?z) AS ?b) }
+z,y,b
+http://e.org/x#A,a,http://e.org/x#A
+### paths	false		SELECT DISTINCT * WHERE { ?s rdfs:label ?l . ?a rdfs:subClassOf ?s } ORDER BY ?z
+s,l,a
+http://e.org/x#B,b,http://e.org/x#A
+### paths	false		SELECT DISTINCT * WHERE { ?z rdfs:subClassOf ?y ; rdfs:label ?b } ORDER BY ?z
+z,y,b
+http://e.org/x#A,http://e.org/x#B,a
+http://e.org/x#B,http://e.org/x#C,b
+### paths	false		SELECT DISTINCT * WHERE { ?z rdfs:label ?y OPTIONAL { ?z rdfs:seeAlso ?a }  } ORDER BY ?z
+z,y,a
+http://e.org/x#A,a,
+http://e.org/x#B,b,http://e.org/x#C
+### paths	false		SELECT DISTINCT * WHERE { BIND(1 AS ?z) ?b rdfs:label ?a } ORDER BY ?z
+z,b,a
+1,http://e.org/x#A,a
+1,http://e.org/x#B,b
+### paths	false		SELECT DISTINCT * WHERE { { ?z rdfs:label ?y } UNION { ?a rdfs:subClassOf ?z } } ORDER BY ?z
+z,y,a
+http://e.org/x#A,a,
+http://e.org/x#B,b,
+http://e.org/x#B,,http://e.org/x#A
+http://e.org/x#C,,http://e.org/x#B
+http://e.org/x#C,,http://e.org/x#D
+### paths	false		SELECT * WHERE { ?s rdfs:label ?l . ?a rdfs:subClassOf ?s } VALUES ?k { 1 }
+s,l,a,k
+http://e.org/x#B,b,http://e.org/x#A,1
+### paths	false		SELECT * WHERE { ?z rdfs:subClassOf ?y ; rdfs:label ?b } VALUES ?k { 1 }
+z,y,b,k
+http://e.org/x#B,http://e.org/x#C,b,1
+http://e.org/x#A,http://e.org/x#B,a,1
+### paths	false		SELECT (IF(BOUND(?l),"y","n") AS ?r) (COUNT(?s) AS ?n) WHERE { ?s a owl:Class OPTIONAL { ?s rdfs:label ?l } } GROUP BY ?l ?r ORDER BY ?r
+r,n
+n,2
+y,1
+y,1
+### paths	false		SELECT ?r ?l (COUNT(?s) AS ?n) WHERE { ?s rdfs:label ?l } GROUP BY ?l ?r ORDER BY ?l
+r,l,n
+,a,1
+,b,1
+### paths	false		SELECT ?r (COUNT(?s) AS ?n) WHERE { ?s rdfs:label ?l } GROUP BY ?r
+r,n
+,2
+### paths	false		SELECT ?r (COUNT(?s) AS ?n) WHERE { ?s rdfs:nolabel ?l } GROUP BY ?r
+### paths	false		SELECT (COUNT(?s) AS ?n) WHERE { ?s rdfs:nolabel ?l } GROUP BY ?n
+### paths	false		SELECT (COUNT(?s) AS ?n) WHERE { ?s rdfs:label ?l } GROUP BY ?n
+n
+2
+### paths	false		SELECT (COUNT(?s) AS ?n) WHERE { ?s rdfs:nolabel ?l }
+n
+0
+### paths	false		SELECT ?s (COUNT(?l) AS ?n) WHERE { ?s rdfs:label ?l } GROUP BY ?s ?n HAVING (?n > 0) ORDER BY ?s
+s,n
+http://e.org/x#A,1
+http://e.org/x#B,1
+### paths	false		SELECT ?s (COUNT(?l) AS ?n) (STR(?q) AS ?m) WHERE { ?s rdfs:label ?l } GROUP BY ?s ?q ORDER BY ?s
+s,n,m
+http://e.org/x#A,1,
+http://e.org/x#B,1,
+### paths	false		SELECT ?s (GROUP_CONCAT(DISTINCT STR(?l);separator="|") as ?x) WHERE { ?s rdfs:label ?l } GROUP BY ?s ?x ORDER BY ?s
+s,x
+http://e.org/x#A,a
+http://e.org/x#B,b
+### paths	false		SELECT (STR(?s) AS ?t) (COUNT(?l) AS ?n) WHERE { ?s rdfs:label ?l } GROUP BY (STR(?s) AS ?u) ?t ?s ORDER BY ?u
+t,n
+http://e.org/x#A,1
+http://e.org/x#B,1
+### paths	false		SELECT ?s ?l ?x WHERE { OPTIONAL { ?s rdfs:label ?l } OPTIONAL { ?s rdfs:seeAlso ?x } }
+s,l,x
+http://e.org/x#B,b,http://e.org/x#C
+http://e.org/x#A,a,
+### paths	false		SELECT ?s ?l ?x WHERE { OPTIONAL { ?s rdfs:label ?l } OPTIONAL { ?s rdfs:subClassOf* ?x } }
+s,l,x
+http://e.org/x#B,b,http://e.org/x#B
+http://e.org/x#B,b,http://e.org/x#C
+http://e.org/x#A,a,http://e.org/x#A
+http://e.org/x#A,a,http://e.org/x#B
+http://e.org/x#A,a,http://e.org/x#C
+### paths	false		SELECT ?s ?l ?x WHERE { OPTIONAL { ?s a owl:Class } OPTIONAL { ?s rdfs:label ?l } OPTIONAL { ?x rdfs:subClassOf ?s } }
+s,l,x
+http://e.org/x#D,,
+http://e.org/x#C,,http://e.org/x#D
+http://e.org/x#C,,http://e.org/x#B
+http://e.org/x#B,b,http://e.org/x#A
+http://e.org/x#A,a,
+### graphs	false		SELECT ?g ?s ?l WHERE { GRAPH ?g { ?s rdfs:label ?l } }
+g,s,l
+http://e.org/r.ofn,http://e.org/r#A,a
+http://e.org/r.ofn,http://e.org/i#I,i
+### graphs	false		SELECT ?g ?s WHERE { GRAPH ?g { ?s a owl:Class } }
+g,s
+http://e.org/r.ofn,http://e.org/r#B
+http://e.org/r.ofn,http://e.org/r#A
+### graphs	false		SELECT ?g ?s ?p WHERE { ?s a owl:Class GRAPH ?g { ?s rdfs:subClassOf/owl:onProperty ?p } }
+g,s,p
+http://e.org/r.ofn,http://e.org/r#A,http://e.org/i#p
+### graphs	false		SELECT ?g ?s ?l WHERE { GRAPH ?g { ?s a owl:Class } OPTIONAL { GRAPH ?g { ?s rdfs:label ?l } } }
+g,s,l
+http://e.org/r.ofn,http://e.org/r#B,
+http://e.org/r.ofn,http://e.org/r#A,a
+### graphs	false		SELECT ?s ?l WHERE { GRAPH <http://e.org/r.ofn> { ?s rdfs:label ?l } }
+s,l
+http://e.org/r#A,a
+http://e.org/i#I,i
+### graphs	false		SELECT DISTINCT ?g WHERE { GRAPH ?g { ?s ?p ?o } }
+g
+http://e.org/r.ofn
+### graphs	false		SELECT ?g ?s ?l WHERE { GRAPH ?g { ?s rdfs:label ?l } } ORDER BY ?g ?s
+g,s,l
+http://e.org/r.ofn,http://e.org/i#I,i
+http://e.org/r.ofn,http://e.org/r#A,a
+### graphs	false		SELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o }
+n
+12
+### graphs	false		SELECT ?g (COUNT(*) AS ?n) WHERE { GRAPH ?g { ?s ?p ?o } } GROUP BY ?g ORDER BY ?g
+g,n
+http://e.org/r.ofn,12
+### graphs	false		SELECT ?s ?c WHERE { ?s rdfs:comment ?c } ORDER BY ?c
+s,c
+http://e.org/r.ofn,the root
+### graphs	false		SELECT ?s ?p ?v ?g WHERE { ?s rdfs:subClassOf ?r GRAPH ?g { ?r owl:onProperty ?p ; owl:someValuesFrom ?v } } ORDER BY ?s ?g
+s,p,v,g
+http://e.org/r#A,http://e.org/i#p,http://e.org/r#B,http://e.org/r.ofn
+### graphs	false		SELECT ?s WHERE { ?s a owl:Class MINUS { GRAPH <http://e.org/r.ofn> { ?s a owl:Class } } } ORDER BY ?s
+### graphs	false		SELECT ?s WHERE { GRAPH <http://e.org/imp.ofn> { ?s a owl:Class } } ORDER BY ?s
+### graphs	false		SELECT ?s WHERE { ?s a owl:Class FILTER NOT EXISTS { GRAPH ?g { ?s rdfs:label ?l } } } ORDER BY ?s
+s
+http://e.org/r#B
+### graphs	false		ASK { GRAPH <http://e.org/r.ofn> { :A a owl:Class } }
+true
+### graphs	false		ASK { GRAPH <http://e.org/none> { :A a owl:Class } }
+false
+### graphs	false		SELECT ?g WHERE { GRAPH ?g { } } ORDER BY ?g
+g
+http://e.org/r.ofn
+### graphs	false		SELECT ?a ?b WHERE { GRAPH ?g { ?a rdfs:subClassOf ?b } } ORDER BY ?a
+a,b
+http://e.org/r#A,_:b0
+http://e.org/r#B,http://e.org/i#I
+### graphs	false		SELECT ?s WHERE { ?s rdfs:label ?l } ORDER BY ?s
+s
+http://e.org/i#I
+http://e.org/r#A
+### graphs	false		SELECT * WHERE { GRAPH ?g { ?s rdfs:subClassOf* i:I } } ORDER BY ?g ?s
+s,g
+http://e.org/i#I,http://e.org/r.ofn
+http://e.org/r#B,http://e.org/r.ofn
+### graphs	false		SELECT ?o ?v WHERE { ?o a owl:Ontology OPTIONAL { ?o owl:versionIRI ?v } } ORDER BY ?o
+o,v
+http://e.org/r.ofn,
+### graphs	false		SELECT ?o ?v WHERE { ?o owl:imports ?v } ORDER BY ?o
+o,v
+http://e.org/r.ofn,http://e.org/imp.ofn
+### graphs	false		SELECT (COUNT(*) AS ?n) FROM <http://e.org/r.ofn> WHERE { ?s ?p ?o }
+n
+12
+### graphs	false		SELECT DISTINCT ?g FROM NAMED <http://e.org/r.ofn> WHERE { GRAPH ?g { ?s ?p ?o } }
+g
+http://e.org/r.ofn
+### graphs	false		SELECT ?g WHERE { { GRAPH ?g { :A ?p ?o } } UNION { GRAPH ?g { i:J ?p ?o } } } ORDER BY ?g
+g
+http://e.org/r.ofn
+http://e.org/r.ofn
+http://e.org/r.ofn
+### graphs	true		SELECT ?g ?s ?l WHERE { GRAPH ?g { ?s rdfs:label ?l } }
+g,s,l
+http://e.org/imp.ofn,http://e.org/i#I,i
+http://e.org/r.ofn,http://e.org/r#A,a
+http://e.org/r.ofn,http://e.org/i#I,i
+### graphs	true		SELECT ?g ?s WHERE { GRAPH ?g { ?s a owl:Class } }
+g,s
+http://e.org/imp.ofn,http://e.org/i#J
+http://e.org/imp.ofn,http://e.org/i#I
+http://e.org/r.ofn,http://e.org/r#B
+http://e.org/r.ofn,http://e.org/r#A
+### graphs	true		SELECT ?g ?s ?p WHERE { ?s a owl:Class GRAPH ?g { ?s rdfs:subClassOf/owl:onProperty ?p } }
+g,s,p
+http://e.org/imp.ofn,http://e.org/i#I,http://e.org/i#p
+http://e.org/r.ofn,http://e.org/r#A,http://e.org/i#p
+### graphs	true		SELECT ?g ?s ?l WHERE { GRAPH ?g { ?s a owl:Class } OPTIONAL { GRAPH ?g { ?s rdfs:label ?l } } }
+g,s,l
+http://e.org/imp.ofn,http://e.org/i#J,
+http://e.org/imp.ofn,http://e.org/i#I,i
+http://e.org/r.ofn,http://e.org/r#B,
+http://e.org/r.ofn,http://e.org/r#A,a
+### graphs	true		SELECT ?s ?l WHERE { GRAPH <http://e.org/r.ofn> { ?s rdfs:label ?l } }
+s,l
+http://e.org/r#A,a
+http://e.org/i#I,i
+### graphs	true		SELECT DISTINCT ?g WHERE { GRAPH ?g { ?s ?p ?o } }
+g
+http://e.org/imp.ofn
+http://e.org/r.ofn
+### graphs	true		SELECT ?g ?s ?l WHERE { GRAPH ?g { ?s rdfs:label ?l } } ORDER BY ?g ?s
+g,s,l
+http://e.org/imp.ofn,http://e.org/i#I,i
+http://e.org/r.ofn,http://e.org/i#I,i
+http://e.org/r.ofn,http://e.org/r#A,a
+### graphs	true		SELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o }
+n
+22
+### graphs	true		SELECT ?g (COUNT(*) AS ?n) WHERE { GRAPH ?g { ?s ?p ?o } } GROUP BY ?g ORDER BY ?g
+g,n
+http://e.org/imp.ofn,11
+http://e.org/r.ofn,12
+### graphs	true		SELECT ?s ?c WHERE { ?s rdfs:comment ?c } ORDER BY ?c
+s,c
+http://e.org/imp.ofn,an import
+http://e.org/r.ofn,the root
+### graphs	true		SELECT ?s ?p ?v ?g WHERE { ?s rdfs:subClassOf ?r GRAPH ?g { ?r owl:onProperty ?p ; owl:someValuesFrom ?v } } ORDER BY ?s ?g
+s,p,v,g
+http://e.org/i#I,http://e.org/i#p,http://e.org/i#J,http://e.org/imp.ofn
+http://e.org/r#A,http://e.org/i#p,http://e.org/r#B,http://e.org/r.ofn
+### graphs	true		SELECT ?s WHERE { ?s a owl:Class MINUS { GRAPH <http://e.org/r.ofn> { ?s a owl:Class } } } ORDER BY ?s
+s
+http://e.org/i#I
+http://e.org/i#J
+### graphs	true		SELECT ?s WHERE { GRAPH <http://e.org/imp.ofn> { ?s a owl:Class } } ORDER BY ?s
+s
+http://e.org/i#I
+http://e.org/i#J
+### graphs	true		SELECT ?s WHERE { ?s a owl:Class FILTER NOT EXISTS { GRAPH ?g { ?s rdfs:label ?l } } } ORDER BY ?s
+s
+http://e.org/i#J
+http://e.org/r#B
+### graphs	true		ASK { GRAPH <http://e.org/r.ofn> { :A a owl:Class } }
+true
+### graphs	true		ASK { GRAPH <http://e.org/none> { :A a owl:Class } }
+false
+### graphs	true		SELECT ?g WHERE { GRAPH ?g { } } ORDER BY ?g
+g
+http://e.org/imp.ofn
+http://e.org/r.ofn
+### graphs	true		SELECT ?a ?b WHERE { GRAPH ?g { ?a rdfs:subClassOf ?b } } ORDER BY ?a
+a,b
+http://e.org/i#I,_:b0
+http://e.org/r#A,_:b1
+http://e.org/r#B,http://e.org/i#I
+### graphs	true		SELECT ?s WHERE { ?s rdfs:label ?l } ORDER BY ?s
+s
+http://e.org/i#I
+http://e.org/r#A
+### graphs	true		SELECT * WHERE { GRAPH ?g { ?s rdfs:subClassOf* i:I } } ORDER BY ?g ?s
+s,g
+http://e.org/i#I,http://e.org/imp.ofn
+http://e.org/i#I,http://e.org/r.ofn
+http://e.org/r#B,http://e.org/r.ofn
+### graphs	true		SELECT ?o ?v WHERE { ?o a owl:Ontology OPTIONAL { ?o owl:versionIRI ?v } } ORDER BY ?o
+o,v
+http://e.org/imp.ofn,http://e.org/imp/1
+http://e.org/r.ofn,
+### graphs	true		SELECT ?o ?v WHERE { ?o owl:imports ?v } ORDER BY ?o
+o,v
+http://e.org/r.ofn,http://e.org/imp.ofn
+### graphs	true		SELECT (COUNT(*) AS ?n) FROM <http://e.org/r.ofn> WHERE { ?s ?p ?o }
+n
+12
+### graphs	true		SELECT DISTINCT ?g FROM NAMED <http://e.org/r.ofn> WHERE { GRAPH ?g { ?s ?p ?o } }
+g
+http://e.org/r.ofn
+### graphs	true		SELECT ?g WHERE { { GRAPH ?g { :A ?p ?o } } UNION { GRAPH ?g { i:J ?p ?o } } } ORDER BY ?g
+g
+http://e.org/imp.ofn
+http://e.org/r.ofn
+http://e.org/r.ofn
+http://e.org/r.ofn
+### values	false		SELECT ?s ?l WHERE { ?s rdfs:label ?l } ORDER BY ?s ?l
+s,l
+http://e.org/x#A,"a, ""quoted"" & <less>"
+http://e.org/x#B,b
+http://e.org/x#B,bé \ tab	end
+http://e.org/x#C,""
+### values	false	json	SELECT ?s ?l WHERE { ?s rdfs:label ?l } ORDER BY ?s ?l
+s,l
+http://e.org/x#A,"a, ""quoted"" & <less>"
+http://e.org/x#B,b
+http://e.org/x#B,bé \ tab	end
+http://e.org/x#C,""
+### values	false		SELECT ?s ?l ?x WHERE { ?s rdfs:label ?l OPTIONAL { ?s rdfs:seeAlso ?x FILTER(isIRI(?x)) } } ORDER BY ?s ?l ?x
+s,l,x
+http://e.org/x#A,"a, ""quoted"" & <less>",
+http://e.org/x#B,b,
+http://e.org/x#B,bé \ tab	end,
+http://e.org/x#C,"",http://e.org/a?b=1&c=2
+http://e.org/x#C,"",http://e.org/x#D.1
+### values	false	json	SELECT ?s ?l ?x WHERE { ?s rdfs:label ?l OPTIONAL { ?s rdfs:seeAlso ?x FILTER(isIRI(?x)) } } ORDER BY ?s ?l ?x
+s,l,x
+http://e.org/x#A,"a, ""quoted"" & <less>",
+http://e.org/x#B,b,
+http://e.org/x#B,bé \ tab	end,
+http://e.org/x#C,"",http://e.org/a?b=1&c=2
+http://e.org/x#C,"",http://e.org/x#D.1
+### values	false		SELECT ?c WHERE { :C rdfs:comment ?c }
+c
+"two
+lines"
+x
+true
+01
+1.50
+### values	false	json	SELECT ?c WHERE { :C rdfs:comment ?c }
+c
+"two
+lines"
+x
+true
+01
+1.50
+### values	false		CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o . FILTER(isIRI(?s) && !isBlank(?o)) }
+@prefix :      <http://e.org/x#> .
+@prefix owl:   <http://www.w3.org/2002/07/owl#> .
+@prefix i:     <http://e.org/i#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+
+:C      a             owl:Class ;
+        rdfs:comment  1.50 , 01 , true , "x"^^:dt , "two\nlines" ;
+        rdfs:label    "" ;
+        rdfs:seeAlso  <http://e.org/a?b=1&c=2> , :D.1 .
+
+:A      a                owl:Class ;
+        rdfs:label       "a, \"quoted\" & <less>" ;
+        rdfs:subClassOf  :B .
+
+:p      a       owl:ObjectProperty .
+
+:dt     a       rdfs:Datatype .
+
+<http://e.org/x>  a   owl:Ontology ;
+        rdfs:comment  "an ontology" .
+
+:B      a           owl:Class ;
+        rdfs:label  "b"@en , "bé \\ tab\tend"@en-gb .
+### values	false	json	CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o . FILTER(isIRI(?s) && !isBlank(?o)) }
+@prefix :      <http://e.org/x#> .
+@prefix owl:   <http://www.w3.org/2002/07/owl#> .
+@prefix i:     <http://e.org/i#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+
+:C      a             owl:Class ;
+        rdfs:comment  1.50 , 01 , true , "x"^^:dt , "two\nlines" ;
+        rdfs:label    "" ;
+        rdfs:seeAlso  <http://e.org/a?b=1&c=2> , :D.1 .
+
+:A      a                owl:Class ;
+        rdfs:label       "a, \"quoted\" & <less>" ;
+        rdfs:subClassOf  :B .
+
+:p      a       owl:ObjectProperty .
+
+:dt     a       rdfs:Datatype .
+
+<http://e.org/x>  a   owl:Ontology ;
+        rdfs:comment  "an ontology" .
+
+:B      a           owl:Class ;
+        rdfs:label  "b"@en , "bé \\ tab\tend"@en-gb .
+### values	false	nt	CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o . FILTER(isIRI(?s) && !isBlank(?o)) }
+<http://e.org/x#C> <http://www.w3.org/2000/01/rdf-schema#comment> "1.50"^^<http://www.w3.org/2001/XMLSchema#decimal> .
+<http://e.org/x#C> <http://www.w3.org/2000/01/rdf-schema#seeAlso> <http://e.org/a?b=1&c=2> .
+<http://e.org/x#C> <http://www.w3.org/2000/01/rdf-schema#comment> "01"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<http://e.org/x#C> <http://www.w3.org/2000/01/rdf-schema#comment> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+<http://e.org/x#C> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2002/07/owl#Class> .
+<http://e.org/x#C> <http://www.w3.org/2000/01/rdf-schema#comment> "x"^^<http://e.org/x#dt> .
+<http://e.org/x#C> <http://www.w3.org/2000/01/rdf-schema#seeAlso> <http://e.org/x#D.1> .
+<http://e.org/x#C> <http://www.w3.org/2000/01/rdf-schema#comment> "two\nlines" .
+<http://e.org/x#C> <http://www.w3.org/2000/01/rdf-schema#label> "" .
+<http://e.org/x#A> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2002/07/owl#Class> .
+<http://e.org/x#A> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <http://e.org/x#B> .
+<http://e.org/x#A> <http://www.w3.org/2000/01/rdf-schema#label> "a, \"quoted\" & <less>" .
+<http://e.org/x#p> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2002/07/owl#ObjectProperty> .
+<http://e.org/x#dt> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2000/01/rdf-schema#Datatype> .
+<http://e.org/x> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2002/07/owl#Ontology> .
+<http://e.org/x> <http://www.w3.org/2000/01/rdf-schema#comment> "an ontology" .
+<http://e.org/x#B> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2002/07/owl#Class> .
+<http://e.org/x#B> <http://www.w3.org/2000/01/rdf-schema#label> "b"@en .
+<http://e.org/x#B> <http://www.w3.org/2000/01/rdf-schema#label> "bé \\ tab\tend"@en-gb .
