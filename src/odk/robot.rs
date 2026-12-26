@@ -607,10 +607,14 @@ fn parse_lists(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
         if sub.is_empty() {
             continue;
         }
+        let tolerated = matches!(seq[idx].1, Some(ShellSep::Or))
+            && matches!(seq.get(idx + 1), Some((next, _)) if next.trim() == "true" || next.trim() == ":");
         // Shell no-ops — the `true`/`:` builtins. On their own there is nothing
         // to record; as the tail of `cmd || true` they were folded into the
-        // command that precedes them, below.
-        if sub == "true" || sub == ":" {
+        // command that precedes them, below. One that ends a list which may fail
+        // (`cmd && true || true`) is read as the list's last command is.
+        let does_nothing = sub == "true" || sub == ":";
+        if does_nothing && !(tolerated && steps.len() > list_steps) {
             // Past an `|| true` the list cannot fail, so what `&&` joins to it
             // always runs, as the start of a list of its own does.
             if after_or && matches!(seq[idx].1, Some(ShellSep::And)) {
@@ -638,17 +642,16 @@ fn parse_lists(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
         // text tools, where grep exits 1 on no match and that is the PASSING case.
         // Nothing is gained by taking it apart, so it stays one command and the
         // shell that runs it applies its own semantics.
-        let tolerated = matches!(seq[idx].1, Some(ShellSep::Or))
-            && matches!(seq.get(idx + 1), Some((next, _)) if next.trim() == "true" || next.trim() == ":");
         if tolerated {
             let mut command = steps.split_off(list_steps);
             let mut parsed = match keeps_what_it_says(sub, robot_prefix) {
+                _ if does_nothing => Vec::new(),
                 true => vec![shell_step(sub.to_string())],
                 false => parse_command(sub, robot_prefix),
             };
             // A list that also holds an `||` has steps that run on a failure.
             let in_order = seq[list..idx].iter().all(|(_, sep)| matches!(sep, Some(ShellSep::And)));
-            if in_order && !parsed.is_empty() && command.iter().chain(&parsed).all(runs_without_a_shell) {
+            if in_order && (does_nothing || !parsed.is_empty()) && command.iter().chain(&parsed).all(runs_without_a_shell) {
                 // A robot invocation after another on the line opens over its
                 // own input, as an untolerated one does (below) — inside the
                 // command, since reading its input is the first thing it does.
@@ -4253,6 +4256,11 @@ mod tests {
             ("mkdir a && mkdir b || true && mkdir c", &["may fail: mkdir a, mkdir b", "mkdir c"]),
             ("mkdir a || mkdir b && mkdir c || true", &["sh: mkdir a || mkdir b && mkdir c || true"]),
             ("mkdir a || true || mkdir b || true", &["sh: mkdir a || true || mkdir b || true"]),
+            // So does one after a list whose last command does nothing.
+            ("mkdir a && true || true", &["may fail: mkdir a"]),
+            ("mkdir a && mkdir b && : || true", &["may fail: mkdir a, mkdir b"]),
+            ("mkdir a ; mkdir b && true || :", &["may fail: mkdir a", "may fail: mkdir b"]),
+            ("true || true", &[]),
             // A command that is no no-op answers for the list the same way.
             ("mkdir a && mkdir b || touch c", &["{mkdir a, mkdir b} || touch c"]),
             ("mkdir a || mkdir b && mkdir c", &["{mkdir a} || mkdir b", "mkdir c"]),
