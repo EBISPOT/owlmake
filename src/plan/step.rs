@@ -77,6 +77,9 @@ pub enum Op {
         /// `--properties`: the object properties the `PropertyAssertion`
         /// generator is restricted to; empty is every named object property.
         properties: Vec<String>,
+        /// `-D`/`--dump-unsatisfiable`: the file the module of the unsatisfiable
+        /// classes is written to, where there are any.
+        dump_unsatisfiable: Option<String>,
     },
     Relax {
         /// `relax --include-subclass-of` (default false): also weaken

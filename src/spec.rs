@@ -1219,6 +1219,10 @@ pub enum StepSpec {
         /// restricted to; empty is every named object property.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         properties: Vec<String>,
+        /// The file the module of the unsatisfiable classes is written to, where
+        /// there are any.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dump_unsatisfiable: Option<String>,
     },
     /// Relax equivalence axioms into weaker existentials.
     Relax {
@@ -3249,6 +3253,7 @@ impl StepSpec {
                 exclude_duplicate_axioms,
                 axiom_generators,
                 properties,
+                dump_unsatisfiable,
             } => StepSpec::Reason {
                 reasoner: reasoner.clone(),
                 equivalent_classes_allowed: equivalent_classes_allowed.clone(),
@@ -3263,6 +3268,7 @@ impl StepSpec {
                 exclude_duplicate_axioms: *exclude_duplicate_axioms,
                 axiom_generators: axiom_generators.clone(),
                 properties: properties.clone(),
+                dump_unsatisfiable: dump_unsatisfiable.clone(),
             },
             Op::Relax { include_subclass_of } => {
                 StepSpec::Relax { include_subclass_of: *include_subclass_of }
@@ -3542,6 +3548,7 @@ impl StepSpec {
                 exclude_duplicate_axioms,
                 axiom_generators,
                 properties,
+                dump_unsatisfiable,
             } => Step::Op(Op::Reason {
                 reasoner,
                 equivalent_classes_allowed,
@@ -3556,6 +3563,7 @@ impl StepSpec {
                 exclude_duplicate_axioms,
                 axiom_generators,
                 properties,
+                dump_unsatisfiable,
             }),
             StepSpec::Relax { include_subclass_of } => {
                 Step::Op(Op::Relax { include_subclass_of })
@@ -6596,7 +6604,11 @@ mod format_floor_tests {
         // An entry of `recipe_assignments` may name a parameter that is `fixed`.
         // An older build reads the entry and refuses, by name, a run that gives the
         // parameter a value, as it does without the entry, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "492e30b28ba1f895";
+        //
+        // A reason step may name the file the module of the unsatisfiable classes is
+        // written to (`dump_unsatisfiable`). An older build refuses the key, and the
+        // floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "efddc100501df5fb";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -6994,6 +7006,22 @@ mod round_trip_tests {
                 intermediates: Some("minimal".into()),
                 force: false,
             }),
+            Step::Op(Op::Reason {
+                reasoner: Some("ELK".into()),
+                equivalent_classes_allowed: Some("none".into()),
+                exclude_tautologies: Some("structural".into()),
+                annotate_inferred_axioms: Some(true),
+                allow_incoherent: Some(true),
+                exclude_external_entities: Some(true),
+                exclude_owl_thing: Some(true),
+                remove_redundant_subclass_axioms: Some(false),
+                create_new_ontology: Some(true),
+                create_new_ontology_with_annotations: Some(false),
+                exclude_duplicate_axioms: Some(true),
+                axiom_generators: vec!["SubClass".into(), "ClassAssertion".into()],
+                properties: vec!["http://example.org/p".into()],
+                dump_unsatisfiable: Some("tmp/unsatisfiable.owl".into()),
+            }),
             Step::Op(Op::Reduce {
                 reasoner: Some("ELK".into()),
                 include_subproperties: Some(true),
@@ -7017,7 +7045,7 @@ mod round_trip_tests {
             }),
             Step::UnsupportedOptions {
                 command: "reason".into(),
-                options: vec!["--include-indirect true".into(), "--dump-unsatisfiable unsat.txt".into()],
+                options: vec!["--include-indirect true".into(), "--no-such-option x".into()],
             },
             Step::Refused { message: "UNKNOWN ARG ERROR unknown command or option: --no-check".into() },
         ];

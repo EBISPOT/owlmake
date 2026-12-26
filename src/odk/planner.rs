@@ -4853,6 +4853,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         exclude_duplicate_axioms: None,
         axiom_generators: Vec::new(),
         properties: Vec::new(),
+        dump_unsatisfiable: None,
     };
     let merge = || Op::plain_merge(components.clone());
     let ann = |art: &str| {

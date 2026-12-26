@@ -366,6 +366,7 @@ impl<'a> Lines<'a, '_> {
                 exclude_duplicate_axioms,
                 axiom_generators,
                 properties,
+                dump_unsatisfiable,
             } => {
                 o.one("--reasoner", reasoner);
                 o.one("--equivalent-classes-allowed", equivalent_classes_allowed);
@@ -380,6 +381,7 @@ impl<'a> Lines<'a, '_> {
                 o.switch("--exclude-duplicate-axioms", *exclude_duplicate_axioms);
                 o.all("--axiom-generators", axiom_generators);
                 o.all("--properties", properties);
+                o.one("--dump-unsatisfiable", dump_unsatisfiable);
                 ("reason", &[])
             }
             Op::Relax { include_subclass_of } => {

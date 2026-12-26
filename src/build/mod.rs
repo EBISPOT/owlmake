@@ -8118,6 +8118,7 @@ fn run_op(
             exclude_duplicate_axioms,
             axiom_generators,
             properties,
+            dump_unsatisfiable,
         } => {
             let reasoner = reasoner.as_deref().unwrap_or("elk");
             // Honour the recipe's reason flags rather than hardcoding them. A
@@ -8148,6 +8149,7 @@ fn run_op(
                 exclude_owl_thing: exclude_owl_thing.unwrap_or(false),
                 axiom_generators: axiom_generators.clone(),
                 properties: properties.clone(),
+                dump_unsatisfiable: dump_unsatisfiable.as_ref().map(|file| repo.dir.join(file)),
                 ..Default::default()
             };
             let mut reasoned = match closure {

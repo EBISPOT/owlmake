@@ -181,7 +181,14 @@ fn unvouched_tools(line: &str) -> Vec<String> {
         let base = word.rsplit('/').next().unwrap_or(word);
         // A word that opens with an expansion names its program only when the
         // line runs.
+        // `amm` runs the check of a repository's ID ranges, which owlmake answers, or
+        // a script of the repository's, which takes the machine's `amm`.
+        let runs_the_id_range_check = || {
+            let program = words.iter().skip_while(|t| t.as_str() != word).skip(1).find(|t| !t.starts_with('-'));
+            program.is_some_and(|p| p.rsplit('/').next() == Some(crate::cmd::validate_id_ranges::SCRIPT))
+        };
         if base.is_empty()
+            || (word == "amm" && runs_the_id_range_check())
             || word.starts_with(['$', '`'])
             || base.starts_with('$')
             || BUNDLED.contains(&base)
@@ -1786,6 +1793,7 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             // The generators are one value, a list, and the first one given is read.
             axiom_generators: val2("--axiom-generators", "-A").into_iter().collect(),
             properties: all("--properties"),
+            dump_unsatisfiable: val2("--dump-unsatisfiable", "-D"),
         }),
         "relax" => Step::Op(Op::Relax {
             include_subclass_of: {
@@ -3928,14 +3936,11 @@ mod tests {
     /// message that says why.
     #[test]
     fn an_option_no_step_reads_is_named_and_an_unreadable_line_refused() {
-        let steps = parse_command("robot reason -i x.owl --include-indirect true -D unsat.txt -o y.owl", "robot");
+        let steps = parse_command("robot reason -i x.owl --include-indirect true -D unsat.owl -o y.owl", "robot");
         let gaps: Vec<String> = steps.iter().flat_map(Step::unrunnable_gaps).collect();
-        assert_eq!(
-            gaps,
-            [
-                "unsupported option `reason --include-indirect true`",
-                "unsupported option `reason --dump-unsatisfiable unsat.txt`"
-            ],
+        assert_eq!(gaps, ["unsupported option `reason --include-indirect true`"], "{steps:?}");
+        assert!(
+            steps.iter().any(|s| matches!(s, Step::Op(Op::Reason { dump_unsatisfiable: Some(file), .. }) if file == "unsat.owl")),
             "{steps:?}"
         );
         for (line, message) in [
@@ -4485,6 +4490,17 @@ mod requires_tests {
         assert_eq!(requires("git show HEAD:x.owl | robot convert -o y.owl"), vec!["git"]);
         assert_eq!(requires("rsync a b && gzip -d a; docker ps"), vec!["rsync", "docker"]);
         assert_eq!(requires("FOO=1 ./run.sh | sort"), vec!["./run.sh"]);
+    }
+
+    /// The script that checks a repository's ID ranges is one owlmake answers, so a line
+    /// that hands it to `amm` asks the machine for nothing. Any other script takes the
+    /// machine's `amm`.
+    #[test]
+    fn the_id_range_script_asks_for_no_amm() {
+        assert!(requires("amm ../scripts/validate_id_ranges.sc x-idranges.owl").is_empty());
+        assert!(requires("amm --silent validate_id_ranges.sc x-idranges.owl && touch x").is_empty());
+        assert_eq!(requires("amm ../scripts/other.sc validate_id_ranges.sc"), vec!["amm"]);
+        assert_eq!(requires("cat amm; amm"), vec!["amm"]);
     }
 
     /// A `curl` or `wget` in a command line is one owlmake answers, so the
