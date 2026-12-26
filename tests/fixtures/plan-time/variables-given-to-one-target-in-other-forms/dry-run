@@ -1,0 +1,14 @@
+exit 0
+echo "its own and more" > named.txt
+echo "of its own A" > part.txt
+echo "one with a slash, others" > slash.txt
+echo "as a name, of another" > words.txt
+echo "data, changed" > printed.txt
+echo "data, changed" >> printed.txt
+echo "data, changed and later" > added.txt
+echo "pattern, changed" > pattern.gen
+echo "$U" > given.txt
+echo "[$OWN]" > exported.txt
+echo "[$OWN] the build's " > plain.txt
+echo "two; colons" > colons.txt
+cat named.txt part.txt slash.txt words.txt printed.txt added.txt pattern.gen given.txt exported.txt plain.txt colons.txt > out.txt

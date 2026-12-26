@@ -1224,7 +1224,7 @@ impl MakeModel {
                     None => (line[colon + 1..].trim().to_string(), false),
                 };
                 // Where the value holds a `;`, a `#` after it is part of the value.
-                let whole = unquoted_semicolon(raw).and(rule_colon(raw)).map_or(rest.as_str(), |at| &raw[at + 1..]);
+                let whole = unquoted_semicolon(raw).and(rule_colon(raw)).map_or(rest.as_str(), |at| after_the_colon(raw, at));
                 if self.give_targets_a_variable(&targets_s, whole) {
                     continue;
                 }
@@ -1478,6 +1478,10 @@ impl MakeModel {
                                 );
                             }
                             old.recipe = rule.recipe.clone();
+                        }
+                        // What the `%` of a static pattern rule stands for is said of
+                        // the target, whichever of its rules has the recipe.
+                        if rule.stem.is_some() {
                             old.stem = rule.stem.clone();
                         }
                         for tg in &rule.targets {
@@ -3988,22 +3992,54 @@ fn parse_assignment(line: &str) -> Option<(&str, &str, &str)> {
 
 /// The variable a rule's line gives its targets, from what the line has after
 /// the colon, where that is one: how it gives it, its name, the operator and the
-/// value (`private V = 1`).
+/// value (`private V = 1`). A word that says how is itself the name where the
+/// operator follows it (`export = 1`).
 fn parse_target_variable(rest: &str) -> Option<(Given, &str, &str, &str)> {
     let mut how = Given::default();
     let mut line = rest.trim_start();
-    while let Some((word, after)) = line.split_once(char::is_whitespace) {
+    loop {
+        if let Some((name, op, value)) = variable_definition(line) {
+            how.yields = op == "?=";
+            return Some((how, name, op, value));
+        }
+        let (word, after) = line.split_once(char::is_whitespace)?;
         match word {
             "private" => how.private = true,
             "override" => how.overriding = true,
             "export" => how.exported = true,
-            _ => break,
+            _ => return None,
         }
         line = after.trim_start();
     }
-    let (name, op, value) = parse_assignment(line)?;
-    how.yields = op == "?=";
-    Some((how, name, op, value))
+}
+
+/// `line` as one that defines a variable: its name, the operator and the value.
+/// The name is all there is before the operator, whatever its characters, and a
+/// reference in it (`$(N)_A = 1`) is part of it, whatever stands in the reference.
+/// It is one word, and holds no colon but an operator's.
+fn variable_definition(line: &str) -> Option<(&str, &str, &str)> {
+    let mut at = 0;
+    loop {
+        let rest = &line[at..];
+        let blanks = rest.len() - rest.trim_start_matches([' ', '\t']).len();
+        let operator = ["::=", ":=", "+=", "?=", "!=", "="].into_iter().find(|op| rest[blanks..].starts_with(op));
+        if let Some(op) = operator {
+            let value = rest[blanks + op.len()..].trim();
+            return (at > 0).then_some((&line[..at], op, value));
+        }
+        let next = rest.chars().next().filter(|c| blanks == 0 && !matches!(c, ':' | '#'))?;
+        at = match next == '$' && rest[1..].starts_with(['(', '{']) {
+            true => read_balanced(line, at + 1).1,
+            false => at + next.len_utf8(),
+        };
+    }
+}
+
+/// What the rule `line`, whose colon stands at `colon`, has after it, or after both
+/// where it has two.
+fn after_the_colon(line: &str, colon: usize) -> &str {
+    let rest = &line[colon + 1..];
+    rest.strip_prefix(':').unwrap_or(rest)
 }
 
 /// Index of the rule-separating ':' (not part of `:=` and not a Windows drive).
@@ -4037,7 +4073,7 @@ fn own_line_recipe(line: &str) -> Option<usize> {
     }
     let colon = rule_colon(line)?;
     let at = unquoted_semicolon(line)?;
-    (at > colon && parse_target_variable(&line[colon + 1..]).is_none()).then_some(at)
+    (at > colon && parse_target_variable(after_the_colon(line, colon)).is_none()).then_some(at)
 }
 
 /// Index of the first `;` of `text` that stands for itself: one before any
@@ -6931,6 +6967,15 @@ impl MakeModel {
                 true => Default::default(),
                 false => self.as_lines_give(self.target_variables.iter().filter(|line| line.of == of)),
             };
+            // A name may be made of other variables, those the target has among them.
+            let before = self.own.replace(so_far.clone());
+            let name = self.expand_for(name, &|| super::gate::Structural::plan_value(name));
+            *self.own.borrow_mut() = before;
+            let name = name.as_str();
+            if name.is_empty() {
+                self.refuse(format!("a variable of `{of}` whose name is empty (`{of}: {}`)", rest.trim()));
+                continue;
+            }
             let has = so_far.contains_key(name) || self.vars.contains_key(name);
             if op == "?=" && has {
                 continue;
@@ -6938,14 +6983,21 @@ impl MakeModel {
             // What is added to a variable the target was given expanded is
             // expanded when it is read too.
             let simple = so_far.get(name).and_then(|own| own.parts.last()).is_some_and(|part| part.simple);
-            let value = if matches!(op, ":=" | "::=") || (op == "+=" && simple) {
-                let before = self.own.replace(so_far);
-                let value = self.expanded_once(name, value);
-                *self.own.borrow_mut() = before;
-                Variable::simple(value)
-            } else {
-                Variable::recursive(value)
+            let before = self.own.replace(so_far);
+            let value = match op {
+                // What a command prints, run once as an immediate assignment's is. It is
+                // held as a recursive variable's text, so what is added to it is read
+                // where it is used.
+                "!=" => {
+                    let command = self.expand_inner(value, &Autos::default(), 0);
+                    let printed = self.substitution(HeldKind::Expanded, command.trim());
+                    Variable::recursive(self.name_held(name, &printed))
+                }
+                ":=" | "::=" => Variable::simple(self.expanded_once(name, value)),
+                "+=" if simple => Variable::simple(self.expanded_once(name, value)),
+                _ => Variable::recursive(value),
             };
+            *self.own.borrow_mut() = before;
             self.target_variables.push(TargetVariable { of, name: name.to_string(), adds: op == "+=", value, how });
         }
         true
@@ -7679,6 +7731,12 @@ impl MakeModel {
     ) -> std::collections::BTreeMap<String, crate::plan::Exported> {
         use crate::plan::Exported;
         let own = self.own.borrow().clone();
+        // An `export` that names a variable only its targets are given a value of is of
+        // those values.
+        let exports = |name: &str| match self.vars.contains_key(name) {
+            true => self.exports(name),
+            false => self.exports_where_assigned(name),
+        };
         let mut names = self.exports_of_the_target().clone();
         if !own.is_empty() {
             // A make its recipe starts reads there each variable the configuration does
@@ -7690,7 +7748,7 @@ impl MakeModel {
             };
             let stated = |name: &String, own: &OwnVariable| {
                 own.how.exported
-                    || self.exports(name)
+                    || exports(name)
                     || (may_be_read(name) && self.exports.get(name) != Some(&false))
             };
             names.extend(own.iter().filter(|(name, own)| stated(name, own)).map(|(name, _)| name.clone()));
@@ -7706,7 +7764,7 @@ impl MakeModel {
             };
             let value = self.written(&value, captures, Some(target));
             let overrides = of_its_own.map_or(self.overriding.contains(&name), |own| own.how.overriding);
-            let replaces = !of_its_own.is_some_and(|own| own.how.exported) && !self.exports(&name);
+            let replaces = !of_its_own.is_some_and(|own| own.how.exported) && !exports(&name);
             let exported = match overrides || replaces {
                 false => Exported::Text(value),
                 true => Exported::Made { value, commands: Vec::new(), overrides, replaces },
