@@ -1359,6 +1359,10 @@ fn bind_refs_opened_by(
 /// commands opens with.
 pub const LAUNCHER: &str = "ROBOT";
 
+/// The variable that says how many makes a run is under: none for the one a person runs,
+/// and one more for each make a recipe starts beneath it.
+pub const MAKELEVEL: &str = "MAKELEVEL";
+
 /// `name` as the name of a target or of a file one needs: without the `./` it opens
 /// with, which names the same file. A `./` that nothing follows is the directory itself.
 pub fn plain_name(name: &str) -> &str {

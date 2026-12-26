@@ -581,6 +581,10 @@ pub struct MakeModel {
     /// Whether a recipe of the configuration may start a make, whichever half of a
     /// conditional it stands in.
     pub(super) starts_a_make: bool,
+    /// Whether a line of the configuration asks how many makes a run is under
+    /// (`$(MAKELEVEL)`, or `$$MAKELEVEL` in a recipe), whichever half of a conditional it
+    /// stands in.
+    pub(super) asks_its_level: bool,
     /// Those, and the variables it exports, once asked for
     /// ([`MakeModel::names_a_process_has`]).
     names_a_process_has: std::cell::OnceCell<std::collections::BTreeSet<String>>,
@@ -1068,11 +1072,13 @@ impl MakeModel {
 
     /// Note what the conditionals of `lines` hold ([`MakeModel::inside_conditionals`]):
     /// each line, whichever half of a conditional it is in and whether or not that
-    /// is the half this resolution takes. So is noted whether one starts a make.
+    /// is the half this resolution takes. So is noted whether one starts a make, and
+    /// whether one asks how many a run is under.
     fn note_what_conditionals_hold(&mut self, lines: &[String]) {
         self.starts_a_make |= lines.iter().any(|line| {
             line.contains("(MAKE") || line.contains("{MAKE") || (line.starts_with('\t') && names_a_make(line))
         });
+        self.asks_its_level |= lines.iter().any(|line| line.contains(crate::plan::MAKELEVEL));
         let mut open: Vec<Vec<String>> = Vec::new();
         for line in lines {
             let directive = (!line.starts_with('\t')).then(|| parse_conditional(strip_comment(line).trim())).flatten();

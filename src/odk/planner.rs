@@ -2804,10 +2804,11 @@ fn plan_rule_read(
     // `$(MAKE) t IMP=false` starts a build under that value: a conditional may
     // test it, and every process a recipe of `t` starts has it in its environment,
     // a script of the repository's among them. And `$(MAKE) t -B` runs the recipe
-    // of a `t` that is there. So the line stays the step that starts it. Nor where a
-    // variable passes between recipes: a make that is started has none of what the
-    // recipes before it gave.
+    // of a `t` that is there. So the line stays the step that starts it, as it does
+    // where the build asks how many makes it is under. Nor where a variable passes
+    // between recipes: a make that is started has none of what the recipes before it gave.
     let all_make = !steps.is_empty()
+        && !make.asks_its_level
         && make.handed.is_empty()
         && steps.iter().all(|s| matches!(s, Step::OwlmakeCli { name, .. } if name == "make"));
     if all_make {

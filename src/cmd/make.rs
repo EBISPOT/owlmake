@@ -16,7 +16,7 @@ use clap::Args as ClapArgs;
 use crate::model::Model;
 use crate::build::{self, ExecOpts, ImportsMode, PatternsMode};
 use crate::odk::{OdkRepo, OwlmakeSpec};
-use crate::plan::Plan;
+use crate::plan::{Plan, MAKELEVEL};
 use crate::spec;
 
 #[derive(ClapArgs)]
@@ -618,7 +618,8 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         };
         has_switch(&flag) && make_vars.all.iter().any(|(name, _)| *name == flag)
     });
-    make_vars.env.push((MAKEFLAGS.to_string(), makeflags(flags, &options, &make_vars.all)));
+    let of_this_make = told_to_recipes(makeflags(flags, &options, &make_vars.all), &make_vars.all, make_vars.level());
+    make_vars.env.extend(of_this_make);
 
     // An `IMP=`/`MIR=`/`PAT=` assignment overrides the flag default; otherwise the
     // `--imports`/`--patterns` flags apply.
@@ -2260,6 +2261,47 @@ fn makeflags(flags: Flags, options: &GroupOptions, assignments: &[(String, Strin
     format!("{flags} -- {}", assignments.join(" "))
 }
 
+/// What every process of a recipe finds in its environment about the make that runs
+/// it, for a run with these `makeflags` and `assignments` that itself runs at `level`:
+///
+/// - `MAKEFLAGS`;
+/// - `MFLAGS`, the flags of `makeflags` as a command line would give them, without the
+///   assignments, unless the run assigns `MFLAGS` itself;
+/// - `MAKEOVERRIDES`, only where the run has assignments: the reference make keeps
+///   there, which stands for all of them, unless the run assigns it;
+/// - `MAKELEVEL`, how many makes the process is under, whatever the run assigns.
+fn told_to_recipes(makeflags: String, assignments: &[(String, String)], level: u32) -> Vec<(String, String)> {
+    let assigns = |name: &str| assignments.iter().any(|(assigned, _)| assigned == name);
+    let flags = match makeflags.split_once(" -- ") {
+        Some((flags, _)) => flags,
+        None => &makeflags,
+    };
+    let as_options = match flags.trim_start() {
+        "" => String::new(),
+        named if named.starts_with('-') => named.to_string(),
+        letters => format!("-{letters}"),
+    };
+    let mut told = Vec::new();
+    if !assigns("MFLAGS") {
+        told.push(("MFLAGS".to_string(), as_options));
+    }
+    if !assignments.is_empty() && !assigns("MAKEOVERRIDES") {
+        told.push(("MAKEOVERRIDES".to_string(), "${-*-command-variables-*-}".to_string()));
+    }
+    told.push((MAKELEVEL.to_string(), level.wrapping_add(1).to_string()));
+    told.push((MAKEFLAGS.to_string(), makeflags));
+    told
+}
+
+/// How many makes are above this one: what `given`, the `MAKELEVEL` it was started
+/// with, says, and none where there is no number.
+fn level_of(given: &str) -> u32 {
+    let given = given.trim_start();
+    let digits = given.strip_prefix('+').unwrap_or(given);
+    let end = digits.find(|c: char| !c.is_ascii_digit()).unwrap_or(digits.len());
+    digits[..end].parse().unwrap_or(0)
+}
+
 /// `VAR=value` assignments pulled out of the positional target list.
 #[derive(Default)]
 struct MakeVars {
@@ -2300,6 +2342,14 @@ impl MakeVars {
         assigned
             .map(|(_, value)| (value.clone(), "the command line"))
             .or_else(|| in_environment().map(|value| (value, "the environment")))
+    }
+
+    /// How many makes this run is under: what its command line gives `MAKELEVEL`, else
+    /// what the make that started it left in its environment.
+    fn level(&self) -> u32 {
+        let assigned = self.all.iter().rev().find(|(name, _)| name == MAKELEVEL);
+        let given = assigned.map(|(_, value)| value.clone()).or_else(|| parameter_in_environment(MAKELEVEL));
+        given.as_deref().map_or(0, level_of)
     }
 
     /// What an option of this run says of the group of the switch `flag`: whether it is
@@ -2799,6 +2849,31 @@ mod tests {
         assert_eq!(back.assignments.iter().rev().cloned().collect::<Vec<_>>(), given);
         assert_eq!(back.flags, flags("B"));
     }
+
+    /// What a process of a recipe is told of the make it is under is what GNU Make 4.3
+    /// tells it: under `make`, `make X=1`, `make -B -k X=1`, `make MFLAGS=9 X=1`,
+    /// `make MAKEOVERRIDES=x` and a make that another one started.
+    #[test]
+    fn a_recipe_is_told_which_make_runs_it() {
+        let told = |flags: &str, given: &[(&str, &str)], level: u32| -> Vec<String> {
+            let given: Vec<(String, String)> = given.iter().map(|(n, v)| (n.to_string(), v.to_string())).collect();
+            let told = told_to_recipes(flags.to_string(), &given, level);
+            told.into_iter().map(|(name, value)| format!("{name}={value}")).collect()
+        };
+        let reference = "MAKEOVERRIDES=${-*-command-variables-*-}";
+        assert_eq!(told("", &[], 0), ["MFLAGS=", "MAKELEVEL=1", "MAKEFLAGS="]);
+        assert_eq!(told(" -- X=1", &[("X", "1")], 0), ["MFLAGS=", reference, "MAKELEVEL=1", "MAKEFLAGS= -- X=1"]);
+        assert_eq!(told("Bk -- X=1", &[("X", "1")], 1), ["MFLAGS=-Bk", reference, "MAKELEVEL=2", "MAKEFLAGS=Bk -- X=1"]);
+        assert_eq!(told(" --keep=imports", &[], 0), ["MFLAGS=--keep=imports", "MAKELEVEL=1", "MAKEFLAGS= --keep=imports"]);
+        let own = [("MFLAGS", "9"), ("X", "1")];
+        assert_eq!(told("k -- X=1 MFLAGS=9", &own, 0), [reference, "MAKELEVEL=1", "MAKEFLAGS=k -- X=1 MFLAGS=9"]);
+        let own = [("MAKEOVERRIDES", "x")];
+        assert_eq!(told(" -- MAKEOVERRIDES=x", &own, 0)[..2], ["MFLAGS=", "MAKELEVEL=1"]);
+        for (given, level) in [("3", 3), (" 7", 7), ("+7", 7), ("2x", 2), ("", 0), ("abc", 0), ("-3", 0)] {
+            assert_eq!(level_of(given), level, "{given:?}");
+        }
+    }
+
 
     /// What a run's options say of the rebuild switches is handed down as
     /// words of `MAKEFLAGS` and read back as it was said. A make that has an
