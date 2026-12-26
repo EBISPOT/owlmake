@@ -3475,40 +3475,73 @@ struct Statement {
     reifs: String,
 }
 
+/// The anonymous class expressions of an expression, itself first.
+#[derive(Default)]
+struct Expressions(Vec<CE<RcStr>>);
+
+impl horned_owl::visitor::immutable::Visit<RcStr> for Expressions {
+    fn visit_class_expression(&mut self, ce: &CE<RcStr>) {
+        if !matches!(ce, CE::Class(_)) {
+            self.0.push(ce.clone());
+        }
+    }
+}
+
 /// The statement `tag` of a class expression that axioms of one kind make of
 /// `subject`: its edge, the definition it names, and a reification (`prop`)
 /// for each annotated axiom. An annotated anonymous expression
 /// is a node of its own: named by the id the numbering pass gave it (recorded
 /// once for each annotated axiom, and taken as [`shared_node_id`] takes it) in
-/// the edge and in each reification, and defined once. An inline-anon document
+/// the edge and in each reification, and defined once. So is one that
+/// an annotated axiom of the subject names from another place (`reused`, with its id
+/// in `by_sig`), itself or inside this expression. A node an earlier section defined
+/// (`defined`) is not defined again. An inline-anon document
 /// numbers nothing: each axiom nests a copy in its edge and in its reification.
+#[allow(clippy::too_many_arguments)]
 fn class_statement(
     subject: &str,
     (tag, prop): (&str, &str),
     t: &Twins<'_, CE<RcStr>>,
     seq: Option<&Vec<(String, u64)>>,
     by_sig: Option<&std::collections::HashMap<String, u64>>,
+    reused: Option<&std::collections::HashSet<String>>,
+    defined: &mut std::collections::HashSet<String>,
     pos: &mut usize,
     prefixes: &[(String, String)],
 ) -> Statement {
-    let no_g = Genids::new();
     let ce = t.value;
-    let edge = render_prop_ce(tag, ce, &no_g);
+    let named_elsewhere = |ce: &CE<RcStr>| {
+        let sig = crate::io::genid::ce_sig(ce);
+        by_sig.and_then(|m| m.get(&sig)).copied().filter(|_| reused.is_some_and(|r| r.contains(&sig)))
+    };
+    let mut inside = Genids::new();
+    if reused.is_some_and(|r| !r.is_empty()) && !inline_anon() {
+        let mut found = horned_owl::visitor::immutable::Walk::new(Expressions::default());
+        found.class_expression(ce);
+        for inner in found.into_visit().0.iter().skip(1) {
+            if let Some(id) = named_elsewhere(inner) {
+                inside.insert(ce_sig(inner), format!("genid{id}"));
+            }
+        }
+    }
+    let edge = render_prop_ce(tag, ce, &inside);
     let mut out = Statement::default();
     let target = match ce {
         CE::Class(c) => format!("        <owl:annotatedTarget rdf:resource=\"{}\"/>\n", esc_attr(c.0.as_ref())),
         _ if inline_anon() => {
             out.edges = edge.repeat(usize::from(t.plain) + t.annotated.len());
-            format!("        <owl:annotatedTarget>\n{}        </owl:annotatedTarget>\n", render_ce(ce, 12, &no_g))
+            format!("        <owl:annotatedTarget>\n{}        </owl:annotatedTarget>\n", render_ce(ce, 12, &inside))
         }
-        _ if t.annotated.is_empty() => String::new(),
+        _ if t.annotated.is_empty() && named_elsewhere(ce).is_none() => String::new(),
         _ => {
-            let mut id = String::new();
-            for _ in &t.annotated {
-                id = shared_node_id(seq, by_sig, ce, pos);
-            }
+            let id = match t.annotated.len() {
+                0 => shared_node_id(None, by_sig, ce, pos),
+                n => (0..n).map(|_| shared_node_id(seq, by_sig, ce, pos)).last().unwrap_or_default(),
+            };
             out.edges = format!("        <{tag} rdf:nodeID=\"{id}\"/>\n");
-            out.defs = inject_nodeid(&render_ce(ce, 4, &no_g), &id);
+            if defined.insert(id.clone()) {
+                out.defs = inject_nodeid(&render_ce(ce, 4, &inside), &id);
+            }
             format!("        <owl:annotatedTarget rdf:nodeID=\"{id}\"/>\n")
         }
     };
@@ -6395,6 +6428,10 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     // A datatype's block uses the `rdfs:Datatype` element, not an `owl:` one; it
     // is passed to `write_entity` as the element name, like every other section's.
 
+    // A blank node several entities name is defined once, after the first of them,
+    // so the definitions made are tracked across every section.
+    let mut emitted_defs: std::collections::HashSet<String> = std::collections::HashSet::new();
+
     // Object Properties.
     obj_props.sort_by(|a, b| iri_key(a).cmp(&iri_key(b)));
     obj_props.dedup();
@@ -6487,6 +6524,8 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     &t,
                     shared_seq.get(iri),
                     shared_genids.get(iri),
+                    genid_pass.reused.get(iri),
+                    &mut emitted_defs,
                     &mut seq_pos,
                     prefixes,
                 );
@@ -6602,6 +6641,8 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     &t,
                     shared_seq.get(iri),
                     shared_genids.get(iri),
+                    genid_pass.reused.get(iri),
+                    &mut emitted_defs,
                     &mut seq_pos,
                     prefixes,
                 );
@@ -6653,9 +6694,6 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     let no_eq: Vec<SubSup> = Vec::new();
     let no_sub: Vec<SubSup> = Vec::new();
     let no_genids: Vec<String> = Vec::new();
-    // A blank node the source shared between SEVERAL classes is defined ONCE and
-    // referenced from each of them, so track definitions across the whole render.
-    let mut emitted_defs: std::collections::HashSet<String> = std::collections::HashSet::new();
     for iri in &classes {
         let mut body = String::new();
         let mut anon_defs = String::new();
@@ -6994,7 +7032,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             }
             match shared_node(dj, &map) {
                 Some(gid) => body.push_str(&format!("        <owl:disjointWith rdf:nodeID=\"{gid}\"/>\n")),
-                None => body.push_str(&render_prop_ce("owl:disjointWith", dj, &no_g)),
+                None => body.push_str(&render_prop_ce("owl:disjointWith", dj, &operand_map)),
             }
         }
         // An annotated disjoint union is reified with its collection as the
@@ -7162,6 +7200,8 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     &t,
                     shared_seq.get(iri.as_str()),
                     shared_genids.get(iri.as_str()),
+                    genid_pass.reused.get(iri.as_str()),
+                    &mut emitted_defs,
                     &mut seq_pos,
                     prefixes,
                 );

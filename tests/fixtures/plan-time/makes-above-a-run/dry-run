@@ -1,0 +1,6 @@
+exit 0
+echo "below, level 0" > below.txt
+echo "level 0" > out.txt
+make deeper.txt
+if [ 1 = 1 ]; then echo "one deeper" > deeper.txt; else echo "elsewhere" > deeper.txt; fi
+cat below.txt deeper.txt >> out.txt

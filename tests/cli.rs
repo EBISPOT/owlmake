@@ -11855,6 +11855,51 @@ fn a_command_line_that_cannot_be_read_fails_with_robots_status() {
     }
 }
 
+/// A link to owlmake that is named `robot` is the ontology command and one named
+/// `owltools` is `owltools`, called by a path, found on the `PATH` or started by a
+/// script: a word that is no command is an error of the command, with its status,
+/// and not a target to build. The commands a build starts are owlmake's own.
+#[cfg(unix)]
+#[test]
+fn a_link_named_for_a_command_is_that_command() {
+    let dir = tmp("links");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("bin")).unwrap();
+    for name in ["robot", "owltools"] {
+        std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_om"), dir.join("bin").join(name)).unwrap();
+    }
+    std::fs::write(
+        dir.join("in.ofn"),
+        "Prefix(:=<http://e.org/#>)\nOntology(<http://e.org/o>\nDeclaration(Class(:A))\n)\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("Makefile"),
+        "all: out.txt\n\nout.txt:\n\techo '{\"v\":42}' | jq .v > $@\n\trobot nosuch > /dev/null 2>&1; echo $$? >> $@\n",
+    )
+    .unwrap();
+    let path = format!("{}:{}", dir.join("bin").display(), std::env::var("PATH").unwrap());
+    let sh = |line: &str| {
+        let run = Command::new("sh").args(["-c", line]).current_dir(&dir).env("PATH", &path).output().unwrap();
+        let said = String::from_utf8_lossy(&run.stdout).into_owned() + &String::from_utf8_lossy(&run.stderr);
+        (run.status.code(), said)
+    };
+    for line in ["robot nosuch", "bin/robot nosuch -i in.ofn", "./bin/robot -x", "robot convert -i in.ofn --nosuch"] {
+        let (status, said) = sh(line);
+        assert_eq!(status, Some(1), "{line}: {said}");
+    }
+    let (status, said) = sh("bin/robot convert -i in.ofn -o robot.owl && owltools in.ofn -o owltools.owl");
+    assert_eq!(status, Some(0), "{said}");
+    assert!(dir.join("robot.owl").exists() && dir.join("owltools.owl").exists());
+    // Alone it says how it is used, and builds nothing.
+    let (status, said) = sh("robot");
+    assert!(status == Some(0) && !dir.join("out.txt").exists(), "{status:?}: {said}");
+    let run = bin().arg("make").current_dir(&dir).env("PATH", &path).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read_to_string(dir.join("out.txt")).unwrap(), "42\n1\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Two axioms that name one blank node by `rdf:nodeID` hold one expression, and
 /// the node is written once with both naming it, whichever of the axioms is
 /// annotated, whatever the expression's form, and between two classes as within
@@ -11896,6 +11941,152 @@ fn a_blank_node_two_axioms_name_is_written_as_one_node() {
         }
         assert_eq!(written, expected, "{name}");
     }
+}
+
+/// Whatever a document looks like, a blank node that two of its statements have as
+/// their object is one node of what is written: in Turtle as in RDF/XML, between
+/// classes, properties and individuals, within one of them, inside another
+/// expression, and whatever form the expression has. It is defined once, by the
+/// first section that names it. As ROBOT 1.9.11 writes `by-hand.owl`, which is not
+/// laid out as it lays a document out, and `by-hand.ttl`.
+#[test]
+fn a_shared_blank_node_is_one_node_however_the_document_is_laid_out() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shared-nodes");
+    for (input, expected) in [
+        ("by-hand.owl", "by-hand.robot.owl"),
+        ("by-hand.ttl", "by-hand.ttl.robot.owl"),
+        ("inside-disjointness.owl", "inside-disjointness.robot.owl"),
+        ("inside-domain.owl", "inside-domain.robot.owl"),
+    ] {
+        let out = tmp(&format!("{input}.shared.owl"));
+        let run = bin().args(["convert", "-i"]).arg(fixtures.join(input)).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{input}: {}", String::from_utf8_lossy(&run.stderr));
+        let written = std::fs::read_to_string(&out).unwrap();
+        let _ = std::fs::remove_file(&out);
+        let robot = std::fs::read_to_string(fixtures.join(expected)).unwrap();
+        for (i, (got, want)) in written.lines().zip(robot.lines()).enumerate() {
+            assert_eq!(got, want, "{input}, line {}", i + 1);
+        }
+        assert_eq!(written, robot, "{input}");
+    }
+}
+
+/// Which expressions of an updated ontology are one node is what the updated graph
+/// says: `share-again.ru` gives each class's anonymous superclass to another class
+/// as well. As ROBOT 1.9.11 updates `by-hand.owl`.
+#[test]
+fn an_updated_graph_says_which_nodes_are_shared() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shared-nodes");
+    let out = tmp("by-hand.shared-again.owl");
+    let run = bin()
+        .args(["query", "-i"])
+        .arg(fixtures.join("by-hand.owl"))
+        .arg("--update")
+        .arg(fixtures.join("share-again.ru"))
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let robot = std::fs::read_to_string(fixtures.join("by-hand.shared-again.robot.owl")).unwrap();
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), robot);
+    let _ = std::fs::remove_file(&out);
+}
+
+/// A class expression a document defines twice in one way, as the graph of an
+/// ontology does whose axioms share a list's node, is read by one of the
+/// definitions. As ROBOT 1.9.11 converts `defined-twice.ttl`.
+#[test]
+fn a_node_defined_twice_is_read_by_one_definition() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shared-nodes");
+    let out = tmp("defined-twice.ofn");
+    let run = bin().args(["convert", "-i"]).arg(fixtures.join("defined-twice.ttl")).arg("-o").arg(&out).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let robot = std::fs::read_to_string(fixtures.join("defined-twice.robot.ofn")).unwrap();
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), robot);
+    let _ = std::fs::remove_file(&out);
+}
+
+/// A node that a document gives several forms, or one form twice, is read by one of
+/// them: an intersection before a union, and so on down the forms, but by the
+/// `owl:allValuesFrom` that completes a restriction where the others come after it. As
+/// ROBOT 1.9.11 converts `several-forms.owl`. The statements that say another form are
+/// named, one that holds a number among them.
+#[test]
+fn a_node_of_several_forms_is_read_by_one() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shared-nodes");
+    let out = tmp("several-forms.ofn");
+    let convert = |input: &std::path::Path| {
+        let run = bin().args(["convert", "-i"]).arg(input).arg("-o").arg(&out).output().unwrap();
+        let said = String::from_utf8_lossy(&run.stdout).into_owned() + &String::from_utf8_lossy(&run.stderr);
+        assert!(run.status.success(), "{said}");
+        (std::fs::read_to_string(&out).unwrap(), said)
+    };
+    let (written, said) = convert(&fixtures.join("several-forms.owl"));
+    assert_eq!(written, std::fs::read_to_string(fixtures.join("several-forms.robot.ofn")).unwrap());
+    assert!(said.contains("contains 5 triple(s) that could not be parsed"), "{said}");
+    let counted = tmp("counted.ttl");
+    std::fs::write(
+        &counted,
+        "@prefix : <http://e.org/t#> .\n@prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+         @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n\
+         <http://e.org/t> a owl:Ontology .\n:p a owl:ObjectProperty .\n:A a owl:Class .\n\
+         :B a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ;\n\
+         owl:minCardinality \"2\"^^xsd:nonNegativeInteger ; owl:someValuesFrom :A ] .\n",
+    )
+    .unwrap();
+    let (written, said) = convert(&counted);
+    assert!(written.contains("SubClassOf(:B ObjectSomeValuesFrom(:p :A))"), "{written}");
+    assert!(said.contains("<http://www.w3.org/2002/07/owl#minCardinality> 2."), "{said}");
+    for file in [&out, &counted] {
+        let _ = std::fs::remove_file(file);
+    }
+}
+
+/// An update's graph is read back as a document, in the order the graph is written
+/// in: the imports it names are numbered again where it names them, and its own
+/// anonymous individuals as it comes to them. As ROBOT 1.9.11 writes each after
+/// `label.ru`, with every anonymous individual the value of one named one's
+/// property, since it numbers any other by chance.
+#[test]
+fn an_updated_graph_numbers_its_anonymous_individuals_as_it_is_written() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/update-graph");
+    for name in ["alone", "importer"] {
+        let out = tmp(&format!("{name}.updated.ofn"));
+        let run = bin()
+            .args(["query", "-i"])
+            .arg(fixtures.join(format!("{name}.ofn")))
+            .arg("--update")
+            .arg(fixtures.join("label.ru"))
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        let expected = std::fs::read_to_string(fixtures.join(format!("{name}.robot.ofn"))).unwrap();
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), expected, "{name}");
+        let _ = std::fs::remove_file(&out);
+    }
+}
+
+/// The imports a Manchester document's header names are a set, and what they hold is
+/// numbered in the order a hash set of them is read in. `d.omn` imports `b` and
+/// then `c`, which imports `a`. As ROBOT 1.9.11 validates it.
+#[test]
+fn a_manchester_documents_imports_are_numbered_as_a_set() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/manchester-imports");
+    let out = tmp("manchester-imports.txt");
+    let run = bin()
+        .args(["validate-profile", "--profile", "DL", "-i"])
+        .arg(fixtures.join("d.omn"))
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert_eq!(run.status.code(), Some(1), "{}", String::from_utf8_lossy(&run.stderr));
+    let expected = std::fs::read_to_string(fixtures.join("d.robot.txt")).unwrap();
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), expected);
+    let _ = std::fs::remove_file(&out);
 }
 
 /// Merging classes copies the expressions of the axioms that name a merged one,

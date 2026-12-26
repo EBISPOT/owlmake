@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<catalog prefer="public" xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+    <uri name="http://e.org/a" uri="a.omn"/>
+    <uri name="http://e.org/b" uri="b.omn"/>
+    <uri name="http://e.org/c" uri="c.omn"/>
+</catalog>
