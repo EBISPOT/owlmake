@@ -5980,6 +5980,7 @@ fn kept_after_build(make: &MakeModel, path: &str) -> bool {
         list.iter().any(|p| make.expand(p).split_whitespace().any(same))
     };
     make.rules.values().any(|r| names(&r.prereqs) || names(&r.order_only))
+        || make.spelled_by_names().iter().any(|spelled| same(spelled))
 }
 
 /// Every path the build writes on its way to something else and does not keep:

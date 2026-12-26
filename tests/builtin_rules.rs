@@ -2142,6 +2142,135 @@ fn a_release_is_built_in_the_order_make_builds_it() {
     }
 }
 
+/// A target that a pattern target of the build makes for its name is stated by
+/// the name alone, and the rule once, by the pattern target. The file alone
+/// resolves to the plan the Makefile gives, and builds what make builds: a name
+/// the Makefile spells is kept, and an intermediate is removed. A target with a
+/// rule of its own is stated whole, though it does what the pattern rule does, and
+/// so is one with a prerequisite of its own.
+#[test]
+fn a_target_a_pattern_target_makes_is_stated_by_its_name_alone() {
+    bundled_tools_as_om();
+    let root = std::env::temp_dir().join(format!("owlmake_builtin_{}_named_alone", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let ont = root.join("src/ontology");
+    std::fs::create_dir_all(ont.join("in")).unwrap();
+    std::fs::write(
+        ont.join("Makefile"),
+        "all: report.txt out/a.txt out/b.txt out/c.txt\n\
+         \n\
+         report.txt: tmp/a.list tmp/b.list tmp/own.list\n\
+         \tcat $^ > $@\n\
+         \n\
+         tmp/%.list: in/%.txt\n\
+         \tmkdir -p tmp && sort $< > $@\n\
+         \n\
+         tmp/own.list: in/own.txt\n\
+         \tmkdir -p tmp && sort $< > $@\n\
+         \n\
+         out/%.txt: tmp/%.upper\n\
+         \tmkdir -p out && cp $< $@\n\
+         \n\
+         out/c.txt: in/own.txt\n\
+         \n\
+         tmp/%.upper: in/%.txt\n\
+         \tmkdir -p tmp && tr a-z A-Z < $< > $@\n",
+    )
+    .unwrap();
+    std::fs::write(ont.join("x-edit.ofn"), "Ontology(<http://example.org/x-edit.owl>)\n").unwrap();
+    for name in ["a", "b", "c", "own"] {
+        std::fs::write(ont.join(format!("in/{name}.txt")), format!("z{name}\ny{name}\n")).unwrap();
+    }
+    let repo = OdkRepo::load(&root).expect("loading the Makefile");
+    let before = resolved(&repo);
+    let file = root.join("owlmake.yaml");
+    let spec = OdkRepo::spec_for(&root).expect("writing the file");
+    owlmake::spec::save(&spec, &file).expect("saving owlmake.yaml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    // `out/c.txt` needs a file more than its pattern rule gives it, so it is
+    // stated whole and spells `tmp/c.upper`, which stays an intermediate.
+    let mut alone: Vec<(&str, bool)> =
+        spec.targets.iter().filter(|t| t.is_named_alone()).map(|t| (t.target.as_str(), t.intermediate)).collect();
+    alone.sort();
+    let named = [
+        ("out/a.txt", false),
+        ("out/b.txt", false),
+        ("tmp/a.list", false),
+        ("tmp/a.upper", true),
+        ("tmp/b.list", false),
+        ("tmp/b.upper", true),
+        ("tmp/c.upper", true),
+    ];
+    assert_eq!(alone, named, "the file:\n{text}");
+
+    std::fs::remove_file(ont.join("Makefile")).unwrap();
+    let after = resolved(&OdkRepo::load(&root).expect("loading from owlmake.yaml alone"));
+    let found = differences(&before, &after, ("with its Makefile", "from owlmake.yaml alone"));
+    assert!(found.is_empty(), "{found:?}\n{text}");
+    let (out, said) = om_in(&root, &["make"]);
+    assert!(out.status.success(), "{said}");
+    let read = |name: &str| std::fs::read_to_string(ont.join(name)).unwrap_or_default();
+    assert_eq!(read("report.txt"), "ya\nza\nyb\nzb\nyown\nzown\n");
+    assert_eq!(read("out/a.txt"), "ZA\nYA\n");
+    assert!(ont.join("tmp/a.list").exists(), "a target the Makefile names was removed:\n{said}");
+    for intermediate in ["tmp/a.upper", "tmp/c.upper"] {
+        assert!(!ont.join(intermediate).exists(), "`{intermediate}` was kept:\n{said}");
+    }
+
+    // A name no pattern target makes, and a name with more said of it than that.
+    for (entry, named) in [
+        ("- {target: src/ontology/tmp/a.lsit, extends: true}\n", "tmp/a.lsit"),
+        ("- {target: src/ontology/tmp/c.list, extends: true, stdout_file: c.txt}\n", "tmp/c.list"),
+        ("- {target: src/ontology/tmp/c.list, extends: true, when: [imports]}\n", "tmp/c.list"),
+    ] {
+        let at = text.find("targets:\n").unwrap() + "targets:\n".len();
+        std::fs::write(&file, format!("{}{entry}{}", &text[..at], &text[at..])).unwrap();
+        let (out, said) = om_in(&root, &["make", "--list-targets"]);
+        assert!(!out.status.success() && said.contains(&format!("`{named}`")), "{entry} is not refused:\n{said}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A target stated by its name alone spells the files its rule needs, as one written
+/// out does. A mirror that is made in every build and reached by patterns alone is
+/// removed when the build is done, unless the Makefile keeps it (UBERON's
+/// `mirror/fbbt.owl`), and the file alone says the same of each.
+#[test]
+fn a_name_alone_spells_what_its_rule_needs() {
+    let root = std::env::temp_dir().join(format!("owlmake_builtin_{}_named_mirrors", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let ont = root.join("src/ontology");
+    std::fs::create_dir_all(&ont).unwrap();
+    std::fs::write(
+        ont.join("Makefile"),
+        "all: out/local-a.owl out/local-b.owl\n\
+         .PHONY: mirror-a mirror-b\n\
+         .PRECIOUS: mirror/a.owl\n\
+         mirror-a mirror-b:\n\
+         \tcurl -L http://example.org/$@.owl --create-dirs -o $@-download.owl\n\
+         \trobot convert -i $@-download.owl -o $@.tmp.owl && mv $@.tmp.owl tmp/$@.owl\n\
+         mirror/%.owl: mirror-%\n\
+         \tif [ -f tmp/mirror-$*.owl ]; then if cmp -s tmp/mirror-$*.owl $@ ; then echo \"Mirror identical, \
+         ignoring.\"; else echo \"Mirrors different, updating.\" && cp tmp/mirror-$*.owl $@; fi; fi\n\
+         out/local-%.owl: mirror/%.owl\n\
+         \trobot remove -i $< --axioms external -o $@\n",
+    )
+    .unwrap();
+    std::fs::write(ont.join("x-edit.ofn"), "Ontology(<http://example.org/x-edit.owl>)\n").unwrap();
+    let plan = OdkRepo::load(&root).unwrap().plan(&[]).unwrap();
+    let gone = |plan: &owlmake::plan::Plan| -> Vec<String> {
+        plan.transient_targets.iter().filter(|t| t.starts_with("mirror/") && !t.contains('{')).cloned().collect()
+    };
+    assert_eq!(gone(&plan), ["mirror/b.owl"]);
+    let spec = OdkRepo::spec_for(&root).expect("writing the file");
+    let alone: Vec<&str> = spec.targets.iter().filter(|t| t.is_named_alone()).map(|t| t.target.as_str()).collect();
+    assert_eq!(alone, ["out/local-a.owl", "out/local-b.owl"]);
+    owlmake::spec::save(&spec, &root.join("owlmake.yaml")).expect("saving owlmake.yaml");
+    std::fs::remove_file(ont.join("Makefile")).unwrap();
+    assert_eq!(gone(&OdkRepo::load(&root).unwrap().plan(&[]).unwrap()), ["mirror/b.owl"]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// An unquoted `yes`, `no`, `on` or `off` in an ODK configuration is a boolean,
 /// wherever it stands: every configuration there is a fixture of decides the same
 /// build with its booleans spelled that way. A quoted one is text, which no

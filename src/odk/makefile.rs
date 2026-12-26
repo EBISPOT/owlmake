@@ -463,6 +463,12 @@ pub struct MakeModel {
     read_unassigned: std::cell::RefCell<std::collections::BTreeSet<String>>,
     /// The names `mirror-<id>` whose mirror a plan file states as made from them.
     pub mirrors_made_of: std::collections::HashSet<String>,
+    /// The targets a plan file states by their names alone, for a pattern target to
+    /// make.
+    pub named_alone: Vec<String>,
+    /// What those names spell ([`MakeModel::spelled_by_names`]), found when it is
+    /// first asked for.
+    spelled_by_names: std::cell::OnceCell<std::collections::HashSet<String>>,
     /// The names `mirror-<id>` other rules need ([`MakeModel::mirrors_others_need`]),
     /// found when they are first asked for.
     mirrors_others_need: std::cell::OnceCell<std::collections::HashSet<String>>,
@@ -1467,6 +1473,22 @@ impl MakeModel {
             || self.rules.values().any(|r| {
                 r.prereqs.iter().chain(r.order_only.iter()).any(|p| p == name)
             })
+    }
+
+    /// The files spelled by the targets a plan file states by their names alone. Such
+    /// a target is stated as fully as one written out, so its name is spelled, and
+    /// that of each file its rule needs.
+    pub(super) fn spelled_by_names(&self) -> &std::collections::HashSet<String> {
+        self.spelled_by_names.get_or_init(|| {
+            let mut spelled: std::collections::HashSet<String> = self.named_alone.iter().cloned().collect();
+            for (rule, stem) in self.named_alone.iter().filter_map(|name| self.rule_for(name)) {
+                for need in rule.prereqs.iter().chain(&rule.order_only) {
+                    let need = stem.as_ref().map_or_else(|| need.clone(), |stem| stem.names(need, "%"));
+                    spelled.extend(self.expand(&need).split_whitespace().map(str::to_string));
+                }
+            }
+            spelled
+        })
     }
 
     /// The rule that makes a target, with what the `%` of a pattern rule stands

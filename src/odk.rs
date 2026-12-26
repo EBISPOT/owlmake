@@ -388,6 +388,9 @@ fn configuration_under(
                 // rule that makes it, a pattern rule among them, is still the
                 // standard build's.
                 if t.extends && t.needs.is_empty() && t.order_only.is_empty() {
+                    if t.is_named_alone() {
+                        make.named_alone.push(t.target.clone());
+                    }
                     continue;
                 }
                 let needs: Vec<String> =
@@ -932,7 +935,7 @@ impl OdkRepo {
         let implied = resolve(&short)?;
         short.state_what_is_not_implied(&spec, &implied);
         let whole = builtin::comparable(&whole);
-        let spec = match builtin::comparable(&resolve(&short)?) == whole {
+        let stated = match builtin::comparable(&resolve(&short)?) == whole {
             true => short,
             false => spec,
         };
@@ -940,17 +943,38 @@ impl OdkRepo {
         // the import's mirror one made from it: the target that needs it says so. An
         // import that states a mirror made from the name says it of the name alone.
         let made_of: std::collections::HashSet<String> =
-            spec.imports.iter().filter_map(crate::spec::ImportSpec::mirror_made_of).collect();
+            stated.imports.iter().filter_map(crate::spec::ImportSpec::mirror_made_of).collect();
         let is_said = |name: &String| mirrors_others_need.contains(name) || made_of.contains(name);
-        if mirrors_others_need.is_empty() && made_of.is_empty() {
-            return Ok(spec);
-        }
-        let mut short = spec.clone();
+        let mut short = stated.clone();
         short.targets.retain(|t| !is_said(&t.target));
         short.imports.retain(|i| !mirrors_others_need.contains(&format!("mirror-{}", i.id)));
-        match resolve(&short).is_ok_and(|plan| builtin::comparable(&plan) == whole) {
-            true => Ok(short),
-            false => Ok(spec),
+        let says_it_all = |short: &OwlmakeSpec| resolve(short).is_ok_and(|plan| builtin::comparable(&plan) == whole);
+        let any_said = !mirrors_others_need.is_empty() || !made_of.is_empty();
+        let stated = if any_said && says_it_all(&short) { short } else { stated };
+        // A target a pattern target of the build makes is stated by its name, and
+        // the rule once, by the pattern target. Any that comes out otherwise that
+        // way is stated whole.
+        let made_from = resolve(&stated)?;
+        let mut whole_ones: std::collections::HashSet<String> = Default::default();
+        loop {
+            let (named, count) = stated.naming_what_patterns_make(&made_from, &whole_ones)?;
+            if count == 0 {
+                return Ok(stated);
+            }
+            let got = builtin::comparable(&resolve(&named)?);
+            let differ: Vec<String> = whole
+                .iter()
+                .filter(|(key, value)| got.get(*key) != Some(*value))
+                .filter_map(|(key, _)| key.strip_prefix("target ").map(str::to_string))
+                .filter(|target| !whole_ones.contains(target))
+                .collect();
+            if got == whole {
+                return Ok(named);
+            }
+            if differ.is_empty() {
+                return Ok(stated);
+            }
+            whole_ones.extend(differ);
         }
     }
 
@@ -1229,6 +1253,9 @@ impl OdkRepo {
         // result.
         if let Some(spec) = &self.spec {
             spec.overlay(&mut plan);
+            for t in spec.targets.iter().filter(|t| t.is_named_alone()) {
+                crate::plan::stems::hold_named(&mut plan, &t.target, t.intermediate, only.is_empty())?;
+            }
             // A target the file states is a target of the plan. `only` narrows
             // the plan to what the named artefacts need, so the whole plan is
             // where every stated target has to stand.

@@ -725,6 +725,12 @@ pub struct ArtefactSpec {
     /// what a pattern target makes for the name, whose steps stand. Without it an
     /// entry is the whole of how the target is built, steps or none.
     ///
+    /// An entry that adds nothing says that the target is one of the build's, and
+    /// that the first pattern target its name fits makes it: the rule is stated by
+    /// that pattern target and not again here, and so are the groups it exists
+    /// under. It may say `intermediate`. A name no pattern target of the plan
+    /// makes is refused.
+    ///
     /// Where the name holds `{stem}`, the entry is one more target for the names
     /// of that pattern, with `needs` and `steps` of its own: a run uses it for a
     /// name the standard one's `needs` are not there for. Without it, it stands
@@ -827,6 +833,23 @@ impl ArtefactSpec {
             own_variables: Default::default(),
             branches: Vec::new(),
         })
+    }
+
+    /// This target stated by its name alone ([`ArtefactSpec::is_named_alone`]).
+    fn by_name_alone(&self) -> ArtefactSpec {
+        ArtefactSpec {
+            extends: true,
+            intermediate: self.intermediate,
+            ..ArtefactSpec::named(&self.target)
+        }
+    }
+
+    /// Whether the entry says a target is there and nothing of how it is made: it
+    /// `extends` what a pattern target makes for its name and adds nothing to
+    /// that. An entry that says anything more is not one, whatever the more is.
+    pub fn is_named_alone(&self) -> bool {
+        let same = |a: &ArtefactSpec, b: &ArtefactSpec| serde_json::to_value(a).ok() == serde_json::to_value(b).ok();
+        self.extends && !crate::plan::stems::holds_stem(&self.target) && same(self, &self.by_name_alone())
     }
 
     /// The target as the planner and executor hold it.
@@ -4650,12 +4673,17 @@ impl OwlmakeSpec {
             if !t.needs.is_empty() {
                 read.push("when");
             }
+            // A name alone is what a pattern target makes, kept or not.
+            if t.is_named_alone() {
+                read.push("intermediate");
+            }
             let unread = unread(t, &read);
             if !unread.is_empty() {
                 bail!(
                     "target `{}` says `extends` and also {}, which would be read nowhere: such an entry adds \
                      `needs` to the standard target, under the switches `when` names, or releases it \
-                     (`artefact`). One that is built another way is stated whole, without `extends`",
+                     (`artefact`), or names what a pattern target makes, alone or with `intermediate`. One \
+                     that is built another way is stated whole, without `extends`",
                     t.target,
                     unread.join(", ")
                 );
@@ -5089,6 +5117,44 @@ impl OwlmakeSpec {
             .map(format_version);
     }
 
+    /// This file with each target that the first pattern target of `plan` its name
+    /// fits makes stated by its name alone, but for those `whole` names, and how
+    /// many that is. `plan` is what the file resolves to.
+    pub fn naming_what_patterns_make(
+        &self,
+        plan: &Plan,
+        whole: &std::collections::HashSet<String>,
+    ) -> Result<(OwlmakeSpec, usize)> {
+        let mut named = self.clone();
+        let mut count = 0;
+        for t in &mut named.targets {
+            if t.extends || t.artefact || crate::plan::stems::holds_stem(&t.target) || whole.contains(&t.target) {
+                continue;
+            }
+            let Some((made, from)) = crate::plan::stems::first_made(&plan.pattern_targets, &t.target)? else {
+                continue;
+            };
+            // It joins the groups of the pattern target. One in another is whole.
+            let pattern = &plan.pattern_targets[from].target;
+            let joins = |name: &String| {
+                plan.refresh_groups.iter().any(|g| g.name == *name && g.targets.contains(pattern))
+            };
+            if !t.when.iter().all(joins) {
+                continue;
+            }
+            let made = ArtefactSpec {
+                intermediate: t.intermediate,
+                when: t.when.clone(),
+                ..ArtefactSpec::from_plan(&made)
+            };
+            if serde_json::to_value(&made)? == serde_json::to_value(&*t)? {
+                *t = t.by_name_alone();
+                count += 1;
+            }
+        }
+        Ok((named, count))
+    }
+
     /// State in this file, which is `whole` without the switches its targets
     /// exist under and without its variables, those of them that `implied`, the
     /// plan it resolves to as it stands, does not hold.
@@ -5520,6 +5586,7 @@ imports:
             "targets: [{target: test, extends: true, needs: [x]}]",
             "targets: [{target: test, extends: true, needs: [x, tmp], order_only: [tmp], when: [imports]}]",
             "targets: [{target: tiny-base.owl, extends: true, artefact: true}]",
+            "targets: [{target: tmp/a.list, extends: true, intermediate: true}]",
             "targets: [{target: 'd-{stem}', extends: true, side_effect_only: true, steps: [{op: touch, paths: [a]}]}]",
             "imports: [{id: ro, extends: true, steps: [{op: relax}]}]",
         ] {
@@ -5533,6 +5600,7 @@ imports:
             ("targets: [{target: test, extends: true, needs: [x], steps: [{op: relax}]}]", "`steps`"),
             ("targets: [{target: test, extends: true, needs: [x], input: x, always: true}]", "`input`, `always`"),
             ("targets: [{target: test, extends: true, when: [imports]}]", "also `when`"),
+            ("targets: [{target: test, extends: true, needs: [x], intermediate: true}]", "also `intermediate`"),
             (
                 "imports: [{id: ro, extends: true, steps: [{op: relax}], source: 'http://example.org/ro.owl'}]",
                 "import `ro` says `extends` and also `source`",
@@ -6596,7 +6664,15 @@ mod format_floor_tests {
         // An entry of `recipe_assignments` may name a parameter that is `fixed`.
         // An older build reads the entry and refuses, by name, a run that gives the
         // parameter a value, as it does without the entry, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "492e30b28ba1f895";
+        //
+        // An entry that `extends` and adds nothing says that a target is one of the
+        // build's and that a pattern target makes it. The field is as it was and its
+        // description says so. 0.5.0 refuses such an entry of a name no other target
+        // needs. Of one another target needs it passes over `intermediate` and says
+        // nothing: it makes the file where the target that needs it is up to date, and
+        // keeps it. As for `netrc`, no released build reads the entry, so the floor
+        // stays, and the release that ships it is the version to raise it to.
+        const PLAN_SCHEMA_DIGEST: &str = "cd0e1ba6f2542b40";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

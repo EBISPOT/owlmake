@@ -3455,9 +3455,16 @@ fn a_rebuild_of_the_imports_makes_what_make_makes_in_its_sequence() {
     let mut stated: serde_yaml::Value = serde_yaml::from_str(&plan).unwrap();
     let targets = stated.get_mut("targets").and_then(|t| t.as_sequence_mut()).expect("the file states its targets");
     let stated_targets = targets.len();
-    targets.retain(|t| {
-        let name = t.get("target").or_else(|| t.get("as").and_then(|a| a.get("target"))).and_then(|n| n.as_str());
-        !name.unwrap_or_default().ends_with("_import.owl")
+    // The rule, and the names stated for it to make.
+    let is_module = |name: &str| name.ends_with("_import.owl");
+    targets.retain_mut(|t| {
+        let target = t.get("target").or_else(|| t.get("as").and_then(|a| a.get("target"))).and_then(|n| n.as_str());
+        let target = target.unwrap_or_default().to_string();
+        if let Some(names) = t.get_mut("each").and_then(|names| names.as_sequence_mut()) {
+            names.retain(|name| !is_module(&target.replace("{each:name}", name.as_str().unwrap_or_default())));
+            return !names.is_empty();
+        }
+        !is_module(&target)
     });
     assert!(targets.len() < stated_targets, "the file states no rule for the modules to take out:\n{plan}");
     let by_pipelines = serde_yaml::to_string(&stated).unwrap();
@@ -5747,7 +5754,8 @@ fn a_default_goal_inside_a_switch_is_the_goal_under_that_value_alone() {
 /// folders' patterns: a pair of a query and the file it writes for each name,
 /// the first of the written files as what the merge opens over, and the name
 /// left out. A rule that makes one file for each query states each file's own
-/// intermediate as what its merge opens over. The plan is as it was written
+/// intermediate as what its merge opens over, and the files by the folder's
+/// pattern. The plan is as it was written
 /// after a query is added and another removed, and a build from it alone
 /// writes for the files there are what ROBOT 1.9.10 writes
 /// (`tests/fixtures/listed-queries/robot`) and runs a check added to the
@@ -5771,9 +5779,10 @@ fn a_plan_only_repo_runs_the_queries_a_folder_holds() {
         "    - each: src/sparql/tags/*-tags.sparql\n      as: {query: \"{each:path}\", output: \"src/ontology/tmp/{each:stem}.ttl\"}\n",
         "    input: {each: \"src/sparql/tags/*-tags.sparql\", first: true, as: \"src/ontology/tmp/{each:stem}.ttl\"}\n",
         "    - {each: \"../sparql/qc/qc-*.sparql\", except: [../sparql/qc/qc-skip.sparql], as: \"{each:path}\"}\n",
-        // A target made for each file opens over its own file, not the first
-        // of them all.
-        "    - {op: boundary, input: \"src/ontology/tmp/{each:stem}.part.ttl\"}\n",
+        // A target made for each file is named for the folder's files, and its
+        // rule, stated once, opens over its own file, not the first of them all.
+        "- each: src/sparql/tags/*-tags.sparql\n  as:\n    target: src/ontology/parts/{each:stem}.owl\n    extends: true\n",
+        "  - {op: boundary, input: \"src/ontology/tmp/{stem}.part.ttl\"}\n",
     ] {
         assert!(plan.contains(stated), "the plan does not state\n{stated}\n{plan}");
     }
