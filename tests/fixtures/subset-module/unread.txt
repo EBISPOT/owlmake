@@ -1,0 +1,16 @@
+http://example.org/Cell
+http://example.org/Group
+http://example.org/Pair
+http://example.org/ExactPair
+http://example.org/Member
+http://example.org/DefinedGroup
+http://example.org/Crowd
+http://example.org/Throng
+http://example.org/Grouped
+http://example.org/Whole
+http://example.org/Spring
+http://example.org/HotSpring
+http://example.org/ColdSpring
+http://example.org/has_member
+http://example.org/grouped_by
+http://example.org/near

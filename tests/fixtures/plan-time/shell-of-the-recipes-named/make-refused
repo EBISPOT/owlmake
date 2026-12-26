@@ -1,0 +1,1 @@
+NAMED=dash :: exit 2 :: dash: 0: Illegal option -o pipefail make: *** [Makefile:10: lines.txt] Error 2
