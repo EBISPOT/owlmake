@@ -3027,6 +3027,9 @@ fn ensure_import_module(
         return Ok(repo.made_at(name) != before);
     }
     if !seen.insert(name.to_string()) {
+        if repo.failed.lock().unwrap().contains(name) {
+            return Err(Claimed::failed(name));
+        }
         report_circular(repo, name);
         return Ok(false);
     }
@@ -3218,6 +3221,10 @@ fn visit_target_recipe(
         return ensure_import_module(repo, imp, target, seen).map(|_| ());
     }
     if !seen.insert(target.to_string()) {
+        // Under `-k` a target that failed may be needed again by one made after it.
+        if repo.failed.lock().unwrap().contains(target) {
+            return Err(Claimed::failed(target));
+        }
         report_circular(repo, target);
         return Ok(());
     }

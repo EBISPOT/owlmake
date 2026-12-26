@@ -9,6 +9,7 @@ out.txt: a.txt
 	-$(MAKE) needing.txt
 	-$(MAKE) -k needing-kept.txt
 	-$(MAKE) checks-parted last.txt
+	-$(MAKE) -k needing-both.txt
 	cp a.txt $@
 
 failing.txt failing-check:
@@ -33,4 +34,14 @@ needing-kept.txt: failing.txt beside-kept.txt
 	cp a.txt $@
 
 beside.txt beside-kept.txt: a.txt
+	cp $< $@
+
+# What failed is failed for a target made after it that needs it too.
+needing-both.txt: failing.txt needing-one.txt beside-both.txt
+	cp a.txt $@
+
+needing-one.txt: a.txt failing.txt
+	cp a.txt $@
+
+beside-both.txt: a.txt
 	cp $< $@

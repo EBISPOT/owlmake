@@ -26,4 +26,9 @@ cp a.txt needing-kept.txt
 make checks-parted last.txt
 test -f nowhere
 cp a.txt last.txt
+make -k needing-both.txt
+test -f nowhere
+cp a.txt needing-one.txt
+cp a.txt beside-both.txt
+cp a.txt needing-both.txt
 cp a.txt out.txt
