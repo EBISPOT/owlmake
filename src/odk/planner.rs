@@ -834,7 +834,7 @@ fn listed_value(value: &str, capture: Option<&[Capture]>) -> Option<String> {
     for (at, word) in words.iter().enumerate() {
         match word {
             // Which they are, the build finds out when it makes the target.
-            CaptureWord::Newer { .. } => return None,
+            CaptureWord::Newer { .. } | CaptureWord::Choice(_) => return None,
             CaptureWord::Plain(text) => out.push(text.clone()),
             CaptureWord::Each { each, excluding, except, required, r#as } => {
                 let [one] = &r#as[..] else { return None };
@@ -1489,6 +1489,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         );
     }
     drop(unknown);
+    make.refuse_what_no_target_says();
 
     let targets = artefacts.iter().chain(&prerequisites).chain(&pattern_targets);
     refuse_what_an_engine_hands_over(make, &targets.map(|a| a.target.as_str()).collect());
@@ -2467,8 +2468,16 @@ fn plan_rule_by(
     _on_release_path: bool,
     by: Option<(&super::makefile::Rule, Option<Stem>)>,
 ) -> Option<ArtefactPlan> {
-    let mut planned = plan_rule_read(repo, make, robot_prefix, target, by)?;
-    let why = not_stated(repo, make, robot_prefix, &planned);
+    let (planned, met) = make.met_by(|| plan_rule_read(repo, make, robot_prefix, target, by));
+    let mut planned = planned?;
+    let mut why = met.unstated;
+    why.extend(not_stated(repo, make, robot_prefix, &planned));
+    // A recipe that stops the build is come to where the target is out of date, once
+    // what it needs is made, and none of its lines runs.
+    if let Some(message) = met.stops_with {
+        planned.steps = vec![Step::Refused { message }];
+        planned.gaps = Vec::new();
+    }
     // An input of every run that has the run's value here too is that input.
     planned.own_variables.retain(|name, _| !MakeModel::is_run_input(name));
     if why.is_empty() {
@@ -4578,7 +4587,7 @@ impl OtherHalf {
             && there.unknown_functions.borrow().is_subset(&make.unknown_functions.borrow());
         let runs = make.plan_captures();
         let captures = there.plan_captures().into_iter().filter(|c| !runs.contains(c));
-        let captures = captures.map(|(name, capture)| (name, capture.command)).collect();
+        let captures = captures.map(|(name, capture)| (name, capture.shown())).collect();
         OtherHalf {
             changed: changed_variables(make, there, &values),
             values,
@@ -4771,7 +4780,7 @@ impl OtherHalf {
         let asked = make.uncarried.take();
         let (exported, shell) = (make.exported(), make.recipe_shell());
         let texts = |e: &crate::plan::Exported| {
-            let commands = e.commands().iter().map(|c| c.command.clone());
+            let commands = e.commands().iter().flat_map(|c| c.texts().cloned());
             commands.chain([e.value().to_string()]).collect::<Vec<_>>()
         };
         for text in exported.values().flat_map(texts) {

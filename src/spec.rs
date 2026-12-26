@@ -2641,7 +2641,7 @@ impl Bound<'_> {
                 Step::Capture { commands } => Ok(Step::Capture {
                     commands: commands
                         .iter()
-                        .map(|c| Ok(crate::plan::step::Capture { command: (self.line)(&c.command)?, ..c.clone() }))
+                        .map(|c| c.rewritten(self.line))
                         .collect::<Result<_>>()?,
                 }),
                 other => Ok(other.clone()),
@@ -2792,7 +2792,7 @@ pub fn bind_parameters(mut bound: Plan, values: &[(String, String)], dir: &Path)
         i.steps = steps(&i.output, &i.steps)?;
     }
     for (_, capture) in bound.captures.iter_mut() {
-        capture.command = line(&capture.command)?;
+        *capture = capture.rewritten(&line)?;
     }
     let exported = |exported: &mut crate::plan::Exported| -> Result<()> {
         use crate::plan::Exported;
@@ -2801,7 +2801,7 @@ pub fn bind_parameters(mut bound: Plan, values: &[(String, String)], dir: &Path)
             Exported::Withheld(_) => {}
             Exported::Made { value, commands, .. } => {
                 *value = line(value)?;
-                commands.iter_mut().try_for_each(|c| line(&c.command).map(|command| c.command = command))?;
+                commands.iter_mut().try_for_each(|c| c.rewritten(&line).map(|written| *c = written))?;
             }
         }
         Ok(())
@@ -3233,7 +3233,7 @@ pub(crate) enum StepText {
 }
 
 /// The step fields that hold [`StepText::Data`].
-const DATA_FIELDS: [&str; 11] = [
+const DATA_FIELDS: [&str; 14] = [
     "environment",
     "exported",
     "value",
@@ -3245,6 +3245,10 @@ const DATA_FIELDS: [&str; 11] = [
     "drop_axiom_annotations",
     "args",
     "prefix",
+    // The texts of a choice between two.
+    "if",
+    "then",
+    "else",
 ];
 
 /// The step fields that hold a name the plan states: a path, a term, a format,
@@ -4377,7 +4381,7 @@ fn states_each(schema: &mut serde_json::Value) {
     for key in ["properties", "definitions"] {
         if let Some(Value::Object(named)) = node.get_mut(key) {
             for (name, inner) in named.iter_mut() {
-                if key == "definitions" && (name == "Capture" || name == "CaptureWord") {
+                if key == "definitions" && ["Capture", "CaptureWord", "Choice"].contains(&name.as_str()) {
                     continue;
                 }
                 states_each(inner);
@@ -5872,6 +5876,7 @@ mod tests {
         let capture = |command: &str| crate::plan::step::Capture {
             command: command.to_string(),
             words: Vec::new(),
+            on_demand: false,
             requires: Vec::new(),
             as_assignment: false,
             strip: false,
@@ -7251,7 +7256,13 @@ mod format_floor_tests {
         // all. An older build refuses a file that states the key, so the floor stays. It
         // reads one that does not as it did: a target it would try last is tried in its
         // place here, which tells only for a name two of them fit equally well.
-        const PLAN_SCHEMA_DIGEST: &str = "75d1efe94dddaafe";
+        //
+        // What a recipe lists as it runs may be one of two texts, by whether a third holds
+        // anything (`if`, `then`, `else` among the `words` of a capture), and a capture may
+        // run only where the text taken refers to it (`on_demand`). An older build knows no
+        // such word and refuses the file, and only a file with one states the other, so the
+        // floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "db61ed945dac5f2d";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -7487,6 +7498,7 @@ mod round_trip_tests {
                         commands: vec![crate::plan::step::Capture {
                             command: "wc -l < a.txt".into(),
                             words: vec![],
+                            on_demand: false,
                             requires: vec!["wc".into()],
                             as_assignment: false,
                             strip: false,

@@ -4394,23 +4394,81 @@ fn plan_captures(repo: &Repo) -> Result<std::sync::Arc<Vec<(String, String)>>> {
     if let Some(values) = held.as_ref() {
         return Ok(values.clone());
     }
-    let mut values: Vec<(String, String)> = Vec::new();
-    for (name, capture) in &repo.plan.captures {
-        let command = crate::plan::step::bind_captures(&capture.command, &|n| {
-            values.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone())
-        });
-        let printed = match capture.words.is_empty() {
-            true => capture.given(
-                recipe::capture_command(&command, &repo.dir, repo.launcher(&command)?, &repo.environment_of_a_capture())
-                    .with_context(|| format!("capture `{name}`"))?,
-            ),
-            false => capture.listed(&repo.dir, &|_| true).with_context(|| format!("capture `{name}`"))?,
-        };
-        values.push((name.clone(), printed));
-    }
-    let values = std::sync::Arc::new(values);
+    let run = |name: &str, capture: &crate::plan::step::Capture, command: &str| match capture.words.is_empty() {
+        true => recipe::capture_command(command, &repo.dir, repo.launcher(command)?, &repo.environment_of_a_capture())
+            .with_context(|| format!("capture `{name}`")),
+        false => capture.listed(&repo.dir, &|_| true).with_context(|| format!("capture `{name}`")),
+    };
+    let captures: Vec<(String, &crate::plan::step::Capture)> =
+        repo.plan.captures.iter().map(|(name, capture)| (name.clone(), capture)).collect();
+    let values = std::sync::Arc::new(Running { captures: &captures, named: &[], run: &run, takes: &|_, _| Ok(()) }.printed()?);
     *held = Some(values.clone());
     Ok(values)
+}
+
+/// Captures that run together: a target's, or the plan's own.
+struct Running<'a> {
+    /// Each by the name a text refers to it with, in the order they run.
+    captures: &'a [(String, &'a crate::plan::step::Capture)],
+    /// What the captures that ran before all of these printed, each by its name.
+    named: &'a [(String, String)],
+    /// What one gives, by its name and its command as it runs, or the words it lists.
+    run: &'a dyn Fn(&str, &crate::plan::step::Capture, &str) -> Result<String>,
+    /// Whether a text one gives can stand where the steps use it.
+    takes: &'a dyn Fn(&crate::plan::step::Capture, &str) -> Result<()>,
+}
+
+impl Running<'_> {
+    /// What each of the captures that ran printed, by its name. One that runs on demand
+    /// ([`crate::plan::step::Capture::on_demand`]) and that nothing asked for is none
+    /// of them.
+    fn printed(&self) -> Result<Vec<(String, String)>> {
+        let mut printed = vec![None; self.captures.len()];
+        for n in (0..self.captures.len()).filter(|n| !self.captures[*n].1.on_demand) {
+            self.print(n, &mut printed)?;
+        }
+        let names = self.captures.iter().map(|(name, _)| name.clone());
+        Ok(names.zip(printed).filter_map(|(name, printed)| Some((name, printed?))).collect())
+    }
+
+    /// Run the `nth` capture, unless it has run. Of the two texts of a choice only the
+    /// one it takes is made, so the commands of the other do not run.
+    fn print(&self, nth: usize, printed: &mut Vec<Option<String>>) -> Result<()> {
+        if printed[nth].is_some() {
+            return Ok(());
+        }
+        let (name, capture) = &self.captures[nth];
+        let text = match capture.choice() {
+            Some(choice) => {
+                let holds = !self.bound(&choice.r#if, nth, printed)?.is_empty();
+                self.bound(if holds { &choice.then } else { &choice.r#else }, nth, printed)?
+            }
+            None => {
+                let command = self.bound(&capture.command, nth, printed)?;
+                (self.run)(name, capture, &command)?
+            }
+        };
+        let text = capture.given(text);
+        (self.takes)(capture, &text)?;
+        printed[nth] = Some(text);
+        Ok(())
+    }
+
+    /// `text`, of the `nth` capture, with what each capture before it printed where the
+    /// text refers to it.
+    fn bound(&self, text: &str, nth: usize, printed: &mut Vec<Option<String>>) -> Result<String> {
+        let before = |name: &str| self.captures[..nth].iter().position(|(n, _)| n == name);
+        for name in crate::plan::step::capture_refs(text) {
+            if let Some(n) = before(name) {
+                self.print(n, printed)?;
+            }
+        }
+        let named = |name: &str| self.named.iter().find(|(n, _)| n == name).map(|(_, text)| text.clone());
+        Ok(crate::plan::step::bind_captures(text, &|name| match before(name) {
+            Some(n) => printed[n].clone(),
+            None => named(name),
+        }))
+    }
 }
 
 /// The characters a shell reads as more than text inside double quotes.
@@ -4423,45 +4481,41 @@ fn is_one_shell_word(text: &str) -> bool {
 }
 
 /// What each of the captures `own`, which `target` makes as its recipe is about
-/// to run, prints: run in order, each given what those before it printed and
-/// what the plan's own captures (`named`) did.
+/// to run, prints, by its number: run in order, each given what those before it
+/// printed and what the plan's own captures (`named`) did.
 fn run_captures(
     repo: &Repo,
     target: &str,
     own: &[&crate::plan::step::Capture],
     named: &[(String, String)],
-) -> Result<Vec<String>> {
-    use crate::plan::step::bind_captures;
-    let mut printed: Vec<String> = Vec::with_capacity(own.len());
-    for capture in own {
-        let command = bind_captures(&capture.command, &|n| match n.parse::<usize>() {
-            Ok(i) => printed.get(i.wrapping_sub(1)).cloned(),
-            Err(_) => named.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone()),
-        });
-        let text = match capture.words.is_empty() {
-            true => match recipe::capture_command(&command, &repo.dir, repo.launcher(&command)?, &repo.environment_of_a_capture()) {
-                Ok(text) => capture.given(text),
-                // What it reads may be what a recipe before this one makes, and in a
-                // dry run made nothing.
-                Err(_) if !repo.builds() => crate::plan::command::printed_by(&command),
-                Err(e) => return Err(e).with_context(|| format!("target `{target}`: capturing what `{command}` prints")),
-            },
-            // The files a pattern names and those that are newer, read now: the recipe
-            // is about to run.
-            false => capture
-                .listed(&repo.dir, &|need| is_newer_than(repo, need, target))
-                .with_context(|| format!("target `{target}`"))?,
-        };
-        let command = capture.shown();
+) -> Result<Vec<(String, String)>> {
+    let run = |_: &str, capture: &crate::plan::step::Capture, command: &str| match capture.words.is_empty() {
+        true => match recipe::capture_command(command, &repo.dir, repo.launcher(command)?, &repo.environment_of_a_capture()) {
+            Ok(text) => Ok(text),
+            // What it reads may be what a recipe before this one makes, and in a
+            // dry run made nothing.
+            Err(_) if !repo.builds() => Ok(crate::plan::command::printed_by(command)),
+            Err(e) => Err(e).with_context(|| format!("target `{target}`: capturing what `{command}` prints")),
+        },
+        // The files a pattern names and those that are newer, read now: the recipe
+        // is about to run.
+        false => capture
+            .listed(&repo.dir, &|need| is_newer_than(repo, need, target))
+            .with_context(|| format!("target `{target}`")),
+    };
+    let captures: Vec<(String, &crate::plan::step::Capture)> =
+        own.iter().enumerate().map(|(n, capture)| ((n + 1).to_string(), *capture)).collect();
+    let takes = |capture: &crate::plan::step::Capture, text: &str| {
         if capture.as_assignment && text.contains(['#', '$', '\\']) && repo.builds() {
             bail!(
-                "target `{target}`: `{command}` printed `{text}`, which is read as the text of a variable \
-                 assignment before the steps use it, where `#`, `$` and `\\` do not stand for themselves"
+                "target `{target}`: `{}` printed `{text}`, which is read as the text of a variable \
+                 assignment before the steps use it, where `#`, `$` and `\\` do not stand for themselves",
+                capture.shown()
             );
         }
-        printed.push(text);
-    }
-    Ok(printed)
+        Ok(())
+    };
+    Running { captures: &captures, named, run: &run, takes: &takes }.printed()
 }
 
 thread_local! {
@@ -4556,12 +4610,11 @@ impl Repo<'_> {
             let commands: Vec<crate::plan::step::Capture> = exported
                 .commands()
                 .iter()
-                .map(|c| crate::plan::step::Capture { command: versioned(&c.command), ..c.clone() })
-                .collect();
+                .map(|c| c.rewritten(&|text| Ok(versioned(text))))
+                .collect::<Result<_>>()?;
             let printed = run_captures(self, target, &commands.iter().collect::<Vec<_>>(), &named)?;
-            let value = crate::plan::step::bind_captures(&versioned(exported.value()), &|n| match n.parse::<usize>() {
-                Ok(i) => printed.get(i.wrapping_sub(1)).cloned(),
-                Err(_) => named.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone()),
+            let value = crate::plan::step::bind_captures(&versioned(exported.value()), &|n| {
+                printed.iter().chain(named.iter()).find(|(k, _)| k == n).map(|(_, v)| v.clone())
             });
             out.push((name.clone(), Some(value)));
         }
@@ -4639,10 +4692,7 @@ fn steps_with_captures(
     let printed = run_captures(repo, target, &own, &named)?;
     let lookup = |n: &str| -> Option<(String, Option<&Capture>)> {
         match n.parse::<usize>() {
-            Ok(i) => {
-                let at = i.wrapping_sub(1);
-                printed.get(at).map(|v| (v.clone(), own.get(at).copied()))
-            }
+            Ok(i) => printed.iter().find(|(k, _)| k == n).map(|(_, v)| (v.clone(), own.get(i.wrapping_sub(1)).copied())),
             Err(_) => named.iter().find(|(k, _)| k == n).map(|(_, v)| {
                 (v.clone(), repo.plan.captures.iter().find(|(k, _)| k == n).map(|(_, c)| c))
             }),
@@ -9889,6 +9939,69 @@ fn default_local(iri: &str, dir: &Path) -> Option<PathBuf> {
     iri.rsplit_once("/obo/").and_then(|(_, tail)| {
         tail.split_once('/').map(|(_, rel)| dir.join(rel))
     })
+}
+
+#[cfg(test)]
+mod capture_tests {
+    use super::Running;
+    use crate::plan::step::{Capture, CaptureWord, Choice};
+
+    fn command(command: &str, on_demand: bool) -> Capture {
+        Capture {
+            command: command.to_string(),
+            words: Vec::new(),
+            on_demand,
+            requires: Vec::new(),
+            as_assignment: false,
+            strip: false,
+            word: false,
+        }
+    }
+
+    fn choice(r#if: &str, then: &str, r#else: &str, on_demand: bool) -> Capture {
+        let choice = Choice { r#if: r#if.into(), then: then.into(), r#else: r#else.into() };
+        Capture { words: vec![CaptureWord::Choice(choice)], ..command("", on_demand) }
+    }
+
+    /// A choice makes one of its two texts, and a command that only a text refers to runs
+    /// where that text is taken.
+    #[test]
+    fn a_choice_runs_the_commands_of_the_text_it_takes() {
+        let captures = [
+            command("asked", false),
+            command("one", true),
+            command("other {capture:2}", true),
+            choice("{capture:P}", "of {capture:3}", "never", true),
+            choice("{capture:1}", "<{capture:2}>", "<{capture:4}>", false),
+        ];
+        let numbered: Vec<(String, &Capture)> =
+            captures.iter().enumerate().map(|(n, capture)| ((n + 1).to_string(), capture)).collect();
+        // The fifth, how many there are, and what ran.
+        let made = |asked: &str| {
+            let ran = std::cell::RefCell::new(Vec::new());
+            let run = |_: &str, _: &Capture, command: &str| {
+                ran.borrow_mut().push(command.to_string());
+                Ok(if command == "asked" { asked.to_string() } else { command.to_uppercase() })
+            };
+            // A blank is a text.
+            let named = [("P".to_string(), " ".to_string())];
+            let running = Running { captures: &numbered, named: &named, run: &run, takes: &|_, _| Ok(()) };
+            let printed = running.printed().unwrap();
+            let fifth = printed.iter().find(|(name, _)| name == "5").unwrap().1.clone();
+            (fifth, printed.len(), ran.into_inner().join("; "))
+        };
+        assert_eq!(made("text"), ("<ONE>".to_string(), 3, "asked; one".to_string()));
+        assert_eq!(made(""), ("<of OTHER ONE>".to_string(), 5, "asked; one; other ONE".to_string()));
+    }
+
+    /// One of two texts is all a capture gives.
+    #[test]
+    fn a_choice_is_no_word_among_others() {
+        let mut several = choice("a", "b", "c", false);
+        several.words.push(CaptureWord::Plain("d".into()));
+        let refused = several.listed(std::path::Path::new("."), &|_| true).unwrap_err().to_string();
+        assert!(refused.contains("it is all a capture gives"), "{refused}");
+    }
 }
 
 #[cfg(test)]

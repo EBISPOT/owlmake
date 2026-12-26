@@ -594,9 +594,14 @@ pub struct Capture {
     pub command: String,
     /// What the capture gives in place of a command's output: these words,
     /// one blank between them, each file a pattern names read off the build
-    /// directory when the recipe is about to run.
+    /// directory when the recipe is about to run. Or, alone, one of two texts
+    /// ([`Choice`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub words: Vec<CaptureWord>,
+    /// The command runs where a [`Choice`] takes a text that refers to it, and
+    /// not at all where none does.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub on_demand: bool,
     /// The command words owlmake cannot vouch for, as a shell step names its
     /// own ([`Step::Shell`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -647,6 +652,22 @@ pub enum CaptureWord {
     /// is about to run: every one where the target is not there or is made whatever its
     /// age, and one that is phony or is not there either.
     Newer { newer: Vec<CaptureWord> },
+    /// One of two texts, which is all the capture gives.
+    Choice(Choice),
+}
+
+/// Two texts of which a [`Capture`] gives one, by whether a third is empty. Each may
+/// refer to what the captures before it gave.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Choice {
+    /// The text that decides: `then` is given where it holds anything, a blank
+    /// included, and `else` where it is empty.
+    pub r#if: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub then: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub r#else: String,
 }
 
 impl CaptureWord {
@@ -664,6 +685,7 @@ impl CaptureWord {
                     out.extend(CaptureWord::listed(among, dir, newer)?.into_iter().filter(|name| newer(name)));
                 }
                 CaptureWord::Plain(text) => out.push(text.clone()),
+                CaptureWord::Choice(_) => anyhow::bail!("`{}` is one word among several: it is all a capture gives", word.shown()),
                 CaptureWord::Each { each, excluding, except, required, r#as } => {
                     let each = super::listing::Each {
                         pattern: each.clone(),
@@ -689,6 +711,9 @@ impl CaptureWord {
                 let among: Vec<String> = newer.iter().map(CaptureWord::shown).collect();
                 format!("<the newer of {}>", among.join(" "))
             }
+            CaptureWord::Choice(Choice { r#if, then, r#else }) => {
+                format!("<`{then}` where `{if}` holds a text, and `{else}` where it is empty>")
+            }
         }
     }
 }
@@ -708,6 +733,32 @@ impl Capture {
         }
         let blank = |c: char| matches!(c, ' ' | '\t'..='\r');
         printed.split(blank).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ")
+    }
+
+    /// The choice the capture is, where it is one.
+    pub fn choice(&self) -> Option<&Choice> {
+        match &self.words[..] {
+            [CaptureWord::Choice(choice)] => Some(choice),
+            _ => None,
+        }
+    }
+
+    /// The texts of the capture that may refer to what a run gives and to the captures
+    /// before it: its command, and those of its choice.
+    pub fn texts(&self) -> impl Iterator<Item = &String> {
+        let chosen = self.choice().into_iter().flat_map(|choice| [&choice.r#if, &choice.then, &choice.r#else]);
+        std::iter::once(&self.command).chain(chosen)
+    }
+
+    /// The capture with each of its [`Capture::texts`] as `write` gives it.
+    pub fn rewritten(&self, write: &dyn Fn(&str) -> anyhow::Result<String>) -> anyhow::Result<Capture> {
+        let words = match self.choice() {
+            Some(Choice { r#if, then, r#else }) => {
+                vec![CaptureWord::Choice(Choice { r#if: write(r#if)?, then: write(then)?, r#else: write(r#else)? })]
+            }
+            None => self.words.clone(),
+        };
+        Ok(Capture { command: write(&self.command)?, words, ..self.clone() })
     }
 
     /// The capture as a message names it.
@@ -1034,7 +1085,7 @@ impl Step {
             Step::Refused { message } => format!("refused: {message}"),
             Step::Capture { commands } => format!(
                 "capture: {}",
-                commands.iter().map(|c| c.command.as_str()).collect::<Vec<_>>().join(" ; ")
+                commands.iter().map(crate::plan::step::Capture::shown).collect::<Vec<_>>().join(" ; ")
             ),
             Step::Export { exported } => {
                 format!("export {}", exported.keys().map(String::as_str).collect::<Vec<_>>().join(" "))

@@ -18,6 +18,8 @@ use crate::plan::shell;
 use crate::plan::stems::Stem;
 use crate::plan::step::{Step, HELD_CLOSE, HELD_OPEN};
 
+mod functions;
+
 /// A variable a text of a configuration refers to ([`references`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reference<'a> {
@@ -448,6 +450,9 @@ pub struct MakeModel {
     ///
     /// [`VERSION_TODAY`]: crate::plan::VERSION_TODAY
     pub version_default: String,
+    /// The configuration gives `VERSION` a value. Where it gives it none, the plan's
+    /// version is owlmake's own, and `$(if $(VERSION),…)` asks whether a run names one.
+    names_a_version: bool,
     /// The file the configuration's `VERSION` is read out of, relative to
     /// [`base_dir`](Self::base_dir), when it is one file's contents and nothing
     /// else — `VERSION = $(shell cat version.txt)`. Set by
@@ -506,6 +511,12 @@ pub struct MakeModel {
     /// products succeeds having built none. Collected during expansion and
     /// reported by the caller, which is the only place that can fail.
     pub unknown_functions: std::cell::RefCell<std::collections::BTreeSet<String>>,
+    /// What the recipe being read stops the build with (`$(error …)`): the text of the
+    /// first it comes to.
+    stops_with: std::cell::RefCell<Option<String>>,
+    /// Why no plan can state what the recipe being read does, where that is for its
+    /// target alone to say ([`MakeModel::met_by`]).
+    undecided: std::cell::RefCell<std::collections::BTreeSet<String>>,
     /// What this configuration asks for that no plan can state, each named:
     /// a part of the plan's shape that depends on what a command prints from
     /// a file the build makes. Collected during expansion and refused by the
@@ -1004,6 +1015,7 @@ impl MakeModel {
                 self.version_file = Some(file.to_string());
             }
         }
+        self.names_a_version = !configured.is_empty();
         self.version_default = if configured.is_empty() {
             // A configuration that names no version releases under today's date.
             crate::plan::VERSION_TODAY.to_string()
@@ -1383,8 +1395,9 @@ impl MakeModel {
                     Some(pattern) => rule.for_each_target(&pattern).into_iter().for_each(|rule| self.add_rule(rule)),
                     None => self.add_rule(rule),
                 }
-            } else if self.holds_an_eval(line.trim()) {
-                // Its expansion is where the `$(eval …)` is refused.
+            } else if self.holds_an_eval(line.trim()) || functions::calls_error(&line) {
+                // Its expansion is where the `$(eval …)`, or what stops the build, is
+                // refused.
                 self.expand(line.trim());
             }
         }
@@ -2359,7 +2372,7 @@ impl MakeModel {
             match piece {
                 Piece::Text(text) => read.push_str(text),
                 Piece::Held(h) => {
-                    if matches!(h.kind, HeldKind::Expanded | HeldKind::Stripped) {
+                    if matches!(h.kind, HeldKind::Expanded | HeldKind::Stripped | HeldKind::Chosen) {
                         self.read_as_assignment.borrow_mut().insert(h.key.clone());
                     }
                     read.push_str(&format!("{HELD_OPEN}{}{HELD_CLOSE}", held.len()));
@@ -3083,9 +3096,9 @@ impl MakeModel {
     /// decides how a plan says so.
     fn eval_function(&self, name: &str, args: &str, autos: &Autos, depth: usize) -> String {
         let value = self.function_value(name, args, autos, depth);
-        // What `foreach` and `call` give is made of what their bodies gave,
+        // What `foreach`, `call` and a choice give is made of what their bodies gave,
         // each held as it is; a listing is held as itself.
-        if matches!(name, "shell" | "wildcard" | "foreach" | "call" | "eval") || value.is_empty() {
+        if matches!(name, "shell" | "wildcard" | "foreach" | "call" | "eval" | "if" | "or" | "and") || value.is_empty() {
             return value;
         }
         self.hold_computed(&format!("{name} {}", args.trim()), value)
@@ -3245,6 +3258,7 @@ impl MakeModel {
                     .collect::<Vec<_>>()
                     .join(" ");
             }
+            self.has_its_arguments(name, a.len());
             return String::new();
         }
         // `call NAME,ARG…`: NAME's value expanded with `$(1)`, `$(2)`, … bound to
@@ -3259,9 +3273,14 @@ impl MakeModel {
         // the ELK and the HermiT builds each a `$(call reason_release,…)` of it.
         if name == "call" {
             let a = split_top_commas(args);
-            let var = self.expand_inner(a[0], autos, depth + 1).trim().to_string();
+            // Which one is called is part of what the plan states.
+            let var = self.expand_inner(a[0], autos, depth + 1);
+            let var = self.settle(&var, &|| super::gate::Structural::variable_name(&format!("call {args}"))).trim().to_string();
             // A built-in function called by name runs as that function, on the
             // arguments as written (it expands its own).
+            if matches!(var.as_str(), "if" | "or" | "and") {
+                return self.chosen(&var, &a[1..], autos, depth + 1);
+            }
             if var != "call" && is_make_function(&var) {
                 return self.function_value(&var, &a[1..].join(","), autos, depth + 1);
             }
@@ -3278,6 +3297,9 @@ impl MakeModel {
                 self.read_as_the_recipe_assigns_it(&var, "\n", autos);
             }
             let Some(called) = given.as_ref().or_else(|| self.vars.get(&var)) else {
+                if NOT_IMPLEMENTED.contains(&var.as_str()) {
+                    self.unknown_functions.borrow_mut().insert(var);
+                }
                 return String::new();
             };
             let mut sub = autos.without_parameters();
@@ -3300,9 +3322,22 @@ impl MakeModel {
             }
             return value;
         }
+        // These expand the arguments they come to, and no other.
+        if matches!(name, "if" | "or" | "and") {
+            return self.chosen(name, &arguments(name, args), autos, depth);
+        }
         // All other functions: expand each argument first.
         let given = arguments(name, args);
+        if !self.has_its_arguments(name, given.len()) {
+            return String::new();
+        }
         let expanded: Vec<String> = given.iter().map(|a| self.expand_inner(a, autos, depth + 1)).collect();
+        self.given_text(name, args, &expanded, autos)
+    }
+
+    /// What the function `name`, given `args` as they are written, makes of `expanded`,
+    /// what each of them expands to.
+    fn given_text(&self, name: &str, args: &str, expanded: &[String], autos: &Autos) -> String {
         // A function computes on text, so a command its arguments hold is
         // answered now. `shell` takes one as part of its own command, and
         // `wildcard` is itself held: what its patterns
@@ -3314,8 +3349,25 @@ impl MakeModel {
         if let Some(held) = (name == "strip").then(|| stripped_command(&expanded[0])).flatten() {
             return held;
         }
+        let call = format!("{name} {}", args.trim());
+        if name == "error" {
+            return self.stop(&expanded[0], autos);
+        }
+        // Of a choice the build makes, a function computes on either text.
+        if !matches!(name, "shell" | "wildcard" | "eval") {
+            let of_one = |expanded: &[String]| {
+                let value = self.given_text(name, args, expanded, autos);
+                self.hold_computed(&call, value)
+            };
+            if let Some(chosen) = self.of_each_choice(&call, expanded, &of_one) {
+                return chosen;
+            }
+        }
+        if matches!(name, "realpath" | "abspath") {
+            return self.absolute(name, &expanded[0]);
+        }
         let expanded: Vec<String> = match name {
-            "shell" | "wildcard" => expanded,
+            "shell" | "wildcard" => expanded.to_vec(),
             _ => expanded
                 .iter()
                 .map(|a| self.settle(a, &|| super::gate::Structural::function(&format!("{name} {args}"))))
@@ -3323,7 +3375,7 @@ impl MakeModel {
         };
         match name {
             "shell" | "eval" | "wildcard" => self.function_of_text(name, args, &expanded, autos),
-            _ => self.of_the_run(&format!("{name} {}", args.trim()), &expanded, &|expanded| {
+            _ => self.of_the_run(&call, &expanded, &|expanded| {
                 self.function_of_text(name, args, expanded, autos)
             }),
         }
@@ -3516,6 +3568,34 @@ impl MakeModel {
                     w[..w[own..].rfind('.').map_or(w.len(), |dot| own + dot)].to_string()
                 };
                 eargs.split_whitespace().map(without).collect::<Vec<_>>().join(" ")
+            }
+            "suffix" => {
+                for w in eargs.split_whitespace().filter(|w| listing::holds_stand_in(w)) {
+                    match listing::literal_ends(w).1.contains(['.', '/']) {
+                        true => self.refuse_of_listing(&call, "it gives the same text for every name"),
+                        false => self.refuse_of_listing(&call, "a name's extension depends on the name"),
+                    }
+                }
+                eargs.split_whitespace().filter_map(functions::extension).collect::<Vec<_>>().join(" ")
+            }
+            "join" => {
+                let [first, second] = a[..] else { return String::new() };
+                let lists = [first, second].map(|list| list.split_whitespace().count() > 0);
+                if a.iter().any(|list| listing::holds_stand_in(list)) && lists == [true, true] {
+                    self.refuse_of_listing(&call, "which words go together depends on how many names there are");
+                }
+                functions::joined(first, second)
+            }
+            // The text is found in what stands there whatever names there are, or
+            // whether it is depends on them.
+            "findstring" => {
+                let [find, among] = a[..] else { return String::new() };
+                let named = |list: &str| list.split_whitespace().any(|w| listing::holds_stand_in(w));
+                let there = among.split_whitespace().any(|w| !listing::holds_stand_in(w) && w.contains(find));
+                if named(find) || (named(among) && !there && !find.is_empty()) {
+                    self.refuse_of_listing(&call, "a name may hold the text where no plan can see it");
+                }
+                if among.contains(find) { find.to_string() } else { String::new() }
             }
             // Which files there are is read where the answer is used: a
             // listing the plan records, or one the build makes.
@@ -3713,6 +3793,15 @@ impl Autos {
     pub fn set(&mut self, k: &str, v: &str) {
         self.map.insert(k.to_string(), v.to_string());
     }
+    /// Whether `text` holds a name that a loop over a listing, or the target being
+    /// built, stands for: one name, which is there.
+    fn names_one(&self, text: &str) -> bool {
+        use crate::plan::listing::marks;
+        let of_several = |k: &str| matches!(k, "<" | "^" | "+" | "?" | "|") || k.bytes().all(|b| b.is_ascii_digit());
+        let mut ones = self.map.iter().filter(|(k, _)| !of_several(k)).flat_map(|(_, v)| marks(v));
+        let of = marks(text);
+        !of.is_empty() && ones.any(|one| of.iter().any(|mark| !mark.first && mark.reading == one.reading))
+    }
     /// The target these are bound for, when one is.
     pub(super) fn target(&self) -> Option<&str> {
         self.get("@")
@@ -3757,9 +3846,15 @@ fn is_make_function(name: &str) -> bool {
         "patsubst" | "subst" | "foreach" | "addprefix" | "addsuffix" | "wildcard" | "shell"
             | "dir" | "notdir" | "basename" | "strip" | "filter" | "filter-out"
             | "word" | "wordlist" | "words" | "firstword" | "lastword" | "sort" | "eval"
-            | "call"
+            | "call" | "if" | "or" | "and" | "join" | "findstring" | "suffix"
+            | "error" | "realpath" | "abspath"
     )
 }
+
+/// The functions of a build configuration that owlmake does not implement: what a
+/// variable is rather than what it holds, a message, and a file read or written while
+/// the configuration is.
+const NOT_IMPLEMENTED: [&str; 6] = ["origin", "flavor", "value", "info", "warning", "file"];
 
 /// Whether a `$(…)` body looks like a call to a function this parser does not
 /// implement — a leading bare word followed by a space. Anything holding a `$` in
@@ -4301,8 +4396,9 @@ fn read_balanced(s: &str, open: usize) -> (String, usize) {
 /// last argument a function takes holds each comma after it.
 fn arguments<'a>(name: &str, args: &'a str) -> Vec<&'a str> {
     let takes = match name {
-        "subst" | "patsubst" | "foreach" | "wordlist" => 3,
-        "filter" | "filter-out" | "addprefix" | "addsuffix" | "word" => 2,
+        "subst" | "patsubst" | "foreach" | "wordlist" | "if" => 3,
+        "filter" | "filter-out" | "addprefix" | "addsuffix" | "word" | "join" | "findstring" => 2,
+        "or" | "and" => usize::MAX,
         _ => 1,
     };
     let args = args.trim_start();
@@ -4406,6 +4502,10 @@ fn reads_the_stem(name: &str, args: &[&str]) -> bool {
         | "info" | "warning" | "error" | "eval" => false,
         // Which word is taken is a number, which the text is not.
         "word" | "wordlist" => args.iter().rev().skip(1).any(|a| a.contains(MARK)),
+        // A name's extension is in the text after the stem, or begins in it.
+        "suffix" => args.iter().flat_map(|list| list.split_whitespace()).any(|word| {
+            word.rsplit_once(MARK).is_some_and(|(_, after)| !after.contains(['.', '/']))
+        }),
         // Words keep their places only where there is one.
         "sort" => args.first().is_some_and(|list| list.split_whitespace().count() > 1),
         // A word is replaced or not by the text around the stem, as long as
@@ -4494,6 +4594,10 @@ enum HeldKind {
     /// No command: `$?`, those of the prerequisites its command names that are newer
     /// than the target, which the build finds out as the recipe is about to run.
     Newer,
+    /// No command: one of two texts, by whether a third holds anything, which only the
+    /// run knows ([`functions::hold_choice`]). Its key is how the configuration wrote
+    /// it and its command the three.
+    Chosen,
 }
 
 impl HeldKind {
@@ -4538,6 +4642,7 @@ fn hold(kind: HeldKind, key: &str, command: &str) -> String {
         HeldKind::Computed => 'c',
         HeldKind::Wildcard => 'w',
         HeldKind::Newer => 'q',
+        HeldKind::Chosen => 'i',
     };
     format!("{HELD_OPEN}{kind}{key}{HELD_SEP}{command}{HELD_CLOSE}")
 }
@@ -4551,6 +4656,10 @@ struct NamedCommand {
     shell: crate::plan::RecipeShell,
     /// What it prints is used as [`HeldKind::Stripped`] says.
     strip: bool,
+    /// It is no command, and the three texts of a choice ([`HeldKind::Chosen`]).
+    chooses: bool,
+    /// Only a text of a choice refers to it, and it runs where the choice takes that.
+    on_demand: bool,
 }
 
 /// A piece of expanded text: plain text, or a held command.
@@ -4588,6 +4697,7 @@ fn pieces(text: &str) -> Vec<Piece<'_>> {
             Some('c') => HeldKind::Computed,
             Some('w') => HeldKind::Wildcard,
             Some('q') => HeldKind::Newer,
+            Some('i') => HeldKind::Chosen,
             _ => break,
         };
         let Some((key, command)) = body[1..].split_once(HELD_SEP) else { break };
@@ -4674,7 +4784,7 @@ pub(super) fn held_commands(text: &str) -> Vec<String> {
         .into_iter()
         .filter_map(|p| match p {
             Piece::Held(h) if h.kind.names_a_variable() => Some(format!("$({})", h.key.trim_end())),
-            Piece::Held(h) if h.kind == HeldKind::Computed => Some(h.key.clone()),
+            Piece::Held(h) if matches!(h.kind, HeldKind::Computed | HeldKind::Chosen) => Some(h.key.clone()),
             Piece::Held(h) if h.kind == HeldKind::Wildcard => Some(format!("$(wildcard {})", shown(&h.command))),
             Piece::Held(h) => Some(shown(&h.command)),
             Piece::Text(_) => None,
@@ -4690,7 +4800,7 @@ fn shown(command: &str) -> String {
         .map(|p| match p {
             Piece::Text(t) => t.to_string(),
             Piece::Held(h) if h.kind.names_a_variable() => format!("$({})", h.key.trim_end()),
-            Piece::Held(h) if h.kind == HeldKind::Computed => h.key.clone(),
+            Piece::Held(h) if matches!(h.kind, HeldKind::Computed | HeldKind::Chosen) => h.key.clone(),
             Piece::Held(h) if h.kind == HeldKind::Wildcard => format!("$(wildcard {})", shown(&h.command)),
             Piece::Held(h) => format!("$({})", shown(&h.command)),
         })
@@ -4970,6 +5080,9 @@ pub(super) struct Captures {
     by_an_engine: bool,
     /// Which capture each held command became, by its key.
     numbered: HashMap<String, usize>,
+    /// What is captured is part of a text a choice may not take, so its commands run
+    /// where the choice does ([`crate::plan::step::Capture::on_demand`]).
+    on_demand: bool,
 }
 
 impl MakeModel {
@@ -5000,7 +5113,12 @@ impl MakeModel {
         let command = match h.kind {
             HeldKind::Expanded | HeldKind::Stripped | HeldKind::Backticks => h.command.clone(),
             HeldKind::Named => self.named_command(&h.key),
-            HeldKind::Param | HeldKind::Given | HeldKind::Computed | HeldKind::Wildcard | HeldKind::Newer => return None,
+            HeldKind::Param
+            | HeldKind::Given
+            | HeldKind::Computed
+            | HeldKind::Wildcard
+            | HeldKind::Newer
+            | HeldKind::Chosen => return None,
         };
         let file = read_file_command(&command)?;
         (!self.makes(file) && !file.contains(crate::plan::stems::MARK)).then(|| file.to_string())
@@ -5126,6 +5244,14 @@ impl MakeModel {
                 self.refuse(format!(
                     "`$?`, where {}: which prerequisites are newer than the target is known when the build is about \
                      to make it, and a plan states them only as words of a recipe",
+                    why().decides()
+                ));
+                continue;
+            }
+            if held.kind == HeldKind::Chosen || self.names_a_choice(&held) {
+                self.refuse(format!(
+                    "`{}`, where {}: which of its texts it gives is known only when the build runs",
+                    crate::plan::listing::shown(&held_commands(&hold(held.kind, &held.key, &held.command)).concat()),
                     why().decides()
                 ));
                 continue;
@@ -5280,37 +5406,69 @@ impl MakeModel {
     /// command runs once, when a build starts, and every use of the variable
     /// refers to that one output.
     fn name_held(&self, variable: &str, value: &str) -> String {
+        self.name_each_held(variable, value, false, false)
+    }
+
+    /// [`MakeModel::name_held`], for a text that is `within` a command or a choice,
+    /// whose own listings run with it, and for one a choice may not take (`on_demand`).
+    fn name_each_held(&self, variable: &str, value: &str, within: bool, on_demand: bool) -> String {
         if !holds_command(value) {
             return value.to_string();
         }
         let mut out = String::with_capacity(value.len());
         for piece in pieces(value) {
-            match piece {
-                Piece::Text(t) => out.push_str(t),
-                Piece::Held(h) if matches!(h.kind, HeldKind::Expanded | HeldKind::Stripped) => {
-                    let command = self.name_held(variable, &h.command);
-                    let strip = h.kind == HeldKind::Stripped;
-                    let mut named = self.named.borrow_mut();
-                    let name = match named.iter().find(|n| n.command == command && n.strip == strip) {
-                        Some(n) => n.name.clone(),
-                        None => {
-                            let mut name = variable.to_string();
-                            let mut n = 1;
-                            while named.iter().any(|taken| taken.name == name) {
-                                n += 1;
-                                name = format!("{variable}.{n}");
-                            }
-                            let shell = self.shell_so_far();
-                            named.push(NamedCommand { name: name.clone(), command, shell, strip });
-                            name
-                        }
-                    };
-                    out.push_str(&hold(HeldKind::Named, &name, ""));
+            let h = match piece {
+                Piece::Text(t) => {
+                    out.push_str(t);
+                    continue;
                 }
-                Piece::Held(h) => out.push_str(&hold(h.kind, &h.key, &h.command)),
-            }
+                Piece::Held(h) => h,
+            };
+            let command = match h.kind {
+                HeldKind::Expanded | HeldKind::Stripped => self.name_each_held(variable, &h.command, true, on_demand),
+                HeldKind::Wildcard if within => {
+                    wildcard_command(&self.name_each_held(variable, &h.command, true, on_demand))
+                }
+                HeldKind::Chosen => {
+                    let [asked, then, other] = functions::texts_of(&h.command);
+                    let asked = self.name_each_held(variable, asked, true, on_demand);
+                    let text = |text: &str| self.name_each_held(variable, text, true, true);
+                    functions::choice_text(&asked, &text(then), &text(other))
+                }
+                _ => {
+                    out.push_str(&hold(h.kind, &h.key, &h.command));
+                    continue;
+                }
+            };
+            out.push_str(&hold(HeldKind::Named, &self.name_of(variable, &h, command, on_demand), ""));
         }
         out
+    }
+
+    /// The name of `command`, what a build runs once for `h` in the value of `variable`:
+    /// the one it has, or one made of the variable's.
+    fn name_of(&self, variable: &str, h: &Held, command: String, on_demand: bool) -> String {
+        let (strip, chooses) = (h.kind == HeldKind::Stripped, h.kind == HeldKind::Chosen);
+        let mut named = self.named.borrow_mut();
+        let same = |n: &&mut NamedCommand| n.command == command && n.strip == strip && n.chooses == chooses;
+        if let Some(there) = named.iter_mut().find(same) {
+            there.on_demand &= on_demand;
+            return there.name.clone();
+        }
+        let mut name = variable.to_string();
+        let mut n = 1;
+        while named.iter().any(|taken| taken.name == name) {
+            n += 1;
+            name = format!("{variable}.{n}");
+        }
+        let shell = self.shell_so_far();
+        named.push(NamedCommand { name: name.clone(), command, shell, strip, chooses, on_demand });
+        name
+    }
+
+    /// Whether `h` is what the build gives once for a choice ([`NamedCommand::chooses`]).
+    fn names_a_choice(&self, h: &Held) -> bool {
+        h.kind == HeldKind::Named && self.named.borrow().iter().any(|n| n.name == h.key && n.chooses)
     }
 
     /// A capture the plan file states, as the configuration it was written
@@ -5323,23 +5481,32 @@ impl MakeModel {
     /// each under its name, in the order the configuration made them.
     pub fn plan_captures(&self) -> Vec<(String, crate::plan::step::Capture)> {
         let mut out = self.stated_captures.clone();
-        for NamedCommand { name, command, strip, .. } in self.named.borrow().iter() {
+        for NamedCommand { name, command, strip, chooses, on_demand, .. } in self.named.borrow().iter() {
             if out.iter().any(|(n, _)| n == name) {
                 continue;
             }
-            let command = self.written(command, &mut Captures::default(), None);
-            let requires = super::robot::unvouched_tools_nested(&command);
-            out.push((
-                name.clone(),
-                crate::plan::step::Capture {
-                    command,
-                    words: Vec::new(),
-                    requires,
-                    as_assignment: false,
-                    strip: *strip,
-                    word: self.bare_named.borrow().contains(name),
-                },
-            ));
+            let mut capture = match chooses {
+                true => {
+                    let h = Held { kind: HeldKind::Chosen, key: name.clone(), command: command.clone() };
+                    self.chosen_capture(&h, &mut Captures::default(), None)
+                }
+                false => {
+                    let command = self.written(command, &mut Captures::default(), None);
+                    let requires = super::robot::unvouched_tools_nested(&command);
+                    crate::plan::step::Capture {
+                        command,
+                        words: Vec::new(),
+                        on_demand: false,
+                        requires,
+                        as_assignment: false,
+                        strip: *strip,
+                        word: false,
+                    }
+                }
+            };
+            capture.on_demand = *on_demand;
+            capture.word = self.bare_named.borrow().contains(name);
+            out.push((name.clone(), capture));
         }
         out
     }
@@ -5389,7 +5556,7 @@ impl MakeModel {
         // What was made of a listing is told from another by what it is, not
         // by how the configuration wrote it.
         let key = match h.kind {
-            HeldKind::Computed | HeldKind::Newer => {
+            HeldKind::Computed | HeldKind::Newer | HeldKind::Chosen => {
                 format!("{}{HELD_SEP}{}", h.key, crate::plan::listing::shown(&h.command))
             }
             _ => h.key.clone(),
@@ -5397,7 +5564,8 @@ impl MakeModel {
         let n = match captures.numbered.get(&key) {
             Some(n) => *n,
             None => {
-                let capture = match h.kind {
+                let mut capture = match h.kind {
+                    HeldKind::Chosen => self.chosen_capture(h, captures, Some(target)),
                     HeldKind::Computed => self.listed_capture(h, target),
                     HeldKind::Newer => {
                         let mut capture = self.listed_capture(h, target);
@@ -5415,6 +5583,7 @@ impl MakeModel {
                         crate::plan::step::Capture {
                             command,
                             words: Vec::new(),
+                            on_demand: false,
                             requires,
                             as_assignment: self.read_as_assignment.borrow().contains(&h.key),
                             strip: h.kind == HeldKind::Stripped,
@@ -5422,11 +5591,13 @@ impl MakeModel {
                         }
                     }
                 };
+                capture.on_demand = captures.on_demand;
                 captures.commands.push(capture);
                 captures.numbered.insert(key, captures.commands.len());
                 captures.commands.len()
             }
         };
+        captures.commands[n - 1].on_demand &= captures.on_demand;
         if quoting == Quoting::Bare {
             captures.commands[n - 1].word = true;
         }
@@ -5467,6 +5638,7 @@ impl MakeModel {
         crate::plan::step::Capture {
             command: String::new(),
             words,
+            on_demand: false,
             requires: Vec::new(),
             as_assignment: false,
             strip: false,
@@ -5690,6 +5862,7 @@ impl MakeModel {
         for (held, _) in refused {
             let command = match held.kind {
                 HeldKind::Named => format!("$({})", held.key),
+                HeldKind::Chosen => held.key.clone(),
                 HeldKind::Wildcard => format!("$(wildcard {})", shown(&held.command)),
                 _ => shown(&held.command),
             };
@@ -7578,7 +7751,7 @@ impl MakeModel {
             let assigned = parameter.replaced_by_command_line
                 && self.assigns(name)
                 && !self.read_unassigned.borrow().contains(name);
-            parameter.command_line_only = assigned || self.recipe_only.contains(name);
+            parameter.command_line_only = assigned || self.recipe_only.contains(name) || Self::is_run_input(name);
         }
         parameters
     }
@@ -7874,7 +8047,7 @@ impl MakeModel {
             self.refuse(format!(
                 "`{}` in the value of `{}`: it stands above the line that names the shell of the recipes (`SHELL`, \
                  `.SHELLFLAGS`), and runs in another",
-                command.command, command.name
+                shown(&command.command), command.name
             ));
         }
         shell
@@ -7910,7 +8083,7 @@ impl MakeModel {
             let mut captures = Captures::default();
             let value = self.written(&value, &mut captures, Some(""));
             let commands = captures.commands;
-            let holds = |held: &dyn Fn(&str) -> bool| held(&value) || commands.iter().any(|c| held(&c.command));
+            let holds = |held: &dyn Fn(&str) -> bool| held(&value) || commands.iter().any(|c| c.texts().any(|text| held(text)));
             if holds(&|text| text.contains(NO_TARGET)) {
                 continue;
             }
@@ -8067,8 +8240,9 @@ impl MakeModel {
             }
             // One this resolution does not assign is read from the run here.
             let Some(var) = self.vars.get(&name) else { continue };
-            let value = self.stated_value(&self.value_of(var, &autos, 0));
-            out.insert(name, value);
+            // Of one no plan can say the value of, each recipe that reads it says so.
+            let (value, met) = self.met_by(|| self.stated_value(&self.value_of(var, &autos, 0)));
+            out.insert(name, value.filter(|_| met.unstated.is_empty() && met.stops_with.is_none()));
         }
         // One a recipe assigns holds that in the recipe, and would hold a command
         // line's in its place. Of one that passes between recipes each target says so.

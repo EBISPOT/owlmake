@@ -1,0 +1,5 @@
+here/data/a.txt here/data/b.txt here/data
+here/b.txt here/c/d /bin
+[here/out.txt]
+a
+b

@@ -445,6 +445,44 @@ fn a_file_command_given_too_few_names_fails_its_target() {
     }
 }
 
+/// A recipe that comes to an `$(error …)` fails its target with what that says, once
+/// what the target needs is made and before the first line of the recipe runs. A recipe
+/// that calls a function owlmake does not implement fails its own target, by the name of
+/// the function, and no other. From the Makefile and from the plan alone.
+#[test]
+fn a_recipe_that_cannot_be_read_out_fails_its_own_target() {
+    let makefile = "need.txt:\n\techo need > $@\n\
+                    out.txt: need.txt\n\techo begun > begun.txt\n\
+                    \t$(if $(NAME),,$(error NAME is needed to make $@))echo \"$(NAME)\" > $@\n\
+                    asks.txt:\n\techo \"$(origin NAME)\" > $@\n";
+    for alone in [false, true] {
+        let built = |goals: &[&str]| {
+            let dir = workdir("not-read-out");
+            if alone {
+                let (ok, said) = make_from_makefile(&dir, makefile, &["--plan-only", "--regenerate"]);
+                assert!(ok, "{said}");
+                std::fs::remove_file(dir.join("Makefile")).unwrap();
+            } else {
+                std::fs::write(dir.join("Makefile"), makefile).unwrap();
+            }
+            let out = std::process::Command::new(BIN).arg("make").args(goals).current_dir(&dir).output().unwrap();
+            let there = ["need.txt", "begun.txt", "out.txt", "asks.txt"].map(|file| dir.join(file).exists());
+            let text = std::fs::read_to_string(dir.join("out.txt")).unwrap_or_default();
+            let _ = std::fs::remove_dir_all(&dir);
+            (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned(), there, text)
+        };
+        let (ok, said, there, _) = built(&["out.txt"]);
+        assert!(!ok && said.contains("NAME is needed to make out.txt"), "alone: {alone}\n{said}");
+        assert_eq!(there, [true, false, false, false], "alone: {alone}\n{said}");
+        let (ok, said, there, text) = built(&["out.txt", "NAME=b"]);
+        assert!(ok, "alone: {alone}\n{said}");
+        assert_eq!((there, text.as_str()), ([true, true, true, false], "b\n"), "alone: {alone}\n{said}");
+        let (ok, said, there, _) = built(&["asks.txt"]);
+        assert!(!ok && said.contains("it calls `origin`"), "alone: {alone}\n{said}");
+        assert_eq!(there, [false; 4], "alone: {alone}\n{said}");
+    }
+}
+
 /// A recipe that copies or moves a file onto itself fails its target and leaves
 /// the file as it was; with several sources, every other source is still copied
 /// or moved. An `rsync` onto itself finds the file up to date and goes on. As
