@@ -1108,19 +1108,9 @@ pub fn query(pattern_yaml: &str, graph: &crate::sparql::Queryable, opts: &QueryO
 }
 
 /// The answers to a pattern's query `sparql` in `graph`, in the order its
-/// `ORDER BY` puts them: rows it leaves equal ordered by their every column,
-/// in the order the columns' names sort.
+/// `ORDER BY` puts them.
 fn query_with(sparql: &str, graph: &crate::sparql::Queryable) -> Result<QueryResult> {
-    let (columns, mut rows) = graph.raw_solutions(sparql)?;
-    let cells: Vec<Vec<String>> = rows
-        .iter()
-        .map(|r| r.iter().map(|t| t.as_ref().map(crate::sparql::term_to_tsv).unwrap_or_default()).collect())
-        .collect();
-    let order_by = crate::sparql::solution_modifiers(sparql).order_by.unwrap_or_default();
-    if let Some(order) = crate::cmd::query::order_by_tiebreak(&columns, &cells, &order_by) {
-        let mut taken: Vec<Option<Vec<Option<oxigraph::model::Term>>>> = rows.into_iter().map(Some).collect();
-        rows = order.iter().map(|&i| taken[i].take().unwrap_or_default()).collect();
-    }
+    let (columns, rows) = graph.raw_solutions(sparql)?;
     let table = query::Table::from_solutions(columns, rows);
     Ok(QueryResult { columns: table.columns, rows: table.rows })
 }

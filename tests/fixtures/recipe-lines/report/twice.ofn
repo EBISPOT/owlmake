@@ -1,0 +1,6 @@
+Prefix(:=<http://e.org/x#>)
+Ontology(<http://e.org/twice.owl>
+Declaration(DataProperty(:d1))
+DisjointDataProperties(:d1 :d2)
+DisjointDataProperties(:d2 :d1)
+)

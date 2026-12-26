@@ -217,6 +217,23 @@ impl ReasonerKind {
         }
     }
 
+    /// Whether `model` is consistent, and its unsatisfiable classes, as this
+    /// reasoner finds them.
+    pub(crate) fn unsatisfiable_classes(self, model: &Model) -> Result<(bool, Vec<String>)> {
+        let found = classify(
+            model,
+            self,
+            false,
+            false,
+            Types::None,
+            false,
+            &HashSet::new(),
+            PropertyCheck::None,
+            self.datatypes(false),
+        )?;
+        Ok((found.consistent, found.unsat))
+    }
+
     /// How this reasoner finds the unsatisfiable object properties. With
     /// `materializing`, it is wrapped for expression materialization, as
     /// `emr` is the EL reasoner wrapped: the wrapper's property hierarchy is
@@ -2143,16 +2160,16 @@ fn asserted_equivalent_pairs(model: &Model) -> HashSet<(String, String)> {
 /// against the premise; with an empty premise, "entailed" means "true in every
 /// interpretation", i.e. a tautology. Every inferred axiom that passes the test
 /// is dropped from the output.
-struct TautologyChecker {
+pub(crate) struct TautologyChecker {
     empty: Model,
 }
 
 impl TautologyChecker {
-    fn new() -> TautologyChecker {
+    pub(crate) fn new() -> TautologyChecker {
         TautologyChecker { empty: Model::new() }
     }
 
-    fn is_tautology(&self, component: &Component<crate::model::Str>) -> bool {
+    pub(crate) fn is_tautology(&self, component: &Component<crate::model::Str>) -> bool {
         let mut ont = horned_owl::ontology::set::SetOntology::new();
         ont.insert(component.clone());
         let conclusion =
