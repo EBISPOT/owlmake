@@ -1,0 +1,86 @@
+Prefix(:=<http://example.org/anonymous#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/anonymous>
+
+Declaration(Class(:A))
+Declaration(Class(:B))
+Declaration(Class(:Listed))
+Declaration(Class(:Named))
+Declaration(ObjectProperty(:p))
+Declaration(ObjectProperty(:q))
+Declaration(DataProperty(:d))
+Declaration(NamedIndividual(:i))
+Declaration(NamedIndividual(:j))
+Declaration(NamedIndividual(:k))
+Declaration(NamedIndividual(:l))
+############################
+#   Object Properties
+############################
+
+# Object Property: :p (:p)
+
+SubObjectPropertyOf(:p :q)
+
+
+
+
+############################
+#   Classes
+############################
+
+# Class: :A (:A)
+
+SubClassOf(:A :B)
+
+# Class: :B (:B)
+
+SubClassOf(:B owl:Thing)
+
+# Class: :Listed (:Listed)
+
+EquivalentClasses(:Listed ObjectOneOf(:j _:genid2147483648))
+SubClassOf(:Listed owl:Thing)
+
+# Class: :Named (:Named)
+
+SubClassOf(:Named owl:Thing)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: :i (:i)
+
+ClassAssertion(:A :i)
+ClassAssertion(:Listed :i)
+SameIndividual(:i _:genid2147483648)
+
+# Individual: :j (:j)
+
+ClassAssertion(:Listed :j)
+ObjectPropertyAssertion(:p :j :i)
+ObjectPropertyAssertion(:p :j _:genid2147483648)
+ObjectPropertyAssertion(:q :j :i)
+NegativeObjectPropertyAssertion(:q :j _:genid2147483650)
+
+# Individual: :k (:k)
+
+ClassAssertion(owl:Thing :k)
+
+# Individual: :l (:l)
+
+ClassAssertion(owl:Thing :l)
+ClassAssertion(ObjectOneOf(:k _:genid2147483649) :l)
+
+
+ClassAssertion(:A _:genid2147483648)
+DifferentIndividuals(:i _:genid2147483649)
+NegativeDataPropertyAssertion(:d _:genid2147483650 "one")
+)
