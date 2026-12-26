@@ -796,21 +796,19 @@ pub fn ontology_set_order(hashes: &[i32]) -> Vec<usize> {
     idx
 }
 
-/// The iteration order of a reasoner NODE's member classes: a size-derived
-/// table (capacity for `⌊n/0.75⌋+1`, no 16-slot floor) over the classes'
-/// content hashes, with same-bucket ties resolved by the DEFAULT-sized table
-/// the members passed through on their way in. Verified against 170/170
-/// unambiguous real cliques; the residual tie (same bucket in BOTH tables)
-/// falls back to IRI order.
 /// The hash of a named class, as a set of classes keys it.
 pub fn class_hash(iri: &str) -> i32 {
     tag(P_CLASS, &[iri_hash(iri)])
 }
 
+/// The iteration order of a reasoner NODE's member classes: a table of four
+/// slots that doubles whenever a member fills it past three quarters, over the
+/// classes' content hashes, with same-bucket ties resolved by the DEFAULT-sized
+/// table the members passed through on their way in. The residual tie (same
+/// bucket in BOTH tables) falls back to IRI order.
 pub fn class_node_order(iris: &[String]) -> Vec<usize> {
-    let mut cap = 1usize;
-    let want = iris.len() * 4 / 3 + 1;
-    while cap < want {
+    let mut cap = 4usize;
+    while iris.len() > cap * 3 / 4 {
         cap <<= 1;
     }
     let mut idx: Vec<usize> = (0..iris.len()).collect();
