@@ -1,0 +1,666 @@
+@prefix : <http://ex.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+<http://ex.org/o> a owl:Ontology .
+:C a owl:Class . :C2 a owl:Class . :D a rdfs:Datatype . :i a owl:NamedIndividual . :j a owl:NamedIndividual .
+:d_both a owl:DatatypeProperty .
+:d_both rdfs:range :C ; rdfs:domain :C .
+:da_acl a owl:DatatypeProperty .
+:da_acl a owl:AnnotationProperty .
+:C :da_acl "x" .
+:da_aco a owl:DatatypeProperty .
+:da_aco a owl:AnnotationProperty .
+:C :da_aco :C2 .
+:da_ad a owl:DatatypeProperty .
+:da_ad a owl:AnnotationProperty .
+:da_ad rdfs:domain :C . [] a owl:Axiom ; owl:annotatedSource :da_ad ; owl:annotatedProperty rdfs:domain ; owl:annotatedTarget :C ; rdfs:comment "x" .
+:da_al a owl:DatatypeProperty .
+:da_al a owl:AnnotationProperty .
+:i :da_al "x" .
+:da_ao a owl:DatatypeProperty .
+:da_ao a owl:AnnotationProperty .
+:i :da_ao :j .
+:da_ar a owl:DatatypeProperty .
+:da_ar a owl:AnnotationProperty .
+:da_ar rdfs:range rdfs:Literal . [] a owl:Axiom ; owl:annotatedSource :da_ar ; owl:annotatedProperty rdfs:range ; owl:annotatedTarget rdfs:Literal ; rdfs:comment "x" .
+:da_both a owl:DatatypeProperty .
+:da_both a owl:AnnotationProperty .
+:da_both rdfs:range :C ; rdfs:domain :C .
+:da_both2 a owl:DatatypeProperty .
+:da_both2 a owl:AnnotationProperty .
+:da_both2 rdfs:range xsd:string ; rdfs:domain :C .
+:da_dis a owl:DatatypeProperty .
+:da_dis a owl:AnnotationProperty .
+:da_dis owl:propertyDisjointWith :q_da . :q_da a owl:DatatypeProperty .
+:da_eq a owl:DatatypeProperty .
+:da_eq a owl:AnnotationProperty .
+:da_eq owl:equivalentProperty :q_da . :q_da a owl:DatatypeProperty .
+:da_fun a owl:DatatypeProperty .
+:da_fun a owl:AnnotationProperty .
+:da_fun a owl:FunctionalProperty .
+:da_hv a owl:DatatypeProperty .
+:da_hv a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :da_hv ; owl:hasValue "x" ] .
+:da_inv a owl:DatatypeProperty .
+:da_inv a owl:AnnotationProperty .
+:da_inv owl:inverseOf :q_da . :q_da a owl:DatatypeProperty .
+:da_min a owl:DatatypeProperty .
+:da_min a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :da_min ; owl:minCardinality "1"^^xsd:nonNegativeInteger ] .
+:da_some a owl:DatatypeProperty .
+:da_some a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :da_some ; owl:someValuesFrom :C2 ] .
+:da_somed a owl:DatatypeProperty .
+:da_somed a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :da_somed ; owl:someValuesFrom xsd:string ] .
+:da_sub a owl:DatatypeProperty .
+:da_sub a owl:AnnotationProperty .
+:da_sub rdfs:subPropertyOf :q_da . :q_da a owl:DatatypeProperty .
+:da_sup a owl:DatatypeProperty .
+:da_sup a owl:AnnotationProperty .
+:q_da rdfs:subPropertyOf :da_sup . :q_da a owl:DatatypeProperty .
+:oa_acl a owl:ObjectProperty .
+:oa_acl a owl:AnnotationProperty .
+:C :oa_acl "x" .
+:oa_aco a owl:ObjectProperty .
+:oa_aco a owl:AnnotationProperty .
+:C :oa_aco :C2 .
+:oa_ad a owl:ObjectProperty .
+:oa_ad a owl:AnnotationProperty .
+:oa_ad rdfs:domain :C . [] a owl:Axiom ; owl:annotatedSource :oa_ad ; owl:annotatedProperty rdfs:domain ; owl:annotatedTarget :C ; rdfs:comment "x" .
+:oa_al a owl:ObjectProperty .
+:oa_al a owl:AnnotationProperty .
+:i :oa_al "x" .
+:oa_ao a owl:ObjectProperty .
+:oa_ao a owl:AnnotationProperty .
+:i :oa_ao :j .
+:oa_ar a owl:ObjectProperty .
+:oa_ar a owl:AnnotationProperty .
+:oa_ar rdfs:range rdfs:Literal . [] a owl:Axiom ; owl:annotatedSource :oa_ar ; owl:annotatedProperty rdfs:range ; owl:annotatedTarget rdfs:Literal ; rdfs:comment "x" .
+:oa_both a owl:ObjectProperty .
+:oa_both a owl:AnnotationProperty .
+:oa_both rdfs:range :C ; rdfs:domain :C .
+:oa_both2 a owl:ObjectProperty .
+:oa_both2 a owl:AnnotationProperty .
+:oa_both2 rdfs:range xsd:string ; rdfs:domain :C .
+:oa_dis a owl:ObjectProperty .
+:oa_dis a owl:AnnotationProperty .
+:oa_dis owl:propertyDisjointWith :q_oa . :q_oa a owl:ObjectProperty .
+:oa_eq a owl:ObjectProperty .
+:oa_eq a owl:AnnotationProperty .
+:oa_eq owl:equivalentProperty :q_oa . :q_oa a owl:ObjectProperty .
+:oa_fun a owl:ObjectProperty .
+:oa_fun a owl:AnnotationProperty .
+:oa_fun a owl:FunctionalProperty .
+:oa_hv a owl:ObjectProperty .
+:oa_hv a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :oa_hv ; owl:hasValue "x" ] .
+:oa_inv a owl:ObjectProperty .
+:oa_inv a owl:AnnotationProperty .
+:oa_inv owl:inverseOf :q_oa . :q_oa a owl:ObjectProperty .
+:oa_min a owl:ObjectProperty .
+:oa_min a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :oa_min ; owl:minCardinality "1"^^xsd:nonNegativeInteger ] .
+:oa_some a owl:ObjectProperty .
+:oa_some a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :oa_some ; owl:someValuesFrom :C2 ] .
+:oa_somed a owl:ObjectProperty .
+:oa_somed a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :oa_somed ; owl:someValuesFrom xsd:string ] .
+:oa_sub a owl:ObjectProperty .
+:oa_sub a owl:AnnotationProperty .
+:oa_sub rdfs:subPropertyOf :q_oa . :q_oa a owl:ObjectProperty .
+:oa_sup a owl:ObjectProperty .
+:oa_sup a owl:AnnotationProperty .
+:q_oa rdfs:subPropertyOf :oa_sup . :q_oa a owl:ObjectProperty .
+:od_acl a owl:ObjectProperty .
+:od_acl a owl:DatatypeProperty .
+:C :od_acl "x" .
+:od_aco a owl:ObjectProperty .
+:od_aco a owl:DatatypeProperty .
+:C :od_aco :C2 .
+:od_ad a owl:ObjectProperty .
+:od_ad a owl:DatatypeProperty .
+:od_ad rdfs:domain :C . [] a owl:Axiom ; owl:annotatedSource :od_ad ; owl:annotatedProperty rdfs:domain ; owl:annotatedTarget :C ; rdfs:comment "x" .
+:od_al a owl:ObjectProperty .
+:od_al a owl:DatatypeProperty .
+:i :od_al "x" .
+:od_ao a owl:ObjectProperty .
+:od_ao a owl:DatatypeProperty .
+:i :od_ao :j .
+:od_ar a owl:ObjectProperty .
+:od_ar a owl:DatatypeProperty .
+:od_ar rdfs:range rdfs:Literal . [] a owl:Axiom ; owl:annotatedSource :od_ar ; owl:annotatedProperty rdfs:range ; owl:annotatedTarget rdfs:Literal ; rdfs:comment "x" .
+:od_both a owl:ObjectProperty .
+:od_both a owl:DatatypeProperty .
+:od_both rdfs:range :C ; rdfs:domain :C .
+:od_both2 a owl:ObjectProperty .
+:od_both2 a owl:DatatypeProperty .
+:od_both2 rdfs:range xsd:string ; rdfs:domain :C .
+:od_dis a owl:ObjectProperty .
+:od_dis a owl:DatatypeProperty .
+:od_dis owl:propertyDisjointWith :q_od . :q_od a owl:ObjectProperty .
+:od_eq a owl:ObjectProperty .
+:od_eq a owl:DatatypeProperty .
+:od_eq owl:equivalentProperty :q_od . :q_od a owl:ObjectProperty .
+:od_fun a owl:ObjectProperty .
+:od_fun a owl:DatatypeProperty .
+:od_fun a owl:FunctionalProperty .
+:od_hv a owl:ObjectProperty .
+:od_hv a owl:DatatypeProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :od_hv ; owl:hasValue "x" ] .
+:od_inv a owl:ObjectProperty .
+:od_inv a owl:DatatypeProperty .
+:od_inv owl:inverseOf :q_od . :q_od a owl:ObjectProperty .
+:od_min a owl:ObjectProperty .
+:od_min a owl:DatatypeProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :od_min ; owl:minCardinality "1"^^xsd:nonNegativeInteger ] .
+:od_some a owl:ObjectProperty .
+:od_some a owl:DatatypeProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :od_some ; owl:someValuesFrom :C2 ] .
+:od_somed a owl:ObjectProperty .
+:od_somed a owl:DatatypeProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :od_somed ; owl:someValuesFrom xsd:string ] .
+:od_sub a owl:ObjectProperty .
+:od_sub a owl:DatatypeProperty .
+:od_sub rdfs:subPropertyOf :q_od . :q_od a owl:ObjectProperty .
+:od_sup a owl:ObjectProperty .
+:od_sup a owl:DatatypeProperty .
+:q_od rdfs:subPropertyOf :od_sup . :q_od a owl:ObjectProperty .
+:oda_acl a owl:ObjectProperty .
+:oda_acl a owl:DatatypeProperty .
+:oda_acl a owl:AnnotationProperty .
+:C :oda_acl "x" .
+:oda_aco a owl:ObjectProperty .
+:oda_aco a owl:DatatypeProperty .
+:oda_aco a owl:AnnotationProperty .
+:C :oda_aco :C2 .
+:oda_ad a owl:ObjectProperty .
+:oda_ad a owl:DatatypeProperty .
+:oda_ad a owl:AnnotationProperty .
+:oda_ad rdfs:domain :C . [] a owl:Axiom ; owl:annotatedSource :oda_ad ; owl:annotatedProperty rdfs:domain ; owl:annotatedTarget :C ; rdfs:comment "x" .
+:oda_al a owl:ObjectProperty .
+:oda_al a owl:DatatypeProperty .
+:oda_al a owl:AnnotationProperty .
+:i :oda_al "x" .
+:oda_ao a owl:ObjectProperty .
+:oda_ao a owl:DatatypeProperty .
+:oda_ao a owl:AnnotationProperty .
+:i :oda_ao :j .
+:oda_ar a owl:ObjectProperty .
+:oda_ar a owl:DatatypeProperty .
+:oda_ar a owl:AnnotationProperty .
+:oda_ar rdfs:range rdfs:Literal . [] a owl:Axiom ; owl:annotatedSource :oda_ar ; owl:annotatedProperty rdfs:range ; owl:annotatedTarget rdfs:Literal ; rdfs:comment "x" .
+:oda_both a owl:ObjectProperty .
+:oda_both a owl:DatatypeProperty .
+:oda_both a owl:AnnotationProperty .
+:oda_both rdfs:range :C ; rdfs:domain :C .
+:oda_both2 a owl:ObjectProperty .
+:oda_both2 a owl:DatatypeProperty .
+:oda_both2 a owl:AnnotationProperty .
+:oda_both2 rdfs:range xsd:string ; rdfs:domain :C .
+:oda_dis a owl:ObjectProperty .
+:oda_dis a owl:DatatypeProperty .
+:oda_dis a owl:AnnotationProperty .
+:oda_dis owl:propertyDisjointWith :q_oda . :q_oda a owl:ObjectProperty .
+:oda_eq a owl:ObjectProperty .
+:oda_eq a owl:DatatypeProperty .
+:oda_eq a owl:AnnotationProperty .
+:oda_eq owl:equivalentProperty :q_oda . :q_oda a owl:ObjectProperty .
+:oda_fun a owl:ObjectProperty .
+:oda_fun a owl:DatatypeProperty .
+:oda_fun a owl:AnnotationProperty .
+:oda_fun a owl:FunctionalProperty .
+:oda_hv a owl:ObjectProperty .
+:oda_hv a owl:DatatypeProperty .
+:oda_hv a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :oda_hv ; owl:hasValue "x" ] .
+:oda_inv a owl:ObjectProperty .
+:oda_inv a owl:DatatypeProperty .
+:oda_inv a owl:AnnotationProperty .
+:oda_inv owl:inverseOf :q_oda . :q_oda a owl:ObjectProperty .
+:oda_min a owl:ObjectProperty .
+:oda_min a owl:DatatypeProperty .
+:oda_min a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :oda_min ; owl:minCardinality "1"^^xsd:nonNegativeInteger ] .
+:oda_some a owl:ObjectProperty .
+:oda_some a owl:DatatypeProperty .
+:oda_some a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :oda_some ; owl:someValuesFrom :C2 ] .
+:oda_somed a owl:ObjectProperty .
+:oda_somed a owl:DatatypeProperty .
+:oda_somed a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :oda_somed ; owl:someValuesFrom xsd:string ] .
+:oda_sub a owl:ObjectProperty .
+:oda_sub a owl:DatatypeProperty .
+:oda_sub a owl:AnnotationProperty .
+:oda_sub rdfs:subPropertyOf :q_oda . :q_oda a owl:ObjectProperty .
+:oda_sup a owl:ObjectProperty .
+:oda_sup a owl:DatatypeProperty .
+:oda_sup a owl:AnnotationProperty .
+:q_oda rdfs:subPropertyOf :oda_sup . :q_oda a owl:ObjectProperty .
+:da_aal a owl:DatatypeProperty .
+:da_aal a owl:AnnotationProperty .
+:i :da_aal "x" . [] a owl:Axiom ; owl:annotatedSource :i ; owl:annotatedProperty :da_aal ; owl:annotatedTarget "x" ; rdfs:comment "x" .
+:da_aao a owl:DatatypeProperty .
+:da_aao a owl:AnnotationProperty .
+:i :da_aao :j . [] a owl:Axiom ; owl:annotatedSource :i ; owl:annotatedProperty :da_aao ; owl:annotatedTarget :j ; rdfs:comment "x" .
+:da_acal a owl:DatatypeProperty .
+:da_acal a owl:AnnotationProperty .
+:C :da_acal "x" . [] a owl:Axiom ; owl:annotatedSource :C ; owl:annotatedProperty :da_acal ; owl:annotatedTarget "x" ; rdfs:comment "x" .
+:da_adecd a owl:DatatypeProperty .
+:da_adecd a owl:AnnotationProperty .
+ [] a owl:Axiom ; owl:annotatedSource :da_adecd ; owl:annotatedProperty rdf:type ; owl:annotatedTarget owl:DatatypeProperty ; rdfs:comment "x" .
+:da_adeco a owl:DatatypeProperty .
+:da_adeco a owl:AnnotationProperty .
+ [] a owl:Axiom ; owl:annotatedSource :da_adeco ; owl:annotatedProperty rdf:type ; owl:annotatedTarget owl:ObjectProperty ; rdfs:comment "x" .
+:da_afun a owl:DatatypeProperty .
+:da_afun a owl:AnnotationProperty .
+:da_afun a owl:FunctionalProperty . [] a owl:Axiom ; owl:annotatedSource :da_afun ; owl:annotatedProperty rdf:type ; owl:annotatedTarget owl:FunctionalProperty ; rdfs:comment "x" .
+:da_all a owl:DatatypeProperty .
+:da_all a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :da_all ; owl:allValuesFrom :C2 ] .
+:da_alld a owl:DatatypeProperty .
+:da_alld a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :da_alld ; owl:allValuesFrom xsd:string ] .
+:da_allu a owl:DatatypeProperty .
+:da_allu a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :da_allu ; owl:allValuesFrom :U ] .
+:da_card a owl:DatatypeProperty .
+:da_card a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :da_card ; owl:cardinality "1"^^xsd:nonNegativeInteger ] .
+:da_chain a owl:DatatypeProperty .
+:da_chain a owl:AnnotationProperty .
+:q_da a owl:ObjectProperty ; owl:propertyChainAxiom ( :da_chain :da_chain ) .
+:da_hvi a owl:DatatypeProperty .
+:da_hvi a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :da_hvi ; owl:hasValue :i ] .
+:da_ifn a owl:DatatypeProperty .
+:da_ifn a owl:AnnotationProperty .
+:da_ifn a owl:InverseFunctionalProperty .
+:da_key a owl:DatatypeProperty .
+:da_key a owl:AnnotationProperty .
+:C owl:hasKey ( :da_key ) .
+:da_max a owl:DatatypeProperty .
+:da_max a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :da_max ; owl:maxCardinality "1"^^xsd:nonNegativeInteger ] .
+:da_negd a owl:DatatypeProperty .
+:da_negd a owl:AnnotationProperty .
+[] a owl:NegativePropertyAssertion ; owl:sourceIndividual :i ; owl:assertionProperty :da_negd ; owl:targetValue "x" .
+:da_nego a owl:DatatypeProperty .
+:da_nego a owl:AnnotationProperty .
+[] a owl:NegativePropertyAssertion ; owl:sourceIndividual :i ; owl:assertionProperty :da_nego ; owl:targetIndividual :j .
+:da_qmind a owl:DatatypeProperty .
+:da_qmind a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :da_qmind ; owl:minQualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onDataRange xsd:string ] .
+:da_self a owl:DatatypeProperty .
+:da_self a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :da_self ; owl:hasSelf true ] .
+:da_tra a owl:DatatypeProperty .
+:da_tra a owl:AnnotationProperty .
+:da_tra a owl:TransitiveProperty .
+:oa_aal a owl:ObjectProperty .
+:oa_aal a owl:AnnotationProperty .
+:i :oa_aal "x" . [] a owl:Axiom ; owl:annotatedSource :i ; owl:annotatedProperty :oa_aal ; owl:annotatedTarget "x" ; rdfs:comment "x" .
+:oa_aao a owl:ObjectProperty .
+:oa_aao a owl:AnnotationProperty .
+:i :oa_aao :j . [] a owl:Axiom ; owl:annotatedSource :i ; owl:annotatedProperty :oa_aao ; owl:annotatedTarget :j ; rdfs:comment "x" .
+:oa_acal a owl:ObjectProperty .
+:oa_acal a owl:AnnotationProperty .
+:C :oa_acal "x" . [] a owl:Axiom ; owl:annotatedSource :C ; owl:annotatedProperty :oa_acal ; owl:annotatedTarget "x" ; rdfs:comment "x" .
+:oa_adecd a owl:ObjectProperty .
+:oa_adecd a owl:AnnotationProperty .
+ [] a owl:Axiom ; owl:annotatedSource :oa_adecd ; owl:annotatedProperty rdf:type ; owl:annotatedTarget owl:DatatypeProperty ; rdfs:comment "x" .
+:oa_adeco a owl:ObjectProperty .
+:oa_adeco a owl:AnnotationProperty .
+ [] a owl:Axiom ; owl:annotatedSource :oa_adeco ; owl:annotatedProperty rdf:type ; owl:annotatedTarget owl:ObjectProperty ; rdfs:comment "x" .
+:oa_afun a owl:ObjectProperty .
+:oa_afun a owl:AnnotationProperty .
+:oa_afun a owl:FunctionalProperty . [] a owl:Axiom ; owl:annotatedSource :oa_afun ; owl:annotatedProperty rdf:type ; owl:annotatedTarget owl:FunctionalProperty ; rdfs:comment "x" .
+:oa_all a owl:ObjectProperty .
+:oa_all a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :oa_all ; owl:allValuesFrom :C2 ] .
+:oa_alld a owl:ObjectProperty .
+:oa_alld a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :oa_alld ; owl:allValuesFrom xsd:string ] .
+:oa_allu a owl:ObjectProperty .
+:oa_allu a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :oa_allu ; owl:allValuesFrom :U ] .
+:oa_card a owl:ObjectProperty .
+:oa_card a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :oa_card ; owl:cardinality "1"^^xsd:nonNegativeInteger ] .
+:oa_chain a owl:ObjectProperty .
+:oa_chain a owl:AnnotationProperty .
+:q_oa a owl:ObjectProperty ; owl:propertyChainAxiom ( :oa_chain :oa_chain ) .
+:oa_hvi a owl:ObjectProperty .
+:oa_hvi a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :oa_hvi ; owl:hasValue :i ] .
+:oa_ifn a owl:ObjectProperty .
+:oa_ifn a owl:AnnotationProperty .
+:oa_ifn a owl:InverseFunctionalProperty .
+:oa_key a owl:ObjectProperty .
+:oa_key a owl:AnnotationProperty .
+:C owl:hasKey ( :oa_key ) .
+:oa_max a owl:ObjectProperty .
+:oa_max a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :oa_max ; owl:maxCardinality "1"^^xsd:nonNegativeInteger ] .
+:oa_negd a owl:ObjectProperty .
+:oa_negd a owl:AnnotationProperty .
+[] a owl:NegativePropertyAssertion ; owl:sourceIndividual :i ; owl:assertionProperty :oa_negd ; owl:targetValue "x" .
+:oa_nego a owl:ObjectProperty .
+:oa_nego a owl:AnnotationProperty .
+[] a owl:NegativePropertyAssertion ; owl:sourceIndividual :i ; owl:assertionProperty :oa_nego ; owl:targetIndividual :j .
+:oa_qmin a owl:ObjectProperty .
+:oa_qmin a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :oa_qmin ; owl:minQualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onClass :C2 ] .
+:oa_self a owl:ObjectProperty .
+:oa_self a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :oa_self ; owl:hasSelf true ] .
+:oa_tra a owl:ObjectProperty .
+:oa_tra a owl:AnnotationProperty .
+:oa_tra a owl:TransitiveProperty .
+:od_aal a owl:ObjectProperty .
+:od_aal a owl:DatatypeProperty .
+:i :od_aal "x" . [] a owl:Axiom ; owl:annotatedSource :i ; owl:annotatedProperty :od_aal ; owl:annotatedTarget "x" ; rdfs:comment "x" .
+:od_aao a owl:ObjectProperty .
+:od_aao a owl:DatatypeProperty .
+:i :od_aao :j . [] a owl:Axiom ; owl:annotatedSource :i ; owl:annotatedProperty :od_aao ; owl:annotatedTarget :j ; rdfs:comment "x" .
+:od_acal a owl:ObjectProperty .
+:od_acal a owl:DatatypeProperty .
+:C :od_acal "x" . [] a owl:Axiom ; owl:annotatedSource :C ; owl:annotatedProperty :od_acal ; owl:annotatedTarget "x" ; rdfs:comment "x" .
+:od_adecd a owl:ObjectProperty .
+:od_adecd a owl:DatatypeProperty .
+ [] a owl:Axiom ; owl:annotatedSource :od_adecd ; owl:annotatedProperty rdf:type ; owl:annotatedTarget owl:DatatypeProperty ; rdfs:comment "x" .
+:od_adeco a owl:ObjectProperty .
+:od_adeco a owl:DatatypeProperty .
+ [] a owl:Axiom ; owl:annotatedSource :od_adeco ; owl:annotatedProperty rdf:type ; owl:annotatedTarget owl:ObjectProperty ; rdfs:comment "x" .
+:od_afun a owl:ObjectProperty .
+:od_afun a owl:DatatypeProperty .
+:od_afun a owl:FunctionalProperty . [] a owl:Axiom ; owl:annotatedSource :od_afun ; owl:annotatedProperty rdf:type ; owl:annotatedTarget owl:FunctionalProperty ; rdfs:comment "x" .
+:od_all a owl:ObjectProperty .
+:od_all a owl:DatatypeProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :od_all ; owl:allValuesFrom :C2 ] .
+:od_alld a owl:ObjectProperty .
+:od_alld a owl:DatatypeProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :od_alld ; owl:allValuesFrom xsd:string ] .
+:od_allu a owl:ObjectProperty .
+:od_allu a owl:DatatypeProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :od_allu ; owl:allValuesFrom :U ] .
+:od_card a owl:ObjectProperty .
+:od_card a owl:DatatypeProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :od_card ; owl:cardinality "1"^^xsd:nonNegativeInteger ] .
+:od_chain a owl:ObjectProperty .
+:od_chain a owl:DatatypeProperty .
+:q_od a owl:ObjectProperty ; owl:propertyChainAxiom ( :od_chain :od_chain ) .
+:od_hvi a owl:ObjectProperty .
+:od_hvi a owl:DatatypeProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :od_hvi ; owl:hasValue :i ] .
+:od_ifn a owl:ObjectProperty .
+:od_ifn a owl:DatatypeProperty .
+:od_ifn a owl:InverseFunctionalProperty .
+:od_key a owl:ObjectProperty .
+:od_key a owl:DatatypeProperty .
+:C owl:hasKey ( :od_key ) .
+:od_max a owl:ObjectProperty .
+:od_max a owl:DatatypeProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :od_max ; owl:maxCardinality "1"^^xsd:nonNegativeInteger ] .
+:od_negd a owl:ObjectProperty .
+:od_negd a owl:DatatypeProperty .
+[] a owl:NegativePropertyAssertion ; owl:sourceIndividual :i ; owl:assertionProperty :od_negd ; owl:targetValue "x" .
+:od_nego a owl:ObjectProperty .
+:od_nego a owl:DatatypeProperty .
+[] a owl:NegativePropertyAssertion ; owl:sourceIndividual :i ; owl:assertionProperty :od_nego ; owl:targetIndividual :j .
+:od_qmin a owl:ObjectProperty .
+:od_qmin a owl:DatatypeProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :od_qmin ; owl:minQualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onClass :C2 ] .
+:od_qmind a owl:ObjectProperty .
+:od_qmind a owl:DatatypeProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :od_qmind ; owl:minQualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onDataRange xsd:string ] .
+:od_self a owl:ObjectProperty .
+:od_self a owl:DatatypeProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :od_self ; owl:hasSelf true ] .
+:od_tra a owl:ObjectProperty .
+:od_tra a owl:DatatypeProperty .
+:od_tra a owl:TransitiveProperty .
+:oda_aal a owl:ObjectProperty .
+:oda_aal a owl:DatatypeProperty .
+:oda_aal a owl:AnnotationProperty .
+:i :oda_aal "x" . [] a owl:Axiom ; owl:annotatedSource :i ; owl:annotatedProperty :oda_aal ; owl:annotatedTarget "x" ; rdfs:comment "x" .
+:oda_aao a owl:ObjectProperty .
+:oda_aao a owl:DatatypeProperty .
+:oda_aao a owl:AnnotationProperty .
+:i :oda_aao :j . [] a owl:Axiom ; owl:annotatedSource :i ; owl:annotatedProperty :oda_aao ; owl:annotatedTarget :j ; rdfs:comment "x" .
+:oda_acal a owl:ObjectProperty .
+:oda_acal a owl:DatatypeProperty .
+:oda_acal a owl:AnnotationProperty .
+:C :oda_acal "x" . [] a owl:Axiom ; owl:annotatedSource :C ; owl:annotatedProperty :oda_acal ; owl:annotatedTarget "x" ; rdfs:comment "x" .
+:oda_adecd a owl:ObjectProperty .
+:oda_adecd a owl:DatatypeProperty .
+:oda_adecd a owl:AnnotationProperty .
+ [] a owl:Axiom ; owl:annotatedSource :oda_adecd ; owl:annotatedProperty rdf:type ; owl:annotatedTarget owl:DatatypeProperty ; rdfs:comment "x" .
+:oda_adeco a owl:ObjectProperty .
+:oda_adeco a owl:DatatypeProperty .
+:oda_adeco a owl:AnnotationProperty .
+ [] a owl:Axiom ; owl:annotatedSource :oda_adeco ; owl:annotatedProperty rdf:type ; owl:annotatedTarget owl:ObjectProperty ; rdfs:comment "x" .
+:oda_afun a owl:ObjectProperty .
+:oda_afun a owl:DatatypeProperty .
+:oda_afun a owl:AnnotationProperty .
+:oda_afun a owl:FunctionalProperty . [] a owl:Axiom ; owl:annotatedSource :oda_afun ; owl:annotatedProperty rdf:type ; owl:annotatedTarget owl:FunctionalProperty ; rdfs:comment "x" .
+:oda_all a owl:ObjectProperty .
+:oda_all a owl:DatatypeProperty .
+:oda_all a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :oda_all ; owl:allValuesFrom :C2 ] .
+:oda_alld a owl:ObjectProperty .
+:oda_alld a owl:DatatypeProperty .
+:oda_alld a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :oda_alld ; owl:allValuesFrom xsd:string ] .
+:oda_allu a owl:ObjectProperty .
+:oda_allu a owl:DatatypeProperty .
+:oda_allu a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :oda_allu ; owl:allValuesFrom :U ] .
+:oda_card a owl:ObjectProperty .
+:oda_card a owl:DatatypeProperty .
+:oda_card a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :oda_card ; owl:cardinality "1"^^xsd:nonNegativeInteger ] .
+:oda_chain a owl:ObjectProperty .
+:oda_chain a owl:DatatypeProperty .
+:oda_chain a owl:AnnotationProperty .
+:q_oda a owl:ObjectProperty ; owl:propertyChainAxiom ( :oda_chain :oda_chain ) .
+:oda_hvi a owl:ObjectProperty .
+:oda_hvi a owl:DatatypeProperty .
+:oda_hvi a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :oda_hvi ; owl:hasValue :i ] .
+:oda_ifn a owl:ObjectProperty .
+:oda_ifn a owl:DatatypeProperty .
+:oda_ifn a owl:AnnotationProperty .
+:oda_ifn a owl:InverseFunctionalProperty .
+:oda_key a owl:ObjectProperty .
+:oda_key a owl:DatatypeProperty .
+:oda_key a owl:AnnotationProperty .
+:C owl:hasKey ( :oda_key ) .
+:oda_max a owl:ObjectProperty .
+:oda_max a owl:DatatypeProperty .
+:oda_max a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :oda_max ; owl:maxCardinality "1"^^xsd:nonNegativeInteger ] .
+:oda_negd a owl:ObjectProperty .
+:oda_negd a owl:DatatypeProperty .
+:oda_negd a owl:AnnotationProperty .
+[] a owl:NegativePropertyAssertion ; owl:sourceIndividual :i ; owl:assertionProperty :oda_negd ; owl:targetValue "x" .
+:oda_nego a owl:ObjectProperty .
+:oda_nego a owl:DatatypeProperty .
+:oda_nego a owl:AnnotationProperty .
+[] a owl:NegativePropertyAssertion ; owl:sourceIndividual :i ; owl:assertionProperty :oda_nego ; owl:targetIndividual :j .
+:oda_qmin a owl:ObjectProperty .
+:oda_qmin a owl:DatatypeProperty .
+:oda_qmin a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :oda_qmin ; owl:minQualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onClass :C2 ] .
+:oda_qmind a owl:ObjectProperty .
+:oda_qmind a owl:DatatypeProperty .
+:oda_qmind a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :oda_qmind ; owl:minQualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onDataRange xsd:string ] .
+:oda_self a owl:ObjectProperty .
+:oda_self a owl:DatatypeProperty .
+:oda_self a owl:AnnotationProperty .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :oda_self ; owl:hasSelf true ] .
+:oda_tra a owl:ObjectProperty .
+:oda_tra a owl:DatatypeProperty .
+:oda_tra a owl:AnnotationProperty .
+:oda_tra a owl:TransitiveProperty .
+:od_range_cls a owl:ObjectProperty .
+:od_range_cls a owl:DatatypeProperty .
+:od_range_cls rdfs:range :C .
+:od_range_dt a owl:ObjectProperty .
+:od_range_dt a owl:DatatypeProperty .
+:od_range_dt rdfs:range xsd:string .
+:od_range_lit a owl:ObjectProperty .
+:od_range_lit a owl:DatatypeProperty .
+:od_range_lit rdfs:range rdfs:Literal .
+:od_range_thing a owl:ObjectProperty .
+:od_range_thing a owl:DatatypeProperty .
+:od_range_thing rdfs:range owl:Thing .
+:od_range_und a owl:ObjectProperty .
+:od_range_und a owl:DatatypeProperty .
+:od_range_und rdfs:range :U .
+:od_range_mydt a owl:ObjectProperty .
+:od_range_mydt a owl:DatatypeProperty .
+:od_range_mydt rdfs:range :D .
+:od_range_anonc a owl:ObjectProperty .
+:od_range_anonc a owl:DatatypeProperty .
+:od_range_anonc rdfs:range [ a owl:Class ; owl:unionOf (:C :C2) ] .
+:od_range_anond a owl:ObjectProperty .
+:od_range_anond a owl:DatatypeProperty .
+:od_range_anond rdfs:range [ a rdfs:Datatype ; owl:oneOf ("a" "b") ] .
+:od_domain_cls a owl:ObjectProperty .
+:od_domain_cls a owl:DatatypeProperty .
+:od_domain_cls rdfs:domain :C .
+:od_domain_thing a owl:ObjectProperty .
+:od_domain_thing a owl:DatatypeProperty .
+:od_domain_thing rdfs:domain owl:Thing .
+:od_domain_und a owl:ObjectProperty .
+:od_domain_und a owl:DatatypeProperty .
+:od_domain_und rdfs:domain :U .
+:od_domain_anonc a owl:ObjectProperty .
+:od_domain_anonc a owl:DatatypeProperty .
+:od_domain_anonc rdfs:domain [ a owl:Class ; owl:unionOf (:C :C2) ] .
+:oa_range_cls a owl:ObjectProperty .
+:oa_range_cls a owl:AnnotationProperty .
+:oa_range_cls rdfs:range :C .
+:oa_range_dt a owl:ObjectProperty .
+:oa_range_dt a owl:AnnotationProperty .
+:oa_range_dt rdfs:range xsd:string .
+:oa_range_lit a owl:ObjectProperty .
+:oa_range_lit a owl:AnnotationProperty .
+:oa_range_lit rdfs:range rdfs:Literal .
+:oa_range_thing a owl:ObjectProperty .
+:oa_range_thing a owl:AnnotationProperty .
+:oa_range_thing rdfs:range owl:Thing .
+:oa_range_und a owl:ObjectProperty .
+:oa_range_und a owl:AnnotationProperty .
+:oa_range_und rdfs:range :U .
+:oa_range_mydt a owl:ObjectProperty .
+:oa_range_mydt a owl:AnnotationProperty .
+:oa_range_mydt rdfs:range :D .
+:oa_range_anonc a owl:ObjectProperty .
+:oa_range_anonc a owl:AnnotationProperty .
+:oa_range_anonc rdfs:range [ a owl:Class ; owl:unionOf (:C :C2) ] .
+:oa_range_anond a owl:ObjectProperty .
+:oa_range_anond a owl:AnnotationProperty .
+:oa_range_anond rdfs:range [ a rdfs:Datatype ; owl:oneOf ("a" "b") ] .
+:oa_domain_cls a owl:ObjectProperty .
+:oa_domain_cls a owl:AnnotationProperty .
+:oa_domain_cls rdfs:domain :C .
+:oa_domain_thing a owl:ObjectProperty .
+:oa_domain_thing a owl:AnnotationProperty .
+:oa_domain_thing rdfs:domain owl:Thing .
+:oa_domain_und a owl:ObjectProperty .
+:oa_domain_und a owl:AnnotationProperty .
+:oa_domain_und rdfs:domain :U .
+:oa_domain_anonc a owl:ObjectProperty .
+:oa_domain_anonc a owl:AnnotationProperty .
+:oa_domain_anonc rdfs:domain [ a owl:Class ; owl:unionOf (:C :C2) ] .
+:da_range_cls a owl:DatatypeProperty .
+:da_range_cls a owl:AnnotationProperty .
+:da_range_cls rdfs:range :C .
+:da_range_dt a owl:DatatypeProperty .
+:da_range_dt a owl:AnnotationProperty .
+:da_range_dt rdfs:range xsd:string .
+:da_range_lit a owl:DatatypeProperty .
+:da_range_lit a owl:AnnotationProperty .
+:da_range_lit rdfs:range rdfs:Literal .
+:da_range_thing a owl:DatatypeProperty .
+:da_range_thing a owl:AnnotationProperty .
+:da_range_thing rdfs:range owl:Thing .
+:da_range_und a owl:DatatypeProperty .
+:da_range_und a owl:AnnotationProperty .
+:da_range_und rdfs:range :U .
+:da_range_mydt a owl:DatatypeProperty .
+:da_range_mydt a owl:AnnotationProperty .
+:da_range_mydt rdfs:range :D .
+:da_range_anonc a owl:DatatypeProperty .
+:da_range_anonc a owl:AnnotationProperty .
+:da_range_anonc rdfs:range [ a owl:Class ; owl:unionOf (:C :C2) ] .
+:da_range_anond a owl:DatatypeProperty .
+:da_range_anond a owl:AnnotationProperty .
+:da_range_anond rdfs:range [ a rdfs:Datatype ; owl:oneOf ("a" "b") ] .
+:da_domain_cls a owl:DatatypeProperty .
+:da_domain_cls a owl:AnnotationProperty .
+:da_domain_cls rdfs:domain :C .
+:da_domain_thing a owl:DatatypeProperty .
+:da_domain_thing a owl:AnnotationProperty .
+:da_domain_thing rdfs:domain owl:Thing .
+:da_domain_und a owl:DatatypeProperty .
+:da_domain_und a owl:AnnotationProperty .
+:da_domain_und rdfs:domain :U .
+:da_domain_anonc a owl:DatatypeProperty .
+:da_domain_anonc a owl:AnnotationProperty .
+:da_domain_anonc rdfs:domain [ a owl:Class ; owl:unionOf (:C :C2) ] .
+:oda_range_cls a owl:ObjectProperty .
+:oda_range_cls a owl:DatatypeProperty .
+:oda_range_cls a owl:AnnotationProperty .
+:oda_range_cls rdfs:range :C .
+:oda_range_dt a owl:ObjectProperty .
+:oda_range_dt a owl:DatatypeProperty .
+:oda_range_dt a owl:AnnotationProperty .
+:oda_range_dt rdfs:range xsd:string .
+:oda_range_lit a owl:ObjectProperty .
+:oda_range_lit a owl:DatatypeProperty .
+:oda_range_lit a owl:AnnotationProperty .
+:oda_range_lit rdfs:range rdfs:Literal .
+:oda_range_thing a owl:ObjectProperty .
+:oda_range_thing a owl:DatatypeProperty .
+:oda_range_thing a owl:AnnotationProperty .
+:oda_range_thing rdfs:range owl:Thing .
+:oda_range_und a owl:ObjectProperty .
+:oda_range_und a owl:DatatypeProperty .
+:oda_range_und a owl:AnnotationProperty .
+:oda_range_und rdfs:range :U .
+:oda_range_mydt a owl:ObjectProperty .
+:oda_range_mydt a owl:DatatypeProperty .
+:oda_range_mydt a owl:AnnotationProperty .
+:oda_range_mydt rdfs:range :D .
+:oda_range_anonc a owl:ObjectProperty .
+:oda_range_anonc a owl:DatatypeProperty .
+:oda_range_anonc a owl:AnnotationProperty .
+:oda_range_anonc rdfs:range [ a owl:Class ; owl:unionOf (:C :C2) ] .
+:oda_range_anond a owl:ObjectProperty .
+:oda_range_anond a owl:DatatypeProperty .
+:oda_range_anond a owl:AnnotationProperty .
+:oda_range_anond rdfs:range [ a rdfs:Datatype ; owl:oneOf ("a" "b") ] .
+:oda_domain_cls a owl:ObjectProperty .
+:oda_domain_cls a owl:DatatypeProperty .
+:oda_domain_cls a owl:AnnotationProperty .
+:oda_domain_cls rdfs:domain :C .
+:oda_domain_thing a owl:ObjectProperty .
+:oda_domain_thing a owl:DatatypeProperty .
+:oda_domain_thing a owl:AnnotationProperty .
+:oda_domain_thing rdfs:domain owl:Thing .
+:oda_domain_und a owl:ObjectProperty .
+:oda_domain_und a owl:DatatypeProperty .
+:oda_domain_und a owl:AnnotationProperty .
+:oda_domain_und rdfs:domain :U .
+:oda_domain_anonc a owl:ObjectProperty .
+:oda_domain_anonc a owl:DatatypeProperty .
+:oda_domain_anonc a owl:AnnotationProperty .
+:oda_domain_anonc rdfs:domain [ a owl:Class ; owl:unionOf (:C :C2) ] .

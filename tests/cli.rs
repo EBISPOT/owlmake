@@ -6085,6 +6085,20 @@ fn an_rdf_document_s_sub_properties_have_the_kinds_its_statements_pass_on() {
     );
 }
 
+/// A property that an RDF document types as several kinds is used as one of them by
+/// each statement. A range is an annotation property's where the property is one,
+/// unless it is a class or a datatype without a name; a domain is an object
+/// property's before a data property's, and a data property's before an annotation
+/// property's. A literal is the value of an annotation where the property is an
+/// annotation property, and every other statement of an object property that is a
+/// data property too is about the object property. `several.ttl` holds each kind of
+/// statement about properties of each combination of kinds. As ROBOT 1.9.11
+/// converts it.
+#[test]
+fn a_property_of_several_kinds_is_the_one_each_statement_uses_it_as() {
+    assert_fixture_writes("property-kinds", &[("convert", "several.ttl", "several.robot.ofn")]);
+}
+
 /// A property is an annotation property by its `rdfs:domain` where no other
 /// statement of an RDF document gives it a kind, and what is
 /// `owl:FunctionalProperty` alone has no kind and is not read. What is typed
@@ -12582,6 +12596,42 @@ fn query_keeps_the_spelling_of_a_number_and_matches_its_value() {
             "{name}"
         );
     }
+}
+
+/// How a query writes the numbers it computes: a decimal with a fraction whether it
+/// is whole or not and with every digit it has, a quotient that does not end to 24
+/// digits, a double with an exponent, and a float with a fraction. What is cast from
+/// text keeps its spelling, what is handed on keeps the one it has, a sum of one
+/// number among it, and a part of a date is as the date has it. As ROBOT 1.9.11
+/// answers each query over `numbers.ttl`.
+#[test]
+fn a_computed_number_is_written_with_its_fraction_and_exponent() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/computed-numbers");
+    let mut queries: Vec<String> = std::fs::read_dir(&fixtures)
+        .unwrap()
+        .filter_map(|entry| entry.unwrap().file_name().to_str()?.strip_suffix(".sparql").map(str::to_owned))
+        .collect();
+    queries.sort();
+    assert_eq!(queries.len(), 29);
+    let mut wrong = Vec::new();
+    for name in queries {
+        let ext = if name == "constructed" { "ttl" } else { "tsv" };
+        let out = tmp(&format!("computed-{name}.{ext}"));
+        let run = bin()
+            .args(["query", "-i"])
+            .arg(fixtures.join("numbers.ttl"))
+            .arg("--query")
+            .arg(fixtures.join(format!("{name}.sparql")))
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        let robot = std::fs::read_to_string(fixtures.join(format!("{name}.robot.{ext}"))).unwrap();
+        if std::fs::read_to_string(&out).unwrap() != robot {
+            wrong.push(format!("compare {name}.robot.{ext} and {}", out.display()));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// An update reads a number by its value however the document writes it, and

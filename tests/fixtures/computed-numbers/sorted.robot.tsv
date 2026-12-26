@@ -1,0 +1,15 @@
+?s	?w
+<http://ex.org/n>	0.11000000000000001e0
+<http://ex.org/l>	"0.11000001"^^<http://www.w3.org/2001/XMLSchema#float>
+<http://ex.org/o1>	0.22000000000000003e0
+<http://ex.org/m>	"0.22000001"^^<http://www.w3.org/2001/XMLSchema#float>
+<http://ex.org/e>	1.1
+<http://ex.org/i>	1.1
+<http://ex.org/a>	1.65
+<http://ex.org/j>	2.2
+<http://ex.org/b>	2.475
+<http://ex.org/f>	2.75e0
+<http://ex.org/d>	3.3
+<http://ex.org/k>	4.4
+<http://ex.org/h>	4.95
+<http://ex.org/c>	7.7

@@ -1,0 +1,16 @@
+ID	LABEL	Type
+BFO:4		Class
+GO:1	one	Class
+GO:2		Class
+GO:3		Class
+RO:1		Object property
+RO:2		Object property
+http://e.org/x#Own		Class
+http://e.org/x#Undeclared		Class
+http://e.org/x#i		one
+http://e.org/x#j		Named individual
+http://e.org/x#k		Named individual
+http://e.org/x#note		Annotation property
+http://e.org/x#size		Data property
+rdfs:comment		Annotation property
+rdfs:label		Annotation property

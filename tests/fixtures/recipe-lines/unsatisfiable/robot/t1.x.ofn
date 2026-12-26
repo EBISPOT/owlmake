@@ -1,0 +1,81 @@
+Prefix(:=<http://ex.org/a.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://ex.org/a.owl>
+
+Declaration(Annotation(rdfs:isDefinedBy "OntologyID(OntologyIRI(<http://ex.org/a.owl>) VersionIRI(<http://ex.org/a/1.owl>))") Class(<http://ex.org/A>))
+Declaration(Annotation(rdfs:isDefinedBy "OntologyID(OntologyIRI(<http://ex.org/a.owl>) VersionIRI(<http://ex.org/a/1.owl>))") Annotation(rdfs:isDefinedBy "OntologyID(OntologyIRI(<http://ex.org/b.owl>) VersionIRI(<null>))") Class(<http://ex.org/B>))
+Declaration(Annotation(rdfs:isDefinedBy "OntologyID(OntologyIRI(<http://ex.org/a.owl>) VersionIRI(<http://ex.org/a/1.owl>))") Annotation(rdfs:isDefinedBy "OntologyID(OntologyIRI(<http://ex.org/b.owl>) VersionIRI(<null>))") Class(<http://ex.org/C>))
+Declaration(Annotation(rdfs:isDefinedBy "OntologyID(OntologyIRI(<http://ex.org/b.owl>) VersionIRI(<null>))") Annotation(rdfs:isDefinedBy "OntologyID(OntologyIRI(<http://ex.org/c.owl>) VersionIRI(<http://ex.org/c/2.owl>))") Class(<http://ex.org/D>))
+Declaration(Class(<http://ex.org/E>))
+Declaration(Annotation(rdfs:isDefinedBy "OntologyID(OntologyIRI(<http://ex.org/c.owl>) VersionIRI(<http://ex.org/c/2.owl>))") Class(<http://ex.org/F>))
+Declaration(Class(<http://ex.org/G>))
+Declaration(Annotation(rdfs:isDefinedBy "OntologyID(OntologyIRI(<http://ex.org/a.owl>) VersionIRI(<http://ex.org/a/1.owl>))") Class(<http://ex.org/X>))
+Declaration(Annotation(rdfs:isDefinedBy "OntologyID(OntologyIRI(<http://ex.org/a.owl>) VersionIRI(<http://ex.org/a/1.owl>))") Class(<http://ex.org/Y>))
+Declaration(Annotation(rdfs:isDefinedBy "OntologyID(OntologyIRI(<http://ex.org/a.owl>) VersionIRI(<http://ex.org/a/1.owl>))") Class(<http://ex.org/Z>))
+Declaration(Annotation(rdfs:isDefinedBy "OntologyID(OntologyIRI(<http://ex.org/a.owl>) VersionIRI(<http://ex.org/a/1.owl>))") ObjectProperty(<http://ex.org/p>))
+Declaration(NamedIndividual(<http://ex.org/i>))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://ex.org/p> (<http://ex.org/p>)
+
+ObjectPropertyDomain(Annotation(rdfs:isDefinedBy "OntologyID(OntologyIRI(<http://ex.org/a.owl>) VersionIRI(<http://ex.org/a/1.owl>))") <http://ex.org/p> <http://ex.org/G>)
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex.org/A> (a)
+
+AnnotationAssertion(Annotation(rdfs:isDefinedBy "OntologyID(OntologyIRI(<http://ex.org/a.owl>) VersionIRI(<http://ex.org/a/1.owl>))") rdfs:label <http://ex.org/A> "a")
+SubClassOf(Annotation(rdfs:isDefinedBy "OntologyID(OntologyIRI(<http://ex.org/a.owl>) VersionIRI(<http://ex.org/a/1.owl>))") Annotation(rdfs:isDefinedBy "OntologyID(OntologyIRI(<http://ex.org/b.owl>) VersionIRI(<null>))") <http://ex.org/A> <http://ex.org/B>)
+SubClassOf(Annotation(rdfs:comment "why") Annotation(rdfs:isDefinedBy "OntologyID(OntologyIRI(<http://ex.org/a.owl>) VersionIRI(<http://ex.org/a/1.owl>))") <http://ex.org/A> <http://ex.org/C>)
+
+# Class: <http://ex.org/B> (b)
+
+AnnotationAssertion(Annotation(rdfs:isDefinedBy "OntologyID(OntologyIRI(<http://ex.org/b.owl>) VersionIRI(<null>))") rdfs:label <http://ex.org/B> "b")
+SubClassOf(Annotation(rdfs:comment "c") Annotation(rdfs:isDefinedBy "OntologyID(OntologyIRI(<http://ex.org/a.owl>) VersionIRI(<http://ex.org/a/1.owl>))") Annotation(rdfs:isDefinedBy "OntologyID(OntologyIRI(<http://ex.org/b.owl>) VersionIRI(<null>))") Annotation(rdfs:isDefinedBy "OntologyID(OntologyIRI(<http://ex.org/c.owl>) VersionIRI(<http://ex.org/c/2.owl>))") <http://ex.org/B> <http://ex.org/D>)
+SubClassOf(Annotation(rdfs:isDefinedBy "OntologyID(OntologyIRI(<http://ex.org/a.owl>) VersionIRI(<http://ex.org/a/1.owl>))") Annotation(rdfs:isDefinedBy "OntologyID(OntologyIRI(<http://ex.org/b.owl>) VersionIRI(<null>))") Annotation(rdfs:isDefinedBy "OntologyID(OntologyIRI(<http://ex.org/c.owl>) VersionIRI(<http://ex.org/c/2.owl>))") <http://ex.org/B> <http://ex.org/D>)
+DisjointClasses(Annotation(rdfs:isDefinedBy "OntologyID(OntologyIRI(<http://ex.org/b.owl>) VersionIRI(<null>))") <http://ex.org/B> <http://ex.org/C>)
+
+# Class: <http://ex.org/D> (<http://ex.org/D>)
+
+SubClassOf(Annotation(rdfs:isDefinedBy "OntologyID(OntologyIRI(<http://ex.org/c.owl>) VersionIRI(<http://ex.org/c/2.owl>))") <http://ex.org/D> <http://ex.org/F>)
+
+# Class: <http://ex.org/E> (<http://ex.org/E>)
+
+EquivalentClasses(Annotation(rdfs:isDefinedBy "OntologyID(OntologyIRI(<http://ex.org/a.owl>) VersionIRI(<http://ex.org/a/1.owl>))") <http://ex.org/E> ObjectIntersectionOf(<http://ex.org/B> ObjectSomeValuesFrom(<http://ex.org/p> <http://ex.org/D>)))
+
+# Class: <http://ex.org/X> (<http://ex.org/X>)
+
+SubClassOf(Annotation(rdfs:isDefinedBy "OntologyID(OntologyIRI(<http://ex.org/a.owl>) VersionIRI(<http://ex.org/a/1.owl>))") <http://ex.org/X> ObjectSomeValuesFrom(<http://ex.org/p> <http://ex.org/A>))
+
+# Class: <http://ex.org/Y> (<http://ex.org/Y>)
+
+SubClassOf(Annotation(rdfs:isDefinedBy "OntologyID(OntologyIRI(<http://ex.org/a.owl>) VersionIRI(<http://ex.org/a/1.owl>))") <http://ex.org/Y> <http://ex.org/X>)
+
+# Class: <http://ex.org/Z> (<http://ex.org/Z>)
+
+SubClassOf(Annotation(rdfs:isDefinedBy "OntologyID(OntologyIRI(<http://ex.org/a.owl>) VersionIRI(<http://ex.org/a/1.owl>))") <http://ex.org/Z> <http://ex.org/A>)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://ex.org/i> (<http://ex.org/i>)
+
+ClassAssertion(Annotation(rdfs:isDefinedBy "OntologyID(OntologyIRI(<http://ex.org/a.owl>) VersionIRI(<http://ex.org/a/1.owl>))") <http://ex.org/B> <http://ex.org/i>)
+
+
+)

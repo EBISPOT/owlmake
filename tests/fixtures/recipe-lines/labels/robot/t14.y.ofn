@@ -1,0 +1,69 @@
+Prefix(:=<http://e.org/x.owl#>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/x.owl>
+
+Declaration(Class(obo:AA_1))
+Declaration(Class(obo:AA_2))
+Declaration(Class(obo:AA_3))
+Declaration(Class(obo:AA_4))
+Declaration(Class(obo:AA_5))
+Declaration(Class(obo:AA_7))
+Declaration(Class(obo:AA_8))
+Declaration(Class(obo:CC_1))
+Declaration(ObjectProperty(obo:RO_1))
+Declaration(AnnotationProperty(obo:IAO_0000115))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasExactSynonym>))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:AA_1 (one)
+
+AnnotationAssertion(obo:IAO_0000115 obo:AA_1 "Def one")
+AnnotationAssertion(obo:IAO_0000115 obo:AA_1 "Def one again")
+AnnotationAssertion(rdfs:label obo:AA_1 "one")
+SubClassOf(obo:AA_1 obo:AA_2)
+SubClassOf(obo:AA_1 obo:AA_4)
+
+# Class: obo:AA_2 (two)
+
+SubClassOf(obo:AA_2 obo:CC_1)
+
+# Class: obo:AA_3 (three)
+
+AnnotationAssertion(obo:IAO_0000115 obo:AA_3 " lower")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasExactSynonym> obo:AA_3 "syn")
+AnnotationAssertion(rdfs:label obo:AA_3 "three")
+SubClassOf(obo:AA_3 ObjectSomeValuesFrom(obo:RO_1 obo:AA_2))
+
+# Class: obo:AA_4 (three)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasExactSynonym> obo:AA_4 "syn")
+AnnotationAssertion(rdfs:label obo:AA_4 "three")
+AnnotationAssertion(owl:deprecated obo:AA_4 "true"^^xsd:boolean)
+
+# Class: obo:AA_5 (it  is  five)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasExactSynonym> obo:AA_5 "syn")
+AnnotationAssertion(rdfs:label obo:AA_5 "it  is  five")
+
+# Class: obo:AA_7 (BFO_7)
+
+AnnotationAssertion(rdfs:label obo:AA_7 obo:BFO_7)
+
+# Class: obo:AA_8 (x)
+
+AnnotationAssertion(rdfs:label obo:AA_8 owl:x)
+
+
+)

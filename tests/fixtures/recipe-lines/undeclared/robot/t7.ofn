@@ -1,0 +1,26 @@
+Prefix(ex:=<http://ex.org/>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(skos:=<http://www.w3.org/2004/02/skos/core#>)
+
+
+Ontology(
+Declaration(AnnotationProperty(ex:link))
+Declaration(AnnotationProperty(ex:note))
+Declaration(AnnotationProperty(skos:broadMatch))
+Declaration(AnnotationProperty(skos:closeMatch))
+Declaration(AnnotationProperty(skos:exactMatch))
+Declaration(AnnotationProperty(skos:notation))
+
+
+AnnotationAssertion(ex:link obo:AA_1 ex:three)
+AnnotationAssertion(ex:note obo:AA_1 "n")
+AnnotationAssertion(skos:closeMatch obo:AA_1 ex:two)
+AnnotationAssertion(skos:exactMatch obo:AA_1 ex:one)
+AnnotationAssertion(skos:notation obo:AA_1 "1")
+AnnotationAssertion(skos:broadMatch obo:AA_2 obo:AA_1)
+)

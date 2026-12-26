@@ -1,0 +1,3 @@
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+PREFIX : <http://ex.org/>
+SELECT ?s (?v*2 AS ?x) (?v/3 AS ?y) (STR(?v*2) AS ?z) WHERE { ?s :g ?g ; :v ?v } ORDER BY ?s

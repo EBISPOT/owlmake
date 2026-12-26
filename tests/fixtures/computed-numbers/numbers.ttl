@@ -1,0 +1,15 @@
+@prefix : <http://ex.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+<http://ex.org/o> a owl:Ontology .
+:v a owl:AnnotationProperty . :g a owl:AnnotationProperty .
+:a a owl:Class ; :g "dec" ; :v "1.50"^^xsd:decimal .
+:b a owl:Class ; :g "dec" ; :v "2.25"^^xsd:decimal .
+:c a owl:Class ; :g "int" ; :v "07"^^xsd:integer .
+:d a owl:Class ; :g "mix" ; :v 3 .
+:e a owl:Class ; :g "mix" ; :v "1.0"^^xsd:decimal .
+:f a owl:Class ; :g "mix" ; :v "2.5"^^xsd:double .
+:h a owl:Class ; :g "one" ; :v "4.500"^^xsd:decimal .
+:i a owl:Class ; :g "ints" ; :v 1 . :j a owl:Class ; :g "ints" ; :v 2 . :k a owl:Class ; :g "ints" ; :v 4 .
+:l a owl:Class ; :g "flt" ; :v "0.1"^^xsd:float . :m a owl:Class ; :g "flt" ; :v "0.2"^^xsd:float .
+:n a owl:Class ; :g "dbl" ; :v "0.1"^^xsd:double . :o1 a owl:Class ; :g "dbl" ; :v "0.2"^^xsd:double .

@@ -1,0 +1,9 @@
+ID	LABEL	SubClass Of [ID]	SubClass Of [LABEL]
+obo:AA_5	it  is  five		
+obo:AA_1	one	obo:AA_2|obo:AA_4	three|two
+obo:AA_4	three		
+obo:AA_3	three	RO:1 some obo:AA_2	 some two
+obo:AA_2	two	obo:CC_1	
+obo:AA_7			
+obo:AA_8			
+obo:CC_1			

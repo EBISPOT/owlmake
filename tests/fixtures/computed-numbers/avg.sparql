@@ -1,0 +1,3 @@
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+PREFIX : <http://ex.org/>
+SELECT ?g (AVG(?v) AS ?x) (AVG(DISTINCT ?v) AS ?y) WHERE { ?s :g ?g ; :v ?v } GROUP BY ?g ORDER BY ?g

@@ -1,0 +1,7 @@
+Prefix(:=<http://ex.org/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://ex.org/c.owl> <http://ex.org/c/2.owl>
+Declaration(Class(:D)) Declaration(Class(:F))
+SubClassOf(:D :F)
+SubClassOf(Annotation(rdfs:comment "c") :B :D)
+)
