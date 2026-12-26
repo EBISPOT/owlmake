@@ -915,6 +915,16 @@ impl DlReasoner {
         .unwrap_or_else(|e| die(e))
     }
 
+    /// Whether the ontology is consistent, or hermit-rs's refusal of it.
+    pub fn try_is_consistent(&self) -> Result<bool, String> {
+        if self.consistent.get().is_none() && self.hierarchy.get().is_none() {
+            let _hb = crate::progress::Heartbeat::start("reason: hermit-rs consistency check");
+            let found = hermit::is_ontology_consistent_with_configuration(&self.ont, &configuration(self.datatypes))?;
+            let _ = self.consistent.set(found);
+        }
+        Ok(self.is_consistent())
+    }
+
     pub fn is_consistent(&self) -> bool {
         *self.consistent.get_or_init(|| {
             // If the class hierarchy has already been computed, consistency is a

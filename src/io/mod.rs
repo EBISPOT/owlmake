@@ -1642,7 +1642,9 @@ fn loaded(fmt: Format, parse: impl FnOnce() -> Result<Model>) -> Result<Model> {
     literals_as_made(&mut model.ont);
     canonicalize_rules(&mut model);
     as_read(&mut model);
-    model.syntax = Some(fmt);
+    // A file one command of a build hands another names the syntax of the document
+    // the ontology was read from.
+    model.syntax.get_or_insert(fmt);
     Ok(model)
 }
 
@@ -2278,11 +2280,13 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             let mut idspaces = parse_prefix_comment("#idspaces ");
             let mut shared_anon = shared_anon;
             let mut owl_shared_owners = owl_shared_owners;
+            let mut syntax = None;
             // The companion, where this document has one that describes exactly
             // these bytes. It supersedes the inline form, which is still read so
             // that a `.ofn` written by an older binary — or by a build already in
             // flight — keeps working.
             if let Some(mk) = in_path().and_then(|p| ofncache::read(&p, text.as_bytes())) {
+                syntax = mk.syntax;
                 prefixes_cleared = mk.prefixes_cleared;
                 rdf_prefixes = mk.rdf_prefixes;
                 explicit_prefixes = mk.explicit_prefixes;
@@ -2353,6 +2357,7 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             model.shared_anon = shared_anon;
             model.owl_shared_owners = owl_shared_owners;
             model.format_prefixes_cleared = prefixes_cleared;
+            model.syntax = syntax;
             Ok(model)
         }
         Format::Obo => obo::load(reader),
@@ -2935,6 +2940,7 @@ fn write_to_with<W: Write>(
                 // the document like its own, and whatever reads it back takes them
                 // as its own: the lists the companion carries hold them too.
                 let mut mk = ofncache::Markers {
+                    syntax: Some(model.syntax.unwrap_or(Format::RdfXml)).filter(|syntax| *syntax != Format::Functional),
                     prefixes_cleared: model.format_prefixes_cleared,
                     rdf_prefixes: with_added_prefixes(&model.rdf_prefixes, &model.added_prefixes, |_| true),
                     explicit_prefixes: model.explicit_prefixes.clone(),

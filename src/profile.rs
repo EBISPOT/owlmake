@@ -153,6 +153,82 @@ pub fn violations(root: &Model, imports: &[(ImportSource, Model)], unnamed: &str
     out
 }
 
+/// What a violation is of, from the line [`violations`] states it with.
+pub fn violation_kind(line: &str) -> &'static str {
+    // Two pairs begin alike, and what follows tells them apart: a literal is
+    // quoted, and the axiom a violation is in is named after it.
+    const DEFINED: &str = "Use of defined datatype in datatype restriction ";
+    if line.strip_prefix(DEFINED).is_some_and(|what| what.starts_with('"')) {
+        return "UseOfDefinedDatatypeInLiteral";
+    }
+    const FUNCTIONAL: &str = "Use of non-simple property in functional axiom ";
+    if line.starts_with(FUNCTIONAL) && line.contains(" [InverseFunctionalObjectProperty(") {
+        return "UseOfNonSimplePropertyInInverseFunctionalObjectPropertyAxiom";
+    }
+    const KINDS: [(&str, &str); 48] = [
+        (DEFINED, "UseOfDefinedDatatypeInDatatypeRestriction"),
+        (FUNCTIONAL, "UseOfNonSimplePropertyInFunctionalPropertyAxiom"),
+        ("Axiom type not allowed", "UseOfIllegalAxiom"),
+        ("Cannot pun between", "IllegalPunning"),
+        ("Class expressions not allowed", "UseOfIllegalClassExpression"),
+        ("Cycle in datatype definition", "CycleInDatatypeDefinition"),
+        ("Datatype IRI also used", "DatatypeIRIAlsoUsedAsClassIRI"),
+        ("Empty OneOf", "EmptyOneOfAxiom"),
+        ("Facet in datatype restriction", "UseOfIllegalFacetRestriction"),
+        ("IRI is relative", "UseOfNonAbsoluteIRI"),
+        ("Last property in chain", "LastPropertyInChainNotInImposedRange"),
+        ("Literal lexical value not", "LexicalNotInLexicalSpace"),
+        ("Not enough individuals", "InsufficientIndividuals"),
+        ("Not enough operands", "InsufficientOperands"),
+        ("Not enough property expressions", "InsufficientPropertyExpressions"),
+        ("Ontology IRI not absolute", "OntologyIRINotAbsolute"),
+        ("Ontology version IRI not absolute", "OntologyVersionIRINotAbsolute"),
+        ("Use of DataOneOf with multiple", "UseOfDataOneOfWithMultipleLiterals"),
+        ("Use of OWL 2 builtin datatype", "UseOfBuiltInDatatypeInDatatypeDefinition"),
+        ("Use of ObjectOneOf with multiple", "UseOfObjectOneOfWithMultipleIndividuals"),
+        ("Use of anonymous individual", "UseOfAnonymousIndividual"),
+        ("Use of data range not in profile", "UseOfIllegalDataRange"),
+        ("Use of inverse property", "UseOfObjectPropertyInverse"),
+        ("Use of non-atomic class", "UseOfNonAtomicClassExpression"),
+        ("Use of non-equivalent class", "UseOfNonEquivalentClassExpression"),
+        ("Use of non-simple property in a restriction", "UseOfNonSimplePropertyInCardinalityRestriction"),
+        ("Use of non-simple property in an axiom", "UseOfNonSimplePropertyInDisjointPropertiesAxiom"),
+        ("Use of non-simple property in asymmetric", "UseOfNonSimplePropertyInAsymmetricObjectPropertyAxiom"),
+        ("Use of non-simple property in irreflexive", "UseOfNonSimplePropertyInIrreflexivePropertyAxiom"),
+        ("Use of non-simple property in", "UseOfNonSimplePropertyInObjectHasSelf"),
+        ("Use of non-subclass", "UseOfNonSubClassExpression"),
+        ("Use of non-superclass", "UseOfNonSuperClassExpression"),
+        ("Use of owl:topDataProperty", "UseOfTopDataPropertyAsSubPropertyInSubPropertyAxiom"),
+        ("Use of property in chain", "UseOfPropertyInChainCausesCycle"),
+        ("Use of reserved vocabulary for annotation property", "UseOfReservedVocabularyForAnnotationPropertyIRI"),
+        ("Use of reserved vocabulary for class", "UseOfReservedVocabularyForClassIRI"),
+        ("Use of reserved vocabulary for data property", "UseOfReservedVocabularyForDataPropertyIRI"),
+        ("Use of reserved vocabulary for individual", "UseOfReservedVocabularyForIndividualIRI"),
+        ("Use of reserved vocabulary for object property", "UseOfReservedVocabularyForObjectPropertyIRI"),
+        ("Use of reserved vocabulary for ontology IRI", "UseOfReservedVocabularyForOntologyIRI"),
+        ("Use of reserved vocabulary for ontology version", "UseOfReservedVocabularyForVersionIRI"),
+        ("Use of undeclared annotation property", "UseOfUndeclaredAnnotationProperty"),
+        ("Use of undeclared class", "UseOfUndeclaredClass"),
+        ("Use of undeclared data property", "UseOfUndeclaredDataProperty"),
+        ("Use of undeclared datatype", "UseOfUndeclaredDatatype"),
+        ("Use of undeclared object property", "UseOfUndeclaredObjectProperty"),
+        ("Use of unknown datatype", "UseOfUnknownDatatype"),
+        ("", "OWLProfileViolation"),
+    ];
+    KINDS.iter().find(|(start, _)| line.starts_with(start)).map_or("", |(_, kind)| kind)
+}
+
+/// An IRI as an axiom names it: a CURIE in the built-in namespaces, in full in
+/// any other.
+pub(crate) fn iri_text(iri: &str) -> String {
+    for (prefix, namespace) in [("owl", OWL), ("rdf", RDF), ("rdfs", RDFS), ("xsd", XSD)] {
+        if let Some(local) = iri.strip_prefix(namespace) {
+            return format!("{prefix}:{local}");
+        }
+    }
+    format!("<{iri}>")
+}
+
 /// One ontology of the closure that is checked.
 struct Doc<'m> {
     model: &'m Model,
@@ -176,35 +252,31 @@ impl<'m> Doc<'m> {
         };
         Doc { model, iri, version, id, signature: signature(model), declared: declared(model) }
     }
+}
 
-    /// The ontology's axioms in the order it lists them: by the buckets of a hash
-    /// set of them.
-    fn axioms(&self) -> Vec<Ax> {
-        let axioms: Vec<&Ax> = self
-            .model
-            .ont
-            .iter()
-            .filter(|ac| {
-                !matches!(
-                    ac.component,
-                    Component::OntologyID(_)
-                        | Component::DocIRI(_)
-                        | Component::Import(_)
-                        | Component::OntologyAnnotation(_)
-                )
-            })
-            .collect();
-        let natural = self.model.natural_order();
-        let hashes: Vec<i32> = axioms.iter().map(|ac| owlapi_hash::any_axiom_hash(ac, natural)).collect();
-        owlapi_hash::hashset_order(&hashes)
-            .into_iter()
-            .map(|i| {
-                let ac = axioms[i];
-                let component = crate::io::canonical_component(&ac.component).unwrap_or_else(|| ac.component.clone());
-                AnnotatedComponent { component, ann: ac.ann.clone() }
-            })
-            .collect()
-    }
+/// The axioms of `model`, each once and with its set-valued operands in
+/// canonical order, in the order the ontology lists them: by the buckets of a
+/// hash set of them.
+pub(crate) fn listed_axioms(model: &Model) -> Vec<Ax> {
+    let mut seen = HashSet::new();
+    let axioms: Vec<Ax> = model
+        .ont
+        .iter()
+        .filter(|ac| {
+            !matches!(
+                ac.component,
+                Component::OntologyID(_) | Component::DocIRI(_) | Component::Import(_) | Component::OntologyAnnotation(_)
+            )
+        })
+        .map(|ac| {
+            let component = crate::io::canonical_component(&ac.component).unwrap_or_else(|| ac.component.clone());
+            AnnotatedComponent { component, ann: ac.ann.clone() }
+        })
+        .filter(|ax| seen.insert(ax.clone()))
+        .collect();
+    let natural = model.natural_order();
+    let hashes: Vec<i32> = axioms.iter().map(|ac| owlapi_hash::any_axiom_hash(ac, natural)).collect();
+    owlapi_hash::hashset_order(&hashes).into_iter().map(|i| axioms[i].clone()).collect()
 }
 
 /// What a violation can name.
@@ -247,7 +319,7 @@ pub(crate) fn is_reserved(iri: &str) -> bool {
 }
 
 /// What a class expression is called.
-fn kind_of(ce: &CE<RcStr>) -> &'static str {
+pub(crate) fn kind_of(ce: &CE<RcStr>) -> &'static str {
     match ce {
         CE::Class(_) => "Class",
         CE::ObjectIntersectionOf(_) => "ObjectIntersectionOf",
@@ -698,7 +770,7 @@ impl Walk<'_, '_, '_> {
         for annotation in &annotations {
             self.annotation(annotation);
         }
-        for axiom in doc.axioms() {
+        for axiom in listed_axioms(doc.model) {
             self.axiom_text = OnceCell::new();
             self.axiom = Some(axiom.clone());
             self.axiom(&axiom.component);

@@ -15,7 +15,6 @@ use oxigraph::io::RdfFormat;
 use oxigraph::model::GraphNameRef;
 
 use crate::cmd::Switch;
-use crate::io::Format;
 use crate::sparql::{query_prefixes, QueryForm, QueryTable, Queryable};
 use std::sync::atomic::{AtomicBool, Ordering};
 
