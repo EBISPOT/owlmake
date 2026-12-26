@@ -5602,6 +5602,23 @@ fn assert_fixture_writes(dir: &str, cases: &[(&str, &str, &str)]) {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// An id that holds a brace is written with the brace escaped in every
+/// clause that names it and in the header, and is read back as the id it is, so
+/// `is_a: http://e.org/a\{1\} {source="s"}` has a parent and a qualifier. The
+/// `id:` of a frame, a `subsetdef:`, a synonym's type and a `property_value:` are
+/// written as they are. As ROBOT 1.9.11 converts both documents.
+#[test]
+fn an_id_with_a_brace_is_escaped_where_a_clause_names_it() {
+    assert_fixture_writes(
+        "obo-escaped-ids",
+        &[
+            ("convert", "braces.ofn", "braces.robot.obo"),
+            ("convert", "escaped.obo", "escaped.robot.obo"),
+            ("convert", "escaped.obo", "escaped.robot.ofn"),
+        ],
+    );
+}
+
 /// A document is read by its own words, though what it imports is read in the
 /// middle of it: `nested-documents/root.obo` has the id space, the ontology id
 /// and the `[Typedef]`s it states, and not those of the OBO file it imports,
@@ -10197,6 +10214,20 @@ fn convert_to_json_as_robot(src: &std::path::Path, tag: &str) -> String {
     let text = std::fs::read_to_string(&path).unwrap();
     let _ = std::fs::remove_file(&path);
     text
+}
+
+/// A graph keeps the last definition its axioms give a class. Two definitions of
+/// one text, one a plain literal and the other an `xsd:string`, sort by the
+/// order the ontology's set of axioms holds them in, which the hash of every
+/// axiom decides: `definitions-twice.ofn` defines each of 46 classes twice, by
+/// literals and annotations that differ in one way at a time. As ROBOT 1.9.11
+/// converts it.
+#[test]
+fn a_graph_keeps_the_definition_that_sorts_last() {
+    assert_eq!(
+        convert_to_json_as_robot(&robot_fixture("definitions-twice.ofn"), "definitions-twice"),
+        fixture_text("definitions-twice.robot.json")
+    );
 }
 
 /// A graph is built from the ontology's axioms in their sorted order. A node
