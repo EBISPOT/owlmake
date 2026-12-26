@@ -1,0 +1,8 @@
+exit 0
+echo "its own in a file a file includes " > from-it.txt
+cat data.txt >> from-it.txt
+tr a-z A-Z < text.txt > text.up
+echo "[before inside after] [from the run] [in a file a file includes ]" > out.txt
+cat from-it.txt text.up >> out.txt
+echo one >> out.txt
+echo two >> out.txt

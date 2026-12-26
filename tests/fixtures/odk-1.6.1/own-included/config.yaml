@@ -1,0 +1,4 @@
+id: split
+title: "Rules of its own kept in several files"
+release_artefacts: [base, full]
+export_formats: [owl, obo]
