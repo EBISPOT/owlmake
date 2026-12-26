@@ -534,8 +534,9 @@ impl ReadingARecipe<'_> {
             }
             // A value each recipe that reads it expands for itself, or made of what a
             // file or a folder holds when a step runs, is none to state.
+            let lists = |piece: &Piece| matches!(piece, Piece::Text(text) if names_a_listing_for(text, self.target));
             let stated = (variable.simple || !variable.value.contains('$'))
-                && !unheld_stand_in(&variable.value)
+                && !pieces(&variable.value).iter().any(lists)
                 && crate::build::recipe::one_line_refs(&variable.value).is_empty();
             overrides.extend(over.then(|| name.clone()));
             gives.insert(name, stated.then(|| make.written(&variable.value, captures, Some(self.target))));
@@ -2306,7 +2307,11 @@ impl MakeModel {
         if let Some(given) = autos.given(name) {
             let value = self.value_of(&given, autos, depth + 1);
             self.read_as_the_recipe_assigns_it(name, &value, autos);
-            return crate::plan::listing::read_again(&value, &mut || self.next_reading());
+            // What the value lists, it lists again where it is read. The name the target
+            // is made for is that name wherever it stands.
+            let of_target: Vec<usize> =
+                crate::plan::listing::marks(autos.target().unwrap_or("")).iter().map(|mark| mark.reading).collect();
+            return crate::plan::listing::read_again_but(&value, &of_target, &mut || self.next_reading());
         }
         self.value_of_the_builds(name, autos, depth)
     }
@@ -6442,7 +6447,7 @@ impl MakeModel {
     fn carried_variable(&self, h: &Held, quoting: Quoting, captures: &mut Captures, target: &str) -> String {
         let name = h.key.trim_end();
         let states = |piece: &Piece| match piece {
-            Piece::Text(text) => !crate::plan::listing::holds_stand_in(text),
+            Piece::Text(text) => !names_a_listing_for(text, target),
             Piece::Held(held) => held.kind.is_the_runs(),
         };
         if !pieces(&h.command).iter().all(states) {
