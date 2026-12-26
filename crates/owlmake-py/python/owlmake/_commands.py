@@ -4117,6 +4117,7 @@ def make(*, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = F
     targets: Targets to build: e.g. `owlmake oba.owl oba-base.owl oba.obo`. As well as release artefacts (matched by filename `oba.owl`, artefact name `base`, or export format `obo`), the standard build targets are accepted here too (`refresh-imports`, `prepare-release`, `test`, …), as is any other target the repository defines. With no targets, every artefact configured in the repo is built
     always_make: (--always-make / -B) `-B`/`--always-make`: run every target's recipe even when its output is newer than its prerequisites. Execution applies the up-to-date test to recipe targets, so without this there is no way to force a rebuild (MONDO's CI passes `-B`)
     keep_going: (--keep-going / -k) `-k`/`--keep-going`: when a target fails, carry on with the targets that do not depend on it, then exit non-zero. A release with one unbuildable artefact still produces the rest
+    ignore_errors: (--ignore-errors / -i) `-i`/`--ignore-errors`: go on past a line of a recipe that fails, with the next line, and take the target for made. What is left undone is said. A target no rule makes still ends the run
     dry_run: (--dry-run / --just-print / --recon / -n) `-n`/`--dry-run`: print the recipes this run would carry out, in the order it would, and carry out none. What a target is made from is looked at as a build looks at it, taking each target whose recipe is printed for made, and a make that a recipe starts prints its own. Nothing is written
     jobs: (--jobs / -j) `-j`/`--jobs`: build up to this many targets at once. A target starts once everything it needs is built, and targets that need nothing of each other run side by side; with one job, targets are built one after another: the goals in the order given, each after what it needs, in the order it lists them
     assume_new: (--assume-new / -W) `-W`/`--assume-new`: pretend the named file was just modified. Targets that depend on it run their recipes, and what it is made from is brought up to date. Its own recipe runs only where no date says whether it should: under `-B`, and where it needs a phony target. This is how `recreate-components` forces the component recipes over their stamps
@@ -4149,6 +4150,7 @@ def make(*, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = F
         "targets": targets,
         "always_make": always_make,
         "keep_going": keep_going,
+        "ignore_errors": ignore_errors,
         "dry_run": dry_run,
         "jobs": jobs,
         "assume_new": assume_new,
@@ -4186,6 +4188,7 @@ def _chain_make(self, *, targets: Optional[Sequence[StrOrPath]] = None, always_m
     targets: Targets to build: e.g. `owlmake oba.owl oba-base.owl oba.obo`. As well as release artefacts (matched by filename `oba.owl`, artefact name `base`, or export format `obo`), the standard build targets are accepted here too (`refresh-imports`, `prepare-release`, `test`, …), as is any other target the repository defines. With no targets, every artefact configured in the repo is built
     always_make: (--always-make / -B) `-B`/`--always-make`: run every target's recipe even when its output is newer than its prerequisites. Execution applies the up-to-date test to recipe targets, so without this there is no way to force a rebuild (MONDO's CI passes `-B`)
     keep_going: (--keep-going / -k) `-k`/`--keep-going`: when a target fails, carry on with the targets that do not depend on it, then exit non-zero. A release with one unbuildable artefact still produces the rest
+    ignore_errors: (--ignore-errors / -i) `-i`/`--ignore-errors`: go on past a line of a recipe that fails, with the next line, and take the target for made. What is left undone is said. A target no rule makes still ends the run
     dry_run: (--dry-run / --just-print / --recon / -n) `-n`/`--dry-run`: print the recipes this run would carry out, in the order it would, and carry out none. What a target is made from is looked at as a build looks at it, taking each target whose recipe is printed for made, and a make that a recipe starts prints its own. Nothing is written
     jobs: (--jobs / -j) `-j`/`--jobs`: build up to this many targets at once. A target starts once everything it needs is built, and targets that need nothing of each other run side by side; with one job, targets are built one after another: the goals in the order given, each after what it needs, in the order it lists them
     assume_new: (--assume-new / -W) `-W`/`--assume-new`: pretend the named file was just modified. Targets that depend on it run their recipes, and what it is made from is brought up to date. Its own recipe runs only where no date says whether it should: under `-B`, and where it needs a phony target. This is how `recreate-components` forces the component recipes over their stamps
@@ -4218,6 +4221,7 @@ def _chain_make(self, *, targets: Optional[Sequence[StrOrPath]] = None, always_m
         "targets": targets,
         "always_make": always_make,
         "keep_going": keep_going,
+        "ignore_errors": ignore_errors,
         "dry_run": dry_run,
         "jobs": jobs,
         "assume_new": assume_new,

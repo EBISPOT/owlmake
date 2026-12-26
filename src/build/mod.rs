@@ -65,6 +65,8 @@ pub struct Repo<'a> {
     /// `-k`: go on with what does not need a target that failed, whatever it
     /// failed of.
     pub keep_going: bool,
+    /// `-i`: go on past what fails in a recipe, and take its target for made.
+    pub ignore_errors: bool,
     /// Whether this run refreshes the mirrors. FALSE means the mirror rules — the
     /// phony `mirror-%` and the `$(MIRRORDIR)/%.owl` copy — are not in play at all
     /// and the mirrors already on disk stand. The plan records those rules
@@ -155,6 +157,7 @@ impl<'a> Repo<'a> {
             run_env: opts.run_env.clone(),
             always_make: opts.always_make,
             keep_going: opts.keep_going,
+            ignore_errors: opts.ignore_errors,
             refresh_mirrors: opts.refresh_mirrors,
             refresh_imports: matches!(opts.imports_mode, ImportsMode::Fresh),
             rebuilt_groups: plan
@@ -468,6 +471,19 @@ fn no_rule(target: &str, needed_by: &str) -> anyhow::Error {
 /// [`no_rule`], for a target that a run may have asked for itself.
 pub fn without_a_rule(target: &str, needed_by: Option<&str>) -> anyhow::Error {
     NoRule { target: target.to_string(), needed_by: needed_by.map(str::to_string), missing: None, under: None }.into()
+}
+
+/// `ran`, what came of the recipe of `target`, for a run that may go on past what fails
+/// in one (`-i`): it says what failed, and the target counts as made. A target that
+/// nothing makes is no failure of a recipe, and ends every run.
+fn passed_over(repo: &Repo, target: &str, ran: Result<()>) -> Result<()> {
+    match ran {
+        Err(e) if repo.ignore_errors && e.downcast_ref::<NoRule>().is_none() => {
+            status!("make: [{target}] ignored: {e:#}");
+            Ok(())
+        }
+        ran => ran,
+    }
 }
 
 /// Have `make` make each of `needs`, what a target needs, in order. The first that
@@ -1019,6 +1035,9 @@ pub struct ExecOpts {
     /// `purl.obolibrary.org/obo/upheno/metazoa.owl`, whose `releases/latest`
     /// asset is gone, so without this one dead URL costs the other 24 products.
     pub keep_going: bool,
+    /// `-i`/`--ignore-errors`: go on past what fails in a recipe, and take its target
+    /// for made.
+    pub ignore_errors: bool,
     /// `-W`/`--assume-new`: files to treat as just modified. A target depending
     /// on one runs its recipe; the file itself is neither rebuilt nor touched.
     pub assume_new: Vec<String>,
@@ -1294,7 +1313,10 @@ pub fn refresh_one_mirror(repo: &OdkRepo, plan: &Plan, target: &str, id: &str, o
     update_mirror_inputs(&r, imp)?;
     let dest = mirror_dir(&r).join(format!("{id}.owl"));
     match r.builds() {
-        true => as_the_recipe_of(None, || run_mirror_pipeline(&r, imp, &dest)).map(|_| ())?,
+        true => {
+            let ran = as_the_recipe_of(None, || run_mirror_pipeline(&r, imp, &dest)).map(|_| ());
+            passed_over(&r, target, ran)?
+        }
         false => dry_run::say_mirror_steps(&r, imp, &dest).map(|_| ())?,
     }
     held.succeed();
@@ -3218,7 +3240,12 @@ fn merged_import_inputs(
 /// excluded IRIs, then extract a ⊥-locality module over the seed signature
 /// (the committed `imports/*_terms.txt` plus the edit ontology's own signature).
 /// Mirrors are cached under `mirror/`.
-fn build_imports_fresh(
+fn build_imports_fresh(repo: &Repo, plan: &Plan, exclude_large: bool, refresh_mirrors: bool) -> Result<()> {
+    let made = make_imports_fresh(repo, plan, exclude_large, refresh_mirrors);
+    passed_over(repo, merged_import_of(plan), made)
+}
+
+fn make_imports_fresh(
     repo: &Repo,
     plan: &Plan,
     exclude_large: bool,
@@ -3776,6 +3803,16 @@ fn write_sharded_merged_import(
 /// so the dynamic step runs without the rest of the pipeline giving up on being
 /// native.
 fn build_one_import(
+    repo: &Repo,
+    plan: &Plan,
+    imp: &crate::plan::ImportPlan,
+    catalog: &BTreeMap<String, PathBuf>,
+    work: &Path,
+) -> Result<()> {
+    passed_over(repo, &imp.output, cut_one_import(repo, plan, imp, catalog, work))
+}
+
+fn cut_one_import(
     repo: &Repo,
     plan: &Plan,
     imp: &crate::plan::ImportPlan,
@@ -4579,6 +4616,14 @@ fn run_cli_robot_step(
     // anything else is a command line reading its OWN input, and must read it.
     pipeline_input: Option<&Path>,
 ) -> Result<crate::model::Model> {
+    // A make the recipe starts builds targets. It is given no ontology and leaves none,
+    // and `-i` says something else to it.
+    if is_sub_make(name) {
+        let argv: Vec<String> = std::iter::once(name.to_string()).chain(resolve_published_argv(repo, args)).collect();
+        recipe::run_owlmake_args_printing_to(&argv, &repo.dir, &repo.environment()?, console_file())
+            .with_context(|| format!("step: robot {name}"))?;
+        return Ok(model);
+    }
     let mut model = model;
     let terminal = is_terminal_command(name, args);
 
@@ -5179,6 +5224,8 @@ fn run_steps(
                 )?;
             }
             Step::Inert(_) => {} // no observable effect; never reaches a plan
+            // A run comes this far only past a line that did not fail.
+            Step::NextLine => {}
             Step::UnsupportedSubcommand(name) => {
                 bail!("recipe names the ontology subcommand `{name}`, which owlmake does not implement")
             }
@@ -5260,6 +5307,14 @@ fn mirror_claim(id: &str) -> String {
 /// `refresh` is this run's `MIR`: false pins whatever is on disk, true re-runs the
 /// pipeline. Each mirror is built at most once per run.
 fn ensure_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> Result<PathBuf> {
+    let name = format!("{}.owl", imp.id);
+    match make_mirror(repo, imp, refresh) {
+        Err(e) => passed_over(repo, &mirror_file(repo.plan, imp), Err(e)).map(|()| mirror_dir(repo).join(name)),
+        made => made,
+    }
+}
+
+fn make_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> Result<PathBuf> {
     let mirror_dir = mirror_dir(repo);
     let dest = mirror_dir.join(format!("{}.owl", imp.id));
     // A mirror nothing in the build makes is a file the repository holds, read as
@@ -6193,6 +6248,15 @@ fn step_writes_target(steps: &[Step], target: &str) -> bool {
     })
 }
 
+/// Whether `steps`, a recipe's, end with the ontology in hand written to `target`: it
+/// makes one, and none of its steps puts the file there.
+pub(crate) fn writes_its_model(steps: &[Step], target: &str) -> bool {
+    crate::io::Format::from_path(Path::new(target)).is_ok()
+        && threads_a_model(steps)
+        && !step_writes_target(steps, target)
+        && crate::plan::made::closing_write_follows(steps, &|path| same_path(path, target))
+}
+
 /// Whether the steps of one command write `target`: a write or a convert that
 /// names it, or a step [`step_writes_target`] reads the target off.
 fn command_writes(cmd: &[Step], target: &str) -> bool {
@@ -6272,7 +6336,7 @@ pub(crate) fn step_built_paths(steps: &[Step]) -> Vec<String> {
 /// works on the ontology handed to it, or a subcommand whose arguments name the
 /// file. A template that merges into nothing builds its ontology from its rows,
 /// and a source op from a table, so neither reads one.
-fn opens_on_input(steps: &[Step], input: &str) -> bool {
+pub(crate) fn opens_on_input(steps: &[Step], input: &str) -> bool {
     match steps.iter().find(|s| !matches!(s, Step::Inert(_) | Step::Op(Op::Prefixes { .. }))) {
         Some(Step::Op(op) | Step::Partial { op, .. }) => {
             !matches!(op, Op::Template { merge: false, .. } | Op::Babelon { .. })
@@ -6352,6 +6416,26 @@ fn run_artefact_steps(
             &without
         }
     };
+    let ran = run_read_steps(repo, a, catalog, work, out_dir, out);
+    // The steps of a recipe of several lines are each line's own to fail
+    // ([`crate::plan::lines`]). What fails here is the one line there is, which leaves
+    // the rest of itself undone.
+    match crate::plan::lines::may_be_passed_over(&a.steps) {
+        true => passed_over(repo, &a.target, ran),
+        false => ran,
+    }
+}
+
+/// Run the steps of `a` as they read once what they take from commands and files is in
+/// them.
+fn run_read_steps(
+    repo: &Repo,
+    a: &crate::plan::ArtefactPlan,
+    catalog: &BTreeMap<String, PathBuf>,
+    work: &Path,
+    out_dir: &Path,
+    out: &Path,
+) -> Result<()> {
     // A rule that threads no ontology runs its steps for their side effects alone.
     // Four shapes qualify, and none of them has a model to serialize at the end:
     //  * no input at all (`$<` empty) — MONDO's `tmp/mondo-lastbase.owl` is a bare
@@ -6427,7 +6511,10 @@ fn run_artefact_steps(
             // built on the way to, is read as it stands: nothing makes it before
             // the recipe reads it.
             let circular = circular(repo, i).filter(|_| !self_input);
-            if names_ontology && !self_input && !not_built_this_run && buildable && circular.is_none() {
+            // A run that goes on past what fails (`-i`) runs the recipe all the same,
+            // and it is the command that opens the file which fails.
+            let goes_on = repo.ignore_errors && names_ontology;
+            if names_ontology && !self_input && !not_built_this_run && buildable && circular.is_none() && !goes_on {
                 bail!(
                     "input `{i}` of `{}` was not built — its rule failed or was skipped, \
                      so there is nothing to build `{}` from",
@@ -6442,11 +6529,12 @@ fn run_artefact_steps(
             // the invocation boundary after the step that writes it.
             let absent = !self_input
                 && !not_built_this_run
-                && (!buildable || circular.is_some())
+                && (!buildable || circular.is_some() || goes_on)
                 && !repo.plan.is_phony(i);
             let why = match (&circular, &undeclared) {
                 (Some(c), _) => format!(": {}", c.unmade()),
                 (None, Some(why)) if repo.target(i).is_some() => format!(", and {why}"),
+                (None, _) if buildable => ": its rule left none".to_string(),
                 (None, _) => ", and no rule builds it".to_string(),
             };
             if absent && opens_on_input(&a.steps, i) {
@@ -6781,7 +6869,7 @@ fn run_artefact_steps(
                 made = after(made);
                 continue;
             }
-            Step::Inert(_) => continue,
+            Step::Inert(_) | Step::NextLine => continue,
             // A file operation runs where it stands, as in `run_steps`. A `cp` or
             // `mv` onto the target puts the file there that is the target: the
             // steps after it work on that file, and no closing write goes over it.

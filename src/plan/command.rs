@@ -290,7 +290,7 @@ impl<'a> Lines<'a, '_> {
             }
             // What a capture prints stands where the steps take it, and what a recipe
             // exports is in no line of it.
-            Step::Capture { .. } | Step::Export { .. } | Step::Inert(_) => {}
+            Step::Capture { .. } | Step::Export { .. } | Step::Inert(_) | Step::NextLine => {}
         }
     }
 

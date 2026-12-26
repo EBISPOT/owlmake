@@ -782,6 +782,16 @@ pub enum Step {
     /// `catalog` is the file the invocation finds its documents' imports by, where
     /// it names one that is not the plan's.
     Boundary { input: Option<String>, catalog: Option<String> },
+    /// The line of the recipe that the steps before are of ends here, and the steps
+    /// after are of the next.
+    ///
+    /// A run stops at the first step that fails, whichever line it is of. One given
+    /// `-i` leaves the rest of that line undone and goes on with the next: the second
+    /// copy of `cp a b && cp c d` is not made where the first fails, and as a line of
+    /// its own it is. So the plan says where a line ends, wherever another follows one
+    /// that can fail. Resolving the plan for a run makes of it what the run does with
+    /// one ([`crate::plan::lines`]).
+    NextLine,
     /// A fully-mapped, executable operation.
     Op(Op),
     /// A mapped operation that uses options owlmake can't execute yet.
@@ -945,7 +955,7 @@ impl Step {
         match self {
             Step::Op(_) | Step::Inert(_) | Step::Shell { .. } => vec![],
             // A boundary is bookkeeping about where one invocation ends, not work.
-            Step::Boundary { .. } => vec![],
+            Step::Boundary { .. } | Step::NextLine => vec![],
             Step::File(_) | Step::Jq(_) | Step::Sssom(_) | Step::OwlmakeCli { .. } => vec![],
             Step::Partial { gaps, .. } => gaps.clone(),
             Step::UnsupportedSubcommand(name) => vec![format!("unsupported ontology subcommand `{name}`")],
@@ -993,6 +1003,7 @@ impl Step {
                 let by = catalog.as_ref().map(|c| format!(", imports by {c}")).unwrap_or_default();
                 format!("── new invocation{from}{by}")
             }
+            Step::NextLine => "── next line".to_string(),
             Step::UnsupportedSubcommand(n) => format!("{n} (UNSUPPORTED)"),
             Step::UnsupportedOptions { command, options } => format!("{command} {} (UNSUPPORTED)", options.join(" ")),
             Step::Refused { message } => format!("refused: {message}"),

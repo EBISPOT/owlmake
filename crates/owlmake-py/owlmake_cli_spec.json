@@ -16801,6 +16801,30 @@
           "help": "`-k`/`--keep-going`: when a target fails, carry on with the targets that do not depend on it, then exit non-zero. A release with one unbuildable artefact still produces the rest"
         },
         {
+          "id": "ignore_errors",
+          "longs": [
+            "ignore-errors"
+          ],
+          "shorts": [
+            "i"
+          ],
+          "action": "set_true",
+          "value_names": [
+            "IGNORE_ERRORS"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "`-i`/`--ignore-errors`: go on past a line of a recipe that fails, with the next line, and take the target for made. What is left undone is said. A target no rule makes still ends the run"
+        },
+        {
           "id": "dry_run",
           "longs": [
             "dry-run",

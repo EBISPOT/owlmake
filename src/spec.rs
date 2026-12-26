@@ -1285,6 +1285,10 @@ pub enum StepSpec {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         input: Option<InvocationInput>,
     },
+    /// The line of the recipe that the steps before are of ends here. A run given
+    /// `-i` leaves the rest of a line that fails undone and goes on with the next;
+    /// any other stops there. Stated where another line follows one that can fail.
+    NextLine,
     /// Merge `--input` files (and their import closures) into the ontology.
     Merge {
         /// The files and IRIs in the order given, then the files `matching` each
@@ -3225,6 +3229,7 @@ impl StepSpec {
                     None => InvocationInput::Named(file),
                 }),
             },
+            Step::NextLine => StepSpec::NextLine,
             // `Inert` never reaches a plan (the planner drops it); mapped for
             // exhaustiveness only.
             Step::Inert(c) => StepSpec::Shell { command: c.clone(), requires: vec![] },
@@ -3664,6 +3669,7 @@ impl StepSpec {
                 };
                 Step::Boundary { input, catalog }
             }
+            StepSpec::NextLine => Step::NextLine,
             StepSpec::Merge {
                 inputs,
                 collapse_import_closure,
@@ -6795,6 +6801,10 @@ mod format_floor_tests {
         // The file says how a build tells the values of a switch apart, where it is not
         // by the word `true` alone (`switch_words`). An older build does not know the key
         // and refuses a file that states it, so the floor stays.
+        //
+        // The steps of a target say where a line of its recipe ends (`next-line`). An
+        // older build knows no step of that name and refuses the file, so the floor
+        // stays.
         const PLAN_SCHEMA_DIGEST: &str = "a6483af8ea467e95";
         let actual = super::schema_digest();
         assert_eq!(

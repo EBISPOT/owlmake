@@ -1,0 +1,15 @@
+exit 0
+make -i all_imports
+mkdir -p mirror && cp a.ofn mirror/a.owl
+mkdir -p imports && cp mirror/a.owl imports/a_import.owl
+mkdir -p mirror && cp nowhere mirror/b.owl
+mkdir -p imports && cp mirror/b.owl imports/b_import.owl
+mkdir -p mirror && cp a.ofn mirror/c.owl
+mkdir -p imports && cp mirror/c.owl imports/c_import.owl
+make -i needs-the-import.txt reads-the-import.txt mirror/b.owl
+mkdir -p mirror && cp nowhere mirror/b.owl
+mkdir -p imports && cp mirror/b.owl imports/b_import.owl
+echo made > needs-the-import.txt
+cp imports/b_import.owl reads-the-import.txt
+cp a.ofn reads-the-import.txt.after
+echo made > out.txt
