@@ -32,9 +32,17 @@ pub struct BannerDoc {
     pub iri: Option<String>,
     pub version: Option<String>,
     pub labels: std::sync::Arc<std::collections::HashMap<String, DocLabel>>,
+    /// The IRIs it imports.
+    pub imports: Vec<String>,
     /// The document that opened the pipeline, whose identity is the one it
     /// carries when written.
     pub root: bool,
+}
+
+/// The text two ontologies' identities compare by, that of an IRI and a version
+/// IRI: an ontology without an IRI is before every other.
+pub(crate) fn identity_key(iri: Option<&str>, version: Option<&str>) -> Vec<u16> {
+    iri.map(|iri| format!("<{iri}> <{}>", version.unwrap_or("null"))).unwrap_or_default().encode_utf16().collect()
 }
 
 /// The label a document gives an entity (see [`crate::io::entities::HeldLabel`]):
@@ -126,16 +134,8 @@ impl ImportsClosure {
     /// the literal label of the first that gives it one, the ontologies taken in
     /// the order of their identities, `root` among them.
     pub fn names(&self, root: &BannerDoc) -> std::collections::HashMap<String, String> {
-        // An ontology's identity compares as the text that states it.
-        let identity = |doc: &BannerDoc| -> Vec<u16> {
-            let text = match &doc.iri {
-                Some(iri) => format!("<{iri}> <{}>", doc.version.as_deref().unwrap_or("null")),
-                None => String::new(),
-            };
-            text.encode_utf16().collect()
-        };
         let mut docs: Vec<&BannerDoc> = self.labels.iter().chain([root]).collect();
-        docs.sort_by_key(|doc| identity(doc));
+        docs.sort_by_key(|doc| identity_key(doc.iri.as_deref(), doc.version.as_deref()));
         let mut names = std::collections::HashMap::new();
         for doc in docs {
             for (subject, label) in doc.labels.iter() {
