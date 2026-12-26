@@ -306,7 +306,7 @@ fn reasoned_subsumptions(model: &crate::model::Model, reasoner: &str) -> anyhow:
             if !matches!(lc.as_str(), "elk" | "structural" | "emr" | "owlmake") {
                 status!("information-content: unknown reasoner '{reasoner}'; using the EL reasoner");
             }
-            crate::reason::el::set_whelk_mode(lc == "owlmake");
+            let _unions = crate::reason::el::eliminate_unions(lc == "owlmake");
             crate::reason::Reasoner::classify(model).all_subsumptions()
         }
     })

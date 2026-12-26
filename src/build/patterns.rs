@@ -199,11 +199,12 @@ fn once(repo: &Repo, stage: &str, make: impl FnOnce() -> Result<bool>) -> Result
 }
 
 /// Whether the file at `path` is made again from `needs`, each a path of the plan:
-/// it is not there, `-B` makes everything, or one of them is newer than it.
+/// it is not there, one of them is newer than it, or the run makes it again whatever
+/// its age ([`made_again_anyway`]).
 fn out_of_date<'n>(repo: &Repo, path: &str, needs: impl IntoIterator<Item = &'n str>) -> bool {
     let files: Vec<PathBuf> =
         needs.into_iter().map(|n| repo.target_file(n).unwrap_or_else(|| repo.dir.join(n))).collect();
-    repo.always_make || !is_newer_than_all(repo, &repo.dir.join(path), &files)
+    made_again_anyway(repo, path) || !is_newer_than_all(repo, &repo.dir.join(path), &files)
 }
 
 /// The patterns by the folder their tables are in, each folder one run of the

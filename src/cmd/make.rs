@@ -72,7 +72,8 @@ pub struct Args {
     pub repo: PathBuf,
 
     /// Rebuild these target groups even where their outputs are present, e.g.
-    /// `--rebuild imports --rebuild mirrors`.
+    /// `--rebuild imports --rebuild mirrors`: every target of the group that
+    /// what the run builds needs is made again, and so is what is made from it.
     ///
     /// The groups a repo exposes, and the targets each covers, are recorded in
     /// the plan (`refresh_groups`) and listed by `--plan-only`. ODK's
@@ -946,14 +947,6 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // would break `MIR=false` on a repo that declares no such group at all.
     // Membership says what CAN be re-fetched, the default says whether an
     // ordinary build DOES.
-    // `--rebuild imports` and `--imports fresh` are one request.
-    let mut rebuild_groups = args.rebuild.clone();
-    if matches!(imports_mode, ImportsMode::Fresh)
-        && !rebuild_groups.iter().any(|g| g == "imports")
-        && full_plan.refresh_groups.iter().any(|g| g.name == "imports")
-    {
-        rebuild_groups.push("imports".to_string());
-    }
     for g in &args.rebuild {
         if !full_plan.refresh_groups.iter().any(|r| &r.name == g) {
             bail!(
@@ -971,6 +964,14 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             status!("make: nothing named `{g}` in this plan to keep");
         }
     }
+    // A group whose switch the run turns off has no rule to run again.
+    let rebuild: Vec<String> = full_plan
+        .refresh_groups
+        .iter()
+        .filter(|g| options.rebuilds(&g.name))
+        .filter(|g| !switches.iter().any(|(flag, value)| *flag == g.flag && !crate::plan::is_on(value)))
+        .map(|g| g.name.clone())
+        .collect();
 
     for g in &kept_groups {
         status!("make: keeping the `{g}` group — its targets are used as they stand");
@@ -1023,8 +1024,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         assume_new: assume_new.clone(),
         asked_for: goals.clone(),
         goals: artefacts.clone(),
-        rebuild_imports: options.rebuilds("imports"),
-        rebuild_mirrors: options.rebuilds("mirrors"),
+        rebuild,
     };
     // A run that builds nothing takes each target it has said the recipe of for made.
     let there = |t: &str| {

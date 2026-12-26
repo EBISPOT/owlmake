@@ -1,0 +1,224 @@
+@prefix : <urn:unnamed:ontology#ont1#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xml: <http://www.w3.org/XML/1998/namespace> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@base <urn:unnamed:ontology#ont1> .
+
+<urn:unnamed:ontology#ont1> rdf:type owl:Ontology .
+
+#################################################################
+#    Annotation properties
+#################################################################
+
+###  http://example.org/otherXrefProperty
+<http://example.org/otherXrefProperty> rdf:type owl:AnnotationProperty .
+
+
+###  http://www.geneontology.org/formats/oboInOwl#hasDbXref
+<http://www.geneontology.org/formats/oboInOwl#hasDbXref> rdf:type owl:AnnotationProperty .
+
+
+###  http://www.geneontology.org/formats/oboInOwl#shorthand
+<http://www.geneontology.org/formats/oboInOwl#shorthand> rdf:type owl:AnnotationProperty .
+
+
+#################################################################
+#    Object Properties
+#################################################################
+
+###  http://example.org/rel_a
+<http://example.org/rel_a> rdf:type owl:ObjectProperty ;
+                           <http://www.geneontology.org/formats/oboInOwl#hasDbXref> "rel:a"^^xsd:string ;
+                           <http://www.geneontology.org/formats/oboInOwl#shorthand> "outside_obo"^^xsd:string ;
+                           rdfs:label "outside obo" .
+
+
+###  http://purl.obolibrary.org/obo/R_1
+<http://purl.obolibrary.org/obo/R_1> rdf:type owl:ObjectProperty ;
+                                     rdfs:subPropertyOf <http://purl.obolibrary.org/obo/R_2> ;
+                                     rdf:type owl:TransitiveProperty ;
+                                     <http://www.geneontology.org/formats/oboInOwl#hasDbXref> "R:1" ,
+                                                                                              "other:1" ;
+                                     <http://www.geneontology.org/formats/oboInOwl#shorthand> "part_of" ;
+                                     rdfs:label "part of" .
+
+
+###  http://purl.obolibrary.org/obo/R_2
+<http://purl.obolibrary.org/obo/R_2> rdf:type owl:ObjectProperty ;
+                                     rdfs:subPropertyOf owl:topObjectProperty ;
+                                     <http://example.org/otherXrefProperty> "kept for its name" ;
+                                     <http://www.geneontology.org/formats/oboInOwl#hasDbXref> "R:2"^^xsd:string ;
+                                     <http://www.geneontology.org/formats/oboInOwl#shorthand> "super_property"^^xsd:string ;
+                                     rdfs:label "super property" .
+
+
+###  http://purl.obolibrary.org/obo/R_3
+<http://purl.obolibrary.org/obo/R_3> rdf:type owl:ObjectProperty ;
+                                     <http://www.geneontology.org/formats/oboInOwl#hasDbXref> "R:3"^^xsd:string ;
+                                     <http://www.geneontology.org/formats/oboInOwl#shorthand> "inverse_of_it"^^xsd:string ;
+                                     rdfs:label "inverse of it" .
+
+
+###  http://purl.obolibrary.org/obo/R_4
+<http://purl.obolibrary.org/obo/R_4> rdf:type owl:ObjectProperty ,
+                                              owl:AsymmetricProperty ;
+                                     <http://www.geneontology.org/formats/oboInOwl#hasDbXref> "R:4"^^xsd:string ;
+                                     <http://www.geneontology.org/formats/oboInOwl#shorthand> "domain_only"^^xsd:string ;
+                                     rdfs:label "domain only" .
+
+
+###  http://purl.obolibrary.org/obo/R_5
+<http://purl.obolibrary.org/obo/R_5> rdf:type owl:ObjectProperty ,
+                                              owl:SymmetricProperty .
+
+
+###  http://purl.obolibrary.org/obo/R_6
+<http://purl.obolibrary.org/obo/R_6> rdf:type owl:ObjectProperty ;
+                                     <http://www.geneontology.org/formats/oboInOwl#hasDbXref> "R:6"^^xsd:string ;
+                                     <http://www.geneontology.org/formats/oboInOwl#shorthand> "first_label"^^xsd:string ;
+                                     rdfs:label "second label" .
+
+
+###  http://purl.obolibrary.org/obo/R_8
+<http://purl.obolibrary.org/obo/R_8> rdf:type owl:ObjectProperty ;
+                                     <http://www.geneontology.org/formats/oboInOwl#hasDbXref> "R:8"^^xsd:string ;
+                                     <http://www.geneontology.org/formats/oboInOwl#shorthand> "labelled_by_the_import"^^xsd:string .
+
+
+###  http://www.w3.org/2002/07/owl#topObjectProperty
+owl:topObjectProperty rdf:type owl:ObjectProperty .
+
+
+#################################################################
+#    Classes
+#################################################################
+
+###  http://example.org/M_7
+<http://example.org/M_7> rdf:type owl:Class ;
+                         owl:equivalentClass <http://purl.obolibrary.org/obo/M_5> .
+
+
+###  http://example.org/own_1
+<http://example.org/own_1> rdf:type owl:Class ;
+                           rdfs:subClassOf <http://purl.obolibrary.org/obo/N_1> .
+
+
+###  http://purl.obolibrary.org/obo/I_1
+<http://purl.obolibrary.org/obo/I_1> rdf:type owl:Class .
+
+
+###  http://purl.obolibrary.org/obo/M_1
+<http://purl.obolibrary.org/obo/M_1> rdf:type owl:Class ;
+                                     rdfs:subClassOf <http://purl.obolibrary.org/obo/M_2> ;
+                                     rdfs:label "one" .
+
+
+###  http://purl.obolibrary.org/obo/M_2
+<http://purl.obolibrary.org/obo/M_2> rdf:type owl:Class ;
+                                     rdfs:subClassOf <http://purl.obolibrary.org/obo/I_1> ,
+                                                     <http://purl.obolibrary.org/obo/N_1> ;
+                                     rdfs:label "two" .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://purl.obolibrary.org/obo/M_2> ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget <http://purl.obolibrary.org/obo/I_1> ;
+   <http://www.geneontology.org/formats/oboInOwl#hasDbXref> "y:1" ;
+   rdfs:comment "c"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource <http://purl.obolibrary.org/obo/M_2> ;
+   owl:annotatedProperty rdfs:label ;
+   owl:annotatedTarget "two" ;
+   <http://www.geneontology.org/formats/oboInOwl#hasDbXref> "x:1"
+ ] .
+
+
+###  http://purl.obolibrary.org/obo/M_4
+<http://purl.obolibrary.org/obo/M_4> rdf:type owl:Class ;
+                                     rdfs:subClassOf [ rdf:type owl:Restriction ;
+                                                       owl:onProperty <http://purl.obolibrary.org/obo/R_1> ;
+                                                       owl:someValuesFrom <http://purl.obolibrary.org/obo/M_5>
+                                                     ] ,
+                                                     [ rdf:type owl:Restriction ;
+                                                       owl:onProperty <http://purl.obolibrary.org/obo/R_8> ;
+                                                       owl:someValuesFrom <http://purl.obolibrary.org/obo/M_1>
+                                                     ] ,
+                                                     [ rdf:type owl:Restriction ;
+                                                       owl:onProperty [ owl:inverseOf <http://purl.obolibrary.org/obo/R_6>
+                                                                      ] ;
+                                                       owl:someValuesFrom <http://purl.obolibrary.org/obo/M_5>
+                                                     ] ,
+                                                     [ rdf:type owl:Restriction ;
+                                                       owl:onProperty <http://example.org/rel_a> ;
+                                                       owl:allValuesFrom <http://purl.obolibrary.org/obo/M_1>
+                                                     ] ;
+                                     rdfs:label "four" .
+
+
+###  http://purl.obolibrary.org/obo/M_5
+<http://purl.obolibrary.org/obo/M_5> rdf:type owl:Class ;
+                                     owl:equivalentClass [ owl:intersectionOf ( <http://purl.obolibrary.org/obo/M_2>
+                                                                                [ rdf:type owl:Restriction ;
+                                                                                  owl:onProperty <http://purl.obolibrary.org/obo/R_1> ;
+                                                                                  owl:someValuesFrom <http://purl.obolibrary.org/obo/M_1>
+                                                                                ]
+                                                                              ) ;
+                                                           rdf:type owl:Class
+                                                         ] .
+
+
+###  http://purl.obolibrary.org/obo/M_8
+<http://purl.obolibrary.org/obo/M_8> rdf:type owl:Class .
+
+
+###  http://purl.obolibrary.org/obo/M_9
+<http://purl.obolibrary.org/obo/M_9> rdf:type owl:Class .
+
+
+###  http://purl.obolibrary.org/obo/N_1
+<http://purl.obolibrary.org/obo/N_1> rdf:type owl:Class ;
+                                     rdfs:subClassOf owl:Thing .
+
+
+###  http://www.w3.org/2002/07/owl#Thing
+owl:Thing rdf:type owl:Class .
+
+
+#################################################################
+#    Annotations
+#################################################################
+
+<http://example.org/chained> rdfs:label "chained" .
+
+
+<http://example.org/note> rdfs:label "note" .
+
+
+<http://example.org/unused> rdfs:label "unused" .
+
+
+<http://purl.obolibrary.org/obo/D_1> rdfs:label "a data property" .
+
+
+<http://purl.obolibrary.org/obo/IND_1> rdfs:label "an individual" .
+
+
+<http://purl.obolibrary.org/obo/M_3> rdfs:label "three, obsolete" .
+
+
+#################################################################
+#    General axioms
+#################################################################
+
+[ rdf:type owl:Restriction ;
+  owl:onProperty <http://purl.obolibrary.org/obo/R_1> ;
+  owl:someValuesFrom <http://purl.obolibrary.org/obo/M_1> ;
+  rdfs:subClassOf <http://purl.obolibrary.org/obo/M_9>
+] .
+
+
+###  Generated by the OWL API (version 4.5.6) https://github.com/owlcs/owlapi

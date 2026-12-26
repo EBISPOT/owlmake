@@ -3291,7 +3291,7 @@ fn prefixes_default_ns(model: &Model, document: &PrefixMapping) -> Option<String
     if document.mappings().any(|(p, _)| p.is_empty()) {
         return None;
     }
-    crate::cmd::merge::ontology_iri(model).map(|iri| with_terminating_hash(&iri))
+    crate::cmd::merge::ontology_iri(model).map(|iri| default_namespace(model, &iri))
 }
 
 /// The namespace an ontology IRI gives the default prefix: the IRI itself when
@@ -3302,6 +3302,17 @@ pub(crate) fn with_terminating_hash(iri: &str) -> String {
         iri.to_string()
     } else {
         format!("{iri}#")
+    }
+}
+
+/// The namespace a document of `model` binds the default prefix to for an ontology
+/// called `iri` ([`with_terminating_hash`]). Under the OWL API 4.5.6 profile
+/// ([`Model::owlapi_456`]) only an IRI that ends in `/` or `#` has none appended.
+pub(crate) fn default_namespace(model: &Model, iri: &str) -> String {
+    if model.owlapi_456 && !iri.ends_with(['/', '#']) {
+        format!("{iri}#")
+    } else {
+        with_terminating_hash(iri)
     }
 }
 
@@ -3458,7 +3469,7 @@ fn written_prefixes(model: &Model) -> Vec<(String, String)> {
 fn default_ofn_prefixes(model: &Model) -> PrefixMapping {
     let mut out = PrefixMapping::default();
     if let Some(iri) = crate::cmd::merge::ontology_iri(model) {
-        let _ = out.add_prefix("", &with_terminating_hash(&iri));
+        let _ = out.add_prefix("", &default_namespace(model, &iri));
     }
     for (p, ns) in BUILTIN_PREFIXES {
         let _ = out.add_prefix(p, ns);

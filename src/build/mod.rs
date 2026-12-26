@@ -78,15 +78,11 @@ pub struct Repo<'a> {
     /// into rebuilding `mirror/merged.owl` from mirrors a release build never
     /// downloads.
     pub refresh_imports: bool,
-    /// Whether the caller asked for the imports group to be REBUILT
-    /// (`--rebuild imports`): its recipes then run even where their outputs are
-    /// present. `IMP=true` alone only makes the group's rules exist, and a
-    /// target of theirs runs when a prerequisite is newer, as any target does.
-    pub rebuild_imports: bool,
-    /// The same of the mirrors group (`--rebuild mirrors`). Under `MIR=true` a
-    /// mirror is fetched again, and what is made from the mirrors —
-    /// `mirror/merged.owl` — is made again where one of them is newer.
-    pub rebuild_mirrors: bool,
+    /// The refresh groups this run was asked to REBUILD (`--rebuild GROUP`).
+    /// Their switches alone (`IMP=true`, `MIR=true`) only make their rules exist,
+    /// and a target of theirs is made again when a prerequisite is newer, as any
+    /// target is ([`made_again_anyway`]).
+    rebuilt_groups: Vec<crate::plan::RefreshGroup>,
     /// The mirrors / imports group was pinned EXPLICITLY this run (`MIR=false`,
     /// `IMP=false`, `--keep`). See [`ExecOpts::mirrors_pinned`]: it decides what
     /// a pin means for a file that is absent.
@@ -161,8 +157,12 @@ impl<'a> Repo<'a> {
             keep_going: opts.keep_going,
             refresh_mirrors: opts.refresh_mirrors,
             refresh_imports: matches!(opts.imports_mode, ImportsMode::Fresh),
-            rebuild_imports: opts.rebuild_imports,
-            rebuild_mirrors: opts.rebuild_mirrors,
+            rebuilt_groups: plan
+                .refresh_groups
+                .iter()
+                .filter(|g| opts.rebuild.contains(&g.name))
+                .cloned()
+                .collect(),
             mirrors_pinned: opts.mirrors_pinned,
             imports_pinned: opts.imports_pinned,
             imports_off: opts.imports_off,
@@ -185,6 +185,11 @@ impl<'a> Repo<'a> {
             output_dir: opts.output_dir.clone(),
             pattern_made: Default::default(),
         }
+    }
+
+    /// Whether this run was asked to rebuild the group called `group`.
+    fn rebuilds(&self, group: &str) -> bool {
+        self.rebuilt_groups.iter().any(|g| g.name == group)
     }
 
     /// The file for want of which the build has no rule for `target` as the tree
@@ -505,6 +510,24 @@ fn is_mirror_target(repo: &Repo, target: &str) -> bool {
         .any(|g| g.targets.iter().any(|t| t == target))
 }
 
+/// Whether the recipe of `target` runs however new its file is: under `-B`, and for
+/// a target of a group this run was asked to rebuild. That asks for the recipes of
+/// the group to run and not for them to be considered, so a file that is there is no
+/// answer, whether the target is a goal of the run or something a goal needs.
+///
+/// Every place that asks whether a target is to be made again asks this first.
+fn made_again_anyway(repo: &Repo, target: &str) -> bool {
+    repo.always_make
+        || repo.rebuilt_groups.iter().any(|group| match group.name.as_str() {
+            "imports" => is_import_target(repo, target),
+            "mirrors" => is_mirror_target(repo, target),
+            other => {
+                group.targets.iter().any(|t| names_one_file(repo, t, target))
+                    || (other == "patterns" && patterns::is_product(repo, target))
+            }
+        })
+}
+
 /// The switch that PINS `target` for this run, if any.
 ///
 /// A pinned target's rule is not in play: under the switch the run turned off it
@@ -747,7 +770,8 @@ fn run_file_op(repo: &Repo, op: &recipe::FileOp) -> Result<()> {
 /// `touch` from nothing: a build whose components are present must create no
 /// stamps, and building one first would put it newer than its component and run
 /// the component recipe off the back of a file the build itself invented.
-/// `-B` overrides this like every other up-to-date rule.
+/// What makes a target again whatever its age overrides this like every other
+/// up-to-date rule ([`made_again_anyway`]).
 fn skip_missing_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
     !repo.there(&repo.dir.join(need)) && is_past_intermediate(repo, target, need)
 }
@@ -755,7 +779,7 @@ fn skip_missing_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
 /// Whether `need` is an intermediate that is no reason to make `target`: it is no newer
 /// than the target, and neither is anything it is made from.
 fn is_past_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
-    if repo.always_make {
+    if made_again_anyway(repo, target) || made_again_anyway(repo, need) {
         return false;
     }
     let Some(na) = repo.target(need) else { return false };
@@ -994,13 +1018,10 @@ pub struct ExecOpts {
     /// command line: a pattern target may count on such a name
     /// ([`crate::plan::stems::PatternMade::of`]).
     pub asked_for: Vec<String>,
-    /// `--rebuild imports`: the imports group's recipes run even where their
-    /// outputs are present. Not implied by `IMP=true`, which only makes the
-    /// group's rules exist.
-    pub rebuild_imports: bool,
-    /// `--rebuild mirrors`, the same of the mirrors group: `MIR=true` does not
-    /// imply it.
-    pub rebuild_mirrors: bool,
+    /// `--rebuild GROUP`: the refresh groups whose recipes run even where their
+    /// outputs are present, by name. Not implied by a group's switch, which only
+    /// makes the group's rules exist.
+    pub rebuild: Vec<String>,
     /// The artefacts this run was asked for, in the order asked. They are built
     /// in that order, each after what it needs; what the plan holds beyond them
     /// follows by name.
@@ -1215,8 +1236,8 @@ fn build_named_module(
     name: &str,
     seen: &mut std::collections::HashSet<String>,
 ) -> Result<()> {
-    let taken = assumed_new(repo, name);
-    if repo.imports_pinned || taken || !(repo.refresh_mirrors || repo.rebuild_imports) {
+    let taken = assumed_new(repo, name) && !made_again_anyway(repo, name);
+    if repo.imports_pinned || taken || !(repo.refresh_mirrors || repo.rebuilds("imports")) {
         if !ensure_import_module(repo, imp, name, seen)? && !memo_has(repo, name) {
             status!("make: `{name}` is {}", if taken { "taken as new" } else { "up to date" });
         }
@@ -1690,9 +1711,9 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
             return stands(stage);
         }
         // A phony target names no file, so it is out of date however old the file
-        // that happens to share its name is. `-B`/`--always-make` runs the
-        // recipe regardless, here as on the target-recipe path.
-        if !opts.always_make
+        // that happens to share its name is. `-B` and a rebuild of its group run
+        // the recipe regardless, here as on the target-recipe path.
+        if !made_again_anyway(repo, &a.target)
             && !a.always
             && !plan.is_phony(&a.target)
             && !repo.needs_what_is_no_file(a)
@@ -2336,7 +2357,7 @@ fn names_one_file(repo: &Repo, a: &str, b: &str) -> bool {
 fn is_newer_than(repo: &Repo, need: &str, target: &str) -> bool {
     let written = |name: &str| repo.target_file(name).and_then(|file| repo.modified(&file));
     let (Some(made), Some(need_made)) = (written(target), written(need)) else { return true };
-    repo.always_make || repo.is_always_made(need) || need_made > made
+    made_again_anyway(repo, target) || repo.is_always_made(need) || need_made > made
 }
 
 /// Take a file the run is told is new (`--assume-new`) for one that is there, in
@@ -2373,7 +2394,7 @@ fn assumed_new(repo: &Repo, name: &str) -> bool {
 /// the run was not asked to fetch it. A file made from such a mirror stands
 /// rather than be made again from whatever upstream publishes that day.
 fn mirror_nothing_makes(repo: &Repo, needs: &[String]) -> Option<String> {
-    if repo.refresh_mirrors || repo.rebuild_imports {
+    if repo.refresh_mirrors || repo.rebuilds("imports") {
         return None;
     }
     needs
@@ -2538,7 +2559,7 @@ fn ensure_import_module(
     // A module the run takes as new is newer than what it is made from, and is left
     // as it is, there or not. What its rule makes it from is brought up to date, as
     // it is for any file.
-    if assumed_new(repo, name) && !repo.always_make {
+    if assumed_new(repo, name) && !made_again_anyway(repo, name) {
         if repo.refresh_imports || follows_its_rule {
             ensure_mirror(repo, imp, repo.refresh_mirrors)
                 .with_context(|| format!("building what `{name}` is made from"))?;
@@ -2597,8 +2618,7 @@ fn ensure_import_module(
     // imports` rebuild one that is current.
     if present
         && repo.refresh_imports
-        && !repo.always_make
-        && !repo.rebuild_imports
+        && !made_again_anyway(repo, name)
         && !import_module_is_stale(repo, imp, name)
     {
         return Ok(false);
@@ -3017,13 +3037,7 @@ pub fn run_target_steps(repo: &OdkRepo, plan: &Plan, target: &str, opts: &ExecOp
 /// prerequisite that exists or is assumed new. The age of an order-only
 /// prerequisite says nothing.
 fn remade(repo: &Repo, target: &str, a: &ArtefactPlan) -> bool {
-    // Asking for a group to be rebuilt is asking for its recipes to run, not for
-    // them to be considered: `--rebuild imports` says "even where their outputs
-    // are present", so a module already on disk is no answer.
-    let forced = repo.always_make
-        || (repo.rebuild_imports && is_import_target(repo, target))
-        || (repo.rebuild_mirrors && is_mirror_target(repo, target));
-    if forced || repo.is_always_made(target) {
+    if made_again_anyway(repo, target) || repo.is_always_made(target) {
         return true;
     }
     let Some(made) = repo.made_at(target) else { return true };
@@ -5116,11 +5130,13 @@ fn ensure_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> R
     // A mirror the run takes as new is newer than what it is made from, and is left
     // as it is. One that a phony rule fetches and stages is made from no file, so a
     // run that refreshes the mirrors makes it again all the same.
-    let from_no_file = || {
-        stages_its_mirror(repo, imp)
+    let mirror = mirror_file(repo.plan, imp);
+    let made_all_the_same = || {
+        made_again_anyway(repo, &mirror)
+            || stages_its_mirror(repo, imp)
             || imp.mirror_inputs.iter().any(|input| repo.leaves_no_file(&mirror_input_path(input)))
     };
-    if assumed_new(repo, &mirror_file(repo.plan, imp)) && !(refresh && from_no_file()) {
+    if assumed_new(repo, &mirror) && !(refresh && made_all_the_same()) {
         if let Some(mut held) = held {
             held.succeed();
         }
@@ -7042,7 +7058,7 @@ fn visit_prerequisite(
     if p.made_by.is_some() {
         return Ok(());
     }
-    if !repo.always_make
+    if !made_again_anyway(repo, target)
         && !p.always
         && repo.target_file(target).is_some()
         && repo.made_with(target).iter().all(|f| repo.there(f))
@@ -8501,7 +8517,7 @@ fn run_op(
         Op::ExtractOntologySubset { subset, fill_gaps } => {
             cmd::owltools_ops::extract_ontology_subset(model, subset, *fill_gaps)
         }
-        Op::ExtractMingraph => cmd::owltools_ops::extract_mingraph(model),
+        Op::ExtractMingraph => cmd::owltools_ops::extract_mingraph(model, None, false)?,
         Op::RemoveAxiomAnnotations => cmd::owltools_ops::remove_axiom_annotations(model),
         Op::MakeSubsetByProperties { properties } => {
             cmd::owltools_ops::make_subset_by_properties(model, properties)
