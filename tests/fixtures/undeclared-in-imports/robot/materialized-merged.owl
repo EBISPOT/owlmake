@@ -1,0 +1,195 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/edit.owl#"
+     xml:base="http://example.org/edit.owl"
+     xmlns:dc="http://purl.org/dc/elements/1.1/"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:note="http://example.org/notes/"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+     xmlns:example="http://example.org/">
+    <owl:Ontology rdf:about="http://example.org/edit.owl">
+        <dc:date>today</dc:date>
+    </owl:Ontology>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Annotation properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/notes/deep -->
+
+    <owl:AnnotationProperty rdf:about="http://example.org/notes/deep">
+        <rdfs:isDefinedBy rdf:resource="http://example.org/below.owl"/>
+    </owl:AnnotationProperty>
+    
+
+
+    <!-- http://example.org/notes/own -->
+
+    <owl:AnnotationProperty rdf:about="http://example.org/notes/own">
+        <rdfs:isDefinedBy rdf:resource="http://example.org/edit.owl"/>
+    </owl:AnnotationProperty>
+    
+
+
+    <!-- http://example.org/notes/term -->
+
+    <owl:AnnotationProperty rdf:about="http://example.org/notes/term">
+        <rdfs:isDefinedBy rdf:resource="http://example.org/part.owl"/>
+    </owl:AnnotationProperty>
+    
+
+
+    <!-- http://purl.org/dc/elements/1.1/date -->
+
+    <owl:AnnotationProperty rdf:about="http://purl.org/dc/elements/1.1/date">
+        <rdfs:isDefinedBy rdf:resource="http://example.org/part.owl"/>
+    </owl:AnnotationProperty>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Object Properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/r -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/r">
+        <rdfs:isDefinedBy rdf:resource="http://example.org/part.owl"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Data properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/d -->
+
+    <owl:DatatypeProperty rdf:about="http://example.org/d">
+        <rdfs:isDefinedBy rdf:resource="http://example.org/below.owl"/>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/A -->
+
+    <owl:Class rdf:about="http://example.org/A">
+        <rdfs:subClassOf rdf:resource="http://example.org/B"/>
+        <note:deep>a property that only the annotations of below.ofn name besides</note:deep>
+        <note:own>a property no other ontology names</note:own>
+        <rdfs:isDefinedBy rdf:resource="http://example.org/edit.owl"/>
+    </owl:Class>
+    
+
+
+    <!-- http://example.org/B -->
+
+    <owl:Class rdf:about="http://example.org/B">
+        <rdfs:subClassOf rdf:resource="http://example.org/C"/>
+        <rdfs:subClassOf>
+            <owl:Class>
+                <owl:intersectionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/C"/>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/r"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/C"/>
+                    </owl:Restriction>
+                </owl:intersectionOf>
+            </owl:Class>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/r"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/C"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <note:term>x</note:term>
+        <rdfs:isDefinedBy rdf:resource="http://example.org/part.owl"/>
+    </owl:Class>
+    
+
+
+    <!-- http://example.org/C -->
+
+    <owl:Class rdf:about="http://example.org/C">
+        <rdfs:isDefinedBy rdf:resource="http://example.org/below.owl"/>
+    </owl:Class>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Individuals
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/i -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/i">
+        <example:d rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</example:d>
+        <rdfs:isDefinedBy rdf:resource="http://example.org/below.owl"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Annotations
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    <rdf:Description rdf:about="http://example.org/notes/part">
+        <rdfs:isDefinedBy rdf:resource="http://example.org/part.owl"/>
+    </rdf:Description>
+    <rdf:Description rdf:about="http://example.org/notes/size">
+        <rdfs:isDefinedBy rdf:resource="http://example.org/below.owl"/>
+    </rdf:Description>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+

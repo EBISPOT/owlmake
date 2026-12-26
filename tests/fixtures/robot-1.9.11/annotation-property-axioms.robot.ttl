@@ -1,0 +1,217 @@
+@prefix : <http://example.org/kinds#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xml: <http://www.w3.org/XML/1998/namespace> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix swrl: <http://www.w3.org/2003/11/swrl#> .
+@base <http://example.org/kinds> .
+
+<http://example.org/kinds> rdf:type owl:Ontology .
+
+#################################################################
+#    Annotation properties
+#################################################################
+
+###  http://example.org/kinds#both
+:both rdf:type owl:AnnotationProperty .
+
+
+###  http://example.org/kinds#p
+:p rdf:type owl:AnnotationProperty .
+
+
+###  http://example.org/kinds#q
+:q rdf:type owl:AnnotationProperty .
+
+
+###  http://www.w3.org/2002/07/owl#cardinality
+owl:cardinality rdf:type owl:AnnotationProperty .
+
+
+###  http://www.w3.org/2002/07/owl#maxCardinality
+owl:maxCardinality rdf:type owl:AnnotationProperty .
+
+
+###  http://www.w3.org/2002/07/owl#minCardinality
+owl:minCardinality rdf:type owl:AnnotationProperty .
+
+
+###  http://www.w3.org/2002/07/owl#minQualifiedCardinality
+owl:minQualifiedCardinality rdf:type owl:AnnotationProperty .
+
+
+#################################################################
+#    Object Properties
+#################################################################
+
+###  http://example.org/kinds#both
+:both rdf:type owl:ObjectProperty ;
+      owl:equivalentProperty :r .
+
+
+###  http://example.org/kinds#r
+:r rdf:type owl:ObjectProperty ;
+   owl:equivalentProperty :s .
+
+
+###  http://example.org/kinds#s
+:s rdf:type owl:ObjectProperty .
+
+
+#################################################################
+#    Data properties
+#################################################################
+
+###  http://example.org/kinds#d
+:d rdf:type owl:DatatypeProperty ;
+   owl:propertyDisjointWith :e .
+
+
+###  http://example.org/kinds#e
+:e rdf:type owl:DatatypeProperty .
+
+
+#################################################################
+#    Classes
+#################################################################
+
+###  http://example.org/kinds#A
+:A rdf:type owl:Class ;
+   rdfs:subClassOf <http://org.semanticweb.owlapi/error#Error5> ,
+                   [ rdf:type owl:Restriction ;
+                     owl:onProperty :both ;
+                     owl:cardinality "3"^^xsd:nonNegativeInteger
+                   ] ,
+                   [ rdf:type owl:Restriction ;
+                     owl:onProperty :r ;
+                     owl:maxCardinality "2"^^xsd:nonNegativeInteger
+                   ] .
+
+
+###  http://example.org/kinds#B
+:B rdf:type owl:Class ;
+   owl:equivalentClass [ owl:intersectionOf ( :A
+                                              <http://org.semanticweb.owlapi/error#Error4>
+                                            ) ;
+                         rdf:type owl:Class
+                       ] ;
+   rdfs:subClassOf [ rdf:type owl:Restriction ;
+                     owl:onProperty :r ;
+                     owl:someValuesFrom <http://org.semanticweb.owlapi/error#Error3>
+                   ] .
+
+
+###  http://example.org/kinds#C
+:C rdf:type owl:Class ;
+   rdfs:subClassOf <http://org.semanticweb.owlapi/error#Error2> .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource :C ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget <http://org.semanticweb.owlapi/error#Error2> ;
+   rdfs:comment "noted"
+ ] .
+
+
+###  http://example.org/kinds#D
+:D rdf:type owl:Class ;
+   rdfs:subClassOf <http://org.semanticweb.owlapi/error#Error2> ,
+                   <http://org.semanticweb.owlapi/error#Error7> ;
+   :p [ owl:cardinality "6"^^xsd:nonNegativeInteger
+      ] .
+
+
+###  http://example.org/kinds#F
+:F rdf:type owl:Class ;
+   rdfs:subClassOf [ rdf:type owl:Restriction ;
+                     owl:onProperty :p ;
+                     owl:someValuesFrom :A
+                   ] .
+
+
+###  http://org.semanticweb.owlapi/error#Error1
+<http://org.semanticweb.owlapi/error#Error1> rdf:type owl:Class .
+
+
+###  http://org.semanticweb.owlapi/error#Error2
+<http://org.semanticweb.owlapi/error#Error2> rdf:type owl:Class .
+
+
+###  http://org.semanticweb.owlapi/error#Error3
+<http://org.semanticweb.owlapi/error#Error3> rdf:type owl:Class .
+
+
+###  http://org.semanticweb.owlapi/error#Error4
+<http://org.semanticweb.owlapi/error#Error4> rdf:type owl:Class .
+
+
+###  http://org.semanticweb.owlapi/error#Error5
+<http://org.semanticweb.owlapi/error#Error5> rdf:type owl:Class .
+
+
+###  http://org.semanticweb.owlapi/error#Error6
+<http://org.semanticweb.owlapi/error#Error6> rdf:type owl:Class ;
+                                             rdfs:subClassOf :D .
+
+
+###  http://org.semanticweb.owlapi/error#Error7
+<http://org.semanticweb.owlapi/error#Error7> rdf:type owl:Class .
+
+
+[ rdfs:label "five" ;
+  owl:cardinality "5"^^xsd:nonNegativeInteger
+] .
+
+[ owl:minQualifiedCardinality "7"^^xsd:nonNegativeInteger
+ ] .
+
+[ owl:maxCardinality "11"^^xsd:nonNegativeInteger
+ ] .
+
+[ owl:minCardinality "1"^^xsd:nonNegativeInteger
+ ] .
+
+[ owl:minCardinality "8"^^xsd:nonNegativeInteger
+ ] .
+
+[ owl:maxCardinality "9"^^xsd:nonNegativeInteger
+ ] .
+
+[ owl:maxCardinality "4"^^xsd:nonNegativeInteger
+ ] .
+
+[ owl:minCardinality "10"^^xsd:nonNegativeInteger
+ ] .
+
+#################################################################
+#    Annotations
+#################################################################
+
+:p rdfs:label "p" .
+
+
+#################################################################
+#    Rules
+#################################################################
+
+<urn:swrl:var#x> rdf:type swrl:Variable .
+
+[ rdf:type swrl:Imp ;
+   swrl:body [ rdf:type swrl:AtomList ;
+               rdf:first [ rdf:type swrl:ClassAtom ;
+                           swrl:classPredicate <http://org.semanticweb.owlapi/error#Error1> ;
+                           swrl:argument1 <urn:swrl:var#x>
+                         ] ;
+               rdf:rest rdf:nil
+             ] ;
+   swrl:head [ rdf:type swrl:AtomList ;
+               rdf:first [ rdf:type swrl:ClassAtom ;
+                           swrl:classPredicate :A ;
+                           swrl:argument1 <urn:swrl:var#x>
+                         ] ;
+               rdf:rest rdf:nil
+             ]
+ ] .
+
+###  Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi

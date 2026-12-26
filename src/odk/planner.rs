@@ -20,13 +20,24 @@ use super::robot;
 use super::workflows::Version;
 use super::OdkRepo;
 
+mod blanks;
+
 pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     let plan = match repo.edit_file {
-        Some(_) => build_edit_only(repo, only),
-        None => build_from_the_rules(repo, only)?,
+        Some(_) => spelled(build_edit_only(repo, only), repo)?,
+        None => planned_from_the_rules(repo, only)?,
     };
-    // Whatever the rules spelled, a plan spells each path and each command
-    // line one way, and lists its targets by the names that gives them.
+    blanks::state_whose_each_is(repo, only, plan)
+}
+
+/// The plan the rules of `repo` give, spelled as a file states it.
+fn planned_from_the_rules(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
+    spelled(build_from_the_rules(repo, only)?, repo)
+}
+
+/// `plan` with each path and each command line spelled one way, whatever the rules
+/// spelled, and its targets listed by the names that gives them.
+fn spelled(plan: Plan, repo: &OdkRepo) -> Result<Plan> {
     let mut plan = crate::spec::spell_one_way(&plan, &repo.dir)?;
     by_name(&mut plan.artefacts);
     by_name(&mut plan.prerequisites);
@@ -549,7 +560,7 @@ fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -
     // the configuration reads the variable before it assigns it, if it does.
     let own = |name: &str, value: &str| match assigned.get(name) {
         _ if parameters.get(name).is_some_and(|p| p.fixed && p.default.trim() != value.trim()) => false,
-        Some(Some(own)) if own.trim() == value.trim() => true,
+        Some(Some(own)) if crate::plan::same_value(own, value) => true,
         Some(Some(own)) if name == crate::plan::LAUNCHER => {
             crate::plan::same_launcher(own, value, catalog.as_deref())
         }
@@ -636,6 +647,18 @@ fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -
             }
         }
     }
+    add_branches(plan, branches);
+    plan.default_target_cases.extend(goals);
+    plan.exported_cases.extend(exports);
+    let mut declared: Vec<Values> = planned.into_iter().map(|(values, _, _)| values).collect();
+    declared.sort();
+    plan.recipe_assignments = declared;
+    Ok(())
+}
+
+/// Give each target named in `branches` its branch there. One `plan` has no target of the
+/// name for is a target with no rule otherwise.
+fn add_branches(plan: &mut Plan, branches: Vec<(String, crate::plan::Branch)>) {
     for (target, branch) in branches {
         match plan.prerequisites.iter_mut().chain(plan.artefacts.iter_mut()).find(|a| a.target == target) {
             Some(a) => a.branches.push(branch),
@@ -646,12 +669,6 @@ fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -
             }),
         }
     }
-    plan.default_target_cases.extend(goals);
-    plan.exported_cases.extend(exports);
-    let mut declared: Vec<Values> = planned.into_iter().map(|(values, _, _)| values).collect();
-    declared.sort();
-    plan.recipe_assignments = declared;
-    Ok(())
 }
 
 /// The build a make given `values` makes: the configuration resolved under

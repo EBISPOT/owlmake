@@ -1,0 +1,4 @@
+exit 0
+echo "[true] [True ] mirrored" > out.txt
+echo "[true ]" >> out.txt
+if [ "true" = true ]; then echo "is true" >> out.txt; else echo "is [true]" >> out.txt; fi
