@@ -284,7 +284,7 @@ def unmerge(*, input: Optional[Sequence[StrOrPath]] = None, second_input: Option
     """Remove the axioms of a second ontology from the first
 
     Flags:
-    input: (--input / -i) Input ontology files (repeatable). The FIRST is the base; every subsequent input has its axioms subtracted from it. When a model is piped in, the piped model is the base and all `-i` inputs are subtracted
+    input: (--input / -i) Input ontology files (repeatable). The FIRST is the base; every subsequent input has its axioms, and those of what it imports, subtracted from it. When a model is piped in, the piped model is the base and all `-i` inputs are subtracted
     second_input: (--second-input) The ontology whose axioms are subtracted from the input (owlmake alias; equivalent to giving a second `-i`)
     inputs: (--inputs / -p) Subtract every ontology matching this glob pattern
     output: (--output / -o)
@@ -325,7 +325,7 @@ def _chain_unmerge(self, *, input: Optional[Sequence[StrOrPath]] = None, second_
     """Remove the axioms of a second ontology from the first
 
     Flags:
-    input: (--input / -i) Input ontology files (repeatable). The FIRST is the base; every subsequent input has its axioms subtracted from it. When a model is piped in, the piped model is the base and all `-i` inputs are subtracted
+    input: (--input / -i) Input ontology files (repeatable). The FIRST is the base; every subsequent input has its axioms, and those of what it imports, subtracted from it. When a model is piped in, the piped model is the base and all `-i` inputs are subtracted
     second_input: (--second-input) The ontology whose axioms are subtracted from the input (owlmake alias; equivalent to giving a second `-i`)
     inputs: (--inputs / -p) Subtract every ontology matching this glob pattern
     output: (--output / -o)
@@ -2823,8 +2823,8 @@ def information_content(*, input: Optional[StrOrPath] = None, output: Optional[S
     format: (--format / -f)
     property: (--property / -p) Annotation property IRI/CURIE to carry the IC score (default: `reasoner:normalizedInformationContent`)
     reasoner: (--reasoner / -r) Classify with this reasoner before computing IC, so the score reflects the *inferred* subclass hierarchy: e.g. `elk`, `structural`, `emr`, `owlmake`, `whelk`, `hermit`, or `jfact`. When omitted, IC is computed over the subclass axioms already in the ontology (chain `owlmake reason … information-content …` for the same effect with finer control)
-    relations: (--relations) Compute IC over the full **relation graph** rather than only the subclass hierarchy: materialize ubergraph's redundant existential-relation graph (every `SubClassOf C (R some D)` becomes an `R` edge, transitively closed) and count references across *all* edges, matching ubergraph's `normalizedInformationContent`. Implies EL reasoning, so `--reasoner` is ignored. Without this flag IC is the subclass-only structural measure
-    reference_count: (--reference-count) Also emit an integer `reasoner:referenceCount` per class — the size of its reflexive-transitive subclass set (or, with `--relations`, its total reference count across all relation edges)
+    relations: (--relations) Compute IC over the full **relation graph** rather than only the subclass hierarchy: materialize ubergraph's redundant existential-relation graph (every `SubClassOf C (R some D)` becomes an `R` edge, transitively closed) and count the classes that refer to each class by any edge, each of them once, matching ubergraph's `normalizedInformationContent`. Implies EL reasoning, so `--reasoner` is ignored. Without this flag IC is the subclass-only structural measure
+    reference_count: (--reference-count) Also emit an integer `reasoner:referenceCount` per class — the size of its reflexive-transitive subclass set (or, with `--relations`, the number of classes that refer to it by any relation, itself among them)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -2868,8 +2868,8 @@ def _chain_information_content(self, *, input: Optional[StrOrPath] = None, outpu
     format: (--format / -f)
     property: (--property / -p) Annotation property IRI/CURIE to carry the IC score (default: `reasoner:normalizedInformationContent`)
     reasoner: (--reasoner / -r) Classify with this reasoner before computing IC, so the score reflects the *inferred* subclass hierarchy: e.g. `elk`, `structural`, `emr`, `owlmake`, `whelk`, `hermit`, or `jfact`. When omitted, IC is computed over the subclass axioms already in the ontology (chain `owlmake reason … information-content …` for the same effect with finer control)
-    relations: (--relations) Compute IC over the full **relation graph** rather than only the subclass hierarchy: materialize ubergraph's redundant existential-relation graph (every `SubClassOf C (R some D)` becomes an `R` edge, transitively closed) and count references across *all* edges, matching ubergraph's `normalizedInformationContent`. Implies EL reasoning, so `--reasoner` is ignored. Without this flag IC is the subclass-only structural measure
-    reference_count: (--reference-count) Also emit an integer `reasoner:referenceCount` per class — the size of its reflexive-transitive subclass set (or, with `--relations`, its total reference count across all relation edges)
+    relations: (--relations) Compute IC over the full **relation graph** rather than only the subclass hierarchy: materialize ubergraph's redundant existential-relation graph (every `SubClassOf C (R some D)` becomes an `R` edge, transitively closed) and count the classes that refer to each class by any edge, each of them once, matching ubergraph's `normalizedInformationContent`. Implies EL reasoning, so `--reasoner` is ignored. Without this flag IC is the subclass-only structural measure
+    reference_count: (--reference-count) Also emit an integer `reasoner:referenceCount` per class — the size of its reflexive-transitive subclass set (or, with `--relations`, the number of classes that refer to it by any relation, itself among them)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -4254,7 +4254,7 @@ Chain.make = _chain_make
 def prepare_release(*, directory: Optional[StrOrPath] = None, output_dir: Optional[StrOrPath] = None, imports: Optional[StrOrPath] = None, assignments: Optional[Sequence[StrOrPath]] = None, patterns: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Build what the release needs — its checks, reports and artefacts, and whatever the repository adds to it — then run the release's own steps, which publish it (`prepare_release`)
 
-    Aliases: prepare_release, all
+    Aliases: prepare_release
 
     Flags:
     directory: (--directory / --repo / -C)
@@ -4297,7 +4297,7 @@ def prepare_release(*, directory: Optional[StrOrPath] = None, output_dir: Option
 def _chain_prepare_release(self, *, directory: Optional[StrOrPath] = None, output_dir: Optional[StrOrPath] = None, imports: Optional[StrOrPath] = None, assignments: Optional[Sequence[StrOrPath]] = None, patterns: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
     """Build what the release needs — its checks, reports and artefacts, and whatever the repository adds to it — then run the release's own steps, which publish it (`prepare_release`)
 
-    Aliases: prepare_release, all
+    Aliases: prepare_release
 
     Flags:
     directory: (--directory / --repo / -C)

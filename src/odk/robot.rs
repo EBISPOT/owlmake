@@ -55,17 +55,28 @@ const RUNNABLE_SHELL: &[&str] = &[
 ///
 /// A command that names a file it reads is not one: it fails where the file is
 /// not there, and the recipe stops at it. So `ls` prints and `ls -alt $@` asks
-/// whether the target was made; `date` prints and `date -r $<` reads a file.
+/// whether the target was made; `date` prints and `date -r $<` reads a file. Nor is
+/// one given an option it does not know, or one whose words the shell has yet to work
+/// out, which may run any command.
 fn only_prints(toks: &[String]) -> bool {
+    if toks.iter().any(|t| t.contains(['$', '`'])) {
+        return false;
+    }
     let mut args = toks[1..].iter();
+    // An argument that is options alone, each of `letters` and none taking a value.
+    let of = |letters: &'static str| {
+        move |t: &String| t.strip_prefix('-').is_some_and(|t| !t.is_empty() && t.chars().all(|c| letters.contains(c)))
+    };
     match toks[0].as_str() {
-        "true" | ":" | "pwd" | "printf" => true,
-        "ls" => args.all(|t| t.starts_with('-')),
-        "date" => args.all(|t| t.starts_with('+') || t == "-u"),
+        "true" | ":" => true,
+        "pwd" => args.all(of("LP")),
+        "printf" => formats_any_text(&toks[1..]),
+        "ls" => args.all(of("aAbBcCdDfFgGhHiklLmnNopqQrRsStuUvxXZ1")),
+        "date" => args.clone().filter(|t| t.starts_with('+')).count() < 2 && args.all(|t| t.starts_with('+') || t == "-u"),
         // `rm -f $(CLEANFILES)` with nothing to remove; without `-f` it fails.
         "rm" => {
-            let forced = |t: &String| t == "--force" || (!t.starts_with("--") && t.contains('f'));
-            args.clone().all(|t| t.starts_with('-')) && args.any(forced)
+            let forced = |t: &String| t == "--force" || (of("dfiIrRv")(t) && t.contains('f'));
+            args.clone().all(|t| t == "--force" || of("dfiIrRv")(t)) && args.any(forced)
         }
         // A version banner: `odk-info` prints tool versions and has no build
         // effect. owlmake serves the command word itself, which keeps a repo
@@ -74,6 +85,29 @@ fn only_prints(toks: &[String]) -> bool {
         "odk-helper" => args.next().is_some_and(|t| t == "info"),
         _ => false,
     }
+}
+
+/// Whether `printf` can print `args`, a format and what it is for, without failing:
+/// the format has no conversion but `%%` and those that take any text. A number's
+/// (`%d`) fails for an argument that is none, and so does one `printf` does not know.
+fn formats_any_text(args: &[String]) -> bool {
+    let args = args.strip_prefix(&["--".to_string()]).unwrap_or(args);
+    let Some(format) = args.first().filter(|format| !format.starts_with('-')) else { return false };
+    let mut after_each = format.split('%').skip(1);
+    while let Some(after) = after_each.next() {
+        // `%%` leaves nothing between its two.
+        if after.is_empty() {
+            if after_each.next().is_none() {
+                return false;
+            }
+            continue;
+        }
+        let conversion = after.trim_start_matches(|c: char| c.is_ascii_digit() || matches!(c, '-' | '.'));
+        if !conversion.starts_with(['s', 'c', 'b']) {
+            return false;
+        }
+    }
+    true
 }
 
 /// The make command word, however the recipe spells it (`$(MAKE)` expands to
@@ -518,6 +552,24 @@ pub(crate) fn whole_line(line: &str) -> Step {
         (command, true) => Step::MayFail(vec![shell_step(command.trim_end().to_string())]),
         (_, false) => shell_step(line.trim().to_string()),
     }
+}
+
+/// Whether the steps [`parse_recipe_line`] reads `line` as go on past a command of it
+/// that fails to another behind a `;`, which a shell told to stop at a failure (`-e`)
+/// does not.
+pub(crate) fn goes_on_past_a_failure(line: &str) -> bool {
+    let commands = split_shell_seq(recipe_prefix(line).0);
+    commands.iter().enumerate().any(|(n, (command, sep))| {
+        let another = || commands[n + 1..].iter().any(|(rest, _)| !rest.trim().is_empty());
+        // The parts of an `if` a `;` ends each open with the word that says what they
+        // are, but for a second command of its test or of a body.
+        let in_an_if = || {
+            let word = |part: &str| part.split_whitespace().next().unwrap_or_default().to_string();
+            let opens = |part: &String| !matches!(word(part).as_str(), "then" | "else" | "elif" | "fi");
+            opens_with_an_if(command) && split_semicolons(command).iter().skip(1).any(opens)
+        };
+        (matches!(sep, Some(ShellSep::Semi)) && another()) || in_an_if()
+    })
 }
 
 /// Where a command line stands in its recipe.
@@ -3622,7 +3674,8 @@ mod tests {
 
     /// A command that names a file it reads, or a directory it goes to, is a step
     /// that runs, since it fails when that is not there, and so is a file command
-    /// in options owlmake does not model. A command that only prints is none.
+    /// in options owlmake does not model. A command that only prints is none, unless it
+    /// is given what it cannot print or an option it does not know.
     #[test]
     fn a_command_that_can_fail_runs() {
         for line in [
@@ -3640,6 +3693,15 @@ mod tests {
             "cp a.txt",
             "rm -v a.txt",
             "owltools a.owl",
+            "printf '%d\\n' abc",
+            "printf '100%\\n'",
+            "printf '%5%'",
+            "printf",
+            "ls --nosuch",
+            "ls -y",
+            "pwd -x",
+            "date +%Y +%m",
+            "rm -fy",
         ] {
             let steps = parse_command(line, "robot");
             assert!(
@@ -3647,7 +3709,7 @@ mod tests {
                 "{line}: {steps:?}"
             );
         }
-        for line in ["ls -alt", "pwd", "date +%Y", "", "printf 'done\\n'"] {
+        for line in ["ls -alt", "pwd", "date +%Y", "date -u +%Y", "rm -rf", "", "printf 'done\\n'", "printf '%-5s 100%%\\n' a"] {
             let steps = parse_command(line, "robot");
             assert!(matches!(&steps[..], [Step::Inert(_)]), "{line}: {steps:?}");
         }
@@ -4670,6 +4732,32 @@ mod requires_tests {
         assert!(requires("amm --silent validate_id_ranges.sc x-idranges.owl && touch x").is_empty());
         assert_eq!(requires("amm ../scripts/other.sc validate_id_ranges.sc"), vec!["amm"]);
         assert_eq!(requires("cat amm; amm"), vec!["amm"]);
+    }
+
+    /// The lines that go on past a command that fails: those with another command behind
+    /// a `;`, on the line or in a body or the test of an `if`.
+    #[test]
+    fn a_line_goes_on_past_a_failure_behind_a_semicolon() {
+        for (line, goes_on) in [
+            ("a", false),
+            ("a && b || c", false),
+            ("a | b", false),
+            ("a;", false),
+            ("a; b", true),
+            ("-a; b", true),
+            ("a && b; c", true),
+            ("echo 'a; b'", false),
+            ("if a; then b; fi", false),
+            ("if a; then b; else c; fi", false),
+            ("if a; then if b; then c; fi; fi", false),
+            ("if a; then b; c; fi", true),
+            ("if a; then b; else c; d; fi", true),
+            ("if a; then if b; then c; d; fi; fi", true),
+            ("if a; b; then c; fi", true),
+            ("if a; then b; fi; c", true),
+        ] {
+            assert_eq!(goes_on_past_a_failure(line), goes_on, "{line}");
+        }
     }
 
     /// A `curl` or `wget` in a command line is one owlmake answers, so the

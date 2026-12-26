@@ -1,0 +1,52 @@
+Prefix(:=<http://example.org/m-edit.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(var:=<urn:swrl:var#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/m-edit.owl>
+Import(<http://example.org/a-first.owl>)
+Import(<http://example.org/z-last.owl>)
+
+Declaration(Class(<http://example.org/A>))
+Declaration(Class(<http://example.org/B>))
+Declaration(Class(<http://example.org/C>))
+Declaration(ObjectProperty(<http://example.org/p>))
+Declaration(ObjectProperty(<http://example.org/q>))
+Declaration(NamedIndividual(<http://example.org/i>))
+Declaration(NamedIndividual(<http://example.org/j>))
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://example.org/p> (<http://example.org/p>)
+
+InverseObjectProperties(<http://example.org/p> <http://example.org/q>)
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/A> (<http://example.org/A>)
+
+EquivalentClasses(<http://example.org/A> ObjectUnionOf(<http://example.org/B> <http://example.org/C>))
+DisjointUnion(<http://example.org/A> <http://example.org/B> <http://example.org/C>)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://example.org/i> (<http://example.org/i>)
+
+SameIndividual(<http://example.org/i> <http://example.org/j>)
+
+
+HasKey(<http://example.org/A> (<http://example.org/p> <http://example.org/q>) ())
+DLSafeRule(Body(ObjectPropertyAtom(<http://example.org/p> Variable(var:x) Variable(var:y)) ClassAtom(<http://example.org/B> Variable(var:y)) ClassAtom(<http://example.org/A> Variable(var:x)))Head(ClassAtom(<http://example.org/C> Variable(var:x))))
+DLSafeRule(Body(ClassAtom(<http://example.org/A> Variable(var:x)) ObjectPropertyAtom(<http://example.org/p> Variable(var:x) Variable(var:y)))Head(ClassAtom(ObjectUnionOf(<http://example.org/B> <http://example.org/C>) Variable(var:y))))
+)

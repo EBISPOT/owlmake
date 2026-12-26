@@ -1,0 +1,76 @@
+Prefix(:=<http://example.org/unread.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/unread.owl>
+
+Declaration(Class(<http://example.org/Cell>))
+Declaration(Class(<http://example.org/ColdSpring>))
+Declaration(Class(<http://example.org/Crowd>))
+Declaration(Class(<http://example.org/DefinedGroup>))
+Declaration(Class(<http://example.org/ExactPair>))
+Declaration(Class(<http://example.org/Group>))
+Declaration(Class(<http://example.org/Grouped>))
+Declaration(Class(<http://example.org/HotSpring>))
+Declaration(Class(<http://example.org/Member>))
+Declaration(Class(<http://example.org/Pair>))
+Declaration(Class(<http://example.org/Spring>))
+Declaration(Class(<http://example.org/Throng>))
+Declaration(Class(<http://example.org/Whole>))
+Declaration(ObjectProperty(<http://example.org/grouped_by>))
+Declaration(ObjectProperty(<http://example.org/has_member>))
+Declaration(ObjectProperty(<http://example.org/near>))
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://example.org/grouped_by> (<http://example.org/grouped_by>)
+
+ObjectPropertyDomain(<http://example.org/grouped_by> ObjectIntersectionOf(<http://example.org/Whole> ObjectMinCardinality(1 <http://example.org/has_member> <http://example.org/Cell>)))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/Crowd> (<http://example.org/Crowd>)
+
+EquivalentClasses(<http://example.org/Crowd> <http://example.org/Throng> ObjectMinCardinality(9 <http://example.org/has_member> <http://example.org/Cell>))
+SubClassOf(<http://example.org/Crowd> <http://example.org/Throng>)
+
+# Class: <http://example.org/DefinedGroup> (<http://example.org/DefinedGroup>)
+
+EquivalentClasses(<http://example.org/DefinedGroup> ObjectIntersectionOf(<http://example.org/Group> ObjectMinCardinality(3 <http://example.org/has_member> <http://example.org/Cell>)))
+
+# Class: <http://example.org/ExactPair> (<http://example.org/ExactPair>)
+
+SubClassOf(<http://example.org/ExactPair> ObjectIntersectionOf(<http://example.org/Group> ObjectExactCardinality(2 <http://example.org/has_member> <http://example.org/Cell>)))
+
+# Class: <http://example.org/Grouped> (<http://example.org/Grouped>)
+
+SubClassOf(<http://example.org/Grouped> ObjectSomeValuesFrom(<http://example.org/grouped_by> <http://example.org/Cell>))
+
+# Class: <http://example.org/Member> (<http://example.org/Member>)
+
+SubClassOf(<http://example.org/Member> ObjectIntersectionOf(<http://example.org/Group> ObjectSomeValuesFrom(ObjectInverseOf(<http://example.org/has_member>) <http://example.org/Group>)))
+
+# Class: <http://example.org/Pair> (<http://example.org/Pair>)
+
+SubClassOf(<http://example.org/Pair> ObjectIntersectionOf(<http://example.org/Group> ObjectMinCardinality(2 <http://example.org/has_member> <http://example.org/Cell>)))
+SubClassOf(<http://example.org/Pair> ObjectIntersectionOf(ObjectSomeValuesFrom(<http://example.org/near> <http://example.org/Cell>) ObjectMinCardinality(2 <http://example.org/has_member> <http://example.org/Cell>)))
+
+# Class: <http://example.org/Spring> (<http://example.org/Spring>)
+
+SubClassOf(<http://example.org/Spring> ObjectSomeValuesFrom(<http://example.org/near> <http://example.org/Cell>))
+DisjointUnion(<http://example.org/Spring> <http://example.org/ColdSpring> <http://example.org/HotSpring>)
+
+# Class: <http://example.org/Throng> (<http://example.org/Throng>)
+
+SubClassOf(<http://example.org/Throng> <http://example.org/Crowd>)
+
+
+)

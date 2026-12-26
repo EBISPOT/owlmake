@@ -376,9 +376,10 @@ fn make_definitions(repo: &Repo, dosdp: &DosdpSpec) -> Result<bool> {
         }
         status!("make: merging {} pattern module(s) into {}", modules.len(), dosdp.output);
         let mut definitions = empty_model();
+        let mut held = Held::default();
         for module in &modules {
             let read = crate::io::load(&repo.dir.join(module)).with_context(|| format!("reading {module}"))?;
-            merge_model_into(&mut definitions, read);
+            merge_model_into(&mut definitions, &mut held, &read);
         }
         // What the repository does with the merged modules (`dosdp.steps`): the two IRI
         // stamps, and any step it adds, such as OBA's `query --update`.
@@ -400,7 +401,9 @@ fn make_definitions(repo: &Repo, dosdp: &DosdpSpec) -> Result<bool> {
         // own (an `exact_synonym` whose column coincides with a computed synonym that
         // has an `xref`). RDF/XML cannot hold both: the plain one is lost in the other.
         let out = repo.dir.join(&dosdp.output);
-        crate::io::save_as(&mut definitions, &out, crate::io::Format::Functional)?;
+        repo.making(&dosdp.output, &out, || {
+            crate::io::save_as(&mut definitions, &out, crate::io::Format::Functional)
+        })?;
         // The file the steps end on (`definitions.ofn`) is this one on its way to its
         // name, which it is moved to: nothing is left where it was.
         for staged in staged_writes(&steps).iter().map(|path| repo.dir.join(path)).filter(|path| *path != out) {
@@ -439,11 +442,12 @@ fn make_pattern_owl(repo: &Repo, dosdp: &DosdpSpec) -> Result<bool> {
         }
         let labels = HashMap::new();
         let mut patterns = Model::default();
+        let mut held = Held::default();
         for template in templates {
             let text = std::fs::read_to_string(repo.dir.join(template)).with_context(|| format!("reading {template}"))?;
             let prototype = crate::dosdp::prototype(&text, &labels)
                 .with_context(|| format!("prototyping dosdp pattern {template}"))?;
-            merge_model_into(&mut patterns, prototype);
+            merge_model_into(&mut patterns, &mut held, &prototype);
         }
         let mut patterns = crate::dosdp::numbered_ontology(patterns, 1)?;
         crate::dosdp::write_generated(&mut patterns, Some(&repo.dir.join(&target)))?;

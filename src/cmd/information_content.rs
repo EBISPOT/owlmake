@@ -66,14 +66,14 @@ pub struct Args {
     /// Compute IC over the full **relation graph** rather than only the subclass
     /// hierarchy: materialize ubergraph's redundant existential-relation graph
     /// (every `SubClassOf C (R some D)` becomes an `R` edge, transitively closed)
-    /// and count references across *all* edges, matching ubergraph's
-    /// `normalizedInformationContent`. Implies EL reasoning, so `--reasoner` is
+    /// and count the classes that refer to each class by any edge, each of them
+    /// once, matching ubergraph's `normalizedInformationContent`. Implies EL reasoning, so `--reasoner` is
     /// ignored. Without this flag IC is the subclass-only structural measure.
     #[arg(long)]
     pub relations: bool,
     /// Also emit an integer `reasoner:referenceCount` per class — the size of its
-    /// reflexive-transitive subclass set (or, with `--relations`, its total
-    /// reference count across all relation edges).
+    /// reflexive-transitive subclass set (or, with `--relations`, the number of
+    /// classes that refer to it by any relation, itself among them).
     #[arg(long)]
     pub reference_count: bool,
     #[command(flatten)]

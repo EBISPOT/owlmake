@@ -279,6 +279,15 @@ pub struct OwlmakeSpec {
     /// the chain that needed it is done. Joined to the standard build's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub transient_targets: Vec<String>,
+    /// A recipe that fails takes the file it was making with it. Without this the file
+    /// stays as the recipe left it, and a later run may take it for made.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub delete_on_error: bool,
+    /// Targets whose files stay as they are when their recipe fails or the run is
+    /// interrupted; `{stem}` in a name says it of what that pattern target makes.
+    /// Joined to the standard build's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub precious: Vec<String>,
     /// Commands a build runs once, when it starts: a step that writes
     /// `{capture:NAME}` gets what the command of that name printed, as one
     /// line. They run in the order listed, and one may refer to another before
@@ -384,6 +393,11 @@ pub struct OwlmakeSpec {
     /// standard build's, which has none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub run_options: Vec<crate::plan::RunOption>,
+    /// The shell the build's command lines run in, with the options that stand
+    /// between it and a line: `[bash, -eu, -o, pipefail, -c]`. Without it a line
+    /// runs in `/bin/sh -c`.
+    #[serde(default, skip_serializing_if = "crate::plan::RecipeShell::is_empty")]
+    pub shell: crate::plan::RecipeShell,
     /// What the variables of the configuration are otherwise for a run of other
     /// values of the rebuild switches (`group` and `value`, or `groups`): each it
     /// assigns another value there (`assigned`), and each that decides the build
@@ -759,6 +773,12 @@ pub struct ArtefactSpec {
     /// in place of the standard one.
     #[serde(default, skip_serializing_if = "is_false")]
     pub extends: bool,
+    /// Of a pattern target (`{stem}`) the standard build has too: the repository
+    /// defines its rule again. Of two pattern targets that fit a name equally well a
+    /// build uses the first, and a rule defined again stands behind all those there
+    /// are. Without this key the entry stands where the standard target does.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub defined_again: bool,
     /// The rebuild groups this target exists under (`mirrors`, `imports`,
     /// `bridges`, …), as `--rebuild` and `--keep` spell them: it joins each.
     /// Kept, the target is not rebuilt and the file on disk stands, as for a
@@ -906,6 +926,7 @@ impl ArtefactSpec {
             intermediate: a.intermediate,
             branches: a.branches.iter().map(BranchSpec::from_branch).collect(),
             extends: false,
+            defined_again: false,
             when: Vec::new(),
             artefact: false,
         }
@@ -1165,18 +1186,24 @@ pub struct ExportCaseSpec {
     /// The case of each parameter this depends on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub given: Vec<GivenSpec>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub exported: std::collections::BTreeMap<String, Option<crate::plan::Exported>>,
+    /// The shell the command lines run in there, where that is another.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell: Option<crate::plan::RecipeShell>,
 }
 
 impl ExportCaseSpec {
     fn from_case(case: &crate::plan::ExportCase) -> ExportCaseSpec {
         let Selects { group, value, groups, assigned, given } = Selects::of(&case.of);
-        ExportCaseSpec { group, value, groups, assigned, given, exported: case.exported.clone() }
+        let (exported, shell) = (case.exported.clone(), case.shell.clone());
+        ExportCaseSpec { group, value, groups, assigned, given, exported, shell }
     }
 
     fn into_case(self) -> crate::plan::ExportCase {
-        let Self { group, value, groups, assigned, given, exported } = self;
-        crate::plan::ExportCase { of: Selects { group, value, groups, assigned, given }.into_branch_of(), exported }
+        let Self { group, value, groups, assigned, given, exported, shell } = self;
+        let of = Selects { group, value, groups, assigned, given }.into_branch_of();
+        crate::plan::ExportCase { of, exported, shell }
     }
 }
 
@@ -2156,6 +2183,8 @@ impl OwlmakeSpec {
             default_target_cases: plan.default_target_cases.iter().map(GoalCaseSpec::from_case).collect(),
             phony: plan.phony.clone(),
             transient_targets: plan.transient_targets.clone(),
+            delete_on_error: plan.delete_on_error,
+            precious: plan.precious.clone(),
             captures: plan.captures.iter().map(PlanCapture::from_plan).collect(),
             parameters: plan.parameters.clone(),
             native_targets: plan.native_targets.clone(),
@@ -2179,6 +2208,7 @@ impl OwlmakeSpec {
             exported: plan.exported.iter().map(|(name, value)| (name.clone(), Some(value.clone()))).collect(),
             exported_cases: plan.exported_cases.iter().map(ExportCaseSpec::from_case).collect(),
             run_options: plan.run_options.clone(),
+            shell: plan.shell.clone(),
             switch_variables: plan.switch_variables.iter().map(SwitchVariablesSpec::from_case).collect(),
             // The FORMAT floor, not the generator's version. Stamping
             // `CARGO_PKG_VERSION` would make every plan claim a minimum it does
@@ -2292,6 +2322,8 @@ impl OwlmakeSpec {
             default_target_cases: self.default_target_cases.into_iter().map(GoalCaseSpec::into_case).collect(),
             phony: self.phony,
             transient_targets: self.transient_targets,
+            delete_on_error: self.delete_on_error,
+            precious: self.precious,
             captures: self.captures.into_iter().map(|c| (c.name, c.capture)).collect(),
             parameters: self.parameters,
             native_targets: self.native_targets,
@@ -2314,6 +2346,7 @@ impl OwlmakeSpec {
             exported: self.exported.into_iter().filter_map(|(name, value)| Some((name, value?))).collect(),
             exported_cases: self.exported_cases.into_iter().map(ExportCaseSpec::into_case).collect(),
             run_options: self.run_options,
+            shell: self.shell,
             switch_variables: self.switch_variables.into_iter().map(SwitchVariablesSpec::into_case).collect(),
             id: self.id,
             version: self.version,
@@ -2397,6 +2430,9 @@ impl OwlmakeSpec {
                 None => plan.exported.remove(name),
             };
         }
+        if !self.shell.is_empty() {
+            plan.shell = self.shell.clone();
+        }
         if !self.exported_cases.is_empty() {
             plan.exported_cases = self.exported_cases.iter().cloned().map(ExportCaseSpec::into_case).collect();
         }
@@ -2419,6 +2455,8 @@ impl OwlmakeSpec {
         plan.run_options.sort();
         plan.run_options.dedup();
         join(&mut plan.transient_targets, &self.transient_targets);
+        join(&mut plan.precious, &self.precious);
+        plan.delete_on_error |= self.delete_on_error;
         for c in &self.captures {
             if !plan.captures.iter().any(|(name, _)| *name == c.name) {
                 plan.captures.push((c.name.clone(), c.capture.clone()));
@@ -5037,6 +5075,17 @@ impl OwlmakeSpec {
                     t.target
                 );
             }
+            if t.defined_again && (t.extends || !self.use_builtin_rules) {
+                bail!(
+                    "target `{}` says `defined_again`, which is of an entry that stands in place of the standard \
+                     build's target for its pattern, and {}",
+                    t.target,
+                    match t.extends {
+                        true => "says `extends`, which leaves that one there",
+                        false => "this file does not use the standard build's rules (`use_builtin_rules: false`)",
+                    }
+                );
+            }
             if t.extends && t.steps.is_empty() {
                 bail!(
                     "target `{}` says `extends` but states no `steps`: a target whose name holds `{}` is \
@@ -5052,6 +5101,14 @@ impl OwlmakeSpec {
                     crate::plan::stems::STEM
                 );
             }
+        }
+        if let Some(t) = self.targets.iter().find(|t| t.defined_again && !crate::plan::stems::holds_stem(&t.target)) {
+            bail!(
+                "target `{}` says `defined_again`, which only a target whose name holds `{}` may: it says which of \
+                 those that fit a name comes first",
+                t.target,
+                crate::plan::stems::STEM
+            );
         }
         // What an entry that `extends` says is added to what the standard build
         // has. Anything it says besides would be read nowhere.
@@ -5262,7 +5319,10 @@ impl OwlmakeSpec {
     /// values and variables; and, for a build of the repository's own, its
     /// identity. What the graph derives from these is stated afterwards, by
     /// [`state_rest`](Self::state_rest).
-    pub fn state_build(&mut self, mine: &Plan, base: &Plan) {
+    ///
+    /// `defined_again` are the standard pattern targets whose rule the repository
+    /// defines again, by name.
+    pub fn state_build(&mut self, mine: &Plan, base: &Plan, defined_again: &std::collections::BTreeSet<String>) {
         use std::collections::HashMap;
         let json = |v: &dyn erased::Json| v.json();
         // A branch for values a recipe gives is derived wherever the target is
@@ -5370,14 +5430,17 @@ impl OwlmakeSpec {
         // stated whole. One the repository has besides the standard ones for its
         // pattern, which come first and are as they were, `extends` them, and
         // they are left to the standard build. Any other stands, with all there
-        // are for its pattern, in place of the standard ones.
+        // are for its pattern, in place of the standard ones, and so does one whose
+        // rule the repository defines again, however alike, for its place is another.
         let of_pattern = |plan: &Plan, pattern: &str| -> Vec<ArtefactSpec> {
             plan.pattern_targets.iter().filter(|t| t.target == pattern).map(ArtefactSpec::from_plan).collect()
         };
         let mut met: HashMap<&str, usize> = HashMap::new();
         for t in &mine.pattern_targets {
             let (all, standard) = (of_pattern(mine, &t.target), of_pattern(base, &t.target));
-            let stands = all.len() >= standard.len() && all.iter().zip(&standard).all(|(a, b)| same(a, b));
+            let again = !standard.is_empty() && defined_again.contains(&t.target);
+            let stands =
+                !again && all.len() >= standard.len() && all.iter().zip(&standard).all(|(a, b)| same(a, b));
             let nth = met.entry(&t.target).or_default();
             *nth += 1;
             if stands && *nth <= standard.len() {
@@ -5385,11 +5448,14 @@ impl OwlmakeSpec {
             }
             self.targets.push(ArtefactSpec {
                 extends: stands && !standard.is_empty(),
+                defined_again: again,
                 when: switches(&t.target),
                 ..ArtefactSpec::from_plan(t)
             });
         }
         self.phony = mine.phony.iter().filter(|p| !base.phony.contains(p)).cloned().collect();
+        self.precious = mine.precious.iter().filter(|p| !base.precious.contains(p)).cloned().collect();
+        self.delete_on_error = mine.delete_on_error && !base.delete_on_error;
         // What its own rules decide beyond their targets: the switches they test,
         // with the values the repository gives them, and the targets they reach
         // only as intermediates.
@@ -5429,6 +5495,9 @@ impl OwlmakeSpec {
             .chain(base.exported.keys().filter(|k| !mine.exported.contains_key(*k)).map(|k| (k.clone(), None)))
             .collect();
         self.run_options = mine.run_options.iter().filter(|o| !base.run_options.contains(o)).copied().collect();
+        if mine.shell != base.shell {
+            self.shell = mine.shell.clone();
+        }
         if mine.exported_cases != base.exported_cases {
             self.exported_cases = mine.exported_cases.iter().map(ExportCaseSpec::from_case).collect();
         }
@@ -6042,7 +6111,8 @@ imports:
     /// A pattern target is one for every name of its shape: `check` refuses
     /// one that says it is a release artefact, one that says it is used beside
     /// the standard one and does nothing or has none, and one whose name holds
-    /// the stem twice.
+    /// the stem twice. That its rule is defined again is said only of one that
+    /// stands in place of a standard one.
     #[test]
     fn a_pattern_target_is_no_one_target() {
         let yaml = |targets: &str| -> OwlmakeSpec {
@@ -6063,6 +6133,20 @@ imports:
         (file.use_builtin_rules, file.version) = (false, "1".into());
         let err = file.check().unwrap_err().to_string();
         assert!(err.contains("no standard target"), "{err}");
+        let again = "- target: diffr-{stem}\n  defined_again: true\n  steps:\n  - {op: shell, command: 'diff {stem}'}\n";
+        let mut file = yaml(again);
+        file.check().expect("a pattern target whose rule is defined again is well-formed");
+        (file.use_builtin_rules, file.version) = (false, "1".into());
+        let own_build = file.check().unwrap_err().to_string();
+        let beside = yaml(&again.replace("defined_again", "extends: true\n  defined_again")).check().unwrap_err().to_string();
+        let of_one_name = yaml("- target: diffr\n  defined_again: true\n").check().unwrap_err().to_string();
+        for (err, why) in [
+            (own_build, "does not use the standard build's rules"),
+            (beside, "says `extends`"),
+            (of_one_name, "only a target whose name holds `{stem}` may"),
+        ] {
+            assert!(err.contains("says `defined_again`") && err.contains(why), "{err}");
+        }
         let err = yaml("- target: d-{stem}-{stem}\n").check().unwrap_err().to_string();
         assert!(err.contains("more than once"), "{err}");
     }
@@ -6262,6 +6346,8 @@ imports:
             default_target_cases: vec![],
             phony: vec!["release".into()],
             transient_targets: vec![],
+            delete_on_error: true,
+            precious: vec!["src/ontology/imports/{stem}_import.owl".into()],
             captures: vec![],
             parameters: Default::default(),
             native_targets: vec![],
@@ -6280,6 +6366,7 @@ imports:
             exported: Default::default(),
             exported_cases: Vec::new(),
             run_options: Vec::new(),
+            shell: Default::default(),
             switch_variables: Vec::new(),
         };
 
@@ -7150,7 +7237,21 @@ mod format_floor_tests {
         // A target may have several rules, each opened by a `rule` step that says what
         // the rule needs. An older build knows no such step and refuses the file, so the
         // floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "425bf073051a530c";
+        //
+        // The file names the shell its command lines run in (`shell`), for the plan and
+        // for a case of what it exports. An older build refuses the key, and the floor
+        // stays.
+        //
+        // The file says that a recipe which fails takes the file it was making with it
+        // (`delete_on_error`), and which targets' files stay (`precious`). An older build
+        // refuses either key, and the floor stays.
+        //
+        // A pattern target may say that its rule is defined again (`defined_again`), and
+        // one that does not stands where the standard target does, and not behind them
+        // all. An older build refuses a file that states the key, so the floor stays. It
+        // reads one that does not as it did: a target it would try last is tried in its
+        // place here, which tells only for a name two of them fit equally well.
+        const PLAN_SCHEMA_DIGEST: &str = "75d1efe94dddaafe";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -7340,6 +7441,8 @@ mod round_trip_tests {
             ],
             phony: vec!["qc".into()],
             transient_targets: vec![],
+            delete_on_error: true,
+            precious: vec!["src/ontology/imports/{stem}_import.owl".into()],
             captures: vec![],
             parameters: [(
                 "QUICK".to_string(),
@@ -7406,10 +7509,12 @@ mod round_trip_tests {
                 crate::plan::ExportCase {
                     of: crate::plan::BranchOf::switch("BRI", "false"),
                     exported: [("http_proxy".to_string(), None)].into_iter().collect(),
+                    shell: Some(crate::plan::RecipeShell::of("scripts/wrap.sh", "-c")),
                 },
                 crate::plan::ExportCase {
                     of: crate::plan::BranchOf::Parameters(vec![("MODE".into(), crate::plan::Case::Other)]),
                     exported: [("MODE".to_string(), Some(Exported::Text("other".into())))].into_iter().collect(),
+                    shell: None,
                 },
                 crate::plan::ExportCase {
                     of: crate::plan::BranchOf::Parameters(vec![
@@ -7418,14 +7523,17 @@ mod round_trip_tests {
                         ("WHO".into(), crate::plan::Case::Replaced(Some("me".into()))),
                     ]),
                     exported: [("MODE".to_string(), Some(Exported::Text("{param:MODE}".into())))].into_iter().collect(),
+                    shell: None,
                 },
                 crate::plan::ExportCase {
                     of: crate::plan::BranchOf::Assigned(
                         [("TSV".to_string(), "data.tsv".to_string())].into_iter().collect(),
                     ),
                     exported: [("TABLE".to_string(), Some(Exported::Text("data.tsv".into())))].into_iter().collect(),
+                    shell: None,
                 },
             ],
+            shell: crate::plan::RecipeShell::of("bash", "-eu -o pipefail -c"),
             switch_variables: vec![
                 crate::plan::SwitchVariables {
                     of: crate::plan::BranchOf::switch("BRI", "false"),
@@ -7560,6 +7668,9 @@ mod round_trip_tests {
         assert_eq!(back.exported, plan.exported, "exported was dropped: no process a step starts would find it");
         assert_eq!(back.exported_cases, plan.exported_cases, "exported_cases was dropped");
         assert_eq!(back.run_options, plan.run_options, "run_options was dropped");
+        assert_eq!(back.shell, plan.shell, "shell was dropped");
+        assert_eq!(back.delete_on_error, plan.delete_on_error, "delete_on_error was dropped");
+        assert_eq!(back.precious, plan.precious, "precious was dropped");
         assert_eq!(
             back.switch_variables, plan.switch_variables,
             "switch_variables was dropped: a run could give a variable a value its switches do not have it take"
@@ -7814,6 +7925,8 @@ mod round_trip_tests {
             default_target_cases: vec![],
             phony: vec![],
             transient_targets: vec![],
+            delete_on_error: true,
+            precious: vec!["src/ontology/imports/{stem}_import.owl".into()],
             captures: vec![],
             parameters: Default::default(),
             native_targets: vec![],
@@ -7832,6 +7945,7 @@ mod round_trip_tests {
             exported: Default::default(),
             exported_cases: Vec::new(),
             run_options: Vec::new(),
+            shell: Default::default(),
             switch_variables: Vec::new(),
         });
         let _: Plan = spec.into_plan(std::path::Path::new("/nonexistent"));
