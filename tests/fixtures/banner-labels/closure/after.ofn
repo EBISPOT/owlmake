@@ -1,0 +1,8 @@
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(:=<http://e.org/t#>)
+Ontology(<http://e.org/z.owl>
+Import(<http://e.org/b.owl>)
+Declaration(Class(:B))
+AnnotationAssertion(rdfs:label :B "B of an import after the root")
+AnnotationAssertion(rdfs:label :D "D of z")
+)

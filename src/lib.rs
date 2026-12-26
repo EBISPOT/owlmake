@@ -113,6 +113,7 @@ pub mod html_escape;
 /// `om validate-id-ranges`.
 pub mod idpolicy;
 pub mod io;
+pub(crate) mod iri_syntax;
 pub mod java_number;
 pub(crate) mod locality;
 pub mod model;
