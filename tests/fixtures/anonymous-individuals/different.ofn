@@ -1,0 +1,7 @@
+Prefix(:=<http://example.org/df#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/df>
+ClassAssertion(:C _:c)
+DifferentIndividuals(Annotation(rdfs:comment "v77") _:a _:b)
+DifferentIndividuals(Annotation(:ap2 "v51") _:a _:c)
+)
