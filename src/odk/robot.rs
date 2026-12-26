@@ -209,7 +209,7 @@ pub(crate) fn shell_step(command: String) -> Step {
     if let Some(refused) = unread_fetch(&command).or_else(|| unread_release_runner(&command)) {
         return refused;
     }
-    let requires = unvouched_tools(&command);
+    let requires = unvouched_tools_nested(&command);
     Step::Shell { command, requires }
 }
 
@@ -782,7 +782,7 @@ fn parse_lists(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
             }
             let list = steps.split_off(list_steps);
             if !list.is_empty() {
-                let requires = unvouched_tools(sub);
+                let requires = unvouched_tools_nested(sub);
                 steps.push(Step::OrElse { steps: list, command: sub.to_string(), requires });
             }
             continue;
@@ -4726,6 +4726,20 @@ mod requires_tests {
         assert_eq!(requires("git show HEAD:x.owl | robot convert -o y.owl"), vec!["git"]);
         assert_eq!(requires("rsync a b && gzip -d a; docker ps"), vec!["rsync", "docker"]);
         assert_eq!(requires("FOO=1 ./run.sh | sort"), vec!["./run.sh"]);
+    }
+
+    /// A program that runs inside `$(…)` is one the line needs, as one between backticks
+    /// is, however deep it stands, and arithmetic runs none. A list that goes on past a
+    /// command that fails needs those of its commands too.
+    #[test]
+    fn a_program_run_for_its_output_is_seen() {
+        assert_eq!(requires("echo \"$(git --version)\" > out.txt"), ["git"]);
+        assert_eq!(requires("x=$(mytool 2 'a \"b'); echo $x"), ["mytool"]);
+        assert_eq!(requires("test \"$(sort a | mytool $(ruby -v))\" = '' && othertool b"), ["othertool", "mytool", "ruby"]);
+        assert!(requires("echo '$(git --version)' $((1 + 2)) $(sort a)").is_empty());
+        let steps = parse_command("robot convert -i a.owl -o b.owl || echo \"$(git log -1)\" > b.owl", "robot");
+        let [Step::OrElse { requires, .. }] = steps.as_slice() else { panic!("{steps:?}") };
+        assert_eq!(*requires, ["git"]);
     }
 
     /// An option that stands where a command does names no program: the quotes around the
