@@ -1,0 +1,28 @@
+exit 0
+make module-second.owl
+test -f nowhere
+echo mirror/a.owl >> order.log
+mkdir -p mirror && cp a.ofn mirror/a.owl
+echo imports/a_import.owl >> order.log
+mkdir -p imports && cp mirror/a.owl imports/a_import.owl
+cp a.txt module-second.owl
+make module-between.owl module-behind.owl
+echo before.txt >> order.log
+cp a.txt before.txt
+echo mirror/b.owl >> order.log
+mkdir -p mirror && cp b.ofn mirror/b.owl
+echo imports/b_import.owl >> order.log
+mkdir -p imports && cp mirror/b.owl imports/b_import.owl
+echo after.txt >> order.log
+cp a.txt after.txt
+echo module-between.owl >> order.log
+cp a.txt module-between.owl
+echo mirror/c.owl >> order.log
+mkdir -p mirror && cp c.ofn mirror/c.owl
+echo imports/c_import.owl >> order.log
+mkdir -p imports && cp mirror/c.owl imports/c_import.owl
+echo needs-one.txt >> order.log
+cp a.txt needs-one.txt
+echo module-behind.owl >> order.log
+cp a.txt module-behind.owl
+cp a.txt out.txt

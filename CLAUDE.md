@@ -228,9 +228,15 @@ the one value both have or is refused by name.
 A make a recipe starts runs under the command line of the make that started it.
 Every process a step starts has `MAKEFLAGS` in its environment as make writes
 it — the flags, then each assignment — and `om make` takes what it finds there
-as its own: the assignments, which its own command line overrides, and `-B` and
-`-k`. A switch, a parameter or a branched-on variable that a workflow line sets
+as its own: the assignments, which its own command line overrides, and `-B`,
+`-k` and `-i`. A switch, a parameter or a branched-on variable that a workflow line sets
 therefore reaches every `$(MAKE)` beneath it.
+
+Under `-i` make goes on past a line of a recipe that fails with the next line, and
+not with the rest of that one: `cp a b && cp c d` is one line, and as two lines it
+is two. A target's steps are those of all its lines, so the plan says where a line
+ends (`op: next-line`), wherever another line follows one that can fail. The build
+of a run without `-i` stops at the first step that fails, whichever line it is of.
 
 A recipe may give such a make another value for a variable the configuration
 assigns: `$(MAKE) check TSV=data.tsv`, UBERON's `CLEANFILES=…`. The value is

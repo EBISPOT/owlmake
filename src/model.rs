@@ -34,6 +34,8 @@ pub struct BannerDoc {
     pub labels: std::sync::Arc<std::collections::HashMap<String, DocLabel>>,
     /// The IRIs it imports.
     pub imports: Vec<String>,
+    /// The syntax it was read in ([`Model::syntax`]).
+    pub syntax: Option<crate::io::Format>,
     /// The document that opened the pipeline, whose identity is the one it
     /// carries when written.
     pub root: bool,
@@ -225,6 +227,9 @@ pub struct Model {
     pub read_from: Option<ReadFrom>,
     /// The default namespace an RDF/XML document declared as it was read.
     pub declared_default: Option<String>,
+    /// The base of the OWL/XML document this was read from: its `xml:base` as
+    /// written, or the IRI of the document itself where it states none.
+    pub document_base: Option<String>,
     /// The default namespace the document is written with; `None` for the one its
     /// ontology IRI gives.
     pub default_namespace: Option<String>,
@@ -538,9 +543,10 @@ impl Model {
     }
 
     /// The natural order of this document's objects, in which its sets are
-    /// stored: how its untyped literals key is [`Model::plain_literals_typed`].
+    /// stored: how its untyped literals key is [`Model::plain_literals_typed`], and
+    /// whether a literal's text comes before its datatype [`Model::owlapi_456`].
     pub fn natural_order(&self) -> crate::io::natural_order::NaturalOrder {
-        crate::io::natural_order::NaturalOrder::new(self.plain_literals_typed)
+        crate::io::natural_order::NaturalOrder::new(self.plain_literals_typed).with_text_first(self.owlapi_456)
     }
 
     pub fn new() -> Self {
@@ -553,6 +559,7 @@ impl Model {
             unopened: false,
             read_from: None,
             declared_default: None,
+            document_base: None,
             default_namespace: None,
             syntax: None,
             obo_structure_check: true,
@@ -597,6 +604,14 @@ impl Model {
         Model { unopened: true, ..Model::new() }
     }
 
+    /// An ontology of its own that holds `ont`, axioms of `source`: written with that
+    /// one's prefixes, and its strings are of the datatype they have there.
+    pub fn of_axioms(ont: Onto, source: &Model) -> Self {
+        let mut model = Model::from_parts(ont, clone_prefixes(&source.prefixes));
+        model.plain_literals_typed = source.plain_literals_typed;
+        model
+    }
+
     pub fn from_parts(ont: Onto, prefixes: PrefixMapping) -> Self {
         Model {
             ont,
@@ -607,6 +622,7 @@ impl Model {
             unopened: false,
             read_from: None,
             declared_default: None,
+            document_base: None,
             default_namespace: None,
             syntax: None,
             obo_structure_check: true,
@@ -657,6 +673,7 @@ impl Model {
         self.banner_docs = other.banner_docs.clone();
         self.syntax = other.syntax;
         self.declared_default = other.declared_default.clone();
+        self.document_base = other.document_base.clone();
         self.obo_structure_check = other.obo_structure_check;
         self.obo_axioms_labelled = other.obo_axioms_labelled;
         self.shared_anon = other.shared_anon.clone();

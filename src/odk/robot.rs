@@ -85,10 +85,9 @@ pub(crate) fn is_make(tok: &str) -> bool {
 /// The words after a recipe's `make`, as `om make` takes them, wherever on the line
 /// each stands.
 ///
-/// What decides which recipes run stays: `-B` has every one of them run, and `-k`
-/// goes on past one that fails. `-i`, under which make takes nothing for a failure,
-/// is `-k` here: what does not need the target that failed is made, and the failure
-/// is reported.
+/// What decides which recipes run, and how far, stays: `-B` has every one of them run,
+/// `-k` goes on past one that fails, `-S` does not, and `-i` goes on past a line that
+/// does.
 ///
 /// What says how make reports and schedules is dropped, alone or among letters
 /// written together (`-sB`): silence, directory chatter, the rules make brings of its
@@ -96,65 +95,52 @@ pub(crate) fn is_make(tok: &str) -> bool {
 /// configuration the line names (`-f`), which is what the plan stands in for; another
 /// file is a build of its own, and stays.
 fn make_args(words: &[String]) -> Vec<String> {
-    const DROPPED: &[&str] = &[
-        "--silent",
-        "--quiet",
-        "--no-builtin-rules",
-        "--no-builtin-variables",
-        "--print-directory",
-        "--no-print-directory",
-        "--jobs",
-    ];
     // Named beside a directory, a file is that directory's.
     let elsewhere = words.iter().any(|w| w.starts_with("-C") || w == "--directory" || w.starts_with("--directory="));
     let file = |named: &str| match !elsewhere && super::names_the_build_configuration(named) {
         true => Vec::new(),
         false => vec!["-f".to_string(), named.to_string()],
     };
-    let number = |text: &str| text.chars().all(|c| c.is_ascii_digit());
     let mut out: Vec<String> = Vec::new();
-    let mut words = words.iter().peekable();
+    let mut words = crate::cmd::make_options::plain(words).into_iter();
     'words: while let Some(word) = words.next() {
-        if DROPPED.contains(&word.as_str()) || word.starts_with("--jobs=") {
+        if word.starts_with(crate::cmd::make_options::REPORTING) || word.starts_with("--jobs=") {
             continue;
         }
-        if word == "--ignore-errors" {
-            out.push("-k".to_string());
+        if word == "--jobs" {
+            words.next();
             continue;
         }
         if let Some(named) = ["--file", "--makefile"].iter().find_map(|option| word.strip_prefix(option)) {
             match named.strip_prefix('=') {
                 Some(named) => out.extend(file(named)),
-                None if named.is_empty() => out.extend(words.next().map(|named| file(named)).unwrap_or_default()),
-                None => out.push(word.clone()),
+                None if named.is_empty() => out.extend(words.next().map(|named| file(&named)).unwrap_or_default()),
+                None => out.push(word),
             }
             continue;
         }
         let Some(letters) = word.strip_prefix('-').filter(|rest| !rest.is_empty() && !rest.starts_with('-')) else {
-            out.push(word.clone());
+            out.push(word);
             continue;
         };
         let mut kept: Vec<String> = Vec::new();
         for (at, letter) in letters.char_indices() {
             // What stands after a letter that takes a value is its value.
-            let value = &letters[at + letter.len_utf8()..];
+            let value = Some(letters[at + letter.len_utf8()..].to_string()).filter(|value| !value.is_empty());
             match letter {
-                'B' | 'k' => kept.push(format!("-{letter}")),
-                'i' => kept.push("-k".to_string()),
-                's' | 'r' | 'R' | 'w' => {}
-                'j' if number(value) => {
-                    if value.is_empty() {
-                        words.next_if(|word| number(word));
+                'B' | 'i' | 'k' | 'S' => kept.push(format!("-{letter}")),
+                'j' => {
+                    if value.is_none() {
+                        words.next();
                     }
                     break;
                 }
                 'f' => {
-                    let named = if value.is_empty() { words.next().map(String::as_str) } else { Some(value) };
-                    kept.extend(named.map(file).unwrap_or_default());
+                    kept.extend(value.or_else(|| words.next()).map(|named| file(&named)).unwrap_or_default());
                     break;
                 }
                 _ => {
-                    out.push(word.clone());
+                    out.push(word);
                     continue 'words;
                 }
             }
@@ -464,7 +450,7 @@ fn is_python(tok: &str) -> bool {
 /// decomposing costs the shell's own short-circuiting and redirection.
 fn runs_without_a_shell(s: &Step) -> bool {
     match s {
-        Step::Op(_) | Step::Partial { .. } | Step::Boundary { .. } => true,
+        Step::Op(_) | Step::Partial { .. } | Step::Boundary { .. } | Step::NextLine => true,
         Step::File(_) | Step::Jq(_) | Step::Sssom(_) | Step::OwlmakeCli { .. } => true,
         // ROBOT's refusal fails the step as the command line would, and an
         // option owlmake does not read refuses it in the plan; neither needs a
@@ -643,10 +629,14 @@ fn parse_lists(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
         if sub.is_empty() {
             continue;
         }
+        let tolerated = matches!(seq[idx].1, Some(ShellSep::Or))
+            && matches!(seq.get(idx + 1), Some((next, _)) if next.trim() == "true" || next.trim() == ":");
         // Shell no-ops — the `true`/`:` builtins. On their own there is nothing
         // to record; as the tail of `cmd || true` they were folded into the
-        // command that precedes them, below.
-        if sub == "true" || sub == ":" {
+        // command that precedes them, below. One that ends a list which may fail
+        // (`cmd && true || true`) is read as the list's last command is.
+        let does_nothing = sub == "true" || sub == ":";
+        if does_nothing && !(tolerated && steps.len() > list_steps) {
             // Past an `|| true` the list cannot fail, so what `&&` joins to it
             // always runs, as the start of a list of its own does.
             if after_or && matches!(seq[idx].1, Some(ShellSep::And)) {
@@ -674,17 +664,16 @@ fn parse_lists(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
         // text tools, where grep exits 1 on no match and that is the PASSING case.
         // Nothing is gained by taking it apart, so it stays one command and the
         // shell that runs it applies its own semantics.
-        let tolerated = matches!(seq[idx].1, Some(ShellSep::Or))
-            && matches!(seq.get(idx + 1), Some((next, _)) if next.trim() == "true" || next.trim() == ":");
         if tolerated {
             let mut command = steps.split_off(list_steps);
             let mut parsed = match keeps_what_it_says(sub, robot_prefix) {
+                _ if does_nothing => Vec::new(),
                 true => vec![shell_step(sub.to_string())],
                 false => parse_command(sub, robot_prefix),
             };
             // A list that also holds an `||` has steps that run on a failure.
             let in_order = seq[list..idx].iter().all(|(_, sep)| matches!(sep, Some(ShellSep::And)));
-            if in_order && !parsed.is_empty() && command.iter().chain(&parsed).all(runs_without_a_shell) {
+            if in_order && (does_nothing || !parsed.is_empty()) && command.iter().chain(&parsed).all(runs_without_a_shell) {
                 // A robot invocation after another on the line opens over its
                 // own input, as an untolerated one does (below) — inside the
                 // command, since reading its input is the first thing it does.
@@ -1410,12 +1399,15 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
         let is_op = matches!(step, Step::Op(_) | Step::Partial { .. });
         let catalog_is_read = is_op && (first_command || opens.is_none());
         if first_command && is_op {
-            if let (Some(catalog), Some(input)) = (named(["--catalog", "--catalog"]), opens) {
+            if let (Some(catalog), Some(input)) = (named(["--catalog", "--catalog"]), opens.clone()) {
                 steps.push(Step::Boundary { input: Some(input), catalog: Some(catalog) });
             }
         }
         // The options the command is given that the plan cannot carry out.
         let mut unread: Vec<String> = Vec::new();
+        // What a `template` that writes and then merges merges into: whether it
+        // takes the imports out, its input, and the catalog that finds them.
+        let mut merged_after: Option<(bool, Option<String>, Option<String>)> = None;
         if let Step::Op(Op::Template { merge, collapse_import_closure, .. }) = &mut step {
             let given = |key: &str| opts.iter().any(|(k, _)| k == key);
             // A merge goes into the chain's ontology, which the chain's first
@@ -1431,18 +1423,25 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
                 steps.push(Step::Boundary { input: None, catalog: None });
             }
             // `--merge-after` writes the generated axioms alone where `-o` says,
-            // and goes on with the merge. Ending the chain, what it writes is
-            // what the chain yields, and the merge goes nowhere. Part way
-            // through, it would write one ontology and go on with another, which
-            // no step does.
+            // and goes on with the merge. The command that opens the chain writes
+            // them first, and then opens its input again and merges, which fails
+            // where the input cannot be read. One that works on what a command
+            // before it left has nothing to open again: ending the chain, what it
+            // writes is what the chain yields and the merge goes nowhere, and part
+            // way through no step does both.
             if given("--merge-after") {
                 if let Some((_, out)) = opts.iter().find(|(k, _)| k == "--output") {
-                    if pending.is_some() || i < toks.len() {
-                        unread.push("--merge-after".to_string());
-                        unread.push(std::iter::once("--output".to_string()).chain(out.iter().cloned()).collect::<Vec<_>>().join(" "));
-                    } else {
+                    if first_command {
+                        let catalog = named(["--catalog", "--catalog"]).filter(|_| catalog_is_read);
+                        merged_after = Some((*collapse_import_closure, opens.clone(), catalog));
                         *merge = false;
                         *collapse_import_closure = false;
+                    } else if pending.is_none() && i >= toks.len() {
+                        *merge = false;
+                        *collapse_import_closure = false;
+                    } else {
+                        unread.push("--merge-after".to_string());
+                        unread.push(std::iter::once("--output".to_string()).chain(out.iter().cloned()).collect::<Vec<_>>().join(" "));
                     }
                 }
             }
@@ -1511,6 +1510,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
         if !unread.is_empty() {
             steps.push(Step::UnsupportedOptions { command: name.clone(), options: unread });
         }
+        let generated = merged_after.is_some().then(|| step.clone());
         steps.push(step);
         steps.extend(subtractions);
         let unread_value = |keys: &[&str]| -> Option<String> {
@@ -1523,7 +1523,8 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
             unread_value(&["--output-iri", "-O"]).or_else(|| unread_value(&["--ontology-iri"])),
             unread_value(&["--version-iri", "-V"]),
         );
-        if ontology_iri.is_some() || version_iri.is_some() {
+        // Under a merge the generated axioms take no IRI.
+        if (ontology_iri.is_some() || version_iri.is_some()) && merged_after.is_none() {
             steps.push(Step::Op(Op::Annotate(AnnotateSpec { ontology_iri, version_iri, ..Default::default() })));
         }
         // Each `-o` writes a file where the command stands, and the chain goes on
@@ -1533,6 +1534,16 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
             for (_, values) in opts.iter().filter(|(option, _)| option == "--output" || option == "-o") {
                 steps.extend(values.first().map(|path| Step::Op(Op::Write { path: path.clone() })));
             }
+        }
+        if let (Some((collapses, input, catalog)), Some(mut merges)) = (merged_after, generated) {
+            if let Step::Op(Op::Template { merge, collapse_import_closure, .. }) = &mut merges {
+                (*merge, *collapse_import_closure) = (true, collapses);
+            }
+            steps.push(Step::Boundary { input, catalog });
+            if in_force != PrefixOptions::default() {
+                steps.push(in_force.step());
+            }
+            steps.push(merges);
         }
     }
     steps
@@ -1871,10 +1882,11 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             create_new_ontology: lenient("--create-new-ontology", true, false),
             create_new_ontology_with_annotations: lenient("--create-new-ontology-with-annotations", true, false),
             exclude_duplicate_axioms: {
-                lenient("--include-indirect", false, false);
                 lenient("--preserve-annotated-axioms", false, false);
                 lenient("--exclude-duplicate-axioms", true, false)
             },
+            include_indirect: lenient("--include-indirect", true, false),
+            dump_unsatisfiable: val2("--dump-unsatisfiable", "-D"),
             // The generators are one value, a list, and the first one given is read.
             axiom_generators: val2("--axiom-generators", "-A").into_iter().collect(),
             properties: all("--properties"),
@@ -3268,8 +3280,8 @@ mod tests {
         assert_eq!(args("a.txt --always-make --keep-going"), "a.txt --always-make --keep-going");
         assert_eq!(args("-sB a.txt -ks"), "-B a.txt -k");
         assert_eq!(args("a.txt -s -r -R -w --no-print-directory --silent"), "a.txt");
-        assert_eq!(args("-i a.txt"), "-k a.txt");
-        assert_eq!(args("a.txt --ignore-errors"), "a.txt -k");
+        assert_eq!(args("--trace -l 4 a.txt -Oline --debug=b -d -kS"), "a.txt -k -S");
+        assert_eq!(args("-i a.txt -si --ignore-errors"), "-i a.txt -i --ignore-errors");
         assert_eq!(args("a.txt -j 4 -B"), "a.txt -B");
         assert_eq!(args("-j4 a.txt -kj8 b.txt -j -B --jobs=2"), "a.txt -k b.txt -B");
         // The number of `-j` is told from a target by being one.
@@ -3355,7 +3367,7 @@ mod tests {
             let _ = std::fs::remove_file(&file);
             let absent = parse_command(&line, "robot");
             let outputs: Vec<String> =
-                absent.iter().filter_map(|s| if let Step::Op(op) = s { Some(op.query_outputs()) } else { None }).flatten().collect();
+                absent.iter().filter_map(|s| if let Step::Op(op) = s { Some(op.side_outputs()) } else { None }).flatten().collect();
             assert_eq!(outputs, written, "`{line}`: {absent:?}");
             for holds in ["SELECT ?s WHERE { ?s ?p ?o }", "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }", "ASK { ?s ?p ?o }", ""] {
                 std::fs::write(&file, holds).unwrap();
@@ -3824,8 +3836,27 @@ mod tests {
             "UNKNOWN ARG ERROR unknown command or option: true"
         );
         assert_eq!(
-            refused("robot template -i i.owl -t t.tsv --merge-after -o mid.owl annotate --annotation rdfs:comment c -o x.owl"),
+            refused("robot merge -i i.owl template -t t.tsv --merge-after -o mid.owl relax -o x.owl"),
             "--merge-after, --output mid.owl"
+        );
+        // One that opens the line writes what it generates, and merges into its
+        // input opened again, under the line's prefixes.
+        let steps =
+            parse_command("robot --prefix 'e: http://e.org/' template -i i.owl -t t.tsv --merge-after -o mid.owl relax", "robot");
+        assert!(
+            matches!(
+                &steps[..],
+                [
+                    Step::Op(Op::Prefixes { .. }),
+                    Step::Op(Op::Template { merge: false, .. }),
+                    Step::Op(Op::Write { path }),
+                    Step::Boundary { input: Some(input), catalog: None },
+                    Step::Op(Op::Prefixes { .. }),
+                    Step::Op(Op::Template { merge: true, .. }),
+                    Step::Op(Op::Relax { .. }),
+                ] if path == "mid.owl" && input == "i.owl"
+            ),
+            "{steps:?}"
         );
     }
 
@@ -4058,14 +4089,11 @@ mod tests {
     /// message that says why.
     #[test]
     fn an_option_no_step_reads_is_named_and_an_unreadable_line_refused() {
-        let steps = parse_command("robot reason -i x.owl --include-indirect true -D unsat.txt -o y.owl", "robot");
+        let steps = parse_command("robot reason -i x.owl --preserve-annotated-axioms true -o y.owl", "robot");
         let gaps: Vec<String> = steps.iter().flat_map(Step::unrunnable_gaps).collect();
         assert_eq!(
             gaps,
-            [
-                "unsupported option `reason --include-indirect true`",
-                "unsupported option `reason --dump-unsatisfiable unsat.txt`"
-            ],
+            ["unsupported option `reason --preserve-annotated-axioms true`"],
             "{steps:?}"
         );
         for (line, message) in [
@@ -4342,6 +4370,11 @@ mod tests {
             ("mkdir a && mkdir b || true && mkdir c", &["may fail: mkdir a, mkdir b", "mkdir c"]),
             ("mkdir a || mkdir b && mkdir c || true", &["sh: mkdir a || mkdir b && mkdir c || true"]),
             ("mkdir a || true || mkdir b || true", &["sh: mkdir a || true || mkdir b || true"]),
+            // So does one after a list whose last command does nothing.
+            ("mkdir a && true || true", &["may fail: mkdir a"]),
+            ("mkdir a && mkdir b && : || true", &["may fail: mkdir a, mkdir b"]),
+            ("mkdir a ; mkdir b && true || :", &["may fail: mkdir a", "may fail: mkdir b"]),
+            ("true || true", &[]),
             // A command that is no no-op answers for the list the same way.
             ("mkdir a && mkdir b || touch c", &["{mkdir a, mkdir b} || touch c"]),
             ("mkdir a || mkdir b && mkdir c", &["{mkdir a} || mkdir b", "mkdir c"]),
@@ -4821,7 +4854,7 @@ mod redirection_tests {
             assert!(matches!(&step, Step::Op(Op::Convert { .. })), "{line}: {step:?}");
             assert!(!keep_what_they_say(&[step], "robot"), "{line}");
         }
-        let steps = parse_command("robot reason -i a.owl --include-indirect true -o b.owl 2> err.log", "robot");
+        let steps = parse_command("robot reason -i a.owl --preserve-annotated-axioms true -o b.owl 2> err.log", "robot");
         assert!(steps.iter().any(|s| matches!(s, Step::UnsupportedOptions { .. })), "{steps:?}");
     }
 

@@ -71,6 +71,12 @@ pub enum Op {
         /// `-x`/`--exclude-duplicate-axioms` (default false): do not assert
         /// an inferred axiom that is already present.
         exclude_duplicate_axioms: Option<bool>,
+        /// `-d`/`--include-indirect` (default false): assert every superclass
+        /// and type, not the direct ones alone.
+        include_indirect: Option<bool>,
+        /// `-D`/`--dump-unsatisfiable`: the file a module of the unsatisfiable
+        /// classes is written to where there are any.
+        dump_unsatisfiable: Option<String>,
         /// `-A`/`--axiom-generators`: the inference types to assert, as the
         /// recipe spells them; empty is the command's default, `SubClass`.
         axiom_generators: Vec<String>,
@@ -133,7 +139,7 @@ pub enum Op {
         constructs: Vec<(String, String)>,
         /// `--queries` with no `--format`: the query files whose results go to
         /// `output_dir`, each named after its query. A query's form gives the
-        /// name its extension ([`Op::query_outputs`]), so which file one writes
+        /// name its extension ([`Op::side_outputs`]), so which file one writes
         /// is known when the query is read, as the step runs.
         queries: Vec<String>,
         /// The folder the results of `queries` go to; without one it is the
@@ -422,11 +428,18 @@ impl Op {
         }
     }
 
-    /// The files a `query` step writes its results to: the ones the plan names,
-    /// and for each of its `queries` the file each form of query makes. What
-    /// asks this asks whether the step may be what makes a file.
-    pub fn query_outputs(&self) -> Vec<String> {
-        let Op::Query { selects, constructs, queries, output_dir, .. } = self else { return Vec::new() };
+    /// The files an op may write that are not the ontology it hands on. A `query`
+    /// writes its results: to the files the plan names, and for each of its
+    /// `queries` to the file each form of query makes. A `reason` writes the module
+    /// of the unsatisfiable classes. What asks this asks whether the step may be what
+    /// makes a file.
+    pub fn side_outputs(&self) -> Vec<String> {
+        let Op::Query { selects, constructs, queries, output_dir, .. } = self else {
+            return match self {
+                Op::Reason { dump_unsatisfiable, .. } => dump_unsatisfiable.iter().cloned().collect(),
+                _ => Vec::new(),
+            };
+        };
         let named = selects.iter().chain(constructs).map(|(_, out)| out.clone());
         let by_form = queries.iter().flat_map(|query| {
             ["csv", "txt", "ttl"].map(|format| query_result(query, output_dir.as_deref(), format))
@@ -782,6 +795,16 @@ pub enum Step {
     /// `catalog` is the file the invocation finds its documents' imports by, where
     /// it names one that is not the plan's.
     Boundary { input: Option<String>, catalog: Option<String> },
+    /// The line of the recipe that the steps before are of ends here, and the steps
+    /// after are of the next.
+    ///
+    /// A run stops at the first step that fails, whichever line it is of. One given
+    /// `-i` leaves the rest of that line undone and goes on with the next: the second
+    /// copy of `cp a b && cp c d` is not made where the first fails, and as a line of
+    /// its own it is. So the plan says where a line ends, wherever another follows one
+    /// that can fail. Resolving the plan for a run makes of it what the run does with
+    /// one ([`crate::plan::lines`]).
+    NextLine,
     /// A fully-mapped, executable operation.
     Op(Op),
     /// A mapped operation that uses options owlmake can't execute yet.
@@ -945,7 +968,7 @@ impl Step {
         match self {
             Step::Op(_) | Step::Inert(_) | Step::Shell { .. } => vec![],
             // A boundary is bookkeeping about where one invocation ends, not work.
-            Step::Boundary { .. } => vec![],
+            Step::Boundary { .. } | Step::NextLine => vec![],
             Step::File(_) | Step::Jq(_) | Step::Sssom(_) | Step::OwlmakeCli { .. } => vec![],
             Step::Partial { gaps, .. } => gaps.clone(),
             Step::UnsupportedSubcommand(name) => vec![format!("unsupported ontology subcommand `{name}`")],
@@ -993,6 +1016,7 @@ impl Step {
                 let by = catalog.as_ref().map(|c| format!(", imports by {c}")).unwrap_or_default();
                 format!("── new invocation{from}{by}")
             }
+            Step::NextLine => "── next line".to_string(),
             Step::UnsupportedSubcommand(n) => format!("{n} (UNSUPPORTED)"),
             Step::UnsupportedOptions { command, options } => format!("{command} {} (UNSUPPORTED)", options.join(" ")),
             Step::Refused { message } => format!("refused: {message}"),

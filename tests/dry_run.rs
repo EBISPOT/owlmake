@@ -104,7 +104,6 @@ fn the_pattern_products_are_said_in_the_commands_that_make_them() {
          --input ../patterns/definitions.owl --output tmp/merged-pats-edit.ofn\n\
          robot --catalog catalog-v001.xml query --input tmp/merged-pats-edit.ofn --format --csv \
          --query ../sparql/terms.sparql tmp/pre_seed.txt\n\
-         mkdir -p tmp\n\
          dosdp-tools terms --infile=../patterns/data/default/alpha.tsv \
          --template=../patterns/dosdp-patterns/alpha.yaml --obo-prefixes=true \
          --outfile=../patterns/data/default/alpha.txt\n\
@@ -117,6 +116,7 @@ fn the_pattern_products_are_said_in_the_commands_that_make_them() {
          --query ../sparql/terms.sparql tmp/pattern_owl_seed.txt\n\
          cat ../patterns/data/default/alpha.txt ../patterns/data/default/beta.txt tmp/pattern_owl_seed.txt | sort | \
          uniq > tmp/all_pattern_terms.txt\n\
+         mkdir -p tmp\n\
          cat tmp/pre_seed.txt tmp/all_pattern_terms.txt | sort | uniq > tmp/seed.txt\n"
     );
 }

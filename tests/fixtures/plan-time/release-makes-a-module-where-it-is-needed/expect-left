@@ -1,0 +1,16 @@
+Makefile
+a.ofn
+a.txt
+after.txt
+b.ofn
+before.txt
+c.ofn
+imports/b_import.owl
+imports/c_import.owl
+mirror/b.owl
+mirror/c.owl
+module-behind.owl
+module-between.owl
+needs-one.txt
+order.log
+out.txt

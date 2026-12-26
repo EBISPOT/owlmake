@@ -352,6 +352,10 @@ pub struct Genids {
     pub debug: HashMap<u64, String>,
     debug_lo: u64,
     debug_hi: u64,
+    /// Whether a node belongs to the graph that numbers it, and an expression that a
+    /// later graph names too takes another there, as one that another axiom of the
+    /// same graph states does.
+    nodes_of_one_graph: bool,
     /// If set, the counter value at the start of each owning entity (owner → id).
     pub entity_start: HashMap<String, u64>,
     trace: Option<String>,
@@ -619,6 +623,12 @@ impl Genids {
         self.graphs.push(key.clone());
         self.cur_graph = key;
         self.twins.clear();
+        if self.nodes_of_one_graph {
+            self.subtree_nodes.clear();
+            self.span_intern.clear();
+            self.cross_intern.clear();
+            self.doc_shared_intern.clear();
+        }
     }
 
     /// State the ontology's header but for its annotations: its type, its
@@ -1685,6 +1695,27 @@ pub fn compute(model: &Model, frame_orders: &FrameOrders, debug_lo: u64, debug_h
     walk(model, frame_orders, debug_lo, debug_hi, None, &mut |_| ())
 }
 
+/// The signature of the target of an `owl:Axiom` block that is an anonymous expression
+/// written in place, after the property's.
+pub const TARGET_IN_PLACE: &str = "\u{1}A\u{1}";
+
+/// What [`compute`] tells of a document in the profile of [`Model::owlapi_456`], which
+/// names no node by its number: the numbers its `owl:Axiom` blocks and its rules are
+/// ordered by. An axiom is numbered in the frame of each entity it is about, and an
+/// expression that several graphs name takes a node of its own in each. The target of
+/// an axiom is written in place where it is anonymous, and has the signature of that.
+pub fn orders_456(model: &Model, frame_orders: &FrameOrders) -> Genids {
+    let walked = walk_in(model, frame_orders, 0, 0, None, true, &mut |_| ());
+    let mut reif = walked.reif;
+    for (sig, _) in reif.values_mut().flatten() {
+        if let Some(at) = sig.find("\u{1}N\u{1}genid") {
+            sig.truncate(at);
+            sig.push_str(TARGET_IN_PLACE);
+        }
+    }
+    Genids { reif, rule_ids: walked.rule_ids, ..Default::default() }
+}
+
 /// Hand on the statements of `model`'s graph, in order, some at a time
 /// ([`crate::io::statements`]).
 pub(crate) fn statements(model: &Model, to: &mut dyn FnMut(Vec<Statement>)) {
@@ -1703,6 +1734,21 @@ fn walk(
     debug_lo: u64,
     debug_hi: u64,
     recording: Option<Recording>,
+    to: &mut dyn FnMut(Vec<Statement>),
+) -> Genids {
+    walk_in(model, frame_orders, debug_lo, debug_hi, recording, false, to)
+}
+
+/// [`walk`], of a document whose expressions share nodes across its graphs, or, with
+/// `nodes_of_one_graph`, of one where each graph numbers its own
+/// ([`Genids::nodes_of_one_graph`]).
+fn walk_in(
+    model: &Model,
+    frame_orders: &FrameOrders,
+    debug_lo: u64,
+    debug_hi: u64,
+    recording: Option<Recording>,
+    nodes_of_one_graph: bool,
     to: &mut dyn FnMut(Vec<Statement>),
 ) -> Genids {
     // An ANONYMOUS ontology is itself a blank node, so it takes the first id and
@@ -1743,6 +1789,7 @@ fn walk(
         span_pending: None,
         debug_lo,
         debug_hi,
+        nodes_of_one_graph,
         trace: std::env::var("OM_GENID_TRACE").ok(),
         recording,
         ..Default::default()
@@ -1825,6 +1872,13 @@ fn walk(
             bodied_entities.insert(owner);
         }
         if let Some(owner) = owner_iri(&ac.component) {
+            if nodes_of_one_graph {
+                let framed: std::collections::BTreeSet<String> =
+                    crate::io::frame_literals::framed_by(&ac.component).into_iter().collect();
+                for other in framed.into_iter().filter(|other| *other != owner) {
+                    by_entity.entry(other).or_default().push(ac);
+                }
+            }
             by_entity.entry(owner).or_default().push(ac);
         } else if is_general_axiom(&ac.component) {
             general.push(ac);
@@ -2460,6 +2514,13 @@ impl Genids {
     }
 
     fn translate_axiom_nodes(&mut self, owner: &str, ac: &AnnotatedComponent<RcStr>) {
+        // Where no node is shared between graphs, none is between two axioms that
+        // state the same thing either: each has an edge and an object of its own.
+        if self.nodes_of_one_graph {
+            self.twins.clear();
+            self.eq_sigs.clear();
+            self.sub_sigs.clear();
+        }
         // An axiom in which one anonymous structure appears twice is copied
         // whole before it is translated, so nothing in it is the object another
         // axiom holds, whatever the record says.
