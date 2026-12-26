@@ -120,7 +120,7 @@ pub fn step(piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     let subprop = subproperty_closure(&model);
 
     status!("ubergraph: classifying with the EL reasoner …");
-    let reasoner = Reasoner::classify(&model);
+    let reasoner = Reasoner::classify_linked(&model);
     if !reasoner.is_consistent() {
         bail!("ubergraph: merged ontology is inconsistent");
     }

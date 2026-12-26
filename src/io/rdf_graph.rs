@@ -81,8 +81,9 @@ pub struct Recording {
     pub(crate) untyped: FxHashSet<(Kind, String)>,
     /// The nodes an anonymous expression's own statements name, by its number.
     pub(crate) parts: FxHashMap<u64, Vec<Node>>,
-    /// The graph being made: each subject's statements in the order made.
-    graph: FxHashMap<Node, Vec<(RcStr, Node)>>,
+    /// The graph being made: each subject's statements in the order made, each
+    /// with its hash.
+    graph: FxHashMap<Node, Vec<(RcStr, Node, u128)>>,
     /// The statements of that graph, by hash.
     made: FxHashSet<u128>,
     /// The entities that open a layout of the graph besides its own.
@@ -91,6 +92,7 @@ pub struct Recording {
     written: FxHashSet<u128>,
     /// The IRIs of the vocabulary, each held once.
     vocabulary: FxHashMap<Cow<'static, str>, RcStr>,
+    /// The statements written and not handed on yet.
     pub(crate) statements: Vec<Statement>,
 }
 
@@ -112,8 +114,9 @@ impl Recording {
     }
 
     pub(crate) fn state(&mut self, s: &Node, p: &RcStr, o: &Node) {
-        if self.made.insert(hash(s, p, o)) {
-            self.graph.entry(s.clone()).or_default().push((p.clone(), o.clone()));
+        let hash = hash(s, p, o);
+        if self.made.insert(hash) {
+            self.graph.entry(s.clone()).or_default().push((p.clone(), o.clone(), hash));
         }
     }
 
@@ -147,8 +150,8 @@ impl Recording {
     /// Append the statements about `subject` that are not written yet, in the
     /// order made, and count them written.
     fn unwritten(&mut self, subject: &Node, to: &mut Vec<Statement>) {
-        for (p, o) in self.graph.get(subject).into_iter().flatten() {
-            if self.written.insert(hash(subject, p, o)) {
+        for (p, o, hash) in self.graph.get(subject).into_iter().flatten() {
+            if self.written.insert(*hash) {
                 to.push((subject.clone(), p.clone(), o.clone()));
             }
         }
@@ -160,7 +163,7 @@ impl Recording {
         let mut roots: FxHashSet<u64> =
             self.graph.keys().filter_map(|s| if let Node::Blank(n) = s { Some(*n) } else { None }).collect();
         for (s, statements) in &self.graph {
-            for (_, o) in statements {
+            for (_, o, _) in statements {
                 if let (Node::Blank(n), true) = (o, s != o) {
                     roots.remove(n);
                 }
@@ -187,8 +190,17 @@ impl Recording {
             self.write_from(&Node::Iri(iri));
             self.write_from_blank_roots();
         }
+        self.next_graph();
+    }
+
+    /// Start another graph. A table is kept for it while it is small: to go
+    /// through one takes as long as it has room for, however little it holds.
+    fn next_graph(&mut self) {
+        const SMALL: usize = 64;
         self.graph.clear();
+        self.graph.shrink_to(SMALL);
         self.made.clear();
+        self.made.shrink_to(SMALL);
     }
 
     /// Write the header's graph: from the ontology's node, and from each node a
@@ -222,8 +234,7 @@ impl Recording {
         for n in current {
             self.write_from(&n);
         }
-        self.graph.clear();
-        self.made.clear();
+        self.next_graph();
     }
 
     /// The subjects of the statements whose object is `object`, a node of the
@@ -237,7 +248,7 @@ impl Recording {
         };
         let mut found: Vec<(i32, &Node)> = Vec::new();
         for (s, statements) in &self.graph {
-            for (p, o) in statements {
+            for (p, o, _) in statements {
                 if o == object {
                     let of = hash(s).wrapping_mul(37).wrapping_add(iri_hash(p).wrapping_mul(17));
                     found.push((of.wrapping_add(hash(o)), s));

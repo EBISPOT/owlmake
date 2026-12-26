@@ -9,11 +9,27 @@
 use std::collections::HashSet;
 
 use horned_owl::model::{
-    Annotation, AnnotationProperty, Class, Component, DataProperty, Datatype, NamedIndividual,
+    AnnotatedComponent, Annotation, AnnotationProperty, Class, Component, DataProperty, Datatype, NamedIndividual,
     ObjectProperty,
     RcStr, IRI,
 };
 use horned_owl::visitor::immutable::{Visit, Walk};
+
+/// The IRIs met on a walk over an ontology, for a caller that keeps each once.
+///
+/// An ontology holds an IRI it mentions in many axioms as one shared string, so
+/// a mention of one met before is told by its address, with nothing copied or
+/// compared. Two copies of one IRI are met once each.
+#[derive(Default)]
+pub struct Met(rustc_hash::FxHashSet<*const u8>);
+
+impl Met {
+    /// Whether `iri`, which the ontology walked over holds, is met for the
+    /// first time.
+    pub fn first(&mut self, iri: &str) -> bool {
+        self.0.insert(iri.as_ptr())
+    }
+}
 
 #[derive(Default)]
 struct SigExtract {
@@ -147,6 +163,36 @@ pub fn annotation_properties(comp: &Component<RcStr>) -> HashSet<String> {
     let mut walk = Walk::new(V::default());
     walk.component(comp);
     walk.into_visit().iris.into_iter().collect()
+}
+
+/// Every annotation property `ont`'s axioms use, each axiom's own annotations
+/// among them.
+pub fn annotation_properties_of<'a>(ont: impl Iterator<Item = &'a AnnotatedComponent<RcStr>>) -> HashSet<String> {
+    #[derive(Default)]
+    struct V {
+        met: Met,
+        iris: HashSet<String>,
+    }
+    impl V {
+        fn note(&mut self, p: &AnnotationProperty<RcStr>) {
+            if self.met.first(p.0.as_ref()) {
+                self.iris.insert(p.0.as_ref().to_string());
+            }
+        }
+    }
+    impl Visit<RcStr> for V {
+        fn visit_annotation_property(&mut self, p: &AnnotationProperty<RcStr>) {
+            self.note(p);
+        }
+    }
+    let mut walk = Walk::new(V::default());
+    for ac in ont {
+        walk.component(&ac.component);
+        for a in &ac.ann {
+            walk.as_mut_visit().note(&a.ap);
+        }
+    }
+    walk.into_visit().iris
 }
 
 /// Whether `comp`'s signature intersects `terms`.

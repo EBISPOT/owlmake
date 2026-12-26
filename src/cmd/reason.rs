@@ -694,7 +694,7 @@ pub fn reason_with(model: Model, reasoner: &str, opts: &ReasonOptions) -> Result
     let existing = existing_subclass_pairs(&model, fresh);
     // `--equivalent-classes-allowed asserted-only` subtracts the equivalences the
     // input ALREADY states, so the asserted set must be captured here, before the
-    // model can be handed to `classify_consume`. Normalised in both orders so the
+    // model can be handed to `classify_consume_probing`. Normalised in both orders so the
     // lookup is a plain O(1) hit whichever way round the reasoner reports a pair.
     let asserted_equiv = if equiv_mode == EquivMode::AssertedOnly {
         asserted_equivalent_pairs(&model)
@@ -749,7 +749,7 @@ pub fn reason_with(model: Model, reasoner: &str, opts: &ReasonOptions) -> Result
         let probes = if check == PropertyCheck::Probe { object_property_signature(&model) } else { Vec::new() };
         let told = if check == PropertyCheck::Told { told_unsatisfiable_properties(&model) } else { Vec::new() };
         // Hand ownership to the reasoner; it drops the model after normalization.
-        let r = Reasoner::classify_consume_probing(model, &probes);
+        let r = Reasoner::classify_consume_probing(model, &probes, want_property_assertion);
         if r.ignored() > 0 {
             status!("note: {} axiom(s) outside OWL 2 EL were ignored during reasoning", r.ignored());
         }
@@ -1392,7 +1392,7 @@ fn classify(
             }
             crate::reason::el::set_whelk_mode(union_elim);
             let probes = if check == PropertyCheck::Probe { object_property_signature(model) } else { Vec::new() };
-            let r = Reasoner::classify_probing(model, &probes);
+            let r = Reasoner::classify_probing(model, &probes, need_property_assertions);
             if r.ignored() > 0 {
                 status!("note: {} axiom(s) outside OWL 2 EL were ignored during reasoning", r.ignored());
             }
