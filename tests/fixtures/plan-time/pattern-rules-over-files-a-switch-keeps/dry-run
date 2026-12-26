@@ -1,0 +1,7 @@
+exit 0
+mkdir -p merged && cat made/kept.txt > merged/kept.txt
+cat merged/kept.txt > out.txt
+sed 's/^/from /' src/other.txt > made/other.txt
+cat mirror/there.owl > made/there.txt
+cat src/other.txt > second-other.txt
+cat second-other.txt > second.txt

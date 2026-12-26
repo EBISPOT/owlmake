@@ -242,7 +242,7 @@ fn subset_module(
         use horned_owl::model::{Build, ClassExpression as CE, Component, MutableOntology, ObjectPropertyExpression as OPE, SubClassOf};
         const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
         const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
-        let reasoner = crate::reason::el::Reasoner::classify(&model);
+        let reasoner = crate::reason::el::Reasoner::classify_linked(&model);
         let mut m = model;
         let b: Build<crate::model::Str> = Build::new();
         for (c, r, d) in reasoner.materialize_all(&relations) {

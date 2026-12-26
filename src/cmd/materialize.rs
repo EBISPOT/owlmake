@@ -347,7 +347,7 @@ pub(crate) fn expression_superclasses(
     let (named, restrictions) = if with_nothing {
         with_restriction_classes(model, properties.iter().flat_map(|p| classes.iter().map(move |c| (p, c))))
     } else {
-        let reasoner = Reasoner::classify(model);
+        let reasoner = Reasoner::classify_linked(model);
         let held = reasoner.restrictions_held();
         let held = held.iter().filter_map(|(p, c)| Some((properties.get(*p)?, classes.get(*c)?)));
         with_restriction_classes(model, held.collect::<std::collections::BTreeSet<_>>())

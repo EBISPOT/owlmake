@@ -465,7 +465,7 @@ fn parse_bytes(bytes: Vec<u8>, fmt: Format, name: &str) -> Result<Model> {
     use std::sync::Arc;
     let total = bytes.len() as u64;
     if total <= 20_000_000 || !crate::progress::enabled() {
-        return load_from(std::io::Cursor::new(bytes), fmt);
+        return load_bytes(bytes, fmt);
     }
     let name = name.to_string();
     let count = Arc::new(AtomicU64::new(0));
@@ -496,8 +496,14 @@ fn parse_bytes(bytes: Vec<u8>, fmt: Format, name: &str) -> Result<Model> {
             ));
         })
     };
-    let reader = crate::progress::CountReader::new(std::io::Cursor::new(bytes), count);
-    let result = load_from(std::io::BufReader::new(reader), fmt);
+    let result = if fmt == Format::RdfXml {
+        // Taken whole, not read through.
+        count.store(total, Ordering::Relaxed);
+        load_bytes(bytes, fmt)
+    } else {
+        let reader = crate::progress::CountReader::new(std::io::Cursor::new(bytes), count);
+        load_from(std::io::BufReader::new(reader), fmt)
+    };
     done.store(true, Ordering::Relaxed);
     let _ = hb.join();
     result
@@ -625,7 +631,7 @@ fn fetch_document(iri: &str, format: Option<&str>) -> Result<Model> {
         .with_context(|| format!("cannot determine ontology format of {iri}"))?,
     };
     as_document(None, Some(iri.to_string()), || {
-        load_from(std::io::Cursor::new(bytes), fmt).with_context(|| format!("parsing {iri}"))
+        load_bytes(bytes, fmt).with_context(|| format!("parsing {iri}"))
     })
 }
 
@@ -1609,8 +1615,22 @@ fn version_iri_statement(ont: &mut Onto) {
 
 /// Load an ontology of the given format from any buffered reader.
 pub fn load_from<R: BufRead>(reader: R, fmt: Format) -> Result<Model> {
+    loaded(fmt, move || load_from_raw(reader, fmt))
+}
+
+/// [`load_from`] of a whole document in memory, which is let go as soon as it is
+/// read.
+pub(crate) fn load_bytes(bytes: Vec<u8>, fmt: Format) -> Result<Model> {
+    match fmt {
+        Format::RdfXml => loaded(fmt, move || load_rdfxml(bytes)),
+        _ => load_from(std::io::Cursor::new(bytes), fmt),
+    }
+}
+
+/// The ontology `parse` gives, as a document of `fmt` that was read.
+fn loaded(fmt: Format, parse: impl FnOnce() -> Result<Model>) -> Result<Model> {
     UNREAD.with(|u| u.borrow_mut().clear());
-    let mut model = guard_parse(fmt, move || load_from_raw(reader, fmt))?;
+    let mut model = guard_parse(fmt, parse)?;
     ontology_id_as_made(&mut model)?;
     literals_as_made(&mut model.ont);
     canonicalize_rules(&mut model);
@@ -1803,8 +1823,10 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     rdf_cfg.hold_ontology_annotations = Some(crate::owlapi_annotations::hold);
     // What the document's imports take an IRI for is stated for the translation
     // and taken back out of what it makes.
-    let mut statements = read.statements;
-    statements.extend(read.lent.iter().map(|(kind, iri)| {
+    let kindless = if rdf_cfg.lax { kindless_sub_properties(&read.statements, &read.lent) } else { Vec::new() };
+    let lent: Vec<(entities::Kind, String)> =
+        read.lent.iter().map(|&(kind, t)| (kind, read.statements.name(t).to_string())).collect();
+    let statements = read.statements.into_iter().chain(lent.iter().map(|(kind, iri)| {
         use oxigraph::model::{NamedNode, Triple};
         let named = rdfxml::DECLARED.iter().find(|(_, k)| k == kind).map(|(name, _)| *name).unwrap_or_default();
         Triple::new(
@@ -1813,14 +1835,13 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
             NamedNode::new_unchecked(named),
         )
     }));
-    let kindless = if rdf_cfg.lax { kindless_sub_properties(&statements) } else { Vec::new() };
     let (rdfo, _): (horned_owl::io::rdf::reader::ConcreteRcRDFOntology, _) =
         horned_owl::io::rdf::reader::read_statements(statements, rdf_cfg, &read.order)
             .map_err(|e| anyhow::anyhow!("{syntax} parse error: {e}"))?;
     // Move components out of the parser's Rc set rather than deep-cloning
     // every one (the naive From<ConcreteRDFOntology>).
     let mut ont: Onto = rdfo.into_set_ontology_fast();
-    for (kind, iri) in &read.lent {
+    for (kind, iri) in &lent {
         use horned_owl::model::MutableOntology;
         ont.remove(&entities::declaration_of(&b, *kind, iri).into());
     }
@@ -1856,9 +1877,9 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
 /// which an object and a data property share. Properties related only to each
 /// other have no kind, and a read that is not strict takes them for annotation
 /// properties ([`annotation_sub_properties`]).
-fn kindless_sub_properties(statements: &[oxigraph::model::Triple]) -> Vec<(String, String)> {
-    use oxigraph::model::{NamedOrBlankNode, Term};
-    use std::collections::{HashMap, HashSet};
+fn kindless_sub_properties(statements: &rdfxml::Triples, lent: &[(entities::Kind, rdfxml::order::Term)]) -> Vec<(String, String)> {
+    use rdfxml::order::Term;
+    use rustc_hash::{FxHashMap, FxHashSet};
     const SUB_PROPERTY: &str = "http://www.w3.org/2000/01/rdf-schema#subPropertyOf";
     const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
     const OWL: &str = "http://www.w3.org/2002/07/owl#";
@@ -1897,60 +1918,69 @@ fn kindless_sub_properties(statements: &[oxigraph::model::Triple]) -> Vec<(Strin
         "http://www.w3.org/2002/07/owl#propertyDisjointWith",
         "http://www.w3.org/2002/07/owl#annotatedProperty",
     ];
+    let Some(sub_property) = statements.term(SUB_PROPERTY) else { return Vec::new() };
+    // The IRI a node is, and nothing for a blank node or a literal.
+    let iri = |t: Term| (!statements.is_blank(t)).then_some(t);
+    let object_iri = |o: rdfxml::Object| match o {
+        rdfxml::Object::Node(t) => iri(t),
+        rdfxml::Object::Literal(..) => None,
+    };
     // The statements between two named properties, and every property they name.
-    let mut edges: Vec<(&str, &str)> = Vec::new();
-    let mut kinded: HashSet<&str> = HashSet::new();
-    let mut named: HashSet<&str> = HashSet::new();
-    for t in statements {
-        if t.predicate.as_str() != SUB_PROPERTY {
-            continue;
-        }
-        match (&t.subject, &t.object) {
-            (NamedOrBlankNode::NamedNode(s), Term::NamedNode(o)) => {
-                edges.push((s.as_str(), o.as_str()));
-                named.extend([s.as_str(), o.as_str()]);
+    let mut edges: Vec<(Term, Term)> = Vec::new();
+    let mut kinded: FxHashSet<Term> = FxHashSet::default();
+    let mut named: FxHashSet<Term> = FxHashSet::default();
+    for (s, _, o) in statements.stated().filter(|(_, p, _)| *p == sub_property) {
+        match (iri(s), object_iri(o)) {
+            (Some(s), Some(o)) => {
+                edges.push((s, o));
+                named.extend([s, o]);
             }
             // A property related to an expression has the expression's kind.
-            (NamedOrBlankNode::NamedNode(s), _) => {
-                kinded.insert(s.as_str());
+            (Some(s), None) => {
+                kinded.insert(s);
             }
-            (_, Term::NamedNode(o)) => {
-                kinded.insert(o.as_str());
+            (None, Some(o)) => {
+                kinded.insert(o);
             }
-            _ => {}
+            (None, None) => {}
         }
     }
     if edges.is_empty() {
         return Vec::new();
     }
-    kinded.extend(named.iter().copied().filter(|p| BUILT_IN.iter().any(|ns| p.starts_with(ns))));
-    for t in statements {
-        let p = t.predicate.as_str();
-        if named.contains(p) {
+    kinded.extend(named.iter().copied().filter(|&p| BUILT_IN.iter().any(|ns| statements.name(p).starts_with(ns))));
+    let of_an_import = lent
+        .iter()
+        .filter(|(kind, _)| matches!(kind, entities::Kind::ObjectProperty | entities::Kind::DataProperty));
+    kinded.extend(of_an_import.map(|(_, p)| *p).filter(|p| named.contains(p)));
+    let terms = |names: &[&str]| -> Vec<Term> { names.iter().filter_map(|n| statements.term(n)).collect() };
+    let rdf_type = statements.term(RDF_TYPE);
+    let (kinds, of_a_property, to_a_property) = (terms(&KIND), terms(&OF_A_PROPERTY), terms(&TO_A_PROPERTY));
+    for (s, p, o) in statements.stated() {
+        if named.contains(&p) {
             kinded.insert(p);
         }
-        if let NamedOrBlankNode::NamedNode(s) = &t.subject {
-            let typed = p == RDF_TYPE
-                && matches!(&t.object, Term::NamedNode(o) if KIND.contains(&o.as_str()));
-            if (typed || OF_A_PROPERTY.contains(&p)) && named.contains(s.as_str()) {
-                kinded.insert(s.as_str());
+        if named.contains(&s) {
+            let typed = Some(p) == rdf_type && object_iri(o).is_some_and(|o| kinds.contains(&o));
+            if typed || of_a_property.contains(&p) {
+                kinded.insert(s);
             }
         }
-        if let Term::NamedNode(o) = &t.object {
-            if TO_A_PROPERTY.contains(&p) && named.contains(o.as_str()) {
-                kinded.insert(o.as_str());
+        if let Some(o) = object_iri(o).filter(|o| named.contains(o)) {
+            if to_a_property.contains(&p) {
+                kinded.insert(o);
             }
         }
     }
     // A kind reaches every property related to the one that has it.
-    let mut related: HashMap<&str, Vec<&str>> = HashMap::new();
-    for (s, o) in &edges {
+    let mut related: FxHashMap<Term, Vec<Term>> = FxHashMap::default();
+    for &(s, o) in &edges {
         related.entry(s).or_default().push(o);
         related.entry(o).or_default().push(s);
     }
-    let mut reach: Vec<&str> = kinded.iter().copied().collect();
+    let mut reach: Vec<Term> = kinded.iter().copied().collect();
     while let Some(p) = reach.pop() {
-        for q in related.get(p).into_iter().flatten() {
+        for &q in related.get(&p).into_iter().flatten() {
             if kinded.insert(q) {
                 reach.push(q);
             }
@@ -1959,7 +1989,7 @@ fn kindless_sub_properties(statements: &[oxigraph::model::Triple]) -> Vec<(Strin
     edges
         .into_iter()
         .filter(|(s, _)| !kinded.contains(s))
-        .map(|(s, o)| (s.to_string(), o.to_string()))
+        .map(|(s, o)| (statements.name(s).to_string(), statements.name(o).to_string()))
         .collect()
 }
 
@@ -2055,6 +2085,51 @@ fn individual_annotation(
     .into()
 }
 
+/// Read an RDF/XML document.
+fn load_rdfxml(buf: Vec<u8>) -> Result<Model> {
+    // Read unconditionally, for the same reason the SHARING scan below is:
+    // these describe the SOURCE, and every RDF/XML file owlmake writes goes
+    // through the writer that consumes them. Anything that made the scans
+    // conditional would leave that writer with no record of the source on an
+    // ordinary build.
+    let ((owl_genid_refs, owl_label_order), read) = crate::side_by_side(
+        || (scan_owl_body_genids(&buf), scan_label_order(&buf)),
+        || {
+            // The reader numbers this document's blank nodes from the run's own
+            // counter, so an anonymous individual carries the name it is
+            // written with — `_:genid2147483648` onwards — and two documents
+            // merged in one step keep their nodes apart. The counter comes back
+            // out where the reading left it.
+            let trace = std::env::var_os("OM_RDF_TRACE").is_some();
+            rdfxml::read(&buf, anon_counter(), trace, document_iri())
+        },
+    );
+    let read = read?;
+    let rdf_prefixes = rdfxml_prefixes(&read.prefixes);
+    let declared_default = read.prefixes.iter().rfind(|(name, _)| name.is_empty()).map(|(_, ns)| ns.clone());
+    let idspaces = rdfxml_idspaces(&rdf_prefixes);
+    // The SHARING scans are read on the same terms as the two above:
+    // blank-node sharing is a property of the source that every later step
+    // needs. `om make` turns the owlrdf writer on per artefact through a
+    // thread-local, so a scan that only ran when that writer was already on
+    // would reach it with no record of which expressions were one node.
+    let definitions = shared_key::Definitions::new(&read.statements);
+    let owl_shared_owners = scan_owl_shared_owners(&buf, &definitions);
+    let cross_shared = scan_cross_owner_shared(&buf, &definitions);
+    drop(definitions);
+    // Everything the text says is read.
+    drop(buf);
+    let mut model = model_from_statements(read, "RDF/XML")?;
+    model.idspaces = idspaces;
+    model.rdf_prefixes = rdf_prefixes;
+    model.declared_default = declared_default;
+    model.owl_genid_refs = owl_genid_refs;
+    model.owl_label_order = owl_label_order;
+    model.owl_shared_owners = owl_shared_owners;
+    model.cross_shared = cross_shared;
+    Ok(model)
+}
+
 fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
     // Read RDF in lax mode: an undeclared property used in a restriction
     // (`someValuesFrom`/`allValuesFrom`/`hasValue`) is taken as an object property,
@@ -2072,40 +2147,7 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
         Format::RdfXml => {
             let mut buf = Vec::new();
             reader.read_to_end(&mut buf)?;
-            // Read unconditionally, for the same reason the SHARING scan below is:
-            // these describe the SOURCE, and every RDF/XML file owlmake writes goes
-            // through the writer that consumes them. Anything that made the scans
-            // conditional would leave that writer with no record of the source on an
-            // ordinary build.
-            let (owl_genid_refs, owl_label_order) = (scan_owl_body_genids(&buf), scan_label_order(&buf));
-            // The reader numbers this document's blank nodes from the run's own
-            // counter, so an anonymous individual carries the name it is
-            // written with — `_:genid2147483648` onwards — and two documents
-            // merged in one step keep their nodes apart. The counter comes back
-            // out where the reading left it.
-            let trace = std::env::var_os("OM_RDF_TRACE").is_some();
-            let read = rdfxml::read(&buf, anon_counter(), trace, document_iri())?;
-            let rdf_prefixes = rdfxml_prefixes(&read.prefixes);
-            let declared_default = read.prefixes.iter().rfind(|(name, _)| name.is_empty()).map(|(_, ns)| ns.clone());
-            let idspaces = rdfxml_idspaces(&rdf_prefixes);
-            // The SHARING scans are read on the same terms as the two above:
-            // blank-node sharing is a property of the source that every later step
-            // needs. `om make` turns the owlrdf writer on per artefact through a
-            // thread-local, so a scan that only ran when that writer was already on
-            // would reach it with no record of which expressions were one node.
-            let definitions = shared_key::Definitions::new(&read.statements);
-            let owl_shared_owners = scan_owl_shared_owners(&buf, &definitions);
-            let cross_shared = scan_cross_owner_shared(&buf, &definitions);
-            drop(definitions);
-            let mut model = model_from_statements(read, "RDF/XML")?;
-            model.idspaces = idspaces;
-            model.rdf_prefixes = rdf_prefixes;
-            model.declared_default = declared_default;
-            model.owl_genid_refs = owl_genid_refs;
-            model.owl_label_order = owl_label_order;
-            model.owl_shared_owners = owl_shared_owners;
-            model.cross_shared = cross_shared;
-            Ok(model)
+            load_rdfxml(buf)
         }
         Format::OwlXml => {
             // Every IRI is made absolute before the document is parsed, so the
@@ -2305,16 +2347,40 @@ pub fn save(model: &mut Model, path: &Path) -> Result<()> {
 /// they emit them. (`SubObjectPropertyOf`'s chain is genuinely ordered and is
 /// never sorted.)
 pub fn normalize_set_operands(model: &mut Model) {
-    use horned_owl::model::{AnnotatedComponent, MutableOntology, RcStr};
-    let mut replace: Vec<(AnnotatedComponent<RcStr>, AnnotatedComponent<RcStr>)> = Vec::new();
-    for ac in model.ont.iter() {
-        if let Some(component) = canonical_component(&ac.component).filter(|c| *c != ac.component) {
-            replace.push((ac.clone(), AnnotatedComponent { component, ann: ac.ann.clone() }));
+    Normalized::normalize(model);
+}
+
+/// What [`normalize_set_operands`] changed: each axiom it replaced, the one it
+/// put for it, and whether the ontology did not hold that one already.
+struct Normalized(Vec<(NormalizedAxiom, NormalizedAxiom, bool)>);
+
+type NormalizedAxiom = horned_owl::model::AnnotatedComponent<horned_owl::model::RcStr>;
+
+impl Normalized {
+    fn normalize(model: &mut Model) -> Normalized {
+        use horned_owl::model::{AnnotatedComponent, MutableOntology};
+        let mut replaced: Vec<_> = Vec::new();
+        for ac in model.ont.iter() {
+            if let Some(component) = canonical_component(&ac.component).filter(|c| *c != ac.component) {
+                replaced.push((ac.clone(), AnnotatedComponent { component, ann: ac.ann.clone() }, false));
+            }
         }
+        for (old, new, added) in &mut replaced {
+            model.ont.remove(old);
+            *added = model.ont.insert(new.clone());
+        }
+        Normalized(replaced)
     }
-    for (old, new) in replace {
-        model.ont.remove(&old);
-        model.ont.insert(new);
+
+    /// Put back what was replaced.
+    fn undo(self, model: &mut Model) {
+        use horned_owl::model::MutableOntology;
+        for (old, new, added) in self.0.into_iter().rev() {
+            if added {
+                model.ont.remove(&new);
+            }
+            model.ont.insert(old);
+        }
     }
 }
 
@@ -2601,14 +2667,17 @@ pub fn save_as(model: &mut Model, path: &Path, fmt: Format) -> Result<()> {
     Ok(())
 }
 
-/// The model's RDF graph, which is what a query reads: the statements the RDF
-/// rendering of the model makes, in order, each blank node under its number
-/// ([`rdf_graph`]).
-pub fn statements(model: &Model) -> Vec<rdf_graph::Statement> {
-    let mut copy = model.clone();
-    normalize_set_operands(&mut copy);
-    owlrdf::key_untyped_literals_as(&copy);
-    genid::statements(&copy)
+/// Hand on the model's RDF graph, which is what a query reads: the statements the
+/// RDF rendering of the model makes, in order, each blank node under its number
+/// ([`rdf_graph`]), some at a time.
+///
+/// The model is lent for it, and holds what it held once this returns: a copy
+/// would be as large as the ontology, at the moment the most else is in memory.
+pub fn statements(model: &mut Model, to: &mut dyn FnMut(Vec<rdf_graph::Statement>)) {
+    let normalized = Normalized::normalize(model);
+    owlrdf::key_untyped_literals_as(model);
+    genid::statements(model, to);
+    normalized.undo(model);
 }
 
 /// Build a `CmOnto` view for the XML/functional writers WITHOUT emptying the
@@ -3466,5 +3535,44 @@ mod coding_tests {
         for (content_type, url, expected) in cases {
             assert_eq!(is_gzip_file(content_type, url), expected, "{content_type:?} {url}");
         }
+    }
+}
+
+#[cfg(test)]
+mod statements_tests {
+    use super::*;
+
+    /// The model as a file of it, or why it cannot be written.
+    fn written(model: &mut Model) -> std::result::Result<String, String> {
+        let mut out = Vec::new();
+        write_to_with(model, &mut out, Format::RdfXml, RdfXmlWriter::Owlapi).map_err(|e| e.to_string())?;
+        Ok(String::from_utf8(out).unwrap())
+    }
+
+    /// A model lent for its graph holds afterwards what it held before: written
+    /// to a file, it gives the file it gives with no graph made of it.
+    #[test]
+    fn a_model_lent_for_its_graph_comes_back_as_it_was() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/robot-1.9.11");
+        let mut compared = 0;
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_str().unwrap().to_string();
+            if name.contains(".robot.") || !(name.ends_with(".ofn") || name.ends_with(".owl")) {
+                continue;
+            }
+            let read = || {
+                reset_anon_counter();
+                load(&path)
+            };
+            let Ok(mut kept) = read() else { continue };
+            let kept = written(&mut kept);
+            let mut lent = read().unwrap();
+            statements(&mut lent, &mut |_| ());
+            let lent = written(&mut lent);
+            assert_eq!(kept, lent, "{name}");
+            compared += 1;
+        }
+        assert!(compared > 100, "{compared} fixtures compared");
     }
 }

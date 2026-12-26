@@ -1896,6 +1896,80 @@ fn species_and_equivalent_set_merges_keep_axiom_annotations() {
     assert!(r.contains("\"SYN:9\""), "the translated synonym kept its provenance:\n{r}");
 }
 
+/// Merging several species in one command writes what a command for each,
+/// one after the other, writes: a species that changes nothing, one whose merge
+/// gives a later one its classes, and one whose classes an earlier merge took
+/// away. A species with classes to merge and one with none both say so.
+#[test]
+fn merging_species_together_writes_what_merging_them_one_by_one_does() {
+    let input = tmp("ms-many.ofn");
+    std::fs::write(
+        &input,
+        "Prefix(:=<http://purl.obolibrary.org/obo/>)\n\
+         Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\n\
+         Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
+         Ontology(<http://example.org/m>\n\
+         Declaration(Class(:U_1))\nDeclaration(Class(:U_2))\nDeclaration(Class(:U_3))\n\
+         Declaration(Class(:F_1))\nDeclaration(Class(:F_2))\n\
+         Declaration(Class(:M_1))\nDeclaration(Class(:M_2))\nDeclaration(Class(:M_3))\n\
+         Declaration(Class(:T_fly))\nDeclaration(Class(:T_mouse))\nDeclaration(Class(:T_mammal))\n\
+         Declaration(Class(:T_newt))\n\
+         Declaration(ObjectProperty(:P_in))\nDeclaration(ObjectProperty(:P_part))\n\
+         SubObjectPropertyOf(ObjectPropertyChain(:P_part :P_in) :P_in)\n\
+         SubClassOf(:T_mouse :T_mammal)\n\
+         SubClassOf(:U_2 :U_1)\n\
+         EquivalentClasses(:F_1 ObjectIntersectionOf(:U_1 ObjectSomeValuesFrom(:P_in :T_fly)))\n\
+         EquivalentClasses(:M_1 ObjectIntersectionOf(:U_1 ObjectSomeValuesFrom(:P_in :T_mouse)))\n\
+         EquivalentClasses(:M_2 ObjectIntersectionOf(:U_2 ObjectSomeValuesFrom(:P_in :T_mouse)))\n\
+         SubClassOf(:F_2 ObjectSomeValuesFrom(:P_part :F_1))\n\
+         SubClassOf(:F_2 :U_3)\n\
+         SubClassOf(:M_2 ObjectSomeValuesFrom(:P_part :M_1))\n\
+         SubClassOf(:M_3 ObjectSomeValuesFrom(:P_part :M_2))\n\
+         SubClassOf(ObjectIntersectionOf(:M_3 :U_3) ObjectSomeValuesFrom(:P_part :M_1))\n\
+         AnnotationAssertion(rdfs:label :F_1 \"fly u1\")\n\
+         AnnotationAssertion(rdfs:label :M_1 \"mouse u1\")\n\
+         AnnotationAssertion(rdfs:label :M_2 \"mouse u2\")\n\
+         )\n",
+    )
+    .unwrap();
+    let species = [
+        "T:newt\tnewt\tP:in\t\n",
+        "T:fly\tfly\tP:in\t\n",
+        "T:mouse\tmouse\tP:in,P:part\t\n",
+        "T:mammal\tmammal\tP:in\t\n",
+        "T:fly\tfly again\tP:in\t\n",
+    ];
+    let merge = |input: &std::path::Path, batch: &str, out: &std::path::Path| {
+        let tsv = tmp("ms-many.tsv");
+        std::fs::write(&tsv, batch).unwrap();
+        let run = bin()
+            .args(["uberon:merge-species", "-i"])
+            .arg(input)
+            .arg("--batch-file")
+            .arg(&tsv)
+            .args(["--extended-translation", "--translate-gcas", "-o"])
+            .arg(out)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&run.stderr).to_string();
+        assert!(run.status.success(), "{said}");
+        said
+    };
+    let together = tmp("ms-many.together.ofn");
+    let said = merge(&input, &species.concat(), &together);
+    assert!(said.contains("merge-species: newt (1 of 5): no class is specific to it"), "{said}");
+    assert!(said.contains("merge-species: fly (2 of 5): 2 class(es) specific to it, 1 of them merged"), "{said}");
+    let step = |n: usize| tmp(&format!("ms-many.step{n}.ofn"));
+    let mut from = input.clone();
+    for (n, one) in species.iter().enumerate() {
+        merge(&from, one, &step(n));
+        from = step(n);
+    }
+    let together = std::fs::read_to_string(&together).unwrap();
+    assert_eq!(together, std::fs::read_to_string(&from).unwrap());
+    assert!(!together.contains(":M_1") && !together.contains(":F_1"), "{together}");
+}
+
 /// `--trim` and `--signature` are orthogonal: trim decides ANY-vs-ALL, signature
 /// decides what counts as the axiom's objects. `--trim false` must therefore
 /// survive `--signature true`, and `--axioms annotation` has to honour it too.

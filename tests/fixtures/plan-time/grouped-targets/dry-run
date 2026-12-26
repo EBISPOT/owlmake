@@ -1,0 +1,5 @@
+exit 0
+echo ran >> runs.txt
+head -1 v.txt > a.txt
+cp a.txt b.txt
+cat a.txt b.txt runs.txt > out.txt

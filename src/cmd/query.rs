@@ -876,7 +876,7 @@ pub fn step(
     // passed along the chain / saved by --output. We round-trip through an
     // oxigraph store: load triples, apply updates, dump back, reparse.
     if !args.update.is_empty() {
-        let store = crate::sparql::store_of(&model)?;
+        let store = crate::sparql::store_of(&mut model)?;
         for upath in &args.update {
             let sparql = std::fs::read_to_string(upath)
                 .with_context(|| format!("reading update {}", upath.display()))?;
@@ -920,7 +920,8 @@ pub fn step(
         store
             .dump_graph_to_writer(GraphNameRef::DefaultGraph, RdfFormat::RdfXml, &mut dumped)
             .map_err(|e| anyhow!("dumping updated store: {e}"))?;
-        let updated = crate::io::load_from(std::io::Cursor::new(dumped), Format::RdfXml)?;
+        drop(store);
+        let updated = crate::io::load_bytes(dumped, Format::RdfXml)?;
         // Preserve the original prefix map and document metadata for downstream
         // serialization — `from_parts` alone would drop the scanned xmlns/idspaces
         // the RDF/XML and OBO writers need.
@@ -1016,7 +1017,45 @@ pub fn step(
         model = out;
     }
 
-    let mut q = Queryable::from_model(&model)?;
+    if asks_a_query(args) {
+        run_queries(&mut model, args, use_graphs, on_disk)?;
+    } else if args.update.is_empty() {
+        bail!("query requires --query/--query-string, --construct, --select, --query-pair, --queries, or --update");
+    }
+
+    // If only updates ran (no query wrote to --output), save the updated model.
+    // Only a *single*-form query (no dedicated OUTPUT) consumes --output — which,
+    // since `--select`/`--construct` chunk in twos, is an ODD-length list.
+    let wrote_output = args.query.len() == 1
+        || args.query_string.is_some()
+        || args.construct.len() % 2 == 1
+        || args.select.len() % 2 == 1;
+    if !wrote_output {
+        crate::cmd::maybe_save(&mut model, args.output.as_deref(), None)?;
+    }
+
+    // Remove the on-disk TDB dataset unless --keep-tdb-mappings was given.
+    crate::cmd::cleanup_tdb(tdb, keep_tdb_mappings);
+
+    Ok(Some(model))
+}
+
+/// Whether the command line gives a query to run, beside the updates.
+fn asks_a_query(args: &Args) -> bool {
+    args.query_string.is_some()
+        || [&args.query, &args.query_pairs, &args.queries, &args.construct, &args.select]
+            .iter()
+            .any(|given| !given.is_empty())
+}
+
+/// Run every query `args` gives over `model`, each to its own output.
+fn run_queries(
+    model: &mut crate::model::Model,
+    args: &Args,
+    use_graphs: bool,
+    on_disk: bool,
+) -> anyhow::Result<()> {
+    let mut q = Queryable::from_lent_model(model)?;
     // `--use-graphs`: the root and each ontology it imports directly are graphs of
     // their own, and the default graph is their union.
     if use_graphs {
@@ -1042,7 +1081,6 @@ pub fn step(
     let tdb_order: Option<std::collections::HashMap<String, usize>> =
         if on_disk { args.input.as_deref().and_then(first_appearance_order) } else { None };
 
-    let mut ran_any = false;
     let result = |path: &std::path::Path, out: Option<&std::path::Path>| -> anyhow::Result<(String, Vec<u8>)> {
         let sparql =
             std::fs::read_to_string(path).with_context(|| format!("reading query {}", path.display()))?;
@@ -1061,7 +1099,6 @@ pub fn step(
     for pair in args.query_pairs.chunks(2).chain(query_as_pairs.chunks(2)) {
         let [path, out] = pair else { bail!("--query expects FILE and OUTPUT") };
         std::fs::write(out, result(path, Some(out))?.1)?;
-        ran_any = true;
     }
 
     // `-Q,--queries <FILE>...`: each to a file in the output directory, or in the
@@ -1072,7 +1109,6 @@ pub fn step(
         // The folder is the caller's to make.
         let out = args.output_dir.clone().unwrap_or_default().join(format!("{stem}.{name}"));
         std::fs::write(&out, written).with_context(|| format!("writing {}", out.display()))?;
-        ran_any = true;
     }
 
     // `-c,--construct <FILE> <OUTPUT>` and `-s,--select <FILE> <OUTPUT>`
@@ -1080,7 +1116,6 @@ pub fn step(
     for (path, out) in query_pairs(&args.construct).into_iter().chain(query_pairs(&args.select)) {
         let out = out.or(args.output.as_deref());
         write_result(out, &result(path, out)?.1)?;
-        ran_any = true;
     }
 
     // Single query (a lone `--query <FILE>`, or an inline string) → --output/stdout.
@@ -1093,28 +1128,8 @@ pub fn step(
         let out = args.output.as_deref();
         let name = format_name(&args.format, out, &sparql);
         write_result(out, &answer(&q, &sparql, &name, tdb_order.as_ref())?)?;
-        ran_any = true;
     }
-
-    if !ran_any && args.update.is_empty() {
-        bail!("query requires --query/--query-string, --construct, --select, --query-pair, --queries, or --update");
-    }
-
-    // If only updates ran (no query wrote to --output), save the updated model.
-    // Only a *single*-form query (no dedicated OUTPUT) consumes --output — which,
-    // since `--select`/`--construct` chunk in twos, is an ODD-length list.
-    let wrote_output = args.query.len() == 1
-        || args.query_string.is_some()
-        || args.construct.len() % 2 == 1
-        || args.select.len() % 2 == 1;
-    if !wrote_output {
-        crate::cmd::maybe_save(&mut model, args.output.as_deref(), None)?;
-    }
-
-    // Remove the on-disk TDB dataset unless --keep-tdb-mappings was given.
-    crate::cmd::cleanup_tdb(tdb, keep_tdb_mappings);
-
-    Ok(Some(model))
+    Ok(())
 }
 
 /// The `CONSTRUCT { … }` template block, braces included.
