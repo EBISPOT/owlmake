@@ -754,6 +754,12 @@ pub struct ArtefactSpec {
     /// in place of the standard one.
     #[serde(default, skip_serializing_if = "is_false")]
     pub extends: bool,
+    /// Of a pattern target (`{stem}`) the standard build has too: the repository
+    /// defines its rule again. Of two pattern targets that fit a name equally well a
+    /// build uses the first, and a rule defined again stands behind all those there
+    /// are. Without this key the entry stands where the standard target does.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub defined_again: bool,
     /// The rebuild groups this target exists under (`mirrors`, `imports`,
     /// `bridges`, …), as `--rebuild` and `--keep` spell them: it joins each.
     /// Kept, the target is not rebuilt and the file on disk stands, as for a
@@ -901,6 +907,7 @@ impl ArtefactSpec {
             intermediate: a.intermediate,
             branches: a.branches.iter().map(BranchSpec::from_branch).collect(),
             extends: false,
+            defined_again: false,
             when: Vec::new(),
             artefact: false,
         }
@@ -4961,6 +4968,17 @@ impl OwlmakeSpec {
                     t.target
                 );
             }
+            if t.defined_again && (t.extends || !self.use_builtin_rules) {
+                bail!(
+                    "target `{}` says `defined_again`, which is of an entry that stands in place of the standard \
+                     build's target for its pattern, and {}",
+                    t.target,
+                    match t.extends {
+                        true => "says `extends`, which leaves that one there",
+                        false => "this file does not use the standard build's rules (`use_builtin_rules: false`)",
+                    }
+                );
+            }
             if t.extends && t.steps.is_empty() {
                 bail!(
                     "target `{}` says `extends` but states no `steps`: a target whose name holds `{}` is \
@@ -4976,6 +4994,14 @@ impl OwlmakeSpec {
                     crate::plan::stems::STEM
                 );
             }
+        }
+        if let Some(t) = self.targets.iter().find(|t| t.defined_again && !crate::plan::stems::holds_stem(&t.target)) {
+            bail!(
+                "target `{}` says `defined_again`, which only a target whose name holds `{}` may: it says which of \
+                 those that fit a name comes first",
+                t.target,
+                crate::plan::stems::STEM
+            );
         }
         // What an entry that `extends` says is added to what the standard build
         // has. Anything it says besides would be read nowhere.
@@ -5144,7 +5170,10 @@ impl OwlmakeSpec {
     /// values and variables; and, for a build of the repository's own, its
     /// identity. What the graph derives from these is stated afterwards, by
     /// [`state_rest`](Self::state_rest).
-    pub fn state_build(&mut self, mine: &Plan, base: &Plan) {
+    ///
+    /// `defined_again` are the standard pattern targets whose rule the repository
+    /// defines again, by name.
+    pub fn state_build(&mut self, mine: &Plan, base: &Plan, defined_again: &std::collections::BTreeSet<String>) {
         use std::collections::HashMap;
         let json = |v: &dyn erased::Json| v.json();
         // A branch for values a recipe gives is derived wherever the target is
@@ -5252,14 +5281,17 @@ impl OwlmakeSpec {
         // stated whole. One the repository has besides the standard ones for its
         // pattern, which come first and are as they were, `extends` them, and
         // they are left to the standard build. Any other stands, with all there
-        // are for its pattern, in place of the standard ones.
+        // are for its pattern, in place of the standard ones, and so does one whose
+        // rule the repository defines again, however alike, for its place is another.
         let of_pattern = |plan: &Plan, pattern: &str| -> Vec<ArtefactSpec> {
             plan.pattern_targets.iter().filter(|t| t.target == pattern).map(ArtefactSpec::from_plan).collect()
         };
         let mut met: HashMap<&str, usize> = HashMap::new();
         for t in &mine.pattern_targets {
             let (all, standard) = (of_pattern(mine, &t.target), of_pattern(base, &t.target));
-            let stands = all.len() >= standard.len() && all.iter().zip(&standard).all(|(a, b)| same(a, b));
+            let again = !standard.is_empty() && defined_again.contains(&t.target);
+            let stands =
+                !again && all.len() >= standard.len() && all.iter().zip(&standard).all(|(a, b)| same(a, b));
             let nth = met.entry(&t.target).or_default();
             *nth += 1;
             if stands && *nth <= standard.len() {
@@ -5267,6 +5299,7 @@ impl OwlmakeSpec {
             }
             self.targets.push(ArtefactSpec {
                 extends: stands && !standard.is_empty(),
+                defined_again: again,
                 when: switches(&t.target),
                 ..ArtefactSpec::from_plan(t)
             });
@@ -5899,7 +5932,8 @@ imports:
     /// A pattern target is one for every name of its shape: `check` refuses
     /// one that says it is a release artefact, one that says it is used beside
     /// the standard one and does nothing or has none, and one whose name holds
-    /// the stem twice.
+    /// the stem twice. That its rule is defined again is said only of one that
+    /// stands in place of a standard one.
     #[test]
     fn a_pattern_target_is_no_one_target() {
         let yaml = |targets: &str| -> OwlmakeSpec {
@@ -5920,6 +5954,20 @@ imports:
         (file.use_builtin_rules, file.version) = (false, "1".into());
         let err = file.check().unwrap_err().to_string();
         assert!(err.contains("no standard target"), "{err}");
+        let again = "- target: diffr-{stem}\n  defined_again: true\n  steps:\n  - {op: shell, command: 'diff {stem}'}\n";
+        let mut file = yaml(again);
+        file.check().expect("a pattern target whose rule is defined again is well-formed");
+        (file.use_builtin_rules, file.version) = (false, "1".into());
+        let own_build = file.check().unwrap_err().to_string();
+        let beside = yaml(&again.replace("defined_again", "extends: true\n  defined_again")).check().unwrap_err().to_string();
+        let of_one_name = yaml("- target: diffr\n  defined_again: true\n").check().unwrap_err().to_string();
+        for (err, why) in [
+            (own_build, "does not use the standard build's rules"),
+            (beside, "says `extends`"),
+            (of_one_name, "only a target whose name holds `{stem}` may"),
+        ] {
+            assert!(err.contains("says `defined_again`") && err.contains(why), "{err}");
+        }
         let err = yaml("- target: d-{stem}-{stem}\n").check().unwrap_err().to_string();
         assert!(err.contains("more than once"), "{err}");
     }
@@ -6985,7 +7033,13 @@ mod format_floor_tests {
         // run after it and takes from those before it (`recipe_variables`), which its
         // steps refer to as `{given:NAME}`. Neither takes a key an older build does not
         // know, so that build refuses the file, and the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "8a46c59555cc527a";
+        //
+        // A pattern target may say that its rule is defined again (`defined_again`), and
+        // one that does not stands where the standard target does, and not behind them
+        // all. An older build refuses a file that states the key, so the floor stays. It
+        // reads one that does not as it did: a target it would try last is tried in its
+        // place here, which tells only for a name two of them fit equally well.
+        const PLAN_SCHEMA_DIGEST: &str = "1b5e57992a2407c4";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

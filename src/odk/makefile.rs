@@ -450,8 +450,11 @@ pub struct MakeModel {
     /// The targets a grouped rule makes beside its first, each with that first
     /// target: the one whose recipe writes it ([`Rule::grouped`]).
     pub made_by: HashMap<String, String>,
-    /// Pattern rules in declaration order; last matching wins.
+    /// Pattern rules in the order they are tried: as they are defined, one defined
+    /// again behind those there are.
     pub pattern_rules: Vec<Rule>,
+    /// The patterns whose rule took the place of one with the same prerequisites.
+    pub(super) defined_again: std::collections::BTreeSet<String>,
     /// The targets with a rule of their own that gives them prerequisites and no
     /// recipe, and pattern rules that give one: the ways each is made, in the
     /// order they are tried ([`MakeModel::join_pattern_rules`]).
@@ -1272,6 +1275,17 @@ impl MakeModel {
         Ok(())
     }
 
+    /// Put `rule`, of a pattern, in the place of the first there is for its target.
+    pub(super) fn replace_pattern_rule(&mut self, rule: Rule) {
+        let of_its_pattern = |there: &Rule| rule.targets.iter().any(|t| there.targets.contains(t));
+        let Some(at) = self.pattern_rules.iter().position(of_its_pattern) else { return self.add_rule(rule) };
+        self.pattern_rules.remove(at);
+        self.add_rule(rule);
+        if let Some(rule) = self.pattern_rules.pop() {
+            self.pattern_rules.insert(at, rule);
+        }
+    }
+
     /// Add one rule to the model: a `.PHONY` declaration extends the phony set, a
     /// pattern rule joins the pattern rules, and an explicit rule is merged into
     /// what the model already holds for each of its targets. The first explicit
@@ -1292,9 +1306,13 @@ impl MakeModel {
             // A pattern rule defined again, with the same prerequisites, takes
             // the place of the one before it. One with others is a second rule
             // for the same names.
+            let there_were = self.pattern_rules.len();
             self.pattern_rules.retain(|r| {
                 (&r.targets, &r.prereqs, &r.order_only) != (&rule.targets, &rule.prereqs, &rule.order_only)
             });
+            if self.pattern_rules.len() < there_were {
+                self.defined_again.extend(rule.targets.iter().cloned());
+            }
             self.pattern_rules.push(rule);
         } else {
             if rule.grouped {

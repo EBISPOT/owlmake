@@ -305,6 +305,7 @@ fn configuration_under(
             }
             if let Some(config) = standard {
                 let own_rules = dir.join(format!("{}.Makefile", config.id));
+                make.defined_again.clear();
                 if own_rules.exists() {
                     make.overlay_file(&own_rules)?;
                 }
@@ -340,18 +341,23 @@ fn configuration_under(
                 });
             }
             // A pattern target is a pattern rule, with `%` where its text stands.
-            // One that `extends` comes after the rules the standard build has for
-            // the same pattern, as a rule in a repository's own Makefile does;
-            // any other replaces them. The file may state one pattern more than
-            // once, each with needs of its own.
+            // One that `extends` comes after the rules the standard build has, as a
+            // rule in a repository's own Makefile does; any other replaces those for
+            // its pattern, and stands in the place of the first of them, unless it
+            // says its rule is defined again. The file may state one pattern more
+            // than once, each with needs of its own.
             let pattern = |text: &String| text.replacen(crate::plan::stems::STEM, "%", 1);
-            let replaced: Vec<String> = spec
-                .targets
-                .iter()
-                .filter(|t| crate::plan::stems::holds_stem(&t.target) && !t.extends)
-                .map(|t| pattern(&t.target))
-                .collect();
-            make.pattern_rules.retain(|r| !replaced.iter().any(|p| r.targets.contains(p)));
+            let replaces = |t: &&crate::spec::ArtefactSpec| crate::plan::stems::holds_stem(&t.target) && !t.extends;
+            let replaced: std::collections::BTreeSet<String> =
+                spec.targets.iter().filter(replaces).map(|t| pattern(&t.target)).collect();
+            let again: std::collections::BTreeSet<String> =
+                spec.targets.iter().filter(|t| t.defined_again).map(|t| pattern(&t.target)).collect();
+            // Those the standard rule still holds the place of.
+            let mut placed: std::collections::BTreeSet<String> = Default::default();
+            make.pattern_rules.retain(|r| match r.targets.iter().find(|p| replaced.contains(*p)) {
+                Some(p) => !again.contains(p) && placed.insert(p.clone()),
+                None => true,
+            });
             for t in &spec.targets {
                 // A target that exists only under a group's switch makes the
                 // switch one of the build's, as the conditional around its rule
@@ -376,7 +382,8 @@ fn configuration_under(
                             ..Default::default()
                         });
                     }
-                    make.add_rule(makefile::Rule {
+                    let has_a_place = !t.extends && placed.remove(&target);
+                    let rule = makefile::Rule {
                         targets: vec![target],
                         prereqs: t.needs.iter().filter(|n| !t.order_only.contains(n)).map(pattern).collect(),
                         order_only: t.order_only.iter().map(pattern).collect(),
@@ -384,7 +391,11 @@ fn configuration_under(
                         guards,
                         double_colon: t.terminal,
                         ..Default::default()
-                    });
+                    };
+                    match has_a_place {
+                        true => make.replace_pattern_rule(rule),
+                        false => make.add_rule(rule),
+                    }
                     continue;
                 }
                 // One that extends the standard target with no prerequisite is
@@ -902,10 +913,13 @@ impl OdkRepo {
             OdkRepo::from_file(spec.clone(), self.root.clone(), self.dir.clone())?.symbolic_plan(&[])
         };
         let mut mirrors_others_need = Default::default();
+        let mut defined_again = std::collections::BTreeSet::new();
         let mine = match &standard {
             Some((_, changed)) => {
                 let own = Self::load_builtin(&self.dir, changed.clone())?;
                 mirrors_others_need = own.make.mirrors_others_need().clone();
+                let spelled = |pattern: &String| crate::plan::percent_replaced(pattern, crate::plan::stems::STEM);
+                defined_again.extend(own.make.defined_again.iter().map(spelled));
                 // The reasoner is an option every rule reads as `REASONER`, so
                 // rules of its own that give the variable another value state
                 // the option.
@@ -922,7 +936,7 @@ impl OdkRepo {
             None => crate::plan::Plan::default(),
         };
         let mine = &mine;
-        spec.state_build(mine, &base);
+        spec.state_build(mine, &base, &defined_again);
         let derived = resolve(&spec)?;
         spec.state_rest(mine, &derived);
         // Of the switches a target is said to exist under, and of the variables,
