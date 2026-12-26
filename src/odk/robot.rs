@@ -86,16 +86,19 @@ fn is_make(tok: &str) -> bool {
 /// each stands.
 ///
 /// What decides which recipes run stays: `-B` has every one of them run, and `-k`
-/// goes on past one that fails. What says how make reports and schedules is
-/// dropped, alone or among letters written together (`-sB`): silence, directory
-/// chatter, the rules make brings of its own, and the number of jobs, which is the
-/// run's to say. So is the build configuration the line names (`-f`), which is what
-/// the plan stands in for; another file is a build of its own, and stays.
+/// goes on past one that fails. `-i`, under which make takes nothing for a failure,
+/// is `-k` here: what does not need the target that failed is made, and the failure
+/// is reported.
+///
+/// What says how make reports and schedules is dropped, alone or among letters
+/// written together (`-sB`): silence, directory chatter, the rules make brings of its
+/// own, and the number of jobs, which is the run's to say. So is the build
+/// configuration the line names (`-f`), which is what the plan stands in for; another
+/// file is a build of its own, and stays.
 fn make_args(words: &[String]) -> Vec<String> {
     const DROPPED: &[&str] = &[
         "--silent",
         "--quiet",
-        "--ignore-errors",
         "--no-builtin-rules",
         "--no-builtin-variables",
         "--print-directory",
@@ -113,6 +116,10 @@ fn make_args(words: &[String]) -> Vec<String> {
     let mut words = words.iter().peekable();
     'words: while let Some(word) = words.next() {
         if DROPPED.contains(&word.as_str()) || word.starts_with("--jobs=") {
+            continue;
+        }
+        if word == "--ignore-errors" {
+            out.push("-k".to_string());
             continue;
         }
         if let Some(named) = ["--file", "--makefile"].iter().find_map(|option| word.strip_prefix(option)) {
@@ -133,7 +140,8 @@ fn make_args(words: &[String]) -> Vec<String> {
             let value = &letters[at + letter.len_utf8()..];
             match letter {
                 'B' | 'k' => kept.push(format!("-{letter}")),
-                'i' | 's' | 'r' | 'R' | 'w' => {}
+                'i' => kept.push("-k".to_string()),
+                's' | 'r' | 'R' | 'w' => {}
                 'j' if number(value) => {
                     if value.is_empty() {
                         words.next_if(|word| number(word));
@@ -3214,7 +3222,9 @@ mod tests {
         assert_eq!(args("-B IMP=false a.txt"), "-B IMP=false a.txt");
         assert_eq!(args("a.txt --always-make --keep-going"), "a.txt --always-make --keep-going");
         assert_eq!(args("-sB a.txt -ks"), "-B a.txt -k");
-        assert_eq!(args("a.txt -s -i -r -R -w --no-print-directory --silent"), "a.txt");
+        assert_eq!(args("a.txt -s -r -R -w --no-print-directory --silent"), "a.txt");
+        assert_eq!(args("-i a.txt"), "-k a.txt");
+        assert_eq!(args("a.txt --ignore-errors"), "a.txt -k");
         assert_eq!(args("a.txt -j 4 -B"), "a.txt -B");
         assert_eq!(args("-j4 a.txt -kj8 b.txt -j -B --jobs=2"), "a.txt -k b.txt -B");
         // The number of `-j` is told from a target by being one.
