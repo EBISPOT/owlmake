@@ -1,0 +1,3 @@
+asked by caller
+with assignments
+[2] [${-*-command-variables-*-}] [has flags]
