@@ -1600,26 +1600,32 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
     // before the imports, whose seed is made from the merged edit file they are part of.
     patterns::ensure_definitions(repo).with_context(|| "building the pattern definitions")?;
 
-    // The cached per-product import path is shown as one numbered stage each;
-    // the `fresh`/merged paths are a single bulk step.
+    // Each module is one numbered stage; a merged import, and one made of the
+    // products' options alone, is a single bulk step.
+    let stated = plan.imports.iter().any(|i| !i.steps.is_empty());
     let stage_imports =
-        matches!(opts.imports_mode, ImportsMode::Cached) && plan.merged_import.is_none();
-    let named = modules_named(repo, plan, buildable.iter().map(|&i| &plan.artefacts[i]));
-    let modules = named.len();
+        plan.merged_import.is_none() && (stated || matches!(opts.imports_mode, ImportsMode::Cached));
+    let named = named_by(repo, buildable.iter().map(|&i| &plan.artefacts[i]));
+    let names = |module: &str| named.iter().any(|need| names_one_file(repo, need, module));
+    let made_of = |i: &&crate::plan::ImportPlan| !i.is_mirror_only() && names(&i.output);
+    let named_modules: Vec<_> = plan.imports.iter().filter(made_of).collect();
+    let modules = named_modules.len();
     let total = buildable.len() + if stage_imports { modules } else { 0 };
     let mut idx = 0usize;
 
     // --- Imports -----------------------------------------------------------
     // The modules something this release builds is made from by name
-    // ([`modules_named`]). A module on disk is kept. An absent one is built from
-    // its pipeline, or refused under an explicit `IMP=false` (see
-    // `ensure_import_module`). Each stage closes on which of the two it did, and
-    // one line after them counts both, so the log says whether any module
+    // ([`named_by`]), in the order the plan lists them. A module only the edit
+    // file declares is no target's to make: it is read as it stands, and a step
+    // that opens the edit file fails where it is not there. Each named one is kept
+    // or built as its age, the run's switches and what the run asks to have rebuilt
+    // say (see `ensure_import_module`). Each stage closes on which of the two it
+    // did, and one line after them counts both, so the log says whether any module
     // changed.
     if stage_imports {
         let mut seen = std::collections::HashSet::new();
         let mut rebuilt = 0usize;
-        for imp in named {
+        for imp in named_modules {
             idx += 1;
             let (head, detail) = imp.describe(&repo.dir);
             let stage = repo.stage(idx, total, &head, &detail);
@@ -1631,14 +1637,21 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
                 }
                 Err(e) => {
                     stage.finish_err();
-                    return Err(e).with_context(|| format!("import `{}`", imp.id));
+                    let e = e.context(format!("import `{}`", imp.id));
+                    if !repo.keep_going {
+                        return Err(e);
+                    }
+                    // The other modules are made all the same, and what is made
+                    // from this one fails for want of it.
+                    status!("make: *** [{}] {e:#}", imp.output);
+                    repo.failed.lock().unwrap().insert(imp.output.clone());
                 }
             }
         }
         if modules > 0 && repo.builds() {
             status!("imports: {} kept, {rebuilt} rebuilt", modules - rebuilt);
         }
-    } else {
+    } else if plan.merged_import.as_deref().is_none_or(names) {
         prepare_imports(repo, plan, opts)?;
     }
 
@@ -1723,7 +1736,11 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
         // built once the artefacts ahead of it in the plan exist.
         let prereqs = (|| -> Result<()> {
             each_need(repo, &a.needs, |need| {
-                needed_by(&a.target, ensure_prerequisite(repo, need, &prereq_index, &catalog, &work, opts))
+                let made = match mirror_import_for(repo, need).filter(|_| repo.target(need).is_none()) {
+                    Some(imp) => ensure_mirror_for(repo, imp, &a.target),
+                    None => ensure_prerequisite(repo, need, &prereq_index, &catalog, &work, opts),
+                };
+                needed_by(&a.target, made)
             })?;
             refuse_without_its_prerequisites(repo, a)
         })();
@@ -2108,15 +2125,8 @@ fn artefact_order(plan: &Plan, deps: &[Vec<usize>], goals: &[String]) -> Vec<usi
     order
 }
 
-/// The import products whose modules `targets` are made from, in the order the
-/// plan lists them: those a rule names, reached through what each target needs.
-/// A module only the edit file declares is no target's to make. It is read as it
-/// stands, and a step that opens the edit file fails where it is not there.
-fn modules_named<'p>(
-    repo: &Repo<'p>,
-    plan: &'p Plan,
-    targets: impl Iterator<Item = &'p ArtefactPlan>,
-) -> Vec<&'p crate::plan::ImportPlan> {
+/// The names `targets` are made from, each reached through what a target needs.
+fn named_by<'p>(repo: &Repo<'p>, targets: impl Iterator<Item = &'p ArtefactPlan>) -> std::collections::HashSet<&'p str> {
     let mut seen: std::collections::HashSet<&str> = Default::default();
     let mut queue: Vec<&ArtefactPlan> = targets.collect();
     while let Some(a) = queue.pop() {
@@ -2126,17 +2136,14 @@ fn modules_named<'p>(
             }
         }
     }
-    plan.imports
-        .iter()
-        .filter(|i| !i.is_mirror_only() && seen.iter().any(|need| names_one_file(repo, need, &i.output)))
-        .collect()
+    seen
 }
 
 fn prepare_imports(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
     match opts.imports_mode {
-        // Only a MERGED import reaches here cached: per-product modules are staged
-        // one by one in `execute_plan`, and with a merged import they are inputs
-        // to nothing — the merged module is the one module the release reads.
+        // Only a MERGED import reaches here cached: the modules of the products are
+        // staged one by one in `execute_plan`, and with a merged import they are
+        // inputs to nothing — the merged module is the one module the release reads.
         ImportsMode::Cached => {
             if let Some(m) = &plan.merged_import {
                 let p = repo.dir.join(m);
@@ -2150,68 +2157,34 @@ fn prepare_imports(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
             Ok(())
         }
         // `Fresh` is a FRESHNESS REQUEST over the `imports` group, not a choice
-        // of builder. The plan's own targets come first: whatever the repo
-        // recorded in `ImportPlan::steps` is what runs, so a repo that spells its
-        // own import recipe out (EFO extracts a BOT module and then filters it)
-        // gets that module rather than a synthesized one under the source
-        // ontology's IRI.
-        //
-        // `build_imports_fresh` synthesizes the standard mirror→module pipeline
-        // from each product's flags alone, and so ignores every recorded step. It
-        // is the fallback for a plan whose imports carry no pipeline of their own,
-        // where there is nothing to replay.
-        ImportsMode::Fresh => rebuild_imports_from_plan(repo, plan, opts),
+        // of builder. The plan's own targets come first, where it states the merged
+        // import as one. `build_imports_fresh` synthesizes the module from each
+        // product's options, for a plan that has no rule for it.
+        ImportsMode::Fresh => refresh_merged_import(repo, plan, opts),
     }
 }
 
-/// Bring the import modules a release reads up to date from the PLAN.
+/// Bring the one module every import is in up to date for a release: by the plan's rules
+/// for it, or from the products' options where the plan states no rule
+/// ([`build_imports_fresh`]).
 ///
-/// Each module that is out of date ([`build_named_module`]) runs its product's
-/// recorded pipeline (`ImportPlan::steps`, via [`build_one_import`]), after what it
-/// is made from, in the order the plan lists its imports. The `imports` group's
-/// other members are rebuilt where the build reaches them, as every target is
-/// ([`is_import_target`]): one that nothing this run builds needs is not built at
-/// all. Only when the plan records no import pipeline at all does the synthesized
-/// builder run.
-fn rebuild_imports_from_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
-    // A repo whose own rules build the import chain: replay them.
+/// The modules of the products are inputs to nothing then. HPO says so directly
+/// (`IMPORT_ROOTS = $(IMPORTDIR)/merged_import`), and its rule for
+/// `imports/nbo_import.owl` needs `imports/nbo_terms_combined.txt`, which is not there
+/// and which nothing makes, because nothing reads that module.
+fn refresh_merged_import(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
     if has_import_rules(repo) {
         return refresh_imports_planned(repo, plan, false, true);
     }
-
-    let recorded = plan.imports.iter().any(|i| !i.steps.is_empty());
-    if !recorded {
-        // Nothing to replay — the products carry only their configured flags, so
-        // the standard mirror→module pipeline is synthesized from them. This is
-        // the ONE case that builder is for, and saying so is the point of the
-        // branch.
+    let stated = plan.imports.iter().any(|i| !i.steps.is_empty());
+    let in_group = |merged: &str| {
+        let mut groups = plan.refresh_groups.iter().filter(|g| g.name == "imports");
+        groups.any(|g| g.targets.iter().any(|t| names_one_file(repo, t, merged)))
+    };
+    if !stated || plan.merged_import.as_deref().is_some_and(in_group) {
         return ensure_merged_import(repo, plan, opts.refresh_mirrors);
     }
-
-    // With a MERGED import configured, the per-import modules are not inputs to
-    // anything: `imports/merged_import.owl` is extracted from the merged MIRROR
-    // over the whole seed, and HPO says so directly — `IMPORT_ROOTS =
-    // $(IMPORTDIR)/merged_import`. Rebuilding them anyway reaches HPO's bespoke
-    // `imports/nbo_import.owl` rule, whose `imports/nbo_terms_combined.txt`
-    // prerequisite does not exist and has no rule — nothing builds that module,
-    // because nothing consumes it. The merged module is the group's product, and
-    // it is no product's output: it is the whole merged pipeline (merge every
-    // mirror, drop the excluded IRIs, extract the ⊥-module over the union seed).
-    if let Some(merged) = plan.merged_import.as_deref() {
-        let in_group = plan
-            .refresh_groups
-            .iter()
-            .filter(|g| g.name == "imports")
-            .any(|g| g.targets.iter().any(|t| names_one_file(repo, t, merged)));
-        if in_group {
-            return ensure_merged_import(repo, plan, opts.refresh_mirrors);
-        }
-        return Ok(());
-    }
-
-    let mut seen = std::collections::HashSet::new();
-    let modules = plan.imports.iter().filter(|i| !i.is_mirror_only());
-    each_need(repo, modules, |imp| build_named_module(repo, imp, &imp.output, &mut seen))
+    Ok(())
 }
 
 /// `refresh-imports` (and `refresh-imports-excluding-large`): rebuild the import
@@ -7331,6 +7304,11 @@ fn visit_prerequisite(
         }
     };
     held.succeed();
+    // A mirror carries no rule of the plan: its import's source and steps are what
+    // makes it, or say that it stands.
+    if let Some(imp) = mirror_import_for(repo, target).filter(|_| repo.target(target).is_none()) {
+        return ensure_mirror(repo, imp, repo.refresh_mirrors).map(|_| ());
+    }
     // A pinned target's rules are not in play, so the file on disk is final and
     // the walk must not descend through it. It has to be
     // decided HERE, before the recursion below — `imports/merged_import.owl` is

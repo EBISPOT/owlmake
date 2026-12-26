@@ -1,0 +1,5 @@
+cutting imports/a_import.owl
+# under -k
+cutting imports/a_import.owl
+cutting imports/b_import.owl
+made y.owl

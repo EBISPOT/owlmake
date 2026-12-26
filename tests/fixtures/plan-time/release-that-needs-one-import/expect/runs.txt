@@ -1,0 +1,8 @@
+# y.owl is made
+fetched a
+made imports/a_import.owl
+# x.owl is made
+fetched a
+made imports/a_import.owl
+fetched b
+made imports/b_import.owl

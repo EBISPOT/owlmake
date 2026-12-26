@@ -2176,9 +2176,8 @@ impl OwlmakeSpec {
     /// information is no longer there. The parameter is a `&Path` so that cannot
     /// happen.
     ///
-    /// Every target needs what this spec says it needs and no more: what the
-    /// edit file's import closure adds is a fact about the checkout, for the run
-    /// to add (`odk::planner::closure_module_needs`).
+    /// Every target needs what this spec says it needs and no more: a module only
+    /// the edit file's imports name is read as it stands.
     pub fn into_plan(self, dir: &Path) -> Plan {
         let merged_cached =
             self.use_base_merging && dir.join("imports/merged_import.owl").exists();

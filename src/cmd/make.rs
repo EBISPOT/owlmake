@@ -772,13 +772,9 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // they are not the target's to make or to bring up to date: EFO's
     // `allocate-definitive-ids`, which needs the edit file and nothing else,
     // rewrites it without fetching a mirror, and where a module is not on disk
-    // the step that opens the edit file fails for want of it.
+    // the step that opens the edit file fails for want of it. That is so of a run
+    // asked to rebuild the imports too: it rebuilds what its goals need of them.
     //
-    // Asked for by the group's name, the imports are rebuilt wherever a target of
-    // the run reads them; `IMP=true` and `MIR=true` only make the groups' rules
-    // exist, and a target that names no module rebuilds none under them.
-    let rebuild_what_is_read = args.rebuild.iter().any(|g| g == "imports" || g == "mirrors")
-        || matches!(flag_imports, Some(ImportsMode::Fresh));
     // `IMP=false` / `--keep imports` is the caller pinning the imports group for
     // THIS run, and a switch the configuration leaves off pins its group in every
     // run that does not turn it on. It has to travel with the other run inputs,
@@ -816,9 +812,6 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         });
         let ruleless = crate::build::ruleless(&plan, mirrors_pinned, imports_pinned, &kept_groups(&plan));
         crate::plan::stems::choose_for_the_files(&mut plan, &repo.dir, ruleless, &goals)?;
-        if rebuild_what_is_read {
-            crate::odk::planner::closure_module_needs(&repo.dir, &mut plan);
-        }
         build::assume_new(&mut plan, &assume_new, &repo.dir, &repo.root);
         Ok(plan)
     };

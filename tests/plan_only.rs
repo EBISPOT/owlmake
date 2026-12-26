@@ -3350,8 +3350,8 @@ fn efo_imports_fixture(root: &Path, plan: Option<&str>) {
 /// module's own pipeline, just before its module; a term list made from files
 /// nothing changed left as it is, though a file of the same name in another
 /// directory is made from a mirror; and no member of the imports group that
-/// nothing the run builds needs. A file that states each module once, by its
-/// pipeline alone, rebuilds the same way.
+/// nothing the run builds needs, nor a module that only the edit file's imports name. A
+/// file that states each module once, by its pipeline alone, rebuilds the same way.
 #[test]
 fn a_rebuild_of_the_imports_makes_what_make_makes_in_its_sequence() {
     // What GNU Make 4.3 makes for each goal with both mirrors new (`make -W
@@ -3368,7 +3368,8 @@ fn a_rebuild_of_the_imports_makes_what_make_makes_in_its_sequence() {
     const ALL_IMPORTS: [&str; 5] =
         ["imports/b_bot.owl", "imports/b_import.owl", "imports/a_terms.txt", "imports/a_bot.owl", "imports/a_import.owl"];
     const FOREIGN: [&str; 1] = ["qc/b_terms.txt"];
-    let cases: [(&[&str], &[&str]); 3] = [(&[], &ALL), (&["all_imports"], &ALL_IMPORTS), (&["foreign"], &FOREIGN)];
+    let cases: [(&[&str], &[&str]); 4] =
+        [(&[], &ALL), (&["all_imports"], &ALL_IMPORTS), (&["foreign"], &FOREIGN), (&["release"], &["x.owl"])];
     let root = scratch("efo_imports");
     let ont = root.join("src/ontology");
 
@@ -3405,6 +3406,10 @@ fn a_rebuild_of_the_imports_makes_what_make_makes_in_its_sequence() {
         efo_imports_fixture(&root, Some(plan));
         if how != "with the Makefile" {
             std::fs::remove_file(ont.join("Makefile")).unwrap();
+        }
+        // What no rule names the edit file reads as it stands, so it has to be there.
+        if goals == ["release"] {
+            write(&ont.join("imports/a_import.owl"), "Ontology(<http://example.org/x/imports/a_import.owl>)\n");
         }
         let out = bin().args(["make", "--rebuild", "imports"]).args(goals).arg("-C").arg(&ont).output().unwrap();
         let asked = format!("{how}, `om make --rebuild imports {}`", goals.join(" "));
@@ -4136,7 +4141,7 @@ fn a_module_the_makefile_has_no_rule_for_is_a_file() {
 /// (EFO's `normalize_src` in a checkout without `imports/mondo_import.owl`,
 /// #288). So for a target of the repository's own and for the release alike.
 /// Once the module has been asked for by name, both are built. `--rebuild
-/// imports` asks for it.
+/// imports` makes what the target needs of the imports, and so none of them here.
 #[test]
 fn a_target_that_reads_the_edit_file_fails_where_a_module_it_imports_is_not_there() {
     let root = scratch("closure_absent");
@@ -4168,8 +4173,12 @@ fn a_target_that_reads_the_edit_file_fails_where_a_module_it_imports_is_not_ther
             assert!(ok, "{how}: `om make {goal}` with the module there:\n{said}");
 
             efo_imports_fixture(&root, Some(&plan));
+            if how != "with the Makefile" {
+                std::fs::remove_file(ont.join("Makefile")).unwrap();
+            }
             let (ok, said) = om(&[goal, "--rebuild", "imports"]);
-            assert!(ok && ont.join("imports/a_import.owl").exists(), "{how}: `--rebuild imports`:\n{said}");
+            assert!(!ok && said.contains("imports/a_import.owl"), "{how}: `--rebuild imports`:\n{said}");
+            assert_eq!(before, files_under(&root), "{how}: `--rebuild imports` wrote something:\n{said}");
         }
     }
     let _ = std::fs::remove_dir_all(&root);

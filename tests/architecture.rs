@@ -344,9 +344,6 @@ fn no_new_environment_variables_decide_output() {
         // Traces which classes each subset closure round pulls in, and the
         // axiom that pulled them, to stderr. The closure itself is unchanged.
         "OM_DEBUG_SUBSET",
-        // Prints which import modules an edit-file consumer is given as
-        // prerequisites, and why one is left out; changes nothing.
-        "OM_CLOSURE_DEBUG",
         // Prints each shared-occurrence node event of the blank-node numbering
         // pass (first allocation, reuse) to stderr; the numbering is unchanged.
         "OM_SUBTREE_DEBUG",
@@ -910,7 +907,7 @@ fn ingest_reads_of_the_tree_are_counted() {
         // The Makefile and what it includes; whether a pattern rule's
         // prerequisite is there to build from.
         ("odk/makefile.rs", 4),
-        ("odk/planner.rs", 10),
+        ("odk/planner.rs", 4),
         // `update_repo`, which writes the repository's files, reads them first.
         ("odk/update.rs", 6),
         // The workflows and the wrapper that name the releases a build runs.
