@@ -182,3 +182,9 @@ grep -n '^[^#]*seven' lines.txt
 grep -oP 'HP[_:]\K\d+' text.txt
 grep -oP '(?<=HP_)\d+' text.txt
 grep -nP '^\w+(?=:)' text.txt
+# A group that is not closed, or stands in another branch
+grep '\(a\1\)' lines.txt
+grep '\(a\)\|b\1' lines.txt
+grep -E '(a(b)\1)' lines.txt
+grep -E '(a)|(b)\2' lines.txt
+grep -E '((a)|(b))\3' lines.txt

@@ -142,7 +142,8 @@ fn of_its_kind(model: &Model, component: &Component<RcStr>, declared: &Declared)
     })
 }
 
-/// The properties an RDF document types as more than one kind, and the kind of
+/// The properties an RDF document types as more than one kind, or types as a data
+/// property and gives an inverse, which makes it an object property too, and the kind of
 /// property each `rdfs:domain` and `rdfs:range` statement of it is about.
 ///
 /// A property that is an object and a data property is an object property to every
@@ -163,8 +164,14 @@ type SideOf = (String, bool, Option<String>);
 const DATATYPE_PROPERTY: &str = "http://www.w3.org/2002/07/owl#DatatypeProperty";
 
 impl Several {
-    /// Those of `statements`, whose domains and ranges are read as `sides` says.
-    pub(crate) fn of(statements: &rdfxml::Triples, sides: &[rdfxml::order::Side]) -> Several {
+    /// Those of `statements`, whose domains and ranges are read as `sides` says and
+    /// which has the properties of `by_inverse` as object properties by an
+    /// `owl:inverseOf`.
+    pub(crate) fn of(
+        statements: &rdfxml::Triples,
+        sides: &[rdfxml::order::Side],
+        by_inverse: &[rdfxml::order::Term],
+    ) -> Several {
         const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
         let rdf_type = statements.term(RDF_TYPE);
         let types: Vec<_> = rdfxml::DECLARED
@@ -181,6 +188,9 @@ impl Several {
             if let Some((_, kind)) = types.iter().find(|(t, _)| *t == o) {
                 typed.entry(s).or_default().add(*kind);
             }
+        }
+        for t in by_inverse {
+            typed.entry(*t).or_default().add(Kind::ObjectProperty);
         }
         let typed_both = |one: Kind, other: Kind| {
             let both = typed.iter().filter(move |(_, kinds)| kinds.has(one) && kinds.has(other));

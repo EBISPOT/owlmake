@@ -9952,6 +9952,89 @@ fn an_owl_annotation_of_an_anonymous_individual_keeps_its_annotations() {
     }
 }
 
+/// An ontology whose document says more of its IRI, or of its node, is an entity beside
+/// its header: an individual of the classes it is typed with, by a statement or by an
+/// axiom node alone, and the same as another. What annotates the ontology stays in the
+/// header, with its annotations. As ROBOT 1.9.11 writes the documents, the one without
+/// annotated axioms under `--strict` too.
+#[test]
+fn an_ontology_is_an_individual_of_the_classes_it_is_typed_with() {
+    for format in ["ofn", "owl"] {
+        for document in ["ontology-described.owl", "ontology-node-described.ttl"] {
+            let (stem, _) = document.split_once('.').unwrap();
+            let made = convert_fixture(document, &format!("{stem}.{format}"), &[]);
+            assert_eq!(made, fixture_text(&format!("{stem}.robot.{format}")), "{document} {format}");
+        }
+    }
+    let strict = convert_fixture("ontology-node-described.ttl", "ontology-node-strict.ofn", &["--strict"]);
+    assert_eq!(strict, fixture_text("ontology-node-described.robot.ofn"));
+}
+
+/// A blank node that is a class expression, a data range, a property or a cell of a list,
+/// and that also has a label, a class or an assertion of its own, is read as both: the
+/// axiom it stands in is about the expression, and the rest is about an anonymous
+/// individual, whose name an annotation that names the node has as its value. An axiom
+/// node annotates the one or the other. As ROBOT 1.9.11 writes the document.
+#[test]
+fn an_expression_with_a_label_is_an_expression_and_an_individual() {
+    for format in ["ofn", "owl"] {
+        let made = convert_fixture("labelled-expressions.owl", &format!("labelled-expressions.{format}"), &[]);
+        assert_eq!(made, fixture_text(&format!("labelled-expressions.robot.{format}")), "{format}");
+    }
+}
+
+/// A header that follows a class expression with two definitions, of which one is read,
+/// has its own annotations and no other statement of the document among them. As ROBOT
+/// 1.9.11 writes the document.
+#[test]
+fn a_header_after_an_expression_with_two_definitions_keeps_its_annotations() {
+    for format in ["ofn", "owl"] {
+        let to = format!("two-definitions-before-the-header.{format}");
+        let made = convert_fixture("two-definitions-before-the-header.ttl", &to, &[]);
+        assert_eq!(made, fixture_text(&format!("two-definitions-before-the-header.robot.{format}")), "{format}");
+    }
+}
+
+/// A property that a document also declares an individual, a class or a datatype is a
+/// property in its own axioms, in its assertions and in a restriction whose filler does
+/// not say its kind, whichever it is declared first, and a class or a datatype where one
+/// stands. As ROBOT 1.9.11 writes the document.
+#[test]
+fn a_property_declared_as_something_else_too_keeps_its_kind() {
+    for format in ["ofn", "owl"] {
+        let to = format!("properties-that-are-more.{format}");
+        let made = convert_fixture("properties-that-are-more.owl", &to, &[]);
+        assert_eq!(made, fixture_text(&format!("properties-that-are-more.robot.{format}")), "{format}");
+    }
+}
+
+/// A property at either end of an `owl:inverseOf`, that of an anonymous inverse too, is
+/// an object property, whether nothing else says its kind or it is declared an
+/// annotation property. As ROBOT 1.9.11 writes the document.
+#[test]
+fn a_property_with_an_inverse_is_an_object_property() {
+    for format in ["ofn", "owl"] {
+        let to = format!("properties-by-their-inverse.{format}");
+        let made = convert_fixture("properties-by-their-inverse.owl", &to, &[]);
+        assert_eq!(made, fixture_text(&format!("properties-by-their-inverse.robot.{format}")), "{format}");
+    }
+}
+
+/// A property of the RDF or RDFS vocabulary that says nothing of what a node is, as
+/// `rdf:value`, says of an anonymous individual what a property of the document's own
+/// does: an annotation, or an assertion where it is declared an object or a data
+/// property, and the individual keeps all else that is said of it. An IRI under one that
+/// is no object property, and what annotates an axiom under one that is not declared, are
+/// left unread. As ROBOT 1.9.11 writes the document.
+#[test]
+fn a_reserved_property_with_no_meaning_of_its_own_annotates_an_individual() {
+    for format in ["ofn", "owl"] {
+        let to = format!("individuals-by-reserved-properties.{format}");
+        let made = convert_fixture("individuals-by-reserved-properties.owl", &to, &[]);
+        assert_eq!(made, fixture_text(&format!("individuals-by-reserved-properties.robot.{format}")), "{format}");
+    }
+}
+
 /// A document that is not RDF leaves nothing unread, whatever the RDF document it
 /// imports does: `--strict` takes it, and nothing is named.
 #[test]
@@ -10991,6 +11074,42 @@ fn unmerge_keeps_the_ontologys_own_annotations_and_imports() {
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text("unmerge-header.robot.ofn"));
     let _ = std::fs::remove_file(&out);
+}
+
+/// `unmerge --inputs` removes the axioms of each file its pattern names, after those of
+/// every `--input`. Where the command names no other ontology, the first of the files is
+/// the one it works on, and an ontology with nothing to remove from it is written as it is.
+/// As ROBOT 1.9.10 (ODK v1.6.1) runs the same lines.
+#[test]
+fn unmerge_removes_the_files_of_a_pattern() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plan-time/unmerge-inputs-pattern");
+    let dir = tmp("unmerge-inputs");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("parts")).unwrap();
+    std::fs::create_dir_all(dir.join("made")).unwrap();
+    for (from, to) in [("a.ofn", "a.ofn"), ("b.ofn", "b.ofn"), ("parts/p2.ofn", "parts/p2.ofn"), ("a.ofn", "made/q1.ofn")] {
+        std::fs::copy(fixture.join("tree").join(from), dir.join(to)).unwrap();
+    }
+    let written = |args: &[&str]| -> String {
+        let run = bin().current_dir(&dir).args(args).args(["-o", "out.ofn"]).output().unwrap();
+        assert!(run.status.success(), "{args:?}: {}", String::from_utf8_lossy(&run.stderr));
+        std::fs::read_to_string(dir.join("out.ofn")).unwrap()
+    };
+    let parts = ["--inputs", "parts/p*.ofn"];
+    for (line, robot) in [
+        (vec!["unmerge", "-i", "a.ofn", parts[0], parts[1]], "out.ofn"),
+        (vec!["unmerge", parts[0], parts[1], "-i", "a.ofn"], "out.ofn"),
+        (vec!["merge", "-i", "a.ofn", "unmerge", "-i", "b.ofn", parts[0], parts[1]], "both.ofn"),
+        (vec!["unmerge", "-i", "a.ofn", parts[0], parts[1], "-i", "b.ofn"], "both.ofn"),
+        (vec!["unmerge", "--inputs", "made/*.ofn", "annotate", "--ontology-iri", "http://example.org/only.owl"], "only.ofn"),
+    ] {
+        assert_eq!(written(&line), std::fs::read_to_string(fixture.join("expect-gone").join(robot)).unwrap(), "{line:?}");
+    }
+    let whole = written(&["convert", "-i", "a.ofn"]);
+    for line in [&["unmerge", "-i", "a.ofn"][..], &["unmerge", "-i", "a.ofn", "--inputs", "none/*.ofn"]] {
+        assert_eq!(written(line), whole, "{line:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// `merge` and `unmerge` read every `--input` before any `--input-iri`, in

@@ -1,0 +1,45 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+     xmlns:ex="http://example.org/v#">
+  <owl:Ontology rdf:about="http://example.org/v">
+    <rdf:type rdf:resource="http://example.org/v#Vocabulary"/>
+    <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+    <rdf:type>
+      <owl:Class>
+        <owl:unionOf rdf:parseType="Collection">
+          <rdf:Description rdf:about="http://example.org/v#Vocabulary"/>
+          <rdf:Description rdf:about="http://example.org/v#Scheme"/>
+        </owl:unionOf>
+      </owl:Class>
+    </rdf:type>
+    <owl:versionIRI rdf:resource="http://example.org/v/1"/>
+    <rdfs:label>a vocabulary</rdfs:label>
+    <ex:partOf rdf:resource="http://example.org/w"/>
+    <ex:creator>
+      <ex:Person><rdfs:label>someone</rdfs:label></ex:Person>
+    </ex:creator>
+    <owl:sameAs rdf:resource="http://example.org/v#itself"/>
+  </owl:Ontology>
+  <!-- A part of it, named by its header, that a block alone makes a vocabulary. -->
+  <owl:Ontology rdf:about="http://example.org/w"/>
+  <owl:Axiom>
+    <owl:annotatedSource rdf:resource="http://example.org/w"/>
+    <owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/>
+    <owl:annotatedTarget rdf:resource="http://example.org/v#Vocabulary"/>
+    <rdfs:comment>of its own</rdfs:comment>
+  </owl:Axiom>
+  <owl:Axiom>
+    <owl:annotatedSource rdf:resource="http://example.org/v"/>
+    <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#label"/>
+    <owl:annotatedTarget>a vocabulary</owl:annotatedTarget>
+    <rdfs:comment>for short</rdfs:comment>
+  </owl:Axiom>
+  <owl:Class rdf:about="http://example.org/v#Scheme"/>
+  <owl:Class rdf:about="http://example.org/v#Vocabulary"/>
+  <owl:ObjectProperty rdf:about="http://example.org/v#describes"/>
+  <rdf:Description rdf:about="http://example.org/v#page">
+    <ex:describes rdf:resource="http://example.org/v"/>
+  </rdf:Description>
+</rdf:RDF>

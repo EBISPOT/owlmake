@@ -35,6 +35,9 @@ pub struct Markers {
     /// the functional one this file is in.
     pub syntax: Option<crate::io::Format>,
     pub prefixes_cleared: bool,
+    /// Nothing is read for what the ontology says it imports
+    /// ([`crate::model::Model::imports_unread`]).
+    pub imports_unread: bool,
     pub rdf_prefixes: Vec<(String, String)>,
     pub explicit_prefixes: Vec<(String, String)>,
     pub idspaces: Vec<(String, String)>,
@@ -51,6 +54,7 @@ impl Markers {
     pub fn is_empty(&self) -> bool {
         self.syntax.is_none()
             && !self.prefixes_cleared
+            && !self.imports_unread
             && self.rdf_prefixes.is_empty()
             && self.explicit_prefixes.is_empty()
             && self.idspaces.is_empty()
@@ -117,6 +121,9 @@ pub fn write(doc_path: &Path, doc: &[u8], m: &Markers) {
     }
     if m.prefixes_cleared {
         out.push_str("#prefixes-cleared\n");
+    }
+    if m.imports_unread {
+        out.push_str("#imports-unread\n");
     }
     for (tag, pairs) in [
         ("#rdfxmlns ", &m.rdf_prefixes),
@@ -191,6 +198,8 @@ pub fn read(doc_path: &Path, doc: &[u8]) -> Option<Markers> {
     for l in text.lines() {
         if l.trim_end() == "#prefixes-cleared" {
             m.prefixes_cleared = true;
+        } else if l.trim_end() == "#imports-unread" {
+            m.imports_unread = true;
         } else if let Some(r) = l.strip_prefix("#syntax ") {
             m.syntax = crate::io::Format::from_name(r.trim()).ok();
         } else if let Some(r) = l.strip_prefix("#rdfxmlns ") {

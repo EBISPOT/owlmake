@@ -4684,14 +4684,16 @@ fn run_captures(
                 .listed(&repo.dir, &|need| is_newer_than(repo, need, target))
                 .with_context(|| format!("target `{target}`"))?,
         };
-        let command = capture.shown();
-        if capture.as_assignment && text.contains(['#', '$', '\\']) && repo.builds() {
-            bail!(
-                "target `{target}`: `{command}` printed `{text}`, which is read as the text of a variable \
-                 assignment before the steps use it, where `#`, `$` and `\\` do not stand for themselves"
-            );
-        }
-        printed.push(text);
+        printed.push(match capture.as_assignment.map(|assigned| assigned.read(&text)) {
+            None => text,
+            Some(Ok(read)) => read,
+            Some(Err(_)) if !repo.builds() => text,
+            Some(Err(what)) => bail!(
+                "target `{target}`: `{}` printed `{text}`, which is read as the text of a variable assignment \
+                 before the steps use it, and holds {what}",
+                capture.shown()
+            ),
+        });
     }
     Ok(printed)
 }
@@ -4909,7 +4911,11 @@ fn steps_with_captures(
                 continue;
             }
             let command = capture.map_or(name.to_string(), |c| c.shown());
-            if value.contains(QUOTED_SPECIALS) || (capture.is_some_and(|c| c.word) && !is_one_shell_word(&value)) {
+            let ends_its_quotes = |c: char| match capture.is_some_and(|c| c.single_quoted) {
+                true => c == '\'',
+                false => QUOTED_SPECIALS.contains(&c),
+            };
+            if value.contains(ends_its_quotes) || (capture.is_some_and(|c| c.word) && !is_one_shell_word(&value)) {
                 bail!(
                     "target `{target}`: `{command}` printed `{value}`, which a shell would not have read as \
                      the plain text of one word; the step takes it as that in its `{field}`"
@@ -5081,12 +5087,13 @@ fn run_cli_robot_step(
     // anything else is a command line reading its OWN input, and must read it.
     pipeline_input: Option<&Path>,
 ) -> Result<crate::model::Model> {
-    // A make the recipe starts builds targets. It is given no ontology and leaves none,
-    // and `-i` says something else to it.
+    // A make the recipe starts builds targets. It is given no ontology and leaves none, and
+    // `-i` says something else to it. What it is given are the names of targets, wherever
+    // their files are.
     if is_sub_make(name) {
-        let argv: Vec<String> = std::iter::once(name.to_string()).chain(resolve_published_argv(repo, args)).collect();
+        let argv: Vec<String> = std::iter::once(name.to_string()).chain(args.iter().cloned()).collect();
         recipe::run_owlmake_args_printing_to(&argv, &repo.dir, &repo.environment_with(environment)?, console_file())
-            .with_context(|| format!("step: robot {name}"))?;
+            .with_context(|| format!("step: {name}"))?;
         return Ok(model);
     }
     let mut model = model;
@@ -5627,12 +5634,10 @@ fn run_steps(
             Step::Op(op) | Step::Partial { op, .. } => {
                 // The documents the banners draw on survive a step that builds
                 // its result afresh.
-                let docs = model.banner_docs.clone();
+                let before = BannerDocs::of(&model);
                 let cl = closure.for_op(repo, op, &model, catalog)?;
                 model = apply_op(repo, op, model, catalog, work, cl, pipe.as_deref())?;
-                if model.banner_docs.is_empty() {
-                    model.banner_docs = docs;
-                }
+                before.hand_on(repo, &mut model, catalog, target, steps)?;
                 if let Some(t) = target {
                     dump_step(t, &model);
                 }
@@ -7505,11 +7510,9 @@ fn run_read_steps(
             _ => bail!("internal: uncovered step reached executor: {}", step.label()),
         };
         let cl = closure.for_op(repo, op, &model, catalog)?;
-        let docs = model.banner_docs.clone();
+        let before = BannerDocs::of(&model);
         model = apply_op(repo, op, model, catalog, work, cl, threaded_from.as_deref())?;
-        if model.banner_docs.is_empty() {
-            model.banner_docs = docs;
-        }
+        before.hand_on(repo, &mut model, catalog, Some(&a.target), &a.steps)?;
         dump_step(&a.target, &model);
         write_step_output(repo, op, &mut model, Some(&a.target), closing_write_follows)?;
         made = after(made);
@@ -7941,10 +7944,10 @@ fn writes_among_imports(fmt: Option<crate::io::Format>) -> bool {
     )
 }
 
-/// Whether the model carries (uncollapsed) `owl:imports` declarations.
+/// Whether the model imports ontologies whose content is read with it
+/// ([`crate::cmd::imports_of`]).
 fn model_has_imports(model: &crate::model::Model) -> bool {
-    use horned_owl::model::Component;
-    model.ont.iter().any(|ac| matches!(ac.component, Component::Import(_)))
+    !crate::cmd::imports_of(model).is_empty()
 }
 
 /// A query reads the model's RDF rendering, which types an entity the ontology
@@ -8434,6 +8437,7 @@ fn opens_an_ontology(op: &Op) -> bool {
     match op {
         Op::Template { merge, .. } => !merge,
         Op::Merge { inputs, inputs_matching, .. } => !inputs.is_empty() || !inputs_matching.is_empty(),
+        Op::Unmerge { matching, .. } => matching.is_some(),
         Op::Babelon { .. } => true,
         _ => false,
     }
@@ -8617,7 +8621,16 @@ fn run_op(
             merged.mark_root_changed();
             merged
         }
-        Op::Unmerge { second_input } => {
+        Op::Unmerge { matching: Some(pattern), .. } => {
+            // The files a pattern names are the ones there are now.
+            let mut files = crate::cmd::merge::expand_glob(pattern, &repo.dir)?.into_iter();
+            if model.unopened {
+                let Some(first) = files.next() else { bail!("MISSING INPUT ERROR at least one --input is required") };
+                model = crate::io::load(&first)?;
+            }
+            files.try_fold(model, |model, file| unmerge_model(repo, catalog, model, crate::io::load(&file)?))?
+        }
+        Op::Unmerge { second_input, matching: None } => {
             match second_input.as_deref() {
                 None => model,
                 // `-I/--input-iri`: the ontology to subtract is fetched, not
@@ -9355,6 +9368,40 @@ fn prime_banner_docs(
     Ok(())
 }
 
+/// The documents a model's banners draw on before a step, for the model the step makes.
+struct BannerDocs {
+    docs: Vec<crate::model::BannerDoc>,
+    /// What the model says it imports is not read with it
+    /// ([`crate::model::Model::imports_unread`]).
+    imports_unread: bool,
+}
+
+impl BannerDocs {
+    fn of(model: &crate::model::Model) -> Self {
+        BannerDocs { docs: model.banner_docs.clone(), imports_unread: model.imports_unread }
+    }
+
+    /// Give them to `model`, which a step has made and which holds none of its own. One
+    /// whose imports are read from this step on draws on those too.
+    fn hand_on(
+        self,
+        repo: &Repo,
+        model: &mut crate::model::Model,
+        catalog: &BTreeMap<String, PathBuf>,
+        target: Option<&str>,
+        steps: &[Step],
+    ) -> Result<()> {
+        if !model.banner_docs.is_empty() {
+            return Ok(());
+        }
+        if !self.imports_unread || model.imports_unread {
+            model.banner_docs = self.docs;
+            return Ok(());
+        }
+        target.map_or(Ok(()), |target| prime_banner_docs(repo, model, catalog, target, steps))
+    }
+}
+
 /// The documents a functional write's banners are drawn from, as the pipeline
 /// opens: the document itself and every document its import closure names. A
 /// secondary input the pipeline merges in later was opened on its own, so it
@@ -9400,17 +9447,8 @@ fn import_closure_of_model(
     catalog: &BTreeMap<String, PathBuf>,
     seen: &mut std::collections::HashSet<PathBuf>,
 ) -> Result<Vec<(String, PathBuf)>> {
-    use horned_owl::model::Component;
     let mut out = Vec::new();
-    let iris: Vec<String> = model
-        .ont
-        .iter()
-        .filter_map(|ac| match &ac.component {
-            Component::Import(i) => Some(i.0.to_string()),
-            _ => None,
-        })
-        .collect();
-    for iri in iris {
+    for iri in crate::cmd::imports_of(model) {
         let p = resolve_import(&iri, dir, catalog)?;
         if seen.insert(p.clone()) {
             out.push((iri, p.clone()));

@@ -1,0 +1,6 @@
+exit 0
+robot unmerge -i a.ofn --inputs "parts/p*.ofn" -o out.ofn
+robot merge -i a.ofn unmerge -i b.ofn --inputs "parts/p*.ofn" -o both.ofn
+mkdir -p made
+cp a.ofn made/q1.ofn
+robot unmerge --inputs "made/*.ofn" annotate --ontology-iri http://example.org/only.owl -o only.ofn

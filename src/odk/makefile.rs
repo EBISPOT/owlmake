@@ -18,7 +18,7 @@ use super::robot::before_comment;
 use crate::plan::listing::{first_prerequisite, names_a_listing_for};
 use crate::plan::shell;
 use crate::plan::stems::Stem;
-use crate::plan::step::{Step, HELD_CLOSE, HELD_OPEN};
+use crate::plan::step::{Assigned, Beside, Step, HELD_CLOSE, HELD_OPEN};
 
 /// A variable a text of a configuration refers to ([`references`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -549,7 +549,7 @@ pub struct MakeModel {
     bare_named: std::cell::RefCell<std::collections::BTreeSet<String>>,
     /// The held commands whose output a recipe's `$(eval …)` reads as the text
     /// of an assignment, by key.
-    read_as_assignment: std::cell::RefCell<std::collections::BTreeSet<String>>,
+    read_as_assignment: std::cell::RefCell<std::collections::BTreeMap<String, Assigned>>,
     /// The variables a recipe line assigns (`$(eval NAME := …)`), and those a
     /// recipe reads that none of its lines has assigned, each with the targets
     /// whose recipes do. Shared by every resolution of the one configuration.
@@ -753,8 +753,7 @@ impl ReadingARecipe<'_> {
             // file or a folder holds when a step runs, is none to state.
             let lists = |piece: &Piece| matches!(piece, Piece::Text(text) if names_a_listing_for(text, self.target));
             let stated = (variable.simple || !variable.value.contains('$'))
-                && !pieces(&variable.value).iter().any(lists)
-                && crate::build::recipe::one_line_refs(&variable.value).is_empty();
+                && !pieces(&variable.value).iter().any(lists);
             overrides.extend(over.then(|| name.clone()));
             gives.insert(name, stated.then(|| make.written(&variable.value, captures, Some(self.target))));
         }
@@ -2573,14 +2572,6 @@ impl MakeModel {
         let Some(table) = &autos.given else {
             return refuse("owlmake reads `$(eval …)` in a recipe and nowhere else, so what it states would be lost");
         };
-        if let Some((name, ":=" | "::=" | "=", value)) = parse_assignment(text) {
-            if let Some(file) = self.eval_one_line_read(value, autos) {
-                self.assigned_by_the_recipe(name, false, autos);
-                let variable = Variable::simple(crate::build::recipe::one_line_ref(&file));
-                table.borrow_mut().insert(name.to_string(), AssignedInARecipe { variable, overrides: false });
-                return;
-            }
-        }
         // The text as it is read, each command it holds standing as one mark: what
         // the command itself is made of is none of the assignment's.
         let mut held: Vec<Held> = Vec::new();
@@ -2590,9 +2581,6 @@ impl MakeModel {
             match piece {
                 Piece::Text(text) => read.push_str(text),
                 Piece::Held(h) => {
-                    if matches!(h.kind, HeldKind::Expanded | HeldKind::Stripped) {
-                        self.read_as_assignment.borrow_mut().insert(h.key.clone());
-                    }
                     read.push_str(&format!("{HELD_OPEN}{}{HELD_CLOSE}", held.len()));
                     held.push(h);
                 }
@@ -2603,6 +2591,19 @@ impl MakeModel {
                 text.replace(&format!("{HELD_OPEN}{n}{HELD_CLOSE}"), &hold(h.kind, &h.key, &h.command))
             })
         };
+        // What a stretch of the text beside a command is, the marks of others in it left out.
+        let beside = |text: &str| {
+            let unmarked = |(n, part): (usize, &'_ str)| match part.split_once(HELD_CLOSE) {
+                Some((_, after)) if n > 0 => after.to_string(),
+                _ => part.to_string(),
+            };
+            let said: String = text.split(HELD_OPEN).enumerate().map(unmarked).collect();
+            match said.trim().is_empty() || text.ends_with('\\') {
+                _ if text.is_empty() => Beside::Nothing,
+                true => Beside::Unknown,
+                false => Beside::Text,
+            }
+        };
         for line in read.lines().map(strip_comment).filter(|line| !line.trim().is_empty()) {
             let Some((name, op, value)) = parse_assignment(&line) else {
                 return refuse("a plan has a value for a variable the recipe assigns, and nothing else it may state");
@@ -2610,6 +2611,19 @@ impl MakeModel {
             let (modifiers, _) = modifiers(&line);
             if modifiers.contains(&"export") {
                 return refuse("it puts the variable in the environment of every recipe run after it (`export`)");
+            }
+            for (n, h) in held.iter().enumerate().filter(|(_, h)| matches!(h.kind, HeldKind::Expanded | HeldKind::Stripped)) {
+                let mark = format!("{HELD_OPEN}{n}{HELD_CLOSE}");
+                for (at, _) in value.match_indices(&mark) {
+                    let assigned = Assigned { before: beside(&value[..at]), after: beside(&value[at + mark.len()..]) };
+                    self.read_as_assignment
+                        .borrow_mut()
+                        .entry(h.key.clone())
+                        .and_modify(|read| {
+                            *read = Assigned { before: read.before.or(assigned.before), after: read.after.or(assigned.after) }
+                        })
+                        .or_insert(assigned);
+                }
             }
             let value = whole(value);
             let overrides = modifiers.contains(&"override");
@@ -2860,34 +2874,6 @@ impl MakeModel {
         let holds = |text: &str| text.contains("$(eval") || text.contains("${eval");
         let reads = |name: &str| refers_to(text, name) || text.contains(&format!("call {name}"));
         holds(text) || self.vars.iter().any(|(name, variable)| !variable.simple && holds(&variable.value) && reads(name))
-    }
-
-    /// The file a recipe's `$(eval NAME := VALUE)` reads as one line, when VALUE
-    /// is that and nothing else: `$(shell tr '\n' ' ' < FILE | sed 's/\#/\\#/g')`.
-    ///
-    /// The `tr` puts the file on one line, and the `sed` writes each `#` as `\#`
-    /// so that eval, reading the line back as makefile text, takes the `#` as
-    /// text rather than as the start of a comment — and drops the backslash. So
-    /// NAME holds the file's text as one line, without the blanks it opens with.
-    /// OBA's SwissLipids rule reads its SPARQL query this way, from the query
-    /// file the rule before it writes: what the file holds is known only once
-    /// that rule has run, so it is read then, by the step that uses it, and not
-    /// while the build configuration is read.
-    fn eval_one_line_read(&self, value: &str, autos: &Autos) -> Option<String> {
-        let value = value.trim();
-        if !(value.starts_with("$(") || value.starts_with("${")) {
-            return None;
-        }
-        // The call closes at the end of the value, and not merely runs to it.
-        let (inner, end) = read_balanced(value, 1);
-        if end != value.len() || inner.len() + 3 != value.len() {
-            return None;
-        }
-        let cmd = inner.strip_prefix("shell")?;
-        if !cmd.starts_with(char::is_whitespace) {
-            return None;
-        }
-        one_line_read_command(&self.expand_with(cmd.trim(), autos))
     }
 
     /// Whether a rule of this configuration makes `file`: a build product, as
@@ -4339,32 +4325,36 @@ fn parse_eq_operands(s: &str) -> Option<(String, String)> {
     Some((a, brest[..b_end].to_string()))
 }
 
+/// `line` without the comment it ends in, as make reads a line of the configuration
+/// that is no recipe line, whose comments are its shell's ([`before_comment`]).
+///
+/// A `#` starts a comment unless an odd number of backslashes stands before it. Half of
+/// them stay, before a comment as before a `#` that is text: the value of
+/// `SL_PREFIXES="PREFIX owl: <http://www.w3.org/2002/07/owl\#>"` holds `owl#`, which is
+/// what reaches the SPARQL endpoint.
+///
+/// Inside a reference, `$(shell echo a \#b)`, a `#` starts none and a backslash is the
+/// function's to read.
 fn strip_comment(line: &str) -> String {
-    // A '#' starts a comment unless an ODD number of backslashes precedes it, and
-    // recognising that escape CONSUMES one of them: the value of
-    // `SL_PREFIXES="PREFIX owl: <http://www.w3.org/2002/07/owl\#>"` holds `owl#`,
-    // and a query built from it is what reaches the SPARQL endpoint — `owl\#` is
-    // not an IRI.
-    //
-    // Only non-recipe lines are stripped here — every call site passes an
-    // assignment, rule or directive line. A recipe line is its shell's to read,
-    // whose comments are another matter ([`before_comment`]).
     let mut out = String::new();
     let mut backslashes = 0usize;
-    for c in line.chars() {
-        if c == '#' {
-            if backslashes % 2 == 0 {
-                break;
+    let mut at = 0;
+    while let Some(c) = line[at..].chars().next() {
+        let from = at;
+        at += c.len_utf8();
+        match (c, line[at..].chars().next()) {
+            ('#', _) => {
+                out.truncate(out.len() - backslashes.div_ceil(2));
+                if backslashes % 2 == 0 {
+                    break;
+                }
             }
-            // Odd run: this '#' is literal. One backslash pays for the escape; any
-            // others stand, so `\\\#` keeps a backslash and the '#'.
-            out.pop();
-            out.push('#');
-            backslashes = 0;
-            continue;
+            ('$', Some('(' | '{')) => at = read_balanced(line, at).1,
+            ('$', Some('$')) => at += 1,
+            _ => {}
         }
         backslashes = if c == '\\' { backslashes + 1 } else { 0 };
-        out.push(c);
+        out.push_str(&line[from..at]);
     }
     out
 }
@@ -5077,6 +5067,7 @@ enum Listed {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Quoting {
     Bare,
+    Single,
     Quoted,
 }
 
@@ -5135,8 +5126,10 @@ impl Parked {
                 placed[n] = true;
                 needs |= match position {
                     crate::spec::StepText::ShellLine => false,
+                    // What a command printed is read twice in a message, by the shell and
+                    // by its `echo`.
                     crate::spec::StepText::Data => {
-                        field == "message" && (*quoting == Quoting::Bare || held.kind == HeldKind::Given)
+                        field == "message" && (*quoting == Quoting::Bare || !matches!(held.kind, HeldKind::Param))
                     }
                     crate::spec::StepText::Other => !ontology || self.reads[n],
                 };
@@ -5265,7 +5258,12 @@ fn park(expanded: &str, target: &str, listed: Listed) -> Parked {
             }
         }
         line.push_str(&parked_word(held.len()));
-        held.push((h.clone(), if single || double { Quoting::Quoted } else { Quoting::Bare }));
+        let quoting = match (single, double) {
+            (true, _) => Quoting::Single,
+            (_, true) => Quoting::Quoted,
+            _ => Quoting::Bare,
+        };
+        held.push((h.clone(), quoting));
     }
     // A comment that came out of a variable's value, and the commands in it.
     line.truncate(before_comment(&line).len());
@@ -5673,9 +5671,10 @@ impl MakeModel {
                     command,
                     words: Vec::new(),
                     requires,
-                    as_assignment: false,
+                    as_assignment: None,
                     strip: *strip,
                     word: self.bare_named.borrow().contains(name),
+                    single_quoted: false,
                 },
             ));
         }
@@ -5754,9 +5753,10 @@ impl MakeModel {
                             command,
                             words: Vec::new(),
                             requires,
-                            as_assignment: self.read_as_assignment.borrow().contains(&h.key),
+                            as_assignment: self.read_as_assignment.borrow().get(&h.key).copied(),
                             strip: h.kind == HeldKind::Stripped,
                             word: false,
+                            single_quoted: quoting == Quoting::Single,
                         }
                     }
                 };
@@ -5765,9 +5765,8 @@ impl MakeModel {
                 captures.commands.len()
             }
         };
-        if quoting == Quoting::Bare {
-            captures.commands[n - 1].word = true;
-        }
+        captures.commands[n - 1].word |= quoting == Quoting::Bare;
+        captures.commands[n - 1].single_quoted &= quoting == Quoting::Single;
         crate::plan::step::capture_ref(&n.to_string())
     }
 
@@ -5806,9 +5805,10 @@ impl MakeModel {
             command: String::new(),
             words,
             requires: Vec::new(),
-            as_assignment: false,
+            as_assignment: None,
             strip: false,
             word: false,
+            single_quoted: false,
         }
     }
 
@@ -6122,34 +6122,6 @@ fn shell_words(cmd: &str) -> impl Iterator<Item = &str> {
         .filter(|w| !w.is_empty() && !w.contains(['*', '?', '[']))
 }
 
-/// The file `cmd` puts on one line, when that is all it does to it besides the
-/// escape a `$(eval)` removes: `tr '\n' ' ' < FILE | sed 's/\#/\\#/g'`. See
-/// [`MakeModel::eval_one_line_read`].
-fn one_line_read_command(cmd: &str) -> Option<String> {
-    use crate::odk::robot::{tokenize, tokenize_quoted};
-    let stages = crate::build::recipe::split_pipe(cmd);
-    let [read, escape] = stages.as_slice() else { return None };
-    let escape = tokenize(escape);
-    let escapes_hashes = |script: &str| script == r"s/\#/\\#/g" || script == r"s/#/\\#/g";
-    if !matches!(escape.as_slice(), [sed, script] if sed == "sed" && escapes_hashes(script)) {
-        return None;
-    }
-    let toks = tokenize_quoted(read);
-    let joins_lines = |tr: &str, from: &str, to: &str| tr == "tr" && from == "\\n" && to == " ";
-    let file = match toks.as_slice() {
-        [(tr, false), (from, _), (to, _), (lt, false), (file, _)] if joins_lines(tr, from, to) && lt == "<" => {
-            file.as_str()
-        }
-        [(tr, false), (from, _), (to, _), (redirect, false)] if joins_lines(tr, from, to) => {
-            redirect.strip_prefix('<').filter(|f| !f.is_empty())?
-        }
-        _ => return None,
-    };
-    // A path that is one shell word as it stands, as the step that reads it names it.
-    let plain = |c: char| c.is_ascii_alphanumeric() || "._-/+@%:=,".contains(c);
-    (!file.is_empty() && file.chars().all(plain)).then(|| file.to_string())
-}
-
 /// The file `cmd` reads, if reading that one file is all it does: `cat FILE`.
 ///
 /// Only a bare read qualifies. A substitution that computes something from a file
@@ -6434,6 +6406,29 @@ mod tests {
         .unwrap();
         let r = m.rules.get("all").expect("the rule");
         assert_eq!(r.recipe, ["@echo \"a         b\"", "@echo a  b", "@echo '\"'  b", "@echo \"x y\""]);
+    }
+
+    /// A `#` opens a comment outside of a reference, where no backslash stands before it or
+    /// an even number does; half of the backslashes are left, before a comment as before a
+    /// `#` that is text. Inside `$(…)` and `${…}` both stay as they are written.
+    /// `hash-in-a-reference` holds the same to what GNU Make builds.
+    #[test]
+    fn a_comment_opens_outside_of_a_reference() {
+        for (line, read) in [
+            ("A = b # c", "A = b "),
+            (r"A = b\#c # d", r"A = b#c "),
+            (r"A = b\\#c", r"A = b\"),
+            (r"A = b\\\#c", r"A = b\#c"),
+            (r"A := $(shell echo a \#b # c) # d", r"A := $(shell echo a \#b # c) "),
+            (r"A := ${shell echo (a) \#b}\#c", r"A := ${shell echo (a) \#b}#c"),
+            (r"A := $(subst #,$(subst \#,x,a),b)#c", r"A := $(subst #,$(subst \#,x,a),b)"),
+            ("A = $$(a # b)", "A = $$(a "),
+            ("A = $#b", "A = $"),
+            (r"A = é\#ü # é", "A = é#ü "),
+            ("A = $(b # c", "A = $(b # c"),
+        ] {
+            assert_eq!(strip_comment(line), read, "{line}");
+        }
     }
 
     /// A shell comment is no part of a recipe line, and ends with the line it
@@ -6816,45 +6811,6 @@ mod tests {
         assert_eq!(m.version_file, None);
 
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// `$(eval NAME := $(shell tr '\n' ' ' < FILE | sed 's/\#/\\#/g'))` binds
-    /// NAME to FILE's text as one line, which the step that uses NAME reads
-    /// when it runs: OBA's SwissLipids rule reads the query file the rule
-    /// before it writes, a file absent while the configuration is read. Only
-    /// that command, whole, is such a read.
-    #[test]
-    fn a_file_put_on_one_line_for_eval_is_read_when_the_step_runs() {
-        let mut m = MakeModel::default();
-        m.ingest("TMPDIR = tmp\n").unwrap();
-        let mut autos = Autos::default();
-        autos.set("<", "tmp/sl_subclassof.sparql");
-        let read = |value: &str| m.eval_one_line_read(value, &autos);
-        assert_eq!(
-            read(r"$(shell tr '\n' ' ' < $< | sed 's/\#/\\#/g')").as_deref(),
-            Some("tmp/sl_subclassof.sparql")
-        );
-        assert_eq!(read(r"${shell tr '\n' ' ' <$(TMPDIR)/q.sparql | sed 's/#/\\#/g'}").as_deref(), Some("tmp/q.sparql"));
-        for other in [
-            // Without the escape, eval reads the first `#` as a comment.
-            r"$(shell tr '\n' ' ' < $<)",
-            r"$(shell cat $< | sed 's/\#/\\#/g')",
-            r"$(shell tr '\n' ',' < $< | sed 's/\#/\\#/g')",
-            r"$(shell tr '\n' ' ' < $< $< | sed 's/\#/\\#/g')",
-            r"$(shell tr '\n' ' ' < $< | sed 's/\#/\\#/g' | sort)",
-            r"$(shell tr '\n' ' ' < $< | sed 's/\#/\\#/')",
-            r"x $(shell tr '\n' ' ' < $< | sed 's/\#/\\#/g')",
-            r"$(shell tr '\n' ' ' < $< | sed 's/\#/\\#/g') x",
-            r"$(shell tr '\n' ' ' < $< | sed 's/\#/\\#/g'",
-            r"$(shell tr '\n' ' ' < q(1).sparql | sed 's/\#/\\#/g')",
-        ] {
-            assert_eq!(read(other), None, "{other}");
-        }
-        // The assignment binds NAME to a reference to the file, not to its text.
-        let mut autos = Autos::of_a_recipe();
-        autos.set("<", "tmp/sl_subclassof.sparql");
-        assert_eq!(m.expand_with(r"$(eval SL_OL := $(shell tr '\n' ' ' < $< | sed 's/\#/\\#/g'))", &autos), "");
-        assert_eq!(m.expand_with("$(SL_OL)", &autos), crate::build::recipe::one_line_ref("tmp/sl_subclassof.sparql"));
     }
 
     /// A configuration whose `VERSION` is what one file holds names that file

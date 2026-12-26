@@ -1646,7 +1646,7 @@ fn guard_parse<F: FnOnce() -> Result<Model>>(fmt: Format, parse: F) -> Result<Mo
 /// named as [`rdfxml::Statements`] named them; the run's counter goes on after
 /// them. `syntax` names the document's syntax in an error.
 pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Result<Model> {
-    let undefining = shared_key::define_once(&mut read.statements, &read.definitions, &read.annotated_by_cardinality);
+    let undefining = shared_key::define_once(&mut read);
     read.unread.extend(undefining.into_iter().map(|(subject, predicate, object)| rdfxml::Unread {
         subject,
         predicate,
@@ -1658,52 +1658,59 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     let b = horned_owl::model::Build::new_rc();
     let mut rdf_cfg = ParserConfiguration::new(&b);
     rdf_cfg.lax = !run_options().strict;
-    rdf_cfg.hold_ontology_annotations = Some(crate::owlapi_annotations::hold);
+    let by_name = read.ontologies_apart || !read.ordinary.is_empty();
+    rdf_cfg.hold_ontology_annotations = Some(if by_name { hold_by_name } else { crate::owlapi_annotations::hold });
     // The kinds the document's imports give an IRI, and its sub-property
     // statements a property, are stated for the translation and taken back out of
     // what it makes.
     let sub_properties =
         if rdf_cfg.lax { sub_property_kinds(&read.statements, &read.lent, &read.by_range) } else { Default::default() };
+    let by_inverse = by_inverse_alone(&read.statements, &read.by_inverse, &read.lent);
     let by_domain = read.annotation_by_domain.iter().map(|&t| (entities::Kind::AnnotationProperty, t));
     let stand_ins = read.stand_ins.iter().map(|&t| (entities::Kind::AnnotationProperty, t));
-    let lent: Vec<(entities::Kind, String)> = read
+    let lent: Vec<(entities::Kind, rdfxml::order::Term)> = read
         .lent
         .iter()
         .chain(&sub_properties.lent)
         .chain(&read.by_range)
+        .chain(&by_inverse)
         .copied()
         .chain(by_domain)
         .chain(stand_ins)
-        .map(|(kind, t)| (kind, read.statements.name(t).to_string()))
         .collect();
     // Which expressions are one node is a property of the source that every later
     // step needs, and the expressions the statements translate to do not say it.
     let sharing = shared_key::sharing(&read.statements);
-    let several = property_kinds::Several::of(&read.statements, &read.sides);
-    let statements = read.statements.into_iter().filter(|t| several.states(t)).chain(lent.iter().map(|(kind, iri)| {
-        use oxigraph::model::{NamedNode, Triple};
-        let named = rdfxml::DECLARED.iter().find(|(_, k)| k == kind).map(|(name, _)| *name).unwrap_or_default();
-        Triple::new(
-            NamedNode::new_unchecked(iri),
-            oxigraph::model::vocab::rdf::TYPE,
-            NamedNode::new_unchecked(named),
-        )
-    }));
+    let several = property_kinds::Several::of(&read.statements, &read.sides, &read.by_inverse);
+    read.statements.lend(&lent);
+    let mut lent: Vec<(entities::Kind, String)> =
+        lent.into_iter().map(|(kind, t)| (kind, read.statements.name(t).to_string())).collect();
+    let classes_apart = read.statements.declare_properties_last();
+    let iris_stood_for = read.ontologies_apart || !classes_apart.is_empty();
+    lent.extend(classes_apart);
+    let ordinary = read.ordinary;
+    let statements = read.statements.into_iter().filter(|t| several.states(t)).map(|t| ordinary.named(t));
     let (rdfo, _): (horned_owl::io::rdf::reader::ConcreteRcRDFOntology, _) =
         horned_owl::io::rdf::reader::read_statements(statements, rdf_cfg, &read.order)
             .map_err(|e| anyhow::anyhow!("{syntax} parse error: {e}"))?;
     // Move components out of the parser's Rc set rather than deep-cloning
     // every one (the naive From<ConcreteRDFOntology>).
     let mut ont: Onto = rdfo.into_set_ontology_fast();
+    if !ordinary.is_empty() {
+        name_iris(&mut ont, rdfxml::property_stood_for);
+    }
     for (kind, iri) in &lent {
         use horned_owl::model::MutableOntology;
         ont.remove(&entities::declaration_of(&b, *kind, iri).into());
     }
     annotation_sub_properties(&b, &mut ont, &sub_properties.annotation);
-    several.restate(&b, &mut ont);
     if !read.stand_ins.is_empty() {
         name_individuals_annotated(&b, &mut ont);
     }
+    if iris_stood_for {
+        name_iris(&mut ont, rdfxml::stood_for_iri);
+    }
+    several.restate(&b, &mut ont);
     set_anon_counter(read.next);
     set_made_entities(read.made);
     for class in &read.made_classes {
@@ -1756,6 +1763,45 @@ fn one_target(statements: &rdfxml::Triples) -> std::collections::HashSet<(String
     edges.into_values().filter_map(|(source, property)| Some((source?, property?))).collect()
 }
 
+/// The kind of property each type of OWL's that says one gives its subject.
+const PROPERTY_TYPES: [(&str, entities::Kind); 9] = [
+    ("ObjectProperty", entities::Kind::ObjectProperty),
+    ("TransitiveProperty", entities::Kind::ObjectProperty),
+    ("SymmetricProperty", entities::Kind::ObjectProperty),
+    ("AsymmetricProperty", entities::Kind::ObjectProperty),
+    ("ReflexiveProperty", entities::Kind::ObjectProperty),
+    ("IrreflexiveProperty", entities::Kind::ObjectProperty),
+    ("InverseFunctionalProperty", entities::Kind::ObjectProperty),
+    ("DatatypeProperty", entities::Kind::DataProperty),
+    ("AnnotationProperty", entities::Kind::AnnotationProperty),
+];
+
+/// Those of `by_inverse`, the object properties a document has by an `owl:inverseOf`,
+/// that no type says are. One that an import has as a data property is left out: the
+/// translation has one kind for a property, and what the document says of it is read
+/// by the import's.
+fn by_inverse_alone(
+    statements: &rdfxml::Triples,
+    by_inverse: &[rdfxml::order::Term],
+    lent: &[(entities::Kind, rdfxml::order::Term)],
+) -> Vec<(entities::Kind, rdfxml::order::Term)> {
+    use entities::Kind::{AnnotationProperty, ObjectProperty};
+    if by_inverse.is_empty() {
+        return Vec::new();
+    }
+    let rdf_type = statements.term("http://www.w3.org/1999/02/22-rdf-syntax-ns#type");
+    let types: Vec<_> = PROPERTY_TYPES
+        .iter()
+        .filter(|(_, kind)| *kind == ObjectProperty)
+        .filter_map(|(name, _)| statements.term(&format!("http://www.w3.org/2002/07/owl#{name}")))
+        .map(rdfxml::Object::Node)
+        .collect();
+    let typed = statements.stated().filter(|(_, p, o)| Some(*p) == rdf_type && types.contains(o)).map(|(s, _, _)| s);
+    let lent = lent.iter().filter(|(kind, _)| *kind != AnnotationProperty).map(|(_, t)| *t);
+    let known: rustc_hash::FxHashSet<rdfxml::order::Term> = typed.chain(lent).collect();
+    by_inverse.iter().filter(|t| !known.contains(t)).map(|t| (ObjectProperty, *t)).collect()
+}
+
 /// How the `rdfs:subPropertyOf` statements of a document are read.
 #[derive(Default)]
 struct SubPropertyKinds {
@@ -1792,17 +1838,6 @@ fn sub_property_kinds(
     use rdfxml::order::Term;
     use rustc_hash::{FxHashMap, FxHashSet};
     const OWL: &str = "http://www.w3.org/2002/07/owl#";
-    const TYPES: [(&str, Kind); 9] = [
-        ("ObjectProperty", Object),
-        ("TransitiveProperty", Object),
-        ("SymmetricProperty", Object),
-        ("AsymmetricProperty", Object),
-        ("ReflexiveProperty", Object),
-        ("IrreflexiveProperty", Object),
-        ("InverseFunctionalProperty", Object),
-        ("DatatypeProperty", Data),
-        ("AnnotationProperty", Annotation),
-    ];
     let sub_property = statements.term("http://www.w3.org/2000/01/rdf-schema#subPropertyOf");
     if !statements.stated().any(|(_, p, _)| Some(p) == sub_property) {
         return Default::default();
@@ -1812,7 +1847,7 @@ fn sub_property_kinds(
     let [inverse_of, equivalent, disjoint, on_property, some_values_from, functional] =
         ["inverseOf", "equivalentProperty", "propertyDisjointWith", "onProperty", "someValuesFrom", "FunctionalProperty"]
             .map(owl);
-    let types = TYPES.map(|(name, kind)| (owl(name), kind));
+    let types = PROPERTY_TYPES.map(|(name, kind)| (owl(name), kind));
     let nodes = || {
         statements.stated().filter_map(|(s, p, o)| match o {
             rdfxml::Object::Node(o) => Some((s, Some(p), o)),
@@ -1866,7 +1901,7 @@ fn sub_property_kinds(
                 structural.insert(s);
             }
         } else if p == inverse_of {
-            for t in [s, o].into_iter().filter(named) {
+            for t in [s, o] {
                 known.entry(t).or_default().add(Object);
             }
         } else if p == equivalent || p == disjoint {
@@ -1879,7 +1914,7 @@ fn sub_property_kinds(
             if let Some(property) = restricted.get(&s).filter(|_| owlrdf::is_builtin_datatype(statements.name(o))) {
                 known.entry(*property).or_default().add(Data);
             }
-        } else if p == sub_property && named(&s) && named(&o) {
+        } else if p == sub_property {
             pass(&mut known, s, o);
             sub_properties.push((s, o));
         }
@@ -1890,10 +1925,10 @@ fn sub_property_kinds(
     let mut read = SubPropertyKinds::default();
     let mut seen: FxHashSet<Term> = FxHashSet::default();
     for (s, o) in sub_properties {
-        if !is(&known, Object, o) && !is(&known, Data, o) {
+        if named(&s) && named(&o) && !is(&known, Object, o) && !is(&known, Data, o) {
             read.annotation.push((statements.name(s).to_string(), statements.name(o).to_string()));
         }
-        for property in [s, o].into_iter().filter(|t| seen.insert(*t)) {
+        for property in [s, o].into_iter().filter(|t| named(t) && seen.insert(*t)) {
             for kind in [Object, Data, Annotation] {
                 if known.get(&property).is_some_and(|k| k.has(kind))
                     && !typed.contains(&(kind, property))
@@ -1970,6 +2005,52 @@ fn name_individuals_annotated(b: &horned_owl::model::Build<horned_owl::model::Rc
         Some(AnnotatedComponent { component: AnnotationAssertion { subject, ann }.into(), ann: ac.ann.clone() })
     };
     let read: Vec<_> = ont.iter().filter_map(|ac| Some((ac.clone(), named(ac)?))).collect();
+    for (stand_in, named) in read {
+        ont.remove(&stand_in);
+        ont.insert(named);
+    }
+}
+
+/// Puts an IRI where another stands for it: the function gives the one an IRI stands
+/// for, if it stands for any.
+struct IrisStoodFor(horned_owl::model::Build<horned_owl::model::RcStr>, fn(&str) -> Option<&str>);
+
+impl horned_owl::visitor::mutable::VisitMut<horned_owl::model::RcStr> for IrisStoodFor {
+    fn visit_iri(&mut self, iri: &mut horned_owl::model::IRI<horned_owl::model::RcStr>) {
+        if let Some(named) = self.1(iri.as_ref()) {
+            *iri = self.0.iri(named);
+        }
+    }
+}
+
+/// [`crate::owlapi_annotations::hold`], of the annotations of a document read with
+/// [`rdfxml::Read::ontologies_apart`] or [`rdfxml::Read::ordinary`] properties.
+fn hold_by_name(
+    mut added: Vec<horned_owl::model::Annotation<horned_owl::model::RcStr>>,
+) -> Vec<horned_owl::model::Annotation<horned_owl::model::RcStr>> {
+    fn stood_for(iri: &str) -> Option<&str> {
+        rdfxml::stood_for_iri(iri).or_else(|| rdfxml::property_stood_for(iri))
+    }
+    let named = IrisStoodFor(horned_owl::model::Build::new_rc(), stood_for);
+    let mut walk = horned_owl::visitor::mutable::WalkMut::new(named);
+    added.iter_mut().for_each(|a| walk.annotation(a));
+    crate::owlapi_annotations::hold(added)
+}
+
+/// Have what `ont` says of an IRI another stands for name that IRI, which `stood_for`
+/// gives.
+fn name_iris(ont: &mut Onto, stood_for: fn(&str) -> Option<&str>) {
+    use horned_owl::model::MutableOntology;
+    let named = IrisStoodFor(horned_owl::model::Build::new_rc(), stood_for);
+    let mut walk = horned_owl::visitor::mutable::WalkMut::new(named);
+    let read: Vec<_> = ont
+        .iter()
+        .filter_map(|ac| {
+            let mut named = ac.clone();
+            walk.annotated_component(&mut named);
+            (named != *ac).then(|| (ac.clone(), named))
+        })
+        .collect();
     for (stand_in, named) in read {
         ont.remove(&stand_in);
         ont.insert(named);
@@ -2117,8 +2198,10 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             // that a `.ofn` written by an older binary — or by a build already in
             // flight — keeps working.
             let mut banner_labels = std::collections::HashMap::new();
+            let mut imports_unread = false;
             if let Some(mk) = in_path().and_then(|p| ofncache::read(&p, text.as_bytes())) {
                 banner_labels = mk.labels;
+                imports_unread = mk.imports_unread;
                 syntax = mk.syntax;
                 prefixes_cleared = mk.prefixes_cleared;
                 rdf_prefixes = mk.rdf_prefixes;
@@ -2167,6 +2250,9 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             }
             let mut model = Model::from_parts(ont, prefixes);
             model.banner_labels = banner_labels;
+            if imports_unread {
+                model.leave_imports_unread();
+            }
             model.idspaces = idspaces;
             // A document owlmake wrote carries its source's xmlns in `#rdfxmlns`.
             // A GENUINE Functional document (HPO edits `hp-edit.owl` in OFN) has no
@@ -2478,14 +2564,7 @@ fn sorted_ces(
 /// imports and whose closure was never read has none to give, and that is an
 /// error, `consequence` saying what cannot be done without them.
 pub(crate) fn closure_documents(model: &Model, consequence: &str) -> Result<Vec<Model>> {
-    let imports: Vec<String> = model
-        .ont
-        .iter()
-        .filter_map(|ac| match &ac.component {
-            horned_owl::model::Component::Import(i) => Some(i.0.to_string()),
-            _ => None,
-        })
-        .collect();
+    let imports = crate::cmd::imports_of(model);
     if imports.is_empty() {
         return Ok(Vec::new());
     }
@@ -2813,6 +2892,7 @@ fn write_to_with<W: Write>(
                 let mut mk = ofncache::Markers {
                     syntax: Some(model.syntax.unwrap_or(Format::RdfXml)).filter(|syntax| *syntax != Format::Functional),
                     prefixes_cleared: model.format_prefixes_cleared,
+                    imports_unread: model.imports_unread,
                     rdf_prefixes: with_added_prefixes(&model.rdf_prefixes, &model.added_prefixes, |_| true),
                     explicit_prefixes: model.explicit_prefixes.clone(),
                     idspaces: with_added_prefixes(&model.idspaces, &model.added_prefixes, idspace_namespace),
