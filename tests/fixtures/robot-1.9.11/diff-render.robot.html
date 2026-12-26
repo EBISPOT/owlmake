@@ -1,0 +1,391 @@
+
+  <!DOCTYPE html>
+  <html>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+  div.frame {
+      margin-top: 2.5em;
+  }
+  .status-header {
+      font-style: italic;
+      margin-top: 0;
+      margin-bottom: 0;
+  }
+  .frame > ul {
+      margin-top: 0.3em;
+  }
+  h3 {
+      margin-bottom: 0.5em;
+  }
+  .frame-iri {
+      color: gray;
+      font-size: 80%;
+  }
+  </style>
+    <title>OWL diff</title>
+  </head>
+  <body>
+
+  <h2>Ontology comparison</h2>
+  <h3>Left</h3>
+  <ul>
+  <li>Ontology IRI: &lt;http://example.org/diff-render&gt;</li>
+  <li>Version IRI: &lt;http://example.org/diff-render/v1&gt;</li>
+  <li>Loaded from: &lt;file:/home/user/owlmake/tests/fixtures/robot-1.9.11/diff-render-left.ofn&gt;</li>
+  </ul>
+  <h3>Right</h3>
+  <ul>
+  <li>Ontology IRI: &lt;http://example.org/diff-render&gt;</li>
+  <li>Version IRI: &lt;http://example.org/diff-render/v2&gt;</li>
+  <li>Loaded from: &lt;file:/home/user/owlmake/tests/fixtures/robot-1.9.11/diff-render.ofn&gt;</li>
+  </ul>
+  
+
+<div class="frame">
+        <h3>Ontology imports
+          <span class="frame-iri"></span>
+        </h3>
+      
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>Ontology annotations
+          <span class="frame-iri"></span>
+        </h3>
+      
+      
+      <h4 class="status-header">Added</h4>
+        <ul>
+          <li><span class="axiom"> <a href="http://www.w3.org/2000/01/rdf-schema#comment">comment</a> "ontology" </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://www.w3.org/2000/01/rdf-schema#seeAlso">seeAlso</a> <a href="http://example.org/diff-render#A">alpha</a> </span><ul></ul></li>
+        </ul>
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>&lt;http://example.org/diff-render#e&gt;
+          <span class="frame-iri">- http://example.org/diff-render#e</span>
+        </h3>
+      
+      
+      <h4 class="status-header">Added</h4>
+        <ul>
+          <li><span class="axiom"> DataProperty: <a href="http://example.org/diff-render#e">&lt;http://example.org/diff-render#e&gt;</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#e">&lt;http://example.org/diff-render#e&gt;</a> <a href="http://www.w3.org/2000/01/rdf-schema#label">label</a> "&lt;http://example.org/diff-render#e&gt;" </span><ul></ul></li>
+        </ul>
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>B
+          <span class="frame-iri">- http://example.org/diff-render#q</span>
+        </h3>
+      
+      
+      <h4 class="status-header">Added</h4>
+        <ul>
+          <li><span class="axiom"> ObjectProperty: <a href="http://example.org/diff-render#q">B</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#q">B</a> <a href="http://www.w3.org/2000/01/rdf-schema#label">label</a> <a href="http://example.org/diff-render#B">B</a> </span><ul></ul></li>
+        </ul>
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>B
+          <span class="frame-iri">- http://example.org/diff-render#B</span>
+        </h3>
+      
+      
+      <h4 class="status-header">Added</h4>
+        <ul>
+          <li><span class="axiom"> Class: <a href="http://example.org/diff-render#B">B</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#B">B</a> SubClassOf <a href="http://example.org/diff-render#d">dee</a> value 5 </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#B">B</a> SubClassOf <a href="http://example.org/diff-render#d">dee</a> value "cinq"@fr </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#B">B</a> SubClassOf <a href="http://example.org/diff-render#d">dee</a> value "five" </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#B">B</a> SubClassOf <a href="http://example.org/diff-render#p">pee</a> value _:genid2147483648 </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#B">B</a> SubClassOf <a href="http://example.org/diff-render#p">pee</a> some <a href="http://www.w3.org/2002/07/owl#Thing">Thing</a> </span><ul></ul></li>
+        </ul>
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>Rules
+          <span class="frame-iri"></span>
+        </h3>
+      
+      
+      <h4 class="status-header">Added</h4>
+        <ul>
+          <li><span class="axiom"> <a href="http://example.org/diff-render#A">alpha</a>(?<http://example.org/diff-render#v>), <a href="http://example.org/diff-render#d">dee</a>(?<http://example.org/diff-render#v>, ?<http://example.org/diff-render#w>) -> <a href="http://example.org/diff-render#B">B</a>(?<http://example.org/diff-render#v>) </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#A">alpha</a>(?<http://example.org/diff-render#v>), <a href="http://example.org/diff-render#p">pee</a>(?<http://example.org/diff-render#v>, ?<http://example.org/diff-render#w>), swrlb:greaterThan(?<http://example.org/diff-render#n>, 5) -> <a href="http://example.org/diff-render#B">B</a>(?<http://example.org/diff-render#w>),  SameAs (?<http://example.org/diff-render#v>, ?<http://example.org/diff-render#w>) </span><ul></ul></li>
+        </ul>
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>XAO_0000_1
+          <span class="frame-iri">- http://purl.obolibrary.org/obo/XAO_0000_1</span>
+        </h3>
+      
+      
+      <h4 class="status-header">Added</h4>
+        <ul>
+          <li><span class="axiom"> Class: <a href="http://purl.obolibrary.org/obo/XAO_0000_1">XAO_0000_1</a> </span><ul></ul></li>
+        </ul>
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>Z
+          <span class="frame-iri">- http://example.org/diff-render#Z</span>
+        </h3>
+      
+      <h4 class="status-header">Removed</h4>
+        <ul>
+          <li><span class="axiom"> Class: <a href="http://example.org/diff-render#Z">Z</a> </span><ul></ul></li>
+        </ul>
+      
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>_:genid2147483648
+          <span class="frame-iri"></span>
+        </h3>
+      
+      
+      <h4 class="status-header">Added</h4>
+        <ul>
+          <li><span class="axiom"> _:genid2147483648 <a href="http://example.org/diff-render#ap">a p</a> "anon" </span><ul></ul></li>
+        </ul>
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>a p
+          <span class="frame-iri">- http://example.org/diff-render#ap</span>
+        </h3>
+      
+      
+      <h4 class="status-header">Added</h4>
+        <ul>
+          <li><span class="axiom"> AnnotationProperty: <a href="http://example.org/diff-render#ap">a p</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#ap">a p</a> <a href="http://www.w3.org/2000/01/rdf-schema#label">label</a> "a p" </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#ap">a p</a> Domain <a href="http://example.org/diff-render#A">alpha</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#ap">a p</a> Range <a href="http://example.org/diff-render#B">B</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#ap">a p</a> SubPropertyOf: <a href="http://example.org/diff-render#aq">aq</a> </span><ul></ul></li>
+        </ul>
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>alpha
+          <span class="frame-iri">- http://example.org/diff-render#A</span>
+        </h3>
+      
+      
+      <h4 class="status-header">Added</h4>
+        <ul>
+          <li><span class="axiom"> Class: <a href="http://example.org/diff-render#A">alpha</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#A">alpha</a> <a href="http://example.org/diff-render#ap">a p</a> <a href="http://example.org/diff-render#B">B</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#A">alpha</a> <a href="http://example.org/diff-render#ap">a p</a> <a href="http://example.org/no-label">no-label</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#A">alpha</a> <a href="http://example.org/diff-render#ap">a p</a> "z
+two lines &quot;quoted&quot; back\slash" </span><ul><li><span class="axiom"> <a href="http://www.w3.org/2000/01/rdf-schema#comment">comment</a> "nested" </span><ul></ul></li></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#A">alpha</a> <a href="http://www.w3.org/2000/01/rdf-schema#comment">comment</a> 1.5 </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#A">alpha</a> <a href="http://www.w3.org/2000/01/rdf-schema#comment">comment</a> "u"^^<a href="http://example.org/diff-render#dt">dt</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#A">alpha</a> <a href="http://www.w3.org/2000/01/rdf-schema#label">label</a> "alpha" </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#A">alpha</a> DisjointWith <a href="http://example.org/diff-render#B">B</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#A">alpha</a> DisjointUnionOf <a href="http://example.org/diff-render#B">B</a>, not (<a href="http://example.org/diff-render#B">B</a>) </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#A">alpha</a> EquivalentTo <a href="http://example.org/diff-render#B">B</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#A">alpha</a> HasKey <a href="http://example.org/diff-render#p">pee</a><a href="http://example.org/diff-render#d">dee</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#A">alpha</a> SubClassOf <a href="http://example.org/diff-render#B">B</a> and (<a href="http://example.org/diff-render#d">dee</a> some <a href="http://www.w3.org/2001/XMLSchema#string">string</a>) </span><ul><li><span class="axiom"> <a href="http://www.w3.org/2000/01/rdf-schema#comment">comment</a> "c" </span><ul></ul></li></ul></li>
+        </ul>
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>aq
+          <span class="frame-iri">- http://example.org/diff-render#aq</span>
+        </h3>
+      
+      
+      <h4 class="status-header">Added</h4>
+        <ul>
+          <li><span class="axiom"> AnnotationProperty: <a href="http://example.org/diff-render#aq">aq</a> </span><ul></ul></li>
+        </ul>
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>dee
+          <span class="frame-iri">- http://example.org/diff-render#d</span>
+        </h3>
+      
+      
+      <h4 class="status-header">Added</h4>
+        <ul>
+          <li><span class="axiom"> DataProperty: <a href="http://example.org/diff-render#d">dee</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#d">dee</a> <a href="http://www.w3.org/2000/01/rdf-schema#label">label</a> "dee" </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#d">dee</a> Domain <a href="http://example.org/diff-render#A">alpha</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#d">dee</a> Range: (<a href="http://www.w3.org/2001/XMLSchema#integer">integer</a> or <a href="http://www.w3.org/2001/XMLSchema#string">string</a>) </span><ul></ul></li>
+<li><span class="axiom">  Functional: <a href="http://example.org/diff-render#d">dee</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#d">dee</a> SubPropertyOf: <a href="http://example.org/diff-render#e">&lt;http://example.org/diff-render#e&gt;</a> </span><ul></ul></li>
+        </ul>
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>eye
+          <span class="frame-iri">- http://example.org/diff-render#i</span>
+        </h3>
+      
+      
+      <h4 class="status-header">Added</h4>
+        <ul>
+          <li><span class="axiom"> Individual: <a href="http://example.org/diff-render#i">eye</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#i">eye</a> <a href="http://www.w3.org/2000/01/rdf-schema#label">label</a> "eye" </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#i">eye</a> Type <a href="http://example.org/diff-render#A">alpha</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#i">eye</a> <a href="http://example.org/diff-render#d">dee</a> "x" </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#i">eye</a> DifferentFrom <a href="http://example.org/diff-render#j">j</a> </span><ul></ul></li>
+<li><span class="axiom">  not (<a href="http://example.org/diff-render#i">eye</a> <a href="http://example.org/diff-render#d">dee</a> "y") </span><ul></ul></li>
+<li><span class="axiom">  not (<a href="http://example.org/diff-render#i">eye</a> <a href="http://example.org/diff-render#p">pee</a> <a href="http://example.org/diff-render#j">j</a>) </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#i">eye</a> <a href="http://example.org/diff-render#p">pee</a> <a href="http://example.org/diff-render#j">j</a> </span><ul></ul></li>
+<li><span class="axiom">  SameIndividual: <a href="http://example.org/diff-render#i">eye</a>, <a href="http://example.org/diff-render#j">j</a>, <a href="http://example.org/diff-render#k">k</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#i">eye</a> SameAs <a href="http://example.org/diff-render#j">j</a> </span><ul></ul></li>
+        </ul>
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>go one
+          <span class="frame-iri">- http://purl.obolibrary.org/obo/GO_0000001</span>
+        </h3>
+      
+      
+      <h4 class="status-header">Added</h4>
+        <ul>
+          <li><span class="axiom"> Class: <a href="http://purl.obolibrary.org/obo/GO_0000001">go one</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://purl.obolibrary.org/obo/GO_0000001">go one</a> <a href="http://www.w3.org/2000/01/rdf-schema#label">label</a> "go one" </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://purl.obolibrary.org/obo/GO_0000001">go one</a> SubClassOf <a href="http://purl.obolibrary.org/obo/XAO_0000_1">XAO_0000_1</a> </span><ul></ul></li>
+        </ul>
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>integer[>= 1]
+          <span class="frame-iri"></span>
+        </h3>
+      
+      
+      <h4 class="status-header">Added</h4>
+        <ul>
+          <li><span class="axiom">  </span><ul></ul></li>
+        </ul>
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>j
+          <span class="frame-iri">- http://example.org/diff-render#j</span>
+        </h3>
+      
+      
+      <h4 class="status-header">Added</h4>
+        <ul>
+          <li><span class="axiom"> Individual: <a href="http://example.org/diff-render#j">j</a> </span><ul></ul></li>
+        </ul>
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>k
+          <span class="frame-iri">- http://example.org/diff-render#k</span>
+        </h3>
+      
+      
+      <h4 class="status-header">Added</h4>
+        <ul>
+          <li><span class="axiom"> Individual: <a href="http://example.org/diff-render#k">k</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#k">k</a> SameAs _:genid2147483649 </span><ul></ul></li>
+        </ul>
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>pee
+          <span class="frame-iri">- http://example.org/diff-render#p</span>
+        </h3>
+      
+      
+      <h4 class="status-header">Added</h4>
+        <ul>
+          <li><span class="axiom"> ObjectProperty: <a href="http://example.org/diff-render#p">pee</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#p">pee</a> <a href="http://www.w3.org/2000/01/rdf-schema#label">label</a> "pee" </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#p">pee</a> DisjointWith  inverse (<a href="http://example.org/diff-render#q">B</a>) </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#p">pee</a> EquivalentTo <a href="http://example.org/diff-render#q">B</a> </span><ul></ul></li>
+<li><span class="axiom">  Functional: <a href="http://example.org/diff-render#p">pee</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#p">pee</a> InverseOf <a href="http://example.org/diff-render#q">B</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#p">pee</a> Domain <a href="http://example.org/diff-render#A">alpha</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#p">pee</a> Range <a href="http://example.org/diff-render#A">alpha</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#p">pee</a> o <a href="http://example.org/diff-render#q">B</a> SubPropertyOf: <a href="http://example.org/diff-render#p">pee</a> </span><ul></ul></li>
+<li><span class="axiom">  Transitive: <a href="http://example.org/diff-render#p">pee</a> </span><ul></ul></li>
+        </ul>
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>sea
+          <span class="frame-iri">- http://example.org/diff-render#C</span>
+        </h3>
+      
+      
+      <h4 class="status-header">Added</h4>
+        <ul>
+          <li><span class="axiom"> Class: <a href="http://example.org/diff-render#C">sea</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#C">sea</a> <a href="http://www.w3.org/2000/01/rdf-schema#label">label</a> "cee"@en </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#C">sea</a> <a href="http://www.w3.org/2000/01/rdf-schema#label">label</a> "sea" </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#C">sea</a> <a href="http://www.w3.org/2000/01/rdf-schema#label">label</a> "typed"^^<a href="http://www.w3.org/2001/XMLSchema#string">string</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#C">sea</a> SubClassOf <a href="http://example.org/diff-render#d">dee</a> some {"a" , 2 , "b"^^<a href="http://www.w3.org/2001/XMLSchema#string">string</a>} </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#C">sea</a> SubClassOf <a href="http://example.org/diff-render#d">dee</a> some <a href="http://www.w3.org/2001/XMLSchema#integer">integer</a>[>= 1 , < 9] </span><ul></ul></li>
+        </ul>
+      
+      </div>
+      
+
+<div class="frame">
+        <h3>tee
+          <span class="frame-iri">- http://example.org/diff-render#t</span>
+        </h3>
+      
+      
+      <h4 class="status-header">Added</h4>
+        <ul>
+          <li><span class="axiom"> <a href="http://example.org/diff-render#t">tee</a> </span><ul></ul></li>
+<li><span class="axiom"> <a href="http://example.org/diff-render#t">tee</a> <a href="http://www.w3.org/2000/01/rdf-schema#label">label</a> "tee" </span><ul></ul></li>
+        </ul>
+      
+      </div>
+      
+</body>
