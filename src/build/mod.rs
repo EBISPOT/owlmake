@@ -6912,7 +6912,7 @@ fn run_artefact_steps(
             .as_ref()
             .filter(|_| input_is_ontology)
             .and(a.input.as_deref())
-            .and_then(|t| resolve_repo_file(repo, t));
+            .and_then(|t| repo.target_file(t));
         // Whether this rule ends by serialising its own model over the target —
         // decided before the steps run, because it is what tells `run_steps` that a
         // closing `mv $@.tmp $@` is the output bookkeeping that write stands in for.
@@ -7032,7 +7032,7 @@ fn run_artefact_steps(
         // A file a step writes in functional syntax on the way is bannered from
         // the same documents.
         prime_banner_docs(repo, &mut m, catalog, &a.target, &a.steps)?;
-        threaded_from = a.input.as_deref().and_then(|t| resolve_repo_file(repo, t)).or(Some(input));
+        threaded_from = a.input.as_deref().and_then(|t| repo.target_file(t)).or(Some(input));
         m.read_from = threaded_from.clone().map(crate::model::ReadFrom::File);
         m
     };
@@ -7119,7 +7119,7 @@ fn run_artefact_steps(
                     Some(first) => {
                         threaded_from = match is_url(first) {
                             true => None,
-                            false => resolve_repo_file(repo, first),
+                            false => repo.target_file(first),
                         };
                         model = open_invocation(repo, first, threaded_from.as_deref(), later, catalog)?;
                     }
@@ -7252,7 +7252,7 @@ fn complete_document(
     // names, so a property the closure declares gets no declaration of its own.
     if model_has_imports(model) && writes_among_imports(format) {
         if let Some(cl) = closure.of(repo, model, catalog)? {
-            model.imports_closure = Some(crate::model::ImportsClosure::of(cl));
+            model.imports_closure = cl.imports_closure.clone();
             // A functional document names each entity's section after its label,
             // and an entity the root only REFERENCES is labelled by the ontology
             // that declares it. `oba-edit.obo` gives `OBA:0000003` no `name:` at
@@ -7268,7 +7268,7 @@ fn complete_document(
     // comments come from the closure.
     if a.target.ends_with(".obo") && model_has_imports(model) {
         if let Some(cl) = closure.of(repo, model, catalog)? {
-            model.imports_closure = Some(crate::model::ImportsClosure::of(cl));
+            model.imports_closure = cl.imports_closure.clone();
         }
     }
 
@@ -7801,9 +7801,9 @@ fn closure_for_rendering(
         return Ok(());
     }
     if let Some(cl) = closure {
-        model.imports_closure = Some(crate::model::ImportsClosure::of(cl));
+        model.imports_closure = cl.imports_closure.clone();
     } else if let Some(cl) = load_closure(repo, model, catalog)? {
-        model.imports_closure = Some(crate::model::ImportsClosure::of(&cl));
+        model.imports_closure = cl.imports_closure.clone();
     }
     Ok(())
 }
@@ -7840,7 +7840,8 @@ fn closure_labels(
 }
 
 /// Load the model's import closure (resolved via the catalog) into one model,
-/// to be used as a read-only reasoning context. None when no imports are declared.
+/// to be used as a read-only reasoning context, whose `imports_closure` is what a
+/// document that has these imports is written by. None when no imports are declared.
 pub(crate) fn load_closure(
     repo: &Repo,
     model: &crate::model::Model,
@@ -7864,16 +7865,23 @@ pub(crate) fn load_closure(
     let mut seen: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
     let mut closure = empty_model();
     let mut held = Held::default();
+    let mut entities = crate::model::ImportsClosure::default();
     for (iri, f) in import_closure_of_model(model, dir, catalog, &mut seen)? {
         let mut imported = crate::io::load_import(&f)?;
         // Where each document was read from, for a writer that renders each
         // ontology of the closure on its own.
         let source = crate::model::ImportSource { iri, path: Some(f), direct: false };
         model.imports_gained.give(&source, &mut imported);
-        closure.import_sources.push(source);
-        closure.banner_docs.push(crate::cmd::banner_doc_of(&imported, false));
+        let labels = crate::cmd::banner_doc_of(&imported, false);
+        closure.import_sources.push(source.clone());
+        closure.banner_docs.push(labels.clone());
         merge_loaded_into(&mut closure, &mut held, &imported);
+        // The entities are each document's own: those its annotations of itself
+        // name are of its signature, and the merged model has no such annotation.
+        entities.add(source, &imported);
+        entities.labels.push(labels);
     }
+    closure.imports_closure = Some(entities);
     Ok(Some(closure))
 }
 
@@ -7908,7 +7916,7 @@ fn over_closure(
         let mut held = Held::of(model.ont.iter());
         cmd::lend_import(&mut model, &mut held, whole, closure);
         model.import_sources = closure.import_sources.clone();
-        model.imports_closure = Some(crate::model::ImportsClosure::of(closure));
+        model.imports_closure = closure.imports_closure.clone();
         model.closure_lent = true;
     }
     let mut out = op(model)?;
@@ -8124,7 +8132,7 @@ fn write_part_way(
     if writes_among_imports(fmt) && model_has_imports(model) {
         let catalog = load_catalog_planned(repo);
         if let Some(cl) = load_closure(repo, model, &catalog)? {
-            model.imports_closure = Some(crate::model::ImportsClosure::of(&cl));
+            model.imports_closure = cl.imports_closure.clone();
         }
     }
     // An OBO write comments every clause target that has a label, and a target
@@ -8134,7 +8142,7 @@ fn write_part_way(
     if matches!(fmt, Some(crate::io::Format::Obo)) && model_has_imports(model) {
         let catalog = load_catalog_planned(repo);
         if let Some(cl) = load_closure(repo, model, &catalog)? {
-            model.imports_closure = Some(crate::model::ImportsClosure::of(&cl));
+            model.imports_closure = cl.imports_closure.clone();
         }
     }
     match fmt {
@@ -8338,7 +8346,7 @@ fn run_op(
             // ontology named twice brings its anonymous individuals twice, each
             // time numbered afresh. Files are compared canonically: the pipeline
             // resolves `$<` through `resolve_input` (which may hand back a file of
-            // the output directory) and this op through `resolve_repo_file`, so the
+            // the output directory) and this op through `step_input`, so the
             // two spellings of one file need not match.
             let opened = match model.read_from.take() {
                 // With no ontology to merge into, the first input is the one the
@@ -8441,6 +8449,11 @@ fn run_op(
                 }
                 crate::cmd::merge::merge_inputs(target, rest, &opts)?.0
             };
+            if opts.collapse_import_closure {
+                // The model is one document now, with the axioms of its imports: what a
+                // step before knew them by says nothing of it.
+                merged.detach_import_closure();
+            }
             merged.mark_root_changed();
             merged
         }
@@ -8715,9 +8728,9 @@ fn run_op(
             // standalone command does the same from its own `-i`, which a threaded
             // model does not have.
             if let Some(cl) = closure {
-                model.imports_closure = Some(crate::model::ImportsClosure::of(cl));
+                model.imports_closure = cl.imports_closure.clone();
             } else if let Some(cl) = load_closure(repo, &model, catalog)? {
-                model.imports_closure = Some(crate::model::ImportsClosure::of(&cl));
+                model.imports_closure = cl.imports_closure.clone();
             }
             // The plan NAMES the ID-range file, and execution never looks for
             // one: a plan that names none, or several, does not say which IDs to
@@ -9073,17 +9086,6 @@ fn run_op(
     })
 }
 
-/// Resolve a recipe file token to a concrete path (ontology dir, then the
-/// ontology dir by basename).
-fn resolve_repo_file(repo: &Repo, rel: &str) -> Option<PathBuf> {
-    let p = repo.dir.join(rel);
-    if p.exists() {
-        return Some(p);
-    }
-    let by_name = repo.dir.join(Path::new(rel).file_name()?);
-    by_name.exists().then_some(by_name)
-}
-
 /// The file a step reads as `name` (a `what`, for messages): made first where it
 /// is absent and a rule of the plan makes it, and `None` where it is absent and
 /// no rule does. A recipe reads one that its target does not say it needs as it
@@ -9094,14 +9096,14 @@ fn resolve_repo_file(repo: &Repo, rel: &str) -> Option<PathBuf> {
 /// file before the step reads it, so the step reads it as it stands, and fails
 /// naming it where it is absent.
 fn step_input(repo: &Repo, name: &str, what: &str) -> Result<Option<PathBuf>> {
-    if resolve_repo_file(repo, name).is_none() && repo.target(name).is_some() && circular(repo, name).is_none() {
+    if repo.target_file(name).is_none() && repo.target(name).is_some() && circular(repo, name).is_none() {
         if let Some(why) = undeclared(repo, name) {
             bail!("{what} `{name}` does not exist, and {why}");
         }
         let mut seen = std::collections::HashSet::new();
         run_target_recipe_inner(repo, name, &mut seen).with_context(|| format!("building {what} {name}"))?;
     }
-    if let Some(p) = resolve_repo_file(repo, name) {
+    if let Some(p) = repo.target_file(name) {
         return Ok(Some(p));
     }
     match circular(repo, name) {
@@ -9339,14 +9341,7 @@ fn resolve_input(
     // The input is the file itself, read as the command that names it reads it:
     // a step sees what the format it was written in preserved, and nothing the
     // model that wrote it held besides.
-    let cand_dir = repo.dir.join(inp);
-    let found = || {
-        if cand_dir.exists() {
-            return Some(cand_dir.clone());
-        }
-        // An artefact built into the output dir (e.g. <id>.owl ⟵ <id>-full.owl).
-        Some(out_dir.join(Path::new(inp).file_name()?)).filter(|b| b.exists())
-    };
+    let found = || repo.target_file(inp);
     if let Some(p) = found() {
         return Ok(p);
     }

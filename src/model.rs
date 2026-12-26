@@ -188,16 +188,6 @@ pub struct ImportsClosure {
 }
 
 impl ImportsClosure {
-    /// The closure whose ontologies are merged in `imported`, read from where
-    /// `imported` records.
-    pub fn of(imported: &Model) -> Self {
-        let mut closure = ImportsClosure::default();
-        closure.add_entities(imported);
-        closure.documents = imported.import_sources.clone();
-        closure.labels = imported.banner_docs.iter().filter(|doc| !doc.root).cloned().collect();
-        closure
-    }
-
     /// Add an imported ontology, read from `source`.
     pub fn add(&mut self, source: ImportSource, imported: &Model) {
         self.add_entities(imported);
