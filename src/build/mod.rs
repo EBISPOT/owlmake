@@ -6849,7 +6849,10 @@ pub(crate) fn step_built_paths(steps: &[Step]) -> Vec<String> {
             | Step::Partial { op: Op::Babelon { output: Some(o), .. }, .. } => out.push(o.clone()),
             Step::OwlmakeCli { args, .. } => {
                 for w in args.windows(2) {
-                    if matches!(w[0].as_str(), "-o" | "--output" | "--write-tags-to" | "--bridge-file") {
+                    if matches!(
+                        w[0].as_str(),
+                        "-o" | "--output" | "--write-tags-to" | "--bridge-file" | "--export" | "--explanation"
+                    ) {
                         out.push(w[1].clone());
                     }
                 }
@@ -7240,12 +7243,16 @@ fn run_read_steps(
         // …and never where the steps end with the target on disk, because one of
         // them wrote it part way through or a command worked on it: that is known
         // when they have run ([`Made`]).
+        //
+        // …and never where no command of the recipe writes its ontology there
+        // ([`crate::plan::ArtefactPlan::side_effect_only`]).
         let writes_model_after = target_is_ontology
             && threads_model
+            && !a.side_effect_only
             && !repo.plan.is_phony(&a.target)
             && !step_writes_target(&a.steps, &a.target)
             && !a.steps.iter().any(|s| matches!(s, Step::File(op) if copied_onto(repo, op, &a.target).is_some()));
-        let mut made = Made::Nowhere;
+        let mut made = Made::at_the_start(a.side_effect_only);
         model.read_from = threaded_from.clone().map(crate::model::ReadFrom::File);
         let mut model = run_steps(
             repo,
@@ -7272,7 +7279,7 @@ fn run_read_steps(
             .with_context(|| format!("building {}", a.target))?;
             clear_staging(repo, a);
         }
-        return surface_produced(repo, &a.target, &a.steps, out);
+        return surface_produced(repo, a, out);
     }
     // A *source* op (e.g. `babelon convert`) reads a non-OWL input (`$<` is a
     // TSV) and produces the model itself — so skip the OWL load and start empty.
@@ -7340,7 +7347,7 @@ fn run_read_steps(
     // would clobber it. MONDO's `mondo.obo` ends `grep -v ^owl-axioms $@.tmp.obo >
     // $@`, whose whole job is to drop a line the model still holds — serialising
     // the model over it would put `owl-axioms:` straight back.
-    let mut made = Made::Nowhere;
+    let mut made = Made::at_the_start(a.side_effect_only);
     // Whether the model is written over the target at the end (see below), where
     // the steps leave it to that write.
     let no_model_op = !a.steps.is_empty()
@@ -7591,9 +7598,10 @@ fn write_artefact(
 ) -> Result<()> {
     // A step already produced the artefact, by a write of its own, a copy, a move
     // or a redirection, or a command worked on it — that file IS the output, and
-    // re-serialising the model would undo whatever the step did.
+    // re-serialising the model would undo whatever the step did. Nor is there
+    // anything to write where no command of the recipe writes its ontology here.
     if !made.is_left_to_the_end() {
-        return surface_produced(repo, &a.target, &a.steps, out);
+        return surface_produced(repo, a, out);
     }
     // Write the final result in the artefact's format (from its extension).
     // (Set-valued operand lists are canonicalised by `save_as` itself, the one
@@ -7629,7 +7637,7 @@ fn write_artefact(
     // model would leave a copy of the artefact it had just checked at every such
     // target.
     if no_model_op {
-        return surface_produced(repo, &a.target, &a.steps, out);
+        return surface_produced(repo, a, out);
     }
     // A DECLARED phony target gets no file. This write never asked, and a `.PHONY`
     // target whose recipe threads a model was handed one anyway — materialised as
@@ -7649,14 +7657,7 @@ fn write_artefact(
     //     how the target is produced. Judging it by shape here would skip that
     //     write and destroy the output rather than merely say nothing of it.
     if repo.plan.is_phony(&a.target) {
-        return surface_produced(repo, &a.target, &a.steps, out);
-    }
-    // A side-effect-only rule writes the files its steps name and nothing at
-    // the target path: no target file exists afterwards, the rule is simply
-    // always out of date, and materialising the pipeline model here would
-    // create an artefact the build never meant to produce.
-    if a.side_effect_only {
-        return Ok(());
+        return surface_produced(repo, a, out);
     }
     complete_document(repo, a, &mut model, format, closure, catalog)?;
     save_target(&mut model, out, format)?;
@@ -7683,11 +7684,11 @@ fn write_artefact(
 /// Where the target's name is a file's and its steps write files, the build says
 /// that none of them was this one: a recipe that was meant to make it and did not
 /// shows there, and not only in whatever reads the file next.
-fn surface_produced(repo: &Repo, target: &str, steps: &[Step], out: &Path) -> Result<()> {
-    let produced = repo.dir.join(target);
+fn surface_produced(repo: &Repo, a: &crate::plan::ArtefactPlan, out: &Path) -> Result<()> {
+    let produced = repo.dir.join(&a.target);
     if !produced.exists() {
-        if repo.plan.names_a_file(target) && !crate::plan::steps_write_nothing(target, steps) {
-            status!("make: `{target}` was run and left no file of that name");
+        if repo.plan.writes_target(a) {
+            status!("make: `{}` was run and left no file of that name", a.target);
         }
         return Ok(());
     }

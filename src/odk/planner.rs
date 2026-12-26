@@ -2677,10 +2677,8 @@ fn plan_rule_read(
     let mut can_fail = false;
     // The commands whose output the steps take, run before the first of them.
     let mut captures = super::makefile::Captures::default();
-    // Whether any recipe line names the target as something it writes: `$@`
-    // before expansion, or the target itself as a whole token after it. A
-    // recipe that never does produces only side files — see
-    // `ArtefactPlan::side_effect_only`.
+    // Whether any recipe line names the target: `$@` before expansion, or the
+    // target itself as a whole token after it.
     let mut names_target = false;
     let as_lines = runs_as_lines(make, &rule.recipe, &autos, target, robot_prefix);
     let stops = make.recipe_shell().stops_at_a_failure();
@@ -2871,6 +2869,9 @@ fn plan_rule_read(
         drop_opening_on_nothing(&mut steps);
     }
     let is_target = is_target_of(repo, target);
+    // Whether a command writes its ontology to the target. The steps left once the
+    // closing write stands for that do not say.
+    let writes_its_ontology = crate::plan::made::writes_its_ontology_to(&steps, &is_target);
     drop_target_write(&mut steps, &is_target);
     fold_output_bookkeeping(&mut steps, target, &is_target);
     // A recipe that is nothing but recursive make is an aggregate wearing a
@@ -2924,20 +2925,18 @@ fn plan_rule_read(
     // so a plan cannot report different gaps depending on how it was obtained.
     let gaps: Vec<String> = steps.iter().flat_map(|s| s.gaps()).collect();
     // Only a recipe that THREADS A MODEL can be side-effect only in the sense
-    // the executor asks about: whether the pipeline's final model may be
-    // materialised at the target path. A rule of shell commands alone owns its
-    // own outputs however it names them (a script may write the target under a
-    // name the recipe never spells), and a grouping rule with no recipe has no
-    // sides at all.
-    let side_effect_only = !rule.recipe.is_empty()
-        && !names_target
-        && steps
-            .iter()
-            .any(|s| match s {
-                Step::OrElse { steps, .. } => steps.iter().any(works_on_an_ontology),
-                s => matches!(s, Step::Op(_) | Step::Partial { .. } | Step::OwlmakeCli { .. }),
-            })
-        && !crate::plan::gaps::recipe_outputs(&steps).iter().any(|o| o == target);
+    // the executor asks about: whether the ontology the steps have in hand may be
+    // written at the target path, at their end or for a step that works on the
+    // file. It may where a command of the recipe writes it there. A rule of shell
+    // commands alone owns its own outputs however it names them (a script may write
+    // the target under a name the recipe never spells), and a grouping rule with no
+    // recipe has no sides at all. A sub-make that names the target makes it.
+    let threads_a_model = steps.iter().any(|s| match s {
+        Step::OwlmakeCli { name, .. } if name == "make" => !names_target,
+        s => works_on_an_ontology(s),
+    });
+    let side_effect_only =
+        !writes_its_ontology && threads_a_model && crate::plan::made::may_be_written(&steps, &is_target);
     Some(ArtefactPlan {
         target: target.to_string(),
         input,

@@ -700,10 +700,9 @@ pub struct ArtefactSpec {
     /// silently builds nothing instead of reporting "no rule found".
     #[serde(default, skip_serializing_if = "is_false")]
     pub missing_rule: bool,
-    /// The recipe writes only the side files its steps name, never the target
-    /// itself: no target file is created, and the executor must not
-    /// materialise the pipeline model at the target path — see
-    /// `ArtefactPlan::side_effect_only`.
+    /// The recipe's commands write their ontology to the side files its steps
+    /// name, and none of them to the target: that is what another step makes of
+    /// it (`touch`), what they print (`stdout_file`), or no file at all.
     #[serde(default, skip_serializing_if = "is_false")]
     pub side_effect_only: bool,
     /// Where the recipe sends its console output (`… reason > $@`). The steps
@@ -7339,7 +7338,7 @@ mod format_floor_tests {
         // A step, a command whose output one takes, and an import's product hold the
         // keys they are given and no others. No file an older build reads changes in
         // that, and it reads every one this build does, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "3d5924a701768c3c";
+        const PLAN_SCHEMA_DIGEST: &str = "2e81b3fc7d7aa179";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
