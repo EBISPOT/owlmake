@@ -1434,20 +1434,20 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
                 steps.push(Step::Boundary { input: None, catalog: None });
             }
             // `--merge-after` writes the generated axioms alone where `-o` says,
-            // and goes on with the merge. Ending the chain, what it writes is
-            // what the chain yields, and the merge goes nowhere. Part way
-            // through, the generated axioms are written first, and the command
-            // that opens the chain then opens its input again and merges. One
-            // that works on what a command before it left has nothing to open
-            // again, and no step does both with that.
+            // and goes on with the merge. The command that opens the chain writes
+            // them first, and then opens its input again and merges, which fails
+            // where the input cannot be read. One that works on what a command
+            // before it left has nothing to open again: ending the chain, what it
+            // writes is what the chain yields and the merge goes nowhere, and part
+            // way through no step does both.
             if given("--merge-after") {
                 if let Some((_, out)) = opts.iter().find(|(k, _)| k == "--output") {
-                    if pending.is_none() && i >= toks.len() {
-                        *merge = false;
-                        *collapse_import_closure = false;
-                    } else if first_command {
+                    if first_command {
                         let catalog = named(["--catalog", "--catalog"]).filter(|_| catalog_is_read);
                         merged_after = Some((*collapse_import_closure, opens.clone(), catalog));
+                        *merge = false;
+                        *collapse_import_closure = false;
+                    } else if pending.is_none() && i >= toks.len() {
                         *merge = false;
                         *collapse_import_closure = false;
                     } else {

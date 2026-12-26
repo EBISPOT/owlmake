@@ -4521,9 +4521,7 @@ fn a_test_that_makes_no_ontology_fails_for_what_an_import_says() {
 /// or that imports one that cannot, stops every command but a `template`, which
 /// is built without it. `robot/` holds every file ROBOT 1.9.11 writes for the lines of `lines.txt`, each after
 /// the file it is for; a line that writes no such file fails, and one marked
-/// `fails` fails having written it. One marked `typed` does so on the command line
-/// alone: in a recipe, where nothing is made of the ontology it would hand on, its
-/// file is all there is of it. A line marked `refused` is one no plan can
+/// `fails` fails having written it. A line marked `refused` is one no plan can
 /// state, and its target fails by name.
 #[test]
 fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
@@ -4556,7 +4554,7 @@ fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
         let mut makefile = format!("ROBOT=robot\nall: {}\n\n", lines.iter().map(|l| l.0).collect::<Vec<_>>().join(" "));
         for (target, line, how) in &lines {
             let ran = std::process::Command::new(BIN).args(line.split_whitespace()).current_dir(&typed).output().unwrap();
-            assert_eq!(ran.status.success(), robot.contains_key(*target) && !["fails", "typed"].contains(how), "{line}");
+            assert_eq!(ran.status.success(), robot.contains_key(*target) && *how != "fails", "{line}");
             makefile.push_str(&format!("{target}:\n\t$(ROBOT) {line}\n"));
         }
         std::fs::write(made.join("Makefile"), makefile).unwrap();
@@ -4566,7 +4564,7 @@ fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
         let failed: Vec<&str> =
             said.lines().find_map(|l| l.split_once(" target(s) failed: ")).map_or(Vec::new(), |(_, all)| all.split(", ").collect());
         for (target, line, how) in &lines {
-            let does = robot.contains_key(*target) && ["", "typed"].contains(how);
+            let does = robot.contains_key(*target) && how.is_empty();
             assert_eq!(!failed.contains(target), does, "{line} (in a recipe)\n{said}");
         }
         for (dir, in_recipe) in [(&typed, false), (&made, true)] {

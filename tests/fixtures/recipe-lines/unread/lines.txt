@@ -1,7 +1,7 @@
 t1.owl	template --input e.ofn -t t.tsv -o t1.owl
 t2.ofn	template --input e.ofn -t t.tsv -o t2.ofn
 t3.ofn	template -i e.ofn -t t.tsv --merge-before -o t3.ofn
-t4.ofn	template -i e.ofn -t t.tsv --merge-after -o t4.ofn	typed
+t4.ofn	template -i e.ofn -t t.tsv --merge-after -o t4.ofn	fails
 t5.ofn	template -i e.ofn -t t.tsv -o t5.ofn --ancestors
 t6.owl	template -t t.tsv -i e.ofn annotate --ontology-iri http://e.org/q -o t6.owl
 t7.ofn	template -i nosuch.ofn -t t.tsv -o t7.ofn
