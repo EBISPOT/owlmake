@@ -83,6 +83,7 @@ om prepare-release   # build what the release needs — checks, reports, artefac
 om refresh-imports   # rebuild imports from upstream
 om test              # run the repository's QC checks
 om update-repo       # bring the repository's files into step with owlmake.yaml
+om all               # `om make all`: the checks, reports and artefacts, left in `src/ontology`
 ```
 
 Each takes the same `VAR=value` switches as `om make` (`om test IMP=false MIR=false`). After adding or removing an import or a component in `owlmake.yaml`, `om update-repo` updates the edit file's imports and the XML catalog to match and creates the placeholder files, as ODK's `update_repo` does.

@@ -171,7 +171,7 @@ pub enum Command {
     /// Build what the release needs — its checks, reports and artefacts, and
     /// whatever the repository adds to it — then run the release's own steps,
     /// which publish it (`prepare_release`).
-    #[command(visible_aliases = ["prepare_release", "all"])]
+    #[command(visible_alias = "prepare_release")]
     PrepareRelease(cmd::make::TargetArgs),
     /// Rebuild the import modules from upstream (`refresh-imports`).
     #[command(visible_alias = "refresh_imports")]

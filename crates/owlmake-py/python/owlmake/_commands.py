@@ -4254,7 +4254,7 @@ Chain.make = _chain_make
 def prepare_release(*, directory: Optional[StrOrPath] = None, output_dir: Optional[StrOrPath] = None, imports: Optional[StrOrPath] = None, assignments: Optional[Sequence[StrOrPath]] = None, patterns: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Build what the release needs — its checks, reports and artefacts, and whatever the repository adds to it — then run the release's own steps, which publish it (`prepare_release`)
 
-    Aliases: prepare_release, all
+    Aliases: prepare_release
 
     Flags:
     directory: (--directory / --repo / -C)
@@ -4297,7 +4297,7 @@ def prepare_release(*, directory: Optional[StrOrPath] = None, output_dir: Option
 def _chain_prepare_release(self, *, directory: Optional[StrOrPath] = None, output_dir: Optional[StrOrPath] = None, imports: Optional[StrOrPath] = None, assignments: Optional[Sequence[StrOrPath]] = None, patterns: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
     """Build what the release needs — its checks, reports and artefacts, and whatever the repository adds to it — then run the release's own steps, which publish it (`prepare_release`)
 
-    Aliases: prepare_release, all
+    Aliases: prepare_release
 
     Flags:
     directory: (--directory / --repo / -C)

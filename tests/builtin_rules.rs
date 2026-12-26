@@ -875,6 +875,80 @@ fn a_standard_file_builds_a_release() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// `om all` is the target `all`: it runs the checks, writes the reports and the
+/// release files, and leaves them all in the ontology directory.
+/// `prepare_release` is what takes the release files to the root of the
+/// repository. That holds with a generated Makefile in the tree and from the file
+/// alone, and the lists are those GNU Make leaves of the same goals.
+#[test]
+fn all_leaves_the_release_in_the_ontology_directory() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/minimal");
+    let release =
+        ["tiny-base.obo", "tiny-base.owl", "tiny-full.obo", "tiny-full.owl", "tiny.obo", "tiny.owl"].map(String::from);
+    let released_in = |dir: &Path| -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+            .filter(|n| release.contains(n))
+            .collect();
+        names.sort();
+        names
+    };
+    for alone in [false, true] {
+        let root = repository_for(&fixture, if alone { "all_alone" } else { "all_makefile" });
+        let ont = root.join("src/ontology");
+        std::fs::write(
+            ont.join("tiny-edit.owl"),
+            "Ontology(<http://purl.obolibrary.org/obo/tiny.owl>\n\
+             Annotation(<http://purl.org/dc/elements/1.1/title> \"Tiny\")\n\
+             Annotation(<http://purl.org/dc/elements/1.1/description> \"A tiny ontology\")\n\
+             Annotation(<http://purl.org/dc/terms/license> <http://example.org/licence>)\n\
+             Declaration(Class(<http://purl.obolibrary.org/obo/TINY_0000001>))\n\
+             AnnotationAssertion(<http://www.w3.org/2000/01/rdf-schema#label> \
+             <http://purl.obolibrary.org/obo/TINY_0000001> \"thing\")\n)\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(root.join("src/sparql")).unwrap();
+        for query in [
+            "owldef-self-reference-violation",
+            "iri-range-violation",
+            "label-with-iri-violation",
+            "multiple-replaced_by-violation",
+            "dc-properties-violation",
+            "basic-report",
+            "class-count-by-prefix",
+            "edges",
+            "xrefs",
+            "obsoletes",
+            "synonyms",
+        ] {
+            std::fs::write(
+                root.join(format!("src/sparql/{query}.sparql")),
+                "SELECT ?x WHERE { ?x <http://example.org/none> ?y }\n",
+            )
+            .unwrap();
+        }
+        if alone {
+            let (out, said) = om_in(&root, &["make", "--plan-only", "--regenerate"]);
+            assert!(out.status.success(), "{said}");
+            remove_build_files(&root);
+        }
+
+        let (out, said) = om_in(&root, &["all"]);
+        assert!(out.status.success(), "alone: {alone}:\n{said}");
+        assert!(said.contains("Finished running all tests successfully"), "alone: {alone}, ran no checks:\n{said}");
+        assert!(ont.join("reports/basic-report.tsv").is_file(), "alone: {alone}, wrote no reports:\n{said}");
+        assert_eq!(released_in(&ont), release, "alone: {alone}:\n{said}");
+        assert_eq!(released_in(&root), [""; 0], "alone: {alone}, went to the root:\n{said}");
+
+        let (out, said) = om_in(&root, &["prepare-release"]);
+        assert!(out.status.success(), "alone: {alone}:\n{said}");
+        assert_eq!(released_in(&root), release, "alone: {alone}:\n{said}");
+        assert_eq!(released_in(&ont), [""; 0], "alone: {alone}, left files behind:\n{said}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 /// Which output conventions a build emulates is a setting of its own, not a
 /// property of which rules build it. Without `emulate_odk_version` the standard
 /// build writes under owlmake's own conventions, so the OBO export carries the

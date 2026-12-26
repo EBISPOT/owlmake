@@ -5968,6 +5968,54 @@ fn a_default_goal_that_reaches_the_release_through_a_group_is_the_release() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// What `om all` writes outside the ontology directory is what a rule names there:
+/// a prerequisite of `all` at the root of the repository or in a folder of it, and
+/// a goal given by such a path beside `all`. With the Makefile and from the file
+/// alone.
+#[test]
+fn all_writes_outside_the_ontology_directory_only_what_a_rule_says() {
+    let artefact = "x.owl: x-edit.ofn\n\trobot convert -i $< -o $@\n";
+    let says = |all: &str| format!("ONT = x\n{all}.PHONY: all\n{artefact}");
+    let plain = says("all: x.owl\n");
+    let paths = says("all: x.owl ../../x.owl ../../release/x.owl\n")
+        + "../../x.owl: x.owl\n\tcp $< $@\n\
+           ../../release/x.owl: x.owl\n\tmkdir -p $(dir $@)\n\tcp $< $@\n";
+    let table = plain.clone() + "../../table.csv: x.owl\n\techo made > $@\n";
+    let cases: [(&str, &str, &[&str], &[&str]); 3] = [
+        ("plain", &plain, &["all"], &["src/ontology/x.owl"]),
+        ("paths", &paths, &["all"], &["release/x.owl", "src/ontology/x.owl", "x.owl"]),
+        ("table", &table, &["all", "../../table.csv"], &["src/ontology/x.owl", "table.csv"]),
+    ];
+    for (name, makefile, goals, expected) in cases {
+        let root = scratch(&format!("all_{name}"));
+        let ont = root.join("src/ontology");
+        write(&ont.join("Makefile"), makefile);
+        write(
+            &ont.join("x-edit.ofn"),
+            "Ontology(<http://example.org/x.owl>\nDeclaration(Class(<http://example.org/X_1>))\n)\n",
+        );
+        let files = ["release/x.owl", "src/ontology/x.owl", "table.csv", "x.owl"];
+        for alone in [false, true] {
+            if alone {
+                let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&ont).output().unwrap();
+                assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+                std::fs::remove_file(ont.join("Makefile")).unwrap();
+            }
+            for command in [&[][..], &["make"]] {
+                for file in files {
+                    let _ = std::fs::remove_file(root.join(file));
+                }
+                let out = bin().args(command).args(goals).arg("-C").arg(&ont).output().unwrap();
+                let said = String::from_utf8_lossy(&out.stderr);
+                assert!(out.status.success(), "{name}, `om {command:?} {goals:?}`, alone: {alone}:\n{said}");
+                let made: Vec<&str> = files.into_iter().filter(|f| root.join(f).is_file()).collect();
+                assert_eq!(made, expected, "{name}, `om {command:?} {goals:?}`, alone: {alone}:\n{said}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 /// A target's recipe runs at most once in an invocation, however many ways the
 /// run reaches it: as a prerequisite of the default goal and again as the file
 /// the goal's recipe would read, or as a goal named on the command line ahead

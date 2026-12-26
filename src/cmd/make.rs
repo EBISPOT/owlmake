@@ -1295,7 +1295,7 @@ fn make_target(
     build_what_is_asked(&args, false).map(|_| ())
 }
 
-/// `prepare-release` / `all`: `om make prepare_release`.
+/// `prepare-release`: `om make prepare_release`.
 pub fn prepare_release(a: &TargetArgs) -> Result<()> {
     make_target(&a.repo, "prepare_release", &a.assignments, &a.common, |args| {
         args.imports = Some(a.imports.clone());
