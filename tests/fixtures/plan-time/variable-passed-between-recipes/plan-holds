@@ -1,0 +1,1 @@
+gives: {L: "given to {param:WHO}, who has {capture:1}", SAID: "{given:SAID }gives"}

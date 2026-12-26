@@ -169,8 +169,10 @@ fn say_all(recipe: &Recipe) {
 /// Print the recipe of `a`, whose file goes to `out`, and take its target for made.
 pub(super) fn say_recipe(repo: &Repo, a: &ArtefactPlan, out: &Path) -> Result<()> {
     repo.own_variables_hold(a)?;
+    let given = repo.given_what_ran_before(a)?;
+    let a = given.as_ref().unwrap_or(a);
     refuse_steps_without_a_version(repo, &a.target, &a.steps)?;
-    let captured = steps_with_captures(repo, &a.target, &a.steps)?;
+    let captured = steps_as_it_starts(repo, a)?;
     let bound = steps_with_files(repo, captured.as_deref().unwrap_or(&a.steps))?.or(captured);
     let steps = bound.as_deref().unwrap_or(&a.steps);
     let lines = lines_of(repo, a, steps);
@@ -379,7 +381,7 @@ fn excluded(plan: &Plan) -> Option<Step> {
 
 /// Print how the module of `imp` is made from its mirror at `mirror`.
 pub(super) fn say_import_module(repo: &Repo, imp: &ImportPlan, mirror: &Path) -> Result<()> {
-    let captured = steps_with_captures(repo, &imp.output, &imp.steps)?;
+    let captured = steps_with_captures(repo, &imp.output, &imp.steps, &mut Default::default())?;
     let bound = steps_with_files(repo, captured.as_deref().unwrap_or(&imp.steps))?.or(captured);
     let steps: Vec<Step> =
         excluded(repo.plan).into_iter().chain(bound.unwrap_or_else(|| imp.steps.clone())).collect();
