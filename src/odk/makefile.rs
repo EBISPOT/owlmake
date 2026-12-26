@@ -4960,6 +4960,14 @@ impl Parked {
         self.held.iter().zip(&self.reads).all(|((h, _), reads)| h.kind != HeldKind::Backticks || *reads)
     }
 
+    /// The file `named` on the line as the directory the build runs in holds it,
+    /// where the line names it from there (`$(CURDIR)/x.ofn`).
+    pub(super) fn from_the_build_dir(&self, named: String) -> String {
+        let directories = self.held.iter().enumerate().filter(|(_, (h, _))| h.kind == HeldKind::Param && h.key == CURDIR);
+        let within = directories.map(|(n, _)| format!("{}/", parked_word(n))).find_map(|dir| named.strip_prefix(&dir));
+        within.map(str::to_string).unwrap_or(named)
+    }
+
     /// Whether a shell has to read the whole line, given the steps owlmake
     /// read out of it.
     ///

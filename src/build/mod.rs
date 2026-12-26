@@ -6912,7 +6912,7 @@ fn run_artefact_steps(
             .as_ref()
             .filter(|_| input_is_ontology)
             .and(a.input.as_deref())
-            .and_then(|t| resolve_repo_file(repo, t));
+            .and_then(|t| repo.target_file(t));
         // Whether this rule ends by serialising its own model over the target —
         // decided before the steps run, because it is what tells `run_steps` that a
         // closing `mv $@.tmp $@` is the output bookkeeping that write stands in for.
@@ -7032,7 +7032,7 @@ fn run_artefact_steps(
         // A file a step writes in functional syntax on the way is bannered from
         // the same documents.
         prime_banner_docs(repo, &mut m, catalog, &a.target, &a.steps)?;
-        threaded_from = a.input.as_deref().and_then(|t| resolve_repo_file(repo, t)).or(Some(input));
+        threaded_from = a.input.as_deref().and_then(|t| repo.target_file(t)).or(Some(input));
         m.read_from = threaded_from.clone().map(crate::model::ReadFrom::File);
         m
     };
@@ -7119,7 +7119,7 @@ fn run_artefact_steps(
                     Some(first) => {
                         threaded_from = match is_url(first) {
                             true => None,
-                            false => resolve_repo_file(repo, first),
+                            false => repo.target_file(first),
                         };
                         model = open_invocation(repo, first, threaded_from.as_deref(), later, catalog)?;
                     }
@@ -8346,7 +8346,7 @@ fn run_op(
             // ontology named twice brings its anonymous individuals twice, each
             // time numbered afresh. Files are compared canonically: the pipeline
             // resolves `$<` through `resolve_input` (which may hand back a file of
-            // the output directory) and this op through `resolve_repo_file`, so the
+            // the output directory) and this op through `step_input`, so the
             // two spellings of one file need not match.
             let opened = match model.read_from.take() {
                 // With no ontology to merge into, the first input is the one the
@@ -9086,17 +9086,6 @@ fn run_op(
     })
 }
 
-/// Resolve a recipe file token to a concrete path (ontology dir, then the
-/// ontology dir by basename).
-fn resolve_repo_file(repo: &Repo, rel: &str) -> Option<PathBuf> {
-    let p = repo.dir.join(rel);
-    if p.exists() {
-        return Some(p);
-    }
-    let by_name = repo.dir.join(Path::new(rel).file_name()?);
-    by_name.exists().then_some(by_name)
-}
-
 /// The file a step reads as `name` (a `what`, for messages): made first where it
 /// is absent and a rule of the plan makes it, and `None` where it is absent and
 /// no rule does. A recipe reads one that its target does not say it needs as it
@@ -9107,14 +9096,14 @@ fn resolve_repo_file(repo: &Repo, rel: &str) -> Option<PathBuf> {
 /// file before the step reads it, so the step reads it as it stands, and fails
 /// naming it where it is absent.
 fn step_input(repo: &Repo, name: &str, what: &str) -> Result<Option<PathBuf>> {
-    if resolve_repo_file(repo, name).is_none() && repo.target(name).is_some() && circular(repo, name).is_none() {
+    if repo.target_file(name).is_none() && repo.target(name).is_some() && circular(repo, name).is_none() {
         if let Some(why) = undeclared(repo, name) {
             bail!("{what} `{name}` does not exist, and {why}");
         }
         let mut seen = std::collections::HashSet::new();
         run_target_recipe_inner(repo, name, &mut seen).with_context(|| format!("building {what} {name}"))?;
     }
-    if let Some(p) = resolve_repo_file(repo, name) {
+    if let Some(p) = repo.target_file(name) {
         return Ok(Some(p));
     }
     match circular(repo, name) {
@@ -9352,14 +9341,7 @@ fn resolve_input(
     // The input is the file itself, read as the command that names it reads it:
     // a step sees what the format it was written in preserved, and nothing the
     // model that wrote it held besides.
-    let cand_dir = repo.dir.join(inp);
-    let found = || {
-        if cand_dir.exists() {
-            return Some(cand_dir.clone());
-        }
-        // An artefact built into the output dir (e.g. <id>.owl ⟵ <id>-full.owl).
-        Some(out_dir.join(Path::new(inp).file_name()?)).filter(|b| b.exists())
-    };
+    let found = || repo.target_file(inp);
     if let Some(p) = found() {
         return Ok(p);
     }

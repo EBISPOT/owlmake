@@ -713,8 +713,9 @@ Ontology(<http://purl.obolibrary.org/obo/cl.owl>
     .unwrap();
 
     // A local component merged verbatim.
+    std::fs::create_dir_all(dir.join("components")).unwrap();
     std::fs::write(
-        p("component.ofn"),
+        p("components/component.ofn"),
         r#"Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
 Ontology(
   Declaration(Class(<http://purl.obolibrary.org/obo/CL_0000200>))
