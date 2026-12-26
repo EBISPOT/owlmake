@@ -223,7 +223,7 @@ impl Source {
             Source::Iri(_) => None,
         };
         let (map, base) = crate::cmd::import_resolution(catalog, path)?;
-        let mut doc = io::imports::through(&map, || self.load(format, iri_catalog))?;
+        let mut doc = crate::cmd::load_before_imports(catalog, path, || self.load(format, iri_catalog))?;
         doc.imports_from = Some(crate::model::ImportsFrom {
             catalog: catalog.map(PathBuf::from),
             input: path.map(PathBuf::from),
@@ -344,7 +344,7 @@ impl Input {
             for source in sources {
                 let m = match &source.path {
                     Some(p) => io::load_import(p)?,
-                    None => io::load_iri(&source.iri, None)?,
+                    None => io::load_import_iri(&source.iri)?,
                 };
                 read.push((source, m));
             }

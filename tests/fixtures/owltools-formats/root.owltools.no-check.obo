@@ -1,0 +1,15 @@
+format-version: 1.2
+ontology: m
+owl-axioms: Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nPrefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)\nPrefix(xml:=<http://www.w3.org/XML/1998/namespace>)\nPrefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)\nPrefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\n\nOntology(\nDeclaration(Class(<http://example.org/foo>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/T_1>))\nDeclaration(ObjectProperty(<http://purl.obolibrary.org/obo/BFO_0000050>))\nDeclaration(NamedIndividual(<http://purl.obolibrary.org/obo/IND_0000001>))\n\n############################\n#   Classes\n############################\n\n# Class: <http://example.org/foo> (<http://example.org/foo>)\n\nSubClassOf(<http://example.org/foo> ObjectHasValue(<http://purl.obolibrary.org/obo/BFO_0000050> <http://purl.obolibrary.org/obo/IND_0000001>))\n\n# Class: <http://purl.obolibrary.org/obo/T_1> (<http://purl.obolibrary.org/obo/T_1>)\n\nSubClassOf(<http://purl.obolibrary.org/obo/T_1> ObjectHasValue(<http://purl.obolibrary.org/obo/BFO_0000050> <http://purl.obolibrary.org/obo/IND_0000001>))\n\n\n\nSubClassOf(ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/BFO_0000050> <http://example.org/foo>) <http://purl.obolibrary.org/obo/T_1>)\n)
+
+[Term]
+id: T:1
+name: one
+is_a: http://example.org/foo ! foo label
+property_value: custom "w" xsd:string
+property_value: http://example.org/prop "v" xsd:string
+
+[Term]
+id: http://example.org/foo
+name: foo label
+

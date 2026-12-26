@@ -235,7 +235,7 @@ enum Kind {
     AllImports,
     /// `update_repo` — bring the repository's files into step with its options.
     UpdateRepo,
-    /// `patterns` / `dosdp` — regenerate `definitions.owl` from the DOSDP patterns.
+    /// A pattern product, made by owlmake's own engine.
     Patterns,
     /// One mirror, by file (`mirror/<id>.owl`) or by the phony that fetches it
     /// (`mirror-<id>`). The payload is the import id.
@@ -300,6 +300,10 @@ fn pattern_product_targets(plan: &Plan) -> Vec<String> {
             out.push(data.with_extension(ext).to_string_lossy().into_owned());
         }
     }
+    // The pattern half of the import seed, where the build has a rule for it: the
+    // plan's `native_targets` hold each path owlmake makes by none of its own.
+    let native = plan.native_targets.iter();
+    out.extend(native.filter(|t| crate::build::PatternSeed::named(t).is_some()).cloned());
     out
 }
 
@@ -432,7 +436,6 @@ fn classify(plan: &Plan, target: &str) -> Kind {
         "refresh_imports" if spelled_target(plan, target) => Kind::RefreshImports { exclude_large: false },
         "refresh_imports_excluding_large" if spelled_target(plan, target) => Kind::RefreshImports { exclude_large: true },
         "all_imports" if spelled_target(plan, target) => Kind::AllImports,
-        "patterns" | "dosdp" => Kind::Patterns,
         "update_repo" => Kind::UpdateRepo,
         // `clean` runs from its recorded recipe like any other target: the
         // recipe's own realpath guard keeps the removals inside the repo.
@@ -1058,7 +1061,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
                 build::refresh_imports(repo, plan, t, *exclude_large, &run_opts)
             }
             // What an engine of owlmake's own makes is left as it stands too.
-            Kind::Mirror(_) | Kind::ImportModule(_) | Kind::AllImports | Kind::Patterns
+            Kind::Mirror(_) | Kind::ImportModule(_) | Kind::AllImports
                 if assume_new.iter().any(|file| file == t) =>
             {
                 status!("make: `{t}` is taken as new: nothing to be done");
