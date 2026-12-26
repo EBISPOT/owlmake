@@ -1224,31 +1224,30 @@ pub(crate) fn parse_catalog(path: &Path) -> Result<std::collections::BTreeMap<St
     }
     let text = std::fs::read_to_string(path)?;
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    let mut map = std::collections::BTreeMap::new();
-    // `<rewriteURI uriStartString="IRI-PREFIX" rewritePrefix="PATH-PREFIX"/>`:
-    // every IRI under the prefix maps to the path under the other, which is how
-    // one catalog line covers a directory of import shards.
-    for frag in text.split("<rewriteURI").skip(1) {
-        let tag = frag.split('>').next().unwrap_or(frag);
-        if let (Some(start), Some(prefix)) = (attr(tag, "uriStartString"), attr(tag, "rewritePrefix")) {
-            let prefix = crate::build::percent_decode(&prefix);
-            let p = std::path::Path::new(&prefix);
-            let resolved = if p.is_absolute() { p.to_path_buf() } else { dir.join(p) };
-            map.insert(format!("{CATALOG_REWRITE_KEY}{start}"), resolved);
-        }
-    }
-    for frag in text.split("<uri").skip(1) {
-        let tag = frag.split('>').next().unwrap_or(frag);
-        let (name, uri) = match (attr(tag, "name"), attr(tag, "uri")) {
-            (Some(n), Some(u)) => (n, u),
-            _ => continue,
-        };
-        let uri = crate::build::percent_decode(&uri);
-        let p = std::path::Path::new(&uri);
-        let resolved = if p.is_absolute() { p.to_path_buf() } else { dir.join(p) };
-        map.insert(name, resolved);
-    }
-    Ok(map)
+    Ok(catalog_entries(&text).into_iter().map(|(iri, path)| (iri, dir.join(path))).collect())
+}
+
+/// The entries of an XML catalog's text, each the IRI it is for and the path it
+/// gives, however the text breaks its lines. A prefix rule,
+/// `<rewriteURI uriStartString="IRI-PREFIX" rewritePrefix="PATH-PREFIX"/>`, maps
+/// every IRI under the one prefix to the path under the other, which is how one
+/// entry covers a directory of import shards; it is keyed behind
+/// [`CATALOG_REWRITE_KEY`].
+pub(crate) fn catalog_entries(text: &str) -> Vec<(String, String)> {
+    // A path is URL-encoded: Protégé writes `Ontorat%20input/x.owl`.
+    let entries = |tag: &str, from: &str, to: &str, key: &str| -> Vec<(String, String)> {
+        text.split(tag)
+            .skip(1)
+            .filter_map(|rest| {
+                let entry = rest.split('>').next().unwrap_or(rest);
+                let (iri, path) = (attr(entry, from)?, attr(entry, to)?);
+                Some((format!("{key}{iri}"), crate::build::percent_decode(&path)))
+            })
+            .collect()
+    };
+    let mut all = entries("<rewriteURI", "uriStartString", "rewritePrefix", CATALOG_REWRITE_KEY);
+    all.extend(entries("<uri", "name", "uri", ""));
+    all
 }
 
 /// Marker prefix under which a catalog map carries its `rewriteURI` rules: the

@@ -5015,16 +5015,12 @@ fn run_steps(
                 opened_by = named.as_deref().map(|file| OpenedBy::catalog(repo, file));
                 let catalog = opened_by.as_ref().map_or(planned, |by| &by.catalog);
                 match input.as_deref() {
-                    Some(first) if first.starts_with("http://") || first.starts_with("https://") => {
-                        model = open_iri(first, catalog)?;
-                        pipe = None;
-                    }
                     Some(first) => {
-                        let p = step_input(repo, first, "invocation input")?.with_context(|| {
-                            format!("invocation input `{first}` does not exist and cannot be built")
-                        })?;
-                        model = open_file(&p)?;
-                        pipe = Some(p);
+                        pipe = match is_url(first) {
+                            true => None,
+                            false => step_input(repo, first, "invocation input")?,
+                        };
+                        model = open_invocation(repo, first, pipe.as_deref(), later, catalog)?;
                     }
                     // An invocation that names no input of its own starts from
                     // nothing; its steps build the model themselves.
@@ -6491,6 +6487,9 @@ fn run_artefact_steps(
     // `in.json` of `jq . $< > $@` is any JSON at all. Nor is the input read where
     // each of the recipe's ontology commands opens a file of its own.
     let needs_model = model_read_by(&a.steps);
+    // A template that merges into nothing takes names from the input, and no label
+    // of it heads an entity of what it hands on.
+    let for_a_template = opens_with_a_template(&a.steps);
     // A *source* op (`babelon convert`) reads a non-OWL input — `$<` is a TSV — and
     // builds the model itself, so `!input_is_ontology` must NOT divert it into the
     // branch below. That branch writes the target only when it does not already
@@ -6512,6 +6511,7 @@ fn run_artefact_steps(
             || step_writes_target(&a.steps, &a.target))
     {
         let mut model = match &input_path {
+            Some(p) if input_is_ontology && for_a_template => names_for_a_template(repo, catalog, || crate::io::load(p)),
             Some(p) if input_is_ontology && needs_model => crate::io::load(p)?,
             _ => crate::model::Model::unopened(),
         };
@@ -6520,7 +6520,7 @@ fn run_artefact_steps(
         // (`normalize_src` re-serialises the edit file, whose pattern classes
         // are labelled only by the imported definitions module). The read spends
         // no blank-node ids — see the artefact path.
-        if model.banner_labels.is_empty() && writes_functional_syntax(&a.target, &a.steps) {
+        if !for_a_template && model.banner_labels.is_empty() && writes_functional_syntax(&a.target, &a.steps) {
             let mark = crate::io::anon_counter();
             // The document's identity at write time: the last version IRI a step
             // of this pipeline sets, if any.
@@ -6622,13 +6622,17 @@ fn run_artefact_steps(
     // A *source* op (e.g. `babelon convert`) reads a non-OWL input (`$<` is a
     // TSV) and produces the model itself — so skip the OWL load and start empty.
     let mut threaded_from: Option<PathBuf> = None;
-    let mut model = if starts_from_source {
+    // Nor is the input read where the first command line opens a file of its own.
+    let mut model = if starts_from_source || !needs_model {
         crate::model::Model::unopened()
     } else {
         // Load the pipeline input (`$<`) once, then thread the model through every
         // step in memory — no temp-file re-parsing between steps.
         let input = resolve_input(repo, a.input.as_deref(), out_dir, work, &a.target)?;
-        let mut m = crate::io::load(&input)?;
+        let mut m = match for_a_template {
+            true => names_for_a_template(repo, catalog, || crate::io::load(&input)),
+            false => crate::io::load(&input)?,
+        };
         // A functional document banners each entity with the label it carries
         // ANYWHERE in the closure — an edit file that only DECLARES a class still
         // names it by the label its imported pattern module asserts. The closure is
@@ -6637,7 +6641,7 @@ fn run_artefact_steps(
         // Only for a rule that writes functional syntax: reading the closure costs
         // a load of every imported document, and no other serialization has these
         // banners to fill in.
-        if m.banner_labels.is_empty() && writes_functional_syntax(&a.target, &a.steps) {
+        if !for_a_template && m.banner_labels.is_empty() && writes_functional_syntax(&a.target, &a.steps) {
             // …and it spends no blank-node ids either. The documents are read for
             // their labels and dropped, so the ids their anonymous individuals
             // would take are ids this artefact never writes; leaving the count
@@ -6744,21 +6748,12 @@ fn run_artefact_steps(
                 opened_by = named.as_deref().map(|file| OpenedBy::catalog(repo, file));
                 let catalog = opened_by.as_ref().map_or(planned, |by| &by.catalog);
                 match input.as_deref() {
-                    // A boundary whose input is an IRI is fetched, exactly as the
-                    // prerequisite loop does. Both loops walk the same step list,
-                    // so a case handled in one and missed in the other is a
-                    // run-time failure on whichever repo has a recipe of that
-                    // shape — `--input-iri` on an artefact's own pipeline.
-                    Some(first) if first.starts_with("http://") || first.starts_with("https://") => {
-                        model = open_iri(first, catalog)?;
-                        threaded_from = None;
-                    }
                     Some(first) => {
-                        let p = resolve_repo_file(repo, first).with_context(|| {
-                            format!("invocation input `{first}` of `{}` does not exist", a.target)
-                        })?;
-                        model = open_file(&p)?;
-                        threaded_from = Some(p);
+                        threaded_from = match is_url(first) {
+                            true => None,
+                            false => resolve_repo_file(repo, first),
+                        };
+                        model = open_invocation(repo, first, threaded_from.as_deref(), later, catalog)?;
                     }
                     None => {
                         model = crate::model::Model::unopened();
@@ -7873,6 +7868,66 @@ fn open_iri(iri: &str, catalog: &BTreeMap<String, PathBuf>) -> Result<crate::mod
     let mut model = crate::cmd::load_iri_via_catalog(iri, None, catalog)?;
     model.read_from = Some(crate::model::ReadFrom::Iri(iri.to_string()));
     Ok(model)
+}
+
+fn is_url(text: &str) -> bool {
+    text.starts_with("http://") || text.starts_with("https://")
+}
+
+/// Open the ontology a new command line names as its input: the IRI `named`, or
+/// the file `found` for it. `steps` are the ones after the line's start.
+fn open_invocation(
+    repo: &Repo,
+    named: &str,
+    found: Option<&Path>,
+    steps: &[Step],
+    catalog: &BTreeMap<String, PathBuf>,
+) -> Result<crate::model::Model> {
+    let open = || match found {
+        _ if is_url(named) => open_iri(named, catalog),
+        Some(file) => open_file(file),
+        None => bail!("invocation input `{named}` does not exist and cannot be built"),
+    };
+    match opens_with_a_template(steps) {
+        true => Ok(names_for_a_template(repo, catalog, open)),
+        false => open(),
+    }
+}
+
+/// Whether the first ontology command of `steps`, before another invocation
+/// starts, is a `template` that merges into nothing. The ontology it opens names
+/// what the table's cells can use, and nothing of it is handed on.
+fn opens_with_a_template(steps: &[Step]) -> bool {
+    for step in steps {
+        match step {
+            Step::Op(Op::Template { merge, .. }) | Step::Partial { op: Op::Template { merge, .. }, .. } => return !merge,
+            Step::Boundary { .. } => return false,
+            Step::MayFail(list) | Step::OrElse { steps: list, .. } if works_on_model(step) => return opens_with_a_template(list),
+            Step::Op(Op::Prefixes { .. }) => {}
+            step if works_on_model(step) => return false,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// The ontology a `template` that merges into nothing opens ([`opens_with_a_template`]),
+/// read with everything it imports. One that cannot be read, or that imports an
+/// ontology that cannot, is no ontology at all: the template is built without it.
+fn names_for_a_template(
+    repo: &Repo,
+    catalog: &BTreeMap<String, PathBuf>,
+    read: impl FnOnce() -> Result<crate::model::Model>,
+) -> crate::model::Model {
+    let read = || -> Result<_> {
+        let mut model = read()?;
+        lend_closure(repo, &mut model, catalog)?;
+        Ok(model)
+    };
+    read().unwrap_or_else(|e| {
+        status!("template: its input is not read ({e:#}); the template is built without it");
+        crate::model::Model::unopened()
+    })
 }
 
 /// Run `op` on `model`. The prefixes a command reads its CURIEs with, and the
@@ -9446,45 +9501,14 @@ pub(crate) fn load_catalog(dir: &Path) -> BTreeMap<String, PathBuf> {
 }
 
 fn read_catalog(dir: &Path, path: &Path) -> BTreeMap<String, PathBuf> {
-    let mut map = BTreeMap::new();
-    if let Ok(text) = std::fs::read_to_string(path) {
-        for line in text.lines() {
-            // `<rewriteURI uriStartString=… rewritePrefix=…/>`: a prefix rule,
-            // kept under the marker key `catalog_resolve` looks for.
-            if line.contains("<rewriteURI") {
-                if let (Some(s0), Some(p0)) = (line.find("uriStartString=\""), line.find("rewritePrefix=\"")) {
-                    let start = &line[s0 + 16..];
-                    let start = &start[..start.find('"').unwrap_or(0)];
-                    let prefix = &line[p0 + 15..];
-                    let prefix = &prefix[..prefix.find('"').unwrap_or(0)];
-                    if !start.is_empty() && !prefix.is_empty() {
-                        map.insert(
-                            format!("{}{start}", crate::cmd::CATALOG_REWRITE_KEY),
-                            dir.join(percent_decode(prefix)),
-                        );
-                    }
-                }
-                continue;
-            }
-            if let (Some(n0), Some(u0)) = (line.find("name=\""), line.find("uri=\"")) {
-                let name = &line[n0 + 6..];
-                let name = &name[..name.find('"').unwrap_or(0)];
-                let uri = &line[u0 + 5..];
-                let uri = &uri[..uri.find('"').unwrap_or(0)];
-                if !name.is_empty() && !uri.is_empty() {
-                    // Catalog `uri`s are URL-encoded per the XML-catalog spec
-                    // (Protégé writes e.g. `Ontorat%20input/x.owl`); decode so the
-                    // path matches what is actually on disk.
-                    let cand = dir.join(percent_decode(uri));
-                    // A messy catalog (Protégé's "Imports Wizard") can map the same
-                    // IRI to several files; prefer one that actually exists on disk.
-                    let keep = cand.exists()
-                        || !map.get(name).map(|p: &PathBuf| p.exists()).unwrap_or(false);
-                    if keep {
-                        map.insert(name.to_string(), cand);
-                    }
-                }
-            }
+    let mut map: BTreeMap<String, PathBuf> = BTreeMap::new();
+    let Ok(text) = std::fs::read_to_string(path) else { return map };
+    for (iri, path) in crate::cmd::catalog_entries(&text) {
+        let path = dir.join(path);
+        // A messy catalog (Protégé's "Imports Wizard") can map the same IRI to
+        // several files; prefer one that actually exists on disk.
+        if path.exists() || !map.get(&iri).is_some_and(|p| p.exists()) {
+            map.insert(iri, path);
         }
     }
     map

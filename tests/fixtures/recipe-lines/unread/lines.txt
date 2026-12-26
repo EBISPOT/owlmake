@@ -1,0 +1,60 @@
+t1.owl	template --input e.ofn -t t.tsv -o t1.owl
+t2.ofn	template --input e.ofn -t t.tsv -o t2.ofn
+t3.ofn	template -i e.ofn -t t.tsv --merge-before -o t3.ofn
+t4.ofn	template -i e.ofn -t t.tsv --merge-after -o t4.ofn	typed
+t5.ofn	template -i e.ofn -t t.tsv -o t5.ofn --ancestors
+t6.owl	template -t t.tsv -i e.ofn annotate --ontology-iri http://e.org/q -o t6.owl
+t7.ofn	template -i nosuch.ofn -t t.tsv -o t7.ofn
+t8.ofn	template -i bad.ofn -t t.tsv -o t8.ofn
+t9.ofn	template -i f.ofn -t t.tsv -o t9.ofn
+t10.owl	template -i g.ofn -t t.tsv -o t10.owl
+t11.ofn	template -i nosuch.ofn -t t.tsv annotate --ontology-iri http://e.org/q -o t11.ofn
+t12.ofn	template -i e.ofn -t t.tsv merge -i z.ofn -o t12.ofn
+t13.ofn	template -i e.ofn -t t.tsv merge -i e.ofn -o t13.ofn
+t14.ofn	annotate -i z.ofn --ontology-iri http://e.org/q template -t t.tsv -o t14.ofn
+t15.ofn	template -i e.ofn -t t.tsv --ontology-iri http://e.org/q --version-iri http://e.org/q/1 -o t15.ofn
+t16.csv	template -i e.ofn -t t.tsv query --query q.rq t16.csv
+t17.ofn	template -i e.ofn -t t.tsv reason -o t17.ofn
+t18.owl	template -i g.ofn -t t.tsv -o t18.x.ofn -o t18.owl
+t19.ofn	template -i e.ofn -t t.tsv -o t19.x.ofn annotate --ontology-iri http://e.org/q -o t19.ofn
+t20.ofn	template -i e.ofn --catalog other.xml -t t.tsv -o t20.ofn
+t21.ofn	annotate -i e.ofn --catalog other.xml --version-iri http://e.org/2 -o t21.ofn
+t22.ofn	merge -i e.ofn template -t t.tsv -o t22.ofn
+t23.ofn	convert -i e.ofn -o t23.ofn
+t24.owl	convert -i e.ofn -o t24.owl
+t25.ofn	convert -i f.ofn -o t25.ofn
+t26.owl	convert -i g.ofn -o t26.owl
+t27.ofn	annotate -i e.ofn --version-iri http://e.org/2 -o t27.ofn
+t28.ofn	merge -i e.ofn -o t28.ofn
+t29.ofn	merge -i e.ofn --collapse-import-closure false -o t29.ofn
+t30.ofn	merge -i z.ofn -i e.ofn -o t30.ofn
+t31.ofn	merge -i z.ofn -i e.ofn --collapse-import-closure false -o t31.ofn
+t32.ofn	annotate -i z.ofn --version-iri http://e.org/2 merge -i e.ofn -o t32.ofn
+t33.ofn	unmerge -i e.ofn -i z.ofn -o t33.ofn
+t34.ofn	reason -i e.ofn -o t34.ofn
+t35.ofn	reason -i g.ofn -o t35.ofn
+t36.ofn	relax -i e.ofn -o t36.ofn
+t37.ofn	reduce -i e.ofn -o t37.ofn
+t38.ofn	materialize -i e.ofn -o t38.ofn
+t39.ofn	remove -i e.ofn --term http://e.org/C -o t39.ofn
+t40.ofn	remove -i e.ofn --select imports -o t40.ofn
+t41.ofn	filter -i e.ofn --term http://e.org/A -o t41.ofn
+t42.ofn	extract -i e.ofn --method BOT --term-file terms.txt -o t42.ofn
+t43.ofn	extract -i e.ofn --method STAR --imports exclude --term-file terms.txt -o t43.ofn
+t44.ofn	extract -i e.ofn --method MIREOT --lower-term http://e.org/A -o t44.ofn
+t45.ofn	collapse -i e.ofn --threshold 3 -o t45.ofn
+t46.csv	query -i e.ofn --query q.rq t46.csv
+t47.csv	query -i e.ofn --use-graphs true --query q.rq t47.csv
+t48.ofn	query -i e.ofn --update u.ru -o t48.ofn
+t49.d	verify -i e.ofn --queries v.rq --output-dir t49.d
+t50.tsv	report -i e.ofn --fail-on none -o t50.tsv
+t51.tsv	report -i e.ofn --fail-on none --labels true -o t51.tsv
+t52.tsv	measure -i e.ofn -o t52.tsv
+t53.txt	validate-profile -i e.ofn --profile DL -o t53.txt
+t54.tsv	export -i e.ofn --header ID --export t54.tsv
+t55.ofn	repair -i e.ofn -o t55.ofn
+t56.ofn	normalize -i e.ofn -o t56.ofn
+t57.ofn	expand -i e.ofn -o t57.ofn
+t58.ofn	rename -i e.ofn --mapping http://e.org/A http://e.org/AA -o t58.ofn
+t59.txt	diff --left e.ofn --right z.ofn -o t59.txt
+t60.txt	diff --left z.ofn --right e.ofn -o t60.txt

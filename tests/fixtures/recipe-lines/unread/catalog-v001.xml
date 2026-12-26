@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<catalog prefer="public" xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+    <uri name="http://e.org/m.owl" uri="imports/m.owl"/>
+    <uri name="http://e.org/n.owl" uri="n.ofn"/>
+    <uri name="http://e.org/b.owl" uri="bad.ofn"/>
+    <uri name="http://e.org/h.owl" uri="h.ofn"/>
+</catalog>

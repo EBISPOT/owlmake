@@ -181,26 +181,21 @@ pub fn step(
     // component such as EFO's `components/gwas_import.owl` is the template's own
     // axioms, not the whole of `efo-edit.owl` plus the template.
     let merge = args.merge_before || args.merge_after;
-    let needs_input = merge || args.ancestors;
 
     // An input is read with its imports closure. One that cannot be read —
     // missing, unparseable, or importing an ontology that resolves nowhere — is
-    // no input at all, unless the result is merged with it or draws its
-    // ancestors from it.
-    let read_input = |p: &std::path::Path| crate::cmd::take_or_load(None, Some(p), &args.common);
+    // no input at all: there is then nothing to merge into, and no ancestor.
+    let mut unread = None;
     let input = match piped {
         Some(m) => Some(crate::cmd::take_or_load(Some(m), args.input.as_deref(), &args.common)?),
-        None => match args.input.as_deref() {
-            Some(p) => match read_input(p) {
-                Ok(m) => Some(m),
-                Err(e) if !needs_input => {
+        None => args.input.as_deref().and_then(|p| {
+            crate::cmd::take_or_load(None, Some(p), &args.common)
+                .map_err(|e| {
                     status!("template: {} not read ({e:#}); the template is built without it", p.display());
-                    None
-                }
-                Err(e) => return Err(e),
-            },
-            None => None,
-        },
+                    unread = Some(e);
+                })
+                .ok()
+        }),
     };
     let has_input = input.is_some();
     let mut model = input.unwrap_or_else(|| Model::from_parts(SetOntology::new(), default_prefixes()));
@@ -324,7 +319,11 @@ pub fn step(
     }
     if !has_input {
         let switch = if args.merge_before { "--merge-before" } else { "--merge-after" };
-        bail!("template: {switch} has no input ontology to merge into");
+        let none = format!("template: {switch} has no input ontology to merge into");
+        return Err(match unread {
+            Some(why) => why.context(none),
+            None => anyhow::anyhow!(none),
+        });
     }
     for ac in out.ont.iter() {
         model.ont.insert(ac.clone());
