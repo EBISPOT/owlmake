@@ -1,0 +1,39 @@
+exit 0
+make
+echo first.txt >> order.log
+test ! -f fails.txt
+cp a.txt first.txt
+echo y.owl >> order.log
+cp a.txt y.owl
+echo x.owl >> order.log
+cp a.txt x.owl
+echo art.owl >> order.log
+cat first.txt y.owl x.owl > art.owl
+cp order.log bare.log
+rm -f art.owl x.owl y.owl first.txt
+make prepare_release
+echo x.owl >> order.log
+cp a.txt x.owl
+echo check-x >> order.log
+echo y.owl >> order.log
+cp a.txt y.owl
+echo check-y >> order.log
+echo first.txt >> order.log
+test ! -f fails.txt
+cp a.txt first.txt
+echo art.owl >> order.log
+cat first.txt y.owl x.owl > art.owl
+echo released >> order.log
+rm -f art.owl x.owl y.owl first.txt
+cp a.txt fails.txt
+make
+echo first.txt >> order.log
+test ! -f fails.txt
+cp a.txt first.txt
+echo y.owl >> order.log
+cp a.txt y.owl
+echo x.owl >> order.log
+cp a.txt x.owl
+echo art.owl >> order.log
+cat first.txt y.owl x.owl > art.owl
+cp a.txt out.txt

@@ -842,16 +842,16 @@ impl ImportSpec {
             output: self.output,
             steps: self.steps.into_iter().map(StepSpec::into_step).collect(),
             cached: false,
-            gaps: Vec::new(),
+            absent: None,
             product: self.product,
             mirror_steps: self.mirror_steps.into_iter().map(StepSpec::into_step).collect(),
             mirror_inputs: self.mirror_inputs,
             mirror_order_only: self.mirror_order_only,
             mirror_intermediate: self.mirror_intermediate,
         };
-        let (cached, gaps) = crate::plan::gaps::import_state(dir, mirror_dir, &plan, merged_cached);
+        let (cached, absent) = crate::plan::gaps::import_state(dir, mirror_dir, &plan, merged_cached);
         plan.cached = cached;
-        plan.gaps = gaps;
+        plan.absent = absent;
         plan
     }
 }
@@ -866,6 +866,7 @@ impl ArtefactSpec {
             order_only: Vec::new(),
             steps: Vec::new(),
             gaps: Vec::new(),
+            absent: Vec::new(),
             missing_rule: false,
             intermediate: false,
             side_effect_only: false,
@@ -892,6 +893,7 @@ impl ArtefactSpec {
             order_only: self.order_only,
             steps,
             gaps,
+            absent: Vec::new(),
             missing_rule: self.missing_rule,
             side_effect_only: self.side_effect_only,
             stdout_file: self.stdout_file,
@@ -1367,6 +1369,10 @@ pub enum StepSpec {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         input: Option<InvocationInput>,
     },
+    /// The line of the recipe that the steps before are of ends here. A run given
+    /// `-i` leaves the rest of a line that fails undone and goes on with the next;
+    /// any other stops there. Stated where another line follows one that can fail.
+    NextLine,
     /// Merge `--input` files (and their import closures) into the ontology.
     Merge {
         /// The files and IRIs in the order given, then the files `matching` each
@@ -2311,8 +2317,8 @@ impl OwlmakeSpec {
                 imports.iter().filter(|i| !i.steps.is_empty()).map(|i| i.output.clone()).collect();
             let recipes = crate::plan::gaps::Recipes::of(artefacts.iter().chain(prerequisites.iter()));
             for a in artefacts.iter_mut().chain(prerequisites.iter_mut()) {
-                a.gaps.extend(crate::plan::gaps::term_file_gaps(dir, &a.steps, &planned, &recipes));
-                a.gaps.extend(crate::plan::gaps::prerequisite_gaps(
+                a.absent.extend(crate::plan::gaps::absent_term_files(dir, &a.steps, &planned, &recipes));
+                a.absent.extend(crate::plan::gaps::absent_prerequisites(
                     dir, &a.target, &a.needs, &planned, &phony, &products, &recipes,
                 ));
             }
@@ -3515,6 +3521,7 @@ impl StepSpec {
                     None => input.clone().map(InvocationInput::Named),
                 },
             },
+            Step::NextLine => StepSpec::NextLine,
             // `Inert` never reaches a plan (the planner drops it); mapped for
             // exhaustiveness only.
             Step::Inert(c) => StepSpec::Shell { command: c.clone(), requires: vec![] },
@@ -3974,6 +3981,7 @@ impl StepSpec {
                 };
                 Step::Boundary { input, catalog }
             }
+            StepSpec::NextLine => Step::NextLine,
             StepSpec::Merge {
                 inputs,
                 collapse_import_closure,
@@ -5814,6 +5822,7 @@ mod tests {
             order_only: vec![],
             steps,
             gaps: vec![],
+            absent: Vec::new(),
             missing_rule: false,
             side_effect_only: false,
             stdout_file: None,
@@ -6330,6 +6339,7 @@ imports:
                 Step::Op(Op::Remove(remove.clone())),
             ],
             gaps: vec![],
+            absent: Vec::new(),
             missing_rule: false,
             side_effect_only: false,
             stdout_file: None,
@@ -6356,6 +6366,7 @@ imports:
                 rsync: false,
             })],
             gaps: vec![],
+            absent: Vec::new(),
             missing_rule: false,
             side_effect_only: false,
             stdout_file: None,
@@ -7252,6 +7263,10 @@ mod format_floor_tests {
         // by the word `true` alone (`switch_words`). An older build does not know the key
         // and refuses a file that states it, so the floor stays.
         //
+        // The steps of a target say where a line of its recipe ends (`next-line`). An
+        // older build knows no step of that name and refuses the file, so the floor
+        // stays.
+        //
         // A `reason`'s `reasoner` may say, besides its name, that every superclass is
         // asserted and not the direct ones alone, and which file a module of the
         // unsatisfiable classes is written to. An older build takes a text there and
@@ -7306,7 +7321,7 @@ mod format_floor_tests {
         // A step, a command whose output one takes, and an import's product hold the
         // keys they are given and no others. No file an older build reads changes in
         // that, and it reads every one this build does, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "2f0d29dae4a50a95";
+        const PLAN_SCHEMA_DIGEST: &str = "6bdd3014153bf9e2";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -7349,7 +7364,7 @@ mod round_trip_tests {
                 output: "imports/hp_import.owl".into(),
                 steps: vec![Step::Op(Op::plain_merge(vec!["mirror/hp.owl".into()]))],
                 cached: false,
-                gaps: vec![],
+                absent: None,
                 product: None,
                 mirror_steps: vec![Step::File(crate::build::recipe::FileOp::Touch { paths: vec!["mirror/hp.owl".into()] })],
                 mirror_inputs: vec!["hp_version.txt".into()],
@@ -7373,6 +7388,7 @@ mod round_trip_tests {
                     paths: vec!["tmp/seed.txt".into()],
                 })],
                 gaps: vec![],
+                absent: Vec::new(),
                 missing_rule: false,
                 side_effect_only: false,
                 stdout_file: None,
@@ -7419,6 +7435,7 @@ mod round_trip_tests {
                 order_only: vec![],
                 steps: vec![Step::Op(Op::plain_merge(vec!["tiny-edit.ofn".into()]))],
                 gaps: vec![],
+                absent: Vec::new(),
                 missing_rule: false,
                 side_effect_only: false,
                 stdout_file: None,
