@@ -149,6 +149,9 @@ pub enum FileOp {
         /// file is read when the step runs and no plan holds what it says.
         #[serde(default, skip_serializing_if = "is_false")]
         netrc: bool,
+        /// How often the fetch is tried, how long it waits and how fast it reads.
+        #[serde(default, skip_serializing_if = "crate::io::Limits::are_none")]
+        limits: crate::io::Limits,
     },
     /// `babelon merge A.tsv B.tsv … -o OUT` — concatenate babelon translation
     /// tables. A file-to-file op rather than a model op: the result is a TSV that
@@ -764,7 +767,7 @@ impl FileOp {
                     }
                 }
             }
-            FileOp::Fetch { url, dst, coding, headers, form, server_time, create_dirs, netrc } => {
+            FileOp::Fetch { url, dst, coding, headers, form, server_time, create_dirs, netrc, limits } => {
                 if !create_dirs {
                     super::fetch::folder_is_there(dir, dst)?;
                 }
@@ -777,8 +780,9 @@ impl FileOp {
                 let body = if form.is_empty() { None } else { Some(form_body(form, dir)?) };
                 let method = if body.is_some() { "POST" } else { "GET" };
                 let login = if *netrc { super::fetch::Login::Netrc } else { super::fetch::Login::Anonymous };
+                let transfer = crate::io::Transfer { limits: *limits, held: None };
                 let (bytes, modified) =
-                    super::fetch::fetch(method, url, *coding, &headers, body.as_deref(), login, *server_time, Default::default())
+                    super::fetch::fetch(method, url, *coding, &headers, body.as_deref(), login, *server_time, transfer)
                         .with_context(|| format!("fetching {url}"))?;
                 // Up-to-date checks compare dates, so the file carries the one
                 // its recipe's tool gives it: the server's `Last-Modified` keeps
@@ -2575,7 +2579,7 @@ mod tests {
     fn a_curl_post_of_a_form_is_a_fetch() {
         let line = "curl -L -H 'accept:text/turtle' 'https://beta.sparql.swisslipids.org/sparql/'  \
              --data-urlencode 'query=SELECT * WHERE { ?s ?p ?o }' -o tmp/sl_subclassof.ttl";
-        let Some(FileOp::Fetch { url, dst, coding, headers, form, server_time, create_dirs, netrc: false }) = FileOp::parse(&tok(line)) else {
+        let Some(FileOp::Fetch { url, dst, coding, headers, form, server_time, create_dirs, netrc: false, .. }) = FileOp::parse(&tok(line)) else {
             panic!("not a fetch: {line}")
         };
         assert_eq!(url, "https://beta.sparql.swisslipids.org/sparql/");
