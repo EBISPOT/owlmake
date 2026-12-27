@@ -4,7 +4,8 @@
 //!
 //! Such a file has to carry things the syntax cannot say: the xmlns block of the
 //! RDF/XML the ontology was read from, the syntax it was read in, which anonymous
-//! expressions were ONE blank node, whether the prefix map was cleared.
+//! expressions were ONE blank node, whether the prefix map was cleared, of which
+//! datatype its bare strings are.
 //!
 //! Only a file of the run's own has a companion ([`companion_path`]): one in the
 //! directory the run works in, which is removed when the run ends. A file a step
@@ -38,6 +39,9 @@ pub struct Markers {
     /// Nothing is read for what the ontology says it imports
     /// ([`crate::model::Model::imports_unread`]).
     pub imports_unread: bool,
+    /// The strings with no datatype are `xsd:string`
+    /// ([`crate::model::Model::plain_literals_typed`]).
+    pub strings_typed: bool,
     pub rdf_prefixes: Vec<(String, String)>,
     pub explicit_prefixes: Vec<(String, String)>,
     pub idspaces: Vec<(String, String)>,
@@ -55,6 +59,7 @@ impl Markers {
         self.syntax.is_none()
             && !self.prefixes_cleared
             && !self.imports_unread
+            && !self.strings_typed
             && self.rdf_prefixes.is_empty()
             && self.explicit_prefixes.is_empty()
             && self.idspaces.is_empty()
@@ -124,6 +129,9 @@ pub fn write(doc_path: &Path, doc: &[u8], m: &Markers) {
     }
     if m.imports_unread {
         out.push_str("#imports-unread\n");
+    }
+    if m.strings_typed {
+        out.push_str("#strings-typed\n");
     }
     for (tag, pairs) in [
         ("#rdfxmlns ", &m.rdf_prefixes),
@@ -200,6 +208,8 @@ pub fn read(doc_path: &Path, doc: &[u8]) -> Option<Markers> {
             m.prefixes_cleared = true;
         } else if l.trim_end() == "#imports-unread" {
             m.imports_unread = true;
+        } else if l.trim_end() == "#strings-typed" {
+            m.strings_typed = true;
         } else if let Some(r) = l.strip_prefix("#syntax ") {
             m.syntax = crate::io::Format::from_name(r.trim()).ok();
         } else if let Some(r) = l.strip_prefix("#rdfxmlns ") {

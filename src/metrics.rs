@@ -528,12 +528,12 @@ fn sorted_signature<'d>(doc: &'d Doc) -> Vec<&'d (Kind, String)> {
 }
 
 /// The prefixes an ontology's terms are counted under, the longest namespace
-/// first.
+/// first. Of two that name one namespace, the earlier in the context counts.
 struct Namespaces(Vec<(String, String)>);
 
 impl Namespaces {
     fn of(model: &Model) -> Namespaces {
-        let mut entries = by_hash(model.context.entries(), |(prefix, _)| prefix);
+        let mut entries = model.context.entries();
         entries.sort_by_key(|(_, ns)| std::cmp::Reverse(ns.encode_utf16().count()));
         Namespaces(entries)
     }

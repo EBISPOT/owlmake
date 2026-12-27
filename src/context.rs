@@ -9,26 +9,27 @@
 //! never decide what a command line names.
 
 /// What a command line reads CURIEs with. See the module documentation.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Context {
-    /// Whether the built-in map is in it.
-    builtin: bool,
-    /// The bindings the command line makes, in the order it makes them; a name
+    /// What stands in place of the built-in map: the bindings of a `--prefixes`
+    /// file, or none under `--noprefixes`.
+    in_place: Option<Vec<(String, String)>>,
+    /// The bindings the command line adds, in the order it makes them; a name
     /// bound again keeps its place and takes the later namespace.
     bound: Vec<(String, String)>,
 }
 
-impl Default for Context {
-    fn default() -> Self {
-        Context { builtin: true, bound: Vec::new() }
-    }
-}
-
 impl Context {
-    /// A context without the built-in map: `--noprefixes`, or a `--prefixes`
-    /// file, whose bindings take its place.
-    pub fn without_builtin() -> Self {
-        Context { builtin: false, bound: Vec::new() }
+    /// A context with `bindings` in place of the built-in map: those of a
+    /// `--prefixes` file, or none for `--noprefixes`.
+    pub fn in_place_of_builtin(bindings: Vec<(String, String)>) -> Self {
+        Context { in_place: Some(bindings), bound: Vec::new() }
+    }
+
+    /// The bindings the command line adds to: the built-in map's, or those in its
+    /// place.
+    fn base(&self) -> &[(String, String)] {
+        self.in_place.as_deref().unwrap_or_else(|| crate::report::obo_context_prefixes())
     }
 
     /// Bind `name` to `namespace`.
@@ -41,31 +42,20 @@ impl Context {
 
     /// The namespace `prefix` names.
     pub fn namespace(&self, prefix: &str) -> Option<&str> {
-        self.bound
-            .iter()
-            .find(|(p, _)| p == prefix)
-            .map(|(_, ns)| ns.as_str())
-            .or_else(|| {
-                self.builtin
-                    .then(|| crate::report::obo_context_map().get(prefix).map(String::as_str))
-                    .flatten()
-            })
+        if let Some((_, ns)) = self.bound.iter().find(|(p, _)| p == prefix) {
+            return Some(ns);
+        }
+        match &self.in_place {
+            Some(bindings) => bindings.iter().find(|(p, _)| p == prefix).map(|(_, ns)| ns.as_str()),
+            None => crate::report::obo_context_map().get(prefix).map(String::as_str),
+        }
     }
 
-    /// Every binding, in order: the built-in map's in its own order, then the
-    /// command line's, a name the command line binds again keeping its place.
+    /// Every binding, in order: the built-in map's, or those in its place, then
+    /// the ones the command line adds. A name it binds stands with those it adds.
     pub fn entries(&self) -> Vec<(String, String)> {
-        let mut out: Vec<(String, String)> = Vec::new();
-        if self.builtin {
-            out.extend(crate::report::obo_context_prefixes().iter().cloned());
-        }
-        for (name, ns) in &self.bound {
-            match out.iter_mut().find(|(p, _)| p == name) {
-                Some(slot) => slot.1 = ns.clone(),
-                None => out.push((name.clone(), ns.clone())),
-            }
-        }
-        out
+        let added = |name: &String| self.bound.iter().any(|(p, _)| p == name);
+        self.base().iter().filter(|(name, _)| !added(name)).chain(&self.bound).cloned().collect()
     }
 
     /// The bindings as a prefix map, for a reader that takes one.
@@ -179,20 +169,32 @@ mod tests {
         assert_eq!(c.iri("ex:A").as_deref(), Some("http://example.org/ex#A"));
         c.bind("GO", "http://example.org/go/");
         assert_eq!(c.iri("GO:1").as_deref(), Some("http://example.org/go/1"));
-        let none = Context::without_builtin();
+        let none = Context::in_place_of_builtin(Vec::new());
         assert_eq!(none.iri("GO:1"), None);
         assert_eq!(none.iri("http://example.org/x").as_deref(), Some("http://example.org/x"));
     }
 
-    /// The bindings come out in order, the built-in map's first, and a name the
-    /// command line binds again keeps the place it had.
+    /// The bindings come out in order, the built-in map's first or those in its
+    /// place, and a name the command line binds stands with the ones it adds, at
+    /// the place of its first binding there.
     #[test]
-    fn a_rebound_name_keeps_its_place() {
+    fn a_name_the_command_line_binds_stands_with_those_it_adds() {
+        let named = |c: &Context| c.entries().into_iter().map(|(name, _)| name).collect::<Vec<_>>();
         let mut c = Context::default();
-        c.bind("ex", "http://example.org/ex#");
-        c.bind("obo", "http://example.org/obo/");
-        let entries = c.entries();
-        assert_eq!(entries[0], ("obo".to_string(), "http://example.org/obo/".to_string()));
-        assert_eq!(entries.last().unwrap(), &("ex".to_string(), "http://example.org/ex#".to_string()));
+        assert_eq!(named(&c)[0], "obo");
+        for (name, ns) in [("ex", "http://example.org/ex#"), ("obo", "http://example.org/obo/"), ("ex", "http://a.org/")] {
+            c.bind(name, ns);
+        }
+        assert_eq!(named(&c).iter().filter(|name| *name == "obo").count(), 1);
+        assert_eq!(
+            c.entries()[named(&c).len() - 2..],
+            [("ex".into(), "http://a.org/".into()), ("obo".into(), "http://example.org/obo/".into())]
+        );
+        let file = ["a", "b", "c"].map(|name| (name.to_string(), format!("http://{name}.org/")));
+        let mut c = Context::in_place_of_builtin(file.to_vec());
+        c.bind("a", "http://example.org/");
+        assert_eq!(named(&c), ["b", "c", "a"]);
+        assert_eq!(c.namespace("a"), Some("http://example.org/"));
+        assert_eq!(c.namespace("c"), Some("http://c.org/"));
     }
 }

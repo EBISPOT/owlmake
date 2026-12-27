@@ -1547,7 +1547,15 @@ const CURRENT_ROBOT: (u32, u32, u32) = (1, 9, 10);
 /// Every owlmake process the build starts runs under the same emulation
 /// ([`emulation_args`]), so a step writes the same bytes whether it runs in this
 /// process or in one of its own.
+///
+/// What the plan says of every ontology command, that it reads strictly and that
+/// it writes XML with its namespaces as entities, holds from here too, whichever
+/// target is built.
 pub fn set_robot_behaviours(plan: &Plan) {
+    crate::io::set_run_options(crate::io::RunOptions {
+        strict: plan.strict,
+        xml_entities: plan.xml_entities,
+    });
     set_emulation(Some(Emulation {
         robot: plan.emulate_robot_version,
         odk: plan.emulate_odk_version,
@@ -1653,10 +1661,6 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
     // environment or from whichever subcommand ran last, they would let the same
     // plan produce different bytes depending on ambient state.
     set_robot_behaviours(plan);
-    crate::io::set_run_options(crate::io::RunOptions {
-        strict: plan.strict,
-        xml_entities: plan.xml_entities,
-    });
 
     if repo.builds() {
         std::fs::create_dir_all(&opts.output_dir)?;
@@ -8569,7 +8573,11 @@ fn run_op(
             include_annotations,
             annotate_defined_by,
             annotate_derived_from,
+            catalog: own_catalog,
         } => {
+            // What the merge opens itself is read by the catalog it names, from where
+            // the model's own imports have been read by the pipeline's.
+            let by_its_own = || own_catalog.as_deref().map(|file| OpenedBy::catalog(repo, file));
             let opts = crate::cmd::merge::MergeOptions::of(
                 *include_annotations,
                 *collapse_import_closure != Some(false),
@@ -8604,7 +8612,7 @@ fn run_op(
                 let files = crate::cmd::merge::expand_glob(pattern, &repo.dir)?;
                 sources.extend(files.into_iter().map(|file| (Some(file), pattern)));
             }
-            let read = |(path, inp): &(Option<PathBuf>, &String)| match path {
+            let read = |(path, inp): &(Option<PathBuf>, &String), catalog: &BTreeMap<String, PathBuf>| match path {
                 Some(p) => crate::io::load(p),
                 None => crate::cmd::load_iri_via_catalog(inp, None, catalog),
             };
@@ -8623,7 +8631,7 @@ fn run_op(
                     let Some(first) = sources.first() else {
                         bail!("MISSING INPUT ERROR at least one --input is required")
                     };
-                    model = read(first)?;
+                    model = read(first, catalog)?;
                     Some(0)
                 }
                 Some(crate::model::ReadFrom::File(from)) => from.canonicalize().ok().and_then(|from| {
@@ -8638,7 +8646,7 @@ fn run_op(
                 sources.remove(opened);
             }
             // The files `doc` imports, at every depth, each with the IRI that names it.
-            let closure_of = |doc: &crate::model::Model| {
+            let closure_of = |doc: &crate::model::Model, catalog: &BTreeMap<String, PathBuf>| {
                 import_closure_of_model(doc, &repo.dir, catalog, &mut std::collections::HashSet::new())
             };
             let plain = opts.collapse_import_closure
@@ -8678,15 +8686,17 @@ fn run_op(
                     Ok(closure)
                 };
                 let mut held = Held::of(model.ont.iter());
-                let files = closure_of(&model)?;
+                let files = closure_of(&model, catalog)?;
                 // What the steps before added to the model's imports is of those
                 // alone: another input is read with its imports as they are written.
                 let gained = std::mem::take(&mut model.imports_gained);
                 let imports = read_closure(&mut model, files, &gained)?;
                 crate::cmd::merge::merge_closure(&mut model, &mut held, imports);
+                let own = by_its_own();
+                let catalog = own.as_ref().map_or(catalog, |by| &by.catalog);
                 for source in &sources {
-                    let other = read(source)?;
-                    let files = closure_of(&other)?;
+                    let other = read(source, catalog)?;
+                    let files = closure_of(&other, catalog)?;
                     let mut closure = vec![other];
                     closure.extend(read_closure(&mut model, files, &Default::default())?);
                     crate::cmd::merge::merge_closure(&mut model, &mut held, closure);
@@ -8696,8 +8706,10 @@ fn run_op(
                 // Every input is read with its own imports closure, and the
                 // model's own closure is read too, as the merge attributes and
                 // collapses them input by input.
-                let read_closure = |doc: &crate::model::Model| -> Result<Vec<(crate::model::ImportSource, crate::model::Model)>> {
-                    closure_of(doc)?
+                let read_closure = |doc: &crate::model::Model,
+                                    catalog: &BTreeMap<String, PathBuf>|
+                 -> Result<Vec<(crate::model::ImportSource, crate::model::Model)>> {
+                    closure_of(doc, catalog)?
                         .into_iter()
                         .map(|(iri, f)| {
                             let mut m = crate::io::load_import(&f)?;
@@ -8707,12 +8719,14 @@ fn run_op(
                         })
                         .collect()
                 };
-                let imports = read_closure(&model)?;
+                let imports = read_closure(&model, catalog)?;
                 let target = crate::cmd::merge::Input::new(model, imports, opened.is_some());
                 let mut rest = Vec::new();
+                let own = by_its_own();
+                let catalog = own.as_ref().map_or(catalog, |by| &by.catalog);
                 for source in &sources {
-                    let doc = read(source)?;
-                    let imports = read_closure(&doc)?;
+                    let doc = read(source, catalog)?;
+                    let imports = read_closure(&doc, catalog)?;
                     rest.push(crate::cmd::merge::Input::new(doc, imports, true));
                 }
                 crate::cmd::merge::merge_inputs(target, rest, &opts)?.0
@@ -8725,6 +8739,11 @@ fn run_op(
             merged.mark_root_changed();
             merged
         }
+        Op::Unmerge { catalog: Some(own), second_input, matching } => {
+            let by = OpenedBy::catalog(repo, own);
+            let op = Op::Unmerge { second_input: second_input.clone(), matching: matching.clone(), catalog: None };
+            run_op(repo, &op, model, &by.catalog, work, closure, pipeline_input)?
+        }
         Op::Unmerge { matching: Some(pattern), .. } => {
             // The files a pattern names are the ones there are now.
             let mut files = crate::cmd::merge::expand_glob(pattern, &repo.dir)?.into_iter();
@@ -8734,7 +8753,7 @@ fn run_op(
             }
             files.try_fold(model, |model, file| unmerge_model(repo, catalog, model, crate::io::load(&file)?))?
         }
-        Op::Unmerge { second_input, matching: None } => {
+        Op::Unmerge { second_input, matching: None, .. } => {
             match second_input.as_deref() {
                 None => model,
                 // `-I/--input-iri`: the ontology to subtract is fetched, not

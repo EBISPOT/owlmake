@@ -861,18 +861,20 @@ fn parse_lists(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
             } else {
                 let words = program_words(sub);
                 let skip = words.iter().take_while(|t| is_env_assignment(t)).count();
-                let mut chain = parse_robot_chain(&words[skip..], robot_prefix);
+                let (mut chain, of_a_process) = parse_robot_chain(&words[skip..], robot_prefix);
                 // A file the line sends standard error to holds what the command
                 // says there — the rows of a failing `verify` — and one it sends
                 // standard output to what the command prints, so the command runs
-                // as the line it is, in a process that writes to that file. One the
+                // as the line it is, in a process that writes to that file. So does
+                // one given an option of its process ([`OF_A_PROCESS`]). One the
                 // plan cannot carry out is still named as such.
                 //
                 // Where the command is the whole line, and its failure the recipe's,
                 // the plan can say where its recipe's console output goes instead
                 // ([`chain_stdout_file`]).
                 let alone = seq.len() == 1 && place == Place::Line;
-                let kept = errors_go_to_a_file(&command.redirections)
+                let kept = of_a_process
+                    || errors_go_to_a_file(&command.redirections)
                     || printed_to.is_some_and(|(file, append)| file != "/dev/null" && (append || !alone));
                 if kept && chain.iter().all(|s| s.gaps().is_empty()) {
                     chain = vec![shell_step(sub.to_string())];
@@ -1221,7 +1223,7 @@ pub(crate) fn is_robot(toks: &[String], robot_prefix: &str) -> bool {
         if matches!(option.as_str(), "--version" | "-V" | "--help" | "-h") {
             return false;
         }
-        i += if crate::cmd::GLOBAL_OPTIONS.contains(&(option, true)) { 2 } else { 1 };
+        i += crate::cmd::global_option(&toks[i..]).map_or(1, |(_, _, taken)| taken);
     }
     toks.get(i).is_some_and(|t| is_subcommand_token(t))
 }
@@ -1253,7 +1255,8 @@ fn is_plugin_cmd(t: &str) -> bool {
 /// through the bundled `owlmake` binary, whose own subcommands serve these
 /// command lines.
 pub(crate) fn robot_subcommand_args(toks: &[String], robot_prefix: &str) -> Vec<String> {
-    // Carry the launcher's GLOBAL options through, moved onto the subcommand.
+    // Carry the launcher's GLOBAL options through, ahead of the first subcommand,
+    // where every command of the chain is given them.
     //
     // They live in two places: inside the launcher itself (MONDO's
     // `ROBOT = robot --catalog $(CATALOG)`) and between the launcher and the first
@@ -1284,10 +1287,8 @@ pub(crate) fn robot_subcommand_args(toks: &[String], robot_prefix: &str) -> Vec<
     if i >= toks.len() {
         return Vec::new();
     }
-    let mut out = vec![toks[i].clone()];
-    out.extend(globals);
-    out.extend(toks[i + 1..].iter().cloned());
-    out
+    globals.extend(toks[i..].iter().cloned());
+    globals
 }
 
 /// Index of the first subcommand token (past the `$(ROBOT)` launcher).
@@ -1306,7 +1307,7 @@ fn launcher_len(toks: &[String], robot_prefix: &str) -> usize {
 
 /// The catalog the words of a launcher name (`robot --catalog FILE`, or
 /// `--catalog=FILE`), the first where they name several.
-pub(super) fn launcher_catalog(launcher: &[String]) -> Option<String> {
+pub(crate) fn launcher_catalog(launcher: &[String]) -> Option<String> {
     launcher.iter().enumerate().find_map(|(at, word)| match word.strip_prefix("--catalog")? {
         "" => launcher.get(at + 1).cloned(),
         rest => rest.strip_prefix('=').map(str::to_string),
@@ -1324,12 +1325,10 @@ struct PrefixOptions {
 }
 
 impl PrefixOptions {
-    /// Record `option`, with the `value` after it, when it is one of the prefix
-    /// options of `command` (`""` before any command); whether it was. A ROBOT
-    /// command's options come by their long names ([`super::robot_cli`]).
-    /// Before any command `-p` and `-P` are `--prefix` and `--prefixes`, and on
-    /// a plugin's command `-P` is.
-    fn take(&mut self, command: &str, option: &str, value: Option<&String>) -> bool {
+    /// Record `option`, with its `value`, when it is one of the prefix options;
+    /// whether it was. A ROBOT command's options come by their long names
+    /// ([`super::robot_cli`]), and a plugin's as they are written.
+    fn take(&mut self, option: &str, value: Option<&str>) -> bool {
         fn push(list: &mut Vec<String>, value: &str) {
             if !list.iter().any(|v| v == value) {
                 list.push(value.to_string());
@@ -1338,11 +1337,10 @@ impl PrefixOptions {
         match (option, value) {
             ("--noprefixes", _) => self.noprefixes = true,
             ("--prefixes" | "-P", Some(v)) => {
-                self.prefixes.get_or_insert_with(|| v.clone());
+                self.prefixes.get_or_insert_with(|| v.to_string());
             }
             ("--add-prefixes", Some(v)) => push(&mut self.add_prefixes, v),
-            ("--prefix", Some(v)) => push(&mut self.prefix, v),
-            ("-p", Some(v)) if command.is_empty() => push(&mut self.prefix, v),
+            ("--prefix" | "-p", Some(v)) => push(&mut self.prefix, v),
             ("--add-prefix", Some(v)) => push(&mut self.add_prefix, v),
             _ => return false,
         }
@@ -1395,26 +1393,60 @@ impl PrefixOptions {
     }
 }
 
-fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
+/// The options that say how the command they are given to reads and writes its
+/// files, and hold for that command alone: whether it takes what an RDF document
+/// states wrongly, what format its input is in, and whether an XML document it
+/// writes names its namespaces as entities. A pipeline's steps have no place for
+/// them, so a line that gives one runs as the line it is, in a process of its own.
+const OF_A_PROCESS: [&str; 3] = ["--strict", "--input-format", "--xml-entities"];
+
+/// The steps of the chain of commands `toks`, and whether it has an option
+/// [`OF_A_PROCESS`] that the plan does not state. `--strict` and `--xml-entities`
+/// in `$(ROBOT)` are the plan's own ([`crate::plan::Plan::strict`]).
+fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
     // Skip the launcher prefix: drop tokens until the first subcommand…
     let mut i = launcher_len(toks, robot_prefix);
     let mut steps = Vec::new();
+    let launcher = tokenize(robot_prefix);
+    let given_ahead = if toks.starts_with(&launcher) { &toks[launcher.len().min(i)..i] } else { &toks[..i] };
+    let options_ahead = |words: &[String]| -> Vec<&'static str> {
+        let mut found = Vec::new();
+        let mut k = 0;
+        while k < words.len() {
+            let option = crate::cmd::global_option(&words[k..]);
+            found.extend(option.map(|(name, ..)| if name == "-x" { "--xml-entities" } else { name }));
+            k += option.map_or(1, |(_, _, taken)| taken);
+        }
+        found
+    };
+    let (of_the_plan, of_each_command): (Vec<&str>, Vec<&str>) =
+        options_ahead(&launcher).into_iter().partition(|name| *name != "--input-format");
+    let mut of_a_process = !of_each_command.is_empty()
+        || options_ahead(given_ahead).iter().any(|name| OF_A_PROCESS.contains(name) && !of_the_plan.contains(name));
     // …but not its PREFIX OPTIONS. What is stated before any subcommand is given
     // to every command of the chain, and each command reads its CURIEs with those
     // and its own ([`Op::Prefixes`]): CL's `components/hra_subset.owl` is
     // `robot --add-prefix "obo: …" annotate …` and declares `xmlns:obo`, and a
     // repository that uses its context runs every command as
     // `robot --add-prefixes config/context.json …`.
+    // An option given there by its short name is read by each command as one of
+    // its own, ahead of the ones that follow its name: `-p` is `--prefix` to
+    // `annotate` and `--preserve-structure` to `remove`.
     let mut chain = PrefixOptions::default();
-    {
-        let mut launcher: Vec<String> = tokenize(robot_prefix);
-        launcher.extend(toks[..i].iter().cloned());
+    let mut by_short_name: Vec<String> = Vec::new();
+    for (words, on_the_line) in [(tokenize(robot_prefix).as_slice(), false), (&toks[..i], true)] {
         let mut k = 0;
-        while k < launcher.len() {
-            let option = launcher[k].clone();
-            k += 1;
-            if chain.take("", &option, launcher.get(k)) && option != "--noprefixes" {
+        while k < words.len() {
+            let Some((option, value, taken)) = crate::cmd::global_option(&words[k..]) else {
                 k += 1;
+                continue;
+            };
+            k += taken;
+            if !crate::cmd::COMMON_SHORT_NAMES.iter().any(|(short, _)| *short == option) {
+                chain.take(option, value);
+            } else if on_the_line {
+                by_short_name.push(option.to_string());
+                by_short_name.extend(value.map(str::to_string));
             }
         }
     }
@@ -1440,6 +1472,9 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
     // Whether the command is the chain's first, which has an ontology only
     // when it names an input.
     let mut first_command = true;
+    // Whether a command so far has handed on an ontology, which is then the one
+    // every later command works on.
+    let mut handed_on = false;
     while i < toks.len() || pending.is_some() {
         let name = match pending.take() {
             Some(name) => name,
@@ -1453,14 +1488,15 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
         // what follows names the next command.
         let mut opts: Vec<(String, Vec<String>)> = Vec::new();
         if let Some(options) = super::robot_cli::command(&name) {
-            let parsed = match super::robot_cli::parse(&options, &toks[i..]) {
+            let given: Vec<String> = by_short_name.iter().chain(&toks[i..]).cloned().collect();
+            let parsed = match super::robot_cli::parse(&options, &given) {
                 Ok(parsed) => parsed,
                 Err(message) => {
                     steps.push(Step::Refused { message });
-                    return steps;
+                    return (steps, of_a_process);
                 }
             };
-            i += parsed.consumed;
+            i += parsed.consumed.saturating_sub(by_short_name.len());
             opts = parsed.options;
             // The chain's first command has no ontology but the one it names:
             // the rule's prerequisites and the line before it are not its input.
@@ -1472,19 +1508,35 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
                     steps.push(Step::Refused {
                         message: format!("{name}: MISSING INPUT ERROR {wanted} --input is required"),
                     });
-                    return steps;
+                    return (steps, of_a_process);
                 }
                 // Which file the chain opens is known when the command reads its
                 // pattern: the chain starts from no ontology.
                 let own = opts.iter().find(|(k, _)| k == "--catalog").and_then(|(_, v)| v.first().cloned());
                 steps.push(Step::Boundary { input: None, catalog: opened_by(own) });
             }
+            // A command that is handed an ontology takes no `--input`, and does not
+            // read an `--input-iri`; `merge` and `unmerge` read each as one more.
+            if handed_on && !matches!(name.as_str(), "merge" | "unmerge") {
+                if given("--input") {
+                    steps.push(Step::Refused { message: crate::cmd::CHAINED_INPUT.to_string() });
+                    return (steps, of_a_process);
+                }
+                opts.retain(|(option, _)| option != "--input-iri");
+            }
+            handed_on |= options.long("input").is_some();
             let next = parsed.next.clone().or_else(|| toks.get(i).cloned());
             if let Some(next) = next.filter(|n| !is_subcommand_token(n)) {
                 steps.push(Step::Refused { message: format!("UNKNOWN ARG ERROR unknown command or option: {next}") });
-                return steps;
+                return (steps, of_a_process);
             }
             pending = parsed.next;
+        } else {
+            handed_on = true;
+            let mut words = by_short_name.iter().peekable();
+            while let Some(option) = words.next() {
+                opts.push((option.clone(), words.next_if(|v| !v.starts_with('-')).cloned().into_iter().collect()));
+            }
         }
         while super::robot_cli::command(&name).is_none() && i < toks.len() && !is_subcommand_token(&toks[i]) {
             let tok = toks[i].clone();
@@ -1499,7 +1551,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
         let (mut step, read) = map_subcommand(&name, &opts);
         if let Step::Refused { .. } = step {
             steps.push(step);
-            return steps;
+            return (steps, of_a_process);
         }
         // A catalog is what the documents the command opens find their imports by.
         // The chain's first command opens what the chain works on, and the step
@@ -1511,7 +1563,6 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
         let opens = named(["--input", "-i"]).or_else(|| named(["--input-iri", "-I"]));
         let is_op = matches!(step, Step::Op(_) | Step::Partial { .. });
         let opens_nothing = opens.is_none() && !opts.iter().any(|(k, _)| k == "--inputs");
-        let catalog_is_read = is_op && (ahead.is_some() || first_command || opens_nothing);
         let own = named(["--catalog", "--catalog"]);
         let own_document = opened_by(own.clone());
         if first_command {
@@ -1519,6 +1570,16 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
             if let (Some(catalog), Some(input)) = (&chain_catalog, &opens) {
                 steps.push(Step::Boundary { input: Some(input.clone()), catalog: Some(catalog.clone()) });
             }
+        }
+        // A later one that opens documents says by which catalog itself, where that is
+        // another than the chain's.
+        let mut catalog_is_read = is_op && (ahead.is_some() || first_command || opens_nothing);
+        if let Step::Op(Op::Merge { catalog, .. } | Op::Unmerge { catalog, .. }) = &mut step {
+            if !first_command && own_document != chain_catalog {
+                let plans_own = || plans_own.clone().unwrap_or_else(|| super::planner::CONVENTIONAL_CATALOG.to_string());
+                *catalog = Some(own_document.clone().unwrap_or_else(plans_own));
+            }
+            catalog_is_read = true;
         }
         // A command run from its own command line reads its document again, so that
         // line names the catalog it is read by. A `diff` that opens the chain names
@@ -1544,7 +1605,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
             if *merge && first_command && !given("--input") && !given("--input-iri") {
                 let switch = if given("--merge-after") { "--merge-after" } else { "--merge-before" };
                 steps.push(Step::Refused { message: format!("template: {switch} has no input ontology to merge into") });
-                return steps;
+                return (steps, of_a_process);
             }
             // One that names no input finds no ontology's labels: it starts from
             // none, whatever the recipe has at hand.
@@ -1581,7 +1642,8 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
         // is subtracted from the chain's ontology. Each subtraction is a step of its
         // own, and that of a pattern's files one.
         let mut subtractions: Vec<Step> = Vec::new();
-        if let Step::Op(Op::Unmerge { second_input, matching }) = &mut step {
+        if let Step::Op(Op::Unmerge { second_input, matching, catalog }) = &mut step {
+            let of = |second_input, matching| Step::Op(Op::Unmerge { second_input, matching, catalog: catalog.clone() });
             let named = |keys: &[&str]| -> Vec<String> {
                 opts.iter().filter(|(k, _)| keys.contains(&k.as_str())).filter_map(|(_, v)| v.first().cloned()).collect()
             };
@@ -1590,11 +1652,10 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
             let mut subtracted = inputs.into_iter().skip(usize::from(first_command));
             let pattern = named(&["--inputs"]).into_iter().next();
             *second_input = subtracted.next();
-            subtractions.extend(subtracted.map(|input| Step::Op(Op::Unmerge { second_input: Some(input), matching: None })));
+            subtractions.extend(subtracted.map(|input| of(Some(input), None)));
             match second_input {
                 None => *matching = pattern,
-                Some(_) => subtractions
-                    .extend(pattern.map(|pattern| Step::Op(Op::Unmerge { second_input: None, matching: Some(pattern) }))),
+                Some(_) => subtractions.extend(pattern.map(|pattern| of(None, Some(pattern)))),
             }
         }
         first_command = false;
@@ -1610,7 +1671,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
         } else {
             let mut own = PrefixOptions::default();
             for (option, values) in &opts {
-                own.take(&name, option, values.first());
+                own.take(option, values.first().map(String::as_str));
             }
             let wanted = chain.then(&own);
             if wanted != in_force {
@@ -1638,14 +1699,16 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
         // reads is something the plan cannot do: it refuses the step by name.
         for ((option, values), read) in opts.iter().zip(&read) {
             let input = matches!(option.as_str(), "--input" | "-i" | "--input-iri" | "-I");
-            let read_by_chain = PrefixOptions::default().take(&name, option, values.first())
+            let read_by_chain = PrefixOptions::default().take(option, values.first().map(String::as_str))
                 || matches!(
                     option.as_str(),
                     "--output" | "-o" | "--verbose" | "-v" | "--very-verbose" | "-vv" | "--very-very-verbose" | "-vvv"
                 )
                 || (input && !input_named)
                 || (option == "--catalog" && catalog_is_read)
+                || OF_A_PROCESS.contains(&option.as_str())
                 || sets_iri(option);
+            of_a_process |= OF_A_PROCESS.contains(&option.as_str()) && !of_the_plan.contains(&option.as_str());
             input_named |= input;
             if !read && !read_by_chain {
                 unread.push(std::iter::once(option.clone()).chain(values.iter().cloned()).collect::<Vec<_>>().join(" "));
@@ -1690,7 +1753,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
             steps.push(merges);
         }
     }
-    steps
+    (steps, of_a_process)
 }
 
 /// Have the commands `chain` open over `input`, unless its first says what it
@@ -2006,13 +2069,14 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             include_annotations: switch("--include-annotations", true, false) == Some(true),
             annotate_derived_from: switch("--annotate-derived-from", true, false) == Some(true),
             annotate_defined_by: switch("--annotate-defined-by", true, false) == Some(true),
+            catalog: None,
         }),
         // Every `--input` and `--input-iri` is read, and the first `--inputs`. Which of
-        // them are subtracted depends on where the command stands in its chain, so
+        // them are subtracted, and by which catalog they are read, depends on where the command stands in its chain, so
         // `parse_robot_chain` names them on the step.
         "unmerge" => {
             take(&["--input", "-i", "--input-iri", "-I", "--inputs"]);
-            Step::Op(Op::Unmerge { second_input: None, matching: None })
+            Step::Op(Op::Unmerge { second_input: None, matching: None, catalog: None })
         }
         "reason" => Step::Op(Op::Reason {
             reasoner: val2("--reasoner", "-r"),
@@ -4241,6 +4305,7 @@ mod tests {
                 include_annotations: true,
                 annotate_defined_by: true,
                 annotate_derived_from: false,
+                catalog: None,
             }) if inputs == &["a.owl", "http://example.org/b.owl"] && inputs_matching.is_empty())),
             "{steps:?}"
         );
@@ -4586,22 +4651,35 @@ mod tests {
         );
     }
 
-    /// A command later in a chain opens the documents it names by the catalog it names, which
-    /// no step states, so it is refused by name, whether it names files or a pattern. One
-    /// that opens nothing reads the option and does nothing with it.
+    /// A command later in a chain opens the documents it names by the catalog it names, or
+    /// by the conventional one, and its step says which where that is not the catalog the
+    /// chain opened by. One ahead of the chain is every command's, and a command that opens
+    /// nothing does nothing with its own.
     #[test]
-    fn a_later_command_that_opens_documents_by_a_catalog_of_its_own_is_refused() {
-        let gaps = |line: &str| -> Vec<String> { parse_command(line, "robot").iter().flat_map(Step::unrunnable_gaps).collect() };
+    fn a_later_command_states_the_catalog_it_opens_documents_by() {
+        let stated = |line: &str| -> Option<String> {
+            let steps = parse_command(line, "robot");
+            assert!(steps.iter().all(|s| s.unrunnable_gaps().is_empty()), "{line}: {steps:?}");
+            steps.iter().rev().find_map(|s| match s {
+                Step::Op(Op::Merge { catalog, .. } | Op::Unmerge { catalog, .. }) => Some(catalog.clone()),
+                _ => None,
+            })?
+        };
         for command in ["merge", "unmerge"] {
             for opened in ["-i b.owl", "--inputs 'b*.owl'"] {
-                let line = format!("robot merge -i a.owl {command} --catalog c.xml {opened} -o out.owl");
-                let gaps = gaps(&line);
-                assert!(gaps.len() == 1 && gaps[0].contains("--catalog c.xml"), "{line}: {gaps:?}");
+                for (line, catalog) in [
+                    (format!("robot merge -i a.owl {command} --catalog c.xml {opened} -o out.owl"), Some("c.xml")),
+                    (format!("robot merge --catalog c.xml -i a.owl {command} {opened} -o out.owl"), Some("catalog-v001.xml")),
+                    (format!("robot merge --catalog c.xml -i a.owl {command} --catalog c.xml {opened} -o out.owl"), None),
+                    (format!("robot merge -i a.owl {command} {opened} -o out.owl"), None),
+                    (format!("robot --catalog c.xml merge -i a.owl {command} --catalog d.xml {opened} -o out.owl"), None),
+                    (format!("robot {command} --catalog c.xml {opened} -o out.owl"), None),
+                ] {
+                    assert_eq!(stated(&line).as_deref(), catalog, "{line}");
+                }
             }
-            let line = format!("robot {command} --catalog c.xml --inputs 'b*.owl' -o out.owl");
-            assert!(gaps(&line).is_empty(), "{line}");
         }
-        assert!(gaps("robot merge -i a.owl reduce --catalog c.xml -o out.owl").is_empty());
+        assert_eq!(stated("robot merge -i a.owl reduce --catalog c.xml -o out.owl"), None);
     }
 
     /// `unmerge` subtracts each ontology it is given, one step for each, and
@@ -4627,7 +4705,7 @@ mod tests {
             let found: Vec<Option<String>> = steps
                 .iter()
                 .filter_map(|s| match s {
-                    Step::Op(Op::Unmerge { second_input, matching }) => {
+                    Step::Op(Op::Unmerge { second_input, matching, .. }) => {
                         Some(second_input.clone().or_else(|| matching.as_ref().map(|pattern| format!("matching {pattern}"))))
                     }
                     _ => None,
