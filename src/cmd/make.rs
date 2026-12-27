@@ -1556,7 +1556,10 @@ fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
 /// environment where that gives the variable one.
 fn value_given(plan: &Plan, run: &MakeVars, name: &str) -> Option<String> {
     let by_environment = |p: &&crate::plan::Parameter| !p.command_line_only && !plan.assigned.contains_key(name);
-    let in_environment = || plan.parameters.get(name).filter(by_environment).and_then(|_| parameter_in_environment(name));
+    let in_environment = || {
+        let parameter = plan.parameters.get(name).filter(by_environment)?;
+        parameter_in_environment(name).map(|value| parameter.with_what_is_added(value))
+    };
     run.gives(plan, name).map(|(value, _)| value).or_else(in_environment)
 }
 
@@ -2085,7 +2088,7 @@ fn run_parameters(
         let named = assigned.iter().rev().find(|(n, _)| n == name).map(|(_, v)| (v.clone(), "the command line"));
         let in_environment = || match parameter.command_line_only {
             true => None,
-            false => parameter_in_environment(name).map(|v| (v, "the environment")),
+            false => parameter_in_environment(name).map(|v| (parameter.with_what_is_added(v), "the environment")),
         };
         let on_the_command_line = named.is_some();
         let named = named.or_else(in_environment);
@@ -2522,13 +2525,7 @@ impl MakeVars {
         let names = ["VERSION", "TODAY"];
         let names = names.iter().filter(read).filter(|name| !named(name));
         let given = |name: &&str| {
-            let value = parameter_in_environment(name)?;
-            // A blank comes between the value and what a line adds to it, where it is any.
-            Some((name.to_string(), match plan.parameters.get(*name)?.added.as_str() {
-                "" => value,
-                added if value.is_empty() => added.to_string(),
-                added => format!("{value} {added}"),
-            }))
+            Some((name.to_string(), plan.parameters.get(*name)?.with_what_is_added(parameter_in_environment(name)?)))
         };
         names.filter_map(given).collect()
     }

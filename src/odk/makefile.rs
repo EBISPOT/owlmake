@@ -622,6 +622,23 @@ pub struct MakeModel {
     assigned_inputs: std::collections::BTreeMap<String, bool>,
     /// What it adds to each of those a run's environment gives a value.
     added_to_inputs: std::collections::BTreeMap<String, Variable>,
+    /// The text that lines add to each variable with no value of the configuration's but a
+    /// default (`FLAGS += -v`), where they add text alone and nothing reads the variable
+    /// above them. Those that the plan states so are
+    /// [`stated_additions`](Self::stated_additions).
+    additions: std::collections::BTreeMap<String, String>,
+    /// The text the plan says a run adds to what its environment gives a variable
+    /// ([`crate::plan::Parameter::added`]): set by [`MakeModel::state_additions`].
+    stated_additions: std::collections::BTreeMap<String, String>,
+    /// The variables that the lines inside conditionals name, whichever half they are in and
+    /// whether or not this resolution takes it, as [`read_in`] names one. What a recipe there
+    /// reads is not among them. A default of the standard build is, which may be another
+    /// under another value of a switch.
+    in_conditionals: std::collections::BTreeSet<String>,
+    /// The variables that the lines about each variable name in what they make it.
+    made_of: std::collections::HashMap<String, std::collections::BTreeSet<String>>,
+    /// The variables whose value has been asked for.
+    looked_up: std::cell::RefCell<std::collections::HashSet<String>>,
     /// Those the configuration reads above the first line that assigns them, if any does.
     inputs_read_above: std::cell::RefCell<std::collections::BTreeSet<String>>,
     /// The variables the configuration assigns that only its recipes read,
@@ -1356,11 +1373,21 @@ impl MakeModel {
         });
         self.asks_its_level |= lines.iter().any(|line| line.contains(crate::plan::MAKELEVEL));
         let mut open: Vec<Vec<String>> = within.map(|frame| frame.flags.clone()).into_iter().collect();
+        // A file that no conditional includes stands in a frame of its own.
+        let outer = open.iter().filter(|flags| flags.is_empty()).count();
         for line in lines {
             let about = variable_line(line);
             let is_directive = !line.starts_with('\t') && about.is_none();
             let directive = is_directive.then(|| parse_conditional(strip_comment(line).trim())).flatten();
             let mut names = read_in(line);
+            if let Some((_, says)) = &about {
+                self.made_of.entry(says.name_as_read()).or_default().extend(names.iter().cloned());
+            }
+            if open.len() > outer && !line.starts_with('\t') {
+                let words = line.split(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+                self.in_conditionals.extend(words.filter(|word| crate::plan::is_parameter_name(word)).map(str::to_string));
+                self.in_conditionals.extend(names.iter().cloned().chain(about.iter().map(|(_, says)| says.name_as_read())));
+            }
             if directive.is_none() {
                 self.read_by_lines.extend(names.iter().cloned());
             }
@@ -2384,6 +2411,18 @@ impl MakeModel {
         } else if is_default && !self.vars.contains_key(name) {
             self.defaulted.insert(name.to_string());
         }
+        // Whether the line adds text alone to what a run or a default gives the variable, and
+        // nothing has read it so far.
+        let is_text = |text: &str| !text.contains(['$', '`', '\n', '{']) && !holds_command(text) && text.trim() == text;
+        let adds_text = op == "+=" && is_text(val) && !self.looked_up.borrow().contains(name) && {
+            let of_a_default = |default: &Variable| !default.simple && default.bare.is_none() && is_text(&default.value);
+            self.additions.contains_key(name)
+                || default.as_ref().is_some_and(of_a_default)
+                || (!self.vars.contains_key(name) && self.is_left_to_the_caller(name))
+        };
+        if !adds_text && (op != "?=" || !self.vars.contains_key(name)) {
+            self.additions.remove(name);
+        }
         match op {
             "?=" => {
                 self.vars.entry(name.to_string()).or_insert_with(|| Variable::recursive(val));
@@ -2429,6 +2468,13 @@ impl MakeModel {
                 self.vars.insert(name.to_string(), Variable::recursive(val));
             }
         }
+        if adds_text {
+            // Working out what there is to add to is no reading of the configuration's.
+            self.looked_up.borrow_mut().remove(name);
+            let mut added = Variable::recursive(self.additions.remove(name).unwrap_or_default());
+            added.add(&Variable::recursive(val));
+            self.additions.insert(name.to_string(), added.value);
+        }
         if op != "?=" {
             self.defaulted.remove(name);
         }
@@ -2437,6 +2483,95 @@ impl MakeModel {
             // What a line above read is what the run gives it.
             if self.reads.borrow().contains(name) {
                 self.read_unassigned.borrow_mut().insert(name.to_string());
+            }
+        }
+    }
+
+    /// Say of each variable that lines only add text to what the plan states of it alone: its
+    /// default, with the text in it, and the text, which a run adds to what its environment
+    /// gives ([`crate::plan::Parameter::added`]). The steps then refer to it as to one that
+    /// has a default and nothing more, and no target is told apart by where its value is
+    /// from.
+    ///
+    /// Asked once the configuration is read whole. One that something reads while it is
+    /// read, that a conditional tests or a line inside one is about, that has a value of its
+    /// own for some target or that no command line replaces is told by its cases.
+    ///
+    /// Every resolution of one configuration says the same of a variable: what a conditional
+    /// has to do with it is asked of the lines of all its halves, and one that `first`, the
+    /// resolution this one is another of, tells by its cases is told so here.
+    pub(super) fn state_additions(&mut self, first: Option<&MakeModel>) {
+        let additions = std::mem::take(&mut self.additions);
+        if self.leaves_a_file_unread || additions.is_empty() {
+            return;
+        }
+        let of_conditionals = self.behind_conditionals();
+        for (name, text) in additions {
+            let is_tested = self.tests.borrow().get(&name).is_some_and(|texts| !texts.by_no_conditional());
+            let is_a_switch = self.cond_vars.contains_key(&name)
+                || self.switch_vars.contains(&name)
+                || self.run_switches.contains_key(&name)
+                || Self::WORKFLOW_FLAGS.contains(&name.as_str());
+            if is_tested
+                || is_a_switch
+                || !self.is_left_to_the_caller(&name)
+                || self.looked_up.borrow().contains(&name)
+                || Self::names_it(&of_conditionals, &name)
+                || first.is_some_and(|first| !first.stated_additions.contains_key(&name))
+                || self.overriding.contains(&name)
+                || self.command_line_vars.contains(&name)
+                || self.exports.get(&name) == Some(&false)
+                || self.target_variables.iter().any(|line| line.name == name)
+            {
+                continue;
+            }
+            let mut default = self.replaced_defaults.remove(&name).unwrap_or_else(|| Variable::recursive(""));
+            default.add(&Variable::recursive(text.as_str()));
+            self.vars.insert(name.clone(), default);
+            self.defaulted.insert(name.clone());
+            self.reads.borrow_mut().remove(&name);
+            self.read_unassigned.borrow_mut().remove(&name);
+            self.params.borrow_mut().remove(&name);
+            self.tests.borrow_mut().remove(&name);
+            self.defaults.borrow_mut().remove(&name);
+            self.computed.borrow_mut().remove(&name);
+            self.replaced_by_command_line.borrow_mut().remove(&name);
+            self.stated_additions.insert(name, text);
+        }
+    }
+
+    /// The variables that the lines inside conditionals name, and those that the ones they
+    /// name are made of.
+    fn behind_conditionals(&self) -> std::collections::BTreeSet<String> {
+        let mut found = self.in_conditionals.clone();
+        let mut left: Vec<String> = found.iter().cloned().collect();
+        while let Some(name) = left.pop() {
+            let made_of = self.made_of.iter().filter(|(made, _)| match name.strip_suffix('*') {
+                Some(opens) => made.starts_with(opens),
+                None => **made == name || made.strip_suffix('*').is_some_and(|opens| name.starts_with(opens)),
+            });
+            for of in made_of.flat_map(|(_, of)| of) {
+                if found.insert(of.clone()) {
+                    left.push(of.clone());
+                }
+            }
+        }
+        found
+    }
+
+    /// Refuse each variable of which this resolution does not say what lines add to it as
+    /// `first` does, the resolution this one is another of: a target of the one would have
+    /// what a run gives the variable, and the text added to it, in another way than the plan
+    /// says of the variable.
+    pub(super) fn hold_additions_to(&self, first: &MakeModel) {
+        let [here, there] = [&self.stated_additions, &first.stated_additions];
+        for name in here.keys().chain(there.keys()).collect::<std::collections::BTreeSet<_>>() {
+            let is_given = self.command_line_vars.contains(name) || first.command_line_vars.contains(name);
+            if !is_given && here.get(name) != there.get(name) {
+                first.refuse(format!(
+                    "what is added to the variable `{name}` (`{name} += …`), which differs between two values a run \
+                     may give a variable that a conditional tests"
+                ));
             }
         }
     }
@@ -3683,6 +3818,7 @@ impl MakeModel {
     /// gives it.
     fn value_of_the_configurations(&self, name: &str, autos: &Autos, depth: usize) -> String {
         self.read.borrow_mut().insert(name.to_string());
+        self.looked_up.borrow_mut().insert(name.to_string());
         match self.vars.get(name) {
             var if Self::is_run_input(name) && !self.release_is_bound => self.read_of_the_run(name, var),
             Some(var) => {
@@ -8384,6 +8520,7 @@ impl MakeModel {
     /// Give `name` the value `value` unless it has one, as `NAME ?= VALUE`
     /// does: a parameter of the build, with its default.
     pub(super) fn assign_default(&mut self, name: &str, value: &str) {
+        self.in_conditionals.insert(name.to_string());
         self.apply_assignment(name, "?=", value);
     }
 
@@ -8672,6 +8809,9 @@ impl MakeModel {
     pub fn parameters(&self) -> std::collections::BTreeMap<String, crate::plan::Parameter> {
         let mut parameters = self.params.borrow().clone();
         for (name, parameter) in parameters.iter_mut() {
+            if let Some(added) = self.stated_additions.get(name) {
+                parameter.added = added.clone();
+            }
             parameter.computed = self.computed(name);
             parameter.replaced_by_command_line = self.replaced_by_command_line(name);
             // One the configuration assigns, and reads nowhere else, has its value there.
@@ -8740,7 +8880,13 @@ impl MakeModel {
     /// Whether an assignment inside a conditional on a switch may give `name` a value
     /// ([`MakeModel::switched`]).
     fn is_switched(&self, name: &str) -> bool {
-        self.switched.iter().any(|assigned| match assigned.strip_suffix('*') {
+        Self::names_it(&self.switched, name)
+    }
+
+    /// Whether one of `assigned`, the names lines give a value as they are read, may be
+    /// `name`: one made of another variable is what it opens with and a `*`.
+    fn names_it(assigned: &std::collections::BTreeSet<String>, name: &str) -> bool {
+        assigned.iter().any(|assigned| match assigned.strip_suffix('*') {
             Some(opens) => name.starts_with(opens),
             None => assigned == name,
         })
@@ -8846,7 +8992,8 @@ impl MakeModel {
     /// is known to read from its environment: one a recipe has its shell read
     /// (`$$NAME`), and the ones a shell, a text tool, an interpreter or a download
     /// reads by itself. A default the configuration gives (`?=`) yields to the
-    /// environment, and stands in the place of nothing there. One no command line
+    /// environment, and stands in the place of nothing there, unless a line adds to it. One no
+    /// command line
     /// replaces (`override`) is among them whatever reads it: a run's assignment is in
     /// the environment of every process, and this one's is not.
     fn replacing_names(&self) -> std::collections::BTreeSet<&str> {
@@ -8856,7 +9003,8 @@ impl MakeModel {
             .map(String::as_str)
             .filter(|name| self.reads_from_an_environment(name) || self.settled.contains(*name))
             .filter(|name| !exported.contains(name) && self.exports.get(*name) != Some(&false))
-            .filter(|name| !self.defaulted.contains(*name) && !self.run_switches.contains_key(*name))
+            .filter(|name| !self.defaulted.contains(*name) || self.stated_additions.contains_key(*name))
+            .filter(|name| !self.run_switches.contains_key(*name))
             .filter(|name| !matches!(*name, "MAKE" | "SHELL" | "MAKEFLAGS"))
             .collect()
     }
@@ -8868,9 +9016,10 @@ impl MakeModel {
 
     /// Whether a make that a recipe starts reads the variable `name`, which the
     /// configuration assigns, from its environment: one it reads above the line that
-    /// assigns it.
+    /// assigns it, and one a line adds to.
     fn is_read_by_a_make(&self, name: &str) -> bool {
-        self.starts_a_make && self.assigns(name) && self.read_unassigned.borrow().contains(name)
+        let is_assigned = || self.assigns(name) && self.read_unassigned.borrow().contains(name);
+        self.starts_a_make && (self.stated_additions.contains_key(name) || is_assigned())
     }
 
     /// The variables a process is known to read from its environment.
