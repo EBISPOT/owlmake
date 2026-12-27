@@ -2654,7 +2654,7 @@ impl Bound<'_> {
                 Step::Capture { commands } => Ok(Step::Capture {
                     commands: commands
                         .iter()
-                        .map(|c| Ok(crate::plan::step::Capture { command: (self.line)(&c.command)?, ..c.clone() }))
+                        .map(|c| c.rewritten(self.line))
                         .collect::<Result<_>>()?,
                 }),
                 other => Ok(other.clone()),
@@ -2839,7 +2839,7 @@ pub fn bind_parameters(mut bound: Plan, values: &[(String, String)], dir: &Path)
         i.steps = steps(&i.output, &i.steps)?;
     }
     for (_, capture) in bound.captures.iter_mut() {
-        capture.command = line(&capture.command)?;
+        *capture = capture.rewritten(&line)?;
     }
     let exported = |exported: &mut crate::plan::Exported| -> Result<()> {
         use crate::plan::Exported;
@@ -2848,7 +2848,7 @@ pub fn bind_parameters(mut bound: Plan, values: &[(String, String)], dir: &Path)
             Exported::Withheld(_) => {}
             Exported::Made { value, commands, .. } => {
                 *value = line(value)?;
-                commands.iter_mut().try_for_each(|c| line(&c.command).map(|command| c.command = command))?;
+                commands.iter_mut().try_for_each(|c| c.rewritten(&line).map(|written| *c = written))?;
             }
         }
         Ok(())
@@ -3281,7 +3281,7 @@ pub(crate) enum StepText {
 }
 
 /// The step fields that hold [`StepText::Data`].
-const DATA_FIELDS: [&str; 11] = [
+const DATA_FIELDS: [&str; 14] = [
     "environment",
     "exported",
     "value",
@@ -3293,6 +3293,10 @@ const DATA_FIELDS: [&str; 11] = [
     "drop_axiom_annotations",
     "args",
     "prefix",
+    // The texts of a choice between two.
+    "if",
+    "then",
+    "else",
 ];
 
 /// The step fields that hold a name the plan states: a path, a term, a format,
@@ -4433,7 +4437,7 @@ fn states_each(schema: &mut serde_json::Value) {
     for key in ["properties", "definitions"] {
         if let Some(Value::Object(named)) = node.get_mut(key) {
             for (name, inner) in named.iter_mut() {
-                if key == "definitions" && (name == "Capture" || name == "CaptureWord") {
+                if key == "definitions" && ["Capture", "CaptureWord", "Choice"].contains(&name.as_str()) {
                     continue;
                 }
                 states_each(inner);
@@ -5947,8 +5951,10 @@ mod tests {
         let capture = |command: &str| crate::plan::step::Capture {
             command: command.to_string(),
             words: Vec::new(),
+            on_demand: false,
             requires: Vec::new(),
             as_assignment: None,
+            expanded: false,
             strip: false,
             word: false,
             single_quoted: false,
@@ -7338,6 +7344,12 @@ mod format_floor_tests {
         // steps read find their imports by (`input: {catalog: FILE}`). An older build
         // wants a `file` beside it and refuses the file, so the floor stays.
         //
+        // What a recipe lists as it runs may be one of two texts, by whether a third holds
+        // anything (`if`, `then`, `else` among the `words` of a capture), and a capture may
+        // run only where the text taken refers to it (`on_demand`). An older build knows no
+        // such word and refuses the file, and only a file with one states the other, so the
+        // floor stays.
+        //
         // What a command prints is read as the text of an assignment, with what stands before
         // and after it there (`as_assignment`), and a form field has no file that is sent on
         // one line (`join_lines`): it has the text its recipe's own command prints. Each
@@ -7348,10 +7360,16 @@ mod format_floor_tests {
         // An `unmerge` may name the files a pattern does, as a `merge` does. An older build
         // takes a text there and refuses the file, so the floor stays.
         //
+        // What a capture prints may be the value of a variable (`expanded`). A capture's
+        // unknown keys are ignored, so an older build runs the command, drops every newline
+        // the output ends with where one is dropped, and takes a `$` in it as it stands. As for
+        // `netrc`, no released build reads the field, so the floor stays, and the release
+        // that ships it is the version to raise it to.
+        //
         // A step, a command whose output one takes, an import's product and an option of the
         // standard build hold the keys they are given and no others. No file an older build
         // reads changes in that, and it reads every one this build does, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "d2c707809f7146db";
+        const PLAN_SCHEMA_DIGEST: &str = "0ab4c95182e9e7da";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -7589,11 +7607,13 @@ mod round_trip_tests {
                         commands: vec![crate::plan::step::Capture {
                             command: "wc -l < a.txt".into(),
                             words: vec![],
+                            on_demand: false,
                             requires: vec!["wc".into()],
                             as_assignment: Some(crate::plan::step::Assigned {
                                 before: crate::plan::step::Beside::Text,
                                 after: crate::plan::step::Beside::Nothing,
                             }),
+                            expanded: false,
                             strip: false,
                             word: false,
                             single_quoted: true,

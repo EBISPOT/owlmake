@@ -1,0 +1,5 @@
+exit 0
+echo "part" > part.txt
+cat part.txt > out.txt
+echo "[] [] one three five [] seven []" >> out.txt
+echo "has none eleven ten" >> out.txt

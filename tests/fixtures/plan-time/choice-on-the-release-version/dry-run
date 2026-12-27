@@ -1,0 +1,2 @@
+exit 0
+echo build --version 2031-02-03 > out.txt

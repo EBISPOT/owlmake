@@ -1,0 +1,2 @@
+$(if $(wildcard data/a.tsv),data/a.tsv,data/b.tsv)
+which of its texts it gives is known only when the build runs

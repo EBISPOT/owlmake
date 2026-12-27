@@ -1,0 +1,7 @@
+x/a.owl1 y.d/b2 c.tar.gz3 4
+.owl .gz
+b []
+text
+[no] [yes] [second] [] [last]
+x/a none:y.d/b c.tar
+called a1 b2

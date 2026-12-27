@@ -242,6 +242,9 @@ fn parse_configuration_under(
     // against the process cwd.
     make.base_dir = Some(dir.to_path_buf());
     make.refuse_files_not_read();
+    if under.flags.is_empty() {
+        make.take_switches_of_another_half();
+    }
     // The release version is a run input too, so the configuration resolves it to
     // a reference and records what it defaults to.
     make.name_prerequisites_as_ruled();
@@ -318,7 +321,9 @@ fn configuration_under(
                 if !make.command_line_vars.contains(name) {
                     make.vars.insert(name.clone(), makefile::Variable::recursive(value.as_str()));
                 }
-                let value = make.expand(&format!("$({name})")).trim().to_string();
+                // Read as a conditional reads it: what the file states a switch to be puts
+                // its value in no step.
+                let value = make.value_compared(name);
                 make.cond_vars.entry(name.clone()).or_insert(value);
             }
             for (name, words) in &spec.switch_words {
@@ -435,6 +440,9 @@ fn configuration_under(
         }
     }
     make.refuse_files_not_read();
+    if under.flags.is_empty() {
+        make.take_switches_of_another_half();
+    }
     make.name_prerequisites_as_ruled();
     make.join_pattern_rules();
     make.bind_release_version();

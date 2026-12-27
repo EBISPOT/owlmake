@@ -73,6 +73,15 @@ impl Structural {
         }
     }
 
+    /// The output names the target a build given none makes.
+    pub(crate) fn default_goal() -> Structural {
+        Structural {
+            decides: format!("`{}` names the target a bare build makes", crate::plan::DEFAULT_GOAL),
+            tests: true,
+            is_a_name: false,
+        }
+    }
+
     /// A function takes the output apart, and what it makes of it is part of
     /// the plan: a list walked word by word, a pattern applied to each name. One
     /// that gives back a word as it was given, with or without text beside it,
@@ -106,6 +115,15 @@ impl Structural {
     /// one: it may then say that the name is what a file holds.
     pub(crate) fn is_a_name(&self) -> bool {
         self.is_a_name
+    }
+
+    /// The output is, or is part of, the name of the variable the line `line` is about.
+    pub(crate) fn variable_of(line: &str) -> Structural {
+        Structural {
+            decides: format!("it names the variable of the line `{}`", line.trim()),
+            tests: false,
+            is_a_name: false,
+        }
     }
 
     /// The plan states the value of `expression` outside any recipe: a
