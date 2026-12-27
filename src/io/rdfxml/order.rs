@@ -632,6 +632,8 @@ pub(crate) struct Order {
     class_expressions: HashSet<Term>,
     object_properties: HashSet<Term>,
     data_properties: HashSet<Term>,
+    /// The object and the data properties a type of the document says are one.
+    typed_properties: HashSet<Term>,
     annotation_properties: HashSet<Term>,
     /// [`Names::annotation_by_domain`].
     annotation_by_domain: Vec<Term>,
@@ -719,6 +721,7 @@ impl Order {
             class_expressions: HashSet::default(),
             object_properties: HashSet::default(),
             data_properties: HashSet::default(),
+            typed_properties: HashSet::default(),
             annotation_properties: HashSet::default(),
             annotation_by_domain: Vec::new(),
             by_range: Vec::new(),
@@ -1039,13 +1042,34 @@ impl Order {
     }
 
     /// Whether the statement `p o` of an ontology says something of an entity its IRI,
-    /// or its node, names beside the ontology: a type but `owl:Ontology`, or what
-    /// relates classes, properties or individuals.
-    pub(crate) fn describes_an_entity(&self, p: Term, o: Term) -> bool {
+    /// or its node, names beside the ontology: a type but `owl:Ontology`, what relates
+    /// classes, properties or individuals, or the value of an object or a data property.
+    /// `o` is `None` for a literal.
+    pub(crate) fn describes_an_entity(&self, p: Term, o: Option<Term>) -> bool {
+        let Some(o) = o else { return self.has_values(p, Kind::DataProperty) };
         if p == self.v.rdf_type {
             return o != self.v.owl_ontology;
         }
-        self.predicates.get(&p).is_some_and(|kind| !matches!(kind, PredKind::Imports | PredKind::VersionIri))
+        match self.predicates.get(&p) {
+            Some(kind) => !matches!(kind, PredKind::Imports | PredKind::VersionIri),
+            None => self.has_values(p, Kind::ObjectProperty),
+        }
+    }
+
+    /// Whether what stands under `p` is a value of it as a property of `kind`, an
+    /// object or a data property: a node for the one, a literal for the other. A strict
+    /// reading asks that `p` be of that kind alone, and that a type or an import say so.
+    fn has_values(&self, p: Term, kind: Kind) -> bool {
+        let (applies, alone) = match kind {
+            Kind::ObjectProperty => (self.object_assertion_applies(p), self.object_property_only(p)),
+            _ => (self.data_assertion_applies(p), self.data_property_only(p)),
+        };
+        applies
+            && (!crate::io::run_options().strict
+                || alone
+                    && !self.builtin_annotation_properties.contains(&p)
+                    && (self.typed_properties.contains(&p)
+                        || self.lent.iter().any(|kinds| kinds.get(self.name(p)).is_some_and(|k| k.has(kind)))))
     }
 
     /// The term the reader takes `t` as: a term of an older vocabulary — OWL
@@ -1168,6 +1192,7 @@ impl Order {
         match kind {
             TypeKind::Asymmetric | TypeKind::Irreflexive | TypeKind::Reflexive => {
                 self.object_properties.insert(s);
+                self.typed_properties.insert(s);
                 named
             }
             TypeKind::Functional => false,
@@ -1206,9 +1231,11 @@ impl Order {
             }
             TypeKind::ObjectProperty => {
                 self.object_properties.insert(s);
+                self.typed_properties.insert(s);
             }
             TypeKind::DataProperty => {
                 self.data_properties.insert(s);
+                self.typed_properties.insert(s);
             }
             TypeKind::Datatype => {
                 self.data_ranges.insert(s);
