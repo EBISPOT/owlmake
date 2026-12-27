@@ -1,0 +1,10 @@
+v: Q; sed r s; sed t
+U
+in; sed x
+3
+2
+one
+a; sed b
+2
+x; sed y
+3
