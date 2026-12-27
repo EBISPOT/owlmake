@@ -658,6 +658,12 @@ pub struct MakeModel {
     /// the value a command line gives: it adds to that (`override VERSION += rc`), or stands
     /// below a line that takes it.
     partly_overriding: std::collections::BTreeSet<String>,
+    /// The variables a line marks `private`: the lines of the configuration read the value
+    /// each has, and what is read for a target, its recipe above all, finds none
+    /// ([`MakeModel::is_kept_from`]).
+    pub(super) private: std::collections::HashSet<String>,
+    /// Whether what is read now is a variable a line gives one target.
+    reads_for_a_target: std::cell::Cell<bool>,
     /// The variables that hold nothing because a line says `undefine NAME`, until one
     /// assigns them again.
     undefined: std::collections::HashSet<String>,
@@ -2355,7 +2361,7 @@ impl MakeModel {
         listed
     }
 
-    /// Assign `name` as a line does whose `modifiers` say `override` or `export`.
+    /// Assign `name` as a line does whose `modifiers` say `override`, `export` or `private`.
     fn assign_as_marked(&mut self, name: &str, op: &str, value: &str, modifiers: &[&str]) {
         // A default yields to what a run gives an input of every run, marked so or not.
         let yields = Self::is_run_input(name) && op == "?=";
@@ -2372,7 +2378,19 @@ impl MakeModel {
         if modifiers.contains(&"export") {
             self.exports.insert(name.to_string(), true);
         }
+        if modifiers.contains(&"private") {
+            if matches!(name, "SHELL" | shell::FLAGS_NAME) {
+                self.refuse(format!("`private {name}`, which leaves the recipes without the shell it names"));
+            }
+            self.private.insert(name.to_string());
+        }
         self.apply_assignment(name, op, value);
+    }
+
+    /// Whether the variable `name` is kept from what `autos` is read for: a line marks it
+    /// `private`, and a target is what it is read for.
+    fn is_kept_from(&self, name: &str, autos: &Autos) -> bool {
+        self.private.contains(name) && (autos.given.is_some() || self.reads_for_a_target.get())
     }
 
     /// `undefine NAME`: below the line the variable `name` holds nothing, whatever the
@@ -2392,6 +2410,7 @@ impl MakeModel {
             self.settled.insert(name.to_string());
         }
         self.exports.remove(name);
+        self.private.remove(name);
         self.apply_assignment(name, "=", "");
         self.undefined.insert(name.to_string());
         self.taken_away.insert(name.to_string());
@@ -3701,6 +3720,9 @@ impl MakeModel {
         if let Some(value) = self.own_value(name, autos, depth) {
             return value;
         }
+        if self.is_kept_from(name, autos) {
+            return String::new();
+        }
         if let Some(given) = autos.given(name) {
             let read = || self.value_of(&given, autos, depth + 1);
             let value = if autos.overrides(name) { read() } else { self.with_its_blanks(name, read) };
@@ -3723,7 +3745,10 @@ impl MakeModel {
             // What is added to follows a blank only where there is something to follow, which
             // of a variable the configuration leaves to its caller is a case of it.
             let first = own.after_the_builds.then(|| {
-                let value = self.value_of_the_builds(name, autos, depth);
+                let value = match self.is_kept_from(name, autos) {
+                    true => String::new(),
+                    false => self.value_of_the_builds(name, autos, depth),
+                };
                 if takes_a_variable(&value) {
                     self.taking.borrow_mut().variables.holds.insert(name.to_string());
                 }
@@ -4238,6 +4263,9 @@ impl MakeModel {
             }
             if var != "call" && is_make_function(&var) {
                 return self.function_value(&var, &a[1..].join(","), autos, depth + 1);
+            }
+            if self.is_kept_from(&var, autos) && !self.own.borrow().contains_key(&var) {
+                return String::new();
             }
             let given = autos.given(&var);
             if given.is_none() {
@@ -5210,8 +5238,9 @@ fn closing_endef(lines: &[String], taken: bool) -> Option<usize> {
 }
 
 /// `line` as one about a variable, under the words it opens with: `override`, whose
-/// variable no command line gives another value, and `export`, whose variable is in the
-/// environment of the recipes' commands. They may be combined. A word is itself the name
+/// variable no command line gives another value, `export`, whose variable is in the
+/// environment of the recipes' commands, and `private`, whose variable the recipes do not
+/// read. They may be combined. A word is itself the name
 /// where an operator follows it (`override = 1`), and one that nothing about a variable
 /// follows opens another line (`export NAME`).
 fn variable_line(line: &str) -> Option<(Vec<&str>, Says<'_>)> {
@@ -5224,7 +5253,7 @@ fn variable_line(line: &str) -> Option<(Vec<&str>, Says<'_>)> {
         match word {
             "define" => return Some((modifiers, Says::Defined(after.trim()))),
             "undefine" => return Some((modifiers, Says::Undefined(after.trim()))),
-            "export" | "override" => modifiers.push(word),
+            "export" | "override" | "private" => modifiers.push(word),
             _ => return None,
         }
         rest = after.trim_start();
@@ -8420,12 +8449,14 @@ impl MakeModel {
             // expanded when it is read too.
             let simple = so_far.get(name).and_then(|own| own.parts.last()).is_some_and(|part| part.simple);
             let before = self.own.replace(so_far);
+            self.reads_for_a_target.set(!is_pattern(&of));
             let value = match op {
                 "!=" => self.printed_variable(name, value),
                 ":=" | "::=" => self.expanded_variable(name, value),
                 "+=" if simple => self.expanded_variable(name, value),
                 _ => Variable::recursive(value),
             };
+            self.reads_for_a_target.set(false);
             *self.own.borrow_mut() = before;
             self.target_variables.push(TargetVariable { of, name: name.to_string(), adds: op == "+=", value, how });
         }
@@ -8934,6 +8965,7 @@ impl MakeModel {
                     && !Self::is_run_input(name)
                     && !self.defaulted.contains(*name)
                     && !self.overriding.contains(*name)
+                    && !self.private.contains(*name)
                     && !self.command_line_vars.contains(*name)
                     && !self.cond_vars.contains_key(*name)
                     && !self.switch_vars.contains(*name)

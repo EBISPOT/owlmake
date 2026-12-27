@@ -5113,6 +5113,8 @@ fn changed_variables(
     let mut changed: std::collections::HashSet<String> =
         make.vars.keys().chain(alt.vars.keys()).filter(differs).cloned().collect();
     changed.extend(values.keys().cloned());
+    // One only the lines read in the one is read by the recipes too in the other.
+    changed.extend(make.private.symmetric_difference(&alt.private).cloned());
     // The release version and the day are references to the run's in each, whatever value
     // each gives them.
     let there = alt.inputs();
