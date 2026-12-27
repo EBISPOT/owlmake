@@ -11,8 +11,8 @@
 //! property, a property under one of another kind, a property that annotates an
 //! axiom or the ontology.
 //!
-//! A property that one RDF document types as several kinds is each of them, and
-//! which of them a statement uses it as depends on the statement ([`Several`]).
+//! A property that is several kinds by one RDF document is each of them, and which of
+//! them a statement uses it as depends on the statement ([`Several`]).
 
 use std::collections::{HashMap, HashSet};
 
@@ -142,9 +142,9 @@ fn of_its_kind(model: &Model, component: &Component<RcStr>, declared: &Declared)
     })
 }
 
-/// The properties an RDF document types as more than one kind, or types as a data
-/// property and gives an inverse, which makes it an object property too, and the kind of
-/// property each `rdfs:domain` and `rdfs:range` statement of it is about.
+/// The properties of an RDF document that are more than one kind, by its types or
+/// by what else it says of them, and the kind of property each `rdfs:domain`,
+/// `rdfs:range` and `rdfs:subPropertyOf` statement of it is about.
 ///
 /// A property that is an object and a data property is an object property to every
 /// statement but one of a literal, of a datatype or that it is functional, which
@@ -153,8 +153,15 @@ fn of_its_kind(model: &Model, component: &Component<RcStr>, declared: &Declared)
 #[derive(Default)]
 pub(crate) struct Several {
     object_and_data: HashSet<String>,
+    /// Those of `object_and_data` by their numbers in the document.
+    both: rustc_hash::FxHashSet<rdfxml::order::Term>,
+    /// Those of `object_and_data` the document declares data properties.
+    declared_data: HashSet<String>,
     data_and_annotation: HashSet<String>,
     sides: HashMap<SideOf, Kind>,
+    /// The kind of each `rdfs:subPropertyOf` statement between two named properties, by
+    /// the sub-property and the super-property.
+    sub_properties: HashMap<(String, String), Kind>,
 }
 
 /// A domain or a range (`true`) of a property: the property, and the class or the
@@ -164,50 +171,39 @@ type SideOf = (String, bool, Option<String>);
 const DATATYPE_PROPERTY: &str = "http://www.w3.org/2002/07/owl#DatatypeProperty";
 
 impl Several {
-    /// Those of `statements`, whose domains and ranges are read as `sides` says and
-    /// which has the properties of `by_inverse` as object properties by an
-    /// `owl:inverseOf`.
-    pub(crate) fn of(
-        statements: &rdfxml::Triples,
-        sides: &[rdfxml::order::Side],
-        by_inverse: &[rdfxml::order::Term],
-    ) -> Several {
-        const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
-        let rdf_type = statements.term(RDF_TYPE);
-        let types: Vec<_> = rdfxml::DECLARED
+    /// Those of the document `read`.
+    pub(crate) fn of(read: &rdfxml::Read) -> Several {
+        let statements = &read.statements;
+        let name = |t: rdfxml::order::Term| statements.name(t).to_string();
+        let mut kinds: rustc_hash::FxHashMap<rdfxml::order::Term, KindSet> = Default::default();
+        for k in &read.property_kinds {
+            kinds.entry(k.property).or_default().add(k.kind);
+        }
+        kinds.retain(|_, of| of.has(Kind::DataProperty) && (of.has(Kind::ObjectProperty) || of.has(Kind::AnnotationProperty)));
+        let with = |kind: Kind| kinds.iter().filter(move |(_, of)| of.has(kind)).map(|(t, _)| *t);
+        let both: rustc_hash::FxHashSet<_> = with(Kind::ObjectProperty).collect();
+        let declared_data = read
+            .property_kinds
             .iter()
-            .filter(|(_, kind)| matches!(kind, Kind::ObjectProperty | Kind::DataProperty | Kind::AnnotationProperty))
-            .filter_map(|(name, kind)| Some((statements.term(name)?, *kind)))
+            .filter(|k| k.declared && k.kind == Kind::DataProperty && both.contains(&k.property))
+            .map(|k| name(k.property))
             .collect();
-        let mut typed: rustc_hash::FxHashMap<rdfxml::order::Term, KindSet> = Default::default();
-        for (s, p, o) in statements.stated() {
-            let rdfxml::Object::Node(o) = o else { continue };
-            if Some(p) != rdf_type || statements.is_blank(s) {
-                continue;
-            }
-            if let Some((_, kind)) = types.iter().find(|(t, _)| *t == o) {
-                typed.entry(s).or_default().add(*kind);
-            }
-        }
-        for t in by_inverse {
-            typed.entry(*t).or_default().add(Kind::ObjectProperty);
-        }
-        let typed_both = |one: Kind, other: Kind| {
-            let both = typed.iter().filter(move |(_, kinds)| kinds.has(one) && kinds.has(other));
-            both.map(|(t, _)| statements.name(*t).to_string()).collect()
-        };
-        let sides = sides
+        let sides = read
+            .sides
             .iter()
             .filter(|side| !statements.is_blank(side.property))
             .map(|side| {
-                let filler = (!statements.is_blank(side.object)).then(|| statements.name(side.object).to_string());
-                ((statements.name(side.property).to_string(), side.range, filler), side.kind)
+                let filler = (!statements.is_blank(side.object)).then(|| name(side.object));
+                ((name(side.property), side.range, filler), side.kind)
             })
             .collect();
         Several {
-            object_and_data: typed_both(Kind::ObjectProperty, Kind::DataProperty),
-            data_and_annotation: typed_both(Kind::DataProperty, Kind::AnnotationProperty),
+            object_and_data: both.iter().map(|t| name(*t)).collect(),
+            declared_data,
+            data_and_annotation: with(Kind::AnnotationProperty).map(name).collect(),
+            both,
             sides,
+            sub_properties: read.sub_properties.iter().map(|s| ((name(s.sub), name(s.sup)), s.kind)).collect(),
         }
     }
 
@@ -221,14 +217,24 @@ impl Several {
                 if o.as_str() == DATATYPE_PROPERTY && self.object_and_data.contains(s.as_str()))
     }
 
+    /// Whether the translation is to be told that a property the document does not
+    /// declare so is of a kind, for the reason of [`Several::states`].
+    pub(crate) fn lends(&self, (kind, property): (Kind, rdfxml::order::Term)) -> bool {
+        kind != Kind::DataProperty || !self.both.contains(&property)
+    }
+
     /// Restate each axiom of `ont` that is of another kind than its statement
     /// uses the property as, keeping its annotations.
     pub(crate) fn restate(&self, b: &m::Build<RcStr>, ont: &mut Onto) {
-        if self.object_and_data.is_empty() && self.data_and_annotation.is_empty() && self.sides.is_empty() {
+        if self.object_and_data.is_empty()
+            && self.data_and_annotation.is_empty()
+            && self.sides.is_empty()
+            && self.sub_properties.is_empty()
+        {
             return;
         }
         // An annotated declaration is an axiom node's, which the translation has.
-        let mut undeclared: HashSet<&str> = self.object_and_data.iter().map(String::as_str).collect();
+        let mut undeclared: HashSet<&str> = self.declared_data.iter().map(String::as_str).collect();
         let mut functional = Vec::new();
         let mut restated = Vec::new();
         for ac in ont.iter() {
@@ -241,7 +247,11 @@ impl Several {
                 if ac.ann.is_empty() && self.object_and_data.contains(p.0.as_ref()) {
                     functional.push(m::FunctionalDataProperty(b.data_property(p.0.as_ref())));
                 }
-            } else if let Some(component) = self.literal(b, &ac.component).or_else(|| self.side(b, &ac.component)) {
+            } else if let Some(component) = self
+                .literal(b, &ac.component)
+                .or_else(|| self.side(b, &ac.component))
+                .or_else(|| self.sub_property(b, &ac.component))
+            {
                 restated.push((ac.clone(), AnnotatedComponent { component, ann: ac.ann.clone() }));
             }
         }
@@ -284,6 +294,37 @@ impl Several {
             }
             _ => None,
         }
+    }
+
+    /// What `component` is, if it places a property below one of another kind than the
+    /// statement does.
+    fn sub_property(&self, b: &m::Build<RcStr>, component: &Component<RcStr>) -> Option<Component<RcStr>> {
+        use m::{ObjectPropertyExpression as Ope, SubObjectPropertyExpression as Sub};
+        let (sub, sup, read) = match component {
+            Component::SubObjectPropertyOf(m::SubObjectPropertyOf {
+                sub: Sub::ObjectPropertyExpression(Ope::ObjectProperty(sub)),
+                sup: Ope::ObjectProperty(sup),
+            }) => (&sub.0, &sup.0, Kind::ObjectProperty),
+            Component::SubDataPropertyOf(ax) => (&ax.sub.0, &ax.sup.0, Kind::DataProperty),
+            Component::SubAnnotationPropertyOf(ax) => (&ax.sub.0, &ax.sup.0, Kind::AnnotationProperty),
+            _ => return None,
+        };
+        let kind = *self.sub_properties.get(&(sub.to_string(), sup.to_string()))?;
+        if kind == read {
+            return None;
+        }
+        let (sub, sup) = (sub.as_ref(), sup.as_ref());
+        Some(match kind {
+            Kind::ObjectProperty => m::SubObjectPropertyOf {
+                sub: Sub::ObjectPropertyExpression(b.object_property(sub).into()),
+                sup: b.object_property(sup).into(),
+            }
+            .into(),
+            Kind::DataProperty => {
+                m::SubDataPropertyOf { sub: b.data_property(sub), sup: b.data_property(sup) }.into()
+            }
+            _ => m::SubAnnotationPropertyOf { sub: b.annotation_property(sub), sup: b.annotation_property(sup) }.into(),
+        })
     }
 
     /// What `component` is, if it is a domain or a range of another kind than the

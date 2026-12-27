@@ -557,15 +557,11 @@ pub(crate) struct Names {
     pub unread: Vec<(Term, Term, Result<Term, Lit>)>,
     /// The statements each blank node was read by as an expression.
     pub definitions: Vec<Definition>,
-    /// The properties whose `rdfs:domain` alone says what they are: annotation
-    /// properties.
-    pub annotation_by_domain: Vec<Term>,
-    /// The object and the data properties whose `rdfs:range` alone says what they
-    /// are: it is a class, or a data range.
-    pub by_range: Vec<(Kind, Term)>,
-    /// The properties that are object properties by an `owl:inverseOf`, where no
-    /// statement ahead of it says so.
-    pub by_inverse: Vec<Term>,
+    /// Each kind of property a named one is as its values are read, by what the
+    /// document says and by its imports, and the properties that are annotation
+    /// properties by their `rdfs:domain` alone. A property chain is read after the
+    /// values and makes its members object properties for what follows it alone.
+    pub property_kinds: Vec<PropertyKind>,
     /// The unread statements that would otherwise be taken for an axiom or an
     /// annotation: those of [`Order::states_nothing`], and a literal under a property
     /// of [`Order::is_ordinary`].
@@ -589,6 +585,27 @@ pub(crate) struct Names {
     pub cardinalities: HashSet<(Term, Term, Lit)>,
     /// What each `rdfs:domain` and `rdfs:range` statement is read as.
     pub sides: Vec<Side>,
+    /// What each `rdfs:subPropertyOf` statement between two named properties is read as.
+    pub sub_properties: Vec<SubProperty>,
+}
+
+/// One of the kinds a property is.
+#[derive(Clone, Copy)]
+pub(crate) struct PropertyKind {
+    pub property: Term,
+    pub kind: Kind,
+    /// Whether the document declares it so: by its type, or by one that only an object
+    /// property has. An asymmetric, a reflexive or an irreflexive property is an object
+    /// property and not declared one.
+    pub declared: bool,
+}
+
+/// An `rdfs:subPropertyOf` statement, with the kind of properties the axiom it is read
+/// as is about. Which kind that is depends on what the statements ahead of it say.
+pub(crate) struct SubProperty {
+    pub sub: Term,
+    pub sup: Term,
+    pub kind: Kind,
 }
 
 /// An `rdfs:domain` or an `rdfs:range` statement, with the kind of property the
@@ -632,17 +649,18 @@ pub(crate) struct Order {
     class_expressions: HashSet<Term>,
     object_properties: HashSet<Term>,
     data_properties: HashSet<Term>,
-    /// The object and the data properties a type of the document says are one.
-    typed_properties: HashSet<Term>,
+    /// Each kind of property the document declares a node ([`PropertyKind::declared`]).
+    declared_properties: HashSet<(Kind, Term)>,
+    /// [`Names::property_kinds`].
+    property_kinds: Vec<PropertyKind>,
     annotation_properties: HashSet<Term>,
-    /// [`Names::annotation_by_domain`].
-    annotation_by_domain: Vec<Term>,
-    /// [`Names::by_range`].
-    by_range: Vec<(Kind, Term)>,
+    /// The properties that are of a kind by their `rdfs:range` or by an
+    /// `owl:inverseOf`, where no statement read before it says so.
+    kind_by_use: HashSet<Term>,
     /// [`Names::sides`].
     sides: Vec<Side>,
-    /// [`Names::by_inverse`].
-    by_inverse: Vec<Term>,
+    /// [`Names::sub_properties`].
+    sub_properties: Vec<SubProperty>,
     data_ranges: HashSet<Term>,
     individuals: HashSet<Term>,
     restrictions: HashSet<Term>,
@@ -721,12 +739,12 @@ impl Order {
             class_expressions: HashSet::default(),
             object_properties: HashSet::default(),
             data_properties: HashSet::default(),
-            typed_properties: HashSet::default(),
+            declared_properties: HashSet::default(),
+            property_kinds: Vec::new(),
             annotation_properties: HashSet::default(),
-            annotation_by_domain: Vec::new(),
-            by_range: Vec::new(),
+            kind_by_use: HashSet::default(),
             sides: Vec::new(),
-            by_inverse: Vec::new(),
+            sub_properties: Vec::new(),
             data_ranges: HashSet::default(),
             individuals: HashSet::default(),
             restrictions: HashSet::default(),
@@ -1018,6 +1036,11 @@ impl Order {
         }
     }
 
+    /// Whether an imported ontology has `t` in its signature as a `kind`.
+    fn imports_have(&self, t: Term, kind: Kind) -> bool {
+        self.lent.iter().any(|kinds| kinds.get(self.name(t)).is_some_and(|k| k.has(kind)))
+    }
+
     /// Each IRI the document names outside the built-in vocabularies that an
     /// imported ontology has in its signature, with the kinds it has there.
     pub(crate) fn lent(&self) -> impl Iterator<Item = (Term, KindSet)> + '_ {
@@ -1068,8 +1091,7 @@ impl Order {
             && (!crate::io::run_options().strict
                 || alone
                     && !self.builtin_annotation_properties.contains(&p)
-                    && (self.typed_properties.contains(&p)
-                        || self.lent.iter().any(|kinds| kinds.get(self.name(p)).is_some_and(|k| k.has(kind)))))
+                    && (self.declared_properties.contains(&(kind, p)) || self.imports_have(p, kind)))
     }
 
     /// The term the reader takes `t` as: a term of an older vocabulary — OWL
@@ -1192,7 +1214,6 @@ impl Order {
         match kind {
             TypeKind::Asymmetric | TypeKind::Irreflexive | TypeKind::Reflexive => {
                 self.object_properties.insert(s);
-                self.typed_properties.insert(s);
                 named
             }
             TypeKind::Functional => false,
@@ -1231,11 +1252,11 @@ impl Order {
             }
             TypeKind::ObjectProperty => {
                 self.object_properties.insert(s);
-                self.typed_properties.insert(s);
+                self.declared_properties.insert((Kind::ObjectProperty, s));
             }
             TypeKind::DataProperty => {
                 self.data_properties.insert(s);
-                self.typed_properties.insert(s);
+                self.declared_properties.insert((Kind::DataProperty, s));
             }
             TypeKind::Datatype => {
                 self.data_ranges.insert(s);
@@ -1273,6 +1294,7 @@ impl Order {
                     self.consume(s, p, o);
                 }
                 self.annotation_properties.insert(s);
+                self.declared_properties.insert((Kind::AnnotationProperty, s));
             }
             TypeKind::DeprecatedClass => {
                 self.class_expressions.insert(s);
@@ -1472,7 +1494,7 @@ impl Order {
                 let strict = crate::io::run_options().strict;
                 for t in [s, o] {
                     if self.object_properties.insert(t) && !self.blank(t) && !strict {
-                        self.by_inverse.push(t);
+                        self.kind_by_use.insert(t);
                     }
                 }
                 false
@@ -1760,7 +1782,8 @@ impl Order {
         [self.v.owl_equivalentproperty, self.v.owl_propertydisjointwith].contains(&p)
             && (self.is_annotation_property(s)
                 || self.is_annotation_property(o)
-                || self.by_range.iter().map(|(_, t)| t).chain(&self.by_inverse).any(|t| [s, o].contains(t)))
+                || self.kind_by_use.contains(&s)
+                || self.kind_by_use.contains(&o))
             && !(self.object_properties.contains(&s) && self.object_properties.contains(&o))
             && !(self.data_properties.contains(&s) && self.data_properties.contains(&o))
     }
@@ -1980,7 +2003,7 @@ impl Order {
                     Kind::DataProperty
                 } else {
                     if !self.is_annotation_property(s) && self.annotation_properties.insert(s) {
-                        self.annotation_by_domain.push(s);
+                        self.property_kinds.push(PropertyKind { property: s, kind: Kind::AnnotationProperty, declared: false });
                     }
                     Kind::AnnotationProperty
                 };
@@ -2102,7 +2125,7 @@ impl Order {
             _ => &mut self.data_properties,
         };
         if known.insert(s) && !self.blank(s) && !crate::io::run_options().strict {
-            self.by_range.push((kind, s));
+            self.kind_by_use.insert(s);
         }
     }
 
@@ -2118,19 +2141,49 @@ impl Order {
             self.translate_list(s, Item::ObjectProperty);
             self.translate_property(o);
             self.consume(s, p, o);
-        } else if self.object_properties.contains(&s) && self.object_properties.contains(&o) {
-            self.translate_property(s);
-            self.translate_property(o);
-            self.consume(s, p, o);
-        } else if self.data_properties.contains(&s) && self.data_properties.contains(&o) {
-            self.consume(s, p, o);
         } else {
-            if self.object_properties.contains(&o) {
+            let both = |of: &HashSet<Term>| of.contains(&s) && of.contains(&o);
+            let kind = if both(&self.object_properties) {
+                Kind::ObjectProperty
+            } else if both(&self.data_properties) {
+                Kind::DataProperty
+            } else if self.object_properties.contains(&o) {
+                Kind::ObjectProperty
+            } else if self.data_properties.contains(&o) {
+                Kind::DataProperty
+            } else {
+                Kind::AnnotationProperty
+            };
+            if kind == Kind::ObjectProperty {
                 self.translate_property(s);
                 self.translate_property(o);
             }
+            if !self.blank(s) && !self.blank(o) {
+                self.sub_properties.push(SubProperty { sub: s, sup: o, kind });
+            }
             self.consume(s, p, o);
         }
+    }
+
+    /// The kinds of property the named nodes are by what is read so far. A strict
+    /// reading has those the document or an import declares them, and no other.
+    fn kinds_so_far(&self) -> Vec<PropertyKind> {
+        let strict = crate::io::run_options().strict;
+        let mut kinds = Vec::new();
+        for (kind, of) in [
+            (Kind::ObjectProperty, &self.object_properties),
+            (Kind::DataProperty, &self.data_properties),
+            (Kind::AnnotationProperty, &self.annotation_properties),
+        ] {
+            for &property in of.iter().filter(|t| !self.blank(**t)) {
+                let declared = self.declared_properties.contains(&(kind, property));
+                if !strict || declared || self.imports_have(property, kind) {
+                    kinds.push(PropertyKind { property, kind, declared });
+                }
+            }
+        }
+        kinds.sort_unstable_by_key(|k| (k.kind, k.property));
+        kinds
     }
 
     // -- the end of the document ----------------------------------------------
@@ -2174,6 +2227,7 @@ impl Order {
                 }
             }
         });
+        self.property_kinds = self.kinds_so_far();
         // The axiom nodes.
         let ty = self.v.rdf_type;
         self.each_resource(|this, s, p, o| {
@@ -2210,10 +2264,9 @@ impl Order {
             made_classes: std::mem::take(&mut self.made_classes),
             made: self.made,
             cardinalities: std::mem::take(&mut self.cardinalities),
-            annotation_by_domain: std::mem::take(&mut self.annotation_by_domain),
-            by_range: std::mem::take(&mut self.by_range),
+            property_kinds: std::mem::take(&mut self.property_kinds),
             sides: std::mem::take(&mut self.sides),
-            by_inverse: std::mem::take(&mut self.by_inverse),
+            sub_properties: std::mem::take(&mut self.sub_properties),
             individuals: std::mem::take(&mut self.named),
             axiom_nodes: self.axiom_nodes.iter().map(|t| self.name(*t).to_string()).collect(),
             annotation_nodes: self.annotation_order.iter().map(|t| self.name(*t).to_string()).collect(),
