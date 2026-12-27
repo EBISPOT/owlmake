@@ -936,6 +936,9 @@ fn run_file_op(repo: &Repo, op: &recipe::FileOp) -> Result<()> {
             }
             FileOp::Move { src: remaining, dst: dst.clone() }.run(&repo.dir)
         }
+        op if op.is_for_a_shell() => {
+            recipe::echo_in_shell(op, &repo.dir, repo.var("ROBOT"), &repo.environment()?)
+        }
         _ => op.run(&repo.dir),
     }
 }

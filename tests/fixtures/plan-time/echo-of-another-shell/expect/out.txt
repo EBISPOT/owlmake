@@ -1,0 +1,3 @@
+id\tlabel
+id	label
+x\nysay; robot \t x | curl y

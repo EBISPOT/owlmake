@@ -1,0 +1,15 @@
+exit 0
+echo "id\tlabel" > table.txt
+echo 'x\ny' >> table.txt
+echo "one\ctwo" >> table.txt
+echo " and more" >> table.txt
+echo -n "no\tend" >> table.txt
+echo "changed\tsince p\tq 1\t2" >> table.txt
+echo -e "a\tb" >> table.txt
+echo "\\t \0101 \x41 \q" a\\tb c\td >> table.txt
+if [ -f in.txt ]; then echo "in\tthere" >> table.txt; fi
+true && echo "a\tlist" >> table.txt || true
+false || echo "an\tanswer" >> table.txt
+echo last -n "a\\\\tb" > line.txt
+echo "names; robot \t x | curl y" >> line.txt
+make -s say > said.txt
