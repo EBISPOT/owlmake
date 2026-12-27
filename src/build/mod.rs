@@ -1984,6 +1984,7 @@ impl<'r> Release<'r> {
             && before.iter().all(|made| is_up_to_date(repo, *made, &a.needs, &a.order_only))
         {
             status!("make: `{}` is up to date", a.target);
+            repo.claims.leave(&a.target);
             stage().finish_ok();
             return Ok(());
         }
@@ -2120,6 +2121,7 @@ impl<'r> Release<'r> {
         // not, so recursing first sends a plain release build off to rebuild the
         // merged mirror from 23 mirrors it never downloads.
         if repo.target_file(target).is_some() && pinned_by(repo, target).is_some() {
+            repo.claims.leave(target);
             return Ok(());
         }
         let Some(p) = self.by_target.get(target) else {
@@ -2165,6 +2167,7 @@ impl<'r> Release<'r> {
             && before.is_some_and(|made| !prereq_is_newer(repo, p, made))
             && unmade_intermediates.iter().all(|need| skip_missing_intermediate(repo, target, need))
         {
+            repo.claims.leave(target);
             return Ok(());
         }
         // The target is made again, so the missing intermediates it depends on are
@@ -3213,6 +3216,7 @@ fn visit_target_recipe(
     if let Some(pin) = pin {
         if repo.there(&repo.dir.join(target)) {
             status!("make: `{target}` {}", pin.kept());
+            repo.claims.leave(target);
             return Ok(());
         }
         if pin.explicit {
@@ -3240,6 +3244,7 @@ fn visit_target_recipe(
     if repo.is_file(&repo.dir.join(target)) {
         if let Some(mirror) = mirror_nothing_makes(repo, &a.needs) {
             report_standing(target, &mirror);
+            repo.claims.leave(target);
             return Ok(());
         }
     }
@@ -3506,6 +3511,7 @@ fn run_own_steps(repo: &Repo, target: &str, a: &ArtefactPlan, out_of_date: bool)
     // a file. `-B`/`--always-make` overrides that ([`remade`]).
     if a.has_a_recipe() && !out_of_date && !remade(repo, target, a, repo.made_at(target)) {
         status!("make: `{target}` is up to date");
+        repo.claims.leave(target);
         return Ok(());
     }
 
@@ -4368,6 +4374,10 @@ fn remove_transient(repo: &Repo, path: &str) {
 /// A file of that name that was there before the run (`there_before`) stays,
 /// whether the run made it again or left it as it was: the build removes what it
 /// put there, and the other may be a file the repository holds.
+///
+/// One that a recipe of the run left there before its own turn came, as a make the
+/// recipe starts does, stays too, unless a pattern target makes it and the run used it
+/// on the way to another ([`used_on_the_way`]).
 pub fn sweep_transients(
     repo: &crate::odk::OdkRepo,
     plan: &Plan,
@@ -4377,6 +4387,13 @@ pub fn sweep_transients(
 ) {
     let mut removed: Vec<&String> = Vec::new();
     let built = repo.built.lock().unwrap();
+    let mut pattern_made = None;
+    let mut stays = |target: &str| {
+        let by_pattern = || crate::plan::stems::PatternMade::of(plan, Default::default(), goals).ok();
+        repo.claims.found(target)
+            && (pattern_made.get_or_insert_with(by_pattern).as_ref().is_some_and(|made| made.maker(target).is_none())
+                || !used_on_the_way(repo, plan, &built, target))
+    };
     // A mirror is claimed as its import's, under a name no file has.
     let mirrors: Vec<String> = plan
         .imports
@@ -4394,7 +4411,7 @@ pub fn sweep_transients(
         // this, `om make imports/chebi_bot.owl` wrote the 39 MB file, deleted it,
         // and exited 0 — nine of EFO's targets producing nothing while reporting
         // success, and no way to inspect an intermediate at all.
-        if goals.iter().any(|g| same_path(g, target)) {
+        if goals.iter().any(|g| same_path(g, target)) || stays(target) {
             continue;
         }
         let p = repo.dir.join(target);
@@ -4405,6 +4422,26 @@ pub fn sweep_transients(
         }
     }
     dry_run::say_removed(&removed);
+}
+
+/// Whether the run made something from `file`, which a pattern target makes, on the way to
+/// another: a target that needs it, where only patterns give the name of the file, and
+/// where the build configuration spells that name out, a target that needs it and that the
+/// build does not keep either. `built` are the targets the run is done with. One it left
+/// as it was is not made, nor is one written by the steps of such a target.
+fn used_on_the_way(
+    repo: &crate::odk::OdkRepo,
+    plan: &Plan,
+    built: &std::collections::HashSet<String>,
+    file: &str,
+) -> bool {
+    let targets = || plan.prerequisites.iter().chain(&plan.artefacts);
+    let only_patterns_name_it = targets().any(|a| a.intermediate && same_path(&a.target, file));
+    targets()
+        .filter(|a| a.needs.iter().any(|need| same_path(need, file)))
+        .filter(|a| built.iter().any(|name| same_path(name, &a.target)))
+        .filter(|a| only_patterns_name_it || plan.transient_targets.iter().any(|t| same_path(t, &a.target)))
+        .any(|a| !repo.claims.has_left(&a.target) && !a.made_by.as_deref().is_some_and(|by| repo.claims.has_left(by)))
 }
 
 /// Whether a step runs outside the in-memory op pipeline — the command-line
