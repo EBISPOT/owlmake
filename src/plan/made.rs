@@ -52,6 +52,10 @@ impl FileUse {
             }
             // The targets a sub-make builds may be made from any file.
             Step::OwlmakeCli { name, .. } if name == "make" => FileUse { looks: true, ..FileUse::default() },
+            Step::Op(_) | Step::Partial { .. } | Step::OwlmakeCli { .. } => {
+                let written = crate::build::step_built_paths(std::slice::from_ref(step));
+                FileUse { writes: written.iter().any(|path| is_file(path)), ..FileUse::default() }
+            }
             Step::MayFail(steps) => all(steps),
             Step::OrElse { steps, command, .. } => {
                 all(steps).and(FileUse::of(&crate::odk::robot::answering_step(command), is_file))
@@ -229,6 +233,16 @@ pub enum Made {
 }
 
 impl Made {
+    /// Where it stands before the first step of a recipe. One whose commands write their
+    /// ontology elsewhere, or nowhere (`side_effect_only`), makes its target by a step of
+    /// its own or not at all: no ontology in hand is ever the target.
+    pub fn at_the_start(side_effect_only: bool) -> Made {
+        match side_effect_only {
+            true => Made::Put,
+            false => Made::Nowhere,
+        }
+    }
+
     /// Whether the target is the closing write's to make: nothing left it on
     /// disk.
     pub fn is_left_to_the_end(self) -> bool {
@@ -319,34 +333,82 @@ pub fn goes_on_past(later: &[Step], is_target: &dyn Fn(&str) -> bool) -> bool {
 /// Whether the closing write makes the target of `steps`, whichever of their
 /// branches run and whichever of the commands they let fail do.
 pub fn closing_write_follows(steps: &[Step], is_target: &dyn Fn(&str) -> bool) -> bool {
-    fn walk(from: &[Made], steps: &[Step], closing: bool, is_target: &dyn Fn(&str) -> bool) -> Vec<Made> {
-        let mut at: Vec<Made> = from.to_vec();
-        for (i, step) in steps.iter().enumerate() {
-            let closing = closing && !goes_on_past(&steps[i + 1..], is_target);
-            let mut next: Vec<Made> = match step {
-                Step::Branch { then_steps, else_steps, .. } => {
-                    let mut ends = walk(&at, then_steps, closing, is_target);
-                    ends.extend(walk(&at, else_steps, closing, is_target));
-                    ends
-                }
-                Step::MayFail(command) => {
-                    let mut ends = walk(&at, command, false, is_target);
-                    ends.extend(&at);
-                    ends
-                }
-                Step::OrElse { steps, command, .. } => {
-                    let mut ends = walk(&at, steps, false, is_target);
-                    ends.extend(walk(&at, &[crate::odk::robot::answering_step(command)], false, is_target));
-                    ends
-                }
-                step => at.iter().map(|m| m.after(step, is_target, closing)).collect(),
-            };
-            next.dedup();
-            at = next;
-        }
-        at
+    walk(&[Made::Nowhere], steps, true, is_target, &mut false).into_iter().all(Made::is_left_to_the_end)
+}
+
+/// Whether the ontology in hand is written to the target somewhere in `steps`, or may be:
+/// by the closing write, whichever of their branches run and whichever of the commands they
+/// let fail do, or for a step that works on the target's file and finds it in the model.
+pub fn may_be_written(steps: &[Step], is_target: &dyn Fn(&str) -> bool) -> bool {
+    let mut written = false;
+    let ends = walk(&[Made::Nowhere], steps, true, is_target, &mut written);
+    written || ends.into_iter().any(Made::is_left_to_the_end)
+}
+
+/// Where the target may stand once `steps` have run, from each place in `from`. `written`
+/// is set where a step finds it in the model and works on its file.
+fn walk(
+    from: &[Made],
+    steps: &[Step],
+    closing: bool,
+    is_target: &dyn Fn(&str) -> bool,
+    written: &mut bool,
+) -> Vec<Made> {
+    let mut at: Vec<Made> = from.to_vec();
+    for (i, step) in steps.iter().enumerate() {
+        let closing = closing && !goes_on_past(&steps[i + 1..], is_target);
+        let mut next: Vec<Made> = match step {
+            Step::Branch { then_steps, else_steps, .. } => {
+                let mut ends = walk(&at, then_steps, closing, is_target, written);
+                ends.extend(walk(&at, else_steps, closing, is_target, written));
+                ends
+            }
+            Step::MayFail(command) => {
+                let mut ends = walk(&at, command, false, is_target, written);
+                ends.extend(&at);
+                ends
+            }
+            Step::OrElse { steps, command, .. } => {
+                let answer = [crate::odk::robot::answering_step(command)];
+                let mut ends = walk(&at, steps, false, is_target, written);
+                ends.extend(walk(&at, &answer, false, is_target, written));
+                ends
+            }
+            step => {
+                let asks = matches!(step, Step::Shell { command, .. } if is_status_test(command));
+                *written |= at.contains(&Made::InModel) && !asks && FileUse::of(step, is_target).needs;
+                at.iter().map(|m| m.after(step, is_target, closing)).collect()
+            }
+        };
+        next.dedup();
+        at = next;
     }
-    walk(&[Made::Nowhere], steps, true, is_target).into_iter().all(Made::is_left_to_the_end)
+    at
+}
+
+/// Whether an ontology command of `steps` is told to write its ontology to the target:
+/// by its `-o`, or by one that names a file a later step moves there.
+pub fn writes_its_ontology_to(steps: &[Step], is_target: &dyn Fn(&str) -> bool) -> bool {
+    fn written<'s>(steps: &'s [Step], out: &mut Vec<&'s str>, moved: &mut Vec<(&'s [String], &'s str)>) {
+        for step in Step::flattened(steps) {
+            match step {
+                Step::Op(op) | Step::Partial { op, .. } => match op {
+                    Op::Write { path } | Op::Convert { output: Some(path), .. } => out.push(path),
+                    _ => {}
+                },
+                Step::File(FileOp::Copy { src, dst, .. } | FileOp::Move { src, dst }) => moved.push((src, dst)),
+                Step::Branch { then_steps, else_steps, .. } => {
+                    written(then_steps, out, moved);
+                    written(else_steps, out, moved);
+                }
+                _ => {}
+            }
+        }
+    }
+    let (mut out, mut moved) = (Vec::new(), Vec::new());
+    written(steps, &mut out, &mut moved);
+    out.iter().any(|path| is_target(path))
+        || moved.iter().any(|(src, dst)| is_target(dst) && src.iter().any(|s| out.contains(&s.as_str())))
 }
 
 #[cfg(test)]

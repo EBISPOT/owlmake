@@ -4044,6 +4044,76 @@ fn a_misspelled_key_of_a_step_is_refused() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The target of a recipe whose commands write their ontology elsewhere, or nowhere, is
+/// what another step makes of it, whatever its name says it holds: an empty marker, a line
+/// of text, or no file. Only a command's own `-o $@` writes an ontology there (#794).
+#[test]
+fn a_target_no_command_writes_its_ontology_to_is_what_another_step_makes_of_it() {
+    let dir = scratch("marked_done");
+    let annotate = "robot annotate -i $< -a rdfs:comment x";
+    // The recipe, what the target holds then — an ontology, this text, or `None` for no
+    // file — and whether it was there and out of date before.
+    enum Holds {
+        AnOntology,
+        Text(&'static str),
+        Nothing,
+    }
+    use Holds::*;
+    let cases = [
+        (format!("{annotate} verify --queries none.rq && touch $@"), Text(""), false),
+        (format!("{annotate} verify --queries none.rq\n\ttouch $@"), Text(""), false),
+        (format!("{annotate} verify --queries none.rq\n\ttouch $@"), Text("as it was\n"), true),
+        (format!("{annotate} -o kept.owl\n\ttest -f $@ || touch $@"), Text(""), false),
+        (format!("{annotate} report --fail-on none -o r.tsv\n\trm -f $@ && touch $@"), Text(""), true),
+        (format!("{annotate} -o kept.owl && echo done >> $@"), Text("done\n"), false),
+        (
+            format!("{annotate} -o kept.owl\n\trobot verify -i kept.owl --queries none.rq\n\ttest -f $@ || touch $@"),
+            Text("as it was\n"),
+            true,
+        ),
+        (format!("{annotate} verify --queries none.rq > $@"), Text("PASS Rule none.rq: 0 violation(s)\n"), false),
+        (format!("{annotate} export --header ID --format csv --export $@"), Text("ID\nhttp://x.org/A\n"), false),
+        (format!("{annotate} -o kept.owl && echo made $@"), Nothing, false),
+        (format!("if [ -f $< ]; then {annotate} -o kept.owl; fi\n\ttouch $@"), Text(""), false),
+        (format!("{annotate} -o $@ && touch $@"), AnOntology, false),
+        (format!("{annotate} -o $@.tmp.owl && mv $@.tmp.owl $@\n\ttouch $@"), AnOntology, false),
+    ];
+    for (recipe, holds, was_there) in &cases {
+        for target in ["mark.owl", "mark.txt"] {
+            // `-o mark.txt` names no format an ontology is written in.
+            if target == "mark.txt" && matches!(holds, AnOntology) {
+                continue;
+            }
+            for alone in [false, true] {
+                let _ = std::fs::remove_dir_all(&dir);
+                write(&dir.join("Makefile"), &format!("{target}: edit.ofn\n\t{recipe}\n"));
+                if *was_there {
+                    write(&dir.join(target), "as it was\n");
+                    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+                    std::fs::File::options().write(true).open(dir.join(target)).unwrap().set_modified(old).unwrap();
+                }
+                write(&dir.join("none.rq"), "SELECT ?s WHERE { ?s a <http://x.org/None> }\n");
+                write(&dir.join("edit.ofn"), "Ontology(<http://x.org/edit.owl>\nDeclaration(Class(<http://x.org/A>))\n)\n");
+                if alone {
+                    let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&dir).output().unwrap();
+                    assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+                    std::fs::remove_file(dir.join("Makefile")).unwrap();
+                }
+                let run = bin().args(["make", target, "-C"]).arg(&dir).output().unwrap();
+                let what = format!("{target}, from the file alone: {alone}: {recipe}\n{}", String::from_utf8_lossy(&run.stderr));
+                assert!(run.status.success(), "{what}");
+                let made = std::fs::read_to_string(dir.join(target)).ok();
+                match holds {
+                    AnOntology => assert!(made.is_some_and(|m| m.contains("x.org/A")), "{what}"),
+                    Text(text) => assert_eq!(made.as_deref(), Some(*text), "{what}"),
+                    Nothing => assert_eq!(made, None, "{what}"),
+                }
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `filter --select "self imports"` makes a new ontology that says what it imports, and
 /// nothing is read for that: a command after it finds no label, no axiom and no entity of
 /// an import, however the chain is run. An update reads its result back as a document is
