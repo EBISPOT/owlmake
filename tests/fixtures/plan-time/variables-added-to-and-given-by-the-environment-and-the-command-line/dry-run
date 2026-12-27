@@ -1,0 +1,2 @@
+exit 0
+echo "[own added] [second added twice] [added] [own added] []" > out.txt

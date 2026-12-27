@@ -7485,7 +7485,10 @@ mod format_floor_tests {
         // others by the catalog of their chain. As for `netrc`, no released build reads
         // these fields, so the floor stays, and the release that ships them is the version
         // to raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "c669df98e1a16e24";
+        //
+        // A parameter may say what lines add to the value a run's environment gives it
+        // (`added`). An older build refuses the key, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "1ce005effd21d19a";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

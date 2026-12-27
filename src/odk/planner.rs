@@ -4037,6 +4037,7 @@ fn attach_branches(
             continue;
         }
         half.read_patterns(robot_prefix);
+        half.tell_rules_apart(prerequisites.iter());
         let alt = &half.repo.make;
         let mut guarded: Vec<String> = Vec::new();
         let mut gone: std::collections::HashSet<String> = Default::default();
@@ -4217,6 +4218,7 @@ fn attach_joint_branches(
             let patterns_meet = held || meeting.in_a_pattern_rule(make);
             if patterns_meet {
                 half.read_patterns(robot_prefix);
+                half.tell_rules_apart(pattern_targets.iter());
             }
             // Whether a switch keeps the file of `a` there is, no rule under its
             // value making it, and the plan says nothing else of a run of this half.
@@ -4281,6 +4283,7 @@ fn attach_joint_branches(
                 let says = half.as_the_plan_says(a);
                 let place = of_its_shape(&|there| built_alike(there, &says))
                     .or_else(|| of_its_shape(&|there| built_alike(there, a)))
+                    .or_else(|| of_its_shape(&|there| half.of_the_rule(a).is_some_and(|here| one_rule(here, there))))
                     .or_else(|| of_its_shape(&|_| true));
                 if let Some(at) = place {
                     used[at] = true;
@@ -4590,6 +4593,10 @@ struct OtherHalf {
     /// Its pattern targets, in the order it defines them, where they are asked for
     /// ([`OtherHalf::patterns`]).
     patterns: std::cell::OnceCell<Vec<Patterned>>,
+    /// The names of the pattern targets that several rules make, in this half or as the
+    /// plan is written, where both have the rules they share in one order: each is told
+    /// by what it needs ([`OtherHalf::of_the_rule`]).
+    several: std::cell::OnceCell<std::collections::HashSet<String>>,
     /// The targets whose rule stands under the switch in this half and under
     /// nothing, or another switch, in the one the plan is written in.
     guarded: Vec<String>,
@@ -4720,6 +4727,14 @@ fn add_patterns_only_there(half: &OtherHalf, pattern_targets: &mut Vec<ArtefactP
             continue;
         }
         let branch = half.branch_of(&half.refused(target.clone(), &[]));
+        // Another half may have given the plan the rule, with nothing that makes it as the
+        // plan is written.
+        let known = pattern_targets.iter().position(|a| a.missing_rule && one_rule(a, target));
+        if let Some(known) = known.filter(|known| *known >= at) {
+            pattern_targets[known].branches.push(branch);
+            at = known + 1;
+            continue;
+        }
         let stated = ArtefactPlan { branches: vec![branch], ..with_no_rule(&target.target) };
         // A group keeps its targets by name while its switch is off, and a rule
         // for this pattern that is there with the switch off is none of it.
@@ -4757,6 +4772,7 @@ impl OtherHalf {
             written: make.cond_vars.keys().filter(|flag| make.has_on(flag)).cloned().collect(),
             repo,
             patterns: Default::default(),
+            several: Default::default(),
             guarded: Vec::new(),
             gone: Default::default(),
             alike: Vec::new(),
@@ -4792,6 +4808,32 @@ impl OtherHalf {
         self.values.get(flag).map_or_else(|| self.written.contains(flag), |value| self.repo.make.turned_on(flag, value))
     }
 
+    /// Tell the pattern targets that several rules make by their rules, `stated` being
+    /// those of the plan in its order. One whose rules stand in another order here is not
+    /// told so: which of them makes a name is another question then.
+    fn tell_rules_apart<'a>(&self, stated: impl Iterator<Item = &'a ArtefactPlan>) {
+        let stated: Vec<&ArtefactPlan> =
+            stated.filter(|a| a.target.contains(crate::plan::stems::MARK)).collect();
+        let here = |target: &str| self.patterns().iter().filter(|p| p.target.target == target).count();
+        let mut several: std::collections::HashSet<String> = Default::default();
+        for a in &stated {
+            let rules: Vec<&&ArtefactPlan> = stated.iter().filter(|b| b.target == a.target).collect();
+            let places = rules.iter().filter_map(|b| self.patterns().iter().position(|p| one_rule(&p.target, b)));
+            if (rules.len() > 1 || here(&a.target) > 1) && places.is_sorted() {
+                several.insert(a.target.clone());
+            }
+        }
+        self.several.get_or_init(|| several);
+    }
+
+    /// The pattern target of this half that the rule of `a` makes, where it is told by its
+    /// rule ([`OtherHalf::several`]).
+    fn of_the_rule(&self, a: &ArtefactPlan) -> Option<&ArtefactPlan> {
+        let told = self.several.get()?;
+        let mut patterns = self.patterns().iter().map(|p| &p.target).filter(|_| told.contains(&a.target));
+        patterns.find(|p| one_rule(p, a))
+    }
+
     /// The branch of `a` that the plan has a run of this half take.
     fn chosen<'a>(&self, a: &'a ArtefactPlan) -> Option<&'a crate::plan::Branch> {
         crate::plan::chosen_by_switches(&a.branches, |branch| &branch.of, &|flag| self.has_on(flag))
@@ -4819,6 +4861,15 @@ impl OtherHalf {
             }
             None => There::NoRule,
         };
+        if let Some(there) = self.of_the_rule(a) {
+            return match built_alike(there, a) && there.terminal == a.terminal && self.commands_of_its_own(there).is_empty() {
+                true => There::AsHere,
+                false => There::Made(ArtefactPlan {
+                    intermediate: is_intermediate(alt, &a.target, true),
+                    ..self.refused(there.clone(), &[])
+                }),
+            };
+        }
         let Some((rule, stem)) = make.rule_for(&a.target) else { return planned() };
         let names_changed = names_one_of(rule, &self.changed);
         let redefined = alt.rule_for(&a.target).is_none_or(|(other, _)| {
@@ -4862,6 +4913,10 @@ impl OtherHalf {
     /// plan cannot say how: for what planning it asks for that no plan states, and
     /// for what [`OtherHalf::refused`] finds.
     fn as_stated(&self, planned: ArtefactPlan, robot_prefix: &str) -> ArtefactPlan {
+        // A pattern target told by its rule says already what no plan states of it.
+        if self.of_the_rule(&planned).is_some() {
+            return planned;
+        }
         let make = &self.repo.make;
         let before = (make.uncarried.take(), make.unknown_functions.take());
         let _ = plan_rule(&self.repo, make, robot_prefix, &planned.target, false);
@@ -4982,6 +5037,13 @@ impl OtherHalf {
         let phony = make.phony.contains(&target.target);
         OnlyThere { kept: kept_after_build(make, &target.target), phony, guards, target }
     }
+}
+
+/// Whether two pattern targets are one rule's: a pattern rule given again with the same
+/// prerequisites takes the place of the first, so a build has one of each, and a plan
+/// file holds one.
+fn one_rule(a: &ArtefactPlan, b: &ArtefactPlan) -> bool {
+    (&a.target, &a.needs, &a.order_only) == (&b.target, &b.needs, &b.order_only)
 }
 
 /// Whether two resolutions of the configuration build a target from the same

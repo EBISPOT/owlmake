@@ -260,6 +260,7 @@ fn parse_configuration_under(
     // a reference and records what it defaults to.
     make.name_prerequisites_as_ruled();
     make.join_pattern_rules();
+    make.state_additions(under.first);
     make.bind_release_version();
     Ok(make)
 }
@@ -456,6 +457,7 @@ fn configuration_under(
     }
     make.name_prerequisites_as_ruled();
     make.join_pattern_rules();
+    make.state_additions(under.first);
     make.bind_release_version();
     Ok(make)
 }
@@ -1215,6 +1217,7 @@ impl OdkRepo {
         make.share_parameters(&self.make, another_case);
         make.share_run_switches(&self.make);
         make.share_recipe_variables(&self.make);
+        make.hold_additions_to(&self.make);
         Some(make)
     }
 
@@ -1278,6 +1281,7 @@ impl OdkRepo {
             makefile::Under { cases: &self.assumed, recipe_only: Some(&recipe_only), engines, without_blanks, ..Default::default() };
         let mut make = self.resolved_with(&seeded_vars, under)?;
         make.share_recipe_variables(&self.make);
+        make.hold_additions_to(&self.make);
         make.ending_blanks = self.make.ending_blanks.clone();
         Some(OdkRepo {
             built: Default::default(),
