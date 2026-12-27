@@ -1,0 +1,18 @@
+Prefix(:=<http://example.org/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/edit.owl>
+Import(<http://example.org/part.owl>)
+# An import states what the repair makes of each of these.
+SubClassOf(:P :Old)
+SubClassOf(:Q ObjectSomeValuesFrom(:oldPart :Old))
+SubClassOf(Annotation(rdfs:comment "said") :R :Old)
+ClassAssertion(:Old :i)
+# And of this one, both before and after it.
+SubClassOf(:S :Old)
+# No import states these.
+SubClassOf(:T :Old)
+AnnotationAssertion(:see :T :Old)
+# An import states these two as one axiom with both annotations.
+SubClassOf(Annotation(rdfs:comment "a") :U :New)
+SubClassOf(Annotation(rdfs:comment "b") :U :New)
+)

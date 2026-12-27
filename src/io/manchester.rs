@@ -154,6 +154,12 @@ pub(crate) fn is_datatype_of_the_syntax(iri: &str) -> bool {
         || iri.strip_prefix("http://www.w3.org/2001/XMLSchema#").is_some_and(|name| OF_XSD.contains(&name))
 }
 
+/// The IRIs a Manchester document's `Import:` statements name, in document order, by
+/// the prefixes it declares anywhere.
+pub(crate) fn imports_named_in(text: &str) -> Vec<String> {
+    imports(&with_every_prefix_first(text))
+}
+
 /// The IRIs a Manchester document's `Import:` statements name, in document
 /// order. Its prefixes and the ontology's IRI and version IRI stand ahead of
 /// them, and the first thing there that is none of these ends them.

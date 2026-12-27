@@ -1,0 +1,11 @@
+# Import(<file:///gone/first.owl>)
+Prefix(ex:=<http://example.org/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/part.owl>
+# Import(<file:///gone/before.owl>)
+Import(ex:below.owl) # Import(<file:///gone/between.owl>)
+Import ( <http://example.org/beside.owl> )
+Annotation(rdfs:comment "# \" Import(<file:///gone/quoted.owl>)")
+# Import(<file:///gone/after.owl>)
+Declaration(Class(ex:A))
+)
