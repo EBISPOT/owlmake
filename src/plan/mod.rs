@@ -80,12 +80,15 @@ pub struct ArtefactPlan {
     /// components are all present creates no stamps. The build configuration may
     /// say it of any file (`.SECONDARY: mid.txt`).
     pub intermediate: bool,
-    /// No command of the recipe writes its ontology to the target: they write the
-    /// side files the steps name. The target is what another step makes of it — `robot
-    /// verify … && touch $@` leaves an empty marker — or what they print, or, where
+    /// The recipe has no closing write ([`made`]): the ontology its steps have in hand
+    /// is written at the target path only by a step that says so. Its commands write
+    /// theirs to the side files the steps name, or to the target on one way through the
+    /// recipe and not on another (`if [ ! -f $@ ]; then robot … -o $@; fi`), or to the
+    /// target and then go on to another file. The target is what the steps make of it —
+    /// `robot verify … && touch $@` leaves an empty marker — or what they print, or, where
     /// neither names it, no file at all, and the rule runs again next time it is asked
-    /// for. So the ontology the steps have in hand is never written at the target path:
-    /// a file would appear there that the build never meant to produce.
+    /// for. A write at the end would leave a file there that the build never meant to
+    /// produce, or replace the one it did.
     pub side_effect_only: bool,
     /// Where the recipe sends its console output. A check whose rule ends
     /// `… > $@` builds its target out of what the tool prints, so the file exists

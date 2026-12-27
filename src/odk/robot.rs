@@ -1354,6 +1354,19 @@ impl PrefixOptions {
         out
     }
 
+    /// These options as a command line gives them.
+    fn args(&self) -> Vec<String> {
+        let given = |option: &str, value: &String| [option.to_string(), value.clone()];
+        let mut out: Vec<String> = self.prefixes.iter().flat_map(|v| given("--prefixes", v)).collect();
+        out.extend(self.noprefixes.then(|| "--noprefixes".to_string()));
+        for (option, values) in
+            [("--add-prefixes", &self.add_prefixes), ("--prefix", &self.prefix), ("--add-prefix", &self.add_prefix)]
+        {
+            out.extend(values.iter().flat_map(|v| given(option, v)));
+        }
+        out
+    }
+
     fn step(&self) -> Step {
         Step::Op(Op::Prefixes {
             prefixes: self.prefixes.clone(),
@@ -1569,15 +1582,24 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
         }
         first_command = false;
         // A command reads its CURIEs with the chain's prefix options and its own,
-        // and the command after it with the chain's alone.
-        let mut own = PrefixOptions::default();
-        for (option, values) in &opts {
-            own.take(&name, option, values.first());
-        }
-        let wanted = chain.then(&own);
-        if wanted != in_force {
-            steps.push(wanted.step());
-            in_force = wanted;
+        // and the command after it with the chain's alone. One run from its own
+        // command line has its own there, and is given the chain's ahead of them. An
+        // ontology it hands on is read from the file it writes, with no option in force.
+        if let Step::OwlmakeCli { args, .. } = &mut step {
+            args.splice(0..0, chain.args());
+            if !crate::build::is_terminal_command(&name, args) {
+                in_force = PrefixOptions::default();
+            }
+        } else {
+            let mut own = PrefixOptions::default();
+            for (option, values) in &opts {
+                own.take(&name, option, values.first());
+            }
+            let wanted = chain.then(&own);
+            if wanted != in_force {
+                steps.push(wanted.step());
+                in_force = wanted;
+            }
         }
         // `-O`/`--output-iri`, `--ontology-iri` and `-V`/`--version-iri` name the
         // IRIs of the ontology a command writes, on many commands besides
@@ -4060,6 +4082,42 @@ mod tests {
                 (annotate - 1, strings(&["config/context.json"]), vec![]),
             ],
             "{steps:?}"
+        );
+    }
+
+    /// A command run from its own command line is given the options stated before the
+    /// first command ahead of its own, and no step beside it says them again. The command
+    /// after one that hands on an ontology it has written is told them afresh.
+    #[test]
+    fn a_command_run_from_its_own_line_is_given_the_chains_prefix_options() {
+        let said = |line: &str| -> Vec<String> {
+            parse_command(line, "robot")
+                .iter()
+                .filter_map(|s| match s {
+                    Step::OwlmakeCli { name, args, .. } => Some(format!("{name} {}", args.join(" "))),
+                    Step::Op(Op::Prefixes { prefix, .. }) => Some(format!("prefixes {}", prefix.join(" "))),
+                    Step::Op(Op::Annotate(_)) => Some("annotate".to_string()),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(
+            said("robot --noprefixes --prefixes p.json report --prefix 'f: http://f.org/' -i x.owl -o r.tsv"),
+            ["report --prefixes p.json --noprefixes --prefix f: http://f.org/ --input x.owl --output r.tsv"]
+        );
+        assert_eq!(
+            said("robot --prefix 'e: http://e.org/' annotate -i x.owl -a e:p v export --header ID --export x.csv annotate -a e:p w"),
+            ["prefixes e: http://e.org/", "annotate", "export --prefix e: http://e.org/ --header ID --export x.csv", "annotate"]
+        );
+        assert_eq!(
+            said("robot --prefix 'e: http://e.org/' annotate -i x.owl -a e:p v explain --axiom a --explanation w.md annotate -a e:p w"),
+            [
+                "prefixes e: http://e.org/",
+                "annotate",
+                "explain --prefix e: http://e.org/ --axiom a --explanation w.md",
+                "prefixes e: http://e.org/",
+                "annotate"
+            ]
         );
     }
 

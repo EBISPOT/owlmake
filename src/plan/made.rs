@@ -233,9 +233,9 @@ pub enum Made {
 }
 
 impl Made {
-    /// Where it stands before the first step of a recipe. One whose commands write their
-    /// ontology elsewhere, or nowhere (`side_effect_only`), makes its target by a step of
-    /// its own or not at all: no ontology in hand is ever the target.
+    /// Where it stands before the first step of a recipe. One with no closing write
+    /// (`side_effect_only`) makes its target by a step that says so or not at all: the
+    /// ontology in hand is the target only where a step writes it there.
     pub fn at_the_start(side_effect_only: bool) -> Made {
         match side_effect_only {
             true => Made::Put,
@@ -386,29 +386,13 @@ fn walk(
     at
 }
 
-/// Whether an ontology command of `steps` is told to write its ontology to the target:
-/// by its `-o`, or by one that names a file a later step moves there.
-pub fn writes_its_ontology_to(steps: &[Step], is_target: &dyn Fn(&str) -> bool) -> bool {
-    fn written<'s>(steps: &'s [Step], out: &mut Vec<&'s str>, moved: &mut Vec<(&'s [String], &'s str)>) {
-        for step in Step::flattened(steps) {
-            match step {
-                Step::Op(op) | Step::Partial { op, .. } => match op {
-                    Op::Write { path } | Op::Convert { output: Some(path), .. } => out.push(path),
-                    _ => {}
-                },
-                Step::File(FileOp::Copy { src, dst, .. } | FileOp::Move { src, dst }) => moved.push((src, dst)),
-                Step::Branch { then_steps, else_steps, .. } => {
-                    written(then_steps, out, moved);
-                    written(else_steps, out, moved);
-                }
-                _ => {}
-            }
-        }
-    }
-    let (mut out, mut moved) = (Vec::new(), Vec::new());
-    written(steps, &mut out, &mut moved);
-    out.iter().any(|path| is_target(path))
-        || moved.iter().any(|(src, dst)| is_target(dst) && src.iter().any(|s| out.contains(&s.as_str())))
+/// Whether `steps` state the closing write themselves: a `convert` to the target that every
+/// run comes to and no later step goes on past.
+pub fn states_its_closing_write(steps: &[Step], is_target: &dyn Fn(&str) -> bool) -> bool {
+    let at = steps
+        .iter()
+        .rposition(|s| matches!(s, Step::Op(Op::Convert { output: Some(path), .. }) if is_target(path)));
+    at.is_some_and(|at| !goes_on_past(&steps[at + 1..], is_target)) && closing_write_follows(steps, is_target)
 }
 
 #[cfg(test)]
@@ -539,6 +523,17 @@ mod tests {
             &["cp x.ofn t.ofn", "robot annotate -i t.ofn --ontology-iri http://example.org/x"],
         ] {
             assert!(!closing(on_disk), "{on_disk:?}");
+        }
+        // The `convert` that states it is one every run comes to, with nothing after it that
+        // goes on past the target.
+        let stated = |lines: &[&str]| states_its_closing_write(&steps(lines), &|f| f == "t.ofn");
+        assert!(stated(&["robot convert -i a.ofn -o t.ofn", "rm -f x.tmp"]));
+        for not_closing in [
+            &["robot convert -i a.ofn -o t.ofn", "robot merge -i a.ofn -o x.ofn"] as &[&str],
+            &["robot merge -i a.ofn -o x.ofn", "if [ -f x ]; then robot convert -i a.ofn -o t.ofn; fi"],
+            &["robot merge -i a.ofn -o x.ofn", "robot convert -i a.ofn -o t.ofn || true"],
+        ] {
+            assert!(!stated(not_closing), "{not_closing:?}");
         }
         // A query that names no output writes a file of its own name.
         let queried = steps(&["robot query -i a.ofn --queries q/t.rq --output-dir made/"]);

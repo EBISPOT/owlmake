@@ -701,9 +701,10 @@ pub struct ArtefactSpec {
     /// silently builds nothing instead of reporting "no rule found".
     #[serde(default, skip_serializing_if = "is_false")]
     pub missing_rule: bool,
-    /// The recipe's commands write their ontology to the side files its steps
-    /// name, and none of them to the target: that is what another step makes of
-    /// it (`touch`), what they print (`stdout_file`), or no file at all.
+    /// The ontology in hand when the steps end is not the target, which is what a
+    /// step makes of it: a `write` that names it, in a branch or ahead of the
+    /// commands that go on to another file, or a `touch`. It may also be what the
+    /// commands print (`stdout_file`), or no file at all.
     #[serde(default, skip_serializing_if = "is_false")]
     pub side_effect_only: bool,
     /// Where the recipe sends its console output (`… reason > $@`). The steps
@@ -7368,7 +7369,7 @@ mod format_floor_tests {
         // A step, a command whose output one takes, an import's product and an option of the
         // standard build hold the keys they are given and no others. No file an older build
         // reads changes in that, and it reads every one this build does, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "a3d8f6840a527418";
+        const PLAN_SCHEMA_DIGEST: &str = "0ab4c95182e9e7da";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
