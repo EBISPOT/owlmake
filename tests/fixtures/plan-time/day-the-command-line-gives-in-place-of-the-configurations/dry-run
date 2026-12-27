@@ -1,0 +1,4 @@
+exit 0
+echo "releases/2021-02-03 v2021-02-03 2021-02-03" > a.txt
+mkdir -p releases/2021-02-03
+echo "2021-02-03" > releases/2021-02-03/b.txt

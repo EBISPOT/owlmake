@@ -1147,6 +1147,28 @@ fn a_release_is_stamped_with_the_time_the_run_builds_at() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A repository of the standard build that gives the day itself, as text or as what a file
+/// holds, keeps the standard build: its file states the day, and the release has it.
+#[test]
+fn a_file_states_the_day_a_repository_gives_itself() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/artefacts-all");
+    let config = std::fs::read_to_string(fixture.join("config.yaml")).unwrap();
+    let id = config.lines().find_map(|line| line.strip_prefix("id:")).unwrap().trim();
+    for (own, stated) in [
+        ("TODAY = 2020-01-01\n", "{default: \"2020-01-01\", command_line_only: true}"),
+        ("TODAY := $(shell cat day.txt)\n", "{default: \"{file:day.txt}\", command_line_only: true}"),
+    ] {
+        let root = repository_for(&fixture, "own-day");
+        std::fs::write(root.join("src/ontology").join(format!("{id}.Makefile")), own).unwrap();
+        std::fs::write(root.join("src/ontology/day.txt"), "2020-01-01\n").unwrap();
+        let (_, differences) = file_alone_differences(&root, "own-day", true);
+        assert!(differences.is_empty(), "{own}{}", differences.join("\n"));
+        let file = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+        assert!(file.contains(&format!("TODAY: {stated}")) && !file.contains("captures:"), "{own}{file}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 /// The day of a release is what the environment of the run gives, where its command line
 /// names none; the version of the standard build is that day, and is its own assignment.
 #[test]

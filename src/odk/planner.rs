@@ -76,16 +76,26 @@ fn state_run_switches(make: &MakeModel, plan: &mut Plan) {
 }
 
 /// Leave out of the parameters the release version and the day where nothing of the plan
-/// reads them: a value the environment gives one is then no value of the build's.
+/// reads them: a value the environment gives one is then no value of the build's. So is the
+/// command that reads the file one of them is in (`VERSION := v$(shell cat version.txt)`),
+/// where the plan names that file and refers to nothing the command prints.
 fn drop_unread_inputs(plan: &mut Plan) -> Result<()> {
-    use crate::plan::{param_ref, VERSION_REF, VERSION_TODAY};
+    use crate::plan::{param_ref, step::capture_ref, VERSION_REF, VERSION_TODAY};
+    let stated = |plan: &Plan| {
+        serde_json::to_string(&crate::spec::OwlmakeSpec::from_plan(plan))
+            .context("internal: a plan did not serialize while looking for what it reads")
+    };
     for (name, reference) in [("VERSION", VERSION_REF), ("TODAY", VERSION_TODAY)] {
-        let Some(parameter) = plan.parameters.remove(name) else { continue };
-        let stated = serde_json::to_string(&crate::spec::OwlmakeSpec::from_plan(plan))
-            .context("internal: a plan did not serialize while looking for what it reads")?;
-        let decides = parameter.fixed || !parameter.cases.is_empty() || plan.gating_flags.contains_key(name);
-        if decides || stated.contains(reference) || stated.contains(&param_ref(name)) {
-            plan.parameters.insert(name.to_string(), parameter);
+        if let Some(parameter) = plan.parameters.remove(name) {
+            let text = stated(plan)?;
+            let decides = parameter.fixed || !parameter.cases.is_empty() || plan.gating_flags.contains_key(name);
+            if decides || text.contains(reference) || text.contains(&param_ref(name)) {
+                plan.parameters.insert(name.to_string(), parameter);
+            }
+        }
+        let reads_a_file = |command: &str| super::makefile::read_file_command(command).is_some();
+        if plan.captures.iter().any(|(of, c)| of == name && reads_a_file(&c.command)) && !stated(plan)?.contains(&capture_ref(name)) {
+            plan.captures.retain(|(of, _)| of != name);
         }
     }
     Ok(())
