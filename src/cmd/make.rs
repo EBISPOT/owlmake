@@ -592,7 +592,12 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         let Some(planned) = full_plan.gating_flags.get(name) else {
             continue;
         };
-        if value.trim() == planned {
+        // A run that gives the value without the blank it ends with here builds the same,
+        // where the plan describes no other build of it ([`bind_assigned`]). The release
+        // version and the day are stated with one where a conditional tells the two apart.
+        let is_input = matches!(name.as_str(), "VERSION" | "TODAY");
+        let but_for_a_blank = planned.ends_with([' ', '\t']) && value.trim_end() == planned.trim_end();
+        if value == planned || (but_for_a_blank && !is_input) {
             continue;
         }
         bail!(
@@ -1536,8 +1541,10 @@ fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
     };
     let (version, today) = (input("VERSION", &run.version), input("TODAY", &run.today));
     let plan = bind_run_version(repo, &plan, version.as_deref(), today.as_deref(), run.clock.as_deref())?;
-    // A value the environment gives stands where no command line names another.
-    let in_environment = named.iter().filter(|(_, from)| **from == Named::InTheEnvironment);
+    // A value the environment gives stands where no command line names another, and where
+    // the build assigns none.
+    let stands = |name: &str| !plan.assigned.contains_key(name);
+    let in_environment = named.iter().filter(|(name, from)| **from == Named::InTheEnvironment && stands(name));
     let of_the_environment = in_environment.filter_map(|(name, _)| values.iter().find(|(n, _)| n == name).cloned());
     let given: Vec<(String, String)> = of_the_environment.chain(run.all.iter().cloned()).collect();
     // The values a recipe gives may be made of the version, which is now the
@@ -1580,7 +1587,10 @@ fn refuse_values_not_stated(plan: &Plan, run: &MakeVars) -> Result<()> {
         let words = plan.words_of(name);
         let stated = plan.stated_values(name);
         let half = stated.iter().find(|stated| words.turned_on_by(stated) == words.turned_on_by(&value));
-        if half.is_some_and(|half| words.alike(half, &value)) {
+        // A value the plan describes the build under as one of a set is held to that
+        // ([`bind_assigned`]).
+        let stated_so = half.is_some_and(|half| words.alike(half, &value) || says_the_blank_of(plan, name, half, &value));
+        if stated_so || is_described(plan, name, &value) {
             continue;
         }
         let named = |texts: &mut dyn Iterator<Item = &String>| {
@@ -1593,11 +1603,25 @@ fn refuse_values_not_stated(plan: &Plan, run: &MakeVars) -> Result<()> {
                 true => format!("writes the value of `{name}` into its steps, beside comparing it"),
                 false => format!("compares `{name}`"),
             },
-            named(&mut words.compared_with.iter()),
+            named(&mut words.words().into_iter()),
             named(&mut stated.iter()),
         );
     }
     Ok(())
+}
+
+/// Whether `plan` describes the build of a run that gives the variable `name` this value
+/// ([`Plan::recipe_assignments`]).
+fn is_described(plan: &Plan, name: &str, value: &str) -> bool {
+    plan.recipe_assignments.iter().any(|entry| entry.get(name).map(String::as_str) == Some(value))
+}
+
+/// Whether the steps of `plan` say what they are without the blank that `stated`, the value
+/// it is written under for the switch `name`, ends with ([`crate::plan::blank_ref`]), and
+/// `value` is that. Where they do not, [`Plan::assigned`] has the value with its blank.
+fn says_the_blank_of(plan: &Plan, name: &str, stated: &str, value: &str) -> bool {
+    let of_assigned = plan.assigned.get(name).and_then(|value| value.as_deref());
+    stated != value && stated.trim_end() == value && of_assigned != Some(stated)
 }
 
 /// Resolve this run's release version against the plan's default and bind it in.
@@ -1865,23 +1889,30 @@ fn differing_assignments(plan: &Plan, given: &[(String, String)]) -> std::collec
         }
         // The blank a value ends with is no part of what the plan is written under, but
         // where the plan describes the build without it as another.
-        let described = plan.recipe_assignments.iter().any(|entry| entry.get(name).map(String::as_str) == Some(value.trim()));
+        let described = is_described(plan, name, value.trim());
         let of_a_parameter = || {
-            let fixed = plan.parameters.get(name).filter(|p| p.fixed && !states_the_half(plan, name, value));
+            let held = |p: &&crate::plan::Parameter| p.fixed || (p.switch && described);
+            let fixed = plan.parameters.get(name).filter(|p| held(p) && !states_the_half(plan, name, value));
             fixed.map(|p| Some(if described { p.default.as_str() } else { p.default.trim() }.to_string()))
         };
         // The other half of a switch is no other value of a variable.
-        if plan.switches().contains(name) && plan.written_on(name).is_some_and(|on| on != plan.turned_on(name, value)) {
+        if plan.selects_the_other_half(name, value) {
             continue;
         }
         let Some(planned) = plan.assigned.get(name).cloned().or_else(of_a_parameter) else { continue };
-        if plan.parameters.get(name).is_some_and(crate::plan::Parameter::is_told_by_name) {
+        // Of a variable the configuration also assigns, the plan says so of a command line's
+        // value by itself, or not at all.
+        let of_a_command_line = |p: &crate::plan::Parameter| p.replaced_by_command_line || !plan.assigned.contains_key(name);
+        if plan.parameters.get(name).is_some_and(|p| p.is_told_by_name() && of_a_command_line(p)) {
             continue;
         }
         let same = match &planned {
             _ if read_first_otherwise(plan, name, value) => false,
             Some(planned) if crate::plan::same_value(planned, value) => true,
-            Some(planned) if plan.switches().contains(name) => plan.words_of(name).alike(planned, value),
+            // A value stated with the blank it ends with is another one without it.
+            Some(planned) if plan.switches().contains(name) => {
+                planned.trim_end() != value && plan.words_of(name).alike(planned, value)
+            }
             Some(planned) if name == crate::plan::LAUNCHER => {
                 crate::plan::same_launcher(planned, value, plan.catalog_file.as_deref())
             }
@@ -1905,7 +1936,7 @@ fn states_the_half(plan: &Plan, name: &str, value: &str) -> bool {
     let assigned_nowhere = written == Some(plan.turned_on(name, default));
     plan.switches().contains(name)
         && ((!assigned_nowhere && written.is_some_and(|on| on != plan.turned_on(name, value)))
-            || plan.words_of(name).alike(value, default))
+            || plan.words_of(name).alike(default, value))
 }
 
 /// Whether the configuration reads `name` where it does not assign it, and part of
@@ -1938,6 +1969,9 @@ fn bind_assigned(plan: Plan, given: &[(String, String)]) -> Result<Plan> {
         // The build is now the one under those values.
         for (name, value) in entry {
             plan.parameters.remove(&name);
+            if let Some(tested) = plan.gating_flags.get_mut(&name) {
+                tested.clone_from(&value);
+            }
             plan.assigned.insert(name, Some(value));
         }
         return Ok(plan);
@@ -2034,9 +2068,7 @@ fn decided_under_another(name: &str, value: &str, from: &str, parameter: &crate:
 /// the command line, else the one the run's environment holds, else the
 /// parameter's default. A parameter the build gives its default itself takes
 /// no value from the environment ([`crate::plan::Parameter::command_line_only`]).
-/// With them come the parameters the run names a value for, each with where: in either
-/// place, or on the command line alone for a variable the build also assigns, which stands
-/// over the environment.
+/// With them come the parameters the run names a value for, each with where.
 ///
 /// A parameter the plan's shape was decided under describes the build under
 /// its default, and under each value a recipe of the build gives it
@@ -2055,12 +2087,11 @@ fn run_parameters(
             true => None,
             false => parameter_in_environment(name).map(|v| (v, "the environment")),
         };
-        let assigned_as_well = plan.assigned.contains_key(name);
         let on_the_command_line = named.is_some();
         let named = named.or_else(in_environment);
         if on_the_command_line {
             given.insert(name.clone(), Named::OnTheCommandLine);
-        } else if named.is_some() && !assigned_as_well {
+        } else if named.is_some() {
             given.insert(name.clone(), Named::InTheEnvironment);
         }
         let (value, from) = named.unwrap_or_else(|| (parameter.default.clone(), "the plan"));
@@ -2490,7 +2521,16 @@ impl MakeVars {
         let named = |name: &&&str| self.all.iter().any(|(given, _)| given == **name);
         let names = ["VERSION", "TODAY"];
         let names = names.iter().filter(read).filter(|name| !named(name));
-        names.filter_map(|name| Some((name.to_string(), parameter_in_environment(name)?))).collect()
+        let given = |name: &&str| {
+            let value = parameter_in_environment(name)?;
+            // A blank comes between the value and what a line adds to it, where it is any.
+            Some((name.to_string(), match plan.parameters.get(*name)?.added.as_str() {
+                "" => value,
+                added if value.is_empty() => added.to_string(),
+                added => format!("{value} {added}"),
+            }))
+        };
+        names.filter_map(given).collect()
     }
 
     /// The target a run that asks for none builds, where its command line names it
@@ -3158,7 +3198,7 @@ mod tests {
     fn a_run_turns_a_switch_on_by_the_word_the_build_compares_it_with() {
         let mut plan = Plan::default();
         plan.gating_flags = [("IMP", "true"), ("KEEP", "true"), ("MIR", "yes")].map(|(k, v)| (k.into(), v.into())).into();
-        let words = crate::plan::SwitchWords { compared_with: ["false".to_string()].into(), held: Default::default() };
+        let words = crate::plan::SwitchWords { compared_with: ["false".to_string()].into(), ..Default::default() };
         plan.switch_words.insert("KEEP".into(), words);
         let on = |args: &[&str], flag: &str| split(args).1.turns_on(&plan, flag);
         for (value, imp, keep) in

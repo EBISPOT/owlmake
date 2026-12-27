@@ -7370,6 +7370,16 @@ mod format_floor_tests {
         // by the word `true` alone (`switch_words`). An older build does not know the key
         // and refuses a file that states it, so the floor stays.
         //
+        // Of a switch and of a parameter, the file says which texts the value is compared
+        // with once the blanks around it are taken off (`compared_stripped_with`,
+        // `stripped_cases`), and holds apart the values that are one of the others but for
+        // a blank. An older build knows neither key and refuses a file that states one. In
+        // a file that states neither it takes `true` and a blank for `true`, as it does in
+        // the files it writes, so the floor stays.
+        //
+        // A parameter says what the configuration adds to a value the environment gives
+        // (`added`). An older build refuses the key by name, so the floor stays.
+        //
         // The steps of a target say where a line of its recipe ends (`next-line`). An
         // older build knows no step of that name and refuses the file, so the floor
         // stays.
@@ -7455,7 +7465,7 @@ mod format_floor_tests {
         // unknown keys are ignored, so 0.5.0 runs the step with limits of its own. As for
         // `netrc`, no released build reads the field, so the floor stays, and the release
         // that ships it is the version to raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "0a7d09c19cda36f3";
+        const PLAN_SCHEMA_DIGEST: &str = "4651091f4c482496";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -7673,7 +7683,11 @@ mod round_trip_tests {
             gating_flags: [("BRI".to_string(), "true".to_string())].into_iter().collect(),
             switch_words: [(
                 "BRI".to_string(),
-                crate::plan::SwitchWords { compared_with: ["false".to_string()].into(), held: ["true".to_string()].into() },
+                crate::plan::SwitchWords {
+                    compared_with: ["false".to_string()].into(),
+                    compared_stripped_with: ["yes".to_string()].into(),
+                    held: ["true".to_string()].into(),
+                },
             )]
             .into(),
             assigned: [
