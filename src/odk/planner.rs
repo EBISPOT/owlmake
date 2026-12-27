@@ -408,11 +408,17 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
         plan.parameters = make.parameters();
         plan.assigned = make.assigned();
         // A variable some cases assign and others leave to the run is a
-        // parameter under the others alone.
+        // parameter under the others alone, and under a value a command line
+        // gives it, which stands in place of the assigned one.
         for (name, depends) in &told_apart.assigned {
+            let replaced = |cases: &[(String, crate::plan::Case)]| {
+                cases.iter().any(|(of, case)| of == name && matches!(case, crate::plan::Case::Replaced(_)))
+            };
             let given: Vec<Vec<crate::plan::Given>> = (0..combinations)
                 .filter(|i| of_these(*i, depends) && readings[*i].assigns.contains(name))
-                .map(|i| crate::plan::Given::of(&of_cases(i, depends)))
+                .map(|i| of_cases(i, depends))
+                .filter(|cases| !replaced(cases))
+                .map(|cases| crate::plan::Given::of(&cases))
                 .collect();
             plan.assigned.remove(name);
             deciding.extend(depends.iter().map(|p| names[*p].clone()));
@@ -4703,6 +4709,13 @@ fn add_patterns_only_there(half: &OtherHalf, pattern_targets: &mut Vec<ArtefactP
             a.target == target.target && (built_alike(a, target) || built_alike(&half.as_the_plan_says(a), target))
         };
         if let Some(known) = pattern_targets.iter().position(same) {
+            // The same text may stand for what another command prints there. A run passes
+            // over a pattern target that is refused, so it is this one that says so.
+            let says = half.as_the_plan_says(&pattern_targets[known]);
+            if !half.commands_of_its_own(&says).is_empty() {
+                let branch = half.branch_of(&half.refused(target.clone(), &[]));
+                pattern_targets[known].branches.push(branch);
+            }
             at = at.max(known + 1);
             continue;
         }
@@ -4727,10 +4740,19 @@ impl OtherHalf {
         let described = there.uncarried.borrow().is_subset(&make.uncarried.borrow())
             && there.unknown_functions.borrow().is_subset(&make.unknown_functions.borrow());
         let runs = make.plan_captures();
-        let captures = there.plan_captures().into_iter().filter(|c| !runs.contains(c));
-        let captures = captures.map(|(name, capture)| (name, capture.shown())).collect();
+        // One that runs the same text prints something else where it is given what
+        // another prints that is not the same.
+        let mut names: std::collections::HashSet<String> = Default::default();
+        let mut captures = Vec::new();
+        for (name, capture) in there.plan_captures() {
+            let of_another = |text: &String| crate::plan::step::capture_refs(text).iter().any(|name| names.contains(*name));
+            if !runs.contains(&(name.clone(), capture.clone())) || capture.texts().any(of_another) {
+                captures.push((name.clone(), capture.shown()));
+                names.insert(name);
+            }
+        }
         OtherHalf {
-            changed: changed_variables(make, there, &values),
+            changed: changed_variables(make, there, &values, &names),
             values,
             written: make.cond_vars.keys().filter(|flag| make.has_on(flag)).cloned().collect(),
             repo,
@@ -4802,13 +4824,17 @@ impl OtherHalf {
         let redefined = alt.rule_for(&a.target).is_none_or(|(other, _)| {
             (&other.prereqs, &other.order_only, &other.recipe) != (&rule.prereqs, &rule.order_only, &rule.recipe)
         });
-        let given_another = make.own_variables(&a.target) != alt.own_variables(&a.target);
+        let own = alt.own_variables(&a.target);
+        let commands = self.captures.iter().map(|(name, _)| name.clone()).collect();
+        let given_another = make.own_variables(&a.target) != own
+            || own.values().any(|variable| variable.reads_one_of(&self.changed, &commands));
         if !rule.guards.iter().any(|g| self.values.contains_key(g)) && !names_changed && !redefined && !given_another {
             return There::AsHere;
         }
         // A pattern rule that is there under either value is one, whatever
         // other rule for its pattern comes before it under one of them.
-        if self.patterns().iter().any(|p| p.target.target == a.target && built_alike(&p.target, a)) {
+        let same = |there: &ArtefactPlan| built_alike(there, a) && self.commands_of_its_own(there).is_empty();
+        if self.patterns().iter().any(|p| p.target.target == a.target && same(&p.target)) {
             return There::AsHere;
         }
         // A rule of the target's own and a pattern rule with the same recipe build it
@@ -4826,7 +4852,7 @@ impl OtherHalf {
         // the files there are, when it is made.
         let by_a_pattern = stem.is_some() && !alt.rules.contains_key(&a.target);
         let by = |(rule, stem)| plan_rule_by(&self.repo, alt, robot_prefix, &a.target, false, Some((rule, Some(stem))));
-        if by_a_pattern && alt.pattern_rules_for(&a.target).into_iter().filter_map(by).any(|t| built_alike(&t, a)) {
+        if by_a_pattern && alt.pattern_rules_for(&a.target).into_iter().filter_map(by).any(|t| same(&t)) {
             return There::AsHere;
         }
         There::Made(there)
@@ -4847,17 +4873,23 @@ impl OtherHalf {
         self.refused(planned, &why)
     }
 
-    /// `planned`, refused for each reason of `why` and for each command it uses
-    /// the output of that a build runs once, as it starts, in this half alone. It
-    /// needs what it does, which says whether it has to be made at all.
-    fn refused(&self, planned: ArtefactPlan, why: &[String]) -> ArtefactPlan {
-        let mut why = why.to_vec();
+    /// The commands `planned` uses the output of that a build runs once, as it starts, in
+    /// this half alone.
+    fn commands_of_its_own(&self, planned: &ArtefactPlan) -> Vec<&str> {
         let mut taken: Vec<String> = Vec::new();
         let _ = crate::spec::rewrite_step_strings(&planned.steps, &mut |_, _, text| {
             taken.extend(crate::plan::step::capture_refs(text).into_iter().map(str::to_string));
             Ok(None)
         });
-        why.extend(self.captures.iter().filter(|(name, _)| taken.contains(name)).map(|(_, command)| {
+        self.captures.iter().filter(|(name, _)| taken.contains(name)).map(|(_, command)| command.as_str()).collect()
+    }
+
+    /// `planned`, refused for each reason of `why` and for each command it uses
+    /// the output of that a build runs once, as it starts, in this half alone. It
+    /// needs what it does, which says whether it has to be made at all.
+    fn refused(&self, planned: ArtefactPlan, why: &[String]) -> ArtefactPlan {
+        let mut why = why.to_vec();
+        why.extend(self.commands_of_its_own(&planned).into_iter().map(|command| {
             format!("it uses what `{command}` prints, a command run once, as a build starts, under that value alone")
         }));
         if why.is_empty() {
@@ -4967,20 +4999,21 @@ fn built_alike(a: &ArtefactPlan, b: &ArtefactPlan) -> bool {
 
 /// The variables other `values` of switches change: those `make` and `alt` (the
 /// configuration resolved again under them) define differently or only one of
-/// them defines, the switches themselves, and every variable whose definition
+/// them defines, those that hold what one of `commands` prints, which is another
+/// command under them, the switches themselves, and every variable whose definition
 /// names one of these.
 fn changed_variables(
     make: &super::makefile::MakeModel,
     alt: &super::makefile::MakeModel,
     values: &SwitchValues,
+    commands: &std::collections::HashSet<String>,
 ) -> std::collections::HashSet<String> {
-    let mut changed: std::collections::HashSet<String> = make
-        .vars
-        .keys()
-        .chain(alt.vars.keys())
-        .filter(|name| make.vars.get(*name) != alt.vars.get(*name))
-        .cloned()
-        .collect();
+    let differs = |name: &&String| {
+        let held = || alt.vars.get(*name).is_some_and(|var| super::makefile::holds_one_of(&var.value, commands));
+        make.vars.get(*name) != alt.vars.get(*name) || held()
+    };
+    let mut changed: std::collections::HashSet<String> =
+        make.vars.keys().chain(alt.vars.keys()).filter(differs).cloned().collect();
     changed.extend(values.keys().cloned());
     loop {
         let before = changed.len();

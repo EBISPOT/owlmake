@@ -370,6 +370,16 @@ pub struct OwnVariable {
 }
 
 impl OwnVariable {
+    /// Whether its value may depend on one of `variables`, or holds what one of `commands`
+    /// prints.
+    pub(super) fn reads_one_of(
+        &self,
+        variables: &std::collections::HashSet<String>,
+        commands: &std::collections::HashSet<String>,
+    ) -> bool {
+        self.parts.iter().any(|part| may_refer_to(&part.value, variables) || holds_one_of(&part.value, commands))
+    }
+
     /// Whether one line alone gives it, and only where the run has none (`?=`).
     pub fn yields_alone(&self) -> bool {
         self.how.yields && !self.after_the_builds && self.parts.len() == 1
@@ -5479,6 +5489,13 @@ struct NamedCommand {
 enum Piece<'a> {
     Text(&'a str),
     Held(Held),
+}
+
+/// Whether `text` holds what a command prints that a build runs once, as it starts, under
+/// one of `names`, or one of two texts such a command chooses.
+pub(super) fn holds_one_of(text: &str, names: &std::collections::HashSet<String>) -> bool {
+    let held = |name: &String| ['n', 'i'].iter().any(|kind| text.contains(&format!("{HELD_OPEN}{kind}{name}{HELD_SEP}")));
+    text.contains(HELD_OPEN) && names.iter().any(held)
 }
 
 /// `text` as its plain stretches and the commands it holds, outermost only: a

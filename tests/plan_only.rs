@@ -5998,6 +5998,72 @@ fn a_command_one_value_of_a_switch_starts_a_build_with_is_refused_where_it_is_us
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// Each half of a conditional may give a variable what a command prints that a build runs
+/// once, as it starts. A plan holds the command of the half it is written under. A run
+/// that turns the switch has every target that reads the variable refused, by the command
+/// of its own half: one that reads it through another variable, one that has a value of
+/// its own made of it, one a pattern rule makes, and one whose first pattern rule needs a
+/// file that is not there. A target that reads none of it is made in both. With the
+/// Makefile alone, with the file beside it, and from the file alone.
+#[test]
+fn a_command_each_half_of_a_conditional_has_for_a_variable_is_the_one_the_run_selects_or_is_refused() {
+    let root = scratch("command_of_each_half");
+    let makefile = "IMP = true\n\
+                    ifeq ($(IMP),true)\n\
+                    V := $(shell echo data)\n\
+                    else\n\
+                    V := $(shell echo more)\n\
+                    endif\n\
+                    W := <$(V)>\n\
+                    \n\
+                    out.txt:\n\
+                    \techo \"$(W)\" > $@\n\
+                    own.txt: OWN = its $(V)\n\
+                    own.txt:\n\
+                    \techo \"$(OWN)\" > $@\n\
+                    %.one:\n\
+                    \techo \"$* $(V)\" > $@\n\
+                    %.two: %.none\n\
+                    \techo none > $@\n\
+                    %.two:\n\
+                    \techo \"$* $(V)\" > $@\n\
+                    plain.txt:\n\
+                    \techo plain > $@\n";
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    let targets =
+        [("out.txt", "<data>\n"), ("own.txt", "its data\n"), ("a.one", "a data\n"), ("a.two", "a data\n"), ("plain.txt", "plain\n")];
+    for how in ["with the Makefile alone", "with the Makefile and the file", "from the file alone"] {
+        for turned in [false, true] {
+            let _ = std::fs::remove_dir_all(&root);
+            write(&root.join("Makefile"), makefile);
+            if how != "with the Makefile alone" {
+                let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&root).output().unwrap();
+                assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+            }
+            if how == "from the file alone" {
+                std::fs::remove_file(root.join("Makefile")).unwrap();
+            }
+            for (target, holds) in targets {
+                let refused = turned && target != "plain.txt";
+                let mut run = bin();
+                run.args(["make", target, "-C"]).arg(&root);
+                if turned {
+                    run.arg("IMP=false");
+                }
+                let out = run.output().unwrap();
+                let told = format!("{target}, IMP turned {turned}, {how}:\n{}", err(&out));
+                assert_eq!(out.status.success(), !refused, "{told}");
+                let made = std::fs::read_to_string(root.join(target)).ok();
+                assert_eq!(made.as_deref(), (!refused).then_some(holds), "{told}");
+                let why = format!("how `IMP=false` makes `{target}` cannot be stated in the plan: it uses what `echo more` prints");
+                assert_eq!(err(&out).contains(&why), refused, "{told}");
+            }
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A pattern rule that only a switch turned off has makes nothing in a run that
 /// turns the switch on: neither a target asked for by name nor one another target
 /// needs. A run that leaves the switch off makes both by it. With the Makefile and
@@ -6180,7 +6246,7 @@ fn a_target_no_plan_can_state_is_refused_and_the_others_are_made() {
 /// gives one target, as it does in the place of what every other target has. What the
 /// run's environment gives does not, and nor does a command line where the line says
 /// `override`. One that a line adds to and nothing else gives a value is refused, by the
-/// variable. With the Makefile and from the file alone.
+/// variable. With the Makefile alone, with the file beside it, and from the file alone.
 #[test]
 fn a_command_line_gives_a_variable_of_one_target_as_it_does_any() {
     let root = scratch("own_variable_given");
@@ -6205,7 +6271,11 @@ fn a_command_line_gives_a_variable_of_one_target_as_it_does_any() {
                     made.txt:\n\
                     \techo \"$(D)\" > $@\n\
                     rest.txt:\n\
-                    \techo \"$(D)\" > $@\n";
+                    \techo \"$(D)\" > $@\n\
+                    U = of the build\n\
+                    only.txt: U = its own\n\
+                    only.txt:\n\
+                    \techo \"$(U)\" > $@\n";
     let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
     // The target, what the run gives it, and what it then holds: nothing where the run is
     // refused.
@@ -6224,13 +6294,19 @@ fn a_command_line_gives_a_variable_of_one_target_as_it_does_any() {
         ("made.txt", "D=its own", Some("its own\n")),
         ("made.txt", "D=given", Some("given\n")),
         ("rest.txt", "D=given", Some("given\n")),
+        // Nothing but the target with a value of its own reads it.
+        ("only.txt", "U=given", Some("given\n")),
+        ("only.txt", "U=of the build", Some("of the build\n")),
+        ("only.txt", "env", Some("its own\n")),
     ] {
-        for how in ["with the Makefile", "from the file alone"] {
+        for how in ["with the Makefile alone", "with the Makefile and the file", "from the file alone"] {
             let _ = std::fs::remove_dir_all(&root);
             write(&root.join("Makefile"), makefile);
-            let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&root).output().unwrap();
-            assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
-            if how != "with the Makefile" {
+            if how != "with the Makefile alone" {
+                let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&root).output().unwrap();
+                assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+            }
+            if how == "from the file alone" {
                 std::fs::remove_file(root.join("Makefile")).unwrap();
             }
             let mut run = bin();
