@@ -10062,6 +10062,24 @@ fn the_lines_of_a_text_are_written_as_they_are() {
     }
 }
 
+/// What a document says of its ontology under an object or a data property is said of
+/// the individual the ontology's IRI names, or its node, with the annotations of the
+/// statement. Under any other property, or where the value is no value of the property's
+/// kind, it annotates the ontology. As ROBOT 1.9.11 writes the documents.
+#[test]
+fn an_ontology_has_values_of_object_and_data_properties() {
+    for format in ["ofn", "owl"] {
+        for stem in [
+            "ontology-with-property-values",
+            "ontology-with-annotated-property-values",
+            "unnamed-ontology-with-property-values",
+        ] {
+            let made = convert_fixture(&format!("{stem}.ttl"), &format!("{stem}.{format}"), &[]);
+            assert_eq!(made, fixture_text(&format!("{stem}.robot.{format}")), "{stem}.{format}");
+        }
+    }
+}
+
 /// A document that is not RDF leaves nothing unread, whatever the RDF document it
 /// imports does: `--strict` takes it, and nothing is named.
 #[test]

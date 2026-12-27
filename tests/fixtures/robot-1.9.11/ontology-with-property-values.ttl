@@ -1,0 +1,20 @@
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+ex:o a owl:Ontology ;
+    rdfs:label "An ontology" ;
+    owl:versionIRI ex:v1 ;
+    ex:publisher ex:Us , [ rdfs:label "Somebody" ] ;
+    ex:pages 12 ;
+    ex:status ex:draft ;
+    ex:source ex:book ;
+    ex:part-of ex:whole .
+
+ex:publisher a owl:ObjectProperty .
+ex:pages a owl:DatatypeProperty .
+ex:source a owl:ObjectProperty , owl:AnnotationProperty .
+ex:part-of owl:inverseOf ex:has-part .
+
+ex:other a owl:Ontology ;
+    ex:pages "twelve" , ex:Us .

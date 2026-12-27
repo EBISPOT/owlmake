@@ -1,0 +1,58 @@
+Prefix(:=<http://example.org/o#>)
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/o>
+<http://example.org/v1>
+Annotation(ex:pages ex:Us)
+Annotation(ex:status ex:draft)
+Annotation(rdfs:label "An ontology")
+
+Declaration(ObjectProperty(ex:has-part))
+Declaration(ObjectProperty(ex:part-of))
+Declaration(ObjectProperty(ex:publisher))
+Declaration(ObjectProperty(ex:source))
+Declaration(DataProperty(ex:pages))
+Declaration(NamedIndividual(ex:Us))
+Declaration(NamedIndividual(ex:book))
+Declaration(NamedIndividual(ex:o))
+Declaration(NamedIndividual(ex:other))
+Declaration(NamedIndividual(ex:whole))
+Declaration(AnnotationProperty(ex:source))
+Declaration(AnnotationProperty(ex:status))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: ex:has-part (ex:has-part)
+
+InverseObjectProperties(ex:has-part ex:part-of)
+
+
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: ex:o (ex:o)
+
+ObjectPropertyAssertion(ex:part-of ex:o ex:whole)
+ObjectPropertyAssertion(ex:publisher ex:o ex:Us)
+ObjectPropertyAssertion(ex:publisher ex:o _:genid2147483648)
+ObjectPropertyAssertion(ex:source ex:o ex:book)
+DataPropertyAssertion(ex:pages ex:o "12"^^xsd:integer)
+
+# Individual: ex:other (ex:other)
+
+DataPropertyAssertion(ex:pages ex:other "twelve")
+
+
+AnnotationAssertion(rdfs:label _:genid2147483648 "Somebody")
+)
