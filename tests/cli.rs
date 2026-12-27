@@ -4718,6 +4718,20 @@ fn fixture_text(name: &str) -> String {
     std::fs::read_to_string(robot_fixture(name)).unwrap()
 }
 
+/// A SWRL rule may have nothing in its body, which says its head always holds, or
+/// nothing in its head, which says its body never does: a side that is the empty list,
+/// and one the document leaves out. Each is read, and an RDF format writes such a side
+/// as `rdf:nil`. The expected files are ROBOT 1.9.11's.
+#[test]
+fn a_rule_with_nothing_on_one_side_is_kept() {
+    for ext in ["ofn", "owl", "ttl"] {
+        let expected = fixture_text(&format!("swrl-empty-side.robot.{ext}"));
+        assert_eq!(convert_fixture("swrl-empty-side.ttl", &format!("swrl-empty-side.{ext}"), &[]), expected, "{ext}");
+    }
+    let read_back = convert_fixture("swrl-empty-side.robot.owl", "swrl-empty-side-again.ofn", &[]);
+    assert_eq!(read_back.matches("DLSafeRule(").count(), 5, "{read_back}");
+}
+
 /// A qualifier in an OBO document whose key is a name the document gives a
 /// relation, by a `[Typedef]` or in a `property_value:`, is that relation:
 /// `{seeAlso="…"}` is `obo:own#seeAlso` where `seeAlso` is a typedef of ontology

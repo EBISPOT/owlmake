@@ -7826,30 +7826,22 @@ fn swrl_atom(atom: &horned_owl::model::Atom<RcStr>, indent: usize) -> String {
     s
 }
 
-/// Render a body/head atom list as a nested `swrl:AtomList`.
-fn swrl_atom_list(atoms: &[horned_owl::model::Atom<RcStr>], indent: usize) -> String {
+/// Render the atoms a body, a head or the rest of either holds, as the element `tag`
+/// with a nested `swrl:AtomList`; with no atoms, it names the empty list.
+fn swrl_atom_list(tag: &str, atoms: &[horned_owl::model::Atom<RcStr>], indent: usize) -> String {
     let pad = " ".repeat(indent);
-    let inner = " ".repeat(indent + 4);
-    let mut s = format!("{pad}<rdf:Description>\n");
+    let Some((first, rest)) = atoms.split_first() else {
+        return format!("{pad}<{tag} rdf:resource=\"{RDF_NIL}\"/>\n");
+    };
+    let node = " ".repeat(indent + 4);
+    let inner = " ".repeat(indent + 8);
+    let mut s = format!("{pad}<{tag}>\n{node}<rdf:Description>\n");
     s.push_str(&format!("{inner}<rdf:type rdf:resource=\"{SWRL}AtomList\"/>\n"));
-    match atoms.split_first() {
-        None => {
-            s.push_str(&format!("{inner}<rdf:rest rdf:resource=\"{RDF_NIL}\"/>\n"));
-        }
-        Some((first, rest)) => {
-            s.push_str(&format!("{inner}<rdf:first>\n"));
-            s.push_str(&swrl_atom(first, indent + 8));
-            s.push_str(&format!("{inner}</rdf:first>\n"));
-            if rest.is_empty() {
-                s.push_str(&format!("{inner}<rdf:rest rdf:resource=\"{RDF_NIL}\"/>\n"));
-            } else {
-                s.push_str(&format!("{inner}<rdf:rest>\n"));
-                s.push_str(&swrl_atom_list(rest, indent + 8));
-                s.push_str(&format!("{inner}</rdf:rest>\n"));
-            }
-        }
-    }
-    s.push_str(&format!("{pad}</rdf:Description>\n"));
+    s.push_str(&format!("{inner}<rdf:first>\n"));
+    s.push_str(&swrl_atom(first, indent + 12));
+    s.push_str(&format!("{inner}</rdf:first>\n"));
+    s.push_str(&swrl_atom_list("rdf:rest", rest, indent + 8));
+    s.push_str(&format!("{node}</rdf:Description>\n{pad}</{tag}>\n"));
     s
 }
 
@@ -7962,12 +7954,8 @@ fn write_rules<W: Write>(
             b.push_str(&render_ann(a.ap.0.as_ref(), &a.av, prefixes));
         }
         b.push_str(&format!("        <rdf:type rdf:resource=\"{SWRL}Imp\"/>\n"));
-        b.push_str("        <swrl:body>\n");
-        b.push_str(&swrl_atom_list(&r.body, 12));
-        b.push_str("        </swrl:body>\n");
-        b.push_str("        <swrl:head>\n");
-        b.push_str(&swrl_atom_list(&r.head, 12));
-        b.push_str("        </swrl:head>\n");
+        b.push_str(&swrl_atom_list("swrl:body", &r.body, 8));
+        b.push_str(&swrl_atom_list("swrl:head", &r.head, 8));
         b.push_str("    </rdf:Description>\n");
         match nested.get(id) {
             Some(n) => {
