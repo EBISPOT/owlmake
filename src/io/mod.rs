@@ -731,13 +731,20 @@ fn accepted(coding: Coding) -> Option<(&'static str, &'static str)> {
 /// Without a bound a mirror fetch that stalls mid-body hangs the whole build with
 /// nothing on stdout, one idle socket open and no CPU; with one, a stall is
 /// another attempt rather than a failure.
-#[cfg(not(target_arch = "wasm32"))]
 const STALLED: std::time::Duration = std::time::Duration::from_secs(300);
 
 /// The body of the answer to a `method` request of `url`, with its gzip coding
 /// undone where `coding` says so.
 #[cfg(not(target_arch = "wasm32"))]
 fn read_body(resp: ureq::Response, coding: Coding, method: &str, url: &str) -> Result<Vec<u8>> {
+    let mut body = Vec::new();
+    read_body_into(resp, coding, method, url, &mut body).map(|()| body)
+}
+
+/// [`read_body`], added to `buf`. An answer that breaks off has what came of it
+/// there.
+#[cfg(not(target_arch = "wasm32"))]
+fn read_body_into(resp: ureq::Response, coding: Coding, method: &str, url: &str, buf: &mut Vec<u8>) -> Result<()> {
     use std::io::Read as _;
     let gzip_coded = resp.header("Content-Encoding").is_some_and(|c| {
         let c = c.trim();
@@ -749,17 +756,16 @@ fn read_body(resp: ureq::Response, coding: Coding, method: &str, url: &str) -> R
             Coding::Decoded => true,
             Coding::DecodedUnlessGzipFile => !is_gzip_file(resp.header("Content-Type"), resp.get_url()),
         };
-    let mut buf = Vec::new();
     if gzipped {
         flate2::read::MultiGzDecoder::new(resp.into_reader())
-            .read_to_end(&mut buf)
+            .read_to_end(buf)
             .with_context(|| format!("HTTP {method} {url}: undoing the answer's gzip coding"))?;
     } else {
         resp.into_reader()
-            .read_to_end(&mut buf)
+            .read_to_end(buf)
             .with_context(|| format!("HTTP {method} {url}: reading the answer"))?;
     }
-    Ok(buf)
+    Ok(())
 }
 
 /// [`http_get`], also returning the response's `Last-Modified` header verbatim.
@@ -773,7 +779,7 @@ fn read_body(resp: ureq::Response, coding: Coding, method: &str, url: &str) -> R
 ///
 /// Retried, because every mirror fetch depends on it and the PURLs really do
 /// flake: a bare `503` for `envo.owl` on one request is served fine by the next.
-/// Only a transport error or a 5xx is retried; a 404 is an answer, and so is a
+/// Only a transport error, an answer that breaks off or a 5xx is retried; a 404 is an answer, and so is a
 /// URL no request can be made for, or a proxy that refuses the login it is given.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn http_get_dated(url: &str, coding: Coding) -> Result<(Vec<u8>, Option<String>)> {
@@ -794,12 +800,13 @@ pub(crate) fn http_fetch_dated(
     headers: &[(&str, &str)],
     form: Option<&[u8]>,
 ) -> Result<(Vec<u8>, Option<String>)> {
-    http_send_dated(if form.is_some() { "POST" } else { "GET" }, url, coding, headers, form, false)
+    http_send_dated(if form.is_some() { "POST" } else { "GET" }, url, coding, headers, form, false, Transfer::default())
 }
 
 /// [`http_fetch_dated`] as a `method` request. A body goes as
 /// `application/x-www-form-urlencoded` unless `headers` give its type. With
 /// `netrc`, a server the request gives no login is sent the one `~/.netrc` does.
+/// `transfer` says how the answer is waited for and what of it is wanted.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn http_send_dated(
     method: &str,
@@ -808,8 +815,9 @@ pub(crate) fn http_send_dated(
     headers: &[(&str, &str)],
     form: Option<&[u8]>,
     netrc: bool,
+    transfer: Transfer,
 ) -> Result<(Vec<u8>, Option<String>)> {
-    http_send(method, url, coding, headers, form, netrc).map(|a| (a.body, a.last_modified))
+    http_transfer(method, url, coding, headers, form, netrc, transfer).map(|a| (a.body, a.last_modified))
 }
 
 /// The answer to a fetch.
@@ -833,21 +841,102 @@ pub(crate) fn http_send(
     form: Option<&[u8]>,
     netrc: bool,
 ) -> Result<Answer> {
+    http_transfer(method, url, coding, headers, form, netrc, Transfer::default())
+}
+
+/// How the server's answer is waited for, and what of it is asked for.
+#[derive(Debug, Clone, Copy)]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub(crate) struct Transfer {
+    /// How long the server may send nothing before the attempt is given up for
+    /// another; `None` is as long as it likes.
+    pub(crate) wait: Option<std::time::Duration>,
+    /// The first bytes of the document, this many, are in hand: only what
+    /// follows them is asked for and given, which may be nothing. An attempt
+    /// that breaks off is gone on with by the next in the same way. `None` is
+    /// the whole document, and each attempt starts over.
+    pub(crate) held: Option<u64>,
+}
+
+impl Default for Transfer {
+    fn default() -> Transfer {
+        Transfer { wait: Some(STALLED), held: None }
+    }
+}
+
+/// Where in the answer `resp` to a request for what follows the first `from`
+/// bytes of a document that starts; `None` where nothing follows them. A server
+/// that sends parts of a document sends that one, and any other the whole.
+#[cfg(not(target_arch = "wasm32"))]
+fn start_of_rest(resp: &ureq::Response, from: u64) -> Result<Option<u64>> {
+    if resp.status() == 206 {
+        let range = resp.header("Content-Range").unwrap_or_default();
+        let start = range.trim_start_matches("bytes").trim_start().split('-').next();
+        if start.and_then(|start| start.parse().ok()) != Some(from) {
+            anyhow::bail!("the server was asked for the bytes from {from} on and sent others (`{range}`)");
+        }
+        return Ok(Some(0));
+    }
+    let length: Option<u64> = resp.header("Content-Length").and_then(|length| length.trim().parse().ok());
+    Ok(Some(from).filter(|_| length.is_none_or(|length| length > from)))
+}
+
+/// [`http_send`], as `transfer` says.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn http_transfer(
+    method: &str,
+    url: &str,
+    coding: Coding,
+    headers: &[(&str, &str)],
+    form: Option<&[u8]>,
+    netrc: bool,
+    transfer: Transfer,
+) -> Result<Answer> {
     let form_type = form.map(|_| ("Content-Type", "application/x-www-form-urlencoded"));
     let sent: Vec<(&str, &str)> = accepted(coding).into_iter().chain(form_type).chain(headers.iter().copied()).collect();
     let mut last: Option<anyhow::Error> = None;
+    let mut body: Vec<u8> = Vec::new();
     for attempt in 0..5u32 {
         if attempt > 0 {
             std::thread::sleep(std::time::Duration::from_secs(1u64 << (attempt - 1)));
         }
-        match net::send(method, url, &sent, form, Some(STALLED), netrc).with_context(|| format!("HTTP {method} {url}"))? {
+        let from = transfer.held.map_or(0, |held| held + body.len() as u64);
+        let range = format!("bytes={from}-");
+        let rest = (from > 0).then_some(("Range", range.as_str()));
+        let sent: Vec<(&str, &str)> = sent.iter().copied().chain(rest).collect();
+        match net::send(method, url, &sent, form, transfer.wait, netrc).with_context(|| format!("HTTP {method} {url}"))? {
             Ok(resp) if method != "GET" && !(200..300).contains(&resp.status()) => {
                 return Err(anyhow::anyhow!("HTTP {method} {url}: status code {}", resp.status()));
             }
             Ok(resp) => {
                 let last_modified = resp.header("Last-Modified").map(str::to_string);
                 let answered = resp.get_url().to_string();
-                return Ok(Answer { body: read_body(resp, coding, method, url)?, last_modified, url: answered });
+                let start = match rest {
+                    Some(_) => start_of_rest(&resp, from).with_context(|| format!("HTTP {method} {url}"))?,
+                    None => Some(0),
+                };
+                if let Some(start) = start {
+                    let mut read = Vec::new();
+                    let outcome = read_body_into(resp, coding, method, url, &mut read);
+                    if transfer.held.is_some() || outcome.is_ok() {
+                        body.extend(read.into_iter().skip(start as usize));
+                    }
+                    if let Err(e) = outcome {
+                        let broke_off = e.downcast_ref::<std::io::Error>().is_some_and(|e| {
+                            !matches!(e.kind(), std::io::ErrorKind::InvalidData | std::io::ErrorKind::InvalidInput)
+                        });
+                        if !broke_off {
+                            return Err(e);
+                        }
+                        last = Some(e);
+                        continue;
+                    }
+                }
+                return Ok(Answer { body, last_modified, url: answered });
+            }
+            // The document ends where the bytes in hand do, or before.
+            Err(ureq::Error::Status(416, resp)) if rest.is_some() => {
+                return Ok(Answer { body, last_modified: None, url: resp.get_url().to_string() });
             }
             Err(ureq::Error::Status(code, _)) if !(500..600).contains(&code) => {
                 return Err(anyhow::anyhow!("HTTP {method} {url}: status code {code}"));
@@ -984,6 +1073,7 @@ pub(crate) fn http_send_dated(
     _headers: &[(&str, &str)],
     _form: Option<&[u8]>,
     _netrc: bool,
+    _transfer: Transfer,
 ) -> Result<(Vec<u8>, Option<String>)> {
     anyhow::bail!("fetching <{url}> over the network is not supported in the wasm build")
 }

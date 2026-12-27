@@ -12,10 +12,11 @@
 
 use super::recipe::{form_body, header_parts, http_date_secs, set_file_mtime, FileOp, FormField};
 use crate::io::ftp::{is_ftp, FtpUrl};
-use crate::io::Coding;
+use crate::io::{Coding, Transfer};
 use crate::odk::robot::SimpleCommand;
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// The two fetch tools a recipe names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -182,6 +183,16 @@ fn multipart(parts: &[FormPart], dir: &Path) -> Result<(String, Vec<u8>)> {
 /// The media type of the form `-F` sends.
 const MULTIPART: &str = "multipart/form-data";
 
+/// Whether a fetch asks the server for a compressed answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Compression {
+    No,
+    /// `wget --compression=auto`, which gives way to `-c`.
+    Auto,
+    /// `curl --compressed`, and `wget --compression=gzip`, to which `-c` gives way.
+    Gzip,
+}
+
 /// A `curl` or `wget` command line as owlmake reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FetchLine {
@@ -204,8 +215,7 @@ pub(crate) struct FetchLine {
     /// curl's `-n`, `--netrc` or `--netrc-optional`. See
     /// [`FetchLine::logs_in_from_netrc`].
     netrc: bool,
-    /// `curl --compressed`, `wget --compression=auto|gzip`.
-    compressed: bool,
+    compression: Compression,
     /// A file is dated by the server: wget's way unless
     /// `--no-use-server-timestamps`, and curl's only with `-R`. Otherwise it is
     /// dated when it is written, as what goes to standard output always is.
@@ -225,9 +235,17 @@ pub(crate) struct FetchLine {
     /// Without it the answer is written to the first of `NAME.1`, `NAME.2`, …
     /// that does not exist.
     backups: u32,
+    /// wget's `-c`: a file already there holds the first part of the document,
+    /// and what follows it is added to it. One that holds all of it is left as
+    /// it is, its date with it, and so is any where the fetch fails.
+    resumes: bool,
+    /// wget's `--read-timeout`: how long the server may send nothing before the
+    /// fetch is tried again, where zero is as long as it likes. Without it that
+    /// is owlmake's own limit.
+    read_timeout: Option<Duration>,
     /// The value of an option that says how the answer is fetched or kept
-    /// (`--compression`, `--backups`) is known only when the line runs, so the
-    /// line is read again then.
+    /// (`--compression`, `--backups`, `--read-timeout`) is known only when the
+    /// line runs, so the line is read again then.
     late_option: bool,
 }
 
@@ -262,12 +280,14 @@ impl FetchLine {
             form: Vec::new(),
             user: None,
             netrc: false,
-            compressed: false,
+            compression: Compression::No,
             server_time: tool == Tool::Wget,
             create_dirs: false,
             url_list: None,
             prefix: None,
             backups: 0,
+            resumes: false,
+            read_timeout: None,
             late_option: false,
         };
         let mut unread: Vec<String> = Vec::new();
@@ -338,6 +358,17 @@ impl FetchLine {
         if !dynamic && line.url_list.is_none() && line.urls.is_empty() {
             unread.push("(no URL)".to_string());
         }
+        // A document is gone on with by the bytes of it the server sends, which
+        // a coding is not.
+        match line.compression {
+            Compression::Gzip => line.resumes = false,
+            Compression::Auto if line.resumes => line.compression = Compression::No,
+            _ => {}
+        }
+        // `--backups` moves aside the file `-c` goes on with.
+        if line.resumes && line.backups != 0 {
+            unread.push("--continue and --backups together".to_string());
+        }
         // curl sends a form or data, not both, and a form as the media type a header of
         // the line gives it.
         if !line.form.is_empty() && !line.data.is_empty() {
@@ -383,6 +414,8 @@ impl FetchLine {
             (Tool::Curl, "-F" | "--form" | "--form-string") => true,
             (Tool::Curl, "-d" | "--data" | "--data-ascii" | "--data-binary" | "--data-raw" | "--data-urlencode") => true,
             (Tool::Wget, "-i" | "--input-file" | "-P" | "--directory-prefix" | "--backups" | "--compression") => true,
+            (Tool::Wget, "--read-timeout") => true,
+            (Tool::Wget, "-c" | "--continue") => false,
             // How a transfer is retried and how long it may take: never what
             // is fetched or where it lands.
             (Tool::Curl, "--retry" | "--retry-delay" | "--retry-max-time" | "--max-time" | "-m" | "--connect-timeout" | "--limit-rate") => true,
@@ -390,10 +423,13 @@ impl FetchLine {
             (Tool::Curl, "--compressed" | "-R" | "--remote-time" | "--create-dirs") => false,
             (Tool::Curl, "-n" | "--netrc" | "--netrc-optional") => false,
             (Tool::Wget, "--no-use-server-timestamps") => false,
+            // A connection the server refuses is tried again with it or without.
+            (Tool::Wget, "--retry-connrefused") => false,
             // What is shown while fetching, redirects (always followed) and
             // certificates.
             (Tool::Curl, "-s" | "--silent" | "-S" | "--show-error" | "-L" | "--location" | "-f" | "--fail") => false,
             (Tool::Curl, "-q" | "-k" | "--insecure") => false,
+            (Tool::Wget, "--progress") => true,
             (Tool::Wget, "-q" | "--quiet" | "-nv" | "--no-verbose" | "--no-check-certificate") => false,
             _ => return None,
         };
@@ -451,14 +487,15 @@ impl FetchLine {
                 None => self.data.push(Data::Text(value.to_string())),
             },
             "-n" | "--netrc" | "--netrc-optional" => self.netrc = true,
-            "--compressed" => self.compressed = true,
+            "--compressed" => self.compression = Compression::Gzip,
             "--compression" => {
-                self.compressed = match value.to_ascii_lowercase().as_str() {
-                    "auto" | "gzip" => true,
-                    "none" => false,
+                self.compression = match value.to_ascii_lowercase().as_str() {
+                    "auto" => Compression::Auto,
+                    "gzip" => Compression::Gzip,
+                    "none" => Compression::No,
                     _ if is_late(value) => {
                         self.late_option = true;
-                        false
+                        Compression::No
                     }
                     _ => return refused(),
                 }
@@ -478,17 +515,36 @@ impl FetchLine {
                 Err(_) if is_late(value) => self.late_option = true,
                 Err(_) => return refused(),
             },
+            "-c" | "--continue" => self.resumes = true,
+            "--read-timeout" => match seconds(value) {
+                Some(limit) => self.read_timeout = Some(limit),
+                None if is_late(value) => self.late_option = true,
+                None => return refused(),
+            },
+            // The one limit in place of all of them, the server's silence too: of
+            // the two options the last counts.
+            "-T" | "--timeout" if self.read_timeout.is_some() => match seconds(value) {
+                Some(limit) => self.read_timeout = Some(limit),
+                None if is_late(value) => self.late_option = true,
+                None => return refused(),
+            },
+            "--progress" => {
+                let style = value.split(':').next().unwrap_or_default();
+                if !is_late(value) && !matches!(style, "" | "bar" | "dot") {
+                    return refused();
+                }
+            }
             _ => {}
         }
         Ok(())
     }
 
     fn coding(&self) -> Coding {
-        match (self.tool, self.compressed) {
-            (Tool::Curl, false) => Coding::AsSent,
-            (Tool::Curl, true) => Coding::Decoded,
-            (Tool::Wget, false) => Coding::Identity,
-            (Tool::Wget, true) => Coding::DecodedUnlessGzipFile,
+        match (self.tool, self.compression) {
+            (Tool::Curl, Compression::No) => Coding::AsSent,
+            (Tool::Curl, _) => Coding::Decoded,
+            (Tool::Wget, Compression::No) => Coding::Identity,
+            (Tool::Wget, _) => Coding::DecodedUnlessGzipFile,
         }
     }
 
@@ -521,6 +577,8 @@ impl FetchLine {
             || self.url_list.is_some()
             || self.prefix.is_some()
             || self.backups != 0
+            || self.resumes
+            || self.read_timeout.is_some()
             || self.late_option
         {
             return None;
@@ -618,8 +676,22 @@ impl FetchLine {
                 None => Login::Anonymous,
             };
             let dated = self.dated_by_server(url);
-            let (bytes, modified) = fetch(method, url, self.coding(), &headers, body.as_deref(), login, dated)
+            // The file a fetch goes on with, by what of the document is in it
+            // and in hand.
+            let part = match (self.resumes, self.outputs.last()) {
+                (false, _) => None,
+                (true, Some(o)) if o == "-" => None,
+                (true, Some(file)) => Some((dir.join(file), joined.len() as u64)),
+                (true, None) => Some((self.named_after(url, dir)?, 0)),
+            };
+            let held = part.as_ref().map(|(file, more)| length_of(file) + more);
+            let transfer = Transfer { held, ..self.transfer() };
+            let (bytes, modified) = fetch(method, url, self.coding(), &headers, body.as_deref(), login, dated, transfer)
                 .with_context(|| format!("fetching {url}"))?;
+            if let (Some((file, _)), true) = (&part, bytes.is_empty() && held.is_some_and(|held| held > 0)) {
+                status!("{} holds all of {url}", file.display());
+                continue;
+            }
             let output = match self.tool {
                 Tool::Curl => self.outputs.get(i).map(String::as_str).unwrap_or("-"),
                 Tool::Wget => match self.outputs.last() {
@@ -631,7 +703,7 @@ impl FetchLine {
                 (_, "-") => stdout.write_all(&bytes).context("writing to standard output")?,
                 (Tool::Wget, "") => {
                     let target = self.named_after(url, dir)?;
-                    write_dated(&target, &bytes, modified, true)?;
+                    write_dated(&target, &bytes, modified, true, self.resumes)?;
                     status!("fetched {url} → {} ({} bytes)", target.display(), bytes.len());
                 }
                 (Tool::Wget, _) => {
@@ -639,13 +711,17 @@ impl FetchLine {
                     joined_date = modified;
                 }
                 (Tool::Curl, file) => {
-                    write_dated(&dir.join(file), &bytes, modified, self.create_dirs)?;
+                    write_dated(&dir.join(file), &bytes, modified, self.create_dirs, false)?;
                     status!("fetched {url} → {file} ({} bytes)", bytes.len());
                 }
             }
         }
         if let (Tool::Wget, Some(file)) = (self.tool, self.outputs.last().filter(|o| o.as_str() != "-")) {
-            write_dated(&dir.join(file), &joined, joined_date, self.create_dirs)?;
+            // A file that holds all there is keeps its date.
+            if self.resumes && joined.is_empty() && length_of(&dir.join(file)) > 0 {
+                return Ok(());
+            }
+            write_dated(&dir.join(file), &joined, joined_date, self.create_dirs, self.resumes)?;
             status!("fetched {} → {file} ({} bytes)", urls.join(" "), joined.len());
         }
         stdout.flush().context("writing to standard output")
@@ -675,8 +751,17 @@ impl FetchLine {
         Ok(out)
     }
 
+    /// How long the line waits for an answer.
+    fn transfer(&self) -> Transfer {
+        match self.read_timeout {
+            Some(limit) => Transfer { wait: Some(limit).filter(|limit| !limit.is_zero()), held: None },
+            None => Transfer::default(),
+        }
+    }
+
     /// The file wget names after `url`, in its `-P` directory, with whatever
-    /// is already there moved aside or left alone as `--backups` says.
+    /// is already there gone on with (`-c`), or moved aside or left alone as
+    /// `--backups` says.
     fn named_after(&self, url: &str, dir: &Path) -> Result<PathBuf> {
         let folder = match &self.prefix {
             Some(p) => dir.join(p),
@@ -685,7 +770,7 @@ impl FetchLine {
         let name = file_name_of(url);
         let numbered = |n: u32| folder.join(format!("{name}.{n}"));
         let target = folder.join(&name);
-        if !target.exists() {
+        if self.resumes || !target.exists() {
             return Ok(target);
         }
         if self.backups == 0 {
@@ -700,6 +785,27 @@ impl FetchLine {
         std::fs::rename(&target, numbered(1)).with_context(|| format!("keeping {}", target.display()))?;
         Ok(target)
     }
+}
+
+/// The length of `file`, which is nothing where there is none.
+fn length_of(file: &Path) -> u64 {
+    std::fs::metadata(file).map_or(0, |m| if m.is_file() { m.len() } else { 0 })
+}
+
+/// A length of time as wget reads it: a number of seconds, or of the unit its
+/// last letter names (`s`, `m`, `h`, `d` or `w`), with or without decimals.
+fn seconds(text: &str) -> Option<Duration> {
+    let text = text.trim_ascii();
+    let units = [('s', 1.0), ('m', 60.0), ('h', 3600.0), ('d', 86400.0), ('w', 604800.0)];
+    let named = units.iter().find_map(|(unit, long)| {
+        text.strip_suffix([*unit, unit.to_ascii_uppercase()]).map(|number| (number.trim_ascii_end(), *long))
+    });
+    let (number, long) = named.unwrap_or((text, 1.0));
+    if !number.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+        return None;
+    }
+    let number: f64 = number.parse().ok()?;
+    Some(Duration::try_from_secs_f64(number * long).unwrap_or(Duration::MAX))
 }
 
 fn is_http(url: &str) -> bool {
@@ -728,7 +834,9 @@ pub(super) enum Login<'a> {
 /// `body`, whose answer's coding is kept or undone as `coding` says; over FTP
 /// the file is retrieved.
 /// The bytes, and — where `dated` asks for it and the server says — the time
-/// the server dates them by, in seconds since 1970-01-01 UTC.
+/// the server dates them by, in seconds since 1970-01-01 UTC. `transfer` says
+/// how long the server is waited for and which of the bytes are wanted: over FTP
+/// the whole file is retrieved, and those in hand left out.
 pub(super) fn fetch(
     method: &str,
     url: &str,
@@ -737,6 +845,7 @@ pub(super) fn fetch(
     body: Option<&[u8]>,
     login: Login,
     dated: bool,
+    transfer: Transfer,
 ) -> Result<(Vec<u8>, Option<i64>)> {
     let netrc = login == Login::Netrc;
     if is_ftp(url) {
@@ -745,10 +854,12 @@ pub(super) fn fetch(
             Login::Given(given) => Some(given),
             Login::Anonymous | Login::Netrc => None,
         };
-        let retrieved = crate::io::ftp::retrieve(&file, given, netrc, dated)?;
-        return Ok((retrieved.bytes, retrieved.modified));
+        let retrieved = crate::io::ftp::retrieve(&file, given, netrc, dated, transfer.wait)?;
+        let held = transfer.held.map_or(0, |held| usize::try_from(held).unwrap_or(usize::MAX));
+        let rest = retrieved.bytes.into_iter().skip(held).collect();
+        return Ok((rest, retrieved.modified));
     }
-    let (bytes, last_modified) = crate::io::http_send_dated(method, url, coding, headers, body, netrc)?;
+    let (bytes, last_modified) = crate::io::http_send_dated(method, url, coding, headers, body, netrc, transfer)?;
     Ok((bytes, last_modified.as_deref().filter(|_| dated).and_then(http_date_secs)))
 }
 
@@ -806,14 +917,22 @@ pub(super) fn folder_is_there(dir: &Path, file: &str) -> Result<()> {
     }
 }
 
-/// Write a fetched file, making the folder it goes in where `create_dirs` says
-/// to, and date it with the server's time (seconds since 1970-01-01 UTC) where
-/// one is given to date it by.
-pub(super) fn write_dated(target: &Path, bytes: &[u8], modified: Option<i64>, create_dirs: bool) -> Result<()> {
+/// Write a fetched file, or with `append` the rest of one, making the folder it
+/// goes in where `create_dirs` says to, and date it with the server's time
+/// (seconds since 1970-01-01 UTC) where one is given to date it by.
+pub(super) fn write_dated(
+    target: &Path,
+    bytes: &[u8],
+    modified: Option<i64>,
+    create_dirs: bool,
+    append: bool,
+) -> Result<()> {
     if let Some(folder) = target.parent().filter(|_| create_dirs) {
         std::fs::create_dir_all(folder).with_context(|| format!("making {}", folder.display()))?;
     }
-    std::fs::write(target, bytes).with_context(|| format!("writing {}", target.display()))?;
+    let to = std::fs::OpenOptions::new().create(true).write(true).append(append).truncate(!append).open(target);
+    to.and_then(|mut to| std::io::Write::write_all(&mut to, bytes))
+        .with_context(|| format!("writing {}", target.display()))?;
     if let Some(t) = modified {
         let _ = set_file_mtime(target, t);
     }
@@ -1058,6 +1177,60 @@ mod tests {
         let err = line.run(&dir, &mut Vec::new()).unwrap_err().to_string();
         assert!(err.contains("`ftp://x/pub/` names a directory, not a file"), "{err}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// wget's options for going on with a file, for how long it waits, for a refused
+    /// connection and for what it shows, each with the values wget 1.25.0 takes and
+    /// refuses. A line that goes on with a file or says how long to wait is no
+    /// [`FileOp::Fetch`], which states neither.
+    #[test]
+    fn a_wget_line_says_how_a_transfer_goes_on() {
+        let taken = |options: &str| read(&format!("wget {options} http://x/a -O a"));
+        for (options, is_a_step) in [
+            ("--retry-connrefused", true),
+            ("--progress=bar:force", true),
+            ("--progress dot:giga", true),
+            ("--progress=", true),
+            ("-c", false),
+            ("-qc", false),
+            ("--continue", false),
+            ("--read-timeout=20", false),
+            ("--read-timeout 20", false),
+            ("--retry-connrefused --read-timeout=20 --continue --progress=bar:force", false),
+        ] {
+            let line = taken(options).unwrap_or_else(|unread| panic!("{options}: {unread:?}"));
+            assert_eq!(line.as_file_op(None).is_some(), is_a_step, "{options}");
+        }
+        for options in ["--progress=none", "--progress=BAR", "--read-timeout=soon", "--read-timeout=-1", "--continue=on"] {
+            assert!(taken(options).is_err(), "{options}");
+        }
+        assert!(taken("-c --backups=2").is_err());
+
+        let waits = |options: &str| taken(options).unwrap().transfer().wait;
+        let limit = |seconds: f64| Some(Duration::from_secs_f64(seconds));
+        for (options, wait) in [
+            ("--read-timeout=20", limit(20.0)),
+            ("--read-timeout=.5", limit(0.5)),
+            ("--read-timeout=5S", limit(5.0)),
+            ("--read-timeout=1.5m", limit(90.0)),
+            ("--read-timeout='2 h'", limit(7200.0)),
+            ("--read-timeout=0", None),
+            // Of two limits the last counts.
+            ("--read-timeout=1 -T 9", limit(9.0)),
+            ("-T 1 --read-timeout=9", limit(9.0)),
+        ] {
+            assert_eq!(waits(options), wait, "{options}");
+        }
+        for text in ["", ".", "s", "1x", "1e3", "1.2.3", "inf", "+1"] {
+            assert_eq!(seconds(text), None, "{text}");
+        }
+
+        // `-c` puts off a compression the server chooses, and one asked for by
+        // name puts off `-c`.
+        let line = taken("-c --compression=auto").unwrap();
+        assert!(line.resumes && line.coding() == Coding::Identity);
+        let line = taken("-c --compression=gzip").unwrap();
+        assert!(!line.resumes && line.coding() == Coding::DecodedUnlessGzipFile);
     }
 
     #[test]

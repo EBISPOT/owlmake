@@ -769,7 +769,7 @@ impl FileOp {
                 let method = if body.is_some() { "POST" } else { "GET" };
                 let login = if *netrc { super::fetch::Login::Netrc } else { super::fetch::Login::Anonymous };
                 let (bytes, modified) =
-                    super::fetch::fetch(method, url, *coding, &headers, body.as_deref(), login, *server_time)
+                    super::fetch::fetch(method, url, *coding, &headers, body.as_deref(), login, *server_time, Default::default())
                         .with_context(|| format!("fetching {url}"))?;
                 // Up-to-date checks compare dates, so the file carries the one
                 // its recipe's tool gives it: the server's `Last-Modified` keeps
@@ -777,7 +777,7 @@ impl FileOp {
                 // committed `reports/mondo_base_last_release-report.tsv` made
                 // from it, and a file dated when it is written has what is made
                 // from it remade.
-                super::fetch::write_dated(&p(dst), &bytes, modified, *create_dirs)?;
+                super::fetch::write_dated(&p(dst), &bytes, modified, *create_dirs, false)?;
                 status!("fetched {url} → {dst} ({} bytes)", bytes.len());
             }
             FileOp::Touch { paths } => {
