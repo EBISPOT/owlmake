@@ -671,6 +671,24 @@ fn written_as_robot_writes(fixture: &str, commands: &[(String, String, String)])
     dir
 }
 
+/// `repair` finds in the imports which terms are deprecated and what replaces them. The
+/// ontology states each axiom it repairs itself, and each axiom it merges, whatever an
+/// import states. As ROBOT 1.9.11 writes them
+/// (`scripts/gen_repair_with_imports_fixture.sh`).
+#[test]
+fn a_repaired_axiom_is_the_ontologys_own_beside_an_import_that_states_it() {
+    let both = "repair -i edit.ofn --invalid-references true --merge-axiom-annotations true";
+    let commands = [
+        ("repair -i edit.ofn", "references.ofn"),
+        ("repair -i edit.ofn", "references.ttl"),
+        ("repair -i edit.ofn --merge-axiom-annotations true", "annotations.ofn"),
+        (both, "both.ofn"),
+        (&format!("{both} remove --select imports"), "without-imports.ofn"),
+    ];
+    let commands = commands.map(|(command, name)| (command.to_string(), name.to_string(), name.to_string()));
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("repair-with-imports", &commands));
+}
+
 /// What a merge writes has the identity of its first input and the prefixes that one
 /// declares, and none of the others'. An empty file, whatever its name, is an ontology
 /// with neither, first or on its own, and only an empty JSON file is refused. As ROBOT

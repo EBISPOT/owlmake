@@ -5537,8 +5537,9 @@ impl Closure {
         Ok(self.read.as_ref().and_then(Option::as_ref))
     }
 
-    /// What `op` reasons over besides `model`: the closure, for an op that
-    /// reasons and a model that still declares its imports.
+    /// What `op` works over besides `model`: the closure, for an op that reasons
+    /// or that looks for the replacements of deprecated entities, and a model that
+    /// has one.
     fn for_op(
         &mut self,
         repo: &Repo,
@@ -5547,7 +5548,11 @@ impl Closure {
         catalog: &BTreeMap<String, PathBuf>,
     ) -> Result<Option<&crate::model::Model>> {
         match op {
-            Op::Reason { .. } | Op::Reduce { .. } | Op::Materialize { .. } if model_has_closure(model) => self.of(repo, model, catalog),
+            Op::Reason { .. } | Op::Reduce { .. } | Op::Materialize { .. } | Op::Repair { invalid_references: true, .. }
+                if model_has_closure(model) =>
+            {
+                self.of(repo, model, catalog)
+            }
             _ => Ok(None),
         }
     }
@@ -8071,7 +8076,7 @@ fn lend_closure(repo: &Repo, model: &mut crate::model::Model, catalog: &BTreeMap
     Ok(())
 }
 
-/// Run `op`, which reasons, over `root` and what it imports, `closure`, as over
+/// Run `op` over `root` and what it imports, `closure`, as over
 /// one ontology, and hand on the root alone: its own axioms, as `op` left them,
 /// and those `op` gave it.
 fn over_closure(
@@ -8804,14 +8809,16 @@ fn run_op(
             for file in resolve_term_files(repo, annotation_properties_file.as_slice(), work)? {
                 properties.extend(cmd::repair::read_annotation_properties(&file)?);
             }
-            cmd::repair::repair_with(
-                model,
-                &cmd::repair::RepairOptions {
-                    invalid_references: *invalid_references,
-                    merge_axiom_annotations: *merge_axiom_annotations,
-                    annotation_properties: properties,
-                },
-            )
+            let options = cmd::repair::RepairOptions {
+                invalid_references: *invalid_references,
+                merge_axiom_annotations: *merge_axiom_annotations,
+                annotation_properties: properties,
+            };
+            let repair = |m| Ok(cmd::repair::repair_with(m, &options));
+            match closure {
+                Some(c) => over_closure(model, c, repair)?,
+                None => repair(model)?,
+            }
         }
         Op::Template { templates, merge, collapse_import_closure, ancestors, force } => {
             // The names a cell can use, and the ancestors of the generated terms,
