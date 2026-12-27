@@ -26,6 +26,10 @@ const XSD_BOOLEAN: &str = "http://www.w3.org/2001/XMLSchema#boolean";
 const OWL_IMPORTS: &str = "http://www.w3.org/2002/07/owl#imports";
 const OWL_FUNCTIONAL: &str = "http://www.w3.org/2002/07/owl#FunctionalProperty";
 const OWL_CLASS: &str = "http://www.w3.org/2002/07/owl#Class";
+const OWL_COMPLEMENT_OF: &str = "http://www.w3.org/2002/07/owl#complementOf";
+const OWL_DATA_RANGE: &str = "http://www.w3.org/2002/07/owl#DataRange";
+const OWL_EQUIVALENT_CLASS: &str = "http://www.w3.org/2002/07/owl#equivalentClass";
+const OWL_DATATYPE_COMPLEMENT_OF: &str = "http://www.w3.org/2002/07/owl#datatypeComplementOf";
 const OWL_ON_PROPERTY: &str = "http://www.w3.org/2002/07/owl#onProperty";
 const OWL_RESTRICTION: &str = "http://www.w3.org/2002/07/owl#Restriction";
 const RDFS_CLASS: &str = "http://www.w3.org/2000/01/rdf-schema#Class";
@@ -61,13 +65,16 @@ pub(crate) struct Read {
     pub prefixes: Vec<(String, String)>,
     /// The properties that stand in `statements` for the ones an anonymous
     /// individual is annotated by and that say what a node is elsewhere: OWL's own
-    /// annotation properties ([`OWL_ANNOTATION_PROPERTIES`]) and a cardinality. A
-    /// statement under one is about a node of its own ([`stood_for`]).
+    /// annotation properties ([`OWL_ANNOTATION_PROPERTIES`]), a cardinality and a facet.
+    /// A statement under one is about a node of its own ([`stood_for`]).
     pub stand_ins: Vec<Term>,
     /// Whether an ontology goes by another IRI in what `statements` say of the
     /// ontology ([`stood_for_iri`]): the document says something else of its
     /// own, as that it is an individual of a class.
     pub ontologies_apart: bool,
+    /// Whether a datatype goes by another IRI ([`stood_for_iri`]) where `statements`
+    /// say that it is equivalent to a class.
+    pub datatypes_apart: bool,
     /// The properties of the OWL, RDF, RDFS and XSD vocabularies that `statements` use
     /// as they do the document's own. A triple names a stand-in for each as it is read
     /// ([`Ordinary::named`]).
@@ -75,7 +82,7 @@ pub(crate) struct Read {
     /// The classes and the datatypes among the IRIs of the document's statements that
     /// only an ontology it imports says are one: the statements are translated as
     /// though the document declared each, which it does not
-    /// ([`crate::io::model_from_statements`]).
+    /// ([`crate::io::model_from_statements`]). So are the datatypes of `made_entities`.
     pub lent: Vec<(Kind, Term)>,
     /// Each kind of property a named one is, by the document or by its imports.
     pub property_kinds: Vec<order::PropertyKind>,
@@ -85,15 +92,14 @@ pub(crate) struct Read {
     pub sub_properties: Vec<order::SubProperty>,
     /// The statements nothing is read from.
     pub unread: Vec<Unread>,
-    /// The classes the reader made, in the order it made them: each stands where
-    /// the document has a restriction on an annotation property.
-    pub made_classes: Vec<String>,
+    /// The classes and the datatypes the reader made, in the order it made them: each
+    /// stands where the document has a blank node no expression is read from.
+    pub made_entities: Vec<(Kind, String)>,
     /// How many entities the run has made after the document.
     pub made: u64,
     /// The statements each blank node is read by as an expression.
     pub definitions: Vec<order::Definition>,
-    /// The blank nodes a cardinality annotates: those that restrict an annotation
-    /// property, and those that are no expression and name no property.
+    /// The blank nodes a cardinality or a facet annotates ([`order::Names::annotating`]).
     pub annotated_by_cardinality: Vec<Term>,
 }
 
@@ -138,12 +144,13 @@ pub(crate) fn stood_for<'a>(property: &'a str, node: &'a str) -> Option<(&'a str
 /// What an IRI that stands for an ontology's starts with, before the ontology's.
 const ONTOLOGY_STAND_IN: &str = "urn:owlmake:names-an-ontology:";
 
-/// What an IRI that stands for a property's where it is a class or a datatype starts
-/// with, before the property's.
+/// What an IRI that stands for a property's where it is a class or a datatype, or for a
+/// datatype's where it is a class, starts with, before the other's.
 const CLASS_STAND_IN: &str = "urn:owlmake:names-a-class:";
 
-/// The IRI that `iri` stands for in statements with [`Read::ontologies_apart`], or
-/// where [`Triples::declare_properties_last`] named a class.
+/// The IRI that `iri` stands for in statements with [`Read::ontologies_apart`] or
+/// [`Read::datatypes_apart`], or where [`Triples::declare_properties_last`] named a
+/// class.
 pub(crate) fn stood_for_iri(iri: &str) -> Option<&str> {
     iri.strip_prefix(ONTOLOGY_STAND_IN).or_else(|| iri.strip_prefix(CLASS_STAND_IN))
 }
@@ -581,25 +588,90 @@ impl Statements {
         }
     }
 
-    /// Have each blank node that `definitions` reads by an `owl:onProperty` say that it
-    /// is a restriction where it says that it is a class or a data range.
-    fn type_restrictions(&mut self, definitions: &[order::Definition]) {
-        let nodes: FxHashSet<Term> = definitions
-            .iter()
-            .filter(|(_, p, _)| self.order.name(*p) == OWL_ON_PROPERTY)
-            .map(|(node, _, _)| *node)
-            .collect();
-        if nodes.is_empty() {
+    /// Have each blank node that `names` reads as an expression say that it is one of the
+    /// kind it was read as, where it says that it is another: a restriction where it was
+    /// read by an `owl:onProperty`, and otherwise a data range or a class. A data range
+    /// says so where it says nothing, and a complement that was read as one is a
+    /// datatype's.
+    fn type_expressions(&mut self, names: &mut order::Names) {
+        if names.definitions.is_empty() {
             return;
         }
-        let rdf_type = self.order.term(RDF_TYPE);
-        let less = [OWL_CLASS, RDFS_DATATYPE].map(|name| Object::Node(self.order.term(name)));
-        let restriction = Object::Node(self.order.term(OWL_RESTRICTION));
-        for (s, p, o) in &mut self.statements {
-            if *p == rdf_type && less.contains(o) && nodes.contains(s) {
-                *o = restriction;
+        let kinds @ [class, restriction, datatype, _] =
+            [OWL_CLASS, OWL_RESTRICTION, RDFS_DATATYPE, OWL_DATA_RANGE].map(|name| self.order.term(name));
+        let [rdf_type, on_property, complement, datatype_complement] =
+            [RDF_TYPE, OWL_ON_PROPERTY, OWL_COMPLEMENT_OF, OWL_DATATYPE_COMPLEMENT_OF]
+                .map(|name| self.order.term(name));
+        let mut read_as: FxHashMap<Term, Term> = FxHashMap::default();
+        for (node, p, _) in names.definitions.iter_mut().filter(|(node, _, _)| self.order.blank(*node)) {
+            if names.data_ranges.contains(node) {
+                read_as.insert(*node, datatype);
+                if *p == complement {
+                    *p = datatype_complement;
+                }
+            } else if *p == on_property {
+                read_as.insert(*node, restriction);
+            } else {
+                read_as.entry(*node).or_insert(class);
             }
         }
+        let mut untyped = names.data_ranges.clone();
+        for (s, p, o) in &mut self.statements {
+            if *p == rdf_type {
+                let Some(kind) = read_as.get(s) else { continue };
+                if let Object::Node(stated) = o {
+                    if kinds.contains(stated) {
+                        *stated = *kind;
+                        untyped.remove(s);
+                    }
+                }
+            } else if *p == complement && names.data_ranges.contains(s) {
+                *p = datatype_complement;
+            }
+        }
+        let mut untyped: Vec<Term> = untyped.into_iter().collect();
+        untyped.sort_unstable();
+        self.statements.extend(untyped.into_iter().map(|node| (node, rdf_type, Object::Node(datatype))));
+    }
+
+    /// Have the datatype of each statement of `equivalent`, which is read as a class
+    /// equivalent to another, go by a name of its own there ([`stood_for_iri`]), and in
+    /// the axiom nodes that annotate the statement: an `owl:equivalentClass` of a
+    /// datatype defines the datatype. Whether there is any.
+    fn name_equivalent_apart(&mut self, equivalent: &FxHashSet<(Term, Term)>) -> bool {
+        if equivalent.is_empty() {
+            return false;
+        }
+        let equivalent_class = self.order.term(OWL_EQUIVALENT_CLASS);
+        let property = self.order.term(OWL_ANNOTATED_PROPERTY);
+        let [source, target] = OWL_AXIOM_PARTS.map(|part| self.order.term(part));
+        let names: FxHashMap<Term, Term> = equivalent
+            .iter()
+            .map(|(s, _)| (*s, self.order.term(&format!("{CLASS_STAND_IN}{}", self.order.name(*s)))))
+            .collect();
+        let of_equivalents: FxHashSet<Term> = self
+            .statements
+            .iter()
+            .filter(|(_, p, o)| *p == property && *o == Object::Node(equivalent_class))
+            .map(|(s, _, _)| *s)
+            .collect();
+        let targets: FxHashMap<Term, Term> = self
+            .statements
+            .iter()
+            .filter_map(|(s, p, o)| match o {
+                Object::Node(o) if *p == target && of_equivalents.contains(s) => Some((*s, *o)),
+                _ => None,
+            })
+            .collect();
+        for (s, p, o) in &mut self.statements {
+            let Object::Node(o) = o else { continue };
+            if *p == equivalent_class && equivalent.contains(&(*s, *o)) {
+                *s = names[s];
+            } else if *p == source && targets.get(s).is_some_and(|to| equivalent.contains(&(*o, *to))) {
+                *o = names[o];
+            }
+        }
+        true
     }
 
     /// The document read: its statements, each once where the document first
@@ -618,24 +690,31 @@ impl Statements {
             })
             .map(|(s, _, _)| *s)
             .collect();
+        let unread_of_made: FxHashSet<(Term, Term, Result<Term, Lit>)> =
+            names.unread.iter().filter(|(s, _, _)| names.made_entities.contains_key(s)).copied().collect();
         let unread = self.unread(std::mem::take(&mut names.unread));
         // Under `--strict` a restriction on an annotation property is an error, so
         // none is taken for anything else.
         let strict = crate::io::run_options().strict;
         if strict {
             names.annotation_restrictions.clear();
-            names.made_classes.clear();
-            names.cardinalities.clear();
+            names.made_entities.clear();
+            names.annotating.clear();
+            names.equivalent_as_classes.clear();
         } else {
-            self.type_restrictions(&names.definitions);
+            self.type_expressions(&mut names);
         }
         let before = crate::io::made_entities();
-        let mut made_classes: Vec<(u64, Term)> = names.made_classes.iter().map(|(node, n)| (*n, *node)).collect();
-        made_classes.sort_unstable();
-        let made_classes: Vec<(Term, String)> =
-            made_classes.into_iter().map(|(n, node)| (node, format!("{MADE_ENTITY}{}", before + n + 1))).collect();
-        let class_of: FxHashMap<Term, Term> =
-            made_classes.iter().map(|(node, class)| (*node, self.order.term(class))).collect();
+        let mut made: Vec<(u64, Kind, Term)> =
+            names.made_entities.iter().map(|(node, (kind, n))| (*n, *kind, *node)).collect();
+        made.sort_unstable_by_key(|(n, ..)| *n);
+        let made_entities: Vec<(Kind, String)> =
+            made.iter().map(|(n, kind, _)| (*kind, format!("{MADE_ENTITY}{}", before + n + 1))).collect();
+        let entity_of: FxHashMap<Term, Term> = made
+            .iter()
+            .zip(&made_entities)
+            .map(|((_, _, node), (_, entity))| (*node, self.order.term(entity)))
+            .collect();
         // The reader holds a document's statements as a set: a statement made
         // twice is one statement.
         let mut seen = FxHashSet::with_capacity_and_hasher(self.statements.len(), Default::default());
@@ -670,9 +749,16 @@ impl Statements {
             {
                 continue;
             }
-            let cardinality = matches!(o, Object::Literal(l, _) if names.cardinalities.contains(&(*s, *p, *l)));
+            // Nor does what a node says it is, where no expression is read from it.
+            if entity_of.contains_key(s)
+                && (unread_of_made.contains(&(*s, *p, filed))
+                    || matches!(o, Object::Node(o) if self.order.is_builtin_type(*p, *o)))
+            {
+                continue;
+            }
+            let annotating = matches!(o, Object::Literal(l, _) if names.annotating.contains(&(*s, *p, *l)));
             if !names.individuals.is_empty()
-                && (cardinality || OWL_ANNOTATION_PROPERTIES.contains(&self.order.name(*p)))
+                && (annotating || OWL_ANNOTATION_PROPERTIES.contains(&self.order.name(*p)))
                 && names.individuals.contains_key(s)
                 && !self.order.is_ontology(*s)
             {
@@ -696,7 +782,8 @@ impl Statements {
         let mut keep = kept.into_iter();
         self.statements.retain(|_| keep.next().unwrap_or(true));
         drop(keep);
-        self.name_made_classes(&class_of);
+        let datatypes_apart = self.name_equivalent_apart(&names.equivalent_as_classes);
+        self.name_made_entities(&entity_of);
         let ontologies_apart = self.name_ontologies_apart(&names.individuals);
         self.name_expressions_apart(&mut names);
         let typed_strings = self
@@ -727,7 +814,10 @@ impl Statements {
             typed_strings,
             header_copies,
         };
-        let lent = self.lent();
+        let mut lent = self.lent();
+        // What the reader made is known by its kind alone.
+        let datatypes = made.iter().filter(|(_, kind, _)| *kind == Kind::Datatype);
+        lent.extend(datatypes.map(|(_, kind, node)| (*kind, entity_of[node])));
         let annotated = self.order.term(OWL_ANNOTATED_PROPERTY);
         let mut properties: FxHashSet<Term> = self.statements.iter().map(|(_, p, _)| *p).collect();
         properties.extend(self.statements.iter().filter(|(_, p, _)| *p == annotated).filter_map(|(_, _, o)| match o {
@@ -751,16 +841,17 @@ impl Statements {
             prefixes: self.prefixes,
             stand_ins,
             ontologies_apart,
+            datatypes_apart,
             ordinary,
             lent,
             property_kinds: names.property_kinds,
             sides: names.sides,
             sub_properties: names.sub_properties,
             unread,
-            made_classes: made_classes.into_iter().map(|(_, class)| class).collect(),
+            made_entities,
             made: before + names.made,
             definitions: names.definitions,
-            annotated_by_cardinality: names.cardinalities.iter().map(|(node, _, _)| *node).collect(),
+            annotated_by_cardinality: names.annotating.iter().map(|(node, _, _)| *node).collect(),
         }
     }
 
@@ -774,12 +865,12 @@ impl Statements {
         let [source, target] = OWL_AXIOM_PARTS.map(|part| self.order.term(part));
         let property = self.order.term(OWL_ANNOTATED_PROPERTY);
         let own: FxHashSet<Term> = OWL_ANNOTATION_PROPERTIES.iter().map(|p| self.order.term(p)).collect();
-        let cardinalities: FxHashSet<Term> = names.cardinalities.iter().map(|(_, p, _)| *p).collect();
+        let annotating: FxHashSet<Term> = names.annotating.iter().map(|(_, p, _)| *p).collect();
         let mut nodes: FxHashMap<Term, (Term, Option<Term>, Option<Lit>)> = self
             .statements
             .iter()
             .filter_map(|(s, p, o)| match o {
-                Object::Node(o) if *p == property && (own.contains(o) || cardinalities.contains(o)) => {
+                Object::Node(o) if *p == property && (own.contains(o) || annotating.contains(o)) => {
                     Some((*s, (*o, None, None)))
                 }
                 _ => None,
@@ -801,7 +892,7 @@ impl Statements {
                 names.individuals.contains_key(&from)
                     && !self.order.is_ontology(from)
                     && (own.contains(property)
-                        || to.is_some_and(|to| names.cardinalities.contains(&(from, *property, to))))
+                        || to.is_some_and(|to| names.annotating.contains(&(from, *property, to))))
             })
         });
         let mut stand_ins: Vec<Term> = Vec::new();
@@ -925,10 +1016,10 @@ impl Statements {
         if individuals.is_empty() {
             return;
         }
-        let cardinalities = &names.cardinalities;
+        let annotating = &names.annotating;
         let of_an_expression = |order: &order::Order, (s, p, o): Statement| match o {
             Object::Node(o) => order.describes_an_expression(p, Some(o)),
-            Object::Literal(l, _) => order.describes_an_expression(p, None) && !cardinalities.contains(&(s, p, l)),
+            Object::Literal(l, _) => order.describes_an_expression(p, None) && !annotating.contains(&(s, p, l)),
         };
         let nodes: FxHashSet<Term> = self
             .statements
@@ -997,18 +1088,18 @@ impl Statements {
                 }
             }
         }
-        names.cardinalities = std::mem::take(&mut names.cardinalities)
+        names.annotating = std::mem::take(&mut names.annotating)
             .into_iter()
             .map(|(node, p, l)| (expressions.get(&node).copied().unwrap_or(node), p, l))
             .collect();
     }
 
-    /// Name the class of each node of `class_of` where a statement wants a class of
-    /// the node. Where one is about individuals the node stays the individual it
-    /// is there, and so does the source or the target of an axiom node that
-    /// annotates such a statement.
-    fn name_made_classes(&mut self, class_of: &FxHashMap<Term, Term>) {
-        if class_of.is_empty() {
+    /// Name the entity of each node of `entity_of` where a statement wants a class or a
+    /// datatype of the node. Where one is about individuals the node stays the
+    /// individual it is there, and so does the source or the target of an axiom node
+    /// that annotates such a statement.
+    fn name_made_entities(&mut self, entity_of: &FxHashMap<Term, Term>) {
+        if entity_of.is_empty() {
             return;
         }
         let about_individuals: FxHashSet<Term> = self
@@ -1026,12 +1117,12 @@ impl Statements {
                 continue;
             }
             // A type a node still has here is a class it is an individual of.
-            if let Some(class) = class_of.get(s).filter(|_| self.order.name(*p) != RDF_TYPE) {
-                *s = *class;
+            if let Some(entity) = entity_of.get(s).filter(|_| self.order.name(*p) != RDF_TYPE) {
+                *s = *entity;
             }
             if let Object::Node(o) = o {
-                if let Some(class) = class_of.get(o) {
-                    *o = *class;
+                if let Some(entity) = entity_of.get(o) {
+                    *o = *entity;
                 }
             }
         }

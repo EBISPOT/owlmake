@@ -867,13 +867,15 @@ impl Model {
 
     /// A digest of the ontology's own content: every component but its document
     /// IRI and what its imports lent it. The components are taken in no order,
-    /// so the same content has the same digest however it was arrived at, and under
-    /// either typing of its strings ([`crate::strings`]).
+    /// and so are the members of a set within one
+    /// ([`crate::io::canonical_component`]): the same content has the same digest
+    /// however it was arrived at, whichever way round an axiom states its members,
+    /// and under either typing of its strings ([`crate::strings`]).
     pub fn root_digest(&self) -> u64 {
         use horned_owl::model::Component;
         use std::hash::{Hash, Hasher};
-        let mut sum = 0u64;
-        let mut count = 0u64;
+        // Two spellings of one axiom are one axiom, so each digest is held once.
+        let mut own: std::collections::HashSet<u64> = Default::default();
         let mut imports: std::collections::BTreeSet<String> = Default::default();
         for ac in self.ont.iter() {
             match &ac.component {
@@ -883,15 +885,17 @@ impl Model {
                 Component::DocIRI(_) => {}
                 _ if self.imported_components.contains(ac) => {}
                 _ => {
+                    let ac = crate::strings::untyped(ac);
+                    let canonical = crate::io::canonical_component(&ac.component);
                     let mut h = std::collections::hash_map::DefaultHasher::new();
-                    crate::strings::untyped(ac).hash(&mut h);
-                    sum = sum.wrapping_add(h.finish());
-                    count += 1;
+                    (canonical.as_ref().unwrap_or(&ac.component), &ac.ann).hash(&mut h);
+                    own.insert(h.finish());
                 }
             }
         }
+        let sum = own.iter().fold(0u64, |sum, digest| sum.wrapping_add(*digest));
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        (sum, count, imports).hash(&mut h);
+        (sum, own.len(), imports).hash(&mut h);
         h.finish()
     }
 
