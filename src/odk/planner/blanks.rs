@@ -282,7 +282,8 @@ impl Blank<'_> {
                     let said = match (with.get(key), others.get(key)) {
                         (_, Some(without)) if key == "parameters" => self.taken_from_defaults(said, without),
                         _ if of_variables(key) => said.clone(),
-                        (Some(with), Some(without)) if matches!(key.as_str(), "steps" | "then" | "else") => {
+                        // A choice between two texts has a text under each of the last two.
+                        (Some(with), Some(without)) if said.is_array() && matches!(key.as_str(), "steps" | "then" | "else") => {
                             self.taken_from_steps(with, said, without)?
                         }
                         (Some(with), Some(without)) => self.taken_from(with, said, without)?,

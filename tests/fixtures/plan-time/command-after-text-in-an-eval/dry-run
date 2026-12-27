@@ -1,0 +1,2 @@
+exit 0
+echo "four a four four-four <four>" > out.txt

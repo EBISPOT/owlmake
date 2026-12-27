@@ -1,0 +1,5 @@
+exit 0
+printf '%s\n' '[a \# b] [c # d] [a \# b] [\# y] [a\#b#]' > out.txt
+printf '%s\n' '[<a \# b>] [1\# 2\#] [c # d] [d \# e] [x\#y]' >> out.txt
+printf '%s\n' '[d \# e]' >> out.txt
+printf '%s\n' '[d # e] [a 6 $ f] [a d # e z] [a x ]' > evaluated.txt
