@@ -1,0 +1,21 @@
+exit 0
+cat eqs.txt > copy_a.txt
+cat copy_a.txt > eqs.new && echo a >> eqs.new && mv eqs.new eqs.txt
+cat eqs.txt > copy_b.txt
+cat copy_b.txt > eqs.new && echo b >> eqs.new && mv eqs.new eqs.txt
+cat eqs.txt > copy_c.txt
+cat copy_c.txt > eqs.new && echo c >> eqs.new && mv eqs.new eqs.txt
+cat eqs.txt > copy_d.txt
+cat copy_d.txt > eqs.new && echo d >> eqs.new && mv eqs.new eqs.txt
+cat eqs.txt > copy_e.txt
+cat copy_e.txt > eqs.new && echo e >> eqs.new && mv eqs.new eqs.txt
+cat eqs.txt > copy_f.txt
+cat copy_f.txt > eqs.new && echo f >> eqs.new && mv eqs.new eqs.txt
+cat eqs.txt > copy_g.txt
+cat copy_g.txt > eqs.new && echo g >> eqs.new && mv eqs.new eqs.txt
+cat eqs.txt > copy_h.txt
+cat copy_h.txt > eqs.new && echo h >> eqs.new && mv eqs.new eqs.txt
+cat eqs.txt > copy_i.txt
+cat copy_i.txt > eqs.new && echo i >> eqs.new && mv eqs.new eqs.txt
+cat eqs.txt > out.txt
+rm copy_e.txt copy_d.txt copy_a.txt copy_i.txt copy_g.txt copy_c.txt copy_b.txt copy_h.txt copy_f.txt
