@@ -1,0 +1,66 @@
+Prefix(:=<http://example.org/edit.owl#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(note:=<http://example.org/notes/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/edit.owl>
+Annotation(dc:date "today")
+
+Declaration(Class(<http://example.org/A>))
+Declaration(Class(<http://example.org/B>))
+Declaration(Class(<http://example.org/C>))
+Declaration(Class(<http://example.org/O>))
+Declaration(ObjectProperty(<http://example.org/r>))
+Declaration(DataProperty(<http://example.org/d>))
+Declaration(NamedIndividual(<http://example.org/i>))
+Declaration(AnnotationProperty(note:deep))
+Declaration(AnnotationProperty(note:other))
+Declaration(AnnotationProperty(note:own))
+Declaration(AnnotationProperty(note:term))
+Declaration(AnnotationProperty(dc:date))
+
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/A> (<http://example.org/A>)
+
+AnnotationAssertion(note:deep <http://example.org/A> "a property that only the annotations of below.ofn name besides")
+AnnotationAssertion(note:own <http://example.org/A> "a property no other ontology names")
+SubClassOf(<http://example.org/A> <http://example.org/B>)
+
+# Class: <http://example.org/B> (b)
+
+AnnotationAssertion(note:term <http://example.org/B> "x")
+AnnotationAssertion(rdfs:label <http://example.org/B> "b")
+SubClassOf(<http://example.org/B> <http://example.org/C>)
+SubClassOf(<http://example.org/B> ObjectIntersectionOf(<http://example.org/C> ObjectSomeValuesFrom(<http://example.org/r> <http://example.org/C>)))
+
+# Class: <http://example.org/C> (<http://example.org/C>)
+
+SubClassOf(<http://example.org/C> owl:Thing)
+
+# Class: <http://example.org/O> (<http://example.org/O>)
+
+AnnotationAssertion(note:other <http://example.org/O> "x")
+SubClassOf(<http://example.org/O> <http://example.org/A>)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://example.org/i> (<http://example.org/i>)
+
+DataPropertyAssertion(<http://example.org/d> <http://example.org/i> "1"^^xsd:integer)
+
+
+)

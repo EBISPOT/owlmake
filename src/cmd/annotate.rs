@@ -353,6 +353,7 @@ pub fn annotate_with(
             model.ont.remove(&ac);
         }
         model.ont.insert(Component::OntologyID(id));
+        crate::cmd::end_outliving_closure(&mut model);
     }
 
     // Every axiom with no `prov:wasDerivedFrom` gets one naming the version IRI,
