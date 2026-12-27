@@ -67,7 +67,7 @@ impl Options {
         options
     }
 
-    fn long(&self, name: &str) -> Option<usize> {
+    pub(crate) fn long(&self, name: &str) -> Option<usize> {
         self.by_long.iter().find(|(l, _)| *l == name).map(|(_, i)| *i)
     }
 

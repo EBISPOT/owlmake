@@ -297,11 +297,15 @@ fn single_input(input: Option<&Path>, common: &CommonArgs) -> Result<(Model, Str
     Ok((model, path.display().to_string()))
 }
 
+/// What is said of an `--input` given to a command that has the ontology of the
+/// command before it in the chain.
+pub(crate) const CHAINED_INPUT: &str = "CHAINED INPUT ERROR do not use an --input option for chained commands";
+
 /// Refuse an `--input` given to a command that has the ontology of the command
 /// before it in the chain.
 fn no_chained_input(input: Option<&Path>) -> Result<()> {
     if input.is_some() {
-        bail!("CHAINED INPUT ERROR do not use an --input option for chained commands");
+        bail!(CHAINED_INPUT);
     }
     Ok(())
 }

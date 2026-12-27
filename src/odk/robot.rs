@@ -1444,6 +1444,9 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
     // Whether the command is the chain's first, which has an ontology only
     // when it names an input.
     let mut first_command = true;
+    // Whether a command so far has handed on an ontology, which is then the one
+    // every later command works on.
+    let mut handed_on = false;
     while i < toks.len() || pending.is_some() {
         let name = match pending.take() {
             Some(name) => name,
@@ -1484,6 +1487,16 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
                 let own = opts.iter().find(|(k, _)| k == "--catalog").and_then(|(_, v)| v.first().cloned());
                 steps.push(Step::Boundary { input: None, catalog: opened_by(own) });
             }
+            // A command that is handed an ontology takes no `--input`, and does not
+            // read an `--input-iri`; `merge` and `unmerge` read each as one more.
+            if handed_on && !matches!(name.as_str(), "merge" | "unmerge") {
+                if given("--input") {
+                    steps.push(Step::Refused { message: crate::cmd::CHAINED_INPUT.to_string() });
+                    return steps;
+                }
+                opts.retain(|(option, _)| option != "--input-iri");
+            }
+            handed_on |= options.long("input").is_some();
             let next = parsed.next.clone().or_else(|| toks.get(i).cloned());
             if let Some(next) = next.filter(|n| !is_subcommand_token(n)) {
                 steps.push(Step::Refused { message: format!("UNKNOWN ARG ERROR unknown command or option: {next}") });
@@ -1491,6 +1504,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
             }
             pending = parsed.next;
         } else {
+            handed_on = true;
             let mut words = by_short_name.iter().peekable();
             while let Some(option) = words.next() {
                 opts.push((option.clone(), words.next_if(|v| !v.starts_with('-')).cloned().into_iter().collect()));
