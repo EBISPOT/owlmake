@@ -301,7 +301,10 @@ pub struct OwlmakeSpec {
     /// does not (`default`). A step that reads one says `{param:NAME}`. One
     /// that says `fixed` decided part of the plan's shape under its default — a
     /// target's name, a prerequisite, a path — and a run that gives it another
-    /// value is refused. Joined to the standard build's.
+    /// value is refused. `VERSION` and `TODAY`, which any run may name on its command
+    /// line, are listed where the environment of a run gives them a value as well, and
+    /// `TODAY` where the day is not the clock's: its `default` is a literal, `{clock:FORMAT}`
+    /// or what a file holds, `{file:PATH}`. Joined to the standard build's.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub parameters: std::collections::BTreeMap<String, crate::plan::Parameter>,
     /// Paths owlmake's own engines produce without a recorded rule — the DOSDP
@@ -2551,16 +2554,29 @@ pub fn bind_version(
     // version the run stamps — uPheno's pattern ontology names both, one in its
     // version IRI and the other in the artefacts around it.
     //
-    // It is a RUN INPUT, so it comes from the run when the run named one and from
-    // the clock only when it did not: a build that passes `TODAY=` across
-    // midnight stamps that day in every string, those built from `{today}` as
-    // much as those built from `{version}`.
-    let today = today.map(str::to_string).unwrap_or_else(crate::plan::today);
-    // …and the clock is the clock, unless the run names it: a recipe that
-    // shells out to `date` gets the time the build runs, in the format it asks
-    // for, whatever version it stamps, and `CLOCK=` reproduces such a build on
-    // any later day.
+    // It is a RUN INPUT, so it comes from the run when the run named one: a build that
+    // passes `TODAY=` across midnight stamps that day in every string, those built from
+    // `{today}` as much as those built from `{version}`. Otherwise it is the one the plan
+    // gives the parameter `TODAY`, and the clock's where it gives none.
+    //
+    // The clock is the clock, unless the run names it: a recipe that shells out to `date`
+    // gets the time the build runs, in the format it asks for, whatever version it stamps,
+    // and `CLOCK=` reproduces such a build on any later day.
     let at = crate::plan::run_clock(clock)?;
+    let of_the_plan = plan.parameters.get("TODAY").map(|day| day.default.as_str()).filter(|day| !day.is_empty());
+    let today = match (today, of_the_plan.unwrap_or(crate::plan::VERSION_CLOCK)) {
+        (Some(named), _) => named.to_string(),
+        (None, day) => {
+            let day = match version {
+                Some(version) => day.replace(crate::plan::VERSION_REF, version),
+                None => day.to_string(),
+            };
+            let day = crate::plan::bind_clock(&day, &at)?;
+            // One that a file holds which cannot be read stays a reference to the file,
+            // and the target that comes to use it fails by the file's name.
+            crate::plan::bind_files(&day, &mut |file| read_as_text(dir, file)).unwrap_or(day)
+        }
+    };
     // The version itself may be stated in terms of either (`v{today}`, or what
     // a `date` command prints), or of what a file holds, and it is put in place
     // resolved. One made of a file that cannot be read gives none.
@@ -2574,6 +2590,11 @@ pub fn bind_version(
     }
     value["version"] = version.or(made_of_files).unwrap_or_default().into();
     substitute(&mut value, crate::plan::VERSION_TODAY, &today);
+    // Every reference to the day has its value now, so nothing reads what gave it: a file
+    // that cannot be read fails the targets that use the day, and no other.
+    if let Some(day) = value.pointer_mut("/parameters/TODAY/default") {
+        *day = if crate::plan::file_refs(&today).is_empty() { today.clone() } else { String::new() }.into();
+    }
     bind_clocks(&mut value, &at)?;
     // …and a name the plan holds outside its steps that is what a file holds is
     // read now. What the steps of a target refer to is read when its recipe is
@@ -2840,6 +2861,7 @@ pub fn bind_parameters(mut bound: Plan, values: &[(String, String)], dir: &Path)
         line: &line,
     };
     let steps = |target: &str, steps: &[Step]| run.steps(target, steps);
+    bound.version = line(&bound.version)?;
     // What a recipe gives and takes is text its steps, and those of others, are given.
     let of_recipes = |variables: &mut crate::plan::RecipeVariables| -> Result<()> {
         for text in variables.gives.values_mut().flatten().chain(variables.takes.values_mut().map(|t| &mut t.default)) {
@@ -7405,7 +7427,7 @@ mod format_floor_tests {
         // A step, a command whose output one takes, an import's product and an option of the
         // standard build hold the keys they are given and no others. No file an older build
         // reads changes in that, and it reads every one this build does, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "9e33976170e1c2ac";
+        const PLAN_SCHEMA_DIGEST: &str = "120b70e3f62a9fe6";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

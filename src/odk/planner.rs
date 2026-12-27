@@ -8,7 +8,7 @@
 
 use std::path::Path;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 
 use crate::plan::listing::{first_prerequisite, in_any_list};
 use crate::plan::stems::Stem;
@@ -75,6 +75,32 @@ fn state_run_switches(make: &MakeModel, plan: &mut Plan) {
     }
 }
 
+/// Leave out of the parameters the release version and the day where nothing of the plan
+/// reads them: a value the environment gives one is then no value of the build's. So is the
+/// command that reads the file one of them is in (`VERSION := v$(shell cat version.txt)`),
+/// where the plan names that file and refers to nothing the command prints.
+fn drop_unread_inputs(plan: &mut Plan) -> Result<()> {
+    use crate::plan::{param_ref, step::capture_ref, VERSION_REF, VERSION_TODAY};
+    let stated = |plan: &Plan| {
+        serde_json::to_string(&crate::spec::OwlmakeSpec::from_plan(plan))
+            .context("internal: a plan did not serialize while looking for what it reads")
+    };
+    for (name, reference) in [("VERSION", VERSION_REF), ("TODAY", VERSION_TODAY)] {
+        if let Some(parameter) = plan.parameters.remove(name) {
+            let text = stated(plan)?;
+            let decides = parameter.fixed || !parameter.cases.is_empty() || plan.gating_flags.contains_key(name);
+            if decides || text.contains(reference) || text.contains(&param_ref(name)) {
+                plan.parameters.insert(name.to_string(), parameter);
+            }
+        }
+        let reads_a_file = |command: &str| super::makefile::read_file_command(command).is_some();
+        if plan.captures.iter().any(|(of, c)| of == name && reads_a_file(&c.command)) && !stated(plan)?.contains(&capture_ref(name)) {
+            plan.captures.retain(|(of, _)| of != name);
+        }
+    }
+    Ok(())
+}
+
 /// The plan the rules of `repo` give under every value a run may give.
 ///
 /// Which variables pass from one recipe to another ([`MakeModel::handed_over`]) is
@@ -89,6 +115,7 @@ fn build_from_the_rules(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             record_parameter_cases(repo, only, &mut plan)?;
             record_recipe_assignments(repo, only, &mut plan)?;
             state_run_switches(&repo.make, &mut plan);
+            drop_unread_inputs(&mut plan)?;
             Ok(plan)
         });
         let handed = repo.make.handed_over();

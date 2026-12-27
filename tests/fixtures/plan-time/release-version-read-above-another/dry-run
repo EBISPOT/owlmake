@@ -1,0 +1,2 @@
+exit 0
+echo "releases/1 2" > out.txt

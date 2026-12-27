@@ -1,0 +1,1 @@
+VERSION=1.2 :: exit 2 :: make: *** No rule to make target 'rel/3/a.txt', needed by 'out.txt'.  Stop.

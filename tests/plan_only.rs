@@ -2855,6 +2855,37 @@ fn a_version_file_that_gives_no_version_fails_the_targets_that_use_it() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A target the configuration names with the release version is asked for by the name it
+/// has in the run, and one plan builds it under each version a run names.
+#[test]
+fn a_target_named_with_the_release_version_is_asked_for_by_the_runs() {
+    let root = scratch("version_in_a_name");
+    write(
+        &root.join("Makefile"),
+        "VERSION ?= 3\nFOLDER := rel/$(VERSION)\n\
+         $(FOLDER)/a.txt:\n\tmkdir -p $(dir $@) && echo $@ > $@\n",
+    );
+    let run = |args: &[&str]| {
+        let out = bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+        (out.status.success(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+    };
+    let (ok, log) = run(&["rel/1.1/a.txt", "VERSION=1.1"]);
+    assert!(ok, "with the build configuration in the tree:\n{log}");
+    assert!(run(&["--plan-only", "--regenerate"]).0);
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+    for (goal, args) in [("rel/3/a.txt", vec![]), ("rel/1.2/a.txt", vec!["VERSION=1.2"])] {
+        let (ok, log) = run(&[&[goal], &args[..]].concat());
+        assert!(ok, "{goal} {args:?}:\n{log}");
+    }
+    for version in ["1.1", "1.2", "3"] {
+        let name = format!("rel/{version}/a.txt");
+        assert_eq!(std::fs::read_to_string(root.join(&name)).unwrap(), format!("{name}\n"));
+    }
+    let (ok, log) = run(&["rel/4/a.txt", "VERSION=1.2"]);
+    assert!(!ok && log.contains("no rule to make target `rel/4/a.txt`"), "{log}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// The file of a build that is all the repository's own holds what its
 /// configuration says. No IRI of the ontology is made up for it, since only a
 /// merged import is named after one, and the reasoner is stated by the step
