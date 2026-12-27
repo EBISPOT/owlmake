@@ -216,6 +216,7 @@ pub struct OwlmakeSpec {
     /// The repository's options for the standard build, held as written and in the
     /// order they were written.
     #[serde(flatten)]
+    #[schemars(with = "crate::odk::builtin::Config")]
     pub options: serde_json::Map<String, serde_json::Value>,
     /// Whether imports are squashed into a single base-merged module. The standard
     /// build takes this from `import_group`; a build of the repository's own
@@ -700,10 +701,9 @@ pub struct ArtefactSpec {
     /// silently builds nothing instead of reporting "no rule found".
     #[serde(default, skip_serializing_if = "is_false")]
     pub missing_rule: bool,
-    /// The recipe writes only the side files its steps name, never the target
-    /// itself: no target file is created, and the executor must not
-    /// materialise the pipeline model at the target path — see
-    /// `ArtefactPlan::side_effect_only`.
+    /// The recipe's commands write their ontology to the side files its steps
+    /// name, and none of them to the target: that is what another step makes of
+    /// it (`touch`), what they print (`stdout_file`), or no file at all.
     #[serde(default, skip_serializing_if = "is_false")]
     pub side_effect_only: bool,
     /// Where the recipe sends its console output (`… reason > $@`). The steps
@@ -4474,6 +4474,17 @@ fn states_each(schema: &mut serde_json::Value) {
     }
 }
 
+/// Leave out of `options`, those an ODK configuration states of the standard build, each
+/// key inside one that is no part of it. Returns their names, with the options they stand in.
+pub fn leave_out_unknown_keys(options: &mut serde_json::Map<String, serde_json::Value>) -> Vec<String> {
+    let mut document = serde_json::Value::Object(std::mem::take(options));
+    let left_out = keys::leave_out_unknown(&schema_value(), &mut document);
+    if let serde_json::Value::Object(kept) = document {
+        *options = kept;
+    }
+    left_out
+}
+
 /// A stable digest of the emitted plan schema, so a change to `OwlmakeSpec` or
 /// `StepSpec` cannot slip past the format-floor decision (see
 /// `PLAN_FORMAT_MIN_VERSION`). FNV-1a — not cryptographic, and it does not need
@@ -7354,10 +7365,10 @@ mod format_floor_tests {
         // `netrc`, no released build reads the field, so the floor stays, and the release
         // that ships it is the version to raise it to.
         //
-        // A step, a command whose output one takes, and an import's product hold the
-        // keys they are given and no others. No file an older build reads changes in
-        // that, and it reads every one this build does, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "cc00fceb253b54b3";
+        // A step, a command whose output one takes, an import's product and an option of the
+        // standard build hold the keys they are given and no others. No file an older build
+        // reads changes in that, and it reads every one this build does, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "a3d8f6840a527418";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

@@ -31,6 +31,30 @@ pub(super) fn unknown(schema: &Value, document: &Value, text: &str, format: Plan
         .collect()
 }
 
+/// Take out of `document` every key that `schema` has no place for. Returns them, each
+/// with the keys it stands under (`import_group.products.use_variant`), once.
+pub(super) fn leave_out_unknown(schema: &Value, document: &mut Value) -> Vec<String> {
+    let mut found = Vec::new();
+    unread(schema, schema, document, &mut Vec::new(), &mut found);
+    let mut left_out = Vec::new();
+    for path in &found {
+        let Some((At::Key(unknown), holds_it)) = path.split_last() else { continue };
+        let holder = holds_it.iter().try_fold(&mut *document, |value, at| match at {
+            At::Key(key) => value.get_mut(key),
+            At::Index(n) => value.get_mut(n),
+        });
+        if let Some(fields) = holder.and_then(Value::as_object_mut) {
+            fields.shift_remove(unknown);
+        }
+        let keys: Vec<&str> = path.iter().filter_map(|at| if let At::Key(key) = at { Some(key.as_str()) } else { None }).collect();
+        let named = keys.join(".");
+        if !left_out.contains(&named) {
+            left_out.push(named);
+        }
+    }
+    left_out
+}
+
 /// Add to `found` the path of every key of `value` that `node`, a part of `schema`,
 /// does not know. Returns how many of the value's own keys it does.
 fn unread(schema: &Value, node: &Value, value: &Value, at: &mut Vec<At>, found: &mut Vec<Vec<At>>) -> usize {
@@ -266,7 +290,7 @@ mod tests {
 
     /// A file with a wrong key, `not_*`, in each kind of place one may stand in, and
     /// what is said of each.
-    const WRONG: [(&str, &str); 23] = [
+    const WRONG: [(&str, &str); 27] = [
         ("captures:", ""),
         ("- name: a", ""),
         ("  command: date", ""),
@@ -275,6 +299,10 @@ mod tests {
         ("exported: {FOO: {value: x, not_exported: 1}}", "in `exported.FOO`"),
         ("recipe_assignments: [{TSV: [{each: '*.tsv', as: '{each:path}', not_listing: 1}]}]", "in `recipe_assignments.TSV`"),
         ("imports: [{id: ro, product: {id: ro, not_import: x}}]", "in `imports.product`"),
+        ("import_group: {products: [{id: ro, not_product: x}]}", "in `import_group.products`"),
+        ("components: {products: [{each: [a, b], as: {filename: '{each:name}.owl', not_component: x}}]}", "in `components.products.as`"),
+        ("report: {fail_on: none, not_report: 1}", "in `report`"),
+        ("documentation: {not_documentation: mkdocs}", "in `documentation`"),
         ("targets:", ""),
         ("- target: y", ""),
         ("  not_target: [b]", "in target `y`"),
