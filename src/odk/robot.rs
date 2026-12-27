@@ -1221,7 +1221,7 @@ pub(crate) fn is_robot(toks: &[String], robot_prefix: &str) -> bool {
         if matches!(option.as_str(), "--version" | "-V" | "--help" | "-h") {
             return false;
         }
-        i += if crate::cmd::GLOBAL_OPTIONS.contains(&(option, true)) { 2 } else { 1 };
+        i += crate::cmd::global_option(&toks[i..]).map_or(1, |(_, _, taken)| taken);
     }
     toks.get(i).is_some_and(|t| is_subcommand_token(t))
 }
@@ -1253,7 +1253,8 @@ fn is_plugin_cmd(t: &str) -> bool {
 /// through the bundled `owlmake` binary, whose own subcommands serve these
 /// command lines.
 pub(crate) fn robot_subcommand_args(toks: &[String], robot_prefix: &str) -> Vec<String> {
-    // Carry the launcher's GLOBAL options through, moved onto the subcommand.
+    // Carry the launcher's GLOBAL options through, ahead of the first subcommand,
+    // where every command of the chain is given them.
     //
     // They live in two places: inside the launcher itself (MONDO's
     // `ROBOT = robot --catalog $(CATALOG)`) and between the launcher and the first
@@ -1284,10 +1285,8 @@ pub(crate) fn robot_subcommand_args(toks: &[String], robot_prefix: &str) -> Vec<
     if i >= toks.len() {
         return Vec::new();
     }
-    let mut out = vec![toks[i].clone()];
-    out.extend(globals);
-    out.extend(toks[i + 1..].iter().cloned());
-    out
+    globals.extend(toks[i..].iter().cloned());
+    globals
 }
 
 /// Index of the first subcommand token (past the `$(ROBOT)` launcher).
@@ -1324,12 +1323,10 @@ struct PrefixOptions {
 }
 
 impl PrefixOptions {
-    /// Record `option`, with the `value` after it, when it is one of the prefix
-    /// options of `command` (`""` before any command); whether it was. A ROBOT
-    /// command's options come by their long names ([`super::robot_cli`]).
-    /// Before any command `-p` and `-P` are `--prefix` and `--prefixes`, and on
-    /// a plugin's command `-P` is.
-    fn take(&mut self, command: &str, option: &str, value: Option<&String>) -> bool {
+    /// Record `option`, with its `value`, when it is one of the prefix options;
+    /// whether it was. A ROBOT command's options come by their long names
+    /// ([`super::robot_cli`]), and a plugin's as they are written.
+    fn take(&mut self, option: &str, value: Option<&str>) -> bool {
         fn push(list: &mut Vec<String>, value: &str) {
             if !list.iter().any(|v| v == value) {
                 list.push(value.to_string());
@@ -1338,11 +1335,10 @@ impl PrefixOptions {
         match (option, value) {
             ("--noprefixes", _) => self.noprefixes = true,
             ("--prefixes" | "-P", Some(v)) => {
-                self.prefixes.get_or_insert_with(|| v.clone());
+                self.prefixes.get_or_insert_with(|| v.to_string());
             }
             ("--add-prefixes", Some(v)) => push(&mut self.add_prefixes, v),
-            ("--prefix", Some(v)) => push(&mut self.prefix, v),
-            ("-p", Some(v)) if command.is_empty() => push(&mut self.prefix, v),
+            ("--prefix" | "-p", Some(v)) => push(&mut self.prefix, v),
             ("--add-prefix", Some(v)) => push(&mut self.add_prefix, v),
             _ => return false,
         }
@@ -1405,16 +1401,24 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
     // `robot --add-prefix "obo: …" annotate …` and declares `xmlns:obo`, and a
     // repository that uses its context runs every command as
     // `robot --add-prefixes config/context.json …`.
+    // An option given there by its short name is read by each command as one of
+    // its own, ahead of the ones that follow its name: `-p` is `--prefix` to
+    // `annotate` and `--preserve-structure` to `remove`.
     let mut chain = PrefixOptions::default();
-    {
-        let mut launcher: Vec<String> = tokenize(robot_prefix);
-        launcher.extend(toks[..i].iter().cloned());
+    let mut by_short_name: Vec<String> = Vec::new();
+    for (words, on_the_line) in [(tokenize(robot_prefix).as_slice(), false), (&toks[..i], true)] {
         let mut k = 0;
-        while k < launcher.len() {
-            let option = launcher[k].clone();
-            k += 1;
-            if chain.take("", &option, launcher.get(k)) && option != "--noprefixes" {
+        while k < words.len() {
+            let Some((option, value, taken)) = crate::cmd::global_option(&words[k..]) else {
                 k += 1;
+                continue;
+            };
+            k += taken;
+            if !crate::cmd::COMMON_SHORT_NAMES.iter().any(|(short, _)| *short == option) {
+                chain.take(option, value);
+            } else if on_the_line {
+                by_short_name.push(option.to_string());
+                by_short_name.extend(value.map(str::to_string));
             }
         }
     }
@@ -1453,14 +1457,15 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
         // what follows names the next command.
         let mut opts: Vec<(String, Vec<String>)> = Vec::new();
         if let Some(options) = super::robot_cli::command(&name) {
-            let parsed = match super::robot_cli::parse(&options, &toks[i..]) {
+            let given: Vec<String> = by_short_name.iter().chain(&toks[i..]).cloned().collect();
+            let parsed = match super::robot_cli::parse(&options, &given) {
                 Ok(parsed) => parsed,
                 Err(message) => {
                     steps.push(Step::Refused { message });
                     return steps;
                 }
             };
-            i += parsed.consumed;
+            i += parsed.consumed.saturating_sub(by_short_name.len());
             opts = parsed.options;
             // The chain's first command has no ontology but the one it names:
             // the rule's prerequisites and the line before it are not its input.
@@ -1485,6 +1490,11 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
                 return steps;
             }
             pending = parsed.next;
+        } else {
+            let mut words = by_short_name.iter().peekable();
+            while let Some(option) = words.next() {
+                opts.push((option.clone(), words.next_if(|v| !v.starts_with('-')).cloned().into_iter().collect()));
+            }
         }
         while super::robot_cli::command(&name).is_none() && i < toks.len() && !is_subcommand_token(&toks[i]) {
             let tok = toks[i].clone();
@@ -1610,7 +1620,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
         } else {
             let mut own = PrefixOptions::default();
             for (option, values) in &opts {
-                own.take(&name, option, values.first());
+                own.take(option, values.first().map(String::as_str));
             }
             let wanted = chain.then(&own);
             if wanted != in_force {
@@ -1638,13 +1648,16 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
         // reads is something the plan cannot do: it refuses the step by name.
         for ((option, values), read) in opts.iter().zip(&read) {
             let input = matches!(option.as_str(), "--input" | "-i" | "--input-iri" | "-I");
-            let read_by_chain = PrefixOptions::default().take(&name, option, values.first())
+            let read_by_chain = PrefixOptions::default().take(option, values.first().map(String::as_str))
                 || matches!(
                     option.as_str(),
                     "--output" | "-o" | "--verbose" | "-v" | "--very-verbose" | "-vv" | "--very-very-verbose" | "-vvv"
                 )
                 || (input && !input_named)
                 || (option == "--catalog" && catalog_is_read)
+                // Ahead of the first command `--xml-entities` is an option of the
+                // line, whichever name gives it.
+                || (option == "--xml-entities" && by_short_name.iter().any(|word| word == "-x"))
                 || sets_iri(option);
             input_named |= input;
             if !read && !read_by_chain {

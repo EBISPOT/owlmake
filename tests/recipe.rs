@@ -5600,7 +5600,8 @@ fn a_test_that_makes_no_ontology_fails_for_what_an_import_says() {
 /// input's imports give, every command that reasons over an ontology with what
 /// that imports, whether the line writes an ontology or something else, and
 /// `report --labels`, which names an entity by the label an import gives, and
-/// `measure`, alone and at the end of a chain. An ontology that cannot be read,
+/// `measure`, alone and at the end of a chain, and options given by a short name
+/// ahead of the first command. An ontology that cannot be read,
 /// or that imports one that cannot, stops every command but a `template`, which
 /// is built without it. `robot/` holds every file ROBOT 1.9.11 writes for the lines of `lines.txt`, each after
 /// the file it is for; a line that writes no such file fails, and one marked
@@ -5621,7 +5622,7 @@ fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
             .collect()
     }
     for set in
-        ["extract", "template", "imports", "report", "unread", "module", "undeclared", "labels", "unsatisfiable"]
+        ["extract", "template", "imports", "report", "unread", "module", "undeclared", "labels", "unsatisfiable", "short-names"]
     {
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recipe-lines").join(set);
         let (inputs, robot) = (files(&fixture), files(&fixture.join("robot")));

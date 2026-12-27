@@ -665,11 +665,8 @@ pub fn print_robot_help() {
 /// it: that is the version whose output the commands write.
 fn answer_robot(args: &[String]) -> Option<i32> {
     let mut at = 0;
-    while let Some(option) = args.get(at) {
-        match crate::cmd::GLOBAL_OPTIONS.iter().find(|(name, _)| option.split('=').next() == Some(name)) {
-            Some((name, takes_value)) => at += if *takes_value && option == name { 2 } else { 1 },
-            None => break,
-        }
+    while let Some((_, _, taken)) = crate::cmd::global_option(args.get(at..).unwrap_or_default()) {
+        at += taken;
     }
     let rest = args.get(at..).unwrap_or_default();
     let known = |word: &String| {
@@ -748,8 +745,8 @@ pub fn run_chain(argv: &[String]) -> Result<()> {
     // `subsets/mondo-rare.*` artefact differs.
     //
     // Hoist the leading globals onto the first command instead. Only the tokens
-    // listed in `crate::cmd::GLOBAL_OPTIONS` move — the long forms and the `-v`/`-vv`/`-vvv`
-    // short forms alike — and only when a recognised command follows them, so
+    // `crate::cmd::global_option` knows move — the long forms and the short
+    // forms alike — and only when a recognised command follows them, so
     // `om --help` / `om --version` and a bare `om` are left alone. They are given
     // to every later command too (see `run_clap_chain`).
     let leading = leading_options(argv).to_vec();
@@ -1080,6 +1077,11 @@ fn introspect() -> (HashMap<String, ()>, HashMap<String, CommandFlags>) {
                 }
             }
         }
+        for (short, long) in crate::cmd::COMMON_SHORT_NAMES {
+            if let Some(arity) = flags.get(*long).copied() {
+                flags.entry(short.to_string()).or_insert(arity);
+            }
+        }
         let cmd_names = std::iter::once(sub.get_name().to_string())
             .chain(sub.get_visible_aliases().map(|s| s.to_string()));
         for n in cmd_names {
@@ -1123,12 +1125,8 @@ const PLUGIN_CHAIN_STEPS: &[&str] = &["rename", "inject", "xref-extract"];
 /// The global options that precede the first command, as they are written.
 fn leading_options(argv: &[String]) -> &[String] {
     let mut end = 0;
-    while let Some(tok) = argv.get(end) {
-        let name = tok.split_once('=').map_or(tok.as_str(), |(name, _)| name);
-        let Some((_, takes_value)) = crate::cmd::GLOBAL_OPTIONS.iter().find(|(g, _)| *g == name) else {
-            break;
-        };
-        end += if *takes_value && name == tok { 2 } else { 1 };
+    while let Some((_, _, taken)) = crate::cmd::global_option(argv.get(end..).unwrap_or_default()) {
+        end += taken;
     }
     &argv[..end.min(argv.len())]
 }
@@ -1137,27 +1135,9 @@ fn leading_options(argv: &[String]) -> &[String] {
 /// command. Returns `None` when there is nothing to hoist (so the caller keeps the
 /// original slice), including when no recognised command follows them.
 fn hoist_global_options(argv: &[String], names: &HashMap<String, ()>) -> Option<Vec<String>> {
-    let mut globals: Vec<String> = Vec::new();
-    let mut i = 0;
-    while i < argv.len() {
-        let tok = argv[i].as_str();
-        let (name, inline) = match tok.split_once('=') {
-            Some((n, _)) => (n, true),
-            None => (tok, false),
-        };
-        let Some((_, takes_value)) = crate::cmd::GLOBAL_OPTIONS.iter().find(|(g, _)| *g == name) else {
-            break;
-        };
-        globals.push(argv[i].clone());
-        i += 1;
-        if *takes_value && !inline {
-            if i >= argv.len() {
-                return None; // malformed — let clap report it
-            }
-            globals.push(argv[i].clone());
-            i += 1;
-        }
-    }
+    // An option that wants a value no token gives is clap's to report.
+    let globals = leading_options(argv);
+    let i = globals.len();
     // A `sssom:` step is a command here too: `$(ROBOT)` expands to
     // `robot --catalog catalog-v001.xml`, so every recipe line that calls one
     // arrives with the globals in front of it, and `load_model` reads the
@@ -1171,7 +1151,7 @@ fn hoist_global_options(argv: &[String], names: &HashMap<String, ()>) -> Option<
     }
     // `<command> <hoisted globals> <the command's own arguments> …`
     let mut out: Vec<String> = vec![argv[i].clone()];
-    out.extend(globals);
+    out.extend_from_slice(globals);
     out.extend(argv[i + 1..].iter().cloned());
     Some(out)
 }
@@ -1266,6 +1246,21 @@ fn option_given(cmd_flags: &CommandFlags, tok: &str) -> Option<FlagArity> {
     })
 }
 
+/// `tok` with the long name of the option every command takes, where it gives one
+/// by its short name and the command has no other option under that.
+fn by_long_name(cmd_flags: &CommandFlags, tok: &str) -> String {
+    for (short, long) in crate::cmd::COMMON_SHORT_NAMES {
+        let (Some(value), Some(named)) = (tok.strip_prefix(short), cmd_flags.get(*short)) else { continue };
+        if cmd_flags.get(*long).is_some_and(|l| l.option == named.option) && (value.is_empty() || named.max > 0) {
+            return match value {
+                "" => long.to_string(),
+                _ => format!("{long}={}", value.strip_prefix('=').unwrap_or(value)),
+            };
+        }
+    }
+    tok.to_string()
+}
+
 /// The commands that write a report, a table or nothing at the `--output` they
 /// are given, and so write one: the first.
 const WRITES_ONE_OUTPUT: &[&str] =
@@ -1301,8 +1296,11 @@ fn first_values(seg: Vec<String>, cmd_flags: &CommandFlags) -> Result<(Vec<Strin
     let mut i = 1;
     while i < seg.len() {
         let end = if is_flag(&seg[i]) { i + 1 + values_after(&seg[i..], cmd_flags, |_| false) } else { i + 1 };
-        let tokens = &seg[i..end];
+        let mut tokens = seg[i..end].to_vec();
         i = end;
+        if is_flag(&tokens[0]) {
+            tokens[0] = by_long_name(cmd_flags, &tokens[0]);
+        }
         let flag = if is_flag(&tokens[0]) { option_given(cmd_flags, &tokens[0]) } else { None };
         if let Some(again) = flag.filter(|f| f.once && !given.insert(f.option)) {
             if Some(again.option) == input {

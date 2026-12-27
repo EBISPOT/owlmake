@@ -11,8 +11,11 @@ use crate::model::Model;
 
 /// The global options, which may precede the first command. Each maps to a
 /// field of the per-command [`CommonArgs`], and one that does is given to every
-/// command of the chain ([`crate::cli`]).
-pub(crate) const GLOBAL_OPTIONS: &[(&str, bool)] = &[
+/// command of the chain ([`crate::cli`]). One given by its short name is given
+/// to each command as it is written: `-p` is `--prefix`, `-P` is `--prefixes`
+/// and `-x` is `--xml-entities` on a command that has no option of its own under
+/// that name ([`COMMON_SHORT_NAMES`]).
+const GLOBAL_OPTIONS: &[(&str, bool)] = &[
     ("--catalog", true),
     ("--prefix", true),
     ("--prefixes", true),
@@ -25,7 +28,33 @@ pub(crate) const GLOBAL_OPTIONS: &[(&str, bool)] = &[
     ("-v", false),
     ("-vv", false),
     ("-vvv", false),
+    ("-p", true),
+    ("-P", true),
+    ("-x", false),
 ];
+
+/// The short name of each option every command takes, where a command may have
+/// another option of its own under it.
+pub(crate) const COMMON_SHORT_NAMES: &[(&str, &str)] =
+    &[("-p", "--prefix"), ("-P", "--prefixes"), ("-x", "--xml-entities")];
+
+/// The global option `tokens` open with: its name, its value and how many tokens
+/// the two take. A value stands in the next token, behind a `=`, or right behind
+/// a short name (`-pex: http://example.org/`).
+pub(crate) fn global_option(tokens: &[String]) -> Option<(&'static str, Option<&str>, usize)> {
+    let token = tokens.first()?.as_str();
+    let (name, inline) = token.split_once('=').map_or((token, None), |(name, value)| (name, Some(value)));
+    if let Some((name, takes_value)) = GLOBAL_OPTIONS.iter().find(|(option, _)| *option == name) {
+        return Some(match (takes_value, inline) {
+            (true, None) => (*name, tokens.get(1).map(String::as_str), 2),
+            _ => (*name, inline, 1),
+        });
+    }
+    let (name, _) = GLOBAL_OPTIONS.iter().find(|(option, takes_value)| {
+        *takes_value && option.len() == 2 && token.starts_with(option)
+    })?;
+    Some((*name, Some(&token[name.len()..]), 1))
+}
 
 /// Global options accepted on (nearly) every command. Flattened into each
 /// command's `Args` with `#[command(flatten)]` so every subcommand takes the same
