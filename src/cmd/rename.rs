@@ -582,7 +582,7 @@ pub(crate) fn rename_entities_at_once(
             rehash_atoms(&mut rule.body, order);
             rehash_atoms(&mut rule.head, order);
         }
-        if model.ont.insert(ac.clone()) {
+        if model.assert_own(ac.clone()) {
             rewritten.insert(ac);
         }
     }

@@ -20,6 +20,7 @@
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
+use schemars::JsonSchema;
 use serde::Deserialize;
 
 use super::makefile::{MakeModel, Rule};
@@ -149,7 +150,11 @@ pub const BEHAVIOUR_SET: &str = "1.6.1";
 /// option that shapes something other than the build (the repository's title, its
 /// CI workflows, how its container is run). An option that DOES shape the build
 /// and that these rules do not cover yet is refused by name — see [`UNPORTED`].
-#[derive(Debug, Clone, Deserialize)]
+///
+/// It is also the shape an `owlmake.yaml` gives its options
+/// ([`crate::spec::OwlmakeSpec::options`]), and there each option holds the keys below
+/// and no others: the file is refused with any other key inside one.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct Config {
     /// The ODK release whose output conventions the repository's file states
     /// (`emulate_odk_version`), where it states one. No option decides it: it is
@@ -179,6 +184,7 @@ pub struct Config {
     #[serde(default)]
     pub components: Option<ComponentGroup>,
     #[serde(default)]
+    #[schemars(with = "Option<StatedReport>")]
     pub report: Report,
     #[serde(default = "default_catalog_file")]
     pub catalog_file: String,
@@ -289,12 +295,21 @@ pub struct Config {
     pub public_release_assets: Option<Vec<String>>,
     /// How the documentation is built. Only whether it is configured matters here.
     #[serde(default)]
-    pub documentation: Option<serde_yaml::Value>,
+    pub documentation: Option<Documentation>,
+}
 
+/// What a repository says of its documentation.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct Documentation {
+    /// What builds the pages, such as `mkdocs`.
+    #[serde(default)]
+    pub documentation_system: Option<String>,
 }
 
 /// The translations, one product per language.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct TranslationGroup {
     /// Publish every translation merged into one table.
     #[serde(default)]
@@ -310,7 +325,8 @@ pub struct TranslationGroup {
     pub products: Option<Vec<Translation>>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct Translation {
     pub id: String,
     /// `manual`, or `mirror` to fetch the table.
@@ -343,7 +359,8 @@ impl TranslationGroup {
 }
 
 /// The mapping sets, each kept up to date in the way its `maintenance` says.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct MappingSetGroup {
     /// Publish every set with the release, not only those that ask for it.
     #[serde(default)]
@@ -356,7 +373,8 @@ pub struct MappingSetGroup {
     pub products: Option<Vec<MappingSet>>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct MappingSet {
     pub id: String,
     /// `manual`, `extract`, `merged`, `mirror` or `custom`.
@@ -412,7 +430,8 @@ impl MappingSetGroup {
 }
 
 /// The pattern data directories beyond `default`, each generated on its own.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct PatternPipelineGroup {
     #[serde(default)]
     pub products: Vec<PatternPipeline>,
@@ -424,7 +443,8 @@ pub struct PatternPipelineGroup {
     pub ids: Vec<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct PatternPipeline {
     pub id: String,
     #[serde(default = "default_dosdp_options")]
@@ -449,7 +469,8 @@ impl PatternPipelineGroup {
 
 /// The import modules, and what holds for all of them unless a product says
 /// otherwise.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct ImportGroup {
     #[serde(default)]
     pub products: Vec<ImportProduct>,
@@ -494,7 +515,8 @@ pub struct ImportGroup {
 
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct ImportProduct {
     pub id: String,
     #[serde(default)]
@@ -616,7 +638,8 @@ impl ImportGroup {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct SubsetGroup {
     #[serde(default)]
     pub products: Vec<SubsetProduct>,
@@ -635,12 +658,14 @@ impl SubsetGroup {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct SubsetProduct {
     pub id: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct ComponentGroup {
     #[serde(default)]
     pub products: Vec<ComponentProduct>,
@@ -661,7 +686,8 @@ impl ComponentGroup {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct ComponentProduct {
     pub filename: String,
     /// Fetch the component from here.
@@ -719,7 +745,8 @@ pub struct Report {
 }
 
 /// The report options as a configuration states them.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
 struct StatedReport {
     fail_on: Option<String>,
     use_labels: Option<bool>,

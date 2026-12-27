@@ -1,0 +1,1 @@
+.DEFAULT_GOAL=a.txt b.txt :: exit 2 :: make: *** .DEFAULT_GOAL contains more than one target.  Stop.

@@ -91,6 +91,16 @@ impl Drop for StringsApart {
     }
 }
 
+/// The imports a Turtle or N-Triples document names, in document order, as [`load_as`]
+/// reads them.
+pub(crate) fn imports(text: &str, base: Option<&str>) -> Result<Vec<String>> {
+    let read = |iris: parse::Iris| {
+        let mut named = crate::io::rdfxml::ImportStatements::default();
+        parse::read(text, base, iris, false, &mut 0, &mut named).map(|()| named.iris)
+    };
+    read(parse::Iris::Checked).or_else(|e| read(parse::Iris::AsWritten).map_err(|_| e))
+}
+
 /// Load a model from Turtle.
 pub fn load<R: BufRead>(reader: R) -> Result<Model> {
     load_as(reader, RdfFormat::Turtle)
