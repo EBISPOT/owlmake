@@ -1,0 +1,28 @@
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+ex:o a owl:Ontology .
+ex:p a owl:ObjectProperty ; rdfs:domain [ a rdfs:Datatype ; owl:unionOf ( ex:B ex:C ) ] .
+ex:i a owl:NamedIndividual , [ a owl:Restriction ; owl:unionOf ( ex:B ex:C ) ] .
+ex:j a owl:NamedIndividual .
+ex:B a owl:Class . ex:C a owl:Class .
+ex:A a owl:Class ;
+  owl:equivalentClass [ a rdfs:Datatype ; owl:unionOf ( ex:B
+    [ a owl:Restriction ; owl:intersectionOf ( ex:C [ a rdfs:Datatype ; owl:complementOf ex:B ] ) ] ) ] ;
+  owl:disjointWith [ a owl:DataRange ; owl:complementOf ex:C ] ;
+  owl:disjointUnionOf ( ex:B [ a owl:Restriction ; owl:oneOf ( ex:i ex:j ) ] ) ;
+  rdfs:subClassOf [ a owl:Restriction ; owl:unionOf ( ex:B ex:C ) ] ,
+    [ a rdfs:Datatype ; owl:intersectionOf ( ex:B ex:C ) ] ,
+    [ a owl:Class , rdfs:Datatype , owl:Restriction ; owl:oneOf ( ex:i ex:j ) ] ,
+    [ a owl:DataRange ; owl:unionOf ( ex:C ex:A ) ] ,
+    [ a rdfs:Datatype ; owl:onProperty ex:p ; owl:someValuesFrom ex:B ] ,
+    [ a owl:Restriction ; owl:onProperty ex:p ; owl:allValuesFrom [ a owl:Restriction ; owl:oneOf ( ex:i ex:j ) ] ] ,
+    [ a owl:Restriction ; owl:onProperty ex:p ; owl:minQualifiedCardinality "2"^^xsd:nonNegativeInteger ;
+      owl:onClass [ a rdfs:Datatype ; owl:unionOf ( ex:B ex:C ) ] ] .
+[ a rdfs:Datatype ; owl:intersectionOf ( ex:A ex:C ) ] rdfs:subClassOf ex:B .
+_:x a rdfs:Datatype ; owl:unionOf ( ex:A ex:B ) .
+ex:C rdfs:subClassOf _:x .
+[] a owl:Axiom ; owl:annotatedSource ex:C ; owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget _:x ;
+  rdfs:comment "annotated" .
