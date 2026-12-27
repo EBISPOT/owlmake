@@ -1416,6 +1416,40 @@ fn a_pattern_rule_that_needs_its_own_target_makes_it_only_where_it_is_named() {
     }
 }
 
+/// Targets of one pattern that each need a file and write it again have no rule while it
+/// is not there, however many of them there are, and the run says at once which file that
+/// is. With the file there each is made. As GNU Make 4.3 does, from the Makefile and from
+/// the plan alone.
+#[test]
+fn targets_that_rewrite_one_missing_file_are_told_from_ones_that_can_be_made() {
+    let names: Vec<String> = ('a'..='z').map(String::from).collect();
+    let makefile = format!(
+        "all: $(addprefix fix_,{})\n\ncopy_%.txt: eqs.txt\n\tcat eqs.txt > $@\n\n\
+         fix_%: copy_%.txt\n\tcat $< > eqs.new && echo $* >> eqs.new && mv eqs.new eqs.txt\n",
+        names.join(" ")
+    );
+    let dir = workdir("rewritten-file");
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    let within = |args: &[&str], how: &str| {
+        make_within(&dir, args, 60).unwrap_or_else(|| panic!("{how}: still running after 60 seconds"))
+    };
+    let (ok, said) = within(&["--regenerate", "--plan-only"], "planning");
+    assert!(ok, "{said}");
+    for how in ["with the Makefile", "from the plan alone"] {
+        let (ok, said) = within(&["-j1", "all"], how);
+        assert!(!ok, "{how}: `all` was built without `eqs.txt`:\n{said}");
+        let missing = "no rule to make target `fix_a`: it would be made from `eqs.txt`, which is not there and which nothing makes";
+        assert!(said.contains(missing), "{how}:\n{said}");
+        std::fs::write(dir.join("eqs.txt"), "first\n").unwrap();
+        let (ok, said) = within(&["-j1", "fix_c"], how);
+        assert!(ok, "{how}:\n{said}");
+        assert_eq!(std::fs::read_to_string(dir.join("eqs.txt")).unwrap(), "first\nc\n", "{how}");
+        std::fs::remove_file(dir.join("eqs.txt")).unwrap();
+        let _ = std::fs::remove_file(dir.join("Makefile"));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// What a build leaves of `files`, each written an hour later than the one before it:
 /// `om make` with `args` over `makefile`, and then from the plan alone. Each build has the
 /// files afresh, and both have to succeed. A file in a folder is named with it.
