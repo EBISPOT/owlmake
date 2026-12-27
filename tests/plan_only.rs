@@ -8158,6 +8158,8 @@ fn a_switch_only_an_engines_recipes_test_decides_whether_it_runs() {
         )
     };
     let on = "IMP = true\nMIR = true\nPAT = true\n";
+    // Each value ends with the blank before the note, which a test that quotes it reads.
+    let noted = "IMP = true # imports\nMIR = true # mirrors\nPAT = true # patterns\n";
     let mirrors_off = "IMP = true\nMIR = false\nPAT = false\n";
     let on_by_default = "IMP ?= true\nMIR ?= true\nPAT ?= true\n";
     // What the module is cut from — the mirror fetched, the one there was, or
@@ -8192,9 +8194,16 @@ fn a_switch_only_an_engines_recipes_test_decides_whether_it_runs() {
             .fold(makefile, |text, name| text.replace(&format!("[ $({name}) "), &format!("[ \"$({name})\" "))),
         false => makefile,
     };
-    for (quoted, (assigned, args, module, definitions)) in
-        [false, true].into_iter().flat_map(|quoted| cases.into_iter().map(move |case| (quoted, case)))
-    {
+    let with_notes: [(bool, (&str, &[&str], &str, bool)); 6] = [
+        (false, (noted, &[], "fetched", true)),
+        (false, (noted, &["IMP=true", "MIR=false"], "there", true)),
+        (false, (noted, &["IMP=false"], "kept", true)),
+        (true, (noted, &[], "kept", false)),
+        (true, (noted, &["IMP=true"], "there", false)),
+        (true, (noted, &["IMP=true", "MIR=true", "PAT=true"], "fetched", true)),
+    ];
+    let without = [false, true].into_iter().flat_map(|quoted| cases.into_iter().map(move |case| (quoted, case)));
+    for (quoted, (assigned, args, module, definitions)) in without.chain(with_notes) {
         let _ = std::fs::remove_dir_all(&root);
         write(&ont.join("Makefile"), &spelled(quoted, makefile(assigned)));
         write(&ont.join("x-edit.owl"), "Ontology(<http://x.org/x.owl>)\n");

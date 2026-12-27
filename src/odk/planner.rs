@@ -1636,7 +1636,9 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     let variables = exec_variables(repo);
     let gating_flags: std::collections::BTreeMap<String, String> =
         make.engine_switches().into_iter().chain(tested_values(make)).collect();
-    let switch_words = make.switch_vars.iter().map(|flag| (flag.clone(), make.switch_words(flag)));
+    let engine_switches = make.engine_switches();
+    let switches = make.switch_vars.iter().chain(engine_switches.keys());
+    let switch_words = switches.map(|flag| (flag.clone(), make.switch_words(flag)));
     let switch_words = switch_words.filter(|(_, words)| *words != Default::default()).collect();
     let mut plan = Plan {
         emulate_odk_version,

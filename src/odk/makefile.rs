@@ -89,8 +89,10 @@ pub fn may_be_among(read: &std::collections::HashSet<String>, names: &std::colle
 
 /// The variables that the recipe line `line` names only where a test of the shell compares
 /// them with a text (`[ $(IMP) = true ]`), each with the text: a value the test takes for
-/// another is as good as that one, and the line holds neither.
-fn compared_in_tests(line: &str) -> Vec<(String, String)> {
+/// another is as good as that one, and the line holds neither. The third of each is whether
+/// the blanks around the value are none of what is compared, as they are where quotes hold
+/// it (`[ "$(IMP)" = true ]`).
+fn compared_in_tests(line: &str) -> Vec<(String, String, bool)> {
     if !line.contains("$(") && !line.contains("${") || !(line.contains('[') || line.contains("test ")) {
         return Vec::new();
     }
@@ -111,7 +113,7 @@ fn compared_in_tests(line: &str) -> Vec<(String, String)> {
         let inside = |open, close| word.strip_prefix(open)?.strip_suffix(close);
         inside("$(", ")").or_else(|| inside("${", "}")).filter(|n| crate::plan::is_parameter_name(n)).map(str::to_string)
     };
-    let mut found: Vec<(String, String)> = Vec::new();
+    let mut found: Vec<(String, String, bool)> = Vec::new();
     let mut in_a_test = false;
     for (at, word) in words.iter().enumerate() {
         let opens = at == 0 || matches!(words[at - 1], ";" | "&" | "|" | "if" | "elif" | "while" | "until" | "then" | "else" | "do" | "!" | "{");
@@ -125,11 +127,12 @@ fn compared_in_tests(line: &str) -> Vec<(String, String)> {
         }
         let text = |word: &str| (!word.contains(['$', '`'])).then(|| plain(word));
         let (before, after) = (words[at - 1], words[at + 1]);
-        found.extend(name(before).zip(text(after)).or_else(|| name(after).zip(text(before))));
+        let compared = |of: &str, with: &str| Some((name(of)?, text(with)?, !of.starts_with(['"', '\''])));
+        found.extend(compared(before, after).or_else(|| compared(after, before)));
     }
     let named = |name: &str| references(line).filter(|reference| *reference == Reference::Variable(name)).count();
-    let tests: Vec<String> = found.iter().map(|(name, _)| name.clone()).collect();
-    found.retain(|(name, _)| tests.iter().filter(|n| *n == name).count() == named(name));
+    let tests: Vec<String> = found.iter().map(|(name, ..)| name.clone()).collect();
+    found.retain(|(name, ..)| tests.iter().filter(|n| *n == name).count() == named(name));
     found
 }
 
@@ -455,7 +458,7 @@ pub struct MakeModel {
     tested: std::cell::RefCell<Vec<String>>,
     /// The texts the tests of recipes compare each of those with, in every resolution of
     /// the one configuration.
-    tested_with: std::rc::Rc<std::cell::RefCell<std::collections::BTreeMap<String, std::collections::BTreeSet<String>>>>,
+    tested_with: std::rc::Rc<std::cell::RefCell<std::collections::BTreeMap<String, crate::plan::Compared>>>,
     /// The variables whose value this resolution took as text: anywhere but as an
     /// operand of a conditional, or of a test in a recipe.
     taken: std::cell::RefCell<std::collections::HashSet<String>>,
@@ -1966,8 +1969,18 @@ impl MakeModel {
     /// How the configuration tells the values of the switch `flag` apart, in what has
     /// been read of it so far.
     pub(super) fn switch_words(&self, flag: &str) -> crate::plan::SwitchWords {
-        let Some(mut compared) = self.compared_with.get(flag).cloned() else { return Default::default() };
-        compared.stripped.extend(self.tested_with.borrow().get(flag).into_iter().flatten().cloned());
+        let of_conditionals = self.compared_with.get(flag).cloned();
+        let by_recipes_alone = of_conditionals.is_none() && self.engine_switches.borrow().contains(flag);
+        if of_conditionals.is_none() && !by_recipes_alone {
+            return Default::default();
+        }
+        let mut compared = of_conditionals.unwrap_or_default();
+        if let Some(tested) = self.tested_with.borrow().get(flag) {
+            compared.extend(tested);
+        }
+        if by_recipes_alone && compared.is_empty() {
+            compared.add("true".to_string(), true);
+        }
         let mut held = self.held.borrow().get(flag).cloned().unwrap_or_default();
         // One it is compared with is told from every other as it is.
         held.retain(|value| !compared.exact.contains(value));
@@ -2005,8 +2018,7 @@ impl MakeModel {
 
     /// Whether the value `value` turns the switch `flag` on.
     pub(super) fn turned_on(&self, flag: &str, value: &str) -> bool {
-        let words = self.compared_with.get(flag).cloned().map(|compared| crate::plan::SwitchWords::of(compared, Default::default()));
-        words.unwrap_or_default().turned_on_by(value)
+        self.switch_words(flag).turned_on_by(value)
     }
 
     /// Whether the configuration has the switch `flag` on.
@@ -2817,10 +2829,10 @@ impl MakeModel {
     fn expand_with(&self, s: &str, autos: &Autos) -> String {
         let alone = autos.given.is_none().then(|| autos.apart());
         let tests = compared_in_tests(s);
-        for (name, text) in &tests {
-            self.tested_with.borrow_mut().entry(name.clone()).or_default().insert(text.clone());
+        for (name, text, without_blanks) in &tests {
+            self.tested_with.borrow_mut().entry(name.clone()).or_default().add(text.clone(), *without_blanks);
         }
-        *self.tested.borrow_mut() = tests.into_iter().map(|(name, _)| name).collect();
+        *self.tested.borrow_mut() = tests.into_iter().map(|(name, ..)| name).collect();
         let expanded = self.read_as(true, || self.expand_inner(s, alone.as_ref().unwrap_or(autos), 0));
         self.tested.borrow_mut().clear();
         self.hold_backticks(&expanded)
@@ -6689,11 +6701,15 @@ mod tests {
     fn a_variable_only_a_test_compares_is_told_by_what_it_is_compared_with() {
         let of = |line: &str| {
             let found = super::compared_in_tests(line);
-            found.iter().map(|(name, text)| format!("{name}={text}")).collect::<Vec<_>>().join(" ")
+            let said = |(name, text, without_blanks): &(String, String, bool)| match without_blanks {
+                true => format!("{name}={text}"),
+                false => format!("\"{name}\"={text}"),
+            };
+            found.iter().map(said).collect::<Vec<_>>().join(" ")
         };
         for (line, compared) in [
             ("if [ $(IMP) = true ]; then echo a > $@; fi", "IMP=true"),
-            ("@if [ $(MIR) = true ] && [ \"$(IMP)\" != 'no' ]; then echo a; fi", "MIR=true IMP=no"),
+            ("@if [ $(MIR) = true ] && [ \"$(IMP)\" != 'no' ]; then echo a; fi", "MIR=true \"IMP\"=no"),
             ("[ true = ${PAT} ] || echo off", "PAT=true"),
             ("-test $(COMP) == yes; echo b", "COMP=yes"),
             ("[ \"${NAMES}\" ] && [ $(PAT) = true ]", "PAT=true"),
@@ -8353,8 +8369,8 @@ impl MakeModel {
             first.held.borrow_mut().entry(name.clone()).or_default().extend(values.iter().cloned());
         }
         self.held = first.held.clone();
-        for (name, texts) in self.tested_with.borrow().iter() {
-            first.tested_with.borrow_mut().entry(name.clone()).or_default().extend(texts.iter().cloned());
+        for (name, compared) in self.tested_with.borrow().iter() {
+            first.tested_with.borrow_mut().entry(name.clone()).or_default().extend(compared);
         }
         self.tested_with = first.tested_with.clone();
     }
