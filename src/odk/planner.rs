@@ -208,11 +208,16 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
                 let texts = &tested[*name];
                 let default = match make.computed(name) {
                     true => Case::Unnamed,
-                    false => Case::of(&make.default_of(name), texts),
+                    false => texts.case(&make.default_of(name)),
                 };
-                let others = texts.iter().map(|t| Case::Is(t.clone())).chain([Case::Other]).filter(|c| *c != default);
-                let replaced = texts.iter().map(|t| Case::Replaced(Some(t.clone()))).chain([Case::Replaced(None)]);
-                let replaced = replaced.filter(|_| make.replaced_by_command_line(name));
+                let told = texts.cases();
+                let replaced = told.iter().filter_map(|case| match case {
+                    Case::Is(text) => Some(Case::Replaced(Some(text.clone()))),
+                    _ => None,
+                });
+                let replaced: Vec<Case> = replaced.chain([Case::Replaced(None)]).collect();
+                let others = told.into_iter().chain([Case::Other]).filter(|c| *c != default);
+                let replaced = replaced.into_iter().filter(|_| make.replaced_by_command_line(name));
                 std::iter::once(default.clone()).chain(others).chain(replaced).collect()
             })
             .collect();
@@ -395,7 +400,8 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
                 plan.parameters.entry(name.clone()).or_default().replaced_by_command_line = true;
             }
             if let Some(parameter) = plan.parameters.get_mut(&name) {
-                parameter.cases = tested[&name].clone();
+                parameter.cases = tested[&name].exact.clone();
+                parameter.stripped_cases = tested[&name].stripped.clone();
             }
         }
         return Ok(());
@@ -687,7 +693,8 @@ fn plan_given(repo: &OdkRepo, only: &[String], values: &Values) -> Option<Plan> 
 /// them: a branch for each target that comes out differently, and what a bare
 /// build makes and what is exported where those differ. `None` where something besides the
 /// targets differs, or a target that differs also differs by a switch or a
-/// parameter, so that one branch cannot say how it is built.
+/// parameter, so that one branch cannot say how it is built. A switch the set gives a value
+/// has that one, and what the plan says of its other half is no part of the build.
 #[allow(clippy::type_complexity)]
 fn recipe_assignment_branches(
     plan: &Plan,
@@ -695,6 +702,13 @@ fn recipe_assignment_branches(
     of: &crate::plan::BranchOf,
 ) -> Result<Option<(Vec<(String, crate::plan::Branch)>, Option<crate::plan::GoalCase>, Option<crate::plan::ExportCase>)>> {
     use crate::plan::Branch;
+    let given = |flag: &str| of.assigned().and_then(|given| given.get(flag));
+    let is_of_another_half = |of: &crate::plan::BranchOf| {
+        let another = |(flag, value): (&String, &String)| {
+            given(flag).is_some_and(|given| alt.turned_on(flag, given) != crate::plan::is_on(value))
+        };
+        of.switches().is_some_and(|values| values.iter().any(another))
+    };
     // What a plan says besides its targets, its default goal and the values
     // of the variables the configuration assigns. One given here is no parameter
     // of the build under the set, which has its value.
@@ -706,8 +720,20 @@ fn recipe_assignment_branches(
                 fields.remove(key);
             }
             let mut parameters = plan.parameters.clone();
-            parameters.retain(|name, _| !of.assigned().is_some_and(|given| given.contains_key(name)));
+            parameters.retain(|name, _| given(name).is_none());
             fields.insert("parameters".to_string(), serde_json::to_value(parameters)?);
+            // How the switches of the set are told apart, and what their groups cover, is
+            // for the runs that give them another value.
+            for key in ["gating_flags", "switch_words"] {
+                if let Some(of_each) = fields.get_mut(key).and_then(|v| v.as_object_mut()) {
+                    of_each.retain(|flag, _| given(flag).is_none());
+                }
+            }
+            let groups: Vec<_> = plan.refresh_groups.iter().filter(|group| given(&group.flag).is_none()).collect();
+            fields.insert("refresh_groups".to_string(), serde_json::to_value(groups)?);
+            let mut variables = plan.switch_variables.clone();
+            variables.retain(|case| !is_of_another_half(&case.of));
+            fields.insert("switch_variables".to_string(), serde_json::json!(format!("{variables:?}")));
             fields.insert("artefacts in order".to_string(), serde_json::json!(artefacts));
         }
         Ok(value)
@@ -722,7 +748,7 @@ fn recipe_assignment_branches(
         alone.branches.retain(|b| b.assigned().is_none());
         Ok(serde_json::to_string(&crate::spec::ArtefactSpec::from_plan(&alone))?)
     };
-    let others = |a: &ArtefactPlan| a.branches.iter().any(|b| b.assigned().is_none());
+    let others = |a: &ArtefactPlan| a.branches.iter().any(|b| b.assigned().is_none() && !is_of_another_half(&b.of));
     let find = |p: &'_ Plan, target: &str| -> Option<ArtefactPlan> {
         p.prerequisites.iter().chain(p.artefacts.iter()).find(|a| a.target == target).cloned()
     };
@@ -1491,6 +1517,11 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         .flat_map(|half| half.guarded.iter().flat_map(|t| half.values.keys().map(|flag| (flag.clone(), t.clone()))))
         .chain(only_there.iter().flat_map(|t| t.guards.iter().map(|flag| (flag.clone(), t.target.target.clone()))))
         .collect();
+    // Those whose rule stands under a switch and is the same one in its other half.
+    let alike_there: Vec<(String, String)> = under_other_values
+        .iter()
+        .flat_map(|half| half.values.keys().flat_map(|flag| half.alike.iter().map(move |t| (flag.clone(), t.clone()))))
+        .collect();
     drop(under_other_values);
     by_name(&mut artefacts);
     by_name(&mut prerequisites);
@@ -1603,7 +1634,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     };
     let variables = exec_variables(repo);
     let gating_flags: std::collections::BTreeMap<String, String> =
-        make.engine_switches().into_iter().chain(make.cond_vars.clone()).collect();
+        make.engine_switches().into_iter().chain(tested_values(make)).collect();
     let switch_words = make.switch_vars.iter().map(|flag| (flag.clone(), make.switch_words(flag)));
     let switch_words = switch_words.filter(|(_, words)| *words != Default::default()).collect();
     let mut plan = Plan {
@@ -1617,6 +1648,14 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                 refresh_groups(make, &imports, merged_import.as_deref(), &artefacts, &with_patterns, &guarded_there);
             // A run cannot turn on a switch whose rules the plan does not have.
             groups.retain(|g| !undescribed.contains(&g.flag));
+            // Nor is a variable a switch by its name alone: one no conditional compares with a
+            // boolean word has one value here, and a run that gives it another is refused.
+            groups.retain(|g| !make.is_a_switch_by_name_alone(&g.flag));
+            // Nor does a switch cover what is made by one rule under either value.
+            for g in &mut groups {
+                g.targets.retain(|t| !alike_there.iter().any(|(flag, target)| *flag == g.flag && target == t));
+            }
+            groups.retain(|g| !g.targets.is_empty());
             for g in &mut groups {
                 g.targets.iter_mut().for_each(|t| *t = crate::plan::stems::spelled(t));
             }
@@ -3978,11 +4017,19 @@ fn attach_branches(
         let alt = &half.repo.make;
         let mut guarded: Vec<String> = Vec::new();
         let mut gone: std::collections::HashSet<String> = Default::default();
+        let mut alike: Vec<String> = Vec::new();
         for a in artefacts.iter_mut().chain(prerequisites.iter_mut()) {
             let Some((rule, _)) = make.rule_for(&a.target) else { continue };
             let stands_under = |rule: &super::makefile::Rule| rule.guards.iter().any(|g| half.values.contains_key(g));
             let there = match half.makes(make, robot_prefix, a) {
-                There::AsHere => continue,
+                There::AsHere => {
+                    // What a plan file says a target stands under (`when`) is where it exists.
+                    let of_a_file = half.repo.spec.is_some();
+                    if !of_a_file && stands_under(rule) && alt.rule_for(&a.target).is_some() {
+                        alike.push(a.target.clone());
+                    }
+                    continue;
+                }
                 There::Made(there) => there,
                 There::NoRule if on => with_no_rule(&a.target),
                 // No rule on the other side: the target is not built under that
@@ -4004,7 +4051,7 @@ fn attach_branches(
                 guarded.push(a.target.clone());
             }
         }
-        (half.guarded, half.gone) = (guarded, gone);
+        (half.guarded, half.gone, half.alike) = (guarded, gone, alike);
         read.push(half);
     }
     read
@@ -4526,6 +4573,9 @@ struct OtherHalf {
     /// The targets no rule of this half makes, though the plan has a rule for each
     /// as it is written: their refresh group keeps them.
     gone: std::collections::HashSet<String>,
+    /// The targets whose rule stands under the switch, and makes them here as it does in
+    /// the half the plan is written in.
+    alike: Vec<String>,
     /// Reading this half asked for nothing that no plan can state and reading the
     /// other did not ([`MakeModel::uncarried_reads`]): a target's name or a
     /// prerequisite only a command knows, say.
@@ -4669,6 +4719,7 @@ impl OtherHalf {
             patterns: Default::default(),
             guarded: Vec::new(),
             gone: Default::default(),
+            alike: Vec::new(),
             described,
             captures,
             goal: Default::default(),
@@ -5029,6 +5080,12 @@ fn switch_exports(
     Ok(cases)
 }
 
+/// The variables the conditionals of the configuration test, each with the value a plan
+/// states for it ([`MakeModel::tested_value`]).
+fn tested_values(make: &MakeModel) -> impl Iterator<Item = (String, String)> + '_ {
+    make.cond_vars.keys().filter_map(|name| Some((name.clone(), make.tested_value(name)?)))
+}
+
 /// What the variables of the configuration are under other values of the switches
 /// than those the plan is written under, from `make`
 /// ([`crate::plan::Plan::switch_variables`]).
@@ -5036,7 +5093,7 @@ fn switch_variables(make: &MakeModel, under_other_values: &[OtherHalf]) -> Vec<c
     use crate::plan::SwitchVariables;
     // A variable a conditional tests is stated with the value it has there.
     let mut here = make.assigned();
-    here.extend(make.cond_vars.iter().map(|(name, value)| (name.clone(), Some(value.trim().to_string()))));
+    here.extend(tested_values(make).map(|(name, value)| (name, Some(value))));
     let parameters = make.parameters();
     let mut cases: Vec<SwitchVariables> = Vec::new();
     for half in under_other_values.iter().filter(|half| half.described) {
@@ -5064,10 +5121,7 @@ fn switch_variables(make: &MakeModel, under_other_values: &[OtherHalf]) -> Vec<c
         // configuration makes it of the switches of this half (`PAT = $(IMP)`), or
         // assigns it under one of them: another switch, or a variable whose value
         // this half is written under.
-        let tested = there.cond_vars.iter().filter_map(|(name, value)| {
-            let value = Some(value.trim().to_string());
-            differs(name, &value).then(|| (name.clone(), value))
-        });
+        let tested = tested_values(there).map(|(name, value)| (name, Some(value))).filter(|(name, value)| differs(name, value));
         assigned.extend(tested);
         // What the cases of fewer switches come to, of the variables that are no
         // switch of this half.

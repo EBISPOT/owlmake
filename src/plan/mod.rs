@@ -251,7 +251,8 @@ pub enum BranchOf {
 /// values apart by ([`Parameter::cases`]).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Case {
-    /// The value is exactly this text, which a conditional compares it with.
+    /// The value is this text, which a conditional compares it with, or is taken for it by
+    /// every conditional ([`Compared::case`]).
     Is(String),
     /// The value is none of the texts the conditionals compare it with.
     Other,
@@ -264,17 +265,73 @@ pub enum Case {
     Replaced(Option<String>),
 }
 
-impl Case {
-    /// The case `value` falls in, among the texts `cases` a parameter is
-    /// compared with.
-    pub fn of(value: &str, cases: &std::collections::BTreeSet<String>) -> Case {
-        let value = value.trim();
-        if cases.contains(value) {
-            Case::Is(value.to_string())
-        } else {
-            Case::Other
+/// The texts the conditionals of a configuration compare a value with.
+///
+/// `ifeq ($(MODE),fast)` compares the value as it is, the blanks at its ends included:
+/// the one `MODE = fast # the default` gives, `fast` and a blank, is not `fast`.
+/// `ifeq ($(strip $(MODE)),fast)` compares it without them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Compared {
+    /// The texts the value is compared with without the blanks around it.
+    pub stripped: std::collections::BTreeSet<String>,
+    /// The texts it is compared with as it is.
+    pub exact: std::collections::BTreeSet<String>,
+}
+
+impl Compared {
+    /// Note a comparison with `text`, of the value without the blanks around it where
+    /// `stripped`.
+    pub fn add(&mut self, text: String, stripped: bool) {
+        match stripped {
+            true => self.stripped.insert(text),
+            false => self.exact.insert(text),
+        };
+    }
+
+    pub fn extend(&mut self, other: &Compared) {
+        self.stripped.extend(other.stripped.iter().cloned());
+        self.exact.extend(other.exact.iter().cloned());
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.stripped.is_empty() && self.exact.is_empty()
+    }
+
+    /// The case `value` falls in. The values these tell from no other are one case, named
+    /// by one of them.
+    pub fn case(&self, value: &str) -> Case {
+        if self.exact.contains(value) {
+            return Case::Is(value.to_string());
+        }
+        let text = without_blanks(value);
+        match self.stripped.contains(&text) {
+            true => Case::Is(self.with_a_blank(&text)),
+            false => Case::Other,
         }
     }
+
+    /// Every case but [`Case::Other`].
+    pub fn cases(&self) -> std::collections::BTreeSet<Case> {
+        // No value without the blanks around it is a text that has them.
+        let stripped = self.stripped.iter().filter(|text| without_blanks(text) == **text);
+        let stripped = stripped.map(|text| self.with_a_blank(text));
+        self.exact.iter().cloned().chain(stripped).map(Case::Is).collect()
+    }
+
+    /// The name of the case of the values that are `text` but for the blanks around it:
+    /// `text`, or, where that is a case of its own, `text` with a blank after it.
+    fn with_a_blank(&self, text: &str) -> String {
+        let mut named = text.to_string();
+        while self.exact.contains(&named) {
+            named.push(' ');
+        }
+        named
+    }
+}
+
+/// `value` as `$(strip …)` gives it: no blanks around it, and one between its words.
+pub fn without_blanks(value: &str) -> String {
+    value.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// An option a build configuration gives every run of its build
@@ -1317,13 +1374,18 @@ pub struct Parameter {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub switch: bool,
     /// The texts the conditionals of the configuration compare the value
-    /// with, where a target is built differently by the answer: `''` for a
-    /// test of whether the parameter is set at all. A run's value is of the
+    /// with as it is (`ifeq ($(MODE),fast)`), where a target is built differently by the
+    /// answer: `''` for a test of whether the parameter is set at all. A value that is one
+    /// of them but for a blank at its end is another. A run's value is of the
     /// case of the text it equals, or of the case of every other value, and
     /// each target that differs says how it is built under each
     /// ([`ArtefactPlan::branches`]). Empty where no target differs.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub cases: std::collections::BTreeSet<String>,
+    /// The texts they compare the value with once the blanks around it are taken off
+    /// (`ifeq ($(strip $(MODE)),fast)`). Told apart as `cases` are.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub stripped_cases: std::collections::BTreeSet<String>,
     /// The runs under which this is no parameter: the configuration assigns
     /// the variable itself inside a conditional on other parameters, and each
     /// entry names the cases of those under which it does. A run of exactly
@@ -1343,7 +1405,8 @@ impl Parameter {
     /// The case `value` is of, which `named` says where the run gives, where it does.
     pub fn case(&self, value: &str, named: Option<Named>) -> Case {
         let replaced = self.replaced_by_command_line && named == Some(Named::OnTheCommandLine);
-        match Case::of(value, &self.cases) {
+        let compared = Compared { exact: self.cases.clone(), stripped: self.stripped_cases.clone() };
+        match compared.case(value) {
             _ if self.computed && named.is_none() => Case::Unnamed,
             Case::Is(text) if replaced => Case::Replaced(Some(text)),
             Case::Other if replaced => Case::Replaced(None),
@@ -1583,14 +1646,21 @@ pub fn is_on(value: &str) -> bool {
 /// A conditional compares a switch with a text: under `ifeq ($(QUICK),true)` the
 /// value `yes` is as good as `false`, and under `ifneq ($(KEEP),false)` the value
 /// `no` is as good as `true`. So a run has the half of the build its value selects,
-/// and not the one the value sounds like.
+/// and not the one the value sounds like. Nor is the value of `QUICK=true # note`, which
+/// ends with a blank, `true` to that conditional.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SwitchWords {
-    /// The texts the configuration compares the switch with, `true` alone where a file
-    /// does not say. The values that are none of them all select the same.
+    /// The texts the configuration compares the switch with as its value is
+    /// (`ifeq ($(QUICK),true)`): `true` alone where a file does not say. One that ends with
+    /// a blank is another value. The values that are none of these and none of
+    /// `compared_stripped_with` all select the same.
     #[serde(default = "SwitchWords::true_alone", skip_serializing_if = "SwitchWords::is_true_alone")]
     pub compared_with: std::collections::BTreeSet<String>,
+    /// The texts it compares the switch with once the blanks around its value are taken off
+    /// (`ifeq ($(strip $(QUICK)),true)`, and a recipe's `[ $(QUICK) = true ]`).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub compared_stripped_with: std::collections::BTreeSet<String>,
     /// The values the build is stated under whose own text it holds, in a step or in
     /// what a target needs. A run that selects the half stated under one of these
     /// gives this value, and no other that would select it.
@@ -1600,7 +1670,7 @@ pub struct SwitchWords {
 
 impl Default for SwitchWords {
     fn default() -> SwitchWords {
-        SwitchWords { compared_with: SwitchWords::true_alone(), held: Default::default() }
+        SwitchWords { compared_with: SwitchWords::true_alone(), compared_stripped_with: Default::default(), held: Default::default() }
     }
 }
 
@@ -1613,19 +1683,45 @@ impl SwitchWords {
         words.len() == 1 && words.contains("true")
     }
 
+    /// The switch told apart by the texts `compared`.
+    pub fn of(compared: Compared, held: std::collections::BTreeSet<String>) -> SwitchWords {
+        SwitchWords { compared_with: compared.exact, compared_stripped_with: compared.stripped, held }
+    }
+
+    pub fn compared(&self) -> Compared {
+        Compared { exact: self.compared_with.clone(), stripped: self.compared_stripped_with.clone() }
+    }
+
+    /// The texts the switch is compared with, either way.
+    pub fn words(&self) -> std::collections::BTreeSet<&String> {
+        self.compared_with.iter().chain(&self.compared_stripped_with).collect()
+    }
+
     /// Whether `value` turns the switch on. One of the texts it is compared with does
     /// where it says so ([`is_on`]). Any other value is what none of them is: on where
     /// they all say off, and off where one says on.
     pub fn turned_on_by(&self, value: &str) -> bool {
-        let compared = self.compared_with.contains(value.trim()) || self.compared_with.is_empty();
-        if compared { is_on(value) } else { !self.compared_with.iter().any(|word| is_on(word)) }
+        let compared = self.compared();
+        let told = compared.is_empty() || compared.case(value) != Case::Other;
+        if told { is_on(value) } else { !self.words().into_iter().any(|word| is_on(word)) }
     }
 
-    /// Whether the build is the same under the values `a` and `b`.
-    pub fn alike(&self, a: &str, b: &str) -> bool {
-        let (a, b) = (a.trim(), b.trim());
-        let told = |value: &str| self.compared_with.contains(value) || self.held.contains(value);
-        a == b || !(self.compared_with.is_empty() || told(a) || told(b))
+    /// Whether the build of a run that gives the switch `given` is the one stated under
+    /// `stated`.
+    pub fn alike(&self, stated: &str, given: &str) -> bool {
+        let compared = self.compared();
+        if stated == given {
+            return true;
+        }
+        if compared.is_empty() || compared.case(stated) != compared.case(given) {
+            return false;
+        }
+        // A step that holds a value which ends with a blank has the one the run's does.
+        let held = |value: &str| self.held.iter().find(|held| held.trim_end() == value.trim_end());
+        match held(stated).or_else(|| held(given)) {
+            Some(held) => stated.trim_end() == given.trim_end() && held.ends_with([' ', '\t']),
+            None => true,
+        }
     }
 
     /// The value a build is stated under for the other half of what `value` selects: the
@@ -1633,12 +1729,13 @@ impl SwitchWords {
     /// else any text that turns the switch the other way.
     pub fn other(&self, value: &str) -> String {
         let on = self.turned_on_by(value);
-        let boolean = |word: &&String| is_boolean_word(word) && is_on(word) != on;
+        let words = self.words();
+        let boolean = |word: &&&String| is_boolean_word(word) && is_on(word) != on;
         let plain = (!on).to_string();
-        match self.compared_with.iter().find(boolean) {
-            Some(word) => word.clone(),
+        match words.iter().find(boolean) {
+            Some(word) => word.to_string(),
             None if self.turned_on_by(&plain) != on => plain,
-            None => self.compared_with.iter().find(|word| is_on(word) != on).cloned().unwrap_or(plain),
+            None => words.iter().find(|word| is_on(word) != on).map_or(plain, |word| word.to_string()),
         }
     }
 }
@@ -2000,6 +2097,12 @@ impl Plan {
     /// configuration gives it no value.
     pub fn written_on(&self, flag: &str) -> Option<bool> {
         self.gating_flags.get(flag).map(|value| self.turned_on(flag, value))
+    }
+
+    /// Whether `value` selects the half of the switch `flag` that the plan is not written
+    /// under, which it states.
+    pub fn selects_the_other_half(&self, flag: &str, value: &str) -> bool {
+        self.switches().contains(flag) && self.written_on(flag).is_some_and(|on| on != self.turned_on(flag, value))
     }
 
     /// Whether the switch `flag` is on in a run that says nothing of it: as the plan is
@@ -2572,7 +2675,7 @@ mod tests {
     fn a_switch_is_told_by_the_texts_it_is_compared_with() {
         let words = |compared_with: &[&str], held: &[&str]| {
             let of = |texts: &[&str]| texts.iter().map(|text| text.to_string()).collect();
-            SwitchWords { compared_with: of(compared_with), held: of(held) }
+            SwitchWords { compared_with: of(compared_with), held: of(held), ..Default::default() }
         };
         // Compared with, the values that turn it on, and those that do not, then a value
         // and the one its other half is stated under.
@@ -2596,7 +2699,53 @@ mod tests {
         assert!(words(&["true"], &[]).alike("no", "false") && !words(&["true"], &[]).alike("true", "yes"));
         assert!(!words(&["true", "false"], &[]).alike("no", "false"));
         // A step that holds the text of `false` is not the step a run given `no` has.
-        assert!(!words(&["true"], &["false"]).alike("no", "false") && words(&["true"], &["false"]).alike(" false", "false"));
+        assert!(!words(&["true"], &["false"]).alike("no", "false"));
+    }
+
+    /// The blank a value ends with is part of it, for a conditional that does not strip it
+    /// and in a step that holds the value.
+    #[test]
+    fn a_switch_is_told_with_the_blank_its_value_ends_with() {
+        let words = |exact: &[&str], stripped: &[&str], held: &[&str]| {
+            let of = |texts: &[&str]| texts.iter().map(|text| text.to_string()).collect();
+            SwitchWords { compared_with: of(exact), compared_stripped_with: of(stripped), held: of(held) }
+        };
+        let exact = words(&["true"], &[], &[]);
+        assert!(exact.turned_on_by("true") && !exact.turned_on_by("true ") && !exact.turned_on_by(" true"));
+        assert!(!exact.alike("true", "true ") && exact.alike("false", "true ") && exact.alike("true ", "no"));
+        let stripped = words(&[], &["true"], &[]);
+        assert!(stripped.turned_on_by("true ") && stripped.turned_on_by(" true") && !stripped.turned_on_by("no"));
+        assert!(stripped.alike("true ", "true") && stripped.alike("no", "false ") && !stripped.alike("true ", "no"));
+        // A value two conditionals of a configuration tell apart is of neither half.
+        let both = words(&["true"], &["true"], &[]);
+        assert!(!both.alike("true", "true ") && !both.alike("false", "true ") && both.alike("true ", " true"));
+        // What a step holds with a blank it holds without one in a run that gives none,
+        // and what it holds without one it does not hold for a value that ends with one.
+        assert!(words(&["true"], &[], &["no "]).alike("no ", "no"));
+        assert!(!words(&["true"], &[], &["no"]).alike("no", "no "));
+    }
+
+    /// The values a conditional does not tell apart are one case, whose name is a value of
+    /// that case.
+    #[test]
+    fn a_value_is_of_the_case_its_conditionals_tell() {
+        let compared = |exact: &[&str], stripped: &[&str]| {
+            let of = |texts: &[&str]| texts.iter().map(|text| text.to_string()).collect();
+            Compared { exact: of(exact), stripped: of(stripped) }
+        };
+        let is = |text: &str| Case::Is(text.to_string());
+        let exact = compared(&["fast", ""], &[]);
+        assert_eq!([exact.case("fast"), exact.case("fast "), exact.case(""), exact.case(" ")], [is("fast"), Case::Other, is(""), Case::Other]);
+        let stripped = compared(&[], &["fast", ""]);
+        assert_eq!([stripped.case(" fast "), stripped.case(" "), stripped.case("slow")], [is("fast"), is(""), Case::Other]);
+        let both = compared(&["fast"], &["fast"]);
+        assert_eq!([both.case("fast"), both.case("fast "), both.case(" fast")], [is("fast"), is("fast "), is("fast ")]);
+        for compared in [exact, stripped, both] {
+            for case in compared.cases() {
+                let Case::Is(text) = &case else { panic!("{case:?}") };
+                assert_eq!(compared.case(text), case, "{compared:?}");
+            }
+        }
     }
 
     /// As GNU Make 4.3 reads each of these as a goal.

@@ -1,0 +1,2 @@
+exit 0
+echo "quickly, but for a blank, in parts [fast ] [ ]" > out.txt
