@@ -24,6 +24,8 @@ use anyhow::{anyhow, bail, Result};
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::Reader;
 
+use super::dtd;
+
 pub(crate) const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 const XML: &str = "http://www.w3.org/XML/1998/namespace";
 const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
@@ -130,7 +132,7 @@ pub(crate) struct Parser<'a, S: Sink> {
     bases: Vec<Option<String>>,
     lang: Option<String>,
     langs: Vec<Option<String>>,
-    entities: HashMap<String, String>,
+    entities: HashMap<String, dtd::Text>,
     /// The namespace declarations of each open element: a prefix (empty for
     /// the default namespace) and what it stands for (empty to undeclare the
     /// default).
@@ -164,7 +166,8 @@ impl<'a, S: Sink> Parser<'a, S> {
         } else {
             bytes
         };
-        let mut reader = Reader::from_reader(bytes);
+        let after = self.doctype(bytes)?;
+        let mut reader = Reader::from_reader(&bytes[after..]);
         reader.config_mut().expand_empty_elements = true;
         let mut buf = Vec::new();
         loop {
@@ -188,10 +191,7 @@ impl<'a, S: Sink> Parser<'a, S> {
                     let text = std::str::from_utf8(c.as_ref())?.to_string();
                     self.characters(&text)?;
                 }
-                Event::DocType(d) => {
-                    let text = std::str::from_utf8(d.as_ref())?.to_string();
-                    self.doctype(&text)?;
-                }
+                Event::DocType(_) => bail!("RDF/XML: a DOCTYPE stands where none may"),
                 Event::Eof => break,
                 _ => {}
             }
@@ -200,42 +200,37 @@ impl<'a, S: Sink> Parser<'a, S> {
         Ok(())
     }
 
-    /// The `<!ENTITY name "value">` declarations of the internal subset.
-    fn doctype(&mut self, text: &str) -> Result<()> {
-        for decl in text.split('<').skip(1) {
-            let Some(rest) = decl.strip_prefix("!ENTITY") else { continue };
-            let rest = rest.trim_start();
-            // A parameter entity serves the DTD alone.
-            let parameter = rest.starts_with('%');
-            let rest = rest.strip_prefix('%').map(str::trim_start).unwrap_or(rest);
-            let Some((name, rest)) = rest.split_once(|c: char| c.is_ascii_whitespace()) else {
-                bail!("RDF/XML: an <!ENTITY declaration with no value");
-            };
-            let rest = rest.trim_start();
-            let Some(quote) = rest.chars().next().filter(|c| *c == '"' || *c == '\'') else {
-                // An external entity (SYSTEM / PUBLIC) is not read.
-                continue;
-            };
-            let Some((value, _)) = rest[1..].split_once(quote) else {
-                bail!("RDF/XML: the <!ENTITY {name} value is not closed");
-            };
-            if parameter {
-                continue;
+    /// Take the entities `document` declares ahead of its root element. Where the
+    /// document goes on after its DOCTYPE.
+    fn doctype(&mut self, document: &[u8]) -> Result<usize> {
+        let Some(doctype) = dtd::doctype(document).map_err(|e| anyhow!("RDF/XML: {e}"))? else { return Ok(0) };
+        for (name, text) in &doctype.declared {
+            // A parameter entity serves the DOCTYPE alone.
+            if !name.starts_with('%') {
+                self.sink.prefix(name, text);
             }
-            let value = self.unescape(value)?;
-            self.sink.prefix(name, &value);
-            self.entities.entry(name.to_string()).or_insert(value);
         }
-        Ok(())
+        self.entities = doctype.entities();
+        Ok(doctype.end)
     }
 
     fn unescape(&self, raw: &str) -> Result<String> {
-        let entities = &self.entities;
-        quick_xml::escape::unescape_with(raw, |name| {
-            quick_xml::escape::resolve_xml_entity(name).or_else(|| entities.get(name).map(String::as_str))
+        use quick_xml::escape::{resolve_xml_entity, unescape_with};
+        let mut markup = None;
+        let text = unescape_with(raw, |name| {
+            resolve_xml_entity(name).or_else(|| match self.entities.get(name)? {
+                dtd::Text::Characters(text) => Some(text),
+                dtd::Text::Markup => {
+                    markup = Some(name.to_string());
+                    None
+                }
+            })
         })
-        .map(|c| c.into_owned())
-        .map_err(|e| anyhow!("RDF/XML: {e}"))
+        .map(|text| text.into_owned());
+        match markup {
+            Some(name) => bail!("RDF/XML: the entity {name} stands for markup, which is not read"),
+            None => text.map_err(|e| anyhow!("RDF/XML: {e}")),
+        }
     }
 
     /// An element with its names resolved. Its namespace declarations open a

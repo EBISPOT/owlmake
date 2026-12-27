@@ -10027,33 +10027,20 @@ pub(crate) fn import_iris(text: &str) -> Vec<String> {
         ))
         .expect("the import statement pattern compiles")
     });
-    static ENTITY: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(r#"<!ENTITY\s+([A-Za-z_][\w.-]*)\s+(?:"([^"]*)"|'([^']*)')\s*>"#)
-            .expect("the entity declaration pattern compiles")
-    });
     // An RDF/XML attribute value names its IRI through the document's own
     // entities and XML's predefined ones.
-    let mut entities: std::collections::HashMap<String, String> = [
-        ("amp", "&"),
-        ("lt", "<"),
-        ("gt", ">"),
-        ("quot", "\""),
-        ("apos", "'"),
-    ]
-    .into_iter()
-    .map(|(k, v)| (k.to_string(), v.to_string()))
-    .collect();
-    for c in ENTITY.captures_iter(text) {
-        let value = c.get(2).or_else(|| c.get(3)).map_or("", |m| m.as_str());
-        entities.entry(c[1].to_string()).or_insert_with(|| value.to_string());
-    }
+    let declared = crate::io::rdfxml::dtd::doctype(text.as_bytes()).ok().flatten().unwrap_or_default().entities();
+    let entity = |name: &str| match declared.get(name) {
+        Some(crate::io::rdfxml::dtd::Text::Characters(text)) => Some(text.as_str()),
+        _ => quick_xml::escape::resolve_xml_entity(name),
+    };
     let expand = |s: &str| -> String {
         let mut out = String::new();
         let mut rest = s;
         while let Some(i) = rest.find('&') {
             out.push_str(&rest[..i]);
             let after = &rest[i + 1..];
-            match after.find(';').and_then(|e| entities.get(&after[..e]).map(|v| (e, v))) {
+            match after.find(';').and_then(|e| Some((e, entity(&after[..e])?))) {
                 Some((e, v)) => {
                     out.push_str(v);
                     rest = &after[e + 1..];
@@ -10203,7 +10190,8 @@ mod import_iri_tests {
     #[test]
     fn import_statements_are_read_in_every_syntax() {
         let rdfxml = "<?xml version=\"1.0\"?>\n\
-            <!DOCTYPE rdf:RDF [\n    <!ENTITY obo \"http://purl.obolibrary.org/obo/\" >\n]>\n\
+            <!DOCTYPE rdf:RDF [\n    <!-- <!ENTITY obo \"http://example.org/old/\"> -->\n\
+            \x20   <!ENTITY obo \"http://purl.obolibrary.org/obo/\" >\n]>\n\
             <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" \
             xmlns:owl=\"http://www.w3.org/2002/07/owl#\">\n\
             \x20 <owl:Ontology rdf:about=\"http://example.org/o\">\n\
