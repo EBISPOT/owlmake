@@ -11,9 +11,13 @@ use crate::model::Model;
 
 /// The global options, which may precede the first command. Each maps to a
 /// field of the per-command [`CommonArgs`], and one that does is given to every
-/// command of the chain ([`crate::cli`]).
-pub(crate) const GLOBAL_OPTIONS: &[(&str, bool)] = &[
+/// command of the chain ([`crate::cli`]). One given by its short name is given
+/// to each command as it is written: `-p` is `--prefix`, `-P` is `--prefixes`
+/// and `-x` is `--xml-entities` on a command that has no option of its own under
+/// that name ([`COMMON_SHORT_NAMES`]).
+const GLOBAL_OPTIONS: &[(&str, bool)] = &[
     ("--catalog", true),
+    ("--input-format", true),
     ("--prefix", true),
     ("--prefixes", true),
     ("--add-prefix", true),
@@ -25,7 +29,33 @@ pub(crate) const GLOBAL_OPTIONS: &[(&str, bool)] = &[
     ("-v", false),
     ("-vv", false),
     ("-vvv", false),
+    ("-p", true),
+    ("-P", true),
+    ("-x", false),
 ];
+
+/// The short name of each option every command takes, where a command may have
+/// another option of its own under it.
+pub(crate) const COMMON_SHORT_NAMES: &[(&str, &str)] =
+    &[("-p", "--prefix"), ("-P", "--prefixes"), ("-x", "--xml-entities")];
+
+/// The global option `tokens` open with: its name, its value and how many tokens
+/// the two take. A value stands in the next token, behind a `=`, or right behind
+/// a short name (`-pex: http://example.org/`).
+pub(crate) fn global_option(tokens: &[String]) -> Option<(&'static str, Option<&str>, usize)> {
+    let token = tokens.first()?.as_str();
+    let (name, inline) = token.split_once('=').map_or((token, None), |(name, value)| (name, Some(value)));
+    if let Some((name, takes_value)) = GLOBAL_OPTIONS.iter().find(|(option, _)| *option == name) {
+        return Some(match (takes_value, inline) {
+            (true, None) => (*name, tokens.get(1).map(String::as_str), 2),
+            _ => (*name, inline, 1),
+        });
+    }
+    let (name, _) = GLOBAL_OPTIONS.iter().find(|(option, takes_value)| {
+        *takes_value && option.len() == 2 && token.starts_with(option)
+    })?;
+    Some((*name, Some(&token[name.len()..]), 1))
+}
 
 /// Global options accepted on (nearly) every command. Flattened into each
 /// command's `Args` with `#[command(flatten)]` so every subcommand takes the same
@@ -88,11 +118,9 @@ impl CommonArgs {
     /// loads and saves. Called at the start of [`take_or_load`] (and by the
     /// multi-input commands that load directly) so it runs *before* parsing.
     pub fn activate(&self) {
-        // LATCHING, not assignment. `activate` runs per subcommand, so in a
-        // chained invocation (`om merge --strict -i x.owl reason -o y.owl`) plain
-        // assignment would let the second subcommand's call reset `STRICT` to
-        // false mid-chain, silently turning the flag off partway through. A flag
-        // given anywhere in a chain applies to the whole chain.
+        // LATCHING, not assignment: a build runs commands given neither flag, and
+        // those its plan states hold for them. A chain starts each command from the
+        // defaults, so a flag holds for the command it is given to.
         crate::io::latch_run_options(crate::io::RunOptions {
             strict: self.strict,
             xml_entities: self.xml_entities,
@@ -163,13 +191,10 @@ impl CommonArgs {
     /// `--add-prefixes` file; what a command writes declares the prefixes of all.
     pub fn bind(&self, context: &mut crate::context::Context) -> Result<()> {
         if let Some(file) = &self.prefixes {
-            *context = crate::context::Context::without_builtin();
             let only = CommonArgs { prefixes: Some(file.clone()), ..Default::default() };
-            for (name, ns) in only.given_prefixes()? {
-                context.bind(&name, &ns);
-            }
+            *context = crate::context::Context::in_place_of_builtin(only.given_prefixes()?);
         } else if self.noprefixes {
-            *context = crate::context::Context::without_builtin();
+            *context = crate::context::Context::in_place_of_builtin(Vec::new());
         }
         if let Some(file) = self.add_prefixes.first() {
             let only = CommonArgs { add_prefixes: vec![file.clone()], ..Default::default() };
@@ -196,9 +221,9 @@ impl CommonArgs {
     /// built-in defaults first).
     ///
     /// Every prefix given binds a name for reading the CURIEs this command is
-    /// given ([`CommonArgs::bind`]), and joins the document's own prefix map.
-    /// `--prefix` and `--prefixes` do nothing more: nothing written declares
-    /// them. An ADDED prefix (`--add-prefix`, `--add-prefixes`) is also declared
+    /// given ([`CommonArgs::bind`]). `--prefix` and `--prefixes` do nothing more:
+    /// nothing written declares them. An ADDED prefix (`--add-prefix`,
+    /// `--add-prefixes`) also joins the document's own prefix map, and is declared
     /// by what this command writes, used or not, even by an ontology built from
     /// nothing, which declares no other. An OBO document takes added prefixes as
     /// idspaces only when it is cleaned (see `convert::apply_clean_obo`).
@@ -206,9 +231,6 @@ impl CommonArgs {
         self.bind(&mut model.context)?;
         if self.noprefixes {
             model.prefixes = PrefixMapping::default();
-        }
-        for (name, ns) in self.given_prefixes()? {
-            let _ = model.prefixes.add_prefix(&name, &ns);
         }
         let mut added = Vec::new();
         for file in &self.add_prefixes {
@@ -219,6 +241,7 @@ impl CommonArgs {
             added.push(Self::binding(spec)?);
         }
         for (name, ns) in added {
+            let _ = model.prefixes.add_prefix(&name, &ns);
             match model.added_prefixes.iter_mut().find(|(p, _)| *p == name) {
                 Some(slot) => slot.1 = ns,
                 None => model.added_prefixes.push((name, ns)),
@@ -268,11 +291,15 @@ fn single_input(input: Option<&Path>, common: &CommonArgs) -> Result<(Model, Str
     Ok((model, path.display().to_string()))
 }
 
+/// What is said of an `--input` given to a command that has the ontology of the
+/// command before it in the chain.
+pub(crate) const CHAINED_INPUT: &str = "CHAINED INPUT ERROR do not use an --input option for chained commands";
+
 /// Refuse an `--input` given to a command that has the ontology of the command
 /// before it in the chain.
 fn no_chained_input(input: Option<&Path>) -> Result<()> {
     if input.is_some() {
-        bail!("CHAINED INPUT ERROR do not use an --input option for chained commands");
+        bail!(CHAINED_INPUT);
     }
     Ok(())
 }

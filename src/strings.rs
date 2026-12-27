@@ -21,11 +21,16 @@ use horned_owl::visitor::immutable::{Visit, Walk};
 use horned_owl::visitor::mutable::{VisitMut, WalkMut};
 
 use crate::io::natural_order::NaturalOrder;
-use crate::model::Model;
+use crate::model::{Model, Onto};
 
 type Axiom = AnnotatedComponent<RcStr>;
 
 const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
+
+/// The datatype of an `xsd:string` literal in a file one command of a build hands
+/// another. Functional syntax writes such a literal bare, as it does a plain one, and
+/// what reads the file has to know the two apart. It sorts where `xsd:string` does.
+const HANDED_ON_STRING: &str = "http://www.w3.org/2001/XMLSchema#string.stated";
 
 fn states_string(l: &Literal<RcStr>) -> bool {
     matches!(l, Literal::Datatype { datatype_iri, .. } if datatype_iri.as_ref() as &str == XSD_STRING)
@@ -50,6 +55,46 @@ fn any(ac: &Axiom, holds: fn(&Literal<RcStr>) -> bool) -> bool {
     let mut walk = Walk::new(Any(holds, false));
     walk.annotated_component(ac);
     walk.into_visit().1
+}
+
+/// Puts the second datatype in the place of the first.
+struct Retype(&'static str, IRI<RcStr>);
+
+impl VisitMut<RcStr> for Retype {
+    fn visit_literal(&mut self, l: &mut Literal<RcStr>) {
+        match l {
+            Literal::Datatype { datatype_iri, .. } if &**datatype_iri == self.0 => *datatype_iri = self.1.clone(),
+            _ => {}
+        }
+    }
+}
+
+/// `ont` as a file one command of a build hands another states it; `None` where it is
+/// stated there as it is.
+pub(crate) fn handed_on(ont: &Onto) -> Option<Onto> {
+    let mut stated = ont.iter().filter(|ac| any(ac, states_string)).peekable();
+    stated.peek()?;
+    let mut out = ont.clone();
+    for ac in stated {
+        let mut other = ac.clone();
+        WalkMut::new(Retype(XSD_STRING, Build::new().iri(HANDED_ON_STRING))).annotated_component(&mut other);
+        out.remove(ac);
+        out.insert(other);
+    }
+    Some(out)
+}
+
+/// The ontology `ont`, read from such a file, stands for.
+pub(crate) fn taken_over(ont: &mut Onto) {
+    let handed_on = |l: &Literal<RcStr>| {
+        matches!(l, Literal::Datatype { datatype_iri, .. } if &**datatype_iri == HANDED_ON_STRING)
+    };
+    let stated: Vec<Axiom> = ont.iter().filter(|ac| any(ac, handed_on)).cloned().collect();
+    for mut ac in stated {
+        ont.remove(&ac);
+        WalkMut::new(Retype(HANDED_ON_STRING, Build::new().iri(XSD_STRING))).annotated_component(&mut ac);
+        ont.insert(ac);
+    }
 }
 
 struct Untype;

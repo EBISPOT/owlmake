@@ -34,19 +34,20 @@ use limits::Failed;
 /// There are exactly two writers, both of which say where the value came from,
 /// and no reader outside this module:
 ///
-///   * [`set_run_options`] from `crate::build::execute_plan`, out of the PLAN
+///   * [`set_run_options`] from `crate::build::set_robot_behaviours`, out of the PLAN
 ///     (`Plan::strict` / `Plan::xml_entities`) — the build path;
 ///   * [`latch_run_options`] from `crate::cmd::CommonArgs::activate`, out of the
-///     user's explicit flag, latching so a chain cannot turn itself off.
+///     flag a command is given. A chain of commands starts each from the
+///     defaults, so a flag holds for the command it is given to.
 ///
 /// `om make` refuses both flags outright, so the two writers can never contend.
 ///
 /// A per-call parameter would be the obvious alternative and is deliberately not
-/// used: both values are properties of the RUN — one plan carries one value, one
-/// invocation carries one value — so threading a run-scoped constant through
-/// every loader would add a parameter that is never allowed to differ between two
-/// calls, while `io::load(path)` keeping its signature would silently DROP
-/// `Plan::strict` at any site that had not been converted.
+/// used: one plan carries one value, and one command carries one value, so
+/// threading it through every loader would add a parameter that is never allowed
+/// to differ between two calls of one command, while `io::load(path)` keeping its
+/// signature would silently DROP `Plan::strict` at any site that had not been
+/// converted.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RunOptions {
     /// `--strict`: reject structurally-broken RDF instead of repairing it. Off by
@@ -67,9 +68,8 @@ pub fn set_run_options(o: RunOptions) {
     XML_ENTITIES.store(o.xml_entities, Ordering::Relaxed);
 }
 
-/// Latch a flag the user gave on the command line. LATCH, not assign: `activate`
-/// runs once per subcommand, so assigning would let the second command of a chain
-/// (`om merge --strict -i x.owl reason -o y.owl`) reset the flag mid-run.
+/// Latch a flag a command is given. LATCH, not assign: a build runs commands of
+/// its own that are given none, and what its plan says holds for them.
 pub fn latch_run_options(o: RunOptions) {
     if o.strict {
         STRICT.store(true, Ordering::Relaxed);
@@ -110,6 +110,7 @@ pub mod owlrdf;
 pub mod owx;
 pub mod rdf_graph;
 pub(crate) mod rdfxml;
+mod xml_entities;
 pub(crate) mod shared_key;
 pub mod turtle;
 pub mod jena_ttl;
@@ -1805,9 +1806,12 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     lent.extend(classes_apart);
     let ordinary = read.ordinary;
     let statements = read.statements.into_iter().filter(|t| several.states(t)).map(|t| ordinary.named(t));
-    let (rdfo, _): (horned_owl::io::rdf::reader::ConcreteRcRDFOntology, _) =
+    let (rdfo, left): (horned_owl::io::rdf::reader::ConcreteRcRDFOntology, _) =
         horned_owl::io::rdf::reader::read_statements(statements, rdf_cfg, &read.order)
             .map_err(|e| anyhow::anyhow!("{syntax} parse error: {e}"))?;
+    if run_options().strict {
+        UNREAD.with(|u| u.borrow_mut().extend(untranslated(left)));
+    }
     // Move components out of the parser's Rc set rather than deep-cloning
     // every one (the naive From<ConcreteRDFOntology>).
     let mut ont: Onto = rdfo.into_set_ontology_fast();
@@ -1840,6 +1844,43 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     model.owl_shared_owners = sharing.owners;
     model.cross_shared = sharing.across;
     Ok(model)
+}
+
+/// The statements a strict reading makes no axiom of: a class under a restriction
+/// on a property nothing declares, a subproperty of one. They are those of the
+/// named things that lose by it, and those of blank nodes where there are none.
+/// That something is an `rdfs:Class` or an `rdf:Property` says nothing to a strict
+/// reading.
+fn untranslated<A: horned_owl::model::ForIRI>(
+    left: horned_owl::io::rdf::reader::IncompleteParse<A>,
+) -> Vec<rdfxml::Unread> {
+    use horned_owl::io::rdf::reader::Term;
+    let name = |term: &Term<A>| match term {
+        Term::OWL(v) => v.as_ref().to_string(),
+        Term::RDF(v) => v.as_ref().to_string(),
+        Term::RDFS(v) => v.as_ref().to_string(),
+        Term::SWRL(v) => v.as_ref().to_string(),
+        Term::FacetTerm(v) => v.as_ref().to_string(),
+        Term::Iri(iri) => iri.as_ref().to_string(),
+        Term::Literal(l) => l.literal().clone(),
+        Term::BNode(node) => format!("_:{}", format!("{node:?}").split('"').nth(1).unwrap_or_default()),
+    };
+    let unread = |[s, p, o]: &[Term<A>; 3]| rdfxml::Unread {
+        subject: name(s),
+        predicate: name(p),
+        object: name(o),
+        literal: matches!(o, Term::Literal(_)),
+    };
+    let named = left.simple.iter().map(|t| unread(t.triple()));
+    let says_nothing = [
+        "http://www.w3.org/2000/01/rdf-schema#Class",
+        "http://www.w3.org/1999/02/22-rdf-syntax-ns#Property",
+    ];
+    let named: Vec<_> = named.filter(|u| !says_nothing.contains(&u.object.as_str())).collect();
+    match named.is_empty() {
+        true => left.bnode.into_iter().flatten().map(|t| unread(&t)).collect(),
+        false => named,
+    }
 }
 
 /// The subject and the property of each edge of which two or more annotated axioms of
@@ -2087,9 +2128,11 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             // flight — keeps working.
             let mut banner_labels = std::collections::HashMap::new();
             let mut imports_unread = false;
+            let mut strings_typed = false;
             if let Some(mk) = in_path().and_then(|p| ofncache::read(&p, text.as_bytes())) {
                 banner_labels = mk.labels;
                 imports_unread = mk.imports_unread;
+                strings_typed = mk.strings_typed;
                 syntax = mk.syntax;
                 prefixes_cleared = mk.prefixes_cleared;
                 rdf_prefixes = mk.rdf_prefixes;
@@ -2136,8 +2179,12 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             if matches!(text, std::borrow::Cow::Owned(_)) {
                 bare_labels(&mut ont);
             }
+            if in_path().is_some_and(|p| crate::build::is_work_file(&p)) {
+                crate::strings::taken_over(&mut ont);
+            }
             let mut model = Model::from_parts(ont, prefixes);
             model.banner_labels = banner_labels;
+            model.plain_literals_typed = strings_typed;
             if imports_unread {
                 model.leave_imports_unread();
             }
@@ -2521,7 +2568,7 @@ pub fn save_as(model: &mut Model, path: &Path, fmt: Format) -> Result<()> {
         PENDING_MARKERS.with(|c| *c.borrow_mut() = None);
         let mut buf: Vec<u8> = Vec::new();
         let mut pw = crate::progress::ProgressWriter::new(&mut buf, format!("write {}", display_name(path)));
-        write_to_with(model, &mut pw, fmt, RdfXmlWriter::Owlapi)
+        write_file(model, &mut pw, fmt)
             .with_context(|| format!("writing {}", path.display()))?;
         pw.finish().with_context(|| format!("writing {}", path.display()))?;
         let file = File::create(path).with_context(|| format!("creating {}", path.display()))?;
@@ -2541,7 +2588,7 @@ pub fn save_as(model: &mut Model, path: &Path, fmt: Format) -> Result<()> {
     // build in which a file should differ from the artefact shape a release
     // carries.
     PENDING_MARKERS.with(|c| *c.borrow_mut() = None);
-    write_to_with(model, &mut pw, fmt, RdfXmlWriter::Owlapi)
+    write_file(model, &mut pw, fmt)
         .with_context(|| format!("writing {}", path.display()))?;
     pw.finish().with_context(|| format!("writing {}", path.display()))?;
     // The companion, once the bytes it describes are on disk. Its fingerprint is
@@ -2649,6 +2696,19 @@ pub enum RdfXmlWriter {
     Owlapi,
 }
 
+/// Write `model` as a file states it: RDF/XML in its full-fidelity layout, and a
+/// document of either XML format with its namespaces as entities where the run
+/// asks for them.
+fn write_file<W: Write>(model: &mut Model, mut writer: W, fmt: Format) -> Result<()> {
+    if !run_options().xml_entities || !matches!(fmt, Format::RdfXml | Format::OwlXml) {
+        return write_to_with(model, writer, fmt, RdfXmlWriter::Owlapi);
+    }
+    let mut document: Vec<u8> = Vec::new();
+    write_to_with(model, &mut document, fmt, RdfXmlWriter::Owlapi)?;
+    xml_entities::write(&String::from_utf8(document)?, &mut writer)?;
+    Ok(())
+}
+
 fn write_to_with<W: Write>(
     model: &mut Model,
     mut writer: W,
@@ -2695,41 +2755,12 @@ fn write_to_with<W: Write>(
                 crate::model::clone_prefixes(&model.prefixes)
             };
             let doc_prefixes = xml_legal_prefixes(&doc_prefixes);
-            if run_options().xml_entities {
-                // Capture the writer output, then rewrite namespaces as `&entity;`
-                // references with a matching DOCTYPE (`--xml-entities`).
-                let prefixes: Vec<(String, String)> = model
-                    .prefixes
-                    .mappings()
-                    .map(|(p, n)| (p.to_string(), n.to_string()))
-                    .collect();
-                let cm = take_cm(model);
-                let mut buf: Vec<u8> = Vec::new();
-                let r = horned_owl::io::rdf::writer::write(
-                    &mut buf,
-                    &cm,
-                    Some(&doc_prefixes),
-                )
+            let cm = take_cm(model);
+            let r = horned_owl::io::rdf::writer::write(&mut writer, &cm, Some(&doc_prefixes))
                 .map(|_| ())
                 .map_err(|e| anyhow::anyhow!("RDF/XML write error: {e}"));
-                restore_cm(model, cm);
-                r?;
-                let out = xml_entities_transform(&buf, &prefixes);
-                writer
-                    .write_all(&out)
-                    .map_err(|e| anyhow::anyhow!("RDF/XML write error: {e}"))?;
-            } else {
-                let cm = take_cm(model);
-                let r = horned_owl::io::rdf::writer::write(
-                    &mut writer,
-                    &cm,
-                    Some(&doc_prefixes),
-                )
-                .map(|_| ())
-                .map_err(|e| anyhow::anyhow!("RDF/XML write error: {e}"));
-                restore_cm(model, cm);
-                r?;
-            }
+            restore_cm(model, cm);
+            r?;
         }
         Format::OwlXml => {
             let prefixes = written_prefixes(model);
@@ -2781,6 +2812,7 @@ fn write_to_with<W: Write>(
                     syntax: Some(model.syntax.unwrap_or(Format::RdfXml)).filter(|syntax| *syntax != Format::Functional),
                     prefixes_cleared: model.format_prefixes_cleared,
                     imports_unread: model.imports_unread,
+                    strings_typed: model.plain_literals_typed,
                     rdf_prefixes: with_added_prefixes(&model.rdf_prefixes, &model.added_prefixes, |_| true),
                     explicit_prefixes: model.explicit_prefixes.clone(),
                     idspaces: with_added_prefixes(&model.idspaces, &model.added_prefixes, idspace_namespace),
@@ -2811,9 +2843,11 @@ fn write_to_with<W: Write>(
             let declare: Vec<(horned_owl::model::NamedOWLEntityKind, String)> =
                 undeclared.into_iter().map(|(kind, iri)| (kind.named(), iri)).collect();
             let spelled = model.owlapi_456.then(|| lexical_literals::stand_in(&model.ont, &prefixes));
-            let cm: CmOnto = match &spelled {
-                Some((ont, _)) => ont.clone().into(),
-                None => take_cm(model),
+            let handed_on = if ofn_cache() { crate::strings::handed_on(&model.ont) } else { None };
+            let cm: CmOnto = match (&spelled, handed_on) {
+                (Some((ont, _)), _) => ont.clone().into(),
+                (None, Some(ont)) => ont.into(),
+                (None, None) => take_cm(model),
             };
             let mut document: Vec<u8> = Vec::new();
             let to: &mut dyn Write = if spelled.is_some() { &mut document } else { &mut writer };
@@ -3365,68 +3399,6 @@ fn xml_legal_prefixes(pm: &PrefixMapping) -> PrefixMapping {
         let _ = out.add_prefix(prefix, ns);
     }
     out
-}
-
-/// Rewrite RDF/XML so each prefix namespace is declared as an XML entity and
-/// referenced as `&prefix;` in IRIs (`--xml-entities`). Adds a
-/// `<!DOCTYPE rdf:RDF [ <!ENTITY pfx "ns"> … ]>` after the XML declaration and
-/// replaces `"<ns>` with `"&pfx;` in attribute values (`rdf:about`,
-/// `rdf:resource`, `rdf:datatype`, and the `xmlns:` declarations themselves).
-fn xml_entities_transform(body: &[u8], prefixes: &[(String, String)]) -> Vec<u8> {
-    let text = match std::str::from_utf8(body) {
-        Ok(t) => t,
-        // Not valid UTF-8 (shouldn't happen for RDF/XML) — leave untouched.
-        Err(_) => return body.to_vec(),
-    };
-
-    // Only entity-able prefixes: non-empty name made of name-safe chars, and a
-    // non-empty namespace. Longest namespace first so a namespace that is a
-    // prefix of another (e.g. `…/obo/` vs `…/obo/RO_`) does not steal the match.
-    let mut usable: Vec<(&str, &str)> = prefixes
-        .iter()
-        .filter(|(p, n)| {
-            !p.is_empty()
-                && !n.is_empty()
-                // `xml` is reserved — it cannot be redeclared via `xmlns:xml`.
-                && p != "xml"
-                && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.')
-        })
-        .map(|(p, n)| (p.as_str(), n.as_str()))
-        .collect();
-    if usable.is_empty() {
-        return body.to_vec();
-    }
-    usable.sort_by(|a, b| b.1.len().cmp(&a.1.len()));
-
-    // Split off the `<?xml … ?>` declaration so the DOCTYPE can follow it.
-    let (decl, rest) = match text.find("?>") {
-        Some(i) if text.trim_start().starts_with("<?xml") => text.split_at(i + 2),
-        _ => ("", text),
-    };
-
-    let mut replaced = rest.to_string();
-    for (pfx, ns) in &usable {
-        replaced = replaced.replace(&format!("\"{ns}"), &format!("\"&{pfx};"));
-    }
-
-    let mut entities = String::new();
-    for (pfx, ns) in &usable {
-        // `%`/`&` cannot appear literally in an entity value; OBO namespaces never
-        // contain them, but guard anyway.
-        let safe_ns = ns.replace('&', "&amp;").replace('%', "&#37;");
-        entities.push_str(&format!("    <!ENTITY {pfx} \"{safe_ns}\">\n"));
-    }
-
-    let mut out = String::with_capacity(text.len() + entities.len() + 64);
-    if !decl.is_empty() {
-        out.push_str(decl.trim_end());
-        out.push('\n');
-    }
-    out.push_str("<!DOCTYPE rdf:RDF [\n");
-    out.push_str(&entities);
-    out.push_str("]>\n");
-    out.push_str(replaced.trim_start_matches('\n'));
-    out.into_bytes()
 }
 
 /// A conservative check that `local` is a legal CURIE local part for the

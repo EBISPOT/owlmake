@@ -203,7 +203,7 @@ impl Source {
         catalog: &std::collections::BTreeMap<String, PathBuf>,
     ) -> anyhow::Result<Model> {
         match self {
-            Source::File(path) => io::load(path),
+            Source::File(path) => io::load_with(path, format),
             Source::Iri(iri) => crate::cmd::load_iri_via_catalog(iri, format, catalog),
         }
     }

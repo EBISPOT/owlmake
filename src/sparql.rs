@@ -189,7 +189,7 @@ struct NamedGraph {
 #[derive(Default)]
 struct StatementOrder {
     names: Vec<Str>,
-    ids: std::collections::HashMap<Str, u32>,
+    ids: rustc_hash::FxHashMap<Str, u32>,
     statements: Vec<(u32, u32, OrderObject)>,
     /// The statements' positions, grouped by subject, by predicate and by object
     /// and in order within each group; each made when it is first asked for.
@@ -430,7 +430,8 @@ fn load_graph(
 ) -> Result<StatementOrder> {
     use crate::io::rdf_graph::{Node, Statement};
     use horned_owl::model::Literal as L;
-    use oxigraph::model::{vocab::rdf, BlankNode, Literal, NamedNode, NamedOrBlankNode, Quad};
+    use oxigraph::model::{vocab::rdf, BlankNodeRef, Literal, NamedNode, NamedNodeRef};
+    use oxigraph::store::{StorageError, StoredTerm};
     const ENTITY_TYPES: [&str; 6] = [
         "http://www.w3.org/2002/07/owl#Class",
         "http://www.w3.org/2002/07/owl#ObjectProperty",
@@ -439,32 +440,46 @@ fn load_graph(
         "http://www.w3.org/2002/07/owl#NamedIndividual",
         "http://www.w3.org/2000/01/rdf-schema#Datatype",
     ];
+    /// What the store is handed as the graph is made. A node goes by its id in the
+    /// order of the statements, so an ontology's few names are each made, hashed
+    /// and looked up once, and not for each of the many statements they are in.
+    enum Handed {
+        /// The next name: its id is how many came before it.
+        Name(Box<str>),
+        Statement(u32, u32, Object),
+    }
+    enum Object {
+        Node(u32),
+        Literal(Literal),
+    }
     let mut order = StatementOrder::default();
-    let blank = |n: u64| BlankNode::new_unchecked(format!("genid{}", n + blanks));
-    let blank_id = |n: u64| BLANK | (n + blanks) as u32;
-    let named = name.map(|name| GraphName::NamedNode(NamedNode::new_unchecked(name)));
-    // A statement as the store takes it, its place in the order noted.
-    let mut quad = |(s, p, o): Statement| -> Option<Quad> {
+    let mut hand_on = |(s, p, o): Statement, to: &mut dyn FnMut(Handed)| {
         if let (Node::Iri(s), Node::Iri(o)) = (&s, &o) {
             if *p == *rdf::TYPE.as_str() && ENTITY_TYPES.contains(&o.as_ref()) && !declared(s) {
-                return None;
+                return;
             }
         }
-        let predicate = order.intern(&p);
-        let (subject_id, subject) = match &s {
-            Node::Iri(iri) => (
-                order.intern(iri),
-                NamedOrBlankNode::NamedNode(NamedNode::new_unchecked(iri.as_ref())),
-            ),
-            Node::Blank(n) => (blank_id(*n), NamedOrBlankNode::BlankNode(blank(*n))),
+        let mut name = |iri: &Str| {
+            let known = order.names.len();
+            let id = order.intern(iri);
+            if id as usize == known {
+                to(Handed::Name(iri.as_ref().into()));
+            }
+            id
+        };
+        let blank = |n: u64| BLANK | (n + blanks) as u32;
+        let predicate = name(&p);
+        let subject = match &s {
+            Node::Iri(iri) => name(iri),
+            Node::Blank(n) => blank(*n),
             Node::Literal(_) => unreachable!("a literal is the subject of no statement"),
         };
         let (object_id, object) = match &o {
-            Node::Iri(iri) => (
-                OrderObject::Node(order.intern(iri)),
-                Term::NamedNode(NamedNode::new_unchecked(iri.as_ref())),
-            ),
-            Node::Blank(n) => (OrderObject::Node(blank_id(*n)), Term::BlankNode(blank(*n))),
+            Node::Iri(iri) => {
+                let id = name(iri);
+                (OrderObject::Node(id), Object::Node(id))
+            }
+            Node::Blank(n) => (OrderObject::Node(blank(*n)), Object::Node(blank(*n))),
             Node::Literal(l) => {
                 let l = match l {
                     L::Simple { literal } => Literal::new_simple_literal(literal),
@@ -475,25 +490,50 @@ fn load_graph(
                         Literal::new_typed_literal(literal, NamedNode::new_unchecked(datatype_iri.as_ref()))
                     }
                 };
-                (OrderObject::literal(&l), Term::Literal(l))
+                (OrderObject::literal(&l), Object::Literal(l))
             }
         };
-        order.statements.push((subject_id, predicate, object_id));
-        Some(Quad::new(subject, NamedNode::new_unchecked(p.as_ref()), object, GraphName::DefaultGraph))
+        order.statements.push((subject, predicate, object_id));
+        to(Handed::Statement(subject, predicate, object));
     };
-    let (filled, ()) = crate::handed_over(
-        |quads: &mut dyn Iterator<Item = Quad>| store.extend(quads),
-        |to| {
-            crate::io::statements(model, &mut |some| {
-                for quad in some.into_iter().filter_map(&mut quad) {
-                    if let Some(graph_name) = &named {
-                        to(Quad { graph_name: graph_name.clone(), ..quad.clone() });
-                    }
-                    to(quad);
+    let fill = |handed: &mut dyn Iterator<Item = Handed>| -> std::result::Result<(), StorageError> {
+        use std::fmt::Write;
+        let mut filling = store.start_filling()?;
+        let graph = name.map(|name| filling.term(NamedNodeRef::new_unchecked(name)));
+        let mut names: Vec<StoredTerm> = Vec::new();
+        let mut label = String::new();
+        for handed in handed {
+            let (s, p, o) = match handed {
+                Handed::Name(name) => {
+                    names.push(filling.term(NamedNodeRef::new_unchecked(&name)));
+                    continue;
                 }
-            })
-        },
-    );
+                Handed::Statement(s, p, o) => (s, p, o),
+            };
+            let mut node = |id: u32| {
+                if id & BLANK == 0 {
+                    return names[id as usize].clone();
+                }
+                label.clear();
+                let _ = write!(label, "genid{}", id & !BLANK);
+                filling.term(BlankNodeRef::new_unchecked(&label))
+            };
+            let (subject, predicate) = (node(s), node(p));
+            let object = match &o {
+                Object::Node(id) => node(*id),
+                Object::Literal(l) => filling.term(l),
+            };
+            if graph.is_some() {
+                filling.insert(&subject, &predicate, &object, graph.as_ref());
+            }
+            filling.insert(&subject, &predicate, &object, None);
+        }
+        filling.commit();
+        Ok(())
+    };
+    let (filled, ()) = crate::handed_over(fill, |to| {
+        crate::io::statements(model, &mut |some| some.into_iter().for_each(|statement| hand_on(statement, to)))
+    });
     filled.map_err(|e| anyhow!("loading ontology triples: {e}"))?;
     Ok(order)
 }
@@ -2364,5 +2404,101 @@ mod jena_order_tests {
             .collect();
         v.sort_by_key(|(_, k)| *k);
         assert_eq!(v.iter().map(|(n, _)| *n).collect::<Vec<_>>(), vec!["9764", "5219", "9285"]);
+    }
+}
+
+#[cfg(test)]
+mod filling_tests {
+    use super::*;
+    use oxigraph::model::{BlankNode, Literal, NamedNode, NamedOrBlankNode, Quad};
+
+    fn iri(s: &str) -> NamedNode {
+        NamedNode::new_unchecked(format!("http://example.org/a-name-of-some-length#{s}"))
+    }
+
+    /// Statements that share every kind of term, one of them twice, in the default
+    /// graph and in a named one.
+    fn quads() -> Vec<Quad> {
+        let integer = |s: &str| Literal::new_typed_literal(s, NamedNode::new_unchecked("http://www.w3.org/2001/XMLSchema#integer"));
+        let subjects: [NamedOrBlankNode; 3] =
+            [iri("a").into(), BlankNode::new_unchecked("genid7").into(), BlankNode::new_unchecked("genid1234567890123").into()];
+        let objects: [Term; 7] = [
+            iri("a").into(),
+            BlankNode::new_unchecked("genid7").into(),
+            integer("1").into(),
+            integer("01").into(),
+            Literal::new_simple_literal("short").into(),
+            Literal::new_simple_literal("a text of more than sixteen bytes").into(),
+            Literal::new_language_tagged_literal_unchecked("a text of more than sixteen bytes", "en").into(),
+        ];
+        let mut quads = Vec::new();
+        for subject in &subjects {
+            for object in objects.iter().chain(&objects[..2]) {
+                for graph_name in [GraphName::NamedNode(iri("graph")), GraphName::DefaultGraph] {
+                    quads.push(Quad::new(subject.clone(), iri("p"), object.clone(), graph_name));
+                }
+            }
+        }
+        quads
+    }
+
+    fn filled(quads: &[Quad], commit: bool) -> Store {
+        let store = new_store().unwrap();
+        let mut filling = store.start_filling().unwrap();
+        for quad in quads {
+            let graph = match &quad.graph_name {
+                GraphName::NamedNode(name) => Some(filling.term(name)),
+                _ => None,
+            };
+            let (s, p, o) = (filling.term(&quad.subject), filling.term(&quad.predicate), filling.term(&quad.object));
+            filling.insert(&s, &p, &o, graph.as_ref());
+        }
+        if commit {
+            filling.commit();
+        } else {
+            drop(filling);
+        }
+        store
+    }
+
+    /// A store filled from terms it holds answers every pattern as one that is given
+    /// the quads whole does, in the same order.
+    #[test]
+    fn a_filled_store_answers_as_one_given_quads() {
+        let quads = quads();
+        let given = new_store().unwrap();
+        given.extend(quads.iter().cloned()).unwrap();
+        let filled = filled(&quads, true);
+        filled.validate().unwrap();
+        given.validate().unwrap();
+        let read = |store: &Store, quad: &Quad, by: u8| -> Vec<Quad> {
+            store
+                .quads_for_pattern(
+                    (by & 1 != 0).then_some(quad.subject.as_ref()),
+                    (by & 2 != 0).then_some(quad.predicate.as_ref()),
+                    (by & 4 != 0).then_some(quad.object.as_ref()),
+                    (by & 8 != 0).then_some(quad.graph_name.as_ref()),
+                )
+                .collect::<std::result::Result<_, _>>()
+                .unwrap()
+        };
+        for quad in &quads {
+            for by in 0..16 {
+                let found = read(&filled, quad, by);
+                assert!(found.contains(quad), "{quad} by {by}");
+                assert_eq!(found, read(&given, quad, by), "{quad} by {by}");
+            }
+        }
+        // Three subjects by seven objects, in two graphs.
+        assert_eq!(filled.len().unwrap(), 42);
+        assert_eq!(filled.named_graphs().count(), 1);
+    }
+
+    /// What a filling adds is in the store once it is committed, and not before.
+    #[test]
+    fn a_filling_not_committed_adds_nothing() {
+        let store = filled(&quads(), false);
+        assert!(store.is_empty().unwrap());
+        assert_eq!(store.named_graphs().count(), 0);
     }
 }
