@@ -213,41 +213,25 @@ pub fn recipe_outputs(steps: &[crate::plan::step::Step]) -> Vec<String> {
 
 /// The `> FILE` / `>> FILE` destinations in a command line, outside quotes.
 fn redirect_targets(command: &str) -> Vec<String> {
+    use crate::odk::robot::past_quoted;
     let mut out = Vec::new();
     let bytes = command.as_bytes();
-    let (mut i, mut quote) = (0usize, 0u8);
+    let mut i = 0usize;
     while i < bytes.len() {
-        let c = bytes[i];
-        if quote != 0 {
-            if c == quote {
-                quote = 0;
-            }
-            i += 1;
+        if bytes[i] != b'>' {
+            i = past_quoted(bytes, i);
             continue;
         }
-        match c {
-            b'\'' | b'"' => quote = c,
-            b'>' => {
-                let mut j = i + 1;
-                while j < bytes.len() && bytes[j] == b'>' {
-                    j += 1;
-                }
-                while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-                    j += 1;
-                }
-                let start = j;
-                while j < bytes.len() && !bytes[j].is_ascii_whitespace() {
-                    j += 1;
-                }
-                if j > start {
-                    out.push(command[start..j].trim_matches(['"', '\'']).to_string());
-                }
-                i = j;
-                continue;
-            }
-            _ => {}
+        while i < bytes.len() && (bytes[i] == b'>' || bytes[i].is_ascii_whitespace()) {
+            i += 1;
         }
-        i += 1;
+        let start = i;
+        while i < bytes.len() && !bytes[i].is_ascii_whitespace() {
+            i = past_quoted(bytes, i);
+        }
+        if i > start {
+            out.push(command[start..i].trim_matches(['"', '\'']).to_string());
+        }
     }
     out
 }

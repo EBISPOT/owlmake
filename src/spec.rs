@@ -4688,6 +4688,8 @@ fn shell_words(s: &str) -> Vec<&str> {
         while i < bytes.len() {
             let c = bytes[i];
             match quote {
+                // What a backslash quotes ends no word.
+                None | Some(b'"') if c == b'\\' => i += 1,
                 Some(q) => {
                     if c == q {
                         quote = None;
@@ -4699,7 +4701,7 @@ fn shell_words(s: &str) -> Vec<&str> {
             }
             i += 1;
         }
-        out.push(&s[start..i]);
+        out.push(&s[start..i.min(bytes.len())]);
     }
     out
 }

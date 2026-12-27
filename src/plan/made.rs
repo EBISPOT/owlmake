@@ -186,6 +186,12 @@ fn words(line: &str) -> Vec<Word> {
                     Some(_) => {}
                 }
             }
+            // A character behind a backslash is text of the word it stands in, and a
+            // quote there opens and closes none of the line's.
+            '\\' if quote != Some('\'') => match chars.next() {
+                Some('\'' | '"') => end(&mut text, &mut redirection),
+                escaped => text.extend(escaped),
+            },
             '>' if quote.is_none() => {
                 end(&mut text, &mut redirection);
                 let appends = chars.next_if_eq(&'>').is_some();

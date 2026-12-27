@@ -2222,32 +2222,17 @@ pub(crate) fn split_pipe(s: &str) -> Vec<String> {
     let mut parts = Vec::new();
     let mut start = 0;
     let mut i = 0;
-    let mut quote: Option<u8> = None;
     while i < bytes.len() {
-        let b = bytes[i];
-        match quote {
-            Some(q) => {
-                if b == q {
-                    quote = None;
-                }
+        match bytes[i] {
+            b'|' if bytes.get(i + 1) == Some(&b'|') => i += 2, // `||` is not a pipe
+            b'|' if i > 0 && bytes[i - 1] == b'>' => i += 1, // `>|` writes a file
+            b'|' => {
+                parts.push(s[start..i].to_string());
+                i += 1;
+                start = i;
             }
-            None => match b {
-                b'"' | b'\'' => quote = Some(b),
-                b'|' if i + 1 < bytes.len() && bytes[i + 1] == b'|' => {
-                    i += 2; // `||` is not a pipe
-                    continue;
-                }
-                b'|' if i > 0 && bytes[i - 1] == b'>' => {} // `>|` writes a file
-                b'|' => {
-                    parts.push(s[start..i].to_string());
-                    i += 1;
-                    start = i;
-                    continue;
-                }
-                _ => {}
-            },
+            _ => i = robot::past_quoted(bytes, i),
         }
-        i += 1;
     }
     parts.push(s[start..].to_string());
     parts

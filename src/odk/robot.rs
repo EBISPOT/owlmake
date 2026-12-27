@@ -367,8 +367,8 @@ pub(super) fn unvouched_tools_nested(line: &str) -> Vec<String> {
         while j < bytes.len() && depth > 0 {
             match (quote, bytes[j]) {
                 (Some(q), b) if b == q => quote = None,
+                (None | Some(b'"'), b'\\') => j += 1,
                 (Some(_), _) => {}
-                (None, b'\\') => j += 1,
                 (None, b'\'' | b'"') => quote = Some(bytes[j]),
                 (None, b'(') => depth += 1,
                 (None, b')') => depth -= 1,
@@ -2234,7 +2234,7 @@ pub(crate) enum ShellSep {
 /// …/*.sparql ; do … ; done && echo … >> $@`, three commands of which the loop
 /// is the second.
 pub(crate) fn split_shell_seq(s: &str) -> Vec<(String, Option<ShellSep>)> {
-    split_shell_line(s, true)
+    split_shell_line(s, &[ShellGroup::If, ShellGroup::Loop, ShellGroup::Case])
 }
 
 /// A construct whose separators belong to it rather than to the line.
@@ -2252,18 +2252,28 @@ enum ShellGroup {
     Case,
 }
 
+/// Where the text after `bytes[i]` starts when a shell reads what opens there as no
+/// more than text: quoted text, a command in backquotes, a `${…}`, or a backslash
+/// with the character it escapes. A separator in it separates nothing. Any other
+/// character stands for itself, and the end of the line ends what is never closed.
+pub(crate) fn past_quoted(bytes: &[u8], i: usize) -> usize {
+    match bytes[i] {
+        b'"' | b'\'' | b'`' | b'\\' => past_character(bytes, i).min(bytes.len()),
+        b'$' if bytes.get(i + 1) == Some(&b'{') => past_character(bytes, i),
+        _ => i + 1,
+    }
+}
+
 /// Split a line at its top-level `;`, `&&` and `||`, keeping `( … )` and
-/// `{ … ; }` groups whole, and compound commands too when `compounds` is set.
-/// Without it, each command inside a compound is a part of its own, with the
-/// reserved words that frame it attached to its neighbours: what
-/// [`shares_shell_state`] reads, since every one of those commands runs in the
-/// same shell.
-fn split_shell_line(s: &str, compounds: bool) -> Vec<(String, Option<ShellSep>)> {
+/// `{ … ; }` groups whole, and the compound commands `whole` names. Each command
+/// inside another compound is a part of its own, with the reserved words that frame
+/// it attached to its neighbours: what [`shares_shell_state`] reads, since every one
+/// of those commands runs in the same shell.
+fn split_shell_line(s: &str, whole: &[ShellGroup]) -> Vec<(String, Option<ShellSep>)> {
     let bytes = s.as_bytes();
     let mut parts: Vec<(String, Option<ShellSep>)> = Vec::new();
     let mut start = 0;
     let mut i = 0;
-    let mut quote: Option<u8> = None;
     // The groups and compound commands open at `i`, innermost last. A separator
     // inside one belongs to it, not to the recipe, and splitting there hands `sh`
     // an unterminated construct. A profile check is exactly this shape —
@@ -2288,13 +2298,6 @@ fn split_shell_line(s: &str, compounds: bool) -> Vec<(String, Option<ShellSep>)>
     };
     while i < bytes.len() {
         let b = bytes[i];
-        if let Some(q) = quote {
-            if b == q {
-                quote = None;
-            }
-            i += 1;
-            continue;
-        }
         let delimits = matches!(
             b,
             b' ' | b'\t' | b'\n' | b';' | b'&' | b'|' | b'(' | b')' | b'<' | b'>'
@@ -2303,10 +2306,7 @@ fn split_shell_line(s: &str, compounds: bool) -> Vec<(String, Option<ShellSep>)>
             if word.is_none() {
                 word = Some((i, at_command));
             }
-            if matches!(b, b'"' | b'\'' | b'`') {
-                quote = Some(b);
-            }
-            i += 1;
+            i = past_quoted(bytes, i);
             continue;
         }
         if let Some((from, command)) = word.take() {
@@ -2322,20 +2322,20 @@ fn split_shell_line(s: &str, compounds: bool) -> Vec<(String, Option<ShellSep>)>
                         close(&mut open, ShellGroup::Brace);
                         true
                     }
-                    "if" if compounds => {
+                    "if" if whole.contains(&ShellGroup::If) => {
                         open.push(ShellGroup::If);
                         true
                     }
-                    "while" | "until" if compounds => {
+                    "while" | "until" if whole.contains(&ShellGroup::Loop) => {
                         open.push(ShellGroup::Loop);
                         true
                     }
                     // The name and word list that follow are not commands.
-                    "for" if compounds => {
+                    "for" if whole.contains(&ShellGroup::Loop) => {
                         open.push(ShellGroup::Loop);
                         false
                     }
-                    "case" if compounds => {
+                    "case" if whole.contains(&ShellGroup::Case) => {
                         open.push(ShellGroup::Case);
                         false
                     }
@@ -2415,7 +2415,7 @@ fn split_shell_line(s: &str, compounds: bool) -> Vec<(String, Option<ShellSep>)>
 /// shell's to wait for.
 pub(crate) fn shares_shell_state(line: &str) -> bool {
     let line = line.trim().trim_start_matches(['@', '+', '-']);
-    let parts = split_shell_line(line, false);
+    let parts = split_shell_line(line, &[]);
     if parts.iter().any(|(p, _)| {
         let p = p.trim().trim_start_matches(['@', '+', '-']).trim();
         p == "exit" || p.starts_with("exit ")
@@ -2696,33 +2696,22 @@ fn is_compound_command(cmd: &str) -> bool {
     is_shell_block(cmd) || cmd.split_whitespace().next() == Some("if")
 }
 
-/// Split a shell line on top-level `;` only (quote-aware), leaving `&&`/`||` and
-/// pipes inside each statement — used to segment an `if … then … fi` block.
+/// The statements of an `if … fi`: its line split at each `;` that is no part of a
+/// group, a loop or a `case` in it, with the `&&`, `||` and pipes of each statement
+/// left there. An `if` inside it is split too.
 fn split_semicolons(s: &str) -> Vec<String> {
-    let bytes = s.as_bytes();
-    let mut parts = Vec::new();
-    let (mut start, mut i, mut quote) = (0usize, 0usize, None::<u8>);
-    while i < bytes.len() {
-        let b = bytes[i];
-        match quote {
-            Some(q) => {
-                if b == q {
-                    quote = None;
-                }
-            }
-            None => match b {
-                b'"' | b'\'' => quote = Some(b),
-                b';' => {
-                    parts.push(s[start..i].to_string());
-                    start = i + 1;
-                }
-                _ => {}
-            },
+    let mut statements = vec![String::new()];
+    for (part, sep) in split_shell_line(s, &[ShellGroup::Loop, ShellGroup::Case]) {
+        let statement = statements.last_mut().expect("one is there from the start");
+        statement.push_str(&part);
+        match sep {
+            Some(ShellSep::Semi) => statements.push(String::new()),
+            Some(ShellSep::And) => statement.push_str("&&"),
+            Some(ShellSep::Or) => statement.push_str("||"),
+            None => {}
         }
-        i += 1;
     }
-    parts.push(s[start..].to_string());
-    parts.into_iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect()
+    statements.into_iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect()
 }
 
 /// One token of a segmented shell `if` block.
@@ -4731,6 +4720,51 @@ mod compound_command_tests {
 
     fn parts(line: &str) -> Vec<(String, Option<ShellSep>)> {
         split_shell_seq(line).into_iter().map(|(p, sep)| (p.trim().to_string(), sep)).collect()
+    }
+
+    /// A separator in quotes or behind a backslash separates nothing, and a quote behind a
+    /// backslash neither opens nor closes any.
+    #[test]
+    fn a_separator_that_is_text_ends_no_command() {
+        use crate::build::recipe::split_pipe;
+        for whole in [
+            r"find . -exec echo {} \; -print",
+            r#"echo "a \"b; c && d || e | f\" g""#,
+            r"echo a\; b \&\& c \|\| d \| e",
+            r"echo it\'s\;",
+            r#"echo "$(echo "a; b | c")""#,
+            "echo `echo 'a; b'` ${X:-c; d | e}",
+            r#"sed 's/x/"; |/' a"#,
+        ] {
+            assert_eq!(parts(whole), [(whole.to_string(), None)]);
+            assert_eq!(split_pipe(whole), [whole]);
+            assert_eq!(split_semicolons(whole), [whole]);
+        }
+        // In single quotes a backslash is a character like any other, and one behind a
+        // backslash quotes nothing.
+        for (line, first, second) in
+            [(r"echo 'a\'; b", r"echo 'a\'", "b"), (r#"echo "a \\"; b"#, r#"echo "a \\""#, "b"), (r"echo \\; b", r"echo \\", "b")]
+        {
+            assert_eq!(parts(line), [(first.to_string(), Some(ShellSep::Semi)), (second.to_string(), None)]);
+            assert_eq!(split_pipe(&line.replace(';', "|")), [first, " b"]);
+        }
+    }
+
+    /// The statements of an `if` end where the shell ends them: not in a group, a loop or a
+    /// `case` inside it.
+    #[test]
+    fn an_if_holds_whole_groups_and_loops() {
+        assert_eq!(
+            split_semicolons("if a; then for i in 1 2; do b; done > c && d; (e; f); else { g; h; }; case x in x) i;; esac; fi"),
+            [
+                "if a",
+                "then for i in 1 2; do b; done > c && d",
+                "(e; f)",
+                "else { g; h; }",
+                "case x in x) i;; esac",
+                "fi",
+            ]
+        );
     }
 
     /// A compound command is one command of the line wherever it stands, and
