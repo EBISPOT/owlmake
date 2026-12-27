@@ -1305,7 +1305,7 @@ fn launcher_len(toks: &[String], robot_prefix: &str) -> usize {
 
 /// The catalog the words of a launcher name (`robot --catalog FILE`, or
 /// `--catalog=FILE`), the first where they name several.
-pub(super) fn launcher_catalog(launcher: &[String]) -> Option<String> {
+pub(crate) fn launcher_catalog(launcher: &[String]) -> Option<String> {
     launcher.iter().enumerate().find_map(|(at, word)| match word.strip_prefix("--catalog")? {
         "" => launcher.get(at + 1).cloned(),
         rest => rest.strip_prefix('=').map(str::to_string),
@@ -1535,7 +1535,6 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
         let opens = named(["--input", "-i"]).or_else(|| named(["--input-iri", "-I"]));
         let is_op = matches!(step, Step::Op(_) | Step::Partial { .. });
         let opens_nothing = opens.is_none() && !opts.iter().any(|(k, _)| k == "--inputs");
-        let catalog_is_read = is_op && (ahead.is_some() || first_command || opens_nothing);
         let own = named(["--catalog", "--catalog"]);
         let own_document = opened_by(own.clone());
         if first_command {
@@ -1543,6 +1542,16 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
             if let (Some(catalog), Some(input)) = (&chain_catalog, &opens) {
                 steps.push(Step::Boundary { input: Some(input.clone()), catalog: Some(catalog.clone()) });
             }
+        }
+        // A later one that opens documents says by which catalog itself, where that is
+        // another than the chain's.
+        let mut catalog_is_read = is_op && (ahead.is_some() || first_command || opens_nothing);
+        if let Step::Op(Op::Merge { catalog, .. } | Op::Unmerge { catalog, .. }) = &mut step {
+            if !first_command && own_document != chain_catalog {
+                let plans_own = || plans_own.clone().unwrap_or_else(|| super::planner::CONVENTIONAL_CATALOG.to_string());
+                *catalog = Some(own_document.clone().unwrap_or_else(plans_own));
+            }
+            catalog_is_read = true;
         }
         // A command run from its own command line reads its document again, so that
         // line names the catalog it is read by. A `diff` that opens the chain names
@@ -1605,7 +1614,8 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
         // is subtracted from the chain's ontology. Each subtraction is a step of its
         // own, and that of a pattern's files one.
         let mut subtractions: Vec<Step> = Vec::new();
-        if let Step::Op(Op::Unmerge { second_input, matching }) = &mut step {
+        if let Step::Op(Op::Unmerge { second_input, matching, catalog }) = &mut step {
+            let of = |second_input, matching| Step::Op(Op::Unmerge { second_input, matching, catalog: catalog.clone() });
             let named = |keys: &[&str]| -> Vec<String> {
                 opts.iter().filter(|(k, _)| keys.contains(&k.as_str())).filter_map(|(_, v)| v.first().cloned()).collect()
             };
@@ -1614,11 +1624,10 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
             let mut subtracted = inputs.into_iter().skip(usize::from(first_command));
             let pattern = named(&["--inputs"]).into_iter().next();
             *second_input = subtracted.next();
-            subtractions.extend(subtracted.map(|input| Step::Op(Op::Unmerge { second_input: Some(input), matching: None })));
+            subtractions.extend(subtracted.map(|input| of(Some(input), None)));
             match second_input {
                 None => *matching = pattern,
-                Some(_) => subtractions
-                    .extend(pattern.map(|pattern| Step::Op(Op::Unmerge { second_input: None, matching: Some(pattern) }))),
+                Some(_) => subtractions.extend(pattern.map(|pattern| of(None, Some(pattern)))),
             }
         }
         first_command = false;
@@ -2033,13 +2042,14 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             include_annotations: switch("--include-annotations", true, false) == Some(true),
             annotate_derived_from: switch("--annotate-derived-from", true, false) == Some(true),
             annotate_defined_by: switch("--annotate-defined-by", true, false) == Some(true),
+            catalog: None,
         }),
         // Every `--input` and `--input-iri` is read, and the first `--inputs`. Which of
-        // them are subtracted depends on where the command stands in its chain, so
+        // them are subtracted, and by which catalog they are read, depends on where the command stands in its chain, so
         // `parse_robot_chain` names them on the step.
         "unmerge" => {
             take(&["--input", "-i", "--input-iri", "-I", "--inputs"]);
-            Step::Op(Op::Unmerge { second_input: None, matching: None })
+            Step::Op(Op::Unmerge { second_input: None, matching: None, catalog: None })
         }
         "reason" => Step::Op(Op::Reason {
             reasoner: val2("--reasoner", "-r"),
@@ -4279,6 +4289,7 @@ mod tests {
                 include_annotations: true,
                 annotate_defined_by: true,
                 annotate_derived_from: false,
+                catalog: None,
             }) if inputs == &["a.owl", "http://example.org/b.owl"] && inputs_matching.is_empty())),
             "{steps:?}"
         );
@@ -4624,22 +4635,35 @@ mod tests {
         );
     }
 
-    /// A command later in a chain opens the documents it names by the catalog it names, which
-    /// no step states, so it is refused by name, whether it names files or a pattern. One
-    /// that opens nothing reads the option and does nothing with it.
+    /// A command later in a chain opens the documents it names by the catalog it names, or
+    /// by the conventional one, and its step says which where that is not the catalog the
+    /// chain opened by. One ahead of the chain is every command's, and a command that opens
+    /// nothing does nothing with its own.
     #[test]
-    fn a_later_command_that_opens_documents_by_a_catalog_of_its_own_is_refused() {
-        let gaps = |line: &str| -> Vec<String> { parse_command(line, "robot").iter().flat_map(Step::unrunnable_gaps).collect() };
+    fn a_later_command_states_the_catalog_it_opens_documents_by() {
+        let stated = |line: &str| -> Option<String> {
+            let steps = parse_command(line, "robot");
+            assert!(steps.iter().all(|s| s.unrunnable_gaps().is_empty()), "{line}: {steps:?}");
+            steps.iter().rev().find_map(|s| match s {
+                Step::Op(Op::Merge { catalog, .. } | Op::Unmerge { catalog, .. }) => Some(catalog.clone()),
+                _ => None,
+            })?
+        };
         for command in ["merge", "unmerge"] {
             for opened in ["-i b.owl", "--inputs 'b*.owl'"] {
-                let line = format!("robot merge -i a.owl {command} --catalog c.xml {opened} -o out.owl");
-                let gaps = gaps(&line);
-                assert!(gaps.len() == 1 && gaps[0].contains("--catalog c.xml"), "{line}: {gaps:?}");
+                for (line, catalog) in [
+                    (format!("robot merge -i a.owl {command} --catalog c.xml {opened} -o out.owl"), Some("c.xml")),
+                    (format!("robot merge --catalog c.xml -i a.owl {command} {opened} -o out.owl"), Some("catalog-v001.xml")),
+                    (format!("robot merge --catalog c.xml -i a.owl {command} --catalog c.xml {opened} -o out.owl"), None),
+                    (format!("robot merge -i a.owl {command} {opened} -o out.owl"), None),
+                    (format!("robot --catalog c.xml merge -i a.owl {command} --catalog d.xml {opened} -o out.owl"), None),
+                    (format!("robot {command} --catalog c.xml {opened} -o out.owl"), None),
+                ] {
+                    assert_eq!(stated(&line).as_deref(), catalog, "{line}");
+                }
             }
-            let line = format!("robot {command} --catalog c.xml --inputs 'b*.owl' -o out.owl");
-            assert!(gaps(&line).is_empty(), "{line}");
         }
-        assert!(gaps("robot merge -i a.owl reduce --catalog c.xml -o out.owl").is_empty());
+        assert_eq!(stated("robot merge -i a.owl reduce --catalog c.xml -o out.owl"), None);
     }
 
     /// `unmerge` subtracts each ontology it is given, one step for each, and
@@ -4665,7 +4689,7 @@ mod tests {
             let found: Vec<Option<String>> = steps
                 .iter()
                 .filter_map(|s| match s {
-                    Step::Op(Op::Unmerge { second_input, matching }) => {
+                    Step::Op(Op::Unmerge { second_input, matching, .. }) => {
                         Some(second_input.clone().or_else(|| matching.as_ref().map(|pattern| format!("matching {pattern}"))))
                     }
                     _ => None,

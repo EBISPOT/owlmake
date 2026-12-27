@@ -1397,12 +1397,19 @@ pub enum StepSpec {
         /// `--annotate-derived-from`: each axiom names the ontology it came from.
         #[serde(default, skip_serializing_if = "is_false")]
         annotate_derived_from: bool,
+        /// The catalog the inputs find their imports by, where that is not the one
+        /// the recipe line's first ontology does.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        catalog: Option<String>,
     },
     /// Remove a second ontology's axioms from the current one, or those of each file
     /// `matching` a pattern.
     Unmerge {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         second_input: Option<MergeInput>,
+        /// As for `merge`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        catalog: Option<String>,
     },
     /// Classify and assert inferred subsumptions.
     Reason {
@@ -3712,6 +3719,7 @@ impl StepSpec {
                 include_annotations,
                 annotate_defined_by,
                 annotate_derived_from,
+                catalog,
             } => StepSpec::Merge {
                 inputs: inputs
                     .iter()
@@ -3723,10 +3731,14 @@ impl StepSpec {
                 include_annotations: *include_annotations,
                 annotate_defined_by: *annotate_defined_by,
                 annotate_derived_from: *annotate_derived_from,
+                catalog: catalog.clone(),
             },
-            Op::Unmerge { second_input, matching } => {
+            Op::Unmerge { second_input, matching, catalog } => {
                 let matching = matching.clone().map(|matching| MergeInput::Matching { matching });
-                StepSpec::Unmerge { second_input: second_input.clone().map(MergeInput::Named).or(matching) }
+                StepSpec::Unmerge {
+                    second_input: second_input.clone().map(MergeInput::Named).or(matching),
+                    catalog: catalog.clone(),
+                }
             }
             Op::Reason {
                 reasoner,
@@ -4039,6 +4051,7 @@ impl StepSpec {
                 include_annotations,
                 annotate_defined_by,
                 annotate_derived_from,
+                catalog,
             } => Step::Op(Op::Merge {
                 inputs: inputs.iter().filter_map(MergeInput::named).collect(),
                 inputs_matching: inputs.iter().filter_map(MergeInput::pattern).collect(),
@@ -4046,10 +4059,12 @@ impl StepSpec {
                 include_annotations,
                 annotate_defined_by,
                 annotate_derived_from,
+                catalog,
             }),
-            StepSpec::Unmerge { second_input } => Step::Op(Op::Unmerge {
+            StepSpec::Unmerge { second_input, catalog } => Step::Op(Op::Unmerge {
                 second_input: second_input.as_ref().and_then(MergeInput::named),
                 matching: second_input.as_ref().and_then(MergeInput::pattern),
+                catalog,
             }),
             StepSpec::Reason {
                 reasoner,
@@ -6087,6 +6102,7 @@ mod tests {
                 include_annotations: false,
                 annotate_defined_by: false,
                 annotate_derived_from: false,
+                catalog: None,
             }),
             Step::Op(Op::Write { path: "out.owl".into() }),
         ]);
@@ -7427,7 +7443,7 @@ mod format_floor_tests {
         // A step, a command whose output one takes, an import's product and an option of the
         // standard build hold the keys they are given and no others. No file an older build
         // reads changes in that, and it reads every one this build does, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "120b70e3f62a9fe6";
+        const PLAN_SCHEMA_DIGEST: &str = "b66b950bc9dc466c";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -7945,9 +7961,10 @@ mod round_trip_tests {
                 include_annotations: true,
                 annotate_defined_by: true,
                 annotate_derived_from: true,
+                catalog: Some("c.xml".into()),
             }),
-            Step::Op(Op::Unmerge { second_input: Some("a.owl".into()), matching: None }),
-            Step::Op(Op::Unmerge { second_input: None, matching: Some("parts/*.owl".into()) }),
+            Step::Op(Op::Unmerge { second_input: Some("a.owl".into()), matching: None, catalog: Some("c.xml".into()) }),
+            Step::Op(Op::Unmerge { second_input: None, matching: Some("parts/*.owl".into()), catalog: None }),
             Step::Op(Op::Template {
                 templates: vec!["t.tsv".into()],
                 merge: true,

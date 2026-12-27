@@ -5601,8 +5601,9 @@ fn a_test_that_makes_no_ontology_fails_for_what_an_import_says() {
 /// that imports, whether the line writes an ontology or something else, and
 /// `report --labels`, which names an entity by the label an import gives, and
 /// `measure`, alone and at the end of a chain, options given by a short name
-/// ahead of the first command, and a command that names an input where the one
-/// before it hands it an ontology. An ontology that cannot be read,
+/// ahead of the first command, a command that names an input where the one
+/// before it hands it an ontology, and commands of one chain that open their
+/// documents by different catalogs. An ontology that cannot be read,
 /// or that imports one that cannot, stops every command but a `template`, which
 /// is built without it. `robot/` holds every file ROBOT 1.9.11 writes for the lines of `lines.txt`, each after
 /// the file it is for; a line that writes no such file fails, and one marked
@@ -5634,6 +5635,7 @@ fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
         "unsatisfiable",
         "short-names",
         "chained-input",
+        "chain-catalogs",
     ] {
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recipe-lines").join(set);
         let (inputs, robot) = (files(&fixture), files(&fixture.join("robot")));

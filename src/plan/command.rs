@@ -113,7 +113,22 @@ impl<'a> Line<'a> {
     fn said(self, launcher: &str) -> CommandLine<'a> {
         match self {
             Line::Of { text, step } => CommandLine { text: shown(&text), step: Some(step) },
-            Line::Chain { commands, catalog, printed_to } => {
+            Line::Chain { mut commands, catalog, printed_to } => {
+                // A catalog ahead of the commands holds for each of them, so where one
+                // names its own each says which it opens its documents by.
+                let names_one = |c: &Command| c.words.iter().any(|w| w == "--catalog");
+                let mut launcher = launcher.to_string();
+                let mut catalog = catalog;
+                if commands.iter().any(names_one) {
+                    let (bare, given) = without_catalog(&launcher);
+                    if let Some(file) = catalog.take().or(given) {
+                        for c in commands.iter_mut().filter(|c| !names_one(c)) {
+                            c.words.splice(1..1, ["--catalog".to_string(), file.clone()]);
+                        }
+                    }
+                    launcher = bare;
+                }
+                let launcher = launcher.as_str();
                 let program = match &catalog {
                     Some(file) => opening_by(launcher, file),
                     None => launcher.to_string(),
@@ -132,13 +147,18 @@ impl<'a> Line<'a> {
 /// The ontology command `launcher` with `catalog` in place of the one it names: what
 /// it is given ahead of its commands holds for each of them.
 fn opening_by(launcher: &str, catalog: &str) -> String {
+    format!("{} --catalog {}", without_catalog(launcher).0, word(catalog))
+}
+
+/// The ontology command `launcher` without the catalog it names, and that.
+fn without_catalog(launcher: &str) -> (String, Option<String>) {
     let mut words = crate::odk::robot::tokenize(launcher);
+    let named = crate::odk::robot::launcher_catalog(&words);
     while let Some(at) = words.iter().position(|w| w == "--catalog" || w.starts_with("--catalog=")) {
         let given = if words[at] == "--catalog" { 2 } else { 1 };
         words.drain(at..(at + given).min(words.len()));
     }
-    words.extend(["--catalog".to_string(), catalog.to_string()]);
-    words.iter().map(|w| word(w)).collect::<Vec<_>>().join(" ")
+    (words.iter().map(|w| word(w)).collect::<Vec<_>>().join(" "), named)
 }
 
 /// One command of a chain.
@@ -370,7 +390,9 @@ impl<'a> Lines<'a, '_> {
                 include_annotations,
                 annotate_defined_by,
                 annotate_derived_from,
+                catalog,
             } => {
+                o.one("--catalog", catalog);
                 o.all("--inputs", inputs_matching);
                 o.switch("--collapse-import-closure", *collapse_import_closure);
                 o.on("--include-annotations", *include_annotations);
@@ -378,7 +400,8 @@ impl<'a> Lines<'a, '_> {
                 o.on("--annotate-derived-from", *annotate_derived_from);
                 ("merge", inputs)
             }
-            Op::Unmerge { second_input, matching } => {
+            Op::Unmerge { second_input, matching, catalog } => {
+                o.one("--catalog", catalog);
                 o.all("--inputs", matching.as_slice());
                 ("unmerge", second_input.as_slice())
             }
@@ -974,6 +997,8 @@ mod tests {
              --include-annotations true --annotate-defined-by true --annotate-derived-from true -o c.owl",
             "robot merge --inputs 'parts/*.owl' -o c.owl",
             "robot unmerge -i a.owl -i b.owl -i c.owl -o d.owl",
+            "robot merge -i a.owl merge --catalog c.xml -i b.owl unmerge -i d.owl -o e.owl",
+            "robot merge --catalog c.xml -i a.owl unmerge -i b.owl unmerge --catalog c.xml -i d.owl -o e.owl",
             "robot reason -i a.owl -r ELK -e asserted-only -t structural --annotate-inferred-axioms true \
              --exclude-external-entities true -T true -s true -n true -m false -x true -A 'SubClass' -A ClassAssertion \
              --properties RO:1 -o c.owl",

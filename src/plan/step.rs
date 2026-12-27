@@ -35,6 +35,9 @@ pub enum Op {
         /// `--annotate-derived-from`: each axiom says with `prov:wasDerivedFrom`
         /// which ontology it came from.
         annotate_derived_from: bool,
+        /// `--catalog`: what the inputs find their imports by, and an IRI among
+        /// them its file, where that is not the catalog the chain opened by.
+        catalog: Option<String>,
     },
     /// `unmerge` — remove a second ontology's axioms from the current one.
     Unmerge {
@@ -43,6 +46,8 @@ pub enum Op {
         /// removed in turn. Where there is no ontology to remove from, the first of
         /// them is the one the others are removed from.
         matching: Option<String>,
+        /// As for a merge.
+        catalog: Option<String>,
     },
     Reason {
         reasoner: Option<String>,
@@ -429,6 +434,7 @@ impl Op {
             include_annotations: false,
             annotate_defined_by: false,
             annotate_derived_from: false,
+            catalog: None,
         }
     }
 
