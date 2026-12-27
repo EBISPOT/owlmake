@@ -1528,11 +1528,12 @@ fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
     let plan = spec::bind_cases(plan, &values, &named);
     let plan = spec::bind_parameters(plan, &values, &repo.dir)?;
     // Each input of every run is what its command line says, and else what its environment
-    // does where the plan has it read there.
+    // does where the plan has it read there, but for one no run gives another value.
     let of_the_environment = run.inputs_of_the_environment(&plan);
     let input = |name: &str, assigned: &Option<String>| -> Option<String> {
         let in_environment = || of_the_environment.iter().find(|(n, _)| n == name).map(|(_, value)| value.trim().to_string());
-        assigned.clone().or_else(in_environment)
+        let overrides = plan.parameters.get(name).is_some_and(|parameter| parameter.overrides);
+        assigned.clone().filter(|_| !overrides).or_else(in_environment)
     };
     let (version, today) = (input("VERSION", &run.version), input("TODAY", &run.today));
     let plan = bind_run_version(repo, &plan, version.as_deref(), today.as_deref(), run.clock.as_deref())?;
@@ -2033,7 +2034,8 @@ fn decided_under_another(name: &str, value: &str, from: &str, parameter: &crate:
 /// The value this run gives each parameter the plan declares: the one named on
 /// the command line, else the one the run's environment holds, else the
 /// parameter's default. A parameter the build gives its default itself takes
-/// no value from the environment ([`crate::plan::Parameter::command_line_only`]).
+/// no value from the environment ([`crate::plan::Parameter::command_line_only`]), and one
+/// no run gives another value has its default ([`crate::plan::Parameter::overrides`]).
 /// With them come the parameters the run names a value for, each with where: in either
 /// place, or on the command line alone for a variable the build also assigns, which stands
 /// over the environment.
@@ -2050,8 +2052,9 @@ fn run_parameters(
     let mut values = Vec::with_capacity(plan.parameters.len());
     let mut given = std::collections::BTreeMap::new();
     for (name, parameter) in &plan.parameters {
-        let named = assigned.iter().rev().find(|(n, _)| n == name).map(|(_, v)| (v.clone(), "the command line"));
-        let in_environment = || match parameter.command_line_only {
+        let named = assigned.iter().rev().find(|(n, _)| n == name && !parameter.overrides);
+        let named = named.map(|(_, v)| (v.clone(), "the command line"));
+        let in_environment = || match parameter.command_line_only || parameter.overrides {
             true => None,
             false => parameter_in_environment(name).map(|v| (v, "the environment")),
         };
@@ -2485,7 +2488,7 @@ impl MakeVars {
     /// each that `plan` says the environment may give ([`Plan::parameters`]), with no value
     /// of the build's that stands over it, and that its command line does not name.
     fn inputs_of_the_environment(&self, plan: &Plan) -> Vec<(String, String)> {
-        let given = |p: &crate::plan::Parameter| !p.command_line_only && !p.replaced_by_command_line;
+        let given = |p: &crate::plan::Parameter| !p.command_line_only && !p.replaced_by_command_line && !p.overrides;
         let read = |name: &&&str| plan.parameters.get(**name).is_some_and(given);
         let named = |name: &&&str| self.all.iter().any(|(given, _)| given == **name);
         let names = ["VERSION", "TODAY"];

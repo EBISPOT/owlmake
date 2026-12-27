@@ -7440,7 +7440,7 @@ mod format_floor_tests {
         // A step, a command whose output one takes, an import's product and an option of the
         // standard build hold the keys they are given and no others. No file an older build
         // reads changes in that, and it reads every one this build does, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "ba5f32c9cea8ba45";
+        const PLAN_SCHEMA_DIGEST: &str = "3dd749e27e9f8d38";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

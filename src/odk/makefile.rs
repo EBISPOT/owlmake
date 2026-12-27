@@ -614,6 +614,10 @@ pub struct MakeModel {
     /// changes nothing below it. One that adds to what another line assigns
     /// (`override NAME += VALUE`) adds to what a command line gives there.
     settled: std::collections::HashSet<String>,
+    /// The release version and the day, where a line marked `override` leaves something of
+    /// the value a command line gives: it adds to that (`override VERSION += rc`), or stands
+    /// below a line that takes it.
+    partly_overriding: std::collections::BTreeSet<String>,
     /// The variables that hold nothing because a line says `undefine NAME`, until one
     /// assigns them again.
     undefined: std::collections::HashSet<String>,
@@ -1091,9 +1095,17 @@ impl MakeModel {
             // The plan has a field for the version, and the day is the clock's where it says
             // nothing of it: what is left to say is where a value comes from.
             let has_its_own = name == "TODAY" && default != crate::plan::VERSION_CLOCK;
-            if self.vars.contains_key(name) && (has_its_own || self.assigned_inputs.get(name) == Some(&true)) {
+            let partly = self.partly_overriding.contains(name);
+            let yields = self.assigned_inputs.get(name) == Some(&true);
+            if self.vars.contains_key(name) && (has_its_own || yields || partly || self.overrides_every_run(name)) {
                 let mut params = self.params.borrow_mut();
-                params.entry(name.to_string()).or_default().default = default.to_string();
+                let parameter = params.entry(name.to_string()).or_default();
+                parameter.default = default.to_string();
+                // What a run makes of its own value and the line's is no value the plan states.
+                parameter.fixed |= partly;
+                if partly {
+                    self.computed.borrow_mut().insert(name.to_string());
+                }
             }
         }
         for (name, reference) in [("VERSION", crate::plan::VERSION_REF), ("TODAY", crate::plan::VERSION_TODAY)] {
@@ -1104,6 +1116,12 @@ impl MakeModel {
         }
         self.vars.extend(given_nothing);
         self.refuse_names_a_value_alone_makes();
+    }
+
+    /// Whether no run gives `name`, the release version or the day, a value in place of the
+    /// configuration's ([`crate::plan::Parameter::overrides`]).
+    fn overrides_every_run(&self, name: &str) -> bool {
+        Self::is_run_input(name) && self.settled.contains(name) && !self.partly_overriding.contains(name)
     }
 
     /// Refuse a prerequisite written as text (`x: rel/3/a.txt`) that a pattern rule named with
@@ -1135,11 +1153,17 @@ impl MakeModel {
     /// The release version and the day as the configuration gives each
     /// ([`crate::plan::SwitchVariables::inputs`]).
     pub(super) fn inputs(&self) -> std::collections::BTreeMap<String, crate::plan::Parameter> {
-        let input = |name: &str| crate::plan::Parameter {
-            // One the configuration gives no value is no reference to the run's.
-            default: if self.command_line_vars.contains(name) { self.value_of_input(name) } else { String::new() },
-            command_line_only: self.assigned_inputs.get(name) == Some(&false),
-            ..Default::default()
+        let input = |name: &str| {
+            let (partly, overrides) = (self.partly_overriding.contains(name), self.overrides_every_run(name));
+            crate::plan::Parameter {
+                // One the configuration gives no value is no reference to the run's.
+                default: if self.command_line_vars.contains(name) { self.value_of_input(name) } else { String::new() },
+                command_line_only: self.assigned_inputs.get(name) == Some(&false) && !overrides,
+                overrides,
+                fixed: partly,
+                computed: partly,
+                ..Default::default()
+            }
         };
         Self::RELEASE_VERSION_VARS.iter().map(|name| (name.to_string(), input(name))).collect()
     }
@@ -2196,8 +2220,14 @@ impl MakeModel {
 
     /// Assign `name` as a line does whose `modifiers` say `override` or `export`.
     fn assign_as_marked(&mut self, name: &str, op: &str, value: &str, modifiers: &[&str]) {
-        if modifiers.contains(&"override") {
+        // A default yields to what a run gives an input of every run, marked so or not.
+        let yields = Self::is_run_input(name) && op == "?=";
+        if modifiers.contains(&"override") && !yields {
             self.overriding.insert(name.to_string());
+            let is_taken_above = self.inputs_read.borrow().contains_key(name);
+            if Self::is_run_input(name) && !self.settled.contains(name) && (op == "+=" || is_taken_above) {
+                self.partly_overriding.insert(name.to_string());
+            }
             if op != "+=" || (!self.vars.contains_key(name) && self.is_left_to_the_caller(name)) {
                 self.settled.insert(name.to_string());
             }
@@ -8472,7 +8502,9 @@ impl MakeModel {
                 && self.assigned_inputs.get(name) != Some(&true);
             let read_above = self.inputs_read_above.borrow().contains(name);
             parameter.replaced_by_command_line |= is_given_one && read_above;
-            parameter.command_line_only = assigned || self.recipe_only.contains(name) || (is_given_one && !read_above);
+            parameter.overrides = self.overrides_every_run(name);
+            let by_command_line = assigned || self.recipe_only.contains(name) || (is_given_one && !read_above);
+            parameter.command_line_only = by_command_line && !parameter.overrides;
         }
         parameters
     }

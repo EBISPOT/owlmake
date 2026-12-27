@@ -557,7 +557,10 @@ impl Plan {
     /// Take the release version or the day, which `name` says, as `input` gives it.
     fn take_input(&mut self, name: &str, input: &Parameter) {
         let parameter = self.parameters.entry(name.to_string()).or_default();
-        parameter.command_line_only = input.command_line_only;
+        (parameter.command_line_only, parameter.overrides) = (input.command_line_only, input.overrides);
+        // One held to its value there is held in every run of these switches.
+        parameter.fixed |= input.fixed;
+        parameter.computed |= input.computed;
         let mut default = input.default.clone();
         if name == "VERSION" {
             self.version_file = None;
@@ -1336,6 +1339,11 @@ pub struct Parameter {
     /// name is not read.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub command_line_only: bool,
+    /// The build configuration marks the assignment of the variable `override`, and it is
+    /// `VERSION` or `TODAY`: every run has the default, whatever its command line and its
+    /// environment give the variable.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub overrides: bool,
     /// The parameter is a switch: which half of the build a run makes is said by its
     /// value, wherever the plan names the switch by its group. The configuration leaves
     /// that value to whoever runs the build, so the environment of a run turns the

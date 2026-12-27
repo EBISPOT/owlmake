@@ -1,0 +1,2 @@
+exit 0
+echo "3 rc" > out.txt
