@@ -189,7 +189,9 @@ pub enum FileOp {
         #[serde(default)]
         drop_unknown_columns: bool,
     },
-    /// `echo [-n] MSG [>|>> DST]` — print a message, optionally to a file.
+    /// `echo [-n] MSG [>|>> DST]` — print a message, optionally to a file. A
+    /// backslash in it is read by the `echo` of the build's shell: `\t` is a tab
+    /// where that shell is dash, and stays as it is where it is bash.
     Print {
         message: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -485,16 +487,15 @@ impl FileOp {
                 };
                 Some(FileOp::Sort { input: operands, output, unique, reads_first })
             }
-            // `echo [-n] MSG... [>|>> DST]`.
+            // `echo [-n] MSG... [>|>> DST]`. What a shell's `echo` makes of any other
+            // option (`-e`) is its own: one reads it and another says it.
             "echo" => {
-                let mut newline = true;
-                let mut words = Vec::new();
-                for a in rest {
-                    if a == "-n" {
-                        newline = false;
-                    } else {
-                        words.push(a.clone());
-                    }
+                let (newline, words) = match rest {
+                    [first, words @ ..] if first == "-n" => (false, words),
+                    words => (true, words),
+                };
+                if words.first().is_some_and(|word| is_echo_option(word)) {
+                    return None;
                 }
                 let (dst, append) = match stdout {
                     Some((d, a)) => (Some(d.to_string()), a),
@@ -560,6 +561,13 @@ impl FileOp {
                 None => format!("echo {message}"),
             },
         }
+    }
+
+    /// Whether this is a message with a backslash in it. What one says to `echo` differs
+    /// from one shell to another, so the build's own says such a message
+    /// ([`echo_in_shell`]), and not [`run`](Self::run). Any other is the same from each.
+    pub(super) fn is_for_a_shell(&self) -> bool {
+        matches!(self, FileOp::Print { message, .. } if message.contains('\\'))
     }
 
     /// Execute the operation, resolving relative paths against `dir`.
@@ -769,7 +777,7 @@ impl FileOp {
                 let method = if body.is_some() { "POST" } else { "GET" };
                 let login = if *netrc { super::fetch::Login::Netrc } else { super::fetch::Login::Anonymous };
                 let (bytes, modified) =
-                    super::fetch::fetch(method, url, *coding, &headers, body.as_deref(), login, *server_time)
+                    super::fetch::fetch(method, url, *coding, &headers, body.as_deref(), login, *server_time, Default::default())
                         .with_context(|| format!("fetching {url}"))?;
                 // Up-to-date checks compare dates, so the file carries the one
                 // its recipe's tool gives it: the server's `Last-Modified` keeps
@@ -777,7 +785,7 @@ impl FileOp {
                 // committed `reports/mondo_base_last_release-report.tsv` made
                 // from it, and a file dated when it is written has what is made
                 // from it remade.
-                super::fetch::write_dated(&p(dst), &bytes, modified, *create_dirs)?;
+                super::fetch::write_dated(&p(dst), &bytes, modified, *create_dirs, false)?;
                 status!("fetched {url} → {dst} ({} bytes)", bytes.len());
             }
             FileOp::Touch { paths } => {
@@ -1175,6 +1183,12 @@ fn serve_image_assets(line: &str, dir: &Path) -> String {
     out
 }
 
+/// Whether `echo` may take `word`, ahead of its text, for an option: `-n`, `-e`, `-E`
+/// or several of them in one.
+pub(crate) fn is_echo_option(word: &str) -> bool {
+    word.strip_prefix('-').is_some_and(|letters| !letters.is_empty() && letters.chars().all(|c| "neE".contains(c)))
+}
+
 /// Run one already-expanded recipe line in `dir`, dispatching a `robot`/`jq`/
 /// `sssom` command to the matching owlmake subcommand via the `exe` binary and
 /// performing file ops natively.
@@ -1279,7 +1293,10 @@ fn run_sub(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &Environm
     }
 
     if let Some(op) = FileOp::of_command(argv, &command.redirections) {
-        return op.run(dir);
+        return match op.is_for_a_shell() {
+            true => echo_in_shell(&op, dir, robot_prefix, env),
+            false => op.run(dir),
+        };
     }
     // A program owlmake starts itself has the redirections it applies; any
     // other redirection is the shell's, and so is the command.
@@ -1490,6 +1507,25 @@ fn run_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &Enviro
     Ok(())
 }
 
+/// Say the message of `op`, a [`FileOp::Print`], with the `echo` of the step's shell
+/// ([`step_shell`]). The message is handed to the shell beside the command line and is
+/// no part of it, so that nothing in it is read as a command.
+pub(super) fn echo_in_shell(op: &FileOp, dir: &Path, robot_prefix: &str, env: &Environment) -> Result<()> {
+    let FileOp::Print { message, dst, append, newline } = op else { bail!("internal: {} is no message", op.label()) };
+    let _quiet = crate::progress::Suspend::new();
+    let echo = if *newline { "echo \"$1\"" } else { "echo -n \"$1\"" };
+    let (mut cmd, _) = step_shell(echo, dir, &owlmake_exe(), robot_prefix, env)?;
+    cmd.args(["echo", message]);
+    if let Some(dst) = dst {
+        cmd.stdout(opened_by_a_redirection(&dir.join(dst), *append)?);
+    }
+    let status = super::unfinished::status(&mut cmd).with_context(|| format!("saying `{message}`"))?;
+    if !status.success() {
+        bail!("echo {message}: {}", exit_report(status));
+    }
+    Ok(())
+}
+
 /// Whether the command line `test` succeeds, run through the step's shell
 /// ([`step_shell`]): the condition of a branch that a shell decides.
 pub fn shell_test(test: &str, dir: &Path, robot_prefix: &str, env: &Environment) -> Result<bool> {
@@ -1535,7 +1571,7 @@ pub fn capture_command(sub: &str, is_a_value: bool, dir: &Path, robot_prefix: &s
 /// folder by the link that led there. make starts a command itself where nothing in the
 /// line needs a shell: no character that is special to one outside of single quotes, and no
 /// assignment ahead of the command.
-fn is_a_program_make_starts(line: &str) -> bool {
+pub(crate) fn is_a_program_make_starts(line: &str) -> bool {
     let line = line.trim();
     let program = line.split([' ', '\t']).next().unwrap_or_default();
     if !matches!(program, "echo" | "printf" | "pwd") {
