@@ -1,0 +1,2 @@
+.DEFAULT_GOAL=b.txt :: .DEFAULT_GOAL=b.txt
+LAST=b.txt :: LAST=b.txt

@@ -1,0 +1,2 @@
+exit 0
+tr a-z A-Z < notes.txt > notes.up
