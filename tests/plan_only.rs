@@ -5948,6 +5948,72 @@ fn a_command_one_value_of_a_switch_starts_a_build_with_is_refused_where_it_is_us
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// Each half of a conditional may give a variable what a command prints that a build runs
+/// once, as it starts. A plan holds the command of the half it is written under. A run
+/// that turns the switch has every target that reads the variable refused, by the command
+/// of its own half: one that reads it through another variable, one that has a value of
+/// its own made of it, one a pattern rule makes, and one whose first pattern rule needs a
+/// file that is not there. A target that reads none of it is made in both. With the
+/// Makefile alone, with the file beside it, and from the file alone.
+#[test]
+fn a_command_each_half_of_a_conditional_has_for_a_variable_is_the_one_the_run_selects_or_is_refused() {
+    let root = scratch("command_of_each_half");
+    let makefile = "IMP = true\n\
+                    ifeq ($(IMP),true)\n\
+                    V := $(shell echo data)\n\
+                    else\n\
+                    V := $(shell echo more)\n\
+                    endif\n\
+                    W := <$(V)>\n\
+                    \n\
+                    out.txt:\n\
+                    \techo \"$(W)\" > $@\n\
+                    own.txt: OWN = its $(V)\n\
+                    own.txt:\n\
+                    \techo \"$(OWN)\" > $@\n\
+                    %.one:\n\
+                    \techo \"$* $(V)\" > $@\n\
+                    %.two: %.none\n\
+                    \techo none > $@\n\
+                    %.two:\n\
+                    \techo \"$* $(V)\" > $@\n\
+                    plain.txt:\n\
+                    \techo plain > $@\n";
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    let targets =
+        [("out.txt", "<data>\n"), ("own.txt", "its data\n"), ("a.one", "a data\n"), ("a.two", "a data\n"), ("plain.txt", "plain\n")];
+    for how in ["with the Makefile alone", "with the Makefile and the file", "from the file alone"] {
+        for turned in [false, true] {
+            let _ = std::fs::remove_dir_all(&root);
+            write(&root.join("Makefile"), makefile);
+            if how != "with the Makefile alone" {
+                let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&root).output().unwrap();
+                assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+            }
+            if how == "from the file alone" {
+                std::fs::remove_file(root.join("Makefile")).unwrap();
+            }
+            for (target, holds) in targets {
+                let refused = turned && target != "plain.txt";
+                let mut run = bin();
+                run.args(["make", target, "-C"]).arg(&root);
+                if turned {
+                    run.arg("IMP=false");
+                }
+                let out = run.output().unwrap();
+                let told = format!("{target}, IMP turned {turned}, {how}:\n{}", err(&out));
+                assert_eq!(out.status.success(), !refused, "{told}");
+                let made = std::fs::read_to_string(root.join(target)).ok();
+                assert_eq!(made.as_deref(), (!refused).then_some(holds), "{told}");
+                let why = format!("how `IMP=false` makes `{target}` cannot be stated in the plan: it uses what `echo more` prints");
+                assert_eq!(err(&out).contains(&why), refused, "{told}");
+            }
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A pattern rule that only a switch turned off has makes nothing in a run that
 /// turns the switch on: neither a target asked for by name nor one another target
 /// needs. A run that leaves the switch off makes both by it. With the Makefile and
