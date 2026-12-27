@@ -1,0 +1,3 @@
+exit 0
+echo "releases/1.2 a b-1.2 asked 1.2 1_2 v1.2" > a.txt
+echo "own-1.2 1.2" > b.txt

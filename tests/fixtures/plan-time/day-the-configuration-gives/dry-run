@@ -1,0 +1,4 @@
+exit 0
+echo "releases/2020-01-01 v2020-01-01 2020-01-01" > a.txt
+mkdir -p releases/2020-01-01
+echo "2020-01-01" > releases/2020-01-01/b.txt
