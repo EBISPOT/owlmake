@@ -203,7 +203,7 @@ impl MakeModel {
 
     /// Whether the parameter `name` is given a value, by the run or by its default.
     fn is_given_a_value(&self, name: &str) -> bool {
-        !self.is_of_the_text(name, "")
+        !self.is_of_the_text(name, "", false)
     }
 
     /// Whether the function `name` is given as many arguments as it takes, `given` being

@@ -1,0 +1,4 @@
+exit 0
+echo "[] [second third] [added] [alone] [ second]" > out.txt
+if [ "alone" = "own alone" ]; then echo "to a shell too" >> out.txt; fi
+echo "[second third of its own]" > own.txt

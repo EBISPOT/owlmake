@@ -29,7 +29,9 @@ const MOST_DESCRIBED: usize = 3;
 /// on it. Where something besides steps differs (a file a target needs, `$(SRC).gz`), the
 /// build of a run that gives the variable the value without the blank is one of the sets of
 /// values the plan describes ([`Plan::recipe_assignments`]). Where the plan cannot hold both
-/// builds, it holds that one for every run.
+/// builds, it holds that one for every run, but for a blank a conditional reads
+/// (`ifeq ($(MIR),true)` under `MIR = true # note`): which rules there are depends on that
+/// one, and a run that names the variable is refused.
 pub(super) fn state_whose_each_is(repo: &OdkRepo, only: &[String], plan: Plan) -> Result<Plan> {
     let (mut plan, unsaid) = say(repo, only, plan)?;
     // A run may give a variable the value the plan is written under for it, and that has none
@@ -44,10 +46,13 @@ pub(super) fn state_whose_each_is(repo: &OdkRepo, only: &[String], plan: Plan) -
     if unsaid.is_empty() || describe(repo, only, &mut plan, &unsaid)? {
         return Ok(plan);
     }
-    if let Ok(without) = super::build(&read_without(repo, &unsaid)?, only) {
-        return Ok(without);
+    let decides_the_rules = |name: &String| repo.make.tested_blanks.borrow().contains(name);
+    if !unsaid.iter().any(decides_the_rules) {
+        if let Ok(without) = super::build(&read_without(repo, &unsaid)?, only) {
+            return Ok(without);
+        }
     }
-    // No plan can be written of the build without them: a run that names one is refused.
+    // The plan holds no build without them: a run that names one is refused.
     plan.assigned.extend(unsaid.into_iter().map(|name| (name.clone(), Some(repo.make.default_of_assigned(&name)))));
     Ok(plan)
 }
@@ -58,6 +63,8 @@ fn say(repo: &OdkRepo, only: &[String], mut plan: Plan) -> Result<(Plan, Vec<Str
     let mut ending: Vec<String> = repo.make.ending_blanks.borrow().iter().cloned().collect();
     // Each target says how it is built in a run that names one of these.
     ending.retain(|name| !plan.parameters.get(name).is_some_and(crate::plan::Parameter::is_told_by_name));
+    // So does the other half of a switch that the value without its blank selects.
+    ending.retain(|name| !plan.gating_flags.get(name).is_some_and(|value| plan.selects_the_other_half(name, value.trim())));
     if ending.is_empty() {
         return Ok((plan, Vec::new()));
     }
