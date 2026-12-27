@@ -861,18 +861,20 @@ fn parse_lists(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
             } else {
                 let words = program_words(sub);
                 let skip = words.iter().take_while(|t| is_env_assignment(t)).count();
-                let mut chain = parse_robot_chain(&words[skip..], robot_prefix);
+                let (mut chain, of_a_process) = parse_robot_chain(&words[skip..], robot_prefix);
                 // A file the line sends standard error to holds what the command
                 // says there — the rows of a failing `verify` — and one it sends
                 // standard output to what the command prints, so the command runs
-                // as the line it is, in a process that writes to that file. One the
+                // as the line it is, in a process that writes to that file. So does
+                // one given an option of its process ([`OF_A_PROCESS`]). One the
                 // plan cannot carry out is still named as such.
                 //
                 // Where the command is the whole line, and its failure the recipe's,
                 // the plan can say where its recipe's console output goes instead
                 // ([`chain_stdout_file`]).
                 let alone = seq.len() == 1 && place == Place::Line;
-                let kept = errors_go_to_a_file(&command.redirections)
+                let kept = of_a_process
+                    || errors_go_to_a_file(&command.redirections)
                     || printed_to.is_some_and(|(file, append)| file != "/dev/null" && (append || !alone));
                 if kept && chain.iter().all(|s| s.gaps().is_empty()) {
                     chain = vec![shell_step(sub.to_string())];
@@ -1391,10 +1393,36 @@ impl PrefixOptions {
     }
 }
 
-fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
+/// The options that say how the command they are given to reads and writes its
+/// files, and hold for that command alone: whether it takes what an RDF document
+/// states wrongly, what format its input is in, and whether an XML document it
+/// writes names its namespaces as entities. A pipeline's steps have no place for
+/// them, so a line that gives one runs as the line it is, in a process of its own.
+const OF_A_PROCESS: [&str; 3] = ["--strict", "--input-format", "--xml-entities"];
+
+/// The steps of the chain of commands `toks`, and whether it has an option
+/// [`OF_A_PROCESS`] that the plan does not state. `--strict` and `--xml-entities`
+/// in `$(ROBOT)` are the plan's own ([`crate::plan::Plan::strict`]).
+fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
     // Skip the launcher prefix: drop tokens until the first subcommand…
     let mut i = launcher_len(toks, robot_prefix);
     let mut steps = Vec::new();
+    let launcher = tokenize(robot_prefix);
+    let given_ahead = if toks.starts_with(&launcher) { &toks[launcher.len().min(i)..i] } else { &toks[..i] };
+    let options_ahead = |words: &[String]| -> Vec<&'static str> {
+        let mut found = Vec::new();
+        let mut k = 0;
+        while k < words.len() {
+            let option = crate::cmd::global_option(&words[k..]);
+            found.extend(option.map(|(name, ..)| if name == "-x" { "--xml-entities" } else { name }));
+            k += option.map_or(1, |(_, _, taken)| taken);
+        }
+        found
+    };
+    let (of_the_plan, of_each_command): (Vec<&str>, Vec<&str>) =
+        options_ahead(&launcher).into_iter().partition(|name| *name != "--input-format");
+    let mut of_a_process = !of_each_command.is_empty()
+        || options_ahead(given_ahead).iter().any(|name| OF_A_PROCESS.contains(name) && !of_the_plan.contains(name));
     // …but not its PREFIX OPTIONS. What is stated before any subcommand is given
     // to every command of the chain, and each command reads its CURIEs with those
     // and its own ([`Op::Prefixes`]): CL's `components/hra_subset.owl` is
@@ -1465,7 +1493,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
                 Ok(parsed) => parsed,
                 Err(message) => {
                     steps.push(Step::Refused { message });
-                    return steps;
+                    return (steps, of_a_process);
                 }
             };
             i += parsed.consumed.saturating_sub(by_short_name.len());
@@ -1480,7 +1508,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
                     steps.push(Step::Refused {
                         message: format!("{name}: MISSING INPUT ERROR {wanted} --input is required"),
                     });
-                    return steps;
+                    return (steps, of_a_process);
                 }
                 // Which file the chain opens is known when the command reads its
                 // pattern: the chain starts from no ontology.
@@ -1492,7 +1520,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
             if handed_on && !matches!(name.as_str(), "merge" | "unmerge") {
                 if given("--input") {
                     steps.push(Step::Refused { message: crate::cmd::CHAINED_INPUT.to_string() });
-                    return steps;
+                    return (steps, of_a_process);
                 }
                 opts.retain(|(option, _)| option != "--input-iri");
             }
@@ -1500,7 +1528,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
             let next = parsed.next.clone().or_else(|| toks.get(i).cloned());
             if let Some(next) = next.filter(|n| !is_subcommand_token(n)) {
                 steps.push(Step::Refused { message: format!("UNKNOWN ARG ERROR unknown command or option: {next}") });
-                return steps;
+                return (steps, of_a_process);
             }
             pending = parsed.next;
         } else {
@@ -1523,7 +1551,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
         let (mut step, read) = map_subcommand(&name, &opts);
         if let Step::Refused { .. } = step {
             steps.push(step);
-            return steps;
+            return (steps, of_a_process);
         }
         // A catalog is what the documents the command opens find their imports by.
         // The chain's first command opens what the chain works on, and the step
@@ -1577,7 +1605,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
             if *merge && first_command && !given("--input") && !given("--input-iri") {
                 let switch = if given("--merge-after") { "--merge-after" } else { "--merge-before" };
                 steps.push(Step::Refused { message: format!("template: {switch} has no input ontology to merge into") });
-                return steps;
+                return (steps, of_a_process);
             }
             // One that names no input finds no ontology's labels: it starts from
             // none, whatever the recipe has at hand.
@@ -1678,10 +1706,9 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
                 )
                 || (input && !input_named)
                 || (option == "--catalog" && catalog_is_read)
-                // Ahead of the first command `--xml-entities` is an option of the
-                // line, whichever name gives it.
-                || (option == "--xml-entities" && by_short_name.iter().any(|word| word == "-x"))
+                || OF_A_PROCESS.contains(&option.as_str())
                 || sets_iri(option);
+            of_a_process |= OF_A_PROCESS.contains(&option.as_str()) && !of_the_plan.contains(&option.as_str());
             input_named |= input;
             if !read && !read_by_chain {
                 unread.push(std::iter::once(option.clone()).chain(values.iter().cloned()).collect::<Vec<_>>().join(" "));
@@ -1726,7 +1753,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
             steps.push(merges);
         }
     }
-    steps
+    (steps, of_a_process)
 }
 
 /// Have the commands `chain` open over `input`, unless its first says what it

@@ -17,6 +17,7 @@ use crate::model::Model;
 /// that name ([`COMMON_SHORT_NAMES`]).
 const GLOBAL_OPTIONS: &[(&str, bool)] = &[
     ("--catalog", true),
+    ("--input-format", true),
     ("--prefix", true),
     ("--prefixes", true),
     ("--add-prefix", true),
@@ -117,11 +118,9 @@ impl CommonArgs {
     /// loads and saves. Called at the start of [`take_or_load`] (and by the
     /// multi-input commands that load directly) so it runs *before* parsing.
     pub fn activate(&self) {
-        // LATCHING, not assignment. `activate` runs per subcommand, so in a
-        // chained invocation (`om merge --strict -i x.owl reason -o y.owl`) plain
-        // assignment would let the second subcommand's call reset `STRICT` to
-        // false mid-chain, silently turning the flag off partway through. A flag
-        // given anywhere in a chain applies to the whole chain.
+        // LATCHING, not assignment: a build runs commands given neither flag, and
+        // those its plan states hold for them. A chain starts each command from the
+        // defaults, so a flag holds for the command it is given to.
         crate::io::latch_run_options(crate::io::RunOptions {
             strict: self.strict,
             xml_entities: self.xml_entities,

@@ -34,19 +34,20 @@ use limits::Failed;
 /// There are exactly two writers, both of which say where the value came from,
 /// and no reader outside this module:
 ///
-///   * [`set_run_options`] from `crate::build::execute_plan`, out of the PLAN
+///   * [`set_run_options`] from `crate::build::set_robot_behaviours`, out of the PLAN
 ///     (`Plan::strict` / `Plan::xml_entities`) — the build path;
 ///   * [`latch_run_options`] from `crate::cmd::CommonArgs::activate`, out of the
-///     user's explicit flag, latching so a chain cannot turn itself off.
+///     flag a command is given. A chain of commands starts each from the
+///     defaults, so a flag holds for the command it is given to.
 ///
 /// `om make` refuses both flags outright, so the two writers can never contend.
 ///
 /// A per-call parameter would be the obvious alternative and is deliberately not
-/// used: both values are properties of the RUN — one plan carries one value, one
-/// invocation carries one value — so threading a run-scoped constant through
-/// every loader would add a parameter that is never allowed to differ between two
-/// calls, while `io::load(path)` keeping its signature would silently DROP
-/// `Plan::strict` at any site that had not been converted.
+/// used: one plan carries one value, and one command carries one value, so
+/// threading it through every loader would add a parameter that is never allowed
+/// to differ between two calls of one command, while `io::load(path)` keeping its
+/// signature would silently DROP `Plan::strict` at any site that had not been
+/// converted.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RunOptions {
     /// `--strict`: reject structurally-broken RDF instead of repairing it. Off by
@@ -67,9 +68,8 @@ pub fn set_run_options(o: RunOptions) {
     XML_ENTITIES.store(o.xml_entities, Ordering::Relaxed);
 }
 
-/// Latch a flag the user gave on the command line. LATCH, not assign: `activate`
-/// runs once per subcommand, so assigning would let the second command of a chain
-/// (`om merge --strict -i x.owl reason -o y.owl`) reset the flag mid-run.
+/// Latch a flag a command is given. LATCH, not assign: a build runs commands of
+/// its own that are given none, and what its plan says holds for them.
 pub fn latch_run_options(o: RunOptions) {
     if o.strict {
         STRICT.store(true, Ordering::Relaxed);
@@ -1805,9 +1805,12 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     lent.extend(classes_apart);
     let ordinary = read.ordinary;
     let statements = read.statements.into_iter().filter(|t| several.states(t)).map(|t| ordinary.named(t));
-    let (rdfo, _): (horned_owl::io::rdf::reader::ConcreteRcRDFOntology, _) =
+    let (rdfo, left): (horned_owl::io::rdf::reader::ConcreteRcRDFOntology, _) =
         horned_owl::io::rdf::reader::read_statements(statements, rdf_cfg, &read.order)
             .map_err(|e| anyhow::anyhow!("{syntax} parse error: {e}"))?;
+    if run_options().strict {
+        UNREAD.with(|u| u.borrow_mut().extend(untranslated(left)));
+    }
     // Move components out of the parser's Rc set rather than deep-cloning
     // every one (the naive From<ConcreteRDFOntology>).
     let mut ont: Onto = rdfo.into_set_ontology_fast();
@@ -1840,6 +1843,43 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     model.owl_shared_owners = sharing.owners;
     model.cross_shared = sharing.across;
     Ok(model)
+}
+
+/// The statements a strict reading makes no axiom of: a class under a restriction
+/// on a property nothing declares, a subproperty of one. They are those of the
+/// named things that lose by it, and those of blank nodes where there are none.
+/// That something is an `rdfs:Class` or an `rdf:Property` says nothing to a strict
+/// reading.
+fn untranslated<A: horned_owl::model::ForIRI>(
+    left: horned_owl::io::rdf::reader::IncompleteParse<A>,
+) -> Vec<rdfxml::Unread> {
+    use horned_owl::io::rdf::reader::Term;
+    let name = |term: &Term<A>| match term {
+        Term::OWL(v) => v.as_ref().to_string(),
+        Term::RDF(v) => v.as_ref().to_string(),
+        Term::RDFS(v) => v.as_ref().to_string(),
+        Term::SWRL(v) => v.as_ref().to_string(),
+        Term::FacetTerm(v) => v.as_ref().to_string(),
+        Term::Iri(iri) => iri.as_ref().to_string(),
+        Term::Literal(l) => l.literal().clone(),
+        Term::BNode(node) => format!("_:{}", format!("{node:?}").split('"').nth(1).unwrap_or_default()),
+    };
+    let unread = |[s, p, o]: &[Term<A>; 3]| rdfxml::Unread {
+        subject: name(s),
+        predicate: name(p),
+        object: name(o),
+        literal: matches!(o, Term::Literal(_)),
+    };
+    let named = left.simple.iter().map(|t| unread(t.triple()));
+    let says_nothing = [
+        "http://www.w3.org/2000/01/rdf-schema#Class",
+        "http://www.w3.org/1999/02/22-rdf-syntax-ns#Property",
+    ];
+    let named: Vec<_> = named.filter(|u| !says_nothing.contains(&u.object.as_str())).collect();
+    match named.is_empty() {
+        true => left.bnode.into_iter().flatten().map(|t| unread(&t)).collect(),
+        false => named,
+    }
 }
 
 /// The subject and the property of each edge of which two or more annotated axioms of

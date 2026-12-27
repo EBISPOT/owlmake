@@ -1547,7 +1547,15 @@ const CURRENT_ROBOT: (u32, u32, u32) = (1, 9, 10);
 /// Every owlmake process the build starts runs under the same emulation
 /// ([`emulation_args`]), so a step writes the same bytes whether it runs in this
 /// process or in one of its own.
+///
+/// What the plan says of every ontology command, that it reads strictly and that
+/// it writes XML with its namespaces as entities, holds from here too, whichever
+/// target is built.
 pub fn set_robot_behaviours(plan: &Plan) {
+    crate::io::set_run_options(crate::io::RunOptions {
+        strict: plan.strict,
+        xml_entities: plan.xml_entities,
+    });
     set_emulation(Some(Emulation {
         robot: plan.emulate_robot_version,
         odk: plan.emulate_odk_version,
@@ -1653,10 +1661,6 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
     // environment or from whichever subcommand ran last, they would let the same
     // plan produce different bytes depending on ambient state.
     set_robot_behaviours(plan);
-    crate::io::set_run_options(crate::io::RunOptions {
-        strict: plan.strict,
-        xml_entities: plan.xml_entities,
-    });
 
     if repo.builds() {
         std::fs::create_dir_all(&opts.output_dir)?;

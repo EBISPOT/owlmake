@@ -9998,7 +9998,9 @@ fn an_rdfs_class_is_declared_a_class() {
 /// property where that is a data range, an object property where it is a class. Its
 /// values are then data or individuals, and its sub-properties are of the same kind,
 /// while an `owl:equivalentProperty` to one without a kind relates nothing. One declared
-/// an annotation property stays one. As ROBOT 1.9.11 writes the document.
+/// an annotation property stays one. As ROBOT 1.9.11 writes the document. Under
+/// `--strict` its range says nothing of it, so the range is a statement that cannot be
+/// read, and the document is refused.
 #[test]
 fn a_property_without_a_kind_has_that_of_its_range() {
     for format in ["ofn", "owl"] {
@@ -10009,13 +10011,20 @@ fn a_property_without_a_kind_has_that_of_its_range() {
     let document = "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
         <http://example.org/date> rdfs:range rdfs:Literal .\n";
     std::fs::write(&input, document).unwrap();
-    for (strict, kinds) in [(false, 1), (true, 0)] {
-        let mut run = bin();
-        run.arg("convert").args(strict.then_some("--strict")).arg("-i").arg(&input).arg("-o").arg(&output);
-        assert!(run.output().unwrap().status.success());
-        let made = std::fs::read_to_string(&output).unwrap();
-        assert_eq!(made.matches("Declaration(DataProperty(").count(), kinds, "strict: {strict}");
-    }
+    let read = |strict: Option<&str>| {
+        let _ = std::fs::remove_file(&output);
+        let run = bin().arg("convert").args(strict).arg("-i").arg(&input).arg("-o").arg(&output).output().unwrap();
+        (run.status.success(), String::from_utf8_lossy(&run.stderr).into_owned(), std::fs::read_to_string(&output).ok())
+    };
+    let (done, _, made) = read(None);
+    assert!(done);
+    assert_eq!(made.unwrap().matches("Declaration(DataProperty(").count(), 1);
+    let (done, said, made) = read(Some("--strict"));
+    assert!(!done && made.is_none(), "{said}");
+    let left = "UNPARSED TRIPLES ERROR input ontology contains 1 triple(s) that could not be parsed:\n - \
+                <http://example.org/date> <http://www.w3.org/2000/01/rdf-schema#range> \
+                <http://www.w3.org/2000/01/rdf-schema#Literal>.\n";
+    assert!(said.contains(left), "{said}");
 }
 
 /// A blank node with an `owl:onProperty` is the restriction it describes, whether the

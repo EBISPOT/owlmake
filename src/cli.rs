@@ -874,6 +874,8 @@ fn run_clap_chain(
     let mut segments: VecDeque<Vec<String>> = segments.into();
     while let Some(mut seg) = segments.pop_front() {
         let seg_name = seg[0].clone();
+        // `--strict` and `--xml-entities` hold for the command they are given to.
+        crate::io::set_run_options(Default::default());
         // Every other one has them ahead of its own, so that where an option is
         // given twice the leading one is read ([`first_values`]).
         if !std::mem::take(&mut has_leading) && flags.get(&seg[0]).is_some_and(|f| f.contains_key("--add-prefix")) {
