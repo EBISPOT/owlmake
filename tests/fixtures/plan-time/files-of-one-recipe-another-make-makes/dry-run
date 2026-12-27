@@ -1,0 +1,5 @@
+exit 0
+make both
+echo "new left" > left.txt
+echo "new right" > right.txt
+cat left.txt right.txt here.txt there.txt > out.txt
