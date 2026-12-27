@@ -1,0 +1,46 @@
+Prefix(:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/o>
+Annotation(:source _:s)
+Annotation(rdfs:comment "Of the ontology
+second line")
+Declaration(Class(:A))
+Declaration(Class(:B))
+Declaration(ObjectProperty(:p))
+Declaration(DataProperty(:d))
+Declaration(AnnotationProperty(:note))
+Declaration(AnnotationProperty(:source))
+Declaration(AnnotationProperty(:text))
+AnnotationAssertion(:text _:s "Of a node of the ontology
+second line")
+AnnotationAssertion(:note :A _:n)
+AnnotationAssertion(:text _:n "Of a node
+
+  third line, set in
+")
+AnnotationAssertion(:note _:n _:m)
+AnnotationAssertion(:text _:m "Of a node in a node
+    <b>
+        </b>
+    ")
+AnnotationAssertion(:note :A _:shared)
+AnnotationAssertion(:note :B _:shared)
+AnnotationAssertion(Annotation(:text "Of an annotation
+second line") :text _:shared "Of a node with an id
+second line")
+ClassAssertion(:A _:i)
+DataPropertyAssertion(:d _:i "Of an individual
+second line")
+ObjectPropertyAssertion(:p _:i _:j)
+DataPropertyAssertion(:d _:j "Of its object
+second line")
+ClassAssertion(DataHasValue(:d "Of a class
+second line") _:j)
+AnnotationAssertion(Annotation(Annotation(Annotation(:text "One
+two") :text "Three
+four") :text "Five
+six") rdfs:comment :B "Seven
+eight")
+AnnotationAssertion(rdfs:label :B "The writer's own marks     n")
+)

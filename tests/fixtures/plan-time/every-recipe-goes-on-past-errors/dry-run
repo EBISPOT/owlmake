@@ -4,3 +4,4 @@ echo made > made.x
 false && touch never.txt
 false
 echo made > out.txt
+echo "$MAKEFLAGS" | tr -d -c 'ikB\n' > told.txt
