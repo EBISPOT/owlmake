@@ -840,37 +840,41 @@ impl Statements {
     }
 
     /// Where the document says of an ontology's IRI, or of its node, what is no
-    /// annotation of the ontology, as that it is an individual of a class or a class
-    /// below another, have what it says of the ontology name a stand-in: the header's
-    /// statements, and the axiom nodes that annotate one of them. Whether it does.
+    /// annotation of the ontology, as that it is an individual of a class, a class
+    /// below another or an individual with a value of an object property, have what it
+    /// says of the ontology name a stand-in: the header's statements, and the axiom
+    /// nodes that annotate one of them. Whether it does.
     fn name_ontologies_apart(&mut self, individuals: &FxHashMap<Term, u64>) -> bool {
         let [source, target] = OWL_AXIOM_PARTS.map(|part| self.order.term(part));
         let property = self.order.term(OWL_ANNOTATED_PROPERTY);
         let mut described: FxHashSet<Term> = FxHashSet::default();
+        // The node an object is, where it is no literal.
+        let node = |o: Object| match o {
+            Object::Node(o) => Some(o),
+            Object::Literal(..) => None,
+        };
         // The axiom nodes about an ontology, with the property and the target each names.
-        let mut nodes: FxHashMap<Term, (Term, Option<Term>, Option<Term>)> = FxHashMap::default();
+        let mut nodes: FxHashMap<Term, (Term, Option<Term>, Option<Object>)> = FxHashMap::default();
         for &(s, p, o) in &self.statements {
-            let Object::Node(o) = o else { continue };
-            if self.order.is_ontology(s) && self.order.describes_an_entity(p, o) {
+            if self.order.is_ontology(s) && self.order.describes_an_entity(p, node(o)) {
                 described.insert(s);
             }
-            if p == source && self.order.is_ontology(o) {
+            if let Some(o) = node(o).filter(|o| p == source && self.order.is_ontology(*o)) {
                 nodes.insert(s, (o, None, None));
             }
         }
         if !nodes.is_empty() {
-            for (s, p, o) in &self.statements {
-                let Object::Node(o) = o else { continue };
-                let Some((_, of, to)) = nodes.get_mut(s) else { continue };
-                if *p == property {
-                    *of = Some(*o);
-                } else if *p == target {
-                    *to = Some(*o);
+            for &(s, p, o) in &self.statements {
+                let Some((_, of, to)) = nodes.get_mut(&s) else { continue };
+                if p == property {
+                    *of = node(o);
+                } else if p == target {
+                    *to = Some(o);
                 }
             }
         }
         nodes.retain(|_, (ontology, of, to)| {
-            let of_an_entity = of.zip(*to).is_some_and(|(p, o)| self.order.describes_an_entity(p, o));
+            let of_an_entity = of.zip(*to).is_some_and(|(p, o)| self.order.describes_an_entity(p, node(o)));
             if of_an_entity {
                 described.insert(*ontology);
             }
@@ -891,12 +895,8 @@ impl Statements {
             return false;
         }
         for (s, p, o) in &mut self.statements {
-            let object = match o {
-                Object::Node(o) => Some(*o),
-                Object::Literal(..) => None,
-            };
-            let of_an_ontology =
-                self.order.is_ontology(*s) && !object.is_some_and(|o| self.order.describes_an_entity(*p, o));
+            let object = node(*o);
+            let of_an_ontology = self.order.is_ontology(*s) && !self.order.describes_an_entity(*p, object);
             if of_an_ontology || nodes.contains_key(s) && [source, target].contains(p) {
                 if let Some(stand_in) = object.and_then(|o| stand_ins.get(&o)) {
                     *o = Object::Node(*stand_in);
