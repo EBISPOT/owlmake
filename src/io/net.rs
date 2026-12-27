@@ -23,6 +23,8 @@
 // wasm has no network, and sends nothing.
 #![cfg_attr(target_arch = "wasm32", allow(dead_code))]
 
+#[cfg(not(target_arch = "wasm32"))]
+use super::limits::Waits;
 use anyhow::{bail, Context, Result};
 use std::env::VarError;
 use std::net::IpAddr;
@@ -297,10 +299,10 @@ pub(crate) fn send(
     url: &str,
     headers: &[(&str, &str)],
     body: Option<&[u8]>,
-    wait: Option<std::time::Duration>,
+    waits: Waits,
     netrc: bool,
 ) -> Result<std::result::Result<ureq::Response, ureq::Error>> {
-    send_through(MOST_ADDRESSES, method, url, headers, body, wait, netrc)
+    send_through(MOST_ADDRESSES, method, url, headers, body, waits, netrc)
 }
 
 /// [`send`], to `most` addresses at the most.
@@ -312,7 +314,7 @@ pub(crate) fn send_through(
     url: &str,
     headers: &[(&str, &str)],
     body: Option<&[u8]>,
-    wait: Option<std::time::Duration>,
+    waits: Waits,
     netrc: bool,
 ) -> Result<std::result::Result<ureq::Response, ureq::Error>> {
     let (mut method, mut body, mut headers) = (method, body, headers.to_vec());
@@ -324,9 +326,14 @@ pub(crate) fn send_through(
         };
         let target = asked.as_url();
         let proxy = proxy_for(target.scheme(), target.host_str().unwrap_or_default())?;
-        let mut agent = ureq::builder().timeout_connect(std::time::Duration::from_secs(60)).redirects(0);
-        if let Some(wait) = wait {
-            agent = agent.timeout_read(wait);
+        // The client has a limit of its own for a connection where it is given none.
+        const NO_LIMIT: std::time::Duration = std::time::Duration::from_secs(365 * 24 * 3600);
+        let mut agent = ureq::builder().timeout_connect(waits.within(waits.connect).unwrap_or(NO_LIMIT)).redirects(0);
+        if let Some(silence) = waits.silence {
+            agent = agent.timeout_read(silence);
+        }
+        if let Some(left) = waits.left() {
+            agent = agent.timeout(left);
         }
         if let Some(Proxy { host, port, login }) = &proxy {
             let login = login.as_ref().map(|login| format!("{login}@")).unwrap_or_default();

@@ -1,0 +1,7 @@
+say; robot x see (make all) a | jq b
+failed && sed; it's a grep
+one; ../../bin/robot two; ROBOT=../../bin/robot three
+robot --catalog catalog-v001.xml says no, and so does java -jar robot.jar
+3; comm x
+2; comm x
+1; comm x

@@ -12,7 +12,7 @@ use super::step::{AnnotateSpec, Condition, Op, RewriteDefSpec, SelectionSpec, St
 use super::ArtefactPlan;
 use crate::build::recipe::{FileOp, FormField};
 use crate::cmd::Switch;
-use crate::io::Coding;
+use crate::io::{Coding, Limits};
 
 /// One command line of a recipe.
 pub(crate) struct CommandLine<'a> {
@@ -875,8 +875,8 @@ fn file_operation(op: &FileOp) -> String {
                 None => line,
             }
         }
-        FileOp::Fetch { url, dst, coding, headers, form, server_time, create_dirs, netrc } => {
-            fetch(url, dst, *coding, headers, form, *server_time, *create_dirs, *netrc)
+        FileOp::Fetch { url, dst, coding, headers, form, server_time, create_dirs, netrc, limits } => {
+            fetch(url, dst, *coding, headers, form, *server_time, *create_dirs, *netrc, limits)
         }
         FileOp::BabelonMerge { inputs, output, sort_tables, drop_unknown_columns, update_translations } => {
             let mut o = Options { words: vec!["merge".to_string()] };
@@ -931,13 +931,23 @@ fn fetch(
     server_time: bool,
     create_dirs: bool,
     netrc: bool,
+    limits: &Limits,
 ) -> String {
     let mut o = Options::default();
+    let time = |time: Option<std::time::Duration>| time.map(|time| time.as_secs_f64().to_string());
+    let (connect, silence) = (time(limits.connect), time(limits.silence));
+    let rate = limits.rate.map(|rate| rate.to_string());
     if matches!(coding, Coding::Identity | Coding::DecodedUnlessGzipFile) {
         if matches!(coding, Coding::DecodedUnlessGzipFile) {
             o.words.push("--compression=auto".to_string());
         }
         o.flag("--no-use-server-timestamps", !server_time);
+        o.flag("--retry-connrefused", limits.refused);
+        o.one("--tries", &limits.tries.map(|tries| tries.to_string()));
+        o.one("--waitretry", &time(limits.longest_delay));
+        o.one("--timeout", &connect);
+        o.one("--read-timeout", &silence.filter(|_| limits.silence != limits.connect));
+        o.one("--limit-rate", &rate);
         o.words.push(url.to_string());
         o.option("-O", dst);
         return joined("wget", &o.words);
@@ -956,6 +966,12 @@ fn fetch(
         };
         o.option("--data-urlencode", &value);
     }
+    o.one("--retry", &limits.tries.map(|tries| tries.saturating_sub(1).to_string()));
+    o.one("--retry-delay", &time(limits.delay));
+    o.one("--retry-max-time", &time(limits.retry_time));
+    o.one("--max-time", &time(limits.time));
+    o.one("--connect-timeout", &connect);
+    o.one("--limit-rate", &rate);
     o.words.push(url.to_string());
     o.option("-o", dst);
     joined("curl", &o.words)
@@ -1053,6 +1069,8 @@ mod tests {
             "cat a b > c && cat c >> d && sort -u a -o b && sort < a > b",
             "echo -n 'it costs $5' > a && echo >> a && echo done",
             "wget http://example.org/a.gz -O a.gz && wget --compression=auto http://example.org/a -O a",
+            "wget --tries 20 --waitretry 5 --timeout 9 --read-timeout 1.5 http://example.org/a -O a",
+            "curl --retry 4 --max-time 200 http://example.org/a -o a",
             "curl -L --compressed -R --create-dirs --netrc -H 'accept: text/turtle' http://example.org/a -o a",
             "curl --data-urlencode 'query=a b' --data-urlencode query@q.rq http://example.org/a > a",
             "jq '.a | keys' a.json && sssom convert -i a.tsv -o b.owl && make a.txt IMP=false",
