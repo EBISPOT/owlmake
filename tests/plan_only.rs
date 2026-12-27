@@ -4177,6 +4177,59 @@ fn a_target_is_what_the_commands_a_run_comes_to_leave_there() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A prefix option ahead of the first command of a line is given to every command of it,
+/// and so to one that reads and writes files of its own: an `export`, a `report`, an
+/// `explain` (#795).
+#[test]
+fn a_prefix_ahead_of_the_first_command_reaches_every_command_of_the_line() {
+    let dir = scratch("prefix_ahead");
+    let ex = "--prefix \"ex: http://x.org/\"";
+    let why = "explain --axiom \"ex:A SubClassOf ex:B\" --reasoner ELK --explanation";
+    // The target, its recipe, and what it then holds and does not.
+    let cases = [
+        ("alone.csv", format!("robot {ex} export -i $< --header ID --export $@"), "ex:A", "x.org"),
+        ("after.csv", format!("robot {ex} annotate -i $< -a rdfs:comment x export --header ID --export $@"), "ex:A", "x.org"),
+        ("file.csv", "robot --add-prefixes p.json export -i $< --header ID --export $@".to_string(), "ex:A", "x.org"),
+        (
+            "both.csv",
+            format!("robot {ex} export -i $< --prefix \"ey: http://y.org/\" --header ID --export $@"),
+            "ex:B\ney:C",
+            "http",
+        ),
+        ("report.tsv", format!("robot {ex} report -i $< --fail-on none -o $@"), "ex:A", "x.org/A"),
+        ("why.md", format!("robot {ex} {why} $@ -i $<"), "http://x.org/A", "No explanations"),
+        // What `explain` hands on is worked on with the prefix too.
+        ("noted.ofn", format!("robot {ex} {why} w.md -i $< annotate --annotation ex:p v -o $@"), "<http://x.org/p>", "ex:p"),
+        // One command's own prefix is not the next one's.
+        ("own.csv", format!("robot annotate {ex} -i $< --annotation ex:p v export --header ID --export $@"), "http://x.org/A", "ex:A"),
+    ];
+    let names: Vec<&str> = cases.iter().map(|(target, ..)| *target).collect();
+    for alone in [false, true] {
+        let _ = std::fs::remove_dir_all(&dir);
+        let rules: String = cases.iter().map(|(target, recipe, ..)| format!("{target}: edit.ofn\n\t{recipe}\n")).collect();
+        write(&dir.join("Makefile"), &format!("all: {}\n{rules}", names.join(" ")));
+        write(&dir.join("p.json"), "{\"@context\": {\"ex\": \"http://x.org/\"}}\n");
+        write(
+            &dir.join("edit.ofn"),
+            "Ontology(<http://x.org/edit.owl>\nDeclaration(Class(<http://x.org/A>))\nDeclaration(Class(<http://x.org/B>))\n\
+             Declaration(Class(<http://y.org/C>))\nSubClassOf(<http://x.org/A> <http://x.org/B>)\n)\n",
+        );
+        if alone {
+            let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&dir).output().unwrap();
+            assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+            std::fs::remove_file(dir.join("Makefile")).unwrap();
+        }
+        let run = bin().args(["make", "all", "-k", "-C"]).arg(&dir).output().unwrap();
+        for (target, recipe, holds, lacks) in &cases {
+            let made = std::fs::read_to_string(dir.join(target)).unwrap_or_default();
+            let what = format!("from the file alone: {alone}: {recipe}\n{made}\n{}", String::from_utf8_lossy(&run.stderr));
+            assert!(made.contains(holds) && !made.contains(lacks), "{what}");
+        }
+        assert!(run.status.success());
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `filter --select "self imports"` makes a new ontology that says what it imports, and
 /// nothing is read for that: a command after it finds no label, no axiom and no entity of
 /// an import, however the chain is run. An update reads its result back as a document is
