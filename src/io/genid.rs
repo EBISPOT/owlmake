@@ -1773,6 +1773,17 @@ pub(crate) fn statements(model: &Model, to: &mut dyn FnMut(Vec<Statement>)) {
     to(walked.recording.map(|r| r.statements).unwrap_or_default());
 }
 
+/// Put the IRIs of a section in the order of their `iri_key`s, each once. Where the
+/// key divides an IRI is found once for each, and not for each comparison: a section
+/// can hold millions.
+fn in_render_order(section: &mut Vec<String>) {
+    let mut divided: Vec<(usize, String)> =
+        section.drain(..).map(|iri| (crate::io::owlrdf::iri_key(&iri).0.len(), iri)).collect();
+    divided.sort_unstable_by(|(i, a), (j, b)| (&a[..*i], &a[*i..]).cmp(&(&b[..*j], &b[*j..])));
+    divided.dedup();
+    section.extend(divided.into_iter().map(|(_, iri)| iri));
+}
+
 /// The annotation assertions of each frame that writes them in an order of its
 /// own, by subject.
 type FrameOrders<'a> = std::collections::HashMap<String, Vec<&'a AnnotatedComponent<RcStr>>>;
@@ -1895,7 +1906,7 @@ fn walk_in(
     }
 
     // Bucket components by owning entity IRI and by section kind.
-    let mut by_entity: HashMap<String, Vec<&AnnotatedComponent<RcStr>>> = HashMap::new();
+    let mut by_entity: rustc_hash::FxHashMap<String, Vec<&AnnotatedComponent<RcStr>>> = Default::default();
     let mut ann_props: Vec<String> = Vec::new();
     let mut datatypes: Vec<String> = Vec::new();
     let mut obj_props: Vec<String> = Vec::new();
@@ -1905,7 +1916,7 @@ fn walk_in(
     let mut general: Vec<&AnnotatedComponent<RcStr>> = Vec::new();
     // Entities whose graph is non-empty here — the writer gives each of these a
     // section whether or not it is declared and whether or not it is built-in.
-    let mut bodied_entities: std::collections::HashSet<String> = Default::default();
+    let mut bodied_entities: rustc_hash::FxHashSet<String> = Default::default();
 
     for ac in model.ont.iter() {
         // Record declared entities for the section lists.
@@ -2004,21 +2015,9 @@ fn walk_in(
     // node count but distributes the ids differently across entities, which is enough
     // to put 30 lines of `owl:Axiom` blocks in a different order in a filtered UBERON
     // import whose construct counts are identical either way.
-    let by_iri = |a: &String, b: &String| {
-        crate::io::owlrdf::iri_key(a).cmp(&crate::io::owlrdf::iri_key(b))
-    };
-    ann_props.sort_by(by_iri);
-    ann_props.dedup();
-    datatypes.sort_by(by_iri);
-    datatypes.dedup();
-    obj_props.sort_by(by_iri);
-    obj_props.dedup();
-    data_props.sort_by(by_iri);
-    data_props.dedup();
-    classes.sort_by(by_iri);
-    classes.dedup();
-    individuals.sort_by(by_iri);
-    individuals.dedup();
+    for section in [&mut ann_props, &mut datatypes, &mut obj_props, &mut data_props, &mut classes, &mut individuals] {
+        in_render_order(section);
+    }
     // An IRI that names two kinds of entity has a graph for each, of the axioms
     // about it as that kind. The annotations of the IRI are in neither.
     let mut kinds_of: HashMap<&str, u32> = HashMap::new();
@@ -4653,5 +4652,40 @@ mod tests {
         let shared = numbered(true);
         assert_eq!(shared.counter, plain.counter - 2);
         assert_eq!(shared.entity_start["http://x/C2"], plain.entity_start["http://x/C2"]);
+    }
+}
+
+#[cfg(test)]
+mod render_order_tests {
+    use crate::io::owlrdf::iri_key;
+
+    /// A section is in the order of its IRIs' keys, namespace before the rest, and
+    /// holds each of them once.
+    #[test]
+    fn a_section_is_in_the_order_of_its_keys() {
+        let given = [
+            "http://example.org/B_10",
+            "http://example.org/a#x",
+            "http://example.org/B_9",
+            "http://example.org/a",
+            "http://example.org/123",
+            "http://example.org/B_10",
+            "http://example.org/é",
+            "http://example.org/",
+            "_:genid2",
+            "http://example.org/a-b",
+            "http://example.org/a#",
+            "http://example.org/a#x",
+        ];
+        let mut section: Vec<String> = given.iter().map(|iri| iri.to_string()).collect();
+        super::in_render_order(&mut section);
+        let mut by_key = given.to_vec();
+        by_key.sort_by(|a, b| iri_key(a).cmp(&iri_key(b)));
+        by_key.dedup();
+        assert_eq!(section, by_key);
+        // The bytes alone put a longer namespace among the names of a shorter one.
+        let mut by_byte = by_key.clone();
+        by_byte.sort();
+        assert_ne!(by_key, by_byte);
     }
 }
