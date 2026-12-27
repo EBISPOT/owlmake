@@ -1147,6 +1147,27 @@ fn a_release_is_stamped_with_the_time_the_run_builds_at() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// The day of a release is what the environment of the run gives, where its command line
+/// names none; the version of the standard build is that day, and is its own assignment.
+#[test]
+fn a_release_has_the_day_its_environment_gives() {
+    bundled_tools_as_om();
+    let root = tiny_repo("day", "- target: greeting\n  steps:\n  - op: print\n    message: hello\n");
+    let version_of = |args: &[&str]| -> String {
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_om"));
+        command.args(["make", "-B", "tiny.owl"]).args(args).arg("-C").arg(&root);
+        let out = command.env("TODAY", "2001-02-03").env("VERSION", "9.9").output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let built = std::fs::read_to_string(root.join("src/ontology/tiny.owl")).unwrap();
+        let (_, after) = built.split_once("releases/").unwrap_or_else(|| panic!("no version IRI:\n{built}"));
+        after.split('/').next().unwrap().to_string()
+    };
+    assert_eq!(version_of(&[]), "2001-02-03");
+    assert_eq!(version_of(&["TODAY=2004-05-06"]), "2004-05-06");
+    assert_eq!(version_of(&["VERSION=1.2"]), "1.2");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A working repository laid out again WITHOUT its build files: every entry of
 /// its `src/` linked into a scratch tree, except the Makefile, the repository's
 /// own rules and its configuration. Real repositories are too large to copy and

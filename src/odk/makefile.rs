@@ -587,6 +587,13 @@ pub struct MakeModel {
     /// already have one (`NAME ?= VALUE`): each is a parameter of the build,
     /// and VALUE what it is when a run names none.
     defaulted: std::collections::HashSet<String>,
+    /// The inputs of every run ([`MakeModel::is_run_input`]) the configuration assigns,
+    /// each with whether it does so only where it has no value (`VERSION ?= 3`). The plan
+    /// refers to such a one by a reference of its own, and says among its parameters that a
+    /// run's environment gives it a value.
+    assigned_inputs: std::collections::BTreeMap<String, bool>,
+    /// Those the configuration reads above the first line that assigns them, if any does.
+    inputs_read_above: std::cell::RefCell<std::collections::BTreeSet<String>>,
     /// The variables the configuration assigns that only its recipes read,
     /// where a step can be handed a run's value ([`Under::recipe_only`]):
     /// each is a parameter of the build that only a command line gives
@@ -1048,10 +1055,14 @@ impl MakeModel {
     /// [`clock_ref`]: crate::plan::clock_ref
     pub fn bind_release_version(&mut self) {
         self.hold_to_versions_given_twice();
+        let mut given_nothing = None;
         // A configuration that gives `VERSION` no value, or an empty one, has a variable of
         // that name like any other it leaves to its caller, and releases under today's date.
-        if self.release_version().is_empty() {
-            self.vars.remove("VERSION");
+        // One it assigns nothing is still one it assigns, which only a command line replaces.
+        if self.release_version().is_empty() && self.vars.remove("VERSION").is_some() {
+            if self.assigned_inputs.get("VERSION") != Some(&true) {
+                given_nothing = Some(Variable::recursive(hold(HeldKind::Param, "VERSION", "")));
+            }
         }
         // The version is stated by the plan and may be named by each run; a
         // command is no way to state it, since the plan would hold whatever
@@ -1091,12 +1102,19 @@ impl MakeModel {
         }
         self.version_default = configured;
         self.release_is_bound = true;
+        for (name, default) in [("VERSION", crate::plan::VERSION_REF), ("TODAY", crate::plan::VERSION_CLOCK)] {
+            if self.assigned_inputs.get(name) == Some(&true) && self.vars.contains_key(name) {
+                let default = default.to_string();
+                self.params.borrow_mut().entry(name.to_string()).or_insert(crate::plan::Parameter { default, ..Default::default() });
+            }
+        }
         for (name, reference) in [("VERSION", crate::plan::VERSION_REF), ("TODAY", crate::plan::VERSION_TODAY)] {
             if self.vars.contains_key(name) {
                 self.vars.insert(name.to_string(), Variable::recursive(reference));
                 self.command_line_vars.insert(name.to_string());
             }
         }
+        self.vars.extend(given_nothing.map(|nothing| ("VERSION".to_string(), nothing)));
     }
 
     /// Hold the plan to the release version where the configuration takes its value at once
@@ -2190,12 +2208,15 @@ impl MakeModel {
         if self.run_switches.get(name).is_some_and(|given| !given || op != "?=") {
             self.refuse_two_values(name);
         }
-        if op == "?=" {
-            if !self.vars.contains_key(name) && !Self::is_run_input(name) {
-                self.defaulted.insert(name.to_string());
+        let is_default = op == "?=";
+        if Self::is_run_input(name) {
+            if !is_default || !self.vars.contains_key(name) {
+                self.assigned_inputs.insert(name.to_string(), is_default);
             }
-        } else {
+        } else if !is_default {
             self.defaulted.remove(name);
+        } else if !self.vars.contains_key(name) {
+            self.defaulted.insert(name.to_string());
         }
         match op {
             "?=" => {
@@ -3366,13 +3387,16 @@ impl MakeModel {
     /// nothing there is what a variable the configuration does not assign is.
     fn read_of_the_run(&self, name: &str, var: Option<&Variable>) -> String {
         self.takes_the_release.set(true);
+        if var.is_none() {
+            self.inputs_read_above.borrow_mut().insert(name.to_string());
+        }
         let value = var.map_or_else(String::new, |var| self.read_whole(|| self.value_anywhere(var)).trim().to_string());
         let is_the_day = name == "TODAY";
         if !is_the_day && !self.comparing.borrow().iter().any(|compared| compared == name) {
             self.versions_read.borrow_mut().insert(shown(&value));
         }
         if self.release_as_read {
-            self.hold_to(name, if is_the_day { crate::plan::VERSION_TODAY } else { &value });
+            self.hold_to(name, if is_the_day { crate::plan::VERSION_CLOCK } else { &value });
             return value;
         }
         match var {
@@ -3394,7 +3418,7 @@ impl MakeModel {
             text = text.replace(VERSION_REF, &version);
         }
         if text.contains(VERSION_TODAY) {
-            self.hold_to("TODAY", VERSION_TODAY);
+            self.hold_to("TODAY", crate::plan::VERSION_CLOCK);
         }
         text
     }
@@ -8371,7 +8395,14 @@ impl MakeModel {
             let assigned = parameter.replaced_by_command_line
                 && self.assigns(name)
                 && !self.read_unassigned.borrow().contains(name);
-            parameter.command_line_only = assigned || self.recipe_only.contains(name) || Self::is_run_input(name);
+            // The environment gives an input of every run a value where the configuration
+            // gives it only a default, and where it is read above the line that assigns it.
+            let is_given_one = Self::is_run_input(name)
+                && (self.vars.contains_key(name) || self.assigned_inputs.contains_key(name))
+                && self.assigned_inputs.get(name) != Some(&true);
+            let read_above = self.inputs_read_above.borrow().contains(name);
+            parameter.replaced_by_command_line |= is_given_one && read_above;
+            parameter.command_line_only = assigned || self.recipe_only.contains(name) || (is_given_one && !read_above);
         }
         parameters
     }

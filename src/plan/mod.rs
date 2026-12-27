@@ -1727,6 +1727,10 @@ pub struct Plan {
     /// command line or in its environment, and what each is when it does not.
     /// A `NAME=value` for a name that is neither one of these nor a switch
     /// of the plan is refused.
+    ///
+    /// `VERSION` and `TODAY` are given to any run by its command line. One listed here has a
+    /// value from the environment too, unless it says otherwise as any parameter does
+    /// ([`Parameter::command_line_only`]).
     pub parameters: std::collections::BTreeMap<String, Parameter>,
     /// The steps owlmake cannot perform that this checkout has to make a
     /// component by ([`gaps::component_gaps`]). Whether one has to be made is a

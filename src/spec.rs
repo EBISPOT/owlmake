@@ -301,7 +301,9 @@ pub struct OwlmakeSpec {
     /// does not (`default`). A step that reads one says `{param:NAME}`. One
     /// that says `fixed` decided part of the plan's shape under its default — a
     /// target's name, a prerequisite, a path — and a run that gives it another
-    /// value is refused. Joined to the standard build's.
+    /// value is refused. `VERSION` and `TODAY`, which any run may name on its command
+    /// line, are listed where the environment of a run gives them a value as well.
+    /// Joined to the standard build's.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub parameters: std::collections::BTreeMap<String, crate::plan::Parameter>,
     /// Paths owlmake's own engines produce without a recorded rule — the DOSDP
@@ -7369,7 +7371,7 @@ mod format_floor_tests {
         // A step, a command whose output one takes, an import's product and an option of the
         // standard build hold the keys they are given and no others. No file an older build
         // reads changes in that, and it reads every one this build does, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "0ab4c95182e9e7da";
+        const PLAN_SCHEMA_DIGEST: &str = "2302d08cf6cdfd87";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

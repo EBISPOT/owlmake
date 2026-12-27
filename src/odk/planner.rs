@@ -8,7 +8,7 @@
 
 use std::path::Path;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 
 use crate::plan::listing::{first_prerequisite, in_any_list};
 use crate::plan::stems::Stem;
@@ -75,6 +75,22 @@ fn state_run_switches(make: &MakeModel, plan: &mut Plan) {
     }
 }
 
+/// Leave out of the parameters the release version and the day where nothing of the plan
+/// reads them: a value the environment gives one is then no value of the build's.
+fn drop_unread_inputs(plan: &mut Plan) -> Result<()> {
+    use crate::plan::{param_ref, VERSION_REF, VERSION_TODAY};
+    for (name, reference) in [("VERSION", VERSION_REF), ("TODAY", VERSION_TODAY)] {
+        let Some(parameter) = plan.parameters.remove(name) else { continue };
+        let stated = serde_json::to_string(&crate::spec::OwlmakeSpec::from_plan(plan))
+            .context("internal: a plan did not serialize while looking for what it reads")?;
+        let decides = parameter.fixed || !parameter.cases.is_empty() || plan.gating_flags.contains_key(name);
+        if decides || stated.contains(reference) || stated.contains(&param_ref(name)) {
+            plan.parameters.insert(name.to_string(), parameter);
+        }
+    }
+    Ok(())
+}
+
 /// The plan the rules of `repo` give under every value a run may give.
 ///
 /// Which variables pass from one recipe to another ([`MakeModel::handed_over`]) is
@@ -89,6 +105,7 @@ fn build_from_the_rules(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             record_parameter_cases(repo, only, &mut plan)?;
             record_recipe_assignments(repo, only, &mut plan)?;
             state_run_switches(&repo.make, &mut plan);
+            drop_unread_inputs(&mut plan)?;
             Ok(plan)
         });
         let handed = repo.make.handed_over();
