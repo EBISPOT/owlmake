@@ -1,0 +1,7 @@
+{
+  "@context" : {
+    "k3" : "http://3.org/",
+    "k2" : "http://b.org/",
+    "k1" : "http://a.org/"
+  }
+}

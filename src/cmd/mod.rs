@@ -192,13 +192,10 @@ impl CommonArgs {
     /// `--add-prefixes` file; what a command writes declares the prefixes of all.
     pub fn bind(&self, context: &mut crate::context::Context) -> Result<()> {
         if let Some(file) = &self.prefixes {
-            *context = crate::context::Context::without_builtin();
             let only = CommonArgs { prefixes: Some(file.clone()), ..Default::default() };
-            for (name, ns) in only.given_prefixes()? {
-                context.bind(&name, &ns);
-            }
+            *context = crate::context::Context::in_place_of_builtin(only.given_prefixes()?);
         } else if self.noprefixes {
-            *context = crate::context::Context::without_builtin();
+            *context = crate::context::Context::in_place_of_builtin(Vec::new());
         }
         if let Some(file) = self.add_prefixes.first() {
             let only = CommonArgs { add_prefixes: vec![file.clone()], ..Default::default() };
@@ -225,9 +222,9 @@ impl CommonArgs {
     /// built-in defaults first).
     ///
     /// Every prefix given binds a name for reading the CURIEs this command is
-    /// given ([`CommonArgs::bind`]), and joins the document's own prefix map.
-    /// `--prefix` and `--prefixes` do nothing more: nothing written declares
-    /// them. An ADDED prefix (`--add-prefix`, `--add-prefixes`) is also declared
+    /// given ([`CommonArgs::bind`]). `--prefix` and `--prefixes` do nothing more:
+    /// nothing written declares them. An ADDED prefix (`--add-prefix`,
+    /// `--add-prefixes`) also joins the document's own prefix map, and is declared
     /// by what this command writes, used or not, even by an ontology built from
     /// nothing, which declares no other. An OBO document takes added prefixes as
     /// idspaces only when it is cleaned (see `convert::apply_clean_obo`).
@@ -235,9 +232,6 @@ impl CommonArgs {
         self.bind(&mut model.context)?;
         if self.noprefixes {
             model.prefixes = PrefixMapping::default();
-        }
-        for (name, ns) in self.given_prefixes()? {
-            let _ = model.prefixes.add_prefix(&name, &ns);
         }
         let mut added = Vec::new();
         for file in &self.add_prefixes {
@@ -248,6 +242,7 @@ impl CommonArgs {
             added.push(Self::binding(spec)?);
         }
         for (name, ns) in added {
+            let _ = model.prefixes.add_prefix(&name, &ns);
             match model.added_prefixes.iter_mut().find(|(p, _)| *p == name) {
                 Some(slot) => slot.1 = ns,
                 None => model.added_prefixes.push((name, ns)),
