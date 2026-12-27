@@ -1,7 +1,7 @@
 # A file whose recipe only starts another make is made where it is not there, or is older
 # than what it needs, and is otherwise left as it is.
 
-out.txt: kept.txt made.txt old.txt parts/kept.txt parts/made.txt
+out.txt: kept.txt made.txt old.txt parts/kept.txt parts/made.txt north.txt
 	cat $^ > $@
 
 kept.txt made.txt:
@@ -13,6 +13,13 @@ old.txt: source.txt
 
 parts/%.txt:
 	$(MAKE) fetch-part-$*
+
+# What the recipe of this one holds is told by the name it is made for.
+north.txt:
+	$(MAKE) take-north
+WORDS_north = far away
+take-%:
+	echo $(WORDS_$*) > $*.txt
 
 .PHONY: again once-more
 fetch-part-%:

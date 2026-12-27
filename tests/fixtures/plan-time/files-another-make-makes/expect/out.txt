@@ -4,3 +4,4 @@ changed source
 again
 kept part
 fetched part made
+far away

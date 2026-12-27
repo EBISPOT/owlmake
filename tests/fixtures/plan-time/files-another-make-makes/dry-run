@@ -8,5 +8,7 @@ make once-more
 echo again >> old.txt
 make fetch-part-made
 echo "fetched part made" > parts/made.txt
-cat kept.txt made.txt old.txt parts/kept.txt parts/made.txt > out.txt
+make take-north
+echo far away > north.txt
+cat kept.txt made.txt old.txt parts/kept.txt parts/made.txt north.txt > out.txt
 make kept.txt
