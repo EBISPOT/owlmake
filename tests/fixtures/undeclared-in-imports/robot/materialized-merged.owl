@@ -141,6 +141,7 @@
         </rdfs:subClassOf>
         <note:term>x</note:term>
         <rdfs:isDefinedBy rdf:resource="http://example.org/part.owl"/>
+        <rdfs:label>b</rdfs:label>
     </owl:Class>
     
 

@@ -69,7 +69,8 @@ dc:date rdf:type owl:AnnotationProperty .
                                                             ) ;
                                          rdf:type owl:Class
                                        ] ;
-                       note:term "x" .
+                       note:term "x" ;
+                       rdfs:label "b" .
 
 
 ###  http://example.org/C
