@@ -1488,6 +1488,21 @@ fn declare_tag_properties(b: &Build<RcStr>, ont: &mut SetOntology<RcStr>) {
     }
 }
 
+/// The IRIs the `import:` lines of an OBO document's header name, in document order.
+pub(crate) fn imports(text: &str) -> Vec<String> {
+    let mut named = Vec::new();
+    for line in text.lines().map(strip_comment) {
+        let line = line.trim();
+        if line.starts_with('[') && line.ends_with(']') {
+            break;
+        }
+        if let Some(("import", iri)) = line.split_once(':').map(|(tag, value)| (tag.trim_end(), value)) {
+            named.extend(read_value(iri, ValueGrammar::Import, false).map(|(iri, _)| iri));
+        }
+    }
+    named
+}
+
 fn strip_comment(line: &str) -> String {
     // OBO `!` comments apply only *outside* quoted strings and when not escaped
     // (`\!`). A naive cut at " ! " would truncate literals like

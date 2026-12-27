@@ -882,17 +882,18 @@ fn ingest_starts_no_process() {
 /// No type tells a reading of the configuration from a reading of data, so
 /// every reading of the tree under ingest is counted, outside the tests at the
 /// end of each file: of what a file holds (`fs::read`, `read_to_string`,
-/// `File::open`, `io::load`, `load_catalog`) and of whether a path is there
-/// (`exists`, `is_file`, `is_dir`, `metadata`, `canonicalize`). Each file has
-/// as many as it has. One more is a reading to justify, and data is a path the
-/// plan names.
+/// `File::open`, `io::load`, `io::imports_named_in`, `load_catalog`) and of
+/// whether a path is there (`exists`, `is_file`, `is_dir`, `metadata`,
+/// `canonicalize`). Each file has as many as it has. One more is a reading to
+/// justify, and data is a path the plan names.
 #[test]
 fn ingest_reads_of_the_tree_are_counted() {
-    const READINGS: [&str; 11] = [
+    const READINGS: [&str; 12] = [
         "fs::read(",
         "read_to_string(",
         "File::open(",
         "io::load(",
+        "io::imports_named_in(",
         "load_catalog(",
         ".exists()",
         ".is_file()",

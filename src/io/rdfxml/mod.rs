@@ -1177,7 +1177,7 @@ impl parse::Sink for Statements {
         self.statements.push(statement);
         self.order.resource(st, pt, ot);
         // An imported document is numbered where its importer names it.
-        if p == OWL_IMPORTS && !o.starts_with("_:") {
+        if names_import(p, o) {
             let next = self.order.next();
             let named = crate::io::imports::named(o, next);
             let after = next + named.taken;
@@ -1212,6 +1212,45 @@ impl parse::Sink for Statements {
     fn prefix(&mut self, name: &str, namespace: &str) {
         self.prefixes.push((name.to_string(), namespace.to_string()));
     }
+}
+
+/// Whether a statement of the property `p` with the node `o` names an import: a
+/// blank node names none.
+fn names_import(p: &str, o: &str) -> bool {
+    p == OWL_IMPORTS && !o.starts_with("_:")
+}
+
+/// The IRIs the statements of an RDF document name as imports, in document order,
+/// and nothing else of what it states.
+#[derive(Default)]
+pub(crate) struct ImportStatements {
+    pub(crate) iris: Vec<String>,
+    /// How many nodes the document has that it does not name.
+    nodes: u64,
+}
+
+impl parse::Sink for ImportStatements {
+    fn next_id(&mut self) -> u64 {
+        self.nodes += 1;
+        self.nodes
+    }
+    fn resource(&mut self, _: &str, p: &str, o: &str) -> Result<()> {
+        if names_import(p, o) {
+            self.iris.push(o.to_string());
+        }
+        Ok(())
+    }
+    fn literal(&mut self, _: &str, _: &str, _: &str, _: Option<&str>, _: Option<&str>) -> Result<()> {
+        Ok(())
+    }
+}
+
+/// The imports an RDF/XML document names, its relative IRIs resolved against `base`
+/// as [`read`] resolves them.
+pub(crate) fn imports(bytes: &[u8], base: Option<String>) -> Result<Vec<String>> {
+    let mut named = ImportStatements::default();
+    parse::Parser::new(&mut named, base).parse(bytes)?;
+    Ok(named.iris)
 }
 
 /// Read an RDF/XML document, numbering its blank nodes and anonymous

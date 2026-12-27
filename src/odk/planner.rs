@@ -1804,7 +1804,7 @@ pub(crate) fn closure_module_needs(dir: &Path, plan: &mut Plan) {
         return;
     };
     let edit_path = dir.join(&edit);
-    let Ok(text) = std::fs::read_to_string(&edit_path) else {
+    let Ok(named) = crate::io::imports_named_in(&edit_path) else {
         if dbg {
             eprintln!("[closure-needs] cannot read {}", edit_path.display());
         }
@@ -1828,7 +1828,7 @@ pub(crate) fn closure_module_needs(dir: &Path, plan: &mut Plan) {
     // the modules in (EFO's `all_imports`, ODK's `IMPORT_FILES`). The order the
     // edit file declares them in is how it was last saved, and says nothing
     // about the build.
-    let mut modules: Vec<(String, String)> = crate::build::import_iris(&text)
+    let mut modules: Vec<(String, String)> = named
         .iter()
         .filter_map(|iri| crate::cmd::catalog_resolve(&catalog, iri))
         .filter_map(|p| Some((dir_rel(&p)?, p.display().to_string())))
