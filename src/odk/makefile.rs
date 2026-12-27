@@ -1426,15 +1426,21 @@ impl MakeModel {
         let mut open: Vec<Vec<String>> = within.map(|frame| frame.flags.clone()).into_iter().collect();
         // A file that no conditional includes stands in a frame of its own.
         let outer = open.iter().filter(|flags| flags.is_empty()).count();
+        let mut below_a_rule = false;
         for line in lines {
             let about = variable_line(line);
-            let is_directive = !line.starts_with('\t') && about.is_none();
-            let directive = is_directive.then(|| parse_conditional(strip_comment(line).trim())).flatten();
+            let of_a_recipe = line.starts_with('\t') && below_a_rule;
+            let read = strip_comment(line);
+            let directive = (!of_a_recipe && about.is_none()).then(|| parse_conditional(read.trim())).flatten();
+            if !of_a_recipe && directive.is_none() && !read.trim().is_empty() {
+                let is_a_rule = |at: usize| parse_target_variable(read[at + 1..].trim_start_matches(':')).is_none();
+                below_a_rule = about.is_none() && rule_colon(&read).is_some_and(is_a_rule);
+            }
             let mut names = read_in(line);
             if let Some((_, says)) = &about {
                 self.made_of.entry(says.name_as_read()).or_default().extend(names.iter().cloned());
             }
-            if open.len() > outer && !line.starts_with('\t') {
+            if open.len() > outer && !of_a_recipe {
                 let words = line.split(|c: char| !c.is_ascii_alphanumeric() && c != '_');
                 self.in_conditionals.extend(words.filter(|word| crate::plan::is_parameter_name(word)).map(str::to_string));
                 self.in_conditionals.extend(names.iter().cloned().chain(about.iter().map(|(_, says)| says.name_as_read())));
@@ -1479,65 +1485,34 @@ impl MakeModel {
         let outer = cond.len();
         let mut i = 0;
         while i < logical.len() {
+            if self.leaves_a_rule_open(&logical, &mut i, &mut cond)? {
+                continue;
+            }
             let raw = &logical[i];
             i += 1;
-            // Recipe lines begin with a tab; they are attached to the previous
-            // rule below, so a bare recipe line here is stray — skip.
-            if raw.starts_with('\t') {
-                continue;
-            }
             let line = strip_comment(raw);
             let trimmed = line.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            // A line about a variable is that whatever the variable is called
-            // (`else = 1`). Conditional directives come next, so the branch stack stays
-            // balanced even inside a currently-inactive region (nested `ifeq`s).
             let about = variable_line(&line);
-            if let Some(dir) = about.is_none().then(|| parse_conditional(trimmed)).flatten() {
-                self.take_conditional(dir, &mut cond);
-                continue;
-            }
-            let active = cond.iter().all(|c| c.active);
-            if let Some((_, says)) = &about {
-                if cond.iter().flat_map(|c| &c.flags).any(|flag| self.switch_vars.contains(flag)) {
-                    self.switched.insert(says.name_as_read());
-                }
-            }
-            if let Some((modifiers, says)) = about.as_ref().filter(|_| !active) {
-                self.assigned_where_not_taken(modifiers, says);
-            }
+            self.note_what_a_switch_assigns(about.as_ref(), &cond);
             // A `define VAR … endef` multi-line variable. The block body is
             // a *variable value*, not rules — this is essential because ODK's
             // `define data`/help block contains lines like `* test: …`,
             // `* reason_test: …` that would otherwise be parsed as (empty-recipe)
             // rules and, being later in the file, clobber the real
             // `test`/`reason_test`/`odkversion`/`validate_idranges`/… rules
-            // ("last wins"). Consume everything through the matching `endef`
-            // regardless of `active` (so the body is never mis-parsed as rules);
-            // only record the variable when the branch is active.
+            // ("last wins").
             if let Some((modifiers, Says::Defined(header))) = &about {
                 // An assignment operator may follow the name, and assigns the body as it
                 // assigns a value on one line; with none, the variable is recursive.
                 let (name, op) = variable_definition(header).map_or((*header, "="), |(name, op, _)| (name, op));
-                let from = i;
-                let closed = closing_endef(&logical[from..], active).map(|at| from + at);
-                let body = &logical[from..closed.unwrap_or(logical.len())];
-                i = closed.map_or(logical.len(), |at| at + 1);
-                if closed.is_none() {
-                    self.refuse(format!("a `define` that no `endef` closes (`{trimmed}`)"));
-                }
-                if let Some(name) = active.then(|| self.name_on_a_line(name, trimmed)).flatten() {
+                let body = self.body_of_a_define(&logical, &mut i, trimmed, true);
+                if let Some(name) = self.name_on_a_line(name, trimmed) {
                     self.assign_as_marked(name.trim(), op, &body.join("\n"), modifiers);
                 }
                 continue;
             }
             if let Some((optional, names)) = included::included(trimmed) {
                 self.include(trimmed, optional, names, &cond)?;
-                continue;
-            }
-            if !active {
                 continue;
             }
             match about {
@@ -1570,6 +1545,12 @@ impl MakeModel {
                 if !export {
                     self.withheld.extend(names.split_whitespace().map(str::to_string));
                 }
+                continue;
+            }
+            // A tab opens a recipe line, and there is no rule for this one: each line
+            // above that is not a rule's has ended the rule before it.
+            if raw.starts_with('\t') {
+                self.refuse(format!("a line that starts with a tab, as a recipe's does, below no rule (`{trimmed}`)"));
                 continue;
             }
             // The recipe line a rule's own line holds is the recipe's first, and a
@@ -1606,8 +1587,8 @@ impl MakeModel {
                 // are evaluated as the file is parsed, and a recipe simply
                 // continues across them. So they are applied to the enclosing
                 // stack, and a tab line joins the recipe only while every frame
-                // is active. A blank line is skipped; anything else ends the
-                // recipe.
+                // is active. Of the other lines, one in a half that is not taken
+                // says nothing and one in a half that is ends the recipe.
                 //
                 // The stack has to be the enclosing one, never a fresh one local
                 // to the recipe. The ODK's `custom_reports` body is guarded by
@@ -1657,18 +1638,9 @@ impl MakeModel {
                         i += 1;
                         continue;
                     }
-                    let lt = strip_comment(l);
-                    let lt = lt.trim();
-                    if lt.is_empty() {
-                        i += 1;
-                        continue;
+                    if !self.leaves_a_rule_open(&logical, &mut i, &mut cond)? {
+                        break;
                     }
-                    if let Some(dir) = parse_conditional(lt) {
-                        self.take_conditional(dir, &mut cond);
-                        i += 1;
-                        continue;
-                    }
-                    break;
                 }
                 // A rule only for targets the configuration keeps for managing
                 // itself is read no further, so nothing it names is read.
@@ -1939,6 +1911,61 @@ impl MakeModel {
         self.apply_conditional(dir, stack);
         self.testing.set(false);
         self.comparing.borrow_mut().clear();
+    }
+
+    /// Read the line of `logical` at `i` where it is one a rule's recipe goes on below: a
+    /// blank line or a comment, the directive of a conditional, which opens or closes a
+    /// frame of `cond`, and any line in a half of a conditional this resolution does not
+    /// take, for what the line says of the build in the other half. `i` is then at the
+    /// line after it. Returns whether it was such a line.
+    fn leaves_a_rule_open(&mut self, logical: &[String], i: &mut usize, cond: &mut Vec<CondFrame>) -> Result<bool> {
+        let line = strip_comment(&logical[*i]);
+        let trimmed = line.trim();
+        // A line about a variable is that whatever the variable is called (`else = 1`),
+        // and a directive is one in either half, so that the frames stay balanced.
+        let about = variable_line(&line);
+        let directive = about.is_none().then(|| parse_conditional(trimmed)).flatten();
+        let taken = cond.iter().all(|frame| frame.active);
+        if taken && directive.is_none() && !trimmed.is_empty() {
+            return Ok(false);
+        }
+        *i += 1;
+        if let Some(directive) = directive {
+            self.take_conditional(directive, cond);
+            return Ok(true);
+        }
+        self.note_what_a_switch_assigns(about.as_ref(), cond);
+        if let Some((modifiers, says)) = &about {
+            self.assigned_where_not_taken(modifiers, says);
+            if matches!(says, Says::Defined(_)) {
+                self.body_of_a_define(logical, i, trimmed, false);
+            }
+        } else if let Some((optional, names)) = included::included(trimmed) {
+            self.include(trimmed, optional, names, cond)?;
+        }
+        Ok(true)
+    }
+
+    /// Note the variable `about`, what a line says of one, is of, where the line stands
+    /// inside a conditional of `cond` on a switch ([`MakeModel::switched`]).
+    fn note_what_a_switch_assigns(&mut self, about: Option<&(Vec<&str>, Says)>, cond: &[CondFrame]) {
+        if let Some((_, says)) = about {
+            if cond.iter().flat_map(|frame| &frame.flags).any(|flag| self.switch_vars.contains(flag)) {
+                self.switched.insert(says.name_as_read());
+            }
+        }
+    }
+
+    /// The lines of the `define` that `line` opens, which start at `i` of `logical`, in a
+    /// half of a conditional that is `taken` or is not. `i` is then below its `endef`.
+    fn body_of_a_define<'a>(&self, logical: &'a [String], i: &mut usize, line: &str, taken: bool) -> &'a [String] {
+        let from = *i;
+        let closed = closing_endef(&logical[from..], taken).map(|at| from + at);
+        *i = closed.map_or(logical.len(), |at| at + 1);
+        if closed.is_none() {
+            self.refuse(format!("a `define` that no `endef` closes (`{line}`)"));
+        }
+        &logical[from..closed.unwrap_or(logical.len())]
     }
 
     /// Note the variable a line assigns that stands in a half of a conditional this
