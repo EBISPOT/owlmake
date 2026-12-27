@@ -1515,14 +1515,12 @@ impl MakeModel {
                 // An assignment operator may follow the name, and assigns the body as it
                 // assigns a value on one line; with none, the variable is recursive.
                 let (name, op) = variable_definition(header).map_or((*header, "="), |(name, op, _)| (name, op));
-                let mut body: Vec<String> = Vec::new();
-                while i < logical.len() {
-                    let l = &logical[i];
-                    i += 1;
-                    if l.trim() == "endef" {
-                        break;
-                    }
-                    body.push(l.clone());
+                let from = i;
+                let closed = closing_endef(&logical[from..], active).map(|at| from + at);
+                let body = &logical[from..closed.unwrap_or(logical.len())];
+                i = closed.map_or(logical.len(), |at| at + 1);
+                if closed.is_none() {
+                    self.refuse(format!("a `define` that no `endef` closes (`{trimmed}`)"));
                 }
                 if let Some(name) = active.then(|| self.name_on_a_line(name, trimmed)).flatten() {
                     self.assign_as_marked(name.trim(), op, &body.join("\n"), modifiers);
@@ -5190,6 +5188,25 @@ impl Says<'_> {
             None => name.to_string(),
         }
     }
+}
+
+/// Where, among the lines below a `define`, the `endef` that closes it is. A comment may
+/// follow the word, and a line a tab opens is one of the value. Each `define` among the
+/// lines opens a block that an `endef` of its own closes, but in a half of a conditional
+/// that is not `taken`: nothing there is read, and the first `endef` closes the block.
+fn closing_endef(lines: &[String], taken: bool) -> Option<usize> {
+    let mut open = 1;
+    lines.iter().position(|line| {
+        if !taken {
+            return strip_comment(line).trim() == "endef";
+        }
+        match line.split_whitespace().next().filter(|_| !line.starts_with('\t')) {
+            Some("define") => open += 1,
+            Some("endef") => open -= 1,
+            _ => {}
+        }
+        open == 0
+    })
 }
 
 /// `line` as one about a variable, under the words it opens with: `override`, whose
