@@ -1378,7 +1378,7 @@ fn variables(b: &mut Build, c: &Config) {
     b.var("ODK_VERSION_MAKEFILE", c.odk_version_makefile());
     b.var("RELAX_OPTIONS", c.relax_options.as_str());
     b.var("REDUCE_OPTIONS", c.reduce_options.as_str());
-    b.var("TODAY", "$(shell date +%Y-%m-%d)");
+    b.default_var("TODAY", "$(shell date +%Y-%m-%d)");
     b.default_var("OBODATE", "$(shell date +'%d:%m:%Y %H:%M')");
     b.var("VERSION", "$(TODAY)");
     b.var(

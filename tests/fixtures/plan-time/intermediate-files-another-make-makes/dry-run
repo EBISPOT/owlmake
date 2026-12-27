@@ -1,0 +1,26 @@
+exit 0
+make kept.mid kept.end used.mid named.mid own.txt left.txt right.txt
+cat kept.src > kept.mid
+cat kept.mid > kept.end
+cat used.src > used.mid
+cat named.src > named.mid
+cat kept.src > own.txt
+cat kept.src > left.txt
+cat kept.src > right.txt
+cat kept.src > kept.mid
+cat kept.mid > kept.end
+cat used.src > used.mid
+cat used.mid > used.end
+cat named.src > named.mid
+cat named.mid > named.end
+cat plain.src > plain.mid
+cat plain.mid > plain.end
+cat kept.src > own.txt
+cat own.txt > from-own.txt
+cat kept.src > left.txt
+cat kept.src > right.txt
+cat left.txt right.txt > from-two.txt
+cat kept.src > first.txt
+cat kept.src > second.txt
+cat first.txt second.txt > from-both.txt
+rm own.txt second.txt left.txt right.txt kept.mid first.txt used.mid named.mid plain.mid
