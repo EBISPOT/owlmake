@@ -5594,7 +5594,7 @@ fn a_test_that_makes_no_ontology_fails_for_what_an_import_says() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// `--strict` and `--input-format` in the build configuration's `$(ROBOT)`
+/// `--strict`, `--input-format` and `-x` in the build configuration's `$(ROBOT)`
 /// hold for every command of every recipe, in a target built by its name as in
 /// any: the files are those a line that opens with the options writes, and a
 /// document a strict reading leaves statements of fails its target.
@@ -5602,10 +5602,13 @@ fn a_test_that_makes_no_ontology_fails_for_what_an_import_says() {
 fn an_option_of_the_launcher_holds_for_every_command() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recipe-lines");
     let dir = workdir("launcher-options");
+    let entities = fixtures.join("xml-entities");
     let options = fixtures.join("one-command");
+    std::fs::copy(entities.join("more.ofn"), dir.join("more.ofn")).unwrap();
     std::fs::copy(options.join("loose.owl"), dir.join("loose.owl")).unwrap();
     std::fs::copy(options.join("text.txt"), dir.join("text.txt")).unwrap();
     for (launcher, target, line, written) in [
+        ("robot --strict -x", "x16.owl", "convert -i more.ofn", Some(entities.join("robot/x16.owl"))),
         ("robot --strict", "s3.ofn", "convert -i loose.owl", None),
         ("robot --input-format ofn", "f2.ofn", "convert -i text.txt", Some(options.join("robot/f2.ofn"))),
         ("robot --input-format owl", "f9.ofn", "convert -i text.txt", None),
@@ -5629,9 +5632,9 @@ fn an_option_of_the_launcher_holds_for_every_command() {
 /// ahead of the first command, a command that names an input where the one
 /// before it hands it an ontology, commands of one chain that open their
 /// documents by different catalogs, prefixes given only to read names by and
-/// ones given to be declared, and `--strict` and `--input-format`, which hold for
-/// the command they are given to, or for every command where they lead the line. An
-/// ontology that cannot be read,
+/// ones given to be declared, `--strict` and `--input-format`, which hold for the
+/// command they are given to, or for every command where they lead the line, and
+/// XML written with its namespaces as entities. An ontology that cannot be read,
 /// or that imports one that cannot, stops every command but a `template`, which
 /// is built without it. `robot/` holds every file ROBOT 1.9.11 writes for the lines of `lines.txt`, each after
 /// the file it is for; a line that writes no such file fails, and one marked
@@ -5667,6 +5670,7 @@ fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
         "measure-strings",
         "given-prefixes",
         "one-command",
+        "xml-entities",
     ] {
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recipe-lines").join(set);
         let (inputs, robot) = (files(&fixture), files(&fixture.join("robot")));
