@@ -122,6 +122,7 @@ pub fn repair_with(mut model: Model, opts: &RepairOptions) -> Model {
     if opts.invalid_references {
         migrate_deprecated(&mut model, &opts.annotation_properties);
     }
+    crate::cmd::end_outliving_closure(&mut model);
     model
 }
 

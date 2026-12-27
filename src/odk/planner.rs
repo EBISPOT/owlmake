@@ -1452,7 +1452,10 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     let exported = make.exported();
     let run_options = make.run_options();
     for half in under_other_values.iter().filter(|half| half.repo.make.run_options() != run_options) {
-        make.refuse(format!("options in `MAKEFLAGS` that a run has under `{}` alone, or has not there", half.shown()));
+        make.refuse(format!(
+            "options in `MAKEFLAGS`, or a `.IGNORE` that names no target, that a run has under `{}` alone, or has not there",
+            half.shown()
+        ));
     }
     let shell = make.recipe_shell();
     let delete_on_error = make.deletes_on_error();

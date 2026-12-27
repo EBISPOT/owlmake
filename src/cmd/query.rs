@@ -822,6 +822,12 @@ pub fn step(
                 out.ont.insert(id);
             }
         }
+        // Read back with no imports, it has no closure from before, nor the
+        // names that one gave.
+        if out.outlives_imports() {
+            crate::cmd::end_outliving_closure(&mut out);
+            crate::cmd::stand_alone(&mut out);
+        }
         model = out;
     }
 
