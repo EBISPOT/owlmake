@@ -1673,6 +1673,50 @@ fn a_first_rule_that_only_runs_make_has_what_it_makes_built() {
     }
 }
 
+/// A `.IGNORE` that names no target is `-i` for the whole run, and so for a make a recipe
+/// starts over another Makefile, which says nothing of it. As GNU Make 4.3 builds the same.
+#[test]
+fn a_make_over_another_makefile_is_told_to_go_on_past_errors() {
+    let dir = workdir("ignore-told");
+    let makefile = "out.txt:\n\t$(MAKE) -C sub made.txt\n\tcat sub/made.txt > $@\n";
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    std::fs::write(dir.join("sub/Makefile"), "made.txt:\n\tfalse\n\tfalse && echo never > $@\n\techo made > $@\n").unwrap();
+    std::fs::write(dir.join("Makefile"), format!(".IGNORE:\n{makefile}")).unwrap();
+    let (planned, said) = make_within(&dir, &["--regenerate", "--plan-only"], 60).expect("planning");
+    assert!(planned, "{said}");
+    for how in ["with the Makefile", "from the plan alone"] {
+        let (ok, said) = make_within(&dir, &["out.txt"], 60).expect("building");
+        assert!(ok, "{how}: {said}");
+        assert_eq!(std::fs::read_to_string(dir.join("out.txt")).unwrap(), "made\n", "{how}: {said}");
+        for made in ["Makefile", "out.txt", "sub/made.txt"] {
+            std::fs::remove_file(dir.join(made)).unwrap_or_default();
+        }
+    }
+    // Without it both makes stop at the line that fails.
+    let _ = std::fs::remove_file(dir.join("owlmake.yaml"));
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    assert!(!make_within(&dir, &["out.txt"], 60).expect("building").0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// make starts `pwd` itself, and the program names the folder a build runs in and not the
+/// link that led there. As GNU Make 4.3 with GNU coreutils.
+#[cfg(unix)]
+#[test]
+fn a_folder_reached_by_a_link_is_named_as_make_names_it() {
+    let dir = workdir("pwd-by-a-link").canonicalize().unwrap();
+    std::fs::create_dir_all(dir.join("there")).unwrap();
+    std::os::unix::fs::symlink("there", dir.join("link")).unwrap();
+    std::fs::write(dir.join("there/Makefile"), "out.txt:\n\techo '$(shell pwd)' '$(shell cd . && pwd)' > $@\n").unwrap();
+    let line = format!("cd '{}' && '{}' make out.txt && cat out.txt", dir.join("link").display(), env!("CARGO_BIN_EXE_om"));
+    let ran = std::process::Command::new("sh").args(["-c", &line]).output().unwrap();
+    let there = dir.join("there").display().to_string();
+    let link = dir.join("link").display().to_string();
+    let said = String::from_utf8_lossy(&ran.stderr);
+    assert_eq!(String::from_utf8_lossy(&ran.stdout).lines().last(), Some(format!("{there} {link}").as_str()), "{said}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A make a recipe starts reads no ontology: it is given its targets and options and
 /// nothing else, and what an ontology command of the recipe hands on is written for it
 /// nowhere.

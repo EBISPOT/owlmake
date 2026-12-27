@@ -1508,7 +1508,11 @@ pub fn shell_test(test: &str, dir: &Path, robot_prefix: &str, env: &Environment)
 pub fn capture_command(sub: &str, dir: &Path, robot_prefix: &str, env: &Environment) -> Result<String> {
     let _quiet = crate::progress::Suspend::new();
     let _dirs = super::RunDirs::within();
-    let (mut cmd, rewritten) = step_shell(sub, dir, &owlmake_exe(), robot_prefix, env)?;
+    let started = match env.shell.words() {
+        [] if is_a_program_make_starts(sub) => format!("env {}", sub.trim_start()),
+        _ => sub.to_string(),
+    };
+    let (mut cmd, rewritten) = step_shell(&started, dir, &owlmake_exe(), robot_prefix, env)?;
     cmd.stdin(Stdio::null()).stderr(Stdio::inherit());
     let output = super::unfinished::output(&mut cmd).with_context(|| format!("spawning the command a step captures: {rewritten}"))?;
     if !output.status.success() {
@@ -1518,6 +1522,32 @@ pub fn capture_command(sub: &str, dir: &Path, robot_prefix: &str, env: &Environm
         );
     }
     Ok(substitution_text(&String::from_utf8_lossy(&output.stdout)))
+}
+
+/// Whether make starts the program `line` names itself, where the shell it would hand the
+/// line to has a command of that name of its own that prints something else: its `echo`
+/// reads the backslashes of `echo 'a\tb'`, which the program leaves, and its `pwd` names a
+/// folder by the link that led there. make starts a command itself where nothing in the
+/// line needs a shell: no character that is special to one outside of single quotes, and no
+/// assignment ahead of the command.
+fn is_a_program_make_starts(line: &str) -> bool {
+    let line = line.trim();
+    let program = line.split([' ', '\t']).next().unwrap_or_default();
+    if !matches!(program, "echo" | "printf" | "pwd") {
+        return false;
+    }
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' if !chars.any(|c| c == '\'') => return false,
+            '\\' => {
+                chars.next();
+            }
+            c if "#;\"*?[]&|<>(){}$`^~!\n".contains(c) => return false,
+            _ => {}
+        }
+    }
+    true
 }
 
 /// `text` as a command substitution hands it on: without the newlines it ends
@@ -2808,6 +2838,18 @@ mod tests {
         assert_eq!(given("reports/robot"), "reports/robot");
         assert_eq!(given("-Xmx6G"), "-Xmx6G");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// make starts `echo`, `printf` and `pwd` itself where the line needs no shell. The
+    /// fixture `command-make-starts-itself` holds what they print to make's.
+    #[test]
+    fn a_line_with_nothing_for_a_shell_is_a_program_make_starts() {
+        for line in ["echo 'a\\tb'", " echo -e a\\tb ", "pwd", "printf '%s;$x' a=b", "echo '\"' \\; \\$x", "echo 'a\nb'"] {
+            assert!(is_a_program_make_starts(line), "{line}");
+        }
+        for line in ["echo \"a\"", "echo a; pwd", "X=1 echo a", "cat f", "echo ~", "echo 'a", "echo $x", "echo a\nb", "/bin/echo a"] {
+            assert!(!is_a_program_make_starts(line), "{line}");
+        }
     }
 
     #[test]
