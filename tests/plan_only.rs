@@ -5273,6 +5273,56 @@ fn a_run_names_the_ontology_command_another_way() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A `robot` that a line names by a path is owlmake's ontology command wherever a shell runs
+/// it: in a loop, in quotes, in a `$(…)`, in a line `sh -c` is given, in text that is piped
+/// to a shell or held by a variable. The same text is as the recipe has it where it is only
+/// written. No program is at that path, so a line that started one would fail.
+#[test]
+fn a_program_named_by_a_path_is_owlmakes_wherever_a_line_runs_it() {
+    let root = scratch("a_program_named_by_a_path");
+    let version = bin().args(["robot", "--version"]).output().unwrap();
+    let version = String::from_utf8(version.stdout).unwrap();
+    let said = "a; ../bin/robot b\nc | ../bin/robot d\n";
+    let recipes = [
+        ("for i in --version; do ../bin/robot $$i; done > $@", version.as_str()),
+        ("true && if true; then ../bin/robot --version; fi > $@", &version),
+        ("printf '%s\\n' \"$$(../bin/robot --version)\" > $@", &version),
+        ("X=$$(../bin/robot --version); echo \"$$X\" > $@", &version),
+        ("\"../bin/robot\" --version > $@", &version),
+        ("sh -c '../bin/robot --version' > $@", &version),
+        ("env A=b ../bin/robot --version > $@", &version),
+        ("R=\"true; ../bin/robot --version\" sh -c 'eval \"$$R\"' > $@", &version),
+        ("echo \"true; ../bin/robot --version\" | sh > $@", &version),
+        ("sh x.sh \"true; ../bin/robot --version\" > $@", &version),
+        ("sh -c 'eval \"$$GIVEN\"' > $@", &version),
+        ("X=\"a; ../bin/robot b\"; echo \"$$X\" | cat > $@; echo \"c | ../bin/robot d\" >> $@", said),
+    ];
+    let mut makefile = String::from("export GIVEN = true; ../bin/robot --version\n");
+    for (n, (line, _)) in recipes.iter().enumerate() {
+        makefile.push_str(&format!("\nmade{n}.txt:\n\t{line}\n"));
+    }
+    write(&root.join("Makefile"), &makefile);
+    write(&root.join("x.sh"), "sh -c \"$1\"\n");
+    let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+
+    let run = |what: &str| {
+        for (n, (line, expected)) in recipes.iter().enumerate() {
+            let target = format!("made{n}.txt");
+            let out = om(&["-B", &target]);
+            let made = std::fs::read_to_string(root.join(&target)).unwrap_or_default();
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert!(out.status.success() && made == *expected, "{what}, `{line}` made:\n{made}\n{err}");
+        }
+    };
+    run("with the Makefile");
+    std::fs::rename(root.join("Makefile"), root.join("Makefile.stash")).unwrap();
+    run("from the file alone");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// An ontology command of a recipe that names the plan's own catalog
 /// (EFO's `$(ROBOT) merge --catalog catalog-v001.xml -i $< …`) resolves its
 /// imports by the file every command of the plan reads, so the target is
