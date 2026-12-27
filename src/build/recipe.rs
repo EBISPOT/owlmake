@@ -24,6 +24,7 @@ use anyhow::{bail, Context, Result};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use super::held_fetch::quoted;
 use crate::odk::robot::{self, ShellSep};
 
 /// A native file-system operation lifted out of a recipe (so it runs without a
@@ -1871,13 +1872,14 @@ fn served_by_path(word: &str, dir: &Path) -> Option<&'static str> {
 /// `shims`. What the command starts under the name the assignment gave it is
 /// then this binary.
 fn served_in_assignments(text: &str, dir: &Path, shims: &Path) -> Result<String> {
+    let quoted = quoted(text);
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while !rest.is_empty() {
         let n = rest.find(char::is_whitespace).unwrap_or(rest.len());
         let (tok, tail) = rest.split_at(n);
         let at = text.len() - rest.len();
-        let value = tok.split_once('=').filter(|_| is_env_assignment_word(tok) && at_command_position(text, at));
+        let value = tok.split_once('=').filter(|_| is_env_assignment_word(tok) && at_command_position(text, &quoted, at));
         match value {
             Some((name, value)) => {
                 let quote = value.chars().next().filter(|c| matches!(c, '\'' | '"'));
@@ -1970,10 +1972,11 @@ fn exported(env: &Environment, dir: &Path, shims: &Path) -> Vec<(String, Option<
 
 /// Substitute the bundled tools into a shell command by explicit binary path:
 /// the launcher text at command position becomes `<exe> robot`, and bare `jq`/`sssom`
-/// words become `<exe> jq` / `<exe> sssom`. An explicit path rather than a `PATH`
-/// shim, so a recipe cannot pick up a same-named binary from the environment.
-/// `<exe>` carries this run's emulation (`build::emulation_args`), so what the
-/// line starts writes as the build does.
+/// words become `<exe> jq` / `<exe> sssom`. Quoted text ([`quoted`]) is no command and
+/// stays as it is, so a message, or a program handed to `awk`, is what the recipe says.
+/// An explicit path rather than a `PATH` shim, so a recipe cannot pick up a same-named
+/// binary from the environment. `<exe>` carries this run's emulation
+/// (`build::emulation_args`), so what the line starts writes as the build does.
 pub fn rewrite_tools(sub: &str, exe: &Path, robot_prefix: &str) -> String {
     let mut exe = exe.display().to_string();
     for arg in crate::build::emulation_args() {
@@ -2006,7 +2009,7 @@ pub fn rewrite_tools(sub: &str, exe: &Path, robot_prefix: &str) -> String {
                     Some(i) if i > 0 => format!("{exe} robot {}", toks[i..].join(" ")),
                     _ => format!("{exe} robot"),
                 };
-                out = out.replace(robot_prefix, &repl);
+                out = replace_launcher(&out, robot_prefix, &repl);
             }
         } else {
             // A bare launcher word (`robot`) — only at command position, so a
@@ -2060,10 +2063,34 @@ pub fn rewrite_tools(sub: &str, exe: &Path, robot_prefix: &str) -> String {
     out
 }
 
+/// Replace `launcher`, a command of several words, with `repl` wherever it stands but in
+/// quoted text. A quoted word that is the launcher and nothing else, and names its
+/// program by a path, is replaced too: it hands the launcher to a script
+/// (`python3 x.py "../../bin/robot --catalog c.xml"`), which would reach the
+/// machine's program at that path.
+fn replace_launcher(s: &str, launcher: &str, repl: &str) -> String {
+    let quoted = quoted(s);
+    let by_path = launcher.split_whitespace().next().is_some_and(|program| program.contains('/'));
+    let quote = |at: Option<usize>| at.and_then(|at| s.as_bytes().get(at)).is_some_and(|b| matches!(b, b'"' | b'\''));
+    let mut out = String::with_capacity(s.len());
+    let mut done = 0;
+    for (at, _) in s.match_indices(launcher) {
+        let end = at + launcher.len();
+        if !quoted[at] || by_path && quote(at.checked_sub(1)) && quote(Some(end)) {
+            out.push_str(&s[done..at]);
+            out.push_str(repl);
+            done = end;
+        }
+    }
+    out.push_str(&s[done..]);
+    out
+}
+
 /// Replace every command word whose final path component is `basename` with
 /// `repl`: `obo-grep.pl` and `../scripts/obo-grep.pl` alike, at command
 /// position only.
 fn replace_command_basename(s: &str, basename: &str, repl: &str) -> String {
+    let quoted = quoted(s);
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     while !rest.is_empty() {
@@ -2072,7 +2099,7 @@ fn replace_command_basename(s: &str, basename: &str, repl: &str) -> String {
         let word = tok.trim_start_matches(['@', '+', '(']);
         if word.rsplit('/').next() == Some(basename)
             && !is_env_assignment_word(word)
-            && at_command_position(s, s.len() - rest.len())
+            && at_command_position(s, &quoted, s.len() - rest.len())
         {
             out.push_str(&tok[..tok.len() - word.len()]);
             out.push_str(repl);
@@ -2088,19 +2115,24 @@ fn replace_command_basename(s: &str, basename: &str, repl: &str) -> String {
 
 /// Whether the byte offset `i` of `s` starts a command: the string's start, or
 /// what follows `|`, `;`, `&` or `(` and any whitespace, or a run of leading
-/// `NAME=value` environment assignments after one of those.
-fn at_command_position(s: &str, i: usize) -> bool {
-    let bytes = s.as_bytes();
+/// `NAME=value` environment assignments after one of those. What is `quoted` of
+/// `s` ([`quoted`]) starts none, and separates none.
+fn at_command_position(s: &str, quoted: &[bool], i: usize) -> bool {
+    let blank = |at: usize| !quoted[at] && s.as_bytes()[at].is_ascii_whitespace();
+    let separator = |at: usize| !quoted[at] && matches!(s.as_bytes()[at], b'|' | b';' | b'&' | b'(');
+    if quoted.get(i) == Some(&true) {
+        return false;
+    }
     let mut j = i;
     loop {
-        while j > 0 && bytes[j - 1].is_ascii_whitespace() {
+        while j > 0 && blank(j - 1) {
             j -= 1;
         }
-        if j == 0 || matches!(bytes[j - 1], b'|' | b';' | b'&' | b'(') {
+        if j == 0 || separator(j - 1) {
             return true;
         }
         let end = j;
-        while j > 0 && !bytes[j - 1].is_ascii_whitespace() && !matches!(bytes[j - 1], b'|' | b';' | b'&' | b'(') {
+        while j > 0 && !blank(j - 1) && !separator(j - 1) {
             j -= 1;
         }
         if !is_env_assignment_word(&s[j..end]) {
@@ -2127,6 +2159,7 @@ fn is_env_assignment_word(tok: &str) -> bool {
 /// ([`at_command_position`]) and is followed by whitespace or ends the line. A
 /// `jq` or `sssom` inside an argument or a path is left as it is.
 fn replace_command_word(s: &str, word: &str, repl: &str) -> String {
+    let quoted = quoted(s);
     let bytes = s.as_bytes();
     let mut out = String::with_capacity(s.len());
     let mut i = 0;
@@ -2134,7 +2167,7 @@ fn replace_command_word(s: &str, word: &str, repl: &str) -> String {
         // A command name opens a word: what stands against an assignment's `=`
         // is the value assigned.
         let opens_word = i == 0 || bytes[i - 1].is_ascii_whitespace() || matches!(bytes[i - 1], b'|' | b';' | b'&' | b'(');
-        if opens_word && s[i..].starts_with(word) && at_command_position(s, i) {
+        if opens_word && s[i..].starts_with(word) && at_command_position(s, &quoted, i) {
             let after = i + word.len();
             let boundary = after >= bytes.len() || bytes[after].is_ascii_whitespace();
             if boundary {
@@ -2846,6 +2879,55 @@ mod tests {
         ] {
             assert_eq!(rewrite_tools(line, exe, launcher), expected, "{line}");
         }
+    }
+
+    /// Quoted text that names a tool is no command, whatever stands ahead of the name; the
+    /// commands of a `$(…)`, of backquotes and of the line a shell is given are.
+    #[test]
+    fn quoted_text_that_names_a_tool_is_left_as_it_is() {
+        let exe = Path::new("/om");
+        let robot = "robot --catalog c.xml";
+        for line in [
+            r#"echo "say; robot x" | cat > o"#,
+            r#"echo 'a | jq b' "(make c)" "d && sed e" | cat"#,
+            r#"echo a\; robot x"#,
+            r#"echo "a \"b; robot x\"" | cat"#,
+            r#"printf '%s' "one; ../../bin/robot x; ../scripts/obo-grep.pl y" | cat"#,
+            r#"awk '{ x = 1; sed = 2; print (sed + 1) }' f | cat"#,
+            r#"echo "robot --catalog c.xml says no" | cat"#,
+            r#"V="(robot x)" && echo "${V:-a; robot b}" | cat"#,
+            r#"python3 -c 'x = 1; sed = 2' | cat"#,
+            r#"cat a # don't; it's a word"#,
+        ] {
+            assert_eq!(rewrite_tools(line, exe, robot), line, "{line}");
+        }
+        for (line, expected) in [
+            (
+                r#"echo "q; sed $(echo 'r; sed s' | sed s/r/R/); sed t""#,
+                r#"echo "q; sed $(echo 'r; sed s' | /om sed s/r/R/); sed t""#,
+            ),
+            (r#"echo "`echo 'q; sed r'; sed s f`""#, r#"echo "`echo 'q; sed r'; /om sed s f`""#),
+            (r#"sh -c 'echo "a; sed b"; ../../bin/robot x'"#, r#"sh -c 'echo "a; sed b"; /om robot x'"#),
+            (
+                r#"xargs /bin/bash -ec "echo \"a; sed b\"; robot x""#,
+                r#"xargs /bin/bash -ec "echo \"a; sed b\"; /om robot x""#,
+            ),
+            (r#"eval "cd x; robot y"; trap 'cd z; make z' EXIT"#, r#"eval "cd x; /om robot y"; trap 'cd z; /om make z' EXIT"#),
+            (r#"X="a; b" ../../bin/robot x"#, r#"X="a; b" /om robot x"#),
+            (
+                r#"if robot --catalog c.xml x; then echo "robot --catalog c.xml"; fi"#,
+                r#"if /om robot --catalog c.xml x; then echo "robot --catalog c.xml"; fi"#,
+            ),
+        ] {
+            assert_eq!(rewrite_tools(line, exe, robot), expected, "{line}");
+        }
+        // A launcher that names its program by a path is one a script is handed.
+        let launcher = "../../bin/robot --catalog c.xml";
+        let line = format!("python3 x.py \"{launcher}\"; echo \"{launcher} says\"");
+        let expected = format!("python3 x.py \"/om robot --catalog c.xml\"; echo \"{launcher} says\"");
+        assert_eq!(rewrite_tools(&line, exe, launcher), expected);
+        let said = r#"echo "x; ROBOT=../../bin/robot y" | cat"#;
+        assert_eq!(served_in_assignments(said, Path::new("."), Path::new("/shims")).unwrap(), said);
     }
 
     /// An assignment ahead of a command that names a program called `robot` or
