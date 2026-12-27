@@ -1394,8 +1394,8 @@ pub struct Parameter {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub replaced_by_command_line: bool,
     /// What the build configuration adds to the value that the environment of a run gives
-    /// (`VERSION += rc`), of the release version or the day (`VERSION`, `TODAY`). The
-    /// default has it, and a value from a command line stands without it.
+    /// (`FLAGS += -v`). The default has it, and a value from a command line stands without
+    /// it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub added: String,
     /// Part of the plan's shape was decided under the default: a target's
@@ -1450,6 +1450,16 @@ pub struct Parameter {
 }
 
 impl Parameter {
+    /// `value`, which the environment of a run gives, with what the build configuration adds
+    /// to it ([`added`](Parameter::added)): after a blank, where it is any.
+    pub fn with_what_is_added(&self, value: String) -> String {
+        match self.added.as_str() {
+            "" => value,
+            added if value.is_empty() => added.to_string(),
+            added => format!("{value} {added}"),
+        }
+    }
+
     /// Whether the plan says how the build is made in a run whose command line gives a
     /// value, whatever that is, beside how it is in one that names none.
     pub fn is_told_by_name(&self) -> bool {

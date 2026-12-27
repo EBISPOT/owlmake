@@ -1,0 +1,5 @@
+exit 0
+echo "q data" > q.t
+echo "no h" > h.t
+echo "own data" > own.t
+echo "any part data" > any-part
