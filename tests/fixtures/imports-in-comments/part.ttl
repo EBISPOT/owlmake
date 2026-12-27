@@ -1,0 +1,11 @@
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+<http://example.org/part.owl> a owl:Ontology ;
+    # owl:imports <file:///gone/before.owl> ;
+    rdfs:comment """one "quoted" #
+owl:imports <file:///gone/quoted.owl>""" , 'owl:imports <file:///gone/quoted-too.owl> \' "' ;
+    owl:imports ex:below.owl , # owl:imports <file:///gone/between.owl> ,
+        <http://example.org/beside.owl> .
+# <http://example.org/part.owl> owl:imports <file:///gone/after.owl> .
+ex:A a owl:Class .
