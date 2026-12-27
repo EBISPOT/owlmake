@@ -1,0 +1,13 @@
+exit 0
+echo "say; robot x" 'see (make all)' "a | jq b" | cat > said.txt
+echo "failed && sed; it's a grep" | tee -a said.txt > /dev/null
+printf '%s\n' "one; ../../bin/robot two; ROBOT=../../bin/robot three" | cat >> said.txt
+echo "robot --catalog catalog-v001.xml says no, and so does java -jar robot.jar" | cat >> said.txt
+for i in $(cat in.txt); do echo "$i; comm x"; done | cat >> said.txt
+awk '{ n = $1; sed = n + 1; print (sed * 2) }' in.txt | cat > programs.txt
+awk '{ grep = $1; print n; comm = 3; print comm (grep - 1) }' in.txt | cat >> programs.txt
+sed 's/1/a; sed b/' in.txt | grep '; sed' | sed "s/b/(jq c/" >> programs.txt
+echo "v: $(echo 'q; sed r' | sed 's/q/Q/') `echo 's; sed t'; echo u | sed s/u/U/`" | cat > commands.txt
+sh -c 'echo "in; sed x"; cat in.txt | sed s/1/one/' | cat >> commands.txt
+X="a; sed b" sh -c "echo \"\$X\"; grep 2 in.txt" | cat >> commands.txt
+eval "echo 'x; sed y'; grep 3 in.txt" | cat >> commands.txt
