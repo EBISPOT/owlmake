@@ -5594,7 +5594,7 @@ impl Closure {
         catalog: &BTreeMap<String, PathBuf>,
     ) -> Result<Option<&crate::model::Model>> {
         match op {
-            Op::Reason { .. } | Op::Reduce { .. } | Op::Materialize { .. } if model_has_imports(model) => self.of(repo, model, catalog),
+            Op::Reason { .. } | Op::Reduce { .. } | Op::Materialize { .. } if model_has_closure(model) => self.of(repo, model, catalog),
             _ => Ok(None),
         }
     }
@@ -7998,6 +7998,12 @@ fn model_has_imports(model: &crate::model::Model) -> bool {
     !crate::cmd::imports_of(model).is_empty()
 }
 
+/// Whether the model has an imports closure for a step to work on: it declares
+/// imports, or its closure outlives them.
+fn model_has_closure(model: &crate::model::Model) -> bool {
+    model_has_imports(model) || model.outlives_imports()
+}
+
 /// A query reads the model's RDF rendering, which types an entity the ontology
 /// only names unless an ontology it imports has it: the closure of a model that
 /// imports is read before it is queried, as before it is written. `closure` is
@@ -8064,7 +8070,7 @@ pub(crate) fn load_closure(
     // `OM_IMPORT_DEBUG` is silent on this path while the closure IS loaded, and
     // that silence reads as proof it is not.
     let debug = std::env::var("OM_IMPORT_DEBUG").is_ok();
-    if !model_has_imports(model) {
+    if !model_has_closure(model) {
         if debug {
             eprintln!("[import] load_closure: model declares no imports, no closure loaded");
         }
@@ -8099,7 +8105,7 @@ pub(crate) fn load_closure(
 /// Lend `model` the content of everything it imports, resolved via the catalog,
 /// for a command that works on the closure as a whole.
 fn lend_closure(repo: &Repo, model: &mut crate::model::Model, catalog: &BTreeMap<String, PathBuf>) -> Result<()> {
-    if model.closure_lent || !model_has_imports(model) {
+    if model.closure_lent || !model_has_closure(model) {
         return Ok(());
     }
     let mut held = Held::of(model.ont.iter());
@@ -8122,12 +8128,16 @@ fn over_closure(
     op: impl FnOnce(crate::model::Model) -> Result<crate::model::Model>,
 ) -> Result<crate::model::Model> {
     let mut model = root;
+    let outlives_imports = model.outlives_imports();
     if !model.closure_lent {
         let whole = crate::model::ImportSource { iri: String::new(), path: None, direct: false };
         let mut held = Held::of(model.ont.iter());
         cmd::lend_import(&mut model, &mut held, whole, closure);
         model.import_sources = closure.import_sources.clone();
         model.imports_closure = closure.imports_closure.clone();
+        if let Some(closure) = &mut model.imports_closure {
+            closure.outlives_imports = outlives_imports;
+        }
         model.closure_lent = true;
     }
     let mut out = op(model)?;
@@ -9495,6 +9505,11 @@ fn import_closure_of_model(
     catalog: &BTreeMap<String, PathBuf>,
     seen: &mut std::collections::HashSet<PathBuf>,
 ) -> Result<Vec<(String, PathBuf)>> {
+    // Its import declarations no longer say what the closure is of.
+    if let Some(closure) = model.imports_closure.as_ref().filter(|closure| closure.outlives_imports) {
+        let files = closure.documents.iter().filter_map(|source| Some((source.iri.clone(), source.path.clone()?)));
+        return Ok(files.filter(|(_, file)| seen.insert(file.clone())).collect());
+    }
     let mut out = Vec::new();
     for iri in crate::cmd::imports_of(model) {
         let p = resolve_import(&iri, dir, catalog)?;

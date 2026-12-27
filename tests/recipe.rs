@@ -888,6 +888,122 @@ fn a_merge_after_another_command_types_what_the_imports_name() {
     let _ = std::fs::remove_dir_all(written_as_robot_writes("undeclared-in-imports", &commands));
 }
 
+/// A filter makes an ontology that has read none of the imports of the one it was given:
+/// it states the type of each entity it names and does not declare, those an import
+/// declares among them, whether it keeps the import declarations or not. As ROBOT 1.9.11
+/// writes them (`scripts/gen_undeclared_in_imports_fixture.sh`).
+#[test]
+fn a_filter_types_what_the_imports_declare() {
+    let filter = "filter -i edit.ofn --term http://example.org/A --trim false";
+    let kept = "filter -i edit.ofn --term http://example.org/A --select imports --select self --trim false";
+    let commands = [
+        (filter, "filtered.owl"),
+        (filter, "filtered.ttl"),
+        (filter, "filtered.ofn"),
+        (kept, "filtered-imports.owl"),
+        (kept, "filtered-imports.ttl"),
+        (kept, "filtered-imports.ofn"),
+        ("reason -i edit.ofn filter --term http://example.org/A --trim false", "reasoned-filtered.owl"),
+    ];
+    let commands = commands.map(|(command, name)| (command.to_string(), name.to_string(), name.to_string()));
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("undeclared-in-imports", &commands));
+}
+
+/// The ontology `reason --create-new-ontology` makes imports nothing and still has the
+/// imports closure of the one it was made from: a merge merges it and a module takes from
+/// it, whatever commands stand between that leave it be. A command that reasons, repairs
+/// or updates the ontology, gives it an IRI or makes another of it ends that closure, and
+/// a merge after it finds none. As ROBOT 1.9.11 writes them
+/// (`scripts/gen_undeclared_in_imports_fixture.sh`).
+#[test]
+fn a_merge_finds_the_closure_a_new_ontology_was_made_over() {
+    let new = "reason -i edit.ofn --create-new-ontology true";
+    let commands = [
+        ("merge", "new-merged.owl"),
+        ("reduce annotate --annotation http://example.org/own new merge -i other.ofn", "new-annotated-merged.ofn"),
+        ("remove --select imports merge", "new-removed-merged.ofn"),
+        ("extract --method BOT --term http://example.org/A", "new-module.ofn"),
+        ("reason merge", "new-reasoned.ofn"),
+        ("materialize merge", "new-materialized.ofn"),
+        ("repair merge", "new-repaired.ofn"),
+        ("query --update insert.ru merge", "new-updated.ofn"),
+        ("annotate --ontology-iri http://example.org/new.owl merge", "new-named.ofn"),
+        ("filter --term http://example.org/A --trim false merge", "new-filtered.ofn"),
+    ];
+    let mut commands = commands.map(|(then, name)| (format!("{new} {then}"), name.to_string(), name.to_string())).to_vec();
+    let annotated = "reason -i edit.ofn --create-new-ontology-with-annotations true";
+    let kept = format!("{annotated} relax merge -i other.ofn --collapse-import-closure false merge");
+    commands.push((kept, "new-kept-merged.ofn".to_string(), "new-kept-merged.ofn".to_string()));
+    // What an import states is still in it where the ontology stated the same.
+    for (reason, name) in [
+        ("--create-new-ontology true merge", "new-of-both.ofn"),
+        ("--create-new-ontology-with-annotations true", "new-of-both-annotated.ofn"),
+        ("--create-new-ontology true --exclude-duplicate-axioms true", "new-without-duplicates.ofn"),
+    ] {
+        commands.push((format!("reason -i both.ofn {reason}"), name.to_string(), name.to_string()));
+    }
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("undeclared-in-imports", &commands));
+}
+
+/// A command changes the ontology and leaves its imports as they are, for the last command
+/// of a chain to find: an axiom of an import is still the import's where a reasoner finds
+/// it redundant, and where the ontology came to state it too and then lost it. As ROBOT
+/// 1.9.11 writes them (`scripts/gen_imports_in_a_chain_fixture.sh`).
+#[test]
+fn an_import_keeps_its_axioms_through_a_chain() {
+    let removed = "remove --term http://example.org/B";
+    let commands = [
+        ("reason -i edit.ofn merge".to_string(), "reasoned.ofn"),
+        (format!("reason -i edit.ofn {removed} merge"), "reasoned-removed.ofn"),
+        (
+            "reason -i edit.ofn rename --mapping http://example.org/B http://example.org/BB merge".to_string(),
+            "reasoned-renamed.ofn",
+        ),
+        (format!("reason -i edit.ofn --reasoner emr {removed} merge"), "expressions-removed.ofn"),
+        ("remove -i edit.ofn --term http://example.org/B merge".to_string(), "removed.ofn"),
+    ];
+    let commands = commands.map(|(command, name)| (command, name.to_string(), name.to_string()));
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("imports-in-a-chain", &commands));
+}
+
+/// The ontology `reason --create-new-ontology` makes imports nothing, and states what a
+/// command asserts in it though the closure it was made over states the same. A reasoner
+/// still reads that closure, and infers of the classes, the individuals and the properties
+/// the ontology itself names: the structural one reads its equivalences alone, and `emr`
+/// and `materialize` none of it. As ROBOT 1.9.11 writes them
+/// (`scripts/gen_imports_in_a_chain_fixture.sh`).
+#[test]
+fn a_new_ontology_is_reasoned_over_with_the_closure_it_was_made_over() {
+    let term = "--term http://example.org";
+    let commands = [
+        (format!("remove {term}/C"), "new-bridged.ofn"),
+        (format!("remove {term}/D reason"), "new-class.ofn"),
+        (
+            format!("remove {term}/B {term}/C {term}/C2 reason --axiom-generators EquivalentClass"),
+            "new-equivalents.ofn",
+        ),
+        (
+            format!("--axiom-generators ClassAssertion remove {term}/j reason --reasoner structural --axiom-generators ClassAssertion"),
+            "new-individual.ofn",
+        ),
+        (
+            "--axiom-generators ClassAssertion reason --reasoner hermit --axiom-generators PropertyAssertion".to_string(),
+            "new-property.ofn",
+        ),
+        (
+            format!("remove {term}/C reason --exclude-duplicate-axioms true --axiom-generators EquivalentClass"),
+            "new-duplicates.ofn",
+        ),
+        (format!("remove {term}/C reason --reasoner structural"), "new-structural-equivalent.ofn"),
+        (format!("remove {term}/K reason --reasoner structural"), "new-structural.ofn"),
+        (format!("remove {term}/C reason --reasoner emr"), "new-expressions.ofn"),
+        (format!("remove {term}/C materialize"), "new-materialized.ofn"),
+    ];
+    let new = "reason -i edit.ofn --reasoner hermit --create-new-ontology true";
+    let commands = commands.map(|(then, name)| (format!("{new} {then}"), name.to_string(), name.to_string()));
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("imports-in-a-chain", &commands));
+}
+
 /// `extract --method subset` takes the options of every module: the ontology's
 /// annotations copied, the ontology IRI given, and the ontology that defines each entity
 /// stated, which it is not of a property only the copied annotations name. As ROBOT 1.9.10
