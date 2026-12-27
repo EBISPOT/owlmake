@@ -5537,8 +5537,9 @@ impl Closure {
         Ok(self.read.as_ref().and_then(Option::as_ref))
     }
 
-    /// What `op` reasons over besides `model`: the closure, for an op that
-    /// reasons and a model that still declares its imports.
+    /// What `op` works over besides `model`: the closure, for an op that reasons
+    /// or that looks for the replacements of deprecated entities, and a model that
+    /// has one.
     fn for_op(
         &mut self,
         repo: &Repo,
@@ -5547,7 +5548,11 @@ impl Closure {
         catalog: &BTreeMap<String, PathBuf>,
     ) -> Result<Option<&crate::model::Model>> {
         match op {
-            Op::Reason { .. } | Op::Reduce { .. } | Op::Materialize { .. } if model_has_closure(model) => self.of(repo, model, catalog),
+            Op::Reason { .. } | Op::Reduce { .. } | Op::Materialize { .. } | Op::Repair { invalid_references: true, .. }
+                if model_has_closure(model) =>
+            {
+                self.of(repo, model, catalog)
+            }
             _ => Ok(None),
         }
     }
@@ -8072,7 +8077,7 @@ fn lend_closure(repo: &Repo, model: &mut crate::model::Model, catalog: &BTreeMap
     Ok(())
 }
 
-/// Run `op`, which reasons, over `root` and what it imports, `closure`, as over
+/// Run `op` over `root` and what it imports, `closure`, as over
 /// one ontology, and hand on the root alone: its own axioms, as `op` left them,
 /// and those `op` gave it.
 fn over_closure(
@@ -8805,14 +8810,16 @@ fn run_op(
             for file in resolve_term_files(repo, annotation_properties_file.as_slice(), work)? {
                 properties.extend(cmd::repair::read_annotation_properties(&file)?);
             }
-            cmd::repair::repair_with(
-                model,
-                &cmd::repair::RepairOptions {
-                    invalid_references: *invalid_references,
-                    merge_axiom_annotations: *merge_axiom_annotations,
-                    annotation_properties: properties,
-                },
-            )
+            let options = cmd::repair::RepairOptions {
+                invalid_references: *invalid_references,
+                merge_axiom_annotations: *merge_axiom_annotations,
+                annotation_properties: properties,
+            };
+            let repair = |m| Ok(cmd::repair::repair_with(m, &options));
+            match closure {
+                Some(c) => over_closure(model, c, repair)?,
+                None => repair(model)?,
+            }
         }
         Op::Template { templates, merge, collapse_import_closure, ancestors, force } => {
             // The names a cell can use, and the ancestors of the generated terms,
@@ -9996,10 +10003,7 @@ fn import_closure(
     let mut out = Vec::new();
     let mut stack = vec![file.to_path_buf()];
     while let Some(f) = stack.pop() {
-        // Read as bytes, so a document in another ASCII-compatible encoding still
-        // yields its import statements.
-        let bytes = std::fs::read(&f).with_context(|| format!("reading {} for its imports", f.display()))?;
-        for iri in import_iris(&String::from_utf8_lossy(&bytes)) {
+        for iri in crate::io::imports_named_in(&f)? {
             // A relative reference names a document beside the one importing it.
             let p = if crate::io::owx::has_scheme(&iri) {
                 resolve_import(&iri, dir, catalog)?
@@ -10017,68 +10021,6 @@ fn import_closure(
         }
     }
     Ok(out)
-}
-
-/// The IRIs a document's import statements name, in document order, read from
-/// its text in any syntax owlmake reads: an OBO `import:` line, functional
-/// syntax's `Import(<…>)`, an RDF/XML `owl:imports` element's `rdf:resource`
-/// (with its entities expanded), OWL/XML's `<Import>`, Turtle's
-/// `owl:imports <…>` and Manchester syntax's `Import: <…>`. Reading the text
-/// spares a parse, and with it the anonymous-individual numbering a parse
-/// advances.
-pub(crate) fn import_iris(text: &str) -> Vec<String> {
-    use std::sync::LazyLock;
-    // One statement form per syntax owlmake reads, tried at each position in
-    // turn, so the IRIs come in document order. The word boundaries are ASCII
-    // ones, as the names beside them are: a Unicode one cannot be searched for
-    // by automaton in a text that is not all ASCII, and searching a large
-    // ontology for it any other way takes longer than parsing the ontology.
-    static STATEMENT: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(concat!(
-            r#"(?m)^[ \t]*import:[ \t]*(?P<obo>\S+)"#,
-            r#"|Import\(\s*<(?P<ofn>[^>\s]*)>"#,
-            r#"|<owl:imports(?-u:\b)[^>]*?(?-u:\b)rdf:resource\s*=\s*(?:"(?P<rdfxml>[^"]*)"|'(?P<rdfxml1>[^']*)')"#,
-            r#"|<(?:[A-Za-z_][\w.-]*:)?Import>\s*(?P<owx>[^<\s]+)\s*</"#,
-            r#"|(?:owl:imports|Import:)\s*<(?P<ttl>[^>\s]*)>"#,
-        ))
-        .expect("the import statement pattern compiles")
-    });
-    // An RDF/XML attribute value names its IRI through the document's own
-    // entities and XML's predefined ones.
-    let declared = crate::io::rdfxml::dtd::doctype(text.as_bytes()).ok().flatten().unwrap_or_default().entities();
-    let entity = |name: &str| match declared.get(name) {
-        Some(crate::io::rdfxml::dtd::Text::Characters(text)) => Some(text.as_str()),
-        _ => quick_xml::escape::resolve_xml_entity(name),
-    };
-    let expand = |s: &str| -> String {
-        let mut out = String::new();
-        let mut rest = s;
-        while let Some(i) = rest.find('&') {
-            out.push_str(&rest[..i]);
-            let after = &rest[i + 1..];
-            match after.find(';').and_then(|e| Some((e, entity(&after[..e])?))) {
-                Some((e, v)) => {
-                    out.push_str(v);
-                    rest = &after[e + 1..];
-                }
-                None => {
-                    out.push('&');
-                    rest = after;
-                }
-            }
-        }
-        out.push_str(rest);
-        out
-    };
-    STATEMENT
-        .captures_iter(text)
-        .filter_map(|c| {
-            if let Some(m) = c.name("rdfxml").or_else(|| c.name("rdfxml1")) {
-                return Some(expand(m.as_str()));
-            }
-            ["obo", "ofn", "owx", "ttl"].iter().find_map(|n| c.name(n)).map(|m| m.as_str().to_string())
-        })
-        .collect()
 }
 
 #[allow(dead_code)]
@@ -10193,45 +10135,6 @@ mod merged_import_iri_tests {
         assert_eq!(iri, "http://www.ebi.ac.uk/efo/imports/merged_import.owl");
         let (iri, _) = merged_import_iris("http://purl.obolibrary.org/obo/x.owl", "1", None, "imports/merged_import.owl", "");
         assert_eq!(iri, "http://purl.obolibrary.org/obo/x/imports/merged_import.owl");
-    }
-}
-
-#[cfg(test)]
-mod import_iri_tests {
-    use super::import_iris;
-
-    /// An import statement is read in every syntax, in document order, and an
-    /// RDF/XML `rdf:resource` through the document's entities, however its
-    /// element is laid out.
-    #[test]
-    fn import_statements_are_read_in_every_syntax() {
-        let rdfxml = "<?xml version=\"1.0\"?>\n\
-            <!DOCTYPE rdf:RDF [\n    <!-- <!ENTITY obo \"http://example.org/old/\"> -->\n\
-            \x20   <!ENTITY obo \"http://purl.obolibrary.org/obo/\" >\n]>\n\
-            <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" \
-            xmlns:owl=\"http://www.w3.org/2002/07/owl#\">\n\
-            \x20 <owl:Ontology rdf:about=\"http://example.org/o\">\n\
-            \x20   <owl:imports rdf:resource=\"http://example.org/a.owl\"/>\n\
-            \x20   <owl:imports\n        rdf:resource='&obo;b.owl'/>\n\
-            \x20 </owl:Ontology>\n</rdf:RDF>\n";
-        let both = ["http://example.org/a.owl", "http://purl.obolibrary.org/obo/b.owl"];
-        assert_eq!(import_iris(rdfxml), both);
-        let functional = "Ontology(<http://example.org/o>\nImport(<http://example.org/a.owl>)\n\
-            Import( <http://purl.obolibrary.org/obo/b.owl> )\n)\n";
-        assert_eq!(import_iris(functional), both);
-        let obo = "format-version: 1.2\nimport: http://example.org/a.owl\nimport: http://purl.obolibrary.org/obo/b.owl\n";
-        assert_eq!(import_iris(obo), both);
-        let owx = "<Ontology ontologyIRI=\"http://example.org/o\">\n\
-            \x20 <Import>http://example.org/a.owl</Import>\n\
-            \x20 <Import>http://purl.obolibrary.org/obo/b.owl</Import>\n</Ontology>\n";
-        assert_eq!(import_iris(owx), both);
-        let turtle = "<http://example.org/o> a owl:Ontology ;\n\
-            \x20 owl:imports <http://example.org/a.owl> ;\n\
-            \x20 owl:imports <http://purl.obolibrary.org/obo/b.owl> .\n";
-        assert_eq!(import_iris(turtle), both);
-        let manchester = "Ontology: <http://example.org/o>\nImport: <http://example.org/a.owl>\n\
-            Import: <http://purl.obolibrary.org/obo/b.owl>\n";
-        assert_eq!(import_iris(manchester), both);
     }
 }
 

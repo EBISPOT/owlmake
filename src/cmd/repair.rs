@@ -143,7 +143,7 @@ fn merge_axiom_annotations(model: &mut Model) {
         for ac in &twins {
             model.ont.remove(ac);
         }
-        model.ont.insert(AnnotatedComponent { component, ann });
+        model.assert_own(AnnotatedComponent { component, ann });
     }
 }
 

@@ -447,6 +447,25 @@ pub(crate) fn document_format(path: &Path, bytes: &[u8]) -> Result<Format> {
     }
 }
 
+/// The IRIs the import statements of the document at `path` name, in document order,
+/// as its reader takes them: what a comment or a quoted text holds names none. The
+/// document is read for these alone, so no node of it takes a number.
+pub(crate) fn imports_named_in(path: &Path) -> Result<Vec<String>> {
+    let bytes = read_ontology_bytes(path)?;
+    let format = document_format(path, &bytes)?;
+    let text = || String::from_utf8_lossy(&bytes);
+    let named = as_document(Some(path.to_path_buf()), None, || match format {
+        Format::RdfXml => rdfxml::imports(&bytes, document_iri()),
+        Format::Turtle | Format::NTriples => turtle::imports(&text(), document_iri().as_deref()),
+        Format::OwlXml => owx::imports(&text()),
+        Format::Functional => Ok(functional_imports(&text())),
+        Format::Manchester => Ok(manchester::imports_named_in(&text())),
+        Format::Obo => Ok(obo::imports(&text())),
+        Format::OboGraph => Ok(Vec::new()),
+    });
+    named.with_context(|| format!("reading {} for its imports", path.display()))
+}
+
 /// A short label for a path used in progress lines — the file name alone (the
 /// directory is usually noise on a one-line bar), falling back to the full path.
 fn display_name(path: &Path) -> String {
