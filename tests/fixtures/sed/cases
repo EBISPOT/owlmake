@@ -1,0 +1,604 @@
+# Each line is run by `sh` in a copy of `files` of its own.
+# A character behind a backslash in what a match is replaced by
+sed 's/a/<\!>/' lines.txt
+sed 's/a/<\">/' lines.txt
+sed 's/a/<\#>/' lines.txt
+sed 's/a/<\$>/' lines.txt
+sed 's/a/<\%>/' lines.txt
+sed 's/a/<\'"'"'>/' lines.txt
+sed 's/a/<\(>/' lines.txt
+sed 's/a/<\)>/' lines.txt
+sed 's/a/<\*>/' lines.txt
+sed 's/a/<\+>/' lines.txt
+sed 's/a/<\,>/' lines.txt
+sed 's/a/<\->/' lines.txt
+sed 's/a/<\.>/' lines.txt
+sed 's/a/<\:>/' lines.txt
+sed 's/a/<\;>/' lines.txt
+sed 's/a/<\<>/' lines.txt
+sed 's/a/<\=>/' lines.txt
+sed 's/a/<\>>/' lines.txt
+sed 's/a/<\?>/' lines.txt
+sed 's/a/<\@>/' lines.txt
+sed 's/a/<\E>/' lines.txt
+sed 's/a/<\L>/' lines.txt
+sed 's/a/<\U>/' lines.txt
+sed 's/a/<\[>/' lines.txt
+sed 's/a/<\]>/' lines.txt
+sed 's/a/<\^>/' lines.txt
+sed 's/a/<\_>/' lines.txt
+sed 's/a/<\`>/' lines.txt
+sed 's/a/<\a>/' lines.txt
+sed 's/a/<\b>/' lines.txt
+sed 's/a/<\e>/' lines.txt
+sed 's/a/<\f>/' lines.txt
+sed 's/a/<\l>/' lines.txt
+sed 's/a/<\n>/' lines.txt
+sed 's/a/<\q>/' lines.txt
+sed 's/a/<\r>/' lines.txt
+sed 's/a/<\t>/' lines.txt
+sed 's/a/<\u>/' lines.txt
+sed 's/a/<\v>/' lines.txt
+sed 's/a/<\z>/' lines.txt
+sed 's/a/<\{>/' lines.txt
+sed 's/a/<\|>/' lines.txt
+sed 's/a/<\}>/' lines.txt
+sed 's/a/<\~>/' lines.txt
+sed 's/a/<\ >/' lines.txt
+sed 's/a/<\é>/' lines.txt
+sed 's/a/<é\#é>/' lines.txt
+sed 's/a/<\&>/' lines.txt
+sed 's/a/<\\>/' lines.txt
+sed 's/a/<\\\#>/' lines.txt
+sed 's|a|<\|>|' lines.txt
+sed 's,a,<\,>,' lines.txt
+sed 's/a/<\/>/' lines.txt
+sed 's#a#<\#>#' lines.txt
+sed 's/a/<\
+>/' lines.txt
+sed 's/a/<\\
+>/' lines.txt
+sed 's/a/\-\-/2g' lines.txt
+sed 's/a/\$(X)/' lines.txt
+sed 's/a/\"b\"/' lines.txt
+sed 's/a/\'"'"'/' lines.txt
+# A character by its number
+sed 's/a/<\x41>/' lines.txt
+sed 's/a/<\x26>/' lines.txt
+sed 's/a/<\x5c>/' lines.txt
+sed 's/a/<\x4>/' lines.txt
+sed 's/a/<\xzz>/' lines.txt
+sed 's/a/<\o101>/' lines.txt
+sed 's/a/<\o1>/' lines.txt
+sed 's/a/<\d065>/' lines.txt
+sed 's/a/<\d6>/' lines.txt
+sed 's/a/<\cA>/' lines.txt
+sed 's/a/<\c\\>/' lines.txt
+sed 's/a/<\oz>/' lines.txt
+sed 's/a/<\dz>/' lines.txt
+# The case of what a match is replaced by
+sed 's/hello/\U&/I' lines.txt
+sed 's/\(Hello\) \(World\)/\U\1\E \2/' lines.txt
+sed 's/\(Hello\) \(World\)/\L\1 \2/' lines.txt
+sed 's/\(name\)/\u\1/' lines.txt
+sed 's/Hello/\l&/' lines.txt
+sed 's/\([a-z]*\) /\u\1-/g' lines.txt
+sed 's/hello world/\u\L&/I' lines.txt
+sed 's/Hello/\L\u&/' lines.txt
+sed 's/World/\Uab\Ecd\lEF/' lines.txt
+sed 's/a/\u/' lines.txt
+sed 's/xay/\Uq&\n&/' lines.txt
+sed 's/a/\Uu\u/' lines.txt
+sed 's/Hello/\U\l&/' lines.txt
+sed 's/a/\E/' lines.txt
+sed 's/\(x\)\(a\)/\u\1\2\U\2\1/' lines.txt
+sed 's/name/\uabc \Udef/g' lines.txt
+# What a group matched
+sed 's/\(a\)\(b\)*/[\1\2]/g' lines.txt
+sed 's/a/\0\0/' lines.txt
+sed 's/a/\1/' lines.txt
+sed 's/\(a\)/\2/' lines.txt
+# Basic regular expressions
+sed 's/a\+/Q/g' lines.txt
+sed 's/a\?b/Q/g' lines.txt
+sed 's/a\|b/Q/g' lines.txt
+sed 's/a\{2\}/Q/' lines.txt
+sed 's/a\{1,\}/Q/g' lines.txt
+sed 's/a{2}/Q/' lines.txt
+sed 's/(x)/Q/' lines.txt
+sed 's/a|b/Q/' lines.txt
+sed s/a+/Q/ lines.txt
+sed 's/\$5/Q/' lines.txt
+sed 's/\^t/Q/' lines.txt
+sed 's/^\t/Q/' lines.txt
+sed 's/^\s*/Q/' lines.txt
+sed 's/\s\+$/Q/' lines.txt
+sed 's/\w\+/Q/g' lines.txt
+sed 's/\W/Q/g' lines.txt
+sed 's/\bb/Q/g' lines.txt
+sed 's/\<a/Q/g' lines.txt
+sed 's/a\>/Q/g' lines.txt
+sed 's/[[:space:]]\+/_/g' lines.txt
+sed 's/[^:]*: //' lines.txt
+sed 's/[.]b/Q/' lines.txt
+sed 's/[\.]b/Q/' lines.txt
+sed 's/[/]/Q/' lines.txt
+sed 's/a\.b/Q/' lines.txt
+sed 's/\/bar/Q/' lines.txt
+sed 's/*/Q/' lines.txt
+sed 's/^*/Q/' lines.txt
+sed 's/\(*\)/Q/' lines.txt
+sed 's/x*/Q/g' lines.txt
+sed 's/b*/Q/2' lines.txt
+sed 's/\(a\|x\)y/Q/' lines.txt
+sed 's/\(^x\|t$\)/Q/g' lines.txt
+sed 's/[]]/Q/' lines.txt
+sed 's/[^]]*]/Q/' lines.txt
+sed 's/\./Q/g' lines.txt
+sed 's/\-/Q/' lines.txt
+sed 's/\#/Q/' lines.txt
+sed 's/\!/Q/' lines.txt
+sed 's/\:/Q/' lines.txt
+sed 's/\//Q/g' lines.txt
+sed 's/\"/Q/' lines.txt
+sed 's/\n/Q/' lines.txt
+sed 's/a$/Q/' lines.txt
+sed 's/e$/Q/' lines.txt
+sed 's/\'"'"'/Q/' lines.txt
+sed 's/\`/Q/' lines.txt
+sed 's/\S*$/Q/' lines.txt
+sed 's/[\n]/Q/' lines.txt
+sed 's/[a\]/Q/' lines.txt
+sed 's/\x41/Q/' lines.txt
+sed 's/\x61/Q/' lines.txt
+sed 's/a\{0\}/Q/' lines.txt
+sed 's/\Bb/Q/g' lines.txt
+sed 's/\({z}\)/<\1>/' lines.txt
+sed 's/a^/Q/' lines.txt
+sed 's/$5/Q/' lines.txt
+sed 's/a\(b\)\1/Q/' lines.txt
+sed 's/\(a\)\1/Q/' lines.txt
+# Extended ones
+sed -E s/a+/Q/g lines.txt
+sed -E 's/(a|b)+/[\1]/g' lines.txt
+sed -r 's/^(\w+): /\1=/' lines.txt
+sed -E 's/a{2}/Q/' lines.txt
+sed -E 's/\{z\}/Q/' lines.txt
+sed -E 's/\(x\)/Q/' lines.txt
+sed -E 's/()/Q/' lines.txt
+sed -E 's/a|/Q/g' lines.txt
+sed -E 's/(a)(b)?/\1<\2>/g' lines.txt
+sed -E 's/\$5/Q/' lines.txt
+sed -E 's/\s+/ /g' lines.txt
+sed -E 's/\<a/Q/g' lines.txt
+sed -E 's/x(a)y/\U\1/' lines.txt
+sed -E 's/[+]/\-/' lines.txt
+sed -E 's/a{,2}/Q/' lines.txt
+sed -E 's/^|$/"/g' lines.txt
+sed -E 's/a{1/Q/' lines.txt
+sed -E 's/(a)\1/Q/' lines.txt
+# What stands after `s///`
+sed s/a/Q/2 lines.txt
+sed s/a/Q/2g lines.txt
+sed s/A/Q/I lines.txt
+sed s/A/Q/i lines.txt
+sed s/a/Q/gI lines.txt
+sed -n s/a/Q/p lines.txt
+sed -n s/a/Q/gp lines.txt
+sed s/a/Q/gg lines.txt
+sed s/a/Q/0 lines.txt
+sed 's/a/Q/w /dev/stdout' lines.txt
+sed 's/^./Q/M' lines.txt
+# Commands, addresses and options
+sed 1d lines.txt
+sed '$d' lines.txt
+sed 2,3d lines.txt
+sed /name/d lines.txt
+sed '/name/!d' lines.txt
+sed '/^$/d' lines.txt
+sed -n 2p lines.txt
+sed -n '$p' lines.txt
+sed -n '/id/,/^$/p' lines.txt
+sed -n '$=' lines.txt
+sed = lines.txt
+sed '1i\top' lines.txt
+sed '1i top' lines.txt
+sed '1a\
+bottom' lines.txt
+sed '$a end' lines.txt
+sed '2c\changed' lines.txt
+sed '2c changed' lines.txt
+sed '1a\  two blanks' lines.txt
+sed '1i\\tb' lines.txt
+sed y/abc/xyz/ lines.txt
+sed 'y/\n/ /' lines.txt
+sed 'y,/,\,,' lines.txt
+sed 'y/a\/b/123/' lines.txt
+sed 1q lines.txt
+sed 2q5 lines.txt
+sed 1Q lines.txt
+sed '1~2d' lines.txt
+sed '2~3d' lines.txt
+sed 2,+1d lines.txt
+sed '2,~2d' lines.txt
+sed 0,/a/d lines.txt
+sed /id/I,+1d lines.txt
+sed 'N;s/\n/ /' lines.txt
+sed '$!N;s/\n/|/;P;D' lines.txt
+sed ':a;N;$!ba;s/\n/ /g' lines.txt
+sed '1h;2G' lines.txt
+sed '1{h;d};$G' lines.txt
+sed 'x;p;x' lines.txt
+sed 'n;d' lines.txt
+sed l lines.txt
+sed 'l 10' lines.txt
+sed -n l lines.txt
+sed '1r /dev/null' lines.txt
+sed 's/a/Q/;t;s/b/R/' lines.txt
+sed ':x;s/a/Q/;tx' lines.txt
+sed 's/z/Q/;T;s/a/R/' lines.txt
+sed '/x/{s/a/Q/;s/b/R/}' lines.txt
+sed '/x/{s/a/Q/;s/b/R/;}' lines.txt
+sed '2{p}' lines.txt
+sed '2{p;}' lines.txt
+sed '1,3{/id/d}' lines.txt
+sed '1!G;h;$!d' lines.txt
+sed -e 1d -e 2d lines.txt
+sed -s 1d lines.txt
+sed -z 's/\n/,/g' lines.txt
+sed --expression=1d lines.txt
+sed -n -e 1p lines.txt
+sed -ne 1p lines.txt
+sed -nE 's/(a)/\1\1/p' lines.txt
+sed --quiet 1p lines.txt
+sed '#n
+1p' lines.txt
+sed '1d # note' lines.txt
+sed '1d;# note' lines.txt
+sed 'p;p' lines.txt
+sed '\,name,d' lines.txt
+sed '\|a|d' lines.txt
+sed '/a/I d' lines.txt
+sed '$ d' lines.txt
+sed '1,2 d' lines.txt
+sed '1 , 2d' lines.txt
+sed F lines.txt
+sed z lines.txt
+sed 's/a/Q/ ; s/b/R/' lines.txt
+sed 2,1d lines.txt
+sed /name/,1d lines.txt
+sed 2,/id/d lines.txt
+sed v lines.txt
+sed '1e echo hi' lines.txt
+sed '$!d' lines.txt
+sed '1,$!d' lines.txt
+sed '1,2!s/a/Q/' lines.txt
+sed '/[/]/d' lines.txt
+sed s/a/b lines.txt
+sed k lines.txt
+sed s/a lines.txt
+sed '}' lines.txt
+sed '{p' lines.txt
+sed bnowhere lines.txt
+sed 1a lines.txt
+sed 'a\' lines.txt
+sed 's/\(a/b/' lines.txt
+sed 3,2p lines.txt
+sed '/x/,/y/{s/a/Q/}' lines.txt
+# What a pattern is refused for
+sed 's/a**/X/' marks.txt
+sed 's/**/X/' marks.txt
+sed 's/\{1\}/X/' marks.txt
+sed 's/a\+*/X/' marks.txt
+sed 's/a*\+/X/' marks.txt
+sed 's/a\{1\}\{2\}/X/' marks.txt
+sed 's/\(\+\)/X/' marks.txt
+sed 's/\(a\|*\)/X/' marks.txt
+sed 's/^*/X/' marks.txt
+sed 's/^\{1\}/X/' marks.txt
+sed 's/a\{\}/X/' marks.txt
+sed 's/a\{,\}/X/' marks.txt
+sed 's/a\{1,2,3\}/X/' marks.txt
+sed 's/a\{1 \}/X/' marks.txt
+sed 's/a\{x/X/' marks.txt
+sed 's/a\{2,1\}/X/' marks.txt
+sed 's/a\{99999\}/X/' marks.txt
+sed 's/[a/X/' marks.txt
+sed 's/[]/X/' marks.txt
+sed 's/[]a]/X/' marks.txt
+sed 's/[^]a]/X/' marks.txt
+sed 's/[a-c-e]/X/' marks.txt
+sed 's/[c-a]/X/' marks.txt
+sed 's/[[.a.]]/X/' marks.txt
+sed 's/[[=a=]]/X/' marks.txt
+sed 's/[[.ab.]]/X/' marks.txt
+sed 's/[[:foo:]]/X/' marks.txt
+sed 's/[:alpha:]/X/' marks.txt
+sed 's/[[:alpha:]/X/' marks.txt
+sed 's/\(a/X/' marks.txt
+sed 's/a\)/X/' marks.txt
+sed 's/\(a\)\2/X/' marks.txt
+sed 's/\(a\)\|b\1/X/' marks.txt
+sed 's/\(a\1\)/X/' marks.txt
+sed 's/\b*/X/' marks.txt
+sed 's/\<*a/X/' marks.txt
+sed 's/a$*b/X/' marks.txt
+sed 's/a\/X/' marks.txt
+sed -E 's/a**/X/' marks.txt
+sed -E 's/*/X/' marks.txt
+sed -E s/+/X/ marks.txt
+sed -E 's/?/X/' marks.txt
+sed -E 's/{1}/X/' marks.txt
+sed -E 's/a|*/X/' marks.txt
+sed -E 's/(+)/X/' marks.txt
+sed -E 's/(|a)/X/' marks.txt
+sed -E 's/()/X/' marks.txt
+sed -E 's/^*/X/' marks.txt
+sed -E 's/a+*/X/' marks.txt
+sed -E 's/a{1}{2}/X/' marks.txt
+sed -E 's/a{}/X/' marks.txt
+sed -E 's/a{x}/X/' marks.txt
+sed -E 's/a{x,/X/' marks.txt
+sed -E 's/a{1/X/' marks.txt
+sed -E 's/a{1,2,3}/X/' marks.txt
+sed -E 's/{x/X/' marks.txt
+sed -E 's/(a/X/' marks.txt
+sed -E 's/a)/X/' marks.txt
+sed -E 's/)/X/' marks.txt
+sed -E 's/a|b|/X/' marks.txt
+sed -E 's/||/X/' marks.txt
+sed -E 's/\{1/X/' marks.txt
+sed -E 's/\<+/X/' marks.txt
+sed -E 's/a$+/X/' marks.txt
+sed -E 's/(a)\1/X/' marks.txt
+sed -E 's/\1/X/' marks.txt
+sed -E 's/(a)|b\1/X/' marks.txt
+sed -E 's/}/X/' marks.txt
+sed -E 's/]/X/' marks.txt
+# Delimiters
+sed 's/[/]/X/' marks.txt
+sed 's|[|]|X|' marks.txt
+sed 's|a\|b|X|' marks.txt
+sed 's+a\+b+X+' marks.txt
+sed 's.a\.b.X.' marks.txt
+sed 's*a\*b*X*' marks.txt
+sed 's,[^,/]*,X,2' marks.txt
+sed 's/[a\/]/X/g' marks.txt
+sed 's/[\]/X/' marks.txt
+sed 's/[]/]/X/g' marks.txt
+sed 's/[^]/]/X/g' marks.txt
+sed 's][/]]X]' marks.txt
+sed 's/x[/]/' marks.txt
+sed 's/a[/b/' marks.txt
+sed snanXn marks.txt
+sed 's&a&<\&>&' marks.txt
+sed 's1\(a\)1<\1>1' marks.txt
+sed s marks.txt
+sed s/a marks.txt
+sed s/a/b marks.txt
+sed 's/a/x
+y/' marks.txt
+sed 's/a/x\
+y/' marks.txt
+sed 'y/[/]/xy/' marks.txt
+sed y/ab/x/ marks.txt
+sed y/a/b/g marks.txt
+sed y/aa/bc/ marks.txt
+sed 'y,a\,,b\\,' marks.txt
+sed 'y/a\bb/123/' marks.txt
+sed '\,a,d' marks.txt
+sed '\a\ab' marks.txt
+sed /a marks.txt
+# Text
+sed 1atop one.txt
+sed '1a top' one.txt
+sed '1a\top' one.txt
+sed '1a\  top' one.txt
+sed '1a \  top' one.txt
+sed '1a\
+  top' one.txt
+sed '1a\
+top\
+two' one.txt
+sed '1a to\tp\n\q\\z' one.txt
+sed '1a\to\tp' one.txt
+sed 1a one.txt
+sed '1a\' one.txt
+sed '1a\
+' one.txt
+sed '1a x\' one.txt
+sed '1a \\x' one.txt
+sed '1{a x}' one.txt
+sed '1{a x
+}' one.txt
+sed '1,2c C' one.txt
+sed '1,2!c C' one.txt
+sed '2,$c C' one.txt
+sed '1,2{c C
+}' one.txt
+sed '$!{$!N;c\
+C
+}' one.txt
+sed '$a x' one.txt
+sed '$i x' one.txt
+sed '$!d;a x' one.txt
+sed 'i\' one.txt
+sed 'c\' one.txt
+sed -e '1a\' -e 'x y' one.txt
+sed -e '1a x' -e p one.txt
+# Ranges
+sed -n '2,~2=' listed.txt
+sed -n '2,~0=' listed.txt
+sed -n '4,~4=' listed.txt
+sed -n 2,+0= listed.txt
+sed -n '/[24]/,+1=' listed.txt
+sed -n 1,/1/= listed.txt
+sed -n 0,/1/= listed.txt
+sed -n 0,/2/= listed.txt
+sed -n 2,1= listed.txt
+sed -n '$,1=' listed.txt
+sed -n '2,4{2,3=}' listed.txt
+sed -n 'n;1,5=' listed.txt
+sed -n 'n;n;1,2=' listed.txt
+sed -n 'n;n;n;1,6=' listed.txt
+sed -n 'n;1,+1=' listed.txt
+sed -n 'n;n;1,~2=' listed.txt
+sed -n '4,${1,3=}' listed.txt
+sed -n '4,${2,/6/=}' listed.txt
+sed -n '5,${3,5=}' listed.txt
+sed -n '5,${3~1,6=}' listed.txt
+sed -n '3~3,7c X' listed.txt
+sed -n '3~3,$c X' listed.txt
+sed -n '$!N;2,5c X' listed.txt
+sed -n '8,20c X' listed.txt
+sed -n '/3/,/5/!c X' listed.txt
+sed -n '$,$c X' listed.txt
+sed -n '0~3=' listed.txt
+sed -n 0p listed.txt
+sed -n 0,2p listed.txt
+sed -n +1p listed.txt
+sed -n 1,p listed.txt
+sed -n '1!!p' listed.txt
+# Going on and stopping
+sed 's/1/x/;n;tz;s/2/y/;:z' listed.txt
+sed '$!N;s/\n/+/;P;D' listed.txt
+sed 'N;N;N;N;s/\n/+/g' listed.txt
+sed ':a;s/^/-/;/--/b;ba' listed.txt
+sed 'b x' listed.txt
+sed 'bx;:x' listed.txt
+sed ':a b;p' listed.txt
+sed : listed.txt
+sed ': a' listed.txt
+sed ':a}' listed.txt
+sed '{b a};:a' listed.txt
+sed 2q listed.txt
+sed 2q5 listed.txt
+sed 'q 5' listed.txt
+sed 2,3q listed.txt
+sed 3Q listed.txt
+sed 'n;n;s/^/>/' listed.txt
+sed '$!n;s/^/>/' listed.txt
+sed 'G;h;$!d' listed.txt
+sed '1!G;h;$!d' listed.txt
+sed '{p' listed.txt
+sed 'p}' listed.txt
+sed '{p}p' listed.txt
+sed =5 listed.txt
+sed 'v 4.2' listed.txt
+sed 'v 9.0' listed.txt
+sed k listed.txt
+sed 1 listed.txt
+sed '#n
+p' listed.txt
+sed '#n' listed.txt
+sed 'l 1' listed.txt
+sed 'l 3' listed.txt
+# Files
+sed p one.txt two.txt
+sed -n '$p' one.txt empty.txt two.txt nofile
+sed -s -n '$p' one.txt two.txt
+sed -n '$=' one.txt empty.txt
+sed -s = one.txt two.txt
+sed -s 1d one.txt two.txt
+sed 'F;=' one.txt two.txt
+sed -s 'N;s/\n/+/' one.txt two.txt
+sed -s '0,/o/d' one.txt two.txt
+sed '1!G;h;$!d' one.txt two.txt
+sed p < one.txt
+printf 'a\nb' | sed p - two.txt
+sed p nofile
+sed p .
+sed 'r two.txt' one.txt
+sed '1r two.txt' one.txt
+sed 'r nofile' one.txt
+sed 'R two.txt' one.txt
+sed 'R two.txt
+R two.txt' one.txt two.txt
+sed '1r one.txt' two.txt
+sed 'w out' one.txt; cat out
+sed 'w out
+w out' one.txt; cat out
+sed -n '/o/w o1
+/t/w o2' one.txt two.txt; cat o1 o2
+sed '1w /dev/stdout' one.txt
+sed 's/o/0/w out' one.txt; cat out
+sed 's/o/0/w out;p' one.txt; ls
+sed 'N;W out' one.txt; cat out
+sed w one.txt
+sed '9w out' one.txt; ls
+sed -i 's/o/0/' one.txt two.txt; cat one.txt two.txt; ls
+sed -i.bak 's/o/0/' one.txt; cat one.txt one.txt.bak
+sed -i'x_*' 1d one.txt; cat one.txt x_one.txt
+sed --in-place=.q '1d;=' one.txt; cat one.txt; ls
+sed -n -i p one.txt; cat one.txt
+sed -i 's/o/0/w /dev/stdout' one.txt; cat one.txt
+sed -i -e '1i x' -e '$a y' one.txt; cat one.txt
+sed -i 1d nofile one.txt; cat one.txt
+sed -i 1d
+sed -i 1d .
+sed -i 1q one.txt two.txt; cat one.txt two.txt
+sed -i 1d one.txt two.txt; cat one.txt two.txt
+chmod 751 one.txt; sed -i 1d one.txt; ls -l one.txt | cut -c1-10
+ln -s one.txt link; sed -i 1d link; cat one.txt link; ls -l link | cut -c1
+ln -s one.txt link; sed -i --follow-symlinks 1d link; cat one.txt; ls -l link | cut -c1
+sed -i 's/a/b' one.txt; cat one.txt; ls
+# Options
+sed -f script.sed one.txt
+sed -f text.sed one.txt
+sed -f wrong.sed one.txt
+sed -f nofile one.txt
+sed -f text.sed -e = one.txt
+sed -- p one.txt
+sed p -n one.txt
+sed -e p -- -n one.txt
+sed --quiet --expression p one.txt
+sed --exp=p one.txt
+sed -nep one.txt
+sed -Ene 's/(o)/\1\1/p' one.txt
+sed -l 5 -n l lines.txt
+sed -l5 -n 'l;l 0;l 1;l 2' one.txt
+sed --line-length=3 -n l one.txt
+sed -u 1q one.txt
+sed --posix p one.txt
+sed --sandbox 'w x' one.txt
+sed --sandbox p one.txt
+sed -e p -e 's/a/b/z' one.txt
+sed -e 'p;{' -e p one.txt
+# Input parted by NUL
+sed -z 's/\n/,/g' nul.dat | tr '\000' '@'
+sed -z = nul.dat | tr '\000' '@'
+sed -z F nul.dat | tr '\000' '@'
+sed -z l nul.dat | tr '\000' '@'
+sed -z 'i x' nul.dat | tr '\000' '@'
+sed -z 'a x' nul.dat | tr '\000' '@'
+sed -z 'c x' nul.dat | tr '\000' '@'
+sed -z P nul.dat | tr '\000' '@'
+sed -z G nul.dat | tr '\000' '@'
+sed -z 's/^/>/g' nul.dat | tr '\000' '@'
+sed -z 's/^/>/mg' nul.dat | tr '\000' '@'
+sed -z 's/$/</mg' nul.dat | tr '\000' '@'
+sed -z '$!d' nul.dat | tr '\000' '@'
+sed -z 'N;s/\x00/+/' nul.dat | tr '\000' '@'
+# Letters
+sed s/./X/g letters.txt
+sed 's/\w\+/X/g' letters.txt
+sed 's/.*/\U&/' letters.txt
+sed 's/.*/\L&/' letters.txt
+sed 's/.*/\u&/' letters.txt
+sed 's/é/e/Ig' letters.txt
+sed 'y/éß/es/' letters.txt
+sed 's/\xc3\xa9/X/' letters.txt
+sed 's/[^a]/X/g' letters.txt
+sed 's/[[:alpha:]]*/X/' letters.txt
+sed l letters.txt
+sed 's/a\b/X/' letters.txt
+# Running a command
+sed '1e echo hi' one.txt
+sed '1s/.*/echo "&"/e' one.txt
+sed 's/.*/printf "<%s>" &/e' one.txt
+# As recipes have them
+printf 'HP_1\nHP_2\n' | tr '\n' '-' | sed -r 's/[-]+/\|/g'
+sed -r "/^[(]x[)] ([[]y[]]|[{]z[}]) /d" lines.txt
+sed -n '/^\tid: /s/.*: \([A-Z]\{1,\}\):\([0-9]\+\) ! .*/\1_\2/p' lines.txt
+sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]\+/ /g' -e '/^$/d' lines.txt
+sed '1!N;s/name/NAME/2;ta;b;:a;s/$/ # twice/' lines.txt
