@@ -2062,7 +2062,9 @@ pub enum StepSpec {
         #[serde(default, skip_serializing_if = "is_false")]
         reads_first: bool,
     },
-    /// `echo MSG [>|>> DST]` — print a message (to stdout, or to a file).
+    /// `echo MSG [>|>> DST]` — print a message (to stdout, or to a file). A
+    /// backslash in it is read by the `echo` of the build's shell: `\t` is a tab
+    /// where that shell is dash, and stays as it is where it is bash.
     Print {
         message: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2606,6 +2608,23 @@ pub(crate) fn read_as_more(c: char, word: bool, field: &str) -> bool {
     "\"$`\\".contains(c) || (word && (c.is_whitespace() || bare.contains(c)))
 }
 
+/// Whether `value` is, in double quotes as out of them, the text it is: each backslash
+/// of it stands ahead of a character it takes no meaning from there, so that a shell
+/// leaves both. The message of an `echo` may hold one, which the `echo` reads.
+fn stands_in_quotes(value: &str) -> bool {
+    let mut chars = value.chars();
+    while let Some(c) = chars.next() {
+        let read = match c {
+            '\\' => chars.next().is_none_or(|next| "\"$`\\\n".contains(next)),
+            c => "\"$`".contains(c),
+        };
+        if read {
+            return false;
+        }
+    }
+    true
+}
+
 /// References of one kind that the steps of a target hold, and the values a run gives
 /// them.
 struct Bound<'a> {
@@ -2683,7 +2702,8 @@ impl Bound<'_> {
                          its `{field}`"
                     );
                 }
-                if given.contains(|c| read_as_more(c, word, field)) {
+                let said = field == "message" && !word && stands_in_quotes(&given);
+                if !said && given.contains(|c| read_as_more(c, word, field)) {
                     bail!(
                         "target `{target}`: `{name}={given}` holds what a shell would read as more than the \
                          plain text of {}, and a step takes it as that in its `{field}`",
@@ -6763,6 +6783,22 @@ mod format_floor_tests {
     /// To fix a failure: decide whether the change is one an older owlmake could
     /// still execute. If it is not, raise `PLAN_FORMAT_MIN_VERSION`. Then update
     /// the digest below in the SAME commit.
+    /// The text a variable gives a message is the one a shell reads out of double quotes.
+    #[test]
+    fn a_backslash_a_shell_leaves_is_text_of_a_message() {
+        for (value, stands) in [
+            ("p\\tq", true),
+            ("plain 'text'", true),
+            ("a\\\\b", false),
+            ("ends in one\\", false),
+            ("a \\$x", false),
+            ("a \"b\"", false),
+            ("`date`", false),
+        ] {
+            assert_eq!(super::stands_in_quotes(value), stands, "{value}");
+        }
+    }
+
     #[test]
     fn plan_schema_is_pinned() {
         // Updated deliberately, in the same commit as any schema change.
@@ -7369,7 +7405,7 @@ mod format_floor_tests {
         // A step, a command whose output one takes, an import's product and an option of the
         // standard build hold the keys they are given and no others. No file an older build
         // reads changes in that, and it reads every one this build does, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "0ab4c95182e9e7da";
+        const PLAN_SCHEMA_DIGEST: &str = "9e33976170e1c2ac";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

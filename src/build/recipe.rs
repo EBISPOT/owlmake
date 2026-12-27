@@ -189,7 +189,9 @@ pub enum FileOp {
         #[serde(default)]
         drop_unknown_columns: bool,
     },
-    /// `echo [-n] MSG [>|>> DST]` — print a message, optionally to a file.
+    /// `echo [-n] MSG [>|>> DST]` — print a message, optionally to a file. A
+    /// backslash in it is read by the `echo` of the build's shell: `\t` is a tab
+    /// where that shell is dash, and stays as it is where it is bash.
     Print {
         message: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -485,16 +487,15 @@ impl FileOp {
                 };
                 Some(FileOp::Sort { input: operands, output, unique, reads_first })
             }
-            // `echo [-n] MSG... [>|>> DST]`.
+            // `echo [-n] MSG... [>|>> DST]`. What a shell's `echo` makes of any other
+            // option (`-e`) is its own: one reads it and another says it.
             "echo" => {
-                let mut newline = true;
-                let mut words = Vec::new();
-                for a in rest {
-                    if a == "-n" {
-                        newline = false;
-                    } else {
-                        words.push(a.clone());
-                    }
+                let (newline, words) = match rest {
+                    [first, words @ ..] if first == "-n" => (false, words),
+                    words => (true, words),
+                };
+                if words.first().is_some_and(|word| is_echo_option(word)) {
+                    return None;
                 }
                 let (dst, append) = match stdout {
                     Some((d, a)) => (Some(d.to_string()), a),
@@ -562,8 +563,9 @@ impl FileOp {
         }
     }
 
-    /// Execute the operation, resolving relative paths against `dir`.
-    pub fn run(&self, dir: &Path) -> Result<()> {
+    /// Execute the operation, resolving relative paths against `dir`. `shell` is
+    /// the one the build's recipe lines run in.
+    pub fn run(&self, dir: &Path, shell: &crate::plan::RecipeShell) -> Result<()> {
         let p = |s: &str| dir.join(s);
         match self {
             FileOp::BabelonMerge {
@@ -830,6 +832,12 @@ impl FileOp {
                     None => opened_by_a_redirection(&to, false)?,
                 };
                 out.write_all(&sorted).with_context(|| format!("sort → {output}"))?;
+            }
+            // What a backslash says to `echo` differs from one shell to another, so the
+            // build's own says it. Any other text is the same from each.
+            FileOp::Print { message, dst, append, newline } if message.contains('\\') => {
+                let to = dst.as_ref().map(|d| opened_by_a_redirection(&p(d), *append)).transpose()?;
+                echo_in_shell(message, *newline, to, dir, shell)?;
             }
             FileOp::Print { message, dst, append, newline } => {
                 let mut text = message.clone();
@@ -1175,6 +1183,34 @@ fn serve_image_assets(line: &str, dir: &Path) -> String {
     out
 }
 
+/// Whether `echo` may take `word`, ahead of its text, for an option: `-n`, `-e`, `-E`
+/// or several of them in one.
+pub(crate) fn is_echo_option(word: &str) -> bool {
+    word.strip_prefix('-').is_some_and(|letters| !letters.is_empty() && letters.chars().all(|c| "neE".contains(c)))
+}
+
+/// Say `message` with the `echo` of `shell`, to the file `to` or to standard output.
+/// The message is handed to the shell beside the command and is no part of its text.
+fn echo_in_shell(
+    message: &str,
+    newline: bool,
+    to: Option<std::fs::File>,
+    dir: &Path,
+    shell: &crate::plan::RecipeShell,
+) -> Result<()> {
+    let _quiet = crate::progress::Suspend::new();
+    let mut cmd = shell_command(shell, std::env::var_os("PATH").as_deref())?;
+    cmd.arg(if newline { "echo \"$1\"" } else { "echo -n \"$1\"" }).args(["echo", message]).current_dir(dir);
+    if let Some(to) = to {
+        cmd.stdout(to);
+    }
+    let status = super::unfinished::status(&mut cmd).with_context(|| format!("saying `{message}`"))?;
+    if !status.success() {
+        bail!("echo {message}: {}", exit_report(status));
+    }
+    Ok(())
+}
+
 /// Run one already-expanded recipe line in `dir`, dispatching a `robot`/`jq`/
 /// `sssom` command to the matching owlmake subcommand via the `exe` binary and
 /// performing file ops natively.
@@ -1279,7 +1315,7 @@ fn run_sub(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &Environm
     }
 
     if let Some(op) = FileOp::of_command(argv, &command.redirections) {
-        return op.run(dir);
+        return op.run(dir, &env.shell);
     }
     // A program owlmake starts itself has the redirections it applies; any
     // other redirection is the shell's, and so is the command.
@@ -1439,14 +1475,8 @@ fn step_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &Envir
     let given = env.variables.iter().rev().find(|(name, _)| name == "PATH");
     let given = given.map(|(_, value)| std::ffi::OsString::from(value.as_deref().unwrap_or_default()));
     let existing = given.or_else(|| std::env::var_os("PATH")).filter(|p| !p.is_empty());
-    let (shell, options) = match env.shell.words() {
-        [] => (PathBuf::from(SHELL), vec!["-c"]),
-        [program, options @ ..] => {
-            (program_on(program, existing.as_deref())?, options.iter().map(String::as_str).collect())
-        }
-    };
-    let mut cmd = Command::new(shell);
-    cmd.args(options).arg(&rewritten).current_dir(dir);
+    let mut cmd = shell_command(&env.shell, existing.as_deref())?;
+    cmd.arg(&rewritten).current_dir(dir);
     let mut path = std::ffi::OsString::from(&shims);
     if let Some(existing) = existing {
         path.push(":");
@@ -1455,6 +1485,17 @@ fn step_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &Envir
     give(&mut cmd, exported(env, dir, &shims));
     cmd.env("PATH", path);
     Ok((cmd, rewritten))
+}
+
+/// `shell`, looked up on `path`, with all it is given ahead of the text it runs.
+fn shell_command(shell: &crate::plan::RecipeShell, path: Option<&std::ffi::OsStr>) -> Result<Command> {
+    let (program, options) = match shell.words() {
+        [] => (PathBuf::from(SHELL), vec!["-c"]),
+        [program, options @ ..] => (program_on(program, path)?, options.iter().map(String::as_str).collect()),
+    };
+    let mut cmd = Command::new(program);
+    cmd.args(options);
+    Ok(cmd)
 }
 
 /// The program `name`, where it is no path itself, by the path it has in one of the
@@ -1535,7 +1576,7 @@ pub fn capture_command(sub: &str, is_a_value: bool, dir: &Path, robot_prefix: &s
 /// folder by the link that led there. make starts a command itself where nothing in the
 /// line needs a shell: no character that is special to one outside of single quotes, and no
 /// assignment ahead of the command.
-fn is_a_program_make_starts(line: &str) -> bool {
+pub(crate) fn is_a_program_make_starts(line: &str) -> bool {
     let line = line.trim();
     let program = line.split([' ', '\t']).next().unwrap_or_default();
     if !matches!(program, "echo" | "printf" | "pwd") {
@@ -2580,23 +2621,23 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a.txt"), "hello").unwrap();
 
-        FileOp::parse(&tok("cp a.txt b.txt")).unwrap().run(&dir).unwrap();
+        FileOp::parse(&tok("cp a.txt b.txt")).unwrap().run(&dir, &Default::default()).unwrap();
         assert_eq!(std::fs::read_to_string(dir.join("b.txt")).unwrap(), "hello");
 
-        FileOp::parse(&tok("mkdir -p sub/deep")).unwrap().run(&dir).unwrap();
+        FileOp::parse(&tok("mkdir -p sub/deep")).unwrap().run(&dir, &Default::default()).unwrap();
         assert!(dir.join("sub/deep").is_dir());
 
-        FileOp::parse(&tok("mv b.txt sub/c.txt")).unwrap().run(&dir).unwrap();
+        FileOp::parse(&tok("mv b.txt sub/c.txt")).unwrap().run(&dir, &Default::default()).unwrap();
         assert!(!dir.join("b.txt").exists());
         assert_eq!(std::fs::read_to_string(dir.join("sub/c.txt")).unwrap(), "hello");
 
-        FileOp::parse(&tok("touch marker")).unwrap().run(&dir).unwrap();
+        FileOp::parse(&tok("touch marker")).unwrap().run(&dir, &Default::default()).unwrap();
         assert!(dir.join("marker").exists());
 
-        FileOp::parse(&tok("rm -rf sub")).unwrap().run(&dir).unwrap();
+        FileOp::parse(&tok("rm -rf sub")).unwrap().run(&dir, &Default::default()).unwrap();
         assert!(!dir.join("sub").exists());
         // `rm -f` on a missing path is a no-op.
-        FileOp::parse(&tok("rm -f gone.txt")).unwrap().run(&dir).unwrap();
+        FileOp::parse(&tok("rm -f gone.txt")).unwrap().run(&dir, &Default::default()).unwrap();
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2612,7 +2653,7 @@ mod tests {
         std::fs::write(dir.join("a.txt"), "hello\n").unwrap();
         std::fs::hard_link(dir.join("a.txt"), dir.join("hard.txt")).unwrap();
         std::os::unix::fs::symlink("a.txt", dir.join("soft.txt")).unwrap();
-        let run = |line: &str| FileOp::parse(&tok(line)).unwrap().run(&dir);
+        let run = |line: &str| FileOp::parse(&tok(line)).unwrap().run(&dir, &Default::default());
         for (line, says) in [
             ("cp a.txt ./a.txt", "cp: 'a.txt' and './a.txt' are the same file"),
             ("cp -a a.txt hard.txt", "cp: 'a.txt' and 'hard.txt' are the same file"),
@@ -2651,7 +2692,7 @@ mod tests {
             for name in ["a.txt", "b.txt", "c.txt"] {
                 std::fs::write(dir.join(name), name).unwrap();
             }
-            let ran = FileOp::parse(&tok(line)).unwrap().run(&dir);
+            let ran = FileOp::parse(&tok(line)).unwrap().run(&dir, &Default::default());
             let holds = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap_or_default();
             match left {
                 Ok(files) => {

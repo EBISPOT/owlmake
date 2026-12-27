@@ -1,0 +1,4 @@
+exit 0
+echo "id\tlabel" > out.txt
+echo -e "id\tlabel" >> out.txt
+echo -n 'x\ny' >> out.txt
