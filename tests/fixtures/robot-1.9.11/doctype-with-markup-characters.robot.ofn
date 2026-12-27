@@ -1,0 +1,33 @@
+Prefix(:=<http://example.org/o#>)
+Prefix(ex:=<&site;new#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(note:=<a > b, "c" ]> d>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(site:=<http://example.org/>)
+Prefix(later:=<&note;, and &amp; so on>)
+
+
+Ontology(<http://example.org/o>
+
+Declaration(Class(site:B))
+Declaration(Class(<http://example.org/new#A>))
+
+
+############################
+#   Classes
+############################
+
+# Class: site:B (site:B)
+
+SubClassOf(site:B <http://example.org/new#A>)
+
+# Class: <http://example.org/new#A> (a > b, "c" ]> d)
+
+AnnotationAssertion(rdfs:comment <http://example.org/new#A> "a > b, \"c\" ]> d, and & so on")
+AnnotationAssertion(rdfs:label <http://example.org/new#A> "a > b, \"c\" ]> d")
+
+
+)

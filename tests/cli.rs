@@ -10035,6 +10035,20 @@ fn a_reserved_property_with_no_meaning_of_its_own_annotates_an_individual() {
     }
 }
 
+/// An entity is what the first declaration of it in the DOCTYPE says, with the entities
+/// its text names in turn. What a comment or a processing instruction holds declares
+/// none, and quotes and angle brackets in either, or in an entity's text, end no
+/// declaration. As ROBOT 1.9.11 writes the documents.
+#[test]
+fn an_entity_in_a_comment_of_the_doctype_is_none() {
+    for format in ["ofn", "owl"] {
+        for stem in ["entities-in-comments", "doctype-with-markup-characters"] {
+            let made = convert_fixture(&format!("{stem}.owl"), &format!("{stem}.{format}"), &[]);
+            assert_eq!(made, fixture_text(&format!("{stem}.robot.{format}")), "{stem}.{format}");
+        }
+    }
+}
+
 /// A document that is not RDF leaves nothing unread, whatever the RDF document it
 /// imports does: `--strict` takes it, and nothing is named.
 #[test]
