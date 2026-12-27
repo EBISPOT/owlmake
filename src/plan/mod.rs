@@ -508,6 +508,11 @@ pub struct SwitchVariables {
     /// default, which this gives, as [`Parameter::fixed`] says of one in every run.
     /// One that is read there before it is assigned is stated under both.
     pub fixed: std::collections::BTreeMap<String, String>,
+    /// The release version (`VERSION`) and the day (`TODAY`) where the configuration gives
+    /// them otherwise there than [`Plan::version`] and [`Plan::parameters`] say: `default`
+    /// is the version or the day of a run that names none, and nothing where the
+    /// configuration gives none.
+    pub inputs: std::collections::BTreeMap<String, Parameter>,
 }
 
 impl Plan {
@@ -598,7 +603,7 @@ impl Plan {
     pub fn take_variables(&mut self, on: &dyn Fn(&str) -> bool) {
         let cases = self.switch_variables.clone();
         for case in &mut self.switch_variables {
-            (case.fixed, case.assigned) = Default::default();
+            (case.fixed, case.assigned, case.inputs) = Default::default();
         }
         for case in answering(&cases, |case| &case.of, on) {
             // A switch another one gives another value has that one here.
@@ -614,6 +619,30 @@ impl Plan {
                 (parameter.fixed, parameter.default) = (true, default.clone());
             }
             self.assigned.extend(case.assigned.iter().map(|(name, value)| (name.clone(), value.clone())));
+            for (name, input) in &case.inputs {
+                self.take_input(name, input);
+            }
+        }
+    }
+
+    /// Take the release version or the day, which `name` says, as `input` gives it.
+    fn take_input(&mut self, name: &str, input: &Parameter) {
+        let parameter = self.parameters.entry(name.to_string()).or_default();
+        (parameter.command_line_only, parameter.overrides) = (input.command_line_only, input.overrides);
+        parameter.added.clone_from(&input.added);
+        // One held to its value there is held in every run of these switches.
+        parameter.fixed |= input.fixed;
+        parameter.computed |= input.computed;
+        let mut default = input.default.clone();
+        if name == "VERSION" {
+            self.version_file = None;
+            self.version = if default.is_empty() { VERSION_TODAY.to_string() } else { default.clone() };
+            if !default.is_empty() {
+                default = VERSION_REF.to_string();
+            }
+        }
+        if !parameter.fixed {
+            parameter.default = default;
         }
     }
 }
@@ -1387,6 +1416,11 @@ pub struct Parameter {
     /// name is not read.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub command_line_only: bool,
+    /// The build configuration marks the assignment of the variable `override`, and it is
+    /// `VERSION` or `TODAY`: every run has the default, whatever its command line and its
+    /// environment give the variable.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub overrides: bool,
     /// The parameter is a switch: which half of the build a run makes is said by its
     /// value, wherever the plan names the switch by its group. The configuration leaves
     /// that value to whoever runs the build, so the environment of a run turns the

@@ -1802,6 +1802,7 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     let mut lent: Vec<(entities::Kind, String)> =
         lent.into_iter().map(|(kind, t)| (kind, read.statements.name(t).to_string())).collect();
     let classes_apart = read.statements.declare_properties_last();
+    let rules_filled = read.statements.fill_rule_sides();
     let iris_stood_for = read.ontologies_apart || read.datatypes_apart || !classes_apart.is_empty();
     lent.extend(classes_apart);
     let ordinary = read.ordinary;
@@ -1827,6 +1828,9 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     }
     if iris_stood_for {
         name_iris(&mut ont, rdfxml::stood_for_iri);
+    }
+    if rules_filled {
+        empty_rule_sides(&mut ont);
     }
     several.restate(&b, &mut ont);
     set_anon_counter(read.next);
@@ -1917,6 +1921,28 @@ fn one_target(statements: &rdfxml::Triples) -> std::collections::HashSet<(String
         }
     }
     edges.into_values().filter_map(|(source, property)| Some((source?, property?))).collect()
+}
+
+/// Take the atoms that stand for nothing ([`rdfxml::NO_ATOM`]) off the rules of `ont`.
+fn empty_rule_sides(ont: &mut Onto) {
+    use horned_owl::model::{Atom, ClassExpression, Component, MutableOntology, RcStr};
+    let stands_for_none = |atom: &Atom<RcStr>| {
+        matches!(atom, Atom::ClassAtom { pred: ClassExpression::Class(class), .. } if class.0.as_ref() == rdfxml::NO_ATOM)
+    };
+    let filled = |ac: &&horned_owl::model::AnnotatedComponent<RcStr>| match &ac.component {
+        Component::Rule(rule) => rule.body.iter().chain(&rule.head).any(stands_for_none),
+        _ => false,
+    };
+    let read: Vec<_> = ont.iter().filter(filled).cloned().collect();
+    for stand_in in read {
+        ont.remove(&stand_in);
+        let mut named = stand_in;
+        if let Component::Rule(rule) = &mut named.component {
+            rule.body.retain(|atom| !stands_for_none(atom));
+            rule.head.retain(|atom| !stands_for_none(atom));
+        }
+        ont.insert(named);
+    }
 }
 
 /// Have each annotation assertion of `ont` under a stand-in

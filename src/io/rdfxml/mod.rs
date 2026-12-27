@@ -155,6 +155,10 @@ pub(crate) fn stood_for_iri(iri: &str) -> Option<&str> {
     iri.strip_prefix(ONTOLOGY_STAND_IN).or_else(|| iri.strip_prefix(CLASS_STAND_IN))
 }
 
+/// The class of the atom that stands for a side of a rule with nothing on it
+/// ([`Triples::fill_rule_sides`]).
+pub(crate) const NO_ATOM: &str = "urn:owlmake:no-atom";
+
 /// What an IRI that stands for a property's starts with, before the property's, where
 /// the property is one of [`Read::ordinary`].
 const PROPERTY_STAND_IN: &str = "urn:owlmake:names-a-property:";
@@ -303,6 +307,89 @@ impl Triples {
             let named = DECLARED.iter().find(|(_, k)| k == kind).and_then(|(name, _)| self.term(name));
             self.statements.extend(named.map(|named| (*t, rdf_type, Object::Node(named))));
         }
+    }
+
+    /// Give each side of a SWRL rule that has nothing on it one atom, of the class
+    /// [`NO_ATOM`], since the reader takes a rule by the atoms of both: a side whose list
+    /// is `rdf:nil`, and one the document does not state.
+    ///
+    /// Returns whether any was given one.
+    pub(crate) fn fill_rule_sides(&mut self) -> bool {
+        const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
+        const SWRL: &str = "http://www.w3.org/2003/11/swrl#";
+        let Some(imp) = self.term(&format!("{SWRL}Imp")) else { return false };
+        let [Some(rdf_type), Some(body), Some(head)] =
+            [RDF_TYPE.to_string(), format!("{SWRL}body"), format!("{SWRL}head")].map(|name| self.term(&name))
+        else {
+            return false;
+        };
+        let rules: Vec<Term> = self
+            .statements
+            .iter()
+            .filter(|(s, p, o)| *p == rdf_type && *o == Object::Node(imp) && self.is_blank(*s))
+            .map(|(s, _, _)| *s)
+            .collect();
+        if rules.is_empty() {
+            return false;
+        }
+        let nil = self.term_named(&format!("{RDF}nil"));
+        // The side each statement of a rule gives, by the rule and the property.
+        let mut sides: FxHashMap<(Term, Term), usize> = FxHashMap::default();
+        for (at, (s, p, _)) in self.statements.iter().enumerate() {
+            if *p == body || *p == head {
+                sides.entry((*s, *p)).or_insert(at);
+            }
+        }
+        let mut filled = false;
+        for rule in rules {
+            for side in [body, head] {
+                let stated = sides.get(&(rule, side)).copied();
+                if stated.is_some_and(|at| self.statements[at].2 != Object::Node(nil)) {
+                    continue;
+                }
+                filled = true;
+                let list = self.list_of_no_atom(rdf_type, nil);
+                match stated {
+                    Some(at) => self.statements[at].2 = list,
+                    None => self.statements.push((rule, side, list)),
+                }
+            }
+        }
+        filled
+    }
+
+    /// State a list whose one member is an atom of the class [`NO_ATOM`].
+    fn list_of_no_atom(&mut self, rdf_type: Term, nil: Term) -> Object {
+        const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
+        const SWRL: &str = "http://www.w3.org/2003/11/swrl#";
+        let [first, rest] = ["first", "rest"].map(|name| self.term_named(&format!("{RDF}{name}")));
+        let [class_atom, argument, predicate] =
+            ["ClassAtom", "argument1", "classPredicate"].map(|name| self.term_named(&format!("{SWRL}{name}")));
+        let none = Object::Node(self.term_named(NO_ATOM));
+        let (list, atom) = (self.stand_in_node(), self.stand_in_node());
+        self.statements.extend([
+            (list, first, Object::Node(atom)),
+            (list, rest, Object::Node(nil)),
+            (atom, rdf_type, Object::Node(class_atom)),
+            (atom, argument, none),
+            (atom, predicate, none),
+        ]);
+        Object::Node(list)
+    }
+
+    /// The number of the term named `name`, which is given one where it has none.
+    fn term_named(&mut self, name: &str) -> Term {
+        self.term(name).unwrap_or_else(|| {
+            self.names.push(Rc::from(name));
+            self.names.len() as Term - 1
+        })
+    }
+
+    /// A blank node of no statement of the document.
+    fn stand_in_node(&mut self) -> Term {
+        let n = self.names.len();
+        self.names.push(Rc::from(format!("_:owlmake-stand-in-{n}")));
+        n as Term
     }
 
     /// The kind a statement of `p` and `o` declares its subject.

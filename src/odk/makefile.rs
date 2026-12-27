@@ -654,6 +654,16 @@ pub struct MakeModel {
     /// changes nothing below it. One that adds to what another line assigns
     /// (`override NAME += VALUE`) adds to what a command line gives there.
     settled: std::collections::HashSet<String>,
+    /// The release version and the day, where a line marked `override` leaves something of
+    /// the value a command line gives: it adds to that (`override VERSION += rc`), or stands
+    /// below a line that takes it.
+    partly_overriding: std::collections::BTreeSet<String>,
+    /// The variables a line marks `private`: the lines of the configuration read the value
+    /// each has, and what is read for a target, its recipe above all, finds none
+    /// ([`MakeModel::is_kept_from`]).
+    pub(super) private: std::collections::HashSet<String>,
+    /// Whether what is read now is a variable a line gives one target.
+    reads_for_a_target: std::cell::Cell<bool>,
     /// The variables that hold nothing because a line says `undefine NAME`, until one
     /// assigns them again.
     undefined: std::collections::HashSet<String>,
@@ -1120,10 +1130,12 @@ impl MakeModel {
                 given_nothing.push((name.to_string(), Variable::recursive(hold(HeldKind::Param, name, ""))));
             }
         }
-        let added: Vec<(String, String)> = std::mem::take(&mut self.added_to_inputs)
+        let added: Vec<(String, Variable)> = std::mem::take(&mut self.added_to_inputs)
             .into_iter()
             .map(|(name, text)| (name, self.read_whole(|| self.value_anywhere(&text)).trim().to_string()))
+            .map(|(name, text)| (name, Variable::simple(text)))
             .collect();
+        self.added_to_inputs.extend(added);
         let day = self.stated_input("TODAY", "the day", crate::plan::VERSION_CLOCK);
         let version = self.stated_input("VERSION", "the release version", crate::plan::VERSION_TODAY);
         // Every line is read: what one is made of the other is no reading above a line.
@@ -1139,15 +1151,18 @@ impl MakeModel {
             // The plan has a field for the version, and the day is the clock's where it says
             // nothing of it: what is left to say is where a value comes from.
             let has_its_own = name == "TODAY" && default != crate::plan::VERSION_CLOCK;
-            if self.vars.contains_key(name) && (has_its_own || self.assigned_inputs.get(name) == Some(&true)) {
+            let partly = self.partly_overriding.contains(name);
+            let yields = self.assigned_inputs.get(name) == Some(&true);
+            if self.vars.contains_key(name) && (has_its_own || yields || partly || self.overrides_every_run(name)) {
                 let mut params = self.params.borrow_mut();
                 let parameter = params.entry(name.to_string()).or_default();
                 parameter.default = default.to_string();
-                // What only a run knows is no text to add, and the plan is held to its own.
-                if let Some((_, added)) = added.iter().find(|(added, _)| added == name) {
-                    let is_text = pieces(added).iter().all(|piece| matches!(piece, Piece::Text(_))) && !added.contains('{');
-                    parameter.fixed |= !is_text;
-                    parameter.added = if is_text { added.clone() } else { String::new() };
+                let added = self.added_by_lines(name);
+                // What a run makes of its own value and the line's is no value the plan states.
+                parameter.fixed |= partly || added.is_none();
+                parameter.added = added.unwrap_or_default();
+                if partly {
+                    self.computed.borrow_mut().insert(name.to_string());
                 }
             }
         }
@@ -1159,6 +1174,22 @@ impl MakeModel {
         }
         self.vars.extend(given_nothing);
         self.refuse_names_a_value_alone_makes();
+    }
+
+    /// What the lines of the configuration add to the value a run's environment gives `name`,
+    /// the release version or the day ([`crate::plan::Parameter::added`]), and none where that
+    /// is no text: the plan is then held to its own value. This is asked once
+    /// [`MakeModel::bind_release_version`] has read them.
+    fn added_by_lines(&self, name: &str) -> Option<String> {
+        let added = self.added_to_inputs.get(name).map_or("", |added| added.value.as_str());
+        let is_text = pieces(added).iter().all(|piece| matches!(piece, Piece::Text(_))) && !added.contains('{');
+        is_text.then(|| added.to_string())
+    }
+
+    /// Whether no run gives `name`, the release version or the day, a value in place of the
+    /// configuration's ([`crate::plan::Parameter::overrides`]).
+    fn overrides_every_run(&self, name: &str) -> bool {
+        Self::is_run_input(name) && self.settled.contains(name) && !self.partly_overriding.contains(name)
     }
 
     /// Refuse a prerequisite written as text (`x: rel/3/a.txt`) that a pattern rule named with
@@ -1185,6 +1216,26 @@ impl MakeModel {
                 self.takes_the_release.set(true);
             }
         }
+    }
+
+    /// The release version and the day as the configuration gives each
+    /// ([`crate::plan::SwitchVariables::inputs`]).
+    pub(super) fn inputs(&self) -> std::collections::BTreeMap<String, crate::plan::Parameter> {
+        let input = |name: &str| {
+            let (partly, overrides) = (self.partly_overriding.contains(name), self.overrides_every_run(name));
+            let added = self.added_by_lines(name);
+            crate::plan::Parameter {
+                // One the configuration gives no value is no reference to the run's.
+                default: if self.command_line_vars.contains(name) { self.value_of_input(name) } else { String::new() },
+                command_line_only: self.assigned_inputs.get(name) == Some(&false) && !overrides,
+                overrides,
+                fixed: partly || added.is_none(),
+                computed: partly,
+                added: added.unwrap_or_default(),
+                ..Default::default()
+            }
+        };
+        Self::RELEASE_VERSION_VARS.iter().map(|name| (name.to_string(), input(name))).collect()
     }
 
     /// The value the configuration gives `name`, an input of every run, as a plan states it:
@@ -1375,15 +1426,21 @@ impl MakeModel {
         let mut open: Vec<Vec<String>> = within.map(|frame| frame.flags.clone()).into_iter().collect();
         // A file that no conditional includes stands in a frame of its own.
         let outer = open.iter().filter(|flags| flags.is_empty()).count();
+        let mut below_a_rule = false;
         for line in lines {
             let about = variable_line(line);
-            let is_directive = !line.starts_with('\t') && about.is_none();
-            let directive = is_directive.then(|| parse_conditional(strip_comment(line).trim())).flatten();
+            let of_a_recipe = line.starts_with('\t') && below_a_rule;
+            let read = strip_comment(line);
+            let directive = (!of_a_recipe && about.is_none()).then(|| parse_conditional(read.trim())).flatten();
+            if !of_a_recipe && directive.is_none() && !read.trim().is_empty() {
+                let is_a_rule = |at: usize| parse_target_variable(read[at + 1..].trim_start_matches(':')).is_none();
+                below_a_rule = about.is_none() && rule_colon(&read).is_some_and(is_a_rule);
+            }
             let mut names = read_in(line);
             if let Some((_, says)) = &about {
                 self.made_of.entry(says.name_as_read()).or_default().extend(names.iter().cloned());
             }
-            if open.len() > outer && !line.starts_with('\t') {
+            if open.len() > outer && !of_a_recipe {
                 let words = line.split(|c: char| !c.is_ascii_alphanumeric() && c != '_');
                 self.in_conditionals.extend(words.filter(|word| crate::plan::is_parameter_name(word)).map(str::to_string));
                 self.in_conditionals.extend(names.iter().cloned().chain(about.iter().map(|(_, says)| says.name_as_read())));
@@ -1428,67 +1485,34 @@ impl MakeModel {
         let outer = cond.len();
         let mut i = 0;
         while i < logical.len() {
+            if self.leaves_a_rule_open(&logical, &mut i, &mut cond)? {
+                continue;
+            }
             let raw = &logical[i];
             i += 1;
-            // Recipe lines begin with a tab; they are attached to the previous
-            // rule below, so a bare recipe line here is stray — skip.
-            if raw.starts_with('\t') {
-                continue;
-            }
             let line = strip_comment(raw);
             let trimmed = line.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            // A line about a variable is that whatever the variable is called
-            // (`else = 1`). Conditional directives come next, so the branch stack stays
-            // balanced even inside a currently-inactive region (nested `ifeq`s).
             let about = variable_line(&line);
-            if let Some(dir) = about.is_none().then(|| parse_conditional(trimmed)).flatten() {
-                self.take_conditional(dir, &mut cond);
-                continue;
-            }
-            let active = cond.iter().all(|c| c.active);
-            if let Some((_, says)) = &about {
-                if cond.iter().flat_map(|c| &c.flags).any(|flag| self.switch_vars.contains(flag)) {
-                    self.switched.insert(says.name_as_read());
-                }
-            }
-            if let Some((modifiers, says)) = about.as_ref().filter(|_| !active) {
-                self.assigned_where_not_taken(modifiers, says);
-            }
+            self.note_what_a_switch_assigns(about.as_ref(), &cond);
             // A `define VAR … endef` multi-line variable. The block body is
             // a *variable value*, not rules — this is essential because ODK's
             // `define data`/help block contains lines like `* test: …`,
             // `* reason_test: …` that would otherwise be parsed as (empty-recipe)
             // rules and, being later in the file, clobber the real
             // `test`/`reason_test`/`odkversion`/`validate_idranges`/… rules
-            // ("last wins"). Consume everything through the matching `endef`
-            // regardless of `active` (so the body is never mis-parsed as rules);
-            // only record the variable when the branch is active.
+            // ("last wins").
             if let Some((modifiers, Says::Defined(header))) = &about {
                 // An assignment operator may follow the name, and assigns the body as it
                 // assigns a value on one line; with none, the variable is recursive.
                 let (name, op) = variable_definition(header).map_or((*header, "="), |(name, op, _)| (name, op));
-                let mut body: Vec<String> = Vec::new();
-                while i < logical.len() {
-                    let l = &logical[i];
-                    i += 1;
-                    if l.trim() == "endef" {
-                        break;
-                    }
-                    body.push(l.clone());
-                }
-                if let Some(name) = active.then(|| self.name_on_a_line(name, trimmed)).flatten() {
+                let body = self.body_of_a_define(&logical, &mut i, trimmed, true);
+                if let Some(name) = self.name_on_a_line(name, trimmed) {
                     self.assign_as_marked(name.trim(), op, &body.join("\n"), modifiers);
                 }
                 continue;
             }
             if let Some((optional, names)) = included::included(trimmed) {
                 self.include(trimmed, optional, names, &cond)?;
-                continue;
-            }
-            if !active {
                 continue;
             }
             match about {
@@ -1521,6 +1545,12 @@ impl MakeModel {
                 if !export {
                     self.withheld.extend(names.split_whitespace().map(str::to_string));
                 }
+                continue;
+            }
+            // A tab opens a recipe line, and there is no rule for this one: each line
+            // above that is not a rule's has ended the rule before it.
+            if raw.starts_with('\t') {
+                self.refuse(format!("a line that starts with a tab, as a recipe's does, below no rule (`{trimmed}`)"));
                 continue;
             }
             // The recipe line a rule's own line holds is the recipe's first, and a
@@ -1557,8 +1587,8 @@ impl MakeModel {
                 // are evaluated as the file is parsed, and a recipe simply
                 // continues across them. So they are applied to the enclosing
                 // stack, and a tab line joins the recipe only while every frame
-                // is active. A blank line is skipped; anything else ends the
-                // recipe.
+                // is active. Of the other lines, one in a half that is not taken
+                // says nothing and one in a half that is ends the recipe.
                 //
                 // The stack has to be the enclosing one, never a fresh one local
                 // to the recipe. The ODK's `custom_reports` body is guarded by
@@ -1608,18 +1638,9 @@ impl MakeModel {
                         i += 1;
                         continue;
                     }
-                    let lt = strip_comment(l);
-                    let lt = lt.trim();
-                    if lt.is_empty() {
-                        i += 1;
-                        continue;
+                    if !self.leaves_a_rule_open(&logical, &mut i, &mut cond)? {
+                        break;
                     }
-                    if let Some(dir) = parse_conditional(lt) {
-                        self.take_conditional(dir, &mut cond);
-                        i += 1;
-                        continue;
-                    }
-                    break;
                 }
                 // A rule only for targets the configuration keeps for managing
                 // itself is read no further, so nothing it names is read.
@@ -1890,6 +1911,61 @@ impl MakeModel {
         self.apply_conditional(dir, stack);
         self.testing.set(false);
         self.comparing.borrow_mut().clear();
+    }
+
+    /// Read the line of `logical` at `i` where it is one a rule's recipe goes on below: a
+    /// blank line or a comment, the directive of a conditional, which opens or closes a
+    /// frame of `cond`, and any line in a half of a conditional this resolution does not
+    /// take, for what the line says of the build in the other half. `i` is then at the
+    /// line after it. Returns whether it was such a line.
+    fn leaves_a_rule_open(&mut self, logical: &[String], i: &mut usize, cond: &mut Vec<CondFrame>) -> Result<bool> {
+        let line = strip_comment(&logical[*i]);
+        let trimmed = line.trim();
+        // A line about a variable is that whatever the variable is called (`else = 1`),
+        // and a directive is one in either half, so that the frames stay balanced.
+        let about = variable_line(&line);
+        let directive = about.is_none().then(|| parse_conditional(trimmed)).flatten();
+        let taken = cond.iter().all(|frame| frame.active);
+        if taken && directive.is_none() && !trimmed.is_empty() {
+            return Ok(false);
+        }
+        *i += 1;
+        if let Some(directive) = directive {
+            self.take_conditional(directive, cond);
+            return Ok(true);
+        }
+        self.note_what_a_switch_assigns(about.as_ref(), cond);
+        if let Some((modifiers, says)) = &about {
+            self.assigned_where_not_taken(modifiers, says);
+            if matches!(says, Says::Defined(_)) {
+                self.body_of_a_define(logical, i, trimmed, false);
+            }
+        } else if let Some((optional, names)) = included::included(trimmed) {
+            self.include(trimmed, optional, names, cond)?;
+        }
+        Ok(true)
+    }
+
+    /// Note the variable `about`, what a line says of one, is of, where the line stands
+    /// inside a conditional of `cond` on a switch ([`MakeModel::switched`]).
+    fn note_what_a_switch_assigns(&mut self, about: Option<&(Vec<&str>, Says)>, cond: &[CondFrame]) {
+        if let Some((_, says)) = about {
+            if cond.iter().flat_map(|frame| &frame.flags).any(|flag| self.switch_vars.contains(flag)) {
+                self.switched.insert(says.name_as_read());
+            }
+        }
+    }
+
+    /// The lines of the `define` that `line` opens, which start at `i` of `logical`, in a
+    /// half of a conditional that is `taken` or is not. `i` is then below its `endef`.
+    fn body_of_a_define<'a>(&self, logical: &'a [String], i: &mut usize, line: &str, taken: bool) -> &'a [String] {
+        let from = *i;
+        let closed = closing_endef(&logical[from..], taken).map(|at| from + at);
+        *i = closed.map_or(logical.len(), |at| at + 1);
+        if closed.is_none() {
+            self.refuse(format!("a `define` that no `endef` closes (`{line}`)"));
+        }
+        &logical[from..closed.unwrap_or(logical.len())]
     }
 
     /// Note the variable a line assigns that stands in a half of a conditional this
@@ -2312,10 +2388,16 @@ impl MakeModel {
         listed
     }
 
-    /// Assign `name` as a line does whose `modifiers` say `override` or `export`.
+    /// Assign `name` as a line does whose `modifiers` say `override`, `export` or `private`.
     fn assign_as_marked(&mut self, name: &str, op: &str, value: &str, modifiers: &[&str]) {
-        if modifiers.contains(&"override") {
+        // A default yields to what a run gives an input of every run, marked so or not.
+        let yields = Self::is_run_input(name) && op == "?=";
+        if modifiers.contains(&"override") && !yields {
             self.overriding.insert(name.to_string());
+            let is_taken_above = self.inputs_read.borrow().contains_key(name);
+            if Self::is_run_input(name) && !self.settled.contains(name) && (op == "+=" || is_taken_above) {
+                self.partly_overriding.insert(name.to_string());
+            }
             if op != "+=" || (!self.vars.contains_key(name) && self.is_left_to_the_caller(name)) {
                 self.settled.insert(name.to_string());
             }
@@ -2323,7 +2405,19 @@ impl MakeModel {
         if modifiers.contains(&"export") {
             self.exports.insert(name.to_string(), true);
         }
+        if modifiers.contains(&"private") {
+            if matches!(name, "SHELL" | shell::FLAGS_NAME) {
+                self.refuse(format!("`private {name}`, which leaves the recipes without the shell it names"));
+            }
+            self.private.insert(name.to_string());
+        }
         self.apply_assignment(name, op, value);
+    }
+
+    /// Whether the variable `name` is kept from what `autos` is read for: a line marks it
+    /// `private`, and a target is what it is read for.
+    fn is_kept_from(&self, name: &str, autos: &Autos) -> bool {
+        self.private.contains(name) && (autos.given.is_some() || self.reads_for_a_target.get())
     }
 
     /// `undefine NAME`: below the line the variable `name` holds nothing, whatever the
@@ -2343,6 +2437,7 @@ impl MakeModel {
             self.settled.insert(name.to_string());
         }
         self.exports.remove(name);
+        self.private.remove(name);
         self.apply_assignment(name, "=", "");
         self.undefined.insert(name.to_string());
         self.taken_away.insert(name.to_string());
@@ -3652,6 +3747,9 @@ impl MakeModel {
         if let Some(value) = self.own_value(name, autos, depth) {
             return value;
         }
+        if self.is_kept_from(name, autos) {
+            return String::new();
+        }
         if let Some(given) = autos.given(name) {
             let read = || self.value_of(&given, autos, depth + 1);
             let value = if autos.overrides(name) { read() } else { self.with_its_blanks(name, read) };
@@ -3674,7 +3772,10 @@ impl MakeModel {
             // What is added to follows a blank only where there is something to follow, which
             // of a variable the configuration leaves to its caller is a case of it.
             let first = own.after_the_builds.then(|| {
-                let value = self.value_of_the_builds(name, autos, depth);
+                let value = match self.is_kept_from(name, autos) {
+                    true => String::new(),
+                    false => self.value_of_the_builds(name, autos, depth),
+                };
                 if takes_a_variable(&value) {
                     self.taking.borrow_mut().variables.holds.insert(name.to_string());
                 }
@@ -4189,6 +4290,9 @@ impl MakeModel {
             }
             if var != "call" && is_make_function(&var) {
                 return self.function_value(&var, &a[1..].join(","), autos, depth + 1);
+            }
+            if self.is_kept_from(&var, autos) && !self.own.borrow().contains_key(&var) {
+                return String::new();
             }
             let given = autos.given(&var);
             if given.is_none() {
@@ -5141,9 +5245,29 @@ impl Says<'_> {
     }
 }
 
+/// Where, among the lines below a `define`, the `endef` that closes it is. A comment may
+/// follow the word, and a line a tab opens is one of the value. Each `define` among the
+/// lines opens a block that an `endef` of its own closes, but in a half of a conditional
+/// that is not `taken`: nothing there is read, and the first `endef` closes the block.
+fn closing_endef(lines: &[String], taken: bool) -> Option<usize> {
+    let mut open = 1;
+    lines.iter().position(|line| {
+        if !taken {
+            return strip_comment(line).trim() == "endef";
+        }
+        match line.split_whitespace().next().filter(|_| !line.starts_with('\t')) {
+            Some("define") => open += 1,
+            Some("endef") => open -= 1,
+            _ => {}
+        }
+        open == 0
+    })
+}
+
 /// `line` as one about a variable, under the words it opens with: `override`, whose
-/// variable no command line gives another value, and `export`, whose variable is in the
-/// environment of the recipes' commands. They may be combined. A word is itself the name
+/// variable no command line gives another value, `export`, whose variable is in the
+/// environment of the recipes' commands, and `private`, whose variable the recipes do not
+/// read. They may be combined. A word is itself the name
 /// where an operator follows it (`override = 1`), and one that nothing about a variable
 /// follows opens another line (`export NAME`).
 fn variable_line(line: &str) -> Option<(Vec<&str>, Says<'_>)> {
@@ -5156,7 +5280,7 @@ fn variable_line(line: &str) -> Option<(Vec<&str>, Says<'_>)> {
         match word {
             "define" => return Some((modifiers, Says::Defined(after.trim()))),
             "undefine" => return Some((modifiers, Says::Undefined(after.trim()))),
-            "export" | "override" => modifiers.push(word),
+            "export" | "override" | "private" => modifiers.push(word),
             _ => return None,
         }
         rest = after.trim_start();
@@ -8352,12 +8476,14 @@ impl MakeModel {
             // expanded when it is read too.
             let simple = so_far.get(name).and_then(|own| own.parts.last()).is_some_and(|part| part.simple);
             let before = self.own.replace(so_far);
+            self.reads_for_a_target.set(!is_pattern(&of));
             let value = match op {
                 "!=" => self.printed_variable(name, value),
                 ":=" | "::=" => self.expanded_variable(name, value),
                 "+=" if simple => self.expanded_variable(name, value),
                 _ => Variable::recursive(value),
             };
+            self.reads_for_a_target.set(false);
             *self.own.borrow_mut() = before;
             self.target_variables.push(TargetVariable { of, name: name.to_string(), adds: op == "+=", value, how });
         }
@@ -8825,7 +8951,9 @@ impl MakeModel {
                 && self.assigned_inputs.get(name) != Some(&true);
             let read_above = self.inputs_read_above.borrow().contains(name);
             parameter.replaced_by_command_line |= is_given_one && read_above;
-            parameter.command_line_only = assigned || self.recipe_only.contains(name) || (is_given_one && !read_above);
+            parameter.overrides = self.overrides_every_run(name);
+            let by_command_line = assigned || self.recipe_only.contains(name) || (is_given_one && !read_above);
+            parameter.command_line_only = by_command_line && !parameter.overrides;
         }
         parameters
     }
@@ -8864,6 +8992,7 @@ impl MakeModel {
                     && !Self::is_run_input(name)
                     && !self.defaulted.contains(*name)
                     && !self.overriding.contains(*name)
+                    && !self.private.contains(*name)
                     && !self.command_line_vars.contains(*name)
                     && !self.cond_vars.contains_key(*name)
                     && !self.switch_vars.contains(*name)
