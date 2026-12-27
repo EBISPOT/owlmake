@@ -23766,7 +23766,7 @@
     {
       "name": "sed",
       "aliases": [],
-      "about": "Run the bundled `sed` (uutils' POSIX/GNU stream editor)",
+      "about": "Edit lines by a script, as GNU `sed` does",
       "passthrough": false,
       "args": [
         {
