@@ -6129,6 +6129,45 @@ fn an_rdf_document_s_sub_properties_have_the_kinds_its_statements_pass_on() {
     );
 }
 
+/// A blank node of an RDF document is the expression that the statement naming it wants
+/// and that its own statements describe, whatever class or datatype its type says it is:
+/// a union typed as a restriction or a datatype is a union of classes where a class is
+/// wanted, and a restricted datatype typed as a class is one where a data range is. As
+/// ROBOT 1.9.11 converts `classes.ttl` and `data-ranges.ttl`.
+#[test]
+fn an_unnamed_expression_is_read_by_what_it_describes_and_not_by_its_type() {
+    assert_fixture_writes(
+        "wrongly-typed",
+        &[
+            ("convert", "classes.ttl", "classes.robot.ofn"),
+            ("convert", "classes.ttl", "classes.robot.owl"),
+            ("convert", "classes.ttl", "classes.robot.ttl"),
+            ("convert", "data-ranges.ttl", "data-ranges.robot.ofn"),
+            ("convert", "data-ranges.ttl", "data-ranges.robot.owl"),
+            ("convert", "data-ranges.ttl", "data-ranges.robot.ttl"),
+        ],
+    );
+}
+
+/// The axiom that uses a data range where a class is wanted, or a restriction where a
+/// data range is, is kept, with a class or a datatype of the reader's own making in the
+/// place of the expression. A facet of the data range annotates its node. As ROBOT 1.9.11
+/// converts `no-class.ttl` and `no-data-range.ttl`.
+#[test]
+fn an_unnamed_expression_of_the_wrong_kind_leaves_its_axiom() {
+    assert_fixture_writes(
+        "wrongly-typed",
+        &[
+            ("convert", "no-class.ttl", "no-class.robot.ofn"),
+            ("convert", "no-class.ttl", "no-class.robot.owl"),
+            ("convert", "no-class.ttl", "no-class.robot.ttl"),
+            ("convert", "no-data-range.ttl", "no-data-range.robot.ofn"),
+            ("convert", "no-data-range.ttl", "no-data-range.robot.owl"),
+            ("convert", "no-data-range.ttl", "no-data-range.robot.ttl"),
+        ],
+    );
+}
+
 /// A property that an RDF document types as several kinds is used as one of them by
 /// each statement. A range is an annotation property's where the property is one,
 /// unless it is a class or a datatype without a name; a domain is an object

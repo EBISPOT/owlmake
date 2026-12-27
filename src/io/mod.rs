@@ -1291,7 +1291,7 @@ thread_local! {
     /// the span reads.
     static UNLABELLED_NODES: std::cell::Cell<u64> = const { std::cell::Cell::new(1) };
     /// How many entities the RDF reader has made for nodes it can read none from
-    /// ([`rdfxml::Read::made_classes`]): they are numbered from 1 across every
+    /// ([`rdfxml::Read::made_entities`]): they are numbered from 1 across every
     /// document the span reads.
     static MADE_ENTITIES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
@@ -1694,7 +1694,7 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     let mut lent: Vec<(entities::Kind, String)> =
         lent.into_iter().map(|(kind, t)| (kind, read.statements.name(t).to_string())).collect();
     let classes_apart = read.statements.declare_properties_last();
-    let iris_stood_for = read.ontologies_apart || !classes_apart.is_empty();
+    let iris_stood_for = read.ontologies_apart || read.datatypes_apart || !classes_apart.is_empty();
     lent.extend(classes_apart);
     let ordinary = read.ordinary;
     let statements = read.statements.into_iter().filter(|t| several.states(t)).map(|t| ordinary.named(t));
@@ -1720,10 +1720,11 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     several.restate(&b, &mut ont);
     set_anon_counter(read.next);
     set_made_entities(read.made);
-    for class in &read.made_classes {
+    for (kind, entity) in &read.made_entities {
+        let kind = if *kind == entities::Kind::Datatype { "Datatype" } else { "Class" };
         crate::cmd::reason::log_error(
             "org.semanticweb.owlapi.rdf.rdfxml.parser.OWLRDFConsumer",
-            &format!("Entity not properly recognized, missing triples in input? {class} for type Class"),
+            &format!("Entity not properly recognized, missing triples in input? {entity} for type {kind}"),
         );
     }
     version_iri_statement(&mut ont);
