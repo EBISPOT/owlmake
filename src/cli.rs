@@ -658,7 +658,8 @@ pub fn print_robot_help() {
 }
 
 /// Answer `robot ARGS` where ARGS name no chain of commands: a request for help
-/// or for the version, or a word that is no command. The status is the one the
+/// or for the version, options that no command follows, or a word that is no
+/// command. The status is the one the
 /// process exits with; `None` leaves ARGS to be run.
 ///
 /// The version is the one the build's conventions are of, where a plan states
@@ -679,6 +680,10 @@ fn answer_robot(args: &[String]) -> Option<i32> {
         Some(1)
     };
     match rest {
+        [] if at > 0 => {
+            println!("no ontology command follows the options (`om robot help` lists them)");
+            return Some(1);
+        }
         [] => print_robot_help(),
         [help] if is_help_token(Some(help)) => print_robot_help(),
         [help, ..] if matches!(help.as_str(), "--help" | "-h") => print_robot_help(),

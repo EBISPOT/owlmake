@@ -12320,7 +12320,13 @@ fn a_link_named_for_a_command_is_that_command() {
         let said = String::from_utf8_lossy(&run.stdout).into_owned() + &String::from_utf8_lossy(&run.stderr);
         (run.status.code(), said)
     };
-    for line in ["robot nosuch", "bin/robot nosuch -i in.ofn", "./bin/robot -x", "robot convert -i in.ofn --nosuch"] {
+    for line in [
+        "robot nosuch",
+        "bin/robot nosuch -i in.ofn",
+        "./bin/robot -x",
+        "robot --xml-entities",
+        "robot convert -i in.ofn --nosuch",
+    ] {
         let (status, said) = sh(line);
         assert_eq!(status, Some(1), "{line}: {said}");
     }
