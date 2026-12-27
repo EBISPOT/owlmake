@@ -468,9 +468,17 @@ pub struct MakeModel {
     ///
     /// [`VERSION_TODAY`]: crate::plan::VERSION_TODAY
     pub version_default: String,
-    /// The configuration gives `VERSION` a value. Where it gives it none, the plan's
-    /// version is owlmake's own, and `$(if $(VERSION),…)` asks whether a run names one.
-    names_a_version: bool,
+    /// Whether the release version and the day of a run are bound as references
+    /// ([`MakeModel::bind_release_version`]), the configuration being read whole.
+    release_is_bound: bool,
+    /// What the release version was in each place the configuration takes its value at
+    /// once (`F := releases/$(VERSION)`): as a message shows it, and nothing where it had
+    /// none.
+    versions_read: std::cell::RefCell<std::collections::BTreeSet<String>>,
+    /// Whether the configuration takes the value of the release version or of the day so.
+    takes_the_release: std::cell::Cell<bool>,
+    /// Whether such a place has the value itself ([`Under::release_as_read`]).
+    pub(super) release_as_read: bool,
     /// The file the configuration's `VERSION` is read out of, relative to
     /// [`base_dir`](Self::base_dir), when it is one file's contents and nothing
     /// else — `VERSION = $(shell cat version.txt)`. Set by
@@ -846,6 +854,11 @@ pub struct Under<'a> {
     /// The variables read without the blank their value ends with, or a value they are made
     /// of does, as a run whose command line gives each the same value without it reads them.
     pub without_blanks: Option<&'a std::collections::BTreeSet<String>>,
+    /// What the configuration takes the value of `VERSION` or `TODAY` for as it is read has
+    /// the value itself, and the plan is held to it: a run that names another is refused.
+    /// Otherwise it refers to the run's, which a plan cannot always say
+    /// ([`MakeModel::cannot_refer_to_the_release`]).
+    pub release_as_read: bool,
 }
 
 impl<'a> Under<'a> {
@@ -1034,22 +1047,19 @@ impl MakeModel {
     /// [`VERSION_TODAY`]: crate::plan::VERSION_TODAY
     /// [`clock_ref`]: crate::plan::clock_ref
     pub fn bind_release_version(&mut self) {
-        // Probe first: bind `TODAY` to a string nothing else can produce and
-        // expand `$(VERSION)`. The probe comes back exactly when the version is
-        // date-derived, which answers the question without guessing from the
-        // shape of a date — and it survives `VERSION = v$(TODAY)`, whose default
-        // is then `v{today}`.
-        const PROBE: &str = "\u{1}owlmake-today\u{1}";
-        // One the configuration does not assign is none it exports.
-        for name in Self::RELEASE_VERSION_VARS.into_iter().filter(|name| !self.vars.contains_key(*name)) {
-            self.exports.insert(name.to_string(), false);
+        self.hold_to_versions_given_twice();
+        // A configuration that gives `VERSION` no value, or an empty one, has a variable of
+        // that name like any other it leaves to its caller, and releases under today's date.
+        if self.release_version().is_empty() {
+            self.vars.remove("VERSION");
         }
-        self.vars.insert("TODAY".to_string(), Variable::recursive(PROBE));
-        self.command_line_vars.insert("TODAY".to_string());
         // The version is stated by the plan and may be named by each run; a
         // command is no way to state it, since the plan would hold whatever
         // it printed on the day the plan was written.
-        let configured = self.expand_with("$(VERSION)", &Autos::default());
+        let configured = match self.vars.get("VERSION") {
+            Some(var) => self.value_anywhere(var),
+            None => crate::plan::VERSION_TODAY.to_string(),
+        };
         let mut configured = self
             .settle_parameters(&configured, &|| super::gate::Structural::plan_value("$(VERSION)"))
             .trim()
@@ -1072,24 +1082,54 @@ impl MakeModel {
                  day of the build or as what one file holds, and a run names another with VERSION=",
                 held_commands(&configured).iter().map(|c| format!("`{c}`")).collect::<Vec<_>>().join(", ")
             ));
-            configured.clear();
+            configured = crate::plan::VERSION_TODAY.to_string();
         }
         if let [file] = crate::plan::file_refs(&configured)[..] {
             if configured == crate::plan::file_ref(file) {
                 self.version_file = Some(file.to_string());
             }
         }
-        self.names_a_version = !configured.is_empty();
-        self.version_default = if configured.is_empty() {
-            // A configuration that names no version releases under today's date.
-            crate::plan::VERSION_TODAY.to_string()
-        } else {
-            configured.replace(PROBE, crate::plan::VERSION_TODAY)
-        };
+        self.version_default = configured;
+        self.release_is_bound = true;
         for (name, reference) in [("VERSION", crate::plan::VERSION_REF), ("TODAY", crate::plan::VERSION_TODAY)] {
-            self.vars.insert(name.to_string(), Variable::recursive(reference));
-            self.command_line_vars.insert(name.to_string());
+            if self.vars.contains_key(name) {
+                self.vars.insert(name.to_string(), Variable::recursive(reference));
+                self.command_line_vars.insert(name.to_string());
+            }
         }
+    }
+
+    /// Hold the plan to the release version where the configuration takes its value at once
+    /// and a line below gives it another: the plan has one, which is the last. It is refused
+    /// where such a place refers to the version instead.
+    fn hold_to_versions_given_twice(&mut self) {
+        let last = self.release_version();
+        let read = self.versions_read.take();
+        for version in read.iter().filter(|version| **version != shown(&last)) {
+            if self.release_as_read {
+                self.hold_to("VERSION", &last);
+                self.computed.borrow_mut().insert("VERSION".to_string());
+                continue;
+            }
+            let as_it_is = |version: &str| match version.is_empty() {
+                true => "nothing".to_string(),
+                false => format!("`{version}`"),
+            };
+            self.refuse(format!(
+                "`$(VERSION)`, which a line takes the value of where it is {} and which is {} once every line is read: \
+                 a plan has one release version",
+                as_it_is(version),
+                as_it_is(&shown(&last))
+            ));
+        }
+        self.versions_read = read.into();
+    }
+
+    /// Whether the plan is refused, and the configuration takes the value of the release
+    /// version or the day as it is read: what it makes of one may be what a plan cannot say
+    /// of a value only a run knows ([`Under::release_as_read`]).
+    pub(super) fn cannot_refer_to_the_release(&self) -> bool {
+        !self.release_as_read && self.takes_the_release.get() && !self.uncarried.borrow().is_empty()
     }
 
     /// A model holding no rules yet, with the run's switches and assignments bound
@@ -1101,6 +1141,7 @@ impl MakeModel {
         m.assumed = under.cases.iter().cloned().collect();
         m.recipe_only = under.recipe_only.unwrap_or_default().iter().cloned().collect();
         m.engines = under.engines;
+        m.release_as_read = under.release_as_read;
         m.without_blanks = under.without_blanks.cloned().unwrap_or_default();
         if let Some(first) = under.first {
             m.ending_blanks = first.ending_blanks.clone();
@@ -1809,7 +1850,12 @@ impl MakeModel {
             if left || self.settled.contains(&name) {
                 continue;
             }
-            let value = self.expand_for(&tested, &|| super::gate::Structural::conditional(&tested)).trim().to_string();
+            let value = self.expand_for(&tested, &|| super::gate::Structural::conditional(&tested));
+            // The version is tested under the one the configuration gives.
+            let value = match name.as_str() {
+                "VERSION" => self.release_version(),
+                _ => self.under_the_release(value).trim().to_string(),
+            };
             if is_switch {
                 self.switch_vars.insert(name.clone());
             }
@@ -1879,7 +1925,7 @@ impl MakeModel {
     /// What a conditional's operand expands to. A conditional decides which
     /// rules exist, so a command its operand holds is answered now.
     fn tested(&self, operand: &str) -> String {
-        self.expand_for(operand, &|| super::gate::Structural::conditional(operand))
+        self.under_the_release(self.expand_for(operand, &|| super::gate::Structural::conditional(operand)))
     }
 
     /// Whether a conditional tests its variable against a boolean word, which is
@@ -2040,7 +2086,7 @@ impl MakeModel {
     /// variable: it may be made of other variables (`$(N)_A = 1`), and is part of what the
     /// plan is written under. `None` where it is empty, which refuses the plan.
     fn name_on_a_line(&self, written: &str, line: &str) -> Option<String> {
-        let name = self.expand_for(written, &|| super::gate::Structural::variable_of(line));
+        let name = self.under_the_release(self.expand_for(written, &|| super::gate::Structural::variable_of(line)));
         if name.trim().is_empty() {
             self.refuse(format!("a variable whose name is empty (`{line}`)"));
             return None;
@@ -2114,9 +2160,6 @@ impl MakeModel {
     /// The command runs once, as one of an immediate assignment does. The variable is
     /// expanded where it is read, what was printed as well as what is added to it.
     fn printed_variable(&self, name: &str, command: &str) -> Variable {
-        if self.reads_a_run_input(command) {
-            self.refuse(format!("`{name} != …`, whose command is given the release version or the day of the run"));
-        }
         let command = self.expand_inner(command, &Autos::default(), 0);
         if command.contains('\n') {
             self.refuse(format!("`{name} != …`, whose command is of more than one line"));
@@ -2130,24 +2173,6 @@ impl MakeModel {
             }
         });
         Variable::recursive(named.collect::<String>())
-    }
-
-    /// Whether `text`, where it stands, reads the release version or the day of the run,
-    /// itself or through the variables it refers to.
-    fn reads_a_run_input(&self, text: &str) -> bool {
-        let mut seen = std::collections::HashSet::new();
-        let mut todo = read_in(text);
-        while let Some(name) = todo.pop() {
-            if Self::is_run_input(&name) {
-                return true;
-            }
-            if let Some(variable) = self.vars.get(&name).filter(|variable| !variable.simple) {
-                if seen.insert(name) {
-                    todo.extend(read_in(&variable.value));
-                }
-            }
-        }
-        false
     }
 
     fn apply_assignment(&mut self, name: &str, op: &str, val: &str) {
@@ -3173,7 +3198,7 @@ impl MakeModel {
         // Which variable a computed name reads is decided while the plan is
         // written, so a parameter the name is made of is held to its default, and
         // what a command or a listing gives is no name a plan can state.
-        let name = self.settle(&name, &|| super::gate::Structural::variable_name(inner));
+        let name = self.under_the_release(self.settle(&name, &|| super::gate::Structural::variable_name(inner)));
         if crate::plan::listing::holds_stand_in(&name) {
             self.refuse_of_listing(inner, "which variable that is depends on the files");
         }
@@ -3334,11 +3359,73 @@ impl MakeModel {
         }
     }
 
+    /// What the release version or the day (`name`, which `var` gives a value) is where the
+    /// configuration takes its value as it is read, in an immediate assignment, a target's
+    /// name or a prerequisite: the run's, which the plan refers to, or the value it has
+    /// there, which the plan is held to ([`Under::release_as_read`]). A version that is
+    /// nothing there is what a variable the configuration does not assign is.
+    fn read_of_the_run(&self, name: &str, var: Option<&Variable>) -> String {
+        self.takes_the_release.set(true);
+        let value = var.map_or_else(String::new, |var| self.read_whole(|| self.value_anywhere(var)).trim().to_string());
+        let is_the_day = name == "TODAY";
+        if !is_the_day && !self.comparing.borrow().iter().any(|compared| compared == name) {
+            self.versions_read.borrow_mut().insert(shown(&value));
+        }
+        if self.release_as_read {
+            self.hold_to(name, if is_the_day { crate::plan::VERSION_TODAY } else { &value });
+            return value;
+        }
+        match var {
+            Some(_) if is_the_day => crate::plan::VERSION_TODAY.to_string(),
+            Some(_) if !value.is_empty() => crate::plan::VERSION_REF.to_string(),
+            _ => self.unassigned(name),
+        }
+    }
+
+    /// `text`, which decides part of the plan's shape, with the release version it refers
+    /// to as the configuration gives it: the plan is written under that version, and under
+    /// the day where it is made of that, and a run that names another is refused.
+    fn under_the_release(&self, text: String) -> String {
+        use crate::plan::{VERSION_REF, VERSION_TODAY};
+        let mut text = text;
+        if text.contains(VERSION_REF) {
+            let version = self.release_version();
+            self.hold_to("VERSION", &version);
+            text = text.replace(VERSION_REF, &version);
+        }
+        if text.contains(VERSION_TODAY) {
+            self.hold_to("TODAY", VERSION_TODAY);
+        }
+        text
+    }
+
+    /// The release version the configuration gives where it stands now, which may be made
+    /// of the day or of what a command prints.
+    fn release_version(&self) -> String {
+        match self.vars.get("VERSION") {
+            _ if self.release_is_bound => self.version_default.clone(),
+            Some(var) => self.read_whole(|| self.value_anywhere(var)).trim().to_string(),
+            None => String::new(),
+        }
+    }
+
+    /// Record that part of the plan is decided under `value` for `name`, an input of every
+    /// run. One a conditional tests is recorded with what it tests.
+    fn hold_to(&self, name: &str, value: &str) {
+        if !self.cond_vars.contains_key(name) {
+            let mut params = self.params.borrow_mut();
+            let parameter = params.entry(name.to_string()).or_default();
+            parameter.default = value.to_string();
+            parameter.fixed = true;
+        }
+    }
+
     /// What the variable `name` is as the configuration leaves it, or as the run
     /// gives it.
     fn value_of_the_configurations(&self, name: &str, autos: &Autos, depth: usize) -> String {
         self.read.borrow_mut().insert(name.to_string());
         match self.vars.get(name) {
+            var if Self::is_run_input(name) && !self.release_is_bound => self.read_of_the_run(name, var),
             Some(var) => {
                 if !self.reads.borrow().contains(name) {
                     self.reads.borrow_mut().insert(name.to_string());
@@ -7270,7 +7357,7 @@ mod tests {
             "OBODATE ?= $(shell date +'%d:%m:%Y %H:%M')\n",
         ))
         .unwrap();
-        assert_eq!(m.expand("releases/$(TODAY)/x.owl"), "releases/{clock}/x.owl");
+        assert_eq!(m.expand("releases/$(TODAY)/x.owl"), "releases/{today}/x.owl");
         assert_eq!(m.expand("\"$(OBODATE)\""), "\"{clock:%d:%m:%Y %H:%M}\"");
 
         assert_eq!(date_format("date '+%d:%m:%Y %H:%M'").as_deref(), Some("%d:%m:%Y %H:%M"));
@@ -7981,7 +8068,7 @@ impl MakeModel {
         }
         // A name no command line can assign is no parameter, and the run's
         // own inputs are bound where the configuration is resolved.
-        if !crate::plan::is_parameter_name(name) || Self::is_run_input(name) {
+        if !crate::plan::is_parameter_name(name) {
             return String::new();
         }
         self.read_unassigned.borrow_mut().insert(name.to_string());
@@ -8656,7 +8743,7 @@ impl MakeModel {
         }
         // One an `export` names and nothing gives a value is the run's, or empty.
         let unset = self.exports.iter().filter(|(name, exported)| {
-            **exported && !self.vars.contains_key(*name) && !MAKES_OWN.contains(&name.as_str()) && !Self::is_run_input(name)
+            **exported && !self.vars.contains_key(*name) && !MAKES_OWN.contains(&name.as_str())
         });
         for name in unset.map(|(name, _)| name).filter(|name| crate::plan::is_parameter_name(name)) {
             let value = self.value_of_the_builds(name, &autos, 0);

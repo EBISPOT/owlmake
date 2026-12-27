@@ -220,6 +220,17 @@ fn telling_recipe_only_variables(
     held: &[&str],
     resolve: &dyn Fn(makefile::Under) -> Result<makefile::MakeModel>,
 ) -> Result<makefile::MakeModel> {
+    // One that refers to the release version or the day where a plan cannot say what it
+    // makes of it is read again with the value there.
+    let resolve = |under: makefile::Under| -> Result<makefile::MakeModel> {
+        let referring = resolve(under)?;
+        if !referring.cannot_refer_to_the_release() {
+            return Ok(referring);
+        }
+        let holding = resolve(makefile::Under { release_as_read: true, ..under })?;
+        let is_refused = !holding.uncarried.borrow().is_empty();
+        Ok(if is_refused { referring } else { holding })
+    };
     if under.recipe_only.is_some() {
         return resolve(under);
     }
@@ -1193,6 +1204,7 @@ impl OdkRepo {
             first: Some(&self.make),
             engines: self.make.has_engines(),
             without_blanks: Some(&self.make.without_blanks),
+            release_as_read: self.make.release_as_read,
         };
         // A parameter another resolution reads is a parameter of this build,
         // and a text one compares it with is one its values are told apart by.
@@ -1226,6 +1238,7 @@ impl OdkRepo {
             recipe_only: Some(&recipe_only),
             engines: self.make.has_engines(),
             without_blanks: Some(without_blanks),
+            release_as_read: self.make.release_as_read,
             ..Default::default()
         };
         let make = self.resolved_under(under)?;
