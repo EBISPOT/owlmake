@@ -583,6 +583,9 @@ pub struct MakeModel {
     /// already have one (`NAME ?= VALUE`): each is a parameter of the build,
     /// and VALUE what it is when a run names none.
     defaulted: std::collections::HashSet<String>,
+    /// The default of each of those that a further line assigns or adds to, which is what a
+    /// run that names no value has above that line, and what `NAME += TEXT` adds to there.
+    replaced_defaults: std::collections::HashMap<String, Variable>,
     /// The variables the configuration assigns that only its recipes read,
     /// where a step can be handed a run's value ([`Under::recipe_only`]):
     /// each is a parameter of the build that only a command line gives
@@ -1890,18 +1893,30 @@ impl MakeModel {
     /// without the blanks around it. The values a run may give it are then told apart by
     /// that, as this resolution takes it to be.
     fn is_of_the_text(&self, name: &str, text: &str, stripped: bool) -> bool {
-        let default = self.default_of(name);
-        self.params.borrow_mut().entry(name.to_string()).or_default().default = default.clone();
         self.tests.borrow_mut().entry(name.to_string()).or_default().add(text.to_string(), stripped);
-        let is = |value: &str| match stripped {
+        self.taken_to_be(name, &|value| match stripped {
             true => crate::plan::without_blanks(value) == text,
             false => value == text,
-        };
+        })
+    }
+
+    /// Whether `is` says so of the value this resolution takes the parameter `name` to have:
+    /// the one named for it, else its default.
+    fn taken_to_be(&self, name: &str, is: &dyn Fn(&str) -> bool) -> bool {
+        let default = self.default_of(name);
+        self.params.borrow_mut().entry(name.to_string()).or_default().default = default.clone();
         match self.assumed.get(name) {
             Some(crate::plan::Case::Is(value) | crate::plan::Case::Replaced(Some(value))) => is(value),
             Some(crate::plan::Case::Other | crate::plan::Case::Replaced(None)) => false,
             Some(crate::plan::Case::Unnamed) | None => is(&default),
         }
+    }
+
+    /// Whether the value of the parameter `name`, which a line adds to, is no text at all, as
+    /// this resolution takes it to be: no blank follows it then.
+    fn adds_to_nothing(&self, name: &str) -> bool {
+        self.tests.borrow_mut().entry(name.to_string()).or_default().added_to = true;
+        self.taken_to_be(name, &|value| value.is_empty())
     }
 
     /// What a conditional's operand expands to. A conditional decides which
@@ -2215,16 +2230,19 @@ impl MakeModel {
         if self.run_switches.get(name).is_some_and(|given| !given || op != "?=") {
             self.refuse_two_values(name);
         }
-        if op == "?=" {
-            if !self.vars.contains_key(name) && !Self::is_run_input(name) {
-                self.defaulted.insert(name.to_string());
-            }
-        } else {
-            self.defaulted.remove(name);
+        let default = self.vars.get(name).filter(|_| op != "?=" && self.defaulted.contains(name)).cloned();
+        if op == "?=" && !self.vars.contains_key(name) && !Self::is_run_input(name) {
+            self.defaulted.insert(name.to_string());
         }
         match op {
             "?=" => {
                 self.vars.entry(name.to_string()).or_insert_with(|| Variable::recursive(val));
+            }
+            "+=" if default.is_some() => {
+                if val.is_empty() {
+                    return;
+                }
+                self.add_to_a_default(name, val);
             }
             "+=" => {
                 // A variable keeps its flavour when it is appended to: what is
@@ -2236,7 +2254,11 @@ impl MakeModel {
                     Some(var) if var.simple => self.expanded_variable(name, val),
                     // Added to what the run's environment gives the variable, where
                     // it gives it something.
-                    None if self.is_left_to_the_caller(name) && !self.is_empty(name) => {
+                    None if self.is_left_to_the_caller(name) && {
+                        self.value_of_the_configurations(name, &Autos::default(), 0);
+                        !self.adds_to_nothing(name)
+                    } =>
+                    {
                         let mut given = Variable::recursive(hold(HeldKind::Param, name, ""));
                         given.add(&Variable::recursive(val));
                         given
@@ -2257,6 +2279,57 @@ impl MakeModel {
                 self.vars.insert(name.to_string(), Variable::recursive(val));
             }
         }
+        if op != "?=" {
+            self.defaulted.remove(name);
+        }
+        if let Some(default) = default {
+            self.replaced_defaults.insert(name.to_string(), default);
+            // What a line above read is what the run gives it.
+            if self.reads.borrow().contains(name) {
+                self.read_unassigned.borrow_mut().insert(name.to_string());
+            }
+        }
+    }
+
+    /// Add `text` to the variable `name`, which has a default: to what the environment of a
+    /// run gives it, or to the default where it gives it none
+    /// ([`MakeModel::default_added_to`]).
+    ///
+    /// A blank comes between the two unless the first is no text at all. Whether the
+    /// environment's value is none is a case of the parameter. A default written with a
+    /// reference (`NAME ?= $(OTHER)`) is text, whatever the reference comes to.
+    fn add_to_a_default(&mut self, name: &str, text: &str) {
+        use crate::plan::Case;
+        let is_nothing = match self.vars.get(name).is_some_and(|default| default.value.contains('$')) {
+            // What it refers to is read where the variable is, and a line below may assign it.
+            true => {
+                self.computed.borrow_mut().insert(name.to_string());
+                self.params.borrow_mut().entry(name.to_string()).or_default();
+                self.tests.borrow_mut().entry(name.to_string()).or_default().added_to = true;
+                matches!(self.assumed.get(name), Some(Case::Is(value) | Case::Replaced(Some(value))) if value.is_empty())
+            }
+            false => self.adds_to_nothing(name),
+        };
+        let mut variable = Variable::recursive("");
+        if !is_nothing {
+            variable = Variable::recursive(format!("$({name}{ADDED_TO})"));
+        }
+        variable.add(&Variable::recursive(text));
+        self.vars.insert(name.to_string(), variable);
+        self.reads.borrow_mut().insert(name.to_string());
+    }
+
+    /// What a line adds to ([`MakeModel::add_to_a_default`]) where it stands in the value of
+    /// the variable `name`: the run's value of it, or its default.
+    fn default_added_to(&self, name: &str, autos: &Autos, depth: usize) -> String {
+        let Some(default) = self.replaced_defaults.get(name) else { return String::new() };
+        let read = || self.value_of(default, autos, depth + 1);
+        let value = crate::plan::listing::read_again(&self.read_whole(read), &mut || self.next_reading());
+        let given = self.read_whole(|| match self.computed(name) {
+            true => self.told_by_name(name, value.clone()),
+            false => self.read_parameter(name, value.clone(), Some(default)),
+        });
+        if self.bare.get() && given == value { read() } else { given }
     }
 
     /// Whether the variable `name`, which nothing has assigned yet, is one a run gives a
@@ -3272,6 +3345,9 @@ impl MakeModel {
 
     /// What `$(NAME)` gives, NAME being a name and no text to expand.
     fn named_value(&self, name: &str, autos: &Autos, depth: usize) -> String {
+        if let Some(name) = name.strip_suffix(ADDED_TO) {
+            return self.default_added_to(name, autos, depth);
+        }
         if let Some(v) = autos.get(name) {
             if Self::WORKFLOW_FLAGS.contains(&name) {
                 self.engine_switches.borrow_mut().insert(name.to_string());
@@ -3328,7 +3404,7 @@ impl MakeModel {
                 };
                 let holds_text = pieces(&value).iter().any(|piece| matches!(piece, Piece::Text(text) if !text.trim().is_empty()));
                 match sole_parameter(&value).as_deref() == Some(name) {
-                    true if self.is_of_the_text(name, "", false) => String::new(),
+                    true if self.adds_to_nothing(name) => String::new(),
                     true => value,
                     false if holds_text => value,
                     false => self.settle_parameters(&value, &|| super::gate::Structural::plan_value(&format!("$({name})"))),
@@ -5076,6 +5152,10 @@ const HELD_SEP: char = '\u{4}';
 
 /// What a value read for no target holds where it names the one being built.
 const NO_TARGET: char = '\u{f8ff}';
+
+/// After the name of a variable in a reference: what a line of the configuration adds to,
+/// the variable having a default ([`MakeModel::default_added_to`]).
+const ADDED_TO: char = '\u{5}';
 
 /// What kind of command an expansion holds.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -8090,7 +8170,8 @@ impl MakeModel {
             }
             return default;
         }
-        match self.vars.get(name).filter(|_| self.left_to_the_run(name) || self.run_switches.contains_key(name)) {
+        let default = self.vars.get(name).filter(|_| self.left_to_the_run(name) || self.run_switches.contains_key(name));
+        match default.or_else(|| self.replaced_defaults.get(name)) {
             Some(var) => {
                 let value = self.value_anywhere(var);
                 match self.computed(name) && holds_command(&value) {

@@ -1530,8 +1530,10 @@ fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
     let plan = spec::bind_cases(plan, &values, &named);
     let plan = spec::bind_parameters(plan, &values, &repo.dir)?;
     let plan = bind_run_version(repo, &plan, run.version.as_deref(), run.today.as_deref(), run.clock.as_deref())?;
-    // A value the environment gives stands where no command line names another.
-    let in_environment = named.iter().filter(|(_, from)| **from == Named::InTheEnvironment);
+    // A value the environment gives stands where no command line names another, and where
+    // the build assigns none.
+    let stands = |name: &str| !plan.assigned.contains_key(name);
+    let in_environment = named.iter().filter(|(name, from)| **from == Named::InTheEnvironment && stands(name));
     let of_the_environment = in_environment.filter_map(|(name, _)| values.iter().find(|(n, _)| n == name).cloned());
     let given: Vec<(String, String)> = of_the_environment.chain(run.all.iter().cloned()).collect();
     // The values a recipe gives may be made of the version, which is now the
@@ -1887,7 +1889,10 @@ fn differing_assignments(plan: &Plan, given: &[(String, String)]) -> std::collec
             continue;
         }
         let Some(planned) = plan.assigned.get(name).cloned().or_else(of_a_parameter) else { continue };
-        if plan.parameters.get(name).is_some_and(crate::plan::Parameter::is_told_by_name) {
+        // Of a variable the configuration also assigns, the plan says so of a command line's
+        // value by itself, or not at all.
+        let of_a_command_line = |p: &crate::plan::Parameter| p.replaced_by_command_line || !plan.assigned.contains_key(name);
+        if plan.parameters.get(name).is_some_and(|p| p.is_told_by_name() && of_a_command_line(p)) {
             continue;
         }
         let same = match &planned {
@@ -2051,9 +2056,7 @@ fn decided_under_another(name: &str, value: &str, from: &str, parameter: &crate:
 /// the command line, else the one the run's environment holds, else the
 /// parameter's default. A parameter the build gives its default itself takes
 /// no value from the environment ([`crate::plan::Parameter::command_line_only`]).
-/// With them come the parameters the run names a value for, each with where: in either
-/// place, or on the command line alone for a variable the build also assigns, which stands
-/// over the environment.
+/// With them come the parameters the run names a value for, each with where.
 ///
 /// A parameter the plan's shape was decided under describes the build under
 /// its default, and under each value a recipe of the build gives it
@@ -2072,12 +2075,11 @@ fn run_parameters(
             true => None,
             false => parameter_in_environment(name).map(|v| (v, "the environment")),
         };
-        let assigned_as_well = plan.assigned.contains_key(name);
         let on_the_command_line = named.is_some();
         let named = named.or_else(in_environment);
         if on_the_command_line {
             given.insert(name.clone(), Named::OnTheCommandLine);
-        } else if named.is_some() && !assigned_as_well {
+        } else if named.is_some() {
             given.insert(name.clone(), Named::InTheEnvironment);
         }
         let (value, from) = named.unwrap_or_else(|| (parameter.default.clone(), "the plan"));

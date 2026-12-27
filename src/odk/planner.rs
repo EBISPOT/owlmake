@@ -221,11 +221,12 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
                 std::iter::once(default.clone()).chain(others).chain(replaced).collect()
             })
             .collect();
-        // A parameter no conditional tests is told apart by whether a run names it. That
-        // changes the text of what reads it and nothing else, so what it comes to with
-        // another such parameter is for the targets that read both to say.
+        // A parameter no conditional tests is told apart by whether a run names it, and by
+        // whether that is any text where a line adds to it. That changes the text of what
+        // reads it and nothing else, so what it comes to with another such parameter is for
+        // the targets that read both to say.
         let (named, compared): (Vec<usize>, Vec<usize>) =
-            (0..names.len()).partition(|p| tested[names[*p]].is_empty());
+            (0..names.len()).partition(|p| tested[names[*p]].by_no_conditional());
         let hold = |which: &[usize]| which.iter().for_each(|p| make.fix_parameter(names[*p]));
         let Some(mut wanted) = choices_among(&cases, &compared) else {
             hold(&compared);
@@ -400,7 +401,7 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
                 plan.parameters.entry(name.clone()).or_default().replaced_by_command_line = true;
             }
             if let Some(parameter) = plan.parameters.get_mut(&name) {
-                parameter.cases = tested[&name].exact.clone();
+                parameter.cases = tested[&name].as_it_is();
                 parameter.stripped_cases = tested[&name].stripped.clone();
             }
         }

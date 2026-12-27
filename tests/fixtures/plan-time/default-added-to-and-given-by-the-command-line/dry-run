@@ -1,0 +1,5 @@
+exit 0
+echo "[own] [own]" > out.txt
+echo "[own]" > own.txt
+echo "[own] [own]" > made.txt
+echo "[own]" > again.txt

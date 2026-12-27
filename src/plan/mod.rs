@@ -276,6 +276,9 @@ pub struct Compared {
     pub stripped: std::collections::BTreeSet<String>,
     /// The texts it is compared with as it is.
     pub exact: std::collections::BTreeSet<String>,
+    /// It is told from no text at all where a line adds to it (`FLAGS += -v`), since a blank
+    /// follows what there is and nothing else. That changes what is said and no rule.
+    pub added_to: bool,
 }
 
 impl Compared {
@@ -291,16 +294,27 @@ impl Compared {
     pub fn extend(&mut self, other: &Compared) {
         self.stripped.extend(other.stripped.iter().cloned());
         self.exact.extend(other.exact.iter().cloned());
+        self.added_to |= other.added_to;
     }
 
     pub fn is_empty(&self) -> bool {
+        self.by_no_conditional() && !self.added_to
+    }
+
+    /// Whether no conditional compares the value with a text.
+    pub fn by_no_conditional(&self) -> bool {
         self.stripped.is_empty() && self.exact.is_empty()
+    }
+
+    /// The texts the value is told from every other by as it is.
+    pub fn as_it_is(&self) -> std::collections::BTreeSet<String> {
+        self.exact.iter().cloned().chain(self.added_to.then(String::new)).collect()
     }
 
     /// The case `value` falls in. The values these tell from no other are one case, named
     /// by one of them.
     pub fn case(&self, value: &str) -> Case {
-        if self.exact.contains(value) {
+        if self.as_it_is().contains(value) {
             return Case::Is(value.to_string());
         }
         let text = without_blanks(value);
@@ -315,14 +329,14 @@ impl Compared {
         // No value without the blanks around it is a text that has them.
         let stripped = self.stripped.iter().filter(|text| without_blanks(text) == **text);
         let stripped = stripped.map(|text| self.with_a_blank(text));
-        self.exact.iter().cloned().chain(stripped).map(Case::Is).collect()
+        self.as_it_is().into_iter().chain(stripped).map(Case::Is).collect()
     }
 
     /// The name of the case of the values that are `text` but for the blanks around it:
     /// `text`, or, where that is a case of its own, `text` with a blank after it.
     fn with_a_blank(&self, text: &str) -> String {
-        let mut named = text.to_string();
-        while self.exact.contains(&named) {
+        let (mut named, exact) = (text.to_string(), self.as_it_is());
+        while exact.contains(&named) {
             named.push(' ');
         }
         named
@@ -1405,7 +1419,7 @@ impl Parameter {
     /// The case `value` is of, which `named` says where the run gives, where it does.
     pub fn case(&self, value: &str, named: Option<Named>) -> Case {
         let replaced = self.replaced_by_command_line && named == Some(Named::OnTheCommandLine);
-        let compared = Compared { exact: self.cases.clone(), stripped: self.stripped_cases.clone() };
+        let compared = Compared { exact: self.cases.clone(), stripped: self.stripped_cases.clone(), added_to: false };
         match compared.case(value) {
             _ if self.computed && named.is_none() => Case::Unnamed,
             Case::Is(text) if replaced => Case::Replaced(Some(text)),
@@ -1689,7 +1703,7 @@ impl SwitchWords {
     }
 
     pub fn compared(&self) -> Compared {
-        Compared { exact: self.compared_with.clone(), stripped: self.compared_stripped_with.clone() }
+        Compared { exact: self.compared_with.clone(), stripped: self.compared_stripped_with.clone(), added_to: false }
     }
 
     /// The texts the switch is compared with, either way.
@@ -2731,7 +2745,7 @@ mod tests {
     fn a_value_is_of_the_case_its_conditionals_tell() {
         let compared = |exact: &[&str], stripped: &[&str]| {
             let of = |texts: &[&str]| texts.iter().map(|text| text.to_string()).collect();
-            Compared { exact: of(exact), stripped: of(stripped) }
+            Compared { exact: of(exact), stripped: of(stripped), added_to: false }
         };
         let is = |text: &str| Case::Is(text.to_string());
         let exact = compared(&["fast", ""], &[]);
