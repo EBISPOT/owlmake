@@ -2891,7 +2891,11 @@ fn plan_rule_read(
     // "these two targets", and saying it as a dependency beats spawning owlmake
     // twice to say it.
     //
-    // Only where none of them is given an assignment or an option.
+    // Only where the target is phony, whose recipe every run of it runs. The recipe of
+    // a file runs where the file is not there or is older than what it needs, and one
+    // that is there would be made again by a need that is phony.
+    //
+    // And only where none of them is given an assignment or an option.
     // `$(MAKE) t IMP=false` starts a build under that value: a conditional may
     // test it, and every process a recipe of `t` starts has it in its environment,
     // a script of the repository's among them. And `$(MAKE) t -B` runs the recipe
@@ -2899,6 +2903,7 @@ fn plan_rule_read(
     // where the build asks how many makes it is under. Nor where a variable passes
     // between recipes: a make that is started has none of what the recipes before it gave.
     let all_make = !steps.is_empty()
+        && make.phony.contains(target)
         && !make.asks_its_level
         && make.handed.is_empty()
         && steps.iter().all(|s| {
