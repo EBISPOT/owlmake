@@ -408,11 +408,17 @@ fn tell_parameters_apart(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Re
         plan.parameters = make.parameters();
         plan.assigned = make.assigned();
         // A variable some cases assign and others leave to the run is a
-        // parameter under the others alone.
+        // parameter under the others alone, and under a value a command line
+        // gives it, which stands in place of the assigned one.
         for (name, depends) in &told_apart.assigned {
+            let replaced = |cases: &[(String, crate::plan::Case)]| {
+                cases.iter().any(|(of, case)| of == name && matches!(case, crate::plan::Case::Replaced(_)))
+            };
             let given: Vec<Vec<crate::plan::Given>> = (0..combinations)
                 .filter(|i| of_these(*i, depends) && readings[*i].assigns.contains(name))
-                .map(|i| crate::plan::Given::of(&of_cases(i, depends)))
+                .map(|i| of_cases(i, depends))
+                .filter(|cases| !replaced(cases))
+                .map(|cases| crate::plan::Given::of(&cases))
                 .collect();
             plan.assigned.remove(name);
             deciding.extend(depends.iter().map(|p| names[*p].clone()));
