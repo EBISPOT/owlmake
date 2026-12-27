@@ -1,0 +1,1 @@
+IMP=false :: exit 2 :: make: *** [Makefile:9: out.txt] Error 1

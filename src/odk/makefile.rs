@@ -2475,10 +2475,23 @@ impl MakeModel {
     }
 
     /// The options the configuration gives every run of its build: what it assigns
-    /// `MAKEFLAGS`. Those that change nothing of what a build makes (`-s`, `-j`,
-    /// `--warn-undefined-variables`) are none, and one that does and that owlmake has
-    /// not is refused by name, as is a variable given a value there.
+    /// `MAKEFLAGS`, and `-i` where `.IGNORE:` names no target, which make takes for that
+    /// option and hands to the makes its recipes start.
     pub(super) fn run_options(&self) -> Vec<crate::plan::RunOption> {
+        let mut options = self.options_in_makeflags();
+        if self.rules.get(".IGNORE").is_some_and(|ignored| ignored.prereqs.is_empty()) {
+            options.push(crate::plan::RunOption::IgnoreErrors);
+        }
+        options.sort();
+        options.dedup();
+        options
+    }
+
+    /// The options in what the configuration assigns `MAKEFLAGS`. Those that change nothing
+    /// of what a build makes (`-s`, `-j`, `--warn-undefined-variables`) are none, and one
+    /// that does and that owlmake has not is refused by name, as is a variable given a value
+    /// there.
+    fn options_in_makeflags(&self) -> Vec<crate::plan::RunOption> {
         let Some(var) = self.vars.get("MAKEFLAGS").filter(|_| !self.command_line_vars.contains("MAKEFLAGS")) else {
             return Vec::new();
         };
@@ -6152,12 +6165,11 @@ impl MakeModel {
     }
 
     /// The recipe line `line` of `target` with the mark of a line a recipe goes on
-    /// past (`-`), where the configuration says so of the target's whole recipe:
-    /// `.IGNORE: TARGET…` of those it names, and a `.IGNORE:` that names none of
-    /// every target.
+    /// past (`-`), where the configuration says so of the target's whole recipe, which
+    /// `.IGNORE: TARGET…` does of those it names. One that names none is an option of the
+    /// run ([`MakeModel::run_options`]).
     fn marked_as_ignored(&self, line: String, target: &str) -> String {
-        let of_all = self.rules.get(".IGNORE").is_some_and(|ignored| ignored.prereqs.is_empty());
-        if of_all || self.ignored_names().any(|name| name == target) {
+        if self.ignored_names().any(|name| name == target) {
             format!("-{line}")
         } else {
             line

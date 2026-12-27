@@ -6,6 +6,7 @@
 //! anonymous individual takes. [`Statements`] records both, for this parse
 //! and for the Turtle reader's.
 
+pub(crate) mod dtd;
 pub(crate) mod order;
 pub(crate) mod parse;
 
