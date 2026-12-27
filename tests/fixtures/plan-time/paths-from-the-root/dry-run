@@ -1,0 +1,5 @@
+exit 0
+echo "{tree}/data/a.txt {tree}/data/b.txt {tree}/data" | sed 's|{tree}|here|g' > out.txt
+echo "{tree}/b.txt {tree}/c/d /bin" | sed 's|{tree}|here|g' >> out.txt
+echo "[{tree}/out.txt]" | sed 's|{tree}|here|g' >> out.txt
+cat {tree}/data/a.txt {tree}/data/b.txt >> out.txt

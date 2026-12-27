@@ -1,0 +1,10 @@
+Makefile
+choices.mk
+data/one.txt
+data/two.txt
+flag.txt
+made.txt
+names.mk
+out.txt
+rules.mk
+words.txt

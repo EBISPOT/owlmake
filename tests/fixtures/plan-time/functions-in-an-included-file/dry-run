@@ -1,0 +1,7 @@
+exit 0
+echo "set for me" > made.txt
+echo "<a-3> <b-3> <c-3> made" >> made.txt
+cat words.txt >> made.txt
+cat made.txt data/one.txt > out.txt
+echo "a.a b.b c.c <q-none> <q-r>" >> out.txt
+echo "three four full! one two" >> out.txt

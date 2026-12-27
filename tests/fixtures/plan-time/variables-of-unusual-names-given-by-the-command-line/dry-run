@@ -1,0 +1,2 @@
+exit 0
+echo "five six seven four" > out.txt
