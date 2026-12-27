@@ -24,7 +24,7 @@ use anyhow::{bail, Context, Result};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::held_fetch::quoted;
+use super::held_fetch::{programs, quoted, runs_text, Program};
 use crate::odk::robot::{self, ShellSep};
 
 /// A native file-system operation lifted out of a recipe (so it runs without a
@@ -1438,9 +1438,8 @@ const SHELL: &str = "sh";
 
 /// The shell every command line of a step is given to: `sh -c` in `dir`, with
 /// the text it runs. The tools the line names are this binary
-/// ([`rewrite_tools`]), and so is a program called `robot` or `owltools` that
-/// an assignment ahead of a command names by a path
-/// ([`served_in_assignments`]). The shim
+/// ([`rewrite_tools`]), and so is a program called `robot` or `owltools` that text
+/// something in the line may run names by a path ([`served_in_text`]). The shim
 /// directory is first on its `PATH`, so a script the line starts that calls a
 /// served tool by name reaches this binary too, as does a served program that
 /// `java` or `perl` is handed, and the run's assignments are in its
@@ -1453,7 +1452,7 @@ const SHELL: &str = "sh";
 /// name owlmake serves.
 fn step_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &Environment) -> Result<(Command, String)> {
     let shims = shim_dir(exe)?;
-    let rewritten = served_in_assignments(&rewrite_tools(sub, exe, robot_prefix), dir, &shims)?;
+    let rewritten = rewrite_tools(&served_in_text(sub, dir, &shims)?, exe, robot_prefix);
     let om = format!("'{}'", shims.join("om").display().to_string().replace('\'', r"'\''"));
     let rewritten = super::held_fetch::hold(&rewritten, &om);
     // The shim directory leads whichever `PATH` the shell is to have: the
@@ -1474,7 +1473,7 @@ fn step_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &Envir
         path.push(":");
         path.push(&existing);
     }
-    give(&mut cmd, exported(env, dir, &shims));
+    give(&mut cmd, exported(env, runs_text(sub), dir, &shims));
     cmd.env("PATH", path);
     Ok((cmd, rewritten))
 }
@@ -1870,45 +1869,36 @@ fn served_by_path(word: &str, dir: &Path) -> Option<&'static str> {
     (word.contains('/') && !dir.join(word).is_dir()).then_some(served)
 }
 
-/// `text`, a command line, with each assignment ahead of a command
-/// (`NAME=value command …`) that names a program owlmake serves under any
-/// path ([`SERVED_BY_PATH`]) by a path naming the shim of that name in
-/// `shims`. What the command starts under the name the assignment gave it is
-/// then this binary.
-fn served_in_assignments(text: &str, dir: &Path, shims: &Path) -> Result<String> {
-    let quoted = quoted(text);
+/// `text`, a command line, with each program owlmake serves under any path
+/// ([`SERVED_BY_PATH`]) that stands by a path in text something may run
+/// ([`programs`]) named by the shim of that name in `shims`: the value of an
+/// assignment ahead of a command (`ROBOT=bin/robot sh x.sh`), what `echo` writes into
+/// a shell, a command line given to a script. What starts it there then starts this
+/// binary.
+fn served_in_text(text: &str, dir: &Path, shims: &Path) -> Result<String> {
+    replace_programs(text, |program| {
+        let served = (!program.runs).then(|| served_by_path(&program.name, dir)).flatten();
+        served.map(|served| shell_word(&shims.join(served))).transpose()
+    })
+}
+
+/// The command line `text` with what `named` gives for a program it names ([`programs`]) in
+/// that program's place.
+fn replace_programs(text: &str, named: impl Fn(&Program) -> Result<Option<String>>) -> Result<String> {
     let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while !rest.is_empty() {
-        let n = rest.find(char::is_whitespace).unwrap_or(rest.len());
-        let (tok, tail) = rest.split_at(n);
-        let at = text.len() - rest.len();
-        let value = tok.split_once('=').filter(|_| is_env_assignment_word(tok) && at_command_position(text, &quoted, at));
-        match value {
-            Some((name, value)) => {
-                let quote = value.chars().next().filter(|c| matches!(c, '\'' | '"'));
-                let opened = &value[quote.map_or(0, char::len_utf8)..];
-                let (program, closed) = match quote {
-                    Some(q) if opened.ends_with(q) => opened.split_at(opened.len() - q.len_utf8()),
-                    _ => (opened, ""),
-                };
-                match served_by_path(program, dir) {
-                    Some(served) => {
-                        out.push_str(name);
-                        out.push('=');
-                        out.extend(quote);
-                        out.push_str(&shell_word(&shims.join(served))?);
-                        out.push_str(closed);
-                    }
-                    None => out.push_str(tok),
-                }
-            }
-            None => out.push_str(tok),
+    let mut done = 0;
+    for program in programs(text) {
+        if program.at.start < done {
+            continue;
         }
-        let m = tail.find(|c: char| !c.is_whitespace()).unwrap_or(tail.len());
-        out.push_str(&tail[..m]);
-        rest = &tail[m..];
+        if let Some(name) = named(&program)? {
+            out.push_str(&text[done..program.at.start]);
+            out.push_str(&name);
+            out.push_str(&program.rest);
+            done = program.at.end;
+        }
     }
+    out.push_str(&text[done..]);
     Ok(out)
 }
 
@@ -1953,25 +1943,21 @@ fn give(cmd: &mut Command, env: impl IntoIterator<Item = (String, Option<String>
 }
 
 /// The run's assignments as a process a step starts has them in its
-/// environment: each as given, but that a value opening with a path to a
-/// program owlmake serves under any path ([`SERVED_BY_PATH`]) opens with the
-/// shim of that name in `shims`. A script that runs what the variable names
-/// then runs this binary.
-fn exported(env: &Environment, dir: &Path, shims: &Path) -> Vec<(String, Option<String>)> {
-    env.variables
-        .iter()
-        .map(|(name, value)| {
-            let Some(value) = value else { return (name.clone(), None) };
-            let opens = value.trim_start();
-            let program = opens.split_whitespace().next().unwrap_or("");
-            match served_by_path(program, dir) {
-                Some(served) => {
-                    (name.clone(), Some(format!("{}{}", shims.join(served).display(), &opens[program.len()..])))
-                }
-                None => (name.clone(), Some(value.clone())),
-            }
-        })
-        .collect()
+/// environment: each as given, but that a program owlmake serves under any path
+/// ([`SERVED_BY_PATH`]) that the value opens with by a path is named by the shim of
+/// that name in `shims`. A script that runs what the variable names then runs this
+/// binary. `run`: whether the step may run a value as a command line, and then every
+/// command of it is so named.
+fn exported(env: &Environment, run: bool, dir: &Path, shims: &Path) -> Vec<(String, Option<String>)> {
+    let named = |value: &String| {
+        let opens = value.len() - value.trim_start().len();
+        let served = |program: &Program| {
+            let served = (run || program.at.start == opens).then(|| served_by_path(&program.name, dir)).flatten();
+            Ok(served.map(|served| shims.join(served).display().to_string()))
+        };
+        replace_programs(value, served).expect("a name to put in place of each")
+    };
+    env.variables.iter().map(|(name, value)| (name.clone(), value.as_ref().map(named))).collect()
 }
 
 /// Substitute the bundled tools into a shell command by explicit binary path:
@@ -2090,31 +2076,16 @@ fn replace_launcher(s: &str, launcher: &str, repl: &str) -> String {
     out
 }
 
-/// Replace every command word whose final path component is `basename` with
-/// `repl`: `obo-grep.pl` and `../scripts/obo-grep.pl` alike, at command
-/// position only.
+/// Replace every command whose final path component is `basename` with `repl`:
+/// `obo-grep.pl` and `../scripts/obo-grep.pl` alike, wherever the line has a
+/// command ([`programs`]).
 fn replace_command_basename(s: &str, basename: &str, repl: &str) -> String {
-    let quoted = quoted(s);
-    let mut out = String::with_capacity(s.len());
-    let mut rest = s;
-    while !rest.is_empty() {
-        let n = rest.find(char::is_whitespace).unwrap_or(rest.len());
-        let (tok, tail) = rest.split_at(n);
-        let word = tok.trim_start_matches(['@', '+', '(']);
-        if word.rsplit('/').next() == Some(basename)
-            && !is_env_assignment_word(word)
-            && at_command_position(s, &quoted, s.len() - rest.len())
-        {
-            out.push_str(&tok[..tok.len() - word.len()]);
-            out.push_str(repl);
-        } else {
-            out.push_str(tok);
-        }
-        let m = tail.find(|c: char| !c.is_whitespace()).unwrap_or(tail.len());
-        out.push_str(&tail[..m]);
-        rest = &tail[m..];
-    }
-    out
+    let replaced = replace_programs(s, |program| {
+        let name = program.name.trim_start_matches(['@', '+']);
+        let marks = &program.name[..program.name.len() - name.len()];
+        Ok((program.runs && name.rsplit('/').next() == Some(basename)).then(|| format!("{marks}{repl}")))
+    });
+    replaced.expect("a name to put in place of each")
 }
 
 /// Whether the byte offset `i` of `s` starts a command: the string's start, or
@@ -2916,7 +2887,70 @@ mod tests {
         let expected = format!("python3 x.py \"/om robot --catalog c.xml\"; echo \"{launcher} says\"");
         assert_eq!(rewrite_tools(&line, exe, launcher), expected);
         let said = r#"echo "x; ROBOT=../../bin/robot y" | cat"#;
-        assert_eq!(served_in_assignments(said, Path::new("."), Path::new("/shims")).unwrap(), said);
+        assert_eq!(served_in_text(said, Path::new("."), Path::new("/shims")).unwrap(), said);
+    }
+
+    /// A command is replaced wherever a shell runs one, whatever words stand ahead of it and
+    /// with whatever quotes it is written.
+    #[test]
+    fn a_program_named_by_a_path_is_served_wherever_a_line_has_a_command() {
+        for (line, expected) in [
+            ("for i in a b; do ../bin/robot $i; done", "for i in a b; do OM $i; done"),
+            ("if ../bin/robot a; then ../bin/robot b; else ../bin/robot c; fi", "if OM a; then OM b; else OM c; fi"),
+            ("{ ../bin/robot a; } && ! ../bin/robot b", "{ OM a; } && ! OM b"),
+            ("case a in a) ../bin/robot a;; esac", "case a in a) OM a;; esac"),
+            (r#""../bin/robot" a; ../"bin"/robot b; "$D/robot" c"#, "OM a; OM b; OM c"),
+            (r#"X=$(../bin/robot a) && echo "b `../bin/robot c`""#, r#"X=$(OM a) && echo "b `OM c`""#),
+            (r#"echo "${A:-x; $(../bin/robot a)} ${B:-../bin/robot}""#, r#"echo "${A:-x; $(OM a)} ${B:-../bin/robot}""#),
+            (r#"sh -c 'for i in a; do "../bin/robot" $i; done'"#, "sh -c 'for i in a; do OM $i; done'"),
+            (r#"sh -c "true; \"../bin/robot\" a""#, r#"sh -c "true; OM a""#),
+            (r#"sh -c 'true; ../bin'"/robot a""#, r#"sh -c 'true; OM'" a""#),
+            ("eval ../bin/robot a; eval cp ../bin/robot b", "eval OM a; eval cp ../bin/robot b"),
+            ("env -i A=b ../bin/robot a; timeout 5 ../bin/robot b", "env -i A=b OM a; timeout 5 OM b"),
+            ("echo a | xargs -n 1 ../bin/robot b", "echo a | xargs -n 1 OM b"),
+            (r"find . -exec ../bin/robot {} \; -print", r"find . -exec OM {} \; -print"),
+            ("bash -o pipefail -c '../bin/robot a' ../bin/robot", "bash -o pipefail -c 'OM a' ../bin/robot"),
+            ("cp ../bin/robot a; for r in ../bin/robot; do ls ../bin/robot; done # ../bin/robot", ""),
+            (r#"echo ../bin/robot "a; ../bin/robot b" | cat; X="a; ../bin/robot b""#, ""),
+        ] {
+            let expected = if expected.is_empty() { line } else { expected };
+            assert_eq!(replace_command_basename(line, "robot", "OM"), expected, "{line}");
+        }
+    }
+
+    /// A program named by a path in text that something of the line may run is named by its
+    /// shim. Text that is only written, searched or worked on is left as it is.
+    #[test]
+    fn a_program_named_by_a_path_in_text_that_may_run_names_its_shim() {
+        let served = |line: &str| served_in_text(line, Path::new("."), Path::new("/shims")).unwrap();
+        for (line, expected) in [
+            (r#"R="a; ../bin/robot b" sh -c 'eval "$R"'"#, r#"R="a; /shims/robot b" sh -c 'eval "$R"'"#),
+            (r#"R='$(../bin/robot b)'; sh -c "$R""#, r#"R='$(/shims/robot b)'; sh -c "$R""#),
+            (r#"R="a; ../bin/robot b" ./x.sh"#, r#"R="a; /shims/robot b" ./x.sh"#),
+            (r#"export R="a; ../bin/robot b"; ./x.sh"#, r#"export R="a; /shims/robot b"; ./x.sh"#),
+            (r#"echo "a; ../bin/robot b" | sh"#, r#"echo "a; /shims/robot b" | sh"#),
+            ("echo -n ../bin/robot b | tee c | bash -s d", "echo -n /shims/robot b | tee c | bash -s d"),
+            (r"printf 'a\n../bin/robot b\n' | sh", r"printf 'a\n/shims/robot b\n' | sh"),
+            (r#"{ echo a; (echo "../bin/robot b"); } | sh"#, r#"{ echo a; (echo "/shims/robot b"); } | sh"#),
+            (r#"./x.sh "a; ../bin/robot b" ../bin/robot"#, r#"./x.sh "a; /shims/robot b" ../bin/robot"#),
+            (r#"python3 -c "run(['../bin/robot', 'b'])""#, r#"python3 -c "run(['/shims/robot', 'b'])""#),
+            (r#"awk 'BEGIN { system("../bin/robot b") }'"#, r#"awk 'BEGIN { system("/shims/robot b") }'"#),
+            (r#"echo "a; ../bin/robot b" > c; sh c"#, ""),
+            (r#"echo "a; ../bin/robot b"; echo d | sh"#, ""),
+            (r#"R="a; ../bin/robot b"; echo "$R" | cat"#, ""),
+            (r#"R="a; ../bin/robot b" sh -c 'echo "$R"'"#, ""),
+            (r#"R="a; ../bin/robot b" sh -c "echo \"\$R\"""#, ""),
+            (r#"awk '{ print "a; ../bin/robot b" }' c | grep "; ../bin/robot""#, ""),
+            ("echo cp ../bin/robot b | sh", ""),
+        ] {
+            assert_eq!(served(line), if expected.is_empty() { line } else { expected }, "{line}");
+        }
+        let given = |run: bool| {
+            let variables = vec![("R".to_string(), Some("a; ../bin/robot b".to_string()))];
+            let shell = Default::default();
+            exported(&Environment { variables, shell }, run, Path::new("."), Path::new("/shims"))[0].1.clone().unwrap()
+        };
+        assert_eq!([given(false), given(true)], ["a; ../bin/robot b", "a; /shims/robot b"]);
     }
 
     /// An assignment ahead of a command that names a program called `robot` or
@@ -2938,14 +2972,14 @@ mod tests {
             ("sh x.sh ROBOT=bin/robot", "sh x.sh ROBOT=bin/robot"),
             ("ROBOT=bin/robot.jar sh x.sh", "ROBOT=bin/robot.jar sh x.sh"),
         ] {
-            assert_eq!(served_in_assignments(line, &dir, shims).unwrap(), expected, "{line}");
+            assert_eq!(served_in_text(line, &dir, shims).unwrap(), expected, "{line}");
         }
-        let unwritable = served_in_assignments("ROBOT=bin/robot sh x.sh", &dir, Path::new("/my shims"));
+        let unwritable = served_in_text("ROBOT=bin/robot sh x.sh", &dir, Path::new("/my shims"));
         assert!(format!("{:#}", unwritable.unwrap_err()).contains("cannot be written in a command line"));
         let given = |value: &str| {
             let variables = vec![("ROBOT".to_string(), Some(value.to_string()))];
             let shell = Default::default();
-            exported(&Environment { variables, shell }, &dir, shims)[0].1.clone().unwrap()
+            exported(&Environment { variables, shell }, false, &dir, shims)[0].1.clone().unwrap()
         };
         assert_eq!(given("../../bin/robot"), "/shims/robot");
         assert_eq!(given("../../bin/owltools"), "/shims/owltools");
