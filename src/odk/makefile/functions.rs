@@ -168,7 +168,7 @@ impl MakeModel {
                 // The version is what the run says it is, which may be nothing. One that
                 // the configuration names none of is there where the run names one.
                 Piece::Text(text) if !text.is_empty() && text.replace(VERSION_REF, "").is_empty() => {
-                    match self.names_a_version {
+                    match !self.release_version().is_empty() {
                         true => asked.push_str(VERSION_REF),
                         false if self.is_given_a_value("VERSION") => return Holds::Something,
                         false => {}

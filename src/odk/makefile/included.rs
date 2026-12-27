@@ -133,7 +133,7 @@ impl MakeModel {
             }
         }
         let mut files = Vec::new();
-        for name in text.split_whitespace() {
+        for name in self.under_the_release(text).split_whitespace() {
             if is_wild(name) {
                 self.refuse_tested(name, &why());
             } else if name.starts_with('~') {
