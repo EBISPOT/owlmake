@@ -1,0 +1,22 @@
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix e: <http://e.org/> .
+
+<http://example.org/second-kind.owl> a owl:Ontology ; owl:imports <http://example.org/second-kind-import.owl> .
+
+# The import has the first as an object property and the second as a data property.
+e:a a owl:DatatypeProperty .
+e:b a owl:ObjectProperty .
+e:i e:a "x" , e:j ; e:b "x" , e:j .
+e:c1 a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty e:a ; owl:maxCardinality 1 ] .
+e:c2 a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty e:b ; owl:maxCardinality 1 ] .
+e:a1 a owl:DatatypeProperty ; rdfs:subPropertyOf e:a .
+
+# It has the third as both.
+e:i e:d "x" , e:j .
+e:c3 a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty e:d ; owl:minCardinality 1 ] .
+e:d1 a owl:DatatypeProperty ; rdfs:subPropertyOf e:d .
+
+# A symmetric property is declared an object property here too.
+e:f a owl:SymmetricProperty .

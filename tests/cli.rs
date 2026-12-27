@@ -6092,6 +6092,22 @@ fn an_rdf_document_takes_the_kinds_of_entities_from_its_imports() {
     );
 }
 
+/// A property that an RDF document has as an object property and its import as a data
+/// property, or the other way round, is both to the document's statements, and so is
+/// one the import has as both. A property the document declares symmetric is declared
+/// an object property by it, whatever the import declares. As ROBOT 1.9.11 converts
+/// `import-kinds/second-kind.ttl`, which imports `second-kind-import.ttl`.
+#[test]
+fn a_property_has_its_import_s_kind_beside_the_document_s() {
+    assert_fixture_writes(
+        "import-kinds",
+        &[
+            ("convert", "second-kind.ttl", "second-kind.robot.ofn"),
+            ("convert", "second-kind.ttl", "second-kind.robot.owl"),
+        ],
+    );
+}
+
 /// The kinds the properties of an RDF document have by its `rdfs:subPropertyOf`
 /// statements, where it does not type both: the super-property's passes to the
 /// sub-property, unless it is a data property, and the sub-property's to a
@@ -6125,6 +6141,24 @@ fn an_rdf_document_s_sub_properties_have_the_kinds_its_statements_pass_on() {
 #[test]
 fn a_property_of_several_kinds_is_the_one_each_statement_uses_it_as() {
     assert_fixture_writes("property-kinds", &[("convert", "several.ttl", "several.robot.ofn")]);
+}
+
+/// A property is an object and a data property where an RDF document types it as a data
+/// property and as symmetric, transitive or the like, limits it to values of a datatype
+/// as an object property, or places it below an object property as a data property. Its
+/// literals are data and its other values individuals, and a count of its values or a
+/// key is the object property's. A sub-property axiom between two of them is about the
+/// kind they have where the document states it. As ROBOT 1.9.11 converts
+/// `object-and-data.ttl`.
+#[test]
+fn an_object_property_that_is_a_data_property_too_is_read_as_each() {
+    assert_fixture_writes(
+        "property-kinds",
+        &[
+            ("convert", "object-and-data.ttl", "object-and-data.robot.ofn"),
+            ("convert", "object-and-data.ttl", "object-and-data.robot.owl"),
+        ],
+    );
 }
 
 /// A property is an annotation property by its `rdfs:domain` where no other

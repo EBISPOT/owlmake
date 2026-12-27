@@ -72,22 +72,17 @@ pub(crate) struct Read {
     /// as they do the document's own. A triple names a stand-in for each as it is read
     /// ([`Ordinary::named`]).
     pub ordinary: Ordinary,
-    /// The kinds the document's statements read an IRI under that only an
-    /// ontology it imports gives it: the statements are translated as though it
-    /// declared each, which it does not ([`crate::io::model_from_statements`]).
+    /// The classes and the datatypes among the IRIs of the document's statements that
+    /// only an ontology it imports says are one: the statements are translated as
+    /// though the document declared each, which it does not
+    /// ([`crate::io::model_from_statements`]).
     pub lent: Vec<(Kind, Term)>,
-    /// The properties that are annotation properties by their `rdfs:domain`, which
-    /// no other statement gives a kind. A statement read as the document is parsed,
-    /// as an `rdfs:subPropertyOf` is, does not have it.
-    pub annotation_by_domain: Vec<Term>,
-    /// The object and the data properties that are one by their `rdfs:range`, where
-    /// no statement read before it gives a kind.
-    pub by_range: Vec<(Kind, Term)>,
+    /// Each kind of property a named one is, by the document or by its imports.
+    pub property_kinds: Vec<order::PropertyKind>,
     /// What each `rdfs:domain` and `rdfs:range` statement is read as.
     pub sides: Vec<order::Side>,
-    /// The properties an `owl:inverseOf` makes object properties, where no statement
-    /// ahead of it says so.
-    pub by_inverse: Vec<Term>,
+    /// What each `rdfs:subPropertyOf` statement between two named properties is read as.
+    pub sub_properties: Vec<order::SubProperty>,
     /// The statements nothing is read from.
     pub unread: Vec<Unread>,
     /// The classes the reader made, in the order it made them: each stands where
@@ -758,10 +753,9 @@ impl Statements {
             ontologies_apart,
             ordinary,
             lent,
-            annotation_by_domain: names.annotation_by_domain,
-            by_range: names.by_range,
+            property_kinds: names.property_kinds,
             sides: names.sides,
-            by_inverse: names.by_inverse,
+            sub_properties: names.sub_properties,
             unread,
             made_classes: made_classes.into_iter().map(|(_, class)| class).collect(),
             made: before + names.made,
@@ -1046,13 +1040,10 @@ impl Statements {
     /// What [`Read::lent`] holds: the kinds a statement of the document is read
     /// by and the document does not state.
     ///
-    /// A property the document gives no kind has every one its imports give it,
-    /// but that one of them an annotation property states no value as data. An
-    /// annotation property of the document's own is still an object property
-    /// where an import has it as one. A datatype is one, and a class beside it
-    /// decides what is read of an IRI that is both. Any other class is taken for
-    /// one where it stands, and has to be stated only where the document defines
-    /// it by a connective of its own.
+    /// A datatype is one, and a class beside it decides what is read of an IRI that
+    /// is both. Any other class is taken for one where it stands, and has to be
+    /// stated only where the document defines it by a connective of its own. The
+    /// kinds of a property are [`Read::property_kinds`].
     fn lent(&self) -> Vec<(Kind, Term)> {
         let mut stated: FxHashMap<Term, KindSet> = FxHashMap::default();
         let mut defined: FxHashSet<Term> = FxHashSet::default();
@@ -1077,21 +1068,9 @@ impl Statements {
         }
         let mut out = Vec::new();
         for (t, known) in lent {
-            use Kind::{AnnotationProperty as Annotation, Class, DataProperty as Data, Datatype, ObjectProperty as Object};
+            use Kind::{Class, Datatype};
             let own = stated.get(&t).copied().unwrap_or_default();
             let mut read_as = |kind: Kind| out.push((kind, t));
-            if ![Object, Data, Annotation].iter().any(|kind| own.has(*kind)) {
-                for kind in [Object, Annotation] {
-                    if known.has(kind) {
-                        read_as(kind);
-                    }
-                }
-                if known.has(Data) && !known.has(Annotation) {
-                    read_as(Data);
-                }
-            } else if known.has(Object) && !own.has(Object) && !own.has(Data) {
-                read_as(Object);
-            }
             if known.has(Datatype) && !own.has(Datatype) {
                 read_as(Datatype);
             }
