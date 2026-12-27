@@ -437,6 +437,11 @@ pub struct SwitchVariables {
     /// default, which this gives, as [`Parameter::fixed`] says of one in every run.
     /// One that is read there before it is assigned is stated under both.
     pub fixed: std::collections::BTreeMap<String, String>,
+    /// The release version (`VERSION`) and the day (`TODAY`) where the configuration gives
+    /// them otherwise there than [`Plan::version`] and [`Plan::parameters`] say: `default`
+    /// is the version or the day of a run that names none, and nothing where the
+    /// configuration gives none.
+    pub inputs: std::collections::BTreeMap<String, Parameter>,
 }
 
 impl Plan {
@@ -527,7 +532,7 @@ impl Plan {
     pub fn take_variables(&mut self, on: &dyn Fn(&str) -> bool) {
         let cases = self.switch_variables.clone();
         for case in &mut self.switch_variables {
-            (case.fixed, case.assigned) = Default::default();
+            (case.fixed, case.assigned, case.inputs) = Default::default();
         }
         for case in answering(&cases, |case| &case.of, on) {
             // A switch another one gives another value has that one here.
@@ -543,6 +548,26 @@ impl Plan {
                 (parameter.fixed, parameter.default) = (true, default.clone());
             }
             self.assigned.extend(case.assigned.iter().map(|(name, value)| (name.clone(), value.clone())));
+            for (name, input) in &case.inputs {
+                self.take_input(name, input);
+            }
+        }
+    }
+
+    /// Take the release version or the day, which `name` says, as `input` gives it.
+    fn take_input(&mut self, name: &str, input: &Parameter) {
+        let parameter = self.parameters.entry(name.to_string()).or_default();
+        parameter.command_line_only = input.command_line_only;
+        let mut default = input.default.clone();
+        if name == "VERSION" {
+            self.version_file = None;
+            self.version = if default.is_empty() { VERSION_TODAY.to_string() } else { default.clone() };
+            if !default.is_empty() {
+                default = VERSION_REF.to_string();
+            }
+        }
+        if !parameter.fixed {
+            parameter.default = default;
         }
     }
 }

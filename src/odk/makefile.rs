@@ -1132,6 +1132,18 @@ impl MakeModel {
         }
     }
 
+    /// The release version and the day as the configuration gives each
+    /// ([`crate::plan::SwitchVariables::inputs`]).
+    pub(super) fn inputs(&self) -> std::collections::BTreeMap<String, crate::plan::Parameter> {
+        let input = |name: &str| crate::plan::Parameter {
+            // One the configuration gives no value is no reference to the run's.
+            default: if self.command_line_vars.contains(name) { self.value_of_input(name) } else { String::new() },
+            command_line_only: self.assigned_inputs.get(name) == Some(&false),
+            ..Default::default()
+        };
+        Self::RELEASE_VERSION_VARS.iter().map(|name| (name.to_string(), input(name))).collect()
+    }
+
     /// The value the configuration gives `name`, an input of every run, as a plan states it:
     /// a literal, the clock, another input or what a file the repository holds has in it.
     /// `none` is what it is where the configuration gives none, and `what` names it in the

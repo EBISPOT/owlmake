@@ -1169,6 +1169,25 @@ fn a_file_states_the_day_a_repository_gives_itself() {
     }
 }
 
+/// A repository whose own rules give the release another version under one value of a switch
+/// of the standard build has that version in its file, with the switch, and the file alone
+/// gives the plan its rules do.
+#[test]
+fn a_file_states_the_version_a_repository_has_under_a_switch() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/artefacts-all");
+    let config = std::fs::read_to_string(fixture.join("config.yaml")).unwrap();
+    let id = config.lines().find_map(|line| line.strip_prefix("id:")).unwrap().trim();
+    let root = repository_for(&fixture, "own-version-of-a-switch");
+    let own = "ifeq ($(IMP),false)\nVERSION = kept-$(TODAY)\nendif\n";
+    std::fs::write(root.join("src/ontology").join(format!("{id}.Makefile")), own).unwrap();
+    let (_, differences) = file_alone_differences(&root, "own-version-of-a-switch", true);
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
+    let file = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    let stated = "- group: imports\n  value: 'false'\n  inputs:\n    VERSION: {default: \"kept-{today}\", command_line_only: true}\n";
+    assert!(file.contains(stated), "{file}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// The day of a release is what the environment of the run gives, where its command line
 /// names none; the version of the standard build is that day, and is its own assignment.
 #[test]

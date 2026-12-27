@@ -1240,6 +1240,11 @@ pub struct SwitchVariablesSpec {
     /// refused.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub fixed: std::collections::BTreeMap<String, String>,
+    /// The release version (`VERSION`) and the day (`TODAY`), where they are given
+    /// otherwise there: as `parameters` states one, but that the `default` of `VERSION` is
+    /// the version itself.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub inputs: std::collections::BTreeMap<String, crate::plan::Parameter>,
 }
 
 impl SwitchVariablesSpec {
@@ -1251,13 +1256,14 @@ impl SwitchVariablesSpec {
             groups,
             assigned: case.assigned.clone(),
             fixed: case.fixed.clone(),
+            inputs: case.inputs.clone(),
         }
     }
 
     fn into_case(self) -> crate::plan::SwitchVariables {
-        let Self { group, value, groups, assigned, fixed } = self;
+        let Self { group, value, groups, assigned, fixed, inputs } = self;
         let of = Selects { group, value, groups, ..Selects::default() }.into_branch_of();
-        crate::plan::SwitchVariables { of, assigned, fixed }
+        crate::plan::SwitchVariables { of, assigned, fixed, inputs }
     }
 }
 
@@ -3030,6 +3036,9 @@ pub(crate) fn refer_to_version(plan: &Plan, file: &str, dir: &Path) -> Result<Op
         .context("internal: a plan did not serialize while its version file was settled")?;
     let before = value.clone();
     substitute(&mut value, &reference, crate::plan::VERSION_REF);
+    // The version and the day under other values of the switches are what the file holds,
+    // and not the version of the run.
+    let inputs: Vec<_> = plan.switch_variables.iter().map(|case| case.inputs.clone()).collect();
     let reads = |command: &str| crate::odk::makefile::read_file_command(command) == Some(file);
     let named = captured_as_version(value.get_mut("captures"), "name", &reads);
     for name in &named {
@@ -3041,7 +3050,11 @@ pub(crate) fn refer_to_version(plan: &Plan, file: &str, dir: &Path) -> Result<Op
     }
     let referred: OwlmakeSpec = serde_json::from_value(value)
         .context("internal: a plan did not read back while its version file was settled")?;
-    Ok(Some(referred.into_plan(dir)))
+    let mut referred = referred.into_plan(dir);
+    for (case, inputs) in referred.switch_variables.iter_mut().zip(inputs) {
+        case.inputs = inputs;
+    }
+    Ok(Some(referred))
 }
 
 /// Select, for each target, the recipe this run's switches call for.
@@ -7427,7 +7440,7 @@ mod format_floor_tests {
         // A step, a command whose output one takes, an import's product and an option of the
         // standard build hold the keys they are given and no others. No file an older build
         // reads changes in that, and it reads every one this build does, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "120b70e3f62a9fe6";
+        const PLAN_SCHEMA_DIGEST: &str = "ba5f32c9cea8ba45";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -7723,6 +7736,7 @@ mod round_trip_tests {
                     of: crate::plan::BranchOf::switch("BRI", "false"),
                     assigned: [("TABLE".to_string(), Some("none.tsv".to_string())), ("STAMP".to_string(), None)].into(),
                     fixed: Default::default(),
+                    inputs: [("VERSION".to_string(), crate::plan::Parameter { default: "4".into(), ..Default::default() })].into(),
                 },
                 crate::plan::SwitchVariables {
                     of: crate::plan::BranchOf::Switches(
@@ -7730,6 +7744,7 @@ mod round_trip_tests {
                     ),
                     assigned: Default::default(),
                     fixed: [("EXTRA".to_string(), "a.txt".to_string())].into(),
+                    inputs: Default::default(),
                 },
             ],
         };

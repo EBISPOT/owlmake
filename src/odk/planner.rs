@@ -78,7 +78,8 @@ fn state_run_switches(make: &MakeModel, plan: &mut Plan) {
 /// Leave out of the parameters the release version and the day where nothing of the plan
 /// reads them: a value the environment gives one is then no value of the build's. So is the
 /// command that reads the file one of them is in (`VERSION := v$(shell cat version.txt)`),
-/// where the plan names that file and refers to nothing the command prints.
+/// where the plan names that file and refers to nothing the command prints, and so is what a
+/// switch makes of either ([`crate::plan::SwitchVariables::inputs`]).
 fn drop_unread_inputs(plan: &mut Plan) -> Result<()> {
     use crate::plan::{param_ref, step::capture_ref, VERSION_REF, VERSION_TODAY};
     let stated = |plan: &Plan| {
@@ -86,17 +87,42 @@ fn drop_unread_inputs(plan: &mut Plan) -> Result<()> {
             .context("internal: a plan did not serialize while looking for what it reads")
     };
     for (name, reference) in [("VERSION", VERSION_REF), ("TODAY", VERSION_TODAY)] {
-        if let Some(parameter) = plan.parameters.remove(name) {
+        let parameter = plan.parameters.remove(name);
+        let of_switches: Vec<_> = plan.switch_variables.iter_mut().map(|case| case.inputs.remove(name)).collect();
+        if parameter.is_some() || of_switches.iter().any(Option::is_some) {
             let text = stated(plan)?;
-            let decides = parameter.fixed || !parameter.cases.is_empty() || plan.gating_flags.contains_key(name);
-            if decides || text.contains(reference) || text.contains(&param_ref(name)) {
+            let is_read = text.contains(reference) || text.contains(&param_ref(name));
+            let decides = |p: &crate::plan::Parameter| p.fixed || !p.cases.is_empty() || plan.gating_flags.contains_key(name);
+            if let Some(parameter) = parameter.filter(|p| is_read || decides(p)) {
                 plan.parameters.insert(name.to_string(), parameter);
+            }
+            for (case, input) in plan.switch_variables.iter_mut().zip(of_switches).filter(|_| is_read) {
+                case.inputs.extend(input.map(|input| (name.to_string(), input)));
             }
         }
         let reads_a_file = |command: &str| super::makefile::read_file_command(command).is_some();
         if plan.captures.iter().any(|(of, c)| of == name && reads_a_file(&c.command)) && !stated(plan)?.contains(&capture_ref(name)) {
             plan.captures.retain(|(of, _)| of != name);
         }
+    }
+    // A case that says nothing now is one only where it stands over what one of fewer
+    // switches says.
+    let before: std::collections::BTreeSet<String> = plan.switches().into_iter().map(str::to_string).collect();
+    let cases = plan.switch_variables.clone();
+    let says = |case: &crate::plan::SwitchVariables| !(case.assigned.is_empty() && case.fixed.is_empty() && case.inputs.is_empty());
+    let over_another = |case: &crate::plan::SwitchVariables| {
+        let within = |other: &crate::plan::SwitchVariables| match (other.of.switches(), case.of.switches()) {
+            (Some(fewer), Some(more)) => fewer.len() < more.len() && fewer.iter().all(|(flag, value)| more.get(flag) == Some(value)),
+            _ => false,
+        };
+        cases.iter().any(|other| says(other) && within(other))
+    };
+    plan.switch_variables.retain(|case| says(case) || over_another(case));
+    // A switch only those cases were of decides nothing either.
+    let left: std::collections::BTreeSet<String> = plan.switches().into_iter().map(str::to_string).collect();
+    for flag in before.difference(&left) {
+        plan.gating_flags.remove(flag);
+        plan.switch_words.remove(flag);
     }
     Ok(())
 }
@@ -114,8 +140,8 @@ fn build_from_the_rules(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         let plan = build_as_resolved(repo, only).and_then(|mut plan| {
             record_parameter_cases(repo, only, &mut plan)?;
             record_recipe_assignments(repo, only, &mut plan)?;
-            state_run_switches(&repo.make, &mut plan);
             drop_unread_inputs(&mut plan)?;
+            state_run_switches(&repo.make, &mut plan);
             Ok(plan)
         });
         let handed = repo.make.handed_over();
@@ -4438,6 +4464,16 @@ impl<'a> Meeting<'a> {
                 variables.insert(name.clone());
             }
         }
+        // The release version and the day, which every reading holds as references to the
+        // run's.
+        let (here, there) = (make.inputs(), together.inputs());
+        let alone_give: Vec<_> = alone.iter().map(|(half, _)| half.repo.make.inputs()).collect();
+        for (name, given) in there.iter().filter(|(name, _)| !values.contains_key(*name)) {
+            let changed = alone_give.iter().map(|inputs| &inputs[name]).find(|input| **input != here[name]);
+            if given != changed.unwrap_or(&here[name]) {
+                variables.insert(name.clone());
+            }
+        }
         let theirs = alone.iter().flat_map(|(half, _)| half.repo.make.vars.keys());
         let names = make.vars.keys().chain(together.vars.keys()).chain(theirs);
         for name in names.filter(|name| !values.contains_key(*name)) {
@@ -4928,6 +4964,10 @@ fn changed_variables(
         .cloned()
         .collect();
     changed.extend(values.keys().cloned());
+    // The release version and the day are references to the run's in each, whatever value
+    // each gives them.
+    let there = alt.inputs();
+    changed.extend(make.inputs().into_iter().filter(|(name, input)| there.get(name) != Some(input)).map(|(name, _)| name));
     loop {
         let before = changed.len();
         for (name, var) in make.vars.iter().chain(alt.vars.iter()) {
@@ -5053,6 +5093,7 @@ fn switch_variables(make: &MakeModel, under_other_values: &[OtherHalf]) -> Vec<c
     let mut here = make.assigned();
     here.extend(make.cond_vars.iter().map(|(name, value)| (name.clone(), Some(value.trim().to_string()))));
     let parameters = make.parameters();
+    let inputs_here = make.inputs();
     let mut cases: Vec<SwitchVariables> = Vec::new();
     for half in under_other_values.iter().filter(|half| half.described) {
         let there = &half.repo.make;
@@ -5092,6 +5133,9 @@ fn switch_variables(make: &MakeModel, under_other_values: &[OtherHalf]) -> Vec<c
             said.iter().flat_map(|c| c.assigned.clone()).filter(|(name, _)| no_switch(name)).collect();
         let said_fixed: std::collections::BTreeMap<_, _> =
             said.iter().flat_map(|c| c.fixed.clone()).filter(|(name, _)| no_switch(name)).collect();
+        let mut inputs = there.inputs();
+        inputs.retain(|name, input| inputs_here.get(name) != Some(input));
+        let said_inputs: std::collections::BTreeMap<_, _> = said.iter().flat_map(|c| c.inputs.clone()).collect();
         // A switch of this half that the case of another of them gives another value
         // (`PAT = $(IMP)`, in a run that gives `PAT` the value the plan is written under).
         let given_here = |name: &String, value: &str| {
@@ -5101,8 +5145,8 @@ fn switch_variables(make: &MakeModel, under_other_values: &[OtherHalf]) -> Vec<c
             let assigned = case.assigned.iter().filter_map(|(name, value)| Some((name, value.as_ref()?)));
             case.fixed.iter().chain(assigned).any(|(name, value)| given_here(name, value))
         });
-        if assigned != said_assigned || fixed != said_fixed || undone {
-            cases.push(SwitchVariables { of: half.this_value(), assigned, fixed });
+        if assigned != said_assigned || fixed != said_fixed || inputs != said_inputs || undone {
+            cases.push(SwitchVariables { of: half.this_value(), assigned, fixed, inputs });
         }
     }
     cases
