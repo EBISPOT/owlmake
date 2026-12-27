@@ -1,0 +1,4 @@
+exit 0
+echo deep > deep.txt
+echo deep and wide > out.txt
+echo "from deep.txt" >> out.txt

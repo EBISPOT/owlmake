@@ -194,9 +194,12 @@ fn stated_patterns(plan: &str) -> Vec<String> {
     out
 }
 
+/// The targets a fixture builds: none, for a run that names none, where its `targets` is empty.
 fn targets(fixture: &Path) -> Vec<String> {
-    let named = lines(fixture, "targets");
-    if named.is_empty() { vec!["out.txt".to_string()] } else { named }
+    match fixture.join("targets").is_file() {
+        true => lines(fixture, "targets"),
+        false => vec!["out.txt".to_string()],
+    }
 }
 
 fn is_refused(fixture: &Path) -> bool {
@@ -215,10 +218,11 @@ fn writing_a_plan_runs_only_what_its_shape_depends_on() {
     for fixture in fixtures().iter().filter(|f| !is_refused(f)) {
         let mut expected = lines(fixture, "plan-lists");
         expected.sort();
-        let first = targets(fixture).remove(0);
+        let first = targets(fixture).into_iter().next();
+        let of_one_target = ["make", "--plan-only"].into_iter().chain(first.as_deref()).collect();
         for (label, args) in [
             ("plan-only", vec!["make", "--plan-only"]),
-            ("plan-only-target", vec!["make", "--plan-only", first.as_str()]),
+            ("plan-only-target", of_one_target),
             ("list-targets", vec!["make", "--list-targets"]),
             ("list-files", vec!["make", "--list-files"]),
             ("regenerate", vec!["make", "--regenerate", "--plan-only"]),

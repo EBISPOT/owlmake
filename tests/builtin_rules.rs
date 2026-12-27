@@ -2601,6 +2601,37 @@ fn a_switch_with_a_default_is_the_switch_the_standard_build_assigns() {
     }
 }
 
+/// A repository that tests a switch of the standard build itself, and imports nothing,
+/// takes every spelling of its value that GNU Make does, from its file alone as beside its
+/// build configuration: no step holds the value, which is `true` or is not.
+#[test]
+fn a_switch_a_rule_stands_under_takes_any_value_from_the_file_alone() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/own-rule-under-imp");
+    let (beside, alone) = (repository_for(&fixture, "any_value"), repository_for(&fixture, "any_value_alone"));
+    let (out, said) = om_in(&alone, &["make", "--regenerate", "--plan-only"]);
+    assert!(out.status.success(), "writing the plan file:\n{said}");
+    remove_build_files(&alone);
+    let taken = |root: &Path, file: &str| {
+        let path = root.join("src/ontology").join(file);
+        let text = std::fs::read_to_string(&path).ok();
+        let _ = std::fs::remove_file(&path);
+        text
+    };
+    for value in ["true", "false", "TRUE", "FALSE", "yes", "no", ""] {
+        let given = format!("IMP={value}");
+        for target in ["extra.txt", "other.txt"] {
+            gnu_make(&beside.join("src/ontology"), &[target, &given]);
+            let by_make = taken(&beside, target);
+            for (from, root) in [("beside the build configuration", &beside), ("from the file alone", &alone)] {
+                let (_, said) = om_in(root, &["make", target, &given]);
+                assert_eq!(taken(root, target), by_make, "`{target}` under `{given}`, {from}, against GNU Make:\n{said}");
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&beside);
+    let _ = std::fs::remove_dir_all(&alone);
+}
+
 /// The first line two texts differ in, as each has it.
 fn first_difference(one: &str, other: &str) -> String {
     let lines = one.lines().zip(other.lines()).find(|(a, b)| a != b);

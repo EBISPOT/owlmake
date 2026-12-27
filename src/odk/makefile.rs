@@ -416,12 +416,6 @@ pub struct MakeModel {
     /// the up-to-date rule to real file targets without treating a phony
     /// aggregate as satisfied by a same-named file.
     pub phony: std::collections::HashSet<String>,
-    /// The repo's default goal: the first explicit, non-pattern target the
-    /// Makefile declares, and so the target a bare build makes. EFO's is
-    /// `all: all_imports all_gwas all_components release qc` — a release AND its
-    /// QC — so a bare build that stopped at the release artefacts would quietly
-    /// stop running the checks.
-    pub default_goal: Option<String>,
     /// Variables this Makefile's CONDITIONALS consult (`ifeq ($(IMP),true)`),
     /// each with the value in force when the first conditional consulted it.
     ///
@@ -651,6 +645,21 @@ pub struct MakeModel {
     /// Whether a half of a conditional this resolution does not take includes a file whose
     /// name only the other resolution tells: what it assigns is not known here.
     leaves_a_file_unread: bool,
+    /// The variables a line in a half of a conditional this resolution does not take
+    /// assigns, other than as a default or to stand whatever a run gives them.
+    assigned_in_another_half: std::collections::BTreeSet<String>,
+    /// The variables a conditional in such a half compares with a boolean word, below such
+    /// a line, and nothing here assigns: each with the texts it is compared with.
+    switches_in_another_half: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+    /// The variables a line of the configuration that is no conditional refers to,
+    /// whichever half of a conditional it stands in.
+    read_by_lines: std::collections::HashSet<String>,
+    /// The variables a conditional this resolution comes to tests.
+    pub(super) comes_to_test: std::collections::BTreeSet<String>,
+    /// Whether a line of the configuration assigns `.DEFAULT_GOAL`.
+    assigns_the_goal: bool,
+    /// What `$(.DEFAULT_GOAL)` holds in each place the configuration reads it.
+    goals_read: std::cell::RefCell<std::collections::BTreeSet<String>>,
     /// Those, and the variables it exports, once asked for
     /// ([`MakeModel::names_a_process_has`]).
     names_a_process_has: std::cell::OnceCell<std::collections::BTreeSet<String>>,
@@ -1120,6 +1129,8 @@ impl MakeModel {
         // The shell a recipe line is handed to, unless the configuration names
         // another: never the one of whoever runs the build.
         m.vars.insert("SHELL".to_string(), Variable::recursive("/bin/sh"));
+        // It has a value from the start, so that a default (`?=`) gives it none.
+        m.vars.insert(crate::plan::DEFAULT_GOAL.to_string(), Variable::simple(""));
         // How many makes a run is under: a run says so itself, by what the make that
         // started it left in its environment, and one that none started is under none.
         // An assignment of the configuration's replaces it, and a default does not.
@@ -1194,6 +1205,9 @@ impl MakeModel {
             let is_directive = !line.starts_with('\t') && about.is_none();
             let directive = is_directive.then(|| parse_conditional(strip_comment(line).trim())).flatten();
             let mut names = read_in(line);
+            if directive.is_none() {
+                self.read_by_lines.extend(names.iter().cloned());
+            }
             names.extend(about.map(|(_, says)| says.name_as_read()));
             if let Some(Directive::If(k) | Directive::ElseIf(k)) = &directive {
                 names.extend(Self::cond_var_names(k));
@@ -1256,6 +1270,9 @@ impl MakeModel {
                 if cond.iter().flat_map(|c| &c.flags).any(|flag| self.switch_vars.contains(flag)) {
                     self.switched.insert(says.name_as_read());
                 }
+            }
+            if let Some((modifiers, says)) = about.as_ref().filter(|_| !active) {
+                self.assigned_where_not_taken(modifiers, says);
             }
             // A `define VAR … endef` multi-line variable. The block body is
             // a *variable value*, not rules — this is essential because ODK's
@@ -1384,6 +1401,19 @@ impl MakeModel {
                     }
                     g
                 };
+                // The target list is expanded here, as it rarely depends on
+                // automatic variables, and before the recipe is collected: a
+                // conditional among its lines may read the goal this rule names.
+                let kept_for_managing = !targets_s.is_empty() && targets_s.split_whitespace().all(inert_target);
+                let targets: Vec<String> = match kept_for_managing {
+                    true => Vec::new(),
+                    false => self
+                        .expand_words_for(&targets_s, &|| super::gate::Structural::target_names(&targets_s))
+                        .split_whitespace()
+                        .map(|name| crate::plan::plain_name(name).to_string())
+                        .collect(),
+                };
+                self.take_the_goal_from(&targets);
                 let mut recipe: Vec<String> =
                     own_recipe.map(|at| before_comment(raw[at + 1..].trim_start()).to_string()).into_iter().collect();
                 while i < logical.len() {
@@ -1410,17 +1440,10 @@ impl MakeModel {
                 }
                 // A rule only for targets the configuration keeps for managing
                 // itself is read no further, so nothing it names is read.
-                if !targets_s.is_empty() && targets_s.split_whitespace().all(inert_target) {
+                if kept_for_managing {
                     self.read_to_manage.extend(recipe.iter().flat_map(|line| environment_references(line)));
                     continue;
                 }
-                // Expand the target/prereq lists now (they rarely depend on
-                // automatic variables).
-                let targets: Vec<String> = self
-                    .expand_words_for(&targets_s, &|| super::gate::Structural::target_names(&targets_s))
-                    .split_whitespace()
-                    .map(|name| crate::plan::plain_name(name).to_string())
-                    .collect();
                 // `target: normal… | order-only…` — split on the separator
                 // token. `|` is punctuation, never a filename.
                 let mut needs =
@@ -1473,6 +1496,45 @@ impl MakeModel {
         Ok(cond.len() == outer)
     }
 
+    /// Take the default goal from a rule for `targets`, where nothing names one yet: the
+    /// first of them. A dot-target is skipped only when it ALSO contains no slash, so
+    /// `.PHONY` is skipped but `../patterns/foo.owl` is not.
+    fn take_the_goal_from(&mut self, targets: &[String]) {
+        let named = self.vars.get(crate::plan::DEFAULT_GOAL).is_some_and(|goal| !goal.value.is_empty());
+        if named || targets.iter().any(|t| is_pattern(t)) {
+            return;
+        }
+        if let Some(t) = targets.iter().find(|t| !t.starts_with('.') || t.contains('/')) {
+            let goal = self.ruled_name(t).unwrap_or_else(|| t.clone());
+            self.vars.insert(crate::plan::DEFAULT_GOAL.to_string(), Variable::simple(goal));
+        }
+    }
+
+    /// The repo's default goal: the target a bare build makes, which the
+    /// configuration names itself (`.DEFAULT_GOAL := all`) or which is the first
+    /// explicit, non-pattern target it has a rule for. EFO's is
+    /// `all: all_imports all_gwas all_components release qc` — a release AND its
+    /// QC — so a bare build that stopped at the release artefacts would quietly
+    /// stop running the checks.
+    ///
+    /// The name is empty where the configuration leaves it no one target: a bare build
+    /// then has nothing to make. `None` where neither the configuration nor a rule of it
+    /// says anything of one.
+    pub(super) fn default_goal(&self) -> Option<String> {
+        let goal = self.vars.get(crate::plan::DEFAULT_GOAL)?;
+        if goal.value.is_empty() && !self.assigns_the_goal {
+            return None;
+        }
+        let why = super::gate::Structural::default_goal;
+        let names = match goal.simple {
+            true => self.settle(&goal.value, &why),
+            false => self.expand_for(&goal.value, &why),
+        };
+        let mut names = names.split_whitespace().map(crate::plan::plain_name);
+        let goal = names.next().filter(|_| names.next().is_none());
+        Some(goal.unwrap_or_default().to_string())
+    }
+
     /// Put `rule`, of a pattern, in the place of the first there is for its target.
     pub(super) fn replace_pattern_rule(&mut self, rule: Rule) {
         let of_its_pattern = |there: &Rule| rule.targets.iter().any(|t| there.targets.contains(t));
@@ -1521,6 +1583,7 @@ impl MakeModel {
             }
             self.pattern_rules.push(rule);
         } else {
+            self.take_the_goal_from(&rule.targets);
             if rule.grouped {
                 if let Some((lead, others)) = rule.targets.split_first() {
                     for t in others {
@@ -1529,15 +1592,6 @@ impl MakeModel {
                 }
             }
             for t in &rule.targets.clone() {
-                // The default goal is the first target of the first
-                // explicit rule. A dot-target is skipped only when it
-                // ALSO contains no slash, so `.PHONY` is skipped but
-                // `../patterns/foo.owl` is not.
-                if self.default_goal.is_none()
-                    && !(t.starts_with('.') && !t.contains('/'))
-                {
-                    self.default_goal = Some(t.clone());
-                }
                 // MERGE, do not replace. Prerequisites accumulate across
                 // every explicit rule for a target, and a single recipe
                 // is kept ("last one wins", with a warning). Every ODK
@@ -1639,10 +1693,70 @@ impl MakeModel {
     fn take_conditional(&mut self, dir: Directive, stack: &mut Vec<CondFrame>) {
         if let Directive::If(k) | Directive::ElseIf(k) = &dir {
             *self.comparing.borrow_mut() = Self::operands_alone(k);
+            let (own, around) = match (&dir, stack.split_last()) {
+                (Directive::ElseIf(_), Some((own, around))) => (Some(own), around),
+                _ => (None, &stack[..]),
+            };
+            match around.iter().all(|frame| frame.active) && !own.is_some_and(|own| own.taken) {
+                true => self.comes_to_test.extend(Self::cond_var_names(k)),
+                false => self.tested_in_another_half(k),
+            }
             self.consulted(k);
         }
         self.apply_conditional(dir, stack);
         self.comparing.borrow_mut().clear();
+    }
+
+    /// Note the variable a line assigns that stands in a half of a conditional this
+    /// resolution does not take ([`MakeModel::assigned_in_another_half`]). `modifiers`
+    /// are the words the line opens with, and `says` is the rest of it.
+    fn assigned_where_not_taken(&mut self, modifiers: &[&str], says: &Says) {
+        let op = match says {
+            Says::Assigned { op, .. } => *op,
+            Says::Defined(header) => variable_definition(header).map_or("=", |(_, op, _)| op),
+            Says::Undefined(_) => return,
+        };
+        if op != "?=" && !modifiers.contains(&"override") {
+            self.assigned_in_another_half.insert(says.name_as_read());
+        }
+    }
+
+    /// Note what the conditional `k`, which stands in a half this resolution does not
+    /// take, compares with a boolean word: a variable that half assigns above it and
+    /// nothing here does ([`MakeModel::take_switches_of_another_half`]).
+    fn tested_in_another_half(&mut self, k: &CondKind) {
+        if !self.tests_a_boolean(k) {
+            return;
+        }
+        for name in Self::cond_var_names(k) {
+            if self.assigned_in_another_half.contains(&name) && !self.vars.contains_key(&name) {
+                let words = self.words_compared_with(k, &name);
+                self.switches_in_another_half.entry(name).or_default().extend(words);
+            }
+        }
+    }
+
+    /// Take for switches the variables that one half of a conditional alone assigns and
+    /// tests, where this resolution takes the other: with `DEEP = false` and
+    /// `ifeq ($(DEEP),true)` inside `ifeq ($(FAST),true)`, a run gives `DEEP` either value
+    /// beside `FAST=true`, and no other run asks for it. Nothing here gives such a switch
+    /// a value. A variable a rule or an assignment reads as well is none: it
+    /// is what the run gives it where nothing assigns it. This is for a resolution under
+    /// the values the configuration gives its switches: one under another value of theirs
+    /// has the switches that one has.
+    pub(super) fn take_switches_of_another_half(&mut self) {
+        for (name, words) in std::mem::take(&mut self.switches_in_another_half) {
+            let is_another = self.vars.contains_key(&name)
+                || self.read_by_lines.contains(&name)
+                || self.comes_to_test.contains(&name)
+                || self.exports.contains_key(&name);
+            if is_another {
+                continue;
+            }
+            self.switch_vars.insert(name.clone());
+            self.compared_with.entry(name.clone()).or_default().extend(words);
+            self.cond_vars.entry(name).or_default();
+        }
     }
 
     /// Read the value of the switch `name` as a conditional on it does, which takes
@@ -2042,6 +2156,7 @@ impl MakeModel {
         if self.command_line_vars.contains(name) {
             return;
         }
+        self.assigns_the_goal |= name == crate::plan::DEFAULT_GOAL;
         // One that a line above undefines has no value for a default to yield to.
         let op = if self.undefined.remove(name) && op == "?=" { "=" } else { op };
         // `OWLTOOLS` names owlmake's own owltools, which runs no JVM, so a heap
@@ -3227,6 +3342,9 @@ impl MakeModel {
             Some(var) => {
                 if !self.reads.borrow().contains(name) {
                     self.reads.borrow_mut().insert(name.to_string());
+                }
+                if name == crate::plan::DEFAULT_GOAL {
+                    self.goals_read.borrow_mut().insert(var.value.clone());
                 }
                 let among = |names: &std::cell::RefCell<Vec<String>>| names.borrow().iter().any(|n| n == name);
                 let compared = among(&self.comparing);
@@ -8674,6 +8792,13 @@ impl MakeModel {
             // Of one no plan can say the value of, each recipe that reads it says so.
             let (value, met) = self.met_by(|| self.stated_value(&self.read_bare(|| self.value_of(var, &autos, 0))));
             out.insert(name, value.filter(|_| met.unstated.is_empty() && met.stops_with.is_none()));
+        }
+        // The goal is one where something reads it, with the value it has everywhere it
+        // is read. One the configuration keeps from a command line is another.
+        let goals = self.goals_read.borrow();
+        if (!goals.is_empty() || self.overriding.contains(crate::plan::DEFAULT_GOAL)) && wanted(crate::plan::DEFAULT_GOAL) {
+            let everywhere = self.default_goal().filter(|goal| goals.iter().all(|read| read == goal));
+            out.insert(crate::plan::DEFAULT_GOAL.to_string(), everywhere);
         }
         // One a recipe assigns holds that in the recipe, and would hold a command
         // line's in its place. Of one that passes between recipes each target says so.

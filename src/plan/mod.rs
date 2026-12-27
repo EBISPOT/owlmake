@@ -519,9 +519,13 @@ impl Plan {
     }
 
     /// Take the variables of the configuration as they are in a run that turns
-    /// on the switches `on` says ([`Plan::switch_variables`]).
+    /// on the switches `on` says ([`Plan::switch_variables`]). Each case is left with the
+    /// switches it is of and nothing more: a run may give those either value still.
     pub fn take_variables(&mut self, on: &dyn Fn(&str) -> bool) {
-        let cases = std::mem::take(&mut self.switch_variables);
+        let cases = self.switch_variables.clone();
+        for case in &mut self.switch_variables {
+            (case.fixed, case.assigned) = Default::default();
+        }
         for case in answering(&cases, |case| &case.of, on) {
             // A switch another one gives another value has that one here.
             let values = case.fixed.iter().map(|(name, value)| (name, Some(value)));
@@ -1552,6 +1556,9 @@ pub fn same_value(stated: &str, given: &str) -> bool {
     // Blanks ahead of a value are none of it, so a command line gives no blank alone.
     stated.trim() == given.trim() && (!ends_with_one(stated) || ends_with_one(given.trim_start()))
 }
+
+/// The variable whose value is the target a build given none makes.
+pub const DEFAULT_GOAL: &str = ".DEFAULT_GOAL";
 
 /// Whether `name` can be a parameter: a name a command line can assign.
 pub fn is_parameter_name(name: &str) -> bool {
