@@ -12,7 +12,7 @@
 
 use super::recipe::{form_body, header_parts, http_date_secs, set_file_mtime, FileOp, FormField};
 use crate::io::ftp::{is_ftp, FtpUrl};
-use crate::io::{Coding, Transfer};
+use crate::io::{Coding, Limits, Transfer};
 use crate::odk::robot::SimpleCommand;
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
@@ -239,12 +239,11 @@ pub(crate) struct FetchLine {
     /// and what follows it is added to it. One that holds all of it is left as
     /// it is, its date with it, and so is any where the fetch fails.
     resumes: bool,
-    /// wget's `--read-timeout`: how long the server may send nothing before the
-    /// fetch is tried again, where zero is as long as it likes. Without it that
-    /// is owlmake's own limit.
-    read_timeout: Option<Duration>,
+    /// How often the fetch of each URL is tried, how long it waits and how fast it
+    /// reads.
+    limits: Limits,
     /// The value of an option that says how the answer is fetched or kept
-    /// (`--compression`, `--backups`, `--read-timeout`) is known only when the
+    /// (`--compression`, `--backups`, `--max-time`) is known only when the
     /// line runs, so the line is read again then.
     late_option: bool,
 }
@@ -287,7 +286,7 @@ impl FetchLine {
             prefix: None,
             backups: 0,
             resumes: false,
-            read_timeout: None,
+            limits: Limits::default(),
             late_option: false,
         };
         let mut unread: Vec<String> = Vec::new();
@@ -365,6 +364,13 @@ impl FetchLine {
             Compression::Auto if line.resumes => line.compression = Compression::No,
             _ => {}
         }
+        // A number of tries is what a refused connection counts against, and wget waits
+        // no longer than ten seconds between them unless it is told to.
+        let (tries, more_than_usual) = (line.limits.tries, line.limits.tries.is_some_and(|n| n == 0 || n > 5));
+        line.limits.refused &= tries.is_some();
+        if tool == Tool::Wget && more_than_usual && line.limits.longest_delay.is_none() {
+            line.limits.longest_delay = Some(Duration::from_secs(10));
+        }
         // `--backups` moves aside the file `-c` goes on with.
         if line.resumes && line.backups != 0 {
             unread.push("--continue and --backups together".to_string());
@@ -416,14 +422,12 @@ impl FetchLine {
             (Tool::Wget, "-i" | "--input-file" | "-P" | "--directory-prefix" | "--backups" | "--compression") => true,
             (Tool::Wget, "--read-timeout") => true,
             (Tool::Wget, "-c" | "--continue") => false,
-            // How a transfer is retried and how long it may take: never what
-            // is fetched or where it lands.
+            // The limits of a transfer: never what is fetched or where it lands.
             (Tool::Curl, "--retry" | "--retry-delay" | "--retry-max-time" | "--max-time" | "-m" | "--connect-timeout" | "--limit-rate") => true,
             (Tool::Wget, "-t" | "--tries" | "-T" | "--timeout" | "--limit-rate" | "--waitretry") => true,
             (Tool::Curl, "--compressed" | "-R" | "--remote-time" | "--create-dirs") => false,
             (Tool::Curl, "-n" | "--netrc" | "--netrc-optional") => false,
             (Tool::Wget, "--no-use-server-timestamps") => false,
-            // A connection the server refuses is tried again with it or without.
             (Tool::Wget, "--retry-connrefused") => false,
             // What is shown while fetching, redirects (always followed) and
             // certificates.
@@ -436,11 +440,62 @@ impl FetchLine {
         Some(valued)
     }
 
+    /// Set one of the [`limits`](Self::limits) to what the option's `value` was `read` as;
+    /// false where it is no value of the option's.
+    fn limit<T>(&mut self, value: &str, read: Option<T>, set: impl FnOnce(&mut Limits, T)) -> bool {
+        match read {
+            _ if is_late(value) => self.late_option = true,
+            Some(read) => set(&mut self.limits, read),
+            None => return false,
+        }
+        true
+    }
+
+    /// Set the limit that `option` gives; `None` for an option that gives none, and false
+    /// for a value that is none of the option's.
+    fn set_limit(&mut self, option: &str, value: &str) -> Option<bool> {
+        // curl takes a limit of nothing for none.
+        let some = |time: Duration| Some(time).filter(|time| !time.is_zero());
+        let whole = |text: &str| text.trim_ascii_start().parse().ok().map(Duration::from_secs);
+        Some(match (self.tool, option) {
+            (Tool::Curl, "--retry") => {
+                let again: Option<u32> = value.trim_ascii_start().parse().ok();
+                self.limit(value, again, |l, n| l.tries = Some(n.saturating_add(1)))
+            }
+            (Tool::Curl, "--retry-delay") => self.limit(value, whole(value), |l, t| l.delay = some(t)),
+            (Tool::Curl, "--retry-max-time") => self.limit(value, whole(value), |l, t| l.retry_time = some(t)),
+            (Tool::Curl, "-m" | "--max-time") => self.limit(value, decimal(value), |l, t| l.time = some(t)),
+            (Tool::Curl, "--connect-timeout") => self.limit(value, decimal(value), |l, t| l.connect = some(t)),
+            (Tool::Wget, "-t" | "--tries") => {
+                self.limit(value, tries(value), |l, n| l.tries = Some(n))
+            }
+            // The one limit in place of all of them: of two options the last counts.
+            (Tool::Wget, "-T" | "--timeout") => {
+                self.limit(value, seconds(value), |l, t| (l.connect, l.silence) = (Some(t), Some(t)))
+            }
+            (Tool::Wget, "--read-timeout") => self.limit(value, seconds(value), |l, t| l.silence = Some(t)),
+            (Tool::Wget, "--waitretry") => self.limit(value, seconds(value), |l, t| l.longest_delay = Some(t)),
+            (Tool::Wget, "--retry-connrefused") => {
+                self.limits.refused = true;
+                true
+            }
+            (tool, "--limit-rate") => {
+                self.limit(value, bytes(tool, value), |l, n| l.rate = Some(n).filter(|&n| n != 0))
+            }
+            _ => return None,
+        })
+    }
+
     /// Take one option [`arity`](Self::arity) knows; `Err` is the option with a
     /// value owlmake cannot use.
     fn set(&mut self, option: &str, value: Option<&str>) -> std::result::Result<(), String> {
         let value = value.unwrap_or_default();
         let refused = || Err(format!("{option} {value}"));
+        match self.set_limit(option, value) {
+            Some(true) => return Ok(()),
+            Some(false) => return refused(),
+            None => {}
+        }
         match option {
             "-o" | "--output" | "-O" | "--output-document" => self.outputs.push(value.to_string()),
             "-X" | "--request" => self.method = Some(value.to_string()),
@@ -516,18 +571,6 @@ impl FetchLine {
                 Err(_) => return refused(),
             },
             "-c" | "--continue" => self.resumes = true,
-            "--read-timeout" => match seconds(value) {
-                Some(limit) => self.read_timeout = Some(limit),
-                None if is_late(value) => self.late_option = true,
-                None => return refused(),
-            },
-            // The one limit in place of all of them, the server's silence too: of
-            // the two options the last counts.
-            "-T" | "--timeout" if self.read_timeout.is_some() => match seconds(value) {
-                Some(limit) => self.read_timeout = Some(limit),
-                None if is_late(value) => self.late_option = true,
-                None => return refused(),
-            },
             "--progress" => {
                 let style = value.split(':').next().unwrap_or_default();
                 if !is_late(value) && !matches!(style, "" | "bar" | "dot") {
@@ -578,7 +621,6 @@ impl FetchLine {
             || self.prefix.is_some()
             || self.backups != 0
             || self.resumes
-            || self.read_timeout.is_some()
             || self.late_option
         {
             return None;
@@ -611,6 +653,7 @@ impl FetchLine {
             server_time,
             create_dirs,
             netrc: self.logs_in_from_netrc(url),
+            limits: self.limits,
         })
     }
 
@@ -685,7 +728,7 @@ impl FetchLine {
                 (true, None) => Some((self.named_after(url, dir)?, 0)),
             };
             let held = part.as_ref().map(|(file, more)| length_of(file) + more);
-            let transfer = Transfer { held, ..self.transfer() };
+            let transfer = Transfer { limits: self.limits, held };
             let (bytes, modified) = fetch(method, url, self.coding(), &headers, body.as_deref(), login, dated, transfer)
                 .with_context(|| format!("fetching {url}"))?;
             if let (Some((file, _)), true) = (&part, bytes.is_empty() && held.is_some_and(|held| held > 0)) {
@@ -751,14 +794,6 @@ impl FetchLine {
         Ok(out)
     }
 
-    /// How long the line waits for an answer.
-    fn transfer(&self) -> Transfer {
-        match self.read_timeout {
-            Some(limit) => Transfer { wait: Some(limit).filter(|limit| !limit.is_zero()), held: None },
-            None => Transfer::default(),
-        }
-    }
-
     /// The file wget names after `url`, in its `-P` directory, with whatever
     /// is already there gone on with (`-c`), or moved aside or left alone as
     /// `--backups` says.
@@ -808,6 +843,38 @@ fn seconds(text: &str) -> Option<Duration> {
     Some(Duration::try_from_secs_f64(number * long).unwrap_or(Duration::MAX))
 }
 
+/// A number of tries as wget reads one: the digits it starts with, where none are 0 and
+/// so without end, as `inf` is.
+fn tries(text: &str) -> Option<u32> {
+    let text = text.trim_ascii_start();
+    let digits = &text[..text.bytes().take_while(u8::is_ascii_digit).count()];
+    match digits {
+        "" => (!text.starts_with('-')).then_some(0),
+        digits => digits.parse().ok(),
+    }
+}
+
+/// A length of time as curl reads it: a number of seconds, with or without decimals.
+fn decimal(text: &str) -> Option<Duration> {
+    let text = text.trim_ascii_start();
+    let number: f64 = text.bytes().all(|b| b.is_ascii_digit() || b == b'.').then(|| text.parse().ok())??;
+    Some(Duration::try_from_secs_f64(number).unwrap_or(Duration::MAX))
+}
+
+/// A number of bytes as `tool` reads one in `--limit-rate`: with a last letter that
+/// multiplies it, and decimals only for wget.
+fn bytes(tool: Tool, text: &str) -> Option<u64> {
+    let last = text.bytes().last()?.to_ascii_lowercase();
+    let units: &[u8] = if tool == Tool::Curl { b"bkmgtp" } else { b"\0kmgt" };
+    let unit = units.iter().position(|unit| *unit == last);
+    let number = if unit.is_some() { &text[..text.len() - 1] } else { text };
+    if !number.bytes().all(|b| b.is_ascii_digit() || b == b'.' && tool == Tool::Wget) {
+        return None;
+    }
+    let number: f64 = number.parse().ok()?;
+    Some((number * 1024f64.powi(unit.unwrap_or(0) as i32)) as u64)
+}
+
 fn is_http(url: &str) -> bool {
     let lower = url.get(..8).unwrap_or(url).to_ascii_lowercase();
     lower.starts_with("http://") || lower.starts_with("https://")
@@ -835,8 +902,8 @@ pub(super) enum Login<'a> {
 /// the file is retrieved.
 /// The bytes, and — where `dated` asks for it and the server says — the time
 /// the server dates them by, in seconds since 1970-01-01 UTC. `transfer` says
-/// how long the server is waited for and which of the bytes are wanted: over FTP
-/// the whole file is retrieved, and those in hand left out.
+/// how often the fetch is tried, how long the server is waited for and which of the
+/// bytes are wanted: over FTP the whole file is retrieved, and those in hand left out.
 pub(super) fn fetch(
     method: &str,
     url: &str,
@@ -854,7 +921,7 @@ pub(super) fn fetch(
             Login::Given(given) => Some(given),
             Login::Anonymous | Login::Netrc => None,
         };
-        let retrieved = crate::io::ftp::retrieve(&file, given, netrc, dated, transfer.wait)?;
+        let retrieved = crate::io::ftp::retrieve(&file, given, netrc, dated, &transfer.limits)?;
         let held = transfer.held.map_or(0, |held| usize::try_from(held).unwrap_or(usize::MAX));
         let rest = retrieved.bytes.into_iter().skip(held).collect();
         return Ok((rest, retrieved.modified));
@@ -1181,8 +1248,8 @@ mod tests {
 
     /// wget's options for going on with a file, for how long it waits, for a refused
     /// connection and for what it shows, each with the values wget 1.25.0 takes and
-    /// refuses. A line that goes on with a file or says how long to wait is no
-    /// [`FileOp::Fetch`], which states neither.
+    /// refuses. A line that goes on with a file is no [`FileOp::Fetch`], which does not
+    /// state that.
     #[test]
     fn a_wget_line_says_how_a_transfer_goes_on() {
         let taken = |options: &str| read(&format!("wget {options} http://x/a -O a"));
@@ -1194,8 +1261,8 @@ mod tests {
             ("-c", false),
             ("-qc", false),
             ("--continue", false),
-            ("--read-timeout=20", false),
-            ("--read-timeout 20", false),
+            ("--read-timeout=20", true),
+            ("--read-timeout 20", true),
             ("--retry-connrefused --read-timeout=20 --continue --progress=bar:force", false),
         ] {
             let line = taken(options).unwrap_or_else(|unread| panic!("{options}: {unread:?}"));
@@ -1206,7 +1273,7 @@ mod tests {
         }
         assert!(taken("-c --backups=2").is_err());
 
-        let waits = |options: &str| taken(options).unwrap().transfer().wait;
+        let silence = |options: &str| taken(options).unwrap().limits.silence;
         let limit = |seconds: f64| Some(Duration::from_secs_f64(seconds));
         for (options, wait) in [
             ("--read-timeout=20", limit(20.0)),
@@ -1214,12 +1281,12 @@ mod tests {
             ("--read-timeout=5S", limit(5.0)),
             ("--read-timeout=1.5m", limit(90.0)),
             ("--read-timeout='2 h'", limit(7200.0)),
-            ("--read-timeout=0", None),
+            ("--read-timeout=0", limit(0.0)),
             // Of two limits the last counts.
             ("--read-timeout=1 -T 9", limit(9.0)),
             ("-T 1 --read-timeout=9", limit(9.0)),
         ] {
-            assert_eq!(waits(options), wait, "{options}");
+            assert_eq!(silence(options), wait, "{options}");
         }
         for text in ["", ".", "s", "1x", "1e3", "1.2.3", "inf", "+1"] {
             assert_eq!(seconds(text), None, "{text}");
@@ -1231,6 +1298,61 @@ mod tests {
         assert!(line.resumes && line.coding() == Coding::Identity);
         let line = taken("-c --compression=gzip").unwrap();
         assert!(!line.resumes && line.coding() == Coding::DecodedUnlessGzipFile);
+    }
+
+    /// The limits a line gives are those of its step, each with the values curl 8.5.0 and
+    /// wget 1.21.4 take and refuse. One whose value is known only when the line runs is
+    /// read then.
+    #[test]
+    fn a_fetch_states_the_limits_its_line_gives() {
+        let limits = |options: &str| {
+            let to = if options.starts_with("curl") { "-o" } else { "-O" };
+            let line = read(&format!("{options} http://x/a {to} a")).unwrap_or_else(|unread| panic!("{options}: {unread:?}"));
+            match line.as_file_op(None) {
+                Some(FileOp::Fetch { limits, .. }) => Some(limits),
+                _ => None,
+            }
+        };
+        let none = Limits::default;
+        let secs = |n: f64| Some(Duration::from_secs_f64(n));
+        for (options, expected) in [
+            ("curl -sSL", none()),
+            ("curl --retry 4 --max-time 200", Limits { tries: Some(5), time: secs(200.0), ..none() }),
+            ("curl --retry 0 -m 1.5", Limits { tries: Some(1), time: secs(1.5), ..none() }),
+            ("curl -m .5 -m 0", none()),
+            (
+                "curl --retry 9 --retry-delay 2 --retry-max-time 60",
+                Limits { tries: Some(10), delay: secs(2.0), retry_time: secs(60.0), ..none() },
+            ),
+            ("curl --retry-delay 0 --retry-max-time 0 --connect-timeout 0", none()),
+            ("curl --connect-timeout 2.5 --limit-rate 3M", Limits { connect: secs(2.5), rate: Some(3 << 20), ..none() }),
+            ("curl --limit-rate 0", none()),
+            ("wget -t1", Limits { tries: Some(1), ..none() }),
+            ("wget --tries=3 -T 20", Limits { tries: Some(3), connect: secs(20.0), silence: secs(20.0), ..none() }),
+            ("wget -T2m --read-timeout=1", Limits { connect: secs(120.0), silence: secs(1.0), ..none() }),
+            ("wget -t 20", Limits { tries: Some(20), longest_delay: secs(10.0), ..none() }),
+            ("wget -t 2.5", Limits { tries: Some(2), ..none() }),
+            ("wget -t some --waitretry=1", Limits { tries: Some(0), longest_delay: secs(1.0), ..none() }),
+            ("wget -t inf --waitretry=0", Limits { tries: Some(0), longest_delay: secs(0.0), ..none() }),
+            ("wget -t2 --retry-connrefused", Limits { tries: Some(2), refused: true, ..none() }),
+            // With no number of tries there is none for a refused connection to count against.
+            ("wget --retry-connrefused", none()),
+            ("wget --limit-rate=1.5k", Limits { rate: Some(1536), ..none() }),
+            ("wget --limit-rate=300", Limits { rate: Some(300), ..none() }),
+        ] {
+            assert_eq!(limits(options), Some(expected), "{options}");
+        }
+        for late in ["curl --max-time $T", "curl --retry $N", "wget -t $N", "wget --limit-rate=$R"] {
+            assert_eq!(limits(late), None, "{late}");
+        }
+        for refused in [
+            "curl --retry some", "curl --retry 1.5", "curl --retry -1", "curl --retry-delay 1.5", "curl --max-time 1s",
+            "curl --max-time -1", "curl --max-time ''", "curl --connect-timeout x", "curl --limit-rate 1.5k",
+            "curl --limit-rate 1x", "curl --limit-rate 1kb", "wget -t -1", "wget -T soon",
+            "wget --waitretry=x", "wget --limit-rate=1x", "wget --limit-rate=1kb", "wget --limit-rate=k",
+        ] {
+            assert!(read(&format!("{refused} http://x/a")).is_err(), "{refused}");
+        }
     }
 
     #[test]

@@ -2011,6 +2011,10 @@ pub enum StepSpec {
         /// server as `anonymous`, and give an HTTP server no login.
         #[serde(default, skip_serializing_if = "is_false")]
         netrc: bool,
+        /// The limits its recipe gives the fetch (`curl --retry 4 --max-time 200` is
+        /// `{tries: 5, time: 200}`). Absent: owlmake's own.
+        #[serde(default, skip_serializing_if = "crate::io::Limits::are_none", deserialize_with = "crate::io::Limits::stated")]
+        limits: crate::io::Limits,
     },
     /// `babelon merge` — concatenate translation tables into one TSV.
     #[serde(rename = "babelon-merge")]
@@ -3644,7 +3648,7 @@ impl StepSpec {
             },
             FileOp::Mkdir { paths, parents } => StepSpec::Mkdir { paths: paths.clone(), parents: *parents },
             FileOp::Touch { paths } => StepSpec::Touch { paths: paths.clone() },
-            FileOp::Fetch { url, dst, coding, headers, form, server_time, create_dirs, netrc } => StepSpec::Fetch {
+            FileOp::Fetch { url, dst, coding, headers, form, server_time, create_dirs, netrc, limits } => StepSpec::Fetch {
                 url: url.clone(),
                 dst: dst.clone(),
                 coding: *coding,
@@ -3653,6 +3657,7 @@ impl StepSpec {
                 server_time: *server_time,
                 create_dirs: *create_dirs,
                 netrc: *netrc,
+                limits: *limits,
             },
             // Both babelon table ops round-trip through the plan verbatim: the
             // spec mirrors the op field for field.
@@ -4290,8 +4295,8 @@ impl StepSpec {
             }
             StepSpec::Mkdir { paths, parents } => Step::File(FileOp::Mkdir { paths, parents }),
             StepSpec::Touch { paths } => Step::File(FileOp::Touch { paths }),
-            StepSpec::Fetch { url, dst, coding, headers, form, server_time, create_dirs, netrc } => {
-                Step::File(FileOp::Fetch { url, dst, coding, headers, form, server_time, create_dirs, netrc })
+            StepSpec::Fetch { url, dst, coding, headers, form, server_time, create_dirs, netrc, limits } => {
+                Step::File(FileOp::Fetch { url, dst, coding, headers, form, server_time, create_dirs, netrc, limits })
             }
             StepSpec::BabelonMerge {
                 inputs,
@@ -5936,6 +5941,7 @@ mod tests {
                 server_time: false,
                 create_dirs: false,
                 netrc: false,
+                limits: Default::default(),
             })],
         )];
         plan
@@ -6047,6 +6053,12 @@ mod tests {
             FormField { name: "query".into(), value: None, file: Some("tmp/q.sparql".into()) },
             FormField { name: "data.ttl".into(), value: Some("g/data.ttl".into()), file: None },
         ];
+        let limits = crate::io::Limits {
+            tries: Some(5),
+            time: Some(std::time::Duration::from_secs(200)),
+            connect: Some(std::time::Duration::from_millis(1500)),
+            ..Default::default()
+        };
         let mut plan = plan_reading_two_files();
         plan.prerequisites[0].steps = vec![Step::File(FileOp::Fetch {
             url: "https://example.org/sparql/".into(),
@@ -6057,6 +6069,7 @@ mod tests {
             server_time: true,
             create_dirs: true,
             netrc: true,
+            limits,
         })];
         let path = dir.join("owlmake.yaml");
         save(&OwlmakeSpec::from_plan(&plan), &path).unwrap();
@@ -6070,11 +6083,21 @@ mod tests {
             "server_time: true",
             "create_dirs: true",
             "netrc: true",
+            "limits: {tries: 5, time: 200, connect: 1.5}",
         ] {
             assert!(text.contains(written), "{written}:\n{text}");
         }
         let back = load(&path).unwrap().into_plan(&dir.join("src/ontology"));
-        let Some(Step::File(FileOp::Fetch { headers: h, form: f, dst, server_time: true, create_dirs: true, netrc: true, .. })) = back
+        let Some(Step::File(FileOp::Fetch {
+            headers: h,
+            form: f,
+            dst,
+            server_time: true,
+            create_dirs: true,
+            netrc: true,
+            limits: l,
+            ..
+        })) = back
             .prerequisites
             .iter()
             .find(|p| p.target == "mirror/up.owl")
@@ -6082,7 +6105,7 @@ mod tests {
         else {
             panic!("the fetch did not come back as one")
         };
-        assert_eq!((h, f, dst.as_str()), (&headers, &form, "tmp/q.ttl"));
+        assert_eq!((h, f, dst.as_str(), l), (&headers, &form, "tmp/q.ttl", &limits));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -7360,6 +7383,16 @@ mod format_floor_tests {
         // by the word `true` alone (`switch_words`). An older build does not know the key
         // and refuses a file that states it, so the floor stays.
         //
+        // Of a switch and of a parameter, the file says which texts the value is compared
+        // with once the blanks around it are taken off (`compared_stripped_with`,
+        // `stripped_cases`), and holds apart the values that are one of the others but for
+        // a blank. An older build knows neither key and refuses a file that states one. In
+        // a file that states neither it takes `true` and a blank for `true`, as it does in
+        // the files it writes, so the floor stays.
+        //
+        // A parameter says what the configuration adds to a value the environment gives
+        // (`added`). An older build refuses the key by name, so the floor stays.
+        //
         // The steps of a target say where a line of its recipe ends (`next-line`). An
         // older build knows no step of that name and refuses the file, so the floor
         // stays.
@@ -7440,7 +7473,12 @@ mod format_floor_tests {
         // A step, a command whose output one takes, an import's product and an option of the
         // standard build hold the keys they are given and no others. No file an older build
         // reads changes in that, and it reads every one this build does, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "3dd749e27e9f8d38";
+        //
+        // A `fetch` step may state the limits its recipe gives it (`limits`). A step's
+        // unknown keys are ignored, so 0.5.0 runs the step with limits of its own. As for
+        // `netrc`, no released build reads the field, so the floor stays, and the release
+        // that ships it is the version to raise it to.
+        const PLAN_SCHEMA_DIGEST: &str = "17d2fd5d281e9e8c";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -7658,7 +7696,11 @@ mod round_trip_tests {
             gating_flags: [("BRI".to_string(), "true".to_string())].into_iter().collect(),
             switch_words: [(
                 "BRI".to_string(),
-                crate::plan::SwitchWords { compared_with: ["false".to_string()].into(), held: ["true".to_string()].into() },
+                crate::plan::SwitchWords {
+                    compared_with: ["false".to_string()].into(),
+                    compared_stripped_with: ["yes".to_string()].into(),
+                    held: ["true".to_string()].into(),
+                },
             )]
             .into(),
             assigned: [
@@ -8028,7 +8070,7 @@ mod round_trip_tests {
             (Coding::Decoded, Some("coding: decoded")),
             (Coding::DecodedUnlessGzipFile, Some("coding: decoded_unless_gzip_file")),
         ] {
-            let step = Step::File(FileOp::Fetch { url: "http://x/a.owl.gz".into(), dst: "a.owl.gz".into(), coding, headers: Vec::new(), form: Vec::new(), server_time: false, create_dirs: false, netrc: false });
+            let step = Step::File(FileOp::Fetch { url: "http://x/a.owl.gz".into(), dst: "a.owl.gz".into(), coding, headers: Vec::new(), form: Vec::new(), server_time: false, create_dirs: false, netrc: false, limits: Default::default() });
             let spec = StepSpec::from_step(&step);
             let text = serde_yaml::to_string(&spec).unwrap();
             match written {

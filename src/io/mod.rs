@@ -24,6 +24,9 @@ use horned_owl::io::ParserConfiguration;
 
 use crate::identity::Stated;
 use crate::model::{CmOnto, Model, Onto};
+pub use limits::Limits;
+#[cfg(not(target_arch = "wasm32"))]
+use limits::Failed;
 
 /// The two global switches that change what a run PRODUCES, held for the run
 /// rather than passed to every one of the ~40 `load`/`save_as` call sites.
@@ -93,6 +96,7 @@ pub mod genid;
 pub(crate) mod ftp;
 pub(crate) mod net;
 pub(crate) mod imports;
+pub(crate) mod limits;
 pub(crate) mod property_kinds;
 pub mod natural_order;
 pub mod obo;
@@ -727,24 +731,25 @@ fn accepted(coding: Coding) -> Option<(&'static str, &'static str)> {
     }
 }
 
-/// How long a server may send nothing before a fetch is taken to have stalled.
-/// Without a bound a mirror fetch that stalls mid-body hangs the whole build with
-/// nothing on stdout, one idle socket open and no CPU; with one, a stall is
-/// another attempt rather than a failure.
-const STALLED: std::time::Duration = std::time::Duration::from_secs(300);
-
 /// The body of the answer to a `method` request of `url`, with its gzip coding
 /// undone where `coding` says so.
 #[cfg(not(target_arch = "wasm32"))]
 fn read_body(resp: ureq::Response, coding: Coding, method: &str, url: &str) -> Result<Vec<u8>> {
     let mut body = Vec::new();
-    read_body_into(resp, coding, method, url, &mut body).map(|()| body)
+    read_body_into(resp, coding, method, url, None, &mut body).map(|()| body)
 }
 
-/// [`read_body`], added to `buf`. An answer that breaks off has what came of it
-/// there.
+/// [`read_body`], read at `rate` bytes a second at the most and added to `buf`. An
+/// answer that breaks off has what came of it there.
 #[cfg(not(target_arch = "wasm32"))]
-fn read_body_into(resp: ureq::Response, coding: Coding, method: &str, url: &str, buf: &mut Vec<u8>) -> Result<()> {
+fn read_body_into(
+    resp: ureq::Response,
+    coding: Coding,
+    method: &str,
+    url: &str,
+    rate: Option<u64>,
+    buf: &mut Vec<u8>,
+) -> Result<()> {
     use std::io::Read as _;
     let gzip_coded = resp.header("Content-Encoding").is_some_and(|c| {
         let c = c.trim();
@@ -757,11 +762,11 @@ fn read_body_into(resp: ureq::Response, coding: Coding, method: &str, url: &str,
             Coding::DecodedUnlessGzipFile => !is_gzip_file(resp.header("Content-Type"), resp.get_url()),
         };
     if gzipped {
-        flate2::read::MultiGzDecoder::new(resp.into_reader())
+        flate2::read::MultiGzDecoder::new(limits::Paced::new(resp.into_reader(), rate))
             .read_to_end(buf)
             .with_context(|| format!("HTTP {method} {url}: undoing the answer's gzip coding"))?;
     } else {
-        resp.into_reader()
+        limits::Paced::new(resp.into_reader(), rate)
             .read_to_end(buf)
             .with_context(|| format!("HTTP {method} {url}: reading the answer"))?;
     }
@@ -779,8 +784,8 @@ fn read_body_into(resp: ureq::Response, coding: Coding, method: &str, url: &str,
 ///
 /// Retried, because every mirror fetch depends on it and the PURLs really do
 /// flake: a bare `503` for `envo.owl` on one request is served fine by the next.
-/// Only a transport error, an answer that breaks off or a 5xx is retried; a 404 is an answer, and so is a
-/// URL no request can be made for, or a proxy that refuses the login it is given.
+/// Only a transport error, an answer that breaks off, a 5xx, a 408 or a 429 is retried; a 404 is an
+/// answer, and so is a URL no request can be made for, or a proxy that refuses the login it is given.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn http_get_dated(url: &str, coding: Coding) -> Result<(Vec<u8>, Option<String>)> {
     http_fetch_dated(url, coding, &[], None)
@@ -845,12 +850,10 @@ pub(crate) fn http_send(
 }
 
 /// How the server's answer is waited for, and what of it is asked for.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) struct Transfer {
-    /// How long the server may send nothing before the attempt is given up for
-    /// another; `None` is as long as it likes.
-    pub(crate) wait: Option<std::time::Duration>,
+    pub(crate) limits: Limits,
     /// The first bytes of the document, this many, are in hand: only what
     /// follows them is asked for and given, which may be nothing. An attempt
     /// that breaks off is gone on with by the next in the same way. `None` is
@@ -858,9 +861,17 @@ pub(crate) struct Transfer {
     pub(crate) held: Option<u64>,
 }
 
-impl Default for Transfer {
-    fn default() -> Transfer {
-        Transfer { wait: Some(STALLED), held: None }
+/// Why the request that `e` ended came to nothing, where another may not.
+#[cfg(not(target_arch = "wasm32"))]
+fn why_failed(e: &ureq::Error) -> Failed {
+    use std::error::Error as _;
+    match e {
+        ureq::Error::Status(..) => Failed::Busy,
+        ureq::Error::Transport(t) if t.kind() == ureq::ErrorKind::Dns => Failed::Unreached,
+        ureq::Error::Transport(t) => match t.source().and_then(|e| e.downcast_ref::<std::io::Error>()) {
+            Some(e) => Failed::connecting(e.kind()),
+            None => Failed::Lost,
+        },
     }
 }
 
@@ -894,17 +905,17 @@ pub(crate) fn http_transfer(
 ) -> Result<Answer> {
     let form_type = form.map(|_| ("Content-Type", "application/x-www-form-urlencoded"));
     let sent: Vec<(&str, &str)> = accepted(coding).into_iter().chain(form_type).chain(headers.iter().copied()).collect();
-    let mut last: Option<anyhow::Error> = None;
     let mut body: Vec<u8> = Vec::new();
-    for attempt in 0..5u32 {
-        if attempt > 0 {
-            std::thread::sleep(std::time::Duration::from_secs(1u64 << (attempt - 1)));
-        }
+    let (began, mut tried) = (std::time::Instant::now(), 0);
+    loop {
+        tried += 1;
+        let waits = transfer.limits.waits(began);
         let from = transfer.held.map_or(0, |held| held + body.len() as u64);
         let range = format!("bytes={from}-");
         let rest = (from > 0).then_some(("Range", range.as_str()));
         let sent: Vec<(&str, &str)> = sent.iter().copied().chain(rest).collect();
-        match net::send(method, url, &sent, form, transfer.wait, netrc).with_context(|| format!("HTTP {method} {url}"))? {
+        let answer = net::send(method, url, &sent, form, waits, netrc).with_context(|| format!("HTTP {method} {url}"))?;
+        let (why, failed) = match answer {
             Ok(resp) if method != "GET" && !(200..300).contains(&resp.status()) => {
                 return Err(anyhow::anyhow!("HTTP {method} {url}: status code {}", resp.status()));
             }
@@ -915,30 +926,30 @@ pub(crate) fn http_transfer(
                     Some(_) => start_of_rest(&resp, from).with_context(|| format!("HTTP {method} {url}"))?,
                     None => Some(0),
                 };
+                let mut outcome = Ok(());
                 if let Some(start) = start {
                     let mut read = Vec::new();
-                    let outcome = read_body_into(resp, coding, method, url, &mut read);
+                    outcome = read_body_into(resp, coding, method, url, transfer.limits.rate, &mut read);
                     if transfer.held.is_some() || outcome.is_ok() {
                         body.extend(read.into_iter().skip(start as usize));
                     }
-                    if let Err(e) = outcome {
-                        let broke_off = e.downcast_ref::<std::io::Error>().is_some_and(|e| {
-                            !matches!(e.kind(), std::io::ErrorKind::InvalidData | std::io::ErrorKind::InvalidInput)
-                        });
-                        if !broke_off {
-                            return Err(e);
-                        }
-                        last = Some(e);
-                        continue;
-                    }
                 }
-                return Ok(Answer { body, last_modified, url: answered });
+                let Err(e) = outcome else {
+                    return Ok(Answer { body, last_modified, url: answered });
+                };
+                let broke_off = e.downcast_ref::<std::io::Error>().is_some_and(|e| {
+                    !matches!(e.kind(), std::io::ErrorKind::InvalidData | std::io::ErrorKind::InvalidInput)
+                });
+                if !broke_off {
+                    return Err(e);
+                }
+                (e, Failed::Lost)
             }
             // The document ends where the bytes in hand do, or before.
             Err(ureq::Error::Status(416, resp)) if rest.is_some() => {
                 return Ok(Answer { body, last_modified: None, url: resp.get_url().to_string() });
             }
-            Err(ureq::Error::Status(code, _)) if !(500..600).contains(&code) => {
+            Err(ureq::Error::Status(code, _)) if !matches!(code, 408 | 429 | 500..=599) => {
                 return Err(anyhow::anyhow!("HTTP {method} {url}: status code {code}"));
             }
             Err(ureq::Error::Transport(t))
@@ -949,10 +960,15 @@ pub(crate) fn http_transfer(
             {
                 return Err(anyhow::Error::new(ureq::Error::Transport(t)).context(format!("HTTP {method} {url}")));
             }
-            Err(e) => last = Some(anyhow::Error::new(e).context(format!("HTTP {method} {url}"))),
+            Err(e) => {
+                let failed = why_failed(&e);
+                (anyhow::Error::new(e).context(format!("HTTP {method} {url}")), failed)
+            }
+        };
+        if !transfer.limits.again(tried, began, failed) {
+            return Err(why);
         }
     }
-    Err(last.unwrap_or_else(|| anyhow::anyhow!("HTTP {method} {url}: no attempt made")))
 }
 
 /// The answer to a [`http_get_unless_current`] that is a document.
@@ -986,7 +1002,7 @@ pub(crate) fn http_get_unless_current(
         .collect();
     let mut tried = 0;
     loop {
-        let (why, again) = match net::send_through(31, "GET", url, &sent, None, Some(STALLED), false)? {
+        let (why, again) = match net::send_through(31, "GET", url, &sent, None, Limits::default().waits(std::time::Instant::now()), false)? {
             Ok(resp) if resp.status() == 304 => return Ok(None),
             Ok(resp) if resp.status() == 200 => {
                 let etag = resp.header("ETag").map(str::to_string);
@@ -1024,7 +1040,8 @@ pub(crate) fn http_get_body_any_status(url: &str) -> Result<Vec<u8>> {
         if attempt > 0 {
             std::thread::sleep(std::time::Duration::from_secs(1u64 << (attempt - 1)));
         }
-        let resp = match net::send("GET", url, &sent, None, Some(STALLED), false).with_context(|| format!("HTTP GET {url}"))? {
+        let waits = Limits::default().waits(std::time::Instant::now());
+        let resp = match net::send("GET", url, &sent, None, waits, false).with_context(|| format!("HTTP GET {url}"))? {
             Ok(resp) => Some(resp),
             Err(ureq::Error::Status(code, resp)) if !(500..600).contains(&code) => Some(resp),
             Err(e) => {
@@ -1109,7 +1126,7 @@ pub(crate) fn http_post_json(url: &str, bearer: Option<&str>, body: &[u8]) -> Re
     let headers: Vec<(&str, &str)> = std::iter::once(("Content-Type", "application/json"))
         .chain(bearer.as_deref().map(|given| ("Authorization", given)))
         .collect();
-    let resp = match net::send("POST", url, &headers, Some(body), None, false).with_context(|| format!("HTTP POST {url}"))? {
+    let resp = match net::send("POST", url, &headers, Some(body), Limits::silent_for(None), false).with_context(|| format!("HTTP POST {url}"))? {
         Ok(r) => r,
         Err(ureq::Error::Status(code, r)) => {
             let mut buf = Vec::new();

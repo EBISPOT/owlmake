@@ -8189,6 +8189,8 @@ fn a_switch_only_an_engines_recipes_test_decides_whether_it_runs() {
         )
     };
     let on = "IMP = true\nMIR = true\nPAT = true\n";
+    // Each value ends with the blank before the note, which a test that quotes it reads.
+    let noted = "IMP = true # imports\nMIR = true # mirrors\nPAT = true # patterns\n";
     let mirrors_off = "IMP = true\nMIR = false\nPAT = false\n";
     let on_by_default = "IMP ?= true\nMIR ?= true\nPAT ?= true\n";
     // What the module is cut from — the mirror fetched, the one there was, or
@@ -8223,9 +8225,16 @@ fn a_switch_only_an_engines_recipes_test_decides_whether_it_runs() {
             .fold(makefile, |text, name| text.replace(&format!("[ $({name}) "), &format!("[ \"$({name})\" "))),
         false => makefile,
     };
-    for (quoted, (assigned, args, module, definitions)) in
-        [false, true].into_iter().flat_map(|quoted| cases.into_iter().map(move |case| (quoted, case)))
-    {
+    let with_notes: [(bool, (&str, &[&str], &str, bool)); 6] = [
+        (false, (noted, &[], "fetched", true)),
+        (false, (noted, &["IMP=true", "MIR=false"], "there", true)),
+        (false, (noted, &["IMP=false"], "kept", true)),
+        (true, (noted, &[], "kept", false)),
+        (true, (noted, &["IMP=true"], "there", false)),
+        (true, (noted, &["IMP=true", "MIR=true", "PAT=true"], "fetched", true)),
+    ];
+    let without = [false, true].into_iter().flat_map(|quoted| cases.into_iter().map(move |case| (quoted, case)));
+    for (quoted, (assigned, args, module, definitions)) in without.chain(with_notes) {
         let _ = std::fs::remove_dir_all(&root);
         write(&ont.join("Makefile"), &spelled(quoted, makefile(assigned)));
         write(&ont.join("x-edit.owl"), "Ontology(<http://x.org/x.owl>)\n");
@@ -8938,6 +8947,108 @@ fn a_download_goes_on_with_the_file_it_has_part_of() {
     let asked = asked.lock().unwrap().clone();
     assert_eq!(asked[..2], ["/fetch".to_string(), "/part 5".to_string()], "{asked:?}");
     assert!(asked.contains(&"/stalls 5".to_string()) && asked.contains(&"/stalls 9".to_string()), "{asked:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// **The acceptance test applied to the limits a recipe gives a download.**
+///
+/// A fetch is tried as often as its line says, over HTTP and FTP, and no try takes longer than
+/// the line lets it. The plan states what the line says; a limit the shell gives is read when
+/// the line runs, and one that is no number is refused by name. Which lines succeed and how
+/// often each asks is as GNU Make 4.3 has it with curl 8.5.0 and wget 1.21.4; one that fails
+/// leaves no file.
+#[test]
+fn a_download_keeps_to_the_limits_its_recipe_gives_it() {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    use std::time::Duration;
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    // Each connection is one try: what it asks for is noted, and then answered.
+    let serve = |answer: fn(&str, bool, &mut std::net::TcpStream), ftp: bool| {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let asked = asked.clone();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().map_while(Result::ok) {
+                let asked = asked.clone();
+                std::thread::spawn(move || {
+                    let path = if ftp {
+                        "ftp".to_string()
+                    } else {
+                        let mut lines = BufReader::new(stream.try_clone().unwrap()).lines().map_while(Result::ok);
+                        let path = lines.next().unwrap_or_default().split(' ').nth(1).unwrap_or("").to_string();
+                        lines.take_while(|line| !line.is_empty()).for_each(drop);
+                        path
+                    };
+                    let first = !asked.lock().unwrap().contains(&path);
+                    asked.lock().unwrap().push(path.clone());
+                    answer(&path, first, &mut stream);
+                });
+            }
+        });
+        port
+    };
+    // A server goes silent for four seconds, longer than any line here waits for it.
+    const SILENT: Duration = Duration::from_secs(4);
+    let http = serve(
+        |path, first, stream| {
+            let what = path.rsplit('/').next().unwrap_or_default();
+            if what == "slow" || what == "slow-at-first" && first {
+                std::thread::sleep(SILENT);
+            }
+            let status = if what == "busy" { "503 Service Unavailable" } else { "200 OK" };
+            let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Length: 2000\r\nConnection: close\r\n\r\n");
+            for _ in 0..20 {
+                let _ = stream.write_all(&[b'a'; 100]);
+                if what == "drip" {
+                    std::thread::sleep(SILENT / 20);
+                }
+            }
+        },
+        false,
+    );
+    let ftp = serve(|_, _, _| std::thread::sleep(SILENT), true);
+
+    let root = scratch("fetch_limits");
+    // The target, its line, whether it is made and how often it is asked for.
+    let lines = [
+        ("time", "curl -sf --max-time 1 $(U)/$@/slow -o $@", false, 1),
+        ("drip", "curl -sf -m 1 $(U)/$@/drip -o $@", false, 1),
+        ("each", "curl -sf --retry 1 --retry-delay 1 -m 1 $(U)/$@/slow-at-first -o $@", true, 2),
+        ("late", "T=1; curl -sf --max-time $$T $(U)/$@/slow -o $@", false, 1),
+        ("retry", "curl -sf --retry 1 --retry-delay 1 $(U)/$@/busy -o $@", false, 2),
+        ("standard", "curl -sfL $(U)/$@/slow --create-dirs -o $@ --retry 4 --max-time 200", true, 1),
+        ("once", "wget -q -t 1 $(U)/$@/busy -O $@", false, 1),
+        ("silent", "wget -q --tries=1 --timeout=1 $(U)/$@/slow -O $@", false, 1),
+        ("again", "wget -q -t2 -T1 --waitretry=1 $(U)/$@/slow-at-first -O $@", true, 2),
+        ("rate", "curl -sf --limit-rate 1K $(U)/$@/fast -o $@", true, 1),
+        ("ftp", "wget -q -t2 -T1 --waitretry=1 ftp://127.0.0.1:$(F)/pub/a -O $@", false, 2),
+        ("soon", "curl -sf --max-time soon $(U)/$@/fast -o $@", false, 0),
+    ];
+    let rules: String = lines.iter().map(|(target, line, ..)| format!("{target}:\n\t{line}\n")).collect();
+    write(&root.join("Makefile"), &format!("U = http://127.0.0.1:{http}\nF = {ftp}\n{rules}"));
+    let planned = make_with_proxies(&root, &["--plan-only", "--regenerate"], &[]);
+    assert!(planned.status.success(), "{}", String::from_utf8_lossy(&planned.stderr));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    for stated in ["{tries: 5, time: 200}", "{tries: 2, longest_delay: 1, connect: 1, silence: 1}", "{rate: 1024}"] {
+        assert!(plan.contains(&format!("limits: {stated}")), "{stated} is not in the plan:\n{plan}");
+    }
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+
+    let mut args = vec!["-k", "-j", "12"];
+    args.extend(lines.iter().map(|(target, ..)| *target).filter(|target| *target != "rate"));
+    let built = make_with_proxies(&root, &args, &[]);
+    let said = String::from_utf8_lossy(&built.stderr).into_owned();
+    let began = std::time::Instant::now();
+    assert!(make_with_proxies(&root, &["rate"], &[]).status.success());
+    assert!(began.elapsed() > Duration::from_millis(1700), "2,000 bytes came in {:?}", began.elapsed());
+
+    let asked = asked.lock().unwrap().clone();
+    for (target, line, made, tries) in lines {
+        assert_eq!(root.join(target).exists(), made, "{line}\n{said}");
+        let of = |path: &&String| path.trim_start_matches('/').split('/').next() == Some(target);
+        assert_eq!(asked.iter().filter(of).count(), tries, "{line}\n{asked:?}\n{said}");
+    }
+    assert!(said.contains("unsupported option `curl --max-time soon`"), "{said}");
     let _ = std::fs::remove_dir_all(&root);
 }
 
