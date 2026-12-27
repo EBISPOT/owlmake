@@ -1,0 +1,17 @@
+Makefile
+from-both.txt
+from-own.txt
+from-two.txt
+kept.end
+kept.mid
+kept.src
+left.txt
+named.end
+named.mid
+named.src
+own.txt
+plain.end
+plain.src
+right.txt
+used.end
+used.src
