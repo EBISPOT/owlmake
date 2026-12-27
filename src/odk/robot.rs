@@ -603,6 +603,18 @@ fn parse_commands(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
     out
 }
 
+/// Whether the line `whole` is an `echo` that make starts as a program, whose text the
+/// `echo` of a shell may say another way: it has an option, or a backslash, or in quotes
+/// something known only when the line runs. Run by `env`, it is the program that says it.
+fn is_said_by_the_program(whole: &str) -> bool {
+    use crate::build::recipe::{is_a_program_make_starts, is_echo_option};
+    let mut words = whole.split_whitespace();
+    let late = || whole.contains('\'') && whole.contains(crate::plan::step::HELD_OPEN);
+    words.next() == Some("echo")
+        && is_a_program_make_starts(whole)
+        && (whole.contains('\\') || late() || words.next().is_some_and(|word| word != "-n" && is_echo_option(word)))
+}
+
 /// Whether a step does nothing but say something on the console.
 fn only_says(step: &Step) -> bool {
     match step {
@@ -610,7 +622,8 @@ fn only_says(step: &Step) -> bool {
         Step::Shell { command, .. } => {
             !crate::build::recipe::has_pipe(command)
                 && SimpleCommand::read(command)
-                    .is_some_and(|c| c.redirections.is_empty() && c.words.first().is_some_and(|w| w == "echo"))
+                    .filter(|c| c.redirections.is_empty())
+                    .is_some_and(|c| c.words.iter().find(|w| *w != "env").is_some_and(|w| w == "echo"))
         }
         _ => false,
     }
@@ -646,6 +659,10 @@ fn parse_lists(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
     // Other control-flow heads (`for`/`while`/`case`/`{`) stay a single shell op.
     if is_shell_block(whole) {
         return vec![shell_step(whole.to_string())];
+    }
+
+    if place != Place::Branch && is_said_by_the_program(whole) {
+        return vec![Step::Shell { command: format!("env {whole}"), requires: Vec::new() }];
     }
 
     let mut steps = Vec::new();
@@ -5018,6 +5035,38 @@ mod redirection_tests {
         match parse_command(line, "robot").as_slice() {
             [step] => step.clone(),
             other => panic!("{line}: expected one step, got {other:?}"),
+        }
+    }
+
+    /// An `echo` is a step that says its text, whatever backslashes that has. One with an
+    /// option a shell may read or say is the shell's, and a whole line that make starts as
+    /// a program is that program's, where the two may say it differently.
+    #[test]
+    fn an_echo_is_said_by_the_shell_or_by_the_program_make_starts() {
+        let said = |line: &str| match parse_recipe_line(line, "robot").as_slice() {
+            [Step::File(FileOp::Print { message, newline, .. })] => format!("{message}{}", if *newline { "" } else { "|" }),
+            [step @ Step::Shell { command, requires }] => {
+                assert!(requires.is_empty() && (command.contains('>') || only_says(step)), "{line}: {requires:?}");
+                format!("$ {command}")
+            }
+            steps => panic!("{line}: {steps:?}"),
+        };
+        for (line, expected) in [
+            ("@echo hi", "hi"),
+            ("@echo 'hi there'", "hi there"),
+            ("@echo -n hi", "hi|"),
+            ("echo a -n", "a -n"),
+            ("@echo \"a\\tb\"", "a\\tb"),
+            ("echo 'a\\tb' > x", "a\\tb"),
+            ("true && echo 'a\\tb'", "a\\tb"),
+            ("@echo 'a\\tb'", "$ env echo 'a\\tb'"),
+            ("@echo a\\\\tb", "$ env echo a\\\\tb"),
+            ("@echo -e 'a b'", "$ env echo -e 'a b'"),
+            ("echo -e \"a\\tb\"", "$ echo -e \"a\\tb\""),
+            ("echo -n -e hi > x", "$ echo -n -e hi > x"),
+            ("@echo -x hi", "-x hi"),
+        ] {
+            assert_eq!(said(line), expected, "{line}");
         }
     }
 

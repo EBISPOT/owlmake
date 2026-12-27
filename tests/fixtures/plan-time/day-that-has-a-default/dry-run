@@ -1,0 +1,2 @@
+exit 0
+echo "then 2020-01-01" > out.txt

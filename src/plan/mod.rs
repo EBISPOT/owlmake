@@ -1113,7 +1113,8 @@ pub struct RefreshGroup {
 pub const VERSION_REF: &str = "{version}";
 
 /// How a step refers to the day the build runs (`$(TODAY)`), whatever
-/// version it stamps: `TODAY=` names it, and the clock gives it otherwise. It
+/// version it stamps: `TODAY=` names it, and else it is the default of the parameter
+/// `TODAY` ([`Plan::parameters`]), or the clock's where the plan gives it none. It
 /// is also the value of [`Plan::version`] for a repo whose release version is
 /// that day. A configuration that pins a literal version records that literal
 /// instead, and either way the run may override it.
@@ -1376,7 +1377,7 @@ pub struct Parameter {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub word: bool,
     /// The build configuration assigns the variable itself, and only its
-    /// recipes read it. What it assigns is the default, and only a command
+    /// recipes read it, or it is `VERSION` or `TODAY`. What it assigns is the default, and only a command
     /// line gives another value: what the run's environment holds under the
     /// name is not read.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -1838,6 +1839,12 @@ pub struct Plan {
     /// command line or in its environment, and what each is when it does not.
     /// A `NAME=value` for a name that is neither one of these nor a switch
     /// of the plan is refused.
+    ///
+    /// `VERSION` and `TODAY` are given to any run by its command line. One listed here has a
+    /// value from the environment too, unless it says otherwise as any parameter does
+    /// ([`Parameter::command_line_only`]). The default of `TODAY` is the day of a run that
+    /// names none: a literal, the clock ([`VERSION_CLOCK`]) or what a file holds
+    /// ([`file_ref`]). That of `VERSION` is [`version`](Self::version).
     pub parameters: std::collections::BTreeMap<String, Parameter>,
     /// The steps owlmake cannot perform that this checkout has to make a
     /// component by ([`gaps::component_gaps`]). Whether one has to be made is a

@@ -2855,6 +2855,37 @@ fn a_version_file_that_gives_no_version_fails_the_targets_that_use_it() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A target the configuration names with the release version is asked for by the name it
+/// has in the run, and one plan builds it under each version a run names.
+#[test]
+fn a_target_named_with_the_release_version_is_asked_for_by_the_runs() {
+    let root = scratch("version_in_a_name");
+    write(
+        &root.join("Makefile"),
+        "VERSION ?= 3\nFOLDER := rel/$(VERSION)\n\
+         $(FOLDER)/a.txt:\n\tmkdir -p $(dir $@) && echo $@ > $@\n",
+    );
+    let run = |args: &[&str]| {
+        let out = bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+        (out.status.success(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+    };
+    let (ok, log) = run(&["rel/1.1/a.txt", "VERSION=1.1"]);
+    assert!(ok, "with the build configuration in the tree:\n{log}");
+    assert!(run(&["--plan-only", "--regenerate"]).0);
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+    for (goal, args) in [("rel/3/a.txt", vec![]), ("rel/1.2/a.txt", vec!["VERSION=1.2"])] {
+        let (ok, log) = run(&[&[goal], &args[..]].concat());
+        assert!(ok, "{goal} {args:?}:\n{log}");
+    }
+    for version in ["1.1", "1.2", "3"] {
+        let name = format!("rel/{version}/a.txt");
+        assert_eq!(std::fs::read_to_string(root.join(&name)).unwrap(), format!("{name}\n"));
+    }
+    let (ok, log) = run(&["rel/4/a.txt", "VERSION=1.2"]);
+    assert!(!ok && log.contains("no rule to make target `rel/4/a.txt`"), "{log}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// The file of a build that is all the repository's own holds what its
 /// configuration says. No IRI of the ontology is made up for it, since only a
 /// merged import is named after one, and the reasoner is stated by the step
@@ -8803,6 +8834,119 @@ fn a_mirror_is_read_from_its_address_as_convert_reads_it() {
     }
     assert!(mirrors[0].contains("http://example.org/A"), "{}", mirrors[0]);
     assert!(mirrors.iter().all(|mirror| *mirror == mirrors[0]), "one document came out as different mirrors");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// **The acceptance test applied to a download that is gone on with.**
+///
+/// `wget --continue` adds to a file what follows the bytes it holds, whether or not
+/// the server sends parts of a document, and leaves one that holds them all as it is,
+/// its date with it, so nothing made from it is remade. A fetch that fails leaves the
+/// part it was given. `--read-timeout` has a server that stops sending asked again. The
+/// files hold what GNU Make 4.4.1 and wget 1.25.0 leave of them. The bytes a file
+/// holds beforehand are written in capitals, which tells them from those fetched.
+#[test]
+fn a_download_goes_on_with_the_file_it_has_part_of() {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    const DOCUMENT: &str = "one\ntwo\nthree\nfour\n";
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let record = asked.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut lines = BufReader::new(stream.try_clone().unwrap()).lines().map_while(Result::ok);
+            let path = lines.next().unwrap_or_default().split(' ').nth(1).unwrap_or("").to_string();
+            let headers: Vec<String> = lines.take_while(|line| !line.is_empty()).collect();
+            let range = headers.iter().find_map(|h| h.strip_prefix("Range: bytes=")?.strip_suffix('-')?.parse::<usize>().ok());
+            let said = range.map_or(path.clone(), |from| format!("{path} {from}"));
+            let before = record.lock().unwrap().iter().filter(|asked: &&String| asked.starts_with(path.as_str())).count();
+            record.lock().unwrap().push(said);
+            let dated = "Last-Modified: Wed, 01 Jan 2020 00:00:00 GMT\r\n";
+            let (status, header, body) = match (path.as_str(), range) {
+                ("/gone", _) => ("404 Not Found", String::new(), ""),
+                ("/whole", _) | (_, None) => ("200 OK", dated.to_string(), DOCUMENT),
+                (_, Some(from)) if from >= DOCUMENT.len() => ("416 Range Not Satisfiable", String::new(), ""),
+                (_, Some(from)) => {
+                    let part = format!("{dated}Content-Range: bytes {from}-{}/{0}\r\n", DOCUMENT.len());
+                    ("206 Partial Content", part, &DOCUMENT[from..])
+                }
+            };
+            let _ = write!(stream, "HTTP/1.1 {status}\r\n{header}Content-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            if path == "/stalls" && before == 0 {
+                // Four bytes, and then nothing for longer than the line waits.
+                let _ = stream.write_all(&body.as_bytes()[..4]);
+                let _ = stream.flush();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(20));
+                    drop(stream);
+                });
+                continue;
+            }
+            let _ = stream.write_all(body.as_bytes());
+        }
+    });
+
+    let root = scratch("download_goes_on");
+    let options = "--retry-connrefused --read-timeout=1 --continue --progress=bar:force";
+    write(
+        &root.join("Makefile"),
+        &format!(
+            "URL = http://127.0.0.1:{port}\n\
+             .PHONY: fetch part full longer whole gone stalls named\n\
+             fetch part full longer:\n\twget {options} \"$(URL)/$@\" -O $@.txt\n\
+             whole gone stalls:\n\twget {options} $(URL)/$@ -O $@.txt\n\
+             named:\n\twget -c -P d $(URL)/named.txt\n\
+             after.txt: full.txt\n\tcp $< $@\n\
+             full.txt: ;\n"
+        ),
+    );
+    write(&root.join("d/named.txt"), "ONE\nT");
+    for (name, held) in [
+        ("part", "ONE\nT"),
+        ("full", "ONE\nTWO\nTHREE\nFOUR\n"),
+        ("longer", "ONE\nTWO\nTHREE\nFOUR\nFIVE\n"),
+        ("whole", "ONE\nT"),
+        ("gone", "ONE\nT"),
+        ("stalls", "ONE\nT"),
+    ] {
+        write(&root.join(format!("{name}.txt")), held);
+    }
+    let day = |year: i64| std::time::UNIX_EPOCH + std::time::Duration::from_secs(((year - 1970) * 31_557_600) as u64);
+    let dated = |file: &str, at| std::fs::File::options().append(true).open(root.join(file)).unwrap().set_modified(at).unwrap();
+    for file in ["part.txt", "full.txt", "longer.txt", "whole.txt", "gone.txt", "stalls.txt", "d/named.txt"] {
+        dated(file, day(2021));
+    }
+    write(&root.join("after.txt"), "made from it\n");
+    dated("after.txt", day(2022));
+
+    let planned = make_with_proxies(&root, &["--plan-only", "--regenerate"], &[]);
+    assert!(planned.status.success(), "{}", String::from_utf8_lossy(&planned.stderr));
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+    let built = make_with_proxies(&root, &["fetch", "part", "full", "longer", "whole", "stalls", "named", "after.txt"], &[]);
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    assert!(!make_with_proxies(&root, &["gone"], &[]).status.success(), "a 404 is no download");
+
+    let served = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_577_836_800);
+    for (file, holds, date) in [
+        ("fetch.txt", DOCUMENT, served),
+        ("part.txt", "ONE\nTwo\nthree\nfour\n", served),
+        ("full.txt", "ONE\nTWO\nTHREE\nFOUR\n", day(2021)),
+        ("longer.txt", "ONE\nTWO\nTHREE\nFOUR\nFIVE\n", day(2021)),
+        ("whole.txt", "ONE\nTwo\nthree\nfour\n", served),
+        ("stalls.txt", "ONE\nTwo\nthree\nfour\n", served),
+        ("d/named.txt", "ONE\nTwo\nthree\nfour\n", served),
+        ("gone.txt", "ONE\nT", day(2021)),
+        ("after.txt", "made from it\n", day(2022)),
+    ] {
+        assert_eq!(std::fs::read_to_string(root.join(file)).unwrap(), holds, "{file}");
+        assert_eq!(std::fs::metadata(root.join(file)).unwrap().modified().unwrap(), date, "{file}");
+    }
+    // Only what is missing is asked for, by each attempt.
+    let asked = asked.lock().unwrap().clone();
+    assert_eq!(asked[..2], ["/fetch".to_string(), "/part 5".to_string()], "{asked:?}");
+    assert!(asked.contains(&"/stalls 5".to_string()) && asked.contains(&"/stalls 9".to_string()), "{asked:?}");
     let _ = std::fs::remove_dir_all(&root);
 }
 

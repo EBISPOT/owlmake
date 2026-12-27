@@ -585,7 +585,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // Its value, and any other name, was taken when the plan was bound for this
     // run ([`bind_run_inputs`]).
     let can_vary = full_plan.switches();
-    for (name, value) in &make_vars.all {
+    for (name, value) in make_vars.all.iter().chain(&make_vars.inputs_of_the_environment(&full_plan)) {
         if can_vary.contains(name.as_str()) {
             continue;
         }
@@ -593,8 +593,11 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             continue;
         };
         // A run that gives the value without the blank it ends with here builds the same,
-        // where the plan describes no other build of it ([`bind_assigned`]).
-        if value == planned || (planned.ends_with([' ', '\t']) && value.trim_end() == planned.trim_end()) {
+        // where the plan describes no other build of it ([`bind_assigned`]). The release
+        // version and the day are stated with one where a conditional tells the two apart.
+        let is_input = matches!(name.as_str(), "VERSION" | "TODAY");
+        let but_for_a_blank = planned.ends_with([' ', '\t']) && value.trim_end() == planned.trim_end();
+        if value == planned || (but_for_a_blank && !is_input) {
             continue;
         }
         bail!(
@@ -1529,7 +1532,15 @@ fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
     // the value itself is given to the steps of that recipe.
     let plan = spec::bind_cases(plan, &values, &named);
     let plan = spec::bind_parameters(plan, &values, &repo.dir)?;
-    let plan = bind_run_version(repo, &plan, run.version.as_deref(), run.today.as_deref(), run.clock.as_deref())?;
+    // Each input of every run is what its command line says, and else what its environment
+    // does where the plan has it read there.
+    let of_the_environment = run.inputs_of_the_environment(&plan);
+    let input = |name: &str, assigned: &Option<String>| -> Option<String> {
+        let in_environment = || of_the_environment.iter().find(|(n, _)| n == name).map(|(_, value)| value.trim().to_string());
+        assigned.clone().or_else(in_environment)
+    };
+    let (version, today) = (input("VERSION", &run.version), input("TODAY", &run.today));
+    let plan = bind_run_version(repo, &plan, version.as_deref(), today.as_deref(), run.clock.as_deref())?;
     // A value the environment gives stands where no command line names another, and where
     // the build assigns none.
     let stands = |name: &str| !plan.assigned.contains_key(name);
@@ -2046,6 +2057,7 @@ fn decided_under_another(name: &str, value: &str, from: &str, parameter: &crate:
          was written with `{name}` {}, and part of its shape was decided under that.",
         match parameter.default.as_str() {
             _ if parameter.computed => "as the value the build works out for it".to_string(),
+            crate::plan::VERSION_CLOCK => "as the day the build runs".to_string(),
             "" => "unset".to_string(),
             default => format!("as `{default}`"),
         },
@@ -2498,6 +2510,18 @@ impl MakeVars {
         assigned
             .map(|(_, value)| (value.clone(), "the command line"))
             .or_else(|| in_environment().map(|value| (value, "the environment")))
+    }
+
+    /// The release version and the day this run's environment gives it, by the variables:
+    /// each that `plan` says the environment may give ([`Plan::parameters`]), with no value
+    /// of the build's that stands over it, and that its command line does not name.
+    fn inputs_of_the_environment(&self, plan: &Plan) -> Vec<(String, String)> {
+        let given = |p: &crate::plan::Parameter| !p.command_line_only && !p.replaced_by_command_line;
+        let read = |name: &&&str| plan.parameters.get(**name).is_some_and(given);
+        let named = |name: &&&str| self.all.iter().any(|(given, _)| given == **name);
+        let names = ["VERSION", "TODAY"];
+        let names = names.iter().filter(read).filter(|name| !named(name));
+        names.filter_map(|name| Some((name.to_string(), parameter_in_environment(name)?))).collect()
     }
 
     /// The target a run that asks for none builds, where its command line names it
