@@ -1,0 +1,17 @@
+exit 0
+make out.txt
+make fetch-made
+echo "fetched made" > made.txt
+make again
+cat source.txt > old.txt
+make once-more
+echo again >> old.txt
+make fetch-part-made
+echo "fetched part made" > parts/made.txt
+make take-north
+echo far away > north.txt
+make coast.both
+cat east/coast.both west/coast.both > coast.both
+cp coast.both joined.txt
+cat kept.txt made.txt old.txt parts/kept.txt parts/made.txt north.txt joined.txt > out.txt
+make kept.txt
