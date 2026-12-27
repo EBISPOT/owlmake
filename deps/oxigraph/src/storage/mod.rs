@@ -20,7 +20,7 @@ use std::{io, thread};
 #[cfg(all(not(target_family = "wasm"), feature = "rocksdb"))]
 mod binary_encoder;
 mod error;
-mod memory;
+pub mod memory;
 pub mod numeric_encoder;
 #[cfg(all(not(target_family = "wasm"), feature = "rocksdb"))]
 mod rocksdb;
@@ -109,6 +109,21 @@ impl Storage {
                 StorageKind::RocksDb(storage) => StorageReaderKind::RocksDb(storage.snapshot()),
                 StorageKind::Memory(storage) => StorageReaderKind::Memory(storage.snapshot()),
             },
+        }
+    }
+
+    /// A transaction of the storage in memory, which takes a quad of terms it holds.
+    #[cfg_attr(
+        not(all(not(target_family = "wasm"), feature = "rocksdb")),
+        expect(clippy::unnecessary_wraps)
+    )]
+    pub fn start_memory_transaction(&self) -> Result<MemoryStorageTransaction<'_>, StorageError> {
+        match &self.kind {
+            #[cfg(all(not(target_family = "wasm"), feature = "rocksdb"))]
+            StorageKind::RocksDb(_) => Err(StorageError::Other(
+                "only a store in memory is filled from terms it holds".into(),
+            )),
+            StorageKind::Memory(storage) => Ok(storage.start_transaction()),
         }
     }
 
