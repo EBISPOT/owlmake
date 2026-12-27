@@ -87,6 +87,44 @@ pub(super) fn quoted(line: &str) -> Vec<bool> {
     scan.chars.iter().zip(&scan.quoted).flat_map(|(c, &quoted)| std::iter::repeat_n(quoted, c.len_utf8())).collect()
 }
 
+/// A program that a shell line names.
+#[derive(Debug, PartialEq)]
+pub(super) struct Program {
+    /// The bytes of the line that name it, with the quotes around them.
+    pub at: Range<usize>,
+    /// What a shell takes them for, a variable in them standing as it is written.
+    pub name: String,
+    /// The quotes among them that belong to the text around it, which are to follow what is
+    /// put in its place.
+    pub rest: String,
+    /// Whether it is a command: one of the line, of a `$(…)` in it, or of the command line
+    /// that a shell (`sh -c "…"`), `eval` or `trap` is given. The others stand in text
+    /// that something the line starts may run.
+    pub runs: bool,
+}
+
+/// The programs the shell line `line` names, in the order they stand in it. A command that is
+/// a `$(…)`, and the commands of that, are each one of them. Beside the commands, those are:
+///
+/// - what the value of an assignment opens with (`ROBOT=bin/robot sh x.sh`), and where
+///   something of the line runs text it is given ([`runs_text`]), every command of the value;
+/// - the commands of what `echo` or `printf` writes into a shell (`echo "a; b" | sh`);
+/// - in a word given to a program that is not known to take it for text, a path that opens
+///   the word or stands behind a `;`, a `|`, a `&`, a `(` or a quote (`python3 x.py "a; b/c d"`).
+///   A path that is the whole of a word is a file's name.
+pub(super) fn programs(line: &str) -> Vec<Program> {
+    let scan = Scan::of(line, "om");
+    let bytes: Vec<usize> = line.char_indices().map(|(at, _)| at).chain([line.len()]).collect();
+    let in_bytes = |p: Program| Program { at: bytes[p.at.start]..bytes[p.at.end], ..p };
+    scan.programs.into_iter().map(in_bytes).collect()
+}
+
+/// Whether something that the shell line `line` starts may run text it is given or finds
+/// in its environment: `eval "$X"`, `sh -c "$X"`, a shell that reads its commands, a script.
+pub(super) fn runs_text(line: &str) -> bool {
+    Scan::of(line, "om").runs_text
+}
+
 /// The compound commands whose words the scan has to tell from commands.
 #[derive(PartialEq)]
 enum Construct {
@@ -102,6 +140,8 @@ enum Construct {
 struct Level {
     construct: Construct,
     gates: usize,
+    /// Which of [`Scan::written`] is the first of that pipeline.
+    written: usize,
 }
 
 /// The stage of a pipeline being read.
@@ -112,22 +152,58 @@ struct Stage {
     /// Its redirections of standard output to a file, by where they stand in the
     /// output.
     to_files: Vec<Range<usize>>,
-    /// Which of its words are command lines.
+    /// What its command does with the words it is given.
     lines: Lines,
+    /// The words read so far that are taken together: what `eval` runs, and what `echo`
+    /// writes.
+    words: Vec<Word>,
 }
 
-/// Which of the words a command is given are command lines, for a shell to run.
-#[derive(Default, PartialEq)]
+/// A word of a line, or several of them together.
+#[derive(Default)]
+struct Word {
+    /// Where the characters stand that a command is given for it: those of the word but
+    /// for its quotes, with what a shell puts in the place of a `$(…)` or a `${…}`
+    /// standing as it is written.
+    places: Vec<usize>,
+    /// Whether a shell puts something else in the place of a part of it.
+    expands: bool,
+}
+
+/// What a command does with the words it is given, as far as they may name a program.
+#[derive(Clone, Copy, Default, PartialEq)]
 enum Lines {
+    /// They are text or files to it.
     #[default]
     None,
-    /// The one after a `-c`: a shell has been named (`sh -c "…"`, `xargs sh -c "…"`).
-    AfterOption,
-    /// The next one.
-    Next,
-    /// Every one: the command is `eval` or `trap`.
+    /// Together they are a command line it runs: `eval`, `trap`.
     All,
+    /// It is a shell. The word after a `-c` is a command line, the first of the others is a
+    /// script, and with neither it reads its commands from its input. `takes`: whether the
+    /// option before takes the next word (`-o pipefail`).
+    Shell { takes: bool },
+    /// It is a shell, and the next word is the command line.
+    Next,
+    /// It is a shell that reads its commands from its input, whatever words follow (`-s`).
+    Input,
+    /// It writes them: each on a line of its own (`printf`), or all on one (`echo`).
+    Written { each: bool },
+    /// It starts the program that one of them names (`env A=b PROGRAM`), or it gives
+    /// variables their values (`export A=b`).
+    Starts,
+    /// It is `awk`, whose program may run a command line.
+    Awk,
+    /// Nothing is known of it: a script, or a program of the machine's.
+    Unknown,
 }
+
+/// The commands to which every word is text, a name or a file, and that run none of it.
+const TAKES_TEXT: &[&str] = &[
+    ":", "[", "[[", "basename", "cat", "cd", "chmod", "cmp", "comm", "cp", "curl", "cut", "date", "diff", "dirname",
+    "dosdp-tools", "egrep", "exit", "expr", "false", "fgrep", "git", "grep", "head", "jq", "ln", "ls", "make",
+    "mkdir", "mv", "obo-grep.pl", "owltools", "paste", "read", "rm", "robot", "runoak", "sed", "seq", "set", "sort",
+    "sssom", "sssom-cli", "tail", "tee", "test", "touch", "tr", "true", "uniq", "unset", "wc", "wget",
+];
 
 /// A shell line read once from left to right, and written out again with its
 /// fetches held.
@@ -140,19 +216,41 @@ struct Scan<'a> {
     om: &'a str,
     /// Whether a command read so far is a fetch.
     fetches: bool,
+    /// The programs read so far ([`programs`]), by where their characters stand.
+    programs: Vec<Program>,
+    /// Those that the values of assignments name, and whether the value opens with it.
+    values: Vec<(Program, bool)>,
+    /// What `echo` and `printf` write, for the shell that may read it.
+    written: Vec<(String, Vec<usize>)>,
+    /// Whether something runs text it is given ([`runs_text`]).
+    runs_text: bool,
 }
 
-impl Scan<'_> {
-    fn of<'a>(line: &str, om: &'a str) -> Scan<'a> {
+impl<'a> Scan<'a> {
+    fn of(line: &str, om: &'a str) -> Scan<'a> {
         let chars: Vec<char> = line.chars().collect();
         let quoted = vec![false; chars.len()];
-        let mut scan = Scan { chars, quoted, at: 0, out: String::with_capacity(line.len()), om, fetches: false };
+        let mut scan = Scan {
+            chars,
+            quoted,
+            at: 0,
+            out: String::with_capacity(line.len()),
+            om,
+            fetches: false,
+            programs: Vec::new(),
+            values: Vec::new(),
+            written: Vec::new(),
+            runs_text: false,
+        };
         scan.list();
         while scan.at < scan.chars.len() {
             // A `)` nothing opened: the shell's to refuse.
             scan.copy(1);
             scan.list();
         }
+        let values = std::mem::take(&mut scan.values).into_iter();
+        scan.programs.extend(values.filter(|(_, opens)| *opens || scan.runs_text).map(|(program, _)| program));
+        scan.programs.sort_by_key(|program| program.at.start);
         scan
     }
 
@@ -174,14 +272,44 @@ impl Scan<'_> {
         self.quoted[from..self.at].fill(true);
     }
 
-    /// Read the characters at `places` as a command line of their own, for which of
-    /// them are quoted text.
-    fn read_as_a_line(&mut self, places: &[usize]) {
-        let line: String = places.iter().map(|&place| self.chars[place]).collect();
-        let read = Scan::of(&line, self.om);
+    /// The characters at `places`.
+    fn text(&self, places: &[usize]) -> String {
+        places.iter().map(|&place| self.chars[place]).collect()
+    }
+
+    /// Read `line`, whose characters stand at `places`, as a command line of its own. The
+    /// programs it names are named by where they stand here.
+    fn read(&self, line: &str, places: &[usize]) -> Scan<'a> {
+        let mut read = Scan::of(line, self.om);
+        for program in &mut read.programs {
+            let (mut first, last) = (places[program.at.start], places[program.at.end - 1]);
+            // The backslash ahead of a quote that opens the word goes with it.
+            if first > 0 && self.chars[first - 1] == '\\' && places.binary_search(&(first - 1)).is_err() {
+                first -= 1;
+            }
+            let own = |at: &usize| places.binary_search(at).is_ok();
+            let quotes = (first..=last).filter(|at| matches!(self.chars[*at], '"' | '\'') && !own(at));
+            program.rest.extend(quotes.map(|at| self.chars[at]));
+            program.at = first..last + 1;
+        }
+        read
+    }
+
+    /// Read `line`, whose characters stand at `places`, as a command line that runs: for its
+    /// programs, and for which of the characters are quoted text.
+    fn read_as_a_line(&mut self, line: &str, places: &[usize]) {
+        let read = self.read(line, places);
         for (&place, quoted) in places.iter().zip(read.quoted) {
             self.quoted[place] = quoted;
         }
+        self.programs.extend(read.programs);
+        self.runs_text |= read.runs_text;
+    }
+
+    /// Read `line`, whose characters stand at `places`, as a command line that something may
+    /// run.
+    fn read_as_text(&self, line: &str, places: &[usize]) -> Vec<Program> {
+        self.read(line, places).programs.into_iter().map(|p| Program { runs: false, ..p }).collect()
     }
 
     /// Write out everything up to and including the next `close`, taking a
@@ -197,7 +325,7 @@ impl Scan<'_> {
 
     /// Read a list of commands, up to the `)` that closes it or the end.
     fn list(&mut self) {
-        let mut levels = vec![Level { construct: Construct::Commands, gates: 0 }];
+        let mut levels = vec![Level { construct: Construct::Commands, gates: 0, written: self.written.len() }];
         let mut stage = Stage::default();
         // Whether the next word is a command's first, where the shell reads a
         // reserved word as one.
@@ -227,7 +355,7 @@ impl Scan<'_> {
                     at_command = true;
                 }
                 '|' => {
-                    let held = self.end_stage(&mut stage, true);
+                    let held = self.end_stage(&mut stage, level, true);
                     self.copy(1);
                     if held {
                         self.out.push_str(&format!(" ( {}", gate()));
@@ -269,7 +397,7 @@ impl Scan<'_> {
                 c if c.is_whitespace() => self.copy(1),
                 _ => {
                     let (from, start) = (self.at, self.out.len());
-                    let places = self.word();
+                    let read = self.word(false, None);
                     let word: String = self.chars[from..self.at].iter().collect();
                     if word.len() == 1 && word.as_bytes()[0].is_ascii_digit() && matches!(self.peek(0), Some('<' | '>')) {
                         self.redirection(start, word.parse().ok(), &mut stage);
@@ -283,9 +411,7 @@ impl Scan<'_> {
                         continue;
                     }
                     if !at_command {
-                        if stage.lines.is_one(&word) {
-                            self.read_as_a_line(&places);
-                        }
+                        self.given(&mut stage, read, from);
                         continue;
                     }
                     let opened = match word.as_str() {
@@ -305,11 +431,13 @@ impl Scan<'_> {
                         // The name and the words a `for` goes through are no
                         // commands.
                         at_command = word != "for";
-                        levels.push(Level { construct, gates: 0 });
-                    } else if !is_assignment(&word) {
+                        levels.push(Level { construct, gates: 0, written: self.written.len() });
+                    } else if is_assignment(&word) {
+                        self.value(&read);
+                    } else {
                         stage.fetch = Tool::named(&word).map(|tool| (tool, start..self.out.len()));
                         self.fetches |= stage.fetch.is_some();
-                        stage.lines = Lines::given_to(&word);
+                        self.command(&mut stage, &read, from);
                         at_command = false;
                     }
                 }
@@ -319,11 +447,123 @@ impl Scan<'_> {
         self.end_pipeline(&mut stage, level);
     }
 
+    /// The word read since `from` is the command of `stage`.
+    fn command(&mut self, stage: &mut Stage, word: &Word, from: usize) {
+        let name = self.text(&word.places);
+        stage.lines = Lines::given_to(&name);
+        self.runs_text |= stage.lines == Lines::Unknown;
+        self.programs.push(Program { at: from..self.at, name, rest: String::new(), runs: true });
+    }
+
+    /// The word read since `from` is one that the command of `stage` is given.
+    fn given(&mut self, stage: &mut Stage, word: Word, from: usize) {
+        let text = self.text(&word.places);
+        let option = text.starts_with('-');
+        match stage.lines {
+            Lines::None | Lines::Input => {}
+            Lines::Written { .. } if option && stage.words.is_empty() => {}
+            Lines::All | Lines::Written { .. } => stage.words.push(word),
+            Lines::Shell { .. } if option && !text.starts_with("--") && text.contains('c') => stage.lines = Lines::Next,
+            Lines::Shell { .. } if option && !text.starts_with("--") && text.contains('s') => stage.lines = Lines::Input,
+            Lines::Shell { .. } if option => stage.lines = Lines::Shell { takes: text.ends_with('o') },
+            Lines::Shell { takes: true } => stage.lines = Lines::Shell { takes: false },
+            Lines::Next if option => {}
+            Lines::Next => {
+                self.runs_text |= word.expands;
+                self.read_as_a_line(&text, &word.places);
+                stage.lines = Lines::Unknown;
+            }
+            Lines::Starts if is_assignment(&text) => self.value(&word),
+            // An option, the value of one, or how long a `timeout` gives.
+            Lines::Starts if !text.starts_with(|c: char| c.is_alphabetic() || "./$~_[:".contains(c)) => {}
+            Lines::Starts => self.command(stage, &word, from),
+            Lines::Awk if !["system", "getline", "| \""].iter().any(|runs| text.contains(runs)) => {}
+            // A program may be given another to run: `find . -exec sh -c "…"`.
+            Lines::Unknown if ["-exec", "-execdir", "-ok", "-okdir"].contains(&text.as_str()) => stage.lines = Lines::Starts,
+            Lines::Unknown if Lines::given_to(&text) == (Lines::Shell { takes: false }) => {
+                stage.lines = Lines::Shell { takes: false };
+            }
+            Lines::Awk | Lines::Unknown | Lines::Shell { .. } => {
+                self.runs_text = true;
+                self.in_text(&word.places);
+                if stage.lines != Lines::Awk {
+                    stage.lines = Lines::Unknown;
+                }
+            }
+        }
+    }
+
+    /// Read the value of the assignment `word`.
+    fn value(&mut self, word: &Word) {
+        let Some(equals) = word.places.iter().position(|&place| self.chars[place] == '=') else { return };
+        let places = &word.places[equals + 1..];
+        let first = places.iter().find(|&&place| !self.chars[place].is_whitespace());
+        let programs = self.read_as_text(&self.text(places), places);
+        self.values.extend(programs.into_iter().map(|p| {
+            let opens = first.is_some_and(|first| p.at.contains(first));
+            (p, opens)
+        }));
+    }
+
+    /// Read the paths in the word at `places` that a program it is given to may run.
+    fn in_text(&mut self, places: &[usize]) {
+        let text: Vec<char> = places.iter().map(|&place| self.chars[place]).collect();
+        let of_a_path = |c: &char| c.is_alphanumeric() || "/._-+~$@%{}".contains(*c);
+        let mut at = 0;
+        while at < text.len() {
+            let len = text[at..].iter().take_while(|c| of_a_path(c)).count();
+            let end = at + len.max(1);
+            let before = text[..at].iter().rposition(|c| !c.is_whitespace());
+            let opens = before.is_none_or(|b| ";|&(`".contains(text[b]) || b + 1 == at && "\"'".contains(text[b]));
+            let closes = text.get(end).is_none_or(|&c| c.is_whitespace() || ";|&)`\"'".contains(c));
+            if len > 0 && opens && closes && len < text.len() {
+                let name = text[at..end].iter().collect();
+                self.programs.push(Program { at: places[at]..places[end - 1] + 1, name, rest: String::new(), runs: false });
+            }
+            at = end;
+        }
+    }
+
+    /// The words of `words` on one line, or each on a line of its own, with where the
+    /// characters stand.
+    fn together(&self, words: &[Word], each: bool) -> (String, Vec<usize>) {
+        let (mut line, mut places) = (String::new(), Vec::new());
+        for word in words {
+            if let Some(&last) = places.last() {
+                line.push(if each { '\n' } else { ' ' });
+                places.push(last);
+            }
+            line.push_str(&self.text(&word.places));
+            places.extend(&word.places);
+        }
+        (line, places)
+    }
+
     /// End the stage being read, and hold its fetch where its output goes
     /// through the pipe that follows (`piped`) or to a file. Whether the next
     /// stage has to wait at a gate.
-    fn end_stage(&mut self, stage: &mut Stage, piped: bool) -> bool {
-        let Stage { fetch, to_files, .. } = std::mem::take(stage);
+    fn end_stage(&mut self, stage: &mut Stage, level: &Level, piped: bool) -> bool {
+        let Stage { fetch, to_files, lines, words } = std::mem::take(stage);
+        match lines {
+            Lines::All => {
+                self.runs_text |= words.iter().any(|word| word.expands);
+                let (line, places) = self.together(&words, false);
+                self.read_as_a_line(&line, &places);
+            }
+            Lines::Written { each } => {
+                let (line, places) = self.together(&words, each);
+                // `printf` and `echo` end a line at a `\n`.
+                self.written.push((line.replace("\\n", " \n"), places));
+            }
+            Lines::Shell { .. } | Lines::Input => {
+                self.runs_text = true;
+                for (line, places) in self.written.split_off(level.written.min(self.written.len())) {
+                    let programs = self.read_as_text(&line, &places);
+                    self.programs.extend(programs);
+                }
+            }
+            _ => {}
+        }
         let Some((tool, word)) = fetch else { return false };
         if !piped && to_files.is_empty() {
             return false;
@@ -345,7 +585,8 @@ impl Scan<'_> {
 
     /// End the pipeline being read, closing the gates its stages wait at.
     fn end_pipeline(&mut self, stage: &mut Stage, level: &mut Level) {
-        self.end_stage(stage, false);
+        self.end_stage(stage, level, false);
+        level.written = self.written.len();
         for _ in 0..std::mem::take(&mut level.gates) {
             self.out.push_str("\n)");
         }
@@ -366,21 +607,23 @@ impl Scan<'_> {
         while self.peek(0).is_some_and(|c| c == ' ' || c == '\t') {
             self.copy(1);
         }
-        self.word();
+        self.word(false, None);
         if writes_file && fd.unwrap_or(1) == 1 {
             stage.to_files.push(from..self.out.len());
         }
     }
 
-    /// Read a word: to the first blank or operator outside quotes. The commands
-    /// of a `$(…)` in it are a list of their own. Where the characters stand that the
-    /// command is given for it: those of the word but for its quotes, with what a shell
-    /// puts in the place of a `$(…)` or a `${…}` standing as it is written.
-    fn word(&mut self) -> Vec<usize> {
-        let mut places = Vec::new();
-        let mut quoted = false;
+    /// Read a word: to the first blank or operator outside quotes, or in a `${…}` to the
+    /// `}` that ends it (`end`). `inside`: whether it opens between double quotes. The
+    /// commands of a `$(…)` in it are a list of their own.
+    fn word(&mut self, inside: bool, end: Option<char>) -> Word {
+        let (mut places, mut expands) = (Vec::new(), false);
+        let mut quoted = inside;
         while let Some(c) = self.peek(0) {
             let from = self.at;
+            if end == Some(c) && quoted == inside {
+                break;
+            }
             match c {
                 '"' => {
                     quoted = !quoted;
@@ -397,7 +640,7 @@ impl Scan<'_> {
                     self.copy(1);
                     self.copy_through('`', true);
                     let commands: Vec<usize> = (from + 1..self.at - 1).collect();
-                    self.read_as_a_line(&commands);
+                    self.read_as_a_line(&self.text(&commands), &commands);
                 }
                 '$' if self.peek(1) == Some('(') && self.peek(2) == Some('(') => {
                     self.copy(1);
@@ -416,12 +659,11 @@ impl Scan<'_> {
                     self.copy(1);
                 }
                 '$' if self.peek(1) == Some('{') => {
-                    self.copy_through('}', true);
-                    let read = &self.chars[from..self.at];
-                    let has_commands = read.contains(&'`') || read.windows(2).any(|two| two == ['$', '(']);
-                    self.quoted[from..self.at].fill(!has_commands);
+                    self.copy_text(2);
+                    self.word(quoted, Some('}'));
+                    self.copy_text(1);
                 }
-                _ if quoted => self.copy_text(1),
+                _ if quoted || end.is_some() && c != '\'' => self.copy_text(1),
                 '\'' => {
                     self.copy(1);
                     while self.peek(0).is_some_and(|c| c != '\'') {
@@ -434,35 +676,32 @@ impl Scan<'_> {
                 c if c.is_whitespace() || ";&|()<>".contains(c) => break,
                 _ => self.copy(1),
             }
+            expands |= c == '`' || c == '$' && self.names_a_value(from + 1);
             places.extend(from..self.at);
         }
-        places
+        Word { places, expands }
+    }
+
+    /// Whether what stands at `at`, behind a `$`, has a shell put a value there.
+    fn names_a_value(&self, at: usize) -> bool {
+        self.chars.get(at).is_some_and(|&c| c.is_alphanumeric() || "_({@*#?!$-".contains(c))
     }
 }
 
 impl Lines {
-    /// Those of the words that the command `word` is given.
-    fn given_to(word: &str) -> Lines {
-        match word.rsplit('/').next() {
-            Some("eval" | "trap") => Lines::All,
-            Some("sh" | "bash" | "dash" | "ksh" | "zsh") => Lines::AfterOption,
-            _ => Lines::None,
+    /// What the command `name` does with its words.
+    fn given_to(name: &str) -> Lines {
+        match name.rsplit('/').next().unwrap_or_default() {
+            "eval" | "trap" => Lines::All,
+            "sh" | "bash" | "dash" | "ksh" | "zsh" => Lines::Shell { takes: false },
+            "echo" => Lines::Written { each: false },
+            "printf" => Lines::Written { each: true },
+            "command" | "env" | "exec" | "nice" | "nohup" | "setsid" | "stdbuf" | "time" | "timeout" | "xargs"
+            | "declare" | "export" | "local" | "readonly" | "typeset" => Lines::Starts,
+            "awk" | "gawk" | "mawk" | "nawk" => Lines::Awk,
+            known if TAKES_TEXT.contains(&known) => Lines::None,
+            _ => Lines::Unknown,
         }
-    }
-
-    /// Whether `word`, the next word the command is given, is a command line. What it
-    /// says of the words after it is read too.
-    fn is_one(&mut self, word: &str) -> bool {
-        let option = word.starts_with('-');
-        let is_one = *self == Lines::All || *self == Lines::Next && !option;
-        *self = match std::mem::take(self) {
-            // A program may be given a shell to run: `xargs sh -c "…"`.
-            Lines::None if Lines::given_to(word) == Lines::AfterOption => Lines::AfterOption,
-            Lines::AfterOption if option && !word.starts_with("--") && word.contains('c') => Lines::Next,
-            Lines::Next if !option => Lines::None,
-            lines => lines,
-        };
-        is_one
     }
 }
 

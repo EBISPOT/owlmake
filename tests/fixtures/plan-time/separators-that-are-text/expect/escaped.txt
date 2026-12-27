@@ -1,0 +1,10 @@
+one
+three
+four
+a; b && c || d | e
+it's;
+a\
+b; c
+one
+three
+four

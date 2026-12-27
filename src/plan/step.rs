@@ -1577,9 +1577,11 @@ impl Condition {
             .or_else(|| t.strip_prefix("test ").map(str::trim))
             .unwrap_or(t);
         // A path in quotes is what stands between them. One the shell still works
-        // something out in is the shell's to read.
+        // something out in, or that a backslash quotes a character of, is the shell's
+        // to read.
         let quoted = inner.contains(['"', '\'']);
-        if (quoted && inner.contains(['$', '`', '\\', '*', '?', '['])) || read_by_the_shell(inner) {
+        let worked_out = quoted && inner.contains(['$', '`', '*', '?', '[']);
+        if worked_out || inner.contains('\\') || read_by_the_shell(inner) {
             return Condition::Shell(raw.to_string());
         }
         let unquoted = if quoted { shell_words(inner) } else { None };
