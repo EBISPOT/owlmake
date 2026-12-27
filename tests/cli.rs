@@ -6213,6 +6213,22 @@ fn a_document_that_declares_no_prefixes_has_the_builtin_ones() {
     );
 }
 
+/// An ontology whose axioms state their members out of order, or state one axiom both
+/// ways round, is as it was read until a command changes it: functional syntax and
+/// OWL/XML declare the entities only its import uses. As ROBOT 1.9.11 converts
+/// `members.ttl`, which has each axiom that relates a set, and `edit.ofn`.
+#[test]
+fn entities_an_import_uses_are_declared_whatever_the_order_of_an_axiom_s_members() {
+    assert_fixture_writes(
+        "imported-declarations",
+        &[
+            ("convert", "members.ttl", "members.robot.ofn"),
+            ("convert", "members.ttl", "members.robot.owx"),
+            ("convert", "edit.ofn", "edit.robot.ofn"),
+        ],
+    );
+}
+
 /// RDF/XML and Turtle write every axiom about an entity that only an import
 /// declares, as a block that states no type for it, whatever the axiom; and an
 /// IRI the ontology uses as two kinds of property has a block for each that
