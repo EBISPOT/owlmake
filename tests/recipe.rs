@@ -5636,6 +5636,7 @@ fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
         "short-names",
         "chained-input",
         "chain-catalogs",
+        "measure-strings",
     ] {
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recipe-lines").join(set);
         let (inputs, robot) = (files(&fixture), files(&fixture.join("robot")));

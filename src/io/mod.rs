@@ -2070,9 +2070,11 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             // flight — keeps working.
             let mut banner_labels = std::collections::HashMap::new();
             let mut imports_unread = false;
+            let mut strings_typed = false;
             if let Some(mk) = in_path().and_then(|p| ofncache::read(&p, text.as_bytes())) {
                 banner_labels = mk.labels;
                 imports_unread = mk.imports_unread;
+                strings_typed = mk.strings_typed;
                 syntax = mk.syntax;
                 prefixes_cleared = mk.prefixes_cleared;
                 rdf_prefixes = mk.rdf_prefixes;
@@ -2119,8 +2121,12 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             if matches!(text, std::borrow::Cow::Owned(_)) {
                 bare_labels(&mut ont);
             }
+            if in_path().is_some_and(|p| crate::build::is_work_file(&p)) {
+                crate::strings::taken_over(&mut ont);
+            }
             let mut model = Model::from_parts(ont, prefixes);
             model.banner_labels = banner_labels;
+            model.plain_literals_typed = strings_typed;
             if imports_unread {
                 model.leave_imports_unread();
             }
@@ -2764,6 +2770,7 @@ fn write_to_with<W: Write>(
                     syntax: Some(model.syntax.unwrap_or(Format::RdfXml)).filter(|syntax| *syntax != Format::Functional),
                     prefixes_cleared: model.format_prefixes_cleared,
                     imports_unread: model.imports_unread,
+                    strings_typed: model.plain_literals_typed,
                     rdf_prefixes: with_added_prefixes(&model.rdf_prefixes, &model.added_prefixes, |_| true),
                     explicit_prefixes: model.explicit_prefixes.clone(),
                     idspaces: with_added_prefixes(&model.idspaces, &model.added_prefixes, idspace_namespace),
@@ -2794,9 +2801,11 @@ fn write_to_with<W: Write>(
             let declare: Vec<(horned_owl::model::NamedOWLEntityKind, String)> =
                 undeclared.into_iter().map(|(kind, iri)| (kind.named(), iri)).collect();
             let spelled = model.owlapi_456.then(|| lexical_literals::stand_in(&model.ont, &prefixes));
-            let cm: CmOnto = match &spelled {
-                Some((ont, _)) => ont.clone().into(),
-                None => take_cm(model),
+            let handed_on = if ofn_cache() { crate::strings::handed_on(&model.ont) } else { None };
+            let cm: CmOnto = match (&spelled, handed_on) {
+                (Some((ont, _)), _) => ont.clone().into(),
+                (None, Some(ont)) => ont.into(),
+                (None, None) => take_cm(model),
             };
             let mut document: Vec<u8> = Vec::new();
             let to: &mut dyn Write = if spelled.is_some() { &mut document } else { &mut writer };
