@@ -1075,6 +1075,9 @@ impl OdkRepo {
             }
             options.insert(key.clone(), value.clone());
         }
+        for key in crate::spec::leave_out_unknown_keys(&mut options) {
+            status!("plan: `{key}` is not an option of the standard build; left out");
+        }
         Some((options, changed))
     }
 

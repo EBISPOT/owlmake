@@ -80,12 +80,12 @@ pub struct ArtefactPlan {
     /// components are all present creates no stamps. The build configuration may
     /// say it of any file (`.SECONDARY: mid.txt`).
     pub intermediate: bool,
-    /// The recipe never names its own target as something it writes (`$@`
-    /// appears nowhere in it, nor the target path itself): it produces only the
-    /// side files its steps name, the target file is never created, and the
-    /// rule simply runs again next time it is asked for. The executor must not
-    /// materialise the threaded pipeline model at the target path — a real
-    /// file would appear that the build never meant to produce.
+    /// No command of the recipe writes its ontology to the target: they write the
+    /// side files the steps name. The target is what another step makes of it — `robot
+    /// verify … && touch $@` leaves an empty marker — or what they print, or, where
+    /// neither names it, no file at all, and the rule runs again next time it is asked
+    /// for. So the ontology the steps have in hand is never written at the target path:
+    /// a file would appear there that the build never meant to produce.
     pub side_effect_only: bool,
     /// Where the recipe sends its console output. A check whose rule ends
     /// `… > $@` builds its target out of what the tool prints, so the file exists
@@ -781,7 +781,13 @@ impl ArtefactPlan {
     pub fn writes_its_name(&self) -> bool {
         match self.rules() {
             Some(rules) => rules.iter().any(ArtefactPlan::writes_its_name),
-            None => !self.side_effect_only && !steps_write_nothing(&self.target, &self.steps),
+            None => {
+                let is_target = |path: &str| crate::build::same_path(path, &self.target);
+                let is_printed = || self.stdout_file.as_deref().is_some_and(is_target);
+                let a_step_does = || self.steps.iter().any(|s| made::FileUse::of(s, &is_target).writes);
+                !steps_write_nothing(&self.target, &self.steps)
+                    && (!self.side_effect_only || is_printed() || a_step_does())
+            }
         }
     }
 
