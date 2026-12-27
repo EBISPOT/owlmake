@@ -5,3 +5,4 @@ out.txt:
 	echo "id\tlabel" > $@
 	echo -e "id\tlabel" >> $@
 	echo -n 'x\ny' >> $@
+	echo "say; robot \t x | curl y" >> $@

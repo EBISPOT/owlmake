@@ -11,4 +11,5 @@ if [ -f in.txt ]; then echo "in\tthere" >> table.txt; fi
 true && echo "a\tlist" >> table.txt || true
 false || echo "an\tanswer" >> table.txt
 echo last -n "a\\\\tb" > line.txt
+echo "names; robot \t x | curl y" >> line.txt
 make -s say > said.txt

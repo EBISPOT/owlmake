@@ -22,6 +22,7 @@ table.txt: in.txt
 
 line.txt:
 	echo last -n "a\\\\tb" > $@
+	echo "names; robot \t x | curl y" >> $@
 
 said.txt: in.txt
 	$(MAKE) -s say > $@
