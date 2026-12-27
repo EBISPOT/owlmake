@@ -1,0 +1,61 @@
+Prefix(:=<http://example.org/o#>)
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/o>
+
+Declaration(Class(ex:A))
+Declaration(Class(ex:B))
+Declaration(Class(ex:C))
+Declaration(ObjectProperty(ex:p))
+Declaration(NamedIndividual(ex:i))
+Declaration(NamedIndividual(ex:j))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: ex:p (ex:p)
+
+ObjectPropertyDomain(ex:p ObjectUnionOf(ex:B ex:C))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:A (ex:A)
+
+EquivalentClasses(ex:A ObjectUnionOf(ex:B ObjectIntersectionOf(ex:C ObjectComplementOf(ex:B))))
+SubClassOf(ex:A ObjectIntersectionOf(ex:B ex:C))
+SubClassOf(ex:A ObjectUnionOf(ex:A ex:C))
+SubClassOf(ex:A ObjectUnionOf(ex:B ex:C))
+SubClassOf(ex:A ObjectOneOf(ex:i ex:j))
+SubClassOf(ex:A ObjectSomeValuesFrom(ex:p ex:B))
+SubClassOf(ex:A ObjectAllValuesFrom(ex:p ObjectOneOf(ex:i ex:j)))
+SubClassOf(ex:A ObjectMinCardinality(2 ex:p ObjectUnionOf(ex:B ex:C)))
+DisjointClasses(ex:A ObjectComplementOf(ex:C))
+DisjointUnion(ex:A ex:B ObjectOneOf(ex:i ex:j))
+
+# Class: ex:C (ex:C)
+
+SubClassOf(Annotation(rdfs:comment "annotated") ex:C ObjectUnionOf(ex:A ex:B))
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: ex:i (ex:i)
+
+ClassAssertion(ObjectUnionOf(ex:B ex:C) ex:i)
+
+
+SubClassOf(ObjectIntersectionOf(ex:A ex:C) ex:B)
+)

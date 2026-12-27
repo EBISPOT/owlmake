@@ -557,6 +557,12 @@ pub(crate) struct Names {
     pub unread: Vec<(Term, Term, Result<Term, Lit>)>,
     /// The statements each blank node was read by as an expression.
     pub definitions: Vec<Definition>,
+    /// Those of these nodes that were read as a data range. The other blank ones are
+    /// class expressions.
+    pub data_ranges: HashSet<Term>,
+    /// The `owl:equivalentClass` statements about a datatype that were read as two
+    /// equivalent classes, by subject and object.
+    pub equivalent_as_classes: HashSet<(Term, Term)>,
     /// Each kind of property a named one is as its values are read, by what the
     /// document says and by its imports, and the properties that are annotation
     /// properties by their `rdfs:domain` alone. A property chain is read after the
@@ -571,18 +577,21 @@ pub(crate) struct Names {
     /// The nodes that restrict an annotation property, which no class expression
     /// does.
     pub annotation_restrictions: HashSet<Term>,
-    /// The class each of those nodes is read as where a class is wanted of it: one
-    /// of the reader's own making, by its number, from 0, among the entities it
-    /// made for this document.
-    pub made_classes: HashMap<Term, u64>,
+    /// The blank nodes that are an expression of another kind than the one wanted of
+    /// them: a restriction of an annotation property or a data range where a class is
+    /// wanted, and a restriction where a data range is. Each is read as a class or a
+    /// datatype of the reader's own making: its kind, and its number, from 0, among the
+    /// entities the reader made for this document.
+    pub made_entities: HashMap<Term, (Kind, u64)>,
     /// How many entities the reader made for nodes it reads no class expression
     /// and no data range from.
     pub made: u64,
-    /// The cardinalities that annotate the node stating them: those of a node
-    /// that restricts an annotation property, whether or not an expression is read
-    /// from the node by something else it states, and those of a node that is no
-    /// expression and names no property.
-    pub cardinalities: HashSet<(Term, Term, Lit)>,
+    /// The cardinalities and the facets that annotate the node stating them. A
+    /// cardinality does on a node that restricts an annotation property, whether or
+    /// not an expression is read from the node by something else it states, and on
+    /// one that is no expression and names no property. A facet does where no
+    /// restriction of a datatype is read by it.
+    pub annotating: HashSet<(Term, Term, Lit)>,
     /// What each `rdfs:domain` and `rdfs:range` statement is read as.
     pub sides: Vec<Side>,
     /// What each `rdfs:subPropertyOf` statement between two named properties is read as.
@@ -697,17 +706,20 @@ pub(crate) struct Order {
     block: Option<Term>,
     header_copies: Vec<HeaderCopy>,
     /// [`Names::idle_blocks`], [`Names::annotation_restrictions`],
-    /// [`Names::made_classes`], [`Names::made`] and [`Names::cardinalities`].
+    /// [`Names::made_entities`], [`Names::made`] and [`Names::annotating`].
     idle_blocks: HashSet<Term>,
     annotation_restrictions: HashSet<Term>,
-    made_classes: HashMap<Term, u64>,
+    made_entities: HashMap<Term, (Kind, u64)>,
     made: u64,
-    cardinalities: HashSet<(Term, Term, Lit)>,
+    annotating: HashSet<(Term, Term, Lit)>,
     /// The nodes read as an expression, and those of them that are one of an
     /// annotation property: by a filler or a value, which say what it is.
     expressions: HashSet<Term>,
     annotation_expressions: HashSet<Term>,
     definitions: Vec<Definition>,
+    /// [`Names::data_ranges`].
+    data_range_expressions: HashSet<Term>,
+    equivalent_as_classes: HashSet<(Term, Term)>,
     trace: bool,
 }
 
@@ -777,12 +789,14 @@ impl Order {
             header_copies: Vec::new(),
             idle_blocks: HashSet::default(),
             annotation_restrictions: HashSet::default(),
-            made_classes: HashMap::default(),
+            made_entities: HashMap::default(),
             made: 0,
-            cardinalities: HashSet::default(),
+            annotating: HashSet::default(),
             expressions: HashSet::default(),
             annotation_expressions: HashSet::default(),
             definitions: Vec::new(),
+            data_range_expressions: HashSet::default(),
+            equivalent_as_classes: HashSet::default(),
             trace,
         };
         o.setup();
@@ -1552,7 +1566,8 @@ impl Order {
 
     // -- what the reader keeps ------------------------------------------------
 
-    fn blank(&self, t: Term) -> bool {
+    /// Whether `t` is a blank node.
+    pub(crate) fn blank(&self, t: Term) -> bool {
         self.terms.blank[t as usize]
     }
 
@@ -1611,6 +1626,15 @@ impl Order {
         }
         self.expressions.insert(n);
         self.definitions.push((n, p, Ok(o)));
+        Some(o)
+    }
+
+    /// [`Self::definition`], of a node read as a data range.
+    fn data_range_definition(&mut self, n: Term, p: Term) -> Option<Term> {
+        let o = self.definition(n, p)?;
+        if self.blank(n) {
+            self.data_range_expressions.insert(n);
+        }
         Some(o)
     }
 
@@ -1704,8 +1728,12 @@ impl Order {
     /// a type of the built-in vocabulary, the property or the filler.
     pub(crate) fn describes_restriction(&self, p: Term, o: Term) -> bool {
         let v = &self.v;
-        [v.owl_onproperty, v.owl_onclass, v.owl_ondatarange].contains(&p)
-            || p == v.rdf_type && self.builtin_types.contains_key(&o)
+        [v.owl_onproperty, v.owl_onclass, v.owl_ondatarange].contains(&p) || self.is_builtin_type(p, o)
+    }
+
+    /// Whether the statement `p` of `o` is a type of the built-in vocabulary.
+    pub(crate) fn is_builtin_type(&self, p: Term, o: Term) -> bool {
+        p == self.v.rdf_type && self.builtin_types.contains_key(&o)
     }
 
     /// Whether the statement `p` of `o`, or of a literal, says of a blank node what
@@ -1921,10 +1949,12 @@ impl Order {
             let on = self.resource_object(s, self.v.owl_onproperty, false);
             if on.is_some_and(|property| self.annotation_property_only(property)) {
                 self.annotation_restrictions.insert(s);
-                self.cardinalities.insert((s, p, l));
+                self.annotating.insert((s, p, l));
             } else if self.annotation_expressions.contains(&s) || on.is_none() && !self.expressions.contains(&s) {
-                self.cardinalities.insert((s, p, l));
+                self.annotating.insert((s, p, l));
             }
+        } else if self.blank(s) && self.facets.contains(&p) {
+            self.annotating.insert((s, p, l));
         }
         self.consume_literal(s, p, l);
     }
@@ -1975,6 +2005,9 @@ impl Order {
             }
             PredKind::EquivalentClass => {
                 if self.class_lax(s) && self.class_lax(o) {
+                    if self.data_ranges.contains(&s) && !self.blank(s) {
+                        self.equivalent_as_classes.insert((s, o));
+                    }
                     self.translate_class(s);
                     self.translate_class(o);
                     self.consume(s, p, o);
@@ -2261,9 +2294,9 @@ impl Order {
             idle,
             idle_blocks: std::mem::take(&mut self.idle_blocks),
             annotation_restrictions: std::mem::take(&mut self.annotation_restrictions),
-            made_classes: std::mem::take(&mut self.made_classes),
+            made_entities: std::mem::take(&mut self.made_entities),
             made: self.made,
-            cardinalities: std::mem::take(&mut self.cardinalities),
+            annotating: std::mem::take(&mut self.annotating),
             property_kinds: std::mem::take(&mut self.property_kinds),
             sides: std::mem::take(&mut self.sides),
             sub_properties: std::mem::take(&mut self.sub_properties),
@@ -2272,6 +2305,8 @@ impl Order {
             annotation_nodes: self.annotation_order.iter().map(|t| self.name(*t).to_string()).collect(),
             header_copies: std::mem::take(&mut self.header_copies),
             definitions: std::mem::take(&mut self.definitions),
+            data_ranges: std::mem::take(&mut self.data_range_expressions),
+            equivalent_as_classes: std::mem::take(&mut self.equivalent_as_classes),
             next: self.next,
         }
     }
@@ -2585,9 +2620,16 @@ impl Order {
         }
         if on.is_some_and(|p| self.annotation_property_only(p)) {
             self.annotation_restrictions.insert(n);
-            self.made_classes.insert(n, self.made);
+            self.make_entity(n, Kind::Class);
+        } else if [self.v.owl_datatypecomplementof, self.v.owl_ondatatype].iter().any(|p| self.has_predicate(n, *p)) {
+            self.make_entity(n, Kind::Class);
         }
         self.made += 1;
+    }
+
+    /// Read `n` as the next entity the reader makes ([`Names::made_entities`]).
+    fn make_entity(&mut self, n: Term, kind: Kind) {
+        self.made_entities.entry(n).or_insert((kind, self.made));
     }
 
     fn non_negative_integer(&mut self, n: Term, p: Term) -> bool {
@@ -2605,29 +2647,29 @@ impl Order {
         let (inter, union, dcompl, compl, oneof) =
             (v.owl_intersectionof, v.owl_unionof, v.owl_datatypecomplementof, v.owl_complementof, v.owl_oneof);
         let (ondt, withr) = (v.owl_ondatatype, v.owl_withrestrictions);
-        if let Some(list) = self.definition(n, inter) {
+        if let Some(list) = self.data_range_definition(n, inter) {
             self.translate_list(list, Item::DataRange);
             return;
         }
-        if let Some(list) = self.definition(n, union) {
+        if let Some(list) = self.data_range_definition(n, union) {
             self.translate_list(list, Item::DataRange);
             return;
         }
-        let complement = self.definition(n, dcompl).or_else(|| self.definition(n, compl));
+        let complement = self.data_range_definition(n, dcompl).or_else(|| self.data_range_definition(n, compl));
         if let Some(c) = complement {
             self.translate_data_range(c);
             return;
         }
-        if let Some(list) = self.definition(n, oneof) {
+        if let Some(list) = self.data_range_definition(n, oneof) {
             self.translate_list(list, Item::Ignore);
             return;
         }
-        if let Some(dt) = self.definition(n, ondt) {
+        if let Some(dt) = self.data_range_definition(n, ondt) {
             if self.blank(dt) {
                 return;
             }
             self.translate_data_range(dt);
-            if let Some(list) = self.definition(n, withr) {
+            if let Some(list) = self.data_range_definition(n, withr) {
                 self.translate_list(list, Item::Facet);
             } else {
                 for facet in self.facets.clone() {
@@ -2637,6 +2679,9 @@ impl Order {
                 }
             }
             return;
+        }
+        if self.blank(n) && self.has_predicate(n, self.v.owl_onproperty) {
+            self.make_entity(n, Kind::Datatype);
         }
         self.made += 1;
     }
