@@ -133,6 +133,7 @@
             </owl:Restriction>
         </rdfs:subClassOf>
         <note:term>x</note:term>
+        <rdfs:label>b</rdfs:label>
     </owl:Class>
     
 
