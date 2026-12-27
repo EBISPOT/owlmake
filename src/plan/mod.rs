@@ -1364,6 +1364,11 @@ pub struct Parameter {
     /// does not, so each target that differs says how it is built by a value from either.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub replaced_by_command_line: bool,
+    /// What the build configuration adds to the value that the environment of a run gives
+    /// (`VERSION += rc`), of the release version or the day (`VERSION`, `TODAY`). The
+    /// default has it, and a value from a command line stands without it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub added: String,
     /// Part of the plan's shape was decided under the default: a target's
     /// name, a prerequisite, which rules exist, a path a step names. The plan
     /// then describes the build under that value, and under each a recipe of

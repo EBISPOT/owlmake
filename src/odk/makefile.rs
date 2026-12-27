@@ -605,10 +605,13 @@ pub struct MakeModel {
     /// run that names no value has above that line, and what `NAME += TEXT` adds to there.
     replaced_defaults: std::collections::HashMap<String, Variable>,
     /// The inputs of every run ([`MakeModel::is_run_input`]) the configuration assigns,
-    /// each with whether it does so only where it has no value (`VERSION ?= 3`). The plan
+    /// each with whether it does so only where it has no value (`VERSION ?= 3`), or adds to
+    /// the one it has there (`VERSION += rc`). The plan
     /// refers to such a one by a reference of its own, and says among its parameters that a
     /// run's environment gives it a value.
     assigned_inputs: std::collections::BTreeMap<String, bool>,
+    /// What it adds to each of those a run's environment gives a value.
+    added_to_inputs: std::collections::BTreeMap<String, Variable>,
     /// Those the configuration reads above the first line that assigns them, if any does.
     inputs_read_above: std::cell::RefCell<std::collections::BTreeSet<String>>,
     /// The variables the configuration assigns that only its recipes read,
@@ -1090,6 +1093,10 @@ impl MakeModel {
                 given_nothing.push((name.to_string(), Variable::recursive(hold(HeldKind::Param, name, ""))));
             }
         }
+        let added: Vec<(String, String)> = std::mem::take(&mut self.added_to_inputs)
+            .into_iter()
+            .map(|(name, text)| (name, self.read_whole(|| self.value_anywhere(&text)).trim().to_string()))
+            .collect();
         let day = self.stated_input("TODAY", "the day", crate::plan::VERSION_CLOCK);
         let version = self.stated_input("VERSION", "the release version", crate::plan::VERSION_TODAY);
         // Every line is read: what one is made of the other is no reading above a line.
@@ -1107,7 +1114,14 @@ impl MakeModel {
             let has_its_own = name == "TODAY" && default != crate::plan::VERSION_CLOCK;
             if self.vars.contains_key(name) && (has_its_own || self.assigned_inputs.get(name) == Some(&true)) {
                 let mut params = self.params.borrow_mut();
-                params.entry(name.to_string()).or_default().default = default.to_string();
+                let parameter = params.entry(name.to_string()).or_default();
+                parameter.default = default.to_string();
+                // What only a run knows is no text to add, and the plan is held to its own.
+                if let Some((_, added)) = added.iter().find(|(added, _)| added == name) {
+                    let is_text = pieces(added).iter().all(|piece| matches!(piece, Piece::Text(_))) && !added.contains('{');
+                    parameter.fixed |= !is_text;
+                    parameter.added = if is_text { added.clone() } else { String::new() };
+                }
             }
         }
         for (name, reference) in [("VERSION", crate::plan::VERSION_REF), ("TODAY", crate::plan::VERSION_TODAY)] {
@@ -2349,8 +2363,13 @@ impl MakeModel {
         let is_default = op == "?=";
         let default = self.vars.get(name).filter(|_| !is_default && self.defaulted.contains(name)).cloned();
         if Self::is_run_input(name) {
-            if !is_default || !self.vars.contains_key(name) {
+            let is_the_runs = !self.vars.contains_key(name) || self.assigned_inputs.get(name) == Some(&true);
+            if op == "+=" && is_the_runs {
+                self.assigned_inputs.insert(name.to_string(), true);
+                self.added_to_inputs.entry(name.to_string()).or_insert_with(|| Variable::recursive("")).add(&Variable::recursive(val));
+            } else if !is_default || !self.vars.contains_key(name) {
                 self.assigned_inputs.insert(name.to_string(), is_default);
+                self.added_to_inputs.remove(name);
             }
         } else if is_default && !self.vars.contains_key(name) {
             self.defaulted.insert(name.to_string());

@@ -7357,6 +7357,9 @@ mod format_floor_tests {
         // A parameter says what the configuration adds to a value the environment gives
         // (`added`). An older build refuses the key by name, so the floor stays.
         //
+        // A parameter says what the configuration adds to a value the environment gives
+        // (`added`). An older build refuses the key by name, so the floor stays.
+        //
         // The steps of a target say where a line of its recipe ends (`next-line`). An
         // older build knows no step of that name and refuses the file, so the floor
         // stays.
@@ -7437,7 +7440,7 @@ mod format_floor_tests {
         // A step, a command whose output one takes, an import's product and an option of the
         // standard build hold the keys they are given and no others. No file an older build
         // reads changes in that, and it reads every one this build does, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "5b5be78fc116d0f1";
+        const PLAN_SCHEMA_DIGEST: &str = "5e1774b93d6ca403";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

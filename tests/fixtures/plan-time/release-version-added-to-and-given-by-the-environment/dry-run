@@ -1,0 +1,2 @@
+exit 0
+echo "[2026-05-06 rc final] [2026-05-07 late]" > out.txt

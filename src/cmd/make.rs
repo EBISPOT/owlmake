@@ -2521,7 +2521,16 @@ impl MakeVars {
         let named = |name: &&&str| self.all.iter().any(|(given, _)| given == **name);
         let names = ["VERSION", "TODAY"];
         let names = names.iter().filter(read).filter(|name| !named(name));
-        names.filter_map(|name| Some((name.to_string(), parameter_in_environment(name)?))).collect()
+        let given = |name: &&str| {
+            let value = parameter_in_environment(name)?;
+            // A blank comes between the value and what a line adds to it, where it is any.
+            Some((name.to_string(), match plan.parameters.get(*name)?.added.as_str() {
+                "" => value,
+                added if value.is_empty() => added.to_string(),
+                added => format!("{value} {added}"),
+            }))
+        };
+        names.filter_map(given).collect()
     }
 
     /// The target a run that asks for none builds, where its command line names it
