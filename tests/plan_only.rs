@@ -4114,6 +4114,69 @@ fn a_target_no_command_writes_its_ontology_to_is_what_another_step_makes_of_it()
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A recipe may write its target on one way through it and not on another, or write it
+/// and go on to another file. The target is then what the commands the run came to left
+/// there, and the ontology in hand at the end is not written over it (#842).
+#[test]
+fn a_target_is_what_the_commands_a_run_comes_to_leave_there() {
+    let dir = scratch("written_on_the_way");
+    let add = |from: &str, comment: &str, to: &str| format!("robot annotate -i {from} -a rdfs:comment {comment} -o {to}");
+    let (kept, two) = (add("$<", "one", "kept.owl"), add("$<", "two", "$@"));
+    // The recipe, what the target holds then — the ontology with these comments, this
+    // text, or no file — and whether it was there and out of date before.
+    enum Holds {
+        Commented(&'static [&'static str]),
+        Text(&'static str),
+        Nothing,
+    }
+    use Holds::*;
+    let cases = [
+        (format!("{kept}\n\tif [ ! -f $@ ]; then {two}; fi"), Text("as it was\n"), true),
+        (format!("{kept}\n\tif [ ! -f $@ ]; then {two}; fi"), Commented(&["two"]), false),
+        (format!("{kept}\n\tif [ -f absent ]; then {two}; fi"), Nothing, false),
+        (format!("{kept}\n\tif [ -f absent ]; then {two}; else touch $@; fi"), Text(""), false),
+        (format!("{kept}\n\tif [ -f absent ]; then {two}; else {}; fi", add("$<", "three", "$@")), Commented(&["three"]), false),
+        (format!("{kept}\n\t{} || touch $@", add("absent.owl", "two", "$@")), Text(""), false),
+        (format!("{two}\n\t{}", add("$@", "one", "kept.owl")), Commented(&["two"]), false),
+        (format!("{two} && {}", add("$@", "one", "kept.owl")), Commented(&["two"]), true),
+        (format!("{two}\n\tif [ -f $@ ]; then {}; fi", add("$@", "one", "kept.owl")), Commented(&["two"]), false),
+        (format!("{two}\n\t{}", add("$@", "three", "$@")), Commented(&["two", "three"]), false),
+    ];
+    for (recipe, holds, was_there) in &cases {
+        for target in ["mark.owl", "mark.ofn"] {
+            for alone in [false, true] {
+                let _ = std::fs::remove_dir_all(&dir);
+                write(&dir.join("Makefile"), &format!("{target}: edit.ofn\n\t{recipe}\n"));
+                if *was_there {
+                    write(&dir.join(target), "as it was\n");
+                    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+                    std::fs::File::options().write(true).open(dir.join(target)).unwrap().set_modified(old).unwrap();
+                }
+                write(&dir.join("edit.ofn"), "Ontology(<http://x.org/edit.owl>\nDeclaration(Class(<http://x.org/A>))\n)\n");
+                if alone {
+                    let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&dir).output().unwrap();
+                    assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+                    std::fs::remove_file(dir.join("Makefile")).unwrap();
+                }
+                let run = bin().args(["make", target, "-C"]).arg(&dir).output().unwrap();
+                let what = format!("{target}, from the file alone: {alone}: {recipe}\n{}", String::from_utf8_lossy(&run.stderr));
+                assert!(run.status.success(), "{what}");
+                let made = std::fs::read_to_string(dir.join(target)).ok();
+                match holds {
+                    Commented(comments) => {
+                        let made = made.unwrap_or_default();
+                        let held: Vec<&str> = ["one", "two", "three"].into_iter().filter(|c| made.contains(c)).collect();
+                        assert_eq!(held, *comments, "{what}");
+                    }
+                    Text(text) => assert_eq!(made.as_deref(), Some(*text), "{what}"),
+                    Nothing => assert_eq!(made, None, "{what}"),
+                }
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `filter --select "self imports"` makes a new ontology that says what it imports, and
 /// nothing is read for that: a command after it finds no label, no axiom and no entity of
 /// an import, however the chain is run. An update reads its result back as a document is

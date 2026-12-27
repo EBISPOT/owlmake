@@ -2869,11 +2869,11 @@ fn plan_rule_read(
         drop_opening_on_nothing(&mut steps);
     }
     let is_target = is_target_of(repo, target);
-    // Whether a command writes its ontology to the target. The steps left once the
-    // closing write stands for that do not say.
-    let writes_its_ontology = crate::plan::made::writes_its_ontology_to(&steps, &is_target);
-    drop_target_write(&mut steps, &is_target);
-    fold_output_bookkeeping(&mut steps, target, &is_target);
+    // Whether the closing write stands for one the recipe states. The steps left do not
+    // say.
+    let dropped = drop_target_write(&mut steps, &is_target);
+    let folded = fold_output_bookkeeping(&mut steps, target, &is_target);
+    let closes = dropped || folded || crate::plan::made::states_its_closing_write(&steps, &is_target);
     // A recipe that is nothing but recursive make is an aggregate wearing a
     // disguise: `feature_diff: make reports/a.txt; make reports/b.txt` says
     // "these two targets", and saying it as a dependency beats spawning owlmake
@@ -2927,16 +2927,16 @@ fn plan_rule_read(
     // Only a recipe that THREADS A MODEL can be side-effect only in the sense
     // the executor asks about: whether the ontology the steps have in hand may be
     // written at the target path, at their end or for a step that works on the
-    // file. It may where a command of the recipe writes it there. A rule of shell
-    // commands alone owns its own outputs however it names them (a script may write
-    // the target under a name the recipe never spells), and a grouping rule with no
-    // recipe has no sides at all. A sub-make that names the target makes it.
+    // file. It may where the closing write stands for one of the recipe. A rule of
+    // shell commands alone owns its own outputs however it names them (a script may
+    // write the target under a name the recipe never spells), and a grouping rule with
+    // no recipe has no sides at all. A sub-make that names the target makes it.
     let threads_a_model = steps.iter().any(|s| match s {
         Step::OwlmakeCli { name, .. } if name == "make" => !names_target,
         s => works_on_an_ontology(s),
     });
     let side_effect_only =
-        !writes_its_ontology && threads_a_model && crate::plan::made::may_be_written(&steps, &is_target);
+        !closes && threads_a_model && crate::plan::made::may_be_written(&steps, &is_target);
     Some(ArtefactPlan {
         target: target.to_string(),
         input,
@@ -7347,8 +7347,13 @@ fn is_target_of<'t>(repo: &OdkRepo, target: &'t str) -> impl Fn(&str) -> bool + 
 /// ontology over the copy, and `cp x.owl $@ && robot verify --input $@ …`
 /// leaves the copy as it is.
 ///
+/// A write in a branch, or of a command the recipe lets fail, is kept whatever
+/// follows it: a run may not come to it, and then makes no such write.
+///
+/// Returns whether the closing write stands for one left out.
+///
 /// [`made::closing_write_follows`]: crate::plan::made::closing_write_follows
-fn drop_target_write(steps: &mut Vec<Step>, is_target: &dyn Fn(&str) -> bool) {
+fn drop_target_write(steps: &mut Vec<Step>, is_target: &dyn Fn(&str) -> bool) -> bool {
     use crate::plan::made::{closing_write_follows, FileUse};
     #[derive(PartialEq)]
     enum Write {
@@ -7399,10 +7404,12 @@ fn drop_target_write(steps: &mut Vec<Step>, is_target: &dyn Fn(&str) -> bool) {
         }
         i += 1;
     }
-    if let Some((at, write)) = closing {
-        if !closing_write_follows(steps, is_target) {
+    match closing {
+        Some((at, write)) if !closing_write_follows(steps, is_target) => {
             steps.insert(at, write);
+            false
         }
+        closing => closing.is_some(),
     }
 }
 
@@ -7481,8 +7488,11 @@ fn changes_model(step: &Step) -> bool {
 /// Two `annotate`s side by side are one annotation of the ontology, and are
 /// recorded as one, unless either clears the existing annotations or both set
 /// the same IRI — there the order is the meaning.
-fn fold_output_bookkeeping(steps: &mut Vec<Step>, target: &str, is_target: &dyn Fn(&str) -> bool) {
+///
+/// Returns whether the closing write stands for one the steps no longer state.
+fn fold_output_bookkeeping(steps: &mut Vec<Step>, target: &str, is_target: &dyn Fn(&str) -> bool) -> bool {
     use crate::build::recipe::FileOp;
+    let mut closes = false;
     // Where a line ends says nothing of what its steps do. Each end is taken out as the
     // place of the step after it, and put back there while there is one.
     let mut ends: Vec<usize> = Vec::new();
@@ -7513,6 +7523,7 @@ fn fold_output_bookkeeping(steps: &mut Vec<Step>, target: &str, is_target: &dyn 
             && crate::io::Format::from_path(std::path::Path::new(target)).is_ok()
             && matches!((staged, src.as_slice()), (Some(o), [only]) if o == only && !same_file(o, target));
         if folds {
+            closes = true;
             steps.pop();
             // The staging file's extension chose the format the target is
             // written in: `-o $@.owl && mv $@.owl $@` writes RDF/XML to a
@@ -7543,6 +7554,7 @@ fn fold_output_bookkeeping(steps: &mut Vec<Step>, target: &str, is_target: &dyn 
     let stands = put(steps);
     if let Some(Step::Op(robot::Op::Convert { output, .. })) = steps.last_mut() {
         if !stands && output.as_deref().is_some_and(|o| same_file(o, target)) {
+            closes = true;
             *output = None;
         }
     }
@@ -7590,6 +7602,7 @@ fn fold_output_bookkeeping(steps: &mut Vec<Step>, target: &str, is_target: &dyn 
     for end in ends.into_iter().rev().filter(|end| (1..held).contains(end)) {
         steps.insert(end, Step::NextLine);
     }
+    closes
 }
 
 /// Expand a rule's prerequisites for a concrete `target` (with optional pattern

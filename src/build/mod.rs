@@ -7352,7 +7352,8 @@ fn run_read_steps(
     // the steps leave it to that write.
     let no_model_op = !a.steps.is_empty()
         && !a.steps.iter().any(|s| matches!(s, Step::Op(_) | Step::Partial { .. }));
-    let model_written = !no_model_op && !repo.plan.is_phony(&a.target) && !a.side_effect_only;
+    let names_a_document = !no_model_op && !repo.plan.is_phony(&a.target);
+    let model_written = names_a_document && !a.side_effect_only;
     // The catalog the invocation's documents find their imports by, as in
     // `run_steps`.
     let planned = catalog;
@@ -7375,7 +7376,7 @@ fn run_read_steps(
             }
             _ => None,
         }
-        .filter(|(path, _)| model_written && names_one_file(repo, path, &a.target));
+        .filter(|(path, _)| names_a_document && names_one_file(repo, path, &a.target));
         if let Some((_, format)) = written_here {
             if let Step::Op(op @ Op::Convert { .. }) = step {
                 model = apply_op(repo, op, model, catalog, work, None, threaded_from.as_deref())?;
