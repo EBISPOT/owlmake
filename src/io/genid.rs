@@ -1714,7 +1714,7 @@ impl Genids {
     /// The annotations of the reified axiom `node`, recording those that carry
     /// annotations of their own for the writer.
     fn translate_node_annotations(&mut self, node: u64, anns: &std::collections::BTreeSet<Annotation<RcStr>>) {
-        if anns.iter().any(|a| !a.ann.is_empty()) {
+        if self.nodes_of_one_graph && anns.iter().any(|a| !a.ann.is_empty()) {
             self.called_nodes.insert(node);
         }
         if let (Some(general), 1) = (self.general_reif_for, self.axiom_depth) {
@@ -3399,9 +3399,11 @@ impl Genids {
                     for m in &ax.0 {
                         self.object(m);
                     }
-                    // Where each graph numbers its own nodes, a difference has its
-                    // annotations only where one of them is annotated.
-                    if !self.nodes_of_one_graph || ac.ann.iter().any(|a| !a.ann.is_empty()) {
+                    // Where each graph numbers its own nodes, a difference of named
+                    // individuals has its annotations only where one of them is
+                    // annotated.
+                    let left_out = all_named(&ax.0) && ac.ann.iter().all(|a| a.ann.is_empty());
+                    if !(self.nodes_of_one_graph && left_out) {
                         self.translate_node_annotations(node, &ac.ann);
                     }
                     self.also_from_individuals(&ax.0);

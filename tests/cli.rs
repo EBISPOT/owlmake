@@ -6963,6 +6963,13 @@ fn a_list_of_disjoint_properties_with_an_inverse_is_of_object_properties() {
     let _ = (std::fs::remove_file(&src), std::fs::remove_file(&out));
 }
 
+/// An axiom node annotates an axiom of an inverse property where it names a copy of the
+/// inverse, as OWLTools writes it, and each of two that annotate one statement does.
+#[test]
+fn an_axiom_of_an_inverse_keeps_its_annotation_where_the_node_has_a_copy() {
+    assert_rdf_nodes_as_robot("copied-inverses.ttl");
+}
+
 /// Two axioms that differ only in whether they restrict an object or a data property are
 /// written alike in RDF, and each is written.
 #[test]

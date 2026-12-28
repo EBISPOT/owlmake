@@ -3617,8 +3617,7 @@ impl horned_owl::visitor::immutable::Visit<RcStr> for Expressions {
 /// the edge and in each reification, and defined once. So is one that
 /// an annotated axiom of the subject names from another place (`reused`, with its id
 /// in `by_sig`), itself or inside this expression. A node an earlier section defined
-/// (`defined`) is not defined again. An inline-anon document
-/// numbers nothing: each axiom nests a copy in its edge and in its reification.
+/// (`defined`) is not defined again.
 #[allow(clippy::too_many_arguments)]
 fn class_statement(
     subject: &str,
@@ -6549,8 +6548,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         // An annotated anonymous domain or range is a node of its own: the edge
         // and the reification's target both name it by id, and it is defined once,
         // straight after the property. Ids come from the numbering pass in the
-        // order it allocated them; an inline-anon document numbers nothing, and
-        // nests a copy of the expression in both places instead.
+        // order it allocated them.
         let mut seq_pos = 0usize;
         for (tag, prop, vals) in [
             ("rdfs:domain", P_DOMAIN, op_domain.get(iri)),

@@ -1,0 +1,24 @@
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+<http://example.org/copied-inverses> a owl:Ontology .
+ex:p a owl:ObjectProperty ;
+    rdfs:subPropertyOf [ owl:inverseOf ex:q ] , [ owl:inverseOf ex:r ] ;
+    owl:equivalentProperty [ owl:inverseOf ex:q ] ;
+    owl:propertyDisjointWith [ owl:inverseOf ex:s ] .
+ex:q a owl:ObjectProperty ;
+    rdfs:subPropertyOf [ owl:inverseOf ex:s ] , [ owl:inverseOf ex:s ] .
+ex:r a owl:ObjectProperty .
+ex:s a owl:ObjectProperty .
+[] a owl:Axiom ; rdfs:comment "below the inverse of q" ;
+    owl:annotatedSource ex:p ; owl:annotatedProperty rdfs:subPropertyOf ; owl:annotatedTarget [ owl:inverseOf ex:q ] .
+[] a owl:Axiom ; rdfs:comment "below the inverse of r" ;
+    owl:annotatedSource ex:p ; owl:annotatedProperty rdfs:subPropertyOf ; owl:annotatedTarget [ owl:inverseOf ex:r ] .
+[] a owl:Axiom ; rdfs:comment "the inverse of q" ;
+    owl:annotatedSource ex:p ; owl:annotatedProperty owl:equivalentProperty ; owl:annotatedTarget [ owl:inverseOf ex:q ] .
+[] a owl:Axiom ; rdfs:comment "disjoint with the inverse of s" ;
+    owl:annotatedSource ex:p ; owl:annotatedProperty owl:propertyDisjointWith ; owl:annotatedTarget [ owl:inverseOf ex:s ] .
+[] a owl:Axiom ; rdfs:comment "one of two" ;
+    owl:annotatedSource ex:q ; owl:annotatedProperty rdfs:subPropertyOf ; owl:annotatedTarget [ owl:inverseOf ex:s ] .
+[] a owl:Axiom ; rdfs:comment "another of two" ;
+    owl:annotatedSource ex:q ; owl:annotatedProperty rdfs:subPropertyOf ; owl:annotatedTarget [ owl:inverseOf ex:s ] .
