@@ -190,7 +190,8 @@ ureq = { version = "=2.12.1", default-features = false, features = ["tls"] }
 # crate is built on). See the note at the top of [dependencies].
 horned-owl = "=4.0.0"
 mimalloc = "=0.1.52"
-# The allocator's own calls, for `give_memory_back` in src/lib.rs.
+# The allocator's own calls, for src/main.rs. The library makes none of them: an
+# extension module with mimalloc in it cannot be loaded.
 libmimalloc-sys = { version = "=0.1.49", features = ["extended"] }
 # SQLite, the engine `sssom dosql` runs its queries on. The dialect is the
 # contract, not an implementation detail: type affinity, NULL handling, LIKE,
