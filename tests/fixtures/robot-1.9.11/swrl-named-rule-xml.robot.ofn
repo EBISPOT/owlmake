@@ -1,0 +1,25 @@
+Prefix(:=<http://example.org/o#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(swrl:=<http://www.w3.org/2003/11/swrl#>)
+
+
+Ontology(<http://example.org/o>
+
+Declaration(Class(<http://example.org/A>))
+Declaration(Class(<http://example.org/B>))
+Declaration(ObjectProperty(<http://example.org/p>))
+
+
+
+
+DLSafeRule(Annotation(rdfs:label "the type first") Body(ObjectPropertyAtom(<http://example.org/p> Variable(<urn:x>) Variable(<urn:y>)) ClassAtom(<http://example.org/A> Variable(<urn:x>)))Head(ClassAtom(<http://example.org/B> Variable(<urn:y>))))
+DLSafeRule(Body(ClassAtom(<http://example.org/B> Variable(<urn:x>)))Head(ClassAtom(<http://example.org/A> Variable(<urn:x>))))
+DLSafeRule(Body(ClassAtom(<http://example.org/B> Variable(<urn:y>)))Head(ClassAtom(<http://example.org/A> Variable(<urn:y>))))
+AnnotationAssertion(rdfs:label <http://example.org/type-second> "the type second")
+AnnotationAssertion(rdfs:seeAlso <http://example.org/type-second> <http://example.org/B>)
+AnnotationAssertion(rdfs:seeAlso _:genid2147483665 <http://example.org/A>)
+)

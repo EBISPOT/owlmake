@@ -1,0 +1,73 @@
+Prefix(:=<http://example.org/values.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/values.owl>
+
+Declaration(ObjectProperty(<http://example.org/inverse>))
+Declaration(ObjectProperty(<http://example.org/r>))
+Declaration(ObjectProperty(<http://example.org/s>))
+Declaration(DataProperty(<http://example.org/above>))
+Declaration(DataProperty(<http://example.org/below>))
+Declaration(DataProperty(<http://example.org/d>))
+Declaration(DataProperty(<http://example.org/same>))
+Declaration(NamedIndividual(<http://example.org/i>))
+Declaration(NamedIndividual(<http://example.org/j>))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://example.org/inverse> (<http://example.org/inverse>)
+
+InverseObjectProperties(<http://example.org/inverse> <http://example.org/r>)
+
+# Object Property: <http://example.org/r> (<http://example.org/r>)
+
+SubObjectPropertyOf(<http://example.org/r> <http://example.org/s>)
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: <http://example.org/below> (<http://example.org/below>)
+
+SubDataPropertyOf(<http://example.org/below> <http://example.org/d>)
+
+# Data Property: <http://example.org/d> (<http://example.org/d>)
+
+EquivalentDataProperties(<http://example.org/d> <http://example.org/same>)
+SubDataPropertyOf(<http://example.org/d> <http://example.org/above>)
+
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://example.org/i> (<http://example.org/i>)
+
+ObjectPropertyAssertion(<http://example.org/r> <http://example.org/i> _:genid2147483648)
+DataPropertyAssertion(<http://example.org/below> <http://example.org/i> "v"@en)
+DataPropertyAssertion(<http://example.org/d> <http://example.org/i> "v"@en)
+
+# Individual: <http://example.org/j> (<http://example.org/j>)
+
+ObjectPropertyAssertion(<http://example.org/r> <http://example.org/j> <http://example.org/i>)
+ObjectPropertyAssertion(Annotation(rdfs:comment "said") <http://example.org/r> <http://example.org/j> <http://example.org/i>)
+DataPropertyAssertion(<http://example.org/above> <http://example.org/j> "top")
+DataPropertyAssertion(<http://example.org/above> <http://example.org/j> "1"^^xsd:integer)
+DataPropertyAssertion(<http://example.org/below> <http://example.org/j> "top")
+DataPropertyAssertion(<http://example.org/below> <http://example.org/j> "1"^^xsd:integer)
+DataPropertyAssertion(<http://example.org/d> <http://example.org/j> "top")
+DataPropertyAssertion(<http://example.org/d> <http://example.org/j> "1"^^xsd:integer)
+DataPropertyAssertion(<http://example.org/same> <http://example.org/j> "top")
+DataPropertyAssertion(owl:topDataProperty <http://example.org/j> "top")
+
+
+)

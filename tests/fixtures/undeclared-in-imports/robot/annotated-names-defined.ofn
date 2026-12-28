@@ -1,0 +1,71 @@
+Prefix(:=<http://example.org/named.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(note:=<http://example.org/notes/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/named.owl>
+<http://example.org/2024/named.owl>
+
+Declaration(Class(<http://example.org/A>))
+Declaration(Class(<http://example.org/B>))
+Declaration(Class(<http://example.org/C>))
+Declaration(Class(<http://example.org/D>))
+Declaration(Class(<http://example.org/E>))
+Declaration(ObjectProperty(<http://example.org/r>))
+Declaration(AnnotationProperty(note:own))
+Declaration(AnnotationProperty(note:term))
+############################
+#   Annotation Properties
+############################
+
+# Annotation Property: note:own (note:own)
+
+AnnotationAssertion(rdfs:isDefinedBy note:own <http://example.org/named.owl>)
+
+# Annotation Property: note:term (note:term)
+
+AnnotationAssertion(rdfs:isDefinedBy note:term <http://example.org/named.owl>)
+
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/A> (<http://example.org/A>)
+
+AnnotationAssertion(note:own <http://example.org/A> "x")
+AnnotationAssertion(rdfs:isDefinedBy <http://example.org/A> <http://example.org/named.owl>)
+SubClassOf(<http://example.org/A> <http://example.org/B>)
+
+# Class: <http://example.org/B> (b)
+
+AnnotationAssertion(note:term <http://example.org/B> "x")
+AnnotationAssertion(rdfs:isDefinedBy <http://example.org/B> <http://example.org/elsewhere.owl>)
+AnnotationAssertion(rdfs:isDefinedBy <http://example.org/B> <http://example.org/named.owl>)
+AnnotationAssertion(rdfs:label <http://example.org/B> "b")
+SubClassOf(<http://example.org/B> <http://example.org/C>)
+SubClassOf(<http://example.org/B> ObjectSomeValuesFrom(<http://example.org/r> <http://example.org/D>))
+
+# Class: <http://example.org/C> (<http://example.org/C>)
+
+AnnotationAssertion(rdfs:isDefinedBy <http://example.org/C> <http://example.org/named.owl>)
+SubClassOf(<http://example.org/C> owl:Thing)
+
+# Class: <http://example.org/D> (<http://example.org/D>)
+
+AnnotationAssertion(rdfs:isDefinedBy <http://example.org/D> <http://example.org/named.owl>)
+SubClassOf(<http://example.org/D> owl:Thing)
+
+# Class: <http://example.org/E> (<http://example.org/E>)
+
+AnnotationAssertion(rdfs:isDefinedBy <http://example.org/E> <http://example.org/named.owl>)
+SubClassOf(<http://example.org/E> <http://example.org/D>)
+
+
+)

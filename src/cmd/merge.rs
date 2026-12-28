@@ -328,8 +328,10 @@ impl Input {
     ///
     /// A closure an earlier command lent it stays lent, unless the merge
     /// attributes provenance: then each ontology of it is read again, on its
-    /// own. Imports nothing lent yet are read here, from where the document they
-    /// belong to finds them, or through `catalog` for one that does not say.
+    /// own. One that outlives the ontology's imports ([`Model::outlives_imports`])
+    /// stays lent all the same, since a merge attributes nothing to it. Imports
+    /// nothing lent yet are read here, from where the document they belong to finds
+    /// them, or through `catalog` for one that does not say.
     fn piped(
         mut doc: Model,
         provenance: bool,
@@ -337,7 +339,7 @@ impl Input {
     ) -> anyhow::Result<(Input, bool)> {
         crate::cmd::take_imports_back(&mut doc);
         if !doc.import_sources.is_empty() {
-            if !provenance {
+            if !provenance || doc.outlives_imports() {
                 return Ok((Input { doc, imports: Vec::new(), fresh: false }, true));
             }
             let sources = std::mem::take(&mut doc.import_sources);
@@ -375,9 +377,9 @@ impl Input {
     }
 }
 
-/// The IRIs of the entities in `model`'s signature.
+/// The IRIs of the entities in `model`'s own signature, without what a lent closure names.
 fn entity_iris(model: &Model) -> BTreeSet<String> {
-    crate::io::entities::signature(model).into_iter().map(|(_, iri)| iri).collect()
+    crate::io::entities::root_signature(model).into_iter().map(|(_, iri)| iri).collect()
 }
 
 /// The signature `doc` reports: its own, and while it is `fresh`, its imports'.
@@ -454,10 +456,9 @@ fn define(dst: &mut Model, signature: &BTreeSet<String>, ontology: &str) -> bool
         if crate::cmd::annotate::reserved(entity) || defined.contains(entity) {
             continue;
         }
-        dst.ont.insert(Component::AnnotationAssertion(AnnotationAssertion {
-            subject: AnnotationSubject::IRI(dst.build.iri(entity.as_str())),
-            ann: Annotation { ann: BTreeSet::new(), ap: ap.clone(), av: AnnotationValue::IRI(value.clone()) },
-        }));
+        let subject = AnnotationSubject::IRI(dst.build.iri(entity.as_str()));
+        let ann = Annotation { ann: BTreeSet::new(), ap: ap.clone(), av: AnnotationValue::IRI(value.clone()) };
+        dst.assert_own(Component::AnnotationAssertion(AnnotationAssertion { subject, ann }));
         changed = true;
     }
     changed
@@ -502,7 +503,9 @@ fn derive(dst: &mut Model, held: &mut Held, axioms: Vec<AnnotatedComponent<RcStr
 ///   input, and then the input's own entities to the input, in the result;
 ///   `--annotate-derived-from` does the same for axioms, after which the
 ///   ontologies it annotated are empty. The input and its closure are then
-///   merged in, and at the end the result imports nothing;
+///   merged in, and at the end the result imports nothing. A closure lent to the
+///   target, which outlives its imports, is merged in as its ontologies state it, and
+///   nothing is attributed to them;
 /// - otherwise each input's own entities and axioms are attributed to it in the
 ///   result, and only its own axioms are merged in. The result keeps the
 ///   target's imports.
@@ -543,6 +546,12 @@ pub(crate) fn merge_inputs(
             let source = provenance(&t)?;
             let axioms = own_axioms(&t);
             derive(&mut t, &mut held, axioms, &source);
+            // The target states each axiom annotated now, and an ontology of a closure
+            // lent to it that states the same axiom states it still.
+            if t.closure_lent {
+                crate::cmd::take_imports_back(&mut t);
+                held = Held::of(t.ont.iter());
+            }
         }
         merge_closure(&mut t, &mut held, std::mem::take(&mut t_imports).into_iter().map(|i| i.doc).collect());
     } else {
