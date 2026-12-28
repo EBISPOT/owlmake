@@ -1,0 +1,8 @@
+exit 0
+echo "x/a.owl1 y.d/b2 c.tar.gz3 4" > out.txt
+echo ".owl .gz" >> out.txt
+echo "b []" >> out.txt
+echo "text" >> out.txt
+echo "[no] [yes] [second] [] [last]" >> out.txt
+echo "x/a none:y.d/b c.tar" >> out.txt
+echo "called a1 b2" >> out.txt

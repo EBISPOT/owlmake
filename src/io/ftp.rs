@@ -16,12 +16,17 @@
 // unused.
 #![cfg_attr(target_arch = "wasm32", allow(dead_code))]
 
+use super::limits::Limits;
+#[cfg(not(target_arch = "wasm32"))]
+use super::limits::{Failed, Paced, Waits};
 #[cfg(not(target_arch = "wasm32"))]
 use super::net::{self, Proxy};
 #[cfg(not(target_arch = "wasm32"))]
 use anyhow::anyhow;
 #[cfg(not(target_arch = "wasm32"))]
 use std::io::{BufRead as _, Read as _, Write as _};
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Duration;
 
 /// The password of an anonymous login.
 #[cfg(not(target_arch = "wasm32"))]
@@ -163,14 +168,14 @@ pub(crate) struct Retrieved {
 /// — or with the server's answer (`5xx`: no such file, a login refused).
 #[cfg(not(target_arch = "wasm32"))]
 enum Failure {
-    Again(anyhow::Error),
+    Again(Failed, anyhow::Error),
     Answer(anyhow::Error),
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 impl From<std::io::Error> for Failure {
     fn from(e: std::io::Error) -> Failure {
-        Failure::Again(e.into())
+        Failure::Again(Failed::Lost, e.into())
     }
 }
 
@@ -179,7 +184,7 @@ impl From<std::io::Error> for Failure {
 fn refused(what: &str, code: u16, text: &str) -> Failure {
     let e = anyhow!("{what}: the server answered {code} {text}");
     if (400..500).contains(&code) {
-        Failure::Again(e)
+        Failure::Again(Failed::Busy, e)
     } else {
         Failure::Answer(e)
     }
@@ -195,10 +200,16 @@ type Login = (Vec<u8>, Vec<u8>);
 /// file's modification time too.
 ///
 /// Retried as an HTTP fetch is: an attempt that fails for a reason another
-/// may not meet is followed by another, up to five; the server's answer — no
-/// such file, a login refused — is the outcome.
+/// may not meet is followed by another, as often as `limits` say; the server's
+/// answer — no such file, a login refused — is the outcome.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn retrieve(url: &FtpUrl, login: Option<&str>, netrc: bool, dated: bool) -> anyhow::Result<Retrieved> {
+pub(crate) fn retrieve(
+    url: &FtpUrl,
+    login: Option<&str>,
+    netrc: bool,
+    dated: bool,
+    limits: &Limits,
+) -> anyhow::Result<Retrieved> {
     let given = match (login, &url.login) {
         (Some(login), _) => Some(login.to_string()),
         (None, None) if netrc => net::netrc_login(&url.host)?,
@@ -215,27 +226,32 @@ pub(crate) fn retrieve(url: &FtpUrl, login: Option<&str>, netrc: bool, dated: bo
         None => url.login.clone(),
     };
     let proxy = net::proxy_for("ftp", &url.host)?;
-    let mut last = None;
-    for attempt in 0..5u32 {
-        if attempt > 0 {
-            std::thread::sleep(std::time::Duration::from_secs(1u64 << (attempt - 1)));
-        }
+    let (began, mut tried) = (std::time::Instant::now(), 0);
+    loop {
+        tried += 1;
+        let waits = limits.waits(began);
         let attempted = match &proxy {
-            Some(proxy) => attempt_through(proxy, url, login.as_ref(), dated),
-            None => attempt_retrieval(url, login.as_ref(), dated),
+            Some(proxy) => attempt_through(proxy, url, login.as_ref(), dated, waits, limits.rate),
+            None => attempt_retrieval(url, login.as_ref(), dated, waits, limits.rate),
         };
         match attempted {
             Ok(retrieved) => return Ok(retrieved),
             Err(Failure::Answer(e)) => return Err(e),
-            Err(Failure::Again(e)) => last = Some(e),
+            Err(Failure::Again(failed, e)) if !limits.again(tried, began, failed) => return Err(e),
+            Err(Failure::Again(..)) => {}
         }
     }
-    Err(last.unwrap_or_else(|| anyhow!("no attempt made")))
 }
 
 /// wasm has no network — see [`crate::io::http_get`].
 #[cfg(target_arch = "wasm32")]
-pub(crate) fn retrieve(url: &FtpUrl, _login: Option<&str>, _netrc: bool, _dated: bool) -> anyhow::Result<Retrieved> {
+pub(crate) fn retrieve(
+    url: &FtpUrl,
+    _login: Option<&str>,
+    _netrc: bool,
+    _dated: bool,
+    _limits: &Limits,
+) -> anyhow::Result<Retrieved> {
     anyhow::bail!("retrieving a file from {} over the network is not supported in the wasm build", url.host)
 }
 
@@ -245,7 +261,14 @@ pub(crate) fn retrieve(url: &FtpUrl, _login: Option<&str>, _netrc: bool, _dated:
 /// The request is HTTP/1.0, so the answer's body is sent whole and ends where
 /// its `Content-Length` says, or without one where the connection does.
 #[cfg(not(target_arch = "wasm32"))]
-fn attempt_through(proxy: &Proxy, url: &FtpUrl, login: Option<&Login>, dated: bool) -> Result<Retrieved, Failure> {
+fn attempt_through(
+    proxy: &Proxy,
+    url: &FtpUrl,
+    login: Option<&Login>,
+    dated: bool,
+    waits: Waits,
+    rate: Option<u64>,
+) -> Result<Retrieved, Failure> {
     let through = format!("the proxy {}:{}", proxy.host, proxy.port);
     let server = url.server();
     let mut user_info = String::new();
@@ -263,10 +286,10 @@ fn attempt_through(proxy: &Proxy, url: &FtpUrl, login: Option<&Login>, dated: bo
         '!'..='~' => c.to_string(),
         c => net::percent_encoded(c.to_string().as_bytes()),
     }).collect();
-    let mut stream = dial(&proxy.host, proxy.port)?;
+    let mut stream = dial(&proxy.host, proxy.port, waits)?;
     stream.write_all(format!("GET ftp://{user_info}{server}{path} HTTP/1.0\r\n{headers}\r\n").as_bytes())?;
 
-    let mut answer = std::io::BufReader::new(stream);
+    let mut answer = std::io::BufReader::new(Timed { stream, waits });
     let mut line = || -> std::io::Result<String> {
         let mut line = Vec::new();
         if answer.read_until(b'\n', &mut line)? == 0 {
@@ -277,7 +300,8 @@ fn attempt_through(proxy: &Proxy, url: &FtpUrl, login: Option<&Login>, dated: bo
     let status = line()?;
     let code = status.split_once(' ').filter(|(version, _)| version.starts_with("HTTP/"));
     let Some(code) = code.and_then(|(_, rest)| rest.get(..3)?.parse::<u16>().ok()) else {
-        return Err(Failure::Again(anyhow!("{through} sent `{status}`, which is no answer to an HTTP request")));
+        let e = anyhow!("{through} sent `{status}`, which is no answer to an HTTP request");
+        return Err(Failure::Again(Failed::Lost, e));
     };
     let (mut length, mut modified) = (None, None);
     loop {
@@ -294,25 +318,33 @@ fn attempt_through(proxy: &Proxy, url: &FtpUrl, login: Option<&Login>, dated: bo
     }
     if !(200..300).contains(&code) {
         let e = anyhow!("{through} answered {}", status.split_once(' ').map_or("", |(_, rest)| rest));
-        return Err(if code >= 500 { Failure::Again(e) } else { Failure::Answer(e) });
+        let busy = matches!(code, 408 | 429 | 500..=599);
+        return Err(if busy { Failure::Again(Failed::Busy, e) } else { Failure::Answer(e) });
     }
     let mut bytes = Vec::new();
-    answer.read_to_end(&mut bytes)?;
+    Paced::new(answer, rate).read_to_end(&mut bytes)?;
     match length {
         Some(length) if length != bytes.len() as u64 => {
-            Err(Failure::Again(anyhow!("{through} sent {} of the file's {length} bytes", bytes.len())))
+            let e = anyhow!("{through} sent {} of the file's {length} bytes", bytes.len());
+            Err(Failure::Again(Failed::Lost, e))
         }
         _ => Ok(Retrieved { bytes, modified: modified.filter(|_| dated) }),
     }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn attempt_retrieval(url: &FtpUrl, login: Option<&Login>, dated: bool) -> Result<Retrieved, Failure> {
+fn attempt_retrieval(
+    url: &FtpUrl,
+    login: Option<&Login>,
+    dated: bool,
+    waits: Waits,
+    rate: Option<u64>,
+) -> Result<Retrieved, Failure> {
     let (user, password) = match login {
         Some((user, password)) => (user.as_slice(), password.as_slice()),
         None => (&b"anonymous"[..], ANONYMOUS_PASSWORD),
     };
-    let mut control = Control::connect(&url.host, url.port)?;
+    let mut control = Control::connect(&url.host, url.port, waits)?;
     let shown = String::from_utf8_lossy(user).into_owned();
     // The greeting; `120` says when the service will be ready, and is followed
     // by the greeting itself.
@@ -349,14 +381,13 @@ fn attempt_retrieval(url: &FtpUrl, login: Option<&Login>, dated: bool) -> Result
         },
         false => None,
     };
-    let mut data = control.passive()?;
+    let data = control.passive()?;
     let (code, text) = control.command(b"RETR ", &url.file)?;
     if !(100..300).contains(&code) {
         return Err(refused(&format!("retrieving {shown_file}"), code, &text));
     }
     let mut bytes = Vec::new();
-    data.read_to_end(&mut bytes)?;
-    drop(data);
+    Paced::new(data, rate).read_to_end(&mut bytes)?;
     // A preliminary reply is followed by the one that says how it ended.
     if code < 200 {
         let (code, text) = control.reply()?;
@@ -372,19 +403,22 @@ fn attempt_retrieval(url: &FtpUrl, login: Option<&Login>, dated: bool) -> Result
 /// The connection commands are sent and replies read on.
 #[cfg(not(target_arch = "wasm32"))]
 struct Control {
-    reader: std::io::BufReader<std::net::TcpStream>,
+    reader: std::io::BufReader<Timed>,
     writer: std::net::TcpStream,
     /// The server's address: data connections are made to it, at the port a
     /// passive reply names.
     server: std::net::IpAddr,
+    /// How long it is waited for, on either connection.
+    waits: Waits,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Control {
-    fn connect(host: &str, port: u16) -> Result<Control, Failure> {
-        let writer = dial(host, port)?;
+    fn connect(host: &str, port: u16, waits: Waits) -> Result<Control, Failure> {
+        let writer = dial(host, port, waits)?;
         let server = writer.peer_addr()?.ip();
-        Ok(Control { reader: std::io::BufReader::new(writer.try_clone()?), writer, server })
+        let reader = std::io::BufReader::new(Timed { stream: writer.try_clone()?, waits });
+        Ok(Control { reader, writer, server, waits })
     }
 
     /// The next reply: its code and the text of its last line. A reply of
@@ -448,7 +482,7 @@ impl Control {
     /// or `EPSV` where that is refused or the server is reached over IPv6.
     /// The connection is made to the server this one is open to, at the port
     /// the reply names.
-    fn passive(&mut self) -> Result<std::net::TcpStream, Failure> {
+    fn passive(&mut self) -> Result<Timed, Failure> {
         let mut port = None;
         if self.server.is_ipv4() {
             match self.command(b"PASV", b"")? {
@@ -473,32 +507,55 @@ impl Control {
             },
         };
         let address = std::net::SocketAddr::new(self.server, port);
-        connect(&[address]).map_err(|e| Failure::Again(anyhow!("opening a data connection to {address}: {e}")))
+        let stream = connect(&[address], self.waits)
+            .map_err(|e| Failure::Again(Failed::connecting(e.kind()), anyhow!("opening a data connection to {address}: {e}")))?;
+        Ok(Timed { stream, waits: self.waits })
     }
 }
 
 /// A connection to `host`.
 #[cfg(not(target_arch = "wasm32"))]
-fn dial(host: &str, port: u16) -> Result<std::net::TcpStream, Failure> {
+fn dial(host: &str, port: u16, waits: Waits) -> Result<std::net::TcpStream, Failure> {
     use std::net::ToSocketAddrs as _;
     let addresses: Vec<std::net::SocketAddr> = (host, port)
         .to_socket_addrs()
-        .map_err(|e| Failure::Again(anyhow!("resolving {host}: {e}")))?
+        .map_err(|e| Failure::Again(Failed::Unreached, anyhow!("resolving {host}: {e}")))?
         .collect();
-    connect(&addresses).map_err(|e| Failure::Again(anyhow!("connecting to {host}:{port}: {e}")))
+    connect(&addresses, waits)
+        .map_err(|e| Failure::Again(Failed::connecting(e.kind()), anyhow!("connecting to {host}:{port}: {e}")))
 }
 
-/// A connection to the first of `addresses` that takes one, waiting a minute
-/// for it and five for anything it is to send.
+/// What a connection sends, waited for as `waits` says at each read of it.
 #[cfg(not(target_arch = "wasm32"))]
-fn connect(addresses: &[std::net::SocketAddr]) -> std::io::Result<std::net::TcpStream> {
-    use std::time::Duration;
+struct Timed {
+    stream: std::net::TcpStream,
+    waits: Waits,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl std::io::Read for Timed {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.waits.over() {
+            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "the time the fetch may take is over"));
+        }
+        self.stream.set_read_timeout(self.waits.within(self.waits.silence))?;
+        self.stream.read(buf)
+    }
+}
+
+/// A connection to the first of `addresses` that takes one, waited for as `waits`
+/// says.
+#[cfg(not(target_arch = "wasm32"))]
+fn connect(addresses: &[std::net::SocketAddr], waits: Waits) -> std::io::Result<std::net::TcpStream> {
     let mut last = std::io::Error::new(std::io::ErrorKind::NotFound, "no address");
     for address in addresses {
-        match std::net::TcpStream::connect_timeout(address, Duration::from_secs(60)) {
+        let connected = match waits.within(waits.connect) {
+            Some(limit) => std::net::TcpStream::connect_timeout(address, limit),
+            None => std::net::TcpStream::connect(address),
+        };
+        match connected {
             Ok(stream) => {
-                stream.set_read_timeout(Some(Duration::from_secs(300)))?;
-                stream.set_write_timeout(Some(Duration::from_secs(300)))?;
+                stream.set_write_timeout(waits.within(Some(Duration::from_secs(300))))?;
                 return Ok(stream);
             }
             Err(e) => last = e,

@@ -1,0 +1,2 @@
+exit 0
+echo "9 fast rc" > out.txt

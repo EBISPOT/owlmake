@@ -1,0 +1,52 @@
+Prefix(:=<http://example.org/v#>)
+Prefix(ex:=<http://example.org/v#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/v>
+<http://example.org/v/1>
+Annotation(ex:creator _:genid2147483652)
+Annotation(ex:partOf <http://example.org/w>)
+Annotation(Annotation(rdfs:comment "for short") rdfs:label "a vocabulary")
+
+Declaration(Class(ex:Person))
+Declaration(Class(ex:Scheme))
+Declaration(Class(ex:Vocabulary))
+Declaration(ObjectProperty(ex:describes))
+Declaration(NamedIndividual(<http://example.org/v>))
+Declaration(NamedIndividual(<http://example.org/w>))
+Declaration(NamedIndividual(ex:itself))
+Declaration(NamedIndividual(ex:page))
+Declaration(AnnotationProperty(ex:creator))
+Declaration(AnnotationProperty(ex:partOf))
+
+
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://example.org/v> (<http://example.org/v>)
+
+ClassAssertion(ex:Vocabulary <http://example.org/v>)
+ClassAssertion(owl:Thing <http://example.org/v>)
+ClassAssertion(ObjectUnionOf(ex:Scheme ex:Vocabulary) <http://example.org/v>)
+SameIndividual(<http://example.org/v> ex:itself)
+
+# Individual: <http://example.org/w> (<http://example.org/w>)
+
+ClassAssertion(Annotation(rdfs:comment "of its own") ex:Vocabulary <http://example.org/w>)
+
+# Individual: ex:page (ex:page)
+
+ObjectPropertyAssertion(ex:describes ex:page <http://example.org/v>)
+
+
+ClassAssertion(ex:Person _:genid2147483652)
+AnnotationAssertion(rdfs:label _:genid2147483652 "someone")
+)

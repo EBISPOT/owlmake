@@ -1,0 +1,11 @@
+http://example.org/WaterBody
+http://example.org/River
+http://example.org/Lake
+http://example.org/Shore
+http://example.org/Coast
+http://example.org/Place
+http://example.org/Inlet
+http://example.org/Waterside
+http://example.org/next_to
+http://example.org/has_part
+http://example.org/opens_to

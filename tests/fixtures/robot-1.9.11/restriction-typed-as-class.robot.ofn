@@ -1,0 +1,35 @@
+Prefix(:=<http://example.org/parts#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/parts>
+
+Declaration(Class(:Body))
+Declaration(Class(:Finger))
+Declaration(Class(:Hand))
+Declaration(ObjectProperty(:part_of))
+Declaration(DataProperty(:size))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: :Finger (:Finger)
+
+EquivalentClasses(:Finger ObjectIntersectionOf(:Body ObjectAllValuesFrom(:part_of ObjectSomeValuesFrom(:part_of :Hand))))
+SubClassOf(:Finger ObjectIntersectionOf(:Body :Hand))
+
+# Class: :Hand (:Hand)
+
+SubClassOf(:Hand ObjectSomeValuesFrom(:part_of :Body))
+SubClassOf(:Hand ObjectMaxCardinality(1 :part_of))
+SubClassOf(:Hand DataHasValue(:size "large"))
+
+
+)

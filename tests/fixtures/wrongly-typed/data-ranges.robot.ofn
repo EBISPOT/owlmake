@@ -1,0 +1,51 @@
+Prefix(:=<http://example.org/o#>)
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/o>
+
+Declaration(Class(ex:A))
+Declaration(DataProperty(ex:d))
+Declaration(Datatype(ex:Class))
+Declaration(Datatype(ex:Defined))
+Declaration(Datatype(xsd:date))
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: ex:d (ex:d)
+
+DataPropertyRange(ex:d DataUnionOf(xsd:string DataComplementOf(xsd:date) DataOneOf("a") DatatypeRestriction(xsd:integer xsd:minInclusive "1"^^xsd:integer)))
+DataPropertyRange(ex:d DataComplementOf(xsd:integer))
+DataPropertyRange(ex:d DataComplementOf(xsd:string))
+DataPropertyRange(ex:d DataOneOf("a" "b"))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:A (ex:A)
+
+SubClassOf(ex:A ObjectSomeValuesFrom(ex:d ObjectUnionOf(xsd:integer xsd:string)))
+SubClassOf(ex:A DataMinCardinality(2 ex:d DatatypeRestriction(xsd:integer xsd:minInclusive "1"^^xsd:integer xsd:maxInclusive "9"^^xsd:integer)))
+SubClassOf(ex:A DataMaxCardinality(3 ex:d DataUnionOf(xsd:integer xsd:string)))
+
+# Class: ex:Class (ex:Class)
+
+EquivalentClasses(Annotation(rdfs:comment "annotated") ex:Class ObjectUnionOf(xsd:integer xsd:string))
+
+# Class: ex:Defined (ex:Defined)
+
+EquivalentClasses(ex:Defined ObjectComplementOf(xsd:integer))
+
+
+)

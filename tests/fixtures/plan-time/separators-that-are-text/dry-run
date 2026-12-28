@@ -1,0 +1,16 @@
+exit 0
+find . -name in.txt -exec cat {} \; > escaped.txt
+echo a\; b \&\& c \|\| d \| e >> escaped.txt
+echo it\'s\; >> escaped.txt; echo 'a\' >> escaped.txt; echo 'b; c' >> escaped.txt
+cp in.txt a\;b.tmp && mv a\;b.tmp left.tmp && cat left.tmp >> escaped.txt
+echo "a \"b; c\" d" > quoted.txt; echo "e \"f && g\"" >> quoted.txt
+sed "s/one/a \"b | c; d\"/" in.txt >> quoted.txt
+echo "$(echo "a; b")" "${NONE:-c; d}" >> quoted.txt
+awk "BEGIN { print \"a; b\" }" | cat >> quoted.txt
+false || printf '%s\n' "a \"b || c\"" >> quoted.txt
+if [ -f in.txt ]; then echo "a \"b; c\"" > branch.txt; else echo no > branch.txt; fi
+if [ -f in.txt ]; then for i in $(cat in.txt); do echo "$i;"; done >> branch.txt; fi
+if [ -f in.txt ]; then (echo a; echo b) >> branch.txt; { echo c; echo d; } >> branch.txt; fi
+if [ -f in.txt ]; then echo $(echo a; echo b) >> branch.txt; fi
+if [ -f in\.txt ]; then echo yes >> branch.txt; else echo no >> branch.txt; fi
+if [ a\;b = "a;b" ]; then echo yes >> branch.txt; else echo no >> branch.txt; fi

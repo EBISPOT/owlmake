@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<!DOCTYPE rdf:RDF [
+    <!-- <owl:imports rdf:resource="file:///gone/in-doctype.owl"/> -->
+    <!ENTITY ex "http://example.org/" >
+]>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+     xmlns:owl="http://www.w3.org/2002/07/owl#">
+    <owl:Ontology rdf:about="http://example.org/part.owl">
+        <!-- <owl:imports rdf:resource="file:///gone/before.owl"/> -->
+        <owl:imports
+            rdf:resource='&ex;below.owl'/>
+        <!--
+        <owl:imports rdf:resource="file:///gone/between.owl"/>
+        <owl:imports rdf:resource="file:///gone/between-too.owl"/>
+        -->
+        <owl:imports rdf:resource="http://example.org/beside.owl"/>
+        <rdfs:comment><![CDATA[<owl:imports rdf:resource="file:///gone/quoted.owl"/>]]></rdfs:comment>
+        <rdfs:comment>owl:imports &lt;file:///gone/said.owl&gt;</rdfs:comment>
+    </owl:Ontology>
+    <owl:Class rdf:about="http://example.org/A"/>
+</rdf:RDF>

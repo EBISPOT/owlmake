@@ -1,0 +1,4 @@
+exit 0
+echo "[first] [first second third] [as it is last added] [alone] [first second]" > out.txt
+if [ "alone" = "own alone" ]; then echo "to a shell too" >> out.txt; fi
+echo "[first second third of its own]" > own.txt

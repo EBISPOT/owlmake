@@ -232,7 +232,7 @@ pub enum Command {
     /// because that grammar takes positional inputs.
     #[command(disable_help_flag = true)]
     Sssom(SssomArgs),
-    /// Run the bundled `sed` (uutils' POSIX/GNU stream editor).
+    /// Edit lines by a script, as GNU `sed` does.
     ///
     /// Satisfies the `sed` invocations in build recipes from inside the binary.
     /// Handled before chaining (see `run_argv`); this variant only makes the
@@ -658,18 +658,16 @@ pub fn print_robot_help() {
 }
 
 /// Answer `robot ARGS` where ARGS name no chain of commands: a request for help
-/// or for the version, or a word that is no command. The status is the one the
+/// or for the version, options that no command follows, or a word that is no
+/// command. The status is the one the
 /// process exits with; `None` leaves ARGS to be run.
 ///
 /// The version is the one the build's conventions are of, where a plan states
 /// it: that is the version whose output the commands write.
 fn answer_robot(args: &[String]) -> Option<i32> {
     let mut at = 0;
-    while let Some(option) = args.get(at) {
-        match crate::cmd::GLOBAL_OPTIONS.iter().find(|(name, _)| option.split('=').next() == Some(name)) {
-            Some((name, takes_value)) => at += if *takes_value && option == name { 2 } else { 1 },
-            None => break,
-        }
+    while let Some((_, _, taken)) = crate::cmd::global_option(args.get(at..).unwrap_or_default()) {
+        at += taken;
     }
     let rest = args.get(at..).unwrap_or_default();
     let known = |word: &String| {
@@ -682,6 +680,10 @@ fn answer_robot(args: &[String]) -> Option<i32> {
         Some(1)
     };
     match rest {
+        [] if at > 0 => {
+            println!("no ontology command follows the options (`om robot help` lists them)");
+            return Some(1);
+        }
         [] => print_robot_help(),
         [help] if is_help_token(Some(help)) => print_robot_help(),
         [help, ..] if matches!(help.as_str(), "--help" | "-h") => print_robot_help(),
@@ -748,12 +750,11 @@ pub fn run_chain(argv: &[String]) -> Result<()> {
     // `subsets/mondo-rare.*` artefact differs.
     //
     // Hoist the leading globals onto the first command instead. Only the tokens
-    // listed in `crate::cmd::GLOBAL_OPTIONS` move — the long forms and the `-v`/`-vv`/`-vvv`
-    // short forms alike — and only when a recognised command follows them, so
-    // `om --help` / `om --version` and a bare `om` are left alone. The prefix
-    // options among them are given to every later command too (see
-    // `run_clap_chain`).
-    let chain_prefixes = leading_prefix_options(argv);
+    // `crate::cmd::global_option` knows move — the long forms and the short
+    // forms alike — and only when a recognised command follows them, so
+    // `om --help` / `om --version` and a bare `om` are left alone. They are given
+    // to every later command too (see `run_clap_chain`).
+    let leading = leading_options(argv).to_vec();
     let hoisted: Vec<String>;
     let argv: &[String] = match hoist_global_options(argv, &names) {
         Some(v) => {
@@ -813,7 +814,7 @@ pub fn run_chain(argv: &[String]) -> Result<()> {
         // own option segment off (up to the next chained command), apply it, then
         // run the remainder with the renamed model as the initial state.
         if sub == "rename" || sub == "inject" {
-            let pre = if k > 0 { run_clap_chain(&argv[..k], &names, &flags, None, &chain_prefixes)? } else { None };
+            let pre = if k > 0 { run_clap_chain(&argv[..k], &names, &flags, None, &leading)? } else { None };
             let mut end = k + 1;
             while end < argv.len()
                 && !names.contains_key(&argv[end])
@@ -829,18 +830,18 @@ pub fn run_chain(argv: &[String]) -> Result<()> {
                 "rename" => crate::sssom::owl::rename(pre, &argv[k + 1..end])?,
                 _ => crate::sssom::owl::inject(pre, &argv[k + 1..end])?,
             };
-            return run_clap_chain(&argv[end..], &names, &flags, Some(produced), &chain_prefixes)
+            return run_clap_chain(&argv[end..], &names, &flags, Some(produced), &leading)
                 .map(|_| ());
         }
         // Terminal SSSOM step (`sssom:xref-extract`), possibly preceded by ontology
         // commands (`merge … sssom:xref-extract …`); k may be 0 for a standalone
         // `sssom:xref-extract -i …`.
         let model =
-            if k > 0 { run_clap_chain(&argv[..k], &names, &flags, None, &chain_prefixes)? } else { None };
+            if k > 0 { run_clap_chain(&argv[..k], &names, &flags, None, &leading)? } else { None };
         return crate::sssom::owl::chain_step(model, &sub, &argv[k + 1..]);
     }
 
-    run_clap_chain(argv, &names, &flags, None, &chain_prefixes).map(|_| ())
+    run_clap_chain(argv, &names, &flags, None, &leading).map(|_| ())
 }
 
 /// Segment `argv` into chained command segments, parse each with clap, and
@@ -852,7 +853,7 @@ fn run_clap_chain(
     names: &HashMap<String, ()>,
     flags: &HashMap<String, CommandFlags>,
     initial: Option<Model>,
-    chain_prefixes: &[String],
+    leading: &[String],
 ) -> Result<Option<Model>> {
     let segments = segment(argv, names, flags)?;
     if segments.is_empty() {
@@ -867,20 +868,26 @@ fn run_clap_chain(
         return Ok(None);
     }
 
+    // The first command of all has the leading options on it already.
+    let mut has_leading = initial.is_none();
     let mut state: Option<Model> = initial;
     let mut segments: VecDeque<Vec<String>> = segments.into();
     while let Some(mut seg) = segments.pop_front() {
         let seg_name = seg[0].clone();
+        // `--strict` and `--xml-entities` hold for the command they are given to.
+        crate::io::set_run_options(Default::default());
+        // Every other one has them ahead of its own, so that where an option is
+        // given twice the leading one is read ([`first_values`]).
+        if !std::mem::take(&mut has_leading) && flags.get(&seg[0]).is_some_and(|f| f.contains_key("--add-prefix")) {
+            seg.splice(1..1, leading.iter().cloned());
+        }
         // A command handed its predecessor's model reads its CURIEs with the
-        // chain's prefix options and its own, and declares what those add: the
+        // leading prefix options and its own, and declares what those add: the
         // context its predecessor read with, and the prefixes it added, go.
         if let Some(model) = state.as_mut() {
             model.context = Default::default();
             model.added_prefixes.clear();
             model.begin_command();
-            if flags.get(&seg[0]).is_some_and(|f| f.contains_key("--add-prefix")) {
-                seg.splice(1..1, chain_prefixes.iter().cloned());
-            }
         }
         // Each `--output` after the first is one more write of what the command
         // made, before the next command goes on with it.
@@ -1077,6 +1084,11 @@ fn introspect() -> (HashMap<String, ()>, HashMap<String, CommandFlags>) {
                 }
             }
         }
+        for (short, long) in crate::cmd::COMMON_SHORT_NAMES {
+            if let Some(arity) = flags.get(*long).copied() {
+                flags.entry(short.to_string()).or_insert(arity);
+            }
+        }
         let cmd_names = std::iter::once(sub.get_name().to_string())
             .chain(sub.get_visible_aliases().map(|s| s.to_string()));
         for n in cmd_names {
@@ -1117,56 +1129,22 @@ fn is_sssom_command(token: &str) -> bool {
 
 const PLUGIN_CHAIN_STEPS: &[&str] = &["rename", "inject", "xref-extract"];
 
-/// The prefix options among the global options that precede the first command,
-/// as they are written.
-fn leading_prefix_options(argv: &[String]) -> Vec<String> {
-    const PREFIX_OPTIONS: &[&str] =
-        &["--prefix", "--prefixes", "--add-prefix", "--add-prefixes", "--noprefixes"];
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < argv.len() {
-        let tok = argv[i].as_str();
-        let (name, inline) = match tok.split_once('=') {
-            Some((n, _)) => (n, true),
-            None => (tok, false),
-        };
-        let Some((_, takes_value)) = crate::cmd::GLOBAL_OPTIONS.iter().find(|(g, _)| *g == name) else {
-            break;
-        };
-        let end = if *takes_value && !inline { i + 2 } else { i + 1 };
-        if PREFIX_OPTIONS.contains(&name) {
-            out.extend(argv[i..end.min(argv.len())].iter().cloned());
-        }
-        i = end;
+/// The global options that precede the first command, as they are written.
+fn leading_options(argv: &[String]) -> &[String] {
+    let mut end = 0;
+    while let Some((_, _, taken)) = crate::cmd::global_option(argv.get(end..).unwrap_or_default()) {
+        end += taken;
     }
-    out
+    &argv[..end.min(argv.len())]
 }
 
 /// Move any global options that precede the first command onto that
 /// command. Returns `None` when there is nothing to hoist (so the caller keeps the
 /// original slice), including when no recognised command follows them.
 fn hoist_global_options(argv: &[String], names: &HashMap<String, ()>) -> Option<Vec<String>> {
-    let mut globals: Vec<String> = Vec::new();
-    let mut i = 0;
-    while i < argv.len() {
-        let tok = argv[i].as_str();
-        let (name, inline) = match tok.split_once('=') {
-            Some((n, _)) => (n, true),
-            None => (tok, false),
-        };
-        let Some((_, takes_value)) = crate::cmd::GLOBAL_OPTIONS.iter().find(|(g, _)| *g == name) else {
-            break;
-        };
-        globals.push(argv[i].clone());
-        i += 1;
-        if *takes_value && !inline {
-            if i >= argv.len() {
-                return None; // malformed — let clap report it
-            }
-            globals.push(argv[i].clone());
-            i += 1;
-        }
-    }
+    // An option that wants a value no token gives is clap's to report.
+    let globals = leading_options(argv);
+    let i = globals.len();
     // A `sssom:` step is a command here too: `$(ROBOT)` expands to
     // `robot --catalog catalog-v001.xml`, so every recipe line that calls one
     // arrives with the globals in front of it, and `load_model` reads the
@@ -1180,7 +1158,7 @@ fn hoist_global_options(argv: &[String], names: &HashMap<String, ()>) -> Option<
     }
     // `<command> <hoisted globals> <the command's own arguments> …`
     let mut out: Vec<String> = vec![argv[i].clone()];
-    out.extend(globals);
+    out.extend_from_slice(globals);
     out.extend(argv[i + 1..].iter().cloned());
     Some(out)
 }
@@ -1206,13 +1184,19 @@ fn segment(
         let cmd_flags = &flags[name];
         // `make` is a terminal builder (it does not thread a model to a following
         // command) and takes positional TARGETS that may coincide with subcommand
-        // names (`refresh-imports`, `test`, `patterns`, …). So once in a `make`
-        // segment, consume the rest as its targets rather than starting a new
-        // command — otherwise `make refresh-imports` would split into `make` (no
+        // names (`refresh-imports`, `test`, `patterns`, …). So the rest of the line is
+        // its own — otherwise `make refresh-imports` would split into `make` (no
         // targets → full release) + `refresh-imports`.
-        let greedy_targets = name == "make";
         let mut seg = vec![name.clone()];
         i += 1;
+        if name == "make" {
+            if let Some(why) = crate::cmd::make_options::refused(&argv[i..]) {
+                return Err(BuildFailed(anyhow::anyhow!(why)).into());
+            }
+            seg.extend(crate::cmd::make_options::plain(&argv[i..]));
+            segments.push(seg);
+            break;
+        }
 
         while i < argv.len() {
             let tok = &argv[i];
@@ -1220,7 +1204,7 @@ fn segment(
                 let end = i + 1 + values_after(&argv[i..], cmd_flags, |t| names.contains_key(t));
                 seg.extend(argv[i..end].iter().cloned());
                 i = end;
-            } else if names.contains_key(tok) && !greedy_targets {
+            } else if names.contains_key(tok) {
                 break; // start of the next command
             } else {
                 // owlmake commands have no positionals; a bare token here is a
@@ -1269,6 +1253,21 @@ fn option_given(cmd_flags: &CommandFlags, tok: &str) -> Option<FlagArity> {
     })
 }
 
+/// `tok` with the long name of the option every command takes, where it gives one
+/// by its short name and the command has no other option under that.
+fn by_long_name(cmd_flags: &CommandFlags, tok: &str) -> String {
+    for (short, long) in crate::cmd::COMMON_SHORT_NAMES {
+        let (Some(value), Some(named)) = (tok.strip_prefix(short), cmd_flags.get(*short)) else { continue };
+        if cmd_flags.get(*long).is_some_and(|l| l.option == named.option) && (value.is_empty() || named.max > 0) {
+            return match value {
+                "" => long.to_string(),
+                _ => format!("{long}={}", value.strip_prefix('=').unwrap_or(value)),
+            };
+        }
+    }
+    tok.to_string()
+}
+
 /// The commands that write a report, a table or nothing at the `--output` they
 /// are given, and so write one: the first.
 const WRITES_ONE_OUTPUT: &[&str] =
@@ -1304,8 +1303,11 @@ fn first_values(seg: Vec<String>, cmd_flags: &CommandFlags) -> Result<(Vec<Strin
     let mut i = 1;
     while i < seg.len() {
         let end = if is_flag(&seg[i]) { i + 1 + values_after(&seg[i..], cmd_flags, |_| false) } else { i + 1 };
-        let tokens = &seg[i..end];
+        let mut tokens = seg[i..end].to_vec();
         i = end;
+        if is_flag(&tokens[0]) {
+            tokens[0] = by_long_name(cmd_flags, &tokens[0]);
+        }
         let flag = if is_flag(&tokens[0]) { option_given(cmd_flags, &tokens[0]) } else { None };
         if let Some(again) = flag.filter(|f| f.once && !given.insert(f.option)) {
             if Some(again.option) == input {

@@ -1,0 +1,62 @@
+Prefix(:=<http://example.org/edit.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/edit.owl>
+
+Declaration(Class(<http://example.org/A>))
+Declaration(Class(<http://example.org/B>))
+Declaration(Class(<http://example.org/C>))
+Declaration(Class(<http://example.org/C2>))
+Declaration(Class(<http://example.org/D>))
+Declaration(Class(<http://example.org/E>))
+Declaration(Class(<http://example.org/G>))
+Declaration(Class(<http://example.org/H>))
+Declaration(Class(<http://example.org/K>))
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/A> (<http://example.org/A>)
+
+SubClassOf(<http://example.org/A> <http://example.org/B>)
+
+# Class: <http://example.org/B> (b)
+
+SubClassOf(<http://example.org/B> <http://example.org/C>)
+SubClassOf(<http://example.org/B> <http://example.org/C2>)
+SubClassOf(<http://example.org/B> <http://example.org/D>)
+
+# Class: <http://example.org/C2> (<http://example.org/C2>)
+
+SubClassOf(<http://example.org/C2> <http://example.org/D>)
+
+# Class: <http://example.org/D> (<http://example.org/D>)
+
+SubClassOf(<http://example.org/D> <http://example.org/E>)
+
+# Class: <http://example.org/E> (<http://example.org/E>)
+
+SubClassOf(<http://example.org/E> owl:Thing)
+
+# Class: <http://example.org/G> (<http://example.org/G>)
+
+SubClassOf(<http://example.org/G> owl:Thing)
+
+# Class: <http://example.org/H> (<http://example.org/H>)
+
+SubClassOf(<http://example.org/H> <http://example.org/C>)
+SubClassOf(<http://example.org/H> <http://example.org/C2>)
+SubClassOf(<http://example.org/H> <http://example.org/D>)
+SubClassOf(<http://example.org/H> <http://example.org/K>)
+
+# Class: <http://example.org/K> (<http://example.org/K>)
+
+SubClassOf(<http://example.org/K> owl:Thing)
+
+
+)

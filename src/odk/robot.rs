@@ -55,17 +55,28 @@ const RUNNABLE_SHELL: &[&str] = &[
 ///
 /// A command that names a file it reads is not one: it fails where the file is
 /// not there, and the recipe stops at it. So `ls` prints and `ls -alt $@` asks
-/// whether the target was made; `date` prints and `date -r $<` reads a file.
+/// whether the target was made; `date` prints and `date -r $<` reads a file. Nor is
+/// one given an option it does not know, or one whose words the shell has yet to work
+/// out, which may run any command.
 fn only_prints(toks: &[String]) -> bool {
+    if toks.iter().any(|t| t.contains(['$', '`'])) {
+        return false;
+    }
     let mut args = toks[1..].iter();
+    // An argument that is options alone, each of `letters` and none taking a value.
+    let of = |letters: &'static str| {
+        move |t: &String| t.strip_prefix('-').is_some_and(|t| !t.is_empty() && t.chars().all(|c| letters.contains(c)))
+    };
     match toks[0].as_str() {
-        "true" | ":" | "pwd" | "printf" => true,
-        "ls" => args.all(|t| t.starts_with('-')),
-        "date" => args.all(|t| t.starts_with('+') || t == "-u"),
+        "true" | ":" => true,
+        "pwd" => args.all(of("LP")),
+        "printf" => formats_any_text(&toks[1..]),
+        "ls" => args.all(of("aAbBcCdDfFgGhHiklLmnNopqQrRsStuUvxXZ1")),
+        "date" => args.clone().filter(|t| t.starts_with('+')).count() < 2 && args.all(|t| t.starts_with('+') || t == "-u"),
         // `rm -f $(CLEANFILES)` with nothing to remove; without `-f` it fails.
         "rm" => {
-            let forced = |t: &String| t == "--force" || (!t.starts_with("--") && t.contains('f'));
-            args.clone().all(|t| t.starts_with('-')) && args.any(forced)
+            let forced = |t: &String| t == "--force" || (of("dfiIrRv")(t) && t.contains('f'));
+            args.clone().all(|t| t == "--force" || of("dfiIrRv")(t)) && args.any(forced)
         }
         // A version banner: `odk-info` prints tool versions and has no build
         // effect. owlmake serves the command word itself, which keeps a repo
@@ -74,6 +85,29 @@ fn only_prints(toks: &[String]) -> bool {
         "odk-helper" => args.next().is_some_and(|t| t == "info"),
         _ => false,
     }
+}
+
+/// Whether `printf` can print `args`, a format and what it is for, without failing:
+/// the format has no conversion but `%%` and those that take any text. A number's
+/// (`%d`) fails for an argument that is none, and so does one `printf` does not know.
+fn formats_any_text(args: &[String]) -> bool {
+    let args = args.strip_prefix(&["--".to_string()]).unwrap_or(args);
+    let Some(format) = args.first().filter(|format| !format.starts_with('-')) else { return false };
+    let mut after_each = format.split('%').skip(1);
+    while let Some(after) = after_each.next() {
+        // `%%` leaves nothing between its two.
+        if after.is_empty() {
+            if after_each.next().is_none() {
+                return false;
+            }
+            continue;
+        }
+        let conversion = after.trim_start_matches(|c: char| c.is_ascii_digit() || matches!(c, '-' | '.'));
+        if !conversion.starts_with(['s', 'c', 'b']) {
+            return false;
+        }
+    }
+    true
 }
 
 /// The make command word, however the recipe spells it (`$(MAKE)` expands to
@@ -85,10 +119,9 @@ pub(crate) fn is_make(tok: &str) -> bool {
 /// The words after a recipe's `make`, as `om make` takes them, wherever on the line
 /// each stands.
 ///
-/// What decides which recipes run stays: `-B` has every one of them run, and `-k`
-/// goes on past one that fails. `-i`, under which make takes nothing for a failure,
-/// is `-k` here: what does not need the target that failed is made, and the failure
-/// is reported.
+/// What decides which recipes run, and how far, stays: `-B` has every one of them run,
+/// `-k` goes on past one that fails, `-S` does not, and `-i` goes on past a line that
+/// does.
 ///
 /// What says how make reports and schedules is dropped, alone or among letters
 /// written together (`-sB`): silence, directory chatter, the rules make brings of its
@@ -96,65 +129,52 @@ pub(crate) fn is_make(tok: &str) -> bool {
 /// configuration the line names (`-f`), which is what the plan stands in for; another
 /// file is a build of its own, and stays.
 fn make_args(words: &[String]) -> Vec<String> {
-    const DROPPED: &[&str] = &[
-        "--silent",
-        "--quiet",
-        "--no-builtin-rules",
-        "--no-builtin-variables",
-        "--print-directory",
-        "--no-print-directory",
-        "--jobs",
-    ];
     // Named beside a directory, a file is that directory's.
     let elsewhere = words.iter().any(|w| w.starts_with("-C") || w == "--directory" || w.starts_with("--directory="));
     let file = |named: &str| match !elsewhere && super::names_the_build_configuration(named) {
         true => Vec::new(),
         false => vec!["-f".to_string(), named.to_string()],
     };
-    let number = |text: &str| text.chars().all(|c| c.is_ascii_digit());
     let mut out: Vec<String> = Vec::new();
-    let mut words = words.iter().peekable();
+    let mut words = crate::cmd::make_options::plain(words).into_iter();
     'words: while let Some(word) = words.next() {
-        if DROPPED.contains(&word.as_str()) || word.starts_with("--jobs=") {
+        if word.starts_with(crate::cmd::make_options::REPORTING) || word.starts_with("--jobs=") {
             continue;
         }
-        if word == "--ignore-errors" {
-            out.push("-k".to_string());
+        if word == "--jobs" {
+            words.next();
             continue;
         }
         if let Some(named) = ["--file", "--makefile"].iter().find_map(|option| word.strip_prefix(option)) {
             match named.strip_prefix('=') {
                 Some(named) => out.extend(file(named)),
-                None if named.is_empty() => out.extend(words.next().map(|named| file(named)).unwrap_or_default()),
-                None => out.push(word.clone()),
+                None if named.is_empty() => out.extend(words.next().map(|named| file(&named)).unwrap_or_default()),
+                None => out.push(word),
             }
             continue;
         }
         let Some(letters) = word.strip_prefix('-').filter(|rest| !rest.is_empty() && !rest.starts_with('-')) else {
-            out.push(word.clone());
+            out.push(word);
             continue;
         };
         let mut kept: Vec<String> = Vec::new();
         for (at, letter) in letters.char_indices() {
             // What stands after a letter that takes a value is its value.
-            let value = &letters[at + letter.len_utf8()..];
+            let value = Some(letters[at + letter.len_utf8()..].to_string()).filter(|value| !value.is_empty());
             match letter {
-                'B' | 'k' => kept.push(format!("-{letter}")),
-                'i' => kept.push("-k".to_string()),
-                's' | 'r' | 'R' | 'w' => {}
-                'j' if number(value) => {
-                    if value.is_empty() {
-                        words.next_if(|word| number(word));
+                'B' | 'i' | 'k' | 'S' => kept.push(format!("-{letter}")),
+                'j' => {
+                    if value.is_none() {
+                        words.next();
                     }
                     break;
                 }
                 'f' => {
-                    let named = if value.is_empty() { words.next().map(String::as_str) } else { Some(value) };
-                    kept.extend(named.map(file).unwrap_or_default());
+                    kept.extend(value.or_else(|| words.next()).map(|named| file(&named)).unwrap_or_default());
                     break;
                 }
                 _ => {
-                    out.push(word.clone());
+                    out.push(word);
                     continue 'words;
                 }
             }
@@ -175,7 +195,7 @@ pub(crate) fn shell_step(command: String) -> Step {
     if let Some(refused) = unread_fetch(&command).or_else(|| unread_release_runner(&command)) {
         return refused;
     }
-    let requires = unvouched_tools(&command);
+    let requires = unvouched_tools_nested(&command);
     Step::Shell { command, requires }
 }
 
@@ -235,11 +255,16 @@ pub(crate) const BUNDLED: &[&str] = &[
 /// word, so `git show x | robot convert` reports `git` and not `robot`.
 fn unvouched_tools(line: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for seg in split_commands(line) {
+    for (nth, seg) in split_commands(line).into_iter().enumerate() {
         // The command word is the first word that is no assignment; a
         // redirection, wherever it stands, is no word of the command.
         let words = SimpleCommand::read_loosely(&seg).words;
         let Some(word) = words.iter().find(|t| !is_env_assignment(t)) else { continue };
+        // An option stands where a command does past an `&` no quotes hold: the shell
+        // looks for a program of that name, and no machine has one to give it.
+        if nth > 0 && word.starts_with('-') {
+            continue;
+        }
         // `!` negates a command in POSIX sh (`! grep -q x file`), so it is trimmed
         // off the command word rather than reported as a tool the machine needs.
         let word = word.trim_start_matches(['@', '+', '-', '(', '!']);
@@ -342,8 +367,8 @@ pub(super) fn unvouched_tools_nested(line: &str) -> Vec<String> {
         while j < bytes.len() && depth > 0 {
             match (quote, bytes[j]) {
                 (Some(q), b) if b == q => quote = None,
+                (None | Some(b'"'), b'\\') => j += 1,
                 (Some(_), _) => {}
-                (None, b'\\') => j += 1,
                 (None, b'\'' | b'"') => quote = Some(bytes[j]),
                 (None, b'(') => depth += 1,
                 (None, b')') => depth -= 1,
@@ -470,7 +495,7 @@ fn is_python(tok: &str) -> bool {
 /// decomposing costs the shell's own short-circuiting and redirection.
 fn runs_without_a_shell(s: &Step) -> bool {
     match s {
-        Step::Op(_) | Step::Partial { .. } | Step::Boundary { .. } => true,
+        Step::Op(_) | Step::Partial { .. } | Step::Boundary { .. } | Step::NextLine => true,
         Step::File(_) | Step::Jq(_) | Step::Sssom(_) | Step::OwlmakeCli { .. } => true,
         // ROBOT's refusal fails the step as the command line would, and an
         // option owlmake does not read refuses it in the plan; neither needs a
@@ -578,6 +603,18 @@ fn parse_commands(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
     out
 }
 
+/// Whether the line `whole` is an `echo` that make starts as a program, whose text the
+/// `echo` of a shell may say another way: it has an option, or a backslash, or in quotes
+/// something known only when the line runs. Run by `env`, it is the program that says it.
+fn is_said_by_the_program(whole: &str) -> bool {
+    use crate::build::recipe::{is_a_program_make_starts, is_echo_option};
+    let mut words = whole.split_whitespace();
+    let late = || whole.contains('\'') && whole.contains(crate::plan::step::HELD_OPEN);
+    words.next() == Some("echo")
+        && is_a_program_make_starts(whole)
+        && (whole.contains('\\') || late() || words.next().is_some_and(|word| word != "-n" && is_echo_option(word)))
+}
+
 /// Whether a step does nothing but say something on the console.
 fn only_says(step: &Step) -> bool {
     match step {
@@ -585,7 +622,8 @@ fn only_says(step: &Step) -> bool {
         Step::Shell { command, .. } => {
             !crate::build::recipe::has_pipe(command)
                 && SimpleCommand::read(command)
-                    .is_some_and(|c| c.redirections.is_empty() && c.words.first().is_some_and(|w| w == "echo"))
+                    .filter(|c| c.redirections.is_empty())
+                    .is_some_and(|c| c.words.iter().find(|w| *w != "env").is_some_and(|w| w == "echo"))
         }
         _ => false,
     }
@@ -621,6 +659,10 @@ fn parse_lists(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
     // Other control-flow heads (`for`/`while`/`case`/`{`) stay a single shell op.
     if is_shell_block(whole) {
         return vec![shell_step(whole.to_string())];
+    }
+
+    if place != Place::Branch && is_said_by_the_program(whole) {
+        return vec![Step::Shell { command: format!("env {whole}"), requires: Vec::new() }];
     }
 
     let mut steps = Vec::new();
@@ -667,10 +709,14 @@ fn parse_lists(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
         if sub.is_empty() {
             continue;
         }
+        let tolerated = matches!(seq[idx].1, Some(ShellSep::Or))
+            && matches!(seq.get(idx + 1), Some((next, _)) if next.trim() == "true" || next.trim() == ":");
         // Shell no-ops — the `true`/`:` builtins. On their own there is nothing
         // to record; as the tail of `cmd || true` they were folded into the
-        // command that precedes them, below.
-        if sub == "true" || sub == ":" {
+        // command that precedes them, below. One that ends a list which may fail
+        // (`cmd && true || true`) is read as the list's last command is.
+        let does_nothing = sub == "true" || sub == ":";
+        if does_nothing && !(tolerated && steps.len() > list_steps) {
             // Past an `|| true` the list cannot fail, so what `&&` joins to it
             // always runs, as the start of a list of its own does.
             if after_or && matches!(seq[idx].1, Some(ShellSep::And)) {
@@ -698,17 +744,16 @@ fn parse_lists(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
         // text tools, where grep exits 1 on no match and that is the PASSING case.
         // Nothing is gained by taking it apart, so it stays one command and the
         // shell that runs it applies its own semantics.
-        let tolerated = matches!(seq[idx].1, Some(ShellSep::Or))
-            && matches!(seq.get(idx + 1), Some((next, _)) if next.trim() == "true" || next.trim() == ":");
         if tolerated {
             let mut command = steps.split_off(list_steps);
             let mut parsed = match keeps_what_it_says(sub, robot_prefix) {
+                _ if does_nothing => Vec::new(),
                 true => vec![shell_step(sub.to_string())],
                 false => parse_command(sub, robot_prefix),
             };
             // A list that also holds an `||` has steps that run on a failure.
             let in_order = seq[list..idx].iter().all(|(_, sep)| matches!(sep, Some(ShellSep::And)));
-            if in_order && !parsed.is_empty() && command.iter().chain(&parsed).all(runs_without_a_shell) {
+            if in_order && (does_nothing || !parsed.is_empty()) && command.iter().chain(&parsed).all(runs_without_a_shell) {
                 // A robot invocation after another on the line opens over its
                 // own input, as an untolerated one does (below) — inside the
                 // command, since reading its input is the first thing it does.
@@ -743,7 +788,7 @@ fn parse_lists(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
             }
             let list = steps.split_off(list_steps);
             if !list.is_empty() {
-                let requires = unvouched_tools(sub);
+                let requires = unvouched_tools_nested(sub);
                 steps.push(Step::OrElse { steps: list, command: sub.to_string(), requires });
             }
             continue;
@@ -816,18 +861,20 @@ fn parse_lists(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
             } else {
                 let words = program_words(sub);
                 let skip = words.iter().take_while(|t| is_env_assignment(t)).count();
-                let mut chain = parse_robot_chain(&words[skip..], robot_prefix);
+                let (mut chain, of_a_process) = parse_robot_chain(&words[skip..], robot_prefix);
                 // A file the line sends standard error to holds what the command
                 // says there — the rows of a failing `verify` — and one it sends
                 // standard output to what the command prints, so the command runs
-                // as the line it is, in a process that writes to that file. One the
+                // as the line it is, in a process that writes to that file. So does
+                // one given an option of its process ([`OF_A_PROCESS`]). One the
                 // plan cannot carry out is still named as such.
                 //
                 // Where the command is the whole line, and its failure the recipe's,
                 // the plan can say where its recipe's console output goes instead
                 // ([`chain_stdout_file`]).
                 let alone = seq.len() == 1 && place == Place::Line;
-                let kept = errors_go_to_a_file(&command.redirections)
+                let kept = of_a_process
+                    || errors_go_to_a_file(&command.redirections)
                     || printed_to.is_some_and(|(file, append)| file != "/dev/null" && (append || !alone));
                 if kept && chain.iter().all(|s| s.gaps().is_empty()) {
                     chain = vec![shell_step(sub.to_string())];
@@ -1176,7 +1223,7 @@ pub(crate) fn is_robot(toks: &[String], robot_prefix: &str) -> bool {
         if matches!(option.as_str(), "--version" | "-V" | "--help" | "-h") {
             return false;
         }
-        i += if crate::cmd::GLOBAL_OPTIONS.contains(&(option, true)) { 2 } else { 1 };
+        i += crate::cmd::global_option(&toks[i..]).map_or(1, |(_, _, taken)| taken);
     }
     toks.get(i).is_some_and(|t| is_subcommand_token(t))
 }
@@ -1208,7 +1255,8 @@ fn is_plugin_cmd(t: &str) -> bool {
 /// through the bundled `owlmake` binary, whose own subcommands serve these
 /// command lines.
 pub(crate) fn robot_subcommand_args(toks: &[String], robot_prefix: &str) -> Vec<String> {
-    // Carry the launcher's GLOBAL options through, moved onto the subcommand.
+    // Carry the launcher's GLOBAL options through, ahead of the first subcommand,
+    // where every command of the chain is given them.
     //
     // They live in two places: inside the launcher itself (MONDO's
     // `ROBOT = robot --catalog $(CATALOG)`) and between the launcher and the first
@@ -1239,10 +1287,8 @@ pub(crate) fn robot_subcommand_args(toks: &[String], robot_prefix: &str) -> Vec<
     if i >= toks.len() {
         return Vec::new();
     }
-    let mut out = vec![toks[i].clone()];
-    out.extend(globals);
-    out.extend(toks[i + 1..].iter().cloned());
-    out
+    globals.extend(toks[i..].iter().cloned());
+    globals
 }
 
 /// Index of the first subcommand token (past the `$(ROBOT)` launcher).
@@ -1259,6 +1305,15 @@ fn launcher_len(toks: &[String], robot_prefix: &str) -> usize {
     i
 }
 
+/// The catalog the words of a launcher name (`robot --catalog FILE`, or
+/// `--catalog=FILE`), the first where they name several.
+pub(crate) fn launcher_catalog(launcher: &[String]) -> Option<String> {
+    launcher.iter().enumerate().find_map(|(at, word)| match word.strip_prefix("--catalog")? {
+        "" => launcher.get(at + 1).cloned(),
+        rest => rest.strip_prefix('=').map(str::to_string),
+    })
+}
+
 /// The prefix options a command line states, as [`Op::Prefixes`] records them.
 #[derive(Clone, Default, PartialEq)]
 struct PrefixOptions {
@@ -1270,12 +1325,10 @@ struct PrefixOptions {
 }
 
 impl PrefixOptions {
-    /// Record `option`, with the `value` after it, when it is one of the prefix
-    /// options of `command` (`""` before any command); whether it was. A ROBOT
-    /// command's options come by their long names ([`super::robot_cli`]).
-    /// Before any command `-p` and `-P` are `--prefix` and `--prefixes`, and on
-    /// a plugin's command `-P` is.
-    fn take(&mut self, command: &str, option: &str, value: Option<&String>) -> bool {
+    /// Record `option`, with its `value`, when it is one of the prefix options;
+    /// whether it was. A ROBOT command's options come by their long names
+    /// ([`super::robot_cli`]), and a plugin's as they are written.
+    fn take(&mut self, option: &str, value: Option<&str>) -> bool {
         fn push(list: &mut Vec<String>, value: &str) {
             if !list.iter().any(|v| v == value) {
                 list.push(value.to_string());
@@ -1284,11 +1337,10 @@ impl PrefixOptions {
         match (option, value) {
             ("--noprefixes", _) => self.noprefixes = true,
             ("--prefixes" | "-P", Some(v)) => {
-                self.prefixes.get_or_insert_with(|| v.clone());
+                self.prefixes.get_or_insert_with(|| v.to_string());
             }
             ("--add-prefixes", Some(v)) => push(&mut self.add_prefixes, v),
-            ("--prefix", Some(v)) => push(&mut self.prefix, v),
-            ("-p", Some(v)) if command.is_empty() => push(&mut self.prefix, v),
+            ("--prefix" | "-p", Some(v)) => push(&mut self.prefix, v),
             ("--add-prefix", Some(v)) => push(&mut self.add_prefix, v),
             _ => return false,
         }
@@ -1317,6 +1369,19 @@ impl PrefixOptions {
         out
     }
 
+    /// These options as a command line gives them.
+    fn args(&self) -> Vec<String> {
+        let given = |option: &str, value: &String| [option.to_string(), value.clone()];
+        let mut out: Vec<String> = self.prefixes.iter().flat_map(|v| given("--prefixes", v)).collect();
+        out.extend(self.noprefixes.then(|| "--noprefixes".to_string()));
+        for (option, values) in
+            [("--add-prefixes", &self.add_prefixes), ("--prefix", &self.prefix), ("--add-prefix", &self.add_prefix)]
+        {
+            out.extend(values.iter().flat_map(|v| given(option, v)));
+        }
+        out
+    }
+
     fn step(&self) -> Step {
         Step::Op(Op::Prefixes {
             prefixes: self.prefixes.clone(),
@@ -1328,29 +1393,75 @@ impl PrefixOptions {
     }
 }
 
-fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
+/// The options that say how the command they are given to reads and writes its
+/// files, and hold for that command alone: whether it takes what an RDF document
+/// states wrongly, what format its input is in, and whether an XML document it
+/// writes names its namespaces as entities. A pipeline's steps have no place for
+/// them, so a line that gives one runs as the line it is, in a process of its own.
+const OF_A_PROCESS: [&str; 3] = ["--strict", "--input-format", "--xml-entities"];
+
+/// The steps of the chain of commands `toks`, and whether it has an option
+/// [`OF_A_PROCESS`] that the plan does not state. `--strict` and `--xml-entities`
+/// in `$(ROBOT)` are the plan's own ([`crate::plan::Plan::strict`]).
+fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
     // Skip the launcher prefix: drop tokens until the first subcommand…
     let mut i = launcher_len(toks, robot_prefix);
     let mut steps = Vec::new();
+    let launcher = tokenize(robot_prefix);
+    let given_ahead = if toks.starts_with(&launcher) { &toks[launcher.len().min(i)..i] } else { &toks[..i] };
+    let options_ahead = |words: &[String]| -> Vec<&'static str> {
+        let mut found = Vec::new();
+        let mut k = 0;
+        while k < words.len() {
+            let option = crate::cmd::global_option(&words[k..]);
+            found.extend(option.map(|(name, ..)| if name == "-x" { "--xml-entities" } else { name }));
+            k += option.map_or(1, |(_, _, taken)| taken);
+        }
+        found
+    };
+    let (of_the_plan, of_each_command): (Vec<&str>, Vec<&str>) =
+        options_ahead(&launcher).into_iter().partition(|name| *name != "--input-format");
+    let mut of_a_process = !of_each_command.is_empty()
+        || options_ahead(given_ahead).iter().any(|name| OF_A_PROCESS.contains(name) && !of_the_plan.contains(name));
     // …but not its PREFIX OPTIONS. What is stated before any subcommand is given
     // to every command of the chain, and each command reads its CURIEs with those
     // and its own ([`Op::Prefixes`]): CL's `components/hra_subset.owl` is
     // `robot --add-prefix "obo: …" annotate …` and declares `xmlns:obo`, and a
     // repository that uses its context runs every command as
     // `robot --add-prefixes config/context.json …`.
+    // An option given there by its short name is read by each command as one of
+    // its own, ahead of the ones that follow its name: `-p` is `--prefix` to
+    // `annotate` and `--preserve-structure` to `remove`.
     let mut chain = PrefixOptions::default();
-    {
-        let mut launcher: Vec<String> = tokenize(robot_prefix);
-        launcher.extend(toks[..i].iter().cloned());
+    let mut by_short_name: Vec<String> = Vec::new();
+    for (words, on_the_line) in [(tokenize(robot_prefix).as_slice(), false), (&toks[..i], true)] {
         let mut k = 0;
-        while k < launcher.len() {
-            let option = launcher[k].clone();
-            k += 1;
-            if chain.take("", &option, launcher.get(k)) && option != "--noprefixes" {
+        while k < words.len() {
+            let Some((option, value, taken)) = crate::cmd::global_option(&words[k..]) else {
                 k += 1;
+                continue;
+            };
+            k += taken;
+            if !crate::cmd::COMMON_SHORT_NAMES.iter().any(|(short, _)| *short == option) {
+                chain.take(option, value);
+            } else if on_the_line {
+                by_short_name.push(option.to_string());
+                by_short_name.extend(value.map(str::to_string));
             }
         }
     }
+    // A catalog named before any command is the one every command of the chain
+    // opens its documents by, whatever a command names itself. The one `$(ROBOT)`
+    // names is the plan's own, which a step has no need to say; a line that starts
+    // another program and names none has the conventional one.
+    let ahead = launcher_catalog(&toks[..i]);
+    let plans_own = launcher_catalog(&tokenize(robot_prefix));
+    let unnamed = plans_own.as_ref().map(|_| super::planner::CONVENTIONAL_CATALOG.to_string());
+    let opened_by = |own: Option<String>| {
+        ahead.clone().or(own).or_else(|| unnamed.clone()).filter(|file| plans_own.as_ref() != Some(file))
+    };
+    // The catalog of the document the chain works on, where that is not the plan's.
+    let mut chain_catalog: Option<String> = None;
     // The options the model's context is made of as the next command starts.
     let mut in_force = PrefixOptions::default();
     // Whether an input has been named yet: the chain's first is the input of
@@ -1361,6 +1472,9 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
     // Whether the command is the chain's first, which has an ontology only
     // when it names an input.
     let mut first_command = true;
+    // Whether a command so far has handed on an ontology, which is then the one
+    // every later command works on.
+    let mut handed_on = false;
     while i < toks.len() || pending.is_some() {
         let name = match pending.take() {
             Some(name) => name,
@@ -1374,14 +1488,15 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
         // what follows names the next command.
         let mut opts: Vec<(String, Vec<String>)> = Vec::new();
         if let Some(options) = super::robot_cli::command(&name) {
-            let parsed = match super::robot_cli::parse(&options, &toks[i..]) {
+            let given: Vec<String> = by_short_name.iter().chain(&toks[i..]).cloned().collect();
+            let parsed = match super::robot_cli::parse(&options, &given) {
                 Ok(parsed) => parsed,
                 Err(message) => {
                     steps.push(Step::Refused { message });
-                    return steps;
+                    return (steps, of_a_process);
                 }
             };
-            i += parsed.consumed;
+            i += parsed.consumed.saturating_sub(by_short_name.len());
             opts = parsed.options;
             // The chain's first command has no ontology but the one it names:
             // the rule's prerequisites and the line before it are not its input.
@@ -1393,18 +1508,35 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
                     steps.push(Step::Refused {
                         message: format!("{name}: MISSING INPUT ERROR {wanted} --input is required"),
                     });
-                    return steps;
+                    return (steps, of_a_process);
                 }
                 // Which file the chain opens is known when the command reads its
                 // pattern: the chain starts from no ontology.
-                steps.push(Step::Boundary { input: None, catalog: None });
+                let own = opts.iter().find(|(k, _)| k == "--catalog").and_then(|(_, v)| v.first().cloned());
+                steps.push(Step::Boundary { input: None, catalog: opened_by(own) });
             }
+            // A command that is handed an ontology takes no `--input`, and does not
+            // read an `--input-iri`; `merge` and `unmerge` read each as one more.
+            if handed_on && !matches!(name.as_str(), "merge" | "unmerge") {
+                if given("--input") {
+                    steps.push(Step::Refused { message: crate::cmd::CHAINED_INPUT.to_string() });
+                    return (steps, of_a_process);
+                }
+                opts.retain(|(option, _)| option != "--input-iri");
+            }
+            handed_on |= options.long("input").is_some();
             let next = parsed.next.clone().or_else(|| toks.get(i).cloned());
             if let Some(next) = next.filter(|n| !is_subcommand_token(n)) {
                 steps.push(Step::Refused { message: format!("UNKNOWN ARG ERROR unknown command or option: {next}") });
-                return steps;
+                return (steps, of_a_process);
             }
             pending = parsed.next;
+        } else {
+            handed_on = true;
+            let mut words = by_short_name.iter().peekable();
+            while let Some(option) = words.next() {
+                opts.push((option.clone(), words.next_if(|v| !v.starts_with('-')).cloned().into_iter().collect()));
+            }
         }
         while super::robot_cli::command(&name).is_none() && i < toks.len() && !is_subcommand_token(&toks[i]) {
             let tok = toks[i].clone();
@@ -1419,22 +1551,46 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
         let (mut step, read) = map_subcommand(&name, &opts);
         if let Step::Refused { .. } = step {
             steps.push(step);
-            return steps;
+            return (steps, of_a_process);
         }
         // A catalog is what the documents the command opens find their imports by.
         // The chain's first command opens what the chain works on, and the step
         // that opens it says by which catalog; a command that opens nothing reads
-        // the option and does nothing with it. One run from its own command line is
-        // given its options as they stand.
+        // the option and does nothing with it.
         let named = |keys: [&str; 2]| {
             opts.iter().find(|(k, _)| keys.contains(&k.as_str())).and_then(|(_, v)| v.first().cloned())
         };
         let opens = named(["--input", "-i"]).or_else(|| named(["--input-iri", "-I"]));
         let is_op = matches!(step, Step::Op(_) | Step::Partial { .. });
-        let catalog_is_read = is_op && (first_command || opens.is_none());
-        if first_command && is_op {
-            if let (Some(catalog), Some(input)) = (named(["--catalog", "--catalog"]), opens.clone()) {
-                steps.push(Step::Boundary { input: Some(input), catalog: Some(catalog) });
+        let opens_nothing = opens.is_none() && !opts.iter().any(|(k, _)| k == "--inputs");
+        let own = named(["--catalog", "--catalog"]);
+        let own_document = opened_by(own.clone());
+        if first_command {
+            chain_catalog = own_document.clone();
+            if let (Some(catalog), Some(input)) = (&chain_catalog, &opens) {
+                steps.push(Step::Boundary { input: Some(input.clone()), catalog: Some(catalog.clone()) });
+            }
+        }
+        // A later one that opens documents says by which catalog itself, where that is
+        // another than the chain's.
+        let mut catalog_is_read = is_op && (ahead.is_some() || first_command || opens_nothing);
+        if let Step::Op(Op::Merge { catalog, .. } | Op::Unmerge { catalog, .. }) = &mut step {
+            if !first_command && own_document != chain_catalog {
+                let plans_own = || plans_own.clone().unwrap_or_else(|| super::planner::CONVENTIONAL_CATALOG.to_string());
+                *catalog = Some(own_document.clone().unwrap_or_else(plans_own));
+            }
+            catalog_is_read = true;
+        }
+        // A command run from its own command line reads its document again, so that
+        // line names the catalog it is read by. A `diff` that opens the chain names
+        // two documents instead, and its line stands as it is.
+        if let Step::OwlmakeCli { args, .. } = &mut step {
+            let catalog = if opens.is_some() { &own_document } else { &chain_catalog };
+            if *catalog != own && !(first_command && opens.is_none()) {
+                while let Some(at) = args.iter().position(|a| a == "--catalog") {
+                    args.drain(at..(at + 2).min(args.len()));
+                }
+                args.extend(catalog.iter().flat_map(|file| ["--catalog".to_string(), file.clone()]));
             }
         }
         // The options the command is given that the plan cannot carry out.
@@ -1449,12 +1605,12 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
             if *merge && first_command && !given("--input") && !given("--input-iri") {
                 let switch = if given("--merge-after") { "--merge-after" } else { "--merge-before" };
                 steps.push(Step::Refused { message: format!("template: {switch} has no input ontology to merge into") });
-                return steps;
+                return (steps, of_a_process);
             }
             // One that names no input finds no ontology's labels: it starts from
             // none, whatever the recipe has at hand.
             if first_command && !given("--input") && !given("--input-iri") {
-                steps.push(Step::Boundary { input: None, catalog: None });
+                steps.push(Step::Boundary { input: None, catalog: opened_by(None) });
             }
             // `--merge-after` writes the generated axioms alone where `-o` says,
             // and goes on with the merge. The command that opens the chain writes
@@ -1466,8 +1622,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
             if given("--merge-after") {
                 if let Some((_, out)) = opts.iter().find(|(k, _)| k == "--output") {
                     if first_command {
-                        let catalog = named(["--catalog", "--catalog"]).filter(|_| catalog_is_read);
-                        merged_after = Some((*collapse_import_closure, opens.clone(), catalog));
+                        merged_after = Some((*collapse_import_closure, opens.clone(), chain_catalog.clone()));
                         *merge = false;
                         *collapse_import_closure = false;
                     } else if pending.is_none() && i >= toks.len() {
@@ -1481,32 +1636,48 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
             }
         }
         // `unmerge` takes its inputs in this order: every `--input`, then every
-        // `--input-iri`. When it opens the chain, the first of them is the
-        // ontology the chain opens with, and every other one is subtracted from
-        // it. Later in the chain, every one is subtracted from the chain's
-        // ontology. Each subtraction is a step of its own.
+        // `--input-iri`, then the files the first `--inputs` pattern names. When it
+        // opens the chain, the first of them is the ontology the chain opens with,
+        // and every other one is subtracted from it. Later in the chain, every one
+        // is subtracted from the chain's ontology. Each subtraction is a step of its
+        // own, and that of a pattern's files one.
         let mut subtractions: Vec<Step> = Vec::new();
-        if let Step::Op(Op::Unmerge { second_input }) = &mut step {
+        if let Step::Op(Op::Unmerge { second_input, matching, catalog }) = &mut step {
+            let of = |second_input, matching| Step::Op(Op::Unmerge { second_input, matching, catalog: catalog.clone() });
             let named = |keys: &[&str]| -> Vec<String> {
                 opts.iter().filter(|(k, _)| keys.contains(&k.as_str())).filter_map(|(_, v)| v.first().cloned()).collect()
             };
             let mut inputs = named(&["--input", "-i"]);
             inputs.extend(named(&["--input-iri", "-I"]));
             let mut subtracted = inputs.into_iter().skip(usize::from(first_command));
+            let pattern = named(&["--inputs"]).into_iter().next();
             *second_input = subtracted.next();
-            subtractions.extend(subtracted.map(|input| Step::Op(Op::Unmerge { second_input: Some(input) })));
+            subtractions.extend(subtracted.map(|input| of(Some(input), None)));
+            match second_input {
+                None => *matching = pattern,
+                Some(_) => subtractions.extend(pattern.map(|pattern| of(None, Some(pattern)))),
+            }
         }
         first_command = false;
         // A command reads its CURIEs with the chain's prefix options and its own,
-        // and the command after it with the chain's alone.
-        let mut own = PrefixOptions::default();
-        for (option, values) in &opts {
-            own.take(&name, option, values.first());
-        }
-        let wanted = chain.then(&own);
-        if wanted != in_force {
-            steps.push(wanted.step());
-            in_force = wanted;
+        // and the command after it with the chain's alone. One run from its own
+        // command line has its own there, and is given the chain's ahead of them. An
+        // ontology it hands on is read from the file it writes, with no option in force.
+        if let Step::OwlmakeCli { args, .. } = &mut step {
+            args.splice(0..0, chain.args());
+            if !crate::build::is_terminal_command(&name, args) {
+                in_force = PrefixOptions::default();
+            }
+        } else {
+            let mut own = PrefixOptions::default();
+            for (option, values) in &opts {
+                own.take(option, values.first().map(String::as_str));
+            }
+            let wanted = chain.then(&own);
+            if wanted != in_force {
+                steps.push(wanted.step());
+                in_force = wanted;
+            }
         }
         // `-O`/`--output-iri`, `--ontology-iri` and `-V`/`--version-iri` name the
         // IRIs of the ontology a command writes, on many commands besides
@@ -1528,14 +1699,16 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
         // reads is something the plan cannot do: it refuses the step by name.
         for ((option, values), read) in opts.iter().zip(&read) {
             let input = matches!(option.as_str(), "--input" | "-i" | "--input-iri" | "-I");
-            let read_by_chain = PrefixOptions::default().take(&name, option, values.first())
+            let read_by_chain = PrefixOptions::default().take(option, values.first().map(String::as_str))
                 || matches!(
                     option.as_str(),
                     "--output" | "-o" | "--verbose" | "-v" | "--very-verbose" | "-vv" | "--very-very-verbose" | "-vvv"
                 )
                 || (input && !input_named)
                 || (option == "--catalog" && catalog_is_read)
+                || OF_A_PROCESS.contains(&option.as_str())
                 || sets_iri(option);
+            of_a_process |= OF_A_PROCESS.contains(&option.as_str()) && !of_the_plan.contains(&option.as_str());
             input_named |= input;
             if !read && !read_by_chain {
                 unread.push(std::iter::once(option.clone()).chain(values.iter().cloned()).collect::<Vec<_>>().join(" "));
@@ -1580,7 +1753,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
             steps.push(merges);
         }
     }
-    steps
+    (steps, of_a_process)
 }
 
 /// Have the commands `chain` open over `input`, unless its first says what it
@@ -1896,13 +2069,14 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             include_annotations: switch("--include-annotations", true, false) == Some(true),
             annotate_derived_from: switch("--annotate-derived-from", true, false) == Some(true),
             annotate_defined_by: switch("--annotate-defined-by", true, false) == Some(true),
+            catalog: None,
         }),
-        // Every `--input` and `--input-iri` is read. Which of them are
-        // subtracted depends on where the command stands in its chain, so
+        // Every `--input` and `--input-iri` is read, and the first `--inputs`. Which of
+        // them are subtracted, and by which catalog they are read, depends on where the command stands in its chain, so
         // `parse_robot_chain` names them on the step.
         "unmerge" => {
-            take(&["--input", "-i", "--input-iri", "-I"]);
-            Step::Op(Op::Unmerge { second_input: None })
+            take(&["--input", "-i", "--input-iri", "-I", "--inputs"]);
+            Step::Op(Op::Unmerge { second_input: None, matching: None, catalog: None })
         }
         "reason" => Step::Op(Op::Reason {
             reasoner: val2("--reasoner", "-r"),
@@ -2124,7 +2298,7 @@ pub(crate) enum ShellSep {
 /// …/*.sparql ; do … ; done && echo … >> $@`, three commands of which the loop
 /// is the second.
 pub(crate) fn split_shell_seq(s: &str) -> Vec<(String, Option<ShellSep>)> {
-    split_shell_line(s, true)
+    split_shell_line(s, &[ShellGroup::If, ShellGroup::Loop, ShellGroup::Case])
 }
 
 /// A construct whose separators belong to it rather than to the line.
@@ -2142,18 +2316,28 @@ enum ShellGroup {
     Case,
 }
 
+/// Where the text after `bytes[i]` starts when a shell reads what opens there as no
+/// more than text: quoted text, a command in backquotes, a `${…}`, or a backslash
+/// with the character it escapes. A separator in it separates nothing. Any other
+/// character stands for itself, and the end of the line ends what is never closed.
+pub(crate) fn past_quoted(bytes: &[u8], i: usize) -> usize {
+    match bytes[i] {
+        b'"' | b'\'' | b'`' | b'\\' => past_character(bytes, i).min(bytes.len()),
+        b'$' if bytes.get(i + 1) == Some(&b'{') => past_character(bytes, i),
+        _ => i + 1,
+    }
+}
+
 /// Split a line at its top-level `;`, `&&` and `||`, keeping `( … )` and
-/// `{ … ; }` groups whole, and compound commands too when `compounds` is set.
-/// Without it, each command inside a compound is a part of its own, with the
-/// reserved words that frame it attached to its neighbours: what
-/// [`shares_shell_state`] reads, since every one of those commands runs in the
-/// same shell.
-fn split_shell_line(s: &str, compounds: bool) -> Vec<(String, Option<ShellSep>)> {
+/// `{ … ; }` groups whole, and the compound commands `whole` names. Each command
+/// inside another compound is a part of its own, with the reserved words that frame
+/// it attached to its neighbours: what [`shares_shell_state`] reads, since every one
+/// of those commands runs in the same shell.
+fn split_shell_line(s: &str, whole: &[ShellGroup]) -> Vec<(String, Option<ShellSep>)> {
     let bytes = s.as_bytes();
     let mut parts: Vec<(String, Option<ShellSep>)> = Vec::new();
     let mut start = 0;
     let mut i = 0;
-    let mut quote: Option<u8> = None;
     // The groups and compound commands open at `i`, innermost last. A separator
     // inside one belongs to it, not to the recipe, and splitting there hands `sh`
     // an unterminated construct. A profile check is exactly this shape —
@@ -2178,13 +2362,6 @@ fn split_shell_line(s: &str, compounds: bool) -> Vec<(String, Option<ShellSep>)>
     };
     while i < bytes.len() {
         let b = bytes[i];
-        if let Some(q) = quote {
-            if b == q {
-                quote = None;
-            }
-            i += 1;
-            continue;
-        }
         let delimits = matches!(
             b,
             b' ' | b'\t' | b'\n' | b';' | b'&' | b'|' | b'(' | b')' | b'<' | b'>'
@@ -2193,10 +2370,7 @@ fn split_shell_line(s: &str, compounds: bool) -> Vec<(String, Option<ShellSep>)>
             if word.is_none() {
                 word = Some((i, at_command));
             }
-            if matches!(b, b'"' | b'\'' | b'`') {
-                quote = Some(b);
-            }
-            i += 1;
+            i = past_quoted(bytes, i);
             continue;
         }
         if let Some((from, command)) = word.take() {
@@ -2212,20 +2386,20 @@ fn split_shell_line(s: &str, compounds: bool) -> Vec<(String, Option<ShellSep>)>
                         close(&mut open, ShellGroup::Brace);
                         true
                     }
-                    "if" if compounds => {
+                    "if" if whole.contains(&ShellGroup::If) => {
                         open.push(ShellGroup::If);
                         true
                     }
-                    "while" | "until" if compounds => {
+                    "while" | "until" if whole.contains(&ShellGroup::Loop) => {
                         open.push(ShellGroup::Loop);
                         true
                     }
                     // The name and word list that follow are not commands.
-                    "for" if compounds => {
+                    "for" if whole.contains(&ShellGroup::Loop) => {
                         open.push(ShellGroup::Loop);
                         false
                     }
-                    "case" if compounds => {
+                    "case" if whole.contains(&ShellGroup::Case) => {
                         open.push(ShellGroup::Case);
                         false
                     }
@@ -2305,7 +2479,7 @@ fn split_shell_line(s: &str, compounds: bool) -> Vec<(String, Option<ShellSep>)>
 /// shell's to wait for.
 pub(crate) fn shares_shell_state(line: &str) -> bool {
     let line = line.trim().trim_start_matches(['@', '+', '-']);
-    let parts = split_shell_line(line, false);
+    let parts = split_shell_line(line, &[]);
     if parts.iter().any(|(p, _)| {
         let p = p.trim().trim_start_matches(['@', '+', '-']).trim();
         p == "exit" || p.starts_with("exit ")
@@ -2586,33 +2760,22 @@ fn is_compound_command(cmd: &str) -> bool {
     is_shell_block(cmd) || cmd.split_whitespace().next() == Some("if")
 }
 
-/// Split a shell line on top-level `;` only (quote-aware), leaving `&&`/`||` and
-/// pipes inside each statement — used to segment an `if … then … fi` block.
+/// The statements of an `if … fi`: its line split at each `;` that is no part of a
+/// group, a loop or a `case` in it, with the `&&`, `||` and pipes of each statement
+/// left there. An `if` inside it is split too.
 fn split_semicolons(s: &str) -> Vec<String> {
-    let bytes = s.as_bytes();
-    let mut parts = Vec::new();
-    let (mut start, mut i, mut quote) = (0usize, 0usize, None::<u8>);
-    while i < bytes.len() {
-        let b = bytes[i];
-        match quote {
-            Some(q) => {
-                if b == q {
-                    quote = None;
-                }
-            }
-            None => match b {
-                b'"' | b'\'' => quote = Some(b),
-                b';' => {
-                    parts.push(s[start..i].to_string());
-                    start = i + 1;
-                }
-                _ => {}
-            },
+    let mut statements = vec![String::new()];
+    for (part, sep) in split_shell_line(s, &[ShellGroup::Loop, ShellGroup::Case]) {
+        let statement = statements.last_mut().expect("one is there from the start");
+        statement.push_str(&part);
+        match sep {
+            Some(ShellSep::Semi) => statements.push(String::new()),
+            Some(ShellSep::And) => statement.push_str("&&"),
+            Some(ShellSep::Or) => statement.push_str("||"),
+            None => {}
         }
-        i += 1;
     }
-    parts.push(s[start..].to_string());
-    parts.into_iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect()
+    statements.into_iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect()
 }
 
 /// One token of a segmented shell `if` block.
@@ -3314,8 +3477,8 @@ mod tests {
         assert_eq!(args("a.txt --always-make --keep-going"), "a.txt --always-make --keep-going");
         assert_eq!(args("-sB a.txt -ks"), "-B a.txt -k");
         assert_eq!(args("a.txt -s -r -R -w --no-print-directory --silent"), "a.txt");
-        assert_eq!(args("-i a.txt"), "-k a.txt");
-        assert_eq!(args("a.txt --ignore-errors"), "a.txt -k");
+        assert_eq!(args("--trace -l 4 a.txt -Oline --debug=b -d -kS"), "a.txt -k -S");
+        assert_eq!(args("-i a.txt -si --ignore-errors"), "-i a.txt -i --ignore-errors");
         assert_eq!(args("a.txt -j 4 -B"), "a.txt -B");
         assert_eq!(args("-j4 a.txt -kj8 b.txt -j -B --jobs=2"), "a.txt -k b.txt -B");
         // The number of `-j` is told from a target by being one.
@@ -3640,7 +3803,8 @@ mod tests {
 
     /// A command that names a file it reads, or a directory it goes to, is a step
     /// that runs, since it fails when that is not there, and so is a file command
-    /// in options owlmake does not model. A command that only prints is none.
+    /// in options owlmake does not model. A command that only prints is none, unless it
+    /// is given what it cannot print or an option it does not know.
     #[test]
     fn a_command_that_can_fail_runs() {
         for line in [
@@ -3658,6 +3822,15 @@ mod tests {
             "cp a.txt",
             "rm -v a.txt",
             "owltools a.owl",
+            "printf '%d\\n' abc",
+            "printf '100%\\n'",
+            "printf '%5%'",
+            "printf",
+            "ls --nosuch",
+            "ls -y",
+            "pwd -x",
+            "date +%Y +%m",
+            "rm -fy",
         ] {
             let steps = parse_command(line, "robot");
             assert!(
@@ -3665,7 +3838,7 @@ mod tests {
                 "{line}: {steps:?}"
             );
         }
-        for line in ["ls -alt", "pwd", "date +%Y", "", "printf 'done\\n'"] {
+        for line in ["ls -alt", "pwd", "date +%Y", "date -u +%Y", "rm -rf", "", "printf 'done\\n'", "printf '%-5s 100%%\\n' a"] {
             let steps = parse_command(line, "robot");
             assert!(matches!(&steps[..], [Step::Inert(_)]), "{line}: {steps:?}");
         }
@@ -3982,6 +4155,42 @@ mod tests {
         );
     }
 
+    /// A command run from its own command line is given the options stated before the
+    /// first command ahead of its own, and no step beside it says them again. The command
+    /// after one that hands on an ontology it has written is told them afresh.
+    #[test]
+    fn a_command_run_from_its_own_line_is_given_the_chains_prefix_options() {
+        let said = |line: &str| -> Vec<String> {
+            parse_command(line, "robot")
+                .iter()
+                .filter_map(|s| match s {
+                    Step::OwlmakeCli { name, args, .. } => Some(format!("{name} {}", args.join(" "))),
+                    Step::Op(Op::Prefixes { prefix, .. }) => Some(format!("prefixes {}", prefix.join(" "))),
+                    Step::Op(Op::Annotate(_)) => Some("annotate".to_string()),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(
+            said("robot --noprefixes --prefixes p.json report --prefix 'f: http://f.org/' -i x.owl -o r.tsv"),
+            ["report --prefixes p.json --noprefixes --prefix f: http://f.org/ --input x.owl --output r.tsv"]
+        );
+        assert_eq!(
+            said("robot --prefix 'e: http://e.org/' annotate -i x.owl -a e:p v export --header ID --export x.csv annotate -a e:p w"),
+            ["prefixes e: http://e.org/", "annotate", "export --prefix e: http://e.org/ --header ID --export x.csv", "annotate"]
+        );
+        assert_eq!(
+            said("robot --prefix 'e: http://e.org/' annotate -i x.owl -a e:p v explain --axiom a --explanation w.md annotate -a e:p w"),
+            [
+                "prefixes e: http://e.org/",
+                "annotate",
+                "explain --prefix e: http://e.org/ --axiom a --explanation w.md",
+                "prefixes e: http://e.org/",
+                "annotate"
+            ]
+        );
+    }
+
     /// `filter --axioms internal` judges each axiom's subjects against the
     /// `--base-iri` namespaces, so the plan carries them: without them no axiom
     /// is internal, and `--axioms external` takes every one.
@@ -4096,6 +4305,7 @@ mod tests {
                 include_annotations: true,
                 annotate_defined_by: true,
                 annotate_derived_from: false,
+                catalog: None,
             }) if inputs == &["a.owl", "http://example.org/b.owl"] && inputs_matching.is_empty())),
             "{steps:?}"
         );
@@ -4404,6 +4614,11 @@ mod tests {
             ("mkdir a && mkdir b || true && mkdir c", &["may fail: mkdir a, mkdir b", "mkdir c"]),
             ("mkdir a || mkdir b && mkdir c || true", &["sh: mkdir a || mkdir b && mkdir c || true"]),
             ("mkdir a || true || mkdir b || true", &["sh: mkdir a || true || mkdir b || true"]),
+            // So does one after a list whose last command does nothing.
+            ("mkdir a && true || true", &["may fail: mkdir a"]),
+            ("mkdir a && mkdir b && : || true", &["may fail: mkdir a, mkdir b"]),
+            ("mkdir a ; mkdir b && true || :", &["may fail: mkdir a", "may fail: mkdir b"]),
+            ("true || true", &[]),
             // A command that is no no-op answers for the list the same way.
             ("mkdir a && mkdir b || touch c", &["{mkdir a, mkdir b} || touch c"]),
             ("mkdir a || mkdir b && mkdir c", &["{mkdir a} || mkdir b", "mkdir c"]),
@@ -4436,6 +4651,37 @@ mod tests {
         );
     }
 
+    /// A command later in a chain opens the documents it names by the catalog it names, or
+    /// by the conventional one, and its step says which where that is not the catalog the
+    /// chain opened by. One ahead of the chain is every command's, and a command that opens
+    /// nothing does nothing with its own.
+    #[test]
+    fn a_later_command_states_the_catalog_it_opens_documents_by() {
+        let stated = |line: &str| -> Option<String> {
+            let steps = parse_command(line, "robot");
+            assert!(steps.iter().all(|s| s.unrunnable_gaps().is_empty()), "{line}: {steps:?}");
+            steps.iter().rev().find_map(|s| match s {
+                Step::Op(Op::Merge { catalog, .. } | Op::Unmerge { catalog, .. }) => Some(catalog.clone()),
+                _ => None,
+            })?
+        };
+        for command in ["merge", "unmerge"] {
+            for opened in ["-i b.owl", "--inputs 'b*.owl'"] {
+                for (line, catalog) in [
+                    (format!("robot merge -i a.owl {command} --catalog c.xml {opened} -o out.owl"), Some("c.xml")),
+                    (format!("robot merge --catalog c.xml -i a.owl {command} {opened} -o out.owl"), Some("catalog-v001.xml")),
+                    (format!("robot merge --catalog c.xml -i a.owl {command} --catalog c.xml {opened} -o out.owl"), None),
+                    (format!("robot merge -i a.owl {command} {opened} -o out.owl"), None),
+                    (format!("robot --catalog c.xml merge -i a.owl {command} --catalog d.xml {opened} -o out.owl"), None),
+                    (format!("robot {command} --catalog c.xml {opened} -o out.owl"), None),
+                ] {
+                    assert_eq!(stated(&line).as_deref(), catalog, "{line}");
+                }
+            }
+        }
+        assert_eq!(stated("robot merge -i a.owl reduce --catalog c.xml -o out.owl"), None);
+    }
+
     /// `unmerge` subtracts each ontology it is given, one step for each, and
     /// takes every `--input` before every `--input-iri`. When it opens the
     /// chain, its first input is the ontology the chain opens with, and the
@@ -4443,7 +4689,11 @@ mod tests {
     #[test]
     fn unmerge_subtracts_every_input_but_the_one_its_chain_opens_with() {
         for (line, subtracted) in [
-            ("robot unmerge -i a.owl -i b.owl -o out.owl", &[Some("b.owl")][..]),
+            ("robot unmerge -i a.owl --inputs 'b*.owl' -o out.owl", &[Some("matching b*.owl")][..]),
+            ("robot unmerge --inputs 'b*.owl' --inputs 'c*.owl' -i a.owl -i d.owl -o out.owl", &[Some("d.owl"), Some("matching b*.owl")]),
+            ("robot unmerge --inputs 'b*.owl' -o out.owl", &[Some("matching b*.owl")]),
+            ("robot merge -i a.owl unmerge --inputs 'b*.owl' -o out.owl", &[Some("matching b*.owl")]),
+            ("robot unmerge -i a.owl -i b.owl -o out.owl", &[Some("b.owl")]),
             ("robot unmerge -i a.owl -i b.owl -i c.owl -o out.owl", &[Some("b.owl"), Some("c.owl")]),
             ("robot unmerge -i a.owl -i a.owl -o out.owl", &[Some("a.owl")]),
             ("robot unmerge -i a.owl -o out.owl", &[None]),
@@ -4452,13 +4702,16 @@ mod tests {
             ("robot merge -i a.owl unmerge -I http://x.org/b.owl -i c.owl -o out.owl", &[Some("c.owl"), Some("http://x.org/b.owl")]),
         ] {
             let steps = parse_command(line, "robot");
-            let found: Vec<Option<&str>> = steps
+            let found: Vec<Option<String>> = steps
                 .iter()
                 .filter_map(|s| match s {
-                    Step::Op(Op::Unmerge { second_input }) => Some(second_input.as_deref()),
+                    Step::Op(Op::Unmerge { second_input, matching, .. }) => {
+                        Some(second_input.clone().or_else(|| matching.as_ref().map(|pattern| format!("matching {pattern}"))))
+                    }
                     _ => None,
                 })
                 .collect();
+            let found: Vec<Option<&str>> = found.iter().map(Option::as_deref).collect();
             assert_eq!(found, subtracted, "`{line}`: the ontologies its unmerge steps subtract");
             assert!(steps.iter().all(|s| s.unrunnable_gaps().is_empty()), "`{line}`: {steps:?}");
         }
@@ -4545,6 +4798,51 @@ mod compound_command_tests {
 
     fn parts(line: &str) -> Vec<(String, Option<ShellSep>)> {
         split_shell_seq(line).into_iter().map(|(p, sep)| (p.trim().to_string(), sep)).collect()
+    }
+
+    /// A separator in quotes or behind a backslash separates nothing, and a quote behind a
+    /// backslash neither opens nor closes any.
+    #[test]
+    fn a_separator_that_is_text_ends_no_command() {
+        use crate::build::recipe::split_pipe;
+        for whole in [
+            r"find . -exec echo {} \; -print",
+            r#"echo "a \"b; c && d || e | f\" g""#,
+            r"echo a\; b \&\& c \|\| d \| e",
+            r"echo it\'s\;",
+            r#"echo "$(echo "a; b | c")""#,
+            "echo `echo 'a; b'` ${X:-c; d | e}",
+            r#"sed 's/x/"; |/' a"#,
+        ] {
+            assert_eq!(parts(whole), [(whole.to_string(), None)]);
+            assert_eq!(split_pipe(whole), [whole]);
+            assert_eq!(split_semicolons(whole), [whole]);
+        }
+        // In single quotes a backslash is a character like any other, and one behind a
+        // backslash quotes nothing.
+        for (line, first, second) in
+            [(r"echo 'a\'; b", r"echo 'a\'", "b"), (r#"echo "a \\"; b"#, r#"echo "a \\""#, "b"), (r"echo \\; b", r"echo \\", "b")]
+        {
+            assert_eq!(parts(line), [(first.to_string(), Some(ShellSep::Semi)), (second.to_string(), None)]);
+            assert_eq!(split_pipe(&line.replace(';', "|")), [first, " b"]);
+        }
+    }
+
+    /// The statements of an `if` end where the shell ends them: not in a group, a loop or a
+    /// `case` inside it.
+    #[test]
+    fn an_if_holds_whole_groups_and_loops() {
+        assert_eq!(
+            split_semicolons("if a; then for i in 1 2; do b; done > c && d; (e; f); else { g; h; }; case x in x) i;; esac; fi"),
+            [
+                "if a",
+                "then for i in 1 2; do b; done > c && d",
+                "(e; f)",
+                "else { g; h; }",
+                "case x in x) i;; esac",
+                "fi",
+            ]
+        );
     }
 
     /// A compound command is one command of the line wherever it stands, and
@@ -4677,6 +4975,29 @@ mod requires_tests {
         assert_eq!(requires("git show HEAD:x.owl | robot convert -o y.owl"), vec!["git"]);
         assert_eq!(requires("rsync a b && gzip -d a; docker ps"), vec!["rsync", "docker"]);
         assert_eq!(requires("FOO=1 ./run.sh | sort"), vec!["./run.sh"]);
+    }
+
+    /// A program that runs inside `$(…)` is one the line needs, as one between backticks
+    /// is, however deep it stands, and arithmetic runs none. A list that goes on past a
+    /// command that fails needs those of its commands too.
+    #[test]
+    fn a_program_run_for_its_output_is_seen() {
+        assert_eq!(requires("echo \"$(git --version)\" > out.txt"), ["git"]);
+        assert_eq!(requires("x=$(mytool 2 'a \"b'); echo $x"), ["mytool"]);
+        assert_eq!(requires("test \"$(sort a | mytool $(ruby -v))\" = '' && othertool b"), ["othertool", "mytool", "ruby"]);
+        assert!(requires("echo '$(git --version)' $((1 + 2)) $(sort a)").is_empty());
+        let steps = parse_command("robot convert -i a.owl -o b.owl || echo \"$(git log -1)\" > b.owl", "robot");
+        let [Step::OrElse { requires, .. }] = steps.as_slice() else { panic!("{steps:?}") };
+        assert_eq!(*requires, ["git"]);
+    }
+
+    /// An option that stands where a command does names no program: the quotes around the
+    /// address close before its `&`, so the shell reads what follows as commands.
+    #[test]
+    fn an_option_where_a_command_stands_is_no_program() {
+        let line = r#"wget ""http://127.0.0.1/t.tsv?gid=0&single=true&output=tsv"" -O t.tsv"#;
+        assert!(requires(line).is_empty(), "{:?}", requires(line));
+        assert_eq!(requires("-mytool a & other b"), ["mytool", "other"]);
     }
 
     /// The script that checks a repository's ID ranges is one owlmake answers, so a line
@@ -4826,6 +5147,38 @@ mod redirection_tests {
         match parse_command(line, "robot").as_slice() {
             [step] => step.clone(),
             other => panic!("{line}: expected one step, got {other:?}"),
+        }
+    }
+
+    /// An `echo` is a step that says its text, whatever backslashes that has. One with an
+    /// option a shell may read or say is the shell's, and a whole line that make starts as
+    /// a program is that program's, where the two may say it differently.
+    #[test]
+    fn an_echo_is_said_by_the_shell_or_by_the_program_make_starts() {
+        let said = |line: &str| match parse_recipe_line(line, "robot").as_slice() {
+            [Step::File(FileOp::Print { message, newline, .. })] => format!("{message}{}", if *newline { "" } else { "|" }),
+            [step @ Step::Shell { command, requires }] => {
+                assert!(requires.is_empty() && (command.contains('>') || only_says(step)), "{line}: {requires:?}");
+                format!("$ {command}")
+            }
+            steps => panic!("{line}: {steps:?}"),
+        };
+        for (line, expected) in [
+            ("@echo hi", "hi"),
+            ("@echo 'hi there'", "hi there"),
+            ("@echo -n hi", "hi|"),
+            ("echo a -n", "a -n"),
+            ("@echo \"a\\tb\"", "a\\tb"),
+            ("echo 'a\\tb' > x", "a\\tb"),
+            ("true && echo 'a\\tb'", "a\\tb"),
+            ("@echo 'a\\tb'", "$ env echo 'a\\tb'"),
+            ("@echo a\\\\tb", "$ env echo a\\\\tb"),
+            ("@echo -e 'a b'", "$ env echo -e 'a b'"),
+            ("echo -e \"a\\tb\"", "$ echo -e \"a\\tb\""),
+            ("echo -n -e hi > x", "$ echo -n -e hi > x"),
+            ("@echo -x hi", "-x hi"),
+        ] {
+            assert_eq!(said(line), expected, "{line}");
         }
     }
 

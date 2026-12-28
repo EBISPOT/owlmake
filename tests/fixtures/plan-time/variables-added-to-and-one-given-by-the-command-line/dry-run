@@ -1,0 +1,2 @@
+exit 0
+echo "[first added] [own] [added] [added] [fifth added]" > out.txt

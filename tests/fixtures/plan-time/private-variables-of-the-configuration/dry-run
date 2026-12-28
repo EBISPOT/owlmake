@@ -1,0 +1,6 @@
+exit 0
+echo "made: " > data.txt
+echo "data more -  - <> - []" > out.txt
+echo " -  - not read" >> out.txt
+echo "own -  - $KIND" >> out.txt
+cat data.txt >> out.txt

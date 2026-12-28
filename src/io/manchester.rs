@@ -45,10 +45,10 @@ pub fn load<R: BufRead>(mut reader: R, cfg: ParserConfiguration<RcStr>) -> Resul
     let order = crate::owlapi_hash::hashset_order(&hashes);
     let imported = super::imports::named_first(order.into_iter().map(|at| named[at].clone()));
     let text = remint_node_ids(&text);
-    let (ont, prefixes): (Onto, horned_owl::curie::PrefixMapping) =
+    let (ont, prefixes): (crate::identity::Stated, horned_owl::curie::PrefixMapping) =
         horned_owl::io::omn::read(with_bare_classes_apart(&text).as_bytes(), cfg)
             .map_err(|e| anyhow::anyhow!("Manchester syntax parse error: {e}"))?;
-    let ont = give_bare_classes(ont, &prefixes)?;
+    let ont = give_bare_classes(ont.into_ontology(), &prefixes)?;
     let declared: Vec<(String, String)> = prefixes.mappings().map(|(p, ns)| (p.clone(), ns.clone())).collect();
     let mut model = Model::from_parts(normalise(ont), prefixes);
     // The document's `Prefix:` declarations are its format prefixes, which a
@@ -152,6 +152,12 @@ pub(crate) fn is_datatype_of_the_syntax(iri: &str) -> bool {
     crate::io::owlrdf::is_builtin_datatype(iri)
         || iri == "http://www.w3.org/1999/02/22-rdf-syntax-ns#langString"
         || iri.strip_prefix("http://www.w3.org/2001/XMLSchema#").is_some_and(|name| OF_XSD.contains(&name))
+}
+
+/// The IRIs a Manchester document's `Import:` statements name, in document order, by
+/// the prefixes it declares anywhere.
+pub(crate) fn imports_named_in(text: &str) -> Vec<String> {
+    imports(&with_every_prefix_first(text))
 }
 
 /// The IRIs a Manchester document's `Import:` statements name, in document

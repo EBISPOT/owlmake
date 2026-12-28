@@ -22,7 +22,11 @@ use horned_owl::curie::PrefixMapping;
 
 use horned_owl::io::ParserConfiguration;
 
+use crate::identity::Stated;
 use crate::model::{CmOnto, Model, Onto};
+pub use limits::Limits;
+#[cfg(not(target_arch = "wasm32"))]
+use limits::Failed;
 
 /// The two global switches that change what a run PRODUCES, held for the run
 /// rather than passed to every one of the ~40 `load`/`save_as` call sites.
@@ -30,19 +34,20 @@ use crate::model::{CmOnto, Model, Onto};
 /// There are exactly two writers, both of which say where the value came from,
 /// and no reader outside this module:
 ///
-///   * [`set_run_options`] from `crate::build::execute_plan`, out of the PLAN
+///   * [`set_run_options`] from `crate::build::set_robot_behaviours`, out of the PLAN
 ///     (`Plan::strict` / `Plan::xml_entities`) — the build path;
 ///   * [`latch_run_options`] from `crate::cmd::CommonArgs::activate`, out of the
-///     user's explicit flag, latching so a chain cannot turn itself off.
+///     flag a command is given. A chain of commands starts each from the
+///     defaults, so a flag holds for the command it is given to.
 ///
 /// `om make` refuses both flags outright, so the two writers can never contend.
 ///
 /// A per-call parameter would be the obvious alternative and is deliberately not
-/// used: both values are properties of the RUN — one plan carries one value, one
-/// invocation carries one value — so threading a run-scoped constant through
-/// every loader would add a parameter that is never allowed to differ between two
-/// calls, while `io::load(path)` keeping its signature would silently DROP
-/// `Plan::strict` at any site that had not been converted.
+/// used: one plan carries one value, and one command carries one value, so
+/// threading it through every loader would add a parameter that is never allowed
+/// to differ between two calls of one command, while `io::load(path)` keeping its
+/// signature would silently DROP `Plan::strict` at any site that had not been
+/// converted.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RunOptions {
     /// `--strict`: reject structurally-broken RDF instead of repairing it. Off by
@@ -63,9 +68,8 @@ pub fn set_run_options(o: RunOptions) {
     XML_ENTITIES.store(o.xml_entities, Ordering::Relaxed);
 }
 
-/// Latch a flag the user gave on the command line. LATCH, not assign: `activate`
-/// runs once per subcommand, so assigning would let the second command of a chain
-/// (`om merge --strict -i x.owl reason -o y.owl`) reset the flag mid-run.
+/// Latch a flag a command is given. LATCH, not assign: a build runs commands of
+/// its own that are given none, and what its plan says holds for them.
 pub fn latch_run_options(o: RunOptions) {
     if o.strict {
         STRICT.store(true, Ordering::Relaxed);
@@ -92,6 +96,7 @@ pub mod genid;
 pub(crate) mod ftp;
 pub(crate) mod net;
 pub(crate) mod imports;
+pub(crate) mod limits;
 pub(crate) mod property_kinds;
 pub mod natural_order;
 pub mod obo;
@@ -105,6 +110,7 @@ pub mod owlrdf;
 pub mod owx;
 pub mod rdf_graph;
 pub(crate) mod rdfxml;
+mod xml_entities;
 pub(crate) mod shared_key;
 pub mod turtle;
 pub mod jena_ttl;
@@ -402,7 +408,7 @@ fn number_import(origin: &imports::Origin, first: u64) -> Option<Numbered> {
         return Some(Numbered { count, imports: Vec::new(), own, read: None });
     }
     let open = imports::numbering(origin);
-    let (resume, unlabelled) = (anon_counter(), unlabelled_nodes());
+    let (resume, unlabelled, made) = (anon_counter(), unlabelled_nodes(), made_entities());
     set_anon_counter(first);
     let read = read_origin(origin);
     let next = anon_counter();
@@ -413,7 +419,9 @@ fn number_import(origin: &imports::Origin, first: u64) -> Option<Numbered> {
     let imports = open.imports();
     let count = next.checked_sub(first)?;
     let own = Arc::new(imports::Kinds::of(&read));
-    if let Some(file) = file.filter(|_| imports.is_empty()) {
+    // A document the reader made an entity for is not the same each time: the
+    // entity has the run's next number.
+    if let Some(file) = file.filter(|_| imports.is_empty() && made_entities() == made) {
         SEEN.lock().unwrap().insert(file, (count, own.clone()));
     }
     Some(Numbered { count, imports, own, read: Some(imports::Held { document: read, stamp }) })
@@ -442,6 +450,25 @@ pub(crate) fn document_format(path: &Path, bytes: &[u8]) -> Result<Format> {
         Ok(f) => Ok(disambiguate(f, bytes)),
         Err(_) => sniff(bytes).with_context(|| format!("cannot determine ontology format of {}", path.display())),
     }
+}
+
+/// The IRIs the import statements of the document at `path` name, in document order,
+/// as its reader takes them: what a comment or a quoted text holds names none. The
+/// document is read for these alone, so no node of it takes a number.
+pub(crate) fn imports_named_in(path: &Path) -> Result<Vec<String>> {
+    let bytes = read_ontology_bytes(path)?;
+    let format = document_format(path, &bytes)?;
+    let text = || String::from_utf8_lossy(&bytes);
+    let named = as_document(Some(path.to_path_buf()), None, || match format {
+        Format::RdfXml => rdfxml::imports(&bytes, document_iri()),
+        Format::Turtle | Format::NTriples => turtle::imports(&text(), document_iri().as_deref()),
+        Format::OwlXml => owx::imports(&text()),
+        Format::Functional => Ok(functional_imports(&text())),
+        Format::Manchester => Ok(manchester::imports_named_in(&text())),
+        Format::Obo => Ok(obo::imports(&text())),
+        Format::OboGraph => Ok(Vec::new()),
+    });
+    named.with_context(|| format!("reading {} for its imports", path.display()))
 }
 
 /// A short label for a path used in progress lines — the file name alone (the
@@ -705,17 +732,25 @@ fn accepted(coding: Coding) -> Option<(&'static str, &'static str)> {
     }
 }
 
-/// How long a server may send nothing before a fetch is taken to have stalled.
-/// Without a bound a mirror fetch that stalls mid-body hangs the whole build with
-/// nothing on stdout, one idle socket open and no CPU; with one, a stall is
-/// another attempt rather than a failure.
-#[cfg(not(target_arch = "wasm32"))]
-const STALLED: std::time::Duration = std::time::Duration::from_secs(300);
-
 /// The body of the answer to a `method` request of `url`, with its gzip coding
 /// undone where `coding` says so.
 #[cfg(not(target_arch = "wasm32"))]
 fn read_body(resp: ureq::Response, coding: Coding, method: &str, url: &str) -> Result<Vec<u8>> {
+    let mut body = Vec::new();
+    read_body_into(resp, coding, method, url, None, &mut body).map(|()| body)
+}
+
+/// [`read_body`], read at `rate` bytes a second at the most and added to `buf`. An
+/// answer that breaks off has what came of it there.
+#[cfg(not(target_arch = "wasm32"))]
+fn read_body_into(
+    resp: ureq::Response,
+    coding: Coding,
+    method: &str,
+    url: &str,
+    rate: Option<u64>,
+    buf: &mut Vec<u8>,
+) -> Result<()> {
     use std::io::Read as _;
     let gzip_coded = resp.header("Content-Encoding").is_some_and(|c| {
         let c = c.trim();
@@ -727,17 +762,16 @@ fn read_body(resp: ureq::Response, coding: Coding, method: &str, url: &str) -> R
             Coding::Decoded => true,
             Coding::DecodedUnlessGzipFile => !is_gzip_file(resp.header("Content-Type"), resp.get_url()),
         };
-    let mut buf = Vec::new();
     if gzipped {
-        flate2::read::MultiGzDecoder::new(resp.into_reader())
-            .read_to_end(&mut buf)
+        flate2::read::MultiGzDecoder::new(limits::Paced::new(resp.into_reader(), rate))
+            .read_to_end(buf)
             .with_context(|| format!("HTTP {method} {url}: undoing the answer's gzip coding"))?;
     } else {
-        resp.into_reader()
-            .read_to_end(&mut buf)
+        limits::Paced::new(resp.into_reader(), rate)
+            .read_to_end(buf)
             .with_context(|| format!("HTTP {method} {url}: reading the answer"))?;
     }
-    Ok(buf)
+    Ok(())
 }
 
 /// [`http_get`], also returning the response's `Last-Modified` header verbatim.
@@ -751,8 +785,8 @@ fn read_body(resp: ureq::Response, coding: Coding, method: &str, url: &str) -> R
 ///
 /// Retried, because every mirror fetch depends on it and the PURLs really do
 /// flake: a bare `503` for `envo.owl` on one request is served fine by the next.
-/// Only a transport error or a 5xx is retried; a 404 is an answer, and so is a
-/// URL no request can be made for, or a proxy that refuses the login it is given.
+/// Only a transport error, an answer that breaks off, a 5xx, a 408 or a 429 is retried; a 404 is an
+/// answer, and so is a URL no request can be made for, or a proxy that refuses the login it is given.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn http_get_dated(url: &str, coding: Coding) -> Result<(Vec<u8>, Option<String>)> {
     http_fetch_dated(url, coding, &[], None)
@@ -772,12 +806,13 @@ pub(crate) fn http_fetch_dated(
     headers: &[(&str, &str)],
     form: Option<&[u8]>,
 ) -> Result<(Vec<u8>, Option<String>)> {
-    http_send_dated(if form.is_some() { "POST" } else { "GET" }, url, coding, headers, form, false)
+    http_send_dated(if form.is_some() { "POST" } else { "GET" }, url, coding, headers, form, false, Transfer::default())
 }
 
 /// [`http_fetch_dated`] as a `method` request. A body goes as
 /// `application/x-www-form-urlencoded` unless `headers` give its type. With
 /// `netrc`, a server the request gives no login is sent the one `~/.netrc` does.
+/// `transfer` says how the answer is waited for and what of it is wanted.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn http_send_dated(
     method: &str,
@@ -786,8 +821,9 @@ pub(crate) fn http_send_dated(
     headers: &[(&str, &str)],
     form: Option<&[u8]>,
     netrc: bool,
+    transfer: Transfer,
 ) -> Result<(Vec<u8>, Option<String>)> {
-    http_send(method, url, coding, headers, form, netrc).map(|a| (a.body, a.last_modified))
+    http_transfer(method, url, coding, headers, form, netrc, transfer).map(|a| (a.body, a.last_modified))
 }
 
 /// The answer to a fetch.
@@ -811,23 +847,110 @@ pub(crate) fn http_send(
     form: Option<&[u8]>,
     netrc: bool,
 ) -> Result<Answer> {
+    http_transfer(method, url, coding, headers, form, netrc, Transfer::default())
+}
+
+/// How the server's answer is waited for, and what of it is asked for.
+#[derive(Debug, Clone, Copy, Default)]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub(crate) struct Transfer {
+    pub(crate) limits: Limits,
+    /// The first bytes of the document, this many, are in hand: only what
+    /// follows them is asked for and given, which may be nothing. An attempt
+    /// that breaks off is gone on with by the next in the same way. `None` is
+    /// the whole document, and each attempt starts over.
+    pub(crate) held: Option<u64>,
+}
+
+/// Why the request that `e` ended came to nothing, where another may not.
+#[cfg(not(target_arch = "wasm32"))]
+fn why_failed(e: &ureq::Error) -> Failed {
+    use std::error::Error as _;
+    match e {
+        ureq::Error::Status(..) => Failed::Busy,
+        ureq::Error::Transport(t) if t.kind() == ureq::ErrorKind::Dns => Failed::Unreached,
+        ureq::Error::Transport(t) => match t.source().and_then(|e| e.downcast_ref::<std::io::Error>()) {
+            Some(e) => Failed::connecting(e.kind()),
+            None => Failed::Lost,
+        },
+    }
+}
+
+/// Where in the answer `resp` to a request for what follows the first `from`
+/// bytes of a document that starts; `None` where nothing follows them. A server
+/// that sends parts of a document sends that one, and any other the whole.
+#[cfg(not(target_arch = "wasm32"))]
+fn start_of_rest(resp: &ureq::Response, from: u64) -> Result<Option<u64>> {
+    if resp.status() == 206 {
+        let range = resp.header("Content-Range").unwrap_or_default();
+        let start = range.trim_start_matches("bytes").trim_start().split('-').next();
+        if start.and_then(|start| start.parse().ok()) != Some(from) {
+            anyhow::bail!("the server was asked for the bytes from {from} on and sent others (`{range}`)");
+        }
+        return Ok(Some(0));
+    }
+    let length: Option<u64> = resp.header("Content-Length").and_then(|length| length.trim().parse().ok());
+    Ok(Some(from).filter(|_| length.is_none_or(|length| length > from)))
+}
+
+/// [`http_send`], as `transfer` says.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn http_transfer(
+    method: &str,
+    url: &str,
+    coding: Coding,
+    headers: &[(&str, &str)],
+    form: Option<&[u8]>,
+    netrc: bool,
+    transfer: Transfer,
+) -> Result<Answer> {
     let form_type = form.map(|_| ("Content-Type", "application/x-www-form-urlencoded"));
     let sent: Vec<(&str, &str)> = accepted(coding).into_iter().chain(form_type).chain(headers.iter().copied()).collect();
-    let mut last: Option<anyhow::Error> = None;
-    for attempt in 0..5u32 {
-        if attempt > 0 {
-            std::thread::sleep(std::time::Duration::from_secs(1u64 << (attempt - 1)));
-        }
-        match net::send(method, url, &sent, form, Some(STALLED), netrc).with_context(|| format!("HTTP {method} {url}"))? {
+    let mut body: Vec<u8> = Vec::new();
+    let (began, mut tried) = (std::time::Instant::now(), 0);
+    loop {
+        tried += 1;
+        let waits = transfer.limits.waits(began);
+        let from = transfer.held.map_or(0, |held| held + body.len() as u64);
+        let range = format!("bytes={from}-");
+        let rest = (from > 0).then_some(("Range", range.as_str()));
+        let sent: Vec<(&str, &str)> = sent.iter().copied().chain(rest).collect();
+        let answer = net::send(method, url, &sent, form, waits, netrc).with_context(|| format!("HTTP {method} {url}"))?;
+        let (why, failed) = match answer {
             Ok(resp) if method != "GET" && !(200..300).contains(&resp.status()) => {
                 return Err(anyhow::anyhow!("HTTP {method} {url}: status code {}", resp.status()));
             }
             Ok(resp) => {
                 let last_modified = resp.header("Last-Modified").map(str::to_string);
                 let answered = resp.get_url().to_string();
-                return Ok(Answer { body: read_body(resp, coding, method, url)?, last_modified, url: answered });
+                let start = match rest {
+                    Some(_) => start_of_rest(&resp, from).with_context(|| format!("HTTP {method} {url}"))?,
+                    None => Some(0),
+                };
+                let mut outcome = Ok(());
+                if let Some(start) = start {
+                    let mut read = Vec::new();
+                    outcome = read_body_into(resp, coding, method, url, transfer.limits.rate, &mut read);
+                    if transfer.held.is_some() || outcome.is_ok() {
+                        body.extend(read.into_iter().skip(start as usize));
+                    }
+                }
+                let Err(e) = outcome else {
+                    return Ok(Answer { body, last_modified, url: answered });
+                };
+                let broke_off = e.downcast_ref::<std::io::Error>().is_some_and(|e| {
+                    !matches!(e.kind(), std::io::ErrorKind::InvalidData | std::io::ErrorKind::InvalidInput)
+                });
+                if !broke_off {
+                    return Err(e);
+                }
+                (e, Failed::Lost)
             }
-            Err(ureq::Error::Status(code, _)) if !(500..600).contains(&code) => {
+            // The document ends where the bytes in hand do, or before.
+            Err(ureq::Error::Status(416, resp)) if rest.is_some() => {
+                return Ok(Answer { body, last_modified: None, url: resp.get_url().to_string() });
+            }
+            Err(ureq::Error::Status(code, _)) if !matches!(code, 408 | 429 | 500..=599) => {
                 return Err(anyhow::anyhow!("HTTP {method} {url}: status code {code}"));
             }
             Err(ureq::Error::Transport(t))
@@ -838,10 +961,15 @@ pub(crate) fn http_send(
             {
                 return Err(anyhow::Error::new(ureq::Error::Transport(t)).context(format!("HTTP {method} {url}")));
             }
-            Err(e) => last = Some(anyhow::Error::new(e).context(format!("HTTP {method} {url}"))),
+            Err(e) => {
+                let failed = why_failed(&e);
+                (anyhow::Error::new(e).context(format!("HTTP {method} {url}")), failed)
+            }
+        };
+        if !transfer.limits.again(tried, began, failed) {
+            return Err(why);
         }
     }
-    Err(last.unwrap_or_else(|| anyhow::anyhow!("HTTP {method} {url}: no attempt made")))
 }
 
 /// The answer to a [`http_get_unless_current`] that is a document.
@@ -875,7 +1003,7 @@ pub(crate) fn http_get_unless_current(
         .collect();
     let mut tried = 0;
     loop {
-        let (why, again) = match net::send_through(31, "GET", url, &sent, None, Some(STALLED), false)? {
+        let (why, again) = match net::send_through(31, "GET", url, &sent, None, Limits::default().waits(std::time::Instant::now()), false)? {
             Ok(resp) if resp.status() == 304 => return Ok(None),
             Ok(resp) if resp.status() == 200 => {
                 let etag = resp.header("ETag").map(str::to_string);
@@ -913,7 +1041,8 @@ pub(crate) fn http_get_body_any_status(url: &str) -> Result<Vec<u8>> {
         if attempt > 0 {
             std::thread::sleep(std::time::Duration::from_secs(1u64 << (attempt - 1)));
         }
-        let resp = match net::send("GET", url, &sent, None, Some(STALLED), false).with_context(|| format!("HTTP GET {url}"))? {
+        let waits = Limits::default().waits(std::time::Instant::now());
+        let resp = match net::send("GET", url, &sent, None, waits, false).with_context(|| format!("HTTP GET {url}"))? {
             Ok(resp) => Some(resp),
             Err(ureq::Error::Status(code, resp)) if !(500..600).contains(&code) => Some(resp),
             Err(e) => {
@@ -962,6 +1091,7 @@ pub(crate) fn http_send_dated(
     _headers: &[(&str, &str)],
     _form: Option<&[u8]>,
     _netrc: bool,
+    _transfer: Transfer,
 ) -> Result<(Vec<u8>, Option<String>)> {
     anyhow::bail!("fetching <{url}> over the network is not supported in the wasm build")
 }
@@ -997,7 +1127,7 @@ pub(crate) fn http_post_json(url: &str, bearer: Option<&str>, body: &[u8]) -> Re
     let headers: Vec<(&str, &str)> = std::iter::once(("Content-Type", "application/json"))
         .chain(bearer.as_deref().map(|given| ("Authorization", given)))
         .collect();
-    let resp = match net::send("POST", url, &headers, Some(body), None, false).with_context(|| format!("HTTP POST {url}"))? {
+    let resp = match net::send("POST", url, &headers, Some(body), Limits::silent_for(None), false).with_context(|| format!("HTTP POST {url}"))? {
         Ok(r) => r,
         Err(ureq::Error::Status(code, r)) => {
             let mut buf = Vec::new();
@@ -1268,6 +1398,10 @@ thread_local! {
     /// document takes: such nodes are numbered from 1 across every document
     /// the span reads.
     static UNLABELLED_NODES: std::cell::Cell<u64> = const { std::cell::Cell::new(1) };
+    /// How many entities the RDF reader has made for nodes it can read none from
+    /// ([`rdfxml::Read::made_entities`]): they are numbered from 1 across every
+    /// document the span reads.
+    static MADE_ENTITIES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 /// Reserve `n` consecutive blank-node ids and return the first.
@@ -1309,6 +1443,7 @@ pub fn reset_anon_counter() {
     }
     ANON_COUNTER.with(|c| c.set(2_147_483_648));
     UNLABELLED_NODES.with(|c| c.set(1));
+    MADE_ENTITIES.with(|c| c.set(0));
     imports::forget();
 }
 
@@ -1321,6 +1456,16 @@ pub(crate) fn unlabelled_nodes() -> u64 {
 /// Carry the unlabelled-node count forward to where a parse left it.
 pub(crate) fn set_unlabelled_nodes(n: u64) {
     UNLABELLED_NODES.with(|c| c.set(n));
+}
+
+/// How many entities the RDF reader has made for nodes it can read none from.
+pub(crate) fn made_entities() -> u64 {
+    MADE_ENTITIES.with(|c| c.get())
+}
+
+/// Carry the count of made entities forward to where a parse left it.
+pub(crate) fn set_made_entities(n: u64) {
+    MADE_ENTITIES.with(|c| c.set(n));
 }
 
 /// The byte spans of the `_:label` node ids a functional-syntax document states,
@@ -1488,7 +1633,7 @@ fn loaded(fmt: Format, parse: impl FnOnce() -> Result<Model>) -> Result<Model> {
     let mut model = guard_parse(fmt, parse)?;
     ontology_id_as_made(&mut model)?;
     literals_as_made(&mut model.ont);
-    canonicalize_rules(&mut model);
+    crate::identity::one_of_each(&mut model.ont);
     as_read(&mut model);
     // A file one command of a build hands another names the syntax of the document
     // the ontology was read from.
@@ -1624,48 +1769,11 @@ fn guard_parse<F: FnOnce() -> Result<Model>>(fmt: Format, parse: F) -> Result<Mo
     })
 }
 
-/// Collapse SWRL rules that differ only in the order of their atoms.
-///
-/// A `DLSafeRule`'s body and head are *sets* for the purpose of axiom identity, so
-/// the same rule serialized with its atoms in a different order (as ECTO's
-/// RO/PATO/UBERON imports each do for the shared RO property-chain rules) is ONE
-/// axiom and a merge must collapse the variants. owlmake's model keys a rule on the
-/// atom `Vec`s in order, so without this they survive as distinct rules — 53 of them
-/// in ECTO where the ontology has 28.
-///
-/// Deduplicate, but do NOT reorder the survivor's atoms: the winning instance keeps
-/// the order it was parsed in, and that is the order it is rendered in. Sorting the
-/// atoms here instead makes every rendered rule come out atom-sorted, when OBA's
-/// first rule is `ObjectPropertyAtom(RO_0002180 …) ClassAtom(BFO_0000015 …)
-/// ClassAtom(…)` in `imports/merged_import.owl` and in the released `oba-full.owl`
-/// — property atom first, class atoms after.
-fn canonicalize_rules(model: &mut Model) {
-    use horned_owl::model::{Component, MutableOntology};
-    use std::collections::HashSet;
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut dups = Vec::new();
-    for ac in model.ont.iter() {
-        if let Component::Rule(r) = &ac.component {
-            let mut body = r.body.clone();
-            let mut head = r.head.clone();
-            body.sort();
-            head.sort();
-            let key = format!("{:?}\u{1}{:?}\u{1}{:?}", body, head, ac.ann);
-            if !seen.insert(key) {
-                dups.push(ac.clone());
-            }
-        }
-    }
-    for ac in dups {
-        model.ont.remove(&ac);
-    }
-}
-
 /// The model a document's statements translate to, its anonymous individuals
 /// named as [`rdfxml::Statements`] named them; the run's counter goes on after
 /// them. `syntax` names the document's syntax in an error.
 pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Result<Model> {
-    let undefining = shared_key::define_once(&mut read.statements, &read.definitions);
+    let undefining = shared_key::define_once(&mut read);
     read.unread.extend(undefining.into_iter().map(|(subject, predicate, object)| rdfxml::Unread {
         subject,
         predicate,
@@ -1677,61 +1785,106 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     let b = horned_owl::model::Build::new_rc();
     let mut rdf_cfg = ParserConfiguration::new(&b);
     rdf_cfg.lax = !run_options().strict;
-    rdf_cfg.hold_ontology_annotations = Some(crate::owlapi_annotations::hold);
-    // The kinds the document's imports give an IRI, and its sub-property
-    // statements a property, are stated for the translation and taken back out of
+    let by_name = read.ontologies_apart || !read.ordinary.is_empty();
+    rdf_cfg.hold_ontology_annotations = Some(if by_name { hold_by_name } else { crate::owlapi_annotations::hold });
+    // The kinds the document's imports give an IRI, and what it says of a property
+    // without declaring it, are stated for the translation and taken back out of
     // what it makes.
-    let sub_properties =
-        if rdf_cfg.lax { sub_property_kinds(&read.statements, &read.lent) } else { Default::default() };
-    let by_domain = read.annotation_by_domain.iter().map(|&t| (entities::Kind::AnnotationProperty, t));
-    let lent: Vec<(entities::Kind, String)> = read
-        .lent
-        .iter()
-        .chain(&sub_properties.lent)
-        .copied()
-        .chain(by_domain)
-        .map(|(kind, t)| (kind, read.statements.name(t).to_string()))
-        .collect();
+    let undeclared = read.property_kinds.iter().filter(|k| !k.declared).map(|k| (k.kind, k.property));
+    let stand_ins = read.stand_ins.iter().map(|&t| (entities::Kind::AnnotationProperty, t));
+    let several = property_kinds::Several::of(&read);
+    let lent: Vec<(entities::Kind, rdfxml::order::Term)> =
+        read.lent.iter().copied().chain(undeclared).chain(stand_ins).filter(|k| several.lends(*k)).collect();
     // Which expressions are one node is a property of the source that every later
     // step needs, and the expressions the statements translate to do not say it.
     let sharing = shared_key::sharing(&read.statements);
-    let several = property_kinds::Several::of(&read.statements, &read.sides);
-    let statements = read.statements.into_iter().filter(|t| several.states(t)).chain(lent.iter().map(|(kind, iri)| {
-        use oxigraph::model::{NamedNode, Triple};
-        let named = rdfxml::DECLARED.iter().find(|(_, k)| k == kind).map(|(name, _)| *name).unwrap_or_default();
-        Triple::new(
-            NamedNode::new_unchecked(iri),
-            oxigraph::model::vocab::rdf::TYPE,
-            NamedNode::new_unchecked(named),
-        )
-    }));
-    let (rdfo, _): (horned_owl::io::rdf::reader::ConcreteRcRDFOntology, _) =
+    read.statements.lend(&lent);
+    let mut lent: Vec<(entities::Kind, String)> =
+        lent.into_iter().map(|(kind, t)| (kind, read.statements.name(t).to_string())).collect();
+    let classes_apart = read.statements.declare_properties_last();
+    let rules_filled = read.statements.fill_rule_sides();
+    let iris_stood_for = read.ontologies_apart || read.datatypes_apart || !classes_apart.is_empty();
+    lent.extend(classes_apart);
+    let ordinary = read.ordinary;
+    let statements = read.statements.into_iter().filter(|t| several.states(t)).map(|t| ordinary.named(t));
+    let (rdfo, left): (horned_owl::io::rdf::reader::ConcreteRcRDFOntology, _) =
         horned_owl::io::rdf::reader::read_statements(statements, rdf_cfg, &read.order)
             .map_err(|e| anyhow::anyhow!("{syntax} parse error: {e}"))?;
+    if run_options().strict {
+        UNREAD.with(|u| u.borrow_mut().extend(untranslated(left)));
+    }
     // Move components out of the parser's Rc set rather than deep-cloning
     // every one (the naive From<ConcreteRDFOntology>).
     let mut ont: Onto = rdfo.into_set_ontology_fast();
+    if !ordinary.is_empty() {
+        name_iris(&mut ont, rdfxml::property_stood_for);
+    }
     for (kind, iri) in &lent {
         use horned_owl::model::MutableOntology;
         ont.remove(&entities::declaration_of(&b, *kind, iri).into());
     }
-    annotation_sub_properties(&b, &mut ont, &sub_properties.annotation);
-    several.restate(&b, &mut ont);
-    // What the document states of an anonymous individual under OWL's own
-    // annotation properties annotates it. Those statements are translated
-    // here, each on its own: the translation above reads a blank node holding
-    // one as structure, and leaves everything the node states unread.
-    for (statement, typed_string) in &read.individual_annotations {
-        use horned_owl::model::MutableOntology;
-        ont.insert(individual_annotation(&b, statement, *typed_string));
+    if !read.stand_ins.is_empty() {
+        name_individuals_annotated(&b, &mut ont);
     }
+    if iris_stood_for {
+        name_iris(&mut ont, rdfxml::stood_for_iri);
+    }
+    if rules_filled {
+        empty_rule_sides(&mut ont);
+    }
+    several.restate(&b, &mut ont);
     set_anon_counter(read.next);
+    set_made_entities(read.made);
+    for (kind, entity) in &read.made_entities {
+        let kind = if *kind == entities::Kind::Datatype { "Datatype" } else { "Class" };
+        crate::cmd::reason::log_error(
+            "org.semanticweb.owlapi.rdf.rdfxml.parser.OWLRDFConsumer",
+            &format!("Entity not properly recognized, missing triples in input? {entity} for type {kind}"),
+        );
+    }
     version_iri_statement(&mut ont);
     let mut model = Model::from_parts(ont, crate::model::default_prefixes());
     model.one_target = one_target;
     model.owl_shared_owners = sharing.owners;
     model.cross_shared = sharing.across;
     Ok(model)
+}
+
+/// The statements a strict reading makes no axiom of: a class under a restriction
+/// on a property nothing declares, a subproperty of one. They are those of the
+/// named things that lose by it, and those of blank nodes where there are none.
+/// That something is an `rdfs:Class` or an `rdf:Property` says nothing to a strict
+/// reading.
+fn untranslated<A: horned_owl::model::ForIRI>(
+    left: horned_owl::io::rdf::reader::IncompleteParse<A>,
+) -> Vec<rdfxml::Unread> {
+    use horned_owl::io::rdf::reader::Term;
+    let name = |term: &Term<A>| match term {
+        Term::OWL(v) => v.as_ref().to_string(),
+        Term::RDF(v) => v.as_ref().to_string(),
+        Term::RDFS(v) => v.as_ref().to_string(),
+        Term::SWRL(v) => v.as_ref().to_string(),
+        Term::FacetTerm(v) => v.as_ref().to_string(),
+        Term::Iri(iri) => iri.as_ref().to_string(),
+        Term::Literal(l) => l.literal().clone(),
+        Term::BNode(node) => format!("_:{}", format!("{node:?}").split('"').nth(1).unwrap_or_default()),
+    };
+    let unread = |[s, p, o]: &[Term<A>; 3]| rdfxml::Unread {
+        subject: name(s),
+        predicate: name(p),
+        object: name(o),
+        literal: matches!(o, Term::Literal(_)),
+    };
+    let named = left.simple.iter().map(|t| unread(t.triple()));
+    let says_nothing = [
+        "http://www.w3.org/2000/01/rdf-schema#Class",
+        "http://www.w3.org/1999/02/22-rdf-syntax-ns#Property",
+    ];
+    let named: Vec<_> = named.filter(|u| !says_nothing.contains(&u.object.as_str())).collect();
+    match named.is_empty() {
+        true => left.bnode.into_iter().flatten().map(|t| unread(&t)).collect(),
+        false => named,
+    }
 }
 
 /// The subject and the property of each edge of which two or more annotated axioms of
@@ -1770,242 +1923,93 @@ fn one_target(statements: &rdfxml::Triples) -> std::collections::HashSet<(String
     edges.into_values().filter_map(|(source, property)| Some((source?, property?))).collect()
 }
 
-/// How the `rdfs:subPropertyOf` statements of a document are read.
-#[derive(Default)]
-struct SubPropertyKinds {
-    /// The kind each property has by the statements, that it is not typed.
-    lent: Vec<(entities::Kind, rdfxml::order::Term)>,
-    /// The statements between two annotation properties: each as (sub-property,
-    /// super-property).
-    annotation: Vec<(String, String)>,
+/// Take the atoms that stand for nothing ([`rdfxml::NO_ATOM`]) off the rules of `ont`.
+fn empty_rule_sides(ont: &mut Onto) {
+    use horned_owl::model::{Atom, ClassExpression, Component, MutableOntology, RcStr};
+    let stands_for_none = |atom: &Atom<RcStr>| {
+        matches!(atom, Atom::ClassAtom { pred: ClassExpression::Class(class), .. } if class.0.as_ref() == rdfxml::NO_ATOM)
+    };
+    let filled = |ac: &&horned_owl::model::AnnotatedComponent<RcStr>| match &ac.component {
+        Component::Rule(rule) => rule.body.iter().chain(&rule.head).any(stands_for_none),
+        _ => false,
+    };
+    let read: Vec<_> = ont.iter().filter(filled).cloned().collect();
+    for stand_in in read {
+        ont.remove(&stand_in);
+        let mut named = stand_in;
+        if let Component::Rule(rule) = &mut named.component {
+            rule.body.retain(|atom| !stands_for_none(atom));
+            rule.head.retain(|atom| !stands_for_none(atom));
+        }
+        ont.insert(named);
+    }
 }
 
-/// The kinds the `rdfs:subPropertyOf` statements of a document give properties,
-/// and which of the statements relate annotation properties. `lent` is what the
-/// document's imports take an IRI for.
-///
-/// A property has a kind by its type, by standing in an `owl:inverseOf`, or by an
-/// existential restriction to a datatype; every type but `owl:FunctionalProperty`,
-/// which an object and a data property share, says which. Each
-/// `rdfs:subPropertyOf` passes a kind on, in document order: the super-property's
-/// to the sub-property, and where the super-property has none yet, the
-/// sub-property's to it. A super-property that is a data property passes nothing
-/// down. What a property is used for says nothing: one that is the predicate of a
-/// statement about a class or an individual is no object property by that.
-///
-/// The statement is between object properties where the super-property is one,
-/// else between data properties where that is one, else between annotation
-/// properties.
-fn sub_property_kinds(
-    statements: &rdfxml::Triples,
-    lent: &[(entities::Kind, rdfxml::order::Term)],
-) -> SubPropertyKinds {
-    use entities::Kind::{self, AnnotationProperty as Annotation, DataProperty as Data, ObjectProperty as Object};
-    use rdfxml::order::Term;
-    use rustc_hash::{FxHashMap, FxHashSet};
-    const OWL: &str = "http://www.w3.org/2002/07/owl#";
-    const TYPES: [(&str, Kind); 9] = [
-        ("ObjectProperty", Object),
-        ("TransitiveProperty", Object),
-        ("SymmetricProperty", Object),
-        ("AsymmetricProperty", Object),
-        ("ReflexiveProperty", Object),
-        ("IrreflexiveProperty", Object),
-        ("InverseFunctionalProperty", Object),
-        ("DatatypeProperty", Data),
-        ("AnnotationProperty", Annotation),
-    ];
-    let sub_property = statements.term("http://www.w3.org/2000/01/rdf-schema#subPropertyOf");
-    if !statements.stated().any(|(_, p, _)| Some(p) == sub_property) {
-        return Default::default();
-    }
-    let owl = |name: &str| statements.term(&format!("{OWL}{name}"));
-    let rdf_type = statements.term("http://www.w3.org/1999/02/22-rdf-syntax-ns#type");
-    let [inverse_of, equivalent, disjoint, on_property, some_values_from, functional] =
-        ["inverseOf", "equivalentProperty", "propertyDisjointWith", "onProperty", "someValuesFrom", "FunctionalProperty"]
-            .map(owl);
-    let types = TYPES.map(|(name, kind)| (owl(name), kind));
-    let nodes = || {
-        statements.stated().filter_map(|(s, p, o)| match o {
-            rdfxml::Object::Node(o) => Some((s, Some(p), o)),
-            rdfxml::Object::Literal(..) => None,
-        })
+/// Have each annotation assertion of `ont` under a stand-in
+/// ([`rdfxml::Read::stand_ins`]) name the property and the anonymous individual it
+/// stands for.
+fn name_individuals_annotated(b: &horned_owl::model::Build<horned_owl::model::RcStr>, ont: &mut Onto) {
+    use horned_owl::model::{AnnotatedComponent, AnnotationAssertion, AnnotationSubject, Component, MutableOntology};
+    let named = |ac: &AnnotatedComponent<horned_owl::model::RcStr>| {
+        let Component::AnnotationAssertion(AnnotationAssertion { subject, ann }) = &ac.component else { return None };
+        let AnnotationSubject::AnonymousIndividual(node) = subject else { return None };
+        let (property, individual) = rdfxml::stood_for(&ann.ap.0, &node.0)?;
+        let mut ann = ann.clone();
+        ann.ap = b.annotation_property(property);
+        let subject = b.anon(individual).into();
+        Some(AnnotatedComponent { component: AnnotationAssertion { subject, ann }.into(), ann: ac.ann.clone() })
     };
-    let named = |t: &Term| !statements.is_blank(*t);
-    let to_a_datatype: FxHashSet<Term> = nodes()
-        .filter(|(_, p, o)| *p == some_values_from && owlrdf::is_builtin_datatype(statements.name(*o)))
-        .map(|(s, _, _)| s)
-        .collect();
-
-    let mut known: FxHashMap<Term, imports::KindSet> = FxHashMap::default();
-    // The kinds a property has without a statement of `lent`.
-    let mut typed: FxHashSet<(Kind, Term)> = lent.iter().copied().collect();
-    for &(kind, t) in lent {
-        known.entry(t).or_default().add(kind);
+    let read: Vec<_> = ont.iter().filter_map(|ac| Some((ac.clone(), named(ac)?))).collect();
+    for (stand_in, named) in read {
+        ont.remove(&stand_in);
+        ont.insert(named);
     }
-    let is = |known: &FxHashMap<Term, imports::KindSet>, kind: Kind, t: Term| {
-        known.get(&t).is_some_and(|k| k.has(kind)) || entities::is_builtin(kind, statements.name(t))
-    };
-    // The property each restriction to a datatype is on, once the document says.
-    let mut restricted: FxHashMap<Term, Term> = FxHashMap::default();
-    // What a statement of an object or a data property is about: one that is an
-    // annotation property is not read as one there.
-    let mut structural: FxHashSet<Term> = FxHashSet::default();
-    let mut sub_properties: Vec<(Term, Term)> = Vec::new();
-    let pass = |known: &mut FxHashMap<Term, imports::KindSet>, s: Term, o: Term| {
-        let (t, kind) = if is(known, Object, o) {
-            (s, Object)
-        } else if is(known, Data, o) {
-            return;
-        } else if is(known, Annotation, o) {
-            (s, Annotation)
-        } else if let Some(kind) = [Object, Data, Annotation].into_iter().find(|kind| is(known, *kind, s)) {
-            (o, kind)
-        } else {
-            return;
-        };
-        known.entry(t).or_default().add(kind);
-    };
-    for (s, p, o) in nodes() {
-        if p == rdf_type {
-            if !named(&s) {
-                continue;
-            }
-            if let Some((_, kind)) = types.iter().find(|(name, _)| *name == Some(o)) {
-                known.entry(s).or_default().add(*kind);
-                typed.insert((*kind, s));
-            } else if Some(o) == functional {
-                structural.insert(s);
-            }
-        } else if p == inverse_of {
-            for t in [s, o].into_iter().filter(named) {
-                known.entry(t).or_default().add(Object);
-            }
-        } else if p == equivalent || p == disjoint {
-            structural.extend([s, o].into_iter().filter(named));
-        } else if p == on_property {
-            if to_a_datatype.contains(&s) {
-                restricted.insert(s, o);
-            }
-        } else if p == some_values_from {
-            if let Some(property) = restricted.get(&s).filter(|_| owlrdf::is_builtin_datatype(statements.name(o))) {
-                known.entry(*property).or_default().add(Data);
-            }
-        } else if p == sub_property && named(&s) && named(&o) {
-            pass(&mut known, s, o);
-            sub_properties.push((s, o));
-        }
-    }
-    let mut read = SubPropertyKinds::default();
-    let mut seen: FxHashSet<Term> = FxHashSet::default();
-    for (s, o) in sub_properties {
-        if !is(&known, Object, o) && !is(&known, Data, o) {
-            read.annotation.push((statements.name(s).to_string(), statements.name(o).to_string()));
-        }
-        for property in [s, o].into_iter().filter(|t| seen.insert(*t)) {
-            for kind in [Object, Data, Annotation] {
-                if known.get(&property).is_some_and(|k| k.has(kind))
-                    && !typed.contains(&(kind, property))
-                    && !(kind == Annotation && structural.contains(&property))
-                {
-                    read.lent.push((kind, property));
-                }
-            }
-        }
-    }
-    read
 }
 
-/// Restate each of `between` ([`SubPropertyKinds::annotation`]) as a statement
-/// between annotation properties, keeping its annotations.
-fn annotation_sub_properties(
-    b: &horned_owl::model::Build<horned_owl::model::RcStr>,
-    ont: &mut Onto,
-    between: &[(String, String)],
-) {
-    use horned_owl::model::{
-        Component, MutableOntology, ObjectPropertyExpression as Ope, SubAnnotationPropertyOf,
-        SubObjectPropertyExpression as Sope,
-    };
-    if between.is_empty() {
-        return;
+/// Puts an IRI where another stands for it: the function gives the one an IRI stands
+/// for, if it stands for any.
+struct IrisStoodFor(horned_owl::model::Build<horned_owl::model::RcStr>, fn(&str) -> Option<&str>);
+
+impl horned_owl::visitor::mutable::VisitMut<horned_owl::model::RcStr> for IrisStoodFor {
+    fn visit_iri(&mut self, iri: &mut horned_owl::model::IRI<horned_owl::model::RcStr>) {
+        if let Some(named) = self.1(iri.as_ref()) {
+            *iri = self.0.iri(named);
+        }
     }
-    let pairs: std::collections::HashSet<(&str, &str)> =
-        between.iter().map(|(s, o)| (s.as_str(), o.as_str())).collect();
-    let stated: Vec<_> = ont
+}
+
+/// [`crate::owlapi_annotations::hold`], of the annotations of a document read with
+/// [`rdfxml::Read::ontologies_apart`] or [`rdfxml::Read::ordinary`] properties.
+fn hold_by_name(
+    mut added: Vec<horned_owl::model::Annotation<horned_owl::model::RcStr>>,
+) -> Vec<horned_owl::model::Annotation<horned_owl::model::RcStr>> {
+    fn stood_for(iri: &str) -> Option<&str> {
+        rdfxml::stood_for_iri(iri).or_else(|| rdfxml::property_stood_for(iri))
+    }
+    let named = IrisStoodFor(horned_owl::model::Build::new_rc(), stood_for);
+    let mut walk = horned_owl::visitor::mutable::WalkMut::new(named);
+    added.iter_mut().for_each(|a| walk.annotation(a));
+    crate::owlapi_annotations::hold(added)
+}
+
+/// Have what `ont` says of an IRI another stands for name that IRI, which `stood_for`
+/// gives.
+fn name_iris(ont: &mut Onto, stood_for: fn(&str) -> Option<&str>) {
+    use horned_owl::model::MutableOntology;
+    let named = IrisStoodFor(horned_owl::model::Build::new_rc(), stood_for);
+    let mut walk = horned_owl::visitor::mutable::WalkMut::new(named);
+    let read: Vec<_> = ont
         .iter()
-        .filter(|ac| match &ac.component {
-            Component::SubObjectPropertyOf(ax) => match (&ax.sub, &ax.sup) {
-                (Sope::ObjectPropertyExpression(Ope::ObjectProperty(sub)), Ope::ObjectProperty(sup)) => {
-                    pairs.contains(&(sub.0.as_ref(), sup.0.as_ref()))
-                }
-                _ => false,
-            },
-            _ => false,
+        .filter_map(|ac| {
+            let mut named = ac.clone();
+            walk.annotated_component(&mut named);
+            (named != *ac).then(|| (ac.clone(), named))
         })
-        .cloned()
         .collect();
-    for ac in stated {
-        ont.remove(&ac);
-        let Component::SubObjectPropertyOf(ax) = &ac.component else { unreachable!() };
-        let (Sope::ObjectPropertyExpression(Ope::ObjectProperty(sub)), Ope::ObjectProperty(sup)) =
-            (&ax.sub, &ax.sup)
-        else {
-            unreachable!()
-        };
-        ont.insert(horned_owl::model::AnnotatedComponent {
-            component: SubAnnotationPropertyOf {
-                sub: b.annotation_property(sub.0.as_ref()),
-                sup: b.annotation_property(sup.0.as_ref()),
-            }
-            .into(),
-            ann: ac.ann.clone(),
-        });
+    for (stand_in, named) in read {
+        ont.remove(&stand_in);
+        ont.insert(named);
     }
-}
-
-/// The annotation assertion a statement about an anonymous individual makes:
-/// the individual named by its node's label, the property the statement's
-/// predicate, the value its object. `typed_string` says the document types the
-/// literal `xsd:string`, which the statement itself cannot.
-fn individual_annotation(
-    b: &horned_owl::model::Build<horned_owl::model::RcStr>,
-    statement: &oxigraph::model::Triple,
-    typed_string: bool,
-) -> horned_owl::model::AnnotatedComponent<horned_owl::model::RcStr> {
-    use horned_owl::model::{Annotation, AnnotationAssertion, AnnotationValue, Literal};
-    use oxigraph::model::{NamedOrBlankNode, Term};
-    const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
-    let NamedOrBlankNode::BlankNode(node) = &statement.subject else {
-        unreachable!("an anonymous individual is a blank node");
-    };
-    let subject = b.anon(node.as_str());
-    let av: AnnotationValue<horned_owl::model::RcStr> = match &statement.object {
-        Term::NamedNode(iri) => b.iri(iri.as_str()).into(),
-        Term::BlankNode(node) => b.anon(node.as_str()).into(),
-        Term::Literal(l) => match l.language() {
-            Some(lang) => Literal::Language { literal: l.value().to_string(), lang: lang.to_string() },
-            None if l.datatype().as_str() == XSD_STRING && !typed_string => {
-                Literal::Simple { literal: l.value().to_string() }
-            }
-            None => Literal::Datatype {
-                literal: l.value().to_string(),
-                datatype_iri: b.iri(l.datatype().as_str()),
-            },
-        }
-        .into(),
-        #[allow(unreachable_patterns)]
-        _ => unreachable!("an RDF document's statement has a node or a literal for its object"),
-    };
-    AnnotationAssertion {
-        subject: subject.into(),
-        ann: Annotation {
-            ap: b.annotation_property(statement.predicate.as_str()),
-            av,
-            ann: Default::default(),
-        },
-    }
-    .into()
 }
 
 /// Read an RDF/XML document.
@@ -2068,9 +2072,10 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             let mut text = String::new();
             reader.read_to_string(&mut text)?;
             let owx::Normalised { text, prefixes: declared, base } = owx::normalise(&text)?;
-            let (ont, _): (Onto, PrefixMapping) =
+            let (ont, _): (Stated, PrefixMapping) =
                 horned_owl::io::owx::reader::read(&mut text.as_bytes(), cfg)
                     .map_err(|e| anyhow::anyhow!("OWL/XML parse error: {e}"))?;
+            let ont = ont.into_ontology();
             let mut prefixes = PrefixMapping::default();
             for (name, ns) in &declared {
                 let _ = prefixes.add_prefix(name, ns);
@@ -2148,8 +2153,12 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             // that a `.ofn` written by an older binary — or by a build already in
             // flight — keeps working.
             let mut banner_labels = std::collections::HashMap::new();
+            let mut imports_unread = false;
+            let mut strings_typed = false;
             if let Some(mk) = in_path().and_then(|p| ofncache::read(&p, text.as_bytes())) {
                 banner_labels = mk.labels;
+                imports_unread = mk.imports_unread;
+                strings_typed = mk.strings_typed;
                 syntax = mk.syntax;
                 prefixes_cleared = mk.prefixes_cleared;
                 rdf_prefixes = mk.rdf_prefixes;
@@ -2189,14 +2198,22 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             // them, so what those import is numbered first.
             imports::named_first(functional_imports(&original_text));
             let text = remint_anon_labels(&text);
-            let (mut ont, prefixes): (Onto, PrefixMapping) =
+            let (ont, prefixes): (Stated, PrefixMapping) =
                 horned_owl::io::ofn::reader::read(&mut text.as_bytes(), cfg)
                     .map_err(|e| anyhow::anyhow!("Functional Syntax parse error: {e}"))?;
+            let mut ont = ont.into_ontology();
             if matches!(text, std::borrow::Cow::Owned(_)) {
                 bare_labels(&mut ont);
             }
+            if in_path().is_some_and(|p| crate::build::is_work_file(&p)) {
+                crate::strings::taken_over(&mut ont);
+            }
             let mut model = Model::from_parts(ont, prefixes);
             model.banner_labels = banner_labels;
+            model.plain_literals_typed = strings_typed;
+            if imports_unread {
+                model.leave_imports_unread();
+            }
             model.idspaces = idspaces;
             // A document owlmake wrote carries its source's xmlns in `#rdfxmlns`.
             // A GENUINE Functional document (HPO edits `hp-edit.owl` in OFN) has no
@@ -2357,8 +2374,26 @@ pub(crate) fn canonical_component(
             kind: ax.kind.clone(),
             range: canonical_dr(&ax.range),
         }),
+        Component::Rule(rule) => {
+            Component::Rule(m::Rule { head: canonical_atoms(&rule.head), body: canonical_atoms(&rule.body) })
+        }
         _ => return None,
     })
+}
+
+/// A rule's atoms, each once, where it is first stated, and with its own
+/// operands in canonical order. The atoms are a set, but the rule is written by
+/// the order it states them in, which is kept.
+fn canonical_atoms(
+    atoms: &[horned_owl::model::Atom<horned_owl::model::RcStr>],
+) -> Vec<horned_owl::model::Atom<horned_owl::model::RcStr>> {
+    let mut once: Vec<_> = Vec::with_capacity(atoms.len());
+    for atom in atoms.iter().map(canonical_atom) {
+        if !once.contains(&atom) {
+            once.push(atom);
+        }
+    }
+    once
 }
 
 fn sorted_by<T: Clone + PartialEq>(v: &[T], cmp: impl Fn(&T, &T) -> std::cmp::Ordering) -> Vec<T> {
@@ -2438,6 +2473,18 @@ fn canonical_ce(
     }
 }
 
+/// A rule's atom with the set-valued operands of what it is about in canonical order.
+fn canonical_atom(
+    atom: &horned_owl::model::Atom<horned_owl::model::RcStr>,
+) -> horned_owl::model::Atom<horned_owl::model::RcStr> {
+    use horned_owl::model::Atom;
+    match atom {
+        Atom::ClassAtom { pred, arg } => Atom::ClassAtom { pred: canonical_ce(pred), arg: arg.clone() },
+        Atom::DataRangeAtom { pred, arg } => Atom::DataRangeAtom { pred: canonical_dr(pred), arg: arg.clone() },
+        _ => atom.clone(),
+    }
+}
+
 /// A data range with its set-valued operands — a union's or intersection's
 /// ranges, a one-of's literals, a restriction's facets — at any depth, in
 /// canonical order.
@@ -2478,14 +2525,7 @@ fn sorted_ces(
 /// imports and whose closure was never read has none to give, and that is an
 /// error, `consequence` saying what cannot be done without them.
 pub(crate) fn closure_documents(model: &Model, consequence: &str) -> Result<Vec<Model>> {
-    let imports: Vec<String> = model
-        .ont
-        .iter()
-        .filter_map(|ac| match &ac.component {
-            horned_owl::model::Component::Import(i) => Some(i.0.to_string()),
-            _ => None,
-        })
-        .collect();
+    let imports = crate::cmd::imports_of(model);
     if imports.is_empty() {
         return Ok(Vec::new());
     }
@@ -2498,9 +2538,14 @@ pub(crate) fn closure_documents(model: &Model, consequence: &str) -> Result<Vec<
     }
     documents
         .iter()
-        .map(|source| match &source.path {
-            Some(path) => load(path).with_context(|| format!("reading import <{}> from {}", source.iri, path.display())),
-            None => load_import_iri(&source.iri),
+        .map(|source| {
+            let mut imported = match &source.path {
+                Some(path) => load(path)
+                    .with_context(|| format!("reading import <{}> from {}", source.iri, path.display()))?,
+                None => load_import_iri(&source.iri)?,
+            };
+            model.imports_gained.give(source, &mut imported);
+            Ok(imported)
         })
         .collect()
 }
@@ -2549,7 +2594,7 @@ pub fn save_as(model: &mut Model, path: &Path, fmt: Format) -> Result<()> {
         PENDING_MARKERS.with(|c| *c.borrow_mut() = None);
         let mut buf: Vec<u8> = Vec::new();
         let mut pw = crate::progress::ProgressWriter::new(&mut buf, format!("write {}", display_name(path)));
-        write_to_with(model, &mut pw, fmt, RdfXmlWriter::Owlapi)
+        write_file(model, &mut pw, fmt)
             .with_context(|| format!("writing {}", path.display()))?;
         pw.finish().with_context(|| format!("writing {}", path.display()))?;
         let file = File::create(path).with_context(|| format!("creating {}", path.display()))?;
@@ -2569,7 +2614,7 @@ pub fn save_as(model: &mut Model, path: &Path, fmt: Format) -> Result<()> {
     // build in which a file should differ from the artefact shape a release
     // carries.
     PENDING_MARKERS.with(|c| *c.borrow_mut() = None);
-    write_to_with(model, &mut pw, fmt, RdfXmlWriter::Owlapi)
+    write_file(model, &mut pw, fmt)
         .with_context(|| format!("writing {}", path.display()))?;
     pw.finish().with_context(|| format!("writing {}", path.display()))?;
     // The companion, once the bytes it describes are on disk. Its fingerprint is
@@ -2677,6 +2722,19 @@ pub enum RdfXmlWriter {
     Owlapi,
 }
 
+/// Write `model` as a file states it: RDF/XML in its full-fidelity layout, and a
+/// document of either XML format with its namespaces as entities where the run
+/// asks for them.
+fn write_file<W: Write>(model: &mut Model, mut writer: W, fmt: Format) -> Result<()> {
+    if !run_options().xml_entities || !matches!(fmt, Format::RdfXml | Format::OwlXml) {
+        return write_to_with(model, writer, fmt, RdfXmlWriter::Owlapi);
+    }
+    let mut document: Vec<u8> = Vec::new();
+    write_to_with(model, &mut document, fmt, RdfXmlWriter::Owlapi)?;
+    xml_entities::write(&String::from_utf8(document)?, &mut writer)?;
+    Ok(())
+}
+
 fn write_to_with<W: Write>(
     model: &mut Model,
     mut writer: W,
@@ -2723,41 +2781,12 @@ fn write_to_with<W: Write>(
                 crate::model::clone_prefixes(&model.prefixes)
             };
             let doc_prefixes = xml_legal_prefixes(&doc_prefixes);
-            if run_options().xml_entities {
-                // Capture the writer output, then rewrite namespaces as `&entity;`
-                // references with a matching DOCTYPE (`--xml-entities`).
-                let prefixes: Vec<(String, String)> = model
-                    .prefixes
-                    .mappings()
-                    .map(|(p, n)| (p.to_string(), n.to_string()))
-                    .collect();
-                let cm = take_cm(model);
-                let mut buf: Vec<u8> = Vec::new();
-                let r = horned_owl::io::rdf::writer::write(
-                    &mut buf,
-                    &cm,
-                    Some(&doc_prefixes),
-                )
+            let cm = take_cm(model);
+            let r = horned_owl::io::rdf::writer::write(&mut writer, &cm, Some(&doc_prefixes))
                 .map(|_| ())
                 .map_err(|e| anyhow::anyhow!("RDF/XML write error: {e}"));
-                restore_cm(model, cm);
-                r?;
-                let out = xml_entities_transform(&buf, &prefixes);
-                writer
-                    .write_all(&out)
-                    .map_err(|e| anyhow::anyhow!("RDF/XML write error: {e}"))?;
-            } else {
-                let cm = take_cm(model);
-                let r = horned_owl::io::rdf::writer::write(
-                    &mut writer,
-                    &cm,
-                    Some(&doc_prefixes),
-                )
-                .map(|_| ())
-                .map_err(|e| anyhow::anyhow!("RDF/XML write error: {e}"));
-                restore_cm(model, cm);
-                r?;
-            }
+            restore_cm(model, cm);
+            r?;
         }
         Format::OwlXml => {
             let prefixes = written_prefixes(model);
@@ -2808,6 +2837,8 @@ fn write_to_with<W: Write>(
                 let mut mk = ofncache::Markers {
                     syntax: Some(model.syntax.unwrap_or(Format::RdfXml)).filter(|syntax| *syntax != Format::Functional),
                     prefixes_cleared: model.format_prefixes_cleared,
+                    imports_unread: model.imports_unread,
+                    strings_typed: model.plain_literals_typed,
                     rdf_prefixes: with_added_prefixes(&model.rdf_prefixes, &model.added_prefixes, |_| true),
                     explicit_prefixes: model.explicit_prefixes.clone(),
                     idspaces: with_added_prefixes(&model.idspaces, &model.added_prefixes, idspace_namespace),
@@ -2838,9 +2869,11 @@ fn write_to_with<W: Write>(
             let declare: Vec<(horned_owl::model::NamedOWLEntityKind, String)> =
                 undeclared.into_iter().map(|(kind, iri)| (kind.named(), iri)).collect();
             let spelled = model.owlapi_456.then(|| lexical_literals::stand_in(&model.ont, &prefixes));
-            let cm: CmOnto = match &spelled {
-                Some((ont, _)) => ont.clone().into(),
-                None => take_cm(model),
+            let handed_on = if ofn_cache() { crate::strings::handed_on(&model.ont) } else { None };
+            let cm: CmOnto = match (&spelled, handed_on) {
+                (Some((ont, _)), _) => ont.clone().into(),
+                (None, Some(ont)) => ont.into(),
+                (None, None) => take_cm(model),
             };
             let mut document: Vec<u8> = Vec::new();
             let to: &mut dyn Write = if spelled.is_some() { &mut document } else { &mut writer };
@@ -3392,68 +3425,6 @@ fn xml_legal_prefixes(pm: &PrefixMapping) -> PrefixMapping {
         let _ = out.add_prefix(prefix, ns);
     }
     out
-}
-
-/// Rewrite RDF/XML so each prefix namespace is declared as an XML entity and
-/// referenced as `&prefix;` in IRIs (`--xml-entities`). Adds a
-/// `<!DOCTYPE rdf:RDF [ <!ENTITY pfx "ns"> … ]>` after the XML declaration and
-/// replaces `"<ns>` with `"&pfx;` in attribute values (`rdf:about`,
-/// `rdf:resource`, `rdf:datatype`, and the `xmlns:` declarations themselves).
-fn xml_entities_transform(body: &[u8], prefixes: &[(String, String)]) -> Vec<u8> {
-    let text = match std::str::from_utf8(body) {
-        Ok(t) => t,
-        // Not valid UTF-8 (shouldn't happen for RDF/XML) — leave untouched.
-        Err(_) => return body.to_vec(),
-    };
-
-    // Only entity-able prefixes: non-empty name made of name-safe chars, and a
-    // non-empty namespace. Longest namespace first so a namespace that is a
-    // prefix of another (e.g. `…/obo/` vs `…/obo/RO_`) does not steal the match.
-    let mut usable: Vec<(&str, &str)> = prefixes
-        .iter()
-        .filter(|(p, n)| {
-            !p.is_empty()
-                && !n.is_empty()
-                // `xml` is reserved — it cannot be redeclared via `xmlns:xml`.
-                && p != "xml"
-                && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.')
-        })
-        .map(|(p, n)| (p.as_str(), n.as_str()))
-        .collect();
-    if usable.is_empty() {
-        return body.to_vec();
-    }
-    usable.sort_by(|a, b| b.1.len().cmp(&a.1.len()));
-
-    // Split off the `<?xml … ?>` declaration so the DOCTYPE can follow it.
-    let (decl, rest) = match text.find("?>") {
-        Some(i) if text.trim_start().starts_with("<?xml") => text.split_at(i + 2),
-        _ => ("", text),
-    };
-
-    let mut replaced = rest.to_string();
-    for (pfx, ns) in &usable {
-        replaced = replaced.replace(&format!("\"{ns}"), &format!("\"&{pfx};"));
-    }
-
-    let mut entities = String::new();
-    for (pfx, ns) in &usable {
-        // `%`/`&` cannot appear literally in an entity value; OBO namespaces never
-        // contain them, but guard anyway.
-        let safe_ns = ns.replace('&', "&amp;").replace('%', "&#37;");
-        entities.push_str(&format!("    <!ENTITY {pfx} \"{safe_ns}\">\n"));
-    }
-
-    let mut out = String::with_capacity(text.len() + entities.len() + 64);
-    if !decl.is_empty() {
-        out.push_str(decl.trim_end());
-        out.push('\n');
-    }
-    out.push_str("<!DOCTYPE rdf:RDF [\n");
-    out.push_str(&entities);
-    out.push_str("]>\n");
-    out.push_str(replaced.trim_start_matches('\n'));
-    out.into_bytes()
 }
 
 /// A conservative check that `local` is a legal CURIE local part for the

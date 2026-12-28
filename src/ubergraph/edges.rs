@@ -29,13 +29,14 @@ use crate::ubergraph::{iri, IriTriple};
 
 /// Classify `model` for its relation graph. The graph follows a union to what each
 /// of its members is: where a limb is an arm or a leg, and an arm and a leg are both
-/// part of a body, a limb is part of a body. It takes nothing from an axiom it does
-/// not read whole ([`axioms_read`](crate::reason::whelk::axioms_read)).
+/// part of a body, a limb is part of a body. A class stated with the `only` or
+/// at-most-one restriction another is defined by is below that other. It takes nothing
+/// from an axiom it does not read whole
+/// ([`axioms_read`](crate::reason::whelk::axioms_read)).
 pub fn classify(model: &Model) -> Reasoner {
-    let _unions = crate::reason::el::eliminate_unions(true);
     match crate::reason::whelk::axioms_read(model) {
-        Cow::Borrowed(_) => Reasoner::classify_linked(model),
-        Cow::Owned(ont) => Reasoner::classify_linked(&Model { ont, ..Model::default() }),
+        Cow::Borrowed(_) => Reasoner::classify_graph(model),
+        Cow::Owned(ont) => Reasoner::classify_graph(&Model { ont, ..Model::default() }),
     }
 }
 

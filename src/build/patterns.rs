@@ -121,7 +121,7 @@ pub fn build_pattern_product(repo: &OdkRepo, plan: &Plan, target: &str, opts: &E
 /// Bring the pattern product `target`, which something needs, up to date.
 pub(super) fn ensure_product(repo: &Repo, target: &str) -> Result<()> {
     let Some(dosdp) = repo.plan.dosdp.as_ref() else { return Ok(()) };
-    make_product(repo, dosdp, target).map(|_| ())
+    super::passed_over(repo, target, make_product(repo, dosdp, target).map(|_| ()))
 }
 
 /// Make the pattern product `target` by its rule, and say whether it was made now.
@@ -168,7 +168,8 @@ fn make_product(repo: &Repo, dosdp: &DosdpSpec, target: &str) -> Result<bool> {
 /// products are made as a target needs them.
 pub(super) fn ensure_definitions(repo: &Repo) -> Result<()> {
     let dosdp = repo.plan.dosdp.as_ref().filter(|_| repo.regenerate_patterns);
-    dosdp.map_or(Ok(()), |dosdp| make_definitions(repo, dosdp).map(|_| ()))
+    let Some(dosdp) = dosdp else { return Ok(()) };
+    super::passed_over(repo, "the pattern definitions", make_definitions(repo, dosdp).map(|_| ()))
 }
 
 /// Do `make` once in a run, under the name `stage`, whoever comes to it first, and
@@ -376,9 +377,10 @@ fn make_definitions(repo: &Repo, dosdp: &DosdpSpec) -> Result<bool> {
         }
         status!("make: merging {} pattern module(s) into {}", modules.len(), dosdp.output);
         let mut definitions = empty_model();
+        let mut held = Held::default();
         for module in &modules {
             let read = crate::io::load(&repo.dir.join(module)).with_context(|| format!("reading {module}"))?;
-            merge_model_into(&mut definitions, read);
+            merge_model_into(&mut definitions, &mut held, &read);
         }
         // What the repository does with the merged modules (`dosdp.steps`): the two IRI
         // stamps, and any step it adds, such as OBA's `query --update`.
@@ -441,11 +443,12 @@ fn make_pattern_owl(repo: &Repo, dosdp: &DosdpSpec) -> Result<bool> {
         }
         let labels = HashMap::new();
         let mut patterns = Model::default();
+        let mut held = Held::default();
         for template in templates {
             let text = std::fs::read_to_string(repo.dir.join(template)).with_context(|| format!("reading {template}"))?;
             let prototype = crate::dosdp::prototype(&text, &labels)
                 .with_context(|| format!("prototyping dosdp pattern {template}"))?;
-            merge_model_into(&mut patterns, prototype);
+            merge_model_into(&mut patterns, &mut held, &prototype);
         }
         let mut patterns = crate::dosdp::numbered_ontology(patterns, 1)?;
         crate::dosdp::write_generated(&mut patterns, Some(&repo.dir.join(&target)))?;

@@ -1,0 +1,47 @@
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix e: <http://e.org/> .
+
+<http://e.org/object-and-data> a owl:Ontology .
+e:c a owl:Class .
+e:i a owl:NamedIndividual .
+e:j a owl:NamedIndividual .
+
+# A data property that a type only an object property has makes one too: its texts
+# are data, its other values individuals.
+e:a1 a owl:DatatypeProperty , owl:SymmetricProperty .
+e:a2 a owl:DatatypeProperty , owl:TransitiveProperty .
+e:a3 a owl:DatatypeProperty , owl:InverseFunctionalProperty .
+e:a4 a owl:DatatypeProperty , owl:AsymmetricProperty .
+e:a5 a owl:DatatypeProperty , owl:IrreflexiveProperty .
+e:i e:a1 "x" , e:j ; e:a2 "x" , e:j ; e:a3 "x" , e:j ; e:a4 "x" , e:j ; e:a5 "x" , e:j .
+[] a owl:Axiom ; owl:annotatedSource e:i ; owl:annotatedProperty e:a1 ; owl:annotatedTarget "x" ; rdfs:comment "noted" .
+
+# A count and a key of such a property are the object property's.
+e:c1 a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty e:a4 ; owl:maxCardinality 1 ] .
+e:c2 a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty e:a4 ; owl:minCardinality 1 ] .
+e:c3 a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty e:a4 ; owl:cardinality 1 ] .
+e:c owl:hasKey ( e:a4 ) .
+
+# An existential restriction to a datatype makes an object property a data property
+# too, and declares it none.
+e:b a owl:ObjectProperty .
+e:d1 a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty e:b ; owl:someValuesFrom xsd:string ] .
+e:d2 a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty e:b ; owl:maxCardinality 1 ] .
+e:i e:b "x" , e:j .
+
+# A data property below an object property is one. What is placed below it is an object
+# property where the statement comes after, and a data property where it comes before.
+e:g1 a owl:DatatypeProperty ; rdfs:subPropertyOf e:g2 .
+e:g2 a owl:DatatypeProperty ; rdfs:subPropertyOf e:g3 .
+e:g3 a owl:ObjectProperty .
+e:h3 a owl:ObjectProperty .
+e:h2 a owl:DatatypeProperty ; rdfs:subPropertyOf e:h3 .
+e:h1 a owl:DatatypeProperty ; rdfs:subPropertyOf e:h2 .
+e:k1 a owl:DatatypeProperty ; rdfs:subPropertyOf e:k2 .
+e:k2 a owl:DatatypeProperty ; rdfs:subPropertyOf e:h3 .
+[] a owl:Axiom ; owl:annotatedSource e:k1 ; owl:annotatedProperty rdfs:subPropertyOf ; owl:annotatedTarget e:k2 ; rdfs:comment "noted" .
+e:i e:h1 "x" ; e:k1 "x" .
+e:l1 rdfs:subPropertyOf e:a4 .
+e:l1 a owl:DatatypeProperty .

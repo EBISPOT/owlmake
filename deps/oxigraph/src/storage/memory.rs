@@ -481,145 +481,105 @@ impl MemoryStorageTransaction<'_> {
     }
 
     pub fn insert(&mut self, quad: QuadRef<'_>) {
-        let encoded: EncodedQuad = quad.into();
-        if let Some(node) = self
-            .storage
-            .content
-            .quad_set
-            .get(&encoded)
-            .map(|node| Arc::clone(&node))
-        {
+        let quad = EncodedQuad {
+            subject: self.store_term(quad.subject.into()),
+            predicate: self.store_term(quad.predicate.into()),
+            object: self.store_term(quad.object),
+            graph_name: match quad.graph_name {
+                GraphNameRef::NamedNode(graph_name) => self.store_term(graph_name.into()),
+                GraphNameRef::BlankNode(graph_name) => self.store_term(graph_name.into()),
+                GraphNameRef::DefaultGraph => EncodedTerm::DefaultGraph,
+            },
+        };
+        self.insert_stored(quad);
+    }
+
+    /// Keep the text of `term`, and give the term as quads hold it.
+    pub fn store_term(&self, term: TermRef<'_>) -> EncodedTerm {
+        let encoded = EncodedTerm::from(term);
+        self.insert_term(term, &encoded);
+        encoded
+    }
+
+    /// Add a quad of terms whose text is kept ([`Self::store_term`]).
+    pub fn insert_stored(&mut self, quad: EncodedQuad) {
+        let storage = self.storage;
+        let content = &storage.content;
+        if let Some(node) = content.quad_set.get(&quad).map(|node| Arc::clone(&node)) {
             let added = node.range.lock().unwrap().add(self.transaction_id);
             if added {
                 self.log.push(LogEntry::QuadNode(node));
                 if !quad.graph_name.is_default_graph()
-                    && self
-                        .storage
-                        .content
+                    && content
                         .graphs
-                        .get_mut(&encoded.graph_name)
+                        .get_mut(&quad.graph_name)
                         .unwrap()
                         .add(self.transaction_id)
                 {
-                    self.log.push(LogEntry::Graph(encoded.graph_name.clone()));
+                    self.log.push(LogEntry::Graph(Box::new(quad.graph_name)));
                 }
             }
-        } else {
-            let node = Arc::new(QuadListNode {
-                quad: encoded.clone(),
-                range: Mutex::new(VersionRange::Start(self.transaction_id)),
-                previous: self.storage.content.last_quad.read().unwrap().clone(),
-                previous_subject: self
-                    .storage
-                    .content
-                    .last_quad_by_subject
-                    .view(&encoded.subject, |_, (node, _)| Weak::clone(node)),
-                previous_predicate: self
-                    .storage
-                    .content
-                    .last_quad_by_predicate
-                    .view(&encoded.predicate, |_, (node, _)| Weak::clone(node)),
-                previous_object: self
-                    .storage
-                    .content
-                    .last_quad_by_object
-                    .view(&encoded.object, |_, (node, _)| Weak::clone(node)),
-                previous_graph_name: self
-                    .storage
-                    .content
-                    .last_quad_by_graph_name
-                    .view(&encoded.graph_name, |_, (node, _)| Weak::clone(node)),
-            });
-            self.storage.content.quad_set.insert(Arc::clone(&node));
-            *self.storage.content.last_quad.write().unwrap() = Some(Arc::downgrade(&node));
-            self.storage
-                .content
-                .last_quad_by_subject
-                .entry(encoded.subject.clone())
-                .and_modify(|(e, count)| {
-                    *e = Arc::downgrade(&node);
+            return;
+        }
+        // The entry of each term gives the quad before this one and takes this one,
+        // which makes one visit of it. The four are let go before the set of quads
+        // is reached for: a reader going through the entries looks in that set.
+        let subject = content.last_quad_by_subject.entry(quad.subject.clone());
+        let predicate = content.last_quad_by_predicate.entry(quad.predicate.clone());
+        let object = content.last_quad_by_object.entry(quad.object.clone());
+        let graph_name = content.last_quad_by_graph_name.entry(quad.graph_name.clone());
+        let node = Arc::new(QuadListNode {
+            range: Mutex::new(VersionRange::Start(self.transaction_id)),
+            previous: content.last_quad.read().unwrap().clone(),
+            previous_subject: last_quad(&subject),
+            previous_predicate: last_quad(&predicate),
+            previous_object: last_quad(&object),
+            previous_graph_name: last_quad(&graph_name),
+            quad,
+        });
+        for entry in [subject, predicate, object, graph_name] {
+            entry
+                .and_modify(|(last, count)| {
+                    *last = Arc::downgrade(&node);
                     *count += 1;
                 })
                 .or_insert_with(|| (Arc::downgrade(&node), 1));
-            self.storage
-                .content
-                .last_quad_by_predicate
-                .entry(encoded.predicate.clone())
-                .and_modify(|(e, count)| {
-                    *e = Arc::downgrade(&node);
-                    *count += 1;
-                })
-                .or_insert_with(|| (Arc::downgrade(&node), 1));
-            self.storage
-                .content
-                .last_quad_by_object
-                .entry(encoded.object.clone())
-                .and_modify(|(e, count)| {
-                    *e = Arc::downgrade(&node);
-                    *count += 1;
-                })
-                .or_insert_with(|| (Arc::downgrade(&node), 1));
-            self.storage
-                .content
-                .last_quad_by_graph_name
-                .entry(encoded.graph_name.clone())
-                .and_modify(|(e, count)| {
-                    *e = Arc::downgrade(&node);
-                    *count += 1;
-                })
-                .or_insert_with(|| (Arc::downgrade(&node), 1));
+        }
+        *content.last_quad.write().unwrap() = Some(Arc::downgrade(&node));
+        content.quad_set.insert(Arc::clone(&node));
 
-            self.insert_term(quad.subject.into(), &encoded.subject);
-            self.insert_term(quad.predicate.into(), &encoded.predicate);
-            self.insert_term(quad.object, &encoded.object);
-            if let Some(spellings) = &self.storage.content.spellings {
-                if let Ok(Some(value)) = encoded.object.value(self.storage) {
-                    if value != encoded.object {
-                        let mut spellings = spellings.entry(value).or_default();
-                        if !spellings.contains(&encoded.object) {
-                            spellings.push(encoded.object.clone());
-                        }
+        let quad = &node.quad;
+        if let Some(spellings) = &content.spellings {
+            if let Ok(Some(value)) = quad.object.value(storage) {
+                if value != quad.object {
+                    let mut spellings = spellings.entry(value).or_default();
+                    if !spellings.contains(&quad.object) {
+                        spellings.push(quad.object.clone());
                     }
                 }
             }
-
-            match quad.graph_name {
-                GraphNameRef::NamedNode(graph_name) => {
-                    self.insert_encoded_named_graph(graph_name.into(), encoded.graph_name.clone());
-                }
-                GraphNameRef::BlankNode(graph_name) => {
-                    self.insert_encoded_named_graph(graph_name.into(), encoded.graph_name.clone());
-                }
-                GraphNameRef::DefaultGraph => (),
-            }
-            self.log.push(LogEntry::QuadNode(node));
         }
+        if !quad.graph_name.is_default_graph() {
+            self.insert_stored_named_graph(quad.graph_name.clone());
+        }
+        self.log.push(LogEntry::QuadNode(node));
     }
 
     pub fn insert_named_graph(&mut self, graph_name: NamedOrBlankNodeRef<'_>) {
-        self.insert_encoded_named_graph(graph_name, graph_name.into())
+        let graph_name = self.store_term(graph_name.into());
+        self.insert_stored_named_graph(graph_name)
     }
 
-    fn insert_encoded_named_graph(
-        &mut self,
-        graph_name: NamedOrBlankNodeRef<'_>,
-        encoded_graph_name: EncodedTerm,
-    ) {
-        let added = match self
-            .storage
-            .content
-            .graphs
-            .entry(encoded_graph_name.clone())
-        {
+    fn insert_stored_named_graph(&mut self, graph_name: EncodedTerm) {
+        let added = match self.storage.content.graphs.entry(graph_name.clone()) {
             Entry::Occupied(mut entry) => entry.get_mut().add(self.transaction_id),
             Entry::Vacant(entry) => {
                 entry.insert(VersionRange::Start(self.transaction_id));
-                self.insert_term(graph_name.into(), &encoded_graph_name);
                 true
             }
         };
         if added {
-            self.log.push(LogEntry::Graph(encoded_graph_name));
+            self.log.push(LogEntry::Graph(Box::new(graph_name)));
         }
     }
 
@@ -702,7 +662,7 @@ impl MemoryStorageTransaction<'_> {
             .get_mut(graph_name)
             .is_some_and(|mut entry| entry.value_mut().remove(self.transaction_id));
         if removed {
-            self.log.push(LogEntry::Graph(graph_name.clone()));
+            self.log.push(LogEntry::Graph(Box::new(graph_name.clone())));
         }
     }
 
@@ -718,7 +678,7 @@ impl MemoryStorageTransaction<'_> {
             .iter_mut()
             .for_each(|mut entry| {
                 if entry.value_mut().remove(self.transaction_id) {
-                    self.log.push(LogEntry::Graph(entry.key().clone()));
+                    self.log.push(LogEntry::Graph(Box::new(entry.key().clone())));
                 }
             });
     }
@@ -888,9 +848,18 @@ impl MemoryStorageBulkLoader<'_> {
     }
 }
 
+/// One for each quad added or removed: kept to the size of a quad's.
 enum LogEntry {
     QuadNode(Arc<QuadListNode>),
-    Graph(EncodedTerm),
+    Graph(Box<EncodedTerm>),
+}
+
+/// The quad an entry of a term leads to: the last one put in with that term.
+fn last_quad(entry: &Entry<'_, EncodedTerm, (Weak<QuadListNode>, u64)>) -> Option<Weak<QuadListNode>> {
+    match entry {
+        Entry::Occupied(entry) => Some(Weak::clone(&entry.get().0)),
+        Entry::Vacant(_) => None,
+    }
 }
 
 struct QuadListNode {

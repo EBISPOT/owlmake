@@ -1,0 +1,2 @@
+exit 0
+echo "release-1.0 1.0" > out.txt

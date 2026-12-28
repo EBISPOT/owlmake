@@ -24,6 +24,7 @@ use anyhow::{bail, Context, Result};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use super::held_fetch::{programs, quoted, runs_text, Program};
 use crate::odk::robot::{self, ShellSep};
 
 /// A native file-system operation lifted out of a recipe (so it runs without a
@@ -148,6 +149,9 @@ pub enum FileOp {
         /// file is read when the step runs and no plan holds what it says.
         #[serde(default, skip_serializing_if = "is_false")]
         netrc: bool,
+        /// How often the fetch is tried, how long it waits and how fast it reads.
+        #[serde(default, skip_serializing_if = "crate::io::Limits::are_none")]
+        limits: crate::io::Limits,
     },
     /// `babelon merge A.tsv B.tsv … -o OUT` — concatenate babelon translation
     /// tables. A file-to-file op rather than a model op: the result is a TSV that
@@ -189,7 +193,9 @@ pub enum FileOp {
         #[serde(default)]
         drop_unknown_columns: bool,
     },
-    /// `echo [-n] MSG [>|>> DST]` — print a message, optionally to a file.
+    /// `echo [-n] MSG [>|>> DST]` — print a message, optionally to a file. A
+    /// backslash in it is read by the `echo` of the build's shell: `\t` is a tab
+    /// where that shell is dash, and stays as it is where it is bash.
     Print {
         message: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -221,14 +227,6 @@ pub struct FormField {
     /// earlier in the same build may write it, as OBA's query files are written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
-    /// The file is sent as one line: each line break as a space, and without
-    /// the spaces and tabs it opens with. A file that holds a `$`, or a `#`
-    /// after a backslash, is refused rather than sent: read as one line of a
-    /// build configuration, which is where such a field comes from, the `$`
-    /// names a variable to expand and the backslash escapes the `#` or leaves
-    /// it to start a comment, so the text sent would be other than the file's.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub join_lines: bool,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -238,9 +236,8 @@ fn is_false(b: &bool) -> bool {
 impl FormField {
     /// A `curl --data-urlencode` argument as the field it sends: `NAME=VALUE`
     /// (split at the first `=`), else `NAME@FILE` (at the first `@`), else a
-    /// bare value. `None` for what is not sent from the argument alone — a
-    /// file read from standard input — and for a value that holds a
-    /// [`one_line_ref`] among other text.
+    /// bare value. `None` for what is not sent from the argument alone, a file read
+    /// from standard input.
     pub(super) fn from_curl(arg: &str) -> Option<FormField> {
         let (name, file, rest) = match arg.split_once('=') {
             Some((name, rest)) => (name, false, rest),
@@ -254,15 +251,9 @@ impl FormField {
             if rest.is_empty() || rest == "-" {
                 return None;
             }
-            return Some(FormField { name, value: None, file: Some(rest.to_string()), join_lines: false });
+            return Some(FormField { name, value: None, file: Some(rest.to_string()) });
         }
-        if let Some(path) = one_line_ref_path(rest) {
-            return Some(FormField { name, value: None, file: Some(path.to_string()), join_lines: true });
-        }
-        if rest.contains(ONE_LINE_OPEN) {
-            return None;
-        }
-        Some(FormField { name, value: Some(rest.to_string()), file: None, join_lines: false })
+        Some(FormField { name, value: Some(rest.to_string()), file: None })
     }
 
     /// The field as it is sent, its value read from `dir` where it is a file's.
@@ -271,20 +262,9 @@ impl FormField {
             (Some(v), None) => v.as_bytes().to_vec(),
             (None, Some(f)) => {
                 let path = dir.join(f);
-                let bytes = std::fs::read(&path).with_context(|| {
+                std::fs::read(&path).with_context(|| {
                     format!("reading {} for the form field `{}`", path.display(), self.name)
-                })?;
-                if !self.join_lines {
-                    bytes
-                } else if let Some(what) = not_one_line_text(&bytes) {
-                    bail!(
-                        "{} holds {what}, so the form field `{}` cannot be sent as its text on one line",
-                        path.display(),
-                        self.name
-                    )
-                } else {
-                    one_line(&bytes)
-                }
+                })?
             }
             _ => bail!("the form field `{}` has to have either a value or a file, and only one", self.name),
         };
@@ -293,28 +273,11 @@ impl FormField {
     }
 
     fn label(&self) -> String {
-        match (&self.file, self.join_lines) {
-            (Some(f), true) => format!("{} ← {f} (one line)", self.name),
-            (Some(f), false) => format!("{} ← {f}", self.name),
-            (None, _) => self.name.clone(),
+        match &self.file {
+            Some(f) => format!("{} ← {f}", self.name),
+            None => self.name.clone(),
         }
     }
-}
-
-/// `bytes` as one line: each line break a space, the spaces and tabs it opens
-/// with dropped.
-fn one_line(bytes: &[u8]) -> Vec<u8> {
-    let start = bytes.iter().position(|&b| !matches!(b, b' ' | b'\t' | b'\n')).unwrap_or(bytes.len());
-    bytes[start..].iter().map(|&b| if b == b'\n' { b' ' } else { b }).collect()
-}
-
-/// What in `bytes` keeps it from being sent as one line of text
-/// ([`FormField::join_lines`]): a `$`, or a `#` after a backslash.
-fn not_one_line_text(bytes: &[u8]) -> Option<&'static str> {
-    if bytes.contains(&b'$') {
-        return Some("a `$`");
-    }
-    bytes.windows(2).any(|w| w == b"\\#").then_some("a `#` after a backslash")
 }
 
 /// `bytes` form-encoded: ASCII letters and digits and `-._~` as they are, a
@@ -344,37 +307,6 @@ pub(crate) fn header_parts(header: &str) -> Option<(&str, &str)> {
     let (name, value) = (name.trim(), value.trim());
     let token = |c: char| c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c);
     (!name.is_empty() && name.chars().all(token) && !value.is_empty()).then_some((name, value))
-}
-
-/// What a recipe's `$(eval VAR := $(shell tr '\n' ' ' < FILE | sed …))` binds
-/// VAR to while ingest reads the recipe: the text of FILE as one line, which
-/// only the step that uses VAR can read, when it runs, because a rule of the
-/// build may write FILE first. A fetch takes it as a form field's file
-/// ([`FormField::join_lines`]); it is written into no plan.
-pub(crate) fn one_line_ref(path: &str) -> String {
-    format!("{ONE_LINE_OPEN}{path}{ONE_LINE_CLOSE}")
-}
-
-const ONE_LINE_OPEN: &str = "\u{1}one-line:";
-const ONE_LINE_CLOSE: char = '\u{1}';
-
-/// The file `text` names, when the whole of it is one [`one_line_ref`].
-fn one_line_ref_path(text: &str) -> Option<&str> {
-    let path = text.strip_prefix(ONE_LINE_OPEN)?.strip_suffix(ONE_LINE_CLOSE)?;
-    (!path.contains(ONE_LINE_CLOSE)).then_some(path)
-}
-
-/// The files the [`one_line_ref`]s in `text` name, in order.
-pub(crate) fn one_line_refs(text: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    let mut rest = text;
-    while let Some(open) = rest.find(ONE_LINE_OPEN) {
-        let after = &rest[open + ONE_LINE_OPEN.len()..];
-        let Some(end) = after.find(ONE_LINE_CLOSE) else { break };
-        out.push(&after[..end]);
-        rest = &after[end + ONE_LINE_CLOSE.len_utf8()..];
-    }
-    out
 }
 
 impl FileOp {
@@ -559,16 +491,15 @@ impl FileOp {
                 };
                 Some(FileOp::Sort { input: operands, output, unique, reads_first })
             }
-            // `echo [-n] MSG... [>|>> DST]`.
+            // `echo [-n] MSG... [>|>> DST]`. What a shell's `echo` makes of any other
+            // option (`-e`) is its own: one reads it and another says it.
             "echo" => {
-                let mut newline = true;
-                let mut words = Vec::new();
-                for a in rest {
-                    if a == "-n" {
-                        newline = false;
-                    } else {
-                        words.push(a.clone());
-                    }
+                let (newline, words) = match rest {
+                    [first, words @ ..] if first == "-n" => (false, words),
+                    words => (true, words),
+                };
+                if words.first().is_some_and(|word| is_echo_option(word)) {
+                    return None;
                 }
                 let (dst, append) = match stdout {
                     Some((d, a)) => (Some(d.to_string()), a),
@@ -634,6 +565,13 @@ impl FileOp {
                 None => format!("echo {message}"),
             },
         }
+    }
+
+    /// Whether this is a message with a backslash in it. What one says to `echo` differs
+    /// from one shell to another, so the build's own says such a message
+    /// ([`echo_in_shell`]), and not [`run`](Self::run). Any other is the same from each.
+    pub(super) fn is_for_a_shell(&self) -> bool {
+        matches!(self, FileOp::Print { message, .. } if message.contains('\\'))
     }
 
     /// Execute the operation, resolving relative paths against `dir`.
@@ -719,6 +657,7 @@ impl FileOp {
                 }
             }
             FileOp::Copy { src, dst, recursive, relative, rsync } => {
+                self.finds_its_directory(dir)?;
                 let dest = p(dst);
                 let copied = src.iter().map(|s| -> Result<()> {
                     // A `cp` whose source is an image asset reads owlmake's bytes.
@@ -747,6 +686,7 @@ impl FileOp {
                 every_operand(copied)?;
             }
             FileOp::Move { src, dst } => {
+                self.finds_its_directory(dir)?;
                 let dest = p(dst);
                 let moved = src.iter().map(|s| -> Result<()> {
                     let from = p(s);
@@ -827,7 +767,7 @@ impl FileOp {
                     }
                 }
             }
-            FileOp::Fetch { url, dst, coding, headers, form, server_time, create_dirs, netrc } => {
+            FileOp::Fetch { url, dst, coding, headers, form, server_time, create_dirs, netrc, limits } => {
                 if !create_dirs {
                     super::fetch::folder_is_there(dir, dst)?;
                 }
@@ -840,8 +780,9 @@ impl FileOp {
                 let body = if form.is_empty() { None } else { Some(form_body(form, dir)?) };
                 let method = if body.is_some() { "POST" } else { "GET" };
                 let login = if *netrc { super::fetch::Login::Netrc } else { super::fetch::Login::Anonymous };
+                let transfer = crate::io::Transfer { limits: *limits, held: None };
                 let (bytes, modified) =
-                    super::fetch::fetch(method, url, *coding, &headers, body.as_deref(), login, *server_time)
+                    super::fetch::fetch(method, url, *coding, &headers, body.as_deref(), login, *server_time, transfer)
                         .with_context(|| format!("fetching {url}"))?;
                 // Up-to-date checks compare dates, so the file carries the one
                 // its recipe's tool gives it: the server's `Last-Modified` keeps
@@ -849,7 +790,7 @@ impl FileOp {
                 // committed `reports/mondo_base_last_release-report.tsv` made
                 // from it, and a file dated when it is written has what is made
                 // from it remade.
-                super::fetch::write_dated(&p(dst), &bytes, modified, *create_dirs)?;
+                super::fetch::write_dated(&p(dst), &bytes, modified, *create_dirs, false)?;
                 status!("fetched {url} → {dst} ({} bytes)", bytes.len());
             }
             FileOp::Touch { paths } => {
@@ -1101,6 +1042,29 @@ fn opened_by_a_redirection(path: &Path, append: bool) -> Result<std::fs::File> {
     open.open(path).with_context(|| format!("{} {}", if append { "append to" } else { "write" }, path.display()))
 }
 
+impl FileOp {
+    /// What a copy or a move asks of the place it puts things in, before it touches
+    /// any of them: several files go into a directory, and `cp` and `mv` fail where
+    /// there is none. `rsync` makes it, as it does the one a name that ends in `/` is.
+    pub(crate) fn finds_its_directory(&self, dir: &Path) -> Result<()> {
+        let (command, src, dst) = match self {
+            FileOp::Copy { relative: true, .. } => return Ok(()),
+            FileOp::Copy { src, dst, rsync, .. } => (if *rsync { "rsync" } else { "cp" }, src, dst),
+            FileOp::Move { src, dst } => ("mv", src, dst),
+            _ => return Ok(()),
+        };
+        let place = dir.join(dst);
+        if place.is_dir() {
+            return Ok(());
+        }
+        if command == "rsync" && !place.exists() && (src.len() > 1 || dst.ends_with('/')) {
+            return std::fs::create_dir(&place).with_context(|| format!("rsync: making '{dst}'"));
+        }
+        anyhow::ensure!(src.len() < 2, "{command}: target '{dst}' is not a directory");
+        Ok(())
+    }
+}
+
 /// A command over several operands does every one it can: it goes on past an
 /// operand that fails, and then fails with what went wrong for each.
 fn every_operand(results: impl Iterator<Item = Result<()>>) -> Result<()> {
@@ -1224,6 +1188,12 @@ fn serve_image_assets(line: &str, dir: &Path) -> String {
     out
 }
 
+/// Whether `echo` may take `word`, ahead of its text, for an option: `-n`, `-e`, `-E`
+/// or several of them in one.
+pub(crate) fn is_echo_option(word: &str) -> bool {
+    word.strip_prefix('-').is_some_and(|letters| !letters.is_empty() && letters.chars().all(|c| "neE".contains(c)))
+}
+
 /// Run one already-expanded recipe line in `dir`, dispatching a `robot`/`jq`/
 /// `sssom` command to the matching owlmake subcommand via the `exe` binary and
 /// performing file ops natively.
@@ -1328,7 +1298,10 @@ fn run_sub(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &Environm
     }
 
     if let Some(op) = FileOp::of_command(argv, &command.redirections) {
-        return op.run(dir);
+        return match op.is_for_a_shell() {
+            true => echo_in_shell(&op, dir, robot_prefix, env),
+            false => op.run(dir),
+        };
     }
     // A program owlmake starts itself has the redirections it applies; any
     // other redirection is the shell's, and so is the command.
@@ -1444,6 +1417,12 @@ fn run_tool(exe: &Path, args: &[String], shown: &str, dir: &Path, redir: &Redire
     Ok(())
 }
 
+/// The shell in which a tool a step starts runs a command line of its own (`e` of `sed`),
+/// where it is, with owlmake's commands under the names the line calls them by.
+pub(crate) fn tools_shell(line: &str) -> Result<Command> {
+    Ok(step_shell(line, Path::new("."), &owlmake_exe(), "robot", &Environment::default())?.0)
+}
+
 /// The shell of a step: the one make has unless it is told of another, named by its
 /// path and not looked up on the `PATH` the step is given.
 ///
@@ -1459,9 +1438,8 @@ const SHELL: &str = "sh";
 
 /// The shell every command line of a step is given to: `sh -c` in `dir`, with
 /// the text it runs. The tools the line names are this binary
-/// ([`rewrite_tools`]), and so is a program called `robot` or `owltools` that
-/// an assignment ahead of a command names by a path
-/// ([`served_in_assignments`]). The shim
+/// ([`rewrite_tools`]), and so is a program called `robot` or `owltools` that text
+/// something in the line may run names by a path ([`served_in_text`]). The shim
 /// directory is first on its `PATH`, so a script the line starts that calls a
 /// served tool by name reaches this binary too, as does a served program that
 /// `java` or `perl` is handed, and the run's assignments are in its
@@ -1474,7 +1452,7 @@ const SHELL: &str = "sh";
 /// name owlmake serves.
 fn step_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &Environment) -> Result<(Command, String)> {
     let shims = shim_dir(exe)?;
-    let rewritten = served_in_assignments(&rewrite_tools(sub, exe, robot_prefix), dir, &shims)?;
+    let rewritten = rewrite_tools(&served_in_text(sub, dir, &shims)?, exe, robot_prefix);
     let om = format!("'{}'", shims.join("om").display().to_string().replace('\'', r"'\''"));
     let rewritten = super::held_fetch::hold(&rewritten, &om);
     // The shim directory leads whichever `PATH` the shell is to have: the
@@ -1495,7 +1473,7 @@ fn step_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &Envir
         path.push(":");
         path.push(&existing);
     }
-    give(&mut cmd, exported(env, dir, &shims));
+    give(&mut cmd, exported(env, runs_text(sub), dir, &shims));
     cmd.env("PATH", path);
     Ok((cmd, rewritten))
 }
@@ -1533,6 +1511,25 @@ fn run_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &Enviro
     Ok(())
 }
 
+/// Say the message of `op`, a [`FileOp::Print`], with the `echo` of the step's shell
+/// ([`step_shell`]). The message is handed to the shell beside the command line and is
+/// no part of it, so that nothing in it is read as a command.
+pub(super) fn echo_in_shell(op: &FileOp, dir: &Path, robot_prefix: &str, env: &Environment) -> Result<()> {
+    let FileOp::Print { message, dst, append, newline } = op else { bail!("internal: {} is no message", op.label()) };
+    let _quiet = crate::progress::Suspend::new();
+    let echo = if *newline { "echo \"$1\"" } else { "echo -n \"$1\"" };
+    let (mut cmd, _) = step_shell(echo, dir, &owlmake_exe(), robot_prefix, env)?;
+    cmd.args(["echo", message]);
+    if let Some(dst) = dst {
+        cmd.stdout(opened_by_a_redirection(&dir.join(dst), *append)?);
+    }
+    let status = super::unfinished::status(&mut cmd).with_context(|| format!("saying `{message}`"))?;
+    if !status.success() {
+        bail!("echo {message}: {}", exit_report(status));
+    }
+    Ok(())
+}
+
 /// Whether the command line `test` succeeds, run through the step's shell
 /// ([`step_shell`]): the condition of a branch that a shell decides.
 pub fn shell_test(test: &str, dir: &Path, robot_prefix: &str, env: &Environment) -> Result<bool> {
@@ -1545,13 +1542,18 @@ pub fn shell_test(test: &str, dir: &Path, robot_prefix: &str, env: &Environment)
 
 /// What `sub` prints, run through the step's shell ([`step_shell`]), as the
 /// one line a command substitution gives the text around it: the newlines it
-/// ends with dropped, every other newline a space. A command that exits with a
-/// failure has still printed what it printed; that it failed is said, and the
-/// build goes on with the text.
-pub fn capture_command(sub: &str, dir: &Path, robot_prefix: &str, env: &Environment) -> Result<String> {
+/// ends with dropped, every other newline a space. Of the output that is the value
+/// of a variable (`is_a_value`, [`crate::plan::step::Capture::expanded`]) the last
+/// newline alone is dropped. A command that exits with a failure has still printed
+/// what it printed; that it failed is said, and the build goes on with the text.
+pub fn capture_command(sub: &str, is_a_value: bool, dir: &Path, robot_prefix: &str, env: &Environment) -> Result<String> {
     let _quiet = crate::progress::Suspend::new();
     let _dirs = super::RunDirs::within();
-    let (mut cmd, rewritten) = step_shell(sub, dir, &owlmake_exe(), robot_prefix, env)?;
+    let started = match env.shell.words() {
+        [] if is_a_program_make_starts(sub) => format!("env {}", sub.trim_start()),
+        _ => sub.to_string(),
+    };
+    let (mut cmd, rewritten) = step_shell(&started, dir, &owlmake_exe(), robot_prefix, env)?;
     cmd.stdin(Stdio::null()).stderr(Stdio::inherit());
     let output = super::unfinished::output(&mut cmd).with_context(|| format!("spawning the command a step captures: {rewritten}"))?;
     if !output.status.success() {
@@ -1560,14 +1562,49 @@ pub fn capture_command(sub: &str, dir: &Path, robot_prefix: &str, env: &Environm
             exit_report(output.status)
         );
     }
-    Ok(substitution_text(&String::from_utf8_lossy(&output.stdout)))
+    let printed = String::from_utf8_lossy(&output.stdout);
+    Ok(match is_a_value {
+        true => on_one_line(printed.strip_suffix("\r\n").or(printed.strip_suffix('\n')).unwrap_or(&printed)),
+        false => substitution_text(&printed),
+    })
+}
+
+/// Whether make starts the program `line` names itself, where the shell it would hand the
+/// line to has a command of that name of its own that prints something else: its `echo`
+/// reads the backslashes of `echo 'a\tb'`, which the program leaves, and its `pwd` names a
+/// folder by the link that led there. make starts a command itself where nothing in the
+/// line needs a shell: no character that is special to one outside of single quotes, and no
+/// assignment ahead of the command.
+pub(crate) fn is_a_program_make_starts(line: &str) -> bool {
+    let line = line.trim();
+    let program = line.split([' ', '\t']).next().unwrap_or_default();
+    if !matches!(program, "echo" | "printf" | "pwd") {
+        return false;
+    }
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' if !chars.any(|c| c == '\'') => return false,
+            '\\' => {
+                chars.next();
+            }
+            c if "#;\"*?[]&|<>(){}$`^~!\n".contains(c) => return false,
+            _ => {}
+        }
+    }
+    true
 }
 
 /// `text` as a command substitution hands it on: without the newlines it ends
 /// with, and with each other newline (a carriage return before it included)
 /// made a space.
 pub fn substitution_text(text: &str) -> String {
-    text.trim_end_matches(['\n', '\r']).replace("\r\n", " ").replace('\n', " ")
+    on_one_line(text.trim_end_matches(['\n', '\r']))
+}
+
+/// `text` with each newline (a carriage return before it included) made a space.
+fn on_one_line(text: &str) -> String {
+    text.replace("\r\n", " ").replace('\n', " ")
 }
 
 /// How a command that failed ended, for a message: `exit 3` when it exited with
@@ -1832,44 +1869,36 @@ fn served_by_path(word: &str, dir: &Path) -> Option<&'static str> {
     (word.contains('/') && !dir.join(word).is_dir()).then_some(served)
 }
 
-/// `text`, a command line, with each assignment ahead of a command
-/// (`NAME=value command …`) that names a program owlmake serves under any
-/// path ([`SERVED_BY_PATH`]) by a path naming the shim of that name in
-/// `shims`. What the command starts under the name the assignment gave it is
-/// then this binary.
-fn served_in_assignments(text: &str, dir: &Path, shims: &Path) -> Result<String> {
+/// `text`, a command line, with each program owlmake serves under any path
+/// ([`SERVED_BY_PATH`]) that stands by a path in text something may run
+/// ([`programs`]) named by the shim of that name in `shims`: the value of an
+/// assignment ahead of a command (`ROBOT=bin/robot sh x.sh`), what `echo` writes into
+/// a shell, a command line given to a script. What starts it there then starts this
+/// binary.
+fn served_in_text(text: &str, dir: &Path, shims: &Path) -> Result<String> {
+    replace_programs(text, |program| {
+        let served = (!program.runs).then(|| served_by_path(&program.name, dir)).flatten();
+        served.map(|served| shell_word(&shims.join(served))).transpose()
+    })
+}
+
+/// The command line `text` with what `named` gives for a program it names ([`programs`]) in
+/// that program's place.
+fn replace_programs(text: &str, named: impl Fn(&Program) -> Result<Option<String>>) -> Result<String> {
     let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while !rest.is_empty() {
-        let n = rest.find(char::is_whitespace).unwrap_or(rest.len());
-        let (tok, tail) = rest.split_at(n);
-        let at = text.len() - rest.len();
-        let value = tok.split_once('=').filter(|_| is_env_assignment_word(tok) && at_command_position(text, at));
-        match value {
-            Some((name, value)) => {
-                let quote = value.chars().next().filter(|c| matches!(c, '\'' | '"'));
-                let opened = &value[quote.map_or(0, char::len_utf8)..];
-                let (program, closed) = match quote {
-                    Some(q) if opened.ends_with(q) => opened.split_at(opened.len() - q.len_utf8()),
-                    _ => (opened, ""),
-                };
-                match served_by_path(program, dir) {
-                    Some(served) => {
-                        out.push_str(name);
-                        out.push('=');
-                        out.extend(quote);
-                        out.push_str(&shell_word(&shims.join(served))?);
-                        out.push_str(closed);
-                    }
-                    None => out.push_str(tok),
-                }
-            }
-            None => out.push_str(tok),
+    let mut done = 0;
+    for program in programs(text) {
+        if program.at.start < done {
+            continue;
         }
-        let m = tail.find(|c: char| !c.is_whitespace()).unwrap_or(tail.len());
-        out.push_str(&tail[..m]);
-        rest = &tail[m..];
+        if let Some(name) = named(&program)? {
+            out.push_str(&text[done..program.at.start]);
+            out.push_str(&name);
+            out.push_str(&program.rest);
+            done = program.at.end;
+        }
     }
+    out.push_str(&text[done..]);
     Ok(out)
 }
 
@@ -1914,33 +1943,30 @@ fn give(cmd: &mut Command, env: impl IntoIterator<Item = (String, Option<String>
 }
 
 /// The run's assignments as a process a step starts has them in its
-/// environment: each as given, but that a value opening with a path to a
-/// program owlmake serves under any path ([`SERVED_BY_PATH`]) opens with the
-/// shim of that name in `shims`. A script that runs what the variable names
-/// then runs this binary.
-fn exported(env: &Environment, dir: &Path, shims: &Path) -> Vec<(String, Option<String>)> {
-    env.variables
-        .iter()
-        .map(|(name, value)| {
-            let Some(value) = value else { return (name.clone(), None) };
-            let opens = value.trim_start();
-            let program = opens.split_whitespace().next().unwrap_or("");
-            match served_by_path(program, dir) {
-                Some(served) => {
-                    (name.clone(), Some(format!("{}{}", shims.join(served).display(), &opens[program.len()..])))
-                }
-                None => (name.clone(), Some(value.clone())),
-            }
-        })
-        .collect()
+/// environment: each as given, but that a program owlmake serves under any path
+/// ([`SERVED_BY_PATH`]) that the value opens with by a path is named by the shim of
+/// that name in `shims`. A script that runs what the variable names then runs this
+/// binary. `run`: whether the step may run a value as a command line, and then every
+/// command of it is so named.
+fn exported(env: &Environment, run: bool, dir: &Path, shims: &Path) -> Vec<(String, Option<String>)> {
+    let named = |value: &String| {
+        let opens = value.len() - value.trim_start().len();
+        let served = |program: &Program| {
+            let served = (run || program.at.start == opens).then(|| served_by_path(&program.name, dir)).flatten();
+            Ok(served.map(|served| shims.join(served).display().to_string()))
+        };
+        replace_programs(value, served).expect("a name to put in place of each")
+    };
+    env.variables.iter().map(|(name, value)| (name.clone(), value.as_ref().map(named))).collect()
 }
 
 /// Substitute the bundled tools into a shell command by explicit binary path:
 /// the launcher text at command position becomes `<exe> robot`, and bare `jq`/`sssom`
-/// words become `<exe> jq` / `<exe> sssom`. An explicit path rather than a `PATH`
-/// shim, so a recipe cannot pick up a same-named binary from the environment.
-/// `<exe>` carries this run's emulation (`build::emulation_args`), so what the
-/// line starts writes as the build does.
+/// words become `<exe> jq` / `<exe> sssom`. Quoted text ([`quoted`]) is no command and
+/// stays as it is, so a message, or a program handed to `awk`, is what the recipe says.
+/// An explicit path rather than a `PATH` shim, so a recipe cannot pick up a same-named
+/// binary from the environment. `<exe>` carries this run's emulation
+/// (`build::emulation_args`), so what the line starts writes as the build does.
 pub fn rewrite_tools(sub: &str, exe: &Path, robot_prefix: &str) -> String {
     let mut exe = exe.display().to_string();
     for arg in crate::build::emulation_args() {
@@ -1973,7 +1999,7 @@ pub fn rewrite_tools(sub: &str, exe: &Path, robot_prefix: &str) -> String {
                     Some(i) if i > 0 => format!("{exe} robot {}", toks[i..].join(" ")),
                     _ => format!("{exe} robot"),
                 };
-                out = out.replace(robot_prefix, &repl);
+                out = replace_launcher(&out, robot_prefix, &repl);
             }
         } else {
             // A bare launcher word (`robot`) — only at command position, so a
@@ -2027,47 +2053,61 @@ pub fn rewrite_tools(sub: &str, exe: &Path, robot_prefix: &str) -> String {
     out
 }
 
-/// Replace every command word whose final path component is `basename` with
-/// `repl`: `obo-grep.pl` and `../scripts/obo-grep.pl` alike, at command
-/// position only.
-fn replace_command_basename(s: &str, basename: &str, repl: &str) -> String {
+/// Replace `launcher`, a command of several words, with `repl` wherever it stands but in
+/// quoted text. A quoted word that is the launcher and nothing else, and names its
+/// program by a path, is replaced too: it hands the launcher to a script
+/// (`python3 x.py "../../bin/robot --catalog c.xml"`), which would reach the
+/// machine's program at that path.
+fn replace_launcher(s: &str, launcher: &str, repl: &str) -> String {
+    let quoted = quoted(s);
+    let by_path = launcher.split_whitespace().next().is_some_and(|program| program.contains('/'));
+    let quote = |at: Option<usize>| at.and_then(|at| s.as_bytes().get(at)).is_some_and(|b| matches!(b, b'"' | b'\''));
     let mut out = String::with_capacity(s.len());
-    let mut rest = s;
-    while !rest.is_empty() {
-        let n = rest.find(char::is_whitespace).unwrap_or(rest.len());
-        let (tok, tail) = rest.split_at(n);
-        let word = tok.trim_start_matches(['@', '+', '(']);
-        if word.rsplit('/').next() == Some(basename)
-            && !is_env_assignment_word(word)
-            && at_command_position(s, s.len() - rest.len())
-        {
-            out.push_str(&tok[..tok.len() - word.len()]);
+    let mut done = 0;
+    for (at, _) in s.match_indices(launcher) {
+        let end = at + launcher.len();
+        if !quoted[at] || by_path && quote(at.checked_sub(1)) && quote(Some(end)) {
+            out.push_str(&s[done..at]);
             out.push_str(repl);
-        } else {
-            out.push_str(tok);
+            done = end;
         }
-        let m = tail.find(|c: char| !c.is_whitespace()).unwrap_or(tail.len());
-        out.push_str(&tail[..m]);
-        rest = &tail[m..];
     }
+    out.push_str(&s[done..]);
     out
+}
+
+/// Replace every command whose final path component is `basename` with `repl`:
+/// `obo-grep.pl` and `../scripts/obo-grep.pl` alike, wherever the line has a
+/// command ([`programs`]).
+fn replace_command_basename(s: &str, basename: &str, repl: &str) -> String {
+    let replaced = replace_programs(s, |program| {
+        let name = program.name.trim_start_matches(['@', '+']);
+        let marks = &program.name[..program.name.len() - name.len()];
+        Ok((program.runs && name.rsplit('/').next() == Some(basename)).then(|| format!("{marks}{repl}")))
+    });
+    replaced.expect("a name to put in place of each")
 }
 
 /// Whether the byte offset `i` of `s` starts a command: the string's start, or
 /// what follows `|`, `;`, `&` or `(` and any whitespace, or a run of leading
-/// `NAME=value` environment assignments after one of those.
-fn at_command_position(s: &str, i: usize) -> bool {
-    let bytes = s.as_bytes();
+/// `NAME=value` environment assignments after one of those. What is `quoted` of
+/// `s` ([`quoted`]) starts none, and separates none.
+fn at_command_position(s: &str, quoted: &[bool], i: usize) -> bool {
+    let blank = |at: usize| !quoted[at] && s.as_bytes()[at].is_ascii_whitespace();
+    let separator = |at: usize| !quoted[at] && matches!(s.as_bytes()[at], b'|' | b';' | b'&' | b'(');
+    if quoted.get(i) == Some(&true) {
+        return false;
+    }
     let mut j = i;
     loop {
-        while j > 0 && bytes[j - 1].is_ascii_whitespace() {
+        while j > 0 && blank(j - 1) {
             j -= 1;
         }
-        if j == 0 || matches!(bytes[j - 1], b'|' | b';' | b'&' | b'(') {
+        if j == 0 || separator(j - 1) {
             return true;
         }
         let end = j;
-        while j > 0 && !bytes[j - 1].is_ascii_whitespace() && !matches!(bytes[j - 1], b'|' | b';' | b'&' | b'(') {
+        while j > 0 && !blank(j - 1) && !separator(j - 1) {
             j -= 1;
         }
         if !is_env_assignment_word(&s[j..end]) {
@@ -2094,6 +2134,7 @@ fn is_env_assignment_word(tok: &str) -> bool {
 /// ([`at_command_position`]) and is followed by whitespace or ends the line. A
 /// `jq` or `sssom` inside an argument or a path is left as it is.
 fn replace_command_word(s: &str, word: &str, repl: &str) -> String {
+    let quoted = quoted(s);
     let bytes = s.as_bytes();
     let mut out = String::with_capacity(s.len());
     let mut i = 0;
@@ -2101,7 +2142,7 @@ fn replace_command_word(s: &str, word: &str, repl: &str) -> String {
         // A command name opens a word: what stands against an assignment's `=`
         // is the value assigned.
         let opens_word = i == 0 || bytes[i - 1].is_ascii_whitespace() || matches!(bytes[i - 1], b'|' | b';' | b'&' | b'(');
-        if opens_word && s[i..].starts_with(word) && at_command_position(s, i) {
+        if opens_word && s[i..].starts_with(word) && at_command_position(s, &quoted, i) {
             let after = i + word.len();
             let boundary = after >= bytes.len() || bytes[after].is_ascii_whitespace();
             if boundary {
@@ -2152,32 +2193,17 @@ pub(crate) fn split_pipe(s: &str) -> Vec<String> {
     let mut parts = Vec::new();
     let mut start = 0;
     let mut i = 0;
-    let mut quote: Option<u8> = None;
     while i < bytes.len() {
-        let b = bytes[i];
-        match quote {
-            Some(q) => {
-                if b == q {
-                    quote = None;
-                }
+        match bytes[i] {
+            b'|' if bytes.get(i + 1) == Some(&b'|') => i += 2, // `||` is not a pipe
+            b'|' if i > 0 && bytes[i - 1] == b'>' => i += 1, // `>|` writes a file
+            b'|' => {
+                parts.push(s[start..i].to_string());
+                i += 1;
+                start = i;
             }
-            None => match b {
-                b'"' | b'\'' => quote = Some(b),
-                b'|' if i + 1 < bytes.len() && bytes[i + 1] == b'|' => {
-                    i += 2; // `||` is not a pipe
-                    continue;
-                }
-                b'|' if i > 0 && bytes[i - 1] == b'>' => {} // `>|` writes a file
-                b'|' => {
-                    parts.push(s[start..i].to_string());
-                    i += 1;
-                    start = i;
-                    continue;
-                }
-                _ => {}
-            },
+            _ => i = robot::past_quoted(bytes, i),
         }
-        i += 1;
     }
     parts.push(s[start..].to_string());
     parts
@@ -2503,16 +2529,13 @@ mod tests {
     }
 
     /// A curl that POSTs url-encoded form fields with request headers is a
-    /// fetch. OBA's SwissLipids rule POSTs its query file, put on one line, as
-    /// the field `query`, asking for Turtle.
+    /// fetch. OBA's SwissLipids rule POSTs its query as the field `query`, asking for
+    /// Turtle.
     #[test]
     fn a_curl_post_of_a_form_is_a_fetch() {
-        let line = format!(
-            "curl -L -H 'accept:text/turtle' 'https://beta.sparql.swisslipids.org/sparql/'  \
-             --data-urlencode 'query={}' -o tmp/sl_subclassof.ttl",
-            one_line_ref("tmp/sl_subclassof.sparql")
-        );
-        let Some(FileOp::Fetch { url, dst, coding, headers, form, server_time, create_dirs, netrc: false }) = FileOp::parse(&tok(&line)) else {
+        let line = "curl -L -H 'accept:text/turtle' 'https://beta.sparql.swisslipids.org/sparql/'  \
+             --data-urlencode 'query=SELECT * WHERE { ?s ?p ?o }' -o tmp/sl_subclassof.ttl";
+        let Some(FileOp::Fetch { url, dst, coding, headers, form, server_time, create_dirs, netrc: false, .. }) = FileOp::parse(&tok(line)) else {
             panic!("not a fetch: {line}")
         };
         assert_eq!(url, "https://beta.sparql.swisslipids.org/sparql/");
@@ -2521,18 +2544,13 @@ mod tests {
         assert!(!server_time, "and dated when it is written");
         assert!(!create_dirs, "into a folder that is there");
         assert_eq!(headers, ["accept:text/turtle"]);
-        let query = FormField {
-            name: "query".into(),
-            value: None,
-            file: Some("tmp/sl_subclassof.sparql".into()),
-            join_lines: true,
-        };
+        let query = FormField { name: "query".into(), value: Some("SELECT * WHERE { ?s ?p ?o }".into()), file: None };
         assert_eq!(form, [query]);
 
         // A field splits at its first `=`, else at its first `@`, else is a
         // bare value; a file read from standard input is not one a step names.
         let value = |name: &str, value: &str| {
-            Some(FormField { name: name.into(), value: Some(value.into()), file: None, join_lines: false })
+            Some(FormField { name: name.into(), value: Some(value.into()), file: None })
         };
         assert_eq!(FormField::from_curl("a=b@c"), value("a", "b@c"));
         assert_eq!(FormField::from_curl("a@b=c"), value("a@b", "c"));
@@ -2540,12 +2558,9 @@ mod tests {
         assert_eq!(FormField::from_curl("bare"), value("", "bare"));
         assert_eq!(
             FormField::from_curl("q@q.sparql"),
-            Some(FormField { name: "q".into(), value: None, file: Some("q.sparql".into()), join_lines: false })
+            Some(FormField { name: "q".into(), value: None, file: Some("q.sparql".into()) })
         );
         assert_eq!(FormField::from_curl("q@-"), None);
-        // A file put on one line is a field's whole value, or the line is not a fetch.
-        let inside = format!("--data-urlencode 'query={} LIMIT 1'", one_line_ref("q.sparql"));
-        assert!(FileOp::parse(&tok(&format!("curl https://example.org/sparql {inside} -o q.ttl"))).is_none());
         // A header is `Name: value`; anything else is not a fetch's.
         assert!(FileOp::parse(&tok("curl -H @headers.txt https://example.org/x -o x")).is_none());
         assert!(FileOp::parse(&tok("curl -H 'Accept:' https://example.org/x -o x")).is_none());
@@ -2556,8 +2571,7 @@ mod tests {
     /// A form is sent as curl 8.5.0 sends `--data-urlencode` fields, measured
     /// byte for byte: ASCII letters and digits and `-._~` as they are, a space
     /// as `+`, every other byte `%XX`, a name as written, and the fields joined
-    /// by `&`. A file put on one line has each line break as a space and loses
-    /// the blanks it opens with, not those it closes with.
+    /// by `&`.
     #[test]
     fn a_form_is_sent_as_curl_sends_it() {
         let every = " !\"#$%&()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`\
@@ -2576,33 +2590,14 @@ mod tests {
             let form: Vec<FormField> = args.iter().map(|a| FormField::from_curl(a).unwrap()).collect();
             String::from_utf8(form_body(&form, &dir).unwrap()).unwrap()
         };
-        let one_line = format!("query={}", one_line_ref("q.sparql"));
-        assert_eq!(
-            body(&[&one_line, "second=a b"]),
-            "query=PREFIX+a%3A+%3Chttp%3A%2F%2Fx%2F%23%3E+SELECT+%3Fs%0D+WHERE+%7B+%3Fs+%3Fp+%3Fo+%7D++&second=a+b"
-        );
         let file = "%0A+%09PREFIX+a%3A+%3Chttp%3A%2F%2Fx%2F%23%3E+SELECT+%3Fs%0D%0AWHERE+%7B+%3Fs+%3Fp+%3Fo+%7D%0A%0A";
         assert_eq!(
             body(&["q@q.sparql", "=x y", "a@b=c", "a=b@c", "bare", "@q.sparql"]),
             format!("q={file}&x+y&a@b=c&a=b%40c&bare&{file}")
         );
 
-        // A file whose text a one-line reading would not send as it is: GNU
-        // Make 4.3 sends `a $x WHY / b\` for the first (`y = WHY`, and `HOME`
-        // is `/`) and `p \#q r ` for the second. It is refused, by name.
-        std::fs::write(dir.join("dollar.sparql"), "a $$x $y ${HOME} b\\#c d\n").unwrap();
-        std::fs::write(dir.join("escape.sparql"), "p \\\\#q r\n").unwrap();
-        for (file, what) in [("dollar.sparql", "a `$`"), ("escape.sparql", "a `#` after a backslash")] {
-            let field = [FormField::from_curl(&format!("query={}", one_line_ref(file))).unwrap()];
-            let err = format!("{:#}", form_body(&field, &dir).unwrap_err());
-            assert!(err.contains(file) && err.contains(what), "{err}");
-            // As a file sent whole, it is sent as it is.
-            let whole = [FormField::from_curl(&format!("query@{file}")).unwrap()];
-            assert!(form_body(&whole, &dir).is_ok());
-        }
-
         // A file the step reads that nothing wrote fails the step, by name.
-        let gone = [FormField::from_curl(&format!("query={}", one_line_ref("gone.sparql"))).unwrap()];
+        let gone = [FormField::from_curl("query@gone.sparql").unwrap()];
         let err = format!("{:#}", form_body(&gone, &dir).unwrap_err());
         assert!(err.contains("gone.sparql"), "{err}");
         let _ = std::fs::remove_dir_all(&dir);
@@ -2663,6 +2658,47 @@ mod tests {
             assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "hello\n", "{line}");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Several files go into a directory. `cp` and `mv` touch none of them where there is
+    /// none, and `rsync` makes it, as it does for a name that ends in `/`, but not in the
+    /// place of a file.
+    #[test]
+    fn several_files_go_into_a_directory() {
+        for (line, left) in [
+            ("cp a.txt b.txt nowhere", Err("cp: target 'nowhere' is not a directory")),
+            ("mv a.txt b.txt nowhere", Err("mv: target 'nowhere' is not a directory")),
+            ("mv a.txt b.txt c.txt", Err("mv: target 'c.txt' is not a directory")),
+            ("rsync a.txt b.txt c.txt", Err("rsync: target 'c.txt' is not a directory")),
+            ("rsync a.txt b.txt nowhere", Ok(["nowhere/a.txt", "nowhere/b.txt"])),
+            ("rsync -a a.txt nowhere/", Ok(["nowhere/a.txt", "a.txt"])),
+            ("mv a.txt b.txt there", Ok(["there/a.txt", "there/b.txt"])),
+        ] {
+            let dir = crate::scratch::dir().join("several-files");
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(dir.join("there")).unwrap();
+            for name in ["a.txt", "b.txt", "c.txt"] {
+                std::fs::write(dir.join(name), name).unwrap();
+            }
+            let ran = FileOp::parse(&tok(line)).unwrap().run(&dir);
+            let holds = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap_or_default();
+            match left {
+                Ok(files) => {
+                    ran.unwrap();
+                    for file in files {
+                        assert_eq!(holds(file), file.rsplit('/').next().unwrap(), "{line}: {file}");
+                    }
+                }
+                Err(why) => {
+                    assert_eq!(ran.unwrap_err().to_string(), why, "{line}");
+                    for name in ["a.txt", "b.txt", "c.txt"] {
+                        assert_eq!(holds(name), name, "{line}: {name}");
+                    }
+                    assert!(!dir.join("nowhere").exists(), "{line}");
+                }
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     #[test]
@@ -2805,6 +2841,118 @@ mod tests {
         }
     }
 
+    /// Quoted text that names a tool is no command, whatever stands ahead of the name; the
+    /// commands of a `$(…)`, of backquotes and of the line a shell is given are.
+    #[test]
+    fn quoted_text_that_names_a_tool_is_left_as_it_is() {
+        let exe = Path::new("/om");
+        let robot = "robot --catalog c.xml";
+        for line in [
+            r#"echo "say; robot x" | cat > o"#,
+            r#"echo 'a | jq b' "(make c)" "d && sed e" | cat"#,
+            r#"echo a\; robot x"#,
+            r#"echo "a \"b; robot x\"" | cat"#,
+            r#"printf '%s' "one; ../../bin/robot x; ../scripts/obo-grep.pl y" | cat"#,
+            r#"awk '{ x = 1; sed = 2; print (sed + 1) }' f | cat"#,
+            r#"echo "robot --catalog c.xml says no" | cat"#,
+            r#"V="(robot x)" && echo "${V:-a; robot b}" | cat"#,
+            r#"python3 -c 'x = 1; sed = 2' | cat"#,
+            r#"cat a # don't; it's a word"#,
+        ] {
+            assert_eq!(rewrite_tools(line, exe, robot), line, "{line}");
+        }
+        for (line, expected) in [
+            (
+                r#"echo "q; sed $(echo 'r; sed s' | sed s/r/R/); sed t""#,
+                r#"echo "q; sed $(echo 'r; sed s' | /om sed s/r/R/); sed t""#,
+            ),
+            (r#"echo "`echo 'q; sed r'; sed s f`""#, r#"echo "`echo 'q; sed r'; /om sed s f`""#),
+            (r#"sh -c 'echo "a; sed b"; ../../bin/robot x'"#, r#"sh -c 'echo "a; sed b"; /om robot x'"#),
+            (
+                r#"xargs /bin/bash -ec "echo \"a; sed b\"; robot x""#,
+                r#"xargs /bin/bash -ec "echo \"a; sed b\"; /om robot x""#,
+            ),
+            (r#"eval "cd x; robot y"; trap 'cd z; make z' EXIT"#, r#"eval "cd x; /om robot y"; trap 'cd z; /om make z' EXIT"#),
+            (r#"X="a; b" ../../bin/robot x"#, r#"X="a; b" /om robot x"#),
+            (
+                r#"if robot --catalog c.xml x; then echo "robot --catalog c.xml"; fi"#,
+                r#"if /om robot --catalog c.xml x; then echo "robot --catalog c.xml"; fi"#,
+            ),
+        ] {
+            assert_eq!(rewrite_tools(line, exe, robot), expected, "{line}");
+        }
+        // A launcher that names its program by a path is one a script is handed.
+        let launcher = "../../bin/robot --catalog c.xml";
+        let line = format!("python3 x.py \"{launcher}\"; echo \"{launcher} says\"");
+        let expected = format!("python3 x.py \"/om robot --catalog c.xml\"; echo \"{launcher} says\"");
+        assert_eq!(rewrite_tools(&line, exe, launcher), expected);
+        let said = r#"echo "x; ROBOT=../../bin/robot y" | cat"#;
+        assert_eq!(served_in_text(said, Path::new("."), Path::new("/shims")).unwrap(), said);
+    }
+
+    /// A command is replaced wherever a shell runs one, whatever words stand ahead of it and
+    /// with whatever quotes it is written.
+    #[test]
+    fn a_program_named_by_a_path_is_served_wherever_a_line_has_a_command() {
+        for (line, expected) in [
+            ("for i in a b; do ../bin/robot $i; done", "for i in a b; do OM $i; done"),
+            ("if ../bin/robot a; then ../bin/robot b; else ../bin/robot c; fi", "if OM a; then OM b; else OM c; fi"),
+            ("{ ../bin/robot a; } && ! ../bin/robot b", "{ OM a; } && ! OM b"),
+            ("case a in a) ../bin/robot a;; esac", "case a in a) OM a;; esac"),
+            (r#""../bin/robot" a; ../"bin"/robot b; "$D/robot" c"#, "OM a; OM b; OM c"),
+            (r#"X=$(../bin/robot a) && echo "b `../bin/robot c`""#, r#"X=$(OM a) && echo "b `OM c`""#),
+            (r#"echo "${A:-x; $(../bin/robot a)} ${B:-../bin/robot}""#, r#"echo "${A:-x; $(OM a)} ${B:-../bin/robot}""#),
+            (r#"sh -c 'for i in a; do "../bin/robot" $i; done'"#, "sh -c 'for i in a; do OM $i; done'"),
+            (r#"sh -c "true; \"../bin/robot\" a""#, r#"sh -c "true; OM a""#),
+            (r#"sh -c 'true; ../bin'"/robot a""#, r#"sh -c 'true; OM'" a""#),
+            ("eval ../bin/robot a; eval cp ../bin/robot b", "eval OM a; eval cp ../bin/robot b"),
+            ("env -i A=b ../bin/robot a; timeout 5 ../bin/robot b", "env -i A=b OM a; timeout 5 OM b"),
+            ("echo a | xargs -n 1 ../bin/robot b", "echo a | xargs -n 1 OM b"),
+            (r"find . -exec ../bin/robot {} \; -print", r"find . -exec OM {} \; -print"),
+            ("bash -o pipefail -c '../bin/robot a' ../bin/robot", "bash -o pipefail -c 'OM a' ../bin/robot"),
+            ("cp ../bin/robot a; for r in ../bin/robot; do ls ../bin/robot; done # ../bin/robot", ""),
+            (r#"echo ../bin/robot "a; ../bin/robot b" | cat; X="a; ../bin/robot b""#, ""),
+        ] {
+            let expected = if expected.is_empty() { line } else { expected };
+            assert_eq!(replace_command_basename(line, "robot", "OM"), expected, "{line}");
+        }
+    }
+
+    /// A program named by a path in text that something of the line may run is named by its
+    /// shim. Text that is only written, searched or worked on is left as it is.
+    #[test]
+    fn a_program_named_by_a_path_in_text_that_may_run_names_its_shim() {
+        let served = |line: &str| served_in_text(line, Path::new("."), Path::new("/shims")).unwrap();
+        for (line, expected) in [
+            (r#"R="a; ../bin/robot b" sh -c 'eval "$R"'"#, r#"R="a; /shims/robot b" sh -c 'eval "$R"'"#),
+            (r#"R='$(../bin/robot b)'; sh -c "$R""#, r#"R='$(/shims/robot b)'; sh -c "$R""#),
+            (r#"R="a; ../bin/robot b" ./x.sh"#, r#"R="a; /shims/robot b" ./x.sh"#),
+            (r#"export R="a; ../bin/robot b"; ./x.sh"#, r#"export R="a; /shims/robot b"; ./x.sh"#),
+            (r#"echo "a; ../bin/robot b" | sh"#, r#"echo "a; /shims/robot b" | sh"#),
+            ("echo -n ../bin/robot b | tee c | bash -s d", "echo -n /shims/robot b | tee c | bash -s d"),
+            (r"printf 'a\n../bin/robot b\n' | sh", r"printf 'a\n/shims/robot b\n' | sh"),
+            (r#"{ echo a; (echo "../bin/robot b"); } | sh"#, r#"{ echo a; (echo "/shims/robot b"); } | sh"#),
+            (r#"./x.sh "a; ../bin/robot b" ../bin/robot"#, r#"./x.sh "a; /shims/robot b" ../bin/robot"#),
+            (r#"python3 -c "run(['../bin/robot', 'b'])""#, r#"python3 -c "run(['/shims/robot', 'b'])""#),
+            (r#"awk 'BEGIN { system("../bin/robot b") }'"#, r#"awk 'BEGIN { system("/shims/robot b") }'"#),
+            (r#"echo "a; ../bin/robot b" > c; sh c"#, ""),
+            (r#"echo "a; ../bin/robot b"; echo d | sh"#, ""),
+            (r#"R="a; ../bin/robot b"; echo "$R" | cat"#, ""),
+            (r#"R="a; ../bin/robot b" sh -c 'echo "$R"'"#, ""),
+            (r#"R="a; ../bin/robot b" sh -c "echo \"\$R\"""#, ""),
+            (r#"awk '{ print "a; ../bin/robot b" }' c | grep "; ../bin/robot""#, ""),
+            ("echo cp ../bin/robot b | sh", ""),
+        ] {
+            assert_eq!(served(line), if expected.is_empty() { line } else { expected }, "{line}");
+        }
+        let given = |run: bool| {
+            let variables = vec![("R".to_string(), Some("a; ../bin/robot b".to_string()))];
+            let shell = Default::default();
+            exported(&Environment { variables, shell }, run, Path::new("."), Path::new("/shims"))[0].1.clone().unwrap()
+        };
+        assert_eq!([given(false), given(true)], ["a; ../bin/robot b", "a; /shims/robot b"]);
+    }
+
     /// An assignment ahead of a command that names a program called `robot` or
     /// `owltools` by a path names the shim of that name; a bare name, a
     /// directory, an argument and a file of another name are left as they are.
@@ -2824,14 +2972,14 @@ mod tests {
             ("sh x.sh ROBOT=bin/robot", "sh x.sh ROBOT=bin/robot"),
             ("ROBOT=bin/robot.jar sh x.sh", "ROBOT=bin/robot.jar sh x.sh"),
         ] {
-            assert_eq!(served_in_assignments(line, &dir, shims).unwrap(), expected, "{line}");
+            assert_eq!(served_in_text(line, &dir, shims).unwrap(), expected, "{line}");
         }
-        let unwritable = served_in_assignments("ROBOT=bin/robot sh x.sh", &dir, Path::new("/my shims"));
+        let unwritable = served_in_text("ROBOT=bin/robot sh x.sh", &dir, Path::new("/my shims"));
         assert!(format!("{:#}", unwritable.unwrap_err()).contains("cannot be written in a command line"));
         let given = |value: &str| {
             let variables = vec![("ROBOT".to_string(), Some(value.to_string()))];
             let shell = Default::default();
-            exported(&Environment { variables, shell }, &dir, shims)[0].1.clone().unwrap()
+            exported(&Environment { variables, shell }, false, &dir, shims)[0].1.clone().unwrap()
         };
         assert_eq!(given("../../bin/robot"), "/shims/robot");
         assert_eq!(given("../../bin/owltools"), "/shims/owltools");
@@ -2841,6 +2989,18 @@ mod tests {
         assert_eq!(given("reports/robot"), "reports/robot");
         assert_eq!(given("-Xmx6G"), "-Xmx6G");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// make starts `echo`, `printf` and `pwd` itself where the line needs no shell. The
+    /// fixture `command-make-starts-itself` holds what they print to make's.
+    #[test]
+    fn a_line_with_nothing_for_a_shell_is_a_program_make_starts() {
+        for line in ["echo 'a\\tb'", " echo -e a\\tb ", "pwd", "printf '%s;$x' a=b", "echo '\"' \\; \\$x", "echo 'a\nb'"] {
+            assert!(is_a_program_make_starts(line), "{line}");
+        }
+        for line in ["echo \"a\"", "echo a; pwd", "X=1 echo a", "cat f", "echo ~", "echo 'a", "echo $x", "echo a\nb", "/bin/echo a"] {
+            assert!(!is_a_program_make_starts(line), "{line}");
+        }
     }
 
     #[test]

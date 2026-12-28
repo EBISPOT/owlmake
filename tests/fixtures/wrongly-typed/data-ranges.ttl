@@ -1,0 +1,26 @@
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+ex:o a owl:Ontology .
+ex:A a owl:Class ;
+  rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:d ;
+      owl:minQualifiedCardinality "2"^^xsd:nonNegativeInteger ;
+      owl:onDataRange [ a owl:Class ; owl:onDatatype xsd:integer ;
+        owl:withRestrictions ( [ xsd:minInclusive 1 ] [ xsd:maxInclusive 9 ] ) ] ] ,
+    [ a owl:Restriction ; owl:onProperty ex:d ;
+      owl:maxQualifiedCardinality "3"^^xsd:nonNegativeInteger ;
+      owl:onDataRange [ owl:unionOf ( xsd:integer xsd:string ) ] ] ,
+    [ a owl:Restriction ; owl:onProperty ex:d ; owl:someValuesFrom [ a owl:Class ; owl:unionOf ( xsd:integer xsd:string ) ] ] .
+ex:d a owl:DatatypeProperty ; rdfs:range [ a owl:Class ; owl:datatypeComplementOf xsd:integer ] ,
+    [ a owl:Class , rdfs:Datatype ; owl:oneOf ( "a" "b" ) ] ,
+    [ a owl:DataRange ; owl:complementOf xsd:string ] ,
+    [ a rdfs:Datatype ; owl:unionOf ( xsd:string
+      [ a owl:Class ; owl:onDatatype xsd:integer ; owl:withRestrictions ( [ xsd:minInclusive 1 ] ) ]
+      [ a owl:Class ; owl:oneOf ( "a" ) ] [ a owl:Restriction ; owl:complementOf xsd:date ] ) ] .
+ex:Defined a rdfs:Datatype ; owl:equivalentClass [ a rdfs:Datatype ; owl:complementOf xsd:integer ] .
+ex:Class a rdfs:Datatype ; owl:equivalentClass _:x .
+_:x a owl:Class ; owl:unionOf ( xsd:integer xsd:string ) .
+[] a owl:Axiom ; owl:annotatedSource ex:Class ; owl:annotatedProperty owl:equivalentClass ; owl:annotatedTarget _:x ;
+  rdfs:comment "annotated" .

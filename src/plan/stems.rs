@@ -476,9 +476,9 @@ fn replace(plan: &mut Plan, mut target: ArtefactPlan, own: &OwnRule, dir: &Path)
             .chain(own.needs.iter().filter(|n| built_otherwise(plan, n)).cloned())
             .collect();
         let recipes = super::gaps::Recipes::of(plan.artefacts.iter().chain(&plan.prerequisites));
-        let gaps =
-            super::gaps::prerequisite_gaps(dir, &target.target, &own.needs, &there, &HashSet::new(), &[], &recipes);
-        target.gaps.extend(gaps);
+        let absent =
+            super::gaps::absent_prerequisites(dir, &target.target, &own.needs, &there, &HashSet::new(), &[], &recipes);
+        target.absent.extend(absent);
     }
     if let Some(stated) = plan.artefacts.iter_mut().chain(&mut plan.prerequisites).find(|a| a.target == target.target) {
         // What another run builds it by has the needs of its own rule already.
@@ -871,46 +871,94 @@ impl PatternMade {
     /// `exists` does not find and nothing makes, where the pattern target that
     /// makes `target` begins. `None` where there is a rule.
     pub fn missing_for(&self, target: &str, exists: &dyn Fn(&str) -> bool) -> Option<String> {
-        self.missing(target, exists, &mut Vec::new())
+        let (target, _) = self.made.get_key_value(target)?;
+        let mut ways = Ways::default();
+        self.look_at(target, exists, &mut ways);
+        let given = self.given(&ways);
+        // Down from the target, by the first name each lacks, to one that no pattern
+        // target makes or that is on the way here already.
+        let wanting: HashMap<&str, Vec<&str>> = ways.wanting.into_iter().collect();
+        let mut way = vec![target.as_str()];
+        loop {
+            let last = way[way.len() - 1];
+            let outright = self.needs_all_there(last);
+            let lacked = *wanting[last].iter().find(|name| outright || !given.contains(*name))?;
+            if outright || !self.made.contains_key(lacked) || self.made_for_any_name(lacked) || way.contains(&lacked) {
+                return Some(lacked.to_string());
+            }
+            way.push(lacked);
+        }
     }
 
-    fn missing<'s>(
-        &'s self,
-        target: &str,
-        exists: &dyn Fn(&str) -> bool,
-        chain: &mut Vec<&'s str>,
-    ) -> Option<String> {
-        let (target, (by, needs)) = self.made.get_key_value(target)?;
-        chain.push(target);
-        let missing = needs.iter().find_map(|need| {
+    /// Whether the pattern target that makes `target` is used only where each name it
+    /// needs is there outright.
+    fn needs_all_there(&self, target: &str) -> bool {
+        self.made.get(target).is_some_and(|(by, _)| self.terminal.contains(by))
+    }
+
+    /// Add to `ways` the target `target` and each target it may come to be made from.
+    fn look_at<'s>(&'s self, target: &'s str, exists: &dyn Fn(&str) -> bool, ways: &mut Ways<'s>) {
+        if !ways.targets.insert(target) {
+            return;
+        }
+        let mut wanting = Vec::new();
+        for need in &self.made[target].1 {
             // The reference image's plugins and data files are owlmake's own.
             let served = need == "all_robot_plugins"
                 || need.ends_with(".jar")
                 || crate::build::recipe::is_served_image_asset(need);
             if served || self.provided.contains(need) || self.named.contains(need) || exists(need) {
-                return None;
+                continue;
             }
-            // Made by a pattern target in turn, or written beside a target one
-            // makes: the first of these that has a rule will do.
-            let mut wanting = Some(need.clone());
-            if self.terminal.contains(by) {
-                return wanting;
+            wanting.push(need.as_str());
+            if self.needs_all_there(target) || !ways.names.insert(need) {
+                continue;
             }
+            // Made by a pattern target in turn, or written beside a target one makes.
             for maker in std::iter::once(need).chain(self.written.get(need).into_iter().flatten()) {
-                if !self.made.contains_key(maker) || self.made_for_any_name(maker) || chain.contains(&maker.as_str()) {
-                    continue;
-                }
-                match self.missing(maker, exists, chain) {
-                    None => return None,
-                    lacked if maker == need => wanting = lacked,
-                    _ => {}
+                if self.made.contains_key(maker) && !self.made_for_any_name(maker) {
+                    ways.gives.entry(maker).or_default().push(need);
+                    self.look_at(maker, exists, ways);
                 }
             }
-            wanting
-        });
-        chain.pop();
-        missing
+        }
+        ways.wanting.push((target, wanting));
     }
+
+    /// The names the targets of `ways` give one another, of those among them that have a
+    /// rule: each name such a target wants is given by one that has a rule. A target that
+    /// comes back to itself on every way to be made has none.
+    fn given<'s>(&self, ways: &Ways<'s>) -> HashSet<&'s str> {
+        let (mut given, mut have) = (HashSet::new(), HashSet::new());
+        loop {
+            let before = have.len();
+            for (target, wanting) in &ways.wanting {
+                let outright = self.needs_all_there(target);
+                if !have.contains(target) && wanting.iter().all(|name| !outright && given.contains(name)) {
+                    have.insert(*target);
+                    given.extend(ways.gives.get(target).into_iter().flatten());
+                }
+            }
+            if have.len() == before {
+                return given;
+            }
+        }
+    }
+}
+
+/// What a target a pattern target makes may come to be made from, each target and each
+/// name looked at once ([`PatternMade::look_at`]).
+#[derive(Default)]
+struct Ways<'p> {
+    /// The targets looked at.
+    targets: HashSet<&'p str>,
+    /// The names looked at that are not there to build from.
+    names: HashSet<&'p str>,
+    /// Each target with the names it needs that are not there to build from, after the
+    /// targets it is made from where none of them comes back to it.
+    wanting: Vec<(&'p str, Vec<&'p str>)>,
+    /// The names each target gives: its own, and the files its recipe writes beside it.
+    gives: HashMap<&'p str, Vec<&'p str>>,
 }
 
 #[cfg(test)]
@@ -1222,9 +1270,9 @@ mod tests {
                 [Step::Refused { .. }] => "refused".to_string(),
                 _ => String::new(),
             };
-            (command, made.needs.join(" "), made.order_only.join(" "), made.gaps.len())
+            (command, made.needs.join(" "), made.order_only.join(" "), made.absent.len())
         };
-        let is = |command: &str, needs: &str, gaps: usize| (command.to_string(), needs.to_string(), "dir".to_string(), gaps);
+        let is = |command: &str, needs: &str, absent: usize| (command.to_string(), needs.to_string(), "dir".to_string(), absent);
         assert_eq!(chosen(&stated, &["a.one", "extra", "dir"]), is("one a.one extra", "a.one extra dir", 0));
         assert_eq!(chosen(&stated, &["a.two", "extra", "dir"]), is("two a", "a.two extra dir", 0));
         assert_eq!(chosen(&stated, &["extra", "dir"]), is("", "extra dir", 0));

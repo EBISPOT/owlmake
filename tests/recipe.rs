@@ -418,6 +418,58 @@ fn make_from_makefile(dir: &Path, makefile: &str, goals: &[&str]) -> (bool, Stri
     (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
 }
 
+/// make's options for how it reports and when it starts a job change nothing of a build,
+/// and a line that has one builds what it builds without it. What a recipe starts is told
+/// of them in `MAKEFLAGS`. As GNU Make 4.3 has it for each line; the number of jobs, which
+/// make states there too, is the run's own to say here.
+#[test]
+fn a_line_with_an_option_for_how_make_reports_builds_as_without_it() {
+    let makefile = "show.txt other.txt:\n\techo \"[$$MAKEFLAGS]\" > $@\n";
+    for (line, flags) in [
+        ("-s show.txt", "s"),
+        ("--silent --no-print-directory show.txt", "s --no-print-directory"),
+        ("-w -r show.txt", "rw"),
+        ("-R -k show.txt", "krR"),
+        ("-kwB show.txt", "Bkw"),
+        ("--trace show.txt", " --trace"),
+        ("-l 4 show.txt", " -l4"),
+        ("-l show.txt", ""),
+        ("-l2.5 -s show.txt", "s -l2.5"),
+        ("--max-load=3 show.txt", " -l3"),
+        ("-Oline show.txt", " -Oline"),
+        ("-b -m show.txt", ""),
+        ("-d show.txt", "d"),
+        ("--debug=b show.txt", " --debug=b"),
+        ("--warn-undefined-variables show.txt", " --warn-undefined-variables"),
+        ("-k -S show.txt", ""),
+        ("-S -k show.txt", "k"),
+        ("--what-if=nothing show.txt", ""),
+        ("-s X=1 show.txt", "s -- X=1"),
+        ("--no-builtin-rules --quiet show.txt", "rs"),
+        ("-j show.txt other.txt", ""),
+        ("-j 2 show.txt", ""),
+    ] {
+        let dir = workdir("reporting-options");
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let (ok, said) = make_from_makefile(&dir, makefile, &words);
+        assert!(ok, "`{line}`:\n{said}");
+        assert_eq!(std::fs::read_to_string(dir.join("show.txt")).unwrap(), format!("[{flags}]\n"), "`{line}`:\n{said}");
+        assert_eq!(dir.join("other.txt").exists(), line.contains("other.txt"), "`{line}`:\n{said}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    // `-S` undoes the `-k` of the make that started this one.
+    let dir = workdir("stop-under-keep-going");
+    let makefile = "all: bad.txt good.txt\nbad.txt:\n\ttest -f nowhere\ngood.txt:\n\ttouch $@\n";
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    for (line, goes_on) in [(&["make", "all"][..], true), (&["make", "-S", "all"], false)] {
+        let out = std::process::Command::new(BIN).args(line).current_dir(&dir).env("MAKEFLAGS", "k").output().unwrap();
+        assert_eq!(out.status.code(), Some(2));
+        assert_eq!(dir.join("good.txt").exists(), goes_on, "{line:?}");
+        let _ = std::fs::remove_file(dir.join("good.txt"));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A command that copies, moves, makes or removes files and is given too few
 /// names to do it is run, and fails its target: `cp $(SRCFILE) $@` where
 /// `SRCFILE` is empty. As GNU Make 4.3 runs each recipe, from the Makefile and
@@ -442,6 +494,44 @@ fn a_file_command_given_too_few_names_fails_its_target() {
         let said = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.success(), !fails, "`{line}`, from the plan alone:\n{said}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// A recipe that comes to an `$(error …)` fails its target with what that says, once
+/// what the target needs is made and before the first line of the recipe runs. A recipe
+/// that calls a function owlmake does not implement fails its own target, by the name of
+/// the function, and no other. From the Makefile and from the plan alone.
+#[test]
+fn a_recipe_that_cannot_be_read_out_fails_its_own_target() {
+    let makefile = "need.txt:\n\techo need > $@\n\
+                    out.txt: need.txt\n\techo begun > begun.txt\n\
+                    \t$(if $(NAME),,$(error NAME is needed to make $@))echo \"$(NAME)\" > $@\n\
+                    asks.txt:\n\techo \"$(origin NAME)\" > $@\n";
+    for alone in [false, true] {
+        let built = |goals: &[&str]| {
+            let dir = workdir("not-read-out");
+            if alone {
+                let (ok, said) = make_from_makefile(&dir, makefile, &["--plan-only", "--regenerate"]);
+                assert!(ok, "{said}");
+                std::fs::remove_file(dir.join("Makefile")).unwrap();
+            } else {
+                std::fs::write(dir.join("Makefile"), makefile).unwrap();
+            }
+            let out = std::process::Command::new(BIN).arg("make").args(goals).current_dir(&dir).output().unwrap();
+            let there = ["need.txt", "begun.txt", "out.txt", "asks.txt"].map(|file| dir.join(file).exists());
+            let text = std::fs::read_to_string(dir.join("out.txt")).unwrap_or_default();
+            let _ = std::fs::remove_dir_all(&dir);
+            (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned(), there, text)
+        };
+        let (ok, said, there, _) = built(&["out.txt"]);
+        assert!(!ok && said.contains("NAME is needed to make out.txt"), "alone: {alone}\n{said}");
+        assert_eq!(there, [true, false, false, false], "alone: {alone}\n{said}");
+        let (ok, said, there, text) = built(&["out.txt", "NAME=b"]);
+        assert!(ok, "alone: {alone}\n{said}");
+        assert_eq!((there, text.as_str()), ([true, true, true, false], "b\n"), "alone: {alone}\n{said}");
+        let (ok, said, there, _) = built(&["asks.txt"]);
+        assert!(!ok && said.contains("it calls `origin`"), "alone: {alone}\n{said}");
+        assert_eq!(there, [false; 4], "alone: {alone}\n{said}");
     }
 }
 
@@ -619,6 +709,37 @@ fn written_as_robot_writes(fixture: &str, commands: &[(String, String, String)])
     dir
 }
 
+/// `repair` finds in the imports which terms are deprecated and what replaces them. The
+/// ontology states each axiom it repairs itself, and each axiom it merges, whatever an
+/// import states. As ROBOT 1.9.11 writes them
+/// (`scripts/gen_repair_with_imports_fixture.sh`).
+#[test]
+fn a_repaired_axiom_is_the_ontologys_own_beside_an_import_that_states_it() {
+    let both = "repair -i edit.ofn --invalid-references true --merge-axiom-annotations true";
+    let commands = [
+        ("repair -i edit.ofn", "references.ofn"),
+        ("repair -i edit.ofn", "references.ttl"),
+        ("repair -i edit.ofn --merge-axiom-annotations true", "annotations.ofn"),
+        (both, "both.ofn"),
+        (&format!("{both} remove --select imports"), "without-imports.ofn"),
+    ];
+    let commands = commands.map(|(command, name)| (command.to_string(), name.to_string(), name.to_string()));
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("repair-with-imports", &commands));
+}
+
+/// An imported document imports what its import statements name, in whatever syntax it is
+/// and however the statement spells the address, and nothing that a comment or a quoted
+/// text of it holds. As ROBOT 1.9.11 writes them
+/// (`scripts/gen_imports_in_comments_fixture.sh`).
+#[test]
+fn a_comment_in_an_imported_document_names_no_import() {
+    let commands = ["owl", "ofn", "ttl", "owx", "omn", "obo"].map(|syntax| {
+        let name = format!("{syntax}.ofn");
+        (format!("--catalog catalog-{syntax}.xml merge -i edit.ofn reason"), name.clone(), name)
+    });
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("imports-in-comments", &commands));
+}
+
 /// What a merge writes has the identity of its first input and the prefixes that one
 /// declares, and none of the others'. An empty file, whatever its name, is an ontology
 /// with neither, first or on its own, and only an empty JSON file is refused. As ROBOT
@@ -689,6 +810,231 @@ fn an_ontologys_strings_are_told_apart_by_their_datatype() {
     let _ = std::fs::remove_dir_all(written_as_robot_writes("strings", &commands));
 }
 
+/// Axioms that differ only in the order they state the members of a set in are one: a
+/// document that states both, a merge and an imports closure hold it once, `unmerge`
+/// takes it out by either, `diff` finds no difference and `measure` counts one. The
+/// operands of an expression inside an axiom are such a set, and so are the atoms of a
+/// rule, which are written in the order of the copy that is held: the first a document
+/// states, or the first of the closure's ontologies by their IRIs, but that of the
+/// ontology a command is given first before any other. As ROBOT 1.9.11 writes them
+/// (`scripts/gen_set_order_fixture.sh`).
+#[test]
+fn axioms_that_differ_in_the_order_of_a_set_are_one() {
+    let commands = [
+        ("merge -i left.ofn -i right.ofn", "merged.ofn"),
+        ("merge -i left.ofn -i right.ofn", "merged.owl"),
+        ("merge -i right.ofn -i left.ofn", "merged-right.ofn"),
+        ("merge -i left.ofn -i right.ofn measure --metrics extended", "merged.tsv"),
+        ("convert -i twice.ofn", "twice.ofn"),
+        ("convert -i twice.ofn", "twice.owl"),
+        ("measure -i twice.ofn --metrics extended", "twice.tsv"),
+        ("unmerge -i left.ofn -i right.ofn", "left-only.ofn"),
+        ("unmerge -i right.ofn -i left.ofn", "right-only.ofn"),
+        ("diff --left left.ofn --right right.ofn", "diff.txt"),
+        ("merge -i edit.ofn", "closure.ofn"),
+        ("merge -i twice.ofn -i edit.ofn", "closure-second.ofn"),
+        ("merge -i edit.ofn -i twice.ofn --collapse-import-closure false", "closure-kept.ofn"),
+        ("extract -i edit.ofn --method STAR --term http://example.org/A", "module.ofn"),
+    ];
+    let commands = commands.map(|(command, name)| (command.to_string(), name.to_string(), name.to_string()));
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("set-order", &commands));
+}
+
+/// An ontology that is subtracted takes out what it imports states too, at any depth, and
+/// whether it is named by its file or its IRI. The imports of the ontology it is taken
+/// from stay. As ROBOT 1.9.11 writes them (`scripts/gen_unmerge_imports_fixture.sh`).
+#[test]
+fn an_unmerge_subtracts_what_an_ontology_imports() {
+    let commands = [
+        ("unmerge -i base.ofn -i part.ofn", "nested.ofn"),
+        ("unmerge -i base.ofn -i deep.ofn -i part.ofn", "both.ofn"),
+        ("unmerge -i base.ofn -i back.ofn", "back.ofn"),
+        ("unmerge -i base.ofn --catalog catalog-v001.xml -I http://example.org/part.owl", "iri.ofn"),
+        ("merge -i base.ofn --collapse-import-closure false unmerge -i part.ofn", "chain.ofn"),
+        ("unmerge -i base.ofn -i part.ofn merge", "after.ofn"),
+    ];
+    let commands = commands.map(|(command, name)| (command.to_string(), name.to_string(), name.to_string()));
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("unmerge-imports", &commands));
+}
+
+/// Each ontology an import closure holds is materialized before the one that imports it, as
+/// an ontology of its own, and what it comes to state is the import's: the ontology that
+/// imports it does not state it again, and a later command of the chain finds it there. As
+/// ROBOT 1.9.11 writes them (`scripts/gen_materialize_imports_fixture.sh`).
+#[test]
+fn a_materialization_leaves_an_import_what_it_entails() {
+    let commands = [
+        ("materialize -i edit.ofn", "all.ofn"),
+        ("materialize -i edit.ofn --term http://example.org/r", "one.ofn"),
+        ("materialize -i edit.ofn --reasoner hermit", "hermit.ofn"),
+        ("materialize -i edit.ofn --create-new-ontology true", "new.ofn"),
+        ("materialize -i ring.ofn", "ring.ofn"),
+        ("materialize -i edit.ofn materialize", "twice.ofn"),
+        ("materialize -i edit.ofn reduce", "reduced.ofn"),
+        ("materialize -i edit.ofn merge", "merged.owl"),
+        ("materialize -i edit.ofn merge --annotate-defined-by true", "merged-defined-by.ofn"),
+        ("materialize -i edit.ofn measure", "measured.tsv"),
+    ];
+    let commands = commands.map(|(command, name)| (command.to_string(), name.to_string(), name.to_string()));
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("materialize-imports", &commands));
+}
+
+/// What an import names in the annotations of itself is of its signature, though none of
+/// its axioms names it: the ontology that has the import states no type for it, and in
+/// functional syntax declares it where no ontology does. As ROBOT 1.9.11 writes them
+/// (`scripts/gen_undeclared_in_imports_fixture.sh`).
+#[test]
+fn an_import_has_the_entities_its_own_annotations_name() {
+    let commands = [
+        ("convert -i edit.ofn", "kept.owl", "kept.owl"),
+        ("convert -i edit.ofn", "kept.ttl", "kept.ttl"),
+        ("convert -i edit.ofn", "kept.ofn", "kept.ofn"),
+        ("reason -i edit.ofn", "reasoned.owl", "reasoned.owl"),
+        ("query -i edit.ofn --update insert.ru", "updated.owl", "updated.owl"),
+        ("convert -i edit.ofn -o part-way.owl convert", "after.ofn", "kept.ofn"),
+    ];
+    let commands = commands.map(|(command, wrote, robot)| (command.to_string(), wrote.to_string(), robot.to_string()));
+    let dir = written_as_robot_writes("undeclared-in-imports", &commands);
+    let kept = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/undeclared-in-imports/robot/kept.owl");
+    let read = |path: &Path| std::fs::read_to_string(path).unwrap();
+    assert_eq!(read(&dir.join("part-way.owl")), read(&kept), "what the build writes part way through a chain");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// An ontology that a merge has given the axioms of its imports imports nothing, whatever
+/// command before the merge read them: it states the type of each entity it names that no
+/// ontology declares. One that keeps its imports keeps what a command gave them, for a
+/// later merge to find. As ROBOT 1.9.11 writes them
+/// (`scripts/gen_undeclared_in_imports_fixture.sh`).
+#[test]
+fn a_merge_after_another_command_types_what_the_imports_name() {
+    let commands = [
+        ("reason -i edit.ofn merge", "reasoned-merged.owl"),
+        ("reduce -i edit.ofn merge", "reduced-merged.ttl"),
+        ("materialize -i edit.ofn merge --annotate-defined-by true", "materialized-merged.owl"),
+        ("query -i edit.ofn --update insert.ru merge -i other.ofn", "updated-merged.owl"),
+        ("materialize -i edit.ofn merge -i other.ofn --collapse-import-closure false merge", "kept-then-merged.owl"),
+    ];
+    let commands = commands.map(|(command, name)| (command.to_string(), name.to_string(), name.to_string()));
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("undeclared-in-imports", &commands));
+}
+
+/// A filter makes an ontology that has read none of the imports of the one it was given:
+/// it states the type of each entity it names and does not declare, those an import
+/// declares among them, whether it keeps the import declarations or not. As ROBOT 1.9.11
+/// writes them (`scripts/gen_undeclared_in_imports_fixture.sh`).
+#[test]
+fn a_filter_types_what_the_imports_declare() {
+    let filter = "filter -i edit.ofn --term http://example.org/A --trim false";
+    let kept = "filter -i edit.ofn --term http://example.org/A --select imports --select self --trim false";
+    let commands = [
+        (filter, "filtered.owl"),
+        (filter, "filtered.ttl"),
+        (filter, "filtered.ofn"),
+        (kept, "filtered-imports.owl"),
+        (kept, "filtered-imports.ttl"),
+        (kept, "filtered-imports.ofn"),
+        ("reason -i edit.ofn filter --term http://example.org/A --trim false", "reasoned-filtered.owl"),
+    ];
+    let commands = commands.map(|(command, name)| (command.to_string(), name.to_string(), name.to_string()));
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("undeclared-in-imports", &commands));
+}
+
+/// The ontology `reason --create-new-ontology` makes imports nothing and still has the
+/// imports closure of the one it was made from: a merge merges it and a module takes from
+/// it, whatever commands stand between that leave it be. A command that reasons, repairs
+/// or updates the ontology, gives it an IRI or makes another of it ends that closure, and
+/// a merge after it finds none. As ROBOT 1.9.11 writes them
+/// (`scripts/gen_undeclared_in_imports_fixture.sh`).
+#[test]
+fn a_merge_finds_the_closure_a_new_ontology_was_made_over() {
+    let new = "reason -i edit.ofn --create-new-ontology true";
+    let commands = [
+        ("merge", "new-merged.owl"),
+        ("reduce annotate --annotation http://example.org/own new merge -i other.ofn", "new-annotated-merged.ofn"),
+        ("remove --select imports merge", "new-removed-merged.ofn"),
+        ("extract --method BOT --term http://example.org/A", "new-module.ofn"),
+        ("reason merge", "new-reasoned.ofn"),
+        ("materialize merge", "new-materialized.ofn"),
+        ("repair merge", "new-repaired.ofn"),
+        ("query --update insert.ru merge", "new-updated.ofn"),
+        ("annotate --ontology-iri http://example.org/new.owl merge", "new-named.ofn"),
+        ("filter --term http://example.org/A --trim false merge", "new-filtered.ofn"),
+    ];
+    let mut commands = commands.map(|(then, name)| (format!("{new} {then}"), name.to_string(), name.to_string())).to_vec();
+    let annotated = "reason -i edit.ofn --create-new-ontology-with-annotations true";
+    let kept = format!("{annotated} relax merge -i other.ofn --collapse-import-closure false merge");
+    commands.push((kept, "new-kept-merged.ofn".to_string(), "new-kept-merged.ofn".to_string()));
+    // What an import states is still in it where the ontology stated the same.
+    for (reason, name) in [
+        ("--create-new-ontology true merge", "new-of-both.ofn"),
+        ("--create-new-ontology-with-annotations true", "new-of-both-annotated.ofn"),
+        ("--create-new-ontology true --exclude-duplicate-axioms true", "new-without-duplicates.ofn"),
+    ] {
+        commands.push((format!("reason -i both.ofn {reason}"), name.to_string(), name.to_string()));
+    }
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("undeclared-in-imports", &commands));
+}
+
+/// A command changes the ontology and leaves its imports as they are, for the last command
+/// of a chain to find: an axiom of an import is still the import's where a reasoner finds
+/// it redundant, and where the ontology came to state it too and then lost it. As ROBOT
+/// 1.9.11 writes them (`scripts/gen_imports_in_a_chain_fixture.sh`).
+#[test]
+fn an_import_keeps_its_axioms_through_a_chain() {
+    let removed = "remove --term http://example.org/B";
+    let commands = [
+        ("reason -i edit.ofn merge".to_string(), "reasoned.ofn"),
+        (format!("reason -i edit.ofn {removed} merge"), "reasoned-removed.ofn"),
+        (
+            "reason -i edit.ofn rename --mapping http://example.org/B http://example.org/BB merge".to_string(),
+            "reasoned-renamed.ofn",
+        ),
+        (format!("reason -i edit.ofn --reasoner emr {removed} merge"), "expressions-removed.ofn"),
+        ("remove -i edit.ofn --term http://example.org/B merge".to_string(), "removed.ofn"),
+    ];
+    let commands = commands.map(|(command, name)| (command, name.to_string(), name.to_string()));
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("imports-in-a-chain", &commands));
+}
+
+/// The ontology `reason --create-new-ontology` makes imports nothing, and states what a
+/// command asserts in it though the closure it was made over states the same. A reasoner
+/// still reads that closure, and infers of the classes, the individuals and the properties
+/// the ontology itself names: the structural one reads its equivalences alone, and `emr`
+/// and `materialize` none of it. As ROBOT 1.9.11 writes them
+/// (`scripts/gen_imports_in_a_chain_fixture.sh`).
+#[test]
+fn a_new_ontology_is_reasoned_over_with_the_closure_it_was_made_over() {
+    let term = "--term http://example.org";
+    let commands = [
+        (format!("remove {term}/C"), "new-bridged.ofn"),
+        (format!("remove {term}/D reason"), "new-class.ofn"),
+        (
+            format!("remove {term}/B {term}/C {term}/C2 reason --axiom-generators EquivalentClass"),
+            "new-equivalents.ofn",
+        ),
+        (
+            format!("--axiom-generators ClassAssertion remove {term}/j reason --reasoner structural --axiom-generators ClassAssertion"),
+            "new-individual.ofn",
+        ),
+        (
+            "--axiom-generators ClassAssertion reason --reasoner hermit --axiom-generators PropertyAssertion".to_string(),
+            "new-property.ofn",
+        ),
+        (
+            format!("remove {term}/C reason --exclude-duplicate-axioms true --axiom-generators EquivalentClass"),
+            "new-duplicates.ofn",
+        ),
+        (format!("remove {term}/C reason --reasoner structural"), "new-structural-equivalent.ofn"),
+        (format!("remove {term}/K reason --reasoner structural"), "new-structural.ofn"),
+        (format!("remove {term}/C reason --reasoner emr"), "new-expressions.ofn"),
+        (format!("remove {term}/C materialize"), "new-materialized.ofn"),
+    ];
+    let new = "reason -i edit.ofn --reasoner hermit --create-new-ontology true";
+    let commands = commands.map(|(then, name)| (format!("{new} {then}"), name.to_string(), name.to_string()));
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("imports-in-a-chain", &commands));
+}
+
 /// `extract --method subset` takes the options of every module: the ontology's
 /// annotations copied, the ontology IRI given, and the ontology that defines each entity
 /// stated, which it is not of a property only the copied annotations name. As ROBOT 1.9.10
@@ -706,9 +1052,14 @@ fn a_subset_module_takes_the_options_of_every_module() {
 
 /// `extract --method subset` takes the axioms the ontology states itself and those that it
 /// and its imports entail: a union is what each of its members is, or is stated to have a
-/// link to, and a class may be linked to itself. A term is left out that names two entities,
-/// as an individual with an entailed type does. An entity the language defines is written
-/// in the section of its kind where something is stated of it. As ROBOT 1.9.10 writes them
+/// link to, in a restriction the ontology asks about and not in one that is only what
+/// another restriction leads to, and a class may be linked to itself. A disjoint union,
+/// and an axiom with a minimum or an exact cardinality or an inverse property in it,
+/// entails nothing, by none of its parts. An `only` or an at-most-one restriction is a
+/// class of its own, which every class stated with it is below. A term is left out that
+/// names two entities, as an individual with an entailed type does. An entity the language
+/// defines is written in the section of its kind where something is stated of it. As ROBOT
+/// 1.9.10 writes them
 /// (`scripts/gen_subset_module_fixture.sh`).
 #[test]
 fn a_subset_module_and_the_built_in_entities_are_written_as_robot_writes_them() {
@@ -718,7 +1069,7 @@ fn a_subset_module_and_the_built_in_entities_are_written_as_robot_writes_them() 
         (format!("{} --imports exclude", subset("root", "property")), "property-excluded.ofn".to_string()),
         (format!("{} --annotate-with-source true", subset("root", "root")), "sources.owl".to_string()),
     ];
-    commands.extend(["root", "individuals", "unions", "itself"].map(|name| (subset(name, name), format!("{name}.ofn"))));
+    commands.extend(["root", "individuals", "unions", "itself", "unread", "only", "nested"].map(|name| (subset(name, name), format!("{name}.ofn"))));
     commands.extend(["ttl", "owl"].map(|format| ("convert -i built-in.ofn".to_string(), format!("built-in.{format}"))));
     let commands: Vec<_> = commands.into_iter().map(|(command, name)| (command, name.clone(), name)).collect();
     let _ = std::fs::remove_dir_all(written_as_robot_writes("subset-module", &commands));
@@ -1134,6 +1485,40 @@ fn a_pattern_rule_that_needs_its_own_target_makes_it_only_where_it_is_named() {
     }
 }
 
+/// Targets of one pattern that each need a file and write it again have no rule while it
+/// is not there, however many of them there are, and the run says at once which file that
+/// is. With the file there each is made. As GNU Make 4.3 does, from the Makefile and from
+/// the plan alone.
+#[test]
+fn targets_that_rewrite_one_missing_file_are_told_from_ones_that_can_be_made() {
+    let names: Vec<String> = ('a'..='z').map(String::from).collect();
+    let makefile = format!(
+        "all: $(addprefix fix_,{})\n\ncopy_%.txt: eqs.txt\n\tcat eqs.txt > $@\n\n\
+         fix_%: copy_%.txt\n\tcat $< > eqs.new && echo $* >> eqs.new && mv eqs.new eqs.txt\n",
+        names.join(" ")
+    );
+    let dir = workdir("rewritten-file");
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    let within = |args: &[&str], how: &str| {
+        make_within(&dir, args, 60).unwrap_or_else(|| panic!("{how}: still running after 60 seconds"))
+    };
+    let (ok, said) = within(&["--regenerate", "--plan-only"], "planning");
+    assert!(ok, "{said}");
+    for how in ["with the Makefile", "from the plan alone"] {
+        let (ok, said) = within(&["-j1", "all"], how);
+        assert!(!ok, "{how}: `all` was built without `eqs.txt`:\n{said}");
+        let missing = "no rule to make target `fix_a`: it would be made from `eqs.txt`, which is not there and which nothing makes";
+        assert!(said.contains(missing), "{how}:\n{said}");
+        std::fs::write(dir.join("eqs.txt"), "first\n").unwrap();
+        let (ok, said) = within(&["-j1", "fix_c"], how);
+        assert!(ok, "{how}:\n{said}");
+        assert_eq!(std::fs::read_to_string(dir.join("eqs.txt")).unwrap(), "first\nc\n", "{how}");
+        std::fs::remove_file(dir.join("eqs.txt")).unwrap();
+        let _ = std::fs::remove_file(dir.join("Makefile"));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// What a build leaves of `files`, each written an hour later than the one before it:
 /// `om make` with `args` over `makefile`, and then from the plan alone. Each build has the
 /// files afresh, and both have to succeed. A file in a folder is named with it.
@@ -1505,6 +1890,76 @@ fn a_first_rule_that_only_runs_make_has_what_it_makes_built() {
     for (how, left) in ["with the Makefile", "from the plan alone"].iter().zip(left_of_dated_files("only-runs-make", makefile, &[("a", "a")], &[])) {
         assert_eq!(left, made, "{how}");
     }
+}
+
+/// A `.IGNORE` that names no target is `-i` for the whole run, and so for a make a recipe
+/// starts over another Makefile, which says nothing of it. As GNU Make 4.3 builds the same.
+#[test]
+fn a_make_over_another_makefile_is_told_to_go_on_past_errors() {
+    let dir = workdir("ignore-told");
+    let makefile = "out.txt:\n\t$(MAKE) -C sub made.txt\n\tcat sub/made.txt > $@\n";
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    std::fs::write(dir.join("sub/Makefile"), "made.txt:\n\tfalse\n\tfalse && echo never > $@\n\techo made > $@\n").unwrap();
+    std::fs::write(dir.join("Makefile"), format!(".IGNORE:\n{makefile}")).unwrap();
+    let (planned, said) = make_within(&dir, &["--regenerate", "--plan-only"], 60).expect("planning");
+    assert!(planned, "{said}");
+    for how in ["with the Makefile", "from the plan alone"] {
+        let (ok, said) = make_within(&dir, &["out.txt"], 60).expect("building");
+        assert!(ok, "{how}: {said}");
+        assert_eq!(std::fs::read_to_string(dir.join("out.txt")).unwrap(), "made\n", "{how}: {said}");
+        for made in ["Makefile", "out.txt", "sub/made.txt"] {
+            std::fs::remove_file(dir.join(made)).unwrap_or_default();
+        }
+    }
+    // Without it both makes stop at the line that fails.
+    let _ = std::fs::remove_file(dir.join("owlmake.yaml"));
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    assert!(!make_within(&dir, &["out.txt"], 60).expect("building").0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// make starts `pwd` itself, and the program names the folder a build runs in and not the
+/// link that led there. As GNU Make 4.3 with GNU coreutils.
+#[cfg(unix)]
+#[test]
+fn a_folder_reached_by_a_link_is_named_as_make_names_it() {
+    let dir = workdir("pwd-by-a-link").canonicalize().unwrap();
+    std::fs::create_dir_all(dir.join("there")).unwrap();
+    std::os::unix::fs::symlink("there", dir.join("link")).unwrap();
+    std::fs::write(dir.join("there/Makefile"), "out.txt:\n\techo '$(shell pwd)' '$(shell cd . && pwd)' > $@\n").unwrap();
+    let line = format!("cd '{}' && '{}' make out.txt && cat out.txt", dir.join("link").display(), env!("CARGO_BIN_EXE_om"));
+    let ran = std::process::Command::new("sh").args(["-c", &line]).output().unwrap();
+    let there = dir.join("there").display().to_string();
+    let link = dir.join("link").display().to_string();
+    let said = String::from_utf8_lossy(&ran.stderr);
+    assert_eq!(String::from_utf8_lossy(&ran.stdout).lines().last(), Some(format!("{there} {link}").as_str()), "{said}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A make a recipe starts reads no ontology: it is given its targets and options and
+/// nothing else, and what an ontology command of the recipe hands on is written for it
+/// nowhere.
+#[test]
+fn a_make_is_handed_no_ontology() {
+    let dir = workdir("make-is-handed-no-ontology");
+    std::fs::write(dir.join("a.ofn"), "Ontology(<http://example.org/a.owl>)\n").unwrap();
+    std::fs::write(dir.join("catalog-v001.xml"), "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"/>\n").unwrap();
+    let makefile = "ROBOT = robot --catalog catalog-v001.xml\nout.ofn: a.ofn\n\t$(MAKE) b.txt\n\t$(ROBOT) merge -i $< -o $@\n\
+                    \t$(MAKE) c.txt\nb.txt c.txt:\n\tls -A .owlmake-odk-tmp > $@ || true\n";
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    for how in ["with the Makefile", "from the plan alone"] {
+        let (ok, said) = make_within(&dir, &["--regenerate", "out.ofn"][usize::from(how != "with the Makefile")..], 60).expect("building");
+        assert!(ok, "{how}: {said}");
+        assert!(!said.contains("make-chain-in"), "{how}: an ontology was written for the make:\n{said}");
+        for file in ["b.txt", "c.txt"] {
+            assert_eq!(std::fs::read_to_string(dir.join(file)).unwrap(), "", "{how}: {file}");
+        }
+        for file in ["out.ofn", "b.txt", "c.txt"] {
+            std::fs::remove_file(dir.join(file)).unwrap();
+        }
+        let _ = std::fs::remove_file(dir.join("Makefile"));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// An intermediate behind a missing one is no reason to make a target that is newer than
@@ -2705,26 +3160,25 @@ tolerated.txt:
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A file no rule makes, and that a recipe may write before it is needed, is
-/// asked for when the turn of the target that needs it comes. A release starts
-/// without it, says so, and makes the product once the file is there; where no
-/// recipe wrote it, the product fails by the file's name with what comes before
-/// it made. Where no recipe could write the file, nothing is started.
+/// A file no rule makes is asked for when the turn of the target that needs it comes. A
+/// release starts without it, says so, and makes the product where a recipe has written
+/// the file by then; where none has, the product fails by the file's name with what comes
+/// before it made.
 #[test]
-fn a_release_asks_for_a_file_a_recipe_may_write_when_its_turn_comes() {
+fn a_release_asks_for_a_file_no_rule_makes_when_its_turn_comes() {
     let release = |writes: &str| {
         format!(
             "- target: first.txt\n  artefact: true\n  steps:\n  - {{op: shell, command: '{writes}'}}\n  \
-             - {{op: print, message: made, dst: first.txt, newline: true}}\n\
+             - {{op: print, message: made, dst: first.txt}}\n\
              - target: second.ofn\n  artefact: true\n  input: side.ofn\n  needs: [side.ofn, first.txt]\n  \
              steps:\n  - {{op: annotate, ontology_iri: 'http://example.org/second.owl'}}\n"
         )
     };
     let says = "`second.ofn` needs `side.ofn`, which is not there and which no rule makes";
-    for (what, script, writes, made, starts) in [
-        ("written", "cp source.ofn side.ofn", "sh write.sh", true, true),
-        ("not written", ":", "sh write.sh", false, true),
-        ("no recipe to write it", ":", "test -f source.ofn", false, false),
+    for (what, script, writes, made) in [
+        ("written", "cp source.ofn side.ofn", "sh write.sh", true),
+        ("not written", ":", "sh write.sh", false),
+        ("no recipe to write it", ":", "test -f source.ofn", false),
     ] {
         let dir = workdir(&format!("side-file-{}", what.replace(' ', "-")));
         std::fs::write(dir.join("write.sh"), format!("{script}\n")).unwrap();
@@ -2736,15 +3190,9 @@ fn a_release_asks_for_a_file_a_recipe_may_write_when_its_turn_comes() {
         );
         assert_eq!(ok, made, "{what}:\n{err}");
         assert_eq!(dir.join("second.ofn").exists(), made, "{what}:\n{err}");
-        assert_eq!(dir.join("first.txt").exists(), starts, "{what}:\n{err}");
-        assert_eq!(err.contains(says), starts, "{what}:\n{err}");
-        if !made {
-            let refusal = match starts {
-                true => "no rule to make target `side.ofn`, needed by `second.ofn`",
-                false => "second.ofn: needs `side.ofn`, which is absent and has no rule to build",
-            };
-            assert!(err.contains(refusal), "{what}:\n{err}");
-        }
+        assert!(dir.join("first.txt").exists(), "{what}:\n{err}");
+        assert!(err.contains(says), "{what}:\n{err}");
+        assert_eq!(err.contains("no rule to make target `side.ofn`, needed by `second.ofn`"), !made, "{what}:\n{err}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
@@ -5146,13 +5594,47 @@ fn a_test_that_makes_no_ontology_fails_for_what_an_import_says() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// `--strict`, `--input-format` and `-x` in the build configuration's `$(ROBOT)`
+/// hold for every command of every recipe, in a target built by its name as in
+/// any: the files are those a line that opens with the options writes, and a
+/// document a strict reading leaves statements of fails its target.
+#[test]
+fn an_option_of_the_launcher_holds_for_every_command() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recipe-lines");
+    let dir = workdir("launcher-options");
+    let entities = fixtures.join("xml-entities");
+    let options = fixtures.join("one-command");
+    std::fs::copy(entities.join("more.ofn"), dir.join("more.ofn")).unwrap();
+    std::fs::copy(options.join("loose.owl"), dir.join("loose.owl")).unwrap();
+    std::fs::copy(options.join("text.txt"), dir.join("text.txt")).unwrap();
+    for (launcher, target, line, written) in [
+        ("robot --strict -x", "x16.owl", "convert -i more.ofn", Some(entities.join("robot/x16.owl"))),
+        ("robot --strict", "s3.ofn", "convert -i loose.owl", None),
+        ("robot --input-format ofn", "f2.ofn", "convert -i text.txt", Some(options.join("robot/f2.ofn"))),
+        ("robot --input-format owl", "f9.ofn", "convert -i text.txt", None),
+    ] {
+        std::fs::write(dir.join("Makefile"), format!("ROBOT={launcher}\n{target}:\n\t$(ROBOT) {line} -o $@\n")).unwrap();
+        let out = std::process::Command::new(BIN).args(["make", target]).current_dir(&dir).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.success(), written.is_some(), "{launcher}: {said}");
+        let made = std::fs::read_to_string(dir.join(target)).ok();
+        assert_eq!(made, written.map(|file| std::fs::read_to_string(file).unwrap()), "{launcher}: {said}");
+    }
+}
+
 /// An ontology command does the same on the command line and as the line of a
 /// recipe: `extract` with its options over an ontology that imports, under the
 /// catalog beside it or the one the line names, `template` with the names its
 /// input's imports give, every command that reasons over an ontology with what
 /// that imports, whether the line writes an ontology or something else, and
 /// `report --labels`, which names an entity by the label an import gives, and
-/// `measure`, alone and at the end of a chain. An ontology that cannot be read,
+/// `measure`, alone and at the end of a chain, options given by a short name
+/// ahead of the first command, a command that names an input where the one
+/// before it hands it an ontology, commands of one chain that open their
+/// documents by different catalogs, prefixes given only to read names by and
+/// ones given to be declared, `--strict` and `--input-format`, which hold for the
+/// command they are given to, or for every command where they lead the line, and
+/// XML written with its namespaces as entities. An ontology that cannot be read,
 /// or that imports one that cannot, stops every command but a `template`, which
 /// is built without it. `robot/` holds every file ROBOT 1.9.11 writes for the lines of `lines.txt`, each after
 /// the file it is for; a line that writes no such file fails, and one marked
@@ -5172,9 +5654,24 @@ fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
             })
             .collect()
     }
-    for set in
-        ["extract", "template", "imports", "report", "unread", "module", "undeclared", "labels", "unsatisfiable"]
-    {
+    for set in [
+        "extract",
+        "template",
+        "imports",
+        "report",
+        "unread",
+        "module",
+        "undeclared",
+        "labels",
+        "unsatisfiable",
+        "short-names",
+        "chained-input",
+        "chain-catalogs",
+        "measure-strings",
+        "given-prefixes",
+        "one-command",
+        "xml-entities",
+    ] {
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recipe-lines").join(set);
         let (inputs, robot) = (files(&fixture), files(&fixture.join("robot")));
         let lines: Vec<(&str, &str, &str)> = inputs["lines.txt"]

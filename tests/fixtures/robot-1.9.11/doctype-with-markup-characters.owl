@@ -1,0 +1,30 @@
+<?xml version="1.0"?>
+<!-- <!DOCTYPE rdf:RDF [ <!ENTITY ex "http://example.org/oldest#"> ]> -->
+<!DOCTYPE rdf:RDF [
+    <!ENTITY owl "http://www.w3.org/2002/07/owl#">
+    <!-- <!ENTITY ex "http://example.org/old#"> -->
+    <!--
+      It's one of "several ]> kept here:
+      <!ENTITY ex "http://example.org/older#">
+      <!ENTITY note "in a comment">
+    -->
+    <?editor <!ENTITY ex "http://example.org/instruction#"> ]> ?>
+    <!ENTITY site "http://example.org/">
+    <!ENTITY ex "&site;new#">
+    <!ENTITY later "&note;, and &#38;amp; so on">
+    <!ENTITY note 'a > b, "c" ]> d'>
+    <!ENTITY ex "http://example.org/second#">
+    <!-- <!ENTITY other "http://example.org/other#"> -->
+]>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+     xmlns:owl="&owl;">
+    <owl:Ontology rdf:about="http://example.org/o"/>
+    <owl:Class rdf:about="&ex;A">
+        <rdfs:label>&note;</rdfs:label>
+        <rdfs:comment>&later;</rdfs:comment>
+    </owl:Class>
+    <owl:Class rdf:about="&site;B">
+        <rdfs:subClassOf rdf:resource="&ex;A"/>
+    </owl:Class>
+</rdf:RDF>

@@ -1,0 +1,4 @@
+Ontology(<http://example.org/beside.owl>
+Declaration(Class(<http://example.org/C>))
+SubClassOf(<http://example.org/B> <http://example.org/C>)
+)

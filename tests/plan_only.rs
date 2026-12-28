@@ -2855,6 +2855,37 @@ fn a_version_file_that_gives_no_version_fails_the_targets_that_use_it() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A target the configuration names with the release version is asked for by the name it
+/// has in the run, and one plan builds it under each version a run names.
+#[test]
+fn a_target_named_with_the_release_version_is_asked_for_by_the_runs() {
+    let root = scratch("version_in_a_name");
+    write(
+        &root.join("Makefile"),
+        "VERSION ?= 3\nFOLDER := rel/$(VERSION)\n\
+         $(FOLDER)/a.txt:\n\tmkdir -p $(dir $@) && echo $@ > $@\n",
+    );
+    let run = |args: &[&str]| {
+        let out = bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+        (out.status.success(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+    };
+    let (ok, log) = run(&["rel/1.1/a.txt", "VERSION=1.1"]);
+    assert!(ok, "with the build configuration in the tree:\n{log}");
+    assert!(run(&["--plan-only", "--regenerate"]).0);
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+    for (goal, args) in [("rel/3/a.txt", vec![]), ("rel/1.2/a.txt", vec!["VERSION=1.2"])] {
+        let (ok, log) = run(&[&[goal], &args[..]].concat());
+        assert!(ok, "{goal} {args:?}:\n{log}");
+    }
+    for version in ["1.1", "1.2", "3"] {
+        let name = format!("rel/{version}/a.txt");
+        assert_eq!(std::fs::read_to_string(root.join(&name)).unwrap(), format!("{name}\n"));
+    }
+    let (ok, log) = run(&["rel/4/a.txt", "VERSION=1.2"]);
+    assert!(!ok && log.contains("no rule to make target `rel/4/a.txt`"), "{log}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// The file of a build that is all the repository's own holds what its
 /// configuration says. No IRI of the ontology is made up for it, since only a
 /// merged import is named after one, and the reasoner is stated by the step
@@ -3946,6 +3977,449 @@ fn a_file_that_is_there_and_no_rule_makes_has_nothing_to_be_done() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A target that is no file stands for no file: a grouping of other targets, which
+/// has no recipe, or a check whose recipe writes none of its name. A recipe that
+/// needs one and does not read it leaves what its own commands write and nothing
+/// else, whatever the target is called. One that reads it fails, and so does one
+/// that reads a file that is not there beside another of the same stem (#700).
+#[test]
+fn a_prerequisite_that_is_no_file_is_neither_written_nor_read() {
+    let dir = scratch("prerequisite_no_file");
+    let laid_out = |makefile: &str| {
+        let _ = std::fs::remove_dir_all(&dir);
+        write(&dir.join("Makefile"), makefile);
+        write(&dir.join("tiny.ofn"), "Ontology(<http://x.org/tiny.owl>\nDeclaration(Class(<http://x.org/A>))\n)\n");
+        write(&dir.join("t.tsv"), "ID\tLabel\nID\tLABEL\nhttp://x.org/C\tc\n");
+    };
+    let held = || -> Vec<String> {
+        let names = files_under(&dir).into_keys().map(|p| p.strip_prefix(&dir).unwrap().to_str().unwrap().to_string());
+        names.filter(|n| !["Makefile", "owlmake.yaml", "tiny.ofn", "t.tsv"].contains(&n.as_str())).collect()
+    };
+    // The goal, the build, and the files the goal leaves, or `None` where it fails
+    // and leaves none.
+    let cases: [(&str, &str, Option<&[&str]>); 8] = [
+        ("prepare_release", "prepare_release: all_assets\n\ttouch released.txt\nall_assets: tiny.ofn\n", Some(&["released.txt"])),
+        ("release", "release: all.owl\n\ttouch released.txt\nall.owl: tiny.ofn\n", Some(&["released.txt"])),
+        (
+            "release",
+            "release: check.owl\n\ttouch released.txt\ncheck.owl: tiny.ofn\n\trobot convert -i $< -o other.owl\n",
+            Some(&["other.owl", "released.txt"]),
+        ),
+        ("out.owl", "out.owl: all.owl t.tsv\n\trobot template -t t.tsv -o $@\nall.owl: tiny.ofn\n", Some(&["out.owl"])),
+        (
+            "release",
+            "release: all.owl\n\trobot convert -i $< -o out.owl || true\n\ttouch released.txt\nall.owl: tiny.ofn\n",
+            Some(&["released.txt"]),
+        ),
+        ("out.owl", "out.owl: all.owl\n\trobot convert -i $< -o $@\nall.owl: tiny.ofn\n", None),
+        ("out.owl", ".PHONY: all\nout.owl: all\n\trobot annotate -i $< -a rdfs:label x -o $@\nall: tiny.ofn\n", None),
+        ("out.owl", "out.owl: tiny.ofn\n\trobot merge -i $< -i other/tiny.owl -o $@\n", None),
+    ];
+    for (goal, makefile, expected) in cases {
+        let files: Vec<String> = expected.unwrap_or_default().iter().map(|f| f.to_string()).collect();
+        laid_out(makefile);
+        // GNU make has no `robot` to run here.
+        if !makefile.contains("robot") {
+            if let Ok(out) = Command::new("make").arg(goal).arg("-C").arg(&dir).output() {
+                assert_eq!((out.status.success(), held()), (expected.is_some(), files.clone()), "GNU make:\n{makefile}");
+            }
+        }
+        for how in ["with the Makefile", "from the file alone"] {
+            laid_out(makefile);
+            if how != "with the Makefile" {
+                let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&dir).output().unwrap();
+                assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+                std::fs::remove_file(dir.join("Makefile")).unwrap();
+            }
+            let out = bin().args(["make", goal, "-C"]).arg(&dir).output().unwrap();
+            let said = String::from_utf8_lossy(&out.stderr);
+            assert_eq!((out.status.success(), held()), (expected.is_some(), files.clone()), "{how}:\n{makefile}\n{said}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A key of an `owlmake.yaml` that nothing reads is refused wherever it stands, by its
+/// name, its line and what holds it, and nothing is built: a step that ran without it
+/// would do something else than the file says (#739).
+#[test]
+fn a_misspelled_key_of_a_step_is_refused() {
+    let dir = scratch("misspelled_key");
+    let file = |target_key: &str, step: &str| {
+        format!(
+            "use_builtin_rules: false\nversion: \"1\"\ntargets:\n- target: y\n  {target_key}: [b]\n  steps:\n  - {step}\n"
+        )
+    };
+    let copy = "{op: copy-file, src: [b], dst: y}";
+    // The file, and what is said of it: nothing where it is one owlmake reads.
+    let cases = [
+        (file("needs", copy), None),
+        (
+            file("needs", "{op: copy-file, src: [b], dst: y, recursve: true}"),
+            Some("line 7: unknown key `recursve` in the `copy-file` step of target `y`"),
+        ),
+        (
+            file("needs", "{op: rule, need: [b]}\n  - {op: touch, paths: [y]}"),
+            Some("line 7: unknown key `need` in the `rule` step of target `y`"),
+        ),
+        (
+            file("needs", "{op: boundary, input: {file: b, catalg: c.xml}}\n  - {op: write, output: y}"),
+            Some("line 7: unknown key `catalg` in `input` of the `boundary` step of target `y`"),
+        ),
+        (file("need", copy), Some("line 5: unknown key `need` in target `y`")),
+    ];
+    for (text, refused) in cases {
+        let _ = std::fs::remove_dir_all(&dir);
+        write(&dir.join("owlmake.yaml"), &text);
+        write(&dir.join("b"), "b\n");
+        let out = bin().args(["make", "y", "-C"]).arg(&dir).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert_eq!((out.status.success(), dir.join("y").exists()), (refused.is_none(), refused.is_none()), "{text}\n{said}");
+        assert!(refused.is_none_or(|refused| said.contains(refused)), "{text}\n{said}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The target of a recipe whose commands write their ontology elsewhere, or nowhere, is
+/// what another step makes of it, whatever its name says it holds: an empty marker, a line
+/// of text, or no file. Only a command's own `-o $@` writes an ontology there (#794).
+#[test]
+fn a_target_no_command_writes_its_ontology_to_is_what_another_step_makes_of_it() {
+    let dir = scratch("marked_done");
+    let annotate = "robot annotate -i $< -a rdfs:comment x";
+    // The recipe, what the target holds then — an ontology, this text, or `None` for no
+    // file — and whether it was there and out of date before.
+    enum Holds {
+        AnOntology,
+        Text(&'static str),
+        Nothing,
+    }
+    use Holds::*;
+    let cases = [
+        (format!("{annotate} verify --queries none.rq && touch $@"), Text(""), false),
+        (format!("{annotate} verify --queries none.rq\n\ttouch $@"), Text(""), false),
+        (format!("{annotate} verify --queries none.rq\n\ttouch $@"), Text("as it was\n"), true),
+        (format!("{annotate} -o kept.owl\n\ttest -f $@ || touch $@"), Text(""), false),
+        (format!("{annotate} report --fail-on none -o r.tsv\n\trm -f $@ && touch $@"), Text(""), true),
+        (format!("{annotate} -o kept.owl && echo done >> $@"), Text("done\n"), false),
+        (
+            format!("{annotate} -o kept.owl\n\trobot verify -i kept.owl --queries none.rq\n\ttest -f $@ || touch $@"),
+            Text("as it was\n"),
+            true,
+        ),
+        (format!("{annotate} verify --queries none.rq > $@"), Text("PASS Rule none.rq: 0 violation(s)\n"), false),
+        (format!("{annotate} export --header ID --format csv --export $@"), Text("ID\nhttp://x.org/A\n"), false),
+        (format!("{annotate} -o kept.owl && echo made $@"), Nothing, false),
+        (format!("if [ -f $< ]; then {annotate} -o kept.owl; fi\n\ttouch $@"), Text(""), false),
+        (format!("{annotate} -o $@ && touch $@"), AnOntology, false),
+        (format!("{annotate} -o $@.tmp.owl && mv $@.tmp.owl $@\n\ttouch $@"), AnOntology, false),
+    ];
+    for (recipe, holds, was_there) in &cases {
+        for target in ["mark.owl", "mark.txt"] {
+            // `-o mark.txt` names no format an ontology is written in.
+            if target == "mark.txt" && matches!(holds, AnOntology) {
+                continue;
+            }
+            for alone in [false, true] {
+                let _ = std::fs::remove_dir_all(&dir);
+                write(&dir.join("Makefile"), &format!("{target}: edit.ofn\n\t{recipe}\n"));
+                if *was_there {
+                    write(&dir.join(target), "as it was\n");
+                    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+                    std::fs::File::options().write(true).open(dir.join(target)).unwrap().set_modified(old).unwrap();
+                }
+                write(&dir.join("none.rq"), "SELECT ?s WHERE { ?s a <http://x.org/None> }\n");
+                write(&dir.join("edit.ofn"), "Ontology(<http://x.org/edit.owl>\nDeclaration(Class(<http://x.org/A>))\n)\n");
+                if alone {
+                    let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&dir).output().unwrap();
+                    assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+                    std::fs::remove_file(dir.join("Makefile")).unwrap();
+                }
+                let run = bin().args(["make", target, "-C"]).arg(&dir).output().unwrap();
+                let what = format!("{target}, from the file alone: {alone}: {recipe}\n{}", String::from_utf8_lossy(&run.stderr));
+                assert!(run.status.success(), "{what}");
+                let made = std::fs::read_to_string(dir.join(target)).ok();
+                match holds {
+                    AnOntology => assert!(made.is_some_and(|m| m.contains("x.org/A")), "{what}"),
+                    Text(text) => assert_eq!(made.as_deref(), Some(*text), "{what}"),
+                    Nothing => assert_eq!(made, None, "{what}"),
+                }
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A recipe may write its target on one way through it and not on another, or write it
+/// and go on to another file. The target is then what the commands the run came to left
+/// there, and the ontology in hand at the end is not written over it (#842).
+#[test]
+fn a_target_is_what_the_commands_a_run_comes_to_leave_there() {
+    let dir = scratch("written_on_the_way");
+    let add = |from: &str, comment: &str, to: &str| format!("robot annotate -i {from} -a rdfs:comment {comment} -o {to}");
+    let (kept, two) = (add("$<", "one", "kept.owl"), add("$<", "two", "$@"));
+    // The recipe, what the target holds then — the ontology with these comments, this
+    // text, or no file — and whether it was there and out of date before.
+    enum Holds {
+        Commented(&'static [&'static str]),
+        Text(&'static str),
+        Nothing,
+    }
+    use Holds::*;
+    let cases = [
+        (format!("{kept}\n\tif [ ! -f $@ ]; then {two}; fi"), Text("as it was\n"), true),
+        (format!("{kept}\n\tif [ ! -f $@ ]; then {two}; fi"), Commented(&["two"]), false),
+        (format!("{kept}\n\tif [ -f absent ]; then {two}; fi"), Nothing, false),
+        (format!("{kept}\n\tif [ -f absent ]; then {two}; else touch $@; fi"), Text(""), false),
+        (format!("{kept}\n\tif [ -f absent ]; then {two}; else {}; fi", add("$<", "three", "$@")), Commented(&["three"]), false),
+        (format!("{kept}\n\t{} || touch $@", add("absent.owl", "two", "$@")), Text(""), false),
+        (format!("{two}\n\t{}", add("$@", "one", "kept.owl")), Commented(&["two"]), false),
+        (format!("{two} && {}", add("$@", "one", "kept.owl")), Commented(&["two"]), true),
+        (format!("{two}\n\tif [ -f $@ ]; then {}; fi", add("$@", "one", "kept.owl")), Commented(&["two"]), false),
+        (format!("{two}\n\t{}", add("$@", "three", "$@")), Commented(&["two", "three"]), false),
+    ];
+    for (recipe, holds, was_there) in &cases {
+        for target in ["mark.owl", "mark.ofn"] {
+            for alone in [false, true] {
+                let _ = std::fs::remove_dir_all(&dir);
+                write(&dir.join("Makefile"), &format!("{target}: edit.ofn\n\t{recipe}\n"));
+                if *was_there {
+                    write(&dir.join(target), "as it was\n");
+                    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+                    std::fs::File::options().write(true).open(dir.join(target)).unwrap().set_modified(old).unwrap();
+                }
+                write(&dir.join("edit.ofn"), "Ontology(<http://x.org/edit.owl>\nDeclaration(Class(<http://x.org/A>))\n)\n");
+                if alone {
+                    let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&dir).output().unwrap();
+                    assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+                    std::fs::remove_file(dir.join("Makefile")).unwrap();
+                }
+                let run = bin().args(["make", target, "-C"]).arg(&dir).output().unwrap();
+                let what = format!("{target}, from the file alone: {alone}: {recipe}\n{}", String::from_utf8_lossy(&run.stderr));
+                assert!(run.status.success(), "{what}");
+                let made = std::fs::read_to_string(dir.join(target)).ok();
+                match holds {
+                    Commented(comments) => {
+                        let made = made.unwrap_or_default();
+                        let held: Vec<&str> = ["one", "two", "three"].into_iter().filter(|c| made.contains(c)).collect();
+                        assert_eq!(held, *comments, "{what}");
+                    }
+                    Text(text) => assert_eq!(made.as_deref(), Some(*text), "{what}"),
+                    Nothing => assert_eq!(made, None, "{what}"),
+                }
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A prefix option ahead of the first command of a line is given to every command of it,
+/// and so to one that reads and writes files of its own: an `export`, a `report`, an
+/// `explain` (#795).
+#[test]
+fn a_prefix_ahead_of_the_first_command_reaches_every_command_of_the_line() {
+    let dir = scratch("prefix_ahead");
+    let ex = "--prefix \"ex: http://x.org/\"";
+    let why = "explain --axiom \"ex:A SubClassOf ex:B\" --reasoner ELK --explanation";
+    // The target, its recipe, and what it then holds and does not.
+    let cases = [
+        ("alone.csv", format!("robot {ex} export -i $< --header ID --export $@"), "ex:A", "x.org"),
+        ("after.csv", format!("robot {ex} annotate -i $< -a rdfs:comment x export --header ID --export $@"), "ex:A", "x.org"),
+        ("file.csv", "robot --add-prefixes p.json export -i $< --header ID --export $@".to_string(), "ex:A", "x.org"),
+        (
+            "both.csv",
+            format!("robot {ex} export -i $< --prefix \"ey: http://y.org/\" --header ID --export $@"),
+            "ex:B\ney:C",
+            "http",
+        ),
+        ("report.tsv", format!("robot {ex} report -i $< --fail-on none -o $@"), "ex:A", "x.org/A"),
+        ("why.md", format!("robot {ex} {why} $@ -i $<"), "http://x.org/A", "No explanations"),
+        // What `explain` hands on is worked on with the prefix too.
+        ("noted.ofn", format!("robot {ex} {why} w.md -i $< annotate --annotation ex:p v -o $@"), "<http://x.org/p>", "ex:p"),
+        // One command's own prefix is not the next one's.
+        ("own.csv", format!("robot annotate {ex} -i $< --annotation ex:p v export --header ID --export $@"), "http://x.org/A", "ex:A"),
+    ];
+    let names: Vec<&str> = cases.iter().map(|(target, ..)| *target).collect();
+    for alone in [false, true] {
+        let _ = std::fs::remove_dir_all(&dir);
+        let rules: String = cases.iter().map(|(target, recipe, ..)| format!("{target}: edit.ofn\n\t{recipe}\n")).collect();
+        write(&dir.join("Makefile"), &format!("all: {}\n{rules}", names.join(" ")));
+        write(&dir.join("p.json"), "{\"@context\": {\"ex\": \"http://x.org/\"}}\n");
+        write(
+            &dir.join("edit.ofn"),
+            "Ontology(<http://x.org/edit.owl>\nDeclaration(Class(<http://x.org/A>))\nDeclaration(Class(<http://x.org/B>))\n\
+             Declaration(Class(<http://y.org/C>))\nSubClassOf(<http://x.org/A> <http://x.org/B>)\n)\n",
+        );
+        if alone {
+            let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&dir).output().unwrap();
+            assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+            std::fs::remove_file(dir.join("Makefile")).unwrap();
+        }
+        let run = bin().args(["make", "all", "-k", "-C"]).arg(&dir).output().unwrap();
+        for (target, recipe, holds, lacks) in &cases {
+            let made = std::fs::read_to_string(dir.join(target)).unwrap_or_default();
+            let what = format!("from the file alone: {alone}: {recipe}\n{made}\n{}", String::from_utf8_lossy(&run.stderr));
+            assert!(made.contains(holds) && !made.contains(lacks), "{what}");
+        }
+        assert!(run.status.success());
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `filter --select "self imports"` makes a new ontology that says what it imports, and
+/// nothing is read for that: a command after it finds no label, no axiom and no entity of
+/// an import, however the chain is run. An update reads its result back as a document is
+/// read, its imports with it (#703).
+#[test]
+fn what_a_filter_says_it_imports_is_not_read() {
+    let dir = scratch("filtered_imports");
+    let head = "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\nPrefix(x:=<http://x.org/>)\n";
+    let laid_out = |makefile: &str| {
+        let _ = std::fs::remove_dir_all(&dir);
+        write(&dir.join("Makefile"), makefile);
+        write(
+            &dir.join("root.ofn"),
+            &format!(
+                "{head}Ontology(<http://x.org/root.owl>\nImport(<http://x.org/imp.owl>)\nDeclaration(Class(x:A))\n\
+                 AnnotationAssertion(rdfs:label x:A \"a root\")\nSubClassOf(x:A x:C)\n\
+                 AnnotationAssertion(<http://purl.obolibrary.org/obo/IAO_0000115> x:C \" c \")\n)\n"
+            ),
+        );
+        write(
+            &dir.join("imp.ofn"),
+            &format!(
+                "{head}Ontology(<http://x.org/imp.owl>\nDeclaration(Class(x:C))\nDeclaration(Class(x:D))\n\
+                 AnnotationAssertion(rdfs:label x:C \"c imported\")\nSubClassOf(x:C x:D)\n)\n"
+            ),
+        );
+        write(
+            &dir.join("catalog-v001.xml"),
+            "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"><uri name=\"http://x.org/imp.owl\" uri=\"imp.ofn\"/></catalog>\n",
+        );
+        write(&dir.join("labels.rq"), "SELECT ?l WHERE { ?s <http://www.w3.org/2000/01/rdf-schema#label> ?l }\n");
+        write(&dir.join("up.ru"), "INSERT DATA { <http://x.org/A> <http://www.w3.org/2000/01/rdf-schema#comment> \"up\" }\n");
+    };
+    let filter = "filter -i root.ofn --select \"self imports\"";
+    let annotate = "annotate -i root.ofn -a rdfs:comment x";
+    let export = "export --header \"ID|LABEL|SubClass Of\" --export out.csv";
+    // The commands, the file they write, a text of the import's it holds where the import
+    // is read, and whether it is.
+    let cases = [
+        (format!("{annotate} {export}"), "out.csv", "c imported", true),
+        (format!("{filter} {export}"), "out.csv", "c imported", false),
+        (format!("{filter} annotate -a rdfs:comment x {export}"), "out.csv", "c imported", false),
+        (format!("{filter} reason -r ELK {export}"), "out.csv", "x.org/D", false),
+        (format!("{filter} -o mid.owl {export}"), "out.csv", "c imported", false),
+        (format!("{annotate} report --labels true --fail-on none -o out.tsv"), "out.tsv", "c imported", true),
+        (format!("{filter} report --labels true --fail-on none -o out.tsv"), "out.tsv", "c imported", false),
+        (format!("{filter} query --use-graphs true --query labels.rq out.csv"), "out.csv", "c imported", false),
+        (format!("{filter} convert --check false -o out.obo"), "out.obo", "c imported", false),
+        (format!("{filter} convert -o out.json"), "out.json", "c imported", false),
+        (format!("{filter} query --update up.ru {export}"), "out.csv", "c imported", true),
+        (format!("{filter} query --update up.ru -o out.ofn"), "out.ofn", "c imported", true),
+        (format!("{filter} -o out.ofn"), "out.ofn", "c imported", false),
+    ];
+    for (commands, file, imported, read) in &cases {
+        for how in ["as a command", "with the Makefile", "from the file alone"] {
+            laid_out(&format!("{file}: root.ofn\n\trobot {commands}\n"));
+            let run = if how == "as a command" {
+                let om = env!("CARGO_BIN_EXE_om");
+                std::process::Command::new("sh").arg("-c").arg(format!("\"{om}\" {commands}")).current_dir(&dir).output().unwrap()
+            } else {
+                if how == "from the file alone" {
+                    let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&dir).output().unwrap();
+                    assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+                    std::fs::remove_file(dir.join("Makefile")).unwrap();
+                }
+                bin().args(["make", file, "-C"]).arg(&dir).output().unwrap()
+            };
+            let said = String::from_utf8_lossy(&run.stderr);
+            assert!(run.status.success(), "{how}: {commands}\n{said}");
+            let made = std::fs::read_to_string(dir.join(file)).unwrap();
+            assert!(made.contains("a root"), "{how}: {commands}\n{made}");
+            assert_eq!(made.contains(imported), *read, "{how}: {commands}\n{made}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A recipe reads the file it names or none. Where that is not there the command
+/// fails and says which file it wanted, whatever another folder holds under the same
+/// name: as what the recipe opens with, what it merges or takes away, and what a later
+/// line or a command of an `if` opens. One the build has a rule for is made first, and
+/// one that is named from the directory the build runs in is found there (#766).
+#[test]
+fn a_missing_file_is_not_read_from_another_folder() {
+    let dir = scratch("missing_file");
+    let ontology = |class: &str| format!("Ontology(<http://x.org/{class}.owl>\nDeclaration(Class(<http://x.org/{class}>))\n)\n");
+    let laid_out = |makefile: &str, there: bool| {
+        let _ = std::fs::remove_dir_all(&dir);
+        write(&dir.join("Makefile"), makefile);
+        write(&dir.join("tiny.ofn"), &ontology("Here"));
+        write(&dir.join("plain.ofn"), &ontology("Plain"));
+        if there {
+            write(&dir.join("other/tiny.ofn"), &ontology("Other"));
+        }
+    };
+    let made = || {
+        let text = std::fs::read_to_string(dir.join("out.ofn")).ok()?;
+        Some(["Here", "Plain", "Other"].into_iter().filter(|c| text.contains(&format!("Class(<http://x.org/{c}>)"))).collect())
+    };
+    // The rules, and the classes the goal holds with `other/tiny.ofn` in the tree and
+    // without it: `None` where the goal fails and is not made.
+    type Classes = Option<&'static [&'static str]>;
+    let cases: [(&str, Classes, Classes); 10] = [
+        ("out.ofn: tiny.ofn\n\trobot convert -i other/tiny.ofn -o $@\n", Some(&["Other"]), None),
+        ("out.ofn: tiny.ofn\n\trobot merge -i $< -i other/tiny.ofn -o $@\n", Some(&["Here", "Other"]), None),
+        ("out.ofn: plain.ofn\n\trobot unmerge -i $< -i other/tiny.ofn -o $@\n", Some(&["Plain"]), None),
+        (
+            "out.ofn: plain.ofn\n\trobot annotate -i $< -a rdfs:comment x merge -i other/tiny.ofn -o $@\n",
+            Some(&["Plain", "Other"]),
+            None,
+        ),
+        (
+            "out.ofn: plain.ofn\n\trobot merge -i $< -o side.ofn\n\trobot convert -i other/tiny.ofn -o $@\n",
+            Some(&["Other"]),
+            None,
+        ),
+        ("out.ofn: tiny.ofn\n\tif [ -f $< ]; then robot convert -i other/tiny.ofn -o $@; fi\n", Some(&["Other"]), None),
+        (
+            "out.ofn: plain.ofn\n\trobot convert -i other/tiny.ofn -o $@ || robot convert -i $< -o $@\n",
+            Some(&["Other"]),
+            Some(&["Plain"]),
+        ),
+        (
+            "out.ofn: other/tiny.ofn\n\trobot convert -i $< -o $@\nother/tiny.ofn:\n\tmkdir -p other\n\trobot convert -i plain.ofn -o $@\n",
+            Some(&["Other"]),
+            Some(&["Plain"]),
+        ),
+        ("out.ofn: tiny.ofn\n\trobot convert -i $(CURDIR)/tiny.ofn -o $@\n", Some(&["Here"]), Some(&["Here"])),
+        ("out.ofn: tiny.ofn\n\trobot convert -i $(CURDIR)/other/tiny.ofn -o $@\n", Some(&["Other"]), None),
+    ];
+    for (makefile, with_it, without_it) in cases {
+        for (there, expected) in [(true, with_it), (false, without_it)] {
+            for how in ["with the Makefile", "from the file alone"] {
+                laid_out(makefile, there);
+                if how == "from the file alone" {
+                    let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&dir).output().unwrap();
+                    assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+                    std::fs::remove_file(dir.join("Makefile")).unwrap();
+                }
+                let out = bin().args(["make", "out.ofn", "-C"]).arg(&dir).output().unwrap();
+                let said = String::from_utf8_lossy(&out.stderr);
+                let classes: Option<Vec<&str>> = made();
+                assert_eq!(
+                    (out.status.success(), classes.as_deref()),
+                    (expected.is_some(), expected),
+                    "{how}, `other/tiny.ofn` there: {there}:\n{makefile}\n{said}"
+                );
+                assert!(expected.is_some() || said.contains("other/tiny.ofn"), "{how}: the missing file is not named:\n{said}");
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A mirror no rule makes is a file: what is made from it fails or stands as GNU
 /// make has it, with the Makefile and from the file alone, and nothing fetches
 /// it (EFO, #283). A module a pattern rule makes stands where it is on disk and
@@ -4808,6 +5282,56 @@ fn a_run_names_the_ontology_command_another_way() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A `robot` that a line names by a path is owlmake's ontology command wherever a shell runs
+/// it: in a loop, in quotes, in a `$(…)`, in a line `sh -c` is given, in text that is piped
+/// to a shell or held by a variable. The same text is as the recipe has it where it is only
+/// written. No program is at that path, so a line that started one would fail.
+#[test]
+fn a_program_named_by_a_path_is_owlmakes_wherever_a_line_runs_it() {
+    let root = scratch("a_program_named_by_a_path");
+    let version = bin().args(["robot", "--version"]).output().unwrap();
+    let version = String::from_utf8(version.stdout).unwrap();
+    let said = "a; ../bin/robot b\nc | ../bin/robot d\n";
+    let recipes = [
+        ("for i in --version; do ../bin/robot $$i; done > $@", version.as_str()),
+        ("true && if true; then ../bin/robot --version; fi > $@", &version),
+        ("printf '%s\\n' \"$$(../bin/robot --version)\" > $@", &version),
+        ("X=$$(../bin/robot --version); echo \"$$X\" > $@", &version),
+        ("\"../bin/robot\" --version > $@", &version),
+        ("sh -c '../bin/robot --version' > $@", &version),
+        ("env A=b ../bin/robot --version > $@", &version),
+        ("R=\"true; ../bin/robot --version\" sh -c 'eval \"$$R\"' > $@", &version),
+        ("echo \"true; ../bin/robot --version\" | sh > $@", &version),
+        ("sh x.sh \"true; ../bin/robot --version\" > $@", &version),
+        ("sh -c 'eval \"$$GIVEN\"' > $@", &version),
+        ("X=\"a; ../bin/robot b\"; echo \"$$X\" | cat > $@; echo \"c | ../bin/robot d\" >> $@", said),
+    ];
+    let mut makefile = String::from("export GIVEN = true; ../bin/robot --version\n");
+    for (n, (line, _)) in recipes.iter().enumerate() {
+        makefile.push_str(&format!("\nmade{n}.txt:\n\t{line}\n"));
+    }
+    write(&root.join("Makefile"), &makefile);
+    write(&root.join("x.sh"), "sh -c \"$1\"\n");
+    let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+
+    let run = |what: &str| {
+        for (n, (line, expected)) in recipes.iter().enumerate() {
+            let target = format!("made{n}.txt");
+            let out = om(&["-B", &target]);
+            let made = std::fs::read_to_string(root.join(&target)).unwrap_or_default();
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert!(out.status.success() && made == *expected, "{what}, `{line}` made:\n{made}\n{err}");
+        }
+    };
+    run("with the Makefile");
+    std::fs::rename(root.join("Makefile"), root.join("Makefile.stash")).unwrap();
+    run("from the file alone");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// An ontology command of a recipe that names the plan's own catalog
 /// (EFO's `$(ROBOT) merge --catalog catalog-v001.xml -i $< …`) resolves its
 /// imports by the file every command of the plan reads, so the target is
@@ -4900,6 +5424,101 @@ fn a_command_naming_the_plans_own_catalog_is_run() {
     run("from the file alone");
 
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A catalog a line names ahead of its first command is the one its commands open
+/// their documents by, whatever a command names itself: the first of several, on a
+/// chain that opens a file, a pattern or nothing, on a command that writes a table,
+/// and in each command of a line. The one `$(ROBOT)` names is the plan's own, and a
+/// line that starts the program by another name has the conventional one. The plan
+/// names the catalog, and the target is built by it with the Makefile and from the
+/// file alone, whether the repository holds a `catalog-v001.xml` or not (#760).
+#[test]
+fn a_catalog_named_ahead_of_the_commands_is_the_one_they_open_by() {
+    let dir = scratch("catalog_ahead");
+    let imported = |from: &str| {
+        format!(
+            "Ontology(<http://x.org/dep.owl>\nDeclaration(Class(<http://x.org/D>))\n\
+             AnnotationAssertion(<http://www.w3.org/2000/01/rdf-schema#label> <http://x.org/D> \"from {from}\")\n)\n"
+        )
+    };
+    let maps_to = |from: &str| {
+        format!(
+            "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\
+             <uri name=\"http://x.org/dep.owl\" uri=\"{from}.ofn\"/></catalog>\n"
+        )
+    };
+    let laid_out = |makefile: &str, conventional: bool| {
+        let _ = std::fs::remove_dir_all(&dir);
+        write(&dir.join("Makefile"), makefile);
+        write(
+            &dir.join("b.ofn"),
+            "Ontology(<http://x.org/b.owl>\nImport(<http://x.org/dep.owl>)\n\
+             Declaration(Class(<http://x.org/B>))\nSubClassOf(<http://x.org/B> <http://x.org/D>)\n)\n",
+        );
+        write(&dir.join("plain.ofn"), "Ontology(<http://x.org/plain.owl>\nDeclaration(Class(<http://x.org/P>))\n)\n");
+        write(&dir.join("t.tsv"), "ID\tLabel\nID\tLABEL\nhttp://x.org/C\tc\n");
+        for from in ["there", "third", "conventional"] {
+            write(&dir.join(format!("{from}.ofn")), &imported(from));
+            if from != "conventional" {
+                write(&dir.join(format!("{from}.xml")), &maps_to(from));
+            }
+        }
+        if conventional {
+            write(&dir.join("catalog-v001.xml"), &maps_to("conventional"));
+        }
+    };
+    let launcher = "ROBOT = robot --catalog there.xml\n";
+    // What is assigned, the recipe, and the catalog its import is found by.
+    let cases = [
+        ("", "robot --catalog there.xml merge -i b.ofn -o $@", "there"),
+        ("", "robot --catalog=there.xml merge --catalog third.xml -i b.ofn -o $@", "there"),
+        ("", "robot --catalog there.xml --catalog third.xml merge -i b.ofn -o $@", "there"),
+        ("", "robot --catalog there.xml merge -i plain.ofn merge --catalog third.xml -i b.ofn -o $@", "there"),
+        ("", "robot --catalog there.xml template -t t.tsv merge -i b.ofn -o $@", "there"),
+        ("", "robot --catalog there.xml merge --inputs 'b.o*' -o $@", "there"),
+        ("", "robot merge --catalog there.xml --inputs 'b.o*' -o $@", "there"),
+        ("", "robot --catalog there.xml export -i b.ofn --header 'SubClass Of' --export $@", "there"),
+        ("", "robot export --catalog there.xml -i b.ofn --header 'SubClass Of' --export $@", "there"),
+        ("", "robot annotate --catalog there.xml -i b.ofn -a rdfs:comment x export --header 'SubClass Of' --export $@", "there"),
+        ("", "robot --catalog there.xml merge -i b.ofn -o $@ || echo no", "there"),
+        ("", "if [ -f b.ofn ]; then robot --catalog there.xml merge -i b.ofn -o $@; fi", "there"),
+        ("", "mkdir -p d && robot --catalog there.xml merge -i b.ofn -o $@", "there"),
+        (launcher, "$(ROBOT) --catalog third.xml merge --catalog third.xml -i b.ofn -o $@", "there"),
+        (launcher, "$(ROBOT) export -i b.ofn --header 'SubClass Of' --export $@", "there"),
+        (launcher, "robot --catalog third.xml merge -i b.ofn -o $@", "third"),
+        (launcher, "robot merge -i b.ofn -o $@", "conventional"),
+    ];
+    for (assigned, recipe, from) in cases {
+        let goal = if recipe.contains("export") { "out.tsv" } else { "out.ofn" };
+        let makefile = format!("{assigned}{goal}: b.ofn\n\t{recipe}\n");
+        let file = if from == "conventional" { "catalog-v001.xml".to_string() } else { format!("{from}.xml") };
+        for (how, conventional) in [("with the Makefile", true), ("without a `catalog-v001.xml`", false), ("from the file alone", true)] {
+            if from == "conventional" && !conventional {
+                continue;
+            }
+            laid_out(&makefile, conventional);
+            if how == "from the file alone" {
+                let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&dir).output().unwrap();
+                assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+                let plan = std::fs::read_to_string(dir.join("owlmake.yaml")).unwrap();
+                assert!(plan.contains(&file), "the plan names no `{file}`:\n{makefile}\n{plan}");
+                std::fs::remove_file(dir.join("Makefile")).unwrap();
+                // What a run would do says so too, ahead of the commands.
+                let out = bin().args(["make", "-n", goal, "-C"]).arg(&dir).output().unwrap();
+                let said = String::from_utf8_lossy(&out.stdout);
+                assert_eq!(said.matches("--catalog").count(), 1, "{makefile}\n{said}");
+                assert!(said.contains(&format!("robot --catalog {file} ")), "{makefile}\n{said}");
+            }
+            let out = bin().args(["make", goal, "-C"]).arg(&dir).output().unwrap();
+            let said = String::from_utf8_lossy(&out.stderr);
+            let made = std::fs::read_to_string(dir.join(goal)).unwrap_or_default();
+            let read: Vec<&str> =
+                ["there", "third", "conventional"].into_iter().filter(|f| made.contains(&format!("from {f}"))).collect();
+            assert_eq!((out.status.success(), read), (true, vec![from]), "{how}:\n{makefile}\n{said}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A release built at the repository root is already where it is published:
@@ -5388,6 +6007,72 @@ fn a_command_one_value_of_a_switch_starts_a_build_with_is_refused_where_it_is_us
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// Each half of a conditional may give a variable what a command prints that a build runs
+/// once, as it starts. A plan holds the command of the half it is written under. A run
+/// that turns the switch has every target that reads the variable refused, by the command
+/// of its own half: one that reads it through another variable, one that has a value of
+/// its own made of it, one a pattern rule makes, and one whose first pattern rule needs a
+/// file that is not there. A target that reads none of it is made in both. With the
+/// Makefile alone, with the file beside it, and from the file alone.
+#[test]
+fn a_command_each_half_of_a_conditional_has_for_a_variable_is_the_one_the_run_selects_or_is_refused() {
+    let root = scratch("command_of_each_half");
+    let makefile = "IMP = true\n\
+                    ifeq ($(IMP),true)\n\
+                    V := $(shell echo data)\n\
+                    else\n\
+                    V := $(shell echo more)\n\
+                    endif\n\
+                    W := <$(V)>\n\
+                    \n\
+                    out.txt:\n\
+                    \techo \"$(W)\" > $@\n\
+                    own.txt: OWN = its $(V)\n\
+                    own.txt:\n\
+                    \techo \"$(OWN)\" > $@\n\
+                    %.one:\n\
+                    \techo \"$* $(V)\" > $@\n\
+                    %.two: %.none\n\
+                    \techo none > $@\n\
+                    %.two:\n\
+                    \techo \"$* $(V)\" > $@\n\
+                    plain.txt:\n\
+                    \techo plain > $@\n";
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    let targets =
+        [("out.txt", "<data>\n"), ("own.txt", "its data\n"), ("a.one", "a data\n"), ("a.two", "a data\n"), ("plain.txt", "plain\n")];
+    for how in ["with the Makefile alone", "with the Makefile and the file", "from the file alone"] {
+        for turned in [false, true] {
+            let _ = std::fs::remove_dir_all(&root);
+            write(&root.join("Makefile"), makefile);
+            if how != "with the Makefile alone" {
+                let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&root).output().unwrap();
+                assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+            }
+            if how == "from the file alone" {
+                std::fs::remove_file(root.join("Makefile")).unwrap();
+            }
+            for (target, holds) in targets {
+                let refused = turned && target != "plain.txt";
+                let mut run = bin();
+                run.args(["make", target, "-C"]).arg(&root);
+                if turned {
+                    run.arg("IMP=false");
+                }
+                let out = run.output().unwrap();
+                let told = format!("{target}, IMP turned {turned}, {how}:\n{}", err(&out));
+                assert_eq!(out.status.success(), !refused, "{told}");
+                let made = std::fs::read_to_string(root.join(target)).ok();
+                assert_eq!(made.as_deref(), (!refused).then_some(holds), "{told}");
+                let why = format!("how `IMP=false` makes `{target}` cannot be stated in the plan: it uses what `echo more` prints");
+                assert_eq!(err(&out).contains(&why), refused, "{told}");
+            }
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A pattern rule that only a switch turned off has makes nothing in a run that
 /// turns the switch on: neither a target asked for by name nor one another target
 /// needs. A run that leaves the switch off makes both by it. With the Makefile and
@@ -5570,7 +6255,7 @@ fn a_target_no_plan_can_state_is_refused_and_the_others_are_made() {
 /// gives one target, as it does in the place of what every other target has. What the
 /// run's environment gives does not, and nor does a command line where the line says
 /// `override`. One that a line adds to and nothing else gives a value is refused, by the
-/// variable. With the Makefile and from the file alone.
+/// variable. With the Makefile alone, with the file beside it, and from the file alone.
 #[test]
 fn a_command_line_gives_a_variable_of_one_target_as_it_does_any() {
     let root = scratch("own_variable_given");
@@ -5595,7 +6280,11 @@ fn a_command_line_gives_a_variable_of_one_target_as_it_does_any() {
                     made.txt:\n\
                     \techo \"$(D)\" > $@\n\
                     rest.txt:\n\
-                    \techo \"$(D)\" > $@\n";
+                    \techo \"$(D)\" > $@\n\
+                    U = of the build\n\
+                    only.txt: U = its own\n\
+                    only.txt:\n\
+                    \techo \"$(U)\" > $@\n";
     let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
     // The target, what the run gives it, and what it then holds: nothing where the run is
     // refused.
@@ -5614,13 +6303,19 @@ fn a_command_line_gives_a_variable_of_one_target_as_it_does_any() {
         ("made.txt", "D=its own", Some("its own\n")),
         ("made.txt", "D=given", Some("given\n")),
         ("rest.txt", "D=given", Some("given\n")),
+        // Nothing but the target with a value of its own reads it.
+        ("only.txt", "U=given", Some("given\n")),
+        ("only.txt", "U=of the build", Some("of the build\n")),
+        ("only.txt", "env", Some("its own\n")),
     ] {
-        for how in ["with the Makefile", "from the file alone"] {
+        for how in ["with the Makefile alone", "with the Makefile and the file", "from the file alone"] {
             let _ = std::fs::remove_dir_all(&root);
             write(&root.join("Makefile"), makefile);
-            let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&root).output().unwrap();
-            assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
-            if how != "with the Makefile" {
+            if how != "with the Makefile alone" {
+                let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&root).output().unwrap();
+                assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+            }
+            if how == "from the file alone" {
                 std::fs::remove_file(root.join("Makefile")).unwrap();
             }
             let mut run = bin();
@@ -6456,9 +7151,9 @@ fn serve_endpoint() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<Sent>>>) {
 /// **The acceptance test applied to a mirror a SPARQL endpoint answers.**
 ///
 /// The rule that asks the endpoint is a step of the plan: a fetch that POSTs
-/// the form field `query`, read from the query file when the step runs, with
-/// the `accept` header the recipe gives. The plan names the query file and
-/// holds none of the query, and with the build configuration gone the mirror
+/// the form field `query`, what the recipe's own command prints of the query file when
+/// the recipe runs, with the `accept` header the recipe gives. The plan states the command
+/// and holds none of the query, and with the build configuration gone the mirror
 /// is built: the query file from the term list, the endpoint asked with the
 /// bytes curl sends for the recipe, and the mirror from the answer.
 #[test]
@@ -6487,7 +7182,10 @@ fn a_plan_only_repo_builds_a_mirror_a_sparql_endpoint_answers() {
         "op: fetch",
         url.as_str(),
         "accept:text/turtle",
-        "- {name: query, file: src/ontology/tmp/q_sub.sparql, join_lines: true}",
+        "- command: tr '\\n' ' ' < tmp/q_sub.sparql | sed 's/\\#/\\\\#/g'\n",
+        "as_assignment: {before: nothing, after: nothing}\n",
+        "single_quoted: true\n",
+        "- {name: query, value: \"{capture:1}\"}",
     ] {
         assert!(ttl.contains(expected), "the endpoint's answer is not fetched as the rule asks for it ({expected}):\n{ttl}");
     }
@@ -7803,6 +8501,8 @@ fn a_switch_only_an_engines_recipes_test_decides_whether_it_runs() {
         )
     };
     let on = "IMP = true\nMIR = true\nPAT = true\n";
+    // Each value ends with the blank before the note, which a test that quotes it reads.
+    let noted = "IMP = true # imports\nMIR = true # mirrors\nPAT = true # patterns\n";
     let mirrors_off = "IMP = true\nMIR = false\nPAT = false\n";
     let on_by_default = "IMP ?= true\nMIR ?= true\nPAT ?= true\n";
     // What the module is cut from — the mirror fetched, the one there was, or
@@ -7837,9 +8537,16 @@ fn a_switch_only_an_engines_recipes_test_decides_whether_it_runs() {
             .fold(makefile, |text, name| text.replace(&format!("[ $({name}) "), &format!("[ \"$({name})\" "))),
         false => makefile,
     };
-    for (quoted, (assigned, args, module, definitions)) in
-        [false, true].into_iter().flat_map(|quoted| cases.into_iter().map(move |case| (quoted, case)))
-    {
+    let with_notes: [(bool, (&str, &[&str], &str, bool)); 6] = [
+        (false, (noted, &[], "fetched", true)),
+        (false, (noted, &["IMP=true", "MIR=false"], "there", true)),
+        (false, (noted, &["IMP=false"], "kept", true)),
+        (true, (noted, &[], "kept", false)),
+        (true, (noted, &["IMP=true"], "there", false)),
+        (true, (noted, &["IMP=true", "MIR=true", "PAT=true"], "fetched", true)),
+    ];
+    let without = [false, true].into_iter().flat_map(|quoted| cases.into_iter().map(move |case| (quoted, case)));
+    for (quoted, (assigned, args, module, definitions)) in without.chain(with_notes) {
         let _ = std::fs::remove_dir_all(&root);
         write(&ont.join("Makefile"), &spelled(quoted, makefile(assigned)));
         write(&ont.join("x-edit.owl"), "Ontology(<http://x.org/x.owl>)\n");
@@ -8442,6 +9149,221 @@ fn a_mirror_is_read_from_its_address_as_convert_reads_it() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// **The acceptance test applied to a download that is gone on with.**
+///
+/// `wget --continue` adds to a file what follows the bytes it holds, whether or not
+/// the server sends parts of a document, and leaves one that holds them all as it is,
+/// its date with it, so nothing made from it is remade. A fetch that fails leaves the
+/// part it was given. `--read-timeout` has a server that stops sending asked again. The
+/// files hold what GNU Make 4.4.1 and wget 1.25.0 leave of them. The bytes a file
+/// holds beforehand are written in capitals, which tells them from those fetched.
+#[test]
+fn a_download_goes_on_with_the_file_it_has_part_of() {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    const DOCUMENT: &str = "one\ntwo\nthree\nfour\n";
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let record = asked.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut lines = BufReader::new(stream.try_clone().unwrap()).lines().map_while(Result::ok);
+            let path = lines.next().unwrap_or_default().split(' ').nth(1).unwrap_or("").to_string();
+            let headers: Vec<String> = lines.take_while(|line| !line.is_empty()).collect();
+            let range = headers.iter().find_map(|h| h.strip_prefix("Range: bytes=")?.strip_suffix('-')?.parse::<usize>().ok());
+            let said = range.map_or(path.clone(), |from| format!("{path} {from}"));
+            let before = record.lock().unwrap().iter().filter(|asked: &&String| asked.starts_with(path.as_str())).count();
+            record.lock().unwrap().push(said);
+            let dated = "Last-Modified: Wed, 01 Jan 2020 00:00:00 GMT\r\n";
+            let (status, header, body) = match (path.as_str(), range) {
+                ("/gone", _) => ("404 Not Found", String::new(), ""),
+                ("/whole", _) | (_, None) => ("200 OK", dated.to_string(), DOCUMENT),
+                (_, Some(from)) if from >= DOCUMENT.len() => ("416 Range Not Satisfiable", String::new(), ""),
+                (_, Some(from)) => {
+                    let part = format!("{dated}Content-Range: bytes {from}-{}/{0}\r\n", DOCUMENT.len());
+                    ("206 Partial Content", part, &DOCUMENT[from..])
+                }
+            };
+            let _ = write!(stream, "HTTP/1.1 {status}\r\n{header}Content-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            if path == "/stalls" && before == 0 {
+                // Four bytes, and then nothing for longer than the line waits.
+                let _ = stream.write_all(&body.as_bytes()[..4]);
+                let _ = stream.flush();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(20));
+                    drop(stream);
+                });
+                continue;
+            }
+            let _ = stream.write_all(body.as_bytes());
+        }
+    });
+
+    let root = scratch("download_goes_on");
+    let options = "--retry-connrefused --read-timeout=1 --continue --progress=bar:force";
+    write(
+        &root.join("Makefile"),
+        &format!(
+            "URL = http://127.0.0.1:{port}\n\
+             .PHONY: fetch part full longer whole gone stalls named\n\
+             fetch part full longer:\n\twget {options} \"$(URL)/$@\" -O $@.txt\n\
+             whole gone stalls:\n\twget {options} $(URL)/$@ -O $@.txt\n\
+             named:\n\twget -c -P d $(URL)/named.txt\n\
+             after.txt: full.txt\n\tcp $< $@\n\
+             full.txt: ;\n"
+        ),
+    );
+    write(&root.join("d/named.txt"), "ONE\nT");
+    for (name, held) in [
+        ("part", "ONE\nT"),
+        ("full", "ONE\nTWO\nTHREE\nFOUR\n"),
+        ("longer", "ONE\nTWO\nTHREE\nFOUR\nFIVE\n"),
+        ("whole", "ONE\nT"),
+        ("gone", "ONE\nT"),
+        ("stalls", "ONE\nT"),
+    ] {
+        write(&root.join(format!("{name}.txt")), held);
+    }
+    let day = |year: i64| std::time::UNIX_EPOCH + std::time::Duration::from_secs(((year - 1970) * 31_557_600) as u64);
+    let dated = |file: &str, at| std::fs::File::options().append(true).open(root.join(file)).unwrap().set_modified(at).unwrap();
+    for file in ["part.txt", "full.txt", "longer.txt", "whole.txt", "gone.txt", "stalls.txt", "d/named.txt"] {
+        dated(file, day(2021));
+    }
+    write(&root.join("after.txt"), "made from it\n");
+    dated("after.txt", day(2022));
+
+    let planned = make_with_proxies(&root, &["--plan-only", "--regenerate"], &[]);
+    assert!(planned.status.success(), "{}", String::from_utf8_lossy(&planned.stderr));
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+    let built = make_with_proxies(&root, &["fetch", "part", "full", "longer", "whole", "stalls", "named", "after.txt"], &[]);
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    assert!(!make_with_proxies(&root, &["gone"], &[]).status.success(), "a 404 is no download");
+
+    let served = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_577_836_800);
+    for (file, holds, date) in [
+        ("fetch.txt", DOCUMENT, served),
+        ("part.txt", "ONE\nTwo\nthree\nfour\n", served),
+        ("full.txt", "ONE\nTWO\nTHREE\nFOUR\n", day(2021)),
+        ("longer.txt", "ONE\nTWO\nTHREE\nFOUR\nFIVE\n", day(2021)),
+        ("whole.txt", "ONE\nTwo\nthree\nfour\n", served),
+        ("stalls.txt", "ONE\nTwo\nthree\nfour\n", served),
+        ("d/named.txt", "ONE\nTwo\nthree\nfour\n", served),
+        ("gone.txt", "ONE\nT", day(2021)),
+        ("after.txt", "made from it\n", day(2022)),
+    ] {
+        assert_eq!(std::fs::read_to_string(root.join(file)).unwrap(), holds, "{file}");
+        assert_eq!(std::fs::metadata(root.join(file)).unwrap().modified().unwrap(), date, "{file}");
+    }
+    // Only what is missing is asked for, by each attempt.
+    let asked = asked.lock().unwrap().clone();
+    assert_eq!(asked[..2], ["/fetch".to_string(), "/part 5".to_string()], "{asked:?}");
+    assert!(asked.contains(&"/stalls 5".to_string()) && asked.contains(&"/stalls 9".to_string()), "{asked:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// **The acceptance test applied to the limits a recipe gives a download.**
+///
+/// A fetch is tried as often as its line says, over HTTP and FTP, and no try takes longer than
+/// the line lets it. The plan states what the line says; a limit the shell gives is read when
+/// the line runs, and one that is no number is refused by name. Which lines succeed and how
+/// often each asks is as GNU Make 4.3 has it with curl 8.5.0 and wget 1.21.4; one that fails
+/// leaves no file.
+#[test]
+fn a_download_keeps_to_the_limits_its_recipe_gives_it() {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    use std::time::Duration;
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    // Each connection is one try: what it asks for is noted, and then answered.
+    let serve = |answer: fn(&str, bool, &mut std::net::TcpStream), ftp: bool| {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let asked = asked.clone();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().map_while(Result::ok) {
+                let asked = asked.clone();
+                std::thread::spawn(move || {
+                    let path = if ftp {
+                        "ftp".to_string()
+                    } else {
+                        let mut lines = BufReader::new(stream.try_clone().unwrap()).lines().map_while(Result::ok);
+                        let path = lines.next().unwrap_or_default().split(' ').nth(1).unwrap_or("").to_string();
+                        lines.take_while(|line| !line.is_empty()).for_each(drop);
+                        path
+                    };
+                    let first = !asked.lock().unwrap().contains(&path);
+                    asked.lock().unwrap().push(path.clone());
+                    answer(&path, first, &mut stream);
+                });
+            }
+        });
+        port
+    };
+    // A server goes silent for four seconds, longer than any line here waits for it.
+    const SILENT: Duration = Duration::from_secs(4);
+    let http = serve(
+        |path, first, stream| {
+            let what = path.rsplit('/').next().unwrap_or_default();
+            if what == "slow" || what == "slow-at-first" && first {
+                std::thread::sleep(SILENT);
+            }
+            let status = if what == "busy" { "503 Service Unavailable" } else { "200 OK" };
+            let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Length: 2000\r\nConnection: close\r\n\r\n");
+            for _ in 0..20 {
+                let _ = stream.write_all(&[b'a'; 100]);
+                if what == "drip" {
+                    std::thread::sleep(SILENT / 20);
+                }
+            }
+        },
+        false,
+    );
+    let ftp = serve(|_, _, _| std::thread::sleep(SILENT), true);
+
+    let root = scratch("fetch_limits");
+    // The target, its line, whether it is made and how often it is asked for.
+    let lines = [
+        ("time", "curl -sf --max-time 1 $(U)/$@/slow -o $@", false, 1),
+        ("drip", "curl -sf -m 1 $(U)/$@/drip -o $@", false, 1),
+        ("each", "curl -sf --retry 1 --retry-delay 1 -m 1 $(U)/$@/slow-at-first -o $@", true, 2),
+        ("late", "T=1; curl -sf --max-time $$T $(U)/$@/slow -o $@", false, 1),
+        ("retry", "curl -sf --retry 1 --retry-delay 1 $(U)/$@/busy -o $@", false, 2),
+        ("standard", "curl -sfL $(U)/$@/slow --create-dirs -o $@ --retry 4 --max-time 200", true, 1),
+        ("once", "wget -q -t 1 $(U)/$@/busy -O $@", false, 1),
+        ("silent", "wget -q --tries=1 --timeout=1 $(U)/$@/slow -O $@", false, 1),
+        ("again", "wget -q -t2 -T1 --waitretry=1 $(U)/$@/slow-at-first -O $@", true, 2),
+        ("rate", "curl -sf --limit-rate 1K $(U)/$@/fast -o $@", true, 1),
+        ("ftp", "wget -q -t2 -T1 --waitretry=1 ftp://127.0.0.1:$(F)/pub/a -O $@", false, 2),
+        ("soon", "curl -sf --max-time soon $(U)/$@/fast -o $@", false, 0),
+    ];
+    let rules: String = lines.iter().map(|(target, line, ..)| format!("{target}:\n\t{line}\n")).collect();
+    write(&root.join("Makefile"), &format!("U = http://127.0.0.1:{http}\nF = {ftp}\n{rules}"));
+    let planned = make_with_proxies(&root, &["--plan-only", "--regenerate"], &[]);
+    assert!(planned.status.success(), "{}", String::from_utf8_lossy(&planned.stderr));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    for stated in ["{tries: 5, time: 200}", "{tries: 2, longest_delay: 1, connect: 1, silence: 1}", "{rate: 1024}"] {
+        assert!(plan.contains(&format!("limits: {stated}")), "{stated} is not in the plan:\n{plan}");
+    }
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+
+    let mut args = vec!["-k", "-j", "12"];
+    args.extend(lines.iter().map(|(target, ..)| *target).filter(|target| *target != "rate"));
+    let built = make_with_proxies(&root, &args, &[]);
+    let said = String::from_utf8_lossy(&built.stderr).into_owned();
+    let began = std::time::Instant::now();
+    assert!(make_with_proxies(&root, &["rate"], &[]).status.success());
+    assert!(began.elapsed() > Duration::from_millis(1700), "2,000 bytes came in {:?}", began.elapsed());
+
+    let asked = asked.lock().unwrap().clone();
+    for (target, line, made, tries) in lines {
+        assert_eq!(root.join(target).exists(), made, "{line}\n{said}");
+        let of = |path: &&String| path.trim_start_matches('/').split('/').next() == Some(target);
+        assert_eq!(asked.iter().filter(of).count(), tries, "{line}\n{asked:?}\n{said}");
+    }
+    assert!(said.contains("unsupported option `curl --max-time soon`"), "{said}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// The variables a machine names its proxies by.
 const PROXY_VARIABLES: [&str; 10] = [
     "http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "ftp_proxy", "FTP_PROXY", "all_proxy", "ALL_PROXY", "no_proxy",
@@ -8918,7 +9840,7 @@ fn an_import_is_cut_from_a_mirror_the_repository_holds() {
         std::fs::rename(root.join("x.stash"), ont.join("upstream/x.owl")).unwrap();
         let log = err(&out);
         assert!(
-            !out.status.success() && log.contains("upstream/x.owl` is absent and has no rule to build"),
+            !out.status.success() && log.contains("made from `upstream/x.owl`, which is not there and which nothing makes"),
             "{how}: a release with no mirror was not refused by the file it lacks:\n{log}"
         );
         assert!(!ont.join("tiny.owl").exists(), "{how}: a release was made without its import:\n{log}");
@@ -9173,13 +10095,13 @@ fn what_a_release_artefact_is_made_from_is_built_and_not_released() {
             );
         }
 
-        // With nothing to make `prep.owl` from, the release is refused before
-        // anything is built.
+        // With nothing to make `prep.owl` from, the release fails at it, by the name of
+        // the file it needs.
         std::fs::remove_file(ont.join("source.ofn")).unwrap();
         let out = om(&["prepare_release"]);
         let log = err(&out);
         assert!(
-            !out.status.success() && log.contains("prep.owl: needs `source.ofn`, which is absent"),
+            !out.status.success() && log.contains("no rule to make target `source.ofn`, needed by `prep.owl`"),
             "{how}: a release that cannot make its input was not refused:\n{log}"
         );
     };
@@ -9411,10 +10333,15 @@ fn a_release_is_made_in_the_order_its_prerequisites_reach_it() {
         let out = om(&["prepare_release"]);
         let log = err(&out);
         assert!(out.status.success() && ont.join("released.txt").is_file(), "{how}: the release failed:\n{log}");
-        let order: Vec<&str> = log
-            .lines()
-            .filter_map(|l| l.split_once("] Building ")?.1.split_whitespace().next())
-            .collect();
+        // A target the check has made is said again where the release comes to it.
+        let mut order: Vec<&str> = Vec::new();
+        for line in log.lines() {
+            let named = line.split_once("] Building ").or_else(|| line.split_once("make: running target `"));
+            let name = named.and_then(|(_, rest)| rest.split([' ', '`']).next()).unwrap_or_default();
+            if made.contains(&name) && !order.contains(&name) {
+                order.push(name);
+            }
+        }
         assert_eq!(order, made, "{how}:\n{log}");
     };
     release("with the Makefile");

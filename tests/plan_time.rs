@@ -70,6 +70,19 @@ fn repository(fixture: &Path, test: &str) -> PathBuf {
     dir
 }
 
+/// Whether `file`, by its path in a repository, is part of its build configuration: its
+/// Makefile, or a file that one includes.
+fn is_configuration(file: &str) -> bool {
+    file.ends_with("Makefile") || file.ends_with(".mk")
+}
+
+/// Leave the repository in `dir` its plan alone.
+fn take_out_the_configuration(dir: &Path) {
+    for file in files(dir).into_keys().filter(|f| is_configuration(f)) {
+        std::fs::remove_file(dir.join(file)).unwrap();
+    }
+}
+
 /// Lay what changed in the meantime over the repository.
 fn change_the_world(fixture: &Path, dir: &Path) {
     if fixture.join("world").is_dir() {
@@ -181,9 +194,12 @@ fn stated_patterns(plan: &str) -> Vec<String> {
     out
 }
 
+/// The targets a fixture builds: none, for a run that names none, where its `targets` is empty.
 fn targets(fixture: &Path) -> Vec<String> {
-    let named = lines(fixture, "targets");
-    if named.is_empty() { vec!["out.txt".to_string()] } else { named }
+    match fixture.join("targets").is_file() {
+        true => lines(fixture, "targets"),
+        false => vec!["out.txt".to_string()],
+    }
 }
 
 fn is_refused(fixture: &Path) -> bool {
@@ -202,10 +218,11 @@ fn writing_a_plan_runs_only_what_its_shape_depends_on() {
     for fixture in fixtures().iter().filter(|f| !is_refused(f)) {
         let mut expected = lines(fixture, "plan-lists");
         expected.sort();
-        let first = targets(fixture).remove(0);
+        let first = targets(fixture).into_iter().next();
+        let of_one_target = ["make", "--plan-only"].into_iter().chain(first.as_deref()).collect();
         for (label, args) in [
             ("plan-only", vec!["make", "--plan-only"]),
-            ("plan-only-target", vec!["make", "--plan-only", first.as_str()]),
+            ("plan-only-target", of_one_target),
             ("list-targets", vec!["make", "--list-targets"]),
             ("list-files", vec!["make", "--list-files"]),
             ("regenerate", vec!["make", "--regenerate", "--plan-only"]),
@@ -331,7 +348,6 @@ const CONVENTIONAL: [&str; 13] = [
 /// folder besides, are the same, byte for byte.
 #[test]
 fn a_plan_is_the_same_whatever_files_there_are() {
-    let is_configuration = |file: &str| file.ends_with("Makefile") || file.ends_with(".mk");
     for fixture in fixtures().iter().filter(|f| !is_refused(f)) {
         let plan = |test: &str, change: &dyn Fn(&Path)| {
             let dir = repository(fixture, test);
@@ -449,7 +465,7 @@ fn a_plan_alone_builds_what_make_builds_after_files_come_and_go() {
             let dir = repository(fixture, &format!("holds-{change}"));
             let (ok, _, stderr) = om(&dir, &["make", "--regenerate", "--plan-only"]);
             assert!(ok, "{label}: {stderr}");
-            std::fs::remove_file(dir.join("Makefile")).unwrap();
+            take_out_the_configuration(&dir);
             let plan = std::fs::read(dir.join("owlmake.yaml")).unwrap();
             change_the_tree(fixture, change, &dir);
             let (ok, _, stderr) = om(&dir, &build);
@@ -563,7 +579,7 @@ fn a_listing_plans_the_same_however_it_is_spelled() {
         std::fs::copy(&other, dir.join("Makefile")).unwrap();
         let (ok, _, stderr) = om(&dir, &["make", "--regenerate", "--plan-only"]);
         assert!(ok, "{}: {stderr}", name(fixture));
-        std::fs::remove_file(dir.join("Makefile")).unwrap();
+        take_out_the_configuration(&dir);
         change_the_world(fixture, &dir);
         let (ok, _, stderr) = om_under(&dir, &build, &Assigned::of(fixture, "build-args"));
         assert!(ok, "{} respelled, from the plan alone: {stderr}", name(fixture));
@@ -604,7 +620,7 @@ fn a_plan_alone_builds_what_make_builds_after_the_world_changed() {
         let dir = repository(fixture, "plan-alone");
         let _ = om_under(&dir, &["make", "--regenerate", "--plan-only"], &planned_under);
         assert!(dir.join("owlmake.yaml").is_file(), "{}: no plan was written", name(fixture));
-        std::fs::remove_file(dir.join("Makefile")).unwrap();
+        take_out_the_configuration(&dir);
         change_the_world(fixture, &dir);
         let (ok, _, stderr) = om_under(&dir, &build, &built_under);
         assert!(ok, "{} from the plan alone: {stderr}", name(fixture));
@@ -672,7 +688,7 @@ fn a_switch_given_as_an_option_builds_what_its_assignment_builds() {
             let dir = repository(fixture, "options");
             let (ok, _, stderr) = om(&dir, &["make", "--regenerate", "--plan-only"]);
             assert!(ok, "{}: {stderr}", name(fixture));
-            std::fs::remove_file(dir.join("Makefile")).unwrap();
+            take_out_the_configuration(&dir);
             // A switch no conditional reads is no switch of the build, and its
             // assignment says nothing.
             let plan: serde_yaml::Value =
@@ -824,7 +840,7 @@ fn a_dry_run_says_what_make_says() {
         let dir = repository(fixture, "dry-run");
         let (ok, _, stderr) = om(&dir, &["make", "--regenerate", "--plan-only"]);
         assert!(ok, "{}: {stderr}", name(fixture));
-        std::fs::remove_file(dir.join("Makefile")).unwrap();
+        take_out_the_configuration(&dir);
         change_the_world(fixture, &dir);
         let _ = std::fs::remove_file(dir.join("Makefile"));
         let before = files(&dir);
@@ -883,12 +899,12 @@ fn a_dry_run_says_what_make_says() {
 }
 
 /// The files a build leaves are the ones GNU Make leaves (`expect-left`): a file
-/// a recipe removes is gone, and owlmake leaves none of its own. The Makefile,
-/// which a build from the plan alone runs without, and the plan file are not
-/// counted.
+/// a recipe removes is gone, and owlmake leaves none of its own. The build
+/// configuration, which a build from the plan alone runs without, and the plan file
+/// are not counted.
 /// A fixture recorded without the list is held to nothing here.
 fn assert_leaves_what_make_leaves(fixture: &Path, built: &BTreeMap<String, Vec<u8>>, how: &str, stderr: &str) {
-    let own = |f: &str| f == "Makefile" || f == "owlmake.yaml";
+    let own = |f: &str| is_configuration(f) || f == "owlmake.yaml";
     let make_left: Vec<String> = lines(fixture, "expect-left").into_iter().filter(|f| !own(f)).collect();
     if make_left.is_empty() {
         return;
@@ -909,7 +925,7 @@ fn candidate_variables(fixture: &Path) -> Vec<String> {
     let reference = regex::Regex::new(r"\$[({]([A-Za-z_][A-Za-z0-9_]*)[)}]|(?m)^\s*ifn?def\s+([A-Za-z_][A-Za-z0-9_]*)").unwrap();
     let mut names = std::collections::BTreeSet::new();
     for (file, bytes) in files(&fixture.join("tree")) {
-        if file == "Makefile" || file.ends_with(".Makefile") || file.ends_with(".mk") {
+        if is_configuration(&file) {
             let text = String::from_utf8_lossy(&bytes).into_owned();
             for found in reference.captures_iter(&text) {
                 names.extend(found.get(1).or(found.get(2)).map(|m| m.as_str().to_string()));
@@ -1019,7 +1035,7 @@ fn an_assignment_a_plan_cannot_honour_is_refused_by_name() {
             );
             assert!(written(&before, &files(&dir)).is_empty(), "{} `{given}`: a refused build wrote files", name(fixture));
 
-            std::fs::remove_file(dir.join("Makefile")).unwrap();
+            take_out_the_configuration(&dir);
             let before = files(&dir);
             let (ok, _, from_plan) = om_under(&dir, &build, &under);
             assert!(!ok, "{} `{given}`, from the plan alone: built\n{from_plan}", name(fixture));

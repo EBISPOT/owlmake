@@ -71,14 +71,14 @@ const PARSE_TYPE_LITERAL: &str = " rdf:parseType=\"Literal\"";
 fn literal_parts(l: &Literal<RcStr>) -> (String, String) {
     match l {
         Literal::Simple { literal } if inline_anon() && plain_datatype() == XSD_STRING => {
-            (format!(" rdf:datatype=\"{XSD_STRING}\""), esc(literal))
+            (format!(" rdf:datatype=\"{XSD_STRING}\""), text(literal))
         }
-        Literal::Simple { literal } => (String::new(), esc(literal)),
-        Literal::Language { literal, lang } => (format!(" xml:lang=\"{lang}\""), esc(literal)),
+        Literal::Simple { literal } => (String::new(), text(literal)),
+        Literal::Language { literal, lang } => (format!(" xml:lang=\"{lang}\""), text(literal)),
         Literal::Datatype { literal, datatype_iri } => match datatype_iri.as_ref() {
-            XSD_STRING if !inline_anon() => (String::new(), esc(literal)),
-            RDF_XML_LITERAL => (PARSE_TYPE_LITERAL.to_string(), literal.clone()),
-            dt => (format!(" rdf:datatype=\"{}\"", esc_attr(dt)), esc(literal)),
+            XSD_STRING if !inline_anon() => (String::new(), text(literal)),
+            RDF_XML_LITERAL => (PARSE_TYPE_LITERAL.to_string(), hold(literal)),
+            dt => (format!(" rdf:datatype=\"{}\"", esc_attr(dt)), text(literal)),
         },
     }
 }
@@ -86,7 +86,7 @@ fn literal_parts(l: &Literal<RcStr>) -> (String, String) {
 /// The content of an element whose attributes `literal_parts` gave as
 /// `attrs`, for the literal text `text`.
 fn element_text(attrs: &str, text: &str) -> String {
-    if attrs == PARSE_TYPE_LITERAL { text.to_string() } else { esc(text) }
+    if attrs == PARSE_TYPE_LITERAL { hold(text) } else { self::text(text) }
 }
 
 /// Every `rdf:XMLLiteral` in `model` is markup an element can hold: a document
@@ -180,6 +180,70 @@ pub(crate) fn esc(s: &str) -> String {
         }
     }
     o
+}
+
+/// Text content, escaped and held ([`hold`]).
+pub(crate) fn text(s: &str) -> String {
+    hold(&esc(s))
+}
+
+/// Stands ahead of a letter for a character of a text that would be the layout's
+/// own: the end of a line, or one of the marks the layout places.
+const HELD: char = '\u{E004}';
+/// The characters [`hold`] replaces, each with its letter.
+const HOLDS: [(char, char); 6] =
+    [('\n', 'n'), (ANON_SLOT, 's'), (ANON_SEP, 'p'), (ROOT_KEY, 'k'), ('\u{E003}', 'r'), (HELD, 'h')];
+
+/// The text `s` as the blocks of a document hold it until it is written: on one
+/// line and without a mark, so that what moves a block, splits it or looks
+/// through it line by line finds the layout's lines alone. [`written`] gives the
+/// text back.
+fn hold(s: &str) -> String {
+    // The marks are the characters of UTF-8's 0xEE and some others.
+    if !s.bytes().any(|b| matches!(b, b'\n' | 0xEE)) {
+        return s.to_string();
+    }
+    let mut out = String::with_capacity(s.len() + 16);
+    for c in s.chars() {
+        match HOLDS.iter().find(|(held, _)| *held == c) {
+            Some((_, letter)) => out.extend([HELD, *letter]),
+            None => out.push(c),
+        }
+    }
+    out
+}
+
+/// `s` with every text in it as it was before [`hold`].
+fn written(s: &str) -> std::borrow::Cow<'_, str> {
+    if !s.contains(HELD) {
+        return s.into();
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        let letter = if c == HELD { chars.next() } else { None };
+        match HOLDS.iter().find(|(_, l)| Some(*l) == letter) {
+            Some((held, _)) => out.push(*held),
+            None => out.push(c),
+        }
+    }
+    out.into()
+}
+
+/// Writes what it is given with its texts as they were before [`hold`]. No write
+/// ends inside a text.
+struct Written<'w, W: Write>(&'w mut W);
+
+impl<W: Write> Write for Written<'_, W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let s = std::str::from_utf8(buf).map_err(std::io::Error::other)?;
+        self.0.write_all(written(s).as_bytes())?;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.0.flush()
+    }
 }
 
 /// XML-escape an attribute value (adds `"`).
@@ -4317,7 +4381,7 @@ fn save_document<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<String>> 
     let renamed = prefixes.renamed(default);
     let anonymous = model.ont.iter().any(|ac| !crate::io::genid::referenced_anonymous(ac).is_empty());
     if renamed.is_empty() && !anonymous {
-        return save_inner(model, &prefixes, w);
+        return save_inner(model, &prefixes, &mut Written(w));
     }
     let mut buf: Vec<u8> = Vec::new();
     let unstated = save_inner(model, &prefixes, &mut buf)?;
@@ -4329,8 +4393,12 @@ fn save_document<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<String>> 
     if anonymous && doc.contains([ANON_SLOT, ANON_SEP, ROOT_KEY]) {
         bail!("RDF/XML writer: an anonymous individual was not written");
     }
-    let doc = if renamed.is_empty() { doc } else { rename_prefixes(&doc, &renamed) };
-    w.write_all(doc.as_bytes())?;
+    let doc = written(&doc);
+    if renamed.is_empty() {
+        w.write_all(doc.as_bytes())?;
+    } else {
+        w.write_all(rename_prefixes(&doc, &renamed).as_bytes())?;
+    }
     Ok(unstated)
 }
 
@@ -7758,30 +7826,22 @@ fn swrl_atom(atom: &horned_owl::model::Atom<RcStr>, indent: usize) -> String {
     s
 }
 
-/// Render a body/head atom list as a nested `swrl:AtomList`.
-fn swrl_atom_list(atoms: &[horned_owl::model::Atom<RcStr>], indent: usize) -> String {
+/// Render the atoms a body, a head or the rest of either holds, as the element `tag`
+/// with a nested `swrl:AtomList`; with no atoms, it names the empty list.
+fn swrl_atom_list(tag: &str, atoms: &[horned_owl::model::Atom<RcStr>], indent: usize) -> String {
     let pad = " ".repeat(indent);
-    let inner = " ".repeat(indent + 4);
-    let mut s = format!("{pad}<rdf:Description>\n");
+    let Some((first, rest)) = atoms.split_first() else {
+        return format!("{pad}<{tag} rdf:resource=\"{RDF_NIL}\"/>\n");
+    };
+    let node = " ".repeat(indent + 4);
+    let inner = " ".repeat(indent + 8);
+    let mut s = format!("{pad}<{tag}>\n{node}<rdf:Description>\n");
     s.push_str(&format!("{inner}<rdf:type rdf:resource=\"{SWRL}AtomList\"/>\n"));
-    match atoms.split_first() {
-        None => {
-            s.push_str(&format!("{inner}<rdf:rest rdf:resource=\"{RDF_NIL}\"/>\n"));
-        }
-        Some((first, rest)) => {
-            s.push_str(&format!("{inner}<rdf:first>\n"));
-            s.push_str(&swrl_atom(first, indent + 8));
-            s.push_str(&format!("{inner}</rdf:first>\n"));
-            if rest.is_empty() {
-                s.push_str(&format!("{inner}<rdf:rest rdf:resource=\"{RDF_NIL}\"/>\n"));
-            } else {
-                s.push_str(&format!("{inner}<rdf:rest>\n"));
-                s.push_str(&swrl_atom_list(rest, indent + 8));
-                s.push_str(&format!("{inner}</rdf:rest>\n"));
-            }
-        }
-    }
-    s.push_str(&format!("{pad}</rdf:Description>\n"));
+    s.push_str(&format!("{inner}<rdf:first>\n"));
+    s.push_str(&swrl_atom(first, indent + 12));
+    s.push_str(&format!("{inner}</rdf:first>\n"));
+    s.push_str(&swrl_atom_list("rdf:rest", rest, indent + 8));
+    s.push_str(&format!("{node}</rdf:Description>\n{pad}</{tag}>\n"));
     s
 }
 
@@ -7894,12 +7954,8 @@ fn write_rules<W: Write>(
             b.push_str(&render_ann(a.ap.0.as_ref(), &a.av, prefixes));
         }
         b.push_str(&format!("        <rdf:type rdf:resource=\"{SWRL}Imp\"/>\n"));
-        b.push_str("        <swrl:body>\n");
-        b.push_str(&swrl_atom_list(&r.body, 12));
-        b.push_str("        </swrl:body>\n");
-        b.push_str("        <swrl:head>\n");
-        b.push_str(&swrl_atom_list(&r.head, 12));
-        b.push_str("        </swrl:head>\n");
+        b.push_str(&swrl_atom_list("swrl:body", &r.body, 8));
+        b.push_str(&swrl_atom_list("swrl:head", &r.head, 8));
         b.push_str("    </rdf:Description>\n");
         match nested.get(id) {
             Some(n) => {

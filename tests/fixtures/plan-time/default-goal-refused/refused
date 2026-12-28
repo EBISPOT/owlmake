@@ -1,0 +1,1 @@
+`$(wildcard *.txt)`, where `.DEFAULT_GOAL` names the target a bare build makes

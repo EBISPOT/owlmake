@@ -1,0 +1,9 @@
+Makefile
+data.txt
+from-it.txt
+out.txt
+parts/deeper.mk
+parts/names.mk
+parts/rules.mk
+text.txt
+text.up

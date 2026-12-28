@@ -79,6 +79,7 @@ pub struct ImportGroup {
 #[derive(
     Debug, Default, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
+#[schemars(deny_unknown_fields)]
 pub struct ImportProduct {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -187,8 +188,9 @@ pub struct OdkRepo {
     pub assumed: Vec<(String, crate::plan::Case)>,
 }
 
-/// Resolve a repository's build configuration: the main file, then the override
-/// file it includes last, whose assignments and rules therefore win.
+/// Resolve a repository's build configuration: the main file, with each file it
+/// includes read where its line stands. The standard one includes the override file
+/// last, whose assignments and rules therefore win.
 ///
 /// `flags` binds switches to a chosen value before the parse, because the
 /// conditionals are evaluated as the file is read and so decide which rules the
@@ -218,6 +220,17 @@ fn telling_recipe_only_variables(
     held: &[&str],
     resolve: &dyn Fn(makefile::Under) -> Result<makefile::MakeModel>,
 ) -> Result<makefile::MakeModel> {
+    // One that refers to the release version or the day where a plan cannot say what it
+    // makes of it is read again with the value there.
+    let resolve = |under: makefile::Under| -> Result<makefile::MakeModel> {
+        let referring = resolve(under)?;
+        if !referring.cannot_refer_to_the_release() {
+            return Ok(referring);
+        }
+        let holding = resolve(makefile::Under { release_as_read: true, ..under })?;
+        let is_refused = !holding.uncarried.borrow().is_empty();
+        Ok(if is_refused { referring } else { holding })
+    };
     if under.recipe_only.is_some() {
         return resolve(under);
     }
@@ -239,17 +252,15 @@ fn parse_configuration_under(
     // working directory; record it so relative paths resolve there rather than
     // against the process cwd.
     make.base_dir = Some(dir.to_path_buf());
-    let make_id = make.expand("$(ONT)").trim().to_string();
-    if !make_id.is_empty() {
-        let override_mk = dir.join(format!("{make_id}.Makefile"));
-        if override_mk.exists() {
-            make.overlay_file(&override_mk)?;
-        }
+    make.refuse_files_not_read();
+    if under.flags.is_empty() {
+        make.take_switches_of_another_half();
     }
     // The release version is a run input too, so the configuration resolves it to
     // a reference and records what it defaults to.
     make.name_prerequisites_as_ruled();
     make.join_pattern_rules();
+    make.state_additions(under.first);
     make.bind_release_version();
     Ok(make)
 }
@@ -295,7 +306,8 @@ fn configuration_under(
             // that file states them under this resolution's switches. Where it
             // has no rule for a target here, the target has none either.
             if !changed.is_empty() {
-                let generated = makefile::MakeModel::parse_file_with_flags(&dir.join("Makefile"), seeded, under)?;
+                let own = standard.map(|config| format!("{}.Makefile", config.id)).unwrap_or_default();
+                let generated = makefile::MakeModel::parse_without(&dir.join("Makefile"), &own, seeded, under)?;
                 for target in changed {
                     match generated.rules.get(target) {
                         Some(rule) => make.rules.insert(target.clone(), rule.clone()),
@@ -305,6 +317,7 @@ fn configuration_under(
             }
             if let Some(config) = standard {
                 let own_rules = dir.join(format!("{}.Makefile", config.id));
+                make.defined_again.clear();
                 if own_rules.exists() {
                     make.overlay_file(&own_rules)?;
                 }
@@ -320,7 +333,9 @@ fn configuration_under(
                 if !make.command_line_vars.contains(name) {
                     make.vars.insert(name.clone(), makefile::Variable::recursive(value.as_str()));
                 }
-                let value = make.expand(&format!("$({name})")).trim().to_string();
+                // Read as a conditional reads it: what the file states a switch to be puts
+                // its value in no step.
+                let value = make.value_compared(name);
                 make.cond_vars.entry(name.clone()).or_insert(value);
             }
             for (name, words) in &spec.switch_words {
@@ -350,18 +365,23 @@ fn configuration_under(
                 });
             }
             // A pattern target is a pattern rule, with `%` where its text stands.
-            // One that `extends` comes after the rules the standard build has for
-            // the same pattern, as a rule in a repository's own Makefile does;
-            // any other replaces them. The file may state one pattern more than
-            // once, each with needs of its own.
+            // One that `extends` comes after the rules the standard build has, as a
+            // rule in a repository's own Makefile does; any other replaces those for
+            // its pattern, and stands in the place of the first of them, unless it
+            // says its rule is defined again. The file may state one pattern more
+            // than once, each with needs of its own.
             let pattern = |text: &String| text.replacen(crate::plan::stems::STEM, "%", 1);
-            let replaced: Vec<String> = spec
-                .targets
-                .iter()
-                .filter(|t| crate::plan::stems::holds_stem(&t.target) && !t.extends)
-                .map(|t| pattern(&t.target))
-                .collect();
-            make.pattern_rules.retain(|r| !replaced.iter().any(|p| r.targets.contains(p)));
+            let replaces = |t: &&crate::spec::ArtefactSpec| crate::plan::stems::holds_stem(&t.target) && !t.extends;
+            let replaced: std::collections::BTreeSet<String> =
+                spec.targets.iter().filter(replaces).map(|t| pattern(&t.target)).collect();
+            let again: std::collections::BTreeSet<String> =
+                spec.targets.iter().filter(|t| t.defined_again).map(|t| pattern(&t.target)).collect();
+            // Those the standard rule still holds the place of.
+            let mut placed: std::collections::BTreeSet<String> = Default::default();
+            make.pattern_rules.retain(|r| match r.targets.iter().find(|p| replaced.contains(*p)) {
+                Some(p) => !again.contains(p) && placed.insert(p.clone()),
+                None => true,
+            });
             for t in &spec.targets {
                 // A target that exists only under a group's switch makes the
                 // switch one of the build's, as the conditional around its rule
@@ -386,7 +406,8 @@ fn configuration_under(
                             ..Default::default()
                         });
                     }
-                    make.add_rule(makefile::Rule {
+                    let has_a_place = !t.extends && placed.remove(&target);
+                    let rule = makefile::Rule {
                         targets: vec![target],
                         prereqs: t.needs.iter().filter(|n| !t.order_only.contains(n)).map(pattern).collect(),
                         order_only: t.order_only.iter().map(pattern).collect(),
@@ -394,7 +415,11 @@ fn configuration_under(
                         guards,
                         double_colon: t.terminal,
                         ..Default::default()
-                    });
+                    };
+                    match has_a_place {
+                        true => make.replace_pattern_rule(rule),
+                        false => make.add_rule(rule),
+                    }
                     continue;
                 }
                 // One that extends the standard target with no prerequisite is
@@ -426,8 +451,13 @@ fn configuration_under(
             make.mirrors_made_of = spec.imports.iter().filter_map(crate::spec::ImportSpec::mirror_made_of).collect();
         }
     }
+    make.refuse_files_not_read();
+    if under.flags.is_empty() {
+        make.take_switches_of_another_half();
+    }
     make.name_prerequisites_as_ruled();
     make.join_pattern_rules();
+    make.state_additions(under.first);
     make.bind_release_version();
     Ok(make)
 }
@@ -718,6 +748,9 @@ impl OdkRepo {
             .then(|| builtin::Config::from_options(spec.options()))
             .transpose()?
             .map(|config| config.emulating(spec.emulated_odk_release()));
+        if let Some(line) = config.as_ref().and_then(|c| makefile::including_line(&c.custom_makefile_header)) {
+            bail!("`custom_makefile_header` includes a file (`{line}`), and a build is stated by this one alone: state what that file says here");
+        }
         // An import stated its own way is one of the standard build's imports,
         // built differently: one the configuration does not list would be a module
         // nothing merges.
@@ -921,10 +954,13 @@ impl OdkRepo {
             OdkRepo::from_file(spec.clone(), self.root.clone(), self.dir.clone())?.symbolic_plan(&[])
         };
         let mut mirrors_others_need = Default::default();
+        let mut defined_again = std::collections::BTreeSet::new();
         let mine = match &standard {
             Some((_, changed)) => {
                 let own = Self::load_builtin(&self.dir, changed.clone())?;
                 mirrors_others_need = own.make.mirrors_others_need().clone();
+                let spelled = |pattern: &String| crate::plan::percent_replaced(pattern, crate::plan::stems::STEM);
+                defined_again.extend(own.make.defined_again.iter().map(spelled));
                 // The reasoner is an option every rule reads as `REASONER`, so
                 // rules of its own that give the variable another value state
                 // the option.
@@ -941,7 +977,7 @@ impl OdkRepo {
             None => crate::plan::Plan::default(),
         };
         let mine = &mine;
-        spec.state_build(mine, &base);
+        spec.state_build(mine, &base, &defined_again);
         let derived = resolve(&spec)?;
         spec.state_rest(mine, &derived);
         // Of the switches a target is said to exist under, and of the variables,
@@ -996,6 +1032,14 @@ impl OdkRepo {
             );
             return None;
         }
+        let text = std::fs::read_to_string(self.dir.join(&config_file)).ok()?;
+        let raw = serde_json::to_value(odk_document(&text).ok()?).ok()?;
+        // The file would state the header as it stands, and with it a file that is part of
+        // the configuration it takes the place of.
+        if let Some(line) = raw["custom_makefile_header"].as_str().and_then(makefile::including_line) {
+            status!("plan: recording the build as the repository's own: its `custom_makefile_header` includes a file (`{line}`)");
+            return None;
+        }
         let standard = OdkRepo::load_with_builtin_rules(&self.dir).and_then(|r| r.plan(&[]));
         let changed = match standard {
             Ok(standard) => {
@@ -1032,8 +1076,6 @@ impl OdkRepo {
                 return None;
             }
         };
-        let text = std::fs::read_to_string(self.dir.join(&config_file)).ok()?;
-        let raw = serde_json::to_value(odk_document(&text).ok()?).ok()?;
         // The options under owlmake's names: what configures a tool owlmake does
         // not run is left out here, with a note.
         let stated = builtin::from_odk_options(raw, true);
@@ -1045,6 +1087,9 @@ impl OdkRepo {
                 continue;
             }
             options.insert(key.clone(), value.clone());
+        }
+        for key in crate::spec::leave_out_unknown_keys(&mut options) {
+            status!("plan: `{key}` is not an option of the standard build; left out");
         }
         Some((options, changed))
     }
@@ -1160,6 +1205,8 @@ impl OdkRepo {
             recipe_only: Some(&recipe_only),
             first: Some(&self.make),
             engines: self.make.has_engines(),
+            without_blanks: Some(&self.make.without_blanks),
+            release_as_read: self.make.release_as_read,
         };
         // A parameter another resolution reads is a parameter of this build,
         // and a text one compares it with is one its values are told apart by.
@@ -1170,6 +1217,7 @@ impl OdkRepo {
         make.share_parameters(&self.make, another_case);
         make.share_run_switches(&self.make);
         make.share_recipe_variables(&self.make);
+        make.hold_additions_to(&self.make);
         Some(make)
     }
 
@@ -1177,11 +1225,26 @@ impl OdkRepo {
     /// another ([`makefile::MakeModel::handed_over`]). `None` as for
     /// [`OdkRepo::configuration_under`].
     pub(crate) fn handing_over(&self, handed: makefile::HandedOver) -> Option<OdkRepo> {
+        let mut again = self.read_again(&self.make.without_blanks)?;
+        again.make.handed = handed;
+        again.make.ending_blanks = self.make.ending_blanks.clone();
+        Some(again)
+    }
+
+    /// This repository with its configuration read again, the variables `without_blanks`
+    /// without the blank their value ends with ([`makefile::Under::without_blanks`]).
+    /// `None` as for [`OdkRepo::configuration_under`].
+    pub(crate) fn read_again(&self, without_blanks: &std::collections::BTreeSet<String>) -> Option<OdkRepo> {
         let recipe_only = self.make.recipe_only();
-        let engines = self.make.has_engines();
-        let under = makefile::Under { cases: &self.assumed, recipe_only: Some(&recipe_only), engines, ..Default::default() };
-        let mut make = self.resolved_under(under)?;
-        make.handed = handed;
+        let under = makefile::Under {
+            cases: &self.assumed,
+            recipe_only: Some(&recipe_only),
+            engines: self.make.has_engines(),
+            without_blanks: Some(without_blanks),
+            release_as_read: self.make.release_as_read,
+            ..Default::default()
+        };
+        let make = self.resolved_under(under)?;
         Some(OdkRepo {
             built: Default::default(),
             captured: Default::default(),
@@ -1213,9 +1276,13 @@ impl OdkRepo {
         seeded_vars.extend(values.iter().cloned());
         let recipe_only = self.make.recipe_only();
         let engines = self.make.has_engines();
-        let under = makefile::Under { cases: &self.assumed, recipe_only: Some(&recipe_only), engines, ..Default::default() };
+        let without_blanks = Some(&self.make.without_blanks);
+        let under =
+            makefile::Under { cases: &self.assumed, recipe_only: Some(&recipe_only), engines, without_blanks, ..Default::default() };
         let mut make = self.resolved_with(&seeded_vars, under)?;
         make.share_recipe_variables(&self.make);
+        make.hold_additions_to(&self.make);
+        make.ending_blanks = self.make.ending_blanks.clone();
         Some(OdkRepo {
             built: Default::default(),
             captured: Default::default(),
@@ -1443,9 +1510,9 @@ fn find_owlmake_json(path: &Path) -> Result<Option<PathBuf>> {
     Ok(None)
 }
 
-/// Whether the configuration reads `ONT`: a conditional tests it, it names the
-/// override file `<ONT>.Makefile` that is read with the configuration, or a
-/// rule, recipe or variable is written with it. A variable defined from it
+/// Whether the configuration reads `ONT`: a conditional tests it, it names a file
+/// the configuration includes, as `<ONT>.Makefile` is, or a rule, recipe or
+/// variable is written with it. A variable defined from it
 /// counts whether or not a rule reads that variable, because ingest reads the
 /// standard ones (`SRC`, `MAIN_FILES`, …) itself.
 ///
@@ -1463,7 +1530,7 @@ fn configuration_reads_ont(
         return true;
     }
     let id = make.expand("$(ONT)").trim().to_string();
-    if !id.is_empty() && dir.join(format!("{id}.Makefile")).exists() {
+    if !id.is_empty() && make.includes(&format!("{id}.Makefile")) {
         return true;
     }
     const PROBE: &str = "omontprobe7f3c1e";
@@ -1475,7 +1542,8 @@ fn configuration_reads_ont(
     let reads = |s: &String| s.contains(PROBE) || makefile::refers_to(s, "ONT");
     let rule_reads =
         |r: &makefile::Rule| r.targets.iter().chain(&r.prereqs).chain(&r.order_only).chain(&r.recipe).any(reads);
-    probe.rules.iter().any(|(t, r)| t.contains(PROBE) || rule_reads(r))
+    probe.includes_one_whose_name_has(PROBE)
+        || probe.rules.iter().any(|(t, r)| t.contains(PROBE) || rule_reads(r))
         || probe.pattern_rules.iter().any(rule_reads)
         // A simply expanded variable that read `ONT` holds what it read; the
         // text of one names no variable.

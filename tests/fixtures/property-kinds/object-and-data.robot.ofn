@@ -1,0 +1,146 @@
+Prefix(:=<http://e.org/object-and-data#>)
+Prefix(e:=<http://e.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/object-and-data>
+
+Declaration(Class(e:c))
+Declaration(Class(e:c1))
+Declaration(Class(e:c2))
+Declaration(Class(e:c3))
+Declaration(Class(e:d1))
+Declaration(Class(e:d2))
+Declaration(ObjectProperty(e:a1))
+Declaration(ObjectProperty(e:a2))
+Declaration(ObjectProperty(e:a3))
+Declaration(ObjectProperty(e:b))
+Declaration(ObjectProperty(e:g3))
+Declaration(ObjectProperty(e:h3))
+Declaration(DataProperty(e:a1))
+Declaration(DataProperty(e:a2))
+Declaration(DataProperty(e:a3))
+Declaration(DataProperty(e:a4))
+Declaration(DataProperty(e:a5))
+Declaration(DataProperty(e:g1))
+Declaration(DataProperty(e:g2))
+Declaration(DataProperty(e:h1))
+Declaration(DataProperty(e:h2))
+Declaration(DataProperty(e:k1))
+Declaration(DataProperty(e:k2))
+Declaration(DataProperty(e:l1))
+Declaration(NamedIndividual(e:i))
+Declaration(NamedIndividual(e:j))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: e:a1 (e:a1)
+
+SymmetricObjectProperty(e:a1)
+
+# Object Property: e:a2 (e:a2)
+
+TransitiveObjectProperty(e:a2)
+
+# Object Property: e:a3 (e:a3)
+
+InverseFunctionalObjectProperty(e:a3)
+
+# Object Property: e:a4 (e:a4)
+
+AsymmetricObjectProperty(e:a4)
+
+# Object Property: e:a5 (e:a5)
+
+IrreflexiveObjectProperty(e:a5)
+
+# Object Property: e:h1 (e:h1)
+
+SubObjectPropertyOf(e:h1 e:h2)
+
+# Object Property: e:h2 (e:h2)
+
+SubObjectPropertyOf(e:h2 e:h3)
+
+# Object Property: e:k2 (e:k2)
+
+SubObjectPropertyOf(e:k2 e:h3)
+
+# Object Property: e:l1 (e:l1)
+
+SubObjectPropertyOf(e:l1 e:a4)
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: e:g1 (e:g1)
+
+SubDataPropertyOf(e:g1 e:g2)
+
+# Data Property: e:g2 (e:g2)
+
+SubDataPropertyOf(e:g2 e:g3)
+
+# Data Property: e:k1 (e:k1)
+
+SubDataPropertyOf(Annotation(rdfs:comment "noted") e:k1 e:k2)
+
+
+
+############################
+#   Classes
+############################
+
+# Class: e:c1 (e:c1)
+
+SubClassOf(e:c1 ObjectMaxCardinality(1 e:a4))
+
+# Class: e:c2 (e:c2)
+
+SubClassOf(e:c2 ObjectMinCardinality(1 e:a4))
+
+# Class: e:c3 (e:c3)
+
+SubClassOf(e:c3 ObjectExactCardinality(1 e:a4))
+
+# Class: e:d1 (e:d1)
+
+SubClassOf(e:d1 DataSomeValuesFrom(e:b xsd:string))
+
+# Class: e:d2 (e:d2)
+
+SubClassOf(e:d2 ObjectMaxCardinality(1 e:b))
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: e:i (e:i)
+
+ObjectPropertyAssertion(e:a1 e:i e:j)
+ObjectPropertyAssertion(e:a2 e:i e:j)
+ObjectPropertyAssertion(e:a3 e:i e:j)
+ObjectPropertyAssertion(e:a4 e:i e:j)
+ObjectPropertyAssertion(e:a5 e:i e:j)
+ObjectPropertyAssertion(e:b e:i e:j)
+DataPropertyAssertion(Annotation(rdfs:comment "noted") e:a1 e:i "x")
+DataPropertyAssertion(e:a2 e:i "x")
+DataPropertyAssertion(e:a3 e:i "x")
+DataPropertyAssertion(e:a4 e:i "x")
+DataPropertyAssertion(e:a5 e:i "x")
+DataPropertyAssertion(e:b e:i "x")
+DataPropertyAssertion(e:h1 e:i "x")
+DataPropertyAssertion(e:k1 e:i "x")
+
+
+HasKey(e:c (e:a4) ())
+)

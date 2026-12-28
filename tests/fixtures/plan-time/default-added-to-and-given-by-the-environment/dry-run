@@ -1,0 +1,4 @@
+exit 0
+echo "[own] [own second third] [own added] [own alone] [own second]" > out.txt
+if [ "own alone" = "own alone" ]; then echo "to a shell too" >> out.txt; fi
+echo "[own second third of its own]" > own.txt

@@ -1,0 +1,119 @@
+Prefix(:=<http://example.org/m#>)
+Prefix(ex:=<http://example.org/m#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/m>
+
+Declaration(Class(ex:A))
+Declaration(Class(ex:B))
+Declaration(Class(ex:part))
+Declaration(ObjectProperty(ex:far))
+Declaration(ObjectProperty(ex:near))
+Declaration(ObjectProperty(ex:part))
+Declaration(ObjectProperty(ex:r))
+Declaration(DataProperty(ex:code))
+Declaration(DataProperty(ex:d))
+Declaration(DataProperty(ex:size))
+Declaration(NamedIndividual(ex:far))
+Declaration(NamedIndividual(ex:near))
+Declaration(NamedIndividual(ex:note))
+Declaration(NamedIndividual(ex:size))
+Declaration(NamedIndividual(ex:x))
+Declaration(NamedIndividual(ex:y))
+Declaration(AnnotationProperty(ex:note))
+Declaration(Datatype(ex:code))
+############################
+#   Annotation Properties
+############################
+
+# Annotation Property: ex:note (ex:note)
+
+AnnotationPropertyRange(ex:note ex:B)
+AnnotationPropertyDomain(ex:note ex:A)
+
+
+############################
+#   Object Properties
+############################
+
+# Object Property: ex:far (ex:far)
+
+DisjointObjectProperties(ex:far ex:near)
+
+# Object Property: ex:near (ex:near)
+
+EquivalentObjectProperties(ex:near ex:r)
+FunctionalObjectProperty(ex:near)
+
+# Object Property: ex:part (ex:part)
+
+EquivalentObjectProperties(ex:part ex:r)
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: ex:code (ex:code)
+
+DataPropertyRange(ex:code ex:code)
+
+# Data Property: ex:size (ex:size)
+
+SubDataPropertyOf(ex:size ex:d)
+FunctionalDataProperty(ex:size)
+
+
+############################
+#   Datatypes
+############################
+
+# Datatype: ex:code (ex:code)
+
+DatatypeDefinition(ex:code DatatypeRestriction(xsd:string xsd:pattern "[A-Z]+"))
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:A (ex:A)
+
+SubClassOf(ex:A DataMaxCardinality(1 ex:size))
+
+# Class: ex:B (ex:B)
+
+EquivalentClasses(Annotation(rdfs:comment "of the class") ex:B ex:part)
+
+# Class: ex:part (ex:part)
+
+EquivalentClasses(ex:part ObjectUnionOf(ex:A ex:part))
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: ex:near (ex:near)
+
+ObjectPropertyAssertion(ex:near ex:near ex:far)
+
+# Individual: ex:size (ex:size)
+
+DataPropertyAssertion(ex:size ex:size "3")
+
+# Individual: ex:x (ex:x)
+
+AnnotationAssertion(ex:note ex:x "n")
+ObjectPropertyAssertion(ex:near ex:x ex:y)
+ObjectPropertyAssertion(ex:part ex:x ex:y)
+DataPropertyAssertion(ex:code ex:x "AB")
+DataPropertyAssertion(ex:size ex:x "4")
+
+
+)

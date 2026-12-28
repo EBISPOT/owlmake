@@ -1,0 +1,2 @@
+GOAL=c.txt :: GOAL=c.txt
+env GOAL=c.txt :: GOAL=c.txt

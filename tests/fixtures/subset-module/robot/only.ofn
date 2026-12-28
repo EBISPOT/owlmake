@@ -1,0 +1,53 @@
+Prefix(:=<http://example.org/only.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/only.owl>
+
+Declaration(Class(<http://example.org/Health>))
+Declaration(Class(<http://example.org/Meal>))
+Declaration(Class(<http://example.org/Menu>))
+Declaration(Class(<http://example.org/Plant>))
+Declaration(Class(<http://example.org/Salad>))
+Declaration(Class(<http://example.org/Single>))
+Declaration(Class(<http://example.org/Solo>))
+Declaration(Class(<http://example.org/VeganMeal>))
+Declaration(ObjectProperty(<http://example.org/good_for>))
+Declaration(ObjectProperty(<http://example.org/has_part>))
+Declaration(ObjectProperty(<http://example.org/offers>))
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/Menu> (<http://example.org/Menu>)
+
+SubClassOf(<http://example.org/Menu> ObjectSomeValuesFrom(<http://example.org/offers> <http://example.org/VeganMeal>))
+SubClassOf(<http://example.org/Menu> ObjectSomeValuesFrom(<http://example.org/offers> ObjectIntersectionOf(<http://example.org/Meal> ObjectAllValuesFrom(<http://example.org/has_part> <http://example.org/Plant>))))
+
+# Class: <http://example.org/Salad> (<http://example.org/Salad>)
+
+SubClassOf(<http://example.org/Salad> <http://example.org/VeganMeal>)
+SubClassOf(<http://example.org/Salad> ObjectIntersectionOf(<http://example.org/Meal> ObjectAllValuesFrom(<http://example.org/has_part> <http://example.org/Plant>)))
+
+# Class: <http://example.org/Single> (<http://example.org/Single>)
+
+EquivalentClasses(<http://example.org/Single> ObjectMaxCardinality(1 <http://example.org/has_part> <http://example.org/Plant>))
+
+# Class: <http://example.org/Solo> (<http://example.org/Solo>)
+
+SubClassOf(<http://example.org/Solo> <http://example.org/Single>)
+SubClassOf(<http://example.org/Solo> ObjectMaxCardinality(1 <http://example.org/has_part> <http://example.org/Plant>))
+
+# Class: <http://example.org/VeganMeal> (<http://example.org/VeganMeal>)
+
+EquivalentClasses(<http://example.org/VeganMeal> ObjectIntersectionOf(<http://example.org/Meal> ObjectAllValuesFrom(<http://example.org/has_part> <http://example.org/Plant>)))
+SubClassOf(<http://example.org/VeganMeal> <http://example.org/Meal>)
+SubClassOf(<http://example.org/VeganMeal> ObjectSomeValuesFrom(<http://example.org/good_for> <http://example.org/Health>))
+
+
+)

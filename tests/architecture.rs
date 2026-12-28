@@ -879,17 +879,18 @@ fn ingest_starts_no_process() {
 /// No type tells a reading of the configuration from a reading of data, so
 /// every reading of the tree under ingest is counted, outside the tests at the
 /// end of each file: of what a file holds (`fs::read`, `read_to_string`,
-/// `File::open`, `io::load`, `load_catalog`) and of whether a path is there
-/// (`exists`, `is_file`, `is_dir`, `metadata`, `canonicalize`). Each file has
-/// as many as it has. One more is a reading to justify, and data is a path the
-/// plan names.
+/// `File::open`, `io::load`, `io::imports_named_in`, `load_catalog`) and of
+/// whether a path is there (`exists`, `is_file`, `is_dir`, `metadata`,
+/// `canonicalize`). Each file has as many as it has. One more is a reading to
+/// justify, and data is a path the plan names.
 #[test]
 fn ingest_reads_of_the_tree_are_counted() {
-    const READINGS: [&str; 11] = [
+    const READINGS: [&str; 12] = [
         "fs::read(",
         "read_to_string(",
         "File::open(",
         "io::load(",
+        "io::imports_named_in(",
         "load_catalog(",
         ".exists()",
         ".is_file()",
@@ -898,15 +899,17 @@ fn ingest_reads_of_the_tree_are_counted() {
         "canonicalize(",
         "try_exists(",
     ];
-    const COUNTED: [(&str, usize); 6] = [
+    const COUNTED: [(&str, usize); 7] = [
         // Where the repository, its configuration and its plan file are; the
         // configuration; a seeded ontology's IRI.
-        ("odk.rs", 23),
+        ("odk.rs", 21),
         // The configuration file's digest.
         ("odk/gate.rs", 1),
-        // The Makefile and what it includes; whether a pattern rule's
-        // prerequisite is there to build from.
-        ("odk/makefile.rs", 4),
+        // The Makefile; whether a pattern rule's prerequisite is there to build
+        // from.
+        ("odk/makefile.rs", 3),
+        // The files it includes, and whether one named under `$(wildcard …)` is there.
+        ("odk/makefile/included.rs", 2),
         ("odk/planner.rs", 4),
         // `update_repo`, which writes the repository's files, reads them first.
         ("odk/update.rs", 6),
@@ -1098,7 +1101,7 @@ fn a_file_is_dated_now_in_one_place() {
 /// decides what is built does not belong among them.
 #[test]
 fn the_walk_of_a_build_asks_after_files_in_one_way() {
-    const CARRIES_OUT_A_RECIPE: [&str; 24] = [
+    const CARRIES_OUT_A_RECIPE: [&str; 22] = [
         "build_seed",
         "cached_module",
         "edit_file",
@@ -1110,10 +1113,8 @@ fn the_walk_of_a_build_asks_after_files_in_one_way() {
         "read_catalog",
         "require_edit_file",
         "resolve_import",
-        "resolve_input",
         "resolve_published_targets",
         "resolve_published_token",
-        "resolve_repo_file",
         "resolve_term_files",
         "run_cli_robot_step",
         "run_file_op",

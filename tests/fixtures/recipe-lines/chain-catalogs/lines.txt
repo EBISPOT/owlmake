@@ -1,0 +1,11 @@
+t1.ofn	merge --catalog there.xml -i a.ofn merge -i b.ofn -o t1.ofn
+t2.ofn	merge -i a.ofn merge --catalog there.xml -i b.ofn -o t2.ofn
+t3.ofn	merge --catalog there.xml -i a.ofn merge --catalog there.xml -i b.ofn -o t3.ofn
+t4.ofn	--catalog there.xml merge -i a.ofn merge --catalog catalog-v001.xml -i b.ofn -o t4.ofn
+t5.ofn	annotate --catalog there.xml -i c.ofn -a rdfs:comment x merge -i b.ofn -o t5.ofn
+t6.ofn	annotate -i c.ofn -a rdfs:comment x merge --catalog there.xml -i b.ofn --annotate-defined-by true -o t6.ofn
+t7.ofn	merge --catalog there.xml -i b.ofn unmerge -i b.ofn -o t7.ofn
+t8.ofn	merge -i b.ofn unmerge --catalog there.xml -i b.ofn -o t8.ofn
+t9.ofn	merge --catalog there.xml -i b.ofn unmerge -i a.ofn -i c.ofn -o t9.ofn
+t10.ofn	merge -i a.ofn merge --catalog there.xml --inputs "b*.ofn" -o t10.ofn
+t11.ofn	merge -i a.ofn merge --catalog there.xml -I http://x.org/imp.owl -o t11.ofn

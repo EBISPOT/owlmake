@@ -77,6 +77,73 @@ pub struct ImportSource {
     pub direct: bool,
 }
 
+impl ImportSource {
+    /// The import read from the file `path`, whatever IRI names it.
+    pub(crate) fn file(path: &std::path::Path) -> ImportSource {
+        ImportSource { iri: String::new(), path: Some(path.to_path_buf()), direct: false }
+    }
+
+    /// Whether this is the document of `other`, however the two spell its path.
+    pub(crate) fn is_of(&self, other: &ImportSource) -> bool {
+        self.origin().is_some_and(|origin| other.origin() == Some(origin))
+    }
+
+    /// Where the document is, the same however its path is spelled.
+    fn origin(&self) -> Option<crate::io::imports::Origin> {
+        use crate::io::imports::Origin;
+        match &self.path {
+            Some(path) => Origin::File(path.clone()).settled(),
+            None => Origin::Web(self.iri.clone()).settled(),
+        }
+    }
+}
+
+/// What the commands of a chain have added to the ontologies a model imports: the axioms
+/// of each addition, with the document of the ontology that has them. The documents do
+/// not state them, so whatever reads one again as an import of the model gives it its own.
+#[derive(Clone, Debug, Default)]
+pub struct ImportsGained(Vec<(ImportSource, Vec<AnnotatedComponent<RcStr>>)>);
+
+impl ImportsGained {
+    /// The ontology read from `source` has `axioms` as well.
+    pub(crate) fn add(&mut self, source: ImportSource, axioms: Vec<AnnotatedComponent<RcStr>>) {
+        if !axioms.is_empty() {
+            self.0.push((source, axioms));
+        }
+    }
+
+    /// Give `ontology`, read from `source`, what it has gained.
+    pub(crate) fn give(&self, source: &ImportSource, ontology: &mut Model) {
+        use horned_owl::model::MutableOntology;
+        for (_, axioms) in self.0.iter().filter(|(gained, _)| gained.is_of(source)) {
+            for axiom in axioms {
+                ontology.ont.insert(axiom.clone());
+            }
+        }
+    }
+
+    /// The documents whose ontologies have gained something, each once.
+    pub(crate) fn sources(&self) -> Vec<&ImportSource> {
+        let mut sources: Vec<&ImportSource> = Vec::new();
+        for (source, _) in &self.0 {
+            if !sources.iter().any(|known| known.is_of(source)) {
+                sources.push(source);
+            }
+        }
+        sources
+    }
+
+    /// How many additions there have been.
+    pub(crate) fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// The axioms of every addition after the first `known`.
+    pub(crate) fn since(&self, known: usize) -> impl Iterator<Item = &AnnotatedComponent<RcStr>> {
+        self.0.iter().skip(known).flat_map(|(_, axioms)| axioms)
+    }
+}
+
 /// The entities of an ontology's imports closure: every ontology it imports,
 /// directly or not, leaving out the ontology itself. A document is written
 /// among them:
@@ -102,30 +169,26 @@ pub struct ImportsClosure {
     /// read — what a writer that renders every ontology of the closure on its
     /// own reads them back from.
     pub documents: Vec<ImportSource>,
-    /// Whether the ontology is still written among the closure although it
-    /// imports nothing: its imports were taken out of it and the closure was
-    /// kept, as `reason --create-new-ontology` takes them out. Otherwise
-    /// functional syntax and OWL/XML write an ontology that imports nothing
-    /// among no closure.
+    /// Whether the closure is still the ontology's although it imports nothing:
+    /// its imports were taken out of it and the closure was kept, as `reason
+    /// --create-new-ontology` takes them out. The ontology is written among it,
+    /// and the commands after work on it, `merge` too, until one ends it
+    /// (`crate::cmd::end_outliving_closure`). Otherwise functional syntax and
+    /// OWL/XML write an ontology that imports nothing among no closure.
     pub outlives_imports: bool,
     /// The labels each imported ontology gives, which an OBO document names a
     /// clause's target by where it has no name for it itself. Empty for a
     /// document that names only what it labels itself, as those of a release
     /// `ontology-release-runner` writes do.
     pub labels: Vec<BannerDoc>,
+    /// The rules it lends, each with the identity of the ontology whose copy it
+    /// is ([`identity_key`]). Imported ontologies may state one rule with its
+    /// atoms in different orders ([`crate::identity`]); the copy lent is that of
+    /// the first of them in the order of their identities.
+    pub(crate) rules: std::collections::HashMap<AnnotatedComponent<RcStr>, Vec<u16>>,
 }
 
 impl ImportsClosure {
-    /// The closure whose ontologies are merged in `imported`, read from where
-    /// `imported` records.
-    pub fn of(imported: &Model) -> Self {
-        let mut closure = ImportsClosure::default();
-        closure.add_entities(imported);
-        closure.documents = imported.import_sources.clone();
-        closure.labels = imported.banner_docs.iter().filter(|doc| !doc.root).cloned().collect();
-        closure
-    }
-
     /// Add an imported ontology, read from `source`.
     pub fn add(&mut self, source: ImportSource, imported: &Model) {
         self.add_entities(imported);
@@ -299,9 +362,17 @@ pub struct Model {
     /// a command that works on the root alone, and a save, leave it here for the
     /// next command that works on the closure.
     pub imports_apart: Option<ImportsApart>,
+    /// What the commands before have added to the ontologies this one imports.
+    pub imports_gained: ImportsGained,
     /// Where the imports of this document are found, for a command that works on
     /// the closure of a document read without it.
     pub imports_from: Option<ImportsFrom>,
+    /// The ontology says what it imports and none of that is read with it: it is a new
+    /// ontology a command has built, and nothing has opened for it the documents its
+    /// import declarations name ([`Model::leave_imports_unread`]). Whatever works on it,
+    /// in the same chain or in the process of a build's next step, has the declarations
+    /// and no content for them.
+    pub imports_unread: bool,
     /// Entities whose axioms hold a blank node the source names from more than one
     /// place — positive evidence that two structurally-equal anonymous expressions
     /// really are ONE blank node. Absent that evidence, each occurrence is a node
@@ -558,7 +629,9 @@ impl Model {
             imported_components: Default::default(),
             also_imported: Default::default(),
             imports_apart: None,
+            imports_gained: Default::default(),
             imports_from: None,
+            imports_unread: false,
             owl_shared_owners: std::collections::HashMap::new(),
             one_target: std::collections::HashSet::new(),
             import_order: Vec::new(),
@@ -621,7 +694,9 @@ impl Model {
             imported_components: Default::default(),
             also_imported: Default::default(),
             imports_apart: None,
+            imports_gained: Default::default(),
             imports_from: None,
+            imports_unread: false,
             owl_shared_owners: std::collections::HashMap::new(),
             one_target: std::collections::HashSet::new(),
             import_order: Vec::new(),
@@ -670,7 +745,9 @@ impl Model {
         self.imported_components = other.imported_components.clone();
         self.also_imported = other.also_imported.clone();
         self.imports_apart = other.imports_apart.clone();
+        self.imports_gained = other.imports_gained.clone();
         self.imports_from = other.imports_from.clone();
+        self.imports_unread = other.imports_unread;
         self.owl_shared_owners = other.owl_shared_owners.clone();
         self.one_target = other.one_target.clone();
         self.import_order = other.import_order.clone();
@@ -734,11 +811,19 @@ impl Model {
         self.also_imported.clear();
         self.import_sources.clear();
         self.imports_apart = None;
+        self.imports_gained = Default::default();
         // The closure's entities described a document that still imported;
         // once the closure's axioms are the document's own, an entity the
         // closure declared is declared HERE, and suppressing its stub or its
         // annotations hides content the document now carries.
         self.imports_closure = None;
+    }
+
+    /// Declare that what this ontology imports is not read with it
+    /// ([`imports_unread`](Model::imports_unread)): it is the whole of its closure.
+    pub fn leave_imports_unread(&mut self) {
+        self.imports_unread = true;
+        self.imports_closure = Some(ImportsClosure::default());
     }
 
     /// The IRIs of the ontologies this one imports.
@@ -749,6 +834,24 @@ impl Model {
             _ => None,
         };
         self.ont.iter().filter_map(iri).collect()
+    }
+
+    /// Whether this ontology has a closure although it says it imports nothing
+    /// ([`ImportsClosure::outlives_imports`]).
+    pub fn outlives_imports(&self) -> bool {
+        self.imports_closure.as_ref().is_some_and(|closure| closure.outlives_imports)
+    }
+
+    /// Have the ontology itself state `ac`, which an import may state as well. False
+    /// when it stated it already.
+    pub fn assert_own(&mut self, ac: impl Into<AnnotatedComponent<RcStr>>) -> bool {
+        use horned_owl::model::MutableOntology;
+        let ac = ac.into();
+        let imported = self.imported_components.remove(&ac);
+        if imported {
+            self.also_imported.insert(ac.clone());
+        }
+        self.ont.insert(ac) || imported
     }
 
     /// Take out what this ontology says it imports, and give it back.
@@ -764,13 +867,15 @@ impl Model {
 
     /// A digest of the ontology's own content: every component but its document
     /// IRI and what its imports lent it. The components are taken in no order,
-    /// so the same content has the same digest however it was arrived at, and under
-    /// either typing of its strings ([`crate::strings`]).
+    /// and so are the members of a set within one
+    /// ([`crate::io::canonical_component`]): the same content has the same digest
+    /// however it was arrived at, whichever way round an axiom states its members,
+    /// and under either typing of its strings ([`crate::strings`]).
     pub fn root_digest(&self) -> u64 {
         use horned_owl::model::Component;
         use std::hash::{Hash, Hasher};
-        let mut sum = 0u64;
-        let mut count = 0u64;
+        // Two spellings of one axiom are one axiom, so each digest is held once.
+        let mut own: std::collections::HashSet<u64> = Default::default();
         let mut imports: std::collections::BTreeSet<String> = Default::default();
         for ac in self.ont.iter() {
             match &ac.component {
@@ -780,15 +885,17 @@ impl Model {
                 Component::DocIRI(_) => {}
                 _ if self.imported_components.contains(ac) => {}
                 _ => {
+                    let ac = crate::strings::untyped(ac);
+                    let canonical = crate::io::canonical_component(&ac.component);
                     let mut h = std::collections::hash_map::DefaultHasher::new();
-                    crate::strings::untyped(ac).hash(&mut h);
-                    sum = sum.wrapping_add(h.finish());
-                    count += 1;
+                    (canonical.as_ref().unwrap_or(&ac.component), &ac.ann).hash(&mut h);
+                    own.insert(h.finish());
                 }
             }
         }
+        let sum = own.iter().fold(0u64, |sum, digest| sum.wrapping_add(*digest));
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        (sum, count, imports).hash(&mut h);
+        (sum, own.len(), imports).hash(&mut h);
         h.finish()
     }
 
