@@ -2556,6 +2556,7 @@ fn otherwise_made(
         .rules
         .values()
         .flat_map(|named| named.prereqs.iter().chain(&named.order_only))
+        .filter(|name| Stem::of(pattern, "%", name).is_some())
         .filter(|name| make.rule_for(name).is_some_and(|(by, _)| std::ptr::eq(by, rule)))
         .filter(|name| !crate::plan::listing::holds_stand_in(name))
         .collect();
@@ -2595,17 +2596,20 @@ fn otherwise_made(
         });
         !there.zip(made).is_some_and(|(there, made)| said(&there) == said(&made))
     };
-    let found = make.leaving_no_trace(|| {
-        let mut runs = given.iter().flat_map(|given| names.iter().map(move |name| (name, *given)));
-        runs.find(|(name, given)| made_otherwise(name, given))
-    });
-    make.named_after_a_text.take();
-    found.map(|(name, given)| match given {
-        "" => format!("`{name}` is made otherwise than by what the plan would compute from its name"),
-        _ => format!(
-            "`{name}` is made otherwise than by what the plan would compute from its name in a run that gives the \
-             variable named after it a value (`{given}`)"
-        ),
+    let of = super::makefile::Stated { rule: rule.clone(), names: names.clone(), target: said(planned), computes: computed };
+    make.held_once(of, || {
+        let found = make.leaving_no_trace(|| {
+            let mut runs = given.iter().flat_map(|given| names.iter().map(move |name| (name, *given)));
+            runs.find(|(name, given)| made_otherwise(name, given))
+        });
+        make.named_after_a_text.take();
+        found.map(|(name, given)| match given {
+            "" => format!("`{name}` is made otherwise than by what the plan would compute from its name"),
+            _ => format!(
+                "`{name}` is made otherwise than by what the plan would compute from its name in a run that gives the \
+                 variable named after it a value (`{given}`)"
+            ),
+        })
     })
 }
 
@@ -8252,5 +8256,36 @@ mod target_write_tests {
         }
         // A copy of the target to somewhere else puts nothing there.
         assert!(after("cp y.owl tmp/y.owl").is_empty());
+    }
+}
+
+#[cfg(test)]
+mod pattern_target_tests {
+    use super::*;
+
+    /// A plan reads the configuration under each value of a switch, for each case of a
+    /// parameter, and without the blank a value ends with, and for each two of these. A
+    /// pattern target that every reading states alike is held to its rule in one of them.
+    #[test]
+    fn a_pattern_target_is_held_to_its_rule_once_however_often_the_configuration_is_read() {
+        let root = crate::scratch::dir().join("held_once");
+        let dir = root.join("src/ontology");
+        std::fs::create_dir_all(&dir).unwrap();
+        let text = "IMP = true\nMIR = true\nMODE ?= slow\nID_human = 9606\nID_mouse = 10090\n\
+                    FIRST = one # said first\nSECOND = two # said second\n\
+                    all: a.txt b.txt c.txt notes.txt human.id\n\
+                    ifeq ($(IMP),true)\na.txt:\n\techo a > $@\nendif\n\
+                    ifeq ($(MIR),true)\nb.txt:\n\techo b > $@\nendif\n\
+                    ifeq ($(MODE),fast)\nc.txt:\n\techo fast > $@\nelse\nc.txt:\n\techo slow > $@\nendif\n\
+                    notes.txt:\n\techo '$(FIRST)$(SECOND)' > $@\n\
+                    %.id:\n\techo $(ID_$*) > $@\n";
+        std::fs::write(dir.join("Makefile"), text).unwrap();
+        let repo = OdkRepo::load(&root).unwrap();
+        let plan = repo.plan(&[]).unwrap();
+        let stated: Vec<(&str, bool)> =
+            plan.pattern_targets.iter().map(|a| (a.target.as_str(), a.stem_values.is_empty())).collect();
+        assert_eq!(stated, [("{stem}.id", false)]);
+        assert_eq!(repo.make.holdings.borrow().len(), 1);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

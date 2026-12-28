@@ -162,6 +162,10 @@ fn text_for<'p>(pattern: &'p ArtefactPlan, stem: &'p Stem) -> impl Fn(&str) -> S
     // Where one name is part of another, the longer is the one that is meant.
     names.sort_by_key(|name| std::cmp::Reverse(name.len()));
     move |text: &str| {
+        // Each of the names holds the text.
+        if !text.contains(STEM) {
+            return text.to_string();
+        }
         let mut out = String::with_capacity(text.len());
         let mut rest = text;
         while let Some(next) = rest.chars().next() {

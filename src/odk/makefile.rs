@@ -598,6 +598,12 @@ pub struct MakeModel {
     /// ([`crate::plan::stem_values::KEY`]), and what one is that the configuration gives
     /// no value, which a run may.
     pub named_after_a_text: std::cell::RefCell<Option<(Vec<String>, String)>>,
+    /// The variables a reading asks for, by name, while they are kept
+    /// ([`MakeModel::held_once`]).
+    asked: std::cell::RefCell<Option<std::collections::BTreeSet<String>>>,
+    /// What holding the pattern targets stated so far to their rules found. Shared by
+    /// every resolution of the one configuration.
+    pub(super) holdings: std::rc::Rc<std::cell::RefCell<Vec<Holding>>>,
     /// How many times a pattern has been read so far: each reading is told
     /// from the others by its number ([`crate::plan::listing`]).
     readings: std::cell::Cell<usize>,
@@ -822,6 +828,41 @@ pub struct MakeModel {
     /// not named answers as its default does. Everywhere else the parameter
     /// is read as it always is, so a step still refers to the run's value.
     assumed: std::collections::BTreeMap<String, crate::plan::Case>,
+}
+
+/// A pattern target as one resolution of a configuration states it, and what it is held
+/// to: the rule it is of, and the names that are read by the rule and made from the target.
+#[derive(Debug, PartialEq)]
+pub(super) struct Stated {
+    pub rule: Rule,
+    pub names: Vec<String>,
+    pub target: serde_json::Value,
+    pub computes: Vec<crate::plan::stem_values::StemValue>,
+}
+
+/// What holding a pattern target to its rule found ([`MakeModel::held_once`]).
+#[derive(Debug)]
+pub(super) struct Holding {
+    of: Stated,
+    /// The variables the names were read with, each as it stood.
+    asked: std::collections::BTreeMap<String, Standing>,
+    /// Which name the rule makes otherwise, as a refusal says it.
+    otherwise: Option<String>,
+}
+
+/// All that a resolution of the configuration has to say of one variable where a rule
+/// is read.
+#[derive(Debug, PartialEq)]
+struct Standing {
+    value: Option<Variable>,
+    replaced_default: Option<Variable>,
+    /// The lines that give it to a target or to those of a pattern.
+    lines: Vec<TargetVariable>,
+    case: Option<crate::plan::Case>,
+    exported: Option<bool>,
+    /// What it is besides, each told by a list of the resolution: given by a command line,
+    /// left to the run, `private` and the like ([`MakeModel::standing`]).
+    how: [bool; 10],
 }
 
 /// A recipe being read ([`MakeModel::read_a_recipe`]).
@@ -1351,6 +1392,7 @@ impl MakeModel {
         if let Some(first) = under.first {
             m.ending_blanks = first.ending_blanks.clone();
             (m.defaults, m.computed, m.untold) = (first.defaults.clone(), first.computed.clone(), first.untold.clone());
+            m.holdings = first.holdings.clone();
             m.replaced_by_command_line = first.replaced_by_command_line.clone();
         }
         // A value a resolution asks for has to WIN over the file's own
@@ -3314,6 +3356,7 @@ impl MakeModel {
             if (stands && !overrides) || adds_nothing {
                 continue;
             }
+            self.ask(name);
             // What the variable holds already, where that is not left to the run.
             let left_to_the_run = self.defaulted.contains(name) || self.recipe_only.contains(name);
             let given = autos.given(name);
@@ -3753,6 +3796,7 @@ impl MakeModel {
             }
             self.stem_use(format!("names the variable `$({name})`"));
         }
+        self.ask(name);
         if let Some(value) = self.own_value(name, autos, depth) {
             return value;
         }
@@ -4206,6 +4250,53 @@ impl MakeModel {
         )
     }
 
+    /// Which name `hold` finds that the rule of the pattern target `of` makes otherwise. It
+    /// is not asked again for a target stated and held so before, in this resolution or
+    /// another of the one configuration, where each variable the names were read with
+    /// stands here as it did there.
+    pub(super) fn held_once(&self, of: Stated, hold: impl FnOnce() -> Option<String>) -> Option<String> {
+        let as_it_stood = |(name, stood): (&String, &Standing)| self.standing(name) == *stood;
+        let held = |holding: &&Holding| holding.of == of && holding.asked.iter().all(as_it_stood);
+        if let Some(holding) = self.holdings.borrow().iter().find(held) {
+            return holding.otherwise.clone();
+        }
+        self.asked.replace(Some([shell::PROGRAM_NAME, shell::FLAGS_NAME].map(str::to_string).into()));
+        let otherwise = hold();
+        let asked = self.asked.take().unwrap_or_default().into_iter().map(|name| (name.clone(), self.standing(&name)));
+        self.holdings.borrow_mut().push(Holding { of, asked: asked.collect(), otherwise: otherwise.clone() });
+        otherwise
+    }
+
+    /// Keep that a reading asks for the variable `name`, where that is asked.
+    fn ask(&self, name: &str) {
+        if let Some(asked) = self.asked.borrow_mut().as_mut().filter(|asked| !asked.contains(name)) {
+            asked.insert(name.to_string());
+        }
+    }
+
+    /// How the variable `name` stands in this resolution.
+    fn standing(&self, name: &str) -> Standing {
+        Standing {
+            value: self.vars.get(name).cloned(),
+            replaced_default: self.replaced_defaults.get(name).cloned(),
+            lines: self.target_variables.iter().filter(|line| line.name == name).cloned().collect(),
+            case: self.assumed.get(name).cloned(),
+            exported: self.exports.get(name).copied(),
+            how: [
+                self.command_line_vars.contains(name),
+                self.left_to_the_run(name),
+                self.overriding.contains(name),
+                self.settled.contains(name),
+                self.private.contains(name),
+                self.undefined.contains(name),
+                self.without_blanks.contains(name),
+                self.cond_vars.contains_key(name),
+                self.run_switches.contains_key(name),
+                self.replaced_by_a_command_line(name),
+            ],
+        }
+    }
+
     /// What stands for `value`, which the pattern rule being read computes: one it
     /// computes twice is stated once.
     fn stem_value(&self, value: crate::plan::stem_values::StemValue) -> String {
@@ -4535,6 +4626,7 @@ impl MakeModel {
             if var != "call" && is_make_function(&var) {
                 return self.function_value(&var, &a[1..].join(","), autos, depth + 1);
             }
+            self.ask(&var);
             if self.is_kept_from(&var, autos) && !self.own.borrow().contains_key(&var) {
                 return String::new();
             }
@@ -7462,6 +7554,55 @@ mod tests {
         }
     }
 
+    /// What holding a pattern target to its rule found stands for another reading of the
+    /// configuration where the target is stated alike and each variable that was asked for
+    /// stands as it did: its value, the lines that give it to a target, and what a run may
+    /// give it. One that nothing asked for has no part in it.
+    #[test]
+    fn a_pattern_target_is_held_again_where_a_variable_it_was_read_with_is_another() {
+        const READ: &str = "OUTER = $(INNER)\nINNER = a\nf = $(1)$(CALLED)\nCALLED = b\n";
+        let model = |text: &str, first: Option<&MakeModel>| {
+            let mut m = MakeModel::with_flags(Path::new("."), &[], Under { first, ..Default::default() });
+            m.overlay_text(text).unwrap();
+            m
+        };
+        let first = model(READ, None);
+        let held_again = |m: &MakeModel, names: &[&str]| {
+            let of = Stated {
+                rule: Rule::default(),
+                names: names.iter().map(|name| name.to_string()).collect(),
+                target: serde_json::json!({}),
+                computes: Vec::new(),
+            };
+            let mut asked = false;
+            let otherwise = m.held_once(of, || {
+                asked = true;
+                m.leaving_no_trace(|| m.expand_inner("$(OUTER) $(call f,x) $(UNSET)", &Autos::default(), 0));
+                Some("`a`".to_string())
+            });
+            assert_eq!(otherwise.as_deref(), Some("`a`"));
+            asked
+        };
+        assert!(held_again(&first, &["x"]));
+        assert!(!held_again(&first, &["x"]));
+        assert!(held_again(&first, &["y"]), "another name is read");
+        for (line, again) in [
+            ("", false),
+            ("OTHER = c\n", false),
+            ("x: OTHER = c\n", false),
+            ("INNER = c\n", true),
+            ("CALLED = c\n", true),
+            ("UNSET = c\n", true),
+            ("x: INNER = c\n", true),
+            ("private INNER = a\n", true),
+            ("override INNER = a\n", true),
+        ] {
+            let there = model(&format!("{READ}{line}"), Some(&first));
+            assert_eq!(held_again(&there, &["x"]), again, "{line}");
+            assert!(!held_again(&there, &["x"]), "{line}: a second time");
+        }
+    }
+
     /// Text that is not ASCII reads and expands as itself: a message's dash, a
     /// file named in another language, and a `$` before a character of several
     /// bytes, which names a variable as any single character does.
@@ -9673,6 +9814,7 @@ impl MakeModel {
         // itself, so stating it asks nothing of the run.
         let read = self.own_read.borrow().clone();
         let exported = names.into_iter().map(|name| {
+            self.ask(&name);
             let of_its_own = own.get(&name);
             let value = match of_its_own {
                 Some(_) => self.own_value(&name, autos, 0).unwrap_or_default(),
