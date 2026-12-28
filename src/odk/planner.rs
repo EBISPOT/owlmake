@@ -1065,12 +1065,17 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
     }
     make.mark_recipe_only(&named.keys().cloned().collect(), &|name| format!("{MARK}{name}{MARK}"));
     // The ontology command is one the plan states.
-    let robot_prefix = match make.expand("$(ROBOT)").trim() {
-        "" => "robot".to_string(),
-        prefix => prefix.to_string(),
-    };
+    let robot_prefix = ontology_command(make);
     let make = &*make;
     let (mut tested, mut handed, mut stated) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+    // The recipe of a target made of the names a run gives is given them.
+    let not_taken = lists_not_taken(make);
+    for (target, list) in make.lists_left() {
+        match not_taken.contains(target) {
+            true => stated.insert(list.clone()),
+            false => handed.insert(list.clone()),
+        };
+    }
     for rule in make.rules.values().chain(make.pattern_rules.iter()) {
         let target = rule.targets.first().map(String::as_str).unwrap_or_default();
         let _own = make.reading_for(target);
@@ -1118,7 +1123,13 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
             stated.extend(unplaced.iter().filter(|(_, left)| **left > 0).map(|(name, _)| name.to_string()));
             // A reading that changes which steps owlmake reads the line as —
             // one of its own commands left to a shell — is one the plan states.
-            if shape(&steps) != shape(&robot::parse_recipe_line(&valued(&words), &robot_prefix)) {
+            // A list a run fills is empty in the configuration, and is read as the
+            // names it will hold.
+            let filled = match make.lists_left().get(target) {
+                Some(list) => words.replace(&format!("{MARK}{list}{MARK}"), "name"),
+                None => words.clone(),
+            };
+            if shape(&steps) != shape(&robot::parse_recipe_line(&valued(&filled), &robot_prefix)) {
                 stated.extend(unplaced.keys().map(|name| name.to_string()));
             }
             // A test the configuration's values would decide.
@@ -1141,6 +1152,88 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
     // So was one a function, or a name made of the value, took up.
     stated.extend(make.parameters().into_iter().filter(|(_, p)| p.fixed).map(|(name, _)| name));
     Some(tested.into_iter().chain(handed.difference(&stated).cloned()).collect())
+}
+
+/// The targets of `make` whose prerequisites are a list left for a run to fill
+/// ([`MakeModel::list_left_to_a_run`]) and whose recipe a plan cannot give the names.
+///
+/// It can where each line states the names as it does those of any pattern. A function
+/// takes none (`$(notdir $^)`), since nothing is known of a name before a run gives it;
+/// nor does an ontology command, whose options owlmake reads itself; nor a target that
+/// needs more than the names, since a run may give one of the others among them, which
+/// is one prerequisite. So `$+`, which has a name given twice twice, is no way to ask for
+/// them.
+///
+/// The recipes are read as they are when a target is planned, so `make` is one that is
+/// asked this and nothing else.
+pub(super) fn lists_not_taken(make: &MakeModel) -> std::collections::BTreeSet<String> {
+    const GIVEN_TWICE: &str = "\u{f8fd}";
+    let robot_prefix = ontology_command(make);
+    let takes = |target: &str, list: &str, rule: &super::makefile::Rule| {
+        let _own = make.reading_for(target);
+        let autos = Autos::of_rule(target, &Needed::of(&rule.prereqs, target), &rule.order_only, None);
+        // The names as the value a run gives, which a function takes at its default.
+        let mut asked = autos.apart();
+        ["<", "^", "?"].iter().for_each(|automatic| asked.set_to_parameter(automatic, list));
+        asked.set("+", GIVEN_TWICE);
+        let as_lines = runs_as_lines(make, &rule.recipe, &autos, target, &robot_prefix);
+        let stops = make.recipe_shell().stops_at_a_failure();
+        let mut captures = super::makefile::Captures::default();
+        rule.recipe.iter().all(|line| {
+            let as_a_value = make.line_words(line, &asked, target);
+            let words = make.line_words(line, &autos.apart(), target);
+            let (parked, read) = make.recipe_line(
+                line,
+                &autos,
+                target,
+                &|line| steps_of_line(line, &robot_prefix, as_lines, stops),
+                &|line| is_robot_line(line, &robot_prefix),
+            );
+            let steps = match is_its_shells(&parked, &read, &robot_prefix) {
+                true => vec![robot::whole_line(&parked.line)],
+                false => read,
+            };
+            let names_them = crate::plan::listing::marks(&words).iter().any(|mark| mark.each.parameter().is_some());
+            !(names_them && runs_ontology_tools(&words, &robot_prefix))
+                && !as_a_value.contains(GIVEN_TWICE)
+                && !make.holds_to_its_default(list)
+                && make.carry(target, &steps, &parked, &mut captures).is_ok()
+        })
+    };
+    let mut not_taken = std::collections::BTreeSet::new();
+    for (target, list) in make.lists_left() {
+        let refused_before = make.uncarried.borrow().clone();
+        let unknown_before = make.unknown_functions.borrow().clone();
+        let takes_them = make.rules.get(target).is_some_and(|rule| {
+            rule.prereqs.len() == 1 && make.joined_rules(target).is_empty() && takes(target, list, rule)
+        });
+        let is_stated = *make.uncarried.borrow() == refused_before && *make.unknown_functions.borrow() == unknown_before;
+        if !(takes_them && is_stated) {
+            not_taken.insert(target.clone());
+        }
+        *make.uncarried.borrow_mut() = refused_before;
+        *make.unknown_functions.borrow_mut() = unknown_before;
+    }
+    not_taken
+}
+
+/// The words the ontology command is run by, `robot` where the configuration names none.
+fn ontology_command(make: &MakeModel) -> String {
+    match make.expand("$(ROBOT)").trim() {
+        "" => "robot".to_string(),
+        command => command.to_string(),
+    }
+}
+
+/// Whether `parked`, a recipe line owlmake reads the steps `read` from, is left to its
+/// shell whole. A line whose shell runs a command between backticks runs it when the
+/// line runs, after the lines before it. So is a line none of owlmake's own steps can
+/// take with the commands it holds (`Parked::needs_its_shell`), and one its shell
+/// refuses, which names nothing: a quote it leaves open runs to its end.
+fn is_its_shells(parked: &super::makefile::Parked, read: &[Step], robot_prefix: &str) -> bool {
+    parked.runs_backticks()
+        || parked.needs_its_shell(read, is_robot_line(&parked.line, robot_prefix))
+        || robot::is_refused_by_the_shell(&parked.line)
 }
 
 /// Which steps `steps` are, without what they hold: how owlmake reads the
@@ -2808,14 +2901,7 @@ fn plan_rule_read(
         }
         make.name_the_files_read(&mut parked, &read, &steps, false);
         let expanded = parked.line.clone();
-        // A line whose shell runs a command between backticks runs it when the
-        // line runs, after the lines before it: the line is that shell's, whole.
-        // So is a line none of owlmake's own steps can take with the commands
-        // it holds (`Parked::needs_its_shell`), and one its shell refuses, which
-        // names nothing: a quote it leaves open runs to its end.
-        let shell_line = parked.runs_backticks()
-            || parked.needs_its_shell(&read, is_robot_line(&expanded, robot_prefix))
-            || robot::is_refused_by_the_shell(&expanded);
+        let shell_line = is_its_shells(&parked, &read, robot_prefix);
         if !names_target {
             // `$@` may reach the expanded text through a variable's value, so
             // the expanded line is checked for both spellings of the target. A

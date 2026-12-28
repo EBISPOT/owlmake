@@ -1,0 +1,2 @@
+exit 0
+echo "" > out.txt; sh say.sh >> out.txt

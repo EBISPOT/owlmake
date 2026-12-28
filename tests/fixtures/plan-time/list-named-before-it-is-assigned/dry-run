@@ -1,0 +1,3 @@
+exit 0
+echo "all= later=data/b.tsv" > out.txt
+echo "all= empty=" > second.txt

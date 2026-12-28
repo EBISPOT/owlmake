@@ -5011,9 +5011,11 @@ const HELD_FILE: &str = "\u{E010}";
 const HELD_STEM: &str = "\u{E011}";
 
 /// Rebase a pattern, or a name a pattern leaves out: the directory it is
-/// written in is a path, and its last part is kept as it is written.
+/// written in is a path, and its last part is kept as it is written. The names a run
+/// gives (`{param:TSV}`) are from the build directory, wherever the file that takes them
+/// is.
 fn rebase_pattern(pattern: &str, from: &Path, to: &Path) -> String {
-    if pattern.starts_with('/') {
+    if pattern.starts_with('/') || crate::plan::Each::of(pattern, &[]).parameter().is_some() {
         return pattern.to_string();
     }
     let (within, last) = match pattern.rfind('/') {
@@ -6537,6 +6539,7 @@ imports:
                 { "each": "../patterns/data/default/*.tsv", "except": ["../patterns/data/default/skip.tsv"], "as": "{each:path}" },
                 { "each": "../patterns/data/default/*.tsv", "as": "../patterns/dosdp-patterns/{each:stem}.yaml" },
                 { "each": "*.md", "excluding": ["draft"], "as": ["-i", "tmp/{each:file}"] },
+                { "each": "{param:TSV}", "as": "{each:path}" },
             ],
             "input": { "each": "../../docs/*.md", "first": true, "as": "{each:path}" },
         });
@@ -6545,6 +6548,7 @@ imports:
                 { "each": "src/patterns/data/default/*.tsv", "except": ["src/patterns/data/default/skip.tsv"], "as": "{each:path}" },
                 { "each": "src/patterns/data/default/*.tsv", "as": "src/patterns/dosdp-patterns/{each:stem}.yaml" },
                 { "each": "src/ontology/*.md", "excluding": ["draft"], "as": ["-i", "src/ontology/tmp/{each:file}"] },
+                { "each": "{param:TSV}", "as": "{each:path}" },
             ],
             "input": { "each": "docs/*.md", "first": true, "as": "{each:path}" },
         });
@@ -7479,6 +7483,10 @@ mod format_floor_tests {
         // Its fields are as they were, and an older build stops at the step too, so
         // the floor stays.
         //
+        // What an `each` names may be a parameter (`{param:TSV}`): the names a run
+        // gives it. An older build says that it cannot be left to a run and
+        // refuses the file, so the floor stays.
+        //
         // `emulate_robot_version` says that a stated version, whichever it is,
         // writes no OBO `[Instance]` frames, and a file states it also where it is
         // the generation a build that states none follows. The field is as it was.
@@ -7660,7 +7668,7 @@ mod format_floor_tests {
         // configuration tests one. Where a file states none, 0.5.0 takes `IMP` and `MIR` for
         // the switches of its groups, as it does with the file it writes itself: a run that
         // names neither builds the same, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "8d28c41de90ef65e";
+        const PLAN_SCHEMA_DIGEST: &str = "2f587165802af9ac";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
