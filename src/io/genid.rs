@@ -27,7 +27,7 @@ use horned_owl::model::{
 };
 
 use crate::io::owlfunc::{cmp_ce, cmp_component, cmp_individual};
-use crate::io::rdf_graph::{Kind, Node, Recording, Statement};
+use crate::io::rdf_graph::{Graph, Kind, Node, Reader, Recording, Statement};
 use crate::io::shared_key;
 use crate::model::Model;
 
@@ -354,8 +354,20 @@ pub struct Genids {
     debug_hi: u64,
     /// Whether a node belongs to the graph that numbers it, and an expression that a
     /// later graph names too takes another there, as one that another axiom of the
-    /// same graph states does.
+    /// same graph states does. An axiom is then in the graph of each entity it is
+    /// about.
     nodes_of_one_graph: bool,
+    /// The anonymous individuals called by the number of their node in such a graph.
+    called: std::collections::HashSet<String>,
+    /// The nodes of the graph being made that are called by their numbers: those
+    /// individuals, and each axiom whose annotations are annotated.
+    called_nodes: rustc_hash::FxHashSet<u64>,
+    /// The node of each annotated annotation of the graph being made, where each graph
+    /// numbers its own nodes: every axiom of it with such an annotation has that one.
+    annotated_annotations: HashMap<Annotation<RcStr>, u64>,
+    /// The number of the next node of a statement that the other nodes are numbered
+    /// without ([`Self::out_of_count`]).
+    uncounted: u64,
     /// [`crate::model::Model::one_target`].
     one_target: std::collections::HashSet<(String, String)>,
     /// If set, the counter value at the start of each owning entity (owner → id).
@@ -635,6 +647,28 @@ impl Genids {
             self.span_intern.clear();
             self.cross_intern.clear();
             self.doc_shared_intern.clear();
+            self.seen_anon.clear();
+            self.anon_ids.clear();
+            self.reached.clear();
+            self.called_nodes.clear();
+            self.annotated_annotations.clear();
+        }
+    }
+
+    /// Number the nodes that `f` takes apart from every other, after them.
+    fn out_of_count<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        std::mem::swap(&mut self.counter, &mut self.uncounted);
+        let made = f(self);
+        std::mem::swap(&mut self.counter, &mut self.uncounted);
+        made
+    }
+
+    /// The node of a literal.
+    fn literal(&self, l: &Literal<RcStr>) -> Node {
+        if self.nodes_of_one_graph {
+            Node::Literal(l.clone())
+        } else {
+            Node::of_literal(l)
         }
     }
 
@@ -657,24 +691,71 @@ impl Genids {
         if let Some(version) = id.and_then(|id| id.viri.as_ref()) {
             self.state(&node, "http://www.w3.org/2002/07/owl#versionIRI", &Node::Iri(version.underlying()));
         }
-        for ac in model.ont.iter() {
-            if let Component::Import(i) = &ac.component {
-                self.state(&node, "http://www.w3.org/2002/07/owl#imports", &Node::Iri(i.0.underlying()));
-            }
+        let mut imports: Vec<RcStr> = model
+            .ont
+            .iter()
+            .filter_map(|ac| match &ac.component {
+                Component::Import(i) => Some(i.0.underlying()),
+                _ => None,
+            })
+            .collect();
+        if self.nodes_of_one_graph {
+            imports.sort_by(|a, b| crate::owlapi_hash::iri_cmp(a, b));
+        }
+        for import in imports {
+            self.state(&node, "http://www.w3.org/2002/07/owl#imports", &Node::Iri(import));
         }
         node
     }
 
-    /// The graph being made is whole: write it, from `root` where it is about a
-    /// node, and hand what is written on `to` whoever reads it once there is a
-    /// good deal of it.
-    fn end_graph(&mut self, root: Option<&str>, to: &mut dyn FnMut(Vec<Statement>)) {
-        const AT_ONCE: usize = 4096;
-        if let Some(r) = &mut self.recording {
-            r.finish(root.map(|iri| Node::Iri(RcStr::from(iri))));
-            if r.statements.len() >= AT_ONCE {
-                to(std::mem::take(&mut r.statements));
+    /// State the `annotations` of the ontology, `ontology`, in the graph of the header,
+    /// and what the axioms that name an anonymous individual among their values say.
+    /// The annotations of those annotations are no part of a document whose graphs
+    /// share no node.
+    fn state_ontology_annotations(&mut self, model: &Model, ontology: &Node, mut annotations: Vec<&Annotation<RcStr>>) {
+        annotations.sort_by(|a, b| {
+            crate::owlapi_hash::iri_cmp(a.ap.0.as_ref(), b.ap.0.as_ref())
+                .then_with(|| crate::io::owlfunc::cmp_annotation_value(&a.av, &b.av))
+        });
+        for a in annotations {
+            if let AnnotationValue::AnonymousIndividual(x) = &a.av {
+                self.translate_anonymous(x.0.as_ref());
             }
+            let value = self.value_node(&a.av);
+            self.state_by(ontology, &a.ap.0.underlying(), &value);
+            if let AnnotationValue::AnonymousIndividual(x) = &a.av {
+                let mut naming: Vec<&AnnotatedComponent<RcStr>> = model
+                    .ont
+                    .iter()
+                    .filter(|ac| !matches!(ac.component, Component::OntologyAnnotation(_)))
+                    .filter(|ac| referenced_anonymous(ac).iter().any(|named| named == x.0.as_ref()))
+                    .collect();
+                naming.sort_by(|a, b| cmp_annotated_axiom(a, b));
+                for ac in naming {
+                    self.translate_axiom("", ac);
+                }
+            }
+        }
+    }
+
+    /// The graph being made is whole: hand it on to whoever reads graphs, or write
+    /// it, from `root` where it is about a node, and hand what is written on once
+    /// there is a good deal of it.
+    fn end_graph(&mut self, root: Option<&str>, to: &mut Reader) {
+        const AT_ONCE: usize = 4096;
+        let Some(r) = &mut self.recording else { return };
+        let root = root.map(|iri| Node::Iri(RcStr::from(iri)));
+        match to {
+            Reader::Graphs(to) => {
+                r.hand_on(&self.cur_graph, self.cur_kind, root.into_iter().collect(), &self.called_nodes, to)
+            }
+            Reader::Statements(to) => {
+                r.finish(root);
+                if r.statements.len() >= AT_ONCE {
+                    to(std::mem::take(&mut r.statements));
+                }
+            }
+            Reader::Nobody => {}
         }
     }
 
@@ -862,6 +943,9 @@ impl Genids {
         if self.seen_anon.insert(id.to_string()) {
             let node = self.fresh();
             self.anon_ids.insert(id.to_string(), node);
+            if self.called.contains(id) {
+                self.called_nodes.insert(node);
+            }
         }
         Node::Blank(self.anon_ids.get(id).copied().unwrap_or(0))
     }
@@ -870,7 +954,7 @@ impl Genids {
     fn value_node(&mut self, value: &AnnotationValue<RcStr>) -> Node {
         match value {
             AnnotationValue::IRI(i) => Node::Iri(i.underlying()),
-            AnnotationValue::Literal(l) => Node::of_literal(l),
+            AnnotationValue::Literal(l) => self.literal(l),
             AnnotationValue::AnonymousIndividual(a) => {
                 Node::Blank(self.anon_ids.get(a.0.as_ref()).copied().unwrap_or(0))
             }
@@ -1423,7 +1507,7 @@ impl Genids {
             }
             CE::DataHasValue { dp, l } => {
                 parts.push(self.entity(Kind::DataProperty, &dp.0));
-                parts.push(Node::of_literal(l));
+                parts.push(self.literal(l));
             }
             CE::DataMinCardinality { dp, dr, .. }
             | CE::DataMaxCardinality { dp, dr, .. }
@@ -1487,7 +1571,7 @@ impl Genids {
                 let mut list = CellsAndMembers::default();
                 for l in sorted.into_iter().rev() {
                     list.cells.insert(0, self.fresh_cell());
-                    list.members.insert(0, Node::of_literal(l));
+                    list.members.insert(0, self.literal(l));
                 }
                 let list = self.state_list(&list.cells, &list.members, RDF_LIST);
                 self.state(&node, "http://www.w3.org/2002/07/owl#oneOf", &list);
@@ -1503,7 +1587,7 @@ impl Genids {
                     list.cells.insert(0, self.fresh_cell());
                     let member = Node::Blank(self.fresh());
                     let p = self.iri(facet.f.as_ref());
-                    self.state_by(&member, &p, &Node::of_literal(&facet.l));
+                    self.state_by(&member, &p, &self.literal(&facet.l));
                     list.members.insert(0, member);
                 }
                 let list = self.state_list(&list.cells, &list.members, RDF_LIST);
@@ -1569,7 +1653,9 @@ impl Genids {
         }
         let value = self.value_node(&anno.av);
         self.state_by(subject, &anno.ap.0.underlying(), &value);
-        self.entity(Kind::AnnotationProperty, &anno.ap.0);
+        if !self.nodes_of_one_graph {
+            self.entity(Kind::AnnotationProperty, &anno.ap.0);
+        }
         if let AnnotationValue::AnonymousIndividual(a) = &anno.av {
             self.object_anon(a.0.as_ref());
             if !anno.ann.is_empty() {
@@ -1582,7 +1668,16 @@ impl Genids {
         // `ann` set — and each nesting level reifies as a further `owl:Annotation`
         // node, so each one consumes an id.
         if !anno.ann.is_empty() {
-            let id = self.fresh();
+            let id = match self.annotated_annotations.get(anno) {
+                Some(&id) => id,
+                None => {
+                    let id = self.fresh();
+                    if self.nodes_of_one_graph {
+                        self.annotated_annotations.insert(anno.clone(), id);
+                    }
+                    id
+                }
+            };
             self.annotation_nodes.push(id);
             self.state_annotation_node(id, subject, anno, &value);
             self.translate_annotations(&Node::Blank(id), &anno.ann);
@@ -1619,6 +1714,9 @@ impl Genids {
     /// The annotations of the reified axiom `node`, recording those that carry
     /// annotations of their own for the writer.
     fn translate_node_annotations(&mut self, node: u64, anns: &std::collections::BTreeSet<Annotation<RcStr>>) {
+        if anns.iter().any(|a| !a.ann.is_empty()) {
+            self.called_nodes.insert(node);
+        }
         if let (Some(general), 1) = (self.general_reif_for, self.axiom_depth) {
             self.general_reif.entry(general).or_insert(node);
         }
@@ -1649,6 +1747,9 @@ impl Genids {
         node: u64,
         anns: &std::collections::BTreeSet<Annotation<RcStr>>,
     ) {
+        if self.nodes_of_one_graph {
+            return self.translate_node_annotations(node, anns);
+        }
         match *first {
             None => {
                 *first = Some(node);
@@ -1750,44 +1851,35 @@ impl Genids {
 /// assertions in the order the frame writes them, which `frame_orders` gives
 /// ([`crate::io::frame_twins::assertion_orders`]).
 pub fn compute(model: &Model, frame_orders: &FrameOrders, debug_lo: u64, debug_hi: u64) -> Genids {
-    walk(model, frame_orders, debug_lo, debug_hi, None, &mut |_| ())
+    walk_in(model, frame_orders, debug_lo, debug_hi, None, &mut Reader::Nobody)
 }
 
-/// The signature of the target of an `owl:Axiom` block that is an anonymous expression
-/// written in place, after the property's.
-pub const TARGET_IN_PLACE: &str = "\u{1}A\u{1}";
-
-/// What [`compute`] tells of a document in the profile of [`Model::owlapi_456`], which
-/// names no node by its number but that of an axiom whose annotations are annotated: the
-/// numbers its `owl:Axiom` blocks and its rules are ordered by, and the nodes of the
-/// annotations of annotations, but for those of the ontology's annotations. An axiom is numbered in the frame of each entity it is about, and an
-/// expression that several graphs name takes a node of its own in each. The target of
-/// an axiom is written in place where it is anonymous, and has the signature of that.
-pub fn orders_456(model: &Model, frame_orders: &FrameOrders) -> Genids {
-    let walked = walk_in(model, frame_orders, 0, 0, None, true, &mut |_| ());
-    let mut reif = walked.reif;
-    for (sig, _) in reif.values_mut().flatten() {
-        if let Some(at) = sig.find("\u{1}N\u{1}genid") {
-            sig.truncate(at);
-            sig.push_str(TARGET_IN_PLACE);
-        }
-    }
-    Genids {
-        reif,
-        rule_ids: walked.rule_ids,
-        chain_reif: walked.chain_reif,
-        nested: walked.nested,
-        nested_axioms: walked.nested_axioms,
-        general_nested: walked.general_nested,
-        ..Default::default()
-    }
+/// Hand each graph of a document in the profile of [`Model::owlapi_456`] to `to`, in the
+/// order of the document. No node is of two graphs there. An axiom is in the graph of
+/// each entity it is about, and what is said of an anonymous individual in each graph
+/// that names it. The axioms about anonymous individuals that no graph reached come
+/// back.
+pub(crate) fn graphs<'m>(
+    model: &'m Model,
+    frame_orders: &FrameOrders,
+    to: &mut dyn FnMut(Graph<'_>),
+) -> Vec<&'m AnnotatedComponent<RcStr>> {
+    let walked = walk_in(model, frame_orders, 0, 0, Some(Recording::default()), &mut Reader::Graphs(to));
+    let unreached: std::collections::HashSet<u64> =
+        walked.reachable.iter().copied().filter(|k| !walked.anon_home.contains_key(k)).collect();
+    model
+        .ont
+        .iter()
+        .filter(|ac| !unreached.is_empty() && names_anonymous(&ac.component) && unreached.contains(&axiom_identity(ac)))
+        .collect()
 }
 
 /// Hand on the statements of `model`'s graph, in order, some at a time
 /// ([`crate::io::statements`]).
 pub(crate) fn statements(model: &Model, to: &mut dyn FnMut(Vec<Statement>)) {
     let frame_orders = crate::io::frame_twins::assertion_orders(model);
-    let walked = walk(model, &frame_orders, 0, 0, Some(Recording::default()), to);
+    let walked =
+        walk_in(model, &frame_orders, 0, 0, Some(Recording::default()), &mut Reader::Statements(&mut *to));
     to(walked.recording.map(|r| r.statements).unwrap_or_default());
 }
 
@@ -1806,29 +1898,19 @@ fn in_render_order(section: &mut Vec<String>) {
 /// own, by subject.
 type FrameOrders<'a> = std::collections::HashMap<String, Vec<&'a AnnotatedComponent<RcStr>>>;
 
-fn walk(
-    model: &Model,
-    frame_orders: &FrameOrders,
-    debug_lo: u64,
-    debug_hi: u64,
-    recording: Option<Recording>,
-    to: &mut dyn FnMut(Vec<Statement>),
-) -> Genids {
-    walk_in(model, frame_orders, debug_lo, debug_hi, recording, false, to)
-}
-
-/// [`walk`], of a document whose expressions share nodes across its graphs, or, with
-/// `nodes_of_one_graph`, of one where each graph numbers its own
-/// ([`Genids::nodes_of_one_graph`]).
+/// Walk the ontology, graph by graph, and hand what it states to `to`. A reader of
+/// whole graphs is given a document where each graph numbers its own nodes
+/// ([`Genids::nodes_of_one_graph`]); any other, one whose expressions share nodes across
+/// its graphs.
 fn walk_in(
     model: &Model,
     frame_orders: &FrameOrders,
     debug_lo: u64,
     debug_hi: u64,
     recording: Option<Recording>,
-    nodes_of_one_graph: bool,
-    to: &mut dyn FnMut(Vec<Statement>),
+    to: &mut Reader,
 ) -> Genids {
+    let nodes_of_one_graph = matches!(to, Reader::Graphs(_));
     // An ANONYMOUS ontology is itself a blank node, so it takes the first id and
     // every other node in the document shifts by one. (A 25-line fixture through
     // both writers: the same shared restriction is `genid2` when the ontology is
@@ -1869,6 +1951,8 @@ fn walk_in(
         debug_hi,
         nodes_of_one_graph,
         one_target: if nodes_of_one_graph { model.one_target.clone() } else { Default::default() },
+        called: if nodes_of_one_graph { crate::io::owlrdf::anonymous_multiples(model) } else { Default::default() },
+        uncounted: 1 << 32,
         trace: std::env::var("OM_GENID_TRACE").ok(),
         recording,
         ..Default::default()
@@ -1891,6 +1975,7 @@ fn walk_in(
             };
             let subjects: Vec<String> = match &ac.component {
                 Component::ClassAssertion(ax) => anon(&ax.i).into_iter().collect(),
+                Component::ObjectPropertyAssertion(ax) if nodes_of_one_graph => anon(&ax.from).into_iter().collect(),
                 Component::ObjectPropertyAssertion(ax) => anon(assertion_about(ax)).into_iter().collect(),
                 Component::DataPropertyAssertion(ax) => anon(&ax.from).into_iter().collect(),
                 Component::NegativeObjectPropertyAssertion(ax) => anon(&ax.from).into_iter().collect(),
@@ -1950,16 +2035,36 @@ fn walk_in(
         if let Some(owner) = body_owner(&ac.component) {
             bodied_entities.insert(owner);
         }
-        let named_difference = |c: &Component<RcStr>| matches!(c, Component::DifferentIndividuals(d) if all_named(&d.0));
-        let owner = owner_iri(&ac.component).filter(|_| !nodes_of_one_graph || !named_difference(&ac.component));
-        if let Some(owner) = owner {
-            if nodes_of_one_graph {
-                let framed: std::collections::BTreeSet<String> =
-                    crate::io::frame_literals::framed_by(&ac.component).into_iter().collect();
-                for other in framed.into_iter().filter(|other| *other != owner) {
-                    by_entity.entry(other).or_default().push(ac);
+        let mut owner = owner_iri(&ac.component);
+        if nodes_of_one_graph {
+            match &ac.component {
+                Component::DifferentIndividuals(_) => owner = None,
+                // A chain that gives an inverse is in the graph of the property that
+                // names.
+                Component::SubObjectPropertyOf(ax) if matches!(ax.sub, SOPE::ObjectPropertyChain(_)) => {
+                    owner = Some(ope_owner(&ax.sup))
                 }
+                _ => {}
             }
+            let mut framed: std::collections::BTreeSet<String> =
+                crate::io::frame_literals::framed_by(&ac.component).into_iter().collect();
+            // An assertion on an inverse is in the graph of the individual it is made
+            // of too.
+            if let Component::ObjectPropertyAssertion(ax) = &ac.component {
+                framed.extend(named_individual(&ax.from));
+            }
+            for other in framed.into_iter().filter(|other| owner.as_ref() != Some(other)) {
+                by_entity.entry(other).or_default().push(ac);
+            }
+        }
+        // A disjointness of three or more properties is a general axiom, and in the graph
+        // of a property that one of them is the inverse of too.
+        let general_too = nodes_of_one_graph
+            && matches!(&ac.component, Component::DisjointObjectProperties(ax) if ax.0.len() > 2);
+        if general_too && owner.is_some() {
+            general.push(ac);
+        }
+        if let Some(owner) = owner {
             by_entity.entry(owner).or_default().push(ac);
         } else if is_general_axiom(&ac.component) {
             general.push(ac);
@@ -1982,7 +2087,14 @@ fn walk_in(
             Of::Datatype => !crate::io::owlrdf::is_builtin_datatype(i),
             _ => !crate::io::entities::is_builtin(kind, i),
         };
-        let undeclared = |kind: &str, iri: &String| -> bool { !model.imports_have(&format!("{kind}\u{0}{iri}")) };
+        // Where each graph numbers its own nodes, an entity that only the ontology's own
+        // annotations name is none of the document's.
+        let header_only =
+            if nodes_of_one_graph { crate::io::entities::header_only(model) } else { Default::default() };
+        let undeclared = |kind: &str, iri: &String| -> bool {
+            let key = format!("{kind}\u{0}{iri}");
+            !model.imports_have(&key) && !header_only.contains(&key)
+        };
         let sig_datatypes: std::collections::HashSet<String> =
             sig.datatypes.iter().chain(&sig.literal_datatypes).cloned().collect();
         if let Some(r) = &mut g.recording {
@@ -2024,7 +2136,19 @@ fn walk_in(
             sig.classes.iter().filter(|i| by_entity.contains_key(*i) || keep(Of::Class, "class", i)).cloned(),
         );
         individuals.extend(sig.individuals.iter().filter(|i| stated(Of::NamedIndividual, "ni", i)).cloned());
-        datatypes.extend(sig_datatypes.iter().filter(|i| own(Of::Datatype, i) && stated(Of::Datatype, "dt", i)).cloned());
+        let axioms_name = |i: &String| !header_only.contains(&format!("dt\u{0}{i}"));
+        datatypes.extend(
+            sig_datatypes
+                .iter()
+                .filter(|i| own(Of::Datatype, i) && stated(Of::Datatype, "dt", i) && axioms_name(i))
+                .cloned(),
+        );
+        // …and one that is built in, or that only literals name, for what is said of it.
+        if nodes_of_one_graph {
+            let named = crate::io::entities::signature(model);
+            let named = named.into_iter().filter(|(kind, _)| *kind == Of::Datatype).map(|(_, iri)| iri);
+            datatypes.extend(named.filter(|i| by_entity.contains_key(i) && axioms_name(i)));
+        }
     }
 
     // Each section is ordered by its IRI split at the NCName boundary — the same
@@ -2040,9 +2164,13 @@ fn walk_in(
     // about it as that kind. The annotations of the IRI are in neither.
     let mut kinds_of: HashMap<&str, u32> = HashMap::new();
     for section in [&ann_props, &datatypes, &obj_props, &data_props, &classes, &individuals] {
-        for iri in section {
+        for iri in section.iter().filter(|_| !nodes_of_one_graph) {
             *kinds_of.entry(iri.as_str()).or_default() += 1;
         }
+    }
+    let signature = if nodes_of_one_graph { crate::io::entities::signature(model) } else { Default::default() };
+    for (_, iri) in &signature {
+        *kinds_of.entry(iri.as_str()).or_default() += 1;
     }
     let punned = |iri: &str| kinds_of.get(iri).is_some_and(|n| *n > 1);
     let illegal = match &g.recording {
@@ -2057,6 +2185,9 @@ fn walk_in(
     let ontology = g.state_header(model);
     // Where each graph numbers its own nodes, the annotations of the ontology's
     // annotations are no part of the document.
+    if nodes_of_one_graph {
+        g.state_ontology_annotations(model, &ontology, ont_anns.iter().collect());
+    }
     for oa in ont_anns.iter().filter(|_| !nodes_of_one_graph) {
         let mark = g.annotation_nodes.len();
         g.translate_annotation(&ontology, oa);
@@ -2065,8 +2196,10 @@ fn walk_in(
             g.ontology_nested.push((oa.clone(), ids));
         }
     }
-    if let Some(r) = &mut g.recording {
-        r.finish_header(&ontology);
+    match (&mut g.recording, &mut *to) {
+        (Some(r), Reader::Graphs(to)) => r.hand_on(HEADER_GRAPH, None, vec![ontology], &g.called_nodes, to),
+        (Some(r), _) => r.finish_header(&ontology),
+        (None, _) => {}
     }
 
     // Entities in render order; each entity's axioms by axiom-type index, then
@@ -2145,13 +2278,20 @@ fn walk_in(
                             std::mem::discriminant(&ac.component)
                         );
                     }
-                    g.translate_axiom(iri, ac);
+                    let gives_inverse = matches!(&ac.component, Component::SubObjectPropertyOf(ax)
+                        if matches!((&ax.sub, &ax.sup), (SOPE::ObjectPropertyChain(_), OPE::InverseObjectProperty(_))));
+                    if nodes_of_one_graph && gives_inverse {
+                        g.out_of_count(|g| g.translate_axiom(iri, ac));
+                    } else {
+                        g.translate_axiom(iri, ac);
+                    }
                 }
                 g.end_graph(Some(iri), to);
             } else if !illegal.contains(iri)
                 && g.recording.as_ref().is_some_and(|r| r.untyped.contains(&(kind, iri.clone())))
             {
                 g.begin_graph(iri.clone());
+                g.cur_kind = Some(kind);
                 g.state_type(&Node::Iri(RcStr::from(iri.as_str())), kind.type_iri());
                 g.end_graph(Some(iri), to);
             }
@@ -2170,6 +2310,11 @@ fn walk_in(
         // over.
         let mut naming: HashMap<String, Vec<&AnnotatedComponent<RcStr>>> = HashMap::new();
         for ac in model.ont.iter() {
+            // The annotations of the ontology are of no axiom. An individual that only
+            // they name besides has its graph where each graph numbers its own nodes.
+            if nodes_of_one_graph && matches!(ac.component, Component::OntologyAnnotation(_)) {
+                continue;
+            }
             for x in referenced_anonymous(ac) {
                 naming.entry(x).or_default().push(ac);
             }
@@ -2184,12 +2329,19 @@ fn walk_in(
             let mut root = true;
             for ac in refs {
                 if let Component::DifferentIndividuals(d) = &ac.component {
+                    if nodes_of_one_graph {
+                        continue;
+                    }
                     let first = d.0.iter().min_by(|a, b| cmp_individual(a, b));
                     if d.0.len() != 2 || !matches!(first, Some(Individual::Anonymous(a)) if a.0.as_ref() == x) {
                         continue;
                     }
                 }
-                if axiom_subject(&ac.component).as_deref() != Some(x.as_str()) {
+                let subject = match &ac.component {
+                    Component::ObjectPropertyAssertion(ax) if nodes_of_one_graph => anonymous_id(&ax.from),
+                    c => axiom_subject(c),
+                };
+                if subject.as_deref() != Some(x.as_str()) {
                     root = false;
                     break;
                 }
@@ -2241,12 +2393,21 @@ fn walk_in(
             })
             .cloned()
             .collect();
+        // Where each graph numbers its own nodes, they come as the ontology holds them.
+        let mut held = if nodes_of_one_graph {
+            crate::io::owlrdf::held_assertions(model, &untyped)
+        } else {
+            Default::default()
+        };
         untyped.sort_by(|a, b| {
             crate::io::owlrdf::iri_key(a).cmp(&crate::io::owlrdf::iri_key(b))
         });
         for iri in untyped {
             let mut axioms = by_entity.remove(&iri).unwrap_or_default();
             axioms.sort_by(|a, b| cmp_annotated_axiom(a, b));
+            if let Some(held) = held.remove(&iri) {
+                axioms = held;
+            }
             g.entity_start.insert(iri.clone(), g.counter);
             if g.subtree_debug {
                 eprintln!("[start] {iri} {}", g.counter);
@@ -2345,10 +2506,17 @@ fn walk_in(
                 }
             }
         }
-        if let Some(r) = &mut g.recording {
-            variables.iter().for_each(|v| r.write_from(v));
+        match (&mut g.recording, &mut *to) {
+            (Some(r), Reader::Graphs(to)) => r.hand_on(RULES_GRAPH, None, variables, &g.called_nodes, to),
+            (Some(r), _) => {
+                variables.iter().for_each(|v| r.write_from(v));
+                g.end_graph(None, to);
+            }
+            (None, _) => {}
         }
-        g.end_graph(None, to);
+    }
+    if nodes_of_one_graph {
+        return g;
     }
 
     // An annotated chain whose super-property is an inverse is stated under the
@@ -2621,7 +2789,13 @@ impl Genids {
         // …and, its own statements made, reaches the anonymous individuals it
         // names.
         if let Some(key) = anon_key {
-            for x in reached_individuals(&ac.component) {
+            let reached = match &ac.component {
+                Component::DifferentIndividuals(ax) if self.nodes_of_one_graph => {
+                    ordered_individuals(&ax.0).into_iter().filter_map(anonymous_id).collect()
+                }
+                c => reached_individuals(c),
+            };
+            for x in reached {
                 self.reach(&x, Some(key));
             }
         }
@@ -2919,13 +3093,29 @@ impl Genids {
                     OPE::InverseObjectProperty(_) => (&ax.to, &ax.from),
                 };
                 let p = RcStr::from(ope_iri(&ax.ope));
-                let (s, o) = (self.translate_individual(from), self.translate_individual(to));
+                let s = self.translate_individual(from);
+                match &ax.ope {
+                    OPE::ObjectProperty(p) | OPE::InverseObjectProperty(p) => self.entity(Kind::ObjectProperty, &p.0),
+                };
+                let o = self.translate_individual(to);
                 self.state_by(&s, &p, &o);
                 self.object(to);
                 // The assertion stated the other way round is a new axiom without
                 // the annotations, so only an assertion on a named property
                 // reifies here. The reification of one on an inverse takes its
                 // nodes after every other (`inverse_assertion`).
+                let about_another = named_individual(from).is_some_and(|iri| iri != self.cur_graph);
+                if self.nodes_of_one_graph
+                    && !ac.ann.is_empty()
+                    && matches!(ax.ope, OPE::InverseObjectProperty(_))
+                    && !about_another
+                {
+                    self.out_of_count(|g| {
+                        let rid = g.fresh();
+                        g.state_reification(rid, &s, &p, &o);
+                        g.translate_node_annotations(rid, &ac.ann);
+                    });
+                }
                 if !ac.ann.is_empty() && matches!(ax.ope, OPE::ObjectProperty(_)) {
                     self.object(from);
                     self.object(to);
@@ -2945,7 +3135,8 @@ impl Genids {
             }
             Component::DataPropertyAssertion(ax) => {
                 let (s, p) = (self.translate_individual(&ax.from), ax.dp.0.underlying());
-                let o = Node::of_literal(&ax.to);
+                self.entity(Kind::DataProperty, &ax.dp.0);
+                let o = self.literal(&ax.to);
                 self.state_by(&s, &p, &o);
                 if !ac.ann.is_empty() {
                     self.object(&ax.from);
@@ -2993,7 +3184,7 @@ impl Genids {
                 }
                 let from = self.translate_individual(&ax.from);
                 let property = self.entity(Kind::DataProperty, &ax.dp.0);
-                let to = Node::of_literal(&ax.to);
+                let to = self.literal(&ax.to);
                 self.state_negative_assertion(id, &from, &property, "http://www.w3.org/2002/07/owl#targetValue", &to);
                 self.translate_node_annotations(id, &ac.ann);
             }
@@ -3195,10 +3386,7 @@ impl Genids {
             // are written as a single `owl:differentFrom` edge instead, which costs
             // nothing but the reification node an annotated axiom needs.
             Component::DifferentIndividuals(ax) => {
-                if self.nodes_of_one_graph && all_named(&ax.0) {
-                    self.fresh();
-                    self.translate_ind_list(&ax.0);
-                } else if ax.0.len() != 2 {
+                if self.nodes_of_one_graph || ax.0.len() != 2 {
                     let node = self.fresh();
                     let list = self.translate_ind_list(&ax.0);
                     self.state_members(
@@ -3210,7 +3398,11 @@ impl Genids {
                     for m in &ax.0 {
                         self.object(m);
                     }
-                    self.translate_node_annotations(node, &ac.ann);
+                    // Where each graph numbers its own nodes, a difference has its
+                    // annotations only where one of them is annotated.
+                    if !self.nodes_of_one_graph || ac.ann.iter().any(|a| !a.ann.is_empty()) {
+                        self.translate_node_annotations(node, &ac.ann);
+                    }
                     self.also_from_individuals(&ax.0);
                 } else {
                     self.individual_pairs(&ax.0, ac, false, "http://www.w3.org/2002/07/owl#differentFrom");
@@ -3218,23 +3410,27 @@ impl Genids {
             }
             // A sameness is one `owl:sameAs` edge per consecutive pair of its
             // members in order, each reified on its own when annotated.
-            // Where no node is shared between graphs, an annotated sameness is one
-            // node however many pairs its members make, and its block names the
-            // second member first.
-            Component::SameIndividual(ax) if self.nodes_of_one_graph && ax.0.len() > 2 && all_named(&ax.0) => {
-                if !ac.ann.is_empty() {
-                    let node = self.fresh();
-                    let pairs = individual_pair_list(&ax.0[..], &ac.ann, true, self.order);
-                    if let Some(Individual::Named(second)) = pairs.iter().map(|(_, b)| *b).min_by(|a, b| cmp_individual(a, b)) {
-                        let sig = format!(
-                            "http://www.w3.org/2002/07/owl#sameAs\u{1}R\u{1}{}",
-                            crate::io::owlrdf::esc_attr(second.0.as_ref())
-                        );
-                        self.reif.entry(self.cur_owner.clone()).or_default().push((sig, node));
+            // Where no node is shared between graphs, it is an edge for every pair,
+            // and an annotated one is one node, however many pairs it reifies.
+            Component::SameIndividual(ax) if self.nodes_of_one_graph => {
+                const SAME_AS: &str = "http://www.w3.org/2002/07/owl#sameAs";
+                let members = ordered_individuals(&ax.0);
+                let mut reified = None;
+                for (i, a) in members.iter().enumerate() {
+                    for b in &members[i + 1..] {
+                        let (s, o) = (self.translate_individual(a), self.translate_individual(b));
+                        self.state(&s, SAME_AS, &o);
+                        if ac.ann.is_empty() {
+                            continue;
+                        }
+                        let first = reified.is_none();
+                        let node = *reified.get_or_insert_with(|| self.fresh());
+                        self.state_reification(node, &s, SAME_AS, &o);
+                        if first {
+                            self.translate_node_annotations(node, &ac.ann);
+                        }
                     }
-                    self.translate_node_annotations(node, &ac.ann);
                 }
-                self.also_from_individuals(&ax.0);
             }
             Component::SameIndividual(ax) => {
                 self.individual_pairs(&ax.0, ac, true, "http://www.w3.org/2002/07/owl#sameAs");
@@ -3586,7 +3782,7 @@ impl Genids {
 
     fn darg(&mut self, a: &horned_owl::model::DArgument<RcStr>) -> Node {
         match a {
-            horned_owl::model::DArgument::Literal(l) => Node::of_literal(l),
+            horned_owl::model::DArgument::Literal(l) => self.literal(l),
             horned_owl::model::DArgument::Variable(v) => self.variable(v),
         }
     }
@@ -4169,6 +4365,14 @@ fn named_individual(i: &Individual<RcStr>) -> Option<String> {
     match i {
         Individual::Named(n) => Some(n.0.as_ref().to_string()),
         Individual::Anonymous(_) => None,
+    }
+}
+
+/// The label of an anonymous individual.
+fn anonymous_id(i: &Individual<RcStr>) -> Option<String> {
+    match i {
+        Individual::Named(_) => None,
+        Individual::Anonymous(a) => Some(a.0.as_ref().to_string()),
     }
 }
 

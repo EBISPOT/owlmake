@@ -108,6 +108,7 @@ pub mod owlfunc;
 pub mod owlapi_ttl;
 pub mod owlrdf;
 pub mod owx;
+mod rdf_frames;
 pub mod rdf_graph;
 pub(crate) mod rdfxml;
 mod xml_entities;
