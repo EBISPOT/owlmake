@@ -976,6 +976,33 @@ fn a_merge_finds_the_closure_a_new_ontology_was_made_over() {
     let _ = std::fs::remove_dir_all(written_as_robot_writes("undeclared-in-imports", &commands));
 }
 
+/// The closure of the ontology `reason --create-new-ontology` makes gives a type to what it
+/// declares, and to no entity it only names, whether a command takes out the imports or not.
+/// A merge gives the ontology what the closure states and attributes none of it to an
+/// import. As ROBOT 1.9.11 writes them (`scripts/gen_undeclared_in_imports_fixture.sh`).
+#[test]
+fn the_closure_a_new_ontology_was_made_over_types_what_it_declares_and_defines_nothing() {
+    let mut commands = Vec::new();
+    for (name, option) in [("new", "--create-new-ontology"), ("annotated", "--create-new-ontology-with-annotations")] {
+        let both = "--annotate-derived-from true --annotate-defined-by true";
+        let mut then = vec![
+            ("merge --annotate-defined-by true".to_string(), "-defined.ofn".to_string()),
+            (format!("merge -i other.ofn {both}"), "-attributed.ofn".to_string()),
+            (format!("merge {both} --collapse-import-closure false merge"), "-kept.ofn".to_string()),
+        ];
+        for format in ["owl", "ttl", "ofn"] {
+            then.push((String::new(), format!(".{format}")));
+            then.push(("remove --select imports".to_string(), format!("-removed.{format}")));
+        }
+        for (then, wrote) in then {
+            let wrote = format!("{name}-names{wrote}");
+            let command = format!("reason -i named.ofn {option} true {then}").trim_end().to_string();
+            commands.push((command, wrote.clone(), wrote));
+        }
+    }
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("undeclared-in-imports", &commands));
+}
+
 /// A command changes the ontology and leaves its imports as they are, for the last command
 /// of a chain to find: an axiom of an import is still the import's where a reasoner finds
 /// it redundant, and where the ontology came to state it too and then lost it. As ROBOT

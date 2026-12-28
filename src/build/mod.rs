@@ -8719,7 +8719,15 @@ fn run_op(
                         })
                         .collect()
                 };
-                let imports = read_closure(&model, catalog)?;
+                let imports = match model.outlives_imports() {
+                    true => Vec::new(),
+                    false => read_closure(&model, catalog)?,
+                };
+                // Nothing is attributed to the ontologies of a closure that outlives the
+                // model's imports: they are merged in as the axioms they lend.
+                if model.outlives_imports() && opts.collapse_import_closure {
+                    lend_closure(repo, &mut model, catalog)?;
+                }
                 let target = crate::cmd::merge::Input::new(model, imports, opened.is_some());
                 let mut rest = Vec::new();
                 let own = by_its_own();

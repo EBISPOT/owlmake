@@ -150,7 +150,7 @@ impl ImportsGained {
 ///
 /// - RDF/XML and Turtle state the type of an entity the document names and
 ///   nothing declares, unless an imported ontology has the entity in its
-///   signature and so declares it on the document's behalf;
+///   signature and so declares it on the document's behalf ([`Model::imports_have`]);
 /// - functional syntax and OWL/XML declare every entity of the document's
 ///   signature and the closure's that neither declares;
 /// - RDF/XML binds a namespace prefix for every annotation property of the
@@ -918,10 +918,15 @@ impl Model {
         self.root_as_read = None;
     }
 
-    /// Whether an ontology this one imports has the entity keyed `key`
-    /// (`kind\0IRI`, see [`ImportsClosure`]) in its signature.
+    /// Whether the entity keyed `key` (`kind\0IRI`, see [`ImportsClosure`]) has its
+    /// type from the ontology's closure: an ontology this one imports has it in its
+    /// signature. A closure that outlives the imports gives a type to what it declares,
+    /// and to nothing it only names.
     pub fn imports_have(&self, key: &str) -> bool {
-        self.imports_closure.as_ref().is_some_and(|c| c.signature.contains(key))
+        self.imports_closure.as_ref().is_some_and(|closure| match closure.outlives_imports {
+            true => closure.declared.contains(key),
+            false => closure.signature.contains(key),
+        })
     }
 
     /// Number of components (axioms + metadata) in the ontology.
