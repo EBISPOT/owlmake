@@ -10832,3 +10832,58 @@ fn a_step_names_terms_by_the_prefix_map_of_the_release_the_plan_states() {
     }
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// `export-prefixes` in a chain writes the prefixes of its own command line, whatever
+/// the commands around it work on: they go on from one another as if it did not stand
+/// there. A line of it alone takes no ontology from the target's prerequisites. The lines
+/// and what each writes are ROBOT 1.9.11's, with the Makefile and from the plan alone.
+#[test]
+fn a_recipe_writes_prefixes_among_other_ontology_commands() {
+    let root = scratch("prefixes-in-a-chain");
+    let ontology = |classes: &str| {
+        format!("Prefix(:=<http://example.org/>)\nOntology(<http://example.org/a>\n{classes})\n")
+    };
+    // The target, its recipe, the prefix file among what it writes, and the prefix that
+    // file gives `http://example.org/`, where it gives one.
+    let cases = [
+        ("p.json", "robot merge -i a.ofn export-prefixes -o $@", "p.json", None),
+        ("p.json", "robot export-prefixes -o $@", "p.json", None),
+        ("p.json", "robot merge -i a.ofn export-prefixes > $@", "p.json", None),
+        ("p.json", "robot merge -i a.ofn export-prefixes --add-prefix 'ex: http://example.org/' -o $@", "p.json", Some("ex")),
+        ("p.json", "robot --prefix 'ex: http://example.org/' merge -i a.ofn export-prefixes -o $@", "p.json", Some("ex")),
+        ("p.json", "robot merge -i a.ofn --prefix 'ex: http://example.org/' export-prefixes -o $@", "p.json", None),
+        ("p.json", "robot merge -i a.ofn export-prefixes -o first.json export-prefixes -o $@", "p.json", None),
+        ("o.ofn", "robot merge -i a.ofn export-prefixes -o p.json remove --term http://example.org/B -o $@", "p.json", None),
+        ("o.ofn", "robot export-prefixes -o p.json remove -i a.ofn --term http://example.org/B -o $@", "p.json", None),
+        ("o.ofn", "robot remove -i a.ofn --term http://example.org/B -o $@ export-prefixes -o p.json", "p.json", None),
+    ];
+    for (goal, recipe, prefixes, bound) in cases {
+        let _ = std::fs::remove_dir_all(&root);
+        write(
+            &root.join("a.ofn"),
+            &ontology("Declaration(Class(<http://example.org/A>))\nDeclaration(Class(<http://example.org/B>))\n"),
+        );
+        write(&root.join("Makefile"), &format!("{goal}: a.ofn\n\t{recipe}\n"));
+        for how in ["with the Makefile", "from the plan alone"] {
+            if how == "from the plan alone" {
+                let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&root).output().unwrap();
+                assert!(out.status.success(), "{recipe}:\n{}", String::from_utf8_lossy(&out.stderr));
+                for gone in ["Makefile", goal, prefixes] {
+                    let _ = std::fs::remove_file(root.join(gone));
+                }
+            }
+            let out = bin().args(["make", goal, "-C"]).arg(&root).output().unwrap();
+            assert!(out.status.success(), "{recipe}, {how}:\n{}", String::from_utf8_lossy(&out.stderr));
+            let context = std::fs::read_to_string(root.join(prefixes)).unwrap();
+            assert!(context.contains("\"GO\" : \"http://purl.obolibrary.org/obo/GO_\""), "{recipe}, {how}:\n{context}");
+            let named = context.lines().find_map(|line| line.trim().strip_suffix(": \"http://example.org/\""));
+            assert_eq!(named.map(|name| name.trim().trim_matches('"')), bound, "{recipe}, {how}:\n{context}");
+            if goal == "o.ofn" {
+                let made = std::fs::read_to_string(root.join(goal)).unwrap();
+                let holds = |class: &str| made.contains(&format!("Declaration(Class(<http://example.org/{class}>))"));
+                assert_eq!((holds("A"), holds("B")), (true, false), "{recipe}, {how}:\n{made}");
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}

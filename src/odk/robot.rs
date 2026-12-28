@@ -12,7 +12,7 @@ use std::path::Path;
 
 const SUBCOMMANDS: &[&str] = &[
     "merge", "reason", "relax", "reduce", "materialize", "remove", "filter", "annotate", "convert",
-    "query", "verify", "report", "template", "export", "measure", "extract", "mirror", "repair",
+    "query", "verify", "report", "template", "export", "export-prefixes", "measure", "extract", "mirror", "repair",
     "rename", "expand", "collapse", "unmerge", "diff", "explain", "validate-profile", "reduce",
     "mireot", "rdfxml-to-json", "python",
     // owlmake's own names for the commands a recipe may also spell `odk:<name>`.

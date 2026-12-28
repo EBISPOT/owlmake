@@ -6928,7 +6928,7 @@ fn steps_of_line(line: &str, robot_prefix: &str, as_lines: bool, stops: bool) ->
 fn works_on_an_ontology(step: &Step) -> bool {
     match step {
         Step::Op(_) | Step::Partial { .. } | Step::Boundary { .. } => true,
-        Step::OwlmakeCli { name, .. } => name != "make",
+        Step::OwlmakeCli { name, .. } => crate::build::takes_an_ontology(name),
         Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter().any(works_on_an_ontology),
         Step::Branch { then_steps, else_steps, .. } => then_steps.iter().chain(else_steps).any(works_on_an_ontology),
         _ => false,
