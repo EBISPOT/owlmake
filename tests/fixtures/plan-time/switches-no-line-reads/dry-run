@@ -1,17 +1,11 @@
 exit 0
 cp a.ofn a.fetched
 cp a.fetched mirror/a.owl
-echo http://example.org/a > terms/a.txt
-cat terms/a.txt | sort | uniq > imports/a_terms.txt
 cp mirror/a.owl imports/a_import.owl
 cp b.ofn b.fetched
 cp b.fetched mirror/b.owl
-echo http://example.org/b > terms/b.txt
-cat terms/b.txt | sort | uniq > imports/b_terms.txt
 cp mirror/b.owl imports/b_import.owl
-echo http://example.org/c > terms/c.txt
-cat terms/c.txt | sort | uniq > imports/c_terms.txt
+echo http://example.org/c > imports/c_terms.txt
 cp mirror/c.owl imports/c_import.owl
 cp mirror/b.owl from-mirror.txt
 cat from-mirror.txt  imports/a_import.owl  imports/b_import.owl  imports/c_import.owl > out.txt
-rm imports/a_terms.txt

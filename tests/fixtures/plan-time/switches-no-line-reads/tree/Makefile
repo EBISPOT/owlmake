@@ -14,8 +14,8 @@ from-mirror.txt: mirror/b.owl
 imports/%_import.owl: mirror/%.owl imports/%_terms.txt
 	cp $< $@
 
-imports/%_terms.txt: terms/%.txt
-	cat $^ | sort | uniq > $@
+imports/c_terms.txt:
+	echo http://example.org/c > $@
 
 # No rule makes mirror/c.owl: it is a file.
 mirror/a.owl: a.fetched
@@ -29,6 +29,3 @@ a.fetched:
 
 b.fetched:
 	cp b.ofn $@
-
-terms/a.txt terms/b.txt terms/c.txt:
-	echo http://example.org/$(notdir $(basename $@)) > $@
