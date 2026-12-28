@@ -788,10 +788,22 @@ pub struct MakeModel {
     /// Whether the build makes something with an engine of owlmake's own
     /// ([`Under::engines`]).
     engines: bool,
-    /// The workflow switches a conditional tests whose value the configuration leaves
-    /// to the run, each with whether it gives it a default
-    /// ([`MakeModel::take_for_a_switch`]).
+    /// The switches a conditional tests whose value the configuration leaves to the run,
+    /// each with whether it gives it a default ([`MakeModel::take_for_a_switch`]).
     run_switches: std::collections::BTreeMap<String, bool>,
+    /// The variables the configuration leaves to the run that are switches of this
+    /// resolution, besides the workflow switches ([`Under::switches`]).
+    switches_of_the_run: std::collections::BTreeSet<String>,
+    /// The variables a conditional inside the block of a switch compares with a boolean
+    /// word, and the ones any other conditional consults
+    /// ([`MakeModel::may_be_switches_of_the_run`]).
+    compared_inside_a_switch: std::collections::BTreeSet<String>,
+    consulted_otherwise: std::collections::BTreeSet<String>,
+    /// Of each variable a line gives a default (`NAME ?= …`), the innermost half of a
+    /// conditional the line stands in ([`half_of`]).
+    defaulted_in: std::collections::BTreeMap<String, usize>,
+    /// How many halves of conditionals this resolution has come to.
+    halves: usize,
     /// The workflow switches a recipe of one of owlmake's own engines was read
     /// under ([`MakeModel::engine_switches`]).
     engine_switches: std::cell::RefCell<std::collections::BTreeSet<String>>,
@@ -935,6 +947,9 @@ pub struct Under<'a> {
     /// The build makes something with an engine of owlmake's own, which its workflow
     /// switches say whether to run ([`MakeModel::take_for_a_switch`]).
     pub engines: bool,
+    /// The variables the configuration leaves to the run that are switches all the same
+    /// ([`MakeModel::may_be_switches_of_the_run`]).
+    pub switches: Option<&'a std::collections::BTreeSet<String>>,
     /// The variables read without the blank their value ends with, or a value they are made
     /// of does, as a run whose command line gives each the same value without it reads them.
     pub without_blanks: Option<&'a std::collections::BTreeSet<String>>,
@@ -1036,6 +1051,32 @@ impl MakeModel {
         Self::WORKFLOW_FLAGS.iter().filter(|name| self.left_to_the_run(name)).any(|name| tested(name))
     }
 
+    /// The variables this resolution was given for switches ([`Under::switches`]).
+    pub(super) fn switches_of_the_run(&self) -> &std::collections::BTreeSet<String> {
+        &self.switches_of_the_run
+    }
+
+    /// The variables whose value the configuration leaves to the run that may be switches
+    /// for all that: every conditional on one stands inside the block of a switch and
+    /// compares it with a boolean word (`ifeq ($(DEEP),true)` inside `ifeq ($(FAST),true)`,
+    /// with `DEEP ?= false`). A target it changes has another recipe for some values of both
+    /// together, which the plan states for switches ([`crate::plan::BranchOf::Switches`]) and
+    /// not for a switch and a parameter.
+    ///
+    /// A switch has one value, so what gives it a default is plain text and stands above
+    /// every conditional on it, in the same half of a block where it stands in one. A line
+    /// that reads such a one may stand outside that half, where it has no value.
+    pub(super) fn may_be_switches_of_the_run(&self) -> Vec<&String> {
+        let left = |name: &&String| {
+            !self.consulted_otherwise.contains(*name)
+                && self.left_to_the_run(name)
+                && !self.recipe_only.contains(*name)
+                && !Self::is_run_input(name)
+                && !(self.read_by_lines.contains(*name) && self.defaulted_in.get(*name).is_some_and(|half| *half != 0))
+        };
+        self.compared_inside_a_switch.iter().filter(left).collect()
+    }
+
     /// Whether the build makes something with an engine of owlmake's own.
     pub(super) fn has_engines(&self) -> bool {
         self.engines
@@ -1048,8 +1089,12 @@ impl MakeModel {
     /// other value are the half of the build it selects, whoever gives it that value
     /// ([`MakeModel::run_switches`]). In any other build it is a parameter like any
     /// variable the configuration leaves to the run, whose cases the plan states.
+    ///
+    /// So is any other variable that this resolution is given for a switch
+    /// ([`Under::switches`]).
     pub(super) fn take_for_a_switch(&mut self, name: &str) {
-        if !self.engines || !Self::WORKFLOW_FLAGS.contains(&name) || !self.left_to_the_run(name) {
+        let of_an_engine = self.engines && Self::WORKFLOW_FLAGS.contains(&name);
+        if !(of_an_engine || self.switches_of_the_run.contains(name)) || !self.left_to_the_run(name) {
             return;
         }
         let given = self.vars.contains_key(name);
@@ -1340,6 +1385,7 @@ impl MakeModel {
         m.assumed = under.cases.iter().cloned().collect();
         m.recipe_only = under.recipe_only.unwrap_or_default().iter().cloned().collect();
         m.engines = under.engines;
+        m.switches_of_the_run = under.switches.cloned().unwrap_or_default();
         m.release_as_read = under.release_as_read;
         m.without_blanks = under.without_blanks.cloned().unwrap_or_default();
         if let Some(first) = under.first {
@@ -1510,6 +1556,7 @@ impl MakeModel {
             let trimmed = line.trim();
             let about = variable_line(&line);
             self.note_what_a_switch_assigns(about.as_ref(), &cond);
+            self.note_a_default(about.as_ref(), &cond);
             // A `define VAR … endef` multi-line variable. The block body is
             // a *variable value*, not rules — this is essential because ODK's
             // `define data`/help block contains lines like `* test: …`,
@@ -1928,10 +1975,26 @@ impl MakeModel {
                 true => self.comes_to_test.extend(Self::cond_var_names(k)),
                 false => self.tested_in_another_half(k),
             }
+            let compares = self.tests_a_boolean(k);
+            for name in Self::cond_var_names(k) {
+                let is_another_switch = |flag: &String| *flag != name && self.switch_vars.contains(flag);
+                let inside = around.iter().flat_map(|frame| &frame.flags).any(is_another_switch);
+                let alone = || Self::operands_alone(k).iter().any(|(operand, _)| *operand == name);
+                let below_its_default = self.defaulted_in.get(&name).is_none_or(|half| stands_in(around, *half));
+                match inside && compares && below_its_default && alone() {
+                    true => self.compared_inside_a_switch.insert(name),
+                    false => self.consulted_otherwise.insert(name),
+                };
+            }
             self.testing.set(true);
             self.consulted(k);
         }
+        let ends = matches!(dir, Directive::Endif);
         self.apply_conditional(dir, stack);
+        if let Some(frame) = stack.last_mut().filter(|_| !ends) {
+            self.halves += 1;
+            frame.half = self.halves;
+        }
         self.testing.set(false);
         self.comparing.borrow_mut().clear();
     }
@@ -1958,6 +2021,7 @@ impl MakeModel {
             return Ok(true);
         }
         self.note_what_a_switch_assigns(about.as_ref(), cond);
+        self.note_a_default(about.as_ref(), cond);
         if let Some((modifiers, says)) = &about {
             self.assigned_where_not_taken(modifiers, says);
             if matches!(says, Says::Defined(_)) {
@@ -1967,6 +2031,22 @@ impl MakeModel {
             self.include(trimmed, optional, names, cond)?;
         }
         Ok(true)
+    }
+
+    /// Note the default `about`, what a line says of a variable, gives it where the line
+    /// stands inside the conditionals `cond`. One below another that holds there gives
+    /// nothing; one below a conditional on the variable, one made of other variables, and a
+    /// second one leave it no switch ([`MakeModel::may_be_switches_of_the_run`]).
+    fn note_a_default(&mut self, about: Option<&(Vec<&str>, Says)>, cond: &[CondFrame]) {
+        let Some((_, says @ Says::Assigned { op: "?=", value, .. })) = about else { return };
+        let name = says.name_as_read();
+        if self.defaulted_in.get(&name).is_some_and(|half| stands_in(cond, *half)) {
+            return;
+        }
+        if value.contains('$') || self.defaulted_in.contains_key(&name) || self.compared_inside_a_switch.contains(&name) {
+            self.consulted_otherwise.insert(name.clone());
+        }
+        self.defaulted_in.insert(name, half_of(cond));
     }
 
     /// Note the variable `about`, what a line says of one, is of, where the line stands
@@ -2344,7 +2424,7 @@ impl MakeModel {
                 let val = parent_active && self.eval_cond(&k);
                 // When the parent is inactive, mark `taken` so no nested `else`
                 // spuriously activates; the frame stays inactive regardless.
-                stack.push(CondFrame { active: val, taken: val || !parent_active, flags });
+                stack.push(CondFrame { active: val, taken: val || !parent_active, flags, half: 0 });
             }
             Directive::ElseIf(k) => {
                 let n = stack.len();
@@ -5083,6 +5163,20 @@ struct CondFrame {
     active: bool,
     taken: bool,
     flags: Vec<String>,
+    /// Which of the halves of all the conditionals read so far the lines now stand in, and
+    /// 0 where a file that is included in none is read.
+    half: usize,
+}
+
+/// The innermost half of a conditional a line inside `cond` stands in, and 0 for none.
+fn half_of(cond: &[CondFrame]) -> usize {
+    cond.iter().rev().map(|frame| frame.half).find(|half| *half != 0).unwrap_or(0)
+}
+
+/// Whether a line inside the conditionals `cond` is read only where one that stands in
+/// `half` is ([`half_of`]).
+fn stands_in(cond: &[CondFrame], half: usize) -> bool {
+    half == 0 || cond.iter().any(|frame| frame.half == half)
 }
 
 /// A parsed conditional directive. Operands are kept raw (unexpanded); the

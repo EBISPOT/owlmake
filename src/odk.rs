@@ -1194,6 +1194,7 @@ impl OdkRepo {
             recipe_only: Some(&recipe_only),
             first: Some(&self.make),
             engines: self.make.has_engines(),
+            switches: Some(self.make.switches_of_the_run()),
             without_blanks: Some(&self.make.without_blanks),
             release_as_read: self.make.release_as_read,
         };
@@ -1220,15 +1221,34 @@ impl OdkRepo {
         Some(again)
     }
 
+    /// This repository with its configuration read again, the variables `switches`, whose
+    /// value it leaves to the run, taken for switches
+    /// ([`makefile::MakeModel::may_be_switches_of_the_run`]). `None` as for
+    /// [`OdkRepo::configuration_under`].
+    pub(crate) fn with_switches_of_the_run(&self, switches: &std::collections::BTreeSet<String>) -> Option<OdkRepo> {
+        let mut again = self.read_again_under(&self.make.without_blanks, switches)?;
+        again.make.ending_blanks = self.make.ending_blanks.clone();
+        Some(again)
+    }
+
     /// This repository with its configuration read again, the variables `without_blanks`
     /// without the blank their value ends with ([`makefile::Under::without_blanks`]).
     /// `None` as for [`OdkRepo::configuration_under`].
     pub(crate) fn read_again(&self, without_blanks: &std::collections::BTreeSet<String>) -> Option<OdkRepo> {
+        self.read_again_under(without_blanks, self.make.switches_of_the_run())
+    }
+
+    fn read_again_under(
+        &self,
+        without_blanks: &std::collections::BTreeSet<String>,
+        switches: &std::collections::BTreeSet<String>,
+    ) -> Option<OdkRepo> {
         let recipe_only = self.make.recipe_only();
         let under = makefile::Under {
             cases: &self.assumed,
             recipe_only: Some(&recipe_only),
             engines: self.make.has_engines(),
+            switches: Some(switches),
             without_blanks: Some(without_blanks),
             release_as_read: self.make.release_as_read,
             ..Default::default()
@@ -1266,8 +1286,14 @@ impl OdkRepo {
         let recipe_only = self.make.recipe_only();
         let engines = self.make.has_engines();
         let without_blanks = Some(&self.make.without_blanks);
-        let under =
-            makefile::Under { cases: &self.assumed, recipe_only: Some(&recipe_only), engines, without_blanks, ..Default::default() };
+        let under = makefile::Under {
+            cases: &self.assumed,
+            recipe_only: Some(&recipe_only),
+            engines,
+            switches: Some(self.make.switches_of_the_run()),
+            without_blanks,
+            ..Default::default()
+        };
         let mut make = self.resolved_with(&seeded_vars, under)?;
         make.share_recipe_variables(&self.make);
         make.hold_additions_to(&self.make);

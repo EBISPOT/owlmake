@@ -134,6 +134,10 @@ fn drop_unread_inputs(plan: &mut Plan) -> Result<()> {
 /// known once every recipe has been read, in every resolution of the configuration, and
 /// each recipe has to be read knowing it: where one does, the configuration is resolved
 /// and planned again.
+///
+/// So is one whose plan holds a parameter to its default that may be a switch
+/// ([`MakeModel::may_be_switches_of_the_run`]): taken for one, a run may give it either
+/// value. Where no plan can be written of it then, the one there is stands.
 fn build_from_the_rules(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     let mut knowing: Option<OdkRepo> = None;
     loop {
@@ -147,7 +151,16 @@ fn build_from_the_rules(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         });
         let handed = repo.make.handed_over();
         if handed == repo.make.handed {
-            return plan;
+            let Ok(plan) = plan else { return plan };
+            let is_held = |name: &&&String| plan.parameters.get(**name).is_some_and(|parameter| parameter.fixed);
+            let switches: std::collections::BTreeSet<String> =
+                repo.make.may_be_switches_of_the_run().iter().filter(is_held).map(|name| name.to_string()).collect();
+            if switches.is_empty() {
+                return Ok(plan);
+            }
+            let switches = switches.union(repo.make.switches_of_the_run()).cloned().collect();
+            let with_switches = repo.with_switches_of_the_run(&switches).map(|repo| build_from_the_rules(&repo, only));
+            return Ok(with_switches.and_then(Result::ok).unwrap_or(plan));
         }
         let again = repo.handing_over(handed);
         knowing = Some(again.ok_or_else(|| anyhow::anyhow!("internal: a configuration that was read could not be read again"))?);
@@ -4220,7 +4233,9 @@ fn attach_branches(
 ///
 /// Three switches or more are read together where each has a part with another of
 /// them in some target, and where the others together are what comes to a conditional
-/// on the last: one inside both of theirs.
+/// on the last: one inside both of theirs. Two switches have a part together where a
+/// conditional on the one stands inside the other's too, though the two make every target
+/// as fewer do: what the one changes there may show only under a third.
 ///
 /// A switch may have another value under the other half of another one, where the
 /// configuration makes the first of the second (`PAT = $(IMP)`) or assigns it inside a
@@ -4279,20 +4294,19 @@ fn attach_joint_branches(
     let reach = Reach::of_each(make, &halves, &named);
     let another_goal: Vec<bool> =
         halves.iter().map(|half| goal.under(half, &[], goal.targets, artefacts, prerequisites).is_some()).collect();
+    let comes_to = |a: usize, b: usize| comes_to_test(&halves[a].repo.make, halves[b], &make.comes_to_test);
+    let one_inside_the_other = |a: usize, b: usize| b < first_held && (comes_to(a, b) || comes_to(b, a));
     let mut sets: Vec<Vec<usize>> = (0..halves.len())
         .flat_map(|a| (a + 1..halves.len()).map(move |b| (a, b)))
         .filter(|(a, b)| match *b >= first_held {
             true => *a < first_held && undone(*a, *b),
             false => {
-                let comes_to = |a: usize, b: usize| comes_to_test(&halves[a].repo.make, halves[b], &make.comes_to_test);
-                (another_goal[*a] && another_goal[*b])
-                    || reach[*a].may_meet(&reach[*b])
-                    || comes_to(*a, *b)
-                    || comes_to(*b, *a)
+                (another_goal[*a] && another_goal[*b]) || reach[*a].may_meet(&reach[*b]) || one_inside_the_other(*a, *b)
             }
         })
         .map(|(a, b)| vec![a, b])
         .collect();
+    meet.extend(sets.iter().map(|pair| (pair[0], pair[1])).filter(|(a, b)| one_inside_the_other(*a, *b)));
     // The variables a conditional tests in the readings under fewer values.
     let mut tested: std::collections::BTreeSet<String> = make.comes_to_test.clone();
     halves.iter().for_each(|half| tested.extend(half.repo.make.comes_to_test.iter().cloned()));
