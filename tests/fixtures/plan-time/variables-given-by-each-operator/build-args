@@ -1,0 +1,12 @@
+ONE:=1
+TWO::=2
+THREE+=3
+THREE+=and more
+env FOUR=outside
+FOUR+=4
+env FIVE=outside
+FIVE?=5
+env SIX=outside
+SIX?=6
+ SEVEN = 7
+MIR := false

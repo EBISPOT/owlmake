@@ -1,0 +1,6 @@
+OF_A_SWITCH=x :: exit 0 :: 
+OF_A_COMMAND=x :: exit 0 :: 
+OF_THE_TARGET=x :: exit 0 :: 
+OF_FILES=x :: exit 0 :: 
+IN_A_FUNCTION=x :: exit 0 :: 
+IMP=false ; OF_A_SWITCH=x :: exit 0 :: 

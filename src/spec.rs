@@ -272,6 +272,12 @@ pub struct OwlmakeSpec {
     /// each parameter the answer depends on, as a target's `branches` do.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub default_target_cases: Vec<GoalCaseSpec>,
+    /// The runs that build nothing, whatever they name: the build needs a value they do not
+    /// give, or give wrongly. `given` names the cases of the parameters of such a run, and
+    /// `text` is what it says as it stops, which may refer to what the run gives
+    /// (`{param:NAME}`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stops: Vec<StopSpec>,
     /// Targets that are always out of date, never satisfied by a file of their
     /// name. Most name no file; one whose recipe writes its target is that file,
     /// made again on every run. Joined to the standard build's phony names.
@@ -356,7 +362,9 @@ pub struct OwlmakeSpec {
     /// `compared_with: ['false']`: `false` turns `KEEP` off, and any other value leaves
     /// it on. `held` are the values the build is stated under whose text a step holds:
     /// a run gives that value and no other like it. Joined to the standard build's, the
-    /// stated words winning.
+    /// stated words winning. `VERSION` and `TODAY` are stated here too where a run may name
+    /// one with another value than that of `gating_flags`: with `compared_with: ['']`, any
+    /// that is not empty (`ifdef VERSION`).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub switch_words: std::collections::BTreeMap<String, crate::plan::SwitchWords>,
     /// The variables this repository's build configuration assigns and its
@@ -374,11 +382,12 @@ pub struct OwlmakeSpec {
     /// make running the recipe was given. The file describes the build under each, and a target that
     /// comes out differently says so with a branch whose `assigned` is the
     /// entry. A run that gives exactly an entry's values builds under it.
-    /// Stated, it replaces the entries the build derives from its recipes. A
+    /// Stated, it replaces the entries the standard build derives from its recipes,
+    /// also where it has none: the file does not say what is built under those. A
     /// value made of the names of the files a pattern names is a list of its
     /// words, with an `each` for those names.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub recipe_assignments: Vec<RecipeValuesSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipe_assignments: Option<Vec<RecipeValuesSpec>>,
     /// The variables the build exports: each is in the environment of every
     /// process a step starts, with this value, unless the run's command line
     /// gives it another. A value may refer to a parameter (`{param:NAME}`), to
@@ -1266,6 +1275,25 @@ impl GoalCaseSpec {
     fn into_case(self) -> crate::plan::GoalCase {
         let Self { group, value, groups, assigned, given, targets } = self;
         crate::plan::GoalCase { of: Selects { group, value, groups, assigned, given }.into_branch_of(), targets }
+    }
+}
+
+/// A run that builds nothing and says why. See [`crate::plan::StopCase`].
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StopSpec {
+    /// The case of each parameter that decides it.
+    pub given: Vec<GivenSpec>,
+    pub text: String,
+}
+
+impl StopSpec {
+    fn from_case(case: &crate::plan::StopCase) -> StopSpec {
+        StopSpec { given: Selects::of(&case.of).given, text: case.text.clone() }
+    }
+
+    fn into_case(self) -> crate::plan::StopCase {
+        crate::plan::StopCase { of: crate::plan::BranchOf::Parameters(GivenSpec::cases(self.given)), text: self.text }
     }
 }
 
@@ -2325,6 +2353,7 @@ impl OwlmakeSpec {
             use_builtin_rules: false,
             default_targets: Some(plan.default_targets.clone()),
             default_target_cases: plan.default_target_cases.iter().map(GoalCaseSpec::from_case).collect(),
+            stops: plan.stops.iter().map(StopSpec::from_case).collect(),
             phony: plan.phony.clone(),
             transient_targets: plan.transient_targets.clone(),
             delete_on_error: plan.delete_on_error,
@@ -2348,7 +2377,9 @@ impl OwlmakeSpec {
             gating_flags: plan.gating_flags.clone(),
             switch_words: plan.switch_words.clone(),
             assigned: plan.assigned.clone(),
-            recipe_assignments: plan.recipe_assignments.iter().map(recipe_values_spec).collect(),
+            recipe_assignments: Some(&plan.recipe_assignments)
+                .filter(|sets| !sets.is_empty())
+                .map(|sets| sets.iter().map(recipe_values_spec).collect()),
             exported: plan.exported.iter().map(|(name, value)| (name.clone(), Some(value.clone()))).collect(),
             exported_cases: plan.exported_cases.iter().map(ExportCaseSpec::from_case).collect(),
             run_options: plan.run_options.clone(),
@@ -2463,6 +2494,7 @@ impl OwlmakeSpec {
         let mut plan = Plan {
             default_targets: self.default_targets.unwrap_or_default(),
             default_target_cases: self.default_target_cases.into_iter().map(GoalCaseSpec::into_case).collect(),
+            stops: self.stops.into_iter().map(StopSpec::into_case).collect(),
             phony: self.phony,
             transient_targets: self.transient_targets,
             delete_on_error: self.delete_on_error,
@@ -2485,7 +2517,7 @@ impl OwlmakeSpec {
             gating_flags: self.gating_flags,
             switch_words: self.switch_words,
             assigned: self.assigned,
-            recipe_assignments: self.recipe_assignments.into_iter().map(recipe_values).collect(),
+            recipe_assignments: self.recipe_assignments.into_iter().flatten().map(recipe_values).collect(),
             exported: self.exported.into_iter().filter_map(|(name, value)| Some((name, value?))).collect(),
             exported_cases: self.exported_cases.into_iter().map(ExportCaseSpec::into_case).collect(),
             run_options: self.run_options,
@@ -2544,6 +2576,9 @@ impl OwlmakeSpec {
             plan.default_target_cases =
                 self.default_target_cases.iter().cloned().map(GoalCaseSpec::into_case).collect();
         }
+        if !self.stops.is_empty() {
+            plan.stops = self.stops.iter().cloned().map(StopSpec::into_case).collect();
+        }
         if let Some(groups) = &self.refresh_groups {
             plan.refresh_groups = groups.clone();
         }
@@ -2564,8 +2599,8 @@ impl OwlmakeSpec {
         for name in self.parameters.keys().filter(|name| !self.assigned.contains_key(*name)) {
             plan.assigned.remove(name);
         }
-        if !self.recipe_assignments.is_empty() {
-            plan.recipe_assignments = self.recipe_assignments.iter().cloned().map(recipe_values).collect();
+        if let Some(sets) = &self.recipe_assignments {
+            plan.recipe_assignments = sets.iter().cloned().map(recipe_values).collect();
         }
         for (name, value) in &self.exported {
             match value {
@@ -2781,8 +2816,8 @@ struct Bound<'a> {
     /// Whether a step takes the value where a shell would read it inside one unquoted
     /// word.
     word: &'a dyn Fn(&str) -> bool,
-    /// Whether that word may be the reference alone.
-    may_be_a_word: bool,
+    /// Whether that word may be the reference alone in the field named.
+    may_be_a_word: &'a dyn Fn(&str) -> bool,
     /// A text with each reference replaced by its value.
     line: &'a dyn Fn(&str) -> Result<String>,
 }
@@ -2840,7 +2875,7 @@ impl Bound<'_> {
                 }
                 let word = (self.word)(&name);
                 // A word of a command line that is the reference alone.
-                let is_the_word = word && self.may_be_a_word && (self.refs)(text).len() == 1 && (self.line)(text)? == given;
+                let is_the_word = word && (self.may_be_a_word)(field) && (self.refs)(text).len() == 1 && (self.line)(text)? == given;
                 if is_the_word && (given.is_empty() || given.starts_with('-')) {
                     bail!(
                         "target `{target}`: `{name}={given}` is no word of the command line where a step takes it as \
@@ -2916,7 +2951,7 @@ pub(crate) fn bind_given_variables(
         refs: &|text| given_refs(text).into_iter().map(str::to_string).collect(),
         value: &value,
         word: &|name| a.recipe_variables.takes.get(name.trim_end()).is_some_and(|taken| taken.word),
-        may_be_a_word: true,
+        may_be_a_word: &|_| true,
         line: &line,
     };
     let steps = run.steps(&a.target, &a.steps)?;
@@ -2981,7 +3016,7 @@ pub fn bind_parameters(mut bound: Plan, values: &[(String, String)], dir: &Path)
         refs: &|text| param_refs(text).into_iter().map(str::to_string).collect(),
         value: &value,
         word: &|name| parameters.get(name).is_some_and(|p| p.word),
-        may_be_a_word: false,
+        may_be_a_word: &|field| field == "args",
         line: &line,
     };
     let steps = |target: &str, steps: &[Step]| run.steps(target, steps);
@@ -3021,6 +3056,9 @@ pub fn bind_parameters(mut bound: Plan, values: &[(String, String)], dir: &Path)
     };
     bound.exported.values_mut().try_for_each(exported)?;
     bound.exported_cases.iter_mut().flat_map(|case| case.exported.values_mut().flatten()).try_for_each(exported)?;
+    for stop in &mut bound.stops {
+        stop.text = line(&stop.text)?;
+    }
     // A reference anywhere else has nothing to give it a value.
     let rest = serde_json::to_value(OwlmakeSpec::from_plan(&bound))
         .context("internal: a plan did not serialize while binding its parameters")?;
@@ -3244,7 +3282,8 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
 ///
 /// A target that is built differently by the case of a parameter carries each
 /// way; this swaps in the one whose cases are exactly the run's, and a target
-/// with none for them is built as the plan's own entry says.
+/// with none for them is built as the plan's own entry says. What is left of the runs that
+/// stop is this one, where it does.
 pub fn bind_cases(
     mut plan: Plan,
     values: &[(String, String)],
@@ -3275,6 +3314,9 @@ pub fn bind_cases(
     let (of_cases, of_switches): (Vec<_>, Vec<_>) =
         std::mem::take(&mut plan.default_target_cases).into_iter().partition(|g| g.cases().is_some());
     plan.default_target_cases = of_switches;
+    plan.stops.retain(|stop| {
+        stop.of.cases().is_some_and(|cases| cases.iter().all(|(name, case)| run.get(name.as_str()) == Some(case)))
+    });
     let goal = of_cases.into_iter().find(|g| {
         g.cases().is_some_and(|cases| cases.iter().all(|(name, case)| run.get(name.as_str()) == Some(case)))
     });
@@ -5107,7 +5149,7 @@ fn relocate_document(value: &mut serde_json::Value, from: &Path, to: &Path) {
         // starts reads in the directory the build runs in.
         if matches!(
             key.as_str(),
-            "assigned" | "recipe_assignments" | "exported" | "exported_cases" | "switch_variables"
+            "assigned" | "recipe_assignments" | "exported" | "exported_cases" | "switch_variables" | "stops"
         ) {
             continue;
         }
@@ -5873,7 +5915,10 @@ impl OwlmakeSpec {
         // The values a recipe gives are derived only from rules that read the
         // variables: a build stated whole states them.
         if mine.recipe_assignments != derived.recipe_assignments {
-            self.recipe_assignments = mine.recipe_assignments.iter().map(recipe_values_spec).collect();
+            self.recipe_assignments = Some(mine.recipe_assignments.iter().map(recipe_values_spec).collect());
+        }
+        if mine.stops != derived.stops {
+            self.stops = mine.stops.iter().map(StopSpec::from_case).collect();
         }
         if mine.default_target_cases != derived.default_target_cases {
             self.default_target_cases = mine.default_target_cases.iter().map(GoalCaseSpec::from_case).collect();
@@ -5905,6 +5950,12 @@ impl OwlmakeSpec {
         for (name, value) in &mine.assigned {
             if derived.assigned.get(name) != Some(value) {
                 self.assigned.insert(name.clone(), value.clone());
+            }
+        }
+        // So it is of a parameter that only the steps of such targets refer to.
+        for (name, parameter) in &mine.parameters {
+            if derived.parameters.get(name) != Some(parameter) {
+                self.parameters.insert(name.clone(), parameter.clone());
             }
         }
         if (&mine.version, &mine.version_file) != (&derived.version, &derived.version_file) {
@@ -6723,6 +6774,7 @@ imports:
             artefacts: vec![artefact],
             default_targets: vec!["build/tiny.owl".into(), "release".into()],
             default_target_cases: vec![],
+            stops: vec![],
             phony: vec!["release".into()],
             transient_targets: vec![],
             delete_on_error: true,
@@ -7731,6 +7783,24 @@ mod format_floor_tests {
         // `netrc`, the floor stays, and the release that ships them is the version to
         // raise it to.
         //
+        // A parameter may say what its default is under values a recipe of the build gives
+        // other variables (`defaults_given`). A parameter takes no key an older build does not
+        // know, so that build refuses the file. Its default may refer to other parameters
+        // (`{param:NAME}`): an older build puts that text into the steps, finds a reference
+        // it gives no value, and stops by its name. So the floor stays.
+        //
+        // A file may state the runs the build stops itself (`stops`), and a parameter that
+        // the release version or the day has to be some text (`defined`). An older build
+        // knows neither key and refuses the file. The texts it compares those two with may
+        // stand among `switch_words`: an older build reads them of a switch alone, and
+        // refuses each value but the one stated. So the floor stays.
+        //
+        // A file may state that its recipes give no other values the build is described
+        // under (`recipe_assignments: []`), where the standard build would derive some. An
+        // older build reads that as nothing said and derives them, as it does from a file
+        // that states every rule. As for `netrc`, the floor stays, and the release that
+        // ships it is the version to raise it to.
+        //
         // A `normalize` step may merge axioms that are the same but for their annotations
         // (`merge_axioms`), and leaves out what it does not do. An older build reads a key
         // that is not there as `false`, as this one does. A step's unknown keys are ignored,
@@ -7742,7 +7812,7 @@ mod format_floor_tests {
         // configuration tests one. Where a file states none, 0.5.0 takes `IMP` and `MIR` for
         // the switches of its groups, as it does with the file it writes itself: a run that
         // names neither builds the same, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "cf469790cd6c9441";
+        const PLAN_SCHEMA_DIGEST: &str = "13e467fcc6be34df";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -7929,6 +7999,10 @@ mod round_trip_tests {
                 ..ArtefactSpec::named("diffr-{stem}").into_plan()
             }],
             default_targets: vec!["tiny.owl".into(), "qc".into()],
+            stops: vec![crate::plan::StopCase {
+                of: crate::plan::BranchOf::Parameters(vec![("QUICK".into(), crate::plan::Case::Is(String::new()))]),
+                text: "QUICK is not set, and FAST is {param:FAST}".into(),
+            }],
             default_target_cases: vec![
                 crate::plan::GoalCase {
                     of: crate::plan::BranchOf::switch("BRI", "false"),
@@ -7955,7 +8029,16 @@ mod round_trip_tests {
             captures: vec![],
             parameters: [(
                 "QUICK".to_string(),
-                crate::plan::Parameter { default: "false".into(), command_line_only: true, ..Default::default() },
+                crate::plan::Parameter {
+                    default: "false".into(),
+                    command_line_only: true,
+                    defaults_given: vec![crate::plan::DefaultGiven {
+                        assigned: [("TSV".to_string(), "data.tsv".to_string())].into(),
+                        default: "{param:SLOW} true".into(),
+                        command_line_only: true,
+                    }],
+                    ..Default::default()
+                },
             )]
             .into_iter()
             .collect(),
@@ -8168,6 +8251,7 @@ mod round_trip_tests {
             assert_eq!(was.needs, is.needs, "what a branch needs changed");
         }
         assert_eq!(back.default_target_cases, plan.default_target_cases, "default_target_cases was dropped");
+        assert_eq!(back.stops, plan.stops, "stops was dropped: a run the build stops would build");
         assert_eq!(
             back.gating_flags, plan.gating_flags,
             "gating_flags was dropped — a switch the plan cannot vary would then \
@@ -8453,6 +8537,7 @@ mod round_trip_tests {
             artefacts: vec![],
             default_targets: vec![],
             default_target_cases: vec![],
+            stops: vec![],
             phony: vec![],
             transient_targets: vec![],
             delete_on_error: true,
