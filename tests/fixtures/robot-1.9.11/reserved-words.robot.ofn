@@ -1,0 +1,61 @@
+Prefix(:=<http://example.org/o#>)
+Prefix(dc:=<http://purl.org/dc/elements/1.1/>)
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/o>
+
+Declaration(Class(ex:A))
+Declaration(Class(ex:B))
+Declaration(ObjectProperty(ex:p))
+Declaration(NamedIndividual(ex:i))
+Declaration(AnnotationProperty(ex:note))
+Declaration(AnnotationProperty(dc:date))
+Declaration(AnnotationProperty(rdf:nil))
+Declaration(AnnotationProperty(rdfs:domain))
+Declaration(AnnotationProperty(owl:Class))
+Declaration(AnnotationProperty(owl:inverseOf))
+
+
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:A (ex:A)
+
+AnnotationAssertion(ex:note ex:A _:genid2147483649)
+AnnotationAssertion(ex:note ex:A _:genid2147483650)
+AnnotationAssertion(ex:note ex:A _:genid2147483651)
+AnnotationAssertion(ex:note ex:A _:genid2147483652)
+AnnotationAssertion(ex:note ex:A _:genid2147483653)
+
+# Class: ex:B (b)
+
+AnnotationAssertion(Annotation(rdfs:comment "why") rdfs:label ex:B "b")
+
+
+
+ClassAssertion(ex:A _:genid2147483648)
+ObjectPropertyAssertion(owl:topObjectProperty _:genid2147483651 ex:i)
+ObjectPropertyAssertion(ex:p _:genid2147483653 ex:i)
+DataPropertyAssertion(owl:topDataProperty _:genid2147483651 "text")
+AnnotationAssertion(dc:date _:genid2147483648 "6")
+AnnotationAssertion(dc:date _:genid2147483649 "3")
+AnnotationAssertion(rdf:nil _:genid2147483649 "text")
+AnnotationAssertion(rdfs:label _:genid2147483649 "a label")
+AnnotationAssertion(owl:Class _:genid2147483649 "text")
+AnnotationAssertion(dc:date _:genid2147483650 "2")
+AnnotationAssertion(dc:date _:genid2147483651 "1")
+AnnotationAssertion(dc:date _:genid2147483652 "5")
+AnnotationAssertion(rdfs:domain _:genid2147483652 "text")
+AnnotationAssertion(dc:date _:genid2147483653 "4")
+AnnotationAssertion(owl:inverseOf _:genid2147483653 "text")
+AnnotationAssertion(rdfs:label _:genid2147483654 "inner")
+)

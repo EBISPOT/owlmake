@@ -4827,6 +4827,278 @@ fn a_rule_with_nothing_on_one_side_is_kept() {
     }
     let read_back = convert_fixture("swrl-empty-side.robot.owl", "swrl-empty-side-again.ofn", &[]);
     assert_eq!(read_back.matches("DLSafeRule(").count(), 5, "{read_back}");
+    // Every statement of the rules is read, so `--strict` has none to refuse.
+    let strict = convert_fixture("swrl-empty-side.ttl", "swrl-empty-side-strict.ofn", &["--strict"]);
+    assert_eq!(strict.matches("DLSafeRule(").count(), 5, "{strict}");
+}
+
+/// A SWRL rule may have an IRI. In RDF/XML what follows the statement that says it is a
+/// rule is read as the rule, its body and head among it, and what stands above is said of
+/// the IRI. In Turtle the rule has nothing on either side, and its body, its head and its
+/// atoms are annotations of what states them. What is said of an atom that no rule says of
+/// it is an annotation too. The expected files are ROBOT 1.9.11's.
+#[test]
+fn a_rule_with_an_iri_is_read() {
+    for (src, name) in [("swrl-named-rule.ttl", "swrl-named-rule"), ("swrl-named-rule-xml.owl", "swrl-named-rule-xml")] {
+        for ext in ["ofn", "owl"] {
+            let expected = fixture_text(&format!("{name}.robot.{ext}"));
+            assert_eq!(convert_fixture(src, &format!("{name}.made.{ext}"), &[]), expected, "{src} to {ext}");
+        }
+    }
+}
+
+/// An atom of a rule may have an IRI and be described more than a rule needs, a list of
+/// atoms may be a side of two rules or lack its end, a variable may lack a type, and a
+/// built-in may have no arguments. The expected files are ROBOT 1.9.11's.
+#[test]
+fn the_atoms_of_a_rule_are_read_however_the_document_states_them() {
+    for ext in ["ofn", "owl", "ttl"] {
+        let expected = fixture_text(&format!("swrl-atoms.robot.{ext}"));
+        assert_eq!(convert_fixture("swrl-atoms.ttl", &format!("swrl-atoms.made.{ext}"), &[]), expected, "{ext}");
+    }
+}
+
+/// A document with a rule whose head or body has a member that is no atom, or an atom
+/// that lacks a part, is refused by the member and what it lacks, and nothing is written.
+/// The head is read first.
+#[test]
+fn a_rule_with_a_member_that_is_no_atom_is_refused() {
+    let good = "[ a swrl:ClassAtom ; swrl:classPredicate ex:A ; swrl:argument1 <urn:x> ]";
+    let cases = [
+        ("ex:nothing", good, "http://example.org/nothing"),
+        ("ex:in-the-body", "ex:in-the-head", "http://example.org/in-the-head"),
+        ("\"text\"", good, "\"text\" is a literal"),
+        ("[ swrl:classPredicate ex:A ; swrl:argument1 <urn:x> ]", good, "an unnamed node"),
+        ("_:lost", good, "_:lost"),
+        ("[ a swrl:ClassAtom ; swrl:argument1 <urn:x> ]", good, "an unnamed node has no swrl:classPredicate, or only a literal"),
+        ("[ a swrl:DatavaluedPropertyAtom ; swrl:propertyPredicate ex:d ; swrl:argument1 <urn:x> ]", good, "an unnamed node has no swrl:argument2"),
+        ("[ a swrl:BuiltinAtom ; swrl:builtin ex:add ]", good, "an unnamed node has no swrl:arguments, or only a literal"),
+        ("_:atom", "_:atom", "_:atom is a member of more than one list"),
+    ];
+    for (i, (body, head, named)) in cases.iter().enumerate() {
+        let (src, out) = (tmp(&format!("no-atom-{i}.ttl")), tmp(&format!("no-atom-{i}.ofn")));
+        std::fs::write(
+            &src,
+            format!(
+                "@prefix ex: <http://example.org/> .\n\
+                 @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+                 @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n\
+                 @prefix swrl: <http://www.w3.org/2003/11/swrl#> .\n\
+                 ex:o a owl:Ontology . ex:A a owl:Class . <urn:x> a swrl:Variable .\n\
+                 _:atom a swrl:ClassAtom ; swrl:classPredicate ex:A ; swrl:argument1 <urn:x> .\n\
+                 [] a swrl:Imp ; swrl:body ( {body} ) ; swrl:head ( {head} ) .\n"
+            ),
+        )
+        .unwrap();
+        let run = bin().args(["convert", "-i"]).arg(&src).arg("-o").arg(&out).output().unwrap();
+        let said = String::from_utf8_lossy(&run.stderr);
+        assert!(!run.status.success(), "{body}: {said}");
+        assert!(said.contains(&format!("Don't know how to translate SWRL Atom: {named}\n")), "{body}: {said}");
+        assert!(!out.exists(), "{body}");
+        let _ = std::fs::remove_file(&src);
+    }
+}
+
+/// An axiom that uses a node which does not say what class or data range it is, such as a
+/// restriction of no property, is read with an entity of the reader's making in the node's
+/// place, and a message names the entity. What such a node, or a restriction no axiom
+/// uses, states by a literal annotates it. A restriction of a datatype has the facets
+/// stated of its own node, and those members of its list that are facets. The expected
+/// files are ROBOT 1.9.11's.
+#[test]
+fn an_axiom_that_uses_an_incomplete_node_is_kept() {
+    for ext in ["ofn", "owl"] {
+        let out = tmp(&format!("incomplete-nodes.{ext}"));
+        let run =
+            bin().args(["convert", "-i"]).arg(robot_fixture("incomplete-nodes.ttl")).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        let said = String::from_utf8_lossy(&run.stdout);
+        let expected = fixture_text(&format!("incomplete-nodes.robot.{ext}"));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), expected, "{ext}");
+        for n in 1..=10 {
+            let entity = format!("missing triples in input? http://org.semanticweb.owlapi/error#Error{n} for type");
+            assert!(said.contains(&entity), "{entity}: {said}");
+        }
+        let _ = std::fs::remove_file(&out);
+    }
+}
+
+/// A restriction of a datatype that has no facet is the datatype, wherever a statement
+/// names its node.
+#[test]
+fn a_datatype_restricted_by_no_facet_is_the_datatype() {
+    let src = tmp("no-facet.ttl");
+    for of in ["", "; owl:withRestrictions ()", "; owl:withRestrictions ( [] 3 [ :facet 3 ] )"] {
+        std::fs::write(
+            &src,
+            format!(
+                "@prefix : <http://ex.org/#> .\n\
+                 @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+                 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+                 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n\
+                 <http://ex.org/o> a owl:Ontology . :A a owl:Class . :d a owl:DatatypeProperty . :facet a owl:AnnotationProperty .\n\
+                 :d rdfs:range _:n . :A rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :d ; owl:someValuesFrom _:n ] .\n\
+                 _:n a rdfs:Datatype ; owl:onDatatype xsd:integer {of} .\n"
+            ),
+        )
+        .unwrap();
+        let made = convert_fixture(src.to_str().unwrap(), "no-facet.ofn", &[]);
+        assert!(made.contains("DataPropertyRange(<http://ex.org/#d> xsd:integer)"), "{of}: {made}");
+        assert!(made.contains("DataSomeValuesFrom(<http://ex.org/#d> xsd:integer)"), "{of}: {made}");
+    }
+    let _ = std::fs::remove_file(&src);
+}
+
+/// A node that annotates an annotation is read as such whether it is typed
+/// `owl:Annotation` or `owl:Axiom`, and an axiom node whichever words name its parts and
+/// whatever class it is an individual of too. A node typed `rdf:Statement` alone is an
+/// individual, with what it says of itself. The expected files are ROBOT 1.9.11's.
+#[test]
+fn an_annotation_is_read_whatever_types_its_node() {
+    for ext in ["ofn", "owl"] {
+        let src = robot_fixture("annotation-blocks.ttl");
+        let made = convert_fixture(src.to_str().unwrap(), &format!("annotation-blocks.{ext}"), &[]);
+        assert_eq!(made, fixture_text(&format!("annotation-blocks.robot.{ext}")), "{ext}");
+    }
+}
+
+/// The annotations of an annotation nest to any depth, whatever the nodes are called.
+#[test]
+fn an_annotation_nests_whatever_its_node_is_called() {
+    let src = tmp("nested-blocks.ttl");
+    for node in ["b", "e", "i", "s"] {
+        std::fs::write(
+            &src,
+            format!(
+                "@prefix ex: <http://example.org/> .\n\
+                 @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+                 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+                 ex:o a owl:Ontology . ex:A a owl:Class ; rdfs:label \"a\" .\n\
+                 _:{node} a owl:Axiom ; owl:annotatedSource ex:A ; owl:annotatedProperty rdfs:label ; \
+                 owl:annotatedTarget \"a\" ; rdfs:comment \"why\" .\n\
+                 _:t a owl:Axiom ; owl:annotatedSource _:{node} ; owl:annotatedProperty rdfs:comment ; \
+                 owl:annotatedTarget \"why\" ; rdfs:label \"because\" .\n\
+                 [] a owl:Axiom ; owl:annotatedSource _:t ; owl:annotatedProperty rdfs:label ; \
+                 owl:annotatedTarget \"because\" ; rdfs:seeAlso \"deep\" .\n"
+            ),
+        )
+        .unwrap();
+        let made = convert_fixture(src.to_str().unwrap(), "nested-blocks.ofn", &[]);
+        let nested = "AnnotationAssertion(Annotation(Annotation(Annotation(rdfs:seeAlso \"deep\") rdfs:label \"because\") \
+                      rdfs:comment \"why\") rdfs:label ex:A \"a\")";
+        assert!(made.contains(nested), "{node}: {made}");
+        assert_eq!(made.matches("nnotation(").count(), 3, "{node}: {made}");
+    }
+    let _ = std::fs::remove_file(&src);
+}
+
+/// The annotations of what the header of an ontology with no IRI says are read, and read
+/// again from the RDF owlmake writes. The expected file is ROBOT 1.9.11's.
+#[test]
+fn the_annotations_of_an_unnamed_ontologys_header_are_read() {
+    let src = robot_fixture("unnamed-ontology-blocks.ttl");
+    let expected = fixture_text("unnamed-ontology-blocks.robot.ofn");
+    assert_eq!(convert_fixture(src.to_str().unwrap(), "unnamed-ontology-blocks.ofn", &[]), expected);
+    let header = |text: &str| {
+        let lines = text.lines().map(|line| line.trim_start_matches("Ontology("));
+        lines.filter(|line| line.starts_with("Annotation(")).map(str::to_string).collect::<Vec<_>>()
+    };
+    assert_eq!(header(&expected).len(), 6);
+    for ext in ["owl", "ttl"] {
+        let written = tmp(&format!("unnamed-ontology-blocks-written.{ext}"));
+        std::fs::write(&written, convert_fixture(src.to_str().unwrap(), &format!("unnamed-ontology-blocks.{ext}"), &[])).unwrap();
+        let read = convert_fixture(written.to_str().unwrap(), "unnamed-ontology-blocks-read.ofn", &[]);
+        assert_eq!(header(&read), header(&expected), "{ext}");
+        let _ = std::fs::remove_file(&written);
+    }
+}
+
+/// The header of an ontology with no IRI keeps what it says where its node is a class, an
+/// individual or the value of an annotation too.
+#[test]
+fn an_unnamed_ontology_whose_node_is_an_entity_too_keeps_its_header() {
+    let src = tmp("unnamed-too.ttl");
+    for (said, made) in [
+        ("_:o rdfs:subClassOf ex:A .", "SubClassOf(<http://org.semanticweb.owlapi/error#Error1> ex:A)"),
+        ("_:o a ex:A .", "ClassAssertion(ex:A _:genid2147483648)"),
+        ("ex:p a owl:Ontology ; ex:n _:o .", "Annotation(ex:n _:genid2147483648)"),
+    ] {
+        std::fs::write(
+            &src,
+            format!(
+                "@prefix ex: <http://example.org/> .\n\
+                 @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+                 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+                 {said}\n\
+                 _:o a owl:Ontology ; rdfs:comment \"1\" . ex:A a owl:Class . ex:n a owl:AnnotationProperty .\n\
+                 [] a owl:Axiom ; owl:annotatedSource _:o ; owl:annotatedProperty rdfs:comment ; \
+                 owl:annotatedTarget \"1\" ; rdfs:label \"why\" .\n"
+            ),
+        )
+        .unwrap();
+        let text = convert_fixture(src.to_str().unwrap(), "unnamed-too.ofn", &[]);
+        assert!(text.contains(made), "{said}: {text}");
+        assert!(text.contains("Annotation(Annotation(rdfs:label \"why\") rdfs:comment \"1\")"), "{said}: {text}");
+        assert!(!text.contains("AnnotationAssertion("), "{said}: {text}");
+    }
+    let _ = std::fs::remove_file(&src);
+}
+
+/// A statement whose property is a word that OWL uses for something else says what it can
+/// of an unnamed individual, a text under it being an annotation, and takes nothing else
+/// that is said of the individual with it. One that says nothing is named. The expected
+/// files are ROBOT 1.9.11's.
+#[test]
+fn a_word_of_owls_leaves_the_rest_of_what_is_said_of_an_individual() {
+    for ext in ["ofn", "owl"] {
+        let out = tmp(&format!("reserved-words.{ext}"));
+        let run = bin().args(["convert", "-i"]).arg(robot_fixture("reserved-words.ttl")).arg("-o").arg(&out).output().unwrap();
+        let said = String::from_utf8_lossy(&run.stdout);
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        let expected = fixture_text(&format!("reserved-words.robot.{ext}"));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), expected, "{ext}");
+        assert_eq!(said.lines().filter(|line| line.starts_with(" - ")).count(), 10, "{said}");
+        let _ = std::fs::remove_file(&out);
+    }
+}
+
+/// A blank node is a property as the inverse of one alone. What a document says of any
+/// other as a property is named in a message, and what else it says is read.
+#[test]
+fn a_blank_node_that_is_no_property_keeps_what_else_is_said_of_it() {
+    let src = tmp("no-property.ttl");
+    for (said, word) in [
+        ("[] rdfs:label \"l\" ; rdfs:domain ex:A .", "domain"),
+        ("[] rdfs:label \"l\" ; rdfs:range ex:A .", "range"),
+        ("[] rdfs:label \"l\" ; rdfs:subPropertyOf ex:p .", "subPropertyOf"),
+        ("ex:p rdfs:subPropertyOf [ rdfs:label \"l\" ] .", "subPropertyOf"),
+        ("[] rdfs:label \"l\" ; owl:propertyChainAxiom ( ex:p ex:p ) .", "propertyChainAxiom"),
+        ("[] rdfs:label \"l\" ; owl:equivalentProperty ex:p .", "equivalentProperty"),
+        ("ex:p owl:equivalentProperty [ rdfs:label \"l\" ] .", "equivalentProperty"),
+        ("[] rdfs:label \"l\" ; owl:propertyDisjointWith ex:p .", "propertyDisjointWith"),
+    ] {
+        std::fs::write(
+            &src,
+            format!(
+                "@prefix ex: <http://example.org/> .\n\
+                 @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+                 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+                 ex:o a owl:Ontology . ex:A a owl:Class . ex:p a owl:ObjectProperty .\n{said}\n"
+            ),
+        )
+        .unwrap();
+        let out = tmp("no-property.ofn");
+        let run = bin().args(["convert", "-i"]).arg(&src).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{said}: {}", String::from_utf8_lossy(&run.stderr));
+        let text = std::fs::read_to_string(&out).unwrap();
+        assert!(text.contains("AnnotationAssertion(rdfs:label _:genid2147483648 \"l\")"), "{said}: {text}");
+        assert!(!text.contains("<_:"), "{said}: {text}");
+        let message = String::from_utf8_lossy(&run.stdout);
+        let named = message.lines().filter(|line| line.starts_with(" - ")).collect::<Vec<_>>();
+        assert!(named.len() == 1 && named[0].contains(word), "{said}: {message}");
+        let _ = std::fs::remove_file(&out);
+    }
+    let _ = std::fs::remove_file(&src);
 }
 
 /// A qualifier in an OBO document whose key is a name the document gives a
