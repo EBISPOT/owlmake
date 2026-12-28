@@ -280,13 +280,20 @@ impl<'a> Repo<'a> {
         made
     }
 
+    /// The other targets the recipe of `target` makes: those of the pattern rule that makes
+    /// it, and those the plan says its steps write ([`ArtefactPlan::made_by`]).
+    fn made_at_once_with(&self, target: &str) -> Result<Vec<String>> {
+        let mut with_it = self.pattern_made()?.made_with(target, &self.plan.pattern_targets);
+        let planned = self.plan.artefacts.iter().chain(&self.plan.prerequisites);
+        with_it.extend(planned.filter(|a| a.made_by.as_deref() == Some(target)).map(|a| a.target.clone()));
+        Ok(with_it)
+    }
+
     /// Record that `target` is being made at `file`, with the files the plan says are made
     /// with it, for as long as what this gives lives. The precious ones are left out.
     fn begin_making(&self, target: &str, file: &Path) -> Result<unfinished::Running> {
         let mut files = Vec::new();
-        let planned = self.plan.artefacts.iter().chain(&self.plan.prerequisites);
-        let mut with_it = self.pattern_made()?.made_with(target, &self.plan.pattern_targets);
-        with_it.extend(planned.filter(|a| a.made_by.as_deref() == Some(target)).map(|a| a.target.clone()));
+        let with_it = self.made_at_once_with(target)?;
         for name in std::iter::once(target).chain(with_it.iter().map(String::as_str)) {
             if self.plan.is_phony(name) || self.is_precious(name)? {
                 continue;
