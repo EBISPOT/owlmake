@@ -264,6 +264,7 @@ pub fn step(
     // The prefixes the command line ADDED are declared by every document the
     // command writes: the generated axioms' own, and the input they join.
     out.added_prefixes = model.added_prefixes.clone();
+    out.opened = model.opened.clone();
 
     // `--ancestors`: the terms of the generated axioms the input names too,
     // each with the ancestors the input gives it and their labels. With no
@@ -307,6 +308,7 @@ pub fn step(
             )?;
         }
         crate::cmd::stand_alone(&mut out);
+        out.opened.from = None;
         save(&mut out)?;
         return Ok(Some(out));
     }

@@ -281,13 +281,15 @@ fn single_input(input: Option<&Path>, common: &CommonArgs) -> Result<(Model, Str
             Some(c) => parse_catalog(c).with_context(|| format!("reading catalog {}", c.display()))?,
             None => Default::default(),
         };
-        let model =
+        let mut model =
             load_before_imports(common.catalog.as_deref(), None, || load_iri_via_catalog(iri, fmt, &catalog))?;
+        model.opened_from(crate::model::ReadFrom::Iri(iri.clone()));
         return Ok((model, iri.clone()));
     }
     let path = input
         .context("missing input: provide --input/--input-iri or pipe from a previous command")?;
     let mut model = load_before_imports(common.catalog.as_deref(), Some(path), || io::load_with(path, fmt))?;
+    model.opened_from(crate::model::ReadFrom::File(path.to_path_buf()));
     read_outliving_closure(&mut model)?;
     Ok((model, path.display().to_string()))
 }
@@ -438,6 +440,9 @@ pub(crate) fn read_imports(
         None => common.apply_catalog(&mut imports, input)?,
     }
     model.imports_closure = imports.imports_closure.clone();
+    if let Some(closure) = &model.imports_closure {
+        model.opened.read_imports(closure.labels.iter().map(|import| (import.syntax, import.iri.is_none())));
+    }
     // What is handed back is the closure's own content, and `model` says what
     // it imports.
     imports.drop_imports();
@@ -828,8 +833,8 @@ pub(crate) fn command_import_rule<'a>(
 }
 
 /// Read each ontology of an imports closure, starting from the imports `iris`
-/// names, in the order they are followed, and hand each to `each` with where it
-/// was read from (a path, or the IRI fetched). Each import is read where
+/// names, each followed by those it names itself, and hand each to `each` with where
+/// it was read from (a path, or the IRI fetched). Each import is read where
 /// `resolve` finds it.
 pub(crate) fn for_each_import(
     iris: Vec<String>,
@@ -846,7 +851,7 @@ pub(crate) fn for_each_import(
     if std::env::var("OM_IMPORT_DEBUG").is_ok() {
         eprintln!("[import] resolving closure: {} direct import(s)", iris.len());
     }
-    let mut queue = iris;
+    let mut queue: Vec<String> = iris.into_iter().rev().collect();
     while let Some(iri) = queue.pop() {
         if !seen.insert(iri.clone()) {
             continue;
@@ -900,7 +905,7 @@ pub(crate) fn for_each_import(
             }
         };
         // Follow nested imports too.
-        for nested in imports_of(&imported) {
+        for nested in imports_of(&imported).into_iter().rev() {
             if !seen.contains(&nested) {
                 queue.push(nested);
             }
@@ -957,27 +962,20 @@ pub(crate) fn lend_import(
     // business alone (it leaves the import's identity, annotations and
     // imports behind), and this cannot fall out of step with it. An axiom the
     // root asserts itself is not borrowed and stays.
-    use horned_owl::model::{Component, HigherKinded};
+    use horned_owl::model::HigherKinded;
     let state = crate::cmd::merge::agree(model, held, imported);
-    let labels = banner_doc_of(imported, false);
+    let labels = banner_doc_of_import(imported, &source.iri);
     let identity = crate::model::identity_key(labels.iri.as_deref(), labels.version.as_deref());
-    let mut rules = model.imports_closure.as_mut().map(|closure| std::mem::take(&mut closure.rules)).unwrap_or_default();
+    let ontology = model.imported_components.ontology(identity);
     let (mut stated, mut borrowed, mut replaced) = (Vec::new(), Vec::new(), Vec::new());
     for c in imported.ont.iter().map(state) {
         let found = held.find(&c, |c| model.ont.i().contains(c)).map(std::borrow::Cow::into_owned);
         match found {
-            Some(lent) if rules.get(&lent).is_some_and(|lender| identity < *lender) => {
-                rules.remove(&lent);
-                rules.insert(c.clone().into_owned(), identity.clone());
+            Some(lent) if model.imported_components.is_of_one_after(&lent, ontology) => {
                 replaced.push((lent, c.into_owned()));
             }
             Some(there) => stated.push(there),
-            None => {
-                if matches!(c.component, Component::Rule(_)) {
-                    rules.insert(c.clone().into_owned(), identity.clone());
-                }
-                borrowed.push(c.into_owned());
-            }
+            None => borrowed.push(c.into_owned()),
         }
     }
     model.also_imported.extend(stated.into_iter().filter(|c| !c.is_meta() && !model.imported_components.contains(c)));
@@ -989,20 +987,21 @@ pub(crate) fn lend_import(
     let closure = model.imports_closure.get_or_insert_with(Default::default);
     closure.add(source, imported);
     closure.labels.push(labels.clone());
-    closure.rules = rules;
     model.banner_docs.push(labels);
     crate::cmd::merge::add_axioms(model, held, imported);
     crate::cmd::merge::carry_shared_anon(model, imported);
     for c in borrowed {
         if model.ont.i().contains(&c) {
-            model.imported_components.insert(c);
+            model.imported_components.lend(c, ontology);
         }
     }
     for (lent, copy) in replaced {
-        held.remove(&mut model.ont, &lent);
-        model.imported_components.remove(&lent);
-        held.insert(&mut model.ont, copy.clone());
-        model.imported_components.insert(copy);
+        if lent != copy {
+            held.remove(&mut model.ont, &lent);
+            model.imported_components.remove(&lent);
+            held.insert(&mut model.ont, copy.clone());
+        }
+        model.imported_components.lend(copy, ontology);
     }
 }
 
@@ -1033,6 +1032,9 @@ pub(crate) fn documents_among_imports(model: &Model) -> Result<Vec<Model>> {
 /// give are gathered.
 pub(crate) fn finish_lending(model: &mut Model) {
     model.closure_lent = true;
+    if let Some(closure) = &model.imports_closure {
+        model.opened.read_imports(closure.labels.iter().map(|import| (import.syntax, import.iri.is_none())));
+    }
     fold_import_labels(model);
 }
 
@@ -1046,6 +1048,7 @@ pub(crate) fn fold_import_labels(model: &mut Model) {
             iri,
             version,
             labels: Default::default(),
+            imported_as: None,
             imports: imports_of(model),
             syntax: model.syntax,
             root: true,
@@ -1114,10 +1117,16 @@ pub(crate) fn banner_doc_of(model: &Model, root: bool) -> crate::model::BannerDo
         iri,
         version,
         labels: std::sync::Arc::new(doc_labels(model)),
+        imported_as: None,
         imports: imports_of(model),
         syntax: model.syntax,
         root,
     }
+}
+
+/// The banner-label document for `import`, read as the import `iri`.
+pub(crate) fn banner_doc_of_import(import: &Model, iri: &str) -> crate::model::BannerDoc {
+    crate::model::BannerDoc { imported_as: Some(iri.to_string()), ..banner_doc_of(import, false) }
 }
 
 /// Make `model`, which a command has built afresh, a document on its own: whatever
@@ -1126,19 +1135,19 @@ pub(crate) fn banner_doc_of(model: &Model, root: bool) -> crate::model::BannerDo
 pub(crate) fn stand_alone(model: &mut Model) {
     model.banner_docs = vec![banner_doc_of(model, true)];
     model.banner_labels.clear();
+    model.made_anew();
 }
 
 /// The label a functional write banners each entity with, over every loaded
-/// document. The documents stand in the order a set of them is iterated in, keyed
-/// on each one's identity, and each gives the labels of all it reaches by its
-/// imports, itself among them, in the order of their identities: what an ontology
-/// imports may name an entity before the ontology does. [`fold_labels`] settles
-/// each entity's label over them. The document being written is `root`, under the
-/// identity it is written with, with the imports it has then, and its labels are
-/// the ones it carries as written: an entity's set of annotation assertions is
-/// sized by what the entity holds when the write asks for it, whatever it held when
-/// the document was loaded. Every other document keeps the labels it was loaded
-/// with.
+/// document. The documents stand in the order [`crate::opened::order`] goes through
+/// them in, and each gives the labels of all it reaches by its imports, itself among
+/// them, in the order of their identities: what an ontology imports may name an entity
+/// before the ontology does. [`fold_labels`] settles each entity's label over them. The
+/// document being written is `root`, under the identity it is written with, with the
+/// imports it has then, and its labels are the ones it carries as written: an entity's
+/// set of annotation assertions is sized by what the entity holds when the write asks
+/// for it, whatever it held when the document was loaded. Every other document keeps
+/// the labels it was loaded with.
 pub(crate) fn fold_banner_docs(
     docs: &[crate::model::BannerDoc],
     root: &crate::model::BannerDoc,
@@ -1146,20 +1155,20 @@ pub(crate) fn fold_banner_docs(
     use crate::model::{BannerDoc, DocLabel};
     let mut seen: std::collections::HashSet<(Option<&str>, Option<&str>)> = Default::default();
     seen.insert((root.iri.as_deref(), root.version.as_deref()));
-    // Two documents in one place of the set stand in the order they were opened.
-    let mut opened: Vec<&BannerDoc> = docs
+    let as_read = docs.iter().find(|d| d.root).unwrap_or(root);
+    let others = docs
         .iter()
         .filter(|d| !d.root)
-        .filter(|d| d.iri.is_none() || seen.insert((d.iri.as_deref(), d.version.as_deref())))
-        .collect();
-    let opened_before_root = docs.iter().position(|d| d.root).unwrap_or(0).min(opened.len());
-    opened.insert(opened_before_root, root);
+        .filter(|d| d.iri.is_none() || seen.insert((d.iri.as_deref(), d.version.as_deref())));
+    let mut opened: Vec<&BannerDoc> = std::iter::once(as_read).chain(others).collect();
     let mut by_iri: std::collections::HashMap<&str, usize> = Default::default();
     for (i, doc) in opened.iter().enumerate() {
-        for iri in [&doc.iri, &doc.version].into_iter().flatten() {
+        for iri in [&doc.imported_as, &doc.iri, &doc.version].into_iter().flatten() {
             by_iri.entry(iri).or_insert(i);
         }
     }
+    let order = crate::opened::order(&opened, &by_iri, root);
+    opened[0] = root;
     let imports_closure = |from: usize| -> Vec<usize> {
         let mut reached = vec![from];
         let mut at = 0;
@@ -1174,14 +1183,10 @@ pub(crate) fn fold_banner_docs(
         reached.sort_by_key(|&i| crate::model::identity_key(opened[i].iri.as_deref(), opened[i].version.as_deref()));
         reached
     };
-    let hashes: Vec<i32> = opened
-        .iter()
-        .map(|d| crate::owlapi_hash::ontology_id_hash(d.iri.as_deref(), d.version.as_deref()))
-        .collect();
     // A document met again gives no literal label it has not given, and may give
     // an IRI one again.
     let mut given = vec![false; opened.len()];
-    let ordered = crate::owlapi_hash::ontology_set_order(&hashes).into_iter().flat_map(imports_closure).filter(|&i| {
+    let ordered = order.into_iter().flat_map(imports_closure).filter(|&i| {
         !std::mem::replace(&mut given[i], true) || opened[i].labels.values().any(|l| matches!(l, DocLabel::Iri(_)))
     });
     let labels: Vec<_> = ordered.map(|i| &*opened[i].labels).collect();

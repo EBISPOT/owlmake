@@ -133,7 +133,7 @@ pub fn step(
     Ok(Some(kept))
 }
 
-/// In-process entry point (`extract`'s subset path and the in-memory API). With
+/// In-process entry point (the in-memory API). With
 /// `signature_opt == Some(true)` an axiom is kept when every IRI it names is
 /// selected; otherwise when any of its objects is.
 pub fn filter(
@@ -286,6 +286,7 @@ pub fn filter_with(
         // two `xmlns:`/`idspace:` lines to `mondo-simple.owl` and
         // `mondo-simple.obo`.
         out.explicit_prefixes = model.explicit_prefixes;
+        out.opened = model.opened;
         out.new_document_format();
         // What the command line binds and adds is the command's, not the
         // document's: the new ontology is written with the prefixes it adds.

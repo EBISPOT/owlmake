@@ -151,6 +151,7 @@ pub fn step(piped: Option<Model>, args: &Args) -> anyhow::Result<Option<Model>> 
         }
     };
     let rest = sources.map(|s| s.read(fmt, &iri_catalog, catalog)).collect::<anyhow::Result<Vec<_>>>()?;
+    target.doc.opened.named += rest.iter().map(|input| input.doc.opened.named).sum::<u32>();
     args.common.apply(&mut target.doc)?;
 
     let has_imports = !target.imports.is_empty();
@@ -161,7 +162,7 @@ pub fn step(piped: Option<Model>, args: &Args) -> anyhow::Result<Option<Model>> 
             target.doc.banner_docs.push(crate::cmd::banner_doc_of(&target.doc, true));
         }
         for imp in &target.imports {
-            target.doc.banner_docs.push(crate::cmd::banner_doc_of(&imp.doc, false));
+            target.doc.banner_docs.push(crate::cmd::banner_doc_of_import(&imp.doc, &imp.source.iri));
         }
     }
     let (mut merged, imports) = merge_inputs(target, rest, &opts)?;
@@ -226,6 +227,10 @@ impl Source {
             catalog: catalog.map(PathBuf::from),
             input: path.map(PathBuf::from),
         });
+        doc.opened_from(match self {
+            Source::File(path) => crate::model::ReadFrom::File(path.clone()),
+            Source::Iri(iri) => crate::model::ReadFrom::Iri(iri.clone()),
+        });
         let mut read = Vec::new();
         crate::cmd::for_each_import(
             crate::cmd::imports_of(&doc),
@@ -235,6 +240,7 @@ impl Source {
                 Ok(())
             },
         )?;
+        doc.opened.read_imports(read.iter().map(|(_, m)| (m.syntax, ontology_iri(m).is_none())));
         Ok(Input::new(doc, read, true))
     }
 }
@@ -357,6 +363,11 @@ impl Input {
                 read.push((source, m));
             }
             return Ok((Input::new(doc, read, false), false));
+        }
+        // What a command before read of the imports is read again with them.
+        if !crate::cmd::imports_of(&doc).is_empty() {
+            doc.imports_closure = None;
+            doc.banner_docs.retain(|opened| opened.root);
         }
         let from = doc.imports_from.clone().unwrap_or_else(|| crate::model::ImportsFrom {
             catalog: catalog.map(PathBuf::from),

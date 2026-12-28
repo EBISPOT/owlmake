@@ -592,8 +592,8 @@ pub(crate) fn rename_entities_at_once(
 }
 
 /// Rename the entities `map` maps in what `model` holds of the ontologies it imports beside
-/// their axioms: the labels they give, the entities they name and the rules they lend, which
-/// decide how the ontology is written.
+/// their axioms: the labels they give and the entities they name, which decide how the
+/// ontology is written.
 pub(crate) fn rename_what_imports_say(model: &mut Model, map: &HashMap<String, String>) {
     let labels_renamed = |doc: &mut crate::model::BannerDoc| {
         if doc.root || !doc.labels.keys().any(|iri| map.contains_key(iri)) {
@@ -622,11 +622,6 @@ pub(crate) fn rename_what_imports_say(model: &mut Model, map: &HashMap<String, S
             .collect();
     }
     closure.labels.iter_mut().for_each(labels_renamed);
-    for (rule, of) in std::mem::take(&mut closure.rules) {
-        let mut alone = Model::of_axioms([rule].into_iter().collect(), model);
-        rename_entities_at_once(&mut alone, map, |_| false);
-        closure.rules.extend(alone.ont.iter().cloned().map(|rule| (rule, of.clone())));
-    }
     model.imports_closure = Some(closure);
 }
 

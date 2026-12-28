@@ -409,7 +409,7 @@ struct Closure {
     /// The identity of the examined ontology.
     root: (Option<String>, Option<String>),
     /// The axioms that only its imports state.
-    imported: HashSet<AnnotatedComponent<RcStr>>,
+    imported: crate::model::Lent,
     /// The ontology with none of its axioms, to read its imports by again. None for one
     /// whose closure outlives its imports ([`Model::outlives_imports`]): no import is
     /// found for it any more.
@@ -437,7 +437,7 @@ impl Closure {
     ) -> anyhow::Result<Vec<crate::cmd::explain_markdown::Source>> {
         use crate::cmd::explain_markdown::Source;
         let axioms: HashSet<AnnotatedComponent<RcStr>> = explained.iter().flat_map(|e| &e.axioms).cloned().collect();
-        let own = axioms.difference(&self.imported).cloned().collect();
+        let own = axioms.iter().filter(|ac| !self.imported.contains(ac)).cloned().collect();
         let mut sources = vec![Source { iri: self.root.0, version: self.root.1, states: own }];
         if axioms.is_empty() {
             return Ok(sources);
@@ -701,7 +701,7 @@ enum Goal<'a> {
     /// The inconsistency of the whole ontology, owl:Thing ⊑ owl:Nothing: the
     /// number of logical axioms the root ontology states itself, and the
     /// axioms its imports bring.
-    Inconsistency(usize, &'a HashSet<AnnotatedComponent<RcStr>>),
+    Inconsistency(usize, &'a crate::model::Lent),
 }
 
 impl<'a> Goal<'a> {

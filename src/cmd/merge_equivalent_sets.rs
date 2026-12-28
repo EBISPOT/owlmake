@@ -92,6 +92,7 @@ pub fn step(
         preserve: args.preserve.clone(),
         reasoner: ReasonerKind::parse_without_emr(&args.reasoner)?,
         drop_xrefs: false,
+        imports_annotate: false,
     };
     let mut merged = merge_equivalent_sets(model, &options)?;
     crate::cmd::maybe_save(&mut merged, args.output.as_deref(), args.format.as_deref())?;
@@ -111,6 +112,10 @@ pub struct Options {
     pub reasoner: ReasonerKind,
     /// Whether the merged classes lose their cross-references to an annotated class.
     pub drop_xrefs: bool,
+    /// Whether a member that only an import gives a label, a comment or a definition may
+    /// be the one those are taken from. The others then lose theirs, and it keeps the
+    /// import's.
+    pub imports_annotate: bool,
 }
 
 /// The scores of IRI prefixes. An IRI that has several of the prefixes has the
@@ -208,7 +213,13 @@ pub fn merge_equivalent_sets(mut model: Model, options: &Options) -> Result<Mode
         [(RDFS_LABEL, &options.label), (RDFS_COMMENT, &options.comment), (IAO_DEF, &options.definition)]
             .into_iter()
             .filter(|(_, scores)| !scores.0.is_empty())
-            .map(|(property, scores)| (property, scores, annotated_with(&model, property)))
+            .map(|(property, scores)| {
+                let mut annotated = annotated_with(model.ont.iter(), property);
+                if let (true, Some(apart)) = (options.imports_annotate, &model.imports_apart) {
+                    annotated.extend(annotated_with(apart.components.iter(), property));
+                }
+                (property, scores, annotated)
+            })
             .collect();
     let mut rename: HashMap<String, String> = HashMap::new();
     // The members that lose their annotations with a property, by property.
@@ -504,11 +515,12 @@ fn distinct_count(v: &[CE<horned_owl::model::RcStr>]) -> usize {
     seen.len()
 }
 
-/// The entities `model` annotates with `property`, whatever with.
-fn annotated_with(model: &Model, property: &str) -> HashSet<String> {
-    model
-        .ont
-        .iter()
+/// The entities `axioms` annotate with `property`, whatever with.
+fn annotated_with<'a>(
+    axioms: impl Iterator<Item = &'a horned_owl::model::AnnotatedComponent<horned_owl::model::RcStr>>,
+    property: &str,
+) -> HashSet<String> {
+    axioms
         .filter_map(|ac| match &ac.component {
             Component::AnnotationAssertion(aa) if aa.ann.ap.0.as_ref() == property => match &aa.subject {
                 AnnotationSubject::IRI(s) => Some(s.to_string()),
