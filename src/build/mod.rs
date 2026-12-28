@@ -2035,9 +2035,9 @@ impl<'r> Release<'r> {
         // the release ships that. Rebuilding it produces a different report, and
         // with it two different release-diff TSVs.
         //
-        // A phony target names no file, so it is out of date however old the file
-        // that happens to share its name is. `-B` and a rebuild of its group run
-        // the recipe regardless, here as on the target-recipe path.
+        // A phony target is out of date however new the file of its name is. `-B` and
+        // a rebuild of its group run the recipe regardless, here as on the
+        // target-recipe path.
         if !made_again_anyway(repo, &a.target)
             && !a.always
             && !repo.plan.is_phony(&a.target)
@@ -3560,9 +3560,9 @@ fn run_own_steps(repo: &Repo, target: &str, a: &ArtefactPlan, out_of_date: bool)
     // repo's own CI invocation (`om make test IMP=false PAT=false MIR=false`)
     // rebuilds the entire release path on every QC run.
     //
-    // A phony target names no file and is always out of date; a file target is
-    // skipped when it exists and is newer than every prerequisite that is itself
-    // a file. `-B`/`--always-make` overrides that ([`remade`]).
+    // A phony target is always out of date; any other is skipped when it exists
+    // and is newer than every prerequisite that is itself a file.
+    // `-B`/`--always-make` overrides that ([`remade`]).
     if a.has_a_recipe() && !out_of_date && !remade(repo, target, a, repo.made_at(target)) {
         status!("make: `{target}` is up to date");
         repo.claims.leave(target);
@@ -4377,7 +4377,7 @@ fn cut_import_module(
     // names none is RDF/XML. A module a command of the pipeline worked on, or put
     // there, is the file it left.
     if made.is_left_to_the_end() {
-        let format = steps_format(&imp.output, steps).unwrap_or(crate::io::Format::RdfXml);
+        let format = steps_format(repo, &imp.output, steps).unwrap_or(crate::io::Format::RdfXml);
         crate::io::save_as(&mut model, out, format)?;
     }
     clear_staging_of(repo, &imp.output, steps);
@@ -5898,7 +5898,7 @@ fn run_steps(
                     model,
                     target,
                     before == Made::InModel,
-                    target.and_then(|t| steps_format(t, steps)),
+                    target.and_then(|t| steps_format(repo, t, steps)),
                     read_back,
                 )?;
             }
@@ -5926,7 +5926,7 @@ fn run_steps(
                     work,
                     before == Made::InModel,
                     pipeline_input,
-                    target.and_then(|t| steps_format(t, steps)),
+                    target.and_then(|t| steps_format(repo, t, steps)),
                     read_back,
                 )?;
             }
@@ -7321,7 +7321,6 @@ fn run_read_steps(
     let target_is_ontology = crate::io::Format::from_path(Path::new(&a.target)).is_ok()
         || (threads_model
             && !a.side_effect_only
-            && !repo.plan.is_phony(&a.target)
             && crate::plan::made::closing_write_follows(&a.steps, &|path| names_one_file(repo, path, &a.target)));
     // A recipe none of whose steps works on an ontology — file operations, shell
     // lines, `jq` — opens none and builds none, so no write stands in for
@@ -7363,7 +7362,7 @@ fn run_read_steps(
         // (`normalize_src` re-serialises the edit file, whose pattern classes
         // are labelled only by the imported definitions module). The read spends
         // no blank-node ids — see the artefact path.
-        if !for_a_template && model.banner_labels.is_empty() && writes_functional_syntax(&a.target, &a.steps) {
+        if !for_a_template && model.banner_labels.is_empty() && writes_functional_syntax(repo, &a.target, &a.steps) {
             let mark = crate::io::anon_counter();
             // The document's identity at write time: the last version IRI a step
             // of this pipeline sets, if any.
@@ -7416,11 +7415,6 @@ fn run_read_steps(
         // command in it threads nothing, so the model here is the empty one, and
         // serializing it over the target replaces whatever the recipe produced.
         //
-        // …and never for a phony target. A phony names no file, so the model a
-        // rule like `component-download-<x>.owl` threads belongs wherever its own
-        // `--output` puts it, and writing it under the target's name as well leaves
-        // a file the build configuration says does not exist.
-        //
         // …and never where a `cp` or `mv` of the recipe puts a file at the target:
         // the target is that file, and a command that writes it again after that
         // has a write of its own among the steps.
@@ -7434,7 +7428,6 @@ fn run_read_steps(
         let writes_model_after = target_is_ontology
             && threads_model
             && !a.side_effect_only
-            && !repo.plan.is_phony(&a.target)
             && !step_writes_target(&a.steps, &a.target)
             && !a.steps.iter().any(|s| matches!(s, Step::File(op) if copied_onto(repo, op, &a.target).is_some()));
         let mut made = Made::at_the_start(a.side_effect_only);
@@ -7457,7 +7450,7 @@ fn run_read_steps(
             if let Some(parent) = dest.parent() {
                 std::fs::create_dir_all(parent).ok();
             }
-            match recipe_format(a) {
+            match recipe_format(repo, a) {
                 Some(f) => crate::io::save_as(&mut model, &dest, f),
                 None => crate::io::save(&mut model, &dest),
             }
@@ -7488,7 +7481,7 @@ fn run_read_steps(
         // Only for a rule that writes functional syntax: reading the closure costs
         // a load of every imported document, and no other serialization has these
         // banners to fill in.
-        if !for_a_template && m.banner_labels.is_empty() && writes_functional_syntax(&a.target, &a.steps) {
+        if !for_a_template && m.banner_labels.is_empty() && writes_functional_syntax(repo, &a.target, &a.steps) {
             // …and it spends no blank-node ids either. The documents are read for
             // their labels and dropped, so the ids their anonymous individuals
             // would take are ids this artefact never writes; leaving the count
@@ -7537,8 +7530,7 @@ fn run_read_steps(
     // the steps leave it to that write.
     let no_model_op = !a.steps.is_empty()
         && !a.steps.iter().any(|s| matches!(s, Step::Op(_) | Step::Partial { .. }));
-    let names_a_document = !no_model_op && !repo.plan.is_phony(&a.target);
-    let model_written = names_a_document && !a.side_effect_only;
+    let model_written = !no_model_op && !a.side_effect_only;
     // The catalog the invocation's documents find their imports by, as in
     // `run_steps`.
     let planned = catalog;
@@ -7561,7 +7553,7 @@ fn run_read_steps(
             }
             _ => None,
         }
-        .filter(|(path, _)| names_a_document && names_one_file(repo, path, &a.target));
+        .filter(|(path, _)| names_one_file(repo, path, &a.target));
         if let Some((_, format)) = written_here {
             if let Step::Op(op @ Op::Convert { .. }) = step {
                 model = apply_op(repo, op, model, catalog, work, None, threaded_from.as_deref())?;
@@ -7630,7 +7622,7 @@ fn run_read_steps(
                     model,
                     Some(&a.target),
                     made == Made::InModel,
-                    recipe_format(a),
+                    recipe_format(repo, a),
                     read_back,
                 )?;
                 made = after(made);
@@ -7682,7 +7674,7 @@ fn run_read_steps(
                     work,
                     made == Made::InModel,
                     threaded_from.as_deref(),
-                    recipe_format(a),
+                    recipe_format(repo, a),
                     read_back,
                 )?;
                 made = after(made);
@@ -7807,7 +7799,7 @@ fn write_artefact(
     // `omo_import.owl`) without a single triple using either — and, since each step
     // re-reads the previous file's prefix map, why every downstream artefact
     // carries them too. The closure's entities are recorded above.
-    let format = recipe_format(a).or_else(|| crate::io::Format::from_path(out).ok());
+    let format = recipe_format(repo, a).or_else(|| crate::io::Format::from_path(out).ok());
     // Same for a recipe with NO PIPELINE OP in it at all — only file operations
     // and shell commands. Those produce the target themselves and leave no model
     // to serialise, so writing one replaces whatever they wrote. A stamped
@@ -7823,26 +7815,6 @@ fn write_artefact(
     // model would leave a copy of the artefact it had just checked at every such
     // target.
     if no_model_op {
-        return surface_produced(repo, a, out);
-    }
-    // A DECLARED phony target gets no file. This write never asked, and a `.PHONY`
-    // target whose recipe threads a model was handed one anyway — materialised as
-    // a real file named after something that was never meant to be one, which a
-    // later rule then reads as though the build had produced it.
-    //
-    // The declared list ONLY, deliberately, and not the shape test that
-    // `names_a_file` also applies. The two questions are not the same question,
-    // and they are not symmetric in what a wrong answer costs:
-    //
-    //   * SAYING that a file was not made may be waived on a bare name, because a
-    //     rule that legitimately writes nothing has nothing to say. Being lenient
-    //     there costs a message.
-    //   * SKIPPING a write may not. ECTO's `mre` is a bare name — no directory,
-    //     no extension, absent from `.PHONY` — whose recipe is
-    //     `filter -i $(SRC) -T tmp/mre_seed.txt -o $@`, so the terminal write IS
-    //     how the target is produced. Judging it by shape here would skip that
-    //     write and destroy the output rather than merely say nothing of it.
-    if repo.plan.is_phony(&a.target) {
         return surface_produced(repo, a, out);
     }
     complete_document(repo, a, &mut model, format, closure, catalog)?;
@@ -8334,34 +8306,32 @@ fn left_to_closing_write(repo: &Repo, op: &recipe::FileOp, target: Option<&str>)
 /// "The file being built" includes the STAGING file a closing `mv`/`cp` renames
 /// onto the target: a rule ending `convert -f ofn --output $@.tmp.owl && mv
 /// $@.tmp.owl $@` states functional syntax for its target even though the convert
-/// never names it. Matching file names alone would write every such artefact as
-/// RDF/XML.
-fn recipe_format(a: &crate::plan::ArtefactPlan) -> Option<crate::io::Format> {
-    steps_format(&a.target, &a.steps)
+/// never names it. A side file of the target's name in another folder is not it.
+fn recipe_format(repo: &Repo, a: &crate::plan::ArtefactPlan) -> Option<crate::io::Format> {
+    steps_format(repo, &a.target, &a.steps)
 }
 
 /// [`recipe_format`] for any recorded pipeline: the format `steps` write `target`
 /// in.
-fn steps_format(target: &str, steps: &[Step]) -> Option<crate::io::Format> {
-    let name_of = |p: &str| Path::new(p).file_name().map(|s| s.to_os_string());
-    let mut built: Vec<Option<std::ffi::OsString>> = vec![name_of(target)];
+fn steps_format(repo: &Repo, target: &str, steps: &[Step]) -> Option<crate::io::Format> {
+    let mut built: Vec<&str> = vec![target];
     for s in steps {
         let Step::File(recipe::FileOp::Copy { src, dst, .. } | recipe::FileOp::Move { src, dst }) =
             s
         else {
             continue;
         };
-        if name_of(dst) == built[0] {
-            built.extend(src.iter().map(|p| name_of(p)));
+        if names_one_file(repo, dst, target) {
+            built.extend(src.iter().map(String::as_str));
         }
     }
+    let is_built = |path: &str| built.iter().any(|b| names_one_file(repo, path, b));
     steps
         .iter()
         .rev()
         .find_map(|s| match s {
             Step::Op(Op::Convert { format: Some(f), output, .. })
-                if output.is_none()
-                    || built.contains(&output.as_deref().and_then(|o| name_of(o))) =>
+                if output.as_deref().is_none_or(is_built) =>
             {
                 crate::io::Format::from_name(f).ok()
             }
@@ -8371,9 +8341,7 @@ fn steps_format(target: &str, steps: &[Step]) -> Option<crate::io::Format> {
         // target is in the format its own name says: `reason -o $@.owl && mv
         // $@.owl $@` leaves RDF/XML under a `.obo` name.
         .or_else(|| {
-            built.iter().skip(1).last().and_then(|name| {
-                crate::io::Format::from_path(Path::new(name.as_ref()?)).ok()
-            })
+            built.iter().skip(1).last().and_then(|name| crate::io::Format::from_path(Path::new(name)).ok())
         })
 }
 
@@ -8417,8 +8385,7 @@ fn clear_staging_of(repo: &Repo, target: &str, steps: &[Step]) {
 /// writing here as well would serialize the model twice, and the pipeline's final
 /// write is the one that carries the artefact's format and its `write_owlrdf`
 /// handling. Where none follows, the step is the target's write: a command the
-/// recipe lets fail writes its target itself (see [`Step::MayFail`]). A phony
-/// target names no file, and is never written.
+/// recipe lets fail writes its target itself (see [`Step::MayFail`]).
 fn write_step_output(
     repo: &Repo,
     op: &Op,
@@ -8429,8 +8396,7 @@ fn write_step_output(
     let Op::Convert { format, output: Some(path), .. } = op else {
         return Ok(());
     };
-    let same_file = |a: &str, b: &str| Path::new(a).file_name() == Path::new(b).file_name();
-    if target.is_some_and(|t| same_file(t, path) && (closing_write_follows || repo.plan.is_phony(t))) {
+    if closing_write_follows && target.is_some_and(|t| names_one_file(repo, path, t)) {
         return Ok(());
     }
     let format = format.as_deref().and_then(|f| crate::io::Format::from_name(f).ok());
@@ -9527,8 +9493,8 @@ fn fetch_import_iri(iri: &str, dir: &Path) -> Result<PathBuf> {
 /// Files imported (`owl:imports`) by the current model, resolved via the catalog.
 /// Does this recipe write OWL functional syntax — the one serialization whose
 /// per-entity banners carry labels?
-fn writes_functional_syntax(target: &str, steps: &[Step]) -> bool {
-    let format = steps_format(target, steps)
+fn writes_functional_syntax(repo: &Repo, target: &str, steps: &[Step]) -> bool {
+    let format = steps_format(repo, target, steps)
         .or_else(|| crate::io::Format::from_path(Path::new(target)).ok());
     matches!(format, Some(crate::io::Format::Functional))
 }
@@ -9575,7 +9541,7 @@ fn prime_banner_docs(
     target: &str,
     steps: &[Step],
 ) -> Result<()> {
-    let read = writes_functional_syntax(target, steps) || stages_functional_syntax(steps) || names_by_labels(steps);
+    let read = writes_functional_syntax(repo, target, steps) || stages_functional_syntax(steps) || names_by_labels(steps);
     if model.banner_docs.is_empty() && read {
         let mark = crate::io::anon_counter();
         model.banner_docs = closure_banner_docs(model, &repo.dir, catalog)?;

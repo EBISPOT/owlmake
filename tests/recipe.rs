@@ -433,6 +433,104 @@ fn make_from(dir: &Path, makefile: &str, alone: bool, goals: &[&str]) -> (bool, 
     (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
 }
 
+/// One class labelled `label`, in an ontology of that name.
+fn labelled(label: &str) -> String {
+    format!(
+        "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\nOntology(<http://example.org/{label}.owl>\n\
+         Declaration(Class(<http://example.org/C>))\n\
+         AnnotationAssertion(rdfs:label <http://example.org/C> \"{label}\")\n)\n"
+    )
+}
+
+/// `.PHONY` says that a target is made on every run, and nothing of what its recipe writes:
+/// the file of its name where a command's `-o` names it, over an older one, for the target
+/// that needs it, and the files beside it and no other where none does. A dry run prints
+/// the write.
+#[test]
+fn a_phony_target_is_the_file_its_recipe_writes() {
+    let cases: &[(&str, &str, &[&str], &[(&str, &str)], &[&str])] = &[
+        ("convert", "o.ofn: a.ofn\n\trobot convert -i a.ofn -o o.ofn\n", &["o.ofn"], &[("o.ofn", "\"a\"")], &[]),
+        (
+            "annotate",
+            "o.owl: a.ofn\n\trobot annotate -i a.ofn --ontology-iri http://example.org/x -o $@\n",
+            &["o.owl"],
+            &[("o.owl", "<owl:Ontology rdf:about=\"http://example.org/x\"")],
+            &[],
+        ),
+        ("no-ending", "o: a.ofn\n\trobot convert -i a.ofn -f ofn -o o\n", &["o"], &[("o", "Ontology(")], &[]),
+        ("moved", "o.ofn: a.ofn\n\trobot merge -i a.ofn -o t.ofn && mv t.ofn $@\n", &["o.ofn"], &[("o.ofn", "\"a\"")], &["t.ofn"]),
+        (
+            "edited",
+            "o.ofn: a.ofn\n\trobot convert -i a.ofn -o $@\n\tsed -i 's/\"a\"/\"z\"/' $@\n",
+            &["o.ofn"],
+            &[("o.ofn", "\"z\"")],
+            &[],
+        ),
+        (
+            "needed",
+            "final.ofn: o.ofn b.ofn\n\trobot merge -i o.ofn -i b.ofn -o $@\no.ofn: a.ofn\n\trobot convert -i a.ofn -o o.ofn\n",
+            &["final.ofn"],
+            &[("o.ofn", "\"a\""), ("final.ofn", "\"b\"")],
+            &[],
+        ),
+        (
+            "past-a-failure",
+            "o.ofn: a.ofn\n\tfalse\n\trobot convert -i a.ofn -o $@\n\tfalse\n",
+            &["-i", "o.ofn"],
+            &[("o.ofn", "\"a\"")],
+            &[],
+        ),
+        ("beside", "o.owl: a.ofn\n\trobot convert -i a.ofn -o side.ofn\n", &["o.owl"], &[("side.ofn", "\"a\"")], &["o.owl"]),
+        ("nowhere", "o.owl: a.ofn\n\trobot reason -i a.ofn -r ELK\n", &["o.owl"], &[], &["o.owl"]),
+        // A file of the target's name in another folder is another file.
+        (
+            "in-a-folder",
+            "o.owl: a.ofn\n\tmkdir -p tmp\n\trobot convert -i a.ofn -f ofn -o tmp/o.owl\n",
+            &["o.owl"],
+            &[("tmp/o.owl", "Ontology(")],
+            &["o.owl"],
+        ),
+        (
+            "in-a-folder-too",
+            "o.owl: a.ofn\n\tmkdir -p tmp\n\trobot convert -i a.ofn -f ofn -o tmp/o.owl merge -i b.ofn -o o.owl\n",
+            &["o.owl"],
+            &[("tmp/o.owl", "Ontology("), ("o.owl", "<rdf:RDF")],
+            &[],
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (name, rules, goals, held, absent) in cases {
+        for (from, alone) in [("makefile", false), ("plan", true)] {
+            let dir = workdir(&format!("phony-{name}-{from}"));
+            for label in ["a", "b"] {
+                std::fs::write(dir.join(format!("{label}.ofn")), labelled(label)).unwrap();
+            }
+            if *name == "convert" {
+                std::fs::write(dir.join("o.ofn"), "old\n").unwrap();
+            }
+            let (ok, err) = make_from(&dir, &format!(".PHONY: o o.ofn o.owl\n{rules}"), alone, goals);
+            let read = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap_or_default();
+            let lacks = held.iter().filter(|(file, text)| !read(file).contains(text)).map(|(file, _)| *file);
+            let extra = absent.iter().filter(|file| dir.join(file).exists()).copied();
+            let files: Vec<&str> = lacks.chain(extra).collect();
+            if !ok || !files.is_empty() {
+                wrong.push(format!("{name}, from the {from}: success {ok}, wrong {files:?}\n{err}"));
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+
+    let dir = workdir("phony-dry-run");
+    std::fs::write(dir.join("a.ofn"), labelled("a")).unwrap();
+    std::fs::write(dir.join("Makefile"), ".PHONY: o.ofn\no.ofn: a.ofn\n\trobot convert -i a.ofn -o o.ofn\n").unwrap();
+    let out = std::process::Command::new(BIN).args(["make", "-n", "o.ofn"]).current_dir(&dir).output().unwrap();
+    let said = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(said.contains("convert --input a.ofn --output o.ofn"), "{said}");
+    assert!(!dir.join("o.ofn").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A recipe reads the file a check it lets fail leaves in the folder it runs in: from a
 /// line of its own, a chain and a script, with the Makefile and from the plan alone. The
 /// check that fails the target leaves its file too.

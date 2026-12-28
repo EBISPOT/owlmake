@@ -272,8 +272,9 @@ pub struct OwlmakeSpec {
     /// each parameter the answer depends on, as a target's `branches` do.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub default_target_cases: Vec<GoalCaseSpec>,
-    /// Targets that name no file — always out of date, never satisfied by a
-    /// same-named file. Joined to the standard build's phony names.
+    /// Targets that are always out of date, never satisfied by a file of their
+    /// name. Most name no file; one whose recipe writes its target is that file,
+    /// made again on every run. Joined to the standard build's phony names.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub phony: Vec<String>,
     /// Paths the build writes on its way to something else and does not keep — a
@@ -7714,7 +7715,7 @@ mod format_floor_tests {
         //
         // A pattern target may name the others its recipe makes with it (`made_with`). An
         // older build refuses the key, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "0f83d0abf4835546";
+        const PLAN_SCHEMA_DIGEST: &str = "d6eeeb1c9569e932";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
