@@ -653,6 +653,8 @@ pub struct MakeModel {
     /// reads is not among them. A default of the standard build is, which may be another
     /// under another value of a switch.
     in_conditionals: std::collections::BTreeSet<String>,
+    /// Those a line inside a conditional is about, in either half: one it assigns.
+    assigned_in_conditionals: std::collections::BTreeSet<String>,
     /// The variables that the lines about each variable name in what they make it.
     made_of: std::collections::HashMap<String, std::collections::BTreeSet<String>>,
     /// The variables whose value has been asked for.
@@ -665,6 +667,17 @@ pub struct MakeModel {
     /// another value, and what the configuration assigns it is its default.
     /// The same in every resolution of the one configuration.
     recipe_only: std::collections::BTreeSet<String>,
+    /// The targets whose prerequisites are a list the configuration leaves for
+    /// a run to fill ([`MakeModel::list_left_to_a_run`]), each with the
+    /// variable the list is.
+    lists_left: std::collections::BTreeMap<String, String>,
+    /// Those of these variables that no line has assigned where the rule stands: the
+    /// environment gives the list its value there.
+    lists_unassigned: std::collections::BTreeSet<String>,
+    /// Whether every list of the kind is one of them ([`Lists::Every`]).
+    every_list: bool,
+    /// The only ones there may be ([`Lists::Of`]).
+    lists_told: Option<std::collections::BTreeMap<String, String>>,
     /// The variables an assignment marked `override` gives a value: no
     /// command line gives them another.
     overriding: std::collections::HashSet<String>,
@@ -945,6 +958,22 @@ pub struct Under<'a> {
     /// Otherwise it refers to the run's, which a plan cannot always say
     /// ([`MakeModel::cannot_refer_to_the_release`]).
     pub release_as_read: bool,
+    /// The lists rules need that are left for a run to fill
+    /// ([`MakeModel::list_left_to_a_run`]).
+    pub lists: Lists<'a>,
+}
+
+/// Which lists a rule needs a resolution of a configuration leaves for a run to fill.
+#[derive(Clone, Copy, Default)]
+pub enum Lists<'a> {
+    /// Those whose variable it reads as a parameter ([`Under::recipe_only`]).
+    #[default]
+    OfParameters,
+    /// Every one: the resolution is to tell which of those variables is one.
+    Every,
+    /// Those of these targets, each with the variable the list is: the lists of the
+    /// resolution this one is another of.
+    Of(&'a std::collections::BTreeMap<String, String>),
 }
 
 impl<'a> Under<'a> {
@@ -1343,6 +1372,11 @@ impl MakeModel {
         m.recipe_only = under.recipe_only.unwrap_or_default().iter().cloned().collect();
         m.engines = under.engines;
         m.release_as_read = under.release_as_read;
+        match under.lists {
+            Lists::OfParameters => {}
+            Lists::Every => m.every_list = true,
+            Lists::Of(lists) => m.lists_told = Some(lists.clone()),
+        }
         m.without_blanks = under.without_blanks.cloned().unwrap_or_default();
         if let Some(first) = under.first {
             m.ending_blanks = first.ending_blanks.clone();
@@ -1461,6 +1495,7 @@ impl MakeModel {
             if open.len() > outer && !of_a_recipe {
                 let words = line.split(|c: char| !c.is_ascii_alphanumeric() && c != '_');
                 self.in_conditionals.extend(words.filter(|word| crate::plan::is_parameter_name(word)).map(str::to_string));
+                self.assigned_in_conditionals.extend(about.iter().map(|(_, says)| says.name_as_read()));
                 self.in_conditionals.extend(names.iter().cloned().chain(about.iter().map(|(_, says)| says.name_as_read())));
             }
             if directive.is_none() {
@@ -1668,8 +1703,13 @@ impl MakeModel {
                 }
                 // `target: normal… | order-only…` — split on the separator
                 // token. `|` is punctuation, never a filename.
-                let mut needs =
-                    self.expand_words_for(&rest, &|| super::gate::Structural::prerequisites(&targets.join(" ")));
+                let left_to_a_run = match double_colon {
+                    true => None,
+                    false => self.list_left_to_a_run(&rest, &targets),
+                };
+                let mut needs = left_to_a_run.unwrap_or_else(|| {
+                    self.expand_words_for(&rest, &|| super::gate::Structural::prerequisites(&targets.join(" ")))
+                });
                 // A variable among the prerequisites may bring the `;` and the
                 // recipe line after it.
                 let may_bring_one = own_recipe.is_none();
@@ -5070,6 +5110,10 @@ impl Autos {
     }
     pub fn set(&mut self, k: &str, v: &str) {
         self.map.insert(k.to_string(), v.to_string());
+    }
+    /// Bind the automatic variable `k` to the value a run gives the parameter `name`.
+    pub(super) fn set_to_parameter(&mut self, k: &str, name: &str) {
+        self.set(k, &hold(HeldKind::Param, name, ""));
     }
     /// Whether `text` holds a name that a loop over a listing, or the target being
     /// built, stands for: one name, which is there.
@@ -8922,6 +8966,66 @@ impl MakeModel {
         self.read_parameter(name, String::new(), None)
     }
 
+    /// What the prerequisites `text` of a rule for `targets` expand to where
+    /// they are one variable that the configuration assigns no text to, or does
+    /// not assign (`validate-tsv: $(TSV)` under `TSV =`, or with no `TSV` at
+    /// all), and that a step can be given the names of
+    /// ([`MakeModel::named_by_recipes_alone`]): a list left for a run to fill
+    /// (`make TSV=my.tsv validate-tsv`). They are the names a run gives, which the
+    /// plan states as a pattern whose names are the parameter's value
+    /// ([`crate::plan::Each::of_parameter`]). `None` for any other list, which is
+    /// read as every prerequisite is.
+    ///
+    /// Which of the lists of the kind this resolution takes for one is what it is made
+    /// under ([`Lists`]).
+    pub(super) fn list_left_to_a_run(&mut self, text: &str, targets: &[String]) -> Option<String> {
+        let (list, order_only) = match text.split_once('|') {
+            Some((list, order_only)) => (list.trim(), Some(order_only)),
+            None => (text.trim(), None),
+        };
+        let name = list
+            .strip_prefix("$(")
+            .and_then(|rest| rest.strip_suffix(')'))
+            .or_else(|| list.strip_prefix("${").and_then(|rest| rest.strip_suffix('}')))
+            .filter(|name| crate::plan::is_parameter_name(name))?;
+        let [target] = targets else { return None };
+        let told = self.every_list
+            || (self.recipe_only.contains(name)
+                && self.lists_told.as_ref().is_none_or(|told| told.get(target).is_some_and(|list| list == name)));
+        let empty = self.vars.get(name).is_none_or(|var| var.value.trim().is_empty());
+        if !told
+            || !empty
+            || is_pattern(target)
+            || declares_about_targets(target)
+            || matches!(name, crate::plan::LAUNCHER | "MAKE" | "SHELL")
+            || MAKES_OWN.contains(&name)
+            || Self::is_run_input(name)
+            || self.defaulted.contains(name)
+            || self.overriding.contains(name)
+            || self.private.contains(name)
+            || self.command_line_vars.contains(name)
+        {
+            return None;
+        }
+        self.lists_left.insert(target.clone(), name.to_string());
+        if !self.vars.contains_key(name) {
+            self.lists_unassigned.insert(name.to_string());
+        }
+        self.params.borrow_mut().entry(name.to_string()).or_default();
+        let mut needs = crate::plan::Each::of_parameter(name).stand_in(self.next_reading());
+        if let Some(order_only) = order_only {
+            let why = || super::gate::Structural::prerequisites(target);
+            needs.push_str(&format!(" | {}", self.expand_words_for(order_only, &why)));
+        }
+        Some(needs)
+    }
+
+    /// The lists this resolution leaves for a run to fill
+    /// ([`MakeModel::list_left_to_a_run`]): the variable of each, by the target.
+    pub(super) fn lists_left(&self) -> &std::collections::BTreeMap<String, String> {
+        &self.lists_left
+    }
+
     /// Give `name` the value `value` unless it has one, as `NAME ?= VALUE`
     /// does: a parameter of the build, with its default.
     pub(super) fn assign_default(&mut self, name: &str, value: &str) {
@@ -9231,7 +9335,9 @@ impl MakeModel {
             let read_above = self.inputs_read_above.borrow().contains(name);
             parameter.replaced_by_command_line |= is_given_one && read_above;
             parameter.overrides = self.overrides_every_run(name);
-            let by_command_line = assigned || self.recipe_only.contains(name) || (is_given_one && !read_above);
+            // The environment gives a value to a list that no line assigns.
+            let of_its_recipes = self.recipe_only.contains(name) && self.vars.contains_key(name);
+            let by_command_line = assigned || of_its_recipes || (is_given_one && !read_above);
             parameter.command_line_only = by_command_line && !parameter.overrides;
         }
         parameters
@@ -9241,6 +9347,11 @@ impl MakeModel {
     /// gives a value ([`Under::recipe_only`]).
     pub fn recipe_only(&self) -> Vec<String> {
         self.recipe_only.iter().cloned().collect()
+    }
+
+    /// Those of [`MakeModel::recipe_only`] that no list of a rule is.
+    pub(super) fn recipe_only_but_for_lists(&self) -> Vec<String> {
+        self.recipe_only.iter().filter(|name| !self.lists_left.values().any(|list| list == *name)).cloned().collect()
     }
 
     /// The variables only recipes may read: those the configuration assigns
@@ -9262,6 +9373,8 @@ impl MakeModel {
             return Default::default();
         }
         let (reads, read_unassigned) = (self.reads.borrow(), self.read_unassigned.borrow());
+        let lists: std::collections::BTreeSet<&String> = self.lists_left.values().collect();
+        let never_assigned = lists.iter().filter(|name| !self.vars.contains_key(**name) && self.is_a_list_everywhere(name));
         self.vars
             .iter()
             .filter(|(name, value)| {
@@ -9280,9 +9393,38 @@ impl MakeModel {
                     && !read_unassigned.contains(*name)
                     && !value.value.contains(['$', '`', '\n'])
                     && !holds_command(&value.value)
+                    && (!lists.contains(name) || self.is_a_list_everywhere(name))
             })
             .map(|(name, value)| (name.as_str(), value.value.as_str()))
+            .chain(never_assigned.map(|name| (name.as_str(), "")))
             .collect()
+    }
+
+    /// Whether the variable `name` of a list left to a run
+    /// ([`MakeModel::list_left_to_a_run`]) holds what the run gives it wherever the
+    /// configuration reads it, and nothing where the run gives none. It does not where a
+    /// line gives it a text below the rule, or, with none above, assigns it at all, which
+    /// the run's environment does not replace; where a conditional tests it or decides what
+    /// it is; and where another part of the plan is decided under it. Nor does one that a
+    /// line assigns and another names by a text it works out (`$(LIST_$*)`): a pattern
+    /// target states what the configuration gives each variable its name may look up.
+    fn is_a_list_everywhere(&self, name: &str) -> bool {
+        let value = self.vars.get(name);
+        value.is_none_or(|var| var.value.trim().is_empty() && !self.lists_unassigned.contains(name))
+            && (value.is_none() || !self.is_looked_up(name))
+            && !Self::names_it(&self.assigned_in_conditionals, name)
+            && !self.cond_vars.contains_key(name)
+            && !self.tests.borrow().contains_key(name)
+            && !self.holds_to_its_default(name)
+    }
+
+    /// Whether a line may name the variable `name` by a text it works out: the value of
+    /// another variable, or what the `%` of a pattern rule stands for.
+    fn is_looked_up(&self, name: &str) -> bool {
+        let needs = self.pattern_rules.iter().flat_map(|rule| rule.prereqs.iter().chain(&rule.order_only));
+        let named: std::collections::BTreeSet<String> =
+            self.read_by_lines.iter().cloned().chain(needs.flat_map(|need| read_in(need))).filter(|read| read.ends_with('*')).collect();
+        Self::names_it(&named, name)
     }
 
     /// Whether an assignment inside a conditional on a switch may give `name` a value
@@ -9332,6 +9474,13 @@ impl MakeModel {
                 found.insert(name.to_string(), value.to_string());
             } else if let Some(var) = self.vars.get(name).filter(|var| !var.simple) {
                 named.extend(variables(&var.value));
+            }
+        }
+        // The recipe of a target whose prerequisites are such a variable reads it
+        // as `$<` and `$^`.
+        for name in self.lists_left.values() {
+            if let Some(value) = candidates.get(name.as_str()) {
+                found.insert(name.clone(), value.to_string());
             }
         }
         found

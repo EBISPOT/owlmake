@@ -1,0 +1,91 @@
+metric,metric_value,metric_type
+abox_axiom_count,0,single_value
+abox_axiom_count_incl,0,single_value
+annotation_property_count,3,single_value
+annotation_property_count_incl,4,single_value
+axiom_count,11,single_value
+axiom_count_incl,21,single_value
+axiom_type_count,AnnotationAssertion 7,map_value
+axiom_type_count,Declaration 2,map_value
+axiom_type_count,SubClassOf 2,map_value
+axiom_type_count_incl,AnnotationAssertion 10,map_value
+axiom_type_count_incl,Declaration 6,map_value
+axiom_type_count_incl,EquivalentClasses 2,map_value
+axiom_type_count_incl,SubClassOf 3,map_value
+axiom_types,AnnotationAssertion,list_value
+axiom_types,Declaration,list_value
+axiom_types,SubClassOf,list_value
+axiom_types_incl,AnnotationAssertion,list_value
+axiom_types_incl,Declaration,list_value
+axiom_types_incl,EquivalentClasses,list_value
+axiom_types_incl,SubClassOf,list_value
+class_count,4,single_value
+class_count_incl,6,single_value
+class_expression_count,Class 6,map_value
+class_expression_count_incl,Class 15,map_value
+curie_map,CL http://purl.obolibrary.org/obo/CL_,map_value
+curie_map,UBERON http://purl.obolibrary.org/obo/UBERON_,map_value
+curie_map,oboInOwl http://www.geneontology.org/formats/oboInOwl#,map_value
+curie_map,rdf http://www.w3.org/1999/02/22-rdf-syntax-ns#,map_value
+curie_map,rdfs http://www.w3.org/2000/01/rdf-schema#,map_value
+curie_map,xsd http://www.w3.org/2001/XMLSchema#,map_value
+dataproperty_count,0,single_value
+dataproperty_count_incl,0,single_value
+datatypes_count,2,single_value
+datatypes_count_incl,2,single_value
+dt_builtin_count,2,single_value
+dt_builtin_count_incl,2,single_value
+dt_notbuiltin_count,0,single_value
+dt_notbuiltin_count_incl,0,single_value
+expressivity,,single_value
+expressivity_incl,,single_value
+individual_count,0,single_value
+individual_count_incl,0,single_value
+logical_axiom_count,2,single_value
+logical_axiom_count_incl,5,single_value
+namespace_axiom_count,CL 3,map_value
+namespace_axiom_count,UBERON 3,map_value
+namespace_axiom_count,oboInOwl 2,map_value
+namespace_axiom_count,rdfs 5,map_value
+namespace_axiom_count_incl,CL 7,map_value
+namespace_axiom_count_incl,UBERON 8,map_value
+namespace_axiom_count_incl,oboInOwl 3,map_value
+namespace_axiom_count_incl,rdfs 7,map_value
+namespace_entity_count,CL 3,map_value
+namespace_entity_count,UBERON 3,map_value
+namespace_entity_count,oboInOwl 2,map_value
+namespace_entity_count,rdf 1,map_value
+namespace_entity_count,rdfs 2,map_value
+namespace_entity_count,xsd 1,map_value
+namespace_entity_count_incl,CL 3,map_value
+namespace_entity_count_incl,UBERON 3,map_value
+namespace_entity_count_incl,oboInOwl 2,map_value
+namespace_entity_count_incl,rdf 1,map_value
+namespace_entity_count_incl,rdfs 2,map_value
+namespace_entity_count_incl,xsd 1,map_value
+obj_property_count,0,single_value
+obj_property_count_incl,0,single_value
+ontology_anno_count,0,single_value
+ontology_iri,http://example.org/imports.ofn,single_value
+ontology_version_iri,no.iri,single_value
+owl2,true,single_value
+owl2_dl,false,single_value
+owl2_el,false,single_value
+owl2_ql,false,single_value
+owl2_rl,false,single_value
+owl2dl_profile_violation,InsufficientOperands 1,map_value
+owl2dl_profile_violation,UseOfUndeclaredAnnotationProperty 3,map_value
+rbox_axiom_count,0,single_value
+rbox_axiom_count_incl,0,single_value
+rdfs,false,single_value
+rule_count,0,single_value
+rule_count_incl,0,single_value
+signature_entity_count,12,single_value
+signature_entity_count_incl,12,single_value
+syntax,OWL Functional Syntax,single_value
+tbox_axiom_count,2,single_value
+tbox_axiom_count_incl,5,single_value
+tboxrbox_axiom_count,2,single_value
+tboxrbox_axiom_count_incl,5,single_value
+valid_imports,http://example.org/imports-leaf.ofn,list_value
+valid_imports_incl,http://example.org/imports-leaf.ofn,list_value
