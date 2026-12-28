@@ -1,13 +1,13 @@
-//! The numbers an expression computes: decimals of any size, how a number is
-//! written, and the casts between numbers and text.
+//! The numbers an expression computes: integers and decimals of any size, how a
+//! number is written, and the casts between numbers and text.
 
 use std::cmp::Ordering;
 use std::str::FromStr;
 
 use num_bigint::{BigInt, Sign};
 use oxrdf::vocab::xsd;
-use oxrdf::{Literal, NamedNodeRef, Term};
-use oxsdatatypes::{Boolean, Double, Float, Integer};
+use oxrdf::{Literal, LiteralRef, NamedNodeRef, Term};
+use oxsdatatypes::{Boolean, Double, Float};
 
 /// The fraction digits a quotient without a finite expansion is rounded to.
 const QUOTIENT_DIGITS: u32 = 24;
@@ -201,6 +201,161 @@ impl Ord for Decimal {
     }
 }
 
+/// A whole number, exact whatever its size.
+///
+/// One that fits 64 bits is held in them, so each value has one form.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Integer {
+    Small(i64),
+    Big(BigInt),
+}
+
+impl Integer {
+    fn into_big(self) -> BigInt {
+        match self {
+            Self::Small(value) => value.into(),
+            Self::Big(value) => value,
+        }
+    }
+
+    /// `small` of the two where that does not overflow, else `big` of them.
+    fn of_both(
+        self,
+        other: Self,
+        small: impl FnOnce(i64, i64) -> Option<i64>,
+        big: impl FnOnce(BigInt, BigInt) -> BigInt,
+    ) -> Self {
+        if let (Self::Small(a), Self::Small(b)) = (&self, &other) {
+            if let Some(value) = small(*a, *b) {
+                return Self::Small(value);
+            }
+        }
+        big(self.into_big(), other.into_big()).into()
+    }
+
+    #[must_use]
+    pub fn add(self, other: Self) -> Self {
+        self.of_both(other, i64::checked_add, |a, b| a + b)
+    }
+
+    #[must_use]
+    pub fn sub(self, other: Self) -> Self {
+        self.of_both(other, i64::checked_sub, |a, b| a - b)
+    }
+
+    #[must_use]
+    pub fn mul(self, other: Self) -> Self {
+        self.of_both(other, i64::checked_mul, |a, b| a * b)
+    }
+
+    #[must_use]
+    pub fn neg(self) -> Self {
+        Self::Small(0).sub(self)
+    }
+
+    #[must_use]
+    pub fn abs(self) -> Self {
+        if self < Self::Small(0) { self.neg() } else { self }
+    }
+
+    pub fn is_zero(&self) -> bool {
+        *self == Self::Small(0)
+    }
+
+    /// The number as a count of something, `None` for one below zero or too large.
+    pub fn as_count(&self) -> Option<usize> {
+        match self {
+            Self::Small(value) => usize::try_from(*value).ok(),
+            Self::Big(_) => None,
+        }
+    }
+}
+
+impl From<BigInt> for Integer {
+    fn from(value: BigInt) -> Self {
+        match i64::try_from(&value) {
+            Ok(value) => Self::Small(value),
+            Err(_) => Self::Big(value),
+        }
+    }
+}
+
+impl From<i64> for Integer {
+    fn from(value: i64) -> Self {
+        Self::Small(value)
+    }
+}
+
+impl From<u8> for Integer {
+    fn from(value: u8) -> Self {
+        Self::Small(value.into())
+    }
+}
+
+impl std::fmt::Display for Integer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Small(value) => value.fmt(f),
+            Self::Big(value) => value.fmt(f),
+        }
+    }
+}
+
+/// Text that is not an `xsd:integer`.
+#[derive(Debug)]
+pub struct NotAnInteger;
+
+impl FromStr for Integer {
+    type Err = NotAnInteger;
+
+    fn from_str(text: &str) -> Result<Self, NotAnInteger> {
+        if let Ok(value) = text.parse() {
+            return Ok(Self::Small(value));
+        }
+        let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
+        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(NotAnInteger);
+        }
+        text.parse::<BigInt>().map(Self::from).map_err(|_| NotAnInteger)
+    }
+}
+
+impl PartialOrd for Integer {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Integer {
+    fn cmp(&self, other: &Self) -> Ordering {
+        // One past 64 bits is beyond every one in them, on the side of its sign.
+        match (self, other) {
+            (Self::Small(a), Self::Small(b)) => a.cmp(b),
+            (Self::Big(a), Self::Big(b)) => a.cmp(b),
+            (Self::Small(_), Self::Big(b)) => BigInt::ZERO.cmp(b),
+            (Self::Big(a), Self::Small(_)) => a.cmp(&BigInt::ZERO),
+        }
+    }
+}
+
+impl From<&Integer> for Double {
+    fn from(value: &Integer) -> Self {
+        match value {
+            Integer::Small(value) => (*value as f64).into(),
+            Integer::Big(value) => value.to_string().parse::<f64>().unwrap_or(f64::NAN).into(),
+        }
+    }
+}
+
+impl From<&Integer> for Float {
+    fn from(value: &Integer) -> Self {
+        match value {
+            Integer::Small(value) => (*value as f32).into(),
+            Integer::Big(value) => value.to_string().parse::<f32>().unwrap_or(f32::NAN).into(),
+        }
+    }
+}
+
 /// Text that is not an `xsd:decimal`.
 #[derive(Debug)]
 pub struct NotADecimal;
@@ -223,14 +378,14 @@ impl FromStr for Decimal {
 
 impl From<Integer> for Decimal {
     fn from(value: Integer) -> Self {
-        Self::new(i64::from(value).into(), 0)
+        Self { digits: value.into_big(), scale: 0 }
     }
 }
 
 impl From<oxsdatatypes::Decimal> for Decimal {
     fn from(value: oxsdatatypes::Decimal) -> Self {
         // One writes what the other reads.
-        value.to_string().parse().unwrap_or_else(|_| Self::from(Integer::default()))
+        value.to_string().parse().unwrap_or_else(|_| Self::new(BigInt::ZERO, 0))
     }
 }
 
@@ -368,6 +523,11 @@ pub fn round(value: f64) -> f64 {
     nearest + 0.0
 }
 
+/// A computed `xsd:integer`.
+pub fn integer_literal(value: &Integer) -> Literal {
+    Literal::new_typed_literal(value.to_string(), xsd::INTEGER)
+}
+
 /// A computed `xsd:decimal`: `2.0`, `1.75`.
 pub fn decimal_literal(value: &Decimal) -> Literal {
     Literal::new_typed_literal(value.to_string(), xsd::DECIMAL)
@@ -409,10 +569,36 @@ const INTEGERS: [(NamedNodeRef<'_>, Option<i128>, Option<i128>); 13] = [
     (xsd::UNSIGNED_BYTE, Some(0), Some(u8::MAX as i128)),
 ];
 
+/// A literal of an integer datatype or an `xsd:decimal` as every literal of its
+/// value is written here: `"1"^^xsd:integer` for `"01"^^xsd:long` and for `1.0`.
+/// `None` for one that is no such number.
+pub fn plain_number(literal: LiteralRef<'_>) -> Option<Literal> {
+    let datatype = literal.datatype();
+    if datatype != xsd::DECIMAL && !is_integer(literal.value(), datatype) {
+        return None;
+    }
+    let value: Decimal = literal.value().parse().ok()?;
+    let datatype = if value.scale == 0 { xsd::INTEGER } else { xsd::DECIMAL };
+    Some(Literal::new_typed_literal(value.plain(), datatype))
+}
+
 /// Whether [`cast`] casts to `datatype`.
 pub fn is_cast(datatype: NamedNodeRef<'_>) -> bool {
     datatype != xsd::UNSIGNED_BYTE && INTEGERS.iter().any(|(t, ..)| *t == datatype)
         || [xsd::STRING, xsd::DECIMAL, xsd::DOUBLE, xsd::FLOAT].contains(&datatype)
+}
+
+/// Whether `datatype` is an integer datatype and `text` is written as it has its
+/// values.
+pub fn is_integer(text: &str, datatype: NamedNodeRef<'_>) -> bool {
+    INTEGERS.iter().any(|(t, least, greatest)| {
+        *t == datatype
+            && !text.contains('.')
+            && text.parse::<Decimal>().is_ok_and(|n| {
+                least.is_none_or(|least| n.digits >= least.into())
+                    && greatest.is_none_or(|greatest| n.digits <= greatest.into())
+            })
+    })
 }
 
 /// Whether `text` is written as `datatype` has its values.
@@ -427,14 +613,7 @@ fn is_written_as(text: &str, datatype: NamedNodeRef<'_>) -> bool {
                     && text.bytes().all(|b| b"0123456789+-.eE".contains(&b))
         }
         xsd::BOOLEAN => text.parse::<Boolean>().is_ok(),
-        _ => INTEGERS.iter().any(|(t, least, greatest)| {
-            *t == datatype
-                && !text.contains('.')
-                && text.parse::<Decimal>().is_ok_and(|n| {
-                    least.is_none_or(|least| n.digits >= least.into())
-                        && greatest.is_none_or(|greatest| n.digits <= greatest.into())
-                })
-        }),
+        _ => is_integer(text, datatype),
     }
 }
 

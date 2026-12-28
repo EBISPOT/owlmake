@@ -1,0 +1,27 @@
+<rdf:RDF
+    xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+    xmlns="http://example.org/"
+    xmlns:owl="http://www.w3.org/2002/07/owl#"
+    xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+    xmlns:xsd="http://www.w3.org/2001/XMLSchema#">
+  <owl:Class rdf:about="http://example.org/E">
+    <p>
+      <rdf:Description rdf:about="http://example.org/A">
+        <p>
+          <rdf:Description rdf:about="http://example.org/B">
+            <p>
+              <rdf:Description rdf:about="http://example.org/C">
+                <p rdf:resource="http://example.org/A"/>
+              </rdf:Description>
+            </p>
+          </rdf:Description>
+        </p>
+      </rdf:Description>
+    </p>
+    <p rdf:resource="http://example.org/E"/>
+  </owl:Class>
+  <rdf:Description rdf:about="http://example.org/D">
+    <q rdf:resource="http://example.org/A"/>
+    <p rdf:resource="http://example.org/B"/>
+  </rdf:Description>
+</rdf:RDF>
