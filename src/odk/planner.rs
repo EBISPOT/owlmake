@@ -1420,6 +1420,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                     by_pattern: None,
                     always: false,
                     terminal: false,
+                    made_with: Vec::new(),
                     only_for: None,
                     own_variables: Default::default(),
                     recipe_variables: Default::default(),
@@ -2757,6 +2758,7 @@ fn plan_rule_read(
             by_pattern: None,
             always: false,
             terminal: false,
+            made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),
             recipe_variables: Default::default(),
@@ -3087,10 +3089,22 @@ fn plan_rule_read(
         always: rule.runs_always(),
         // Said of the pattern target, and of no name made from it.
         terminal: rule.double_colon && target.contains(crate::plan::stems::MARK),
+        made_with: made_with(rule, target),
         only_for: None,
         own_variables: assigned_here.into_iter().chain(make.own_variables_read()).collect(),
         recipe_variables,
     })
+}
+
+/// The other pattern targets of `rule`, whose recipe makes them with `target`
+/// ([`ArtefactPlan::made_with`]).
+fn made_with(rule: &super::makefile::Rule, target: &str) -> Vec<String> {
+    use crate::plan::{is_pattern, percent_replaced, stems::MARK};
+    if !target.contains(MARK) {
+        return Vec::new();
+    }
+    let patterns = rule.targets.iter().filter(|t| is_pattern(t)).map(|t| percent_replaced(t, MARK));
+    patterns.filter(|other| other != target).collect()
 }
 
 /// [`plan_rule_read`] for a target that `rule` holds several double-colon rules of:
@@ -6265,6 +6279,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         by_pattern: None,
         always: false,
         terminal: false,
+        made_with: Vec::new(),
         only_for: None,
         own_variables: Default::default(),
         recipe_variables: Default::default(),
@@ -6301,6 +6316,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         by_pattern: None,
         always: false,
         terminal: false,
+        made_with: Vec::new(),
         only_for: None,
         own_variables: Default::default(),
         recipe_variables: Default::default(),
@@ -6331,6 +6347,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
             by_pattern: None,
             always: false,
             terminal: false,
+            made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),
             recipe_variables: Default::default(),

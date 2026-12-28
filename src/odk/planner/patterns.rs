@@ -97,6 +97,7 @@ pub(super) fn state_single_names(
                 target: for_every_name.target.target.clone(),
                 only_for: Some(name.clone()),
                 terminal: for_every_name.target.terminal,
+                made_with: for_every_name.target.made_with.clone(),
                 intermediate: false,
                 own_rule: None,
                 ..planned
@@ -152,7 +153,10 @@ pub(super) fn attach(
     let written_here: Vec<serde_json::Value> = says.iter().map(as_written).collect();
     let written_there: Vec<serde_json::Value> = there.iter().map(|p| as_written(&p.target)).collect();
     let alike = |i: usize, j: usize| {
-        !says[i].missing_rule && written_here[i] == written_there[j] && says[i].terminal == there[j].target.terminal
+        let (here, there) = (&says[i], &there[j].target);
+        !here.missing_rule
+            && written_here[i] == written_there[j]
+            && (here.terminal, &here.made_with) == (there.terminal, &there.made_with)
     };
     let names: BTreeSet<For> = stated.iter().chain(&there).map(|a| is_for(&a.target)).collect();
     let patterns: BTreeSet<&String> = names.iter().map(|(pattern, _)| pattern).collect();

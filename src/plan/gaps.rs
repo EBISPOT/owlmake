@@ -378,6 +378,7 @@ mod tests {
             branches: vec![],
             always: false,
             terminal: false,
+            made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),
             recipe_variables: Default::default(),

@@ -6282,6 +6282,33 @@ fn a_need_made_by_a_later_pattern_rule_that_reads_a_targets_variable_is_refused(
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// What the recipe of a pattern target makes with it is another pattern target: the file
+/// says so with `made_with`, and one that names a target of one name there, or says it of
+/// one, is refused by that name.
+#[test]
+fn what_a_pattern_target_is_made_with_is_a_pattern_target() {
+    let root = scratch("made_with");
+    write(&root.join("Makefile"), "x: f.g f.h\n\tcat $^ > $@\n%.g %.h: %.a\n\techo g > $*.g\n\techo h > $*.h\n");
+    write(&root.join("f.a"), "");
+    let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+    let file = root.join("owlmake.yaml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let said = "made_with: [\"{stem}.h\"]";
+    assert!(text.contains(said), "{text}");
+    write(&file, &text.replace(said, "made_with: [f.h]"));
+    let out = om(&["x"]);
+    let told = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(!out.status.success() && told.contains("target `{stem}.g` has `f.h` for one of the pattern targets"), "{told}");
+    write(&file, &text);
+    let out = om(&["x"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(std::fs::read_to_string(root.join("x")).unwrap(), "g\nh\n");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// What a run's command line gives a variable stands in the place of what a line
 /// gives one target, as it does in the place of what every other target has. What the
 /// run's environment gives does not, and nor does a command line where the line says

@@ -131,6 +131,9 @@ pub struct ArtefactPlan {
     /// there, or are spelled out by the build, and never for one that another
     /// pattern target would have to make one of them for.
     pub terminal: bool,
+    /// Of a pattern target: the others the recipe that makes it makes with it, which are
+    /// the targets of one rule (`%.g %.h: %.a`), each with `{stem}` where the names differ.
+    pub made_with: Vec<String>,
     /// Of a pattern target: the one name of its shape it is for. It says how the rule of
     /// the pattern target of the same name after it makes that name, where that is not
     /// how the rule makes the others: a line gives the name a variable of its own, or a
@@ -813,6 +816,7 @@ pub struct Branch {
     pub by_pattern: Option<bool>,
     pub always: bool,
     pub terminal: bool,
+    pub made_with: Vec<String>,
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
     /// As [`ArtefactPlan::recipe_variables`].
     pub recipe_variables: RecipeVariables,
@@ -835,6 +839,7 @@ impl Branch {
             by_pattern: plan.by_pattern,
             always: plan.always,
             terminal: plan.terminal,
+            made_with: plan.made_with.clone(),
             own_variables: plan.own_variables.clone(),
             recipe_variables: plan.recipe_variables.clone(),
         }
@@ -978,6 +983,7 @@ impl ArtefactPlan {
         self.intermediate = branch.intermediate;
         self.always = branch.always;
         self.terminal = branch.terminal;
+        self.made_with = branch.made_with;
         self.own_variables = branch.own_variables;
         self.recipe_variables = branch.recipe_variables;
         self.own_rule = branch.own_rule;
