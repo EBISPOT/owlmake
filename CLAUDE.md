@@ -185,6 +185,10 @@ of other variables refers to them as a step does, and one made of what a command
 prints has the command run when a target's recipe is about to, once for each
 target. A run that assigns the variable gives its own value.
 
+A command whose output the build takes, a `$(shell …)` or a `!=`, is no step's. It
+runs in the environment the run was started with, as in the make of the ODK image
+(GNU Make 4.3): nothing the command line assigns and nothing exported is in it.
+
 A value made of the target being built (`export AT = $@`), and one a line gives a
 single target (`x.txt: NAME = own`), is stated by that target, as a step that leads
 its recipe (`op: export`). A variable the configuration marks `unexport` is stated
@@ -236,6 +240,11 @@ refused by the name of `EXTRA`. That holds for another switch too: with
 well. A switch nothing depends on, `IMP` in a repository
 that imports nothing, is no switch of the plan, and a run may name it with any
 value.
+
+A switch turned off takes away the rules that stand under it and no others. With
+`IMP=false` a module or a file cut from a mirror whose rule stands outside the switch
+is made by that rule, and one whose recipe tests it (`if [ $(IMP) = true ]`) has that
+recipe run. `--keep imports` names the group, and keeps every module.
 
 A value selects the half make takes for it, which is told by the text it is compared
 with and not by what it sounds like: `QUICK=yes` is off under `ifeq ($(QUICK),true)`,

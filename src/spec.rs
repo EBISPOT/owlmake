@@ -860,6 +860,7 @@ impl ImportSpec {
             mirror_inputs: self.mirror_inputs,
             mirror_order_only: self.mirror_order_only,
             mirror_intermediate: self.mirror_intermediate,
+            by_its_rule: false,
         };
         let (cached, absent) = crate::plan::gaps::import_state(dir, mirror_dir, &plan, merged_cached);
         plan.cached = cached;
@@ -2936,6 +2937,27 @@ pub fn bind_blanks(plan: &Plan, given: &dyn Fn(&str) -> Option<String>, dir: &Pa
     Ok(Some(spec.into_plan(dir)))
 }
 
+/// Leave out of the `imports` group, in a run that turns its switch off, each import module
+/// whose recipe tests that switch itself (`if [ $(IMP) = true ]`). Such a rule stands under
+/// either value, and the recipe says what it does then, so the module is made by it
+/// ([`crate::plan::ImportPlan::by_its_rule`]) and not pinned.
+fn modules_that_test_their_switch(plan: &mut Plan, values: &[(String, String)]) {
+    use crate::plan::{param_refs, plain_name};
+    let off = |flag: &str| values.iter().any(|(name, value)| name == flag && !plan.turned_on(flag, value));
+    let Some(at) = plan.refresh_groups.iter().position(|g| g.name == "imports" && off(&g.flag)) else { return };
+    let flag = plan.refresh_groups[at].flag.clone();
+    let tests = |a: &&ArtefactPlan| {
+        step_texts(&a.steps).iter().any(|(_, _, text)| param_refs(text).contains(&flag.as_str()))
+    };
+    let modules = plan.imports.iter().map(|i| &i.output).chain(&plan.merged_import);
+    let modules: Vec<&str> = modules.map(|m| plain_name(m)).collect();
+    let made = plan.artefacts.iter().chain(&plan.prerequisites).filter(|a| modules.contains(&plain_name(&a.target)));
+    let made: Vec<String> = made.filter(tests).map(|a| a.target.clone()).collect();
+    plan.refresh_groups[at].targets.retain(|t| !made.contains(t));
+    let by_recipe = |i: &&mut crate::plan::ImportPlan| made.iter().any(|t| plain_name(t) == plain_name(&i.output));
+    plan.imports.iter_mut().filter(by_recipe).for_each(|i| i.by_its_rule = true);
+}
+
 /// `plan` with every reference to a parameter replaced by the value this run
 /// gives it (`values`, one for each parameter the plan declares), and every
 /// reference to the directory the build runs in by `dir` ([`Bound::steps`]).
@@ -2961,6 +2983,7 @@ pub fn bind_parameters(mut bound: Plan, values: &[(String, String)], dir: &Path)
         line: &line,
     };
     let steps = |target: &str, steps: &[Step]| run.steps(target, steps);
+    modules_that_test_their_switch(&mut bound, values);
     bound.version = line(&bound.version)?;
     // What a recipe gives and takes is text its steps, and those of others, are given.
     let of_recipes = |variables: &mut crate::plan::RecipeVariables| -> Result<()> {
@@ -3157,7 +3180,8 @@ pub(crate) fn refer_to_version(plan: &Plan, file: &str, dir: &Path) -> Result<Op
 /// the run asked for and drops the target from that switch's refresh group,
 /// because a target with a recipe under this value is BUILT, not pinned. Targets
 /// the other branch leaves ruleless keep their group membership and are pinned as
-/// before — one switch does both, and the plan says which per target.
+/// before — one switch does both, and the plan says which per target. An import module
+/// whose target takes another recipe is made by it ([`crate::plan::ImportPlan::by_its_rule`]).
 ///
 /// `switches` is every switch this run resolved, with whether it has it on.
 pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
@@ -3177,6 +3201,8 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
         a.branches.retain(|b| b.switches().is_none());
         let Some(b) = chosen else { continue };
         a.take(b);
+        let module = plan.imports.iter_mut().find(|i| crate::plan::plain_name(&i.output) == crate::plan::plain_name(&a.target));
+        module.into_iter().for_each(|module| module.by_its_rule = true);
     }
     for (flag, target) in taken {
         for g in plan.refresh_groups.iter_mut().filter(|g| g.flag == flag) {
@@ -7704,6 +7730,7 @@ mod round_trip_tests {
                 mirror_inputs: vec!["hp_version.txt".into()],
                 mirror_order_only: vec!["tmp".into()],
                 mirror_intermediate: true,
+                by_its_rule: false,
             }],
             merged_import: Some("imports/merged_import.owl".into()),
             merged_import_iri: None,

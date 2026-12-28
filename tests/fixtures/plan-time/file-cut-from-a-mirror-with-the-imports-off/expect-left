@@ -1,0 +1,13 @@
+Makefile
+a.ofn
+cut-too.txt
+cut.txt
+imports/.gitkeep
+imports/a_import.owl
+mirror/.gitkeep
+mirror/a.owl
+out.txt
+runs.txt
+x-edit.ofn
+x.owl
+y.owl

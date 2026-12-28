@@ -1304,6 +1304,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                 mirror_inputs: mirror_inputs(repo, &p.id),
                 mirror_order_only: mirror_order_only(repo, &p.id),
                 mirror_intermediate: mirror_intermediate(repo, &p.id),
+                by_its_rule: false,
             });
         }
     }
@@ -3745,15 +3746,16 @@ fn refresh_groups(
     // Grouped under MIR only when the rule actually tests MIR (in an `ifeq`
     // frame or in the recipe itself); otherwise the imports sweep below picks it
     // up as a target built from the mirrors.
-    let tests_mir = |name: &str| -> Option<bool> {
-        if guarded_there.iter().any(|(flag, target)| flag == "MIR" && target == name) {
+    let tests = |switch: &str, name: &str| -> Option<bool> {
+        if guarded_there.iter().any(|(flag, target)| flag == switch && target == name) {
             return Some(true);
         }
         make.rule_for(name).map(|(r, _)| {
-            r.guards.iter().any(|g| g == "MIR")
-                || r.recipe.iter().any(|l| l.contains("$(MIR)"))
+            r.guards.iter().any(|g| g == switch)
+                || r.recipe.iter().any(|l| l.contains(&format!("$({switch})")))
         })
     };
+    let tests_mir = |name: &str| tests("MIR", name);
     let merged_mirror = format!("{mirrordir}/merged.owl");
     if tests_mir(&merged_mirror) == Some(true) {
         mirrors.push(merged_mirror);
@@ -3811,53 +3813,22 @@ fn refresh_groups(
         import_targets.push(m.to_string());
     }
 
-    // …and anything built FROM a mirror. UBERON's `imports/local-%.owl:
-    // mirror/%.owl` is an ordinary pattern rule, and under `MIR=false` the
-    // `mirror/%.owl` rule does not exist — so GNU make finds the pattern
-    // INAPPLICABLE (a pattern rule whose prerequisites can be neither found nor
-    // made does not fire) and the committed `imports/local-*.owl` stands. Pinning
-    // the mirror alone is not enough: without this the local files were rebuilt
-    // from a mirror that is not there.
-    //
-    // What stands is a FILE. A target that reads a mirror and leaves no file of
-    // its own name is not a product of the mirror, and there is nothing of it
-    // to keep: EFO's `check_mondo_obsoletes` runs a script over
-    // `mirror/mondo.owl` and a term list, and under `IMP=false` it runs all
-    // the same, on the mirror that is there.
-    let leaves_a_file = |a: &ArtefactPlan| {
-        let t = Path::new(&a.target);
-        let bare = t.parent().is_none_or(|p| p.as_os_str().is_empty()) && t.extension().is_none();
-        !bare
-            && !make.phony.contains(&a.target)
-            && a.writes_its_name()
-    };
-    //
-    // Only where the configuration reads `IMP`. One that never mentions it
-    // builds a file made from a mirror under every value a run gives `IMP`:
-    // chebi_obo_slim's `chebi_slim.owl` is made from `mirror/chebi.owl` by an
-    // ordinary rule that no switch touches.
-    // Nor is a target the switch's that a second rule for names of its shape makes
-    // from no mirror: which of the two makes it is for the files there are to say, and
-    // the second runs whatever `IMP` is. COB cuts `imports/BFO_import.owl` by a query
-    // of its own (`imports/%_import.owl: imports/%_ontofox.txt`), the standard rule for
-    // the name being short of its term file.
+    // Where the configuration reads `IMP`, the switch covers the modules whose rule it
+    // decides, by an `ifeq` around the rule or a test in its recipe, and those the plan
+    // has no rule for. One made by a rule that stands under either value is made under
+    // `IMP=false` as any file is, and so is a file cut from a mirror (`cut.txt:
+    // mirror/a.owl`); such a file joins the group only by the guard of its own rule
+    // ([`join_switch_groups`]). `--rebuild imports` and `--keep imports` reach every module
+    // all the same.
     if make.reads_variable("IMP") {
-        use crate::plan::stems::MARK;
-        let from_mirror = |a: &ArtefactPlan| {
-            a.needs.iter().any(|n| Path::new(n).parent().is_some_and(|p| p == Path::new(&mirrordir)))
+        import_targets.retain(|target| tests("IMP", target) != Some(false));
+        // A mirror whose recipes test `IMP` beside `MIR` is not fetched under either.
+        let fetched_with_the_imports = |i: &&ImportPlan| {
+            !i.has_no_mirror_rule()
+                && [format!("{mirrordir}/{}.owl", i.id), format!("mirror-{}", i.id)].iter().any(|t| tests("IMP", t) == Some(true))
         };
-        let shapes: Vec<&ArtefactPlan> = prerequisites.iter().filter(|p| p.target.contains(MARK)).collect();
-        let made_from_none = |a: &ArtefactPlan| {
-            let fits = |p: &&&ArtefactPlan| p.target == a.target || Stem::of(&p.target, MARK, &a.target).is_some();
-            let mut fitting = shapes.iter().filter(fits).copied();
-            let Some(first) = fitting.clone().find(|p| from_mirror(p)) else { return false };
-            fitting.any(|p| p.target == first.target && !from_mirror(p))
-        };
-        for a in prerequisites {
-            if from_mirror(a) && leaves_a_file(a) && !made_from_none(a) && !import_targets.contains(&a.target) {
-                import_targets.push(a.target.clone());
-            }
-        }
+        let mirrors = imports.iter().filter(fetched_with_the_imports).map(|i| format!("{mirrordir}/{}.owl", i.id));
+        import_targets.extend(mirrors);
     }
 
     // Whether an ORDINARY build re-fetches the mirrors — a different question
@@ -3927,9 +3898,11 @@ fn refresh_groups(
         Freshness::Keep
     };
 
+    // `IMP` is no switch of a configuration that never reads it.
+    let imports_switch = if make.reads_variable("IMP") { "IMP" } else { "" };
     let mut groups: Vec<RefreshGroup> = [
         ("mirrors", "MIR", mirrors, mirrors_default),
-        ("imports", "IMP", import_targets, imports_default),
+        ("imports", imports_switch, import_targets, imports_default),
     ]
     .into_iter()
     .filter(|(_, _, t, _)| !t.is_empty())
@@ -6759,6 +6732,7 @@ fn mirror_only(repo: &OdkRepo, id: &str, source: String, steps: Vec<Step>) -> Im
         mirror_inputs: mirror_inputs(repo, id),
         mirror_order_only: mirror_order_only(repo, id),
         mirror_intermediate: mirror_intermediate(repo, id),
+        by_its_rule: false,
     }
 }
 
@@ -7541,10 +7515,11 @@ fn is_target_of<'t>(repo: &OdkRepo, target: &'t str) -> impl Fn(&str) -> bool + 
 ///
 /// The closing write writes the target from the model the steps end with. A
 /// command's `-o $@` is that write when nothing after it works on the file or on
-/// an ontology — the rule's final `-o $@` — and it is a write the target does not
-/// keep when a later step writes the target again before anything reads it.
+/// an ontology: the rule's final `-o $@`.
 ///
-/// Any other is where the target is written, and is kept. A later step that works
+/// Any other is where the target is written, and is kept. One that a later step writes
+/// over is what is there where a step between the two fails, and a dry run says it as
+/// the recipe does. A later step that works
 /// on the file needs it on disk: an invocation over it (MONDO's
 /// `subsets/mondo-rare.owl` is `extract … --output $@ && robot annotate --input
 /// $@ …`), a `cp`/`mv` of it (`-o $@` and then `cp $@ tmp/side.owl`), or a
@@ -7574,52 +7549,26 @@ fn is_target_of<'t>(repo: &OdkRepo, target: &'t str) -> impl Fn(&str) -> bool + 
 /// [`made::closing_write_follows`]: crate::plan::made::closing_write_follows
 fn drop_target_write(steps: &mut Vec<Step>, is_target: &dyn Fn(&str) -> bool) -> bool {
     use crate::plan::made::{closing_write_follows, FileUse};
-    #[derive(PartialEq)]
-    enum Write {
-        Stands,
-        Overwritten,
-        Closing,
-    }
-    // Whether a step, whatever the build finds, leaves a file at the target that
-    // holds nothing of the one before it.
-    let replaces = |s: &Step| {
-        let used = FileUse::of(s, is_target);
-        match s {
-            Step::File(_) | Step::Shell { .. } => used.writes && !used.needs,
-            Step::Op(_) => writes_file(s, is_target) || puts_file(s, is_target),
-            _ => false,
-        }
-    };
-    let fate = |later: &[Step]| {
-        let mut goes_on = false;
-        for s in later {
+    // Whether the write that `later` stand after is the last thing done to the target or
+    // to an ontology.
+    let is_closing = |later: &[Step]| {
+        !later.iter().any(|s| {
             let used = FileUse::of(s, is_target);
-            if s.opens(is_target) || used.needs || used.looks {
-                return Write::Stands;
-            }
-            if replaces(s) {
-                return Write::Overwritten;
-            }
-            goes_on |= changes_model(s);
-        }
-        if goes_on { Write::Stands } else { Write::Closing }
+            let replaces = match s {
+                Step::File(_) | Step::Shell { .. } => used.writes,
+                Step::Op(_) => writes_file(s, is_target) || puts_file(s, is_target),
+                _ => false,
+            };
+            s.opens(is_target) || used.needs || used.looks || replaces || changes_model(s)
+        })
     };
     let writes_target = |s: &Step| matches!(s, Step::Op(robot::Op::Write { path }) if is_target(path));
     let mut closing = None;
     let mut i = 0;
     while i < steps.len() {
-        if writes_target(&steps[i]) {
-            match fate(&steps[i + 1..]) {
-                Write::Stands => {}
-                Write::Overwritten => {
-                    steps.remove(i);
-                    continue;
-                }
-                Write::Closing => {
-                    closing = Some((i, steps.remove(i)));
-                    continue;
-                }
-            }
+        if writes_target(&steps[i]) && is_closing(&steps[i + 1..]) {
+            closing = Some((i, steps.remove(i)));
+            continue;
         }
         i += 1;
     }
@@ -8051,14 +8000,20 @@ mod target_write_tests {
         assert!(kept_writes("robot merge -i r.owl annotate -V http://x/v/x.owl -o x.owl", "x.owl").is_empty());
         // A chain that only writes other files after it.
         assert!(kept_writes("robot annotate -i r.owl -V http://x/v/x.owl -o x.owl convert -f obo -o x.obo", "x.owl").is_empty());
-        // A later command writes the target again, and that write is the target's.
-        assert!(kept_writes("robot annotate -i r.owl -V http://x/v/x.owl -o x.owl reason -o x.owl", "x.owl").is_empty());
-        assert!(kept_writes(
-            "robot merge -i r.owl annotate -V http://x/v/x.owl -o tmp/x.owl.ofn \
-             convert --add-prefixes p.jsonld -f ofn -o tmp/x.owl.ofn",
-            "tmp/x.owl.ofn"
-        )
-        .is_empty());
+        // A later command writes the target again: the first write is what a chain that
+        // stops between the two leaves, and the second goes over the file it left.
+        assert_eq!(
+            kept_writes("robot annotate -i r.owl -V http://x/v/x.owl -o x.owl reason -o x.owl", "x.owl"),
+            ["x.owl", "x.owl"]
+        );
+        assert_eq!(
+            kept_writes(
+                "robot merge -i r.owl annotate -V http://x/v/x.owl -o tmp/x.owl.ofn \
+                 convert --add-prefixes p.jsonld -f ofn -o tmp/x.owl.ofn",
+                "tmp/x.owl.ofn"
+            ),
+            ["tmp/x.owl.ofn", "tmp/x.owl.ofn"]
+        );
     }
 
     /// Once a step puts a file at the target, the target is that file and no

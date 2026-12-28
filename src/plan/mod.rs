@@ -1053,6 +1053,11 @@ pub struct ImportPlan {
     /// again only where what the mirror is made from is newer than the module, as what a
     /// phony target makes always is.
     pub mirror_intermediate: bool,
+    /// The switches of this run select another recipe for the target of the module than
+    /// `steps` are written from ([`crate::spec::bind_switches`]): one that does nothing
+    /// (`if [ $(IMP) = true ]` under `IMP=false`), or what another half of the
+    /// configuration says. The module is made by that recipe. No plan states this.
+    pub by_its_rule: bool,
 }
 
 impl ImportPlan {
