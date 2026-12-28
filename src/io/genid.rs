@@ -4036,6 +4036,42 @@ pub(crate) fn owner_iri(c: &Component<RcStr>) -> Option<String> {
     }
 }
 
+/// Whether an axiom is a statement of the entity whose graph it is in ([`owner_iri`]),
+/// other than of its type. It is not where it is a node of its own, as a negative
+/// assertion and an axiom about an inverse property are.
+pub(crate) fn states_an_edge(c: &Component<RcStr>) -> bool {
+    let named = |p: &OPE<RcStr>| matches!(p, OPE::ObjectProperty(_));
+    let of_first = |members: &[OPE<RcStr>]| ordered_opes(members).first().is_some_and(|p| named(p));
+    match c {
+        Component::DeclareClass(_)
+        | Component::DeclareObjectProperty(_)
+        | Component::DeclareDataProperty(_)
+        | Component::DeclareAnnotationProperty(_)
+        | Component::DeclareNamedIndividual(_)
+        | Component::DeclareDatatype(_)
+        | Component::NegativeObjectPropertyAssertion(_)
+        | Component::NegativeDataPropertyAssertion(_) => false,
+        Component::ObjectPropertyRange(ax) => named(&ax.ope),
+        Component::ObjectPropertyDomain(ax) => named(&ax.ope),
+        Component::SubObjectPropertyOf(ax) => match &ax.sub {
+            SOPE::ObjectPropertyExpression(sub) => named(sub),
+            SOPE::ObjectPropertyChain(_) => named(&ax.sup),
+        },
+        Component::TransitiveObjectProperty(ax) => named(&ax.0),
+        Component::FunctionalObjectProperty(ax) => named(&ax.0),
+        Component::InverseFunctionalObjectProperty(ax) => named(&ax.0),
+        Component::SymmetricObjectProperty(ax) => named(&ax.0),
+        Component::AsymmetricObjectProperty(ax) => named(&ax.0),
+        Component::ReflexiveObjectProperty(ax) => named(&ax.0),
+        Component::IrreflexiveObjectProperty(ax) => named(&ax.0),
+        Component::InverseObjectProperties(ax) => of_first(&[ax.0.clone(), ax.1.clone()]),
+        Component::EquivalentObjectProperties(ax) => of_first(&ax.0),
+        Component::DisjointObjectProperties(ax) => ax.0.len() == 2 && of_first(&ax.0),
+        Component::DisjointDataProperties(ax) => ax.0.len() == 2,
+        _ => true,
+    }
+}
+
 /// The kind of entity whose graph states an axiom ([`owner_iri`]). None for an
 /// annotation assertion, which is about an IRI.
 pub(crate) fn owner_kind(c: &Component<RcStr>) -> Option<Kind> {

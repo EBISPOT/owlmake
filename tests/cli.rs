@@ -4863,6 +4863,19 @@ fn what_follows_a_block_is_stated_of_the_kind_the_block_is_for() {
     assert_eq!(owltools_fixture("punned-blocks.ofn", "punned-blocks.owl"), fixture_text("punned-blocks.owltools.owl"));
 }
 
+/// The type of an entity that an axiom of its own address names, as in
+/// `SubClassOf(Annotation(ex:p "a") ex:p ex:D)`, stands in the block where that axiom is:
+/// ahead of its statement, or after it where only the axiom's annotations name the
+/// entity. The expected files are ROBOT 1.9.11's and that of OWLTools.
+#[test]
+fn a_blocks_other_types_stand_where_its_axioms_name_them() {
+    for extension in ["owl", "ttl"] {
+        let written = convert_fixture("punned-types.ofn", &format!("punned-types.{extension}"), &[]);
+        assert_eq!(written, fixture_text(&format!("punned-types.robot.{extension}")), "{extension}");
+    }
+    assert_eq!(owltools_fixture("punned-types.ofn", "punned-types.owl"), fixture_text("punned-types.owltools.owl"));
+}
+
 /// An element in the document's default namespace is written with no prefix. In the RDFS
 /// and the OWL vocabularies, whose own IRI gives that namespace, those are the names the
 /// layout itself is made of, `<domain>` and `<Class>`. Either reads back as the ontology
