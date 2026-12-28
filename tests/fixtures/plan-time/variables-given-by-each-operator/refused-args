@@ -1,0 +1,3 @@
+ONE!=echo 1 :: `ONE` what a command prints
+ONE=$(TWO) :: `$(TWO)`
+1=2 :: `$(1)`

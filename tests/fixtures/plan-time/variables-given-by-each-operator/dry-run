@@ -1,0 +1,6 @@
+exit 0
+echo "1, 2, 3 and more, outside 4, outside, own, 7, off" > out.txt
+echo "${MAKEFLAGS#s}" >> out.txt
+make sub.txt THREE+=still "SEVEN := none"
+echo "1, 2, 3 and more still, outside 4, outside, outside, none, off" > sub.txt
+cat sub.txt >> out.txt
