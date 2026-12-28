@@ -1,0 +1,13 @@
+Prefix(:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/restricted.owl>
+Declaration(ObjectProperty(:r))
+EquivalentClasses(:W owl:Thing)
+EquivalentClasses(:X owl:Nothing)
+SubClassOf(:X :Q)
+SubClassOf(:Q :R)
+SubClassOf(:P owl:Thing)
+SubClassOf(:Y ObjectIntersectionOf(:Q ObjectSomeValuesFrom(:r :P)))
+EquivalentClasses(:Z ObjectSomeValuesFrom(:r :Q))
+)

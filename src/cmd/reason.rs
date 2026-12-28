@@ -1991,17 +1991,29 @@ pub(crate) fn equivalences(model: &Model, kind: ReasonerKind) -> Result<(Vec<(St
 /// parents; under any other reasoner the superclasses with none of the class's
 /// other superclasses strictly below them. `whelk` takes one class of each
 /// such node, the first its walk over the class's subsumers reaches.
-/// `owl:Thing` and `owl:Nothing` are no superclass. `datatypes` is what the
-/// reasoner does with a datatype outside the OWL 2 datatype map.
+/// `owl:Thing` is no superclass, and `owl:Nothing` is one under `structural`
+/// alone, of a class told it is below it. `datatypes` is what the
+/// reasoner does with a datatype outside the OWL 2 datatype map. `restrictions`
+/// says that `model` has classes that stand for restrictions, which leaves the
+/// told hierarchy with its ends apart ([`Told::with_ends_apart`]).
 pub(crate) fn direct_superclass_nodes(
     model: &Model,
     kind: ReasonerKind,
     datatypes: Datatypes,
+    restrictions: bool,
 ) -> Result<Vec<(String, String)>> {
     match kind {
         ReasonerKind::Structural => {
-            let mut direct = classify_structural(model, false, Types::None).direct;
-            direct.retain(|(_, sup)| sup != OWL_THING && sup != OWL_NOTHING);
+            let told = Told::of(model);
+            let told = if restrictions { told.with_ends_apart() } else { told };
+            let mut direct: Vec<(String, String)> = Vec::new();
+            for c in signature_classes(model).into_iter().filter(|c| c != OWL_NOTHING) {
+                let above = told.super_nodes(&c);
+                direct.extend(
+                    above.iter().flat_map(|n| n.iter()).filter(|d| *d != OWL_THING).map(|d| (c.clone(), d.clone())),
+                );
+            }
+            direct.sort();
             return Ok(direct);
         }
         ReasonerKind::Whelk => {

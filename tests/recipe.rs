@@ -900,6 +900,42 @@ fn hermit_asserts_the_inferred_values_of_data_properties() {
     let _ = std::fs::remove_dir_all(written_as_robot_writes("data-values", &commands));
 }
 
+/// The structural reasoner has a class told equal to `owl:Thing` or to `owl:Nothing` in
+/// its node. `reduce` keeps an axiom the hierarchy does not lead to, MIREOT extraction
+/// declares `owl:Thing` where a class equal to it brings it, and `materialize` refuses an
+/// ontology with a class equal to `owl:Nothing` unless it has an object property to
+/// materialize. As ROBOT 1.9.11 writes them (`scripts/gen_equal_to_the_ends_fixture.sh`).
+#[test]
+fn the_structural_reasoner_has_the_classes_equal_to_thing_and_nothing() {
+    let mireot = |from: &str, terms: &[&str]| {
+        let terms: String = terms.iter().map(|t| format!(" --lower-term {t}")).collect();
+        format!("extract -i {from} --method MIREOT{terms}")
+    };
+    let (thing, nothing) = ("http://www.w3.org/2002/07/owl#Thing", "http://www.w3.org/2002/07/owl#Nothing");
+    let commands = [
+        ("reduce -i top.ofn --reasoner structural".to_string(), "top-reduced.ofn"),
+        (mireot("top.ofn", &["http://example.org/P"]), "top-lower.ofn"),
+        (mireot("top.ofn", &[thing]), "top-thing.ofn"),
+        (mireot("top.ofn", &["http://example.org/R", thing]), "top-both.ofn"),
+        (mireot("bottom.ofn", &["http://example.org/P"]), "bottom-lower.ofn"),
+        (mireot("bottom.ofn", &[nothing]), "bottom-nothing.ofn"),
+        ("materialize -i restricted.ofn --reasoner structural".to_string(), "restricted.ofn"),
+    ];
+    let commands = commands.map(|(command, name)| (command, name.to_string(), name.to_string()));
+    let dir = written_as_robot_writes("equal-to-the-ends", &commands);
+    for (command, refusal) in [
+        ("materialize -i bottom.ofn --reasoner structural".to_string(), "unsatisfiable: http://example.org/X"),
+        (mireot("below-nothing.ofn", &["http://example.org/X"]), "so its ancestors never end"),
+    ] {
+        let args = format!("{command} -o refused.ofn");
+        let out = std::process::Command::new(BIN).args(args.split(' ')).current_dir(&dir).output().unwrap();
+        let said = String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).into_owned();
+        assert!(!out.status.success() && said.contains(refusal), "{command}: {said}");
+        assert!(!dir.join("refused.ofn").exists(), "{command}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// An ontology `reason` or `materialize` asserts nothing in is written as it was read, with
 /// a declaration of each entity only an import names. One the command changes is written
 /// without them, and so is one that `elk` or `whelk` probes an object property of. A
