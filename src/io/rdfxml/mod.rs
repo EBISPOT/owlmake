@@ -890,16 +890,25 @@ impl Statements {
 
     /// State each of `annotated`, which an axiom node annotates, where the document has it
     /// in the node alone: the reader takes an axiom of an expression from its statement.
+    /// Where the object is blank, any statement of the subject and the property with a blank
+    /// object states it: the axiom node may name a copy of the expression.
     fn state_annotated(&mut self, annotated: &[(Term, Term, Term)]) {
-        let mut unstated: Vec<Statement> = annotated.iter().map(|(s, p, o)| (*s, *p, Object::Node(*o))).collect();
-        if unstated.is_empty() {
+        if annotated.is_empty() {
             return;
         }
-        unstated.sort_unstable_by_key(|(s, p, o)| (*s, *p, o.node()));
+        let named = |order: &Order, o: Term| Some(o).filter(|o| !order.blank(*o));
+        let mut unstated = annotated.to_vec();
+        unstated.sort_unstable();
         unstated.dedup();
-        let wanted: FxHashSet<Statement> = unstated.iter().copied().collect();
-        let stated: FxHashSet<Statement> = self.statements.iter().filter(|s| wanted.contains(*s)).copied().collect();
-        self.statements.extend(unstated.into_iter().filter(|statement| !stated.contains(statement)));
+        let wanted: FxHashSet<(Term, Term)> = unstated.iter().map(|(s, p, _)| (*s, *p)).collect();
+        let stated: FxHashSet<(Term, Term, Option<Term>)> = self
+            .statements
+            .iter()
+            .filter(|(s, p, _)| wanted.contains(&(*s, *p)))
+            .filter_map(|(s, p, o)| Some((*s, *p, named(&self.order, o.node()?))))
+            .collect();
+        unstated.retain(|(s, p, o)| !stated.contains(&(*s, *p, named(&self.order, *o))));
+        self.statements.extend(unstated.into_iter().map(|(s, p, o)| (s, p, Object::Node(o))));
     }
 
     /// The label each of `iris` goes by where it is a node that the reader takes only a
