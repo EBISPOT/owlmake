@@ -5887,7 +5887,7 @@ fn run_steps(
             // each `… > $@.tmp && mv $@.tmp $@`, and only then an op pipeline
             // reading `$@`, which works on what the two moves left there.
             Step::File(op) => {
-                if writes_model_after && left_to_closing_write(repo, op, target) {
+                if writes_model_after && before.is_left_to_the_end() && left_to_closing_write(repo, op, target) {
                     *made = Made::InModel;
                     continue;
                 }
@@ -7619,7 +7619,7 @@ fn run_read_steps(
             // `mv` onto the target puts the file there that is the target: the
             // steps after it work on that file, and no closing write goes over it.
             Step::File(op) => {
-                if model_written && left_to_closing_write(repo, op, Some(&a.target)) {
+                if model_written && made.is_left_to_the_end() && left_to_closing_write(repo, op, Some(&a.target)) {
                     made = Made::InModel;
                     continue;
                 }

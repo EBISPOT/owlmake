@@ -11214,6 +11214,55 @@ fn a_recipe_writes_its_ontology_to_a_target_of_any_name() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A target is there as its ontology command wrote it when a later command of the recipe
+/// fails, on the same line or on another, to see what failed. With `.DELETE_ON_ERROR` it
+/// is not. As GNU Make 4.4.1 has it with ROBOT 1.9.11, with the Makefile and from the
+/// plan alone.
+#[test]
+fn a_target_written_before_a_command_fails_is_left_as_it_was_written() {
+    let root = scratch("written-before-a-failure");
+    let finds = "verify --queries some.rq --output-dir .";
+    let cases = [
+        ("o.ofn", format!("robot merge -i a.ofn -o o.ofn {finds}"), ""),
+        ("o.obo", format!("robot merge -i a.ofn -o o.obo {finds}"), ""),
+        ("o.txt", "robot convert -i a.ofn -f ofn -o o.txt\n\tfalse".to_string(), ""),
+        ("o.ofn", "robot merge -i a.ofn -o o.ofn report --fail-on INFO --output r.tsv".to_string(), ""),
+        ("o.ofn", "robot merge -i a.ofn -o o.ofn reason --reasoner NONE -o o.ofn".to_string(), ""),
+        ("o.ofn", "robot merge -i a.ofn -o o.ofn && test -f none".to_string(), ""),
+        ("o.ofn", "robot merge -i a.ofn -o o.ofn\n\tcp none.ofn o.ofn".to_string(), ""),
+        ("o.ofn", format!("robot merge -i a.ofn -o o.ofn {finds}"), ".DELETE_ON_ERROR:\n"),
+        ("o.ofn", format!("robot merge -i a.ofn {finds} annotate --ontology-iri http://example.org/n -o o.ofn"), ""),
+    ];
+    for (goal, recipe, says) in cases {
+        let _ = std::fs::remove_dir_all(&root);
+        write(
+            &root.join("a.ofn"),
+            "Prefix(:=<http://example.org/>)\nOntology(<http://example.org/a>\nDeclaration(Class(:A))\n)\n",
+        );
+        write(&root.join("some.rq"), "SELECT ?s WHERE { ?s ?p ?o }\n");
+        // What the first command writes, by hand.
+        let written = recipe.starts_with(&format!("robot merge -i a.ofn -o {goal}")) || recipe.contains("convert");
+        let format = goal.rsplit('.').next().unwrap().replace("txt", "ofn");
+        let by_hand = bin().args(["convert", "-i", "a.ofn", "-f", &format, "-o", "by.hand"]).current_dir(&root).output().unwrap();
+        assert!(by_hand.status.success(), "{}", String::from_utf8_lossy(&by_hand.stderr));
+        let expected = (written && says.is_empty()).then(|| std::fs::read(root.join("by.hand")).unwrap());
+        write(&root.join("Makefile"), &format!("{says}{goal}: a.ofn\n\t{recipe}\n"));
+        for how in ["with the Makefile", "from the plan alone"] {
+            if how == "from the plan alone" {
+                let _ = std::fs::remove_file(root.join(goal));
+                let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&root).output().unwrap();
+                assert!(out.status.success(), "{recipe}:\n{}", String::from_utf8_lossy(&out.stderr));
+                std::fs::remove_file(root.join("Makefile")).unwrap();
+            }
+            let out = bin().args(["make", goal, "-C"]).arg(&root).output().unwrap();
+            let said = String::from_utf8_lossy(&out.stderr);
+            assert!(!out.status.success(), "{says}{recipe}, {how}:\n{said}");
+            assert!(std::fs::read(root.join(goal)).ok() == expected, "{says}{recipe}, {how}:\n{said}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// The left side of a `diff` is the ontology the command before it hands on, whatever
 /// the line says of one: `--left`, `--left-iri` and `--left-catalog` are not read, so
 /// that what they name need not be there. A `diff` that opens the line reads them. What
