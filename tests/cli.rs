@@ -4557,6 +4557,22 @@ fn rdfxml_is_written_with_the_prefixes_of_its_source() {
     assert!(differ.is_empty(), "written otherwise than ROBOT writes them: {differ:?}");
 }
 
+/// An ontology may bind `xml` or `xmlns` to a namespace of its own, and RDF/XML is
+/// written with that binding. What is written is then no XML, so reading it back fails
+/// and names the declaration. ROBOT refuses the same three files.
+#[test]
+fn rdfxml_that_declares_what_xml_keeps_for_itself_is_refused() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/source-prefixes");
+    for (file, named) in [
+        ("own-xml-name.out.owl", "xmlns:xml=\"https://www.w3.org/TR/xml#\""),
+        ("own-xml-name-and-xml.out.owl", "xmlns:x=\"http://www.w3.org/XML/1998/namespace\""),
+        ("own-xmlns-name.out.owl", "xmlns:xmlns=\"http://ex.org/n#\""),
+    ] {
+        let said = written_in(&fixture, &["convert", "-i", file], "refused-names.ofn").unwrap_err();
+        assert!(said.contains(named), "{file}: the refusal does not name `{named}`: {said}");
+    }
+}
+
 /// The text of the document `args` have the command write, run in `dir`.
 fn written_in(dir: &std::path::Path, args: &[&str], name: &str) -> Result<String, String> {
     let out = tmp(name);
