@@ -2546,6 +2546,15 @@ impl OwlmakeSpec {
     }
 }
 
+/// The groups of `plan` a target is of, by name: the switches it exists under.
+fn groups_of(plan: &Plan, target: &str) -> Vec<String> {
+    plan.refresh_groups
+        .iter()
+        .filter(|g| !g.flag.is_empty() && g.targets.iter().any(|t| t == target))
+        .map(|g| g.name.clone())
+        .collect()
+}
+
 /// The tool generation an emulated release implies, or the current one where no
 /// release is emulated.
 fn implied_robot_version(odk: Option<(u32, u32, u32)>) -> Option<(u32, u32, u32)> {
@@ -5515,13 +5524,7 @@ impl OwlmakeSpec {
             .collect();
         let base_artefacts: std::collections::HashSet<&str> =
             base.artefacts.iter().map(|a| a.target.as_str()).collect();
-        let switches = |target: &str| -> Vec<String> {
-            mine.refresh_groups
-                .iter()
-                .filter(|g| !g.flag.is_empty() && g.targets.iter().any(|t| t == target))
-                .map(|g| g.name.clone())
-                .collect()
-        };
+        let switches = |target: &str| groups_of(mine, target);
         let targets = mine
             .prerequisites
             .iter()
@@ -5817,7 +5820,7 @@ impl OwlmakeSpec {
             .iter()
             .filter(|t| !is_stated(&t.target))
             .filter(|t| there.get(t.target.as_str()).is_some_and(|had| spelled(had) != spelled(t)))
-            .map(ArtefactSpec::from_plan)
+            .map(|t| ArtefactSpec { when: groups_of(mine, &t.target), ..ArtefactSpec::from_plan(t) })
             .collect();
         let any = !otherwise.is_empty();
         self.targets.extend(otherwise);
