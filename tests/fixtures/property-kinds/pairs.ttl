@@ -1,0 +1,19 @@
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+<http://example.org/pairs> a owl:Ontology .
+ex:b1 a owl:ObjectProperty, owl:DatatypeProperty .
+ex:b2 a owl:DatatypeProperty, owl:ObjectProperty .
+ex:b3 a owl:ObjectProperty, owl:DatatypeProperty .
+ex:b4 a owl:DatatypeProperty, owl:ObjectProperty .
+ex:b5 a owl:ObjectProperty, owl:DatatypeProperty .
+ex:b6 a owl:ObjectProperty, owl:DatatypeProperty .
+ex:o1 a owl:ObjectProperty .
+ex:d1 a owl:DatatypeProperty .
+
+ex:b1 owl:equivalentProperty ex:b2 .
+ex:b3 owl:propertyDisjointWith ex:b4 .
+ex:b1 owl:propertyDisjointWith ex:o1 .
+ex:b1 owl:equivalentProperty ex:d1 .
+[] a owl:Axiom ; owl:annotatedSource ex:b5 ; owl:annotatedProperty owl:equivalentProperty ; owl:annotatedTarget ex:b6 ; rdfs:comment "both" .
+[] a owl:Axiom ; owl:annotatedSource ex:b5 ; owl:annotatedProperty owl:propertyDisjointWith ; owl:annotatedTarget ex:b6 ; rdfs:comment "data" .

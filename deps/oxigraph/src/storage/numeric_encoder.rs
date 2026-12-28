@@ -644,18 +644,22 @@ impl EncodedTerm {
 
     /// The one encoding every literal of this term's value has here, whatever its
     /// spelling and datatype: a whole `xsd:decimal` is the integer, and a zoned
-    /// date-time is in UTC. `None` for a term that is no number, boolean, date,
-    /// time or duration.
+    /// date-time is in UTC. A number too large to be held as its value is the
+    /// literal [`spareval::plain_number`] writes of it. `None` for a term that is no
+    /// number, boolean, date, time or duration.
     pub fn value(&self, lookup: &impl StrLookup) -> Result<Option<Self>, StorageError> {
         let native = match self {
             Self::SmallTypedLiteral { .. } | Self::BigTypedLiteral { .. } => {
                 let Term::Literal(literal) = lookup.decode_term(self)? else {
                     return Ok(None);
                 };
-                let Some(native) = Self::native(literal.as_ref()) else {
-                    return Ok(None);
-                };
-                native
+                match Self::native(literal.as_ref()) {
+                    Some(native) => native,
+                    None => {
+                        return Ok(spareval::plain_number(literal.as_ref())
+                            .map(|number| number.as_ref().into()));
+                    }
+                }
             }
             Self::BooleanLiteral(_)
             | Self::FloatLiteral(_)
@@ -676,10 +680,10 @@ impl EncodedTerm {
             _ => return Ok(None),
         };
         Ok(Some(match native {
-            Self::DecimalLiteral(value) => Integer::try_from(value)
-                .ok()
-                .filter(|integer| Decimal::from(*integer) == value)
-                .map_or(native, Self::IntegerLiteral),
+            Self::DecimalLiteral(value) => {
+                spareval::plain_number(Literal::from(value).as_ref())
+                    .map_or(native, |number| number.as_ref().into())
+            }
             Self::DateTimeLiteral(value) if value.timezone_offset().is_some() => value
                 .adjust(Some(TimezoneOffset::UTC))
                 .map_or(native, Self::DateTimeLiteral),

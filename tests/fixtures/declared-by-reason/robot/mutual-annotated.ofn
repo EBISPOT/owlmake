@@ -1,0 +1,41 @@
+Prefix(:=<http://example.org/mutual.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/mutual.owl>
+Import(<http://example.org/part.owl>)
+
+Declaration(Class(<http://example.org/A>))
+Declaration(Class(<http://example.org/B>))
+Declaration(Class(<http://example.org/P>))
+Declaration(Class(<http://example.org/Q>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#is_inferred>))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/A> (<http://example.org/A>)
+
+EquivalentClasses(<http://example.org/A> <http://example.org/B>)
+SubClassOf(Annotation(<http://www.geneontology.org/formats/oboInOwl#is_inferred> "true") <http://example.org/A> <http://example.org/P>)
+
+# Class: <http://example.org/B> (<http://example.org/B>)
+
+SubClassOf(Annotation(<http://www.geneontology.org/formats/oboInOwl#is_inferred> "true") <http://example.org/B> <http://example.org/P>)
+
+# Class: <http://example.org/P> (<http://example.org/P>)
+
+SubClassOf(Annotation(<http://www.geneontology.org/formats/oboInOwl#is_inferred> "true") <http://example.org/P> <http://example.org/Q>)
+
+# Class: <http://example.org/Q> (<http://example.org/Q>)
+
+SubClassOf(Annotation(<http://www.geneontology.org/formats/oboInOwl#is_inferred> "true") <http://example.org/Q> owl:Thing)
+
+
+)

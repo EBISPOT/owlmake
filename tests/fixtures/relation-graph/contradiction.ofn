@@ -1,0 +1,47 @@
+Prefix(:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Ontology(<http://example.org/contradiction.owl>
+
+# A class that contradicts itself is all that what is said of it makes it, and what the
+# classes above it are and are linked to it is too.
+Declaration(Class(:ghost))
+Declaration(Class(:spirit))
+Declaration(Class(:being))
+Declaration(Class(:castle))
+Declaration(Class(:building))
+Declaration(ObjectProperty(:haunts))
+Declaration(ObjectProperty(:visits))
+SubObjectPropertyOf(:haunts :visits)
+SubClassOf(:ghost :spirit)
+SubClassOf(:spirit :being)
+SubClassOf(:castle :building)
+SubClassOf(:being ObjectSomeValuesFrom(:haunts :castle))
+SubClassOf(:ghost ObjectComplementOf(:ghost))
+
+# So is a class below one, and a class with a link to one.
+Declaration(Class(:poltergeist))
+Declaration(Class(:medium))
+Declaration(Class(:witness))
+Declaration(Class(:person))
+Declaration(ObjectProperty(:sees))
+SubClassOf(:poltergeist :ghost)
+SubClassOf(:medium :witness)
+SubClassOf(:witness :person)
+SubClassOf(:medium ObjectSomeValuesFrom(:sees :ghost))
+SubClassOf(:person ObjectSomeValuesFrom(:visits :building))
+
+# A class of two disjoint ones is each of them and all that each is.
+Declaration(Class(:undead))
+Declaration(Class(:alive))
+Declaration(Class(:dead))
+Declaration(Class(:warm))
+Declaration(Class(:cold))
+Declaration(Class(:tomb))
+Declaration(ObjectProperty(:rests_in))
+DisjointClasses(:alive :dead)
+SubClassOf(:alive :warm)
+SubClassOf(:dead :cold)
+SubClassOf(:cold ObjectSomeValuesFrom(:rests_in :tomb))
+SubClassOf(:undead :alive)
+SubClassOf(:undead :dead)
+)

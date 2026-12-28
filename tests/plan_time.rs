@@ -858,8 +858,8 @@ fn a_dry_run_says_what_make_says() {
         }
         // What a command whose output a line takes does, it does in a dry run too.
         let wrote: Vec<String> = written(&before, &after).into_keys().filter(|f| !f.starts_with("ran-in-") && f != "runs.txt").collect();
-        if !wrote.is_empty() || before.keys().any(|f| !after.contains_key(f)) {
-            return differs(&format!("a dry run changed the tree: {wrote:?}"));
+        if wrote != lines(fixture, "dry-run-writes") || before.keys().any(|f| !after.contains_key(f)) {
+            return differs(&format!("a dry run changed other files of the tree than make's does: {wrote:?}"));
         }
         let own = lines(fixture, "dry-run-says");
         if !own.is_empty() {

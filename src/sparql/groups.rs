@@ -1,0 +1,200 @@
+//! The order a query that groups gives its rows in.
+//!
+//! The groups are put in a hash table keyed by the values the solutions of a group
+//! share, and are read back out of it slot by slot, those of one slot in the order
+//! they were first reached in. The table holds every group, those a `HAVING`
+//! leaves out among them. A `VALUES` after the query looks its rows up among them,
+//! one after another. The query's `DISTINCT`, `OFFSET` and `LIMIT` are of the rows
+//! in that order. (A slot more than eight groups share is kept as a tree, whose
+//! order this does not reproduce.)
+
+use std::collections::{HashSet};
+
+use anyhow::{bail, Result};
+use oxigraph::model::{Term, Variable};
+use spargebra::algebra::{AggregateExpression, GraphPattern};
+
+use super::order::{grouped, mentioned, number_rows, Asked, Grouped, Ordered};
+use super::{
+    every_row, jena_order as jo, literal_value_hash, modifiers_of, own_group, term_to_tsv, Answer, OwnGroup,
+    QueryTable, Queryable, SolutionModifiers,
+};
+
+/// The answer to a `SELECT` that groups, and whether its rows are in order. They
+/// are not where a value that is grouped on has no reproducible hash. `None` for a
+/// query of another kind.
+///
+/// `from_graph` is whether the graph decides the order of the solutions a group
+/// puts together.
+pub(crate) fn groups(q: &Queryable, sparql: &str, from_graph: bool) -> Result<Option<(QueryTable, bool)>> {
+    let Some(asked) = Asked::of(q, sparql)? else { return Ok(None) };
+    let modifiers = modifiers_of(&asked.pattern);
+    if !modifiers.groups {
+        return Ok(None);
+    }
+    let (rows, in_order) = answer(&asked, &modifiers, from_graph)?;
+    Ok(Some((rows.table(), in_order)))
+}
+
+/// The answer to `asked`, which groups, and whether its rows are in order.
+pub(super) fn answer(asked: &Asked, modifiers: &SolutionModifiers, from_graph: bool) -> Result<(Ordered, bool)> {
+    // What a group puts together follows the order of its solutions, and so does
+    // which of them there are.
+    let ordered = modifiers.accumulates || modifiers.cut_inside;
+    let in_order = if from_graph && ordered { grouped(asked).ok().flatten() } else { None };
+    let pattern = in_order.as_ref().map_or(&asked.pattern, |g| &g.pattern);
+    if !modifiers.sorts {
+        if let Some(rows) = by_slot(asked, modifiers, pattern, in_order.as_ref())? {
+            return Ok((rows, true));
+        }
+    }
+    let rows = answered(asked, pattern.clone())?;
+    let in_order = modifiers.sorts || rows.rows.len() < 2;
+    Ok((rows, in_order))
+}
+
+/// The solutions of `pattern` where the query has its own.
+fn answered(asked: &Asked, pattern: GraphPattern) -> Result<Ordered> {
+    match asked.q.answer(asked.sparql, |_| pattern)? {
+        Answer::Solutions(rows) => Ok(rows),
+        _ => bail!("SELECT query expected"),
+    }
+}
+
+/// The rows of `pattern`, the query's own or one over solutions in order, as the
+/// table of groups hands them back.
+fn by_slot(
+    asked: &Asked,
+    modifiers: &SolutionModifiers,
+    pattern: &GraphPattern,
+    in_order: Option<&Grouped>,
+) -> Result<Option<Ordered>> {
+    // Every row, with a column after the query's own for each variable it groups
+    // on and does not show.
+    let mut every = every_row(pattern.clone());
+    let GraphPattern::Project { inner, variables } = &mut every else { return Ok(None) };
+    let own = variables.len();
+    let Some(group) = own_group(inner) else { return Ok(None) };
+    let names = key_names(asked, inner, &group);
+    let keys = group.keys.to_vec();
+    let count = modifiers.filters_groups.then(|| GraphPattern::Project {
+        inner: Box::new(GraphPattern::Group {
+            inner: Box::new(group.solutions.clone()),
+            variables: keys.clone(),
+            aggregates: Vec::new(),
+        }),
+        variables: keys.clone(),
+    });
+    variables.extend(keys.iter().filter(|k| !variables.contains(k)).cloned().collect::<Vec<_>>());
+    if number_values(inner) {
+        variables.push(Variable::new_unchecked(VALUES_ROW));
+    }
+    if modifiers.reduced && variables.len() > own {
+        return Ok(None);
+    }
+    let Ordered { mut columns, rows } = answered(asked, every)?;
+    let cols: Vec<usize> = keys.iter().filter_map(|k| columns.iter().position(|c| c == k.as_str())).collect();
+    if cols.len() < keys.len() {
+        return Ok(None);
+    }
+
+    let hash = |row: &Vec<Option<Term>>| -> Option<i32> {
+        // An unbound value is not in the key at all.
+        let bound = names.iter().zip(&cols).filter_map(|(name, &c)| Some((name.as_str(), row[c].as_ref()?)));
+        let entries: Option<Vec<(&str, i32)>> = bound.map(|(name, term)| Some((name, term_hash(term)?))).collect();
+        Some(jo::binding_hash(&entries?))
+    };
+    let Some(hashes) = rows.iter().map(hash).collect::<Option<Vec<i32>>>() else { return Ok(None) };
+    let groups = match count {
+        Some(every_group) => answered(asked, every_group)?.rows.len(),
+        None => rows.len(),
+    };
+    let capacity = jo::group_table_capacity(groups);
+    let slots: Vec<usize> = hashes.iter().map(|h| jo::group_slot(*h, capacity)).collect();
+
+    // The order the groups are first reached in is only worth its cost when a slot
+    // is shared.
+    let mut seen = HashSet::new();
+    let shared = slots.iter().any(|s| !seen.insert(*s));
+    let scanned = if shared && in_order.is_none() { grouped(asked).ok().flatten() } else { None };
+    let reached = in_order.or(scanned.as_ref()).map(|g| &g.first_reached);
+    let rank = |row: &[Option<Term>]| -> usize {
+        let key: Vec<String> = cols.iter().map(|&c| row[c].as_ref().map(term_to_tsv).unwrap_or_default()).collect();
+        reached.and_then(|r| r.get(&key)).copied().unwrap_or(usize::MAX)
+    };
+    let values = columns.iter().position(|c| c == VALUES_ROW);
+    let values_row = |row: &[Option<Term>]| -> Option<usize> {
+        match row[values?].as_ref()? {
+            Term::Literal(number) => number.value().parse().ok(),
+            _ => None,
+        }
+    };
+    let mut placed: Vec<(usize, Vec<Option<Term>>)> = slots.into_iter().zip(rows).collect();
+    placed.sort_by_cached_key(|(slot, row)| (values_row(row), *slot, rank(row)));
+
+    // Back to the query's own columns, and to the rows it keeps.
+    columns.truncate(own);
+    let mut seen = HashSet::new();
+    let rows = placed
+        .into_iter()
+        .map(|(_, mut row)| {
+            row.truncate(own);
+            row
+        })
+        .filter(|row| !modifiers.distinct || seen.insert(row.clone()))
+        .skip(modifiers.offset)
+        .take(modifiers.limit.unwrap_or(usize::MAX))
+        .collect();
+    Ok(Some(Ordered { columns, rows }))
+}
+
+/// The variable that numbers the rows of a `VALUES` after the query.
+const VALUES_ROW: &str = "_values_row";
+
+/// Number the rows of the `VALUES` after a query, in the pattern its projection
+/// reads. False where it has none.
+fn number_values(read: &mut GraphPattern) -> bool {
+    match read {
+        GraphPattern::Extend { inner, .. } | GraphPattern::Filter { inner, .. } => number_values(inner),
+        GraphPattern::Join { right, .. } => match &mut **right {
+            GraphPattern::Values { variables, bindings } => {
+                number_rows(variables, bindings, VALUES_ROW);
+                true
+            }
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// The names the table of groups has for the variables of a `GROUP BY`, which
+/// `read` gives to the projection. A key without a name of its own is numbered
+/// after the aggregates the `SELECT` works out: `.2`.
+fn key_names(asked: &Asked, mut read: &GraphPattern, group: &OwnGroup) -> Vec<String> {
+    let mut shown = HashSet::new();
+    while let GraphPattern::Extend { inner, expression, .. } = read {
+        shown.extend(mentioned(expression));
+        read = inner;
+    }
+    let is_shown = |(v, _): &&(Variable, AggregateExpression)| shown.contains(v.as_str());
+    let mut next = group.aggregates.iter().filter(is_shown).count();
+    let own_name = |v: &Variable| {
+        if asked.writes(v) {
+            return v.as_str().to_string();
+        }
+        next += 1;
+        format!(".{}", next - 1)
+    };
+    group.keys.iter().map(own_name).map(|name| asked.scoped(name)).collect()
+}
+
+/// The hash of a node, or of a literal by its value ([`literal_value_hash`]).
+fn term_hash(term: &Term) -> Option<i32> {
+    match term {
+        Term::NamedNode(n) => Some(jo::node_hash(n.as_str().strip_prefix("_:").unwrap_or(n.as_str()))),
+        Term::BlankNode(b) => Some(jo::node_hash(b.as_str())),
+        Term::Literal(l) => literal_value_hash(l.value(), l.datatype().as_str(), l.language().is_some()),
+        #[allow(unreachable_patterns)]
+        _ => None,
+    }
+}

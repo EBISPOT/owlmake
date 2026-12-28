@@ -1,4 +1,4 @@
-X=true ; EXTRA=yes :: EXTRA
-X=true ; env EXTRA=yes :: EXTRA
+X=true ; EXTRA=long :: EXTRA
+X=true ; env EXTRA=long :: EXTRA
 X=true ; NAME=out :: NAME
 X=true ; NAME=other :: NAME

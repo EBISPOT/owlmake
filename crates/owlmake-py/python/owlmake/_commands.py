@@ -3213,8 +3213,8 @@ def query(*, input: Optional[StrOrPath] = None, query: Optional[Sequence[Sequenc
     query_pair: (--query-pair) Run one or more SPARQL queries `<FILE> <OUTPUT>` (repeatable). Each pair runs the query in FILE and writes its result table to OUTPUT in the chosen --format
     queries: (--queries / -Q) Run one or more SPARQL query files (repeatable). Each result goes to a file in --output-dir, or in the working directory, named for the query and its format
     update: (--update / -u) Apply one or more SPARQL UPDATE files to the model before output (repeatable). The updated model is what gets passed along the chain and saved by --output
-    output: (--output / -o) Output file for a single query (defaults to stdout)
-    output_dir: (--output-dir / -O) Directory for query outputs. Used by --queries
+    output: (--output / -o) Output file for a single query (defaults to stdout), or for the ontology an --update leaves. With queries that each name their own OUTPUT, and with --queries, nothing is written to it
+    output_dir: (--output-dir / -O) Directory for query outputs. Used by --queries. Without it, or with an empty name, they are written in the current one
     format: (--format / -f) Result format: csv, tsv or sxml for a SELECT, and ttl, nt, nq, xml or jsonld for a CONSTRUCT or a DESCRIBE; an ASK writes `true` or `false` whatever it is. Any other name is csv for a SELECT and ttl for the triples of the others. The default is EMPTY, meaning "not given": an absent `--format` means "derive it", from the OUTPUT file's extension and then from the query form (see [`format_name`]). A hard `tsv` default would silently write TSV into every `.csv` output. `allow_hyphen_values`, because the next token is taken whatever it looks like, and OBA's build writes `--format --csv` — a typo whose `tmp/pre_seed.txt` is expected to come out as CSV
     use_graphs: (--use-graphs / -g) Load imports as named graphs and set the DEFAULT graph to the union of them all, so the query sees the root ontology plus its whole import closure; without the flag it sees only the root's own axioms. CL, UBERON and OBA all use `query -f tsv --use-graphs true` for their SPARQL exports
     tdb: (--tdb / -t) Load RDF onto disk via TDB. Accepted for compatibility; owlmake always evaluates in memory
@@ -3278,8 +3278,8 @@ def _chain_query(self, *, input: Optional[StrOrPath] = None, query: Optional[Seq
     query_pair: (--query-pair) Run one or more SPARQL queries `<FILE> <OUTPUT>` (repeatable). Each pair runs the query in FILE and writes its result table to OUTPUT in the chosen --format
     queries: (--queries / -Q) Run one or more SPARQL query files (repeatable). Each result goes to a file in --output-dir, or in the working directory, named for the query and its format
     update: (--update / -u) Apply one or more SPARQL UPDATE files to the model before output (repeatable). The updated model is what gets passed along the chain and saved by --output
-    output: (--output / -o) Output file for a single query (defaults to stdout)
-    output_dir: (--output-dir / -O) Directory for query outputs. Used by --queries
+    output: (--output / -o) Output file for a single query (defaults to stdout), or for the ontology an --update leaves. With queries that each name their own OUTPUT, and with --queries, nothing is written to it
+    output_dir: (--output-dir / -O) Directory for query outputs. Used by --queries. Without it, or with an empty name, they are written in the current one
     format: (--format / -f) Result format: csv, tsv or sxml for a SELECT, and ttl, nt, nq, xml or jsonld for a CONSTRUCT or a DESCRIBE; an ASK writes `true` or `false` whatever it is. Any other name is csv for a SELECT and ttl for the triples of the others. The default is EMPTY, meaning "not given": an absent `--format` means "derive it", from the OUTPUT file's extension and then from the query form (see [`format_name`]). A hard `tsv` default would silently write TSV into every `.csv` output. `allow_hyphen_values`, because the next token is taken whatever it looks like, and OBA's build writes `--format --csv` — a typo whose `tmp/pre_seed.txt` is expected to come out as CSV
     use_graphs: (--use-graphs / -g) Load imports as named graphs and set the DEFAULT graph to the union of them all, so the query sees the root ontology plus its whole import closure; without the flag it sees only the root's own axioms. CL, UBERON and OBA all use `query -f tsv --use-graphs true` for their SPARQL exports
     tdb: (--tdb / -t) Load RDF onto disk via TDB. Accepted for compatibility; owlmake always evaluates in memory
@@ -3340,7 +3340,7 @@ def verify(*, input: Optional[StrOrPath] = None, queries: Optional[Sequence[StrO
     Flags:
     input: (--input / -i)
     queries: (--queries / -q) [required] SPARQL constraint query files. Each must return no rows to pass
-    output_dir: (--output-dir / -O) Directory to write per-query violation reports
+    output_dir: (--output-dir / -O) Directory to write per-query violation reports. Without it, or with an empty name, they are written in the current one
     fail_on_violation: (--fail-on-violation / -F) If false, report violations without failing the command (`<bool>`, default true)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
@@ -3379,7 +3379,7 @@ def _chain_verify(self, *, input: Optional[StrOrPath] = None, queries: Optional[
     Flags:
     input: (--input / -i)
     queries: (--queries / -q) [required] SPARQL constraint query files. Each must return no rows to pass
-    output_dir: (--output-dir / -O) Directory to write per-query violation reports
+    output_dir: (--output-dir / -O) Directory to write per-query violation reports. Without it, or with an empty name, they are written in the current one
     fail_on_violation: (--fail-on-violation / -F) If false, report violations without failing the command (`<bool>`, default true)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format

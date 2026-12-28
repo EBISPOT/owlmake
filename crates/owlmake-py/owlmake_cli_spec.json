@@ -13065,7 +13065,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Output file for a single query (defaults to stdout)"
+          "help": "Output file for a single query (defaults to stdout), or for the ontology an --update leaves. With queries that each name their own OUTPUT, and with --queries, nothing is written to it"
         },
         {
           "id": "output_dir",
@@ -13086,7 +13086,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Directory for query outputs. Used by --queries"
+          "help": "Directory for query outputs. Used by --queries. Without it, or with an empty name, they are written in the current one"
         },
         {
           "id": "format",
@@ -13547,7 +13547,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Directory to write per-query violation reports"
+          "help": "Directory to write per-query violation reports. Without it, or with an empty name, they are written in the current one"
         },
         {
           "id": "format",

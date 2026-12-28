@@ -1,0 +1,18 @@
+{
+  "@id" : "r:s",
+  "@type" : "owl:Thing",
+  "q" : "y",
+  "p" : "x",
+  "@context" : {
+    "q" : {
+      "@id" : "http://own.org/q"
+    },
+    "p" : {
+      "@id" : "http://r.org/p"
+    },
+    "r" : "http://r.org/",
+    "owl" : "http://own.org/",
+    "rdf" : "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+    "o" : "http://www.w3.org/2002/07/owl#"
+  }
+}
