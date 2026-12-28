@@ -1,0 +1,2 @@
+LIST_a=data/a.tsv :: exit 0 :: 
+ALL=data/a.tsv :: exit 0 :: 

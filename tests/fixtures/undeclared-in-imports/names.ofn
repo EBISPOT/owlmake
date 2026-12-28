@@ -1,0 +1,15 @@
+Prefix(:=<http://example.org/>)
+Prefix(note:=<http://example.org/notes/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/names.owl>
+<http://example.org/2023/names.owl>
+Declaration(Class(:B))
+Declaration(Class(:D))
+Declaration(ObjectProperty(:r))
+SubClassOf(:A :B)
+SubClassOf(:B :C)
+SubClassOf(:B ObjectSomeValuesFrom(:r :D))
+AnnotationAssertion(note:term :B "x")
+AnnotationAssertion(rdfs:label :B "b")
+AnnotationAssertion(rdfs:isDefinedBy :B <http://example.org/elsewhere.owl>)
+)

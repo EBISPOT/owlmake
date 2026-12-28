@@ -800,6 +800,59 @@ fn a_repaired_axiom_is_the_ontologys_own_beside_an_import_that_states_it() {
     let _ = std::fs::remove_dir_all(written_as_robot_writes("repair-with-imports", &commands));
 }
 
+/// `reason --axiom-generators PropertyAssertion` asserts what the named reasoner infers of
+/// properties. `elk` and `emr` infer nothing of them, so nothing is asserted. The
+/// structural reasoner gives the relations the ontology and its imports state, and gives
+/// the values they state to each data property below the one stated. As ROBOT 1.9.11
+/// writes them (`scripts/gen_property_assertions_fixture.sh`).
+#[test]
+fn a_reasoner_asserts_the_property_assertions_it_infers() {
+    let mut commands = Vec::new();
+    let mut reason = |input: &str, reasoner: &str, name: &str, options: &str| {
+        let command = format!("reason -i {input} --reasoner {reasoner} --axiom-generators PropertyAssertion{options}");
+        commands.push((command, format!("{name}.ofn"), format!("{name}.ofn")));
+    };
+    for reasoner in ["elk", "emr", "structural"] {
+        reason("values.ofn", reasoner, reasoner, "");
+        reason("values.ofn", reasoner, &format!("{reasoner}-new"), " --create-new-ontology true");
+    }
+    reason("edit.ofn", "elk", "elk-imports", "");
+    reason("values.ofn", "elk", "elk-annotated", " --annotate-inferred-axioms true");
+    reason("edit.ofn", "structural", "structural-imports", "");
+    reason("edit.ofn", "structural", "structural-unstated", " --exclude-duplicate-axioms true");
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("property-assertions", &commands));
+}
+
+/// The structural reasoner infers from what it is told, and is told what `reason` asserts:
+/// with `--include-indirect` the superclasses further up stay. Of an ontology that
+/// `--create-new-ontology` made over imports, the imports tell which classes are
+/// equivalent and which are below `owl:Thing`, and the ontology alone what else a class is
+/// below. As ROBOT 1.9.11 writes them (`scripts/gen_structural_hierarchy_fixture.sh`).
+#[test]
+fn the_structural_reasoner_infers_from_what_it_is_told() {
+    let structural = "reason --reasoner structural";
+    let indirect = "--include-indirect true";
+    let new = "--create-new-ontology true";
+    let term = "--term http://example.org";
+    let only = "--trim false --axioms subclass --preserve-structure false";
+    let commands = [
+        (format!("{structural} -i chain.ofn {indirect}"), "chain-indirect.ofn"),
+        (format!("{structural} -i cycles.ofn {new}"), "cycles.ofn"),
+        (format!("{structural} -i edit.ofn {indirect}"), "edit-indirect.ofn"),
+        (format!("reason -i edit.ofn {new} --exclude-owl-thing true remove {term}/D {structural}"), "untold-class.ofn"),
+        (
+            format!("reason -i edit.ofn {new} remove {term}/X {term}/Y {term}/E {only} {structural}"),
+            "untold-cycle.ofn",
+        ),
+        (
+            format!("reason -i edit.ofn {new} remove {term}/N {term}/N2 {term}/E {only} {structural} {indirect}"),
+            "untold-parts.ofn",
+        ),
+    ];
+    let commands = commands.map(|(command, name)| (command, name.to_string(), name.to_string()));
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("structural-hierarchy", &commands));
+}
+
 /// An imported document imports what its import statements name, in whatever syntax it is
 /// and however the statement spells the address, and nothing that a comment or a quoted
 /// text of it holds. As ROBOT 1.9.11 writes them
@@ -1049,6 +1102,33 @@ fn a_merge_finds_the_closure_a_new_ontology_was_made_over() {
     let _ = std::fs::remove_dir_all(written_as_robot_writes("undeclared-in-imports", &commands));
 }
 
+/// The closure of the ontology `reason --create-new-ontology` makes gives a type to what it
+/// declares, and to no entity it only names, whether a command takes out the imports or not.
+/// A merge gives the ontology what the closure states and attributes none of it to an
+/// import. As ROBOT 1.9.11 writes them (`scripts/gen_undeclared_in_imports_fixture.sh`).
+#[test]
+fn the_closure_a_new_ontology_was_made_over_types_what_it_declares_and_defines_nothing() {
+    let mut commands = Vec::new();
+    for (name, option) in [("new", "--create-new-ontology"), ("annotated", "--create-new-ontology-with-annotations")] {
+        let both = "--annotate-derived-from true --annotate-defined-by true";
+        let mut then = vec![
+            ("merge --annotate-defined-by true".to_string(), "-defined.ofn".to_string()),
+            (format!("merge -i other.ofn {both}"), "-attributed.ofn".to_string()),
+            (format!("merge {both} --collapse-import-closure false merge"), "-kept.ofn".to_string()),
+        ];
+        for format in ["owl", "ttl", "ofn"] {
+            then.push((String::new(), format!(".{format}")));
+            then.push(("remove --select imports".to_string(), format!("-removed.{format}")));
+        }
+        for (then, wrote) in then {
+            let wrote = format!("{name}-names{wrote}");
+            let command = format!("reason -i named.ofn {option} true {then}").trim_end().to_string();
+            commands.push((command, wrote.clone(), wrote));
+        }
+    }
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("undeclared-in-imports", &commands));
+}
+
 /// A command changes the ontology and leaves its imports as they are, for the last command
 /// of a chain to find: an axiom of an import is still the import's where a reasoner finds
 /// it redundant, and where the ontology came to state it too and then lost it. As ROBOT
@@ -1073,9 +1153,9 @@ fn an_import_keeps_its_axioms_through_a_chain() {
 /// The ontology `reason --create-new-ontology` makes imports nothing, and states what a
 /// command asserts in it though the closure it was made over states the same. A reasoner
 /// still reads that closure, and infers of the classes, the individuals and the properties
-/// the ontology itself names: the structural one reads its equivalences alone, and `emr`
-/// and `materialize` none of it. As ROBOT 1.9.11 writes them
-/// (`scripts/gen_imports_in_a_chain_fixture.sh`).
+/// the ontology itself names: the structural one reads only which classes
+/// are equivalent and which are below `owl:Thing`, and `emr` and `materialize` none of
+/// it. As ROBOT 1.9.11 writes them (`scripts/gen_imports_in_a_chain_fixture.sh`).
 #[test]
 fn a_new_ontology_is_reasoned_over_with_the_closure_it_was_made_over() {
     let term = "--term http://example.org";
@@ -5699,7 +5779,9 @@ fn an_option_of_the_launcher_holds_for_every_command() {
 /// recipe: `extract` with its options over an ontology that imports, under the
 /// catalog beside it or the one the line names, `template` with the names its
 /// input's imports give, every command that reasons over an ontology with what
-/// that imports, whether the line writes an ontology or something else, and
+/// that imports, whether the line writes an ontology or something else,
+/// `query --use-graphs`, which finds nothing of the imports in the ontology
+/// `reason --create-new-ontology` makes and leaves them for a merge to find, and
 /// `report --labels`, which names an entity by the label an import gives, and
 /// `measure`, alone and at the end of a chain, options given by a short name
 /// ahead of the first command, a command that names an input where the one

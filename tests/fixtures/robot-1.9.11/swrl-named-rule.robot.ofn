@@ -1,0 +1,39 @@
+Prefix(:=<http://example.org/o#>)
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(swrl:=<http://www.w3.org/2003/11/swrl#>)
+
+
+Ontology(<http://example.org/o>
+
+Declaration(Class(ex:A))
+Declaration(Class(ex:B))
+Declaration(ObjectProperty(ex:p))
+Declaration(AnnotationProperty(swrl:argument1))
+Declaration(AnnotationProperty(swrl:argument2))
+Declaration(AnnotationProperty(swrl:body))
+Declaration(AnnotationProperty(swrl:classPredicate))
+Declaration(AnnotationProperty(swrl:head))
+Declaration(AnnotationProperty(swrl:propertyPredicate))
+
+
+
+
+DLSafeRule(Annotation(rdfs:label "a rule with a name") Body()Head())
+DLSafeRule(Body(ClassAtom(ex:B Variable(<urn:x>)))Head(ClassAtom(ex:A Variable(<urn:x>))))
+AnnotationAssertion(Annotation(rdfs:comment "why") rdfs:seeAlso ex:named ex:A)
+AnnotationAssertion(swrl:body ex:named _:genid2147483649)
+AnnotationAssertion(swrl:head ex:named _:genid2147483650)
+AnnotationAssertion(rdfs:comment _:genid2147483651 "said of an atom")
+AnnotationAssertion(swrl:argument1 _:genid2147483651 <urn:x>)
+AnnotationAssertion(swrl:classPredicate _:genid2147483651 ex:A)
+AnnotationAssertion(swrl:argument1 _:genid2147483652 <urn:y>)
+AnnotationAssertion(swrl:classPredicate _:genid2147483652 ex:B)
+AnnotationAssertion(swrl:argument1 _:genid2147483653 <urn:x>)
+AnnotationAssertion(swrl:argument2 _:genid2147483653 <urn:y>)
+AnnotationAssertion(swrl:propertyPredicate _:genid2147483653 ex:p)
+)

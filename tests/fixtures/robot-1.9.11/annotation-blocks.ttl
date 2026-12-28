@@ -1,0 +1,26 @@
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+ex:o a owl:Ontology ; rdfs:comment "about" .
+ex:A a owl:Class ; rdfs:label "a" ; rdfs:subClassOf ex:B .
+ex:B a owl:Class ; rdfs:label "b" , "bee" .
+ex:C a owl:Class ; rdfs:label "c" ; rdfs:subClassOf ex:B .
+ex:p a owl:ObjectProperty .
+ex:i a owl:NamedIndividual . ex:j a owl:NamedIndividual .
+# An annotation of an annotation, whose node is typed owl:Axiom, or that and owl:Annotation.
+_:s a owl:Axiom ; owl:annotatedSource ex:A ; owl:annotatedProperty rdfs:label ; owl:annotatedTarget "a" ; rdfs:comment "why" .
+[] a owl:Axiom ; owl:annotatedSource _:s ; owl:annotatedProperty rdfs:comment ; owl:annotatedTarget "why" ; rdfs:label "because" .
+_:c a owl:Axiom ; owl:annotatedSource ex:A ; owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget ex:B ; rdfs:comment "one" , "two" .
+[] a owl:Axiom , owl:Annotation ; owl:annotatedSource _:c ; owl:annotatedProperty rdfs:comment ; owl:annotatedTarget "one" ; rdfs:label "first" .
+_:o a owl:Axiom ; owl:annotatedSource ex:o ; owl:annotatedProperty rdfs:comment ; owl:annotatedTarget "about" ; rdfs:comment "header" .
+[] a owl:Axiom ; owl:annotatedSource _:o ; owl:annotatedProperty rdfs:comment ; owl:annotatedTarget "header" ; rdfs:label "of the header" .
+# RDF's words for the parts of an axiom node.
+[] a owl:Axiom ; rdf:subject ex:B ; rdf:predicate rdfs:label ; rdf:object "b" ; rdfs:comment "in RDF's words" .
+[] a owl:NegativePropertyAssertion ; rdf:subject ex:i ; rdf:predicate ex:p ; rdf:object ex:j ; rdfs:comment "not so" .
+# An axiom node that is an individual too, of a class or of rdf:Statement.
+[] a owl:Axiom , ex:B ; owl:annotatedSource ex:B ; owl:annotatedProperty rdfs:label ; owl:annotatedTarget "bee" ; rdfs:comment "typed" .
+[] a owl:Axiom , rdf:Statement ; rdf:subject ex:C ; rdf:predicate rdfs:label ; rdf:object "c" ; rdfs:comment "a statement" .
+# An individual of rdf:Statement that is no axiom node.
+[] a rdf:Statement ; rdf:subject ex:C ; rdf:predicate rdfs:subClassOf ; rdf:object ex:B ; rdfs:comment "no axiom" .
+[] a rdf:Statement ; owl:annotatedSource ex:C ; owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget ex:B ; rdfs:comment "nor this" .

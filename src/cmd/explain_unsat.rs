@@ -265,7 +265,7 @@ struct Hierarchy<'a> {
 
 impl<'a> Hierarchy<'a> {
     fn of(model: &'a Model) -> Hierarchy<'a> {
-        let parents = crate::cmd::reason::told_parents(model);
+        let parents = crate::cmd::reason::told_parents(model.ont.iter());
         let mut children: HashMap<&str, Vec<&str>> = HashMap::new();
         let mut signature: HashSet<&str> = HashSet::new();
         for ac in model.ont.iter() {
