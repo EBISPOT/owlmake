@@ -1690,8 +1690,21 @@ pub fn same_value(stated: &str, given: &str) -> bool {
 /// The variable whose value is the target a build given none makes.
 pub const DEFAULT_GOAL: &str = ".DEFAULT_GOAL";
 
-/// Whether `name` can be a parameter: a name a command line can assign.
+/// Whether `name` can be a parameter: a name a command line can assign, and the environment
+/// can give a value. It opens with a letter, a digit or `_`, and holds these and `.`, `/`, `-`,
+/// `+`, `@` and `~` (`a/b`). A number is the name of an argument of a `$(call …)`, and a `+` at
+/// the end is part of an operator (`NAME+=VALUE`).
 pub fn is_parameter_name(name: &str) -> bool {
+    let is_plain = |c: char| c.is_alphanumeric() || c == '_';
+    name.starts_with(is_plain)
+        && !name.ends_with('+')
+        && !name.chars().all(|c| c.is_ascii_digit())
+        && name.chars().all(|c| is_plain(c) || "./-+@~".contains(c))
+}
+
+/// Whether a shell can read the variable `name` from its environment: a letter or `_`, and
+/// then letters, digits and `_`.
+pub fn is_shell_name(name: &str) -> bool {
     name.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }

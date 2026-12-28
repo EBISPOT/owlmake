@@ -2574,9 +2574,9 @@ impl MakeVars {
     }
 }
 
-/// Whether a command line can assign the variable `name`: an identifier (leading
-/// letter or `_`, then alphanumerics/`_`), the one that holds the options of the
-/// shell the recipes run in, or the one that names what a run asked for nothing builds.
+/// Whether a command line can assign the variable `name`: one of the names a parameter may
+/// have, the one that holds the options of the shell the recipes run in, or the one that
+/// names what a run asked for nothing builds.
 fn is_assignable(name: &str) -> bool {
     crate::plan::is_parameter_name(name) || name == crate::plan::shell::FLAGS_NAME || name == crate::plan::DEFAULT_GOAL
 }
@@ -3214,12 +3214,18 @@ mod tests {
         assert_eq!(vars.assigns(&plan, "IMP"), None);
     }
 
+    /// A word with a `=` in it assigns a variable, whose name need be none a shell can read.
+    /// One whose name no plan can refer to is a target, which nothing builds, and so is one
+    /// that holds another operator of make's.
     #[test]
-    fn a_token_whose_name_is_not_a_make_identifier_stays_a_target() {
-        // A leading digit is not a valid variable name, so `1file=x` is a
-        // target, not an assignment. A plain artefact name is untouched.
-        let (targets, vars) = split(&["cl.owl", "1file=x"]);
-        assert_eq!(targets, vec!["cl.owl", "1file=x"]);
+    fn a_word_that_assigns_a_variable_is_no_target() {
+        let (targets, vars) = split(&["cl.owl", "1file=x", "a/b=2", "c.d-e=f=g", "r+s=t"]);
+        assert_eq!(targets, vec!["cl.owl"]);
+        let assigned: Vec<String> = vars.all.iter().map(|(name, value)| format!("{name} {value}")).collect();
+        assert_eq!(assigned, ["1file x", "a/b 2", "c.d-e f=g", "r+s t"]);
+        let others = ["=x", "1=x", ".a=2", "a,b=2", "a+=2", "a:=2", "a?=2", "tmp/x"];
+        let (targets, vars) = split(&others);
+        assert_eq!(targets, others);
         assert!(vars.all.is_empty() && vars.env.is_empty());
     }
 }

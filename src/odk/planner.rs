@@ -3227,7 +3227,7 @@ fn names_read_in_the_shell(steps: &[Step]) -> std::collections::BTreeSet<String>
             .skip(1)
             .map(|after| after.strip_prefix('{').unwrap_or(after))
             .map(|after| after.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect::<String>())
-            .filter(|name| crate::plan::is_parameter_name(name))
+            .filter(|name| crate::plan::is_shell_name(name))
             .collect()
     };
     crate::spec::step_texts(steps).iter().flat_map(|(_, _, text)| named(text)).collect()

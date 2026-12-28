@@ -1453,7 +1453,7 @@ impl MakeModel {
             }
             if open.len() > outer && !of_a_recipe {
                 let words = line.split(|c: char| !c.is_ascii_alphanumeric() && c != '_');
-                self.in_conditionals.extend(words.filter(|word| crate::plan::is_parameter_name(word)).map(str::to_string));
+                self.in_conditionals.extend(words.filter(|word| crate::plan::is_shell_name(word)).map(str::to_string));
                 self.in_conditionals.extend(names.iter().cloned().chain(about.iter().map(|(_, says)| says.name_as_read())));
             }
             if directive.is_none() {
@@ -5508,7 +5508,7 @@ fn environment_references(line: &str) -> Vec<String> {
         .skip(1)
         .map(|after| after.strip_prefix('{').unwrap_or(after))
         .map(|after| after.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect::<String>())
-        .filter(|name| crate::plan::is_parameter_name(name))
+        .filter(|name| crate::plan::is_shell_name(name))
         .collect()
 }
 
@@ -9416,7 +9416,7 @@ impl MakeModel {
                 Some(exported) => *exported,
                 // A switch the configuration gives no value is no variable of it.
                 None => {
-                    all && crate::plan::is_parameter_name(name)
+                    all && crate::plan::is_shell_name(name)
                         && !matches!(*name, "MAKE" | "SHELL")
                         && self.run_switches.get(*name) != Some(&false)
                 }
@@ -9523,7 +9523,7 @@ impl MakeModel {
     /// an `export` that names it, or with every other of a name a shell can read.
     fn exports_where_assigned(&self, name: &str) -> bool {
         let all = self.exports_all || self.rules.contains_key(".EXPORT_ALL_VARIABLES");
-        self.exports.get(name).copied().unwrap_or(all && crate::plan::is_parameter_name(name))
+        self.exports.get(name).copied().unwrap_or(all && crate::plan::is_shell_name(name))
     }
 
     /// Whether a recipe that fails takes the file it was making with it.
