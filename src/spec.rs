@@ -7656,7 +7656,7 @@ mod format_floor_tests {
         // floor above this build's own version would refuse the plans it writes, so
         // the floor stays, and the release that ships the names is the version to
         // raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "5b35e9d9f949d59f";
+        const PLAN_SCHEMA_DIGEST: &str = "33771c8e66fd8e9d";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
