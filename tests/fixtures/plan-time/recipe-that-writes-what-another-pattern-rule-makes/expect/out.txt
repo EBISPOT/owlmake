@@ -1,0 +1,8 @@
+p of one
+one.q of its own
+p of deep
+e of deep.q of its own
+first
+last.q beside first.txt
+x
+y.txt of its own

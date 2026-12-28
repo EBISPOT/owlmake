@@ -322,9 +322,11 @@ the plan **runs**. A declared file that is missing is an **error**, not a filter
 The plan stands in for the Makefile, so a build from it runs each command when
 `make` would: a `$(shell …)` on a recipe line when the recipe is about to run,
 before its first step; backticks when their line runs; an immediate (`:=`)
-assignment once, when the build starts. The plan records the COMMAND — a
-`capture` step of the target, or the plan's `captures` — and never what it
-printed on the day the plan was written.
+assignment once, when the build starts. So does a line that is a command alone
+(`$(shell mkdir -p tmp)`), which is to print nothing (`prints_nothing`) and runs
+under the values of the switches whose conditionals it stands in (`under`). The
+plan records the COMMAND — a `capture` step of the target, or the plan's
+`captures` — and never what it printed on the day the plan was written.
 
 There is no exception: ingest starts no process, and it does not read which
 files a pattern names either. Where the plan's SHAPE depends on which files

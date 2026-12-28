@@ -71,6 +71,9 @@ pub struct Claims {
     /// Each target whose several rules are being run, with when it was made before any
     /// of them was, or `None` where it was not there.
     before_its_rules: Mutex<std::collections::HashMap<String, Option<SystemTime>>>,
+    /// Each file on the way to another that was not there when the run looked at it, and that
+    /// it has not come to yet ([`OnTheWay`]).
+    not_there: Mutex<HashSet<String>>,
 }
 
 /// What a recipe of the run gave a variable
@@ -97,9 +100,11 @@ impl Claims {
         self.before_its_rules.lock().unwrap().remove(target);
     }
 
-    /// When `target` was made before its rules, where they are being run.
+    /// When `target` was made before its rules, where they are being run. One that was not
+    /// there when the run looked at it on the way to another was not made.
     pub(crate) fn before_its_rules(&self, target: &str) -> Option<Option<SystemTime>> {
-        self.before_its_rules.lock().unwrap().get(target).copied()
+        let made = self.before_its_rules.lock().unwrap().get(target).copied();
+        made.or_else(|| self.not_there.lock().unwrap().contains(target).then_some(None))
     }
 
     /// Record that the run looked at `target` and left it as it was.
@@ -250,11 +255,51 @@ impl Drop for Claim<'_> {
         if let Some(at) = state.held.iter().rposition(|(k, _)| *k == self.key) {
             state.held.remove(at);
         }
+        self.repo.claims.not_there.lock().unwrap().remove(&self.key);
         if self.succeeded {
             self.repo.built.lock().unwrap().insert(std::mem::take(&mut self.key));
         }
         self.repo.claims.settled.notify_all();
     }
+}
+
+/// The files that are only on the way to a target, as the run looks at them before it makes
+/// any. One that is not there then is made by its own recipe when its turn comes, whatever
+/// the recipe of another writes under its name: `f.r` needs `f.p` and `f.q`, which pattern
+/// rules make, and the recipe for `f.p` writes an `f.q` too.
+pub(crate) struct OnTheWay<'r> {
+    /// What the target needs, but for what has been looked at.
+    needs: &'r [String],
+}
+
+impl<'r> OnTheWay<'r> {
+    /// Those on the way to a target that needs `needs`.
+    pub(crate) fn to(needs: &'r [String]) -> OnTheWay<'r> {
+        OnTheWay { needs }
+    }
+
+    /// Look at each in the order the target lists them, up to a need that is there, or is more
+    /// than a file on the way, and is yet to be brought up to date: what its recipe writes is
+    /// there when the run looks at the rest. So this is asked before each need is made.
+    pub(crate) fn look(&mut self, repo: &Repo<'r>) {
+        while let Some((need, others)) = self.needs.split_first() {
+            if !is_looked_at(repo, need, &mut HashSet::new()) {
+                break;
+            }
+            self.needs = others;
+        }
+    }
+}
+
+/// Look at `need`, and at what it is made from in turn, each `once`. Whether nothing stood in
+/// the way ([`OnTheWay::look`]).
+fn is_looked_at<'r>(repo: &Repo<'r>, need: &'r str, once: &mut HashSet<&'r str>) -> bool {
+    let Some(rule) = repo.target(need).filter(|_| once.insert(need) && !memo_has(repo, need)) else { return true };
+    let is_missing = repo.is_intermediate(rule) && !repo.is_always_made(need) && repo.made_at(need).is_none();
+    if is_missing {
+        repo.claims.not_there.lock().unwrap().insert(need.to_string());
+    }
+    is_missing && rule.needs.iter().all(|need| is_looked_at(repo, need, once))
 }
 
 /// What came of claiming a target.
@@ -301,7 +346,11 @@ pub(crate) fn claim<'a>(repo: &'a Repo<'a>, key: &str) -> Claimed<'a> {
         let Some(holder) = state.holder(key, &dir_rel) else {
             state.held.push((key.to_string(), me));
             for name in not_kept(repo, key) {
-                state.found.entry(name.to_string()).or_insert_with(|| repo.there(&repo.dir.join(name)));
+                let there = || match repo.claims.before_its_rules(name) {
+                    Some(made) => made.is_some(),
+                    None => repo.there(&repo.dir.join(name)),
+                };
+                state.found.entry(name.to_string()).or_insert_with(there);
             }
             return Claimed::Held(Claim { repo, key: key.to_string(), succeeded: false });
         };

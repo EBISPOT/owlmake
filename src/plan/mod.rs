@@ -2251,10 +2251,12 @@ impl Plan {
     }
 
     /// The switches a run may give either value, by their variables: each that
-    /// covers a group of targets, and each the plan states a case for.
+    /// covers a group of targets, each the plan states a case for, and each that a command
+    /// it runs as it starts runs under.
     pub fn switches(&self) -> std::collections::BTreeSet<&str> {
         let groups = self.refresh_groups.iter().map(|group| group.flag.as_str()).filter(|flag| !flag.is_empty());
-        groups.chain(self.switch_cases().map(|(flag, _)| flag.as_str())).collect()
+        let under = self.captures.iter().flat_map(|(_, capture)| capture.under.keys().map(String::as_str));
+        groups.chain(under).chain(self.switch_cases().map(|(flag, _)| flag.as_str())).collect()
     }
 
     /// Call each switch a case names by the variable of the configuration it is.

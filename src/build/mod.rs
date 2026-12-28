@@ -26,7 +26,7 @@ pub mod unfinished;
 
 pub use claims::Claims;
 pub use dry_run::{say_published, Pretended};
-use claims::{circular, claim, Claimed};
+use claims::{circular, claim, Claimed, OnTheWay};
 pub(crate) use run_dirs::{is_work_file, RunDirs};
 pub use patterns::{build_pattern_product, PatternSeed};
 use run_dirs::{made_work_dir, shared_file, StepFile};
@@ -1995,9 +1995,13 @@ impl<'r> Release<'r> {
         };
         // The target is as old as it was when its turn came, whatever a prerequisite wrote
         // under its name on the way.
-        let before: Vec<_> =
-            std::iter::once(&out).chain(&repo.made_with(&a.target)).map(|made| repo.modified(made)).collect();
+        let before: Vec<_> = match repo.claims.before_its_rules(&a.target) {
+            Some(made) => vec![made],
+            None => std::iter::once(&out).chain(&repo.made_with(&a.target)).map(|made| repo.modified(made)).collect(),
+        };
+        let mut on_the_way = OnTheWay::to(&a.needs);
         each_need(repo, &a.needs, |need| {
+            on_the_way.look(repo);
             if !can_be_had(repo, need) {
                 return Err(no_rule(need, &a.target));
             }
@@ -2214,7 +2218,9 @@ impl<'r> Release<'r> {
         // translation is regenerated every run.
         let before = repo.made_at(target);
         let (looked_at, unmade_intermediates) = looked_at_before(repo, target, &p.needs);
+        let mut on_the_way = OnTheWay::to(&p.needs);
         each_need(repo, looked_at, |need| {
+            on_the_way.look(repo);
             // A prerequisite nothing makes fails the target however new its own file
             // is.
             if !can_be_had(repo, need) {
@@ -2239,6 +2245,7 @@ impl<'r> Release<'r> {
         }
         // The target is made again, so the missing intermediates it depends on are
         // made first, as in `run_target_recipe_inner`.
+        on_the_way.look(repo);
         for need in unmade_intermediates {
             match mirror_import_for(repo, need).filter(|_| repo.target(need).is_none()) {
                 Some(imp) => ensure_mirror(repo, imp, repo.refresh_mirrors).map(|_| ())?,
@@ -3401,6 +3408,8 @@ fn make_by_a_rule(
     // A roll-up says of each of its checks whether it passed.
     let says = |pre: &String| aggregate && repo.target(pre).is_some();
     let mut failures: Vec<(String, anyhow::Error)> = Vec::new();
+    let mut on_the_way = OnTheWay::to(&a.needs);
+    on_the_way.look(repo);
     if repo.jobs > 1 && to_build.len() > 1 {
         let graph = schedule::Graph {
             names: to_build.iter().map(|p| p.to_string()).collect(),
@@ -3444,6 +3453,7 @@ fn make_by_a_rule(
                 }
                 continue;
             }
+            on_the_way.look(repo);
             match make(pre, seen) {
                 Ok(()) if says(pre) && repo.builds() => status!("[PASS] {pre}"),
                 Ok(()) => {}
@@ -3494,6 +3504,7 @@ fn make_by_a_rule(
     let out_of_date = remade(repo, target, a, before)
         || unmade_intermediates.iter().any(|pre| !skip_missing_intermediate(repo, target, pre));
     if out_of_date {
+        on_the_way.look(repo);
         for pre in unmade_intermediates {
             match mirror_import_for(repo, pre).filter(|_| repo.target(pre).is_none()) {
                 Some(imp) => ensure_mirror(repo, imp, repo.refresh_mirrors).map(|_| ()),
@@ -10246,6 +10257,8 @@ mod capture_tests {
             strip: false,
             word: false,
             single_quoted: false,
+            prints_nothing: false,
+            under: Default::default(),
         }
     }
 

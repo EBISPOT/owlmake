@@ -407,6 +407,11 @@ pub fn add_targets_for(plan: &mut Plan, goal: &str, goals: &[String], dir: &Path
     }
     let mut names: Vec<String> = made.iter().map(|(target, _)| target.target.clone()).collect();
     for (target, from) in made {
+        // One the plan states is made of the files there are where the run settles that of
+        // each target it states ([`choose_for_the_files`]).
+        if target_of(plan, &target.target).is_some() {
+            continue;
+        }
         // The target that was asked for is a goal, never an intermediate.
         let intermediate = target.target != goal;
         add(plan, target, from, intermediate);
@@ -1468,6 +1473,29 @@ mod tests {
         let made: Vec<(&str, &[String])> =
             p.prerequisites[1..].iter().map(|t| (t.target.as_str(), t.needs.as_slice())).collect();
         assert_eq!(made, [("a.res", &["a.here".to_string()][..])]);
+    }
+
+    /// A goal the plan does not state may need a target it does, made by a pattern target whose
+    /// files are not there. The plan has one target of that name still, and it is made by the
+    /// pattern target whose files are.
+    #[test]
+    fn a_goal_that_needs_a_target_the_plan_states_leaves_that_one_to_the_files() {
+        let dir = empty_dir("goal-needs-stated");
+        std::fs::write(dir.join("a.here"), "").unwrap();
+        let patterns = vec![
+            target("{stem}.mid", &["{stem}.nowhere"], "first"),
+            target("{stem}.mid", &["{stem}.here"], "second"),
+            target("{stem}.end", &["{stem}.mid"], "end"),
+            target("{stem}.goal", &["{stem}.mid"], "goal"),
+        ];
+        let stated = ArtefactPlan { intermediate: true, ..target("a.mid", &["a.nowhere"], "first") };
+        let mut p = plan(patterns, vec![target("all", &["a.end"], ""), target("a.end", &["a.mid"], "end"), stated]);
+        let goals = ["a.goal".to_string()];
+        assert!(add_targets_for(&mut p, "a.goal", &goals, &dir).unwrap().is_some());
+        choose_for_the_files(&mut p, &dir, HashSet::new(), &goals).unwrap();
+        let made: Vec<(&str, &str)> =
+            p.prerequisites[2..].iter().map(|t| (t.target.as_str(), t.needs[0].as_str())).collect();
+        assert_eq!(made, [("a.mid", "a.here"), ("a.goal", "a.mid")]);
     }
 
     /// A target with a rule of its own that gives it no steps needs what that rule
