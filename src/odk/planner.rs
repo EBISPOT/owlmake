@@ -1385,6 +1385,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                     always: false,
                     terminal: false,
                     own_variables: Default::default(),
+                    stem_values: Vec::new(),
                     recipe_variables: Default::default(),
                     intermediate: false,
                     branches: vec![],
@@ -2224,9 +2225,10 @@ fn plan_rule(
 /// of any name is not planned ([`MakeModel::never_used`]).
 ///
 /// The target a run makes for a name is this one with the name's text in
-/// place of the mark ([`crate::plan::stems::made_for`]). Where that would not
-/// be what the rule builds for the name — the text names a variable, a
-/// function reads what it holds, the rule is one no plan states — the target
+/// place of the mark, and what it computes from that text beside it
+/// ([`crate::plan::stems::made_for`]). Where that would not be what the rule
+/// builds for the name — it computes what no plan does, it makes a name
+/// otherwise ([`otherwise_made`]), the rule is one no plan states — the target
 /// refuses to run, and says why ([`Patterned::refused`]). A
 /// run that names a target of its shape is refused by name, and the plan
 /// stands.
@@ -2253,9 +2255,27 @@ fn pattern_targets_of(
             // to refuse, not the plan's.
             let refused_before = make.uncarried.borrow().clone();
             let unknown_before = make.unknown_functions.borrow().clone();
+            let planned_so = || plan_rule_by(repo, make, robot_prefix, &target, false, Some((rule, Some(mark()))));
+            // What the plan computes is all that reading the rule came to, whether a step
+            // refers to it or not.
+            let otherwise = |planned: &ArtefactPlan| match make.stem_values.borrow().is_empty() || rule.recipe.is_empty() {
+                true => None,
+                false => otherwise_made(repo, make, robot_prefix, rule, pattern, planned),
+            };
             make.stem_uses.borrow_mut().clear();
-            let planned =
-                plan_rule_by(repo, make, robot_prefix, &target, false, Some((rule, Some(mark()))));
+            let mut planned = planned_so();
+            let mut wrong_for = planned.as_ref().and_then(otherwise);
+            // Of the two ways a list can stand in a rule, the one that makes each name
+            // as the rule does.
+            if wrong_for.is_some() && make.stem_uses.borrow().is_empty() {
+                make.lists_as_text.set(true);
+                let as_text = planned_so();
+                make.lists_as_text.set(false);
+                if make.stem_uses.borrow().is_empty() && as_text.as_ref().and_then(otherwise).is_none() {
+                    (planned, wrong_for) = (as_text, None);
+                }
+                make.stem_uses.borrow_mut().clear();
+            }
             let mut why: Vec<String> =
                 make.stem_uses.take().into_iter().map(|what| format!("the part of the name that `%` stands for {what}")).collect();
             why.extend(make.uncarried.borrow().difference(&refused_before).cloned());
@@ -2265,9 +2285,16 @@ fn pattern_targets_of(
                     .difference(&unknown_before)
                     .map(|f| format!("it calls `{f}`, a function owlmake does not implement")),
             );
+            let Some(mut planned) = planned else {
+                *make.uncarried.borrow_mut() = refused_before;
+                *make.unknown_functions.borrow_mut() = unknown_before;
+                continue;
+            };
+            if why.is_empty() {
+                why.extend(wrong_for);
+            }
             *make.uncarried.borrow_mut() = refused_before;
             *make.unknown_functions.borrow_mut() = unknown_before;
-            let Some(mut planned) = planned else { continue };
             // Whether a target made from it is an intermediate is the run's to
             // say: a name the run asks for is a goal.
             planned.intermediate = false;
@@ -2276,18 +2303,20 @@ fn pattern_targets_of(
                 // Said in the rule's own terms, which no name of its shape
                 // changes: `%` in the pattern, and `$*` for the text it
                 // stands for.
+                use crate::plan::stem_values::{holds_value, spelled_values};
+                let why = spelled_values(&why.join("; ").replace(MARK, "$*"), &|_| "$(…)".to_string());
+                let of_the_name = |names: Vec<String>| names.into_iter().filter(|name| !holds_value(name)).collect();
                 planned = ArtefactPlan {
                     steps: vec![Step::Refused {
                         message: format!(
                             "the rule for `{pattern}` cannot be stated once for every name of its shape, so no \
-                             name of that shape is built from it: {}",
-                            why.join("; ").replace(MARK, "$*")
+                             name of that shape is built from it: {why}"
                         ),
                     }],
                     gaps: Vec::new(),
                     // What it needs says which names it is the rule of.
-                    needs: planned.needs,
-                    order_only: planned.order_only,
+                    needs: of_the_name(planned.needs),
+                    order_only: of_the_name(planned.order_only),
                     ..crate::spec::ArtefactSpec::named(&target).into_plan()
                 };
             }
@@ -2323,6 +2352,88 @@ fn refused_by_a_pattern(
             || expanded_prereqs(repo, rule, Some(&stem), name)
                 .iter()
                 .any(|need| refused_by_a_pattern(repo, make, patterned, need, &in_use, seen))
+    })
+}
+
+/// Which name the pattern rule `rule` makes otherwise than `planned`, the pattern target
+/// stated for all the names of `pattern`, and in what run: a name the configuration
+/// mentions, or one of the texts what it computes tells apart, in a run that gives the
+/// variables it looks up for a name nothing or a value. `None` where it makes each as the
+/// plan will.
+fn otherwise_made(
+    repo: &OdkRepo,
+    make: &MakeModel,
+    robot_prefix: &str,
+    rule: &super::makefile::Rule,
+    pattern: &str,
+    planned: &ArtefactPlan,
+) -> Option<String> {
+    use crate::plan::stem_values::StemValue;
+    let stated = match crate::plan::stems::spelled_target(planned) {
+        Ok(stated) => stated,
+        Err(e) => return Some(format!("{e:#}")),
+    };
+    let computed = make.stem_values.borrow().clone();
+    let mut texts: Vec<String> = ["a", "a_b-c.d"].map(str::to_string).to_vec();
+    texts.extend(computed.iter().flat_map(StemValue::telling_texts));
+    let mut names: Vec<String> = texts.iter().map(|text| crate::plan::percent_replaced(pattern, text)).collect();
+    if !pattern.contains('/') {
+        names.push(format!("a/{}", crate::plan::percent_replaced(pattern, "b")));
+    }
+    let mentioned: std::collections::BTreeSet<&String> = make
+        .rules
+        .values()
+        .flat_map(|named| named.prereqs.iter().chain(&named.order_only))
+        .filter(|name| make.rule_for(name).is_some_and(|(by, _)| std::ptr::eq(by, rule)))
+        .filter(|name| !crate::plan::listing::holds_stand_in(name))
+        .collect();
+    names.extend(mentioned.into_iter().cloned());
+    names.retain(|name| !make.rules.contains_key(name));
+    let looked_up: Vec<String> = computed
+        .iter()
+        .filter_map(|value| match value {
+            StemValue::LookUp { variable, .. } => Some(variable.clone()),
+            _ => None,
+        })
+        .collect();
+    // What the variables a run may give are: nothing, a word, a path, and several files, one
+    // of which the target needs besides.
+    let needed = planned.needs.iter().find(|name| !crate::plan::stem_values::holds_mark(name));
+    let several = format!("p/q.r s {} s", needed.map_or("t", String::as_str));
+    let given: &[&str] = if looked_up.is_empty() { &[""] } else { &["", "w", "p/q.r", &several] };
+    let said = |a: &ArtefactPlan| {
+        let spec = crate::spec::ArtefactSpec::from_plan(a);
+        let mut said = serde_json::json!([
+            spec.input, spec.needs, spec.order_only, spec.steps, spec.side_effect_only, spec.stdout_file,
+            spec.made_by, spec.always, spec.own_variables, spec.recipe_variables
+        ]);
+        crate::plan::listing::canonical(&mut said);
+        said
+    };
+    let made_otherwise = |name: &str, given: &str| {
+        let Some(stem) = Stem::of(pattern, "%", name) else { return false };
+        make.named_after_a_text.replace(Some((looked_up.clone(), given.to_string())));
+        let by = Some((rule, Some(stem.clone())));
+        let there = plan_rule_by(repo, make, robot_prefix, name, false, by);
+        // A test of what the name holds is decided for each name, and here for this one.
+        let stated = crate::plan::stems::given_for(&stated, &stem, given);
+        let made = crate::plan::stems::made_for(&stated, &stem).ok().map(|made| ArtefactPlan {
+            steps: fold_static_branches(made.steps.clone()),
+            ..made
+        });
+        !there.zip(made).is_some_and(|(there, made)| said(&there) == said(&made))
+    };
+    let found = make.leaving_no_trace(|| {
+        let mut runs = given.iter().flat_map(|given| names.iter().map(move |name| (name, *given)));
+        runs.find(|(name, given)| made_otherwise(name, given))
+    });
+    make.named_after_a_text.take();
+    found.map(|(name, given)| match given {
+        "" => format!("`{name}` is made otherwise than by what the plan would compute from its name"),
+        _ => format!(
+            "`{name}` is made otherwise than by what the plan would compute from its name in a run that gives the \
+             variable named after it a value (`{given}`)"
+        ),
     })
 }
 
@@ -2464,6 +2575,10 @@ fn plan_rule_by(
     _on_release_path: bool,
     by: Option<(&super::makefile::Rule, Option<Stem>)>,
 ) -> Option<ArtefactPlan> {
+    let stated_once = target.contains(crate::plan::stems::MARK);
+    if stated_once {
+        make.stem_values.take();
+    }
     let (planned, met) = make.met_by(|| plan_rule_read(repo, make, robot_prefix, target, by));
     let mut planned = planned?;
     let mut why = met.unstated;
@@ -2473,6 +2588,10 @@ fn plan_rule_by(
     if let Some(message) = met.stops_with {
         planned.steps = vec![Step::Refused { message }];
         planned.gaps = Vec::new();
+    }
+    if stated_once && planned.stem_values.is_empty() {
+        planned = crate::plan::stems::with_the_values_it_has(planned, make.stem_values.borrow().clone())
+            .expect("a target the planner made reads back");
     }
     // An input of every run that has the run's value here too is that input.
     planned.own_variables.retain(|name, _| !MakeModel::is_run_input(name));
@@ -2574,6 +2693,7 @@ fn plan_rule_read(
             always: false,
             terminal: false,
             own_variables: Default::default(),
+            stem_values: Vec::new(),
             recipe_variables: Default::default(),
             branches: Vec::new(),
             intermediate: false,
@@ -2616,10 +2736,14 @@ fn plan_rule_read(
     // rule is used, so none of its lines reads the name as something it is made
     // from. It stays among `needs`, where it says which names a pattern rule is for:
     // `%.y: a.y` makes `a.y` only where `a.y` is there or named.
-    let prereq_input = prereqs.first().filter(|first| *first != target).map(|first| first_prerequisite(first, target));
+    let prereq_input =
+        prereqs.first().filter(|first| *first != target).and_then(|_| make.first_needed(&prereqs, target));
     let without_itself = |names: Vec<String>| -> Vec<String> { names.into_iter().filter(|n| n != target).collect() };
     let order_only = without_itself(order_only);
     let mut autos = Autos::of_rule(target, &listed, &order_only, stem.as_ref().or(rule.stem.as_ref()));
+    if let Some(first) = prereq_input.as_ref().filter(|first| crate::plan::stem_values::holds_value(first)) {
+        autos.set("<", first);
+    }
     // A recorded recipe says HOW to build this target; WHETHER to build it is the
     // executor's decision, taken from the run's modes. So a switch a conditional
     // tests is on here by construction: if the switch that gates this target were
@@ -2904,6 +3028,7 @@ fn plan_rule_read(
         terminal: rule.double_colon && target.contains(crate::plan::stems::MARK),
         own_variables: assigned_here.into_iter().chain(make.own_variables_read()).collect(),
         recipe_variables,
+        stem_values: Vec::new(),
     })
 }
 
@@ -4928,7 +5053,7 @@ fn one_rule(a: &ArtefactPlan, b: &ArtefactPlan) -> bool {
 fn built_alike(a: &ArtefactPlan, b: &ArtefactPlan) -> bool {
     let written = |a: &ArtefactPlan| {
         let spec = crate::spec::ArtefactSpec::from_plan(a);
-        let mut said = serde_json::json!([a.needs, spec.steps, a.always, a.own_variables, a.recipe_variables]);
+        let mut said = serde_json::json!([a.needs, spec.steps, a.always, a.own_variables, a.recipe_variables, a.stem_values]);
         crate::plan::listing::canonical(&mut said);
         said
     };
@@ -6133,6 +6258,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         always: false,
         terminal: false,
         own_variables: Default::default(),
+        stem_values: Vec::new(),
         recipe_variables: Default::default(),
         intermediate: false,
         // A repo with no build configuration has no conditionals to branch on.
@@ -6168,6 +6294,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         always: false,
         terminal: false,
         own_variables: Default::default(),
+        stem_values: Vec::new(),
         recipe_variables: Default::default(),
         intermediate: false,
         // A repo with no build configuration has no conditionals to branch on.
@@ -6197,6 +6324,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
             always: false,
             terminal: false,
             own_variables: Default::default(),
+            stem_values: Vec::new(),
             recipe_variables: Default::default(),
             intermediate: false,
             branches: Vec::new(),
