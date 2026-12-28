@@ -273,6 +273,40 @@ fn parse_configuration_under(
     Ok(make)
 }
 
+/// The configuration `read` gives under the cases of its parameters named to it, and those
+/// under which no line of it stops the build (`$(error …)`): none where it goes on with
+/// every parameter at its default. With `ifndef X` around such a line, what a plan states is
+/// the build of a run that gives `X`; what the others stop with is stated beside it
+/// ([`crate::plan::Plan::stops`]).
+///
+/// One that stops under every case tried is given as it is read under the defaults, and is
+/// refused where it is planned.
+#[allow(clippy::type_complexity)]
+fn past_what_stops_it(
+    read: &dyn Fn(&[(String, crate::plan::Case)]) -> Result<makefile::MakeModel>,
+) -> Result<(makefile::MakeModel, Vec<(String, crate::plan::Case)>)> {
+    const MOST_READ: usize = 32;
+    let first = read(&[])?;
+    if first.stops().is_none() {
+        return Ok((first, Vec::new()));
+    }
+    let mut left = first.ways_past_the_stop(&[]);
+    let mut tried: Vec<Vec<(String, crate::plan::Case)>> = Vec::new();
+    while let Some(mut cases) = left.pop().filter(|_| tried.len() < MOST_READ) {
+        cases.sort();
+        if tried.contains(&cases) {
+            continue;
+        }
+        let make = read(&cases)?;
+        if make.stops().is_none() {
+            return Ok((make, cases));
+        }
+        left.extend(make.ways_past_the_stop(&cases));
+        tried.push(cases);
+    }
+    Ok((first, Vec::new()))
+}
+
 /// Resolve a repository's build configuration from the rules owlmake supplies:
 /// the standard build its configuration implies — or nothing, for a repository
 /// whose build is all its own — then the rules the repository wrote itself,
@@ -518,7 +552,10 @@ impl OdkRepo {
         let config = builtin::Config::parse_odk(&text, standard)
             .with_context(|| format!("reading {}", yaml_path.display()))?
             .emulating(release);
-        let make = configuration(Some(&config), &dir, &[], makefile::Under::default(), OwnRules::File(&changed))?;
+        let (make, assumed) = past_what_stops_it(&|cases| {
+            let under = makefile::Under { cases, ..Default::default() };
+            configuration(Some(&config), &dir, &[], under, OwnRules::File(&changed))
+        })?;
         let mut yaml = parse_odk_yaml(&text, &yaml_path, standard)?;
         if yaml.release_artefacts.is_empty() {
             yaml.release_artefacts = vec!["base".to_string(), "full".to_string()];
@@ -537,7 +574,7 @@ impl OdkRepo {
             edit_file: None,
             seeded: false,
             seeded_vars: Vec::new(),
-            assumed: Vec::new(),
+            assumed,
             spec: None,
             builtin: Some(config),
             changed_in_generated: changed,
@@ -676,7 +713,7 @@ impl OdkRepo {
             }
             Ok(make)
         };
-        let make = read(makefile::Under::default())?;
+        let (make, assumed) = past_what_stops_it(&|cases| read(makefile::Under { cases, ..Default::default() }))?;
         let standard = builtin::StandardBuild::of_release(generated_by(&dir));
 
         // The ODK `<id>-odk.yaml` is the preferred config, but many repos (GO,
@@ -723,14 +760,14 @@ impl OdkRepo {
             edit_file: None,
             seeded: false,
             seeded_vars: Vec::new(),
-            assumed: Vec::new(),
+            assumed,
             spec: None,
             builtin: None,
             changed_in_generated: Vec::new(),
         };
         // A switch left to the run is one of the engines' where the build has any.
         if repo.make.tests_a_switch_of_the_run() && planner::makes_with_an_engine(&repo) {
-            repo.make = read(makefile::Under { engines: true, ..Default::default() })?;
+            repo.make = read(makefile::Under { engines: true, cases: &repo.assumed, ..Default::default() })?;
         }
         Ok(repo)
     }
@@ -888,6 +925,12 @@ impl OdkRepo {
     /// The imports its file states, each taken as written.
     pub(crate) fn own_imports(&self) -> &[crate::spec::ImportSpec] {
         self.spec.as_ref().map(|s| s.imports.as_slice()).unwrap_or(&[])
+    }
+
+    /// Whether its file says what value it is written under for the variable `name`, which a
+    /// conditional tests.
+    pub(crate) fn states_what_is_tested(&self, name: &str) -> bool {
+        self.spec.as_ref().is_some_and(|spec| spec.gating_flags.contains_key(name))
     }
 
     /// The pattern products its file states.
@@ -1296,6 +1339,17 @@ impl OdkRepo {
         self.read_with(&make.recipe_only_but_for_lists(), &make.without_blanks, make.switches_of_the_run())
     }
 
+    /// This repository with the variables `names`, which only recipes read, what the
+    /// configuration makes them: a run that gives one another value is refused. `None` as
+    /// for [`OdkRepo::configuration_under`].
+    pub(crate) fn holding_to_the_configuration(&self, names: &std::collections::BTreeSet<String>) -> Option<OdkRepo> {
+        let recipe_only: Vec<String> = self.make.recipe_only().into_iter().filter(|name| !names.contains(name)).collect();
+        let mut again = self.read_with(&recipe_only, &self.make.without_blanks, self.make.switches_of_the_run())?;
+        again.make.handed = self.make.handed.clone();
+        again.make.ending_blanks = self.make.ending_blanks.clone();
+        Some(again)
+    }
+
     fn read_with(
         &self,
         recipe_only: &[String],
@@ -1353,6 +1407,13 @@ impl OdkRepo {
             ..Default::default()
         };
         let mut make = self.resolved_with(&seeded_vars, under)?;
+        // One the configuration assigns under these values alone, and leaves to the run
+        // under its own, is the run's to give here too: the value is its default.
+        let assigned_here = self.make.left_unassigned().filter(|name| make.assigns(name));
+        let recipe_only: Vec<String> = recipe_only.iter().cloned().chain(assigned_here).collect();
+        if recipe_only.len() > self.make.recipe_only().len() {
+            make = self.resolved_with(&seeded_vars, makefile::Under { recipe_only: Some(&recipe_only), ..under })?;
+        }
         make.share_recipe_variables(&self.make);
         make.hold_additions_to(&self.make);
         make.ending_blanks = self.make.ending_blanks.clone();

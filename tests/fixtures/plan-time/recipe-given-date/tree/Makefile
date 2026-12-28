@@ -5,4 +5,4 @@ out.txt:
 	$(MAKE) tag.txt TAG="v$(TODAY)"
 	cat tag.txt > $@
 tag.txt:
-	echo "release $(TAG) of $(VERSION)" > $@
+	echo "release $(strip $(TAG)) of $(VERSION)" > $@

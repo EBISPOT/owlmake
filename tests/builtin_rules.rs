@@ -1555,35 +1555,37 @@ fn left_out_of_plans(target: &str) -> Option<&'static str> {
 }
 
 /// How the targets `om make --list-targets` prints in `dir` differ from those
-/// GNU Make has there, both under the assignments `given`. A target GNU Make
-/// has a rule for and the list lacks is one the plan lost. Under no assignment,
+/// GNU Make has there, both under the assignments `always`, without which the
+/// build stops, and those of `off`, each of a switch. A target GNU Make
+/// has a rule for and the list lacks is one the plan lost. With no switch turned off,
 /// a name of the list GNU Make says there is no rule for is one it should not
 /// hold: GNU Make is asked for each name, so one a pattern rule makes is a
 /// target where what it is made from is there. Under a switch turned off the
 /// list still holds what the switch guards, whose files such a run keeps. A
 /// switch the plan declares and a run may not turn off is a difference too.
-fn differences_from_make(dir: &Path, given: &[&str]) -> Vec<String> {
+fn differences_from_make(dir: &Path, always: &[&str], off: &[&str]) -> Vec<String> {
+    let given = [always, off].concat();
     let mut args = vec!["make", "--list-targets"];
-    args.extend(given);
+    args.extend(&given);
     let (out, said) = om_in(dir, &args);
     if !out.status.success() {
         let why = said.lines().find(|l| l.starts_with("Error")).unwrap_or(&said);
         return vec![format!("GNU Make takes this, and owlmake refuses it: {why}")];
     }
     let listed: BTreeSet<String> = String::from_utf8_lossy(&out.stdout).lines().map(str::to_string).collect();
-    let mut found: Vec<String> = targets_of_make(dir, given)
+    let mut found: Vec<String> = targets_of_make(dir, &given)
         .into_iter()
         .filter(|t| !listed.contains(t) && left_out_of_plans(t).is_none())
         .map(|t| format!("`{t}`, which GNU Make has a rule for, is not in the plan"))
         .collect();
-    if !given.is_empty() {
+    if !off.is_empty() {
         return found;
     }
     let names: Vec<&str> = listed.iter().map(String::as_str).filter(|t| !t.contains("{stem}")).collect();
     // Each alone: a name given with others is a file GNU Make takes to exist,
     // and so makes a pattern rule that needs it fit.
     for name in names {
-        if gnu_make(dir, &["-rRn", name]).1.contains(&format!("No rule to make target '{name}'.  Stop.")) {
+        if gnu_make(dir, &[&["-rRn", name], always].concat()).1.contains(&format!("No rule to make target '{name}'.  Stop.")) {
             found.push(format!("`{name}` is in the plan, and GNU Make has no rule for it"));
         }
     }
@@ -1596,19 +1598,22 @@ fn differences_from_make(dir: &Path, given: &[&str]) -> Vec<String> {
 /// Make is neither. Over every fixture there is and each repository
 /// `OM_ORACLE_REPOS` names, with the switches as the configuration sets them
 /// and with each one the plan declares turned off, but for one a fixture says is
-/// refused that way (`refused-args`, which `tests/plan_time.rs` holds it to).
+/// refused that way (`refused-args`, which `tests/plan_time.rs` holds it to). A fixture
+/// whose build stops where a run gives it nothing is given its `build-args`.
 #[test]
 fn a_plan_has_the_targets_gnu_make_has() {
-    let compare = |name: &str, dir: &Path, refused: &str| -> Vec<String> {
+    let compare = |name: &str, dir: &Path, refused: &str, build: &str| -> Vec<String> {
         let plan = OdkRepo::load(dir).and_then(|repo| repo.plan(&[])).unwrap_or_else(|e| panic!("{name}: {e:#}"));
         let flags = plan.switches().into_iter().map(|flag| format!("{flag}=false"));
         let off: Vec<String> =
             flags.filter(|off| !refused.lines().any(|line| line.split(" :: ").next() == Some(off))).collect();
+        let always = build.lines().filter(|_| !plan.stops.is_empty()).map(|line| line.trim_start_matches("env "));
+        let always: Vec<&str> = always.collect();
         [Vec::new(), off.iter().map(String::as_str).collect()]
             .iter()
-            .flat_map(|given| {
-                let found = differences_from_make(dir, given);
-                found.into_iter().map(|f| format!("{name} {}: {f}", given.join(" "))).collect::<Vec<_>>()
+            .flat_map(|off| {
+                let found = differences_from_make(dir, &always, off);
+                found.into_iter().map(|f| format!("{name} {}: {f}", off.join(" "))).collect::<Vec<_>>()
             })
             .collect()
     };
@@ -1638,8 +1643,8 @@ fn a_plan_has_the_targets_gnu_make_has() {
             copy_without_history(&tree, &root);
             (root, dir)
         };
-        let refused = std::fs::read_to_string(at.join("refused-args")).unwrap_or_default();
-        let found = compare(&named(at), &dir, &refused);
+        let [refused, build] = ["refused-args", "build-args"].map(|file| std::fs::read_to_string(at.join(file)).unwrap_or_default());
+        let found = compare(&named(at), &dir, &refused, &build);
         let _ = std::fs::remove_dir_all(&root);
         found
     })

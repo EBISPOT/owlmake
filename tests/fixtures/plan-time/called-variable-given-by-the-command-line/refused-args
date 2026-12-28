@@ -1,0 +1,5 @@
+greet=x :: greet
+WHO=bob :: WHO
+DEFAULTED=x :: DEFAULTED
+env DEFAULTED=x :: DEFAULTED
+NOBODY=x :: NOBODY

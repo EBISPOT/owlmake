@@ -29,6 +29,20 @@ const TERMINAL_COMMANDS: &[&str] = &[
     "explain", "mirror", "check-align",
 ];
 
+/// How many of the words of the ontology commands `steps` run by their own command lines
+/// are `word` where it says how such a command does its work
+/// ([`super::robot_cli::is_a_setting`]).
+pub(super) fn settings_that_are(steps: &[Step], word: &str) -> usize {
+    let settings = Step::flattened(steps).map(|step| match step {
+        Step::Branch { then_steps, else_steps, .. } => settings_that_are(then_steps, word) + settings_that_are(else_steps, word),
+        Step::OwlmakeCli { name, args, .. } if TERMINAL_COMMANDS.contains(&name.as_str()) => {
+            (0..args.len()).filter(|at| args[*at] == word && super::robot_cli::is_a_setting(name, args, *at)).count()
+        }
+        _ => 0,
+    });
+    settings.sum()
+}
+
 /// The command words every environment has, so that a plan that runs one asks
 /// for no tool: the shell's builtins and control words, and the dependency-free
 /// text processors and file commands that appear in ODK recipes (e.g. MONDO's

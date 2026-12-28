@@ -1,0 +1,3 @@
+exit 0
+echo hello alice alice alice > out.txt
+echo dear alice  >> out.txt
