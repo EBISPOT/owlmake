@@ -233,8 +233,9 @@ impl Rule {
     /// The rule a static pattern rule with the target pattern `pattern` gives each
     /// of its targets: the text the `%` stands for in the target's name stands for
     /// it in each prerequisite. A target the pattern does not fit is made by the
-    /// recipe from nothing, and its whole name is what the recipe's `$*` gives.
-    fn for_each_target(self, pattern: &str) -> Vec<Rule> {
+    /// recipe from nothing, and its whole name is what the recipe's `$*` gives. What a
+    /// prerequisite with a `$` gives is read by a second expansion where `expands_again`.
+    fn for_each_target(self, pattern: &str, expands_again: bool) -> Vec<Rule> {
         let rule = |target: &String| {
             let Some(text) = match_pattern(pattern, target) else {
                 status!("make: target `{target}` does not fit the target pattern `{pattern}`");
@@ -248,7 +249,7 @@ impl Rule {
             };
             // The text stands for the first `%` of a name, and for each in what a
             // second expansion reads.
-            let one = |name: &String| match name.contains('$') {
+            let one = |name: &String| match expands_again && name.contains('$') {
                 true => name.replace('%', &text),
                 false => percent_replaced(name, &text),
             };
@@ -632,6 +633,11 @@ pub struct MakeModel {
     reading_at: Vec<usize>,
     /// How many texts the configuration is made of so far.
     texts_read: usize,
+    /// Whether the rules being read stand below `.SECONDEXPANSION`.
+    expands_again: bool,
+    /// The prerequisites with a `$` in them, each with whether it is the name of a file that
+    /// has one ([`MakeModel::read_dollars_in`]).
+    with_a_dollar: std::collections::BTreeMap<String, bool>,
     /// The named commands a step takes where a shell would read one unquoted
     /// word.
     bare_named: std::cell::RefCell<std::collections::BTreeSet<String>>,
@@ -1779,7 +1785,7 @@ impl MakeModel {
                     false => self
                         .expand_words_for(&targets_s, &|| super::gate::Structural::target_names(&targets_s))
                         .split_whitespace()
-                        .map(|name| crate::plan::plain_name(name).to_string())
+                        .map(name_written)
                         .collect(),
                 };
                 self.take_the_goal_from(&targets);
@@ -1825,14 +1831,11 @@ impl MakeModel {
                     pattern
                 });
                 // A name with a `%` or a reference in it is no file's yet.
-                let of_the_files = |name: &str| match is_pattern(name) || name.contains('$') {
-                    true => name.to_string(),
-                    false => self.files_named(name, &targets.join(" ")),
+                let of_the_files = |name: String| match is_pattern(&name) || name.contains('$') {
+                    true => name,
+                    false => self.files_named(&name, &targets.join(" ")),
                 };
-                let all: Vec<String> = prerequisite_words(&needs)
-                    .into_iter()
-                    .map(|name| of_the_files(crate::plan::plain_name(name)))
-                    .collect();
+                let all: Vec<String> = prerequisite_words(&needs).into_iter().map(name_written).map(of_the_files).collect();
                 let bar = all.iter().position(|t| t == "|");
                 let (prereqs, order_only) = match bar {
                     Some(i) => (all[..i].to_vec(), all[i + 1..].to_vec()),
@@ -1849,7 +1852,7 @@ impl MakeModel {
                     ..Rule::default()
                 };
                 match pattern {
-                    Some(pattern) => rule.for_each_target(&pattern).into_iter().for_each(|rule| self.add_rule(rule)),
+                    Some(pattern) => rule.for_each_target(&pattern, self.expands_again).into_iter().for_each(|rule| self.add_rule(rule)),
                     None => self.add_rule(rule),
                 }
             }
@@ -1986,6 +1989,8 @@ impl MakeModel {
         if rule.targets.iter().any(|t| t == ".PHONY") {
             self.phony.extend(rule.prereqs.iter().cloned());
         }
+        self.expands_again |= rule.targets.iter().any(|t| t == ".SECONDEXPANSION");
+        self.read_dollars_in(rule.prereqs.iter().chain(&rule.order_only));
         // Under `.POSIX` a line stops at the first of its commands that fails, unless
         // the configuration says itself what its shell is given.
         if rule.targets.iter().any(|t| t == ".POSIX") {
@@ -3282,7 +3287,7 @@ impl MakeModel {
                 for need in rule.prereqs.iter().chain(&rule.order_only) {
                     // What a second expansion gives a pattern rule is known for one of its
                     // targets, and not for the rule.
-                    let need = match need.contains('$') {
+                    let need = match need.contains('$') && !self.is_a_name_with_a_dollar(need) {
                         true if of_a_pattern => continue,
                         true => self.expand_prerequisites(need, &autos, target),
                         false => need.clone(),
@@ -6051,13 +6056,38 @@ fn after_the_colon(line: &str, colon: usize) -> &str {
     rest.strip_prefix(':').unwrap_or(rest)
 }
 
-/// Index of the rule-separating ':' (not part of `:=`), outside every reference.
+/// Whether a backslash makes the character of `text` at `at` a part of the text: one that is
+/// no part itself of a pair before it.
+fn is_escaped(text: &str, at: usize) -> bool {
+    text[..at].bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1
+}
+
+/// The name that `word`, a word of a rule's line, gives: `a:b.txt` where it is `a\:b.txt`. A
+/// backslash before anything but a colon is part of the name.
+fn name_written(word: &str) -> String {
+    let mut name = String::with_capacity(word.len());
+    for part in word.split_inclusive(':') {
+        let text = part.strip_suffix(':').unwrap_or(part);
+        if text.len() == part.len() || !is_escaped(part, text.len()) {
+            name.push_str(part);
+            continue;
+        }
+        let backslashes = text.len() - text.trim_end_matches('\\').len();
+        name.push_str(&text[..text.len() - backslashes / 2 - 1]);
+        name.push(':');
+    }
+    crate::plan::plain_name(&name).to_string()
+}
+
+/// Index of the rule-separating ':' (not part of `:=`), outside every reference. One with a
+/// backslash before it is part of a name.
 fn rule_colon(line: &str) -> Option<usize> {
     let bytes = line.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
         match bytes[i] {
             b'$' if matches!(bytes.get(i + 1), Some(b'(' | b'{')) => i = read_balanced(line, i + 1).1,
+            b':' if is_escaped(line, i) => i += 1,
             b':' => {
                 let assigns = bytes[i + 1..].starts_with(b"=") || bytes[i + 1..].starts_with(b":=");
                 return (!assigns).then_some(i);
@@ -6155,10 +6185,13 @@ fn unquoted_semicolon(text: &str) -> Option<usize> {
 /// The target pattern of a static pattern rule, whose colon `needs` holds, and
 /// what follows it: `%.out` and `%.in` for `b.out: %.out: %.in`.
 fn static_pattern(needs: &str) -> Option<(String, String)> {
-    let colon = outside_dates(needs, ':')?;
+    let mut colon = outside_dates(needs, ':')?;
+    while is_escaped(needs, colon) {
+        colon += 1 + outside_dates(&needs[colon + 1..], ':')?;
+    }
     let (pattern, rest) = (needs[..colon].trim(), &needs[colon + 1..]);
     let one = is_pattern(pattern) && !pattern.contains(char::is_whitespace);
-    one.then(|| (crate::plan::plain_name(pattern).to_string(), rest.to_string()))
+    one.then(|| (name_written(pattern), rest.to_string()))
 }
 
 /// The pattern every name fits.
@@ -7717,6 +7750,36 @@ impl MakeModel {
             out.push_str(rest);
             Ok(Some(out))
         })
+    }
+
+    /// Take each of `names`, what a rule needs, that holds a `$` for what it is where the rule
+    /// stands: below `.SECONDEXPANSION` text to expand again, and above it the name of a file
+    /// with a `$` in it, which the rule writes `$$`.
+    pub(super) fn read_dollars_in<'a>(&mut self, names: impl Iterator<Item = &'a String>) {
+        for name in names.filter(|name| name.contains('$')) {
+            let of_a_file = !self.expands_again;
+            if *self.with_a_dollar.entry(name.clone()).or_insert(of_a_file) != of_a_file {
+                self.refuse(format!(
+                    "a prerequisite `{name}` above `.SECONDEXPANSION`, where it is the name of a file, and the same \
+                     text below it, where it is expanded again"
+                ));
+            }
+        }
+    }
+
+    /// Whether `need`, a prerequisite as its rule has it, is the name of a file with a `$` in
+    /// it, which nothing expands.
+    pub(super) fn is_a_name_with_a_dollar(&self, need: &str) -> bool {
+        self.with_a_dollar.get(need) == Some(&true)
+    }
+
+    /// The names that `need`, a prerequisite as its rule has it, gives for any target.
+    pub(super) fn names_in(&self, need: &str) -> Vec<String> {
+        let names = |text: &str| text.split_whitespace().map(str::to_string).collect();
+        match self.is_a_name_with_a_dollar(need) {
+            true => names(need),
+            false => names(&self.expand(need)),
+        }
     }
 
     /// What a prerequisite list of `rule` expands to with the automatic
@@ -9310,7 +9373,7 @@ impl MakeModel {
     fn give_targets_a_variable(&mut self, targets: &str, rest: &str) -> bool {
         let Some((mut how, name, op, value)) = parse_target_variable(rest) else { return false };
         let targets = self.expand_for(targets, &|| super::gate::Structural::target_names(targets));
-        for of in targets.split_whitespace().map(|name| crate::plan::plain_name(name).to_string()).collect::<Vec<_>>() {
+        for of in targets.split_whitespace().map(name_written).collect::<Vec<_>>() {
             // What is read now is read with what the lines before gave this target
             // by name: those for a pattern, and one's own, are the recipe's.
             let so_far = match is_pattern(&of) {

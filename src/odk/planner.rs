@@ -7432,7 +7432,7 @@ fn is_named_by(make: &MakeModel, special: &str, path: &str) -> bool {
     use crate::plan::listing::of_any_reading;
     let path = of_any_reading(path);
     make.rules.get(special).is_some_and(|r| {
-        r.prereqs.iter().any(|p| make.expand(p).split_whitespace().any(|name| crate::build::same_path(&of_any_reading(name), &path)))
+        r.prereqs.iter().any(|p| make.names_in(p).iter().any(|name| crate::build::same_path(&of_any_reading(name), &path)))
     })
 }
 
@@ -7473,7 +7473,7 @@ fn kept_after_build(make: &MakeModel, path: &str) -> bool {
     let covers = |special: &str| {
         make.rules.get(special).is_some_and(|r| {
             r.prereqs.iter().any(|p| {
-                make.expand(p).split_whitespace().any(|t| {
+                make.names_in(p).iter().any(|t| {
                     super::makefile::match_pattern(t, path).is_some()
                         || path
                             .rsplit_once('/')
@@ -7497,7 +7497,7 @@ fn kept_after_build(make: &MakeModel, path: &str) -> bool {
         return true;
     }
     let names = |list: &[String]| {
-        list.iter().any(|p| make.expand(p).split_whitespace().any(same))
+        list.iter().any(|p| make.names_in(p).iter().any(|name| same(name)))
     };
     make.rules.values().any(|r| names(&r.prereqs) || names(&r.order_only))
 }
@@ -7967,17 +7967,25 @@ fn named_prereqs(
             // rule's `%` completes is read here, any other with its rule.
             let of_a_pattern = stem.filter(|_| crate::plan::is_pattern(p));
             let completed = p.contains('$') || of_a_pattern.is_some();
+            let is_a_name = repo.make.is_a_name_with_a_dollar(p);
             // The folder a pattern is matched without stands in front of each
             // name a prerequisite with a `%` gives, once it is expanded.
             let (p, folder) = match of_a_pattern.and_then(|s| Some((s, crate::plan::around_the_percent(p)?))) {
-                Some((s, (opens, closes))) => (format!("{opens}{}{closes}", s.text), s.folder.as_str()),
+                Some((s, (opens, closes))) => {
+                    // What the name holds of a `$` is no reference.
+                    let text = if is_a_name { s.text.clone() } else { s.text.replace('$', "$$") };
+                    (format!("{opens}{text}{closes}"), s.folder.as_str())
+                }
                 None => (p.clone(), ""),
             };
             // Re-expand: a no-op for ordinary prerequisites (already fully expanded
             // at ingest, no `$` left), and the deferred second expansion for
             // `.SECONDEXPANSION` ones.
-            repo.make
-                .expand_prerequisites(&p, &autos, target)
+            let names = match is_a_name {
+                true => p,
+                false => repo.make.expand_prerequisites(&p, &autos, target),
+            };
+            names
                 .split_whitespace()
                 .map(|word| format!("{folder}{}", crate::plan::plain_name(word)))
                 .map(|word| if completed { repo.make.files_named(&word, target) } else { word })
