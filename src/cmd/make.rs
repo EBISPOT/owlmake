@@ -1394,36 +1394,6 @@ pub fn test(a: &RepoArgs) -> Result<()> {
 
 // --- helpers --------------------------------------------------------------
 
-/// Whether the plan's `ODK_VERSION_MAKEFILE` variable — the generator version a
-/// generated build configuration stamps into itself, which ingest copies into
-/// `plan.variables` — reads as at least v1.6.1, the point from which OBO Graphs
-/// output nests axiom-annotation `meta`. MONDO records no version at all and OBA
-/// records `v1.6`; ECTO records `v1.6.1`.
-fn odk_at_least_1_6_1(plan: &Plan) -> bool {
-    // A repo whose build configuration was not generated declares no
-    // `ANNOTATE_ONTOLOGY_VERSION`, so nothing here pins it to the older un-nested
-    // shape and it falls through to the current behaviour: nested.
-    //
-    // That fallback is coarser than the answer the build actually uses, and nothing
-    // in the tree calls this: the nesting switch is set from `plan.emulate_robot_version`,
-    // which ingest resolves from the repo's CI when the build configuration is
-    // hand-written. EFO pins v1.9.7 there, so `efo.json` carries no nested `meta`
-    // even though the rule below would answer "nested" for it. MONDO's configuration
-    // is generated but records no version, so it stays un-nested either way.
-    let var = |name: &str| plan.variables.get(name).map(String::as_str).unwrap_or("").trim();
-    if var("ANNOTATE_ONTOLOGY_VERSION").is_empty() {
-        return true;
-    }
-    let v = var("ODK_VERSION_MAKEFILE");
-    let v = v.trim().trim_start_matches('v');
-    let parts: Vec<u32> = v.split('.').filter_map(|p| p.parse().ok()).collect();
-    match parts.as_slice() {
-        [maj, min, patch, ..] => (*maj, *min, *patch) >= (1, 6, 1),
-        [maj, min] => (*maj, *min) > (1, 6),
-        _ => false,
-    }
-}
-
 /// What to do about the plan file when the repo has a build configuration the
 /// plan is generated from.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1693,7 +1663,10 @@ fn bind_run_version(
         // The plan's own version may be the day (`{today}`), which is this run's.
         (None, None) => Some(plan.version.clone()),
     };
-    spec::bind_version(plan, version.as_deref(), today, clock, &repo.dir)
+    let bound = spec::bind_version(plan, version.as_deref(), today, clock, &repo.dir)?;
+    // A version the run names is read from no file.
+    let version_file = bound.version_file.clone().filter(|_| requested.is_none());
+    Ok(Plan { version_file, ..bound })
 }
 
 /// Generate the plan from the repo's build configuration, and settle which plan

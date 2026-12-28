@@ -15,7 +15,7 @@
 
 use std::collections::BTreeMap;
 
-use super::stems::{MARK, STEM};
+use super::stems::{Stem, MARK, STEM};
 
 /// One text a pattern target computes. Every text of it may hold [`STEM`] and the
 /// values stated before it, and is as the commands of the build write it: a path is
@@ -23,6 +23,11 @@ use super::stems::{MARK, STEM};
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum StemValue {
+    /// `of` as it is. A name the target has or needs that holds `{stem}` is one in the
+    /// folder of the name it is made for. One that a recipe spells itself, with that text
+    /// in it, is none of those, and holds this in the text's place: `note-{stem:1}.txt`,
+    /// beside the target `note-{stem}.txt`, is `note-sub/x.txt` for `sub/note-x.txt`.
+    AsItIs { of: String },
     /// `of`, with `with` wherever it holds `text`.
     Replace { of: String, text: String, with: String },
     /// The folder of each path of `of`, without the `/` after it: `.` for one that
@@ -91,6 +96,48 @@ pub fn mark(n: usize) -> char {
 fn marked(c: char) -> Option<usize> {
     let n = (c as u32).checked_sub(MARKS_FROM)? as usize + 1;
     (n <= MOST).then_some(n)
+}
+
+/// The values that reading a pattern rule for `target`, planned once for every name of its
+/// shape, starts from: the text itself ([`given_by_the_stem`]) where the pattern has no
+/// folder, and its names may be in one.
+pub(crate) fn of_the_stem(target: &str) -> Vec<StemValue> {
+    match target.contains(MARK) && !target.contains('/') {
+        true => vec![StemValue::AsItIs { of: MARK.to_string() }],
+        false => Vec::new(),
+    }
+}
+
+/// What `$*` gives for `target`, whose pattern `stem` fits. Where the target is planned
+/// once for every name of its shape it is the first value of those ([`of_the_stem`]): what
+/// a recipe spells with it is told from a name the rule has ([`told_from_names`]).
+pub(crate) fn given_by_the_stem(stem: &Stem, target: &str) -> String {
+    match stem.text == MARK && !of_the_stem(target).is_empty() {
+        true => mark(1).to_string(),
+        false => stem.whole(),
+    }
+}
+
+/// `text`, of a pattern target the planner read from [`of_the_stem`], with [`MARK`] in
+/// place of the first value but where a recipe spells one of `names`, which the target
+/// has or needs, by hand: what is made of `text` for a name takes that for the name, in
+/// its folder. `names` stand in the order they are looked for, the longest first.
+pub(crate) fn told_from_names(text: &str, names: &[String]) -> String {
+    let given = mark(1);
+    if !text.contains(given) {
+        return text.to_string();
+    }
+    let plain = text.replace(given, MARK);
+    let mut out = String::with_capacity(text.len());
+    let (mut rest, mut read) = (text, plain.as_str());
+    while let Some(c) = rest.chars().next() {
+        // The two are one character each, and of one length.
+        let named = names.iter().find(|name| read.starts_with(name.as_str())).map_or(c.len_utf8(), String::len);
+        let in_a_name = named > c.len_utf8();
+        out.push_str(&if in_a_name { rest[..named].to_string() } else { rest[..named].replace(given, MARK) });
+        (rest, read) = (&rest[named..], &read[named..]);
+    }
+    out
 }
 
 /// Whether `c` stands for the text of a pattern target's name or for a value computed
@@ -181,6 +228,7 @@ impl StemValue {
         use StemValue::*;
         let each = |texts: &[String]| texts.iter().map(|t| read(t)).collect();
         match self {
+            AsItIs { of } => AsItIs { of: read(of) },
             Replace { of, text, with } => Replace { of: read(of), text: read(text), with: read(with) },
             Folder { of } => Folder { of: read(of) },
             FileName { of } => FileName { of: read(of) },
@@ -216,7 +264,7 @@ impl StemValue {
         match self {
             // A text taken out whole may leave nothing.
             Replace { of, text, with } => word(of) && !text.is_empty() && word(with) && !with.is_empty(),
-            Folder { of } | FileName { of } | WithoutExtension { of } | Once { of } => word(of),
+            AsItIs { of } | Folder { of } | FileName { of } | WithoutExtension { of } | Once { of } => word(of),
             Rename { of, to, .. } => word(of) && word(to) && !to.is_empty() && to != "%",
             Words { .. } | Keep { .. } | Drop { .. } | LookUp { .. } => false,
         }
@@ -229,6 +277,7 @@ impl StemValue {
             of.split_whitespace().filter_map(each).collect::<Vec<_>>().join(" ")
         };
         match self {
+            AsItIs { of } => of.clone(),
             Replace { of, text, with } if text.is_empty() => format!("{of}{with}"),
             Replace { of, text, with } => of.replace(text.as_str(), with),
             Folder { of } => words(of, &|w| {
@@ -316,6 +365,7 @@ mod tests {
             (Replace { of: s("UBERON_0000475"), text: s("_"), with: s(":") }, "UBERON:0000475"),
             (Replace { of: s("a_b_c"), text: s("_"), with: s(" ") }, "a b c"),
             (Replace { of: s("ab"), text: s(""), with: s("!") }, "ab!"),
+            (AsItIs { of: s("sub/x") }, "sub/x"),
             (Folder { of: s("tmp/a/x.owl x.owl") }, "tmp/a ."),
             (FileName { of: s("tmp/a/x.owl x.owl") }, "x.owl x.owl"),
             (WithoutExtension { of: s("tmp/a.b/x x.tar.gz .x a/.y") }, "tmp/a.b/x x.tar  a/"),
