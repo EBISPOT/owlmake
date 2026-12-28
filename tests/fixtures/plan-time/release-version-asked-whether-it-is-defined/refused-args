@@ -1,0 +1,3 @@
+VERSION= :: VERSION=
+env TODAY= :: TODAY=
+MIR=false ; TODAY= :: TODAY=

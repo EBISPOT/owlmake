@@ -1,0 +1,2 @@
+FORMATS=tmp x :: exit 2 :: cat: b.x: No such file or directory make: *** [Makefile:10: out.txt] Error 1
+env CLEANFILES=c.tmp ; PRODUCTS=c :: exit 0 :: 

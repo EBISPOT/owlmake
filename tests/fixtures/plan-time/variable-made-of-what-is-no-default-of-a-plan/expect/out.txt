@@ -1,0 +1,2 @@
+on it is said alice out.txt alice a.tmp alice
+2

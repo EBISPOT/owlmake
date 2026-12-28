@@ -1,0 +1,2 @@
+CLEANFILES=zed.tmp
+env GHVERSION=zed
