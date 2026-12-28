@@ -3332,7 +3332,7 @@ def verify(*, input: Optional[StrOrPath] = None, queries: Optional[Sequence[StrO
     Flags:
     input: (--input / -i)
     queries: (--queries / -q) [required] SPARQL constraint query files. Each must return no rows to pass
-    output_dir: (--output-dir / -O) Directory to write per-query violation reports
+    output_dir: (--output-dir / -O) Directory to write per-query violation reports. Without it, or with an empty name, they are written in the current one
     fail_on_violation: (--fail-on-violation / -F) If false, report violations without failing the command (`<bool>`, default true)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
@@ -3371,7 +3371,7 @@ def _chain_verify(self, *, input: Optional[StrOrPath] = None, queries: Optional[
     Flags:
     input: (--input / -i)
     queries: (--queries / -q) [required] SPARQL constraint query files. Each must return no rows to pass
-    output_dir: (--output-dir / -O) Directory to write per-query violation reports
+    output_dir: (--output-dir / -O) Directory to write per-query violation reports. Without it, or with an empty name, they are written in the current one
     fail_on_violation: (--fail-on-violation / -F) If false, report violations without failing the command (`<bool>`, default true)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format

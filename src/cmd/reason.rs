@@ -2242,6 +2242,9 @@ fn asserted_equivalent_pairs(model: &Model) -> HashSet<(String, String)> {
 /// against the premise; with an empty premise, "entailed" means "true in every
 /// interpretation", i.e. a tautology. Every inferred axiom that passes the test
 /// is dropped from the output.
+///
+/// The empty ontology says nothing of any individual, so one is in a class only
+/// where everything is: `ClassAssertion(ObjectOneOf(:i :k) :i)` is no tautology.
 pub(crate) struct TautologyChecker {
     empty: Model,
 }
@@ -2252,8 +2255,15 @@ impl TautologyChecker {
     }
 
     pub(crate) fn is_tautology(&self, component: &Component<crate::model::Str>) -> bool {
+        let component = match component {
+            Component::ClassAssertion(ax) if matches!(ax.i, horned_owl::model::Individual::Named(_)) => {
+                let thing = horned_owl::model::Build::new_rc().class("http://www.w3.org/2002/07/owl#Thing");
+                Component::SubClassOf(horned_owl::model::SubClassOf { sub: thing.into(), sup: ax.ce.clone() })
+            }
+            _ => component.clone(),
+        };
         let mut ont = horned_owl::ontology::set::SetOntology::new();
-        ont.insert(component.clone());
+        ont.insert(component);
         let conclusion =
             Model::from_parts(ont, crate::model::clone_prefixes(&self.empty.prefixes));
         crate::reason::entails(&self.empty, &conclusion)
@@ -2692,6 +2702,26 @@ mod tests {
             sub: cls(&b, "A"),
             sup: cls(&b, "B"),
         })));
+    }
+
+    /// An individual is in a class of an ontology that says nothing only where
+    /// everything is, whatever the class says of that individual by name. An
+    /// unnamed one is only said to be somewhere, which one of a list makes true.
+    #[test]
+    fn a_class_assertion_is_a_tautology_where_everything_is_in_the_class() {
+        let b = Build::new_rc();
+        let t = TautologyChecker::new();
+        let named = |name: &str| Individual::Named(b.named_individual(format!("http://e.org/{name}")));
+        let listed = CE::ObjectOneOf(vec![named("i"), named("k")]);
+        let says = |ce: &CE<crate::model::Str>, i: Individual<crate::model::Str>| {
+            t.is_tautology(&Component::ClassAssertion(ClassAssertion { ce: ce.clone(), i }))
+        };
+        assert!(!says(&listed, named("i")));
+        assert!(!says(&CE::ObjectUnionOf(vec![cls(&b, "A"), listed.clone()]), named("i")));
+        assert!(says(&CE::ObjectUnionOf(vec![listed.clone(), CE::ObjectComplementOf(Box::new(listed.clone()))]), named("i")));
+        assert!(says(&CE::ObjectUnionOf(vec![cls(&b, "A"), CE::ObjectComplementOf(Box::new(cls(&b, "A")))]), named("i")));
+        assert!(!says(&cls(&b, "A"), named("i")));
+        assert!(says(&listed, Individual::Anonymous(b.anon("_:a"))));
     }
 
     // --- -D writes an extracted module -------------------------------------

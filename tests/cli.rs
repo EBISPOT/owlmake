@@ -13885,6 +13885,48 @@ fn verify_and_report_give_a_querys_rows_in_its_order() {
     );
 }
 
+/// `verify` writes what each failing query found to a file named after the query, in
+/// the current folder where no output folder is named or its name is empty, whether or
+/// not what it found fails the command. A query that finds nothing leaves its file as it
+/// was, and one that cannot be run leaves those of the queries before it. The files are
+/// ROBOT 1.9.11's.
+#[test]
+fn verify_leaves_what_a_query_found_in_the_current_folder() {
+    const FOUND: &str = "s,o\r\nhttp://e.org/a,http://e.org/b\r\n";
+    let dir = tmp("verify-found");
+    let cases: [(&[&str], bool, &[&str]); 6] = [
+        (&["--queries", "parents.rq"], false, &["parents.csv"]),
+        (&["--queries", "parents.rq", "--fail-on-violation", "false"], true, &["parents.csv"]),
+        (&["--queries", "none.rq", "parents.rq", "sub/a.b.sparql"], false, &["parents.csv", "a.b.csv"]),
+        (&["--queries", "parents.rq", "ask.rq"], false, &["parents.csv"]),
+        (&["--output-dir", "", "--queries", "parents.rq"], false, &["parents.csv"]),
+        (&["--output-dir", "sub", "--queries", "parents.rq"], false, &["sub/parents.csv"]),
+    ];
+    for (args, passes, found) in cases {
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("x.ofn"), "Ontology(\nSubClassOf(<http://e.org/a> <http://e.org/b>)\n)\n").unwrap();
+        let parents = "SELECT ?s ?o WHERE { ?s <http://www.w3.org/2000/01/rdf-schema#subClassOf> ?o }";
+        for (name, text) in [
+            ("parents.rq", parents),
+            ("sub/a.b.sparql", parents),
+            ("none.rq", "SELECT ?s WHERE { ?s a <http://nowhere> }"),
+            ("ask.rq", "ASK { ?s ?p ?o }"),
+            ("none.csv", "as it was\n"),
+        ] {
+            std::fs::write(dir.join(name), text).unwrap();
+        }
+        let run = bin().args(["verify", "-i", "x.ofn"]).args(args).current_dir(&dir).output().unwrap();
+        assert_eq!(run.status.success(), passes, "{args:?}: {}", String::from_utf8_lossy(&run.stderr));
+        for file in ["parents.csv", "a.b.csv", "sub/parents.csv"] {
+            let written = std::fs::read_to_string(dir.join(file)).ok();
+            assert_eq!(written.as_deref(), found.contains(&file).then_some(FOUND), "{args:?}: {file}");
+        }
+        assert_eq!(std::fs::read_to_string(dir.join("none.csv")).unwrap(), "as it was\n", "{args:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `verify` counts the rows of a query, which only a `SELECT` gives: any other query
 /// stops it, whether or not it finds anything, with what the queries before it
 /// said. A `report` rule that is no `SELECT` stops the report. The messages are
@@ -16898,6 +16940,23 @@ fn ubergraph_follows_a_union_to_the_restrictions_the_ontology_asks_about() {
     ubergraph_matches_the_relation_graph_of("nested");
 }
 
+/// A class that contradicts itself has every link that follows from what is said of it, in
+/// the relation graph: it is below what the classes above it are below, and is linked to
+/// what they are linked to. So does a class below it or with a link to it.
+#[test]
+fn ubergraph_writes_every_link_of_a_class_that_contradicts_itself() {
+    ubergraph_matches_the_relation_graph_of("contradiction");
+}
+
+/// What an `only` or an at-most-one restriction has inside is asked about where the
+/// restriction is, in the relation graph: a union is followed to it from a definition, the
+/// left of an axiom and another restriction, and not from a restriction a class is only
+/// stated to be or one in a range. A union inside one asks about its members.
+#[test]
+fn ubergraph_follows_a_union_to_what_an_only_restriction_asks_about() {
+    ubergraph_matches_the_relation_graph_of("only-asks");
+}
+
 /// The reference count of a term is the number of classes that refer to it, itself among
 /// them, each once however many properties link it to the term: by a property and the
 /// ones above it, by two that have nothing to do with each other, or as a subclass too.
@@ -18112,44 +18171,23 @@ fn the_reasoners_normalize_bar_counts_axioms() {
     let _ = (std::fs::remove_file(&input), std::fs::remove_file(&output));
 }
 
-/// `measure --metrics all` gives the table ROBOT 1.9.11 gives, of an ontology with
-/// every kind of axiom and of one that imports. Two things ROBOT does not count as
-/// they stand are set apart here: the entities of an ontology that imports, to
-/// which it adds those of its imports, and the class most often named by a
-/// superclass, whose uses it does not add up.
+/// `measure --metrics all` gives the table ROBOT 1.9.11 gives: of an ontology with
+/// every kind of axiom; of one that imports, whose entities are counted with those of
+/// its imports; and of one where the class most superclasses name is not the one an
+/// axiom names last, and where an individual is said to be one of those listed, which
+/// is no tautology.
 #[test]
 fn measure_gives_every_metric() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/measure");
-    for (name, own) in [
-        ("full", &[("most_freq_concept", "http://purl.obolibrary.org/obo/GO_3")][..]),
-        (
-            "x",
-            &[
-                ("most_freq_concept", ""),
-                ("signature_entity_count", "16"),
-                ("undecl_entity_count", "5"),
-                ("namespace_entity_count", "RO 1|obo 4|prefix_unknown 6|rdf 1|rdfs 3|xsd 1"),
-            ][..],
-        ),
-    ] {
+    for name in ["full", "x", "counts"] {
         let out = bin()
             .args(["measure", "-i", &format!("{name}.ofn"), "--metrics", "all"])
             .current_dir(&dir)
             .output()
             .unwrap();
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-        let (ours, robot) =
-            (String::from_utf8(out.stdout).unwrap(), std::fs::read_to_string(dir.join(format!("{name}.tsv"))).unwrap());
-        let metric = |line: &str| line.split('\t').next().unwrap().to_string();
-        let apart = |line: &&str| {
-            own.iter().any(|(m, _)| *m == metric(line)) || metric(line).starts_with("most_freq_concept")
-        };
-        let rest = |text: &str| text.lines().filter(|l| !apart(l)).map(str::to_string).collect::<Vec<_>>();
-        assert_eq!(rest(&ours), rest(&robot), "{name}");
-        for (m, value) in own.iter().filter(|(_, value)| !value.is_empty()) {
-            let values: Vec<&str> =
-                ours.lines().filter(|l| metric(l) == *m).map(|l| l.split('\t').nth(1).unwrap()).collect();
-            assert_eq!(values.join("|"), *value, "{name}: {m}");
-        }
+        let robot = std::fs::read_to_string(dir.join(format!("{name}.tsv"))).unwrap();
+        let ours = String::from_utf8(out.stdout).unwrap();
+        assert_eq!(ours.lines().collect::<Vec<_>>(), robot.lines().collect::<Vec<_>>(), "{name}");
     }
 }

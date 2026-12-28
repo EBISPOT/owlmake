@@ -4,12 +4,13 @@
 //! This is a repository's constraint-query QC: the ontology keeps a set of
 //! `<check>-violation.sparql` queries, each written so that any row it returns is
 //! a violation, and the release build runs every one of them over the merged
-//! product, writing one report per query under `reports/`. OBA, CL, UBERON and
-//! EFO (eleven queries) all check themselves this way.
+//! product, writing one report per query that found something under `reports/`.
+//! OBA, CL, UBERON and EFO (eleven queries) all check themselves this way.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context};
+use clap::builder::{OsStringValueParser, TypedValueParser};
 use clap::Args as ClapArgs;
 
 use crate::build::console_line;
@@ -22,8 +23,9 @@ pub struct Args {
     /// SPARQL constraint query files. Each must return no rows to pass.
     #[arg(short = 'q', long = "queries", required = true, num_args = 1..)]
     pub queries: Vec<PathBuf>,
-    /// Directory to write per-query violation reports.
-    #[arg(short = 'O', long = "output-dir")]
+    /// Directory to write per-query violation reports. Without it, or with an empty
+    /// name, they are written in the current one.
+    #[arg(short = 'O', long = "output-dir", value_parser = OsStringValueParser::new().map(PathBuf::from))]
     pub output_dir: Option<PathBuf>,
     /// Accepted for CLI compatibility and IGNORED.
     ///
@@ -90,19 +92,18 @@ pub fn step(
         for line in rendered.lines() {
             status!("    {line}");
         }
-        if let Some(dir) = &args.output_dir {
-            std::fs::create_dir_all(dir)?;
-            // The report is named for the query's stem, so
-            // `…/nolabels-violation.sparql` becomes `nolabels-violation.csv`.
-            // Those are the names EFO commits under `src/ontology/reports/`
-            // (`no-dangling-violation.csv`, `nolabels-violation.csv`), CRLF and
-            // all, so a rerun rewrites the committed file in place.
-            let stem = qpath
-                .file_stem()
-                .map(|s| s.to_string_lossy().to_string())
-                .unwrap_or_else(|| "query".to_string());
-            std::fs::write(dir.join(format!("{stem}.csv")), &rendered)?;
-        }
+        let dir = args.output_dir.as_deref().unwrap_or(Path::new(""));
+        std::fs::create_dir_all(dir)?;
+        // The report is named for the query's stem, so
+        // `…/nolabels-violation.sparql` becomes `nolabels-violation.csv`.
+        // Those are the names EFO commits under `src/ontology/reports/`
+        // (`no-dangling-violation.csv`, `nolabels-violation.csv`), CRLF and
+        // all, so a rerun rewrites the committed file in place.
+        let stem = qpath
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| "query".to_string());
+        std::fs::write(dir.join(format!("{stem}.csv")), &rendered)?;
     }
 
     if total_violations > 0 && fail {
