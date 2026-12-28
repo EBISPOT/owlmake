@@ -34,7 +34,7 @@ use horned_owl::model::{ClassExpression as CE, DataRange, Individual, ObjectProp
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::io::rdfxml::order::Term;
-use crate::io::rdfxml::{Object, Triples};
+use crate::io::rdfxml::{Object, Read, Triples};
 
 const SEP: &str = "\u{1}";
 
@@ -237,16 +237,17 @@ const PARTS: [&str; 4] = [
 /// that go and hold a literal are returned, by subject, predicate and literal: those
 /// that hold a node are already among the statements nothing is read from.
 ///
+/// A cardinality that annotates its node (`annotated`) is one of the definitions the
+/// document gives, though it is no longer among the statements.
+///
 /// The graph of an ontology gives a node that several axioms share a list for each.
-pub(crate) fn define_once(
-    statements: &mut Triples,
-    read: &[super::rdfxml::order::Definition],
-) -> Vec<(String, String, String)> {
+pub(crate) fn define_once(document: &mut Read) -> Vec<(String, String, String)> {
+    let Read { statements, definitions: read, annotated_by_cardinality: annotated, .. } = &*document;
     let terms = |names: &[&str]| -> HashSet<Term> { names.iter().filter_map(|name| statements.term(name)).collect() };
     let (forms, parts) = (terms(&FORMS), terms(&PARTS));
     // The nodes of several forms, or with one part stated twice.
     let mut seen: FxHashSet<(Term, Option<Term>)> = FxHashSet::default();
-    let mut several: HashSet<Term> = HashSet::new();
+    let mut several: HashSet<Term> = annotated.iter().copied().collect();
     for (s, p, _) in statements.stated() {
         let part = parts.contains(&p).then_some(p);
         if (part.is_some() || forms.contains(&p)) && !seen.insert((s, part)) && statements.is_blank(s) {
@@ -302,16 +303,16 @@ pub(crate) fn define_once(
             gone.extend(about.get(&node).into_iter().flatten());
         }
     }
-    let mut at: Vec<usize> = out.iter().copied().collect();
+    let mut at: Vec<usize> = out.into_iter().collect();
     at.sort_unstable();
     let literals = at
-        .into_iter()
-        .filter_map(|at| {
+        .iter()
+        .filter_map(|&at| {
             let (s, p, o) = stated[at];
             Some((statements.name(s).to_string(), statements.name(p).to_string(), statements.text(o)?.to_string()))
         })
         .collect();
-    statements.leave_out(&out);
+    document.leave_out(&at);
     literals
 }
 

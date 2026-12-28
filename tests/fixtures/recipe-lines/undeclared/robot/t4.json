@@ -1,0 +1,103 @@
+{
+  "graphs" : [ {
+    "id" : "http://e.org/x.owl",
+    "nodes" : [ {
+      "id" : "http://purl.obolibrary.org/obo/AA_1",
+      "lbl" : "one",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "Def one again"
+        },
+        "basicPropertyValues" : [ {
+          "pred" : "http://ex.org/link",
+          "val" : "http://ex.org/three"
+        }, {
+          "pred" : "http://ex.org/note",
+          "val" : "n"
+        }, {
+          "pred" : "http://www.w3.org/2004/02/skos/core#closeMatch",
+          "val" : "http://ex.org/two"
+        }, {
+          "pred" : "http://www.w3.org/2004/02/skos/core#exactMatch",
+          "val" : "http://ex.org/one"
+        }, {
+          "pred" : "http://www.w3.org/2004/02/skos/core#notation",
+          "val" : "1"
+        } ]
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/AA_2",
+      "lbl" : "two",
+      "type" : "CLASS",
+      "meta" : {
+        "basicPropertyValues" : [ {
+          "pred" : "http://www.w3.org/2004/02/skos/core#broadMatch",
+          "val" : "http://purl.obolibrary.org/obo/AA_1"
+        } ]
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/AA_3",
+      "lbl" : "three",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : " lower"
+        },
+        "synonyms" : [ {
+          "pred" : "hasExactSynonym",
+          "val" : "syn"
+        } ]
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/AA_4",
+      "lbl" : "three",
+      "type" : "CLASS",
+      "meta" : {
+        "synonyms" : [ {
+          "pred" : "hasExactSynonym",
+          "val" : "syn"
+        } ],
+        "deprecated" : true
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/AA_5",
+      "lbl" : "it  is  five",
+      "type" : "CLASS",
+      "meta" : {
+        "synonyms" : [ {
+          "pred" : "hasExactSynonym",
+          "val" : "syn"
+        } ]
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/CC_1",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/CC_2",
+      "lbl" : "see see two",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/CC_3",
+      "lbl" : "see see two",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/CC_4",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/IAO_0000115",
+      "lbl" : "definition",
+      "type" : "PROPERTY",
+      "propertyType" : "ANNOTATION"
+    } ],
+    "edges" : [ {
+      "sub" : "http://purl.obolibrary.org/obo/AA_1",
+      "pred" : "is_a",
+      "obj" : "http://purl.obolibrary.org/obo/AA_4"
+    }, {
+      "sub" : "http://purl.obolibrary.org/obo/AA_2",
+      "pred" : "is_a",
+      "obj" : "http://purl.obolibrary.org/obo/CC_1"
+    } ]
+  } ]
+}

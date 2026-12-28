@@ -1,0 +1,2 @@
+part.txt:
+	echo slow > $@

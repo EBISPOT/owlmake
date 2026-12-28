@@ -12,7 +12,7 @@ use super::step::{AnnotateSpec, Condition, Op, RewriteDefSpec, SelectionSpec, St
 use super::ArtefactPlan;
 use crate::build::recipe::{FileOp, FormField};
 use crate::cmd::Switch;
-use crate::io::Coding;
+use crate::io::{Coding, Limits};
 
 /// One command line of a recipe.
 pub(crate) struct CommandLine<'a> {
@@ -60,7 +60,7 @@ pub(crate) fn lines<'a>(recipe: &Recipe<'a, '_>) -> Vec<CommandLine<'a>> {
     out.write(steps);
     out.end_chain();
     let mut lines = out.done;
-    if let Some(Line::Chain { commands, printed_to }) = lines.iter_mut().rev().find(|l| matches!(l, Line::Chain { .. })) {
+    if let Some(Line::Chain { commands, printed_to, .. }) = lines.iter_mut().rev().find(|l| matches!(l, Line::Chain { .. })) {
         if recipe.writes_at_the_end {
             write_at_the_end(commands, target);
         }
@@ -103,18 +103,38 @@ fn shown(text: &str) -> String {
 enum Line<'a> {
     /// The line of one step.
     Of { text: String, step: &'a Step },
-    /// The ontology commands one program is given, and the file what it prints
-    /// goes to.
-    Chain { commands: Vec<Command>, printed_to: Option<&'a str> },
+    /// The ontology commands one program is given, the catalog it opens its
+    /// documents by where that is not the plan's, and the file what it prints goes
+    /// to.
+    Chain { commands: Vec<Command>, catalog: Option<String>, printed_to: Option<&'a str> },
 }
 
 impl<'a> Line<'a> {
     fn said(self, launcher: &str) -> CommandLine<'a> {
         match self {
             Line::Of { text, step } => CommandLine { text: shown(&text), step: Some(step) },
-            Line::Chain { commands, printed_to } => {
+            Line::Chain { mut commands, catalog, printed_to } => {
+                // A catalog ahead of the commands holds for each of them, so where one
+                // names its own each says which it opens its documents by.
+                let names_one = |c: &Command| c.words.iter().any(|w| w == "--catalog");
+                let mut launcher = launcher.to_string();
+                let mut catalog = catalog;
+                if commands.iter().any(names_one) {
+                    let (bare, given) = without_catalog(&launcher);
+                    if let Some(file) = catalog.take().or(given) {
+                        for c in commands.iter_mut().filter(|c| !names_one(c)) {
+                            c.words.splice(1..1, ["--catalog".to_string(), file.clone()]);
+                        }
+                    }
+                    launcher = bare;
+                }
+                let launcher = launcher.as_str();
+                let program = match &catalog {
+                    Some(file) => opening_by(launcher, file),
+                    None => launcher.to_string(),
+                };
                 let words = commands.iter().flat_map(|c| c.words.iter()).map(|w| word(w));
-                let mut text = std::iter::once(launcher.to_string()).chain(words).collect::<Vec<_>>().join(" ");
+                let mut text = std::iter::once(program).chain(words).collect::<Vec<_>>().join(" ");
                 if let Some(file) = printed_to {
                     text = into_file(text, file, false);
                 }
@@ -122,6 +142,23 @@ impl<'a> Line<'a> {
             }
         }
     }
+}
+
+/// The ontology command `launcher` with `catalog` in place of the one it names: what
+/// it is given ahead of its commands holds for each of them.
+fn opening_by(launcher: &str, catalog: &str) -> String {
+    format!("{} --catalog {}", without_catalog(launcher).0, word(catalog))
+}
+
+/// The ontology command `launcher` without the catalog it names, and that.
+fn without_catalog(launcher: &str) -> (String, Option<String>) {
+    let mut words = crate::odk::robot::tokenize(launcher);
+    let named = crate::odk::robot::launcher_catalog(&words);
+    while let Some(at) = words.iter().position(|w| w == "--catalog" || w.starts_with("--catalog=")) {
+        let given = if words[at] == "--catalog" { 2 } else { 1 };
+        words.drain(at..(at + given).min(words.len()));
+    }
+    (words.iter().map(|w| word(w)).collect::<Vec<_>>().join(" "), named)
 }
 
 /// One command of a chain.
@@ -149,7 +186,7 @@ struct Chain {
     commands: Vec<Command>,
     /// The prefix options in force.
     prefixes: Vec<String>,
-    /// The catalog the first command names, until it is written.
+    /// The catalog the chain opens its documents by, where that is not the plan's.
     catalog: Option<String>,
 }
 
@@ -173,7 +210,7 @@ impl<'a> Lines<'a, '_> {
 
     fn end_chain(&mut self) {
         if let Some(chain) = self.chain.take().filter(|chain| !chain.commands.is_empty()) {
-            self.done.push(Line::Chain { commands: chain.commands, printed_to: None });
+            self.done.push(Line::Chain { commands: chain.commands, catalog: chain.catalog, printed_to: None });
         }
     }
 
@@ -204,9 +241,6 @@ impl<'a> Lines<'a, '_> {
         for input in inputs {
             words.push(if is_address(&input) { "--input-iri" } else { "--input" }.to_string());
             words.push(input);
-        }
-        if let Some(catalog) = chain.catalog.take() {
-            words.extend(["--catalog".to_string(), catalog]);
         }
         words.extend(options);
         chain.commands.push(Command { words, output: None, keeps: false });
@@ -260,7 +294,12 @@ impl<'a> Lines<'a, '_> {
                     self.chain().opens = None;
                 }
                 let name = if name == "create-species-subset" { "uberon:create-species-subset" } else { name };
-                let command = self.command(name, &[], args.clone());
+                // The chain says by which catalog it opens its documents.
+                let mut args = args.clone();
+                if let Some(at) = args.windows(2).position(|w| w[0] == "--catalog" && self.chain().catalog.as_ref() == Some(&w[1])) {
+                    args.drain(at..at + 2);
+                }
+                let command = self.command(name, &[], args);
                 // A report, or a table: its options say where it goes.
                 (command.output, command.keeps) = (Some(String::new()), true);
             }
@@ -291,8 +330,8 @@ impl<'a> Lines<'a, '_> {
                 self.line(format!("# {}", step.label()), step);
             }
             // What a capture prints stands where the steps take it, and what a recipe
-            // exports is in no line of it.
-            Step::Capture { .. } | Step::Export { .. } | Step::Inert(_) => {}
+            // exports, or which of several rules it is, is in no line of it.
+            Step::Capture { .. } | Step::Export { .. } | Step::Rule { .. } | Step::Inert(_) | Step::NextLine => {}
         }
     }
 
@@ -351,7 +390,9 @@ impl<'a> Lines<'a, '_> {
                 include_annotations,
                 annotate_defined_by,
                 annotate_derived_from,
+                catalog,
             } => {
+                o.one("--catalog", catalog);
                 o.all("--inputs", inputs_matching);
                 o.switch("--collapse-import-closure", *collapse_import_closure);
                 o.on("--include-annotations", *include_annotations);
@@ -359,7 +400,11 @@ impl<'a> Lines<'a, '_> {
                 o.on("--annotate-derived-from", *annotate_derived_from);
                 ("merge", inputs)
             }
-            Op::Unmerge { second_input } => ("unmerge", second_input.as_slice()),
+            Op::Unmerge { second_input, matching, catalog } => {
+                o.one("--catalog", catalog);
+                o.all("--inputs", matching.as_slice());
+                ("unmerge", second_input.as_slice())
+            }
             Op::Reason {
                 reasoner,
                 equivalent_classes_allowed,
@@ -833,8 +878,8 @@ fn file_operation(op: &FileOp) -> String {
                 None => line,
             }
         }
-        FileOp::Fetch { url, dst, coding, headers, form, server_time, create_dirs, netrc } => {
-            fetch(url, dst, *coding, headers, form, *server_time, *create_dirs, *netrc)
+        FileOp::Fetch { url, dst, coding, headers, form, server_time, create_dirs, netrc, limits } => {
+            fetch(url, dst, *coding, headers, form, *server_time, *create_dirs, *netrc, limits)
         }
         FileOp::BabelonMerge { inputs, output, sort_tables, drop_unknown_columns, update_translations } => {
             let mut o = Options { words: vec!["merge".to_string()] };
@@ -889,13 +934,23 @@ fn fetch(
     server_time: bool,
     create_dirs: bool,
     netrc: bool,
+    limits: &Limits,
 ) -> String {
     let mut o = Options::default();
+    let time = |time: Option<std::time::Duration>| time.map(|time| time.as_secs_f64().to_string());
+    let (connect, silence) = (time(limits.connect), time(limits.silence));
+    let rate = limits.rate.map(|rate| rate.to_string());
     if matches!(coding, Coding::Identity | Coding::DecodedUnlessGzipFile) {
         if matches!(coding, Coding::DecodedUnlessGzipFile) {
             o.words.push("--compression=auto".to_string());
         }
         o.flag("--no-use-server-timestamps", !server_time);
+        o.flag("--retry-connrefused", limits.refused);
+        o.one("--tries", &limits.tries.map(|tries| tries.to_string()));
+        o.one("--waitretry", &time(limits.longest_delay));
+        o.one("--timeout", &connect);
+        o.one("--read-timeout", &silence.filter(|_| limits.silence != limits.connect));
+        o.one("--limit-rate", &rate);
         o.words.push(url.to_string());
         o.option("-O", dst);
         return joined("wget", &o.words);
@@ -910,13 +965,16 @@ fn fetch(
         let value = match (&field.value, &field.file) {
             (Some(value), _) if field.name.is_empty() => format!("={value}"),
             (Some(value), _) => format!("{}={value}", field.name),
-            (None, Some(file)) if field.join_lines => {
-                format!("{}={}", field.name, printed_by(&format!("tr '\\n' ' ' < {file}")))
-            }
             (None, file) => format!("{}@{}", field.name, file.as_deref().unwrap_or_default()),
         };
         o.option("--data-urlencode", &value);
     }
+    o.one("--retry", &limits.tries.map(|tries| tries.saturating_sub(1).to_string()));
+    o.one("--retry-delay", &time(limits.delay));
+    o.one("--retry-max-time", &time(limits.retry_time));
+    o.one("--max-time", &time(limits.time));
+    o.one("--connect-timeout", &connect);
+    o.one("--limit-rate", &rate);
     o.words.push(url.to_string());
     o.option("-o", dst);
     joined("curl", &o.words)
@@ -958,6 +1016,8 @@ mod tests {
              --include-annotations true --annotate-defined-by true --annotate-derived-from true -o c.owl",
             "robot merge --inputs 'parts/*.owl' -o c.owl",
             "robot unmerge -i a.owl -i b.owl -i c.owl -o d.owl",
+            "robot merge -i a.owl merge --catalog c.xml -i b.owl unmerge -i d.owl -o e.owl",
+            "robot merge --catalog c.xml -i a.owl unmerge -i b.owl unmerge --catalog c.xml -i d.owl -o e.owl",
             "robot reason -i a.owl -r ELK -e asserted-only -t structural --annotate-inferred-axioms true \
              --exclude-external-entities true -T true -s true -n true -m false -x true -A 'SubClass' -A ClassAssertion \
              --properties RO:1 -o c.owl",
@@ -1012,6 +1072,8 @@ mod tests {
             "cat a b > c && cat c >> d && sort -u a -o b && sort < a > b",
             "echo -n 'it costs $5' > a && echo >> a && echo done",
             "wget http://example.org/a.gz -O a.gz && wget --compression=auto http://example.org/a -O a",
+            "wget --tries 20 --waitretry 5 --timeout 9 --read-timeout 1.5 http://example.org/a -O a",
+            "curl --retry 4 --max-time 200 http://example.org/a -o a",
             "curl -L --compressed -R --create-dirs --netrc -H 'accept: text/turtle' http://example.org/a -o a",
             "curl --data-urlencode 'query=a b' --data-urlencode query@q.rq http://example.org/a > a",
             "jq '.a | keys' a.json && sssom convert -i a.tsv -o b.owl && make a.txt IMP=false",

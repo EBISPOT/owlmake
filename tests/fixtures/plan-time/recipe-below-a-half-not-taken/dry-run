@@ -1,0 +1,5 @@
+exit 0
+echo "first plain" > out.txt
+echo "second plain" >> out.txt
+echo fast >> out.txt
+echo "" > last.txt

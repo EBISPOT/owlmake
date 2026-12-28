@@ -1,0 +1,10 @@
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix e: <http://e.org/> .
+
+<http://example.org/second-kind-import.owl> a owl:Ontology .
+e:a a owl:ObjectProperty .
+e:b a owl:DatatypeProperty .
+e:d a owl:ObjectProperty , owl:DatatypeProperty .
+e:f a owl:ObjectProperty .

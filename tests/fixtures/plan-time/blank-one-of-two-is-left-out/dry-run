@@ -1,0 +1,2 @@
+exit 0
+if [ "same" = "same " ]; then echo same > out.txt; else echo differ > out.txt; fi

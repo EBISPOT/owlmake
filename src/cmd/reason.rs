@@ -642,13 +642,18 @@ pub fn reason(
 
 /// Classify `model` with `reasoner` and assert the inferred axioms selected by
 /// `opts`, returning the augmented ontology.
-pub fn reason_with(model: Model, reasoner: &str, opts: &ReasonOptions) -> Result<Model> {
+pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Result<Model> {
     // Every enumerated option is parsed BEFORE any reasoning, so a bad value
     // fails fast for library callers too (the CLI validates in `Args::options`).
     let kind = ReasonerKind::parse(reasoner)?;
     let equiv_mode = EquivMode::parse(&opts.equivalent_classes_allowed)?;
     let generators = parse_generators(&opts.axiom_generators)?;
     let taut_mode = parse_tautologies(opts.exclude_tautologies.as_deref())?;
+    // `emr` reads what the ontology states and imports, so no closure that outlives
+    // its imports.
+    if kind == ReasonerKind::Emr {
+        crate::cmd::end_outliving_closure(&mut model);
+    }
 
     let want_subclass = generators.contains(&AxiomGenerator::SubClass);
     let want_equiv = generators.contains(&AxiomGenerator::EquivalentClass);
@@ -676,6 +681,14 @@ pub fn reason_with(model: Model, reasoner: &str, opts: &ReasonOptions) -> Result
     // Every class of the signature, declared or not: the subclass generator
     // asserts each one's superclasses, `owl:Thing` for a class with no other.
     let signature_classes = signature_classes(&model);
+    let mut signature_individuals = HashSet::new();
+    let mut signature_properties = HashSet::new();
+    if want_class_assertion || want_property_assertion {
+        signature_individuals = in_signature(&model, crate::sig::kind::NAMED_INDIVIDUAL);
+    }
+    if want_property_assertion {
+        signature_properties = in_signature(&model, crate::sig::kind::OBJECT_PROPERTY);
+    }
     // whelk reads no declaration: an `owl:Nothing` only a declaration names is
     // a class it does not hold.
     let nothing_only_declared = kind == ReasonerKind::Whelk
@@ -897,7 +910,9 @@ pub fn reason_with(model: Model, reasoner: &str, opts: &ReasonOptions) -> Result
         direct.clone()
     };
     base.retain(|(sub, sup)| {
-        !top_node.contains(sub.as_str()) && !(kind == ReasonerKind::Whelk && top_node.contains(sup.as_str()))
+        signature_classes.contains(sub)
+            && !top_node.contains(sub.as_str())
+            && !(kind == ReasonerKind::Whelk && top_node.contains(sup.as_str()))
     });
     // Every class in the SIGNATURE, declared or not: a merge can leave an
     // undeclared class referenced by surviving axioms, and its inferred
@@ -1093,7 +1108,9 @@ pub fn reason_with(model: Model, reasoner: &str, opts: &ReasonOptions) -> Result
             } else {
                 // An inference the root's imports assert is asserted in the root as
                 // well.
-                target.imported_components.remove(&plain);
+                if imported {
+                    target.assert_own(plain);
+                }
                 Default::default()
             };
             if restrictions.assert(&mut target, &c, &r, &d, ann) || imported {
@@ -1107,6 +1124,9 @@ pub fn reason_with(model: Model, reasoner: &str, opts: &ReasonOptions) -> Result
         // `owl:Thing` with it.
         let stated = if opts.exclude_duplicate_axioms { stated_equivalences(&target) } else { HashSet::new() };
         for node in equivalence_nodes(&equiv_pairs, &top) {
+            if !node.iter().any(|c| signature_classes.contains(*c)) {
+                continue;
+            }
             let holds_thing = node.contains(OWL_THING);
             let external = opts.exclude_external_entities && !node.iter().any(|c| own_declared.contains(*c));
             if external || stated.contains(&node.iter().map(|c| c.to_string()).collect::<BTreeSet<_>>()) {
@@ -1128,7 +1148,7 @@ pub fn reason_with(model: Model, reasoner: &str, opts: &ReasonOptions) -> Result
 
     if want_class_assertion {
         let existing_ca = existing_class_assertions(&target);
-        for (ind, class) in &class_assertions {
+        for (ind, class) in class_assertions.iter().filter(|(ind, _)| signature_individuals.contains(ind)) {
             // An assertion of `owl:Thing` names `owl:Thing`, which the three
             // switches drop, and is a tautology to both tests.
             if class == OWL_THING && exclude_thing {
@@ -1154,7 +1174,8 @@ pub fn reason_with(model: Model, reasoner: &str, opts: &ReasonOptions) -> Result
 
     if want_property_assertion {
         let existing_pa = existing_object_property_assertions(&target);
-        for (from, prop, to) in &property_assertions {
+        let named = |from: &String, prop: &String| signature_individuals.contains(from) && signature_properties.contains(prop);
+        for (from, prop, to) in property_assertions.iter().filter(|(from, prop, _)| named(from, prop)) {
             if opts.exclude_duplicate_axioms
                 && existing_pa.contains(&(from.clone(), prop.clone(), to.clone()))
             {
@@ -1184,12 +1205,13 @@ pub fn reason_with(model: Model, reasoner: &str, opts: &ReasonOptions) -> Result
     // to C, which survives as the EquivalentClasses axiom rather than as a
     // subsumption. Anonymous superclasses are left to the explicit `reduce` step;
     // this pass is named-only. Uses the already-computed `direct` set, so it adds
-    // no reasoning.
+    // no reasoning. What an import states stays the import's, redundant or not.
     // Under `emr` no subclass axiom is redundant.
     if opts.remove_redundant_subclass_axioms && kind != ReasonerKind::Emr {
         let to_remove: Vec<AnnotatedComponent<crate::model::Str>> = target
             .ont
             .iter()
+            .filter(|ac| !target.imported_components.contains(*ac))
             .filter(|ac| {
                 // An ANNOTATED asserted axiom is never removed, whatever
                 // `--preserve-annotated-axioms` says: the guard immediately below
@@ -1261,9 +1283,13 @@ pub fn reason_with(model: Model, reasoner: &str, opts: &ReasonOptions) -> Result
     // The axioms the imports lent are still theirs, but for those an inference
     // asserted in the root ([`insert_axiom`]).
     let imported = std::mem::take(&mut target.imported_components);
+    let asserted_as_well = std::mem::take(&mut target.also_imported);
     target.carry_meta_from(&meta_src);
     target.imported_components = imported;
-    if fresh {
+    target.also_imported.extend(asserted_as_well);
+    if target.outlives_imports() {
+        crate::cmd::end_outliving_closure(&mut target);
+    } else if fresh {
         // The emptied root imports nothing ([`emptied_root`]): its imports' axioms
         // stay loaded, and declare what they declare, but no import is written.
         if let Some(closure) = target.imports_closure.as_mut() {
@@ -1602,17 +1628,19 @@ impl Unmet {
     }
 }
 
-/// The named individuals of the signature of `model` and its imports, sorted.
+/// The axioms that name the terms `reason` gives inferences to: those of `model` and
+/// its imports, or `model`'s own where the closure outlives its imports
+/// ([`Model::outlives_imports`]), which is reasoned over all the same.
+fn naming_axioms(model: &Model) -> impl Iterator<Item = &AnnotatedComponent<crate::model::Str>> {
+    let own = model.outlives_imports();
+    model.ont.iter().filter(move |ac| !own || !model.imported_components.contains(*ac))
+}
+
+/// The named individuals of the signature of `model` and its imports
+/// ([`naming_axioms`]), sorted.
 fn individuals_in_signature(model: &Model) -> Vec<String> {
-    let mut out: Vec<String> = model
-        .ont
-        .iter()
-        .flat_map(|ac| crate::sig::typed_signature(&ac.component))
-        .filter(|(k, _)| *k == crate::sig::kind::NAMED_INDIVIDUAL)
-        .map(|(_, iri)| iri)
-        .collect();
+    let mut out: Vec<String> = in_signature(model, crate::sig::kind::NAMED_INDIVIDUAL).into_iter().collect();
     out.sort();
-    out.dedup();
     out
 }
 
@@ -1731,6 +1759,15 @@ fn classify_structural<'a>(model: &'a Model, need_all: bool, need_equiv: bool, t
         closure.insert(start, seen);
     }
     let sub_of = |a: &str, b: &str| closure.get(a).is_some_and(|s| s.contains(b));
+    // The hierarchy holds the classes the ontology and its imports name, each with
+    // those equivalent to it. A closure that outlives the imports adds none that is
+    // equivalent to no class of these.
+    let named = model.outlives_imports().then(|| signature_classes(model));
+    let held = |d: &str| {
+        named.as_ref().is_none_or(|named| {
+            named.contains(d) || closure.get(d).into_iter().flatten().any(|&e| named.contains(e) && sub_of(e, d))
+        })
+    };
 
     let mut all: Vec<(String, String)> = Vec::new();
     let mut equiv: Vec<(String, String)> = Vec::new();
@@ -1739,7 +1776,7 @@ fn classify_structural<'a>(model: &'a Model, need_all: bool, need_equiv: bool, t
         if c == OWL_THING || c == OWL_NOTHING {
             continue;
         }
-        for &d in sups {
+        for &d in sups.iter().filter(|&&d| held(d)) {
             if need_all {
                 all.push((c.to_string(), d.to_string()));
             }
@@ -1766,7 +1803,7 @@ fn classify_structural<'a>(model: &'a Model, need_all: bool, need_equiv: bool, t
         let node = node_of(c);
         for &e in &node {
             for &p in told.get(e).into_iter().flatten() {
-                if node.contains(p) || p == OWL_THING || p == OWL_NOTHING {
+                if node.contains(p) || p == OWL_THING || p == OWL_NOTHING || !held(p) {
                     continue;
                 }
                 for m in node_of(p) {
@@ -1842,8 +1879,11 @@ pub(crate) fn told_parents(model: &Model) -> HashMap<&str, Vec<&str>> {
         }
     }
     let mut told: HashMap<&str, Vec<&str>> = HashMap::new();
+    let outlives = model.outlives_imports();
     for ac in model.ont.iter() {
         match &ac.component {
+            // Of a closure that outlives the imports, the equivalences alone tell.
+            Component::SubClassOf(_) if outlives && model.imported_components.contains(ac) => {}
             Component::SubClassOf(sc) => {
                 if let CE::Class(sub) = &sc.sub {
                     let mut parents = Vec::new();
@@ -2064,8 +2104,7 @@ fn insert_axiom(
     let plain = AnnotatedComponent { component, ann: Default::default() };
     if !annotate {
         // An inference the root's imports assert is asserted in the root as well.
-        let promoted = model.imported_components.remove(&plain);
-        return Ok(model.ont.insert(plain) || promoted);
+        return Ok(model.assert_own(plain));
     }
     let component = plain.component;
     if !matches!(component, Component::SubClassOf(_)) {
@@ -2100,12 +2139,14 @@ fn inferred(
 /// The axioms `--exclude-duplicate-axioms` counts as asserted: those of the
 /// root and its imports, or of its imports alone where the root is emptied
 /// ([`emptied_root`]), each as stated, so an axiom asserted with annotations
-/// is not one inferred without them.
+/// is not one inferred without them. One of a closure that outlives the root's
+/// imports ([`Model::outlives_imports`]) is not among them.
 fn asserted(model: &Model, fresh: bool) -> impl Iterator<Item = &Component<crate::model::Str>> {
-    model
-        .ont
-        .iter()
-        .filter(move |ac| ac.ann.is_empty() && (!fresh || model.imported_components.contains(*ac)))
+    naming_axioms(model)
+        .filter(move |ac| {
+            let imports_state = model.imported_components.contains(*ac) || model.also_imported.contains(*ac);
+            ac.ann.is_empty() && (!fresh || imports_state)
+        })
         .map(|ac| &ac.component)
 }
 
@@ -2181,8 +2222,10 @@ impl TautologyChecker {
 /// `-D/--dump-unsatisfiable`: write an **extracted debug module** for the
 /// unsatisfiable classes, not a list of IRIs.
 ///
-/// The dump seeds a STAR (⊥⊤*) module with the unsatisfiable classes and saves
-/// it, so the file can be opened in Protégé and the contradiction traced.
+/// The dump seeds a BOT (⊥) module with the unsatisfiable classes and saves it,
+/// each axiom annotated with the ontologies that state it where there are several
+/// ([`say_where_stated`]), so the file can be opened in Protégé and the
+/// contradiction traced.
 /// A newline-separated IRI list cannot be loaded by anything and answers none of
 /// the questions the dump exists to answer. Falls
 /// back to the IRI list only if the model has already been released.
@@ -2196,7 +2239,8 @@ fn dump_unsatisfiable_module(
         return Ok(());
     };
     let seed: HashSet<String> = unsat.iter().cloned().collect();
-    let mut module = crate::extract::extract(model, &seed, crate::extract::Method::Star);
+    let mut module = crate::extract::extract(model, &seed, crate::extract::Method::Bot);
+    say_where_stated(&mut module, model)?;
     // The format comes from the path extension; default to RDF/XML when the
     // extension says nothing, rather than failing the dump.
     let fmt = crate::cmd::resolve_format(None, path).unwrap_or(crate::io::Format::RdfXml);
@@ -2207,6 +2251,41 @@ fn dump_unsatisfiable_module(
         module.ont.iter().count(),
         path.display()
     );
+    Ok(())
+}
+
+/// Annotate each axiom of `module` with the ID of every ontology of `model`'s
+/// closure that states it (`rdfs:isDefinedBy`), whatever the annotations it
+/// states it with. An ontology that imports nothing states every axiom itself.
+fn say_where_stated(module: &mut Model, model: &Model) -> Result<()> {
+    use horned_owl::model as m;
+    let (root, imports) = crate::cmd::closure_documents(model)?;
+    if imports.is_empty() {
+        return Ok(());
+    }
+    let stated = |doc: &Model| {
+        let (iri, version) = crate::build::model_ontology_id(doc);
+        let unnamed = format!("Anonymous-{}", 2 + crate::cmd::diff::ids_read(doc.syntax, true));
+        let id = crate::profile::ontology_id_text(iri.as_deref(), version.as_deref(), &unnamed);
+        let axioms: HashSet<Component<m::RcStr>> =
+            crate::profile::listed_axioms(doc).into_iter().map(|ax| ax.component).collect();
+        (id, axioms)
+    };
+    let docs: Vec<_> = std::iter::once(&root).chain(imports.iter().map(|(_, doc)| doc)).map(stated).collect();
+    let is_defined_by = module.build.annotation_property("http://www.w3.org/2000/01/rdf-schema#isDefinedBy");
+    let axioms: Vec<_> = module.ont.iter().filter(|ac| !matches!(ac.component, Component::OntologyID(_))).cloned().collect();
+    for ac in axioms {
+        let component = crate::io::canonical_component(&ac.component);
+        let component = component.as_ref().unwrap_or(&ac.component);
+        let mut ann = ac.ann.clone();
+        ann.extend(docs.iter().filter(|(_, axioms)| axioms.contains(component)).map(|(id, _)| m::Annotation {
+            ap: is_defined_by.clone(),
+            av: m::AnnotationValue::Literal(m::Literal::Simple { literal: id.clone() }),
+            ann: Default::default(),
+        }));
+        module.ont.remove(&ac);
+        module.ont.insert(AnnotatedComponent { component: ac.component, ann });
+    }
     Ok(())
 }
 
@@ -2305,23 +2384,26 @@ fn own_declared_classes(model: &Model) -> HashSet<String> {
     out
 }
 
-/// The classes of the signature of `model` and its imports.
+/// The classes of the signature of `model` and its imports ([`naming_axioms`]).
 fn signature_classes(model: &Model) -> HashSet<String> {
-    let mut out = HashSet::new();
-    for ac in model.ont.iter() {
-        for (k, iri) in crate::sig::typed_signature(&ac.component) {
-            if k == crate::sig::kind::CLASS {
-                out.insert(iri);
-            }
-        }
-    }
-    out
+    in_signature(model, crate::sig::kind::CLASS)
+}
+
+/// The entities of one kind of the signature of `model` and its imports
+/// ([`naming_axioms`]).
+fn in_signature(model: &Model, kind: u8) -> HashSet<String> {
+    naming_axioms(model)
+        .flat_map(|ac| crate::sig::typed_signature(&ac.component))
+        .filter(|(k, _)| *k == kind)
+        .map(|(_, iri)| iri)
+        .collect()
 }
 
 /// The root of `model` with its axioms removed, and the axioms its imports
 /// lent, as `--create-new-ontology` leaves it to take the inferences: its
 /// ontology ID and annotations stay, and so do the axioms the imports lent,
-/// which still count as asserted and still declare what they declare. Under
+/// which still count as asserted and still declare what they declare. One that
+/// it stated as well as an import is the import's from here on. Under
 /// `--create-new-ontology-with-annotations` its annotation assertions stay as
 /// well.
 #[allow(clippy::type_complexity)]
@@ -2330,18 +2412,21 @@ fn emptied_root(
     annotations: bool,
 ) -> (Vec<AnnotatedComponent<crate::model::Str>>, std::collections::HashSet<AnnotatedComponent<crate::model::Str>>) {
     let mut kept = Vec::new();
+    let mut lent = model.imported_components.clone();
     for ac in model.ont.iter() {
-        let keep = model.imported_components.contains(ac)
-            || match &ac.component {
-                Component::OntologyID(_) | Component::DocIRI(_) | Component::OntologyAnnotation(_) => true,
-                Component::AnnotationAssertion(_) => annotations,
-                _ => false,
-            };
-        if keep {
+        let own = match &ac.component {
+            Component::OntologyID(_) | Component::DocIRI(_) | Component::OntologyAnnotation(_) => true,
+            Component::AnnotationAssertion(_) => annotations,
+            _ => false,
+        };
+        if !own && model.also_imported.contains(ac) {
+            lent.insert(ac.clone());
+        }
+        if own || lent.contains(ac) {
             kept.push(ac.clone());
         }
     }
-    (kept, model.imported_components.clone())
+    (kept, lent)
 }
 
 #[cfg(test)]

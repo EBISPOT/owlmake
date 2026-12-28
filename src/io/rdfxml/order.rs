@@ -557,9 +557,74 @@ pub(crate) struct Names {
     pub unread: Vec<(Term, Term, Result<Term, Lit>)>,
     /// The statements each blank node was read by as an expression.
     pub definitions: Vec<Definition>,
-    /// The properties whose `rdfs:domain` alone says what they are: annotation
-    /// properties.
-    pub annotation_by_domain: Vec<Term>,
+    /// Those of these nodes that were read as a data range. The other blank ones are
+    /// class expressions.
+    pub data_ranges: HashSet<Term>,
+    /// The `owl:equivalentClass` statements about a datatype that were read as two
+    /// equivalent classes, by subject and object.
+    pub equivalent_as_classes: HashSet<(Term, Term)>,
+    /// Each kind of property a named one is as its values are read, by what the
+    /// document says and by its imports, and the properties that are annotation
+    /// properties by their `rdfs:domain` alone. A property chain is read after the
+    /// values and makes its members object properties for what follows it alone.
+    pub property_kinds: Vec<PropertyKind>,
+    /// The unread statements that would otherwise be taken for an axiom or an
+    /// annotation: those of [`Order::states_nothing`], and a literal under a property
+    /// of [`Order::is_ordinary`].
+    pub idle: HashSet<(Term, Term, Result<Term, Lit>)>,
+    /// The `owl:Axiom` nodes that annotate a statement of [`Order::states_nothing`].
+    pub idle_blocks: HashSet<Term>,
+    /// The nodes that restrict an annotation property, which no class expression
+    /// does.
+    pub annotation_restrictions: HashSet<Term>,
+    /// The blank nodes that are an expression of another kind than the one wanted of
+    /// them: a restriction of an annotation property or a data range where a class is
+    /// wanted, and a restriction where a data range is. Each is read as a class or a
+    /// datatype of the reader's own making: its kind, and its number, from 0, among the
+    /// entities the reader made for this document.
+    pub made_entities: HashMap<Term, (Kind, u64)>,
+    /// How many entities the reader made for nodes it reads no class expression
+    /// and no data range from.
+    pub made: u64,
+    /// The cardinalities and the facets that annotate the node stating them. A
+    /// cardinality does on a node that restricts an annotation property, whether or
+    /// not an expression is read from the node by something else it states, and on
+    /// one that is no expression and names no property. A facet does where no
+    /// restriction of a datatype is read by it.
+    pub annotating: HashSet<(Term, Term, Lit)>,
+    /// What each `rdfs:domain` and `rdfs:range` statement is read as.
+    pub sides: Vec<Side>,
+    /// What each `rdfs:subPropertyOf` statement between two named properties is read as.
+    pub sub_properties: Vec<SubProperty>,
+}
+
+/// One of the kinds a property is.
+#[derive(Clone, Copy)]
+pub(crate) struct PropertyKind {
+    pub property: Term,
+    pub kind: Kind,
+    /// Whether the document declares it so: by its type, or by one that only an object
+    /// property has. An asymmetric, a reflexive or an irreflexive property is an object
+    /// property and not declared one.
+    pub declared: bool,
+}
+
+/// An `rdfs:subPropertyOf` statement, with the kind of properties the axiom it is read
+/// as is about. Which kind that is depends on what the statements ahead of it say.
+pub(crate) struct SubProperty {
+    pub sub: Term,
+    pub sup: Term,
+    pub kind: Kind,
+}
+
+/// An `rdfs:domain` or an `rdfs:range` statement, with the kind of property the
+/// axiom it is read as is about. A property may be declared as several kinds, and
+/// the kind its domain is read by need not be the one its range is.
+pub(crate) struct Side {
+    pub property: Term,
+    pub range: bool,
+    pub object: Term,
+    pub kind: Kind,
 }
 
 pub(crate) struct Order {
@@ -593,9 +658,18 @@ pub(crate) struct Order {
     class_expressions: HashSet<Term>,
     object_properties: HashSet<Term>,
     data_properties: HashSet<Term>,
+    /// Each kind of property the document declares a node ([`PropertyKind::declared`]).
+    declared_properties: HashSet<(Kind, Term)>,
+    /// [`Names::property_kinds`].
+    property_kinds: Vec<PropertyKind>,
     annotation_properties: HashSet<Term>,
-    /// [`Names::annotation_by_domain`].
-    annotation_by_domain: Vec<Term>,
+    /// The properties that are of a kind by their `rdfs:range` or by an
+    /// `owl:inverseOf`, where no statement read before it says so.
+    kind_by_use: HashSet<Term>,
+    /// [`Names::sides`].
+    sides: Vec<Side>,
+    /// [`Names::sub_properties`].
+    sub_properties: Vec<SubProperty>,
     data_ranges: HashSet<Term>,
     individuals: HashSet<Term>,
     restrictions: HashSet<Term>,
@@ -631,7 +705,21 @@ pub(crate) struct Order {
     /// The `owl:Axiom` block whose statement the reader is handling.
     block: Option<Term>,
     header_copies: Vec<HeaderCopy>,
+    /// [`Names::idle_blocks`], [`Names::annotation_restrictions`],
+    /// [`Names::made_entities`], [`Names::made`] and [`Names::annotating`].
+    idle_blocks: HashSet<Term>,
+    annotation_restrictions: HashSet<Term>,
+    made_entities: HashMap<Term, (Kind, u64)>,
+    made: u64,
+    annotating: HashSet<(Term, Term, Lit)>,
+    /// The nodes read as an expression, and those of them that are one of an
+    /// annotation property: by a filler or a value, which say what it is.
+    expressions: HashSet<Term>,
+    annotation_expressions: HashSet<Term>,
     definitions: Vec<Definition>,
+    /// [`Names::data_ranges`].
+    data_range_expressions: HashSet<Term>,
+    equivalent_as_classes: HashSet<(Term, Term)>,
     trace: bool,
 }
 
@@ -663,8 +751,12 @@ impl Order {
             class_expressions: HashSet::default(),
             object_properties: HashSet::default(),
             data_properties: HashSet::default(),
+            declared_properties: HashSet::default(),
+            property_kinds: Vec::new(),
             annotation_properties: HashSet::default(),
-            annotation_by_domain: Vec::new(),
+            kind_by_use: HashSet::default(),
+            sides: Vec::new(),
+            sub_properties: Vec::new(),
             data_ranges: HashSet::default(),
             individuals: HashSet::default(),
             restrictions: HashSet::default(),
@@ -695,7 +787,16 @@ impl Order {
             annotated_ontologies: HashSet::default(),
             block: None,
             header_copies: Vec::new(),
+            idle_blocks: HashSet::default(),
+            annotation_restrictions: HashSet::default(),
+            made_entities: HashMap::default(),
+            made: 0,
+            annotating: HashSet::default(),
+            expressions: HashSet::default(),
+            annotation_expressions: HashSet::default(),
             definitions: Vec::new(),
+            data_range_expressions: HashSet::default(),
+            equivalent_as_classes: HashSet::default(),
             trace,
         };
         o.setup();
@@ -949,6 +1050,11 @@ impl Order {
         }
     }
 
+    /// Whether an imported ontology has `t` in its signature as a `kind`.
+    fn imports_have(&self, t: Term, kind: Kind) -> bool {
+        self.lent.iter().any(|kinds| kinds.get(self.name(t)).is_some_and(|k| k.has(kind)))
+    }
+
     /// Each IRI the document names outside the built-in vocabularies that an
     /// imported ontology has in its signature, with the kinds it has there.
     pub(crate) fn lent(&self) -> impl Iterator<Item = (Term, KindSet)> + '_ {
@@ -970,6 +1076,36 @@ impl Order {
     /// either end of an `owl:imports`. Known once the document is complete.
     pub(crate) fn is_ontology(&self, t: Term) -> bool {
         self.ontologies.contains(&t)
+    }
+
+    /// Whether the statement `p o` of an ontology says something of an entity its IRI,
+    /// or its node, names beside the ontology: a type but `owl:Ontology`, what relates
+    /// classes, properties or individuals, or the value of an object or a data property.
+    /// `o` is `None` for a literal.
+    pub(crate) fn describes_an_entity(&self, p: Term, o: Option<Term>) -> bool {
+        let Some(o) = o else { return self.has_values(p, Kind::DataProperty) };
+        if p == self.v.rdf_type {
+            return o != self.v.owl_ontology;
+        }
+        match self.predicates.get(&p) {
+            Some(kind) => !matches!(kind, PredKind::Imports | PredKind::VersionIri),
+            None => self.has_values(p, Kind::ObjectProperty),
+        }
+    }
+
+    /// Whether what stands under `p` is a value of it as a property of `kind`, an
+    /// object or a data property: a node for the one, a literal for the other. A strict
+    /// reading asks that `p` be of that kind alone, and that a type or an import say so.
+    fn has_values(&self, p: Term, kind: Kind) -> bool {
+        let (applies, alone) = match kind {
+            Kind::ObjectProperty => (self.object_assertion_applies(p), self.object_property_only(p)),
+            _ => (self.data_assertion_applies(p), self.data_property_only(p)),
+        };
+        applies
+            && (!crate::io::run_options().strict
+                || alone
+                    && !self.builtin_annotation_properties.contains(&p)
+                    && (self.declared_properties.contains(&(kind, p)) || self.imports_have(p, kind)))
     }
 
     /// The term the reader takes `t` as: a term of an older vocabulary — OWL
@@ -1130,9 +1266,11 @@ impl Order {
             }
             TypeKind::ObjectProperty => {
                 self.object_properties.insert(s);
+                self.declared_properties.insert((Kind::ObjectProperty, s));
             }
             TypeKind::DataProperty => {
                 self.data_properties.insert(s);
+                self.declared_properties.insert((Kind::DataProperty, s));
             }
             TypeKind::Datatype => {
                 self.data_ranges.insert(s);
@@ -1170,6 +1308,7 @@ impl Order {
                     self.consume(s, p, o);
                 }
                 self.annotation_properties.insert(s);
+                self.declared_properties.insert((Kind::AnnotationProperty, s));
             }
             TypeKind::DeprecatedClass => {
                 self.class_expressions.insert(s);
@@ -1365,8 +1504,13 @@ impl Order {
                 false
             }
             PredKind::InverseOf => {
-                self.object_properties.insert(s);
-                self.object_properties.insert(o);
+                // A strict reading takes no kind from an inverse.
+                let strict = crate::io::run_options().strict;
+                for t in [s, o] {
+                    if self.object_properties.insert(t) && !self.blank(t) && !strict {
+                        self.kind_by_use.insert(t);
+                    }
+                }
                 false
             }
             PredKind::OnProperty => {
@@ -1422,7 +1566,8 @@ impl Order {
 
     // -- what the reader keeps ------------------------------------------------
 
-    fn blank(&self, t: Term) -> bool {
+    /// Whether `t` is a blank node.
+    pub(crate) fn blank(&self, t: Term) -> bool {
         self.terms.blank[t as usize]
     }
 
@@ -1476,13 +1621,27 @@ impl Order {
     /// [`Self::resource_object`], consumed as a part of the expression `n` is.
     fn definition(&mut self, n: Term, p: Term) -> Option<Term> {
         let o = self.resource_object(n, p, true)?;
+        if p == self.v.owl_onproperty && self.annotation_property_only(o) {
+            self.annotation_expressions.insert(n);
+        }
+        self.expressions.insert(n);
         self.definitions.push((n, p, Ok(o)));
+        Some(o)
+    }
+
+    /// [`Self::definition`], of a node read as a data range.
+    fn data_range_definition(&mut self, n: Term, p: Term) -> Option<Term> {
+        let o = self.definition(n, p)?;
+        if self.blank(n) {
+            self.data_range_expressions.insert(n);
+        }
         Some(o)
     }
 
     /// [`Self::literal_object`], consumed as a part of the expression `n` is.
     fn literal_definition(&mut self, n: Term, p: Term) -> Option<Lit> {
         let l = self.literal_object(n, p, true)?;
+        self.expressions.insert(n);
         self.definitions.push((n, p, Err(l)));
         Some(l)
     }
@@ -1550,6 +1709,111 @@ impl Order {
 
     fn annotation_property_only(&self, t: Term) -> bool {
         self.annotation_properties.contains(&t) && !self.object_properties.contains(&t) && !self.data_properties.contains(&t)
+    }
+
+    /// Whether `p` is a predicate that states a cardinality.
+    fn is_cardinality(&self, p: Term) -> bool {
+        self.object_cardinalities.iter().any(|(cardinality, ..)| *cardinality == p)
+    }
+
+    /// Whether a blank node a statement under `p` names, its subject or its object,
+    /// is an individual there and no class expression.
+    pub(crate) fn is_about_individuals(&self, p: Term) -> bool {
+        let v = &self.v;
+        p != v.swrl_classpredicate
+            && (self.is_general(p) || self.is_cardinality(p) || [v.owl_sameas, v.owl_differentfrom].contains(&p))
+    }
+
+    /// Whether the statement `s p` of `o` says what restriction the node `s` is:
+    /// a type of the built-in vocabulary, the property or the filler.
+    pub(crate) fn describes_restriction(&self, p: Term, o: Term) -> bool {
+        let v = &self.v;
+        [v.owl_onproperty, v.owl_onclass, v.owl_ondatarange].contains(&p) || self.is_builtin_type(p, o)
+    }
+
+    /// Whether the statement `p` of `o` is a type of the built-in vocabulary.
+    pub(crate) fn is_builtin_type(&self, p: Term, o: Term) -> bool {
+        p == self.v.rdf_type && self.builtin_types.contains_key(&o)
+    }
+
+    /// Whether the statement `p` of `o`, or of a literal, says of a blank node what
+    /// expression, cell of a list, class, property or datatype it is, or relates it as one.
+    pub(crate) fn describes_an_expression(&self, p: Term, o: Option<Term>) -> bool {
+        let v = &self.v;
+        if p == v.rdf_type {
+            return o.and_then(|o| self.builtin_types.get(&o)).is_some_and(|kind| {
+                use TypeKind::*;
+                matches!(
+                    kind,
+                    Class | RdfsClass | DeprecatedClass | Restriction | SelfRestriction | Datatype | List | Property
+                        | ObjectProperty | DataProperty | AnnotationProperty | OntologyProperty | DeprecatedProperty
+                        | Functional | InverseFunctional | Transitive | Symmetric | Asymmetric | Reflexive | Irreflexive
+                )
+            });
+        }
+        [v.owl_hasvalue, v.owl_hasself, v.owl_ondatatype, v.owl_withrestrictions].contains(&p)
+            || self.is_cardinality(p)
+            || self.facets.contains(&p)
+            || self.predicates.get(&p).is_some_and(|kind| {
+                use PredKind::*;
+                !matches!(kind, SameAs | DifferentFrom | Imports | VersionIri | DeclaredAs | Annotated)
+            })
+    }
+
+    /// Whether the statement `p o` types its subject `owl:NamedIndividual`.
+    pub(crate) fn is_named_individual(&self, p: Term, o: Term) -> bool {
+        p == self.v.rdf_type && o == self.v.owl_namedindividual
+    }
+
+    /// Whether the object of a statement under `p` is an individual where it is a blank
+    /// node, and no expression.
+    pub(crate) fn has_an_individual(&self, p: Term) -> bool {
+        let v = &self.v;
+        let of_a_rule = [SWRL, SWRLB].iter().any(|ns| self.name(p).starts_with(ns));
+        self.is_general(p) && !of_a_rule
+            || [
+                v.owl_sameas,
+                v.owl_differentfrom,
+                v.owl_hasvalue,
+                v.owl_sourceindividual,
+                v.owl_targetindividual,
+                v.swrl_argument1,
+                v.swrl_argument2,
+            ]
+            .contains(&p)
+    }
+
+    /// Whether `s p o` is of a form that states something and does not: it relates no
+    /// two properties ([`Self::relates_nothing`]), or it has an IRI or a blank node
+    /// under a property of [`Self::is_ordinary`] that is no object property.
+    fn states_nothing(&self, s: Term, p: Term, o: Term) -> bool {
+        self.relates_nothing(s, p, o) || self.is_ordinary(p) && !self.object_assertion_applies(p)
+    }
+
+    /// Whether `p`, of the OWL, RDF, RDFS or XSD vocabulary, says nothing there of what
+    /// its subject is, as `rdf:value` and `rdf:_1` do not: a literal under it is an
+    /// annotation or a value, as it is under a property of the document's own.
+    pub(crate) fn is_ordinary(&self, p: Term) -> bool {
+        use horned_owl::vocab::Vocab;
+        self.reserved(p)
+            && !self.builtin_annotation_properties.contains(&p)
+            && !self.predicates.contains_key(&p)
+            && matches!(Vocab::lookup(self.name(p)), None | Some(Vocab::XSD(_) | Vocab::Namespace(_)))
+    }
+
+    /// Whether `s p o` would relate two properties and does not: a statement of
+    /// equivalent or disjoint properties, one of them for annotations or of a kind
+    /// its range or its inverse alone says, that are neither both object properties
+    /// nor both data properties. Two properties are equivalent or disjoint as object or
+    /// as data properties.
+    fn relates_nothing(&self, s: Term, p: Term, o: Term) -> bool {
+        [self.v.owl_equivalentproperty, self.v.owl_propertydisjointwith].contains(&p)
+            && (self.is_annotation_property(s)
+                || self.is_annotation_property(o)
+                || self.kind_by_use.contains(&s)
+                || self.kind_by_use.contains(&o))
+            && !(self.object_properties.contains(&s) && self.object_properties.contains(&o))
+            && !(self.data_properties.contains(&s) && self.data_properties.contains(&o))
     }
 
     fn class_lax(&self, t: Term) -> bool {
@@ -1681,6 +1945,17 @@ impl Order {
                 self.header_copies.push(copy);
             }
         }
+        if self.is_cardinality(p) && self.blank(s) {
+            let on = self.resource_object(s, self.v.owl_onproperty, false);
+            if on.is_some_and(|property| self.annotation_property_only(property)) {
+                self.annotation_restrictions.insert(s);
+                self.annotating.insert((s, p, l));
+            } else if self.annotation_expressions.contains(&s) || on.is_none() && !self.expressions.contains(&s) {
+                self.annotating.insert((s, p, l));
+            }
+        } else if self.blank(s) && self.facets.contains(&p) {
+            self.annotating.insert((s, p, l));
+        }
         self.consume_literal(s, p, l);
     }
 
@@ -1730,6 +2005,9 @@ impl Order {
             }
             PredKind::EquivalentClass => {
                 if self.class_lax(s) && self.class_lax(o) {
+                    if self.data_ranges.contains(&s) && !self.blank(s) {
+                        self.equivalent_as_classes.insert((s, o));
+                    }
                     self.translate_class(s);
                     self.translate_class(o);
                     self.consume(s, p, o);
@@ -1749,21 +2027,21 @@ impl Order {
                 }
             }
             PredKind::Domain => {
-                if self.object_properties.contains(&s) {
+                let kind = if self.object_properties.contains(&s) {
                     self.translate_property(s);
                     self.translate_class(o);
-                    self.consume(s, p, o);
+                    Kind::ObjectProperty
                 } else if self.data_properties.contains(&s) {
                     self.translate_class(o);
-                    self.consume(s, p, o);
-                } else if self.is_annotation_property(s) && !self.blank(o) {
-                    self.consume(s, p, o);
+                    Kind::DataProperty
                 } else {
-                    if self.annotation_properties.insert(s) {
-                        self.annotation_by_domain.push(s);
+                    if !self.is_annotation_property(s) && self.annotation_properties.insert(s) {
+                        self.property_kinds.push(PropertyKind { property: s, kind: Kind::AnnotationProperty, declared: false });
                     }
-                    self.consume(s, p, o);
-                }
+                    Kind::AnnotationProperty
+                };
+                self.sides.push(Side { property: s, range: false, object: o, kind });
+                self.consume(s, p, o);
             }
             PredKind::Range => self.range(s, p, o),
             PredKind::SubClassOf => {
@@ -1840,34 +2118,47 @@ impl Order {
     }
 
     fn range(&mut self, s: Term, p: Term, o: Term) {
-        let object_range = |this: &mut Self| {
-            this.translate_property(s);
-            this.translate_class(o);
-            this.consume(s, p, o);
-        };
-        let data_range = |this: &mut Self| {
-            this.translate_data_range(o);
-            this.consume(s, p, o);
-        };
-        if self.object_property_only(s) && self.class_expressions.contains(&o) {
-            object_range(self);
+        let kind = if self.object_property_only(s) && self.class_expressions.contains(&o) {
+            Kind::ObjectProperty
         } else if self.data_property_only(s) && self.data_ranges.contains(&o) {
-            data_range(self);
-        } else if (self.is_annotation_property(s) || self.annotation_property_only(s)) && !self.blank(o) {
-            self.consume(s, p, o);
+            Kind::DataProperty
+        } else if self.is_annotation_property(s) && !self.blank(o) {
+            Kind::AnnotationProperty
         } else if self.class_lax(o) {
-            self.object_properties.insert(s);
-            object_range(self);
+            self.kind_by_range(s, Kind::ObjectProperty);
+            Kind::ObjectProperty
         } else if self.data_range_lax(o) {
-            self.data_properties.insert(s);
-            data_range(self);
+            self.kind_by_range(s, Kind::DataProperty);
+            Kind::DataProperty
         } else if self.object_properties.contains(&s) {
-            object_range(self);
+            Kind::ObjectProperty
         } else if self.data_properties.contains(&s) {
-            data_range(self);
+            Kind::DataProperty
         } else {
             self.annotation_properties.insert(s);
-            self.consume(s, p, o);
+            Kind::AnnotationProperty
+        };
+        match kind {
+            Kind::ObjectProperty => {
+                self.translate_property(s);
+                self.translate_class(o);
+            }
+            Kind::DataProperty => self.translate_data_range(o),
+            _ => {}
+        }
+        self.sides.push(Side { property: s, range: true, object: o, kind });
+        self.consume(s, p, o);
+    }
+
+    /// Take the property `s` for one of `kind`, which its range is of. A strict
+    /// reading takes no kind from a range.
+    fn kind_by_range(&mut self, s: Term, kind: Kind) {
+        let known = match kind {
+            Kind::ObjectProperty => &mut self.object_properties,
+            _ => &mut self.data_properties,
+        };
+        if known.insert(s) && !self.blank(s) && !crate::io::run_options().strict {
+            self.kind_by_use.insert(s);
         }
     }
 
@@ -1883,19 +2174,49 @@ impl Order {
             self.translate_list(s, Item::ObjectProperty);
             self.translate_property(o);
             self.consume(s, p, o);
-        } else if self.object_properties.contains(&s) && self.object_properties.contains(&o) {
-            self.translate_property(s);
-            self.translate_property(o);
-            self.consume(s, p, o);
-        } else if self.data_properties.contains(&s) && self.data_properties.contains(&o) {
-            self.consume(s, p, o);
         } else {
-            if self.object_properties.contains(&o) {
+            let both = |of: &HashSet<Term>| of.contains(&s) && of.contains(&o);
+            let kind = if both(&self.object_properties) {
+                Kind::ObjectProperty
+            } else if both(&self.data_properties) {
+                Kind::DataProperty
+            } else if self.object_properties.contains(&o) {
+                Kind::ObjectProperty
+            } else if self.data_properties.contains(&o) {
+                Kind::DataProperty
+            } else {
+                Kind::AnnotationProperty
+            };
+            if kind == Kind::ObjectProperty {
                 self.translate_property(s);
                 self.translate_property(o);
             }
+            if !self.blank(s) && !self.blank(o) {
+                self.sub_properties.push(SubProperty { sub: s, sup: o, kind });
+            }
             self.consume(s, p, o);
         }
+    }
+
+    /// The kinds of property the named nodes are by what is read so far. A strict
+    /// reading has those the document or an import declares them, and no other.
+    fn kinds_so_far(&self) -> Vec<PropertyKind> {
+        let strict = crate::io::run_options().strict;
+        let mut kinds = Vec::new();
+        for (kind, of) in [
+            (Kind::ObjectProperty, &self.object_properties),
+            (Kind::DataProperty, &self.data_properties),
+            (Kind::AnnotationProperty, &self.annotation_properties),
+        ] {
+            for &property in of.iter().filter(|t| !self.blank(**t)) {
+                let declared = self.declared_properties.contains(&(kind, property));
+                if !strict || declared || self.imports_have(property, kind) {
+                    kinds.push(PropertyKind { property, kind, declared });
+                }
+            }
+        }
+        kinds.sort_unstable_by_key(|k| (k.kind, k.property));
+        kinds
     }
 
     // -- the end of the document ----------------------------------------------
@@ -1939,6 +2260,7 @@ impl Order {
                 }
             }
         });
+        self.property_kinds = self.kinds_so_far();
         // The axiom nodes.
         let ty = self.v.rdf_type;
         self.each_resource(|this, s, p, o| {
@@ -1959,14 +2281,32 @@ impl Order {
             }
         });
         let unread = self.unread();
+        let idle = unread
+            .iter()
+            .filter(|(s, p, o)| match o {
+                Ok(o) => self.states_nothing(*s, *p, *o),
+                Err(_) => self.is_ordinary(*p),
+            })
+            .copied()
+            .collect();
         Names {
             unread,
-            annotation_by_domain: std::mem::take(&mut self.annotation_by_domain),
+            idle,
+            idle_blocks: std::mem::take(&mut self.idle_blocks),
+            annotation_restrictions: std::mem::take(&mut self.annotation_restrictions),
+            made_entities: std::mem::take(&mut self.made_entities),
+            made: self.made,
+            annotating: std::mem::take(&mut self.annotating),
+            property_kinds: std::mem::take(&mut self.property_kinds),
+            sides: std::mem::take(&mut self.sides),
+            sub_properties: std::mem::take(&mut self.sub_properties),
             individuals: std::mem::take(&mut self.named),
             axiom_nodes: self.axiom_nodes.iter().map(|t| self.name(*t).to_string()).collect(),
             annotation_nodes: self.annotation_order.iter().map(|t| self.name(*t).to_string()).collect(),
             header_copies: std::mem::take(&mut self.header_copies),
             definitions: std::mem::take(&mut self.definitions),
+            data_ranges: std::mem::take(&mut self.data_range_expressions),
+            equivalent_as_classes: std::mem::take(&mut self.equivalent_as_classes),
             next: self.next,
         }
     }
@@ -2045,6 +2385,9 @@ impl Order {
                     self.translate_annotations(s);
                     if let Some(target) = target {
                         self.handle_resource(source, property, target);
+                        if self.states_nothing(source, property, target) {
+                            self.idle_blocks.insert(s);
+                        }
                     } else if let Some(l) = target_literal {
                         self.block = Some(s);
                         self.handle_literal(source, property, l);
@@ -2275,6 +2618,18 @@ impl Order {
                 return;
             }
         }
+        if on.is_some_and(|p| self.annotation_property_only(p)) {
+            self.annotation_restrictions.insert(n);
+            self.make_entity(n, Kind::Class);
+        } else if [self.v.owl_datatypecomplementof, self.v.owl_ondatatype].iter().any(|p| self.has_predicate(n, *p)) {
+            self.make_entity(n, Kind::Class);
+        }
+        self.made += 1;
+    }
+
+    /// Read `n` as the next entity the reader makes ([`Names::made_entities`]).
+    fn make_entity(&mut self, n: Term, kind: Kind) {
+        self.made_entities.entry(n).or_insert((kind, self.made));
     }
 
     fn non_negative_integer(&mut self, n: Term, p: Term) -> bool {
@@ -2292,29 +2647,29 @@ impl Order {
         let (inter, union, dcompl, compl, oneof) =
             (v.owl_intersectionof, v.owl_unionof, v.owl_datatypecomplementof, v.owl_complementof, v.owl_oneof);
         let (ondt, withr) = (v.owl_ondatatype, v.owl_withrestrictions);
-        if let Some(list) = self.definition(n, inter) {
+        if let Some(list) = self.data_range_definition(n, inter) {
             self.translate_list(list, Item::DataRange);
             return;
         }
-        if let Some(list) = self.definition(n, union) {
+        if let Some(list) = self.data_range_definition(n, union) {
             self.translate_list(list, Item::DataRange);
             return;
         }
-        let complement = self.definition(n, dcompl).or_else(|| self.definition(n, compl));
+        let complement = self.data_range_definition(n, dcompl).or_else(|| self.data_range_definition(n, compl));
         if let Some(c) = complement {
             self.translate_data_range(c);
             return;
         }
-        if let Some(list) = self.definition(n, oneof) {
+        if let Some(list) = self.data_range_definition(n, oneof) {
             self.translate_list(list, Item::Ignore);
             return;
         }
-        if let Some(dt) = self.definition(n, ondt) {
+        if let Some(dt) = self.data_range_definition(n, ondt) {
             if self.blank(dt) {
                 return;
             }
             self.translate_data_range(dt);
-            if let Some(list) = self.definition(n, withr) {
+            if let Some(list) = self.data_range_definition(n, withr) {
                 self.translate_list(list, Item::Facet);
             } else {
                 for facet in self.facets.clone() {
@@ -2323,7 +2678,12 @@ impl Order {
                     }
                 }
             }
+            return;
         }
+        if self.blank(n) && self.has_predicate(n, self.v.owl_onproperty) {
+            self.make_entity(n, Kind::Datatype);
+        }
+        self.made += 1;
     }
 
     fn translate_class_list(&mut self, list: Term) {

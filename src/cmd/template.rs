@@ -157,6 +157,7 @@ pub fn step(
     piped: Option<crate::model::Model>,
     args: &Args,
 ) -> anyhow::Result<Option<crate::model::Model>> {
+    args.common.activate();
     // --template and --external-template are processed identically.
     let templates: Vec<PathBuf> = args
         .template
@@ -306,6 +307,7 @@ pub fn step(
                 },
             )?;
         }
+        crate::cmd::stand_alone(&mut out);
         save(&mut out)?;
         return Ok(Some(out));
     }

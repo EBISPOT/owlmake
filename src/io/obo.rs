@@ -1234,8 +1234,9 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
         let mut cfg = horned_owl::io::ParserConfiguration::default();
         cfg.lax = true;
         let oa = super::remint_anon_labels(oa);
-        let (mut parsed, _): (SetOntology<RcStr>, _) = horned_owl::io::ofn::reader::read(&mut oa.as_bytes(), cfg)
+        let (parsed, _): (crate::identity::Stated, _) = horned_owl::io::ofn::reader::read(&mut oa.as_bytes(), cfg)
             .map_err(|e| anyhow::anyhow!("the owl-axioms header clause is not an ontology in functional syntax: {e}"))?;
+        let mut parsed = parsed.into_ontology();
         super::bare_labels(&mut parsed);
         for ac in parsed {
             if matches!(ac.component, Component::OntologyID(_) | Component::OntologyAnnotation(_)) {
@@ -1485,6 +1486,21 @@ fn declare_tag_properties(b: &Build<RcStr>, ont: &mut SetOntology<RcStr>) {
             }
         }
     }
+}
+
+/// The IRIs the `import:` lines of an OBO document's header name, in document order.
+pub(crate) fn imports(text: &str) -> Vec<String> {
+    let mut named = Vec::new();
+    for line in text.lines().map(strip_comment) {
+        let line = line.trim();
+        if line.starts_with('[') && line.ends_with(']') {
+            break;
+        }
+        if let Some(("import", iri)) = line.split_once(':').map(|(tag, value)| (tag.trim_end(), value)) {
+            named.extend(read_value(iri, ValueGrammar::Import, false).map(|(iri, _)| iri));
+        }
+    }
+    named
 }
 
 fn strip_comment(line: &str) -> String {

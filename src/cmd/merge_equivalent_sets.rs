@@ -275,12 +275,14 @@ pub fn merge_equivalent_sets(mut model: Model, options: &Options) -> Result<Mode
     if options.drop_xrefs {
         drop_axiomatized_xrefs(&mut model, &rename);
     }
-    let mut renamed = rename_merged(model, &rename)?;
-    rename_in_imports(&mut renamed, &rename)?;
+    // An assertion about anything else whose VALUE is a merged class does not name the
+    // class as an entity, and keeps pointing at the old IRI.
+    crate::cmd::rename::rename_entities_at_once(&mut model, &rename, |_| false);
+    rename_in_imports(&mut model, &rename);
 
     // 5. Drop reflexive axioms produced by the merge.
     let mut ont = SetOntology::new();
-    for ac in renamed.ont.iter() {
+    for ac in model.ont.iter() {
         match &ac.component {
             // An equivalence whose members collapsed to a single distinct
             // expression (named or anonymous) says nothing — drop it.
@@ -301,14 +303,14 @@ pub fn merge_equivalent_sets(mut model: Model, options: &Options) -> Result<Mode
         ont.insert(ac.clone());
     }
     // Each leader carries a cross-reference naming every class merged into it.
-    let b = &renamed.build;
+    let b = &model.build;
     // A cross-reference the leader ALREADY carries is not added again: the
     // existing assertion — parsed, so a plain literal — stands, and only a
     // genuinely new id enters as a constructed `xsd:string` one (which is why
     // the two sort into different places in a frame).
     let mut existing_xrefs: HashSet<(String, String)> =
         HashSet::new();
-    for ac in renamed.ont.iter() {
+    for ac in model.ont.iter() {
         if let Component::AnnotationAssertion(aa) = &ac.component {
             if aa.ann.ap.0.as_ref() == XREF {
                 if let (AnnotationSubject::IRI(s), AnnotationValue::Literal(l)) =
@@ -345,8 +347,8 @@ pub fn merge_equivalent_sets(mut model: Model, options: &Options) -> Result<Mode
             ann: Default::default(),
         });
     }
-    renamed.ont = ont;
-    Ok(renamed)
+    model.ont = ont;
+    Ok(model)
 }
 
 /// Take out of each clique the member it is reached by. Under `whelk` a class's
@@ -382,75 +384,21 @@ fn leave_one_out(cliques: &mut HashMap<String, Vec<String>>, named: &HashSet<Str
     });
 }
 
-/// Rewrite the classes `rename` maps in every axiom that names one as an entity or
-/// is an assertion about one. An assertion about anything else whose VALUE is a
-/// merged class is neither, and keeps pointing at the old IRI.
-fn rename_merged(mut model: Model, rename: &HashMap<String, String>) -> Result<Model> {
-    let merged = |iri: &str| rename.contains_key(iri);
-    let value_holders: Vec<_> = model
-        .ont
-        .iter()
-        .filter(|ac| match &ac.component {
-            Component::AnnotationAssertion(aa) => {
-                matches!(&aa.ann.av, AnnotationValue::IRI(v) if merged(v.as_ref()))
-                    && !matches!(&aa.subject, AnnotationSubject::IRI(s) if merged(s.as_ref()))
-            }
-            _ => false,
-        })
-        .cloned()
-        .collect();
-    for ac in &value_holders {
-        model.ont.remove(ac);
-    }
-    let mut renamed = crate::cmd::rename::rename_model(model, rename)?;
-    for ac in value_holders {
-        renamed.ont.insert(ac);
-    }
-    Ok(renamed)
-}
-
-/// Rename the merged classes in what `model` holds of its imports: their content,
-/// for the next command that works on it, and what they say of an entity, which
-/// decides how the ontology is written.
-fn rename_in_imports(model: &mut Model, rename: &HashMap<String, String>) -> Result<()> {
+/// Rename the merged classes in what `model` holds of its imports: their axioms, for the
+/// next command that works on them, and what they say of an entity.
+fn rename_in_imports(model: &mut Model, rename: &HashMap<String, String>) {
     if let Some(mut apart) = model.imports_apart.take() {
         let mut content = SetOntology::new();
         for ac in std::mem::take(&mut apart.components) {
             content.insert(ac);
         }
-        let content = rename_merged(Model::of_axioms(content, model), rename)?;
+        let mut content = Model::of_axioms(content, model);
+        crate::cmd::rename::rename_entities_at_once(&mut content, rename, |_| false);
         apart.components = content.ont.iter().cloned().collect();
+        model.imports_changed.rename(apart.sources.clone(), rename);
         model.imports_apart = Some(apart);
     }
-    let labels_renamed = |doc: &mut crate::model::BannerDoc| {
-        if doc.root || !doc.labels.keys().any(|iri| rename.contains_key(iri)) {
-            return;
-        }
-        let mut labels = (*doc.labels).clone();
-        let mut members: Vec<&String> = doc.labels.keys().filter(|iri| rename.contains_key(*iri)).collect();
-        members.sort();
-        for member in members {
-            if let Some(label) = labels.remove(member) {
-                labels.entry(rename[member].clone()).or_insert(label);
-            }
-        }
-        doc.labels = std::sync::Arc::new(labels);
-    };
-    model.banner_docs.iter_mut().for_each(labels_renamed);
-    if let Some(closure) = &mut model.imports_closure {
-        // Each entity stands under its kind and its IRI.
-        for entities in [&mut closure.signature, &mut closure.declared] {
-            *entities = std::mem::take(entities)
-                .into_iter()
-                .map(|entity| match entity.split_once('\u{0}') {
-                    Some((kind, iri)) if rename.contains_key(iri) => format!("{kind}\u{0}{}", rename[iri]),
-                    _ => entity,
-                })
-                .collect();
-        }
-        closure.labels.iter_mut().for_each(labels_renamed);
-    }
-    Ok(())
+    crate::cmd::rename::rename_what_imports_say(model, rename);
 }
 
 fn ann_assert(

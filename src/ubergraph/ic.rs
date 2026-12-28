@@ -1,7 +1,9 @@
 //! Information-content metrics, computed over the redundant graph.
 //!
 //! For every term `t` (any subject in the graph):
-//! - `referenceCount(t)` = number of triples with `t` as **object**;
+//! - `referenceCount(t)` = number of terms that refer to `t`, being the subject
+//!   of a triple with `t` as **object**: each once, however many properties
+//!   relate it to `t`, and `t` itself among them;
 //! - `subClassOfReferenceCount(t)` = number of `rdfs:subClassOf` triples with
 //!   `t` as object;
 //! - `maxIC = -ln(1/total)`, `scale = 100/maxIC`;
@@ -32,19 +34,20 @@ struct Counts {
 fn compute(rdf: &[IriTriple]) -> Counts {
     use std::collections::HashSet;
     // A term is anything appearing as a subject in the graph.
-    let mut terms: HashSet<&str> = HashSet::new();
-    for (s, _, _) in rdf {
-        terms.insert(s.as_str());
-    }
-    // referenceCount(t) = #triples with t as object (t must be a term).
+    let terms: HashSet<&str> = rdf.iter().map(|(s, _, _)| s.as_str()).collect();
+    // Each term beside each that refers to it, once.
+    let mut references: Vec<(&str, &str)> =
+        rdf.iter().filter(|(_, _, o)| terms.contains(o.as_str())).map(|(s, _, o)| (o.as_str(), s.as_str())).collect();
+    references.sort_unstable();
+    references.dedup();
     let mut reference: HashMap<String, usize> = HashMap::new();
+    for of_one in references.chunk_by(|a, b| a.0 == b.0) {
+        reference.insert(of_one[0].0.to_string(), of_one.len());
+    }
     let mut subclass_reference: HashMap<String, usize> = HashMap::new();
     for (_, p, o) in rdf {
-        if terms.contains(o.as_str()) {
-            *reference.entry(o.clone()).or_insert(0) += 1;
-            if p == iri::RDFS_SUBCLASS_OF {
-                *subclass_reference.entry(o.clone()).or_insert(0) += 1;
-            }
+        if p == iri::RDFS_SUBCLASS_OF && terms.contains(o.as_str()) {
+            *subclass_reference.entry(o.clone()).or_insert(0) += 1;
         }
     }
     Counts {
@@ -99,8 +102,8 @@ pub fn information_content(rdf: &[IriTriple]) -> Vec<String> {
 /// `information_content` serializes, exposed so callers (e.g. `owlmake
 /// information-content --relations`) can attach it as OWL annotations instead of
 /// writing triples. Unlike the subclass-only structural IC, `referenceCount`
-/// here counts references across *all* relation edges, existential restrictions
-/// included.
+/// here counts the terms that refer to one by *any* relation, existential
+/// restrictions included.
 pub fn reference_ic(rdf: &[IriTriple]) -> Vec<(String, usize, f64)> {
     let c = compute(rdf);
     if c.total == 0 {
@@ -196,6 +199,16 @@ mod tests {
         // C is referenced by A, B and itself = 3; A only by itself = 1.
         assert_eq!(c.reference["C"], 3);
         assert_eq!(c.reference["A"], 1);
+
+        // A property that relates A to itself is no second reference.
+        let mut related = rdf.clone();
+        related.push(t("A", "part_of", "A"));
+        related.push(t("A", "overlaps", "A"));
+        assert_eq!(compute(&related).reference, c.reference);
+        // Nor are the further properties that relate A to B.
+        related.push(t("A", "part_of", "B"));
+        related.push(t("A", "overlaps", "B"));
+        assert_eq!(compute(&related).reference, c.reference);
 
         let lines = information_content(&rdf);
         // A references itself once → ic = -ln(1/3)*100/ln(3) = 100 (the max).

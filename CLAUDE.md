@@ -195,6 +195,20 @@ the variables a recipe has its shell read (`$$NAME`), and for the ones shells an
 other programs read by themselves (`PATH`, `HOME`, `TZ`, a proxy). A script that
 reads any other one from its environment is given the run's.
 
+The shell the configuration names (`SHELL`, `.SHELLFLAGS`) is stated once for the
+build (`shell: [bash, -eu, -o, pipefail, -c]`), and every recipe line, branch test and
+captured command runs in it. Under `-e` a line that goes on behind a `;` is one step
+that shell runs whole, since what follows a command that fails is the shell's to say.
+What a plan cannot state is refused by name: a shell for one target alone, one known
+only when the build runs, `.ONESHELL`. So is a run whose shell is a program that is no
+shell: `ODK_DEBUG=yes` has every line run by `run-command.sh`, and the plan says so.
+
+A target whose recipe does not finish is left as make leaves it. A run that is
+interrupted takes the file it was making with it, in every build. A recipe that fails
+does where the configuration has `.DELETE_ON_ERROR`, which the plan states
+(`delete_on_error`). Neither touches a file the recipe had not changed, or one of a
+target the plan lists as `precious`: the names and patterns of `.PRECIOUS`.
+
 The standard build's switches (`IMP`, `MIR`, `PAT`, `COMP`, `IMP_LARGE`) are
 switches only where a conditional tests them. One that only recipes test is a
 variable like any other, so MONDO's `if [ $(IMP) = true ]` is a branch of the
@@ -253,12 +267,18 @@ finds that value.
 A make a recipe starts runs under the command line of the make that started it.
 Every process a step starts has `MAKEFLAGS` in its environment as make writes
 it — the flags, then each assignment — and `om make` takes what it finds there
-as its own: the assignments, which its own command line overrides, and `-B` and
-`-k`. A switch, a parameter or a branched-on variable that a workflow line sets
+as its own: the assignments, which its own command line overrides, and `-B`,
+`-k` and `-i`. A switch, a parameter or a branched-on variable that a workflow line sets
 therefore reaches every `$(MAKE)` beneath it. `MFLAGS`, `MAKEOVERRIDES` and
 `MAKELEVEL` are there too, and `$(MAKELEVEL)` is a parameter whose default is 0.
 An option the configuration gives every run itself (`MAKEFLAGS += -k`) is
 declared (`run_options`), and one owlmake has not is refused by name.
+
+Under `-i` make goes on past a line of a recipe that fails with the next line, and
+not with the rest of that one: `cp a b && cp c d` is one line, and as two lines it
+is two. A target's steps are those of all its lines, so the plan says where a line
+ends (`op: next-line`), wherever another line follows one that can fail. The build
+of a run without `-i` stops at the first step that fails, whichever line it is of.
 
 A recipe may give such a make another value for a variable the configuration
 assigns: `$(MAKE) check TSV=data.tsv`, UBERON's `CLEANFILES=…`. The value is

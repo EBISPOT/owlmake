@@ -4,7 +4,8 @@
 //!
 //! Such a file has to carry things the syntax cannot say: the xmlns block of the
 //! RDF/XML the ontology was read from, the syntax it was read in, which anonymous
-//! expressions were ONE blank node, whether the prefix map was cleared.
+//! expressions were ONE blank node, whether the prefix map was cleared, of which
+//! datatype its bare strings are.
 //!
 //! Only a file of the run's own has a companion ([`companion_path`]): one in the
 //! directory the run works in, which is removed when the run ends. A file a step
@@ -26,6 +27,8 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use crate::model::DocLabel;
+
 /// The state a companion carries.
 #[derive(Default, Debug, Clone)]
 pub struct Markers {
@@ -33,6 +36,12 @@ pub struct Markers {
     /// the functional one this file is in.
     pub syntax: Option<crate::io::Format>,
     pub prefixes_cleared: bool,
+    /// Nothing is read for what the ontology says it imports
+    /// ([`crate::model::Model::imports_unread`]).
+    pub imports_unread: bool,
+    /// The strings with no datatype are `xsd:string`
+    /// ([`crate::model::Model::plain_literals_typed`]).
+    pub strings_typed: bool,
     pub rdf_prefixes: Vec<(String, String)>,
     pub explicit_prefixes: Vec<(String, String)>,
     pub idspaces: Vec<(String, String)>,
@@ -42,13 +51,15 @@ pub struct Markers {
     pub sharedowner: HashMap<String, HashSet<String>>,
     /// entity IRI → its label among the ontology and those it once imported, where
     /// it imports none of them any more.
-    pub labels: HashMap<String, String>,
+    pub labels: HashMap<String, DocLabel>,
 }
 
 impl Markers {
     pub fn is_empty(&self) -> bool {
         self.syntax.is_none()
             && !self.prefixes_cleared
+            && !self.imports_unread
+            && !self.strings_typed
             && self.rdf_prefixes.is_empty()
             && self.explicit_prefixes.is_empty()
             && self.idspaces.is_empty()
@@ -116,6 +127,12 @@ pub fn write(doc_path: &Path, doc: &[u8], m: &Markers) {
     if m.prefixes_cleared {
         out.push_str("#prefixes-cleared\n");
     }
+    if m.imports_unread {
+        out.push_str("#imports-unread\n");
+    }
+    if m.strings_typed {
+        out.push_str("#strings-typed\n");
+    }
     for (tag, pairs) in [
         ("#rdfxmlns ", &m.rdf_prefixes),
         ("#explicit-prefixes ", &m.explicit_prefixes),
@@ -157,11 +174,14 @@ pub fn write(doc_path: &Path, doc: &[u8], m: &Markers) {
         out.push_str(&format!("#sharedowner {owner} {}\n", v.join(" ")));
     }
     let mut labels: Vec<_> = m.labels.iter().collect();
-    labels.sort();
-    for (iri, label) in labels {
-        if !iri.contains(' ') {
-            out.push_str(&format!("#label {iri} {}\n", serde_json::Value::from(label.as_str())));
-        }
+    labels.sort_by_key(|(iri, _)| *iri);
+    // A literal's text is quoted, and an IRI stands bare.
+    for (iri, label) in labels.into_iter().filter(|(iri, _)| !iri.contains(' ')) {
+        let label = match label {
+            DocLabel::Literal(text) => serde_json::Value::from(text.as_str()).to_string(),
+            DocLabel::Iri(iri) => iri.clone(),
+        };
+        out.push_str(&format!("#label {iri} {label}\n"));
     }
     if let Some(dir) = p.parent() {
         let _ = std::fs::create_dir_all(dir);
@@ -186,6 +206,10 @@ pub fn read(doc_path: &Path, doc: &[u8]) -> Option<Markers> {
     for l in text.lines() {
         if l.trim_end() == "#prefixes-cleared" {
             m.prefixes_cleared = true;
+        } else if l.trim_end() == "#imports-unread" {
+            m.imports_unread = true;
+        } else if l.trim_end() == "#strings-typed" {
+            m.strings_typed = true;
         } else if let Some(r) = l.strip_prefix("#syntax ") {
             m.syntax = crate::io::Format::from_name(r.trim()).ok();
         } else if let Some(r) = l.strip_prefix("#rdfxmlns ") {
@@ -203,7 +227,11 @@ pub fn read(doc_path: &Path, doc: &[u8]) -> Option<Markers> {
                 );
             }
         } else if let Some((iri, label)) = l.strip_prefix("#label ").and_then(|r| r.split_once(' ')) {
-            m.labels.extend(serde_json::from_str(label).ok().map(|label| (iri.to_string(), label)));
+            let label = match serde_json::from_str(label) {
+                Ok(text) => DocLabel::Literal(text),
+                Err(_) => DocLabel::Iri(label.to_string()),
+            };
+            m.labels.insert(iri.to_string(), label);
         } else if let Some(r) = l.strip_prefix("#sharedowner ") {
             let mut it = r.split_whitespace();
             if let Some(owner) = it.next() {
@@ -233,7 +261,8 @@ mod tests {
         m.rdf_prefixes = vec![("obo".into(), "http://purl.obolibrary.org/obo/".into())];
         m.anonshare.insert("http://x/A".into(), [1u64, 2].into_iter().collect());
         m.sharedowner.insert("http://x/B".into(), ["k1\u{1}k2".to_string()].into_iter().collect());
-        m.labels.insert("http://x/C".into(), "a \"label\"\nof two lines".into());
+        m.labels.insert("http://x/C".into(), DocLabel::Literal("a \"label\"\nof two lines".into()));
+        m.labels.insert("http://x/D".into(), DocLabel::Iri("http://x/name".into()));
         m
     }
 

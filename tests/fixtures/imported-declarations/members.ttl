@@ -1,0 +1,17 @@
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+ex:o a owl:Ontology ; owl:imports <http://example.org/imported> .
+ex:p a owl:ObjectProperty .
+ex:q a owl:ObjectProperty ; owl:inverseOf ex:p .
+ex:r a owl:ObjectProperty ; owl:equivalentProperty ex:p .
+ex:d a owl:DatatypeProperty ; rdfs:range [ a rdfs:Datatype ; owl:oneOf ( "b" "a" ) ] .
+ex:e a owl:DatatypeProperty ; owl:equivalentProperty ex:d .
+ex:A a owl:Class ; owl:equivalentClass ex:B .
+ex:B a owl:Class ; owl:equivalentClass ex:A .
+ex:C a owl:Class ; owl:disjointWith ex:A ;
+  rdfs:subClassOf [ a owl:Class ; owl:unionOf ( ex:B ex:A ex:B ) ] ;
+  owl:hasKey ( ex:e ex:d ex:q ex:p ) .
+ex:i a owl:NamedIndividual .
+ex:j a owl:NamedIndividual ; owl:sameAs ex:i .

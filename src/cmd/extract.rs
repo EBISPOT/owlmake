@@ -189,9 +189,7 @@ pub fn step(
     // `owl:imports` of its own. The whole point of extracting from an import is
     // that the module can be consumed WITHOUT that import.
     result.detach_import_closure();
-    // A functional write of it banners each entity from the module's own labels.
-    result.banner_docs.clear();
-    result.banner_labels.clear();
+    crate::cmd::stand_alone(&mut result);
 
     crate::cmd::maybe_save(&mut result, args.output.as_deref(), args.format.as_deref())?;
     Ok(Some(result))
@@ -253,8 +251,7 @@ fn subset_module(
         const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
         // The graph follows a union to what every member of it is below; the reduce,
         // which classifies as `elk` does, follows none.
-        let _unions = crate::reason::el::eliminate_unions(true);
-        let reasoner = crate::reason::el::Reasoner::classify_linked(&model);
+        let reasoner = crate::ubergraph::edges::classify(&model);
         // A class that only a declaration names is no part of the graph, so a
         // reflexive property does not link it to itself.
         let mut links = reasoner.materialize_all(&relations);
@@ -347,7 +344,6 @@ fn property_annotation_axioms(
     model
         .ont
         .iter()
-        .filter(|ac| !model.imported_components.contains(*ac))
         .filter(|ac| match &ac.component {
             Component::AnnotationAssertion(aa) => match &aa.subject {
                 AnnotationSubject::IRI(s) => props.contains(s.as_ref()),
@@ -355,6 +351,7 @@ fn property_annotation_axioms(
             },
             _ => false,
         })
+        .filter(|ac| !model.imported_components.contains(*ac))
         .cloned()
         .collect()
 }

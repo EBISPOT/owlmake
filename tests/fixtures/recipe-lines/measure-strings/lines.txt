@@ -1,0 +1,5 @@
+t1.tsv	annotate -i edit.ofn -a rdfs:comment x measure --metrics extended -o t1.tsv
+t2.tsv	merge -i plain.ofn measure --metrics extended -o t2.tsv
+t3.tsv	merge -i edit.obo measure --metrics extended -o t3.tsv
+t4.tsv	merge -i edit.obo -i plain.ofn measure --metrics extended -o t4.tsv
+t5.tsv	remove -i edit.ofn --term http://example.org/B measure --metrics extended -o t5.tsv

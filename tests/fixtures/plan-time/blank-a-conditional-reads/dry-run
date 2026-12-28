@@ -1,0 +1,5 @@
+exit 0
+echo kept > kept.txt
+echo "not as true, as true" > out.txt
+echo "its blank is read that of what it is made of is too one blank is a value and not nothing" >> out.txt
+if [ true  = true ]; then echo "true to a shell" >> out.txt; fi

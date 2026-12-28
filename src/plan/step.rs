@@ -35,10 +35,19 @@ pub enum Op {
         /// `--annotate-derived-from`: each axiom says with `prov:wasDerivedFrom`
         /// which ontology it came from.
         annotate_derived_from: bool,
+        /// `--catalog`: what the inputs find their imports by, and an IRI among
+        /// them its file, where that is not the catalog the chain opened by.
+        catalog: Option<String>,
     },
     /// `unmerge` — remove a second ontology's axioms from the current one.
     Unmerge {
         second_input: Option<String>,
+        /// `--inputs PATTERN`: every file the pattern names when the step runs, each
+        /// removed in turn. Where there is no ontology to remove from, the first of
+        /// them is the one the others are removed from.
+        matching: Option<String>,
+        /// As for a merge.
+        catalog: Option<String>,
     },
     Reason {
         reasoner: Option<String>,
@@ -428,6 +437,7 @@ impl Op {
             include_annotations: false,
             annotate_defined_by: false,
             annotate_derived_from: false,
+            catalog: None,
         }
     }
 
@@ -590,6 +600,7 @@ pub fn filter_step(spec: SelectionSpec) -> Step {
 /// One command of a [`Step::Capture`], or of a plan's own captures
 /// ([`crate::plan::Plan::captures`]).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct Capture {
     /// The command line, run by `sh` from the build directory. Empty where
     /// the capture states `words`.
@@ -597,18 +608,28 @@ pub struct Capture {
     pub command: String,
     /// What the capture gives in place of a command's output: these words,
     /// one blank between them, each file a pattern names read off the build
-    /// directory when the recipe is about to run.
+    /// directory when the recipe is about to run. Or, alone, one of two texts
+    /// ([`Choice`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub words: Vec<CaptureWord>,
+    /// The command runs where a [`Choice`] takes a text that refers to it, and
+    /// not at all where none does.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub on_demand: bool,
     /// The command words owlmake cannot vouch for, as a shell step names its
     /// own ([`Step::Shell`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub requires: Vec<String>,
-    /// What the command prints is read as the text of a variable assignment
-    /// before it is used, where a `#` would open a comment and a `$` a
-    /// reference: output holding either, or a backslash, fails the step.
+    /// What the command prints is read as the text of a variable assignment before it is
+    /// used ([`Assigned`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub as_assignment: Option<Assigned>,
+    /// What the command prints is the value of a variable (`NAME != COMMAND`): of the
+    /// newlines it ends with only the last is dropped, and it is expanded where the
+    /// variable is read. A `$$` in it is a `$`, and output with a `$` that refers to a
+    /// variable fails the build.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub as_assignment: bool,
+    pub expanded: bool,
     /// What the command prints is used with one blank between its words and
     /// none before the first or after the last.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -617,11 +638,83 @@ pub struct Capture {
     /// unquoted word: output that is not exactly one fails the step.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub word: bool,
+    /// Each step that takes what the command prints takes it where it stands in single
+    /// quotes: every character is text there but the `'` that would close them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub single_quoted: bool,
+}
+
+/// What a command prints, read as the text of a variable assignment: a `\#` is a `#`, a
+/// `#` by itself opens a comment, a `$$` is a `$`, and a `$` before anything else refers to
+/// a variable, which fails the step.
+///
+/// The value may hold other text besides, and what stands on either side of the command
+/// says what becomes of the blanks its output opens with and of a comment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Assigned {
+    /// What stands before it in the value. A value opens with no blank, so those of the
+    /// output go where there is nothing and stay behind text. Where that is not known, output
+    /// that opens with one, or with a `#`, fails the step.
+    pub before: Beside,
+    /// What stands after it. A comment takes all that follows with it, so output that holds
+    /// one fails the step unless there is nothing.
+    pub after: Beside,
+}
+
+/// What stands beside a command in the value of an assignment ([`Assigned`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Beside {
+    Nothing,
+    /// Text that is not blank.
+    Text,
+    /// What only the build knows, such as what another command prints, or a backslash, which
+    /// is read with what follows it.
+    Unknown,
+}
+
+impl Beside {
+    /// What is true of both.
+    pub fn or(self, other: Beside) -> Beside {
+        if self == other { self } else { Beside::Unknown }
+    }
+}
+
+impl Assigned {
+    /// `printed` as it is read, or what in it no step can be given.
+    pub fn read(self, printed: &str) -> Result<String, &'static str> {
+        let blank = |c: char| matches!(c, ' ' | '\t');
+        let text = match self.before {
+            Beside::Nothing => printed.trim_start_matches(blank),
+            Beside::Unknown if printed.starts_with([' ', '\t', '#']) => return Err("a blank or a `#` it opens with"),
+            _ => printed,
+        };
+        let mut out = String::with_capacity(text.len());
+        let mut chars = text.chars().peekable();
+        while let Some(c) = chars.next() {
+            match c {
+                '#' => {
+                    let backslashes = out.len() - out.trim_end_matches('\\').len();
+                    out.truncate(out.len() - backslashes.div_ceil(2));
+                    match (backslashes % 2, self.after) {
+                        (0, Beside::Nothing) => return Ok(out),
+                        (0, _) => return Err("a `#` that opens a comment"),
+                        _ => out.push('#'),
+                    }
+                }
+                '$' if chars.next_if_eq(&'$').is_some() => out.push('$'),
+                '$' => return Err("a `$` that refers to a variable"),
+                _ => out.push(c),
+            }
+        }
+        Ok(out)
+    }
 }
 
 /// A word of a [`Capture`] that states its words.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(untagged)]
+#[serde(untagged, deny_unknown_fields)]
 pub enum CaptureWord {
     /// The word as it is written.
     Plain(String),
@@ -650,6 +743,22 @@ pub enum CaptureWord {
     /// is about to run: every one where the target is not there or is made whatever its
     /// age, and one that is phony or is not there either.
     Newer { newer: Vec<CaptureWord> },
+    /// One of two texts, which is all the capture gives.
+    Choice(Choice),
+}
+
+/// Two texts of which a [`Capture`] gives one, by whether a third is empty. Each may
+/// refer to what the captures before it gave.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Choice {
+    /// The text that decides: `then` is given where it holds anything, a blank
+    /// included, and `else` where it is empty.
+    pub r#if: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub then: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub r#else: String,
 }
 
 impl CaptureWord {
@@ -667,6 +776,7 @@ impl CaptureWord {
                     out.extend(CaptureWord::listed(among, dir, newer)?.into_iter().filter(|name| newer(name)));
                 }
                 CaptureWord::Plain(text) => out.push(text.clone()),
+                CaptureWord::Choice(_) => anyhow::bail!("`{}` is one word among several: it is all a capture gives", word.shown()),
                 CaptureWord::Each { each, excluding, except, required, r#as } => {
                     let each = super::listing::Each {
                         pattern: each.clone(),
@@ -692,6 +802,9 @@ impl CaptureWord {
                 let among: Vec<String> = newer.iter().map(CaptureWord::shown).collect();
                 format!("<the newer of {}>", among.join(" "))
             }
+            CaptureWord::Choice(Choice { r#if, then, r#else }) => {
+                format!("<`{then}` where `{if}` holds a text, and `{else}` where it is empty>")
+            }
         }
     }
 }
@@ -705,12 +818,48 @@ impl Capture {
 
     /// What a step is given of `printed`, the output of the command as the one
     /// line a command substitution makes of it.
-    pub fn given(&self, printed: String) -> String {
+    pub fn given(&self, printed: String) -> anyhow::Result<String> {
+        if self.expanded {
+            let parts: Vec<&str> = printed.split("$$").collect();
+            anyhow::ensure!(
+                !parts.iter().any(|part| part.contains('$')),
+                "`{}` printed `{printed}`, the value of a variable that is expanded where it is read, and holds a `$` \
+                 that refers to a variable",
+                self.shown()
+            );
+            return Ok(parts.join("$"));
+        }
         if !self.strip {
-            return printed;
+            return Ok(printed);
         }
         let blank = |c: char| matches!(c, ' ' | '\t'..='\r');
-        printed.split(blank).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ")
+        Ok(printed.split(blank).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" "))
+    }
+
+    /// The choice the capture is, where it is one.
+    pub fn choice(&self) -> Option<&Choice> {
+        match &self.words[..] {
+            [CaptureWord::Choice(choice)] => Some(choice),
+            _ => None,
+        }
+    }
+
+    /// The texts of the capture that may refer to what a run gives and to the captures
+    /// before it: its command, and those of its choice.
+    pub fn texts(&self) -> impl Iterator<Item = &String> {
+        let chosen = self.choice().into_iter().flat_map(|choice| [&choice.r#if, &choice.then, &choice.r#else]);
+        std::iter::once(&self.command).chain(chosen)
+    }
+
+    /// The capture with each of its [`Capture::texts`] as `write` gives it.
+    pub fn rewritten(&self, write: &dyn Fn(&str) -> anyhow::Result<String>) -> anyhow::Result<Capture> {
+        let words = match self.choice() {
+            Some(Choice { r#if, then, r#else }) => {
+                vec![CaptureWord::Choice(Choice { r#if: write(r#if)?, then: write(then)?, r#else: write(r#else)? })]
+            }
+            None => self.words.clone(),
+        };
+        Ok(Capture { command: write(&self.command)?, words, ..self.clone() })
     }
 
     /// The capture as a message names it.
@@ -798,6 +947,16 @@ pub enum Step {
     /// `catalog` is the file the invocation finds its documents' imports by, where
     /// it names one that is not the plan's.
     Boundary { input: Option<String>, catalog: Option<String> },
+    /// The line of the recipe that the steps before are of ends here, and the steps
+    /// after are of the next.
+    ///
+    /// A run stops at the first step that fails, whichever line it is of. One given
+    /// `-i` leaves the rest of that line undone and goes on with the next: the second
+    /// copy of `cp a b && cp c d` is not made where the first fails, and as a line of
+    /// its own it is. So the plan says where a line ends, wherever another follows one
+    /// that can fail. Resolving the plan for a run makes of it what the run does with
+    /// one ([`crate::plan::lines`]).
+    NextLine,
     /// A fully-mapped, executable operation.
     Op(Op),
     /// A mapped operation that uses options owlmake can't execute yet.
@@ -831,6 +990,26 @@ pub enum Step {
     ///
     /// It leads a target's steps, after what they capture.
     Export { exported: std::collections::BTreeMap<String, crate::plan::Exported> },
+    /// The start of one of the several rules that make the target, each run for
+    /// reasons of its own (`x:: a` and `x:: b`): the steps after it, up to the next of
+    /// these, are that rule's, with what they capture and export.
+    ///
+    /// Every step of such a target stands under one ([`crate::plan::ArtefactPlan::rules`]).
+    /// The rules are taken in order: what one needs is made once the one before it has
+    /// run, and its steps run where one of its `needs` is newer than the target's file
+    /// was before any of them ran, or where there was no such file. One that needs
+    /// nothing runs each time the target is reached. The target's own `needs` are those
+    /// of all of them.
+    ///
+    /// `input`, `side_effect_only` and `stdout_file` say of this rule what the fields of
+    /// those names say of a target one rule makes.
+    Rule {
+        needs: Vec<String>,
+        order_only: Vec<String>,
+        input: Option<String>,
+        side_effect_only: bool,
+        stdout_file: Option<String>,
+    },
     /// A subcommand owlmake implements as a CLI command but does not model
     /// as a pipeline [`Op`] — `uberon:create-species-subset`, which writes two
     /// products (the tag set and the pruned view) rather than threading one model
@@ -964,14 +1143,14 @@ impl Step {
         match self {
             Step::Op(_) | Step::Inert(_) | Step::Shell { .. } => vec![],
             // A boundary is bookkeeping about where one invocation ends, not work.
-            Step::Boundary { .. } => vec![],
+            Step::Boundary { .. } | Step::NextLine => vec![],
             Step::File(_) | Step::Jq(_) | Step::Sssom(_) | Step::OwlmakeCli { .. } => vec![],
             Step::Partial { gaps, .. } => gaps.clone(),
             Step::UnsupportedSubcommand(name) => vec![format!("unsupported ontology subcommand `{name}`")],
             Step::UnsupportedOptions { command, options } => unsupported_options(command, options),
             // A refusal is the command's own failure, run when the step is.
             Step::Refused { .. } => vec![],
-            Step::Capture { .. } | Step::Export { .. } => vec![],
+            Step::Capture { .. } | Step::Export { .. } | Step::Rule { .. } => vec![],
             Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter().flat_map(|s| s.gaps()).collect(),
 
             // A branch is covered exactly when both of its bodies are.
@@ -1012,16 +1191,19 @@ impl Step {
                 let by = catalog.as_ref().map(|c| format!(", imports by {c}")).unwrap_or_default();
                 format!("── new invocation{from}{by}")
             }
+            Step::NextLine => "── next line".to_string(),
             Step::UnsupportedSubcommand(n) => format!("{n} (UNSUPPORTED)"),
             Step::UnsupportedOptions { command, options } => format!("{command} {} (UNSUPPORTED)", options.join(" ")),
             Step::Refused { message } => format!("refused: {message}"),
             Step::Capture { commands } => format!(
                 "capture: {}",
-                commands.iter().map(|c| c.command.as_str()).collect::<Vec<_>>().join(" ; ")
+                commands.iter().map(crate::plan::step::Capture::shown).collect::<Vec<_>>().join(" ; ")
             ),
             Step::Export { exported } => {
                 format!("export {}", exported.keys().map(String::as_str).collect::<Vec<_>>().join(" "))
             }
+            Step::Rule { needs, .. } if needs.is_empty() => "── next rule, which needs nothing".to_string(),
+            Step::Rule { needs, .. } => format!("── next rule, from {}", needs.join(" ")),
             Step::OwlmakeCli { name, .. } => format!("om {name}"),
             Step::File(f) => f.label(),
             Step::Jq(args) => format!("jq {}", args.join(" ")),
@@ -1404,9 +1586,11 @@ impl Condition {
             .or_else(|| t.strip_prefix("test ").map(str::trim))
             .unwrap_or(t);
         // A path in quotes is what stands between them. One the shell still works
-        // something out in is the shell's to read.
+        // something out in, or that a backslash quotes a character of, is the shell's
+        // to read.
         let quoted = inner.contains(['"', '\'']);
-        if (quoted && inner.contains(['$', '`', '\\', '*', '?', '['])) || read_by_the_shell(inner) {
+        let worked_out = quoted && inner.contains(['$', '`', '*', '?', '[']);
+        if worked_out || inner.contains('\\') || read_by_the_shell(inner) {
             return Condition::Shell(raw.to_string());
         }
         let unquoted = if quoted { shell_words(inner) } else { None };
@@ -1505,7 +1689,41 @@ impl Condition {
 
 #[cfg(test)]
 mod tests {
-    use super::{with_one_blank_between_words, Condition};
+    use super::{with_one_blank_between_words, Assigned, Beside, Condition};
+
+    /// What a command prints, read as the text of an assignment: by itself, behind text and
+    /// before it. What no step can be given is refused by what it is.
+    /// `command-output-read-as-an-assignment` holds the values to what GNU Make builds.
+    #[test]
+    fn what_a_command_prints_is_read_as_an_assignment_is() {
+        const BLANK: Result<&str, &str> = Err("a blank or a `#` it opens with");
+        const COMMENT: Result<&str, &str> = Err("a `#` that opens a comment");
+        const REFERENCE: Result<&str, &str> = Err("a `$` that refers to a variable");
+        for (printed, alone, behind, before) in [
+            ("a b ", Ok("a b "), Ok("a b "), Ok("a b ")),
+            (" \t a b", Ok("a b"), Ok(" \t a b"), Ok("a b")),
+            (r"a \#b \#c", Ok("a #b #c"), Ok("a #b #c"), Ok("a #b #c")),
+            (r"a\nb \\ c\", Ok(r"a\nb \\ c\"), Ok(r"a\nb \\ c\"), Ok(r"a\nb \\ c\")),
+            (r"a \\\#b", Ok(r"a \#b"), Ok(r"a \#b"), Ok(r"a \#b")),
+            (r"a \\#b", Ok(r"a \"), Ok(r"a \"), COMMENT),
+            ("a#b", Ok("a"), Ok("a"), COMMENT),
+            ("a $$ $$b", Ok("a $ $b"), Ok("a $ $b"), Ok("a $ $b")),
+            ("a # $b", Ok("a "), Ok("a "), COMMENT),
+            ("a $b", REFERENCE, REFERENCE, REFERENCE),
+            ("a$", REFERENCE, REFERENCE, REFERENCE),
+        ] {
+            for (before, after, read) in [
+                (Beside::Nothing, Beside::Nothing, alone),
+                (Beside::Text, Beside::Nothing, behind),
+                (Beside::Nothing, Beside::Text, before),
+                (Beside::Unknown, Beside::Nothing, if printed.starts_with(' ') { BLANK } else { alone }),
+                (Beside::Nothing, Beside::Unknown, before),
+            ] {
+                let assigned = Assigned { before, after };
+                assert_eq!(assigned.read(printed).as_deref(), read.as_ref().map(|text| *text), "{printed}: {assigned:?}");
+            }
+        }
+    }
 
     fn decided(test: &str) -> Option<bool> {
         Condition::Shell(test.to_string()).static_value()

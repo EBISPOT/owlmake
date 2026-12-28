@@ -1,0 +1,11 @@
+Input ontology contains 9 triple(s) that could not be parsed:
+ - <http://example.org/kinds#d> <http://www.w3.org/2002/07/owl#propertyDisjointWith> <http://example.org/kinds#q>.
+ - <http://example.org/kinds#p> <http://www.w3.org/2002/07/owl#propertyDisjointWith> <http://example.org/kinds#d>.
+ - <http://example.org/kinds#p> <http://www.w3.org/2002/07/owl#equivalentProperty> <http://example.org/kinds#q>.
+ - <http://example.org/kinds#p> <http://www.w3.org/2002/07/owl#equivalentProperty> <http://example.org/kinds#r>.
+ - <http://example.org/kinds#p> <http://www.w3.org/2002/07/owl#propertyDisjointWith> <http://example.org/kinds#q>.
+ - <http://example.org/kinds#p> <http://www.w3.org/2002/07/owl#equivalentProperty> <http://example.org/kinds#undeclared>.
+ - <http://example.org/kinds#p> <http://www.w3.org/2002/07/owl#equivalentProperty> <http://www.w3.org/2000/01/rdf-schema#label>.
+ - <http://example.org/kinds#both> <http://www.w3.org/2002/07/owl#equivalentProperty> <http://example.org/kinds#p>.
+ - <http://example.org/kinds#r> <http://www.w3.org/2002/07/owl#equivalentProperty> <http://example.org/kinds#q>.
+

@@ -68,15 +68,20 @@ fn plan_the_file_was_written_from(root: &Path) -> BTreeMap<String, serde_json::V
     resolved(&OdkRepo::load_as_its_file_is_written(root).expect("loading"))
 }
 
-/// Take a repository's Makefile, its own rules and its configuration out of
-/// its ontology directory.
+/// Take a repository's Makefile, its own rules, every file either includes and its
+/// configuration out of its ontology directory.
 fn remove_build_files(root: &Path) {
-    for entry in std::fs::read_dir(root.join("src/ontology")).unwrap().flatten() {
-        let n = entry.file_name().to_string_lossy().to_string();
-        if n == "Makefile" || n.ends_with(".Makefile") || n.ends_with("-odk.yaml") {
-            std::fs::remove_file(entry.path()).unwrap();
+    fn remove_from(dir: &Path) {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let n = entry.file_name().to_string_lossy().to_string();
+            if entry.path().is_dir() {
+                remove_from(&entry.path());
+            } else if n == "Makefile" || n.ends_with(".Makefile") || n.ends_with(".mk") || n.ends_with("-odk.yaml") {
+                std::fs::remove_file(entry.path()).unwrap();
+            }
         }
     }
+    remove_from(&root.join("src/ontology"));
 }
 
 /// Plan in this process as `om` does: a `$(shell …)` in a repository's rules
@@ -310,6 +315,56 @@ fn a_key_given_more_than_once_takes_its_last_value() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A configuration may hold a key inside an option that the standard build does not have
+/// (`use_variant` of an import): nothing reads it, and the file written for it leaves it
+/// out, with a word. The file itself holds each option to the keys it has, and is refused
+/// with any other, by its name and line: `mirorfrom` would leave the import where it was
+/// downloaded from (#796).
+#[test]
+fn a_key_that_an_option_does_not_have_is_refused_in_a_file_and_passed_over_in_a_configuration() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/custom-import-noscan");
+    let root = repository_for(&fixture, "own_keys");
+    let configuration = root.join("src/ontology/cimn-odk.yaml");
+    let text = std::fs::read_to_string(&configuration).unwrap();
+    std::fs::write(&configuration, format!("{}\n      use_variant: base\n", text.trim_end())).unwrap();
+    let spec = OdkRepo::spec_for(&root).expect("writing the file");
+    assert!(spec.use_builtin_rules, "the file does not keep the standard build");
+    assert_eq!(
+        serde_json::Value::Object(spec.options.clone()),
+        serde_json::json!({
+            "use_custom_import_module": true,
+            "import_group": { "scan_signature": false, "products": [{ "id": "ro" }] },
+        })
+    );
+    remove_build_files(&root);
+    let file = root.join("owlmake.yaml");
+    // The file, and what is said of it: nothing where each key is one of its option's.
+    for (text, refused) in [
+        ("id: cimn\nimport_group:\n  use_base_merging: true\n  products:\n  - {id: ro, mirror_from: x}\n", &[][..]),
+        ("id: cimn\ncomponents:\n  products:\n  - each: [a, b]\n    as: {filename: '{each:name}.owl'}\n", &[]),
+        (
+            "id: cimn\nreport:\n  fail_onn: none\nimport_group:\n  use_base_mergin: true\n  products:\n  - {id: ro, mirorfrom: x}\n",
+            &[
+                "line 3: unknown key `fail_onn` in `report`",
+                "line 5: unknown key `use_base_mergin` in `import_group`",
+                "line 7: unknown key `mirorfrom` in `import_group.products`",
+            ],
+        ),
+        (
+            "id: cimn\ncomponents:\n  products:\n  - each: [a, b]\n    as: {filename: '{each:name}.owl', make_bas: true}\n",
+            &["line 5: unknown key `make_bas` in `components.products.as`"],
+        ),
+    ] {
+        std::fs::write(&file, text).unwrap();
+        let said = OdkRepo::load(&root).and_then(|repo| repo.plan(&[])).err().map(|e| format!("{e:#}")).unwrap_or_default();
+        assert_eq!(said.is_empty(), refused.is_empty(), "{text}\n{said}");
+        for what in refused {
+            assert!(said.contains(what), "{text}\n{said}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 use owlmake::odk::builtin::differences;
 
 /// **The acceptance test for `owlmake.yaml`.** Write the file a repository
@@ -323,11 +378,15 @@ use owlmake::odk::builtin::differences;
 /// order the targets are listed in, with no blank collapsed and no path
 /// respelled. A spelling that differs is a difference. Every fixture's file
 /// has to keep the standard build: one that states every target resolves to the
-/// same plan and holds none of the repository's options.
+/// same plan and holds none of the repository's options. [`HEADER_INCLUDED`] is
+/// the one whose file does state them all.
 #[test]
 fn a_standard_file_alone_resolves_to_the_same_plan() {
     let mut failed = Vec::new();
     for fixture in &fixtures_of("odk-1.6.1").into_iter().chain(fixtures_of("odk-1.6")).collect::<Vec<_>>() {
+        if fixture.ends_with(HEADER_INCLUDED) {
+            continue;
+        }
         let name = fixture.file_name().unwrap().to_string_lossy().to_string();
         let root = repository_for(fixture, "standard");
         let (lines, problems) = file_alone_differences(&root, &name, true);
@@ -343,6 +402,10 @@ fn a_standard_file_alone_resolves_to_the_same_plan() {
     assert!(failed.is_empty(), "fixtures whose plan changed: {failed:?}");
 }
 
+/// The fixture whose `custom_makefile_header` includes a file. An `owlmake.yaml` with that
+/// header would need the file beside it, so its own states the whole build.
+const HEADER_INCLUDED: &str = "odk-1.6.1/header-included";
+
 /// The same for a repository whose file states the whole build, every target
 /// of it: the plan its build configuration resolves to and the plan its file
 /// alone resolves to are one plan, compared as they stand. These fixtures hold
@@ -352,7 +415,8 @@ fn a_standard_file_alone_resolves_to_the_same_plan() {
 #[test]
 fn a_file_that_states_every_target_alone_resolves_to_the_same_plan() {
     let mut failed = Vec::new();
-    for fixture in fixtures_of("odk-1.5.4").iter().chain(&fixtures_of("odk-1.7")) {
+    let header_included = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(HEADER_INCLUDED);
+    for fixture in fixtures_of("odk-1.5.4").iter().chain(&fixtures_of("odk-1.7")).chain([&header_included]) {
         let name = fixture.file_name().unwrap().to_string_lossy().to_string();
         let root = repository_for(fixture, "own");
         let (lines, problems) = file_alone_differences(&root, &name, false);
@@ -871,6 +935,80 @@ fn a_standard_file_builds_a_release() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// `om all` is the target `all`: it runs the checks, writes the reports and the
+/// release files, and leaves them all in the ontology directory.
+/// `prepare_release` is what takes the release files to the root of the
+/// repository. That holds with a generated Makefile in the tree and from the file
+/// alone, and the lists are those GNU Make leaves of the same goals.
+#[test]
+fn all_leaves_the_release_in_the_ontology_directory() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/minimal");
+    let release =
+        ["tiny-base.obo", "tiny-base.owl", "tiny-full.obo", "tiny-full.owl", "tiny.obo", "tiny.owl"].map(String::from);
+    let released_in = |dir: &Path| -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+            .filter(|n| release.contains(n))
+            .collect();
+        names.sort();
+        names
+    };
+    for alone in [false, true] {
+        let root = repository_for(&fixture, if alone { "all_alone" } else { "all_makefile" });
+        let ont = root.join("src/ontology");
+        std::fs::write(
+            ont.join("tiny-edit.owl"),
+            "Ontology(<http://purl.obolibrary.org/obo/tiny.owl>\n\
+             Annotation(<http://purl.org/dc/elements/1.1/title> \"Tiny\")\n\
+             Annotation(<http://purl.org/dc/elements/1.1/description> \"A tiny ontology\")\n\
+             Annotation(<http://purl.org/dc/terms/license> <http://example.org/licence>)\n\
+             Declaration(Class(<http://purl.obolibrary.org/obo/TINY_0000001>))\n\
+             AnnotationAssertion(<http://www.w3.org/2000/01/rdf-schema#label> \
+             <http://purl.obolibrary.org/obo/TINY_0000001> \"thing\")\n)\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(root.join("src/sparql")).unwrap();
+        for query in [
+            "owldef-self-reference-violation",
+            "iri-range-violation",
+            "label-with-iri-violation",
+            "multiple-replaced_by-violation",
+            "dc-properties-violation",
+            "basic-report",
+            "class-count-by-prefix",
+            "edges",
+            "xrefs",
+            "obsoletes",
+            "synonyms",
+        ] {
+            std::fs::write(
+                root.join(format!("src/sparql/{query}.sparql")),
+                "SELECT ?x WHERE { ?x <http://example.org/none> ?y }\n",
+            )
+            .unwrap();
+        }
+        if alone {
+            let (out, said) = om_in(&root, &["make", "--plan-only", "--regenerate"]);
+            assert!(out.status.success(), "{said}");
+            remove_build_files(&root);
+        }
+
+        let (out, said) = om_in(&root, &["all"]);
+        assert!(out.status.success(), "alone: {alone}:\n{said}");
+        assert!(said.contains("Finished running all tests successfully"), "alone: {alone}, ran no checks:\n{said}");
+        assert!(ont.join("reports/basic-report.tsv").is_file(), "alone: {alone}, wrote no reports:\n{said}");
+        assert_eq!(released_in(&ont), release, "alone: {alone}:\n{said}");
+        assert_eq!(released_in(&root), [""; 0], "alone: {alone}, went to the root:\n{said}");
+
+        let (out, said) = om_in(&root, &["prepare-release"]);
+        assert!(out.status.success(), "alone: {alone}:\n{said}");
+        assert_eq!(released_in(&root), release, "alone: {alone}:\n{said}");
+        assert_eq!(released_in(&ont), [""; 0], "alone: {alone}, left files behind:\n{said}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 /// Which output conventions a build emulates is a setting of its own, not a
 /// property of which rules build it. Without `emulate_odk_version` the standard
 /// build writes under owlmake's own conventions, so the OBO export carries the
@@ -1006,6 +1144,68 @@ fn a_release_is_stamped_with_the_time_the_run_builds_at() {
     assert!(full.contains(">03:02:2001 04:05</"), "the release is stamped with the run's time:\n{full}");
     let (out, said) = om_in(&root, &["make", "-B", "tiny.owl", "CLOCK=yesterday"]);
     assert!(!out.status.success() && said.contains("CLOCK=yesterday"), "a clock that is no time is refused:\n{said}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A repository of the standard build that gives the day itself, as text or as what a file
+/// holds, keeps the standard build: its file states the day, and the release has it.
+#[test]
+fn a_file_states_the_day_a_repository_gives_itself() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/artefacts-all");
+    let config = std::fs::read_to_string(fixture.join("config.yaml")).unwrap();
+    let id = config.lines().find_map(|line| line.strip_prefix("id:")).unwrap().trim();
+    for (own, stated) in [
+        ("TODAY = 2020-01-01\n", "{default: \"2020-01-01\", command_line_only: true}"),
+        ("TODAY := $(shell cat day.txt)\n", "{default: \"{file:day.txt}\", command_line_only: true}"),
+    ] {
+        let root = repository_for(&fixture, "own-day");
+        std::fs::write(root.join("src/ontology").join(format!("{id}.Makefile")), own).unwrap();
+        std::fs::write(root.join("src/ontology/day.txt"), "2020-01-01\n").unwrap();
+        let (_, differences) = file_alone_differences(&root, "own-day", true);
+        assert!(differences.is_empty(), "{own}{}", differences.join("\n"));
+        let file = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+        assert!(file.contains(&format!("TODAY: {stated}")) && !file.contains("captures:"), "{own}{file}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+/// A repository whose own rules give the release another version under one value of a switch
+/// of the standard build has that version in its file, with the switch, and the file alone
+/// gives the plan its rules do.
+#[test]
+fn a_file_states_the_version_a_repository_has_under_a_switch() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/artefacts-all");
+    let config = std::fs::read_to_string(fixture.join("config.yaml")).unwrap();
+    let id = config.lines().find_map(|line| line.strip_prefix("id:")).unwrap().trim();
+    let root = repository_for(&fixture, "own-version-of-a-switch");
+    let own = "ifeq ($(IMP),false)\nVERSION = kept-$(TODAY)\nendif\n";
+    std::fs::write(root.join("src/ontology").join(format!("{id}.Makefile")), own).unwrap();
+    let (_, differences) = file_alone_differences(&root, "own-version-of-a-switch", true);
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
+    let file = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    let stated = "- group: imports\n  value: 'false'\n  inputs:\n    VERSION: {default: \"kept-{today}\", command_line_only: true}\n";
+    assert!(file.contains(stated), "{file}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The day of a release is what the environment of the run gives, where its command line
+/// names none; the version of the standard build is that day, and is its own assignment.
+#[test]
+fn a_release_has_the_day_its_environment_gives() {
+    bundled_tools_as_om();
+    let root = tiny_repo("day", "- target: greeting\n  steps:\n  - op: print\n    message: hello\n");
+    let version_of = |args: &[&str]| -> String {
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_om"));
+        command.args(["make", "-B", "tiny.owl"]).args(args).arg("-C").arg(&root);
+        let out = command.env("TODAY", "2001-02-03").env("VERSION", "9.9").output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let built = std::fs::read_to_string(root.join("src/ontology/tiny.owl")).unwrap();
+        let (_, after) = built.split_once("releases/").unwrap_or_else(|| panic!("no version IRI:\n{built}"));
+        after.split('/').next().unwrap().to_string()
+    };
+    assert_eq!(version_of(&[]), "2001-02-03");
+    assert_eq!(version_of(&["TODAY=2004-05-06"]), "2004-05-06");
+    assert_eq!(version_of(&["VERSION=1.2"]), "1.2");
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -1831,10 +2031,11 @@ fn a_file_states_its_version_and_iri_over_the_standard_build() {
 /// that leaves its version out, one that merges imports and leaves out the IRI
 /// they are named after, that IRI where no imports are merged, the merged import
 /// stated beside `import_group`, an import stated its own way that the standard
-/// build does not have, and a key nothing reads.
+/// build does not have, a header that includes a file the build would need beside
+/// this one, and a key nothing reads.
 #[test]
 fn a_file_is_refused_for_what_its_base_cannot_honour() {
-    let cases: [(&str, &str, &[&str]); 9] = [
+    let cases: [(&str, &str, &[&str]); 10] = [
         (
             "own-with-option",
             "use_builtin_rules: false\nid: tiny\nversion: '1'\nrelease_artefacts:\n- full\n",
@@ -1870,6 +2071,11 @@ fn a_file_is_refused_for_what_its_base_cannot_honour() {
                  \x20 output: src/ontology/imports/zzz_import.owl\n"
             ),
             &["zzz", "import_group"],
+        ),
+        (
+            "header-that-includes",
+            &format!("{TINY_OPTIONS}custom_makefile_header: |\n  A = a\n  -include settings.mk\n"),
+            &["custom_makefile_header", "`-include settings.mk`"],
         ),
         ("old-key", &format!("{TINY_OPTIONS}artefacts: []\n"), &["artefacts"]),
     ];
@@ -2455,6 +2661,37 @@ fn a_switch_with_a_default_is_the_switch_the_standard_build_assigns() {
         let stated = |plan| serde_json::to_string_pretty(&owlmake::spec::OwlmakeSpec::from_plan(plan)).unwrap();
         assert!(stated(&assigned) == stated(&with_defaults), "{name}: {}", first_difference(&stated(&assigned), &stated(&with_defaults)));
     }
+}
+
+/// A repository that tests a switch of the standard build itself, and imports nothing,
+/// takes every spelling of its value that GNU Make does, from its file alone as beside its
+/// build configuration: no step holds the value, which is `true` or is not.
+#[test]
+fn a_switch_a_rule_stands_under_takes_any_value_from_the_file_alone() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/own-rule-under-imp");
+    let (beside, alone) = (repository_for(&fixture, "any_value"), repository_for(&fixture, "any_value_alone"));
+    let (out, said) = om_in(&alone, &["make", "--regenerate", "--plan-only"]);
+    assert!(out.status.success(), "writing the plan file:\n{said}");
+    remove_build_files(&alone);
+    let taken = |root: &Path, file: &str| {
+        let path = root.join("src/ontology").join(file);
+        let text = std::fs::read_to_string(&path).ok();
+        let _ = std::fs::remove_file(&path);
+        text
+    };
+    for value in ["true", "false", "TRUE", "FALSE", "yes", "no", ""] {
+        let given = format!("IMP={value}");
+        for target in ["extra.txt", "other.txt"] {
+            gnu_make(&beside.join("src/ontology"), &[target, &given]);
+            let by_make = taken(&beside, target);
+            for (from, root) in [("beside the build configuration", &beside), ("from the file alone", &alone)] {
+                let (_, said) = om_in(root, &["make", target, &given]);
+                assert_eq!(taken(root, target), by_make, "`{target}` under `{given}`, {from}, against GNU Make:\n{said}");
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&beside);
+    let _ = std::fs::remove_dir_all(&alone);
 }
 
 /// The first line two texts differ in, as each has it.

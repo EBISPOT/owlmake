@@ -1,0 +1,6 @@
+set for me
+<a-3> <b-3> <c-3> made
+three four
+1
+a.a b.b c.c <q-none> <q-r>
+three four full! one two

@@ -1,0 +1,66 @@
+Prefix(:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/only.owl>
+
+# A class with the restriction another is defined by is below it, and is all it is.
+Declaration(Class(:meal))
+Declaration(Class(:plant))
+Declaration(Class(:vegan-meal))
+Declaration(Class(:salad))
+Declaration(Class(:menu))
+Declaration(Class(:health))
+Declaration(ObjectProperty(:has_part))
+Declaration(ObjectProperty(:good_for))
+Declaration(ObjectProperty(:offers))
+EquivalentClasses(:vegan-meal ObjectIntersectionOf(:meal ObjectAllValuesFrom(:has_part :plant)))
+SubClassOf(:vegan-meal ObjectSomeValuesFrom(:good_for :health))
+SubClassOf(:salad ObjectIntersectionOf(:meal ObjectAllValuesFrom(:has_part :plant)))
+SubClassOf(:menu ObjectSomeValuesFrom(:offers ObjectIntersectionOf(:meal ObjectAllValuesFrom(:has_part :plant))))
+
+# A restriction to a narrower class is not below the one to the wider class, and one to a
+# union is the same whatever the order of its members.
+Declaration(Class(:leaf))
+Declaration(Class(:fruit))
+Declaration(Class(:leaf-meal))
+Declaration(Class(:leaf-or-fruit-meal))
+Declaration(Class(:fruit-or-leaf-meal))
+SubClassOf(:leaf :plant)
+EquivalentClasses(:leaf-meal ObjectIntersectionOf(:meal ObjectAllValuesFrom(:has_part :leaf)))
+EquivalentClasses(:leaf-or-fruit-meal ObjectAllValuesFrom(:has_part ObjectUnionOf(:leaf :fruit)))
+EquivalentClasses(:fruit-or-leaf-meal ObjectAllValuesFrom(:has_part ObjectUnionOf(:fruit :leaf)))
+
+# At most one, and none.
+Declaration(Class(:single))
+Declaration(Class(:solo))
+Declaration(Class(:plantless))
+Declaration(Class(:stone))
+EquivalentClasses(:single ObjectMaxCardinality(1 :has_part :plant))
+SubClassOf(:solo ObjectMaxCardinality(1 :has_part :plant))
+EquivalentClasses(:plantless ObjectMaxCardinality(0 :has_part :plant))
+SubClassOf(:stone ObjectComplementOf(ObjectSomeValuesFrom(:has_part :plant)))
+
+# In a restriction of the same kind, as a member of a union, and as a property's domain.
+Declaration(Class(:nested))
+Declaration(Class(:in-nested))
+Declaration(Class(:either))
+Declaration(Class(:snack))
+Declaration(Class(:food))
+Declaration(Class(:eater))
+Declaration(Class(:herbivore))
+Declaration(ObjectProperty(:eats))
+EquivalentClasses(:nested ObjectAllValuesFrom(:offers ObjectAllValuesFrom(:has_part :plant)))
+SubClassOf(:in-nested ObjectAllValuesFrom(:offers ObjectAllValuesFrom(:has_part :plant)))
+SubClassOf(:either ObjectUnionOf(ObjectIntersectionOf(:meal ObjectAllValuesFrom(:has_part :plant)) :snack))
+SubClassOf(:vegan-meal :food)
+SubClassOf(:snack :food)
+ObjectPropertyDomain(:eats ObjectAllValuesFrom(:eats :plant))
+EquivalentClasses(:herbivore ObjectAllValuesFrom(:eats :plant))
+SubClassOf(:eater ObjectSomeValuesFrom(:eats :leaf))
+
+# To something that is not read, it is not read either.
+Declaration(Class(:bunch-only))
+Declaration(Class(:bunched))
+EquivalentClasses(:bunch-only ObjectIntersectionOf(:meal ObjectAllValuesFrom(:has_part ObjectMinCardinality(2 :has_part :leaf))))
+SubClassOf(:bunched ObjectIntersectionOf(:meal ObjectAllValuesFrom(:has_part ObjectMinCardinality(2 :has_part :leaf))))
+)

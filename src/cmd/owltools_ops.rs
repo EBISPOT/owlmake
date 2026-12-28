@@ -793,10 +793,11 @@ fn merge_imports_closure(mut model: Model) -> Result<Model> {
     }
     let mut comments: Vec<String> = Vec::new();
     for source in std::mem::take(&mut model.import_sources) {
-        let imported = match &source.path {
+        let mut imported = match &source.path {
             Some(path) => crate::io::load_import(path)?,
             None => crate::io::load_import_iri(&source.iri)?,
         };
+        model.imports_changed.give(&source, &mut imported);
         let (iri, version) = crate::cmd::annotate::ontology_iris(&imported);
         let iri = iri.with_context(|| {
             format!("owltools --merge-imports-closure: the import <{}> is an ontology with no IRI", source.iri)
@@ -910,7 +911,11 @@ fn extract_properties(model: &Model, names: &[NamedProperty], subproperties: boo
     crate::dosdp::declare_signature(&mut ont, &model.build);
     let mut out = Model::from_parts(ont, Default::default());
     out.new_document_format();
-    out.banner_labels = labels.into_iter().filter(|(iri, _)| properties.contains(iri)).collect();
+    out.banner_labels = labels
+        .into_iter()
+        .filter(|(iri, _)| properties.contains(iri))
+        .map(|(iri, label)| (iri, crate::model::DocLabel::Literal(label)))
+        .collect();
     set_ontology_id(&mut out, EXTRACTED_PROPERTIES, None);
     Ok(out)
 }
@@ -1451,7 +1456,10 @@ pub fn extract_mingraph(mut model: Model, idspace: Option<&str>, keep_annotation
     // obsolete; the graph is of the ontology's own axioms.
     let obsolete = obsolete_classes(&model);
     let labels = owltools_labels(&model);
-    let banner_labels = crate::io::comment_labels(&model);
+    let banner_labels = crate::io::comment_labels(&model)
+        .into_iter()
+        .map(|(iri, label)| (iri, crate::model::DocLabel::Literal(label)))
+        .collect();
     crate::cmd::set_imports_apart(&mut model);
     let own_obsolete = obsolete_classes(&model);
 

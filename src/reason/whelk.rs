@@ -71,6 +71,60 @@ pub(crate) fn translate(model: &Model) -> whelk::whelk::model::TranslatedOntolog
     translated
 }
 
+/// `model`'s axioms as the reasoner reads them ([`as_read`]), and its declarations. A
+/// restriction it reads as a class is that class ([`is_atom`]). An axiom with an
+/// expression it does not read — a minimum or an exact cardinality, an inverse
+/// property — is left out whole, and of a set of equivalent classes only such a member
+/// is. Borrowed when it reads each as it is stated.
+pub(crate) fn axioms_read(model: &Model) -> Cow<'_, crate::model::Onto> {
+    use horned_owl::model::EquivalentClasses;
+    fn whole(c: &Component<RcStr>) -> Option<Cow<'_, Component<RcStr>>> {
+        if matches!(c, Component::DeclareClass(_) | Component::DeclareNamedIndividual(_)) {
+            return Some(Cow::Borrowed(c));
+        }
+        let read = as_read(c)?;
+        let reads = match &*read {
+            Component::SubClassOf(ax) => convertible(&ax.sub) && convertible(&ax.sup),
+            Component::ObjectPropertyDomain(ax) => convertible(&ax.ce),
+            Component::ObjectPropertyRange(ax) => convertible(&ax.ce),
+            Component::ClassAssertion(ax) => convertible(&ax.ce),
+            Component::EquivalentClasses(ax) if !ax.0.iter().all(convertible) => {
+                let members = ax.0.iter().filter(|ce| convertible(ce)).cloned().collect();
+                return Some(Cow::Owned(Component::EquivalentClasses(EquivalentClasses(members))));
+            }
+            _ => true,
+        };
+        reads.then_some(read)
+    }
+    let axioms = crate::reason::owl_axioms(model);
+    if axioms.iter().all(|ac| matches!(whole(&ac.component), Some(Cow::Borrowed(_)))) {
+        return axioms;
+    }
+    let read = axioms.iter().filter_map(|ac| {
+        whole(&ac.component).map(|c| AnnotatedComponent { component: c.into_owned(), ann: Default::default() })
+    });
+    Cow::Owned(read.collect())
+}
+
+/// The named classes the reasoner holds: those an axiom it reads names. A class
+/// that is only declared, or only annotated, is not one of them.
+pub(crate) fn held_classes(model: &Model) -> HashSet<String> {
+    let translated = translate(model);
+    let interner = &translated.interner;
+    translated
+        .concept_inclusions
+        .iter()
+        .flat_map(|ci| [ci.subclass, ci.superclass])
+        .chain(translated.role_ranges.iter().map(|rr| rr.range))
+        .flat_map(|c| interner.concept_signature(c))
+        .filter(|&c| is_class(interner, c))
+        .filter_map(|c| match interner.concept_data(c) {
+            ConceptData::AtomicConcept(name) => Some(name.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
 /// `translated` with the filler of each restriction its axioms read as a
 /// class ([`object_restriction`]), and of each restriction such a filler
 /// names in turn, as a concept the reasoner holds: `F ⊑ F`. The reasoner reads

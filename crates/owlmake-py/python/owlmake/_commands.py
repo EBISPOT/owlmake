@@ -296,7 +296,7 @@ def unmerge(*, input: Optional[Sequence[StrOrPath]] = None, second_input: Option
     """Remove the axioms of a second ontology from the first
 
     Flags:
-    input: (--input / -i) Input ontology files (repeatable). The FIRST is the base; every subsequent input has its axioms subtracted from it. When a model is piped in, the piped model is the base and all `-i` inputs are subtracted
+    input: (--input / -i) Input ontology files (repeatable). The FIRST is the base; every subsequent input has its axioms, and those of what it imports, subtracted from it. When a model is piped in, the piped model is the base and all `-i` inputs are subtracted
     second_input: (--second-input) The ontology whose axioms are subtracted from the input (owlmake alias; equivalent to giving a second `-i`)
     inputs: (--inputs / -p) Subtract every ontology matching this glob pattern
     output: (--output / -o)
@@ -337,7 +337,7 @@ def _chain_unmerge(self, *, input: Optional[Sequence[StrOrPath]] = None, second_
     """Remove the axioms of a second ontology from the first
 
     Flags:
-    input: (--input / -i) Input ontology files (repeatable). The FIRST is the base; every subsequent input has its axioms subtracted from it. When a model is piped in, the piped model is the base and all `-i` inputs are subtracted
+    input: (--input / -i) Input ontology files (repeatable). The FIRST is the base; every subsequent input has its axioms, and those of what it imports, subtracted from it. When a model is piped in, the piped model is the base and all `-i` inputs are subtracted
     second_input: (--second-input) The ontology whose axioms are subtracted from the input (owlmake alias; equivalent to giving a second `-i`)
     inputs: (--inputs / -p) Subtract every ontology matching this glob pattern
     output: (--output / -o)
@@ -2835,8 +2835,8 @@ def information_content(*, input: Optional[StrOrPath] = None, output: Optional[S
     format: (--format / -f)
     property: (--property / -p) Annotation property IRI/CURIE to carry the IC score (default: `reasoner:normalizedInformationContent`)
     reasoner: (--reasoner / -r) Classify with this reasoner before computing IC, so the score reflects the *inferred* subclass hierarchy: e.g. `elk`, `structural`, `emr`, `owlmake`, `whelk`, `hermit`, or `jfact`. When omitted, IC is computed over the subclass axioms already in the ontology (chain `owlmake reason … information-content …` for the same effect with finer control)
-    relations: (--relations) Compute IC over the full **relation graph** rather than only the subclass hierarchy: materialize ubergraph's redundant existential-relation graph (every `SubClassOf C (R some D)` becomes an `R` edge, transitively closed) and count references across *all* edges, matching ubergraph's `normalizedInformationContent`. Implies EL reasoning, so `--reasoner` is ignored. Without this flag IC is the subclass-only structural measure
-    reference_count: (--reference-count) Also emit an integer `reasoner:referenceCount` per class — the size of its reflexive-transitive subclass set (or, with `--relations`, its total reference count across all relation edges)
+    relations: (--relations) Compute IC over the full **relation graph** rather than only the subclass hierarchy: materialize ubergraph's redundant existential-relation graph (every `SubClassOf C (R some D)` becomes an `R` edge, transitively closed) and count the classes that refer to each class by any edge, each of them once, matching ubergraph's `normalizedInformationContent`. Implies EL reasoning, so `--reasoner` is ignored. Without this flag IC is the subclass-only structural measure
+    reference_count: (--reference-count) Also emit an integer `reasoner:referenceCount` per class — the size of its reflexive-transitive subclass set (or, with `--relations`, the number of classes that refer to it by any relation, itself among them)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -2880,8 +2880,8 @@ def _chain_information_content(self, *, input: Optional[StrOrPath] = None, outpu
     format: (--format / -f)
     property: (--property / -p) Annotation property IRI/CURIE to carry the IC score (default: `reasoner:normalizedInformationContent`)
     reasoner: (--reasoner / -r) Classify with this reasoner before computing IC, so the score reflects the *inferred* subclass hierarchy: e.g. `elk`, `structural`, `emr`, `owlmake`, `whelk`, `hermit`, or `jfact`. When omitted, IC is computed over the subclass axioms already in the ontology (chain `owlmake reason … information-content …` for the same effect with finer control)
-    relations: (--relations) Compute IC over the full **relation graph** rather than only the subclass hierarchy: materialize ubergraph's redundant existential-relation graph (every `SubClassOf C (R some D)` becomes an `R` edge, transitively closed) and count references across *all* edges, matching ubergraph's `normalizedInformationContent`. Implies EL reasoning, so `--reasoner` is ignored. Without this flag IC is the subclass-only structural measure
-    reference_count: (--reference-count) Also emit an integer `reasoner:referenceCount` per class — the size of its reflexive-transitive subclass set (or, with `--relations`, its total reference count across all relation edges)
+    relations: (--relations) Compute IC over the full **relation graph** rather than only the subclass hierarchy: materialize ubergraph's redundant existential-relation graph (every `SubClassOf C (R some D)` becomes an `R` edge, transitively closed) and count the classes that refer to each class by any edge, each of them once, matching ubergraph's `normalizedInformationContent`. Implies EL reasoning, so `--reasoner` is ignored. Without this flag IC is the subclass-only structural measure
+    reference_count: (--reference-count) Also emit an integer `reasoner:referenceCount` per class — the size of its reflexive-transitive subclass set (or, with `--relations`, the number of classes that refer to it by any relation, itself among them)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -4122,16 +4122,18 @@ def _chain_ubergraph(self, *, input: Optional[Sequence[StrOrPath]] = None, mirro
 Chain.ubergraph = _chain_ubergraph
 
 
-def make(*, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = False, keep_going: bool = False, dry_run: bool = False, jobs: Optional[StrOrPath] = None, assume_new: Optional[Sequence[StrOrPath]] = None, directory: Optional[StrOrPath] = None, file: Optional[Sequence[StrOrPath]] = None, rebuild: Optional[Sequence[StrOrPath]] = None, keep: Optional[Sequence[StrOrPath]] = None, list_targets: bool = False, list_files: bool = False, plan_only: bool = False, plan_format: Optional[StrOrPath] = None, regenerate: bool = False, imports: Optional[StrOrPath] = None, patterns: Optional[StrOrPath] = None, output_dir: Optional[StrOrPath] = None, artefact: Optional[Sequence[StrOrPath]] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+def make(*, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = False, keep_going: bool = False, no_keep_going: bool = False, ignore_errors: bool = False, dry_run: bool = False, jobs: Optional[StrOrPath] = None, assume_new: Optional[Sequence[StrOrPath]] = None, directory: Optional[StrOrPath] = None, file: Optional[Sequence[StrOrPath]] = None, rebuild: Optional[Sequence[StrOrPath]] = None, keep: Optional[Sequence[StrOrPath]] = None, list_targets: bool = False, list_files: bool = False, plan_only: bool = False, plan_format: Optional[StrOrPath] = None, regenerate: bool = False, imports: Optional[StrOrPath] = None, patterns: Optional[StrOrPath] = None, output_dir: Optional[StrOrPath] = None, artefact: Optional[Sequence[StrOrPath]] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Build an ontology's release artefacts: resolve the repo's plan (its `owlmake.yaml`, or one generated from its build configuration), then run the requested targets. Defaults to the current directory
 
     Flags:
     targets: Targets to build: e.g. `owlmake oba.owl oba-base.owl oba.obo`. As well as release artefacts (matched by filename `oba.owl`, artefact name `base`, or export format `obo`), the standard build targets are accepted here too (`refresh-imports`, `prepare-release`, `test`, …), as is any other target the repository defines. With no targets, every artefact configured in the repo is built
     always_make: (--always-make / -B) `-B`/`--always-make`: run every target's recipe even when its output is newer than its prerequisites. Execution applies the up-to-date test to recipe targets, so without this there is no way to force a rebuild (MONDO's CI passes `-B`)
     keep_going: (--keep-going / -k) `-k`/`--keep-going`: when a target fails, carry on with the targets that do not depend on it, then exit non-zero. A release with one unbuildable artefact still produces the rest
+    no_keep_going: (--no-keep-going / --stop / -S) `-S`/`--no-keep-going`: stop at the first target that fails, as a run does that is given neither. This and `-k` undo each other: the last one given holds, over what the make that started this one was given too
+    ignore_errors: (--ignore-errors / -i) `-i`/`--ignore-errors`: go on past a line of a recipe that fails, with the next line, and take the target for made. What is left undone is said. A target no rule makes still ends the run
     dry_run: (--dry-run / --just-print / --recon / -n) `-n`/`--dry-run`: print the recipes this run would carry out, in the order it would, and carry out none. What a target is made from is looked at as a build looks at it, taking each target whose recipe is printed for made, and a make that a recipe starts prints its own. Nothing is written
-    jobs: (--jobs / -j) `-j`/`--jobs`: build up to this many targets at once. A target starts once everything it needs is built, and targets that need nothing of each other run side by side; with one job, targets are built one after another: the goals in the order given, each after what it needs, in the order it lists them
-    assume_new: (--assume-new / -W) `-W`/`--assume-new`: pretend the named file was just modified. Targets that depend on it run their recipes, and what it is made from is brought up to date. Its own recipe runs only where no date says whether it should: under `-B`, and where it needs a phony target. This is how `recreate-components` forces the component recipes over their stamps
+    jobs: (--jobs / -j) `-j`/`--jobs`: build up to this many targets at once. With no number, as many as can be (`unlimited`). A target starts once everything it needs is built, and targets that need nothing of each other run side by side; with one job, targets are built one after another: the goals in the order given, each after what it needs, in the order it lists them
+    assume_new: (--assume-new / --what-if / --new-file / -W) `-W`/`--assume-new`: pretend the named file was just modified. Targets that depend on it run their recipes, and what it is made from is brought up to date. Its own recipe runs only where no date says whether it should: under `-B`, and where it needs a phony target. This is how `recreate-components` forces the component recipes over their stamps
     directory: (--directory / --repo / -C) Directory of the ontology repo to build (its root, the `src/ontology` directory, or the `<id>-odk.yaml` file). Defaults to the current directory
     file: (--file / --makefile / -f) The build configuration to read, as `make` takes it. The one of the repository says nothing, since that is the build the plan states; any other file is a build of its own and is refused
     rebuild: (--rebuild) Rebuild these target groups even where their outputs are present, e.g. `--rebuild imports --rebuild mirrors`: every target of the group that what the run builds needs is made again, and so is what is made from it
@@ -4143,7 +4145,7 @@ def make(*, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = F
     regenerate: (--regenerate) Write the plan file from the repository's build configuration
     imports: (--imports) How to obtain import modules: `cached` (reuse committed mirror/import files; default) or `fresh` (rebuild them)
     patterns: (--patterns) How to obtain `patterns/definitions.owl`: `regenerate` (rebuild from the DOSDP patterns with owlmake's dosdp engine, `PAT=true`; default) or `cached` (reuse the committed file, `PAT=false`)
-    output_dir: (--output-dir / -o) Output directory for built artefacts (default: the ontology directory)
+    output_dir: (--output-dir) Output directory for built artefacts (default: the ontology directory)
     artefact: (--artefact / -a) Restrict to specific release artefacts (repeatable). The flag form of the positional targets above — matched by artefact name (e.g. `full`), target filename (e.g. `oba.owl`), or export format (e.g. `obo`); combined with any positional targets
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
@@ -4161,6 +4163,8 @@ def make(*, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = F
         "targets": targets,
         "always_make": always_make,
         "keep_going": keep_going,
+        "stop": no_keep_going,
+        "ignore_errors": ignore_errors,
         "dry_run": dry_run,
         "jobs": jobs,
         "assume_new": assume_new,
@@ -4191,16 +4195,18 @@ def make(*, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = F
     }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
-def _chain_make(self, *, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = False, keep_going: bool = False, dry_run: bool = False, jobs: Optional[StrOrPath] = None, assume_new: Optional[Sequence[StrOrPath]] = None, directory: Optional[StrOrPath] = None, file: Optional[Sequence[StrOrPath]] = None, rebuild: Optional[Sequence[StrOrPath]] = None, keep: Optional[Sequence[StrOrPath]] = None, list_targets: bool = False, list_files: bool = False, plan_only: bool = False, plan_format: Optional[StrOrPath] = None, regenerate: bool = False, imports: Optional[StrOrPath] = None, patterns: Optional[StrOrPath] = None, output_dir: Optional[StrOrPath] = None, artefact: Optional[Sequence[StrOrPath]] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+def _chain_make(self, *, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = False, keep_going: bool = False, no_keep_going: bool = False, ignore_errors: bool = False, dry_run: bool = False, jobs: Optional[StrOrPath] = None, assume_new: Optional[Sequence[StrOrPath]] = None, directory: Optional[StrOrPath] = None, file: Optional[Sequence[StrOrPath]] = None, rebuild: Optional[Sequence[StrOrPath]] = None, keep: Optional[Sequence[StrOrPath]] = None, list_targets: bool = False, list_files: bool = False, plan_only: bool = False, plan_format: Optional[StrOrPath] = None, regenerate: bool = False, imports: Optional[StrOrPath] = None, patterns: Optional[StrOrPath] = None, output_dir: Optional[StrOrPath] = None, artefact: Optional[Sequence[StrOrPath]] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
     """Build an ontology's release artefacts: resolve the repo's plan (its `owlmake.yaml`, or one generated from its build configuration), then run the requested targets. Defaults to the current directory
 
     Flags:
     targets: Targets to build: e.g. `owlmake oba.owl oba-base.owl oba.obo`. As well as release artefacts (matched by filename `oba.owl`, artefact name `base`, or export format `obo`), the standard build targets are accepted here too (`refresh-imports`, `prepare-release`, `test`, …), as is any other target the repository defines. With no targets, every artefact configured in the repo is built
     always_make: (--always-make / -B) `-B`/`--always-make`: run every target's recipe even when its output is newer than its prerequisites. Execution applies the up-to-date test to recipe targets, so without this there is no way to force a rebuild (MONDO's CI passes `-B`)
     keep_going: (--keep-going / -k) `-k`/`--keep-going`: when a target fails, carry on with the targets that do not depend on it, then exit non-zero. A release with one unbuildable artefact still produces the rest
+    no_keep_going: (--no-keep-going / --stop / -S) `-S`/`--no-keep-going`: stop at the first target that fails, as a run does that is given neither. This and `-k` undo each other: the last one given holds, over what the make that started this one was given too
+    ignore_errors: (--ignore-errors / -i) `-i`/`--ignore-errors`: go on past a line of a recipe that fails, with the next line, and take the target for made. What is left undone is said. A target no rule makes still ends the run
     dry_run: (--dry-run / --just-print / --recon / -n) `-n`/`--dry-run`: print the recipes this run would carry out, in the order it would, and carry out none. What a target is made from is looked at as a build looks at it, taking each target whose recipe is printed for made, and a make that a recipe starts prints its own. Nothing is written
-    jobs: (--jobs / -j) `-j`/`--jobs`: build up to this many targets at once. A target starts once everything it needs is built, and targets that need nothing of each other run side by side; with one job, targets are built one after another: the goals in the order given, each after what it needs, in the order it lists them
-    assume_new: (--assume-new / -W) `-W`/`--assume-new`: pretend the named file was just modified. Targets that depend on it run their recipes, and what it is made from is brought up to date. Its own recipe runs only where no date says whether it should: under `-B`, and where it needs a phony target. This is how `recreate-components` forces the component recipes over their stamps
+    jobs: (--jobs / -j) `-j`/`--jobs`: build up to this many targets at once. With no number, as many as can be (`unlimited`). A target starts once everything it needs is built, and targets that need nothing of each other run side by side; with one job, targets are built one after another: the goals in the order given, each after what it needs, in the order it lists them
+    assume_new: (--assume-new / --what-if / --new-file / -W) `-W`/`--assume-new`: pretend the named file was just modified. Targets that depend on it run their recipes, and what it is made from is brought up to date. Its own recipe runs only where no date says whether it should: under `-B`, and where it needs a phony target. This is how `recreate-components` forces the component recipes over their stamps
     directory: (--directory / --repo / -C) Directory of the ontology repo to build (its root, the `src/ontology` directory, or the `<id>-odk.yaml` file). Defaults to the current directory
     file: (--file / --makefile / -f) The build configuration to read, as `make` takes it. The one of the repository says nothing, since that is the build the plan states; any other file is a build of its own and is refused
     rebuild: (--rebuild) Rebuild these target groups even where their outputs are present, e.g. `--rebuild imports --rebuild mirrors`: every target of the group that what the run builds needs is made again, and so is what is made from it
@@ -4212,7 +4218,7 @@ def _chain_make(self, *, targets: Optional[Sequence[StrOrPath]] = None, always_m
     regenerate: (--regenerate) Write the plan file from the repository's build configuration
     imports: (--imports) How to obtain import modules: `cached` (reuse committed mirror/import files; default) or `fresh` (rebuild them)
     patterns: (--patterns) How to obtain `patterns/definitions.owl`: `regenerate` (rebuild from the DOSDP patterns with owlmake's dosdp engine, `PAT=true`; default) or `cached` (reuse the committed file, `PAT=false`)
-    output_dir: (--output-dir / -o) Output directory for built artefacts (default: the ontology directory)
+    output_dir: (--output-dir) Output directory for built artefacts (default: the ontology directory)
     artefact: (--artefact / -a) Restrict to specific release artefacts (repeatable). The flag form of the positional targets above — matched by artefact name (e.g. `full`), target filename (e.g. `oba.owl`), or export format (e.g. `obo`); combined with any positional targets
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
@@ -4230,6 +4236,8 @@ def _chain_make(self, *, targets: Optional[Sequence[StrOrPath]] = None, always_m
         "targets": targets,
         "always_make": always_make,
         "keep_going": keep_going,
+        "stop": no_keep_going,
+        "ignore_errors": ignore_errors,
         "dry_run": dry_run,
         "jobs": jobs,
         "assume_new": assume_new,
@@ -4266,7 +4274,7 @@ Chain.make = _chain_make
 def prepare_release(*, directory: Optional[StrOrPath] = None, output_dir: Optional[StrOrPath] = None, imports: Optional[StrOrPath] = None, assignments: Optional[Sequence[StrOrPath]] = None, patterns: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Build what the release needs — its checks, reports and artefacts, and whatever the repository adds to it — then run the release's own steps, which publish it (`prepare_release`)
 
-    Aliases: prepare_release, all
+    Aliases: prepare_release
 
     Flags:
     directory: (--directory / --repo / -C)
@@ -4309,7 +4317,7 @@ def prepare_release(*, directory: Optional[StrOrPath] = None, output_dir: Option
 def _chain_prepare_release(self, *, directory: Optional[StrOrPath] = None, output_dir: Optional[StrOrPath] = None, imports: Optional[StrOrPath] = None, assignments: Optional[Sequence[StrOrPath]] = None, patterns: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
     """Build what the release needs — its checks, reports and artefacts, and whatever the repository adds to it — then run the release's own steps, which publish it (`prepare_release`)
 
-    Aliases: prepare_release, all
+    Aliases: prepare_release
 
     Flags:
     directory: (--directory / --repo / -C)
@@ -5867,13 +5875,13 @@ Chain.dosdp = _chain_dosdp
 
 
 def sed(*, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
-    """Run the bundled `sed` (uutils' POSIX/GNU stream editor)
+    """Edit lines by a script, as GNU `sed` does
     """
     return _rt.run_command('sed', {}, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
 def _chain_sed(self) -> 'Chain':
-    """Run the bundled `sed` (uutils' POSIX/GNU stream editor)
+    """Edit lines by a script, as GNU `sed` does
     """
     return self._add('sed', {})
 

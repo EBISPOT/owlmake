@@ -1,0 +1,3 @@
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+PREFIX : <http://ex.org/>
+SELECT (IF(1.0+1 = 2, 1.50, 2) AS ?x0) (COALESCE(1/0, 2.50) AS ?x1) (COALESCE(1/0, 1.0+1) AS ?x2) (1.0+1 = 2 AS ?x3) (1.0+1 = 2.00 AS ?x4) (sameTerm(1.0+1, 2.0) AS ?x5) (sameTerm(1.50+0, 1.50) AS ?x6) ((1.0+1) IN (2, 3) AS ?x7) (0.1+0.2 = 0.3 AS ?x8) (1/3 = 0.333333333333333333 AS ?x9) (1/3 < 0.34 AS ?x10) (1.0 < 1.0e0 AS ?x11) (1.1 = 1.1e0 AS ?x12) (xsd:float("1.1") = 1.1 AS ?x13) WHERE {}

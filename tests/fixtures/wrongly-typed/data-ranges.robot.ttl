@@ -1,0 +1,131 @@
+@prefix : <http://example.org/o#> .
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xml: <http://www.w3.org/XML/1998/namespace> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@base <http://example.org/o> .
+
+<http://example.org/o> rdf:type owl:Ontology .
+
+#################################################################
+#    Datatypes
+#################################################################
+
+###  http://example.org/Class
+ex:Class rdf:type rdfs:Datatype .
+
+
+###  http://example.org/Defined
+ex:Defined rdf:type rdfs:Datatype .
+
+
+###  http://www.w3.org/2001/XMLSchema#date
+xsd:date rdf:type rdfs:Datatype .
+
+
+#################################################################
+#    Data properties
+#################################################################
+
+###  http://example.org/d
+ex:d rdf:type owl:DatatypeProperty ;
+     rdfs:range [ rdf:type rdfs:Datatype ;
+                  owl:unionOf ( xsd:string
+                                [ rdf:type rdfs:Datatype ;
+                                  owl:datatypeComplementOf xsd:date
+                                ]
+                                [ rdf:type rdfs:Datatype ;
+                                  owl:oneOf [ rdf:type rdf:List ;
+                                              rdf:first "a" ;
+                                              rdf:rest rdf:nil
+                                            ]
+                                ]
+                                [ rdf:type rdfs:Datatype ;
+                                  owl:onDatatype xsd:integer ;
+                                  owl:withRestrictions ( [ xsd:minInclusive 1
+                                                         ]
+                                                       )
+                                ]
+                              )
+                ] ,
+                [ rdf:type rdfs:Datatype ;
+                  owl:datatypeComplementOf xsd:integer
+                ] ,
+                [ rdf:type rdfs:Datatype ;
+                  owl:datatypeComplementOf xsd:string
+                ] ,
+                [ rdf:type rdfs:Datatype ;
+                  owl:oneOf [ rdf:type rdf:List ;
+                              rdf:first "a" ;
+                              rdf:rest [ rdf:type rdf:List ;
+                                         rdf:first "b" ;
+                                         rdf:rest rdf:nil
+                                       ]
+                            ]
+                ] .
+
+
+#################################################################
+#    Classes
+#################################################################
+
+###  http://example.org/A
+ex:A rdf:type owl:Class ;
+     rdfs:subClassOf [ rdf:type owl:Restriction ;
+                       owl:onProperty ex:d ;
+                       owl:someValuesFrom [ rdf:type owl:Class ;
+                                            owl:unionOf ( xsd:integer
+                                                          xsd:string
+                                                        )
+                                          ]
+                     ] ,
+                     [ rdf:type owl:Restriction ;
+                       owl:onProperty ex:d ;
+                       owl:minQualifiedCardinality "2"^^xsd:nonNegativeInteger ;
+                       owl:onDataRange [ rdf:type rdfs:Datatype ;
+                                         owl:onDatatype xsd:integer ;
+                                         owl:withRestrictions ( [ xsd:minInclusive 1
+                                                                ]
+                                                                [ xsd:maxInclusive 9
+                                                                ]
+                                                              )
+                                       ]
+                     ] ,
+                     [ rdf:type owl:Restriction ;
+                       owl:onProperty ex:d ;
+                       owl:maxQualifiedCardinality "3"^^xsd:nonNegativeInteger ;
+                       owl:onDataRange [ rdf:type rdfs:Datatype ;
+                                         owl:unionOf ( xsd:integer
+                                                       xsd:string
+                                                     )
+                                       ]
+                     ] .
+
+
+###  http://example.org/Class
+ex:Class rdf:type owl:Class ;
+         owl:equivalentClass _:genid31 .
+
+_:genid31 rdf:type owl:Class ;
+           owl:unionOf ( xsd:integer
+                         xsd:string
+                       ) .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:Class ;
+   owl:annotatedProperty owl:equivalentClass ;
+   owl:annotatedTarget _:genid31 ;
+   rdfs:comment "annotated"
+ ] .
+
+
+###  http://example.org/Defined
+ex:Defined rdf:type owl:Class ;
+           owl:equivalentClass [ rdf:type owl:Class ;
+                                 owl:complementOf xsd:integer
+                               ] .
+
+
+###  Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi

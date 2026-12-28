@@ -40,6 +40,7 @@ use crate::sparql::{
 use crate::storage::StorageOptions;
 #[cfg(not(target_family = "wasm"))]
 use crate::storage::map_thread_result;
+use crate::storage::memory::MemoryStorageTransaction;
 use crate::storage::numeric_encoder::{Decoder, EncodedQuad, EncodedTerm};
 pub use crate::storage::{CorruptionError, LoaderError, SerializerError, StorageError};
 use crate::storage::{
@@ -784,6 +785,33 @@ impl Store {
         Ok(())
     }
 
+    /// Fills this store, one in memory, with quads of terms it is given once each.
+    ///
+    /// Usage example:
+    /// ```
+    /// use oxigraph::model::*;
+    /// use oxigraph::store::Store;
+    ///
+    /// let ex = NamedNodeRef::new("http://example.com")?;
+    ///
+    /// let store = Store::new()?;
+    /// let mut filling = store.start_filling()?;
+    /// let stored = filling.term(ex);
+    /// filling.insert(&stored, &stored, &stored, None);
+    /// filling.insert(&stored, &stored, &stored, Some(&stored));
+    /// filling.commit();
+    ///
+    /// assert!(store.contains(QuadRef::new(ex, ex, ex, GraphNameRef::DefaultGraph))?);
+    /// assert!(store.contains(QuadRef::new(ex, ex, ex, ex))?);
+    /// assert!(store.contains_named_graph(ex)?);
+    /// # Result::<_, Box<dyn std::error::Error>>::Ok(())
+    /// ```
+    pub fn start_filling(&self) -> Result<Filling<'_>, StorageError> {
+        Ok(Filling {
+            transaction: self.storage.start_memory_transaction()?,
+        })
+    }
+
     /// Removes a quad from this store.
     ///
     /// Usage example:
@@ -1128,6 +1156,48 @@ impl IntoIterator for &Store {
     #[inline]
     fn into_iter(self) -> Self::IntoIter {
         self.iter()
+    }
+}
+
+/// A transaction that adds quads of terms the store has been given: the text of a
+/// term is hashed and looked up when it is given, and not for each quad it is in.
+///
+/// See [`Store::start_filling`].
+#[must_use]
+pub struct Filling<'a> {
+    transaction: MemoryStorageTransaction<'a>,
+}
+
+/// A term a store has been given ([`Filling::term`]).
+#[derive(Clone)]
+pub struct StoredTerm(EncodedTerm);
+
+impl Filling<'_> {
+    /// Gives the store a term.
+    pub fn term<'b>(&self, term: impl Into<TermRef<'b>>) -> StoredTerm {
+        StoredTerm(self.transaction.store_term(term.into()))
+    }
+
+    /// Adds a quad of terms this filling has given the store, to the default graph
+    /// where it names none.
+    pub fn insert(
+        &mut self,
+        subject: &StoredTerm,
+        predicate: &StoredTerm,
+        object: &StoredTerm,
+        graph_name: Option<&StoredTerm>,
+    ) {
+        self.transaction.insert_stored(EncodedQuad {
+            subject: subject.0.clone(),
+            predicate: predicate.0.clone(),
+            object: object.0.clone(),
+            graph_name: graph_name.map_or(EncodedTerm::DefaultGraph, |name| name.0.clone()),
+        });
+    }
+
+    /// Makes the quads added part of the store. Without it none of them is.
+    pub fn commit(self) {
+        self.transaction.commit();
     }
 }
 

@@ -122,6 +122,7 @@ pub fn repair_with(mut model: Model, opts: &RepairOptions) -> Model {
     if opts.invalid_references {
         migrate_deprecated(&mut model, &opts.annotation_properties);
     }
+    crate::cmd::end_outliving_closure(&mut model);
     model
 }
 
@@ -142,7 +143,7 @@ fn merge_axiom_annotations(model: &mut Model) {
         for ac in &twins {
             model.ont.remove(ac);
         }
-        model.ont.insert(AnnotatedComponent { component, ann });
+        model.assert_own(AnnotatedComponent { component, ann });
     }
 }
 

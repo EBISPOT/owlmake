@@ -1,0 +1,7 @@
+Prefix(ex:=<http://example.org/>)
+Ontology(<http://example.org/more.owl>
+Declaration(Class(ex:M))
+Declaration(ObjectProperty(ex:p))
+SubClassOf(Annotation(<http://www.w3.org/2000/01/rdf-schema#comment> "why") ex:M ObjectSomeValuesFrom(ex:p ex:A))
+AnnotationAssertion(<http://www.w3.org/2000/01/rdf-schema#label> ex:M "m & <n>"@en)
+)

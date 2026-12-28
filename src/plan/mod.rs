@@ -8,15 +8,18 @@
 
 pub(crate) mod command;
 pub mod gaps;
+pub mod lines;
 pub mod listing;
 pub mod made;
 pub mod names;
+pub mod shell;
 pub mod stems;
 pub mod step;
 
 use std::fmt;
 
 pub use listing::Each;
+pub use shell::RecipeShell;
 pub use step::{Op, Step};
 use step as robot;
 
@@ -60,7 +63,12 @@ pub struct ArtefactPlan {
     /// seed and the 44 MB merged import on every build.
     pub order_only: Vec<String>,
     pub steps: Vec<Step>,
+    /// What of its steps owlmake cannot do, each as it is said.
     pub gaps: Vec<String>,
+    /// The files it needs that are not there and that nothing makes, each as a printed
+    /// plan says it. No build is refused for one: the target fails when its turn comes,
+    /// and what comes before it is made.
+    pub absent: Vec<String>,
     /// Set when no rule for the target was found.
     pub missing_rule: bool,
     /// The target is reached only by instantiating pattern rules — its concrete
@@ -72,12 +80,15 @@ pub struct ArtefactPlan {
     /// components are all present creates no stamps. The build configuration may
     /// say it of any file (`.SECONDARY: mid.txt`).
     pub intermediate: bool,
-    /// The recipe never names its own target as something it writes (`$@`
-    /// appears nowhere in it, nor the target path itself): it produces only the
-    /// side files its steps name, the target file is never created, and the
-    /// rule simply runs again next time it is asked for. The executor must not
-    /// materialise the threaded pipeline model at the target path — a real
-    /// file would appear that the build never meant to produce.
+    /// The recipe has no closing write ([`made`]): the ontology its steps have in hand
+    /// is written at the target path only by a step that says so. Its commands write
+    /// theirs to the side files the steps name, or to the target on one way through the
+    /// recipe and not on another (`if [ ! -f $@ ]; then robot … -o $@; fi`), or to the
+    /// target and then go on to another file. The target is what the steps make of it —
+    /// `robot verify … && touch $@` leaves an empty marker — or what they print, or, where
+    /// neither names it, no file at all, and the rule runs again next time it is asked
+    /// for. A write at the end would leave a file there that the build never meant to
+    /// produce, or replace the one it did.
     pub side_effect_only: bool,
     /// Where the recipe sends its console output. A check whose rule ends
     /// `… > $@` builds its target out of what the tool prints, so the file exists
@@ -240,7 +251,8 @@ pub enum BranchOf {
 /// values apart by ([`Parameter::cases`]).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Case {
-    /// The value is exactly this text, which a conditional compares it with.
+    /// The value is this text, which a conditional compares it with, or is taken for it by
+    /// every conditional ([`Compared::case`]).
     Is(String),
     /// The value is none of the texts the conditionals compare it with.
     Other,
@@ -253,17 +265,87 @@ pub enum Case {
     Replaced(Option<String>),
 }
 
-impl Case {
-    /// The case `value` falls in, among the texts `cases` a parameter is
-    /// compared with.
-    pub fn of(value: &str, cases: &std::collections::BTreeSet<String>) -> Case {
-        let value = value.trim();
-        if cases.contains(value) {
-            Case::Is(value.to_string())
-        } else {
-            Case::Other
+/// The texts the conditionals of a configuration compare a value with.
+///
+/// `ifeq ($(MODE),fast)` compares the value as it is, the blanks at its ends included:
+/// the one `MODE = fast # the default` gives, `fast` and a blank, is not `fast`.
+/// `ifeq ($(strip $(MODE)),fast)` compares it without them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Compared {
+    /// The texts the value is compared with without the blanks around it.
+    pub stripped: std::collections::BTreeSet<String>,
+    /// The texts it is compared with as it is.
+    pub exact: std::collections::BTreeSet<String>,
+    /// It is told from no text at all where a line adds to it (`FLAGS += -v`), since a blank
+    /// follows what there is and nothing else. That changes what is said and no rule.
+    pub added_to: bool,
+}
+
+impl Compared {
+    /// Note a comparison with `text`, of the value without the blanks around it where
+    /// `stripped`.
+    pub fn add(&mut self, text: String, stripped: bool) {
+        match stripped {
+            true => self.stripped.insert(text),
+            false => self.exact.insert(text),
+        };
+    }
+
+    pub fn extend(&mut self, other: &Compared) {
+        self.stripped.extend(other.stripped.iter().cloned());
+        self.exact.extend(other.exact.iter().cloned());
+        self.added_to |= other.added_to;
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.by_no_conditional() && !self.added_to
+    }
+
+    /// Whether no conditional compares the value with a text.
+    pub fn by_no_conditional(&self) -> bool {
+        self.stripped.is_empty() && self.exact.is_empty()
+    }
+
+    /// The texts the value is told from every other by as it is.
+    pub fn as_it_is(&self) -> std::collections::BTreeSet<String> {
+        self.exact.iter().cloned().chain(self.added_to.then(String::new)).collect()
+    }
+
+    /// The case `value` falls in. The values these tell from no other are one case, named
+    /// by one of them.
+    pub fn case(&self, value: &str) -> Case {
+        if self.as_it_is().contains(value) {
+            return Case::Is(value.to_string());
+        }
+        let text = without_blanks(value);
+        match self.stripped.contains(&text) {
+            true => Case::Is(self.with_a_blank(&text)),
+            false => Case::Other,
         }
     }
+
+    /// Every case but [`Case::Other`].
+    pub fn cases(&self) -> std::collections::BTreeSet<Case> {
+        // No value without the blanks around it is a text that has them.
+        let stripped = self.stripped.iter().filter(|text| without_blanks(text) == **text);
+        let stripped = stripped.map(|text| self.with_a_blank(text));
+        self.as_it_is().into_iter().chain(stripped).map(Case::Is).collect()
+    }
+
+    /// The name of the case of the values that are `text` but for the blanks around it:
+    /// `text`, or, where that is a case of its own, `text` with a blank after it.
+    fn with_a_blank(&self, text: &str) -> String {
+        let (mut named, exact) = (text.to_string(), self.as_it_is());
+        while exact.contains(&named) {
+            named.push(' ');
+        }
+        named
+    }
+}
+
+/// `value` as `$(strip …)` gives it: no blanks around it, and one between its words.
+pub fn without_blanks(value: &str) -> String {
+    value.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// An option a build configuration gives every run of its build
@@ -275,6 +357,8 @@ pub enum RunOption {
     AlwaysMake,
     /// `-n`: the recipes are said and not run.
     DryRun,
+    /// `-i`: a run goes on past a line of a recipe that fails.
+    IgnoreErrors,
     /// `-k`: what does not need a target that failed is still made.
     KeepGoing,
 }
@@ -375,7 +459,13 @@ pub struct ExportCase {
     /// Each variable that differs, with its value there; none where it is not
     /// exported.
     pub exported: std::collections::BTreeMap<String, Option<Exported>>,
+    /// The shell its command lines run in ([`Plan::shell`]), where that differs.
+    pub shell: Option<RecipeShell>,
 }
+
+/// What a build exports and the shell its command lines run in: what every process
+/// a step starts runs under.
+pub type Surroundings<'a> = (&'a std::collections::BTreeMap<String, Exported>, &'a RecipeShell);
 
 /// What a bare build makes for a run other than the default one
 /// ([`Plan::default_target_cases`]): under the other value of a switch, or
@@ -388,20 +478,18 @@ pub struct GoalCase {
 }
 
 impl ExportCase {
-    /// How `other` differs from `exported`, for a run that `of` selects; `None`
-    /// where it does not.
-    pub fn between(
-        of: BranchOf,
-        exported: &std::collections::BTreeMap<String, Exported>,
-        other: &std::collections::BTreeMap<String, Exported>,
-    ) -> Option<ExportCase> {
+    /// How `there` differs from `here`, for a run that `of` selects; `None` where it
+    /// does not.
+    pub fn between(of: BranchOf, here: Surroundings, there: Surroundings) -> Option<ExportCase> {
+        let ((exported, shell), (other, other_shell)) = (here, there);
+        let shell = (shell != other_shell).then(|| other_shell.clone());
         let differs: std::collections::BTreeMap<String, Option<Exported>> = exported
             .keys()
             .chain(other.keys())
             .filter(|name| exported.get(*name) != other.get(*name))
             .map(|name| (name.clone(), other.get(name).cloned()))
             .collect();
-        (!differs.is_empty()).then_some(ExportCase { of, exported: differs })
+        (!differs.is_empty() || shell.is_some()).then_some(ExportCase { of, exported: differs, shell })
     }
 }
 
@@ -420,17 +508,32 @@ pub struct SwitchVariables {
     /// default, which this gives, as [`Parameter::fixed`] says of one in every run.
     /// One that is read there before it is assigned is stated under both.
     pub fixed: std::collections::BTreeMap<String, String>,
+    /// The release version (`VERSION`) and the day (`TODAY`) where the configuration gives
+    /// them otherwise there than [`Plan::version`] and [`Plan::parameters`] say: `default`
+    /// is the version or the day of a run that names none, and nothing where the
+    /// configuration gives none.
+    pub inputs: std::collections::BTreeMap<String, Parameter>,
 }
 
 impl Plan {
+    /// What every process a step starts runs under.
+    pub fn surroundings(&self) -> Surroundings<'_> {
+        (&self.exported, &self.shell)
+    }
+
     /// Export what the `cases` a run is under say in place of what the plan
     /// exports otherwise.
     fn export_as(&mut self, cases: Vec<ExportCase>) {
-        for (name, value) in cases.into_iter().flat_map(|case| case.exported) {
-            match value {
-                Some(value) => self.exported.insert(name, value),
-                None => self.exported.remove(&name),
-            };
+        for case in cases {
+            for (name, value) in case.exported {
+                match value {
+                    Some(value) => self.exported.insert(name, value),
+                    None => self.exported.remove(&name),
+                };
+            }
+            if let Some(shell) = case.shell {
+                self.shell = shell;
+            }
         }
     }
 
@@ -495,9 +598,13 @@ impl Plan {
     }
 
     /// Take the variables of the configuration as they are in a run that turns
-    /// on the switches `on` says ([`Plan::switch_variables`]).
+    /// on the switches `on` says ([`Plan::switch_variables`]). Each case is left with the
+    /// switches it is of and nothing more: a run may give those either value still.
     pub fn take_variables(&mut self, on: &dyn Fn(&str) -> bool) {
-        let cases = std::mem::take(&mut self.switch_variables);
+        let cases = self.switch_variables.clone();
+        for case in &mut self.switch_variables {
+            (case.fixed, case.assigned, case.inputs) = Default::default();
+        }
         for case in answering(&cases, |case| &case.of, on) {
             // A switch another one gives another value has that one here.
             let values = case.fixed.iter().map(|(name, value)| (name, Some(value)));
@@ -512,6 +619,30 @@ impl Plan {
                 (parameter.fixed, parameter.default) = (true, default.clone());
             }
             self.assigned.extend(case.assigned.iter().map(|(name, value)| (name.clone(), value.clone())));
+            for (name, input) in &case.inputs {
+                self.take_input(name, input);
+            }
+        }
+    }
+
+    /// Take the release version or the day, which `name` says, as `input` gives it.
+    fn take_input(&mut self, name: &str, input: &Parameter) {
+        let parameter = self.parameters.entry(name.to_string()).or_default();
+        (parameter.command_line_only, parameter.overrides) = (input.command_line_only, input.overrides);
+        parameter.added.clone_from(&input.added);
+        // One held to its value there is held in every run of these switches.
+        parameter.fixed |= input.fixed;
+        parameter.computed |= input.computed;
+        let mut default = input.default.clone();
+        if name == "VERSION" {
+            self.version_file = None;
+            self.version = if default.is_empty() { VERSION_TODAY.to_string() } else { default.clone() };
+            if !default.is_empty() {
+                default = VERSION_REF.to_string();
+            }
+        }
+        if !parameter.fixed {
+            parameter.default = default;
         }
     }
 }
@@ -747,6 +878,66 @@ impl ArtefactPlan {
         !self.steps.is_empty() || !self.recipe_variables.gives.is_empty()
     }
 
+    /// Whether the recipe writes a file of the target's name, where that is one: not
+    /// only side files beside it, and not nothing at all ([`steps_write_nothing`]). Of
+    /// several rules, any may.
+    pub fn writes_its_name(&self) -> bool {
+        match self.rules() {
+            Some(rules) => rules.iter().any(ArtefactPlan::writes_its_name),
+            None => {
+                let is_target = |path: &str| crate::build::same_path(path, &self.target);
+                let is_printed = || self.stdout_file.as_deref().is_some_and(is_target);
+                let a_step_does = || self.steps.iter().any(|s| made::FileUse::of(s, &is_target).writes);
+                !steps_write_nothing(&self.target, &self.steps)
+                    && (!self.side_effect_only || is_printed() || a_step_does())
+            }
+        }
+    }
+
+    /// The file the target's pipeline opens with, or that of each of its several rules.
+    pub fn inputs(&self) -> impl Iterator<Item = &String> {
+        let of_a_rule = |step: &'_ Step| matches!(step, Step::Rule { .. });
+        self.input.iter().chain(self.steps.iter().filter(move |s| of_a_rule(s)).filter_map(|step| match step {
+            Step::Rule { input, .. } => input.as_ref(),
+            _ => None,
+        }))
+    }
+
+    /// The rules that make the target, where it has several that are each run for
+    /// reasons of their own ([`Step::Rule`]), in order, each as a target of that name
+    /// one rule makes. `None` for any other target.
+    pub fn rules(&self) -> Option<Vec<ArtefactPlan>> {
+        let is_one = |step: &Step| matches!(step, Step::Rule { .. });
+        if !self.steps.first().is_some_and(is_one) {
+            return None;
+        }
+        let mut rules: Vec<ArtefactPlan> = Vec::new();
+        for step in &self.steps {
+            match (step, rules.last_mut()) {
+                (Step::Rule { needs, order_only, input, side_effect_only, stdout_file }, _) => {
+                    rules.push(ArtefactPlan {
+                        needs: needs.clone(),
+                        order_only: order_only.clone(),
+                        input: input.clone(),
+                        side_effect_only: *side_effect_only,
+                        stdout_file: stdout_file.clone(),
+                        always: needs.is_empty(),
+                        steps: Vec::new(),
+                        gaps: Vec::new(),
+                        branches: Vec::new(),
+                        ..self.clone()
+                    });
+                }
+                (step, Some(rule)) => {
+                    rule.gaps.extend(step.gaps());
+                    rule.steps.push(step.clone());
+                }
+                (_, None) => {}
+            }
+        }
+        Some(rules)
+    }
+
     /// This target, as a pattern target makes it, with what `own`, the rule of
     /// its own, gives it to need after what it needs already. A name both give
     /// stands once, and is order-only only where each says so.
@@ -806,7 +997,9 @@ pub struct ImportPlan {
     /// of its own is made before the pipeline reads it.
     pub steps: Vec<Step>,
     pub cached: bool,
-    pub gaps: Vec<String>,
+    /// That neither the module nor the mirror it is cut from is there and that nothing
+    /// makes the mirror, as a printed plan says it ([`ArtefactPlan::absent`]).
+    pub absent: Option<String>,
     /// The import product behind this module (mirror URL/type, base-IRI flags,
     /// `is_large`), resolved at ingest. Recorded so an `--imports fresh` run
     /// re-mirrors from the plan and nothing else.
@@ -949,7 +1142,8 @@ pub struct RefreshGroup {
 pub const VERSION_REF: &str = "{version}";
 
 /// How a step refers to the day the build runs (`$(TODAY)`), whatever
-/// version it stamps: `TODAY=` names it, and the clock gives it otherwise. It
+/// version it stamps: `TODAY=` names it, and else it is the default of the parameter
+/// `TODAY` ([`Plan::parameters`]), or the clock's where the plan gives it none. It
 /// is also the value of [`Plan::version`] for a repo whose release version is
 /// that day. A configuration that pins a literal version records that literal
 /// instead, and either way the run may override it.
@@ -1199,6 +1393,11 @@ pub struct Parameter {
     /// does not, so each target that differs says how it is built by a value from either.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub replaced_by_command_line: bool,
+    /// What the build configuration adds to the value that the environment of a run gives
+    /// (`FLAGS += -v`). The default has it, and a value from a command line stands without
+    /// it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub added: String,
     /// Part of the plan's shape was decided under the default: a target's
     /// name, a prerequisite, which rules exist, a path a step names. The plan
     /// then describes the build under that value, and under each a recipe of
@@ -1212,11 +1411,16 @@ pub struct Parameter {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub word: bool,
     /// The build configuration assigns the variable itself, and only its
-    /// recipes read it. What it assigns is the default, and only a command
+    /// recipes read it, or it is `VERSION` or `TODAY`. What it assigns is the default, and only a command
     /// line gives another value: what the run's environment holds under the
     /// name is not read.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub command_line_only: bool,
+    /// The build configuration marks the assignment of the variable `override`, and it is
+    /// `VERSION` or `TODAY`: every run has the default, whatever its command line and its
+    /// environment give the variable.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub overrides: bool,
     /// The parameter is a switch: which half of the build a run makes is said by its
     /// value, wherever the plan names the switch by its group. The configuration leaves
     /// that value to whoever runs the build, so the environment of a run turns the
@@ -1224,13 +1428,18 @@ pub struct Parameter {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub switch: bool,
     /// The texts the conditionals of the configuration compare the value
-    /// with, where a target is built differently by the answer: `''` for a
-    /// test of whether the parameter is set at all. A run's value is of the
+    /// with as it is (`ifeq ($(MODE),fast)`), where a target is built differently by the
+    /// answer: `''` for a test of whether the parameter is set at all. A value that is one
+    /// of them but for a blank at its end is another. A run's value is of the
     /// case of the text it equals, or of the case of every other value, and
     /// each target that differs says how it is built under each
     /// ([`ArtefactPlan::branches`]). Empty where no target differs.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub cases: std::collections::BTreeSet<String>,
+    /// The texts they compare the value with once the blanks around it are taken off
+    /// (`ifeq ($(strip $(MODE)),fast)`). Told apart as `cases` are.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub stripped_cases: std::collections::BTreeSet<String>,
     /// The runs under which this is no parameter: the configuration assigns
     /// the variable itself inside a conditional on other parameters, and each
     /// entry names the cases of those under which it does. A run of exactly
@@ -1241,6 +1450,16 @@ pub struct Parameter {
 }
 
 impl Parameter {
+    /// `value`, which the environment of a run gives, with what the build configuration adds
+    /// to it ([`added`](Parameter::added)): after a blank, where it is any.
+    pub fn with_what_is_added(&self, value: String) -> String {
+        match self.added.as_str() {
+            "" => value,
+            added if value.is_empty() => added.to_string(),
+            added => format!("{value} {added}"),
+        }
+    }
+
     /// Whether the plan says how the build is made in a run whose command line gives a
     /// value, whatever that is, beside how it is in one that names none.
     pub fn is_told_by_name(&self) -> bool {
@@ -1250,7 +1469,8 @@ impl Parameter {
     /// The case `value` is of, which `named` says where the run gives, where it does.
     pub fn case(&self, value: &str, named: Option<Named>) -> Case {
         let replaced = self.replaced_by_command_line && named == Some(Named::OnTheCommandLine);
-        match Case::of(value, &self.cases) {
+        let compared = Compared { exact: self.cases.clone(), stripped: self.stripped_cases.clone(), added_to: false };
+        match compared.case(value) {
             _ if self.computed && named.is_none() => Case::Unnamed,
             Case::Is(text) if replaced => Case::Replaced(Some(text)),
             Case::Other if replaced => Case::Replaced(None),
@@ -1332,6 +1552,21 @@ pub fn param_refs(text: &str) -> Vec<&str> {
 /// for its name.
 pub fn bind_params(text: &str, value: &dyn Fn(&str) -> anyhow::Result<String>) -> anyhow::Result<String> {
     bind_refs_opened_by(PARAM_REF_OPEN, text, value)
+}
+
+/// How a text of a plan holds `blank`, the blank the value of each of the variables
+/// `names` ends with there (`SRC = a.owl # the edit file`): `{param:SRC }`, the names a
+/// comma apart and then the blank itself. A run that gives one of them its value without
+/// it has none there.
+pub fn blank_ref(names: &str, blank: &str) -> String {
+    param_ref(&format!("{names}{blank}"))
+}
+
+/// What `reference`, one of [`param_refs`], names where it is to the blank a value ends
+/// with ([`blank_ref`]): the variables, and the blank.
+pub fn read_blank_ref(reference: &str) -> Option<(&str, &str)> {
+    let names = reference.trim_end_matches([' ', '\t']);
+    (names.len() < reference.len()).then(|| reference.split_at(names.len()))
 }
 
 /// How a step refers to the value the recipes run before it have left the variable
@@ -1443,6 +1678,18 @@ pub fn same_launcher(planned: &str, given: &str, catalog: Option<&str>) -> bool 
     plain(planned) && plain(given) && read(planned).is_some_and(|planned| Some(planned) == read(given))
 }
 
+/// Whether `given`, which a command line gives a variable, is the value `stated` that
+/// the plan is written under for it. The blank a value ends with is stated where it is all
+/// of the value, and where the build without it is another set of the plan's or none.
+pub fn same_value(stated: &str, given: &str) -> bool {
+    let ends_with_one = |value: &str| value.ends_with([' ', '\t']);
+    // Blanks ahead of a value are none of it, so a command line gives no blank alone.
+    stated.trim() == given.trim() && (!ends_with_one(stated) || ends_with_one(given.trim_start()))
+}
+
+/// The variable whose value is the target a build given none makes.
+pub const DEFAULT_GOAL: &str = ".DEFAULT_GOAL";
+
 /// Whether `name` can be a parameter: a name a command line can assign.
 pub fn is_parameter_name(name: &str) -> bool {
     name.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
@@ -1463,14 +1710,21 @@ pub fn is_on(value: &str) -> bool {
 /// A conditional compares a switch with a text: under `ifeq ($(QUICK),true)` the
 /// value `yes` is as good as `false`, and under `ifneq ($(KEEP),false)` the value
 /// `no` is as good as `true`. So a run has the half of the build its value selects,
-/// and not the one the value sounds like.
+/// and not the one the value sounds like. Nor is the value of `QUICK=true # note`, which
+/// ends with a blank, `true` to that conditional.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SwitchWords {
-    /// The texts the configuration compares the switch with, `true` alone where a file
-    /// does not say. The values that are none of them all select the same.
+    /// The texts the configuration compares the switch with as its value is
+    /// (`ifeq ($(QUICK),true)`): `true` alone where a file does not say. One that ends with
+    /// a blank is another value. The values that are none of these and none of
+    /// `compared_stripped_with` all select the same.
     #[serde(default = "SwitchWords::true_alone", skip_serializing_if = "SwitchWords::is_true_alone")]
     pub compared_with: std::collections::BTreeSet<String>,
+    /// The texts it compares the switch with once the blanks around its value are taken off
+    /// (`ifeq ($(strip $(QUICK)),true)`, and a recipe's `[ $(QUICK) = true ]`).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub compared_stripped_with: std::collections::BTreeSet<String>,
     /// The values the build is stated under whose own text it holds, in a step or in
     /// what a target needs. A run that selects the half stated under one of these
     /// gives this value, and no other that would select it.
@@ -1480,7 +1734,7 @@ pub struct SwitchWords {
 
 impl Default for SwitchWords {
     fn default() -> SwitchWords {
-        SwitchWords { compared_with: SwitchWords::true_alone(), held: Default::default() }
+        SwitchWords { compared_with: SwitchWords::true_alone(), compared_stripped_with: Default::default(), held: Default::default() }
     }
 }
 
@@ -1493,19 +1747,45 @@ impl SwitchWords {
         words.len() == 1 && words.contains("true")
     }
 
+    /// The switch told apart by the texts `compared`.
+    pub fn of(compared: Compared, held: std::collections::BTreeSet<String>) -> SwitchWords {
+        SwitchWords { compared_with: compared.exact, compared_stripped_with: compared.stripped, held }
+    }
+
+    pub fn compared(&self) -> Compared {
+        Compared { exact: self.compared_with.clone(), stripped: self.compared_stripped_with.clone(), added_to: false }
+    }
+
+    /// The texts the switch is compared with, either way.
+    pub fn words(&self) -> std::collections::BTreeSet<&String> {
+        self.compared_with.iter().chain(&self.compared_stripped_with).collect()
+    }
+
     /// Whether `value` turns the switch on. One of the texts it is compared with does
     /// where it says so ([`is_on`]). Any other value is what none of them is: on where
     /// they all say off, and off where one says on.
     pub fn turned_on_by(&self, value: &str) -> bool {
-        let compared = self.compared_with.contains(value.trim()) || self.compared_with.is_empty();
-        if compared { is_on(value) } else { !self.compared_with.iter().any(|word| is_on(word)) }
+        let compared = self.compared();
+        let told = compared.is_empty() || compared.case(value) != Case::Other;
+        if told { is_on(value) } else { !self.words().into_iter().any(|word| is_on(word)) }
     }
 
-    /// Whether the build is the same under the values `a` and `b`.
-    pub fn alike(&self, a: &str, b: &str) -> bool {
-        let (a, b) = (a.trim(), b.trim());
-        let told = |value: &str| self.compared_with.contains(value) || self.held.contains(value);
-        a == b || !(self.compared_with.is_empty() || told(a) || told(b))
+    /// Whether the build of a run that gives the switch `given` is the one stated under
+    /// `stated`.
+    pub fn alike(&self, stated: &str, given: &str) -> bool {
+        let compared = self.compared();
+        if stated == given {
+            return true;
+        }
+        if compared.is_empty() || compared.case(stated) != compared.case(given) {
+            return false;
+        }
+        // A step that holds a value which ends with a blank has the one the run's does.
+        let held = |value: &str| self.held.iter().find(|held| held.trim_end() == value.trim_end());
+        match held(stated).or_else(|| held(given)) {
+            Some(held) => stated.trim_end() == given.trim_end() && held.ends_with([' ', '\t']),
+            None => true,
+        }
     }
 
     /// The value a build is stated under for the other half of what `value` selects: the
@@ -1513,12 +1793,13 @@ impl SwitchWords {
     /// else any text that turns the switch the other way.
     pub fn other(&self, value: &str) -> String {
         let on = self.turned_on_by(value);
-        let boolean = |word: &&String| is_boolean_word(word) && is_on(word) != on;
+        let words = self.words();
+        let boolean = |word: &&&String| is_boolean_word(word) && is_on(word) != on;
         let plain = (!on).to_string();
-        match self.compared_with.iter().find(boolean) {
-            Some(word) => word.clone(),
+        match words.iter().find(boolean) {
+            Some(word) => word.to_string(),
             None if self.turned_on_by(&plain) != on => plain,
-            None => self.compared_with.iter().find(|word| is_on(word) != on).cloned().unwrap_or(plain),
+            None => words.iter().find(|word| is_on(word) != on).map_or(plain, |word| word.to_string()),
         }
     }
 }
@@ -1607,6 +1888,12 @@ pub struct Plan {
     /// command line or in its environment, and what each is when it does not.
     /// A `NAME=value` for a name that is neither one of these nor a switch
     /// of the plan is refused.
+    ///
+    /// `VERSION` and `TODAY` are given to any run by its command line. One listed here has a
+    /// value from the environment too, unless it says otherwise as any parameter does
+    /// ([`Parameter::command_line_only`]). The default of `TODAY` is the day of a run that
+    /// names none: a literal, the clock ([`VERSION_CLOCK`]) or what a file holds
+    /// ([`file_ref`]). That of `VERSION` is [`version`](Self::version).
     pub parameters: std::collections::BTreeMap<String, Parameter>,
     /// The steps owlmake cannot perform that this checkout has to make a
     /// component by ([`gaps::component_gaps`]). Whether one has to be made is a
@@ -1786,6 +2073,9 @@ pub struct Plan {
     /// The options every run of the build has beside its own: the build configuration
     /// gives them itself (`MAKEFLAGS += -k`).
     pub run_options: Vec<RunOption>,
+    /// The shell the build's command lines run in, with the options it is given:
+    /// `SHELL` and `.SHELLFLAGS` of the build configuration. Empty for `/bin/sh -c`.
+    pub shell: RecipeShell,
     /// What the variables of the configuration are otherwise under other values of
     /// the switches. A run is held to these as it is to
     /// [`assigned`](Self::assigned): it gives a variable the value stated for its
@@ -1803,6 +2093,15 @@ pub struct Plan {
     /// unless it is said to go (`.INTERMEDIATE: mid.txt`).
     /// EFO's imports leave eleven ⊥-modules in the tree where a release keeps two.
     pub transient_targets: Vec<String>,
+    /// Whether a recipe that fails takes the file it was making with it
+    /// (`.DELETE_ON_ERROR`), so that no later run finds it newer than what it is made
+    /// from and takes it for made. Otherwise such a file stays as the recipe left it.
+    pub delete_on_error: bool,
+    /// The targets whose files stay as they are when their recipe does not finish: it
+    /// fails in a build that says [`delete_on_error`](Self::delete_on_error), or the run
+    /// is interrupted. A name with [`stems::STEM`] in it is that of a pattern target,
+    /// and says it of every target made from that one.
+    pub precious: Vec<String>,
     /// Paths the build produces that no recorded rule names, because owlmake
     /// writes them from its own engines: the DOSDP pattern products and seed
     /// files, and the per-import mirrors.
@@ -1868,6 +2167,12 @@ impl Plan {
     /// configuration gives it no value.
     pub fn written_on(&self, flag: &str) -> Option<bool> {
         self.gating_flags.get(flag).map(|value| self.turned_on(flag, value))
+    }
+
+    /// Whether `value` selects the half of the switch `flag` that the plan is not written
+    /// under, which it states.
+    pub fn selects_the_other_half(&self, flag: &str, value: &str) -> bool {
+        self.switches().contains(flag) && self.written_on(flag).is_some_and(|on| on != self.turned_on(flag, value))
     }
 
     /// Whether the switch `flag` is on in a run that says nothing of it: as the plan is
@@ -1979,7 +2284,7 @@ impl Plan {
     /// file, and its recipe writes it — not only side files beside it, and not
     /// nothing at all (see [`steps_write_nothing`]).
     pub fn writes_target(&self, a: &ArtefactPlan) -> bool {
-        self.names_a_file(&a.target) && !a.side_effect_only && !steps_write_nothing(&a.target, &a.steps)
+        self.names_a_file(&a.target) && a.writes_its_name()
     }
 
     /// Whether `target` is declared `.PHONY`.
@@ -1992,15 +2297,10 @@ impl Plan {
         self.phony.iter().any(|p| p == target)
     }
 
-    /// All gaps that block the requested release: the imports', the components',
-    /// and those of the release path.
+    /// All gaps that block the requested release: the components' and those of the
+    /// release path.
     pub fn blocking_gaps(&self) -> Vec<String> {
         let mut g = Vec::new();
-        for imp in &self.imports {
-            for gap in &imp.gaps {
-                g.push(format!("import {}: {gap}", imp.id));
-            }
-        }
         for gap in &self.component_gaps {
             g.push(gap.clone());
         }
@@ -2048,8 +2348,7 @@ pub fn release_path<'a>(artefacts: &'a [ArtefactPlan], prerequisites: &'a [Artef
     let mut at = 0;
     while let Some(a) = out.get(at) {
         at += 1;
-        let feeds = |p: &&ArtefactPlan| Some(&p.target) == a.input.as_ref();
-        if let Some(p) = prerequisites.iter().find(feeds) {
+        for p in prerequisites.iter().filter(|p| a.inputs().any(|input| *input == p.target)) {
             if !out.iter().any(|o| o.target == p.target) {
                 out.push(p);
             }
@@ -2059,10 +2358,11 @@ pub fn release_path<'a>(artefacts: &'a [ArtefactPlan], prerequisites: &'a [Artef
 }
 
 /// The release artefacts by name, in the order a build of `goals` one target at a
-/// time makes them: the goals in the order given, each after what it needs, and
-/// what it needs in the order it lists it. An artefact no goal reaches follows,
-/// by name. `needs_of` gives what a target needs.
-pub fn artefacts_as_made(
+/// time comes to them: the goals in the order given, each ahead of what it needs, and
+/// what it needs in the order it lists it. So a build that takes them as its goals makes
+/// what stands before one of them among those needs first. An artefact no goal reaches
+/// follows, by name. `needs_of` gives what a target needs.
+pub fn artefacts_as_reached(
     artefacts: &[ArtefactPlan],
     goals: &[String],
     needs_of: &dyn Fn(&str) -> Vec<String>,
@@ -2071,17 +2371,14 @@ pub fn artefacts_as_made(
     let released: HashSet<&str> = artefacts.iter().map(|a| a.target.as_str()).collect();
     let mut out: Vec<String> = Vec::new();
     let mut reached: HashSet<String> = HashSet::new();
-    // Each target with whether what it needs has been looked at, the next one last.
-    let mut todo: Vec<(String, bool)> = goals.iter().rev().map(|g| (g.clone(), false)).collect();
-    while let Some((target, made)) = todo.pop() {
-        if made {
+    // What is still to be looked at, the next one last.
+    let mut todo: Vec<String> = goals.iter().rev().cloned().collect();
+    while let Some(target) = todo.pop() {
+        if reached.insert(target.clone()) {
+            todo.extend(needs_of(&target).into_iter().rev());
             if released.contains(target.as_str()) {
                 out.push(target);
             }
-        } else if reached.insert(target.clone()) {
-            let needs = needs_of(&target);
-            todo.push((target, true));
-            todo.extend(needs.into_iter().rev().map(|n| (n, false)));
         }
     }
     let mut unreached: Vec<&str> = released.into_iter().filter(|t| !reached.contains(*t)).collect();
@@ -2328,7 +2625,7 @@ impl fmt::Display for Plan {
             if !extra.is_empty() {
                 writeln!(f, "║       steps: {}", extra.join(" → "))?;
             }
-            for g in &imp.gaps {
+            for g in &imp.absent {
                 writeln!(f, "║       ⚠ {g}")?;
             }
         }
@@ -2354,7 +2651,7 @@ impl fmt::Display for Plan {
         for a in &self.artefacts {
             let mark = if a.missing_rule {
                 "?"
-            } else if a.gaps.is_empty() {
+            } else if a.gaps.is_empty() && a.absent.is_empty() {
                 "✓"
             } else {
                 "✗"
@@ -2422,6 +2719,12 @@ impl fmt::Display for Plan {
             }
             writeln!(f, "║       (the committed copy is used as-is; it will not be refreshed)")?;
         }
+        // A file nothing makes and that is not there is found out when the turn of the
+        // target that needs it comes, once what comes before that is made.
+        let path = release_path(&self.artefacts, &self.prerequisites);
+        for (a, what) in path.iter().flat_map(|a| a.absent.iter().map(move |what| (a, what))) {
+            writeln!(f, "║   ! {} {what}: it fails when its turn comes", a.target)?;
+        }
         if gaps.is_empty() {
             writeln!(f, "║   ✓ every step on the release path maps to owlmake")?;
         } else {
@@ -2442,7 +2745,7 @@ mod tests {
     fn a_switch_is_told_by_the_texts_it_is_compared_with() {
         let words = |compared_with: &[&str], held: &[&str]| {
             let of = |texts: &[&str]| texts.iter().map(|text| text.to_string()).collect();
-            SwitchWords { compared_with: of(compared_with), held: of(held) }
+            SwitchWords { compared_with: of(compared_with), held: of(held), ..Default::default() }
         };
         // Compared with, the values that turn it on, and those that do not, then a value
         // and the one its other half is stated under.
@@ -2466,7 +2769,53 @@ mod tests {
         assert!(words(&["true"], &[]).alike("no", "false") && !words(&["true"], &[]).alike("true", "yes"));
         assert!(!words(&["true", "false"], &[]).alike("no", "false"));
         // A step that holds the text of `false` is not the step a run given `no` has.
-        assert!(!words(&["true"], &["false"]).alike("no", "false") && words(&["true"], &["false"]).alike(" false", "false"));
+        assert!(!words(&["true"], &["false"]).alike("no", "false"));
+    }
+
+    /// The blank a value ends with is part of it, for a conditional that does not strip it
+    /// and in a step that holds the value.
+    #[test]
+    fn a_switch_is_told_with_the_blank_its_value_ends_with() {
+        let words = |exact: &[&str], stripped: &[&str], held: &[&str]| {
+            let of = |texts: &[&str]| texts.iter().map(|text| text.to_string()).collect();
+            SwitchWords { compared_with: of(exact), compared_stripped_with: of(stripped), held: of(held) }
+        };
+        let exact = words(&["true"], &[], &[]);
+        assert!(exact.turned_on_by("true") && !exact.turned_on_by("true ") && !exact.turned_on_by(" true"));
+        assert!(!exact.alike("true", "true ") && exact.alike("false", "true ") && exact.alike("true ", "no"));
+        let stripped = words(&[], &["true"], &[]);
+        assert!(stripped.turned_on_by("true ") && stripped.turned_on_by(" true") && !stripped.turned_on_by("no"));
+        assert!(stripped.alike("true ", "true") && stripped.alike("no", "false ") && !stripped.alike("true ", "no"));
+        // A value two conditionals of a configuration tell apart is of neither half.
+        let both = words(&["true"], &["true"], &[]);
+        assert!(!both.alike("true", "true ") && !both.alike("false", "true ") && both.alike("true ", " true"));
+        // What a step holds with a blank it holds without one in a run that gives none,
+        // and what it holds without one it does not hold for a value that ends with one.
+        assert!(words(&["true"], &[], &["no "]).alike("no ", "no"));
+        assert!(!words(&["true"], &[], &["no"]).alike("no", "no "));
+    }
+
+    /// The values a conditional does not tell apart are one case, whose name is a value of
+    /// that case.
+    #[test]
+    fn a_value_is_of_the_case_its_conditionals_tell() {
+        let compared = |exact: &[&str], stripped: &[&str]| {
+            let of = |texts: &[&str]| texts.iter().map(|text| text.to_string()).collect();
+            Compared { exact: of(exact), stripped: of(stripped), added_to: false }
+        };
+        let is = |text: &str| Case::Is(text.to_string());
+        let exact = compared(&["fast", ""], &[]);
+        assert_eq!([exact.case("fast"), exact.case("fast "), exact.case(""), exact.case(" ")], [is("fast"), Case::Other, is(""), Case::Other]);
+        let stripped = compared(&[], &["fast", ""]);
+        assert_eq!([stripped.case(" fast "), stripped.case(" "), stripped.case("slow")], [is("fast"), is(""), Case::Other]);
+        let both = compared(&["fast"], &["fast"]);
+        assert_eq!([both.case("fast"), both.case("fast "), both.case(" fast")], [is("fast"), is("fast "), is("fast ")]);
+        for compared in [exact, stripped, both] {
+            for case in compared.cases() {
+                let Case::Is(text) = &case else { panic!("{case:?}") };
+                assert_eq!(compared.case(text), case, "{compared:?}");
+            }
+        }
     }
 
     /// As GNU Make 4.3 reads each of these as a goal.

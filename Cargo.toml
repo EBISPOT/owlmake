@@ -76,7 +76,7 @@ rustc-hash = "=2.1.2"
 regex = "=1.12.3"
 # A pattern's regular expressions, matched with the semantics of the Java
 # engine its substitutions are written for (`dosdp::java`): backreferences,
-# lookaround and possessive quantifiers. Already in the tree through deps/sed.
+# lookaround and possessive quantifiers.
 fancy-regex = "=0.17.0"
 # ureq (HTTP client) is declared in the per-OS `[target.*.dependencies]` tables
 # below the dependency list, because its `native-certs` feature is enabled on
@@ -103,19 +103,13 @@ jaq-all = "=0.1.0"
 # one (macOS ships BSD `sed`/`comm`, whose dialect differs from the GNU one
 # recipes are written against). All pure Rust, so the no-C-toolchain /
 # single-binary property holds.
-#   * `sed`/`uu_comm` — uutils' POSIX/GNU `sed` and `comm`. uutils utilities
-#     expose a `uumain(args: impl uucore::Args) -> i32` entry (the
-#     `#[uucore::main]` proc-macro wraps their `UResult` body); driven from
-#     `src/util`. `sed` is BRE-compatible, which recipe `sed` scripts rely on.
-#     (Published `sed` 0.1.1 still pins `uucore` 0.5 while `uu_comm` is on 0.9,
-#     so two `uucore` copies link in — harmless: each utility uses its own, and
-#     both are pure Rust.)
-#   * grep is built in `src/util/grep.rs` on ripgrep's pure-Rust matcher/
-#     searcher/printer crates (`grep`, below) rather than uutils' `uu_grep`,
-#     which would drag in the Oniguruma C library and a second uucore.
-# These (and `grep`) are declared per-target below — they back the embedded CLI
-# tools (`src/util`, a binary-only concern) and are not part of the wasm core;
-# `sed` 0.1 also pulls a unix-only `assert_fs`, so they are excluded from wasm.
+#   * `sed` and `grep` are owlmake's own (`src/util/sed.rs`, `src/util/grep.rs`), on
+#     the regex engine's own parts.
+#   * `uu_comm` — uutils' `comm`. uutils utilities expose a
+#     `uumain(args: impl uucore::Args) -> i32` entry (the `#[uucore::main]` proc-macro
+#     wraps their `UResult` body); driven from `src/util`.
+# These are declared per-target below — they back the embedded CLI tools (`src/util`, a
+# binary-only concern) and are not part of the wasm core.
 # Thread-caching allocator (statically linked C, keeps the single-binary
 # property). Reasoning allocates and frees small graph/label structures very
 # heavily; the system malloc serializes on a global lock under the parallel
@@ -225,10 +219,9 @@ parquet = { version = "=53.4.1", default-features = false, features = ["arrow", 
 rayon = "=1.12.0"
 # Embedded GNU-compatible CLI tools backing `src/util` (binary-only); not part of
 # the wasm reasoning core.
-sed = "=0.1.1"
 uu_comm = "=0.9.0"
 uucore = "=0.9.0"
-# The regex engine's own parts, for how far a match of `grep -o` goes, and the search
+# The regex engine's own parts, for how far a match of `sed` and `grep -o` goes, and the search
 # for a byte that ends a line.
 regex-automata = "=0.4.14"
 memchr = "=2.8.1"
@@ -316,14 +309,16 @@ sparopt = { path = "deps/sparopt" }
 # that appear in real query files and a repo's own QC query still runs. See
 # deps/spargebra/src/parser.rs.
 spargebra = { path = "deps/spargebra" }
-# spareval (the SPARQL evaluator) — vendored for three things. The order `ORDER BY`, `MIN` and `MAX` put terms in
+# spareval (the SPARQL evaluator) — vendored for four things. The order `ORDER BY`, `MIN` and `MAX` put terms in
 # (`cmp_terms` in deps/spareval/src/eval.rs, which src/sparql/sorted.rs uses too): by value within one kind of
 # literal, as written across kinds (a plain string before a language-tagged one
 # before a typed one), sorted by a merge sort that takes a comparison which is
 # not a total order. `GROUP_CONCAT` (`GroupConcatAccumulator`, there too), which
 # joins the text of an IRI or of any literal. And the spelling of a literal,
 # which whatever hands a term on unchanged keeps (`build_term_evaluator` in
-# deps/spareval/src/expression.rs).
+# deps/spareval/src/expression.rs). And the numbers a query computes: decimals of
+# any size, how each number is written, and the casts between numbers and text
+# (deps/spareval/src/number.rs).
 spareval = { path = "deps/spareval" }
 # oxigraph (the triple store) — vendored to keep each literal as it is written.
 # Upstream holds a number or a date as its value, so `"01"^^xsd:integer` and
@@ -336,12 +331,6 @@ spareval = { path = "deps/spareval" }
 # deps/oxigraph/src/storage/memory.rs). RocksDB and HTTP, which owlmake does not
 # build, are kept as upstream has them.
 oxigraph = { path = "deps/oxigraph" }
-# sed (uutils' POSIX/GNU sed; embedded for recipe steps, see src/util/mod.rs).
-# Kept in-tree under deps/sed solely to drop sed 0.1.1's unused `sysinfo` dependency,
-# which on macOS pulls in the CoreFoundation/IOKit frameworks (objc2-io-kit) that
-# the Apple-SDK-free cargo-zigbuild release cross-build can't link. See the note
-# in deps/sed/Cargo.toml and .github/workflows/release.yml.
-sed = { path = "deps/sed" }
 # fancy-regex (the backtracking engine under owlmake's reading of
 # java.util.regex) — kept in-tree under deps/fancy-regex for callouts: `(?C<n>)`
 # hands matching to a function the pattern's builder gives, which is how

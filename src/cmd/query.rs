@@ -729,8 +729,17 @@ pub fn step(
         );
         out.carry_meta_from(&model);
         out.take_nodes_of(updated);
-        // The updated ontology is read back, as a document is: it is as read.
+        // The updated ontology is read back, as a document is: it is as read, and what
+        // it says it imports is read with it.
         out.mark_root_as_read();
+        if std::mem::take(&mut out.imports_unread) {
+            out.imports_closure = None;
+            out.banner_docs.clear();
+            if let Some(from) = out.imports_from.clone() {
+                let common = crate::cmd::CommonArgs { catalog: from.catalog, ..Default::default() };
+                crate::cmd::read_imports_closure(&mut out, from.input.as_deref(), &common)?;
+            }
+        }
         // The round trip retypes every untyped literal: a literal with no datatype
         // comes back out of the store as `xsd:string`, where an OFN / RDF-XML parse
         // gives `rdf:PlainLiteral`. That reorders a subject's triples, because
@@ -812,6 +821,12 @@ pub fn step(
                 }
                 out.ont.insert(id);
             }
+        }
+        // Read back with no imports, it has no closure from before, nor the
+        // names that one gave.
+        if out.outlives_imports() {
+            crate::cmd::end_outliving_closure(&mut out);
+            crate::cmd::stand_alone(&mut out);
         }
         model = out;
     }

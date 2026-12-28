@@ -855,6 +855,26 @@ pub(crate) struct Normalised {
     pub(crate) base: Option<String>,
 }
 
+/// The IRIs an OWL/XML document's `Import` elements hold, in document order, as
+/// [`normalise`] reads them.
+pub(crate) fn imports(text: &str) -> Result<Vec<String>> {
+    use quick_xml::events::Event;
+    let mut reader = quick_xml::Reader::from_str(text);
+    let mut named = Vec::new();
+    let mut in_import = false;
+    loop {
+        match reader.read_event().context("reading OWL/XML")? {
+            Event::Start(e) => in_import = e.local_name().as_ref() == b"Import",
+            Event::End(_) => in_import = false,
+            Event::Text(t) if in_import => {
+                named.push(t.unescape().context("reading an OWL/XML import")?.trim().to_string());
+            }
+            Event::Eof => return Ok(named),
+            _ => {}
+        }
+    }
+}
+
 /// Rewrite an OWL/XML document so that every IRI in it is absolute and written
 /// as an `IRI`, with no `Prefix` elements left to expand anything with, and
 /// each anonymous individual has the next of the run's numbers. An import is

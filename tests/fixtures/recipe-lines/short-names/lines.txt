@@ -1,0 +1,9 @@
+s1.owl	-p "ex: http://example.org/" annotate -i e.owl -a ex:p v -o s1.owl
+s2.owl	-p"ex: http://example.org/" annotate -i e.owl -a ex:p v -o s2.owl
+s3.owl	-p="ex: http://example.org/" annotate -i e.owl -a ex:p v -o s3.owl
+s4.owl	-P p.json merge -i e.owl annotate -a ey:p v extract -m STAR -t ey:A -o s4.owl
+s5.owl	-v -p "ex: http://example.org/" annotate -i e.owl -p "ez: http://example.org/z" -a ex:p v -a ez:q w -o s5.owl
+s6.csv	-p "ex: http://example.org/" export -i e.owl --header ID --export s6.csv
+s7.owl	-p false remove -i e.owl --term http://example.org/A -o s7.owl
+s8.owl	-p "ex: http://example.org/" remove -i e.owl --term ex:A -o s8.owl
+s9.owl	-x annotate -i e.owl --annotation rdfs:comment v -o s9.owl

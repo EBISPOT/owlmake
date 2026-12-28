@@ -1,10 +1,15 @@
-//! Gap derivation: the one place that decides what a plan cannot build.
+//! The one place that decides what a plan cannot build in the checkout it is read over:
+//! the steps owlmake cannot do, and the files that are not there and that nothing makes.
 //!
-//! A gap is a REFUSAL — [`crate::plan::Plan::blocking_gaps`] stops the build with
-//! it — so it is derived rather than serialized: a refusal recorded in a file is
-//! one a hand edit can delete. Deriving it, though, has to be possible from the
-//! plan ALONE: "is there a rule for this path" is answered by the plan's own
-//! target set, so loading a plan file never has to look outside it.
+//! A step owlmake cannot do is a gap, and a gap is a REFUSAL:
+//! [`crate::plan::Plan::blocking_gaps`] stops a build before it starts. A file that is
+//! not there is none. A printed plan says it, and the target that needs the file fails
+//! when its turn comes, once what comes before it is made.
+//!
+//! Both are derived rather than serialized: a refusal recorded in a file is one a hand
+//! edit can delete. Deriving them, though, has to be possible from the plan ALONE: "is
+//! there a rule for this path" is answered by the plan's own target set, so loading a
+//! plan file never has to look outside it.
 //!
 //! These functions take a directory and plan data, and nothing else. Both the
 //! planner and the loader call them, so the two paths cannot drift.
@@ -20,9 +25,8 @@ use crate::plan::{ArtefactPlan, ImportPlan, Step};
 /// The recipes of a plan, asked which files they may leave beside their targets.
 ///
 /// A file no rule makes may still be there by the time a target needs it: a
-/// recipe that runs before writes it on the way to its own target. So such a file
-/// is a gap only where no recipe could write it, and is asked for when the turn
-/// of the target that needs it comes.
+/// recipe that runs before writes it on the way to its own target. So a printed plan
+/// says of such a file that nothing makes it only where no recipe could write it.
 pub struct Recipes {
     by_target: Vec<(String, Vec<Step>)>,
 }
@@ -104,23 +108,21 @@ fn runs_a_script(command: &str) -> bool {
 ///
 /// `planned` is the plan's own answer to "is there a rule for this" — the only
 /// answer there is, since the executor consults nothing outside the plan.
-pub fn term_file_gaps(dir: &Path, steps: &[Step], planned: &HashSet<String>, recipes: &Recipes) -> Vec<String> {
-    let mut gaps = Vec::new();
+pub fn absent_term_files(dir: &Path, steps: &[Step], planned: &HashSet<String>, recipes: &Recipes) -> Vec<String> {
+    let mut absent = Vec::new();
     // A rule can PRODUCE its own term file: HPO's `test.owl` opens with a
     // `query … --query hp_terms.sparql tmp/ontologyterms-test.txt` and then
-    // filters over it in the same chain. Treating that as a missing dependency
-    // refuses the whole target, and with it `test_obo` — the side-effect write
-    // that produces the published `hp.obo`.
+    // filters over it in the same chain.
     let produced = step_outputs(steps);
     for tf in step_term_files(steps) {
         let there = dir.join(&tf).exists() || planned.contains(&tf) || produced.contains(&tf);
         if !there && !recipes.may_write(&tf, None) {
-            gaps.push(format!(
+            absent.push(format!(
                 "requires term file `{tf}`, which is absent and has no rule to build"
             ));
         }
     }
-    gaps
+    absent
 }
 
 /// Paths a rule's own steps WRITE — a query's per-query output, a convert's
@@ -184,24 +186,13 @@ fn collect_term_files(steps: &[Step], out: &mut Vec<String>) {
     }
 }
 
-/// Prerequisites a target needs that are neither on disk nor buildable by any
-/// planned target, and that the recipe of no other target could write.
-///
-/// make refuses these with "No rule to make target", and so does owlmake. Left
-/// for the steps to consume, the failure surfaces from inside whatever the recipe
-/// shells out to: EFO's `check_mondo_obsoletes` needs `mirror/mondo.owl` and its
-/// Makefile has no rule for it, so the build dies in a Python traceback rather
-/// than naming the missing file.
 /// Every file some planned recipe WRITES, besides its own target.
 ///
-/// A prerequisite with no rule of its own is a gap only if nothing builds it —
-/// and a phony's recipe builds files. MONDO's ten QC reports are written by
+/// Nothing makes a prerequisite with no rule of its own only if no recipe writes it —
+/// and a phony's recipe writes files. MONDO's ten QC reports are written by
 /// `fix-report-%`, whose target is the phony `fix-report-basic-report` and whose
 /// recipe is `../utils/tidy-sparql-output.pl reports/$*.tmp.tsv > reports/$*.tsv`,
-/// so `reports/basic-report.tsv` is named by no rule and produced by one. Read as
-/// a gap, `all_artefacts` refuses to run at all — and only sometimes, depending on
-/// whether the plan happened to be generated before or after the reports were
-/// written, which is worse than either answer.
+/// so `reports/basic-report.tsv` is named by no rule and produced by one.
 pub fn recipe_outputs(steps: &[crate::plan::step::Step]) -> Vec<String> {
     use crate::build::recipe::FileOp;
     use crate::plan::step::Step;
@@ -222,46 +213,38 @@ pub fn recipe_outputs(steps: &[crate::plan::step::Step]) -> Vec<String> {
 
 /// The `> FILE` / `>> FILE` destinations in a command line, outside quotes.
 fn redirect_targets(command: &str) -> Vec<String> {
+    use crate::odk::robot::past_quoted;
     let mut out = Vec::new();
     let bytes = command.as_bytes();
-    let (mut i, mut quote) = (0usize, 0u8);
+    let mut i = 0usize;
     while i < bytes.len() {
-        let c = bytes[i];
-        if quote != 0 {
-            if c == quote {
-                quote = 0;
-            }
-            i += 1;
+        if bytes[i] != b'>' {
+            i = past_quoted(bytes, i);
             continue;
         }
-        match c {
-            b'\'' | b'"' => quote = c,
-            b'>' => {
-                let mut j = i + 1;
-                while j < bytes.len() && bytes[j] == b'>' {
-                    j += 1;
-                }
-                while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-                    j += 1;
-                }
-                let start = j;
-                while j < bytes.len() && !bytes[j].is_ascii_whitespace() {
-                    j += 1;
-                }
-                if j > start {
-                    out.push(command[start..j].trim_matches(['"', '\'']).to_string());
-                }
-                i = j;
-                continue;
-            }
-            _ => {}
+        while i < bytes.len() && (bytes[i] == b'>' || bytes[i].is_ascii_whitespace()) {
+            i += 1;
         }
-        i += 1;
+        let start = i;
+        while i < bytes.len() && !bytes[i].is_ascii_whitespace() {
+            i = past_quoted(bytes, i);
+        }
+        if i > start {
+            out.push(command[start..i].trim_matches(['"', '\'']).to_string());
+        }
     }
     out
 }
 
-pub fn prerequisite_gaps(
+/// What `target` needs of `needs` that is not there and that nothing of the plan makes:
+/// neither a target of it (`planned`), nor one of its imports (`products`), nor any of its
+/// `recipes`. A `phony` name is no file.
+///
+/// Left for the steps to consume, the failure would surface from inside whatever the
+/// recipe shells out to: EFO's `check_mondo_obsoletes` needs `mirror/mondo.owl` and
+/// nothing makes it, and its script dies in a Python traceback rather than naming the
+/// missing file.
+pub fn absent_prerequisites(
     dir: &Path,
     target: &str,
     needs: &[String],
@@ -270,9 +253,9 @@ pub fn prerequisite_gaps(
     products: &[String],
     recipes: &Recipes,
 ) -> Vec<String> {
-    let mut gaps = Vec::new();
+    let mut absent = Vec::new();
     // An import product is built by its own recorded pipeline, so a prerequisite
-    // naming its module is not a gap even when no rule of its own names the file.
+    // naming its module is made even when no rule of its own names the file.
     // Spelled either repo-relative or from the ontology directory, as the
     // executor matches them.
     let is_product = |n: &str| {
@@ -301,10 +284,10 @@ pub fn prerequisite_gaps(
             continue;
         }
         if !planned.contains(n) && !dir.join(n).exists() && !recipes.may_write(n, Some(target)) {
-            gaps.push(absent_prerequisite(n));
+            absent.push(absent_prerequisite(n));
         }
     }
-    gaps
+    absent
 }
 
 /// What is said of a target that needs `name`, which is not there and which
@@ -347,28 +330,24 @@ pub fn component_gaps<'a>(dir: &Path, components: &[&str], target: &dyn Fn(&str)
     gaps
 }
 
-/// Gaps that block building one import module, and whether its output is already
-/// on disk.
+/// Whether the module of one import is on disk, and what there is to say where nothing
+/// can make it.
 ///
 /// A module is cut from its mirror, `<mirror_dir>/<id>.owl`, and a mirror nothing
 /// makes is a file the repository holds, as any prerequisite with no rule is:
-/// it is a gap only where it is absent.
-pub fn import_state(dir: &Path, mirror_dir: &str, imp: &ImportPlan, merged_cached: bool) -> (bool, Vec<String>) {
+/// there is something to say only where it is absent.
+pub fn import_state(dir: &Path, mirror_dir: &str, imp: &ImportPlan, merged_cached: bool) -> (bool, Option<String>) {
     let mirror = format!("{mirror_dir}/{}.owl", imp.id);
     if imp.is_mirror_only() {
         // Nothing but the mirror itself to be on disk, and its steps say how to
         // make it.
-        return (dir.join(mirror).exists(), Vec::new());
+        return (dir.join(mirror).exists(), None);
     }
     let cached = dir.join(&imp.output).exists() || merged_cached;
-    let mut gaps = Vec::new();
-    if imp.has_no_mirror_rule() && !cached && !dir.join(&mirror).exists() {
-        gaps.push(format!(
-            "no `{}`, and nothing to make it from: `{mirror}` is absent and has no rule to build",
-            imp.output
-        ));
-    }
-    (cached, gaps)
+    let absent = (imp.has_no_mirror_rule() && !cached && !dir.join(&mirror).exists()).then(|| {
+        format!("no `{}`, and nothing to make it from: `{mirror}` is absent and has no rule to build", imp.output)
+    });
+    (cached, absent)
 }
 
 #[cfg(test)]
@@ -389,6 +368,7 @@ mod tests {
             order_only: vec![],
             steps: vec![Step::UnsupportedSubcommand(command.into())],
             gaps: vec![],
+            absent: Vec::new(),
             missing_rule: false,
             side_effect_only: false,
             stdout_file: None,
@@ -417,14 +397,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A module cut from a custom mirror is no gap when the plan records the
+    /// A module cut from a custom mirror can be made when the plan records the
     /// mirror's recipe, whatever is on disk: the build fetches the mirror and
     /// cuts the module. EFO's MONDO module is made so, from a mirror its rule
     /// fetches by `curl`, and the module is not committed. With no recipe
     /// recorded the mirror is a file the repository holds, in the directory the
-    /// configuration names, and is a gap only where it is not there.
+    /// configuration names, and there is something to say only where it is not there.
     #[test]
-    fn a_custom_mirror_with_its_recipe_is_no_gap() {
+    fn a_custom_mirror_with_its_recipe_can_be_made() {
         use crate::build::recipe::FileOp;
         let mut imp = ImportPlan {
             id: "mondo".into(),
@@ -432,7 +412,7 @@ mod tests {
             output: "imports/mondo_import.owl".into(),
             steps: vec![],
             cached: false,
-            gaps: vec![],
+            absent: None,
             product: None,
             mirror_steps: vec![Step::File(FileOp::Fetch {
                 url: "{file:mondo_mirror_version.txt}".into(),
@@ -443,33 +423,34 @@ mod tests {
                 server_time: false,
                 create_dirs: false,
                 netrc: false,
+                limits: Default::default(),
             })],
             mirror_inputs: vec!["src/ontology/mondo_mirror_version.txt".into()],
             mirror_order_only: vec![],
             mirror_intermediate: false,
         };
-        let (cached, gaps) = import_state(Path::new("/nonexistent"), "mirror", &imp, false);
+        let (cached, absent) = import_state(Path::new("/nonexistent"), "mirror", &imp, false);
         assert!(!cached);
-        assert!(gaps.is_empty(), "{gaps:?}");
+        assert!(absent.is_none(), "{absent:?}");
         imp.mirror_steps.clear();
-        let (_, gaps) = import_state(Path::new("/nonexistent"), "mirror", &imp, false);
-        assert_eq!(gaps.len(), 1, "{gaps:?}");
-        assert!(gaps[0].contains("`mirror/mondo.owl` is absent and has no rule to build"), "{gaps:?}");
-        let dir = crate::scratch::dir().join("gaps_held_mirror");
+        let (_, absent) = import_state(Path::new("/nonexistent"), "mirror", &imp, false);
+        assert!(absent.is_some());
+        assert!(absent.as_deref().unwrap_or_default().contains("`mirror/mondo.owl` is absent and has no rule to build"), "{absent:?}");
+        let dir = crate::scratch::dir().join("absent_held_mirror");
         std::fs::create_dir_all(dir.join("upstream")).unwrap();
         std::fs::write(dir.join("upstream/mondo.owl"), "").unwrap();
-        let (cached, gaps) = import_state(&dir, "upstream", &imp, false);
-        assert!(!cached && gaps.is_empty(), "{gaps:?}");
-        let (_, gaps) = import_state(&dir, "mirror", &imp, false);
-        assert_eq!(gaps.len(), 1, "{gaps:?}");
+        let (cached, absent) = import_state(&dir, "upstream", &imp, false);
+        assert!(!cached && absent.is_none(), "{absent:?}");
+        let (_, absent) = import_state(&dir, "mirror", &imp, false);
+        assert!(absent.is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A remove's or filter's include and exclude term files are read like its
-    /// term files: one that is absent with no rule to build it is a gap, and one
+    /// term files: one that is absent with no rule to build it is said to be, and one
     /// a planned target builds is not.
     #[test]
-    fn an_absent_include_or_exclude_term_file_is_a_gap() {
+    fn an_absent_include_or_exclude_term_file_is_said_to_be() {
         use crate::plan::step::SelectionSpec;
         let steps = vec![
             Step::Op(Op::Remove(SelectionSpec {
@@ -481,9 +462,9 @@ mod tests {
         ];
         let planned: HashSet<String> = ["planned.txt".to_string()].into_iter().collect();
         let none = Recipes::of(std::iter::empty());
-        let gaps = term_file_gaps(Path::new("/nonexistent"), &steps, &planned, &none);
+        let absent = absent_term_files(Path::new("/nonexistent"), &steps, &planned, &none);
         assert_eq!(
-            gaps,
+            absent,
             [
                 "requires term file `include.txt`, which is absent and has no rule to build",
                 "requires term file `exclude.txt`, which is absent and has no rule to build",

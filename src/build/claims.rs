@@ -14,11 +14,12 @@
 //! [`Circular`]: the claimant goes on without it and says so, and a step that
 //! reads the file reads it as it stands.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
+use std::time::SystemTime;
 
-use super::{failed_has, memo_has, same_target, Repo};
+use super::{failed_has, memo_has, same_path, same_target, Repo};
 
 /// A thread that builds targets.
 #[derive(Clone)]
@@ -67,6 +68,9 @@ pub struct Claims {
     /// The variables the recipes of this run have given a value, each with what the
     /// last of them gave it.
     given: Mutex<std::collections::BTreeMap<String, Given>>,
+    /// Each target whose several rules are being run, with when it was made before any
+    /// of them was, or `None` where it was not there.
+    before_its_rules: Mutex<std::collections::HashMap<String, Option<SystemTime>>>,
 }
 
 /// What a recipe of the run gave a variable
@@ -83,6 +87,37 @@ pub(crate) struct Given {
 }
 
 impl Claims {
+    /// Record that `target` was made at `made`, before any of its several rules is run.
+    pub(crate) fn begin_its_rules(&self, target: &str, made: Option<SystemTime>) {
+        self.before_its_rules.lock().unwrap().insert(target.to_string(), made);
+    }
+
+    /// Record that the rules of `target` have been run.
+    pub(crate) fn end_its_rules(&self, target: &str) {
+        self.before_its_rules.lock().unwrap().remove(target);
+    }
+
+    /// When `target` was made before its rules, where they are being run.
+    pub(crate) fn before_its_rules(&self, target: &str) -> Option<Option<SystemTime>> {
+        self.before_its_rules.lock().unwrap().get(target).copied()
+    }
+
+    /// Record that the run looked at `target` and left it as it was.
+    pub(crate) fn leave(&self, target: &str) {
+        self.state.lock().unwrap().left.insert(target.to_string());
+    }
+
+    /// Whether the run looked at `target` and left it as it was.
+    pub(crate) fn has_left(&self, target: &str) -> bool {
+        self.state.lock().unwrap().left.contains(target)
+    }
+
+    /// Whether the file of `target`, one the build does not keep, was there when the turn
+    /// of the target came, or of the one whose steps write it.
+    pub(crate) fn found(&self, target: &str) -> bool {
+        self.state.lock().unwrap().found.iter().any(|(name, there)| *there && same_path(name, target))
+    }
+
     /// Record what the recipe of `target`, which starts, gives, those of `overrides` in
     /// place of any value.
     pub(crate) fn give(
@@ -112,6 +147,11 @@ struct State {
     held: Vec<(String, Builder)>,
     /// Each builder waiting for a target another builder holds, with that target.
     waiting: Vec<(Builder, String)>,
+    /// Each target claimed that the build does not keep, and each its steps write beside
+    /// it, with whether its file was there before they ran.
+    found: HashMap<String, bool>,
+    /// The targets the run looked at and left as they were.
+    left: HashSet<String>,
 }
 
 impl State {
@@ -260,6 +300,9 @@ pub(crate) fn claim<'a>(repo: &'a Repo<'a>, key: &str) -> Claimed<'a> {
         }
         let Some(holder) = state.holder(key, &dir_rel) else {
             state.held.push((key.to_string(), me));
+            for name in not_kept(repo, key) {
+                state.found.entry(name.to_string()).or_insert_with(|| repo.there(&repo.dir.join(name)));
+            }
             return Claimed::Held(Claim { repo, key: key.to_string(), succeeded: false });
         };
         if state.waits_for(holder, &me, &dir_rel) {
@@ -269,6 +312,19 @@ pub(crate) fn claim<'a>(repo: &'a Repo<'a>, key: &str) -> Claimed<'a> {
         state = repo.claims.settled.wait(state).unwrap();
         state.waiting.retain(|(w, _)| w.id != me.id);
     }
+}
+
+/// Those the build does not keep of `target` and the targets its steps write beside it.
+fn not_kept<'a>(repo: &'a Repo, target: &'a str) -> Vec<&'a str> {
+    let transient = &repo.plan.transient_targets;
+    if transient.is_empty() {
+        return Vec::new();
+    }
+    let beside = repo.plan.prerequisites.iter().filter(|a| a.made_by.as_deref() == Some(target));
+    std::iter::once(target)
+        .chain(beside.map(|a| a.target.as_str()))
+        .filter(|name| transient.iter().any(|t| same_path(t, name)))
+        .collect()
 }
 
 /// `key`, where it is being built by a builder that waits for this one.

@@ -10,7 +10,8 @@
 #   tree/        a repository whose build is a Makefile
 #   world/       files laid over the tree AFTER a plan is written and BEFORE
 #                the build: what changed in the meantime
-#   targets      the targets to build, one a line (default: out.txt)
+#   targets      the targets to build, one a line (default: out.txt); an empty file for a
+#                run that names none
 #   unrelated    a target whose build must run nothing of the other recipes
 #   plan-lists   the patterns a plan of the tree states, one a line: the pattern, then
 #                ` without TEXT` for each text it leaves names out by

@@ -1,0 +1,6 @@
+exit 0
+make -s inner.txt
+echo inner > inner.txt
+echo made > made.txt
+echo b > b.txt
+cat made.txt >> b.txt

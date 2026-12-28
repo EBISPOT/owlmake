@@ -1,0 +1,53 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/notes#"
+     xml:base="http://example.org/notes"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://example.org/notes"/>
+    <owl:Class rdf:about="#Term"/>
+    <Term rdf:nodeID="stub">
+        <rdfs:label>a stub</rdfs:label>
+        <owl:deprecated rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">true</owl:deprecated>
+        <owl:versionInfo xml:lang="en">one</owl:versionInfo>
+        <owl:versionInfo>two</owl:versionInfo>
+        <owl:priorVersion rdf:resource="#before"/>
+    </Term>
+    <owl:Axiom rdf:nodeID="block">
+        <owl:annotatedSource rdf:nodeID="stub"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#deprecated"/>
+        <owl:annotatedTarget rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">true</owl:annotatedTarget>
+        <rdfs:comment>merged</rdfs:comment>
+        <owl:versionInfo>three</owl:versionInfo>
+    </owl:Axiom>
+    <owl:Annotation>
+        <owl:annotatedSource rdf:nodeID="block"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#comment"/>
+        <owl:annotatedTarget>merged</owl:annotatedTarget>
+        <rdfs:label>nested</rdfs:label>
+    </owl:Annotation>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:nodeID="stub"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#versionInfo"/>
+        <owl:annotatedTarget xml:lang="en">one</owl:annotatedTarget>
+        <rdfs:comment>first</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:nodeID="stub"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#versionInfo"/>
+        <owl:annotatedTarget xml:lang="en">one</owl:annotatedTarget>
+        <rdfs:comment>second</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:nodeID="stub"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#priorVersion"/>
+        <owl:annotatedTarget rdf:resource="#before"/>
+        <rdfs:seeAlso rdf:resource="#elsewhere"/>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:nodeID="stub"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#incompatibleWith"/>
+        <owl:annotatedTarget rdf:resource="#other"/>
+        <rdfs:comment>said here alone</rdfs:comment>
+    </owl:Axiom>
+</rdf:RDF>

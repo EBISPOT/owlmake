@@ -1,0 +1,28 @@
+exit 0
+make -k moved.txt moved-onto-a-file.txt copied.txt copied-onto-a-file.txt ignored.txt or.txt
+echo "a" > a.in
+echo "b" > b.in
+mv a.in b.in nowhere
+touch moved.txt
+echo "c" > c.in
+echo "d" > d.in
+echo kept > there.log
+mv c.in d.in there.log
+touch moved-onto-a-file.txt
+cp a.in b.in nowhere
+touch copied.txt
+echo kept > here.log
+cp a.in b.in here.log
+touch copied-onto-a-file.txt
+echo "e" > e.in
+echo "f" > f.in
+mv e.in f.in nowhere
+touch ignored.txt
+cp a.in b.in nowhere || echo "not copied" > or.txt
+make into-a-directory.txt
+echo "g" > g.in
+echo "h" > h.in
+mkdir -p in out
+cp g.in h.in in
+mv g.in h.in out
+cat in/* out/* > into-a-directory.txt

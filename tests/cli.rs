@@ -713,8 +713,9 @@ Ontology(<http://purl.obolibrary.org/obo/cl.owl>
     .unwrap();
 
     // A local component merged verbatim.
+    std::fs::create_dir_all(dir.join("components")).unwrap();
     std::fs::write(
-        p("component.ofn"),
+        p("components/component.ofn"),
         r#"Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
 Ontology(
   Declaration(Class(<http://purl.obolibrary.org/obo/CL_0000200>))
@@ -811,7 +812,7 @@ components:
         .arg(&dir)
         // The import module is not committed in this fixture, so ask for it to be
         // built — `om make` defaults to reusing committed modules.
-        .args(["--imports", "fresh", "-o"])
+        .args(["--imports", "fresh", "--output-dir"])
         .arg(&out)
         .status()
         .unwrap();
@@ -975,7 +976,7 @@ fn odk_edit_only_default_release() {
         .arg("make")
         .arg("-C")
         .arg(&root)
-        .arg("-o")
+        .arg("--output-dir")
         .arg(&outdir)
         .output()
         .unwrap();
@@ -1292,7 +1293,7 @@ Declaration(Class(<http://purl.obolibrary.org/obo/GEN_1>))\\n)\\n')\n",
     .unwrap();
 
     let outdir = root.join("out");
-    let out = bin().arg("make").arg("-C").arg(&root).arg("-o").arg(&outdir).output().unwrap();
+    let out = bin().arg("make").arg("-C").arg(&root).arg("--output-dir").arg(&outdir).output().unwrap();
     assert!(
         out.status.success(),
         "odk python build failed: {}",
@@ -1643,7 +1644,7 @@ fn a_rule_merging_its_own_input_reads_it_once() {
     .unwrap();
 
     let outdir = root.join("out");
-    let out = bin().arg("make").arg("-C").arg(&root).arg("-o").arg(&outdir).output().unwrap();
+    let out = bin().arg("make").arg("-C").arg(&root).arg("--output-dir").arg(&outdir).output().unwrap();
     assert!(out.status.success(), "build failed: {}", String::from_utf8_lossy(&out.stderr));
 
     let direct = root.join("direct.owl");
@@ -4771,6 +4772,20 @@ fn fixture_text(name: &str) -> String {
     std::fs::read_to_string(robot_fixture(name)).unwrap()
 }
 
+/// A SWRL rule may have nothing in its body, which says its head always holds, or
+/// nothing in its head, which says its body never does: a side that is the empty list,
+/// and one the document leaves out. Each is read, and an RDF format writes such a side
+/// as `rdf:nil`. The expected files are ROBOT 1.9.11's.
+#[test]
+fn a_rule_with_nothing_on_one_side_is_kept() {
+    for ext in ["ofn", "owl", "ttl"] {
+        let expected = fixture_text(&format!("swrl-empty-side.robot.{ext}"));
+        assert_eq!(convert_fixture("swrl-empty-side.ttl", &format!("swrl-empty-side.{ext}"), &[]), expected, "{ext}");
+    }
+    let read_back = convert_fixture("swrl-empty-side.robot.owl", "swrl-empty-side-again.ofn", &[]);
+    assert_eq!(read_back.matches("DLSafeRule(").count(), 5, "{read_back}");
+}
+
 /// A qualifier in an OBO document whose key is a name the document gives a
 /// relation, by a `[Typedef]` or in a `property_value:`, is that relation:
 /// `{seeAlso="…"}` is `obo:own#seeAlso` where `seeAlso` is a typedef of ontology
@@ -6145,6 +6160,22 @@ fn an_rdf_document_takes_the_kinds_of_entities_from_its_imports() {
     );
 }
 
+/// A property that an RDF document has as an object property and its import as a data
+/// property, or the other way round, is both to the document's statements, and so is
+/// one the import has as both. A property the document declares symmetric is declared
+/// an object property by it, whatever the import declares. As ROBOT 1.9.11 converts
+/// `import-kinds/second-kind.ttl`, which imports `second-kind-import.ttl`.
+#[test]
+fn a_property_has_its_import_s_kind_beside_the_document_s() {
+    assert_fixture_writes(
+        "import-kinds",
+        &[
+            ("convert", "second-kind.ttl", "second-kind.robot.ofn"),
+            ("convert", "second-kind.ttl", "second-kind.robot.owl"),
+        ],
+    );
+}
+
 /// The kinds the properties of an RDF document have by its `rdfs:subPropertyOf`
 /// statements, where it does not type both: the super-property's passes to the
 /// sub-property, unless it is a data property, and the sub-property's to a
@@ -6162,6 +6193,77 @@ fn an_rdf_document_s_sub_properties_have_the_kinds_its_statements_pass_on() {
             ("convert", "kinds.ttl", "kinds.convert.robot.ofn"),
             ("convert", "kinds.ttl", "kinds.convert.robot.owl"),
             ("merge", "kinds.ttl", "kinds.merge.robot.ttl"),
+        ],
+    );
+}
+
+/// A blank node of an RDF document is the expression that the statement naming it wants
+/// and that its own statements describe, whatever class or datatype its type says it is:
+/// a union typed as a restriction or a datatype is a union of classes where a class is
+/// wanted, and a restricted datatype typed as a class is one where a data range is. As
+/// ROBOT 1.9.11 converts `classes.ttl` and `data-ranges.ttl`.
+#[test]
+fn an_unnamed_expression_is_read_by_what_it_describes_and_not_by_its_type() {
+    assert_fixture_writes(
+        "wrongly-typed",
+        &[
+            ("convert", "classes.ttl", "classes.robot.ofn"),
+            ("convert", "classes.ttl", "classes.robot.owl"),
+            ("convert", "classes.ttl", "classes.robot.ttl"),
+            ("convert", "data-ranges.ttl", "data-ranges.robot.ofn"),
+            ("convert", "data-ranges.ttl", "data-ranges.robot.owl"),
+            ("convert", "data-ranges.ttl", "data-ranges.robot.ttl"),
+        ],
+    );
+}
+
+/// The axiom that uses a data range where a class is wanted, or a restriction where a
+/// data range is, is kept, with a class or a datatype of the reader's own making in the
+/// place of the expression. A facet of the data range annotates its node. As ROBOT 1.9.11
+/// converts `no-class.ttl` and `no-data-range.ttl`.
+#[test]
+fn an_unnamed_expression_of_the_wrong_kind_leaves_its_axiom() {
+    assert_fixture_writes(
+        "wrongly-typed",
+        &[
+            ("convert", "no-class.ttl", "no-class.robot.ofn"),
+            ("convert", "no-class.ttl", "no-class.robot.owl"),
+            ("convert", "no-class.ttl", "no-class.robot.ttl"),
+            ("convert", "no-data-range.ttl", "no-data-range.robot.ofn"),
+            ("convert", "no-data-range.ttl", "no-data-range.robot.owl"),
+            ("convert", "no-data-range.ttl", "no-data-range.robot.ttl"),
+        ],
+    );
+}
+
+/// A property that an RDF document types as several kinds is used as one of them by
+/// each statement. A range is an annotation property's where the property is one,
+/// unless it is a class or a datatype without a name; a domain is an object
+/// property's before a data property's, and a data property's before an annotation
+/// property's. A literal is the value of an annotation where the property is an
+/// annotation property, and every other statement of an object property that is a
+/// data property too is about the object property. `several.ttl` holds each kind of
+/// statement about properties of each combination of kinds. As ROBOT 1.9.11
+/// converts it.
+#[test]
+fn a_property_of_several_kinds_is_the_one_each_statement_uses_it_as() {
+    assert_fixture_writes("property-kinds", &[("convert", "several.ttl", "several.robot.ofn")]);
+}
+
+/// A property is an object and a data property where an RDF document types it as a data
+/// property and as symmetric, transitive or the like, limits it to values of a datatype
+/// as an object property, or places it below an object property as a data property. Its
+/// literals are data and its other values individuals, and a count of its values or a
+/// key is the object property's. A sub-property axiom between two of them is about the
+/// kind they have where the document states it. As ROBOT 1.9.11 converts
+/// `object-and-data.ttl`.
+#[test]
+fn an_object_property_that_is_a_data_property_too_is_read_as_each() {
+    assert_fixture_writes(
+        "property-kinds",
+        &[
+            ("convert", "object-and-data.ttl", "object-and-data.robot.ofn"),
+            ("convert", "object-and-data.ttl", "object-and-data.robot.owl"),
         ],
     );
 }
@@ -6214,6 +6316,22 @@ fn a_document_that_declares_no_prefixes_has_the_builtin_ones() {
             ("convert", "root.omn", "omn.robot.owx"),
             ("convert", "root.owx", "owx.robot.owx"),
             ("convert", "anonymous.ofn", "anonymous.robot.owx"),
+        ],
+    );
+}
+
+/// An ontology whose axioms state their members out of order, or state one axiom both
+/// ways round, is as it was read until a command changes it: functional syntax and
+/// OWL/XML declare the entities only its import uses. As ROBOT 1.9.11 converts
+/// `members.ttl`, which has each axiom that relates a set, and `edit.ofn`.
+#[test]
+fn entities_an_import_uses_are_declared_whatever_the_order_of_an_axiom_s_members() {
+    assert_fixture_writes(
+        "imported-declarations",
+        &[
+            ("convert", "members.ttl", "members.robot.ofn"),
+            ("convert", "members.ttl", "members.robot.owx"),
+            ("convert", "edit.ofn", "edit.robot.ofn"),
         ],
     );
 }
@@ -9823,6 +9941,311 @@ fn a_statement_left_unread_is_named() {
     }
 }
 
+/// No axiom relates two annotation properties as equivalent or disjoint, and no
+/// class expression restricts one. A statement of the first kind is left unread and
+/// named on the console; a cardinality restriction is a class of the reader's own
+/// making, numbered on through the run and an import's before its importer's, and
+/// its cardinality annotates the node. Between properties that are both object or
+/// both data properties, whatever else they are, each is what it says. As ROBOT
+/// 1.9.11 reads and writes the document in every syntax, reads its own RDF/XML of it
+/// back, merges it into a document that imports it, and merges the two in one run;
+/// the same twice.
+#[test]
+fn an_axiom_or_restriction_on_annotation_properties_is_read_as_robot_reads_it() {
+    let name = "annotation-property-axioms";
+    let source = format!("{name}.owl");
+    for format in ["ofn", "owl", "ttl", "omn"] {
+        let made = convert_fixture(&source, &format!("{name}.{format}"), &[]);
+        assert_eq!(made, fixture_text(&format!("{name}.robot.{format}")), "{format}");
+    }
+    let reread = convert_fixture(&format!("{name}.robot.owl"), &format!("{name}.reread.ofn"), &[]);
+    assert_eq!(reread, fixture_text(&format!("{name}.reread.robot.ofn")), "read back");
+
+    let dir = tmp(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let importer = robot_fixture(&format!("{name}-importer.owl"));
+    let source = robot_fixture(&source);
+    let (catalog, out) = (dir.join("catalog-v001.xml"), dir.join("out.ofn"));
+    std::fs::write(
+        &catalog,
+        format!(
+            "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"><uri name=\"http://example.org/kinds\" uri=\"{}\"/></catalog>",
+            source.display()
+        ),
+    )
+    .unwrap();
+    // Merge the importer, after the commands `before` it.
+    let merge = |before: &[&std::ffi::OsStr], options: &[&str]| {
+        let mut run = bin();
+        run.args(before).args(["merge", "--catalog"]).arg(&catalog).arg("--input").arg(&importer);
+        run.args(options).arg("--output").arg(&out).output().unwrap()
+    };
+    let run = merge(&[], &[]);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(
+        std::fs::read_to_string(&out).unwrap(),
+        fixture_text(&format!("{name}-importer.merged.robot.ofn")),
+        "merged with its import"
+    );
+    let run = merge(&["merge".as_ref(), "--input".as_ref(), source.as_ref()], &["--include-annotations", "true"]);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text(&format!("{name}.chain.robot.ofn")), "in one run");
+
+    // What is named, and that `--strict` takes neither.
+    let convert = |options: &[&str]| {
+        bin().args(["convert", "--input"]).arg(&source).args(options).arg("--output").arg(&out).output().unwrap()
+    };
+    let run = convert(&[]);
+    let said = String::from_utf8_lossy(&run.stdout).to_string();
+    let (made, unread) = said.split_once(" ERROR org.obolibrary.robot.IOHelper - ").expect("nothing is named unread");
+    assert_eq!(unread, fixture_text(&format!("{name}.unread.txt")));
+    let classes = made.matches("Entity not properly recognized, missing triples in input?").count();
+    assert_eq!(classes, 7, "{made}");
+    assert!(!convert(&["--strict"]).status.success(), "--strict takes a restriction on an annotation property");
+
+    // An annotation of such a statement goes with it, and nothing else does.
+    let annotated = dir.join("annotated.ttl");
+    for property in ["equivalentProperty", "propertyDisjointWith"] {
+        std::fs::write(
+            &annotated,
+            format!(
+                "@prefix : <http://example.org/kinds#> .\n\
+                 @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+                 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+                 <http://example.org/kinds> a owl:Ontology .\n\
+                 :p a owl:AnnotationProperty ; rdfs:label \"p\" ; owl:{property} :q .\n\
+                 :q a owl:AnnotationProperty .\n\
+                 [ a owl:Axiom ; owl:annotatedSource :p ; owl:annotatedProperty owl:{property} ;\n\
+                 owl:annotatedTarget :q ; rdfs:comment \"why\" ] .\n"
+            ),
+        )
+        .unwrap();
+        let run = bin().args(["convert", "--input"]).arg(&annotated).arg("--output").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{property}: {}", String::from_utf8_lossy(&run.stderr));
+        let written = std::fs::read_to_string(&out).unwrap();
+        let axioms: Vec<&str> =
+            written.lines().filter(|l| l.contains('(') && !l.starts_with(['#', 'P', 'O'])).collect();
+        assert_eq!(
+            axioms,
+            [
+                "Declaration(AnnotationProperty(:p))",
+                "Declaration(AnnotationProperty(:q))",
+                "AnnotationAssertion(rdfs:label :p \"p\")"
+            ],
+            "{property}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A restriction on an annotation property that also states something it is read by, an
+/// intersection or a filler, is that expression, and a cardinality it states annotates
+/// the node. As ROBOT 1.9.11 writes the document.
+#[test]
+fn a_cardinality_on_an_annotation_property_annotates_a_node_read_by_something_else() {
+    for format in ["ofn", "owl"] {
+        let made = convert_fixture("leftover-cardinality.owl", &format!("leftover-cardinality.{format}"), &[]);
+        assert_eq!(made, fixture_text(&format!("leftover-cardinality.robot.{format}")), "{format}");
+    }
+}
+
+/// What an RDF document types `rdfs:Class` is a class: it is declared, an annotation of
+/// the type annotates the declaration, and a blank node of the type is a class
+/// expression. As the value of an annotation it is an IRI like any other. As ROBOT
+/// 1.9.11 writes the document.
+#[test]
+fn an_rdfs_class_is_declared_a_class() {
+    for format in ["ofn", "owl"] {
+        let made = convert_fixture("rdfs-class.owl", &format!("rdfs-class.{format}"), &[]);
+        assert_eq!(made, fixture_text(&format!("rdfs-class.robot.{format}")), "{format}");
+    }
+}
+
+/// A property that no statement gives a kind has the one its `rdfs:range` is of: a data
+/// property where that is a data range, an object property where it is a class. Its
+/// values are then data or individuals, and its sub-properties are of the same kind,
+/// while an `owl:equivalentProperty` to one without a kind relates nothing. One declared
+/// an annotation property stays one. As ROBOT 1.9.11 writes the document. Under
+/// `--strict` its range says nothing of it, so the range is a statement that cannot be
+/// read, and the document is refused.
+#[test]
+fn a_property_without_a_kind_has_that_of_its_range() {
+    for format in ["ofn", "owl"] {
+        let made = convert_fixture("property-kind-by-range.owl", &format!("kind-by-range.{format}"), &[]);
+        assert_eq!(made, fixture_text(&format!("property-kind-by-range.robot.{format}")), "{format}");
+    }
+    let (input, output) = (tmp("kind-by-range-strict.ttl"), tmp("kind-by-range-strict.ofn"));
+    let document = "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+        <http://example.org/date> rdfs:range rdfs:Literal .\n";
+    std::fs::write(&input, document).unwrap();
+    let read = |strict: Option<&str>| {
+        let _ = std::fs::remove_file(&output);
+        let run = bin().arg("convert").args(strict).arg("-i").arg(&input).arg("-o").arg(&output).output().unwrap();
+        (run.status.success(), String::from_utf8_lossy(&run.stderr).into_owned(), std::fs::read_to_string(&output).ok())
+    };
+    let (done, _, made) = read(None);
+    assert!(done);
+    assert_eq!(made.unwrap().matches("Declaration(DataProperty(").count(), 1);
+    let (done, said, made) = read(Some("--strict"));
+    assert!(!done && made.is_none(), "{said}");
+    let left = "UNPARSED TRIPLES ERROR input ontology contains 1 triple(s) that could not be parsed:\n - \
+                <http://example.org/date> <http://www.w3.org/2000/01/rdf-schema#range> \
+                <http://www.w3.org/2000/01/rdf-schema#Literal>.\n";
+    assert!(said.contains(left), "{said}");
+}
+
+/// A blank node with an `owl:onProperty` is the restriction it describes, whether the
+/// document types it a restriction, a class or a data range, and one that is an
+/// intersection too is read as that. As ROBOT 1.9.11 writes the document.
+#[test]
+fn a_restriction_typed_as_a_class_is_a_restriction() {
+    for format in ["ofn", "owl"] {
+        let made = convert_fixture("restriction-typed-as-class.owl", &format!("restriction-as-class.{format}"), &[]);
+        assert_eq!(made, fixture_text(&format!("restriction-typed-as-class.robot.{format}")), "{format}");
+    }
+}
+
+/// What an anonymous individual is annotated by under OWL's own annotation properties is
+/// annotated in turn by the document's axiom nodes, as an annotation under any other
+/// property is: by several, one of them with an annotation of its own, and by one that
+/// alone makes the statement. As ROBOT 1.9.11 writes the document.
+#[test]
+fn an_owl_annotation_of_an_anonymous_individual_keeps_its_annotations() {
+    for format in ["ofn", "owl"] {
+        let made = convert_fixture("annotated-owl-annotations.owl", &format!("annotated-owl.{format}"), &[]);
+        assert_eq!(made, fixture_text(&format!("annotated-owl-annotations.robot.{format}")), "{format}");
+    }
+}
+
+/// An ontology whose document says more of its IRI, or of its node, is an entity beside
+/// its header: an individual of the classes it is typed with, by a statement or by an
+/// axiom node alone, and the same as another. What annotates the ontology stays in the
+/// header, with its annotations. As ROBOT 1.9.11 writes the documents, the one without
+/// annotated axioms under `--strict` too.
+#[test]
+fn an_ontology_is_an_individual_of_the_classes_it_is_typed_with() {
+    for format in ["ofn", "owl"] {
+        for document in ["ontology-described.owl", "ontology-node-described.ttl"] {
+            let (stem, _) = document.split_once('.').unwrap();
+            let made = convert_fixture(document, &format!("{stem}.{format}"), &[]);
+            assert_eq!(made, fixture_text(&format!("{stem}.robot.{format}")), "{document} {format}");
+        }
+    }
+    let strict = convert_fixture("ontology-node-described.ttl", "ontology-node-strict.ofn", &["--strict"]);
+    assert_eq!(strict, fixture_text("ontology-node-described.robot.ofn"));
+}
+
+/// A blank node that is a class expression, a data range, a property or a cell of a list,
+/// and that also has a label, a class or an assertion of its own, is read as both: the
+/// axiom it stands in is about the expression, and the rest is about an anonymous
+/// individual, whose name an annotation that names the node has as its value. An axiom
+/// node annotates the one or the other. As ROBOT 1.9.11 writes the document.
+#[test]
+fn an_expression_with_a_label_is_an_expression_and_an_individual() {
+    for format in ["ofn", "owl"] {
+        let made = convert_fixture("labelled-expressions.owl", &format!("labelled-expressions.{format}"), &[]);
+        assert_eq!(made, fixture_text(&format!("labelled-expressions.robot.{format}")), "{format}");
+    }
+}
+
+/// A header that follows a class expression with two definitions, of which one is read,
+/// has its own annotations and no other statement of the document among them. As ROBOT
+/// 1.9.11 writes the document.
+#[test]
+fn a_header_after_an_expression_with_two_definitions_keeps_its_annotations() {
+    for format in ["ofn", "owl"] {
+        let to = format!("two-definitions-before-the-header.{format}");
+        let made = convert_fixture("two-definitions-before-the-header.ttl", &to, &[]);
+        assert_eq!(made, fixture_text(&format!("two-definitions-before-the-header.robot.{format}")), "{format}");
+    }
+}
+
+/// A property that a document also declares an individual, a class or a datatype is a
+/// property in its own axioms, in its assertions and in a restriction whose filler does
+/// not say its kind, whichever it is declared first, and a class or a datatype where one
+/// stands. As ROBOT 1.9.11 writes the document.
+#[test]
+fn a_property_declared_as_something_else_too_keeps_its_kind() {
+    for format in ["ofn", "owl"] {
+        let to = format!("properties-that-are-more.{format}");
+        let made = convert_fixture("properties-that-are-more.owl", &to, &[]);
+        assert_eq!(made, fixture_text(&format!("properties-that-are-more.robot.{format}")), "{format}");
+    }
+}
+
+/// A property at either end of an `owl:inverseOf`, that of an anonymous inverse too, is
+/// an object property, whether nothing else says its kind or it is declared an
+/// annotation property. As ROBOT 1.9.11 writes the document.
+#[test]
+fn a_property_with_an_inverse_is_an_object_property() {
+    for format in ["ofn", "owl"] {
+        let to = format!("properties-by-their-inverse.{format}");
+        let made = convert_fixture("properties-by-their-inverse.owl", &to, &[]);
+        assert_eq!(made, fixture_text(&format!("properties-by-their-inverse.robot.{format}")), "{format}");
+    }
+}
+
+/// A property of the RDF or RDFS vocabulary that says nothing of what a node is, as
+/// `rdf:value`, says of an anonymous individual what a property of the document's own
+/// does: an annotation, or an assertion where it is declared an object or a data
+/// property, and the individual keeps all else that is said of it. An IRI under one that
+/// is no object property, and what annotates an axiom under one that is not declared, are
+/// left unread. As ROBOT 1.9.11 writes the document.
+#[test]
+fn a_reserved_property_with_no_meaning_of_its_own_annotates_an_individual() {
+    for format in ["ofn", "owl"] {
+        let to = format!("individuals-by-reserved-properties.{format}");
+        let made = convert_fixture("individuals-by-reserved-properties.owl", &to, &[]);
+        assert_eq!(made, fixture_text(&format!("individuals-by-reserved-properties.robot.{format}")), "{format}");
+    }
+}
+
+/// An entity is what the first declaration of it in the DOCTYPE says, with the entities
+/// its text names in turn. What a comment or a processing instruction holds declares
+/// none, and quotes and angle brackets in either, or in an entity's text, end no
+/// declaration. As ROBOT 1.9.11 writes the documents.
+#[test]
+fn an_entity_in_a_comment_of_the_doctype_is_none() {
+    for format in ["ofn", "owl"] {
+        for stem in ["entities-in-comments", "doctype-with-markup-characters"] {
+            let made = convert_fixture(&format!("{stem}.owl"), &format!("{stem}.{format}"), &[]);
+            assert_eq!(made, fixture_text(&format!("{stem}.robot.{format}")), "{stem}.{format}");
+        }
+    }
+}
+
+/// A text of several lines is written as it is wherever it stands: its lines are not
+/// the layout's to indent, nor to tell where an element begins or ends. As ROBOT 1.9.11
+/// writes the document, and again from what it wrote.
+#[test]
+fn the_lines_of_a_text_are_written_as_they_are() {
+    for (from, format) in [("", "owl"), ("", "ttl"), (".robot", "owl")] {
+        let stem = format!("lines-of-a-nested-text{from}");
+        let source = if from.is_empty() { "ofn" } else { "owl" };
+        let made = convert_fixture(&format!("{stem}.{source}"), &format!("{stem}.made.{format}"), &[]);
+        assert_eq!(made, fixture_text(&format!("{stem}.robot.{format}")), "{stem}.{format}");
+    }
+}
+
+/// What a document says of its ontology under an object or a data property is said of
+/// the individual the ontology's IRI names, or its node, with the annotations of the
+/// statement. Under any other property, or where the value is no value of the property's
+/// kind, it annotates the ontology. As ROBOT 1.9.11 writes the documents.
+#[test]
+fn an_ontology_has_values_of_object_and_data_properties() {
+    for format in ["ofn", "owl"] {
+        for stem in [
+            "ontology-with-property-values",
+            "ontology-with-annotated-property-values",
+            "unnamed-ontology-with-property-values",
+        ] {
+            let made = convert_fixture(&format!("{stem}.ttl"), &format!("{stem}.{format}"), &[]);
+            assert_eq!(made, fixture_text(&format!("{stem}.robot.{format}")), "{stem}.{format}");
+        }
+    }
+}
+
 /// A document that is not RDF leaves nothing unread, whatever the RDF document it
 /// imports does: `--strict` takes it, and nothing is named.
 #[test]
@@ -10862,6 +11285,42 @@ fn unmerge_keeps_the_ontologys_own_annotations_and_imports() {
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text("unmerge-header.robot.ofn"));
     let _ = std::fs::remove_file(&out);
+}
+
+/// `unmerge --inputs` removes the axioms of each file its pattern names, after those of
+/// every `--input`. Where the command names no other ontology, the first of the files is
+/// the one it works on, and an ontology with nothing to remove from it is written as it is.
+/// As ROBOT 1.9.10 (ODK v1.6.1) runs the same lines.
+#[test]
+fn unmerge_removes_the_files_of_a_pattern() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plan-time/unmerge-inputs-pattern");
+    let dir = tmp("unmerge-inputs");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("parts")).unwrap();
+    std::fs::create_dir_all(dir.join("made")).unwrap();
+    for (from, to) in [("a.ofn", "a.ofn"), ("b.ofn", "b.ofn"), ("parts/p2.ofn", "parts/p2.ofn"), ("a.ofn", "made/q1.ofn")] {
+        std::fs::copy(fixture.join("tree").join(from), dir.join(to)).unwrap();
+    }
+    let written = |args: &[&str]| -> String {
+        let run = bin().current_dir(&dir).args(args).args(["-o", "out.ofn"]).output().unwrap();
+        assert!(run.status.success(), "{args:?}: {}", String::from_utf8_lossy(&run.stderr));
+        std::fs::read_to_string(dir.join("out.ofn")).unwrap()
+    };
+    let parts = ["--inputs", "parts/p*.ofn"];
+    for (line, robot) in [
+        (vec!["unmerge", "-i", "a.ofn", parts[0], parts[1]], "out.ofn"),
+        (vec!["unmerge", parts[0], parts[1], "-i", "a.ofn"], "out.ofn"),
+        (vec!["merge", "-i", "a.ofn", "unmerge", "-i", "b.ofn", parts[0], parts[1]], "both.ofn"),
+        (vec!["unmerge", "-i", "a.ofn", parts[0], parts[1], "-i", "b.ofn"], "both.ofn"),
+        (vec!["unmerge", "--inputs", "made/*.ofn", "annotate", "--ontology-iri", "http://example.org/only.owl"], "only.ofn"),
+    ] {
+        assert_eq!(written(&line), std::fs::read_to_string(fixture.join("expect-gone").join(robot)).unwrap(), "{line:?}");
+    }
+    let whole = written(&["convert", "-i", "a.ofn"]);
+    for line in [&["unmerge", "-i", "a.ofn"][..], &["unmerge", "-i", "a.ofn", "--inputs", "none/*.ofn"]] {
+        assert_eq!(written(line), whole, "{line:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// `merge` and `unmerge` read every `--input` before any `--input-iri`, in
@@ -11938,7 +12397,13 @@ fn a_link_named_for_a_command_is_that_command() {
         let said = String::from_utf8_lossy(&run.stdout).into_owned() + &String::from_utf8_lossy(&run.stderr);
         (run.status.code(), said)
     };
-    for line in ["robot nosuch", "bin/robot nosuch -i in.ofn", "./bin/robot -x", "robot convert -i in.ofn --nosuch"] {
+    for line in [
+        "robot nosuch",
+        "bin/robot nosuch -i in.ofn",
+        "./bin/robot -x",
+        "robot --xml-entities",
+        "robot convert -i in.ofn --nosuch",
+    ] {
         let (status, said) = sh(line);
         assert_eq!(status, Some(1), "{line}: {said}");
     }
@@ -12854,6 +13319,42 @@ fn query_keeps_the_spelling_of_a_number_and_matches_its_value() {
             "{name}"
         );
     }
+}
+
+/// How a query writes the numbers it computes: a decimal with a fraction whether it
+/// is whole or not and with every digit it has, a quotient that does not end to 24
+/// digits, a double with an exponent, and a float with a fraction. What is cast from
+/// text keeps its spelling, what is handed on keeps the one it has, a sum of one
+/// number among it, and a part of a date is as the date has it. As ROBOT 1.9.11
+/// answers each query over `numbers.ttl`.
+#[test]
+fn a_computed_number_is_written_with_its_fraction_and_exponent() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/computed-numbers");
+    let mut queries: Vec<String> = std::fs::read_dir(&fixtures)
+        .unwrap()
+        .filter_map(|entry| entry.unwrap().file_name().to_str()?.strip_suffix(".sparql").map(str::to_owned))
+        .collect();
+    queries.sort();
+    assert_eq!(queries.len(), 29);
+    let mut wrong = Vec::new();
+    for name in queries {
+        let ext = if name == "constructed" { "ttl" } else { "tsv" };
+        let out = tmp(&format!("computed-{name}.{ext}"));
+        let run = bin()
+            .args(["query", "-i"])
+            .arg(fixtures.join("numbers.ttl"))
+            .arg("--query")
+            .arg(fixtures.join(format!("{name}.sparql")))
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        let robot = std::fs::read_to_string(fixtures.join(format!("{name}.robot.{ext}"))).unwrap();
+        if std::fs::read_to_string(&out).unwrap() != robot {
+            wrong.push(format!("compare {name}.robot.{ext} and {}", out.display()));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// An update reads a number by its value however the document writes it, and
@@ -15909,6 +16410,114 @@ fn validate_id_ranges_prints_the_policy_as_json() {
     assert!(out.stdout.is_empty(), "{}", String::from_utf8_lossy(&out.stdout));
 }
 
+/// Run `om ubergraph` over an ontology of tests/fixtures/relation-graph and hold the
+/// redundant graph and the information content it writes to those recorded for it, which
+/// scripts/gen_relation_graph_fixture.sh writes. Gives the folder of the run's output.
+fn ubergraph_matches_the_relation_graph_of(name: &str) -> std::path::PathBuf {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/relation-graph");
+    let out = tmp(&format!("ubergraph-{name}"));
+    let input = fixtures.join(format!("{name}.ofn"));
+    let ran = bin().args(["ubergraph", "--offline", "-i"]).arg(&input).arg("-o").arg(&out).output().unwrap();
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    let graph = std::fs::read_to_string(out.join("properties-redundant.nt")).unwrap();
+    let expected = std::fs::read_to_string(fixtures.join(format!("{name}.nt"))).unwrap();
+    let missing: Vec<&str> = expected.lines().filter(|l| !graph.lines().any(|g| g == *l)).collect();
+    let extra: Vec<&str> = graph.lines().filter(|l| !expected.lines().any(|e| e == *l)).collect();
+    assert!(missing.is_empty() && extra.is_empty(), "{name}: missing {missing:#?}, extra {extra:#?}");
+    assert_eq!(graph, expected, "{name}");
+
+    let scores = std::fs::read_to_string(out.join("information-content.nt")).unwrap();
+    let mut written: std::collections::BTreeMap<&str, [&str; 3]> = Default::default();
+    for line in scores.lines() {
+        let (term, rest) = line.split_once(' ').unwrap();
+        let at = ["/referenceCount>", "/normalizedInformationContent>", "/normalizedSubClassInformationContent>"]
+            .iter()
+            .position(|property| rest.contains(property))
+            .unwrap();
+        written.entry(term).or_default()[at] = rest.split('"').nth(1).unwrap();
+    }
+    let written: Vec<String> = written.iter().map(|(term, scores)| format!("{term}\t{}", scores.join("\t"))).collect();
+    let expected = std::fs::read_to_string(fixtures.join(format!("{name}.ic.tsv"))).unwrap();
+    let expected: Vec<&str> = expected.lines().collect();
+    assert_eq!(written, expected, "{name}: term, reference count, information content, that of the subclass links");
+    out
+}
+
+/// The redundant graph `om ubergraph` writes is the relation graph of the ontology,
+/// each link of a class to itself in it: from a restriction on the class, a cycle, a
+/// property chain, a filler below the class, a range, a self restriction, an
+/// unsatisfiable class, and a reflexive property, which gives none to a class no axiom
+/// names.
+#[test]
+fn ubergraph_writes_the_links_of_a_class_to_itself() {
+    for name in ["self-links", "reflexive"] {
+        ubergraph_matches_the_relation_graph_of(name);
+    }
+}
+
+/// An `only` or an at-most-one restriction is a class of its own in the relation graph: a
+/// class stated with the one another is defined by is below it. It is below no restriction
+/// to a wider class, and no output names it. The merged ontology states nothing of it.
+#[test]
+fn ubergraph_reads_an_only_restriction_as_a_class_of_its_own() {
+    let out = ubergraph_matches_the_relation_graph_of("only");
+    let merged = std::fs::read_to_string(out.join("ontologies-merged.ofn")).unwrap();
+    assert!(!merged.contains("SubClassOf(<http://example.org/salad> <http://example.org/vegan-meal>)"), "{merged}");
+    for file in std::fs::read_dir(&out).unwrap().filter_map(|f| f.ok()).filter(|f| f.path().is_file()) {
+        let written = std::fs::read(file.path()).unwrap();
+        assert!(!String::from_utf8_lossy(&written).contains("urn:owlmake:"), "{}", file.path().display());
+    }
+}
+
+/// The relation graph follows a union to a restriction the ontology asks about: one that
+/// defines a class, is on the left of an axiom or is in a union. It does not follow one to
+/// a restriction that is only in what another leads to, in a domain, in a range or in a
+/// complement, nor a range's own union to what its members are.
+#[test]
+fn ubergraph_follows_a_union_to_the_restrictions_the_ontology_asks_about() {
+    ubergraph_matches_the_relation_graph_of("nested");
+}
+
+/// The reference count of a term is the number of classes that refer to it, itself among
+/// them, each once however many properties link it to the term: by a property and the
+/// ones above it, by two that have nothing to do with each other, or as a subclass too.
+#[test]
+fn ubergraph_counts_each_class_that_refers_to_a_term_once() {
+    ubergraph_matches_the_relation_graph_of("counts");
+}
+
+/// What every member of a union is, the union is in the relation graph, and so is a
+/// class defined as the union or stated below it. An axiom with a minimum or an exact
+/// cardinality or an inverse property in it gives the graph nothing, not even by its
+/// other parts. The merged ontology states none of what the graph takes from a union,
+/// and `om information-content --relations` scores each class over the same graph.
+#[test]
+fn ubergraph_follows_a_union_to_what_its_members_are() {
+    let out = ubergraph_matches_the_relation_graph_of("unions");
+    let merged = std::fs::read_to_string(out.join("ontologies-merged.ofn")).unwrap();
+    let stated = |sub: &str, sup: &str| {
+        merged.contains(&format!("SubClassOf(<http://example.org/{sub}> <http://example.org/{sup}>)"))
+    };
+    assert!(stated("arm", "limb"), "{merged}");
+    assert!(!stated("limb", "appendage"), "{merged}");
+
+    let input = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/relation-graph/unions.ofn");
+    let scored = tmp("ubergraph-unions.scored.ofn");
+    let ran = bin().args(["information-content", "--relations", "-i", input, "-o"]).arg(&scored).output().unwrap();
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    let scored = std::fs::read_to_string(&scored).unwrap();
+    let scores = std::fs::read_to_string(out.join("information-content.nt")).unwrap();
+    let scores: Vec<(&str, &str)> = scores
+        .lines()
+        .filter(|l| l.contains("/normalizedInformationContent>"))
+        .map(|l| (l.split(' ').next().unwrap(), l.split('"').nth(1).unwrap()))
+        .collect();
+    assert!(!scores.is_empty());
+    for (class, score) in scores {
+        assert!(scored.contains(&format!("{class} \"{score}\"^^")), "{class} {score}\n{scored}");
+    }
+}
+
 /// `om ubergraph` over one input writes the same bytes every time: a blank node
 /// has a label of its own document's making, and the dataset states when it was
 /// made only where `--created` says so.
@@ -16251,6 +16860,29 @@ fn a_chain_gives_each_command_the_ontology_or_its_closure() {
         assert_eq!(&made[name], text, "{name}");
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// An option ahead of the first command of a chain is each command's: the catalog there
+/// finds what the document of a later command imports, whatever the commands before it
+/// read, and is read where that command names one of its own as well. Each line of
+/// `chains.txt` is a chain, and `robot/` holds the ontologies ROBOT 1.9.11 writes for
+/// them.
+#[test]
+fn a_catalog_ahead_of_a_chain_is_every_commands() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/leading-catalog");
+    let dir = tmp("leading-catalog");
+    for (name, text) in tree(&fixtures) {
+        std::fs::create_dir_all(dir.join(&name).parent().unwrap()).unwrap();
+        std::fs::write(dir.join(&name), text).unwrap();
+    }
+    for chain in std::fs::read_to_string(fixtures.join("chains.txt")).unwrap().lines() {
+        let args = chain.split_whitespace();
+        let run = bin().current_dir(&dir).args(["--catalog", "there.xml"]).args(args).output().unwrap();
+        assert!(run.status.success(), "{chain}: {}", String::from_utf8_lossy(&run.stderr));
+    }
+    for (name, want) in tree(&fixtures.join("robot")) {
+        assert_eq!(std::fs::read_to_string(dir.join(&name)).unwrap(), want, "{name}");
+    }
 }
 
 /// An OBO document comments an entity that an ontology it imports labels, where

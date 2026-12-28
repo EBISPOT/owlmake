@@ -1,0 +1,6 @@
+exit 0
+echo "q more" > q.t
+echo "not h" > h.t
+echo "in q more" > q.m
+echo "no h" > h.m
+echo "r" > r.m

@@ -1,0 +1,4 @@
+env FIRST=own
+env THIRD=
+env FOURTH=own
+FIFTH=

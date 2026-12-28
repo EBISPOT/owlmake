@@ -10,11 +10,14 @@ use crate::io::{self, Format};
 use crate::model::Model;
 
 /// The global options, which may precede the first command. Each maps to a
-/// field of the per-command [`CommonArgs`], so they are hoisted onto the
-/// first command; the prefix options are given to every later command as well
-/// ([`crate::cli`]).
-pub(crate) const GLOBAL_OPTIONS: &[(&str, bool)] = &[
+/// field of the per-command [`CommonArgs`], and one that does is given to every
+/// command of the chain ([`crate::cli`]). One given by its short name is given
+/// to each command as it is written: `-p` is `--prefix`, `-P` is `--prefixes`
+/// and `-x` is `--xml-entities` on a command that has no option of its own under
+/// that name ([`COMMON_SHORT_NAMES`]).
+const GLOBAL_OPTIONS: &[(&str, bool)] = &[
     ("--catalog", true),
+    ("--input-format", true),
     ("--prefix", true),
     ("--prefixes", true),
     ("--add-prefix", true),
@@ -26,7 +29,33 @@ pub(crate) const GLOBAL_OPTIONS: &[(&str, bool)] = &[
     ("-v", false),
     ("-vv", false),
     ("-vvv", false),
+    ("-p", true),
+    ("-P", true),
+    ("-x", false),
 ];
+
+/// The short name of each option every command takes, where a command may have
+/// another option of its own under it.
+pub(crate) const COMMON_SHORT_NAMES: &[(&str, &str)] =
+    &[("-p", "--prefix"), ("-P", "--prefixes"), ("-x", "--xml-entities")];
+
+/// The global option `tokens` open with: its name, its value and how many tokens
+/// the two take. A value stands in the next token, behind a `=`, or right behind
+/// a short name (`-pex: http://example.org/`).
+pub(crate) fn global_option(tokens: &[String]) -> Option<(&'static str, Option<&str>, usize)> {
+    let token = tokens.first()?.as_str();
+    let (name, inline) = token.split_once('=').map_or((token, None), |(name, value)| (name, Some(value)));
+    if let Some((name, takes_value)) = GLOBAL_OPTIONS.iter().find(|(option, _)| *option == name) {
+        return Some(match (takes_value, inline) {
+            (true, None) => (*name, tokens.get(1).map(String::as_str), 2),
+            _ => (*name, inline, 1),
+        });
+    }
+    let (name, _) = GLOBAL_OPTIONS.iter().find(|(option, takes_value)| {
+        *takes_value && option.len() == 2 && token.starts_with(option)
+    })?;
+    Some((*name, Some(&token[name.len()..]), 1))
+}
 
 /// Global options accepted on (nearly) every command. Flattened into each
 /// command's `Args` with `#[command(flatten)]` so every subcommand takes the same
@@ -89,11 +118,9 @@ impl CommonArgs {
     /// loads and saves. Called at the start of [`take_or_load`] (and by the
     /// multi-input commands that load directly) so it runs *before* parsing.
     pub fn activate(&self) {
-        // LATCHING, not assignment. `activate` runs per subcommand, so in a
-        // chained invocation (`om merge --strict -i x.owl reason -o y.owl`) plain
-        // assignment would let the second subcommand's call reset `STRICT` to
-        // false mid-chain, silently turning the flag off partway through. A flag
-        // given anywhere in a chain applies to the whole chain.
+        // LATCHING, not assignment: a build runs commands given neither flag, and
+        // those its plan states hold for them. A chain starts each command from the
+        // defaults, so a flag holds for the command it is given to.
         crate::io::latch_run_options(crate::io::RunOptions {
             strict: self.strict,
             xml_entities: self.xml_entities,
@@ -164,13 +191,10 @@ impl CommonArgs {
     /// `--add-prefixes` file; what a command writes declares the prefixes of all.
     pub fn bind(&self, context: &mut crate::context::Context) -> Result<()> {
         if let Some(file) = &self.prefixes {
-            *context = crate::context::Context::without_builtin();
             let only = CommonArgs { prefixes: Some(file.clone()), ..Default::default() };
-            for (name, ns) in only.given_prefixes()? {
-                context.bind(&name, &ns);
-            }
+            *context = crate::context::Context::in_place_of_builtin(only.given_prefixes()?);
         } else if self.noprefixes {
-            *context = crate::context::Context::without_builtin();
+            *context = crate::context::Context::in_place_of_builtin(Vec::new());
         }
         if let Some(file) = self.add_prefixes.first() {
             let only = CommonArgs { add_prefixes: vec![file.clone()], ..Default::default() };
@@ -197,9 +221,9 @@ impl CommonArgs {
     /// built-in defaults first).
     ///
     /// Every prefix given binds a name for reading the CURIEs this command is
-    /// given ([`CommonArgs::bind`]), and joins the document's own prefix map.
-    /// `--prefix` and `--prefixes` do nothing more: nothing written declares
-    /// them. An ADDED prefix (`--add-prefix`, `--add-prefixes`) is also declared
+    /// given ([`CommonArgs::bind`]). `--prefix` and `--prefixes` do nothing more:
+    /// nothing written declares them. An ADDED prefix (`--add-prefix`,
+    /// `--add-prefixes`) also joins the document's own prefix map, and is declared
     /// by what this command writes, used or not, even by an ontology built from
     /// nothing, which declares no other. An OBO document takes added prefixes as
     /// idspaces only when it is cleaned (see `convert::apply_clean_obo`).
@@ -207,9 +231,6 @@ impl CommonArgs {
         self.bind(&mut model.context)?;
         if self.noprefixes {
             model.prefixes = PrefixMapping::default();
-        }
-        for (name, ns) in self.given_prefixes()? {
-            let _ = model.prefixes.add_prefix(&name, &ns);
         }
         let mut added = Vec::new();
         for file in &self.add_prefixes {
@@ -220,6 +241,7 @@ impl CommonArgs {
             added.push(Self::binding(spec)?);
         }
         for (name, ns) in added {
+            let _ = model.prefixes.add_prefix(&name, &ns);
             match model.added_prefixes.iter_mut().find(|(p, _)| *p == name) {
                 Some(slot) => slot.1 = ns,
                 None => model.added_prefixes.push((name, ns)),
@@ -269,11 +291,15 @@ fn single_input(input: Option<&Path>, common: &CommonArgs) -> Result<(Model, Str
     Ok((model, path.display().to_string()))
 }
 
+/// What is said of an `--input` given to a command that has the ontology of the
+/// command before it in the chain.
+pub(crate) const CHAINED_INPUT: &str = "CHAINED INPUT ERROR do not use an --input option for chained commands";
+
 /// Refuse an `--input` given to a command that has the ontology of the command
 /// before it in the chain.
 fn no_chained_input(input: Option<&Path>) -> Result<()> {
     if input.is_some() {
-        bail!("CHAINED INPUT ERROR do not use an --input option for chained commands");
+        bail!(CHAINED_INPUT);
     }
     Ok(())
 }
@@ -321,7 +347,8 @@ pub(crate) fn take_or_load_documents(
     let from = root.imports_from.clone().unwrap_or_default();
     let (map, base) = import_resolution(from.catalog.as_deref(), from.input.as_deref())?;
     let mut read = Vec::new();
-    for_each_import(imports_of(&root), &command_import_rule(&map, &base), |source, doc, _| {
+    for_each_import(imports_of(&root), &command_import_rule(&map, &base), |source, mut doc, _| {
+        root.imports_changed.give(&source, &mut doc);
         read.push((source, doc));
         Ok(())
     })?;
@@ -369,14 +396,14 @@ pub(crate) fn read_imports(
 ) -> Result<Option<Model>> {
     use horned_owl::model::MutableOntology;
 
+    if imports_of(model).is_empty() {
+        return Ok(None);
+    }
     let mut imports = Model::new();
     for ac in model.ont.iter() {
         if matches!(ac.component, horned_owl::model::Component::Import(_)) {
             imports.ont.insert(ac.clone());
         }
-    }
-    if imports.ont.iter().next().is_none() {
-        return Ok(None);
     }
     match catalog {
         Some(catalog) => merge_import_closure(&mut imports, catalog, input)?,
@@ -633,12 +660,23 @@ pub(crate) fn set_imports_apart(model: &mut Model) {
     model.imports_apart = Some(crate::model::ImportsApart { sources, components });
 }
 
+/// End the closure of `model` where it outlives the ontology's imports
+/// ([`crate::model::ImportsClosure::outlives_imports`]): the ontology is left its
+/// own axioms, and has no imports closure from here on. A command that reasons and
+/// asserts, one that repairs, an update, and one that gives the ontology an IRI do.
+pub(crate) fn end_outliving_closure(model: &mut Model) {
+    if model.outlives_imports() {
+        set_imports_apart(model);
+        model.detach_import_closure();
+    }
+}
+
 /// Give `model`, which a command before in the chain left, its imports closure:
 /// the content [`set_imports_apart`] holds, or, for a document read without it or
 /// one that has come to import something else, the closure read from where the
 /// document's imports are found.
 pub(crate) fn hold_imports(model: &mut Model) -> Result<()> {
-    if model.closure_lent || take_imports_back(model) || imports_of(model).is_empty() {
+    if take_imports_back(model) || imports_of(model).is_empty() {
         return Ok(());
     }
     let Some(from) = model.imports_from.clone() else { return Ok(()) };
@@ -648,17 +686,36 @@ pub(crate) fn hold_imports(model: &mut Model) -> Result<()> {
     common.apply_catalog(model, from.input.as_deref())
 }
 
-/// Give `model` the content of its imports closure that is held apart from it.
-/// False when it holds none, or no longer imports what the content stands for.
+/// Give `model` the content of its imports closure that is held apart from it, or,
+/// where the closure is lent to it still, the axioms of the closure that the
+/// ontology stated as well and has dropped ([`Model::also_imported`]). False when it
+/// holds none, or no longer imports what the content stands for and has no closure
+/// that outlives its imports.
 pub(crate) fn take_imports_back(model: &mut Model) -> bool {
-    use horned_owl::model::MutableOntology;
+    if model.closure_lent {
+        let ont = &model.ont;
+        let dropped: Vec<_> = model.also_imported.extract_if(|ac| !ont.i().contains(ac)).collect();
+        if !dropped.is_empty() {
+            let mut held = crate::identity::Held::of(model.ont.iter());
+            for ac in dropped {
+                if held.insert(&mut model.ont, ac.clone()) {
+                    model.imported_components.insert(ac);
+                } else {
+                    model.also_imported.insert(ac);
+                }
+            }
+        }
+        return true;
+    }
     let Some(apart) = model.imports_apart.take() else { return false };
     let declared: std::collections::BTreeSet<String> = imports_of(model).into_iter().collect();
-    if declared != apart.sources.iter().filter(|s| s.direct).map(|s| s.iri.clone()).collect() {
+    let direct = apart.sources.iter().filter(|s| s.direct).map(|s| s.iri.clone()).collect();
+    if !model.outlives_imports() && declared != direct {
         return false;
     }
+    let mut held = crate::identity::Held::of(model.ont.iter());
     for ac in apart.components {
-        if model.ont.insert(ac.clone()) {
+        if held.insert(&mut model.ont, ac.clone()) {
             model.imported_components.insert(ac);
         } else {
             model.also_imported.insert(ac);
@@ -706,9 +763,11 @@ pub(crate) fn resolve_import_closure(model: &mut Model, resolve: &ImportRule) ->
         model.banner_docs.push(crate::cmd::banner_doc_of(model, true));
     }
     let mut merged_any = false;
-    for_each_import(queue, resolve, |source, imported, from| {
+    let mut held = crate::identity::Held::of(model.ont.iter());
+    for_each_import(queue, resolve, |source, mut imported, from| {
         let iri = source.iri.clone();
-        lend_import(model, source, &imported);
+        model.imports_changed.give(&source, &mut imported);
+        lend_import(model, &mut held, source, &imported);
         merged_any = true;
         if crate::progress::verbosity() >= 1 {
             status!("imports: merged import <{iri}> from {from}");
@@ -836,37 +895,60 @@ pub(crate) fn closure_documents(model: &Model) -> Result<(Model, Vec<(crate::mod
         return Ok((root, Vec::new()));
     }
     set_imports_apart(&mut root);
-    let imports = model
-        .import_sources
-        .iter()
-        .map(|source| {
-            let imported = match &source.path {
-                Some(path) => crate::io::load_import(path)?,
-                None => crate::io::load_iri(&source.iri, None)?,
-            };
-            Ok((source.clone(), imported))
-        })
-        .collect::<Result<_>>()?;
-    Ok((root, imports))
+    Ok((root, imported_documents(model)?))
+}
+
+/// Each ontology of the imports closure lent to `model`, read again from where the
+/// closure was read from, with what the commands before have added to it.
+pub(crate) fn imported_documents(model: &Model) -> Result<Vec<(crate::model::ImportSource, Model)>> {
+    let read = |source: &crate::model::ImportSource| -> Result<_> {
+        let mut imported = match &source.path {
+            Some(path) => crate::io::load_import(path)?,
+            None => crate::io::load_iri(&source.iri, None)?,
+        };
+        model.imports_changed.give(source, &mut imported);
+        Ok((source.clone(), imported))
+    };
+    model.import_sources.iter().map(read).collect()
 }
 
 /// Lend `model` the content of an ontology it imports, read from `source`,
-/// recording what was lent so that a save of the root can take it back out.
-pub(crate) fn lend_import(model: &mut Model, source: crate::model::ImportSource, imported: &Model) {
+/// recording what was lent so that a save of the root can take it back out. `held` is
+/// of the axioms of `model`.
+pub(crate) fn lend_import(
+    model: &mut Model,
+    held: &mut crate::identity::Held,
+    source: crate::model::ImportSource,
+    imported: &Model,
+) {
     // What this import LENDS the root: the components the merge is about to
     // add and the root does not already assert. Taken as the difference the
     // merge actually makes — candidates checked for membership before and
-    // after — so which components a merge carries stays `merge_into`'s
-    // business alone (it drops the secondary's identity and imports, and
-    // gates its ontology annotations), and this cannot fall out of step with
-    // it. An axiom the root asserts itself is not borrowed and stays.
-    use horned_owl::model::HigherKinded;
-    let state = crate::strings::agree(model, imported);
-    let (mut stated, mut borrowed) = (Vec::new(), Vec::new());
+    // after — so which components a merge carries stays `merge::add_axioms`'s
+    // business alone (it leaves the import's identity, annotations and
+    // imports behind), and this cannot fall out of step with it. An axiom the
+    // root asserts itself is not borrowed and stays.
+    use horned_owl::model::{Component, HigherKinded};
+    let state = crate::cmd::merge::agree(model, held, imported);
+    let labels = banner_doc_of(imported, false);
+    let identity = crate::model::identity_key(labels.iri.as_deref(), labels.version.as_deref());
+    let mut rules = model.imports_closure.as_mut().map(|closure| std::mem::take(&mut closure.rules)).unwrap_or_default();
+    let (mut stated, mut borrowed, mut replaced) = (Vec::new(), Vec::new(), Vec::new());
     for c in imported.ont.iter().map(state) {
-        match crate::strings::as_held(&c, |c| model.ont.i().contains(c)).map(std::borrow::Cow::into_owned) {
-            Some(held) => stated.push(held),
-            None => borrowed.push(c.into_owned()),
+        let found = held.find(&c, |c| model.ont.i().contains(c)).map(std::borrow::Cow::into_owned);
+        match found {
+            Some(lent) if rules.get(&lent).is_some_and(|lender| identity < *lender) => {
+                rules.remove(&lent);
+                rules.insert(c.clone().into_owned(), identity.clone());
+                replaced.push((lent, c.into_owned()));
+            }
+            Some(there) => stated.push(there),
+            None => {
+                if matches!(c.component, Component::Rule(_)) {
+                    rules.insert(c.clone().into_owned(), identity.clone());
+                }
+                borrowed.push(c.into_owned());
+            }
         }
     }
     model.also_imported.extend(stated.into_iter().filter(|c| !c.is_meta() && !model.imported_components.contains(c)));
@@ -875,16 +957,23 @@ pub(crate) fn lend_import(model: &mut Model, source: crate::model::ImportSource,
     // borrowed axioms again, which is exactly when this record is the only
     // thing left that knows.
     model.import_sources.push(source.clone());
-    let labels = banner_doc_of(imported, false);
     let closure = model.imports_closure.get_or_insert_with(Default::default);
     closure.add(source, imported);
     closure.labels.push(labels.clone());
+    closure.rules = rules;
     model.banner_docs.push(labels);
-    crate::cmd::merge::merge_into(model, imported, &crate::cmd::merge::MergeOptions::default());
+    crate::cmd::merge::add_axioms(model, held, imported);
+    crate::cmd::merge::carry_shared_anon(model, imported);
     for c in borrowed {
         if model.ont.i().contains(&c) {
             model.imported_components.insert(c);
         }
+    }
+    for (lent, copy) in replaced {
+        held.remove(&mut model.ont, &lent);
+        model.imported_components.remove(&lent);
+        held.insert(&mut model.ont, copy.clone());
+        model.imported_components.insert(copy);
     }
 }
 
@@ -1002,6 +1091,14 @@ pub(crate) fn banner_doc_of(model: &Model, root: bool) -> crate::model::BannerDo
     }
 }
 
+/// Make `model`, which a command has built afresh, a document on its own: whatever
+/// names its entities calls each by a label of the document's own, and by none that
+/// what it was built from or its imports give.
+pub(crate) fn stand_alone(model: &mut Model) {
+    model.banner_docs = vec![banner_doc_of(model, true)];
+    model.banner_labels.clear();
+}
+
 /// The label a functional write banners each entity with, over every loaded
 /// document. The documents stand in the order a set of them is iterated in, keyed
 /// on each one's identity, and each gives the labels of all it reaches by its
@@ -1016,7 +1113,7 @@ pub(crate) fn banner_doc_of(model: &Model, root: bool) -> crate::model::BannerDo
 pub(crate) fn fold_banner_docs(
     docs: &[crate::model::BannerDoc],
     root: &crate::model::BannerDoc,
-) -> std::collections::HashMap<String, String> {
+) -> std::collections::HashMap<String, crate::model::DocLabel> {
     use crate::model::{BannerDoc, DocLabel};
     let mut seen: std::collections::HashSet<(Option<&str>, Option<&str>)> = Default::default();
     seen.insert((root.iri.as_deref(), root.version.as_deref()));
@@ -1059,18 +1156,24 @@ pub(crate) fn fold_banner_docs(
         !std::mem::replace(&mut given[i], true) || opened[i].labels.values().any(|l| matches!(l, DocLabel::Iri(_)))
     });
     let labels: Vec<_> = ordered.map(|i| &*opened[i].labels).collect();
-    fold_labels(labels).into_iter().map(|(subj, label)| (subj, label.short_form())).collect()
+    fold_labels(labels)
 }
 
 /// The label each entity has among `model` and the documents opened with it, as
 /// they stand when `model` is written: folded over those documents, or over the
-/// ontologies of its imports closure for a model that holds none of them.
+/// ontologies of its imports closure for a model that holds none of them and still
+/// imports them.
 pub(crate) fn closure_labels(model: &Model) -> std::collections::HashMap<String, String> {
+    closure_doc_labels(model).into_iter().map(|(subj, label)| (subj, label.short_form())).collect()
+}
+
+/// [`closure_labels`], each label as its document gives it.
+pub(crate) fn closure_doc_labels(model: &Model) -> std::collections::HashMap<String, crate::model::DocLabel> {
     if model.banner_docs.is_empty() && !model.banner_labels.is_empty() {
         return model.banner_labels.clone();
     }
     let docs = match &model.imports_closure {
-        Some(closure) if model.banner_docs.is_empty() => &closure.labels,
+        Some(closure) if model.banner_docs.is_empty() && !imports_of(model).is_empty() => &closure.labels,
         _ => &model.banner_docs,
     };
     fold_banner_docs(docs, &banner_doc_of(model, true))
@@ -1236,9 +1339,13 @@ pub(crate) fn cleanup_tdb(tdb: Option<Tdb>, keep: bool) {
     }
 }
 
-/// Collect the `owl:imports` IRIs declared by `model`.
+/// The IRIs `model` imports ontologies by, whose content is read with it: none where it
+/// only says what it imports ([`Model::imports_unread`]).
 pub(crate) fn imports_of(model: &Model) -> Vec<String> {
-    model.imports()
+    match model.imports_unread {
+        true => Vec::new(),
+        false => model.imports(),
+    }
 }
 
 /// Parse an XML catalog file into an import-IRI → local-path map. Recognizes the
@@ -1275,6 +1382,23 @@ pub(crate) fn catalog_entries(text: &str) -> Vec<(String, String)> {
     let mut all = entries("<rewriteURI", "uriStartString", "rewritePrefix", CATALOG_REWRITE_KEY);
     all.extend(entries("<uri", "name", "uri", ""));
     all
+}
+
+/// The text of an XML catalog of the entries of `map`, as [`catalog_entries`] reads one.
+/// Each path is given in full.
+pub(crate) fn catalog_text(map: &std::collections::BTreeMap<String, std::path::PathBuf>) -> Result<String> {
+    let mut text = String::from("<catalog prefer=\"public\" xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n");
+    for (iri, path) in map {
+        // `absolute` leaves a prefix that ends with `/` ending with it.
+        let path = std::path::absolute(path)?.display().to_string();
+        let path = path.replace('%', "%25").replace('"', "%22").replace('<', "%3C").replace('>', "%3E");
+        text.push_str(&match iri.strip_prefix(CATALOG_REWRITE_KEY) {
+            Some(start) => format!("  <rewriteURI uriStartString=\"{start}\" rewritePrefix=\"{path}\"/>\n"),
+            None => format!("  <uri name=\"{iri}\" uri=\"{path}\"/>\n"),
+        });
+    }
+    text.push_str("</catalog>\n");
+    Ok(text)
 }
 
 /// Marker prefix under which a catalog map carries its `rewriteURI` rules: the
@@ -1386,6 +1510,7 @@ pub mod mint;
 pub mod objects;
 pub mod mirror;
 pub mod make;
+pub mod make_options;
 pub mod oort;
 pub mod owltools_ops;
 pub mod query;

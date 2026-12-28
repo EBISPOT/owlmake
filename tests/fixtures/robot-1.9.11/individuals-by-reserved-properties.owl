@@ -1,0 +1,60 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/o#"
+     xml:base="http://example.org/o"
+     xmlns:dc="http://purl.org/dc/elements/1.1/"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://example.org/o">
+        <rdf:value>of the ontology</rdf:value>
+        <dc:title>Notes</dc:title>
+    </owl:Ontology>
+    <owl:AnnotationProperty rdf:about="http://example.org/o#note"/>
+    <owl:AnnotationProperty rdf:about="http://purl.org/dc/elements/1.1/date"/>
+    <owl:DatatypeProperty rdf:about="http://www.w3.org/1999/02/22-rdf-syntax-ns#language"/>
+    <owl:ObjectProperty rdf:about="http://www.w3.org/2000/01/rdf-schema#member"/>
+    <owl:Class rdf:about="http://example.org/o#A">
+        <rdf:value>of a class</rdf:value>
+        <rdf:_1 rdf:resource="http://example.org/o#B"/>
+        <note>
+            <rdf:Description>
+                <dc:date>2024</dc:date>
+                <rdf:value xml:lang="en">Changed the label</rdf:value>
+            </rdf:Description>
+        </note>
+    </owl:Class>
+    <owl:Class rdf:about="http://example.org/o#B">
+        <rdfs:label>b</rdfs:label>
+        <note>
+            <rdf:Statement>
+                <dc:date>2023</dc:date>
+                <rdf:subject rdf:resource="http://example.org/o#B"/>
+                <rdf:object>b</rdf:object>
+                <rdf:_1>one</rdf:_1>
+            </rdf:Statement>
+        </note>
+    </owl:Class>
+    <owl:Class rdf:about="http://example.org/o#C">
+        <note>
+            <rdf:Description rdf:nodeID="kept">
+                <rdf:language>en</rdf:language>
+                <rdfs:member rdf:resource="http://example.org/o#c"/>
+                <rdf:direction>ltr</rdf:direction>
+                <rdfs:comment>of two kinds</rdfs:comment>
+            </rdf:Description>
+        </note>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/o#B"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#label"/>
+        <owl:annotatedTarget>b</owl:annotatedTarget>
+        <rdf:predicate>in no annotation</rdf:predicate>
+        <rdfs:comment>in one</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:nodeID="kept"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#direction"/>
+        <owl:annotatedTarget>ltr</owl:annotatedTarget>
+        <rdfs:comment>annotated</rdfs:comment>
+    </owl:Axiom>
+</rdf:RDF>

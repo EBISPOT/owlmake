@@ -1,0 +1,2 @@
+exit 0
+echo "releases/2020-01-01 2020-01-02" > out.txt

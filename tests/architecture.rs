@@ -882,17 +882,18 @@ fn ingest_starts_no_process() {
 /// No type tells a reading of the configuration from a reading of data, so
 /// every reading of the tree under ingest is counted, outside the tests at the
 /// end of each file: of what a file holds (`fs::read`, `read_to_string`,
-/// `File::open`, `io::load`, `load_catalog`) and of whether a path is there
-/// (`exists`, `is_file`, `is_dir`, `metadata`, `canonicalize`). Each file has
-/// as many as it has. One more is a reading to justify, and data is a path the
-/// plan names.
+/// `File::open`, `io::load`, `io::imports_named_in`, `load_catalog`) and of
+/// whether a path is there (`exists`, `is_file`, `is_dir`, `metadata`,
+/// `canonicalize`). Each file has as many as it has. One more is a reading to
+/// justify, and data is a path the plan names.
 #[test]
 fn ingest_reads_of_the_tree_are_counted() {
-    const READINGS: [&str; 11] = [
+    const READINGS: [&str; 12] = [
         "fs::read(",
         "read_to_string(",
         "File::open(",
         "io::load(",
+        "io::imports_named_in(",
         "load_catalog(",
         ".exists()",
         ".is_file()",
@@ -901,15 +902,17 @@ fn ingest_reads_of_the_tree_are_counted() {
         "canonicalize(",
         "try_exists(",
     ];
-    const COUNTED: [(&str, usize); 6] = [
+    const COUNTED: [(&str, usize); 7] = [
         // Where the repository, its configuration and its plan file are; the
         // configuration; a seeded ontology's IRI.
-        ("odk.rs", 23),
+        ("odk.rs", 21),
         // The configuration file's digest.
         ("odk/gate.rs", 1),
-        // The Makefile and what it includes; whether a pattern rule's
-        // prerequisite is there to build from.
-        ("odk/makefile.rs", 4),
+        // The Makefile; whether a pattern rule's prerequisite is there to build
+        // from.
+        ("odk/makefile.rs", 3),
+        // The files it includes, and whether one named under `$(wildcard …)` is there.
+        ("odk/makefile/included.rs", 2),
         ("odk/planner.rs", 10),
         // `update_repo`, which writes the repository's files, reads them first.
         ("odk/update.rs", 6),
@@ -980,10 +983,11 @@ fn programs_started(line: &str) -> Vec<&str> {
     line.match_indices("Command::new(").filter_map(|(at, call)| line[at + call.len()..].split(')').next()).collect()
 }
 
-/// Whether the source names a shell so: by the constant, or by its name or a path.
+/// Whether the source names a shell so: as the one a build's lines run in, or by its
+/// name or a path.
 fn names_a_shell(program: &str) -> bool {
     let name = program.trim_matches('"').rsplit('/').next().unwrap_or("");
-    program == "SHELL" || matches!(name, "sh" | "bash" | "dash" | "zsh")
+    matches!(program, "SHELL" | "shell") || matches!(name, "sh" | "bash" | "dash" | "zsh")
 }
 
 /// **No process is started by copying this one.** Each thread of a build reserves
@@ -1017,10 +1021,15 @@ fn no_process_is_started_by_copying_this_one() {
                 let tail = (n..lines.len()).find(|&i| lines[i].trim() == "}" && indent(lines[i]) == indent(lines[head]));
                 let body = lines[head..tail.unwrap_or(lines.len())].join("\n");
                 let environment_changed = [".env(", ".envs(", ".env_clear("].iter().any(|changes| body.contains(changes));
-                // Named by a literal, by a constant of the file, or `exe`: this binary, by its path.
+                // Named by a literal, by a constant of the file, `exe`: this binary, by its path,
+                // or `shell`: the one a build's lines run in, by its path or the one it is found at.
+                let found = program == "shell"
+                    && body.contains("[] => (PathBuf::from(SHELL),")
+                    && body.contains("(program_on(")
+                    && text.contains("const SHELL: &str = \"/");
                 let constant = format!("const {program}: &str = \"");
-                assert!(program.starts_with('"') || program == "exe" || text.contains(&constant), "what program is it? {}", place(n));
-                let by_path = program == "exe" || program.starts_with("\"/") || text.contains(&format!("{constant}/"));
+                assert!(program.starts_with('"') || program == "exe" || found || text.contains(&constant), "what program is it? {}", place(n));
+                let by_path = program == "exe" || found || program.starts_with("\"/") || text.contains(&format!("{constant}/"));
                 if environment_changed && !by_path {
                     copied.push(place(n));
                 }
@@ -1034,8 +1043,8 @@ fn no_process_is_started_by_copying_this_one() {
 /// **What a step's processes are given.** A process a step starts has the
 /// variables the plan exports in its environment and the run's assignments over
 /// them, and `Repo::environment` puts the two together. The assignments alone
-/// (`run_env`) are what a captured command is given, which runs before any
-/// recipe line does. A step that starts a process with them would leave out
+/// (`Repo::environment_of_a_capture`) are what a captured command is given, which
+/// runs before any recipe line does. A step that starts a process with them would leave out
 /// what the build exports, and say nothing.
 #[test]
 fn a_process_a_step_starts_is_given_what_the_plan_exports() {
@@ -1046,7 +1055,11 @@ fn a_process_a_step_starts_is_given_what_the_plan_exports() {
     for f in files {
         let text = std::fs::read_to_string(&f).unwrap();
         for line in text.lines().map(|line| line.split("//").next().unwrap_or("")) {
-            if !line.contains(".run_env)") {
+            if !line.contains(".environment_of_a_capture()") && !line.contains("recipe::given(") {
+                continue;
+            }
+            // Where the two are put together.
+            if line.contains("recipe::Environment { variables: recipe::given(&self.run_env),") {
                 continue;
             }
             match line.contains("recipe::capture_command(") {
@@ -1070,7 +1083,7 @@ fn a_process_a_step_starts_is_given_what_the_plan_exports() {
 /// decides what is built does not belong among them.
 #[test]
 fn the_walk_of_a_build_asks_after_files_in_one_way() {
-    const CARRIES_OUT_A_RECIPE: [&str; 24] = [
+    const CARRIES_OUT_A_RECIPE: [&str; 22] = [
         "build_seed",
         "cached_module",
         "edit_file",
@@ -1082,10 +1095,8 @@ fn the_walk_of_a_build_asks_after_files_in_one_way() {
         "read_catalog",
         "require_edit_file",
         "resolve_import",
-        "resolve_input",
         "resolve_published_targets",
         "resolve_published_token",
-        "resolve_repo_file",
         "resolve_term_files",
         "run_cli_robot_step",
         "run_file_op",

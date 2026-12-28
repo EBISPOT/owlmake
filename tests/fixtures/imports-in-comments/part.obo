@@ -1,0 +1,11 @@
+format-version: 1.2
+! import: file:///gone/before.owl
+import: http://example.org/below.owl ! import: file:///gone/between.owl
+import: http://example.org/beside.owl
+remark: import: file:///gone/said.owl
+ontology: part
+
+[Term]
+id: EX:1
+name: one
+comment: import: file:///gone/after.owl

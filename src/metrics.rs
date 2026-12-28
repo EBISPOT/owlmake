@@ -13,6 +13,7 @@ use horned_owl::model::{
     ObjectPropertyExpression as OPE, SubObjectPropertyExpression as SubOPE,
 };
 
+use crate::identity::compared;
 use crate::io::entities::{self, is_builtin, Kind};
 use crate::model::{ImportSource, Model, Str};
 use crate::owlapi_hash::{hashset_order, java_string_hash};
@@ -252,11 +253,11 @@ impl<'d> Scope<'d> {
     fn closure(docs: &'d [Doc<'d>]) -> Scope<'d> {
         let mut sorted: Vec<usize> = (0..docs.len()).collect();
         sorted.sort_by(|&a, &b| docs[a].id.encode_utf16().cmp(docs[b].id.encode_utf16()));
-        let mut seen: HashSet<&Ax> = HashSet::new();
+        let mut seen = HashSet::new();
         Scope {
             suffix: "_incl",
             docs: sorted,
-            axioms: by_axiom_hash(docs.iter().flat_map(Doc::held).filter(|held| seen.insert(held.ax)).collect()),
+            axioms: by_axiom_hash(docs.iter().flat_map(Doc::held).filter(|held| seen.insert(compared(held.ax))).collect()),
             signature: docs.iter().flat_map(|d| d.signature.iter().cloned()).collect(),
         }
     }
@@ -527,12 +528,12 @@ fn sorted_signature<'d>(doc: &'d Doc) -> Vec<&'d (Kind, String)> {
 }
 
 /// The prefixes an ontology's terms are counted under, the longest namespace
-/// first.
+/// first. Of two that name one namespace, the earlier in the context counts.
 struct Namespaces(Vec<(String, String)>);
 
 impl Namespaces {
     fn of(model: &Model) -> Namespaces {
-        let mut entries = by_hash(model.context.entries(), |(prefix, _)| prefix);
+        let mut entries = model.context.entries();
         entries.sort_by_key(|(_, ns)| std::cmp::Reverse(ns.encode_utf16().count()));
         Namespaces(entries)
     }
