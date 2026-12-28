@@ -2,9 +2,12 @@
 //! description logic it is written in, and the shape of its class hierarchy.
 //!
 //! A metric of the ontology itself has a plain name; the same one over the
-//! ontology and its imports ends in `_incl`. Where a metric looks at the axioms
-//! about a class, it is the ontology's own that are looked at, whichever of the
-//! two sets of classes it goes through.
+//! ontology and its imports ends in `_incl`. Three metrics go through every
+//! entity there is, those of the imports too, under either name: how many there
+//! are (`signature_entity_count`), how many of each namespace
+//! (`namespace_entity_count`) and how many undeclared (`undecl_entity_count`).
+//! Where a metric looks at the axioms about a class, it is the ontology's own
+//! that are looked at, whichever of the two sets of classes it goes through.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -119,17 +122,19 @@ struct Tally {
 
 impl Tally {
     fn add(&mut self, name: &str) {
-        self.add_many(name, 1);
+        *self.count(name) += 1;
     }
 
-    fn add_many(&mut self, name: &str, n: usize) {
-        match self.place.get(name) {
-            Some(&at) => self.counts[at].1 += n,
+    fn count(&mut self, name: &str) -> &mut usize {
+        let at = match self.place.get(name) {
+            Some(&at) => at,
             None => {
                 self.place.insert(name.to_string(), self.counts.len());
-                self.counts.push((name.to_string(), n));
+                self.counts.push((name.to_string(), 0));
+                self.counts.len() - 1
             }
-        }
+        };
+        &mut self.counts[at].1
     }
 }
 
@@ -274,9 +279,10 @@ impl<'d> Scope<'d> {
         self.signature.iter().filter(|(k, _)| *k == kind).count()
     }
 
-    /// The axioms of the three boxes: every logical one but a rule.
-    fn logical(&self) -> impl Iterator<Item = Held<'d>> + '_ {
-        self.axioms.iter().copied().filter(|held| part(held.ax).is_logical())
+    /// The axioms of the three boxes, every logical one but a rule, in the order a
+    /// hash table of these alone holds them.
+    fn logical(&self) -> Vec<Held<'d>> {
+        by_axiom_hash(self.axioms.iter().copied().filter(|held| part(held.ax).is_logical()).collect())
     }
 
     fn count_in(&self, wanted: Part) -> usize {
@@ -396,7 +402,7 @@ fn essential(
     out.value("ontology_anno_count", annotations.len());
 
     for scope in scopes {
-        out.value(scope.name("signature_entity_count"), scope.signature.len());
+        out.value(scope.name("signature_entity_count"), scopes[1].signature.len());
         out.value(scope.name("class_count"), scope.count_of(Kind::Class));
         out.value(scope.name("obj_property_count"), scope.count_of(Kind::ObjectProperty));
         out.value(scope.name("dataproperty_count"), scope.count_of(Kind::DataProperty));
@@ -499,23 +505,17 @@ fn extended(root: &Model, docs: &[Doc], scopes: &[Scope], out: &mut Metrics) {
         }
         out.map(scope.name("namespace_axiom_count"), by_axiom.counts);
     }
-    for scope in scopes {
-        let mut by_entity = Tally::default();
-        let sorted = match scope.suffix {
-            "" => sorted_signature(&docs[0]),
-            _ => {
-                let mut seen = HashSet::new();
-                std::iter::once(&docs[0])
-                    .chain(scope.docs.iter().map(|&i| &docs[i]))
-                    .flat_map(sorted_signature)
-                    .filter(|e| seen.insert(*e))
-                    .collect()
+    let mut by_entity = Tally::default();
+    let mut seen = HashSet::new();
+    for doc in std::iter::once(&docs[0]).chain(scopes[1].docs.iter().map(|&i| &docs[i])) {
+        for entity in sorted_signature(doc) {
+            if seen.insert(entity) {
+                by_entity.add(namespaces.note(&entity.1, &mut used));
             }
-        };
-        for (_, iri) in sorted {
-            by_entity.add(namespaces.note(iri, &mut used));
         }
-        out.map(scope.name("namespace_entity_count"), by_entity.counts);
+    }
+    for scope in scopes {
+        out.map(scope.name("namespace_entity_count"), by_entity.counts.clone());
     }
     out.map("curie_map", used);
 }
@@ -1040,9 +1040,9 @@ fn all(docs: &[Doc], scopes: &[Scope], out: &mut Metrics) {
 
         let (mut complex, mut longest) = (0, 0);
         let (mut tbox_nominals, mut abox_nominals) = (false, false);
-        let mut uses = Tally::default();
         let mut tautology_count = 0;
-        for held in scope.logical() {
+        let logical = scope.logical();
+        for &held in &logical {
             let ax = held.ax;
             complex += usize::from(has_complex_side(&ax.component));
             longest = longest.max(length(held));
@@ -1052,9 +1052,6 @@ fn all(docs: &[Doc], scopes: &[Scope], out: &mut Metrics) {
             match part(ax) {
                 Part::A => abox_nominals |= nominal,
                 _ => tbox_nominals |= nominal,
-            }
-            if let Component::SubClassOf(sub) = &ax.component {
-                count_classes(&sub.sup, &mut uses);
             }
             let tautology = *tautologies
                 .entry(ax)
@@ -1066,17 +1063,11 @@ fn all(docs: &[Doc], scopes: &[Scope], out: &mut Metrics) {
         out.value(scope.name("tbox_nominals"), tbox_nominals);
         out.value(scope.name("abox_nominals"), abox_nominals);
         out.value(scope.name("tautology_count"), tautology_count);
-        let mut most_used = (String::new(), 0);
-        for (class, n) in by_hash(uses.counts, |(class, _)| class) {
-            if n > most_used.1 {
-                most_used = (class, n);
-            }
-        }
-        out.value(scope.name("most_freq_concept"), most_used.0);
+        out.value(scope.name("most_freq_concept"), most_frequent_concept(&logical));
 
         out.value(
             scope.name("undecl_entity_count"),
-            scope.signature.iter().filter(|e| !root.declared.contains(*e)).count(),
+            scopes[1].signature.iter().filter(|e| !root.declared.contains(*e)).count(),
         );
         out.value(scope.name("certain_cycle"), has_cycle(&scope.axioms));
 
@@ -1222,19 +1213,28 @@ fn is_literal(dr: &DR<Str>) -> bool {
     matches!(dr, DR::Datatype(d) if d.0.as_ref() == RDFS_LITERAL)
 }
 
-/// Count each class `ce` names, as often as it names it.
-fn count_classes(ce: &CE<Str>, uses: &mut Tally) {
-    match ce {
-        CE::Class(c) => uses.add(c.0.as_ref()),
-        CE::ObjectIntersectionOf(v) | CE::ObjectUnionOf(v) => v.iter().for_each(|ce| count_classes(ce, uses)),
-        CE::ObjectComplementOf(bce)
-        | CE::ObjectSomeValuesFrom { bce, .. }
-        | CE::ObjectAllValuesFrom { bce, .. }
-        | CE::ObjectMinCardinality { bce, .. }
-        | CE::ObjectMaxCardinality { bce, .. }
-        | CE::ObjectExactCardinality { bce, .. } => count_classes(bce, uses),
-        _ => {}
+/// The class a superclass names most often. A class counts as often as the last
+/// subclass axiom about it names it in its superclass: one that names it in its
+/// subclass alone sets it back to nothing, and no two axioms are added up. Of the
+/// classes that count the same, it is the first a hash table holds.
+fn most_frequent_concept(logical: &[Held]) -> String {
+    let mut uses = Tally::default();
+    for held in logical {
+        let Component::SubClassOf(ax) = &held.ax.component else { continue };
+        let superclass = profile::text(&ax.sup);
+        for (kind, iri) in held.signature() {
+            if kind == Kind::Class {
+                *uses.count(&iri) = superclass.matches(profile::iri_text(&iri).as_str()).count();
+            }
+        }
     }
+    let mut most = (String::new(), 0);
+    for (class, named) in by_hash(uses.counts, |(class, _)| class) {
+        if named > most.1 {
+            most = (class, named);
+        }
+    }
+    most.0
 }
 
 /// Whether the axiom is seen to be no tautology without asking a reasoner: it is

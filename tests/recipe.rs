@@ -433,6 +433,40 @@ fn make_from(dir: &Path, makefile: &str, alone: bool, goals: &[&str]) -> (bool, 
     (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
 }
 
+/// A recipe reads the file a check it lets fail leaves in the folder it runs in: from a
+/// line of its own, a chain and a script, with the Makefile and from the plan alone. The
+/// check that fails the target leaves its file too.
+#[test]
+fn a_check_with_no_output_folder_leaves_its_file_to_the_recipe() {
+    const FOUND: &str = "s,o\r\nhttp://e.org/a,http://e.org/b\r\n";
+    let makefile = ".PHONY: fails\n\
+         line.txt: x.ofn\n\trobot verify -i $< --queries line.rq || true\n\tcp line.csv $@\n\
+         chain.ofn: x.ofn\n\trobot merge -i $< verify --queries sub/chain.rq --fail-on-violation false annotate --ontology-iri http://e.org/o -o $@\n\
+         script.txt: x.ofn\n\tsh check.sh\n\tcat script.csv > $@\n\
+         fails: x.ofn\n\trobot verify -i $< --queries fails.rq\n";
+    for alone in [false, true] {
+        let dir = workdir(&format!("found-{alone}"));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("x.ofn"), "Ontology(\nSubClassOf(<http://e.org/a> <http://e.org/b>)\n)\n").unwrap();
+        for name in ["line", "sub/chain", "script", "fails"] {
+            let query = "SELECT ?s ?o WHERE { ?s <http://www.w3.org/2000/01/rdf-schema#subClassOf> ?o }";
+            std::fs::write(dir.join(format!("{name}.rq")), query).unwrap();
+        }
+        std::fs::write(dir.join("check.sh"), "robot verify -i x.ofn --queries script.rq || true\n").unwrap();
+        let (ok, said) = make_from(&dir, makefile, alone, &["line.txt", "chain.ofn", "script.txt"]);
+        assert!(ok, "alone {alone}: {said}");
+        let fails = std::process::Command::new(BIN).args(["make", "fails"]).current_dir(&dir).output().unwrap();
+        assert!(!fails.status.success(), "alone {alone}");
+        assert_eq!(dir.join("Makefile").exists(), !alone);
+        for file in ["line.csv", "line.txt", "chain.csv", "script.csv", "script.txt", "fails.csv"] {
+            let found = std::fs::read_to_string(dir.join(file)).unwrap_or_else(|e| panic!("alone {alone}: {file}: {e}"));
+            assert_eq!(found, FOUND, "alone {alone}: {file}");
+        }
+        assert!(dir.join("chain.ofn").exists(), "alone {alone}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// A recipe merges the equivalent classes of an ontology that imports another as
 /// the command does: over what it imports, writing its own axioms and the import,
 /// and leaving the classes renamed in the import for the commands after it. As
@@ -5781,7 +5815,9 @@ fn an_option_of_the_launcher_holds_for_every_command() {
 /// input's imports give, every command that reasons over an ontology with what
 /// that imports, whether the line writes an ontology or something else,
 /// `query --use-graphs`, which finds nothing of the imports in the ontology
-/// `reason --create-new-ontology` makes and leaves them for a merge to find, and
+/// `reason --create-new-ontology` makes and leaves them for a merge to find,
+/// `query --use-graphs` ahead of commands that go on with the ontology alone, its
+/// imports the query's to read and no more,
 /// `report --labels`, which names an entity by the label an import gives, and
 /// `measure`, alone and at the end of a chain, options given by a short name
 /// ahead of the first command, a command that names an input where the one
@@ -5826,6 +5862,7 @@ fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
         "given-prefixes",
         "one-command",
         "xml-entities",
+        "graph-queries",
     ] {
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recipe-lines").join(set);
         let (inputs, robot) = (files(&fixture), files(&fixture.join("robot")));

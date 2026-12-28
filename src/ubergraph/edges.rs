@@ -35,8 +35,11 @@ use crate::ubergraph::{iri, IriTriple};
 /// ([`axioms_read`](crate::reason::whelk::axioms_read)).
 pub fn classify(model: &Model) -> Reasoner {
     match crate::reason::whelk::axioms_read(model) {
-        Cow::Borrowed(_) => Reasoner::classify_graph(model),
-        Cow::Owned(ont) => Reasoner::classify_graph(&Model { ont, ..Model::default() }),
+        Cow::Borrowed(_) => Reasoner::classify_graph(model, Vec::new()),
+        Cow::Owned(ont) => {
+            let restrictions = crate::reason::whelk::restrictions(model);
+            Reasoner::classify_graph(&Model { ont, ..Model::default() }, restrictions)
+        }
     }
 }
 
