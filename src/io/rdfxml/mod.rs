@@ -68,7 +68,8 @@ pub(crate) struct Read {
     pub prefixes: Vec<(String, String)>,
     /// Whether an ontology goes by another IRI in what `statements` say of the
     /// ontology ([`stood_for_iri`]): the document says something else of its
-    /// own, as that it is an individual of a class.
+    /// own, as that it is an individual of a class, or the ontology has no IRI and an
+    /// axiom node annotates its header.
     pub ontologies_apart: bool,
     /// Whether a datatype goes by another IRI ([`stood_for_iri`]) where `statements`
     /// say that it is equivalent to a class.
@@ -122,7 +123,8 @@ pub(crate) struct Unread {
 /// after the individual's.
 const STOOD_IN: char = '~';
 
-/// What an IRI that stands for an ontology's starts with, before the ontology's.
+/// What an IRI that stands for an ontology's starts with, before the ontology's, or
+/// before the label of its node where it has none.
 const ONTOLOGY_STAND_IN: &str = "urn:owlmake:names-an-ontology:";
 
 /// What an IRI that stands for a property's where it is a class or a datatype, or for a
@@ -772,8 +774,10 @@ impl Statements {
             {
                 continue;
             }
-            // Nor does what a node says it is, where no expression is read from it.
+            // Nor does what a node says it is, where no expression is read from it, unless
+            // it is an ontology's.
             if entity_of.contains_key(s)
+                && !self.order.is_ontology(*s)
                 && (unread_of_made.contains(&(*s, *p, filed))
                     || matches!(o, Object::Node(o) if self.order.is_builtin_type(*p, *o)
                         && !self.order.is_a_rule(*p, *o)))
@@ -806,7 +810,7 @@ impl Statements {
         self.state_facets(&mut names, &facets);
         let datatypes_apart = self.name_equivalent_apart(&names.equivalent_as_classes);
         self.name_made_entities(&entity_of);
-        let ontologies_apart = self.name_ontologies_apart(&names.individuals);
+        let ontologies_apart = self.name_ontologies_apart();
         self.name_expressions_apart(&mut names);
         self.name_blocks_apart(&mut names);
         let typed_strings = self
@@ -1133,8 +1137,10 @@ impl Statements {
     /// annotation of the ontology, as that it is an individual of a class, a class
     /// below another or an individual with a value of an object property, have what it
     /// says of the ontology name a stand-in: the header's statements, and the axiom
-    /// nodes that annotate one of them. Whether it does.
-    fn name_ontologies_apart(&mut self, individuals: &FxHashMap<Term, u64>) -> bool {
+    /// nodes that annotate one of them. So does the header of an ontology with no IRI
+    /// that an axiom node annotates, since the reader reads such a node of an IRI. Whether
+    /// any does.
+    fn name_ontologies_apart(&mut self) -> bool {
         let [source, target] = OWL_AXIOM_PARTS.map(|part| self.order.term(part));
         let property = self.order.term(OWL_ANNOTATED_PROPERTY);
         let mut described: FxHashSet<Term> = FxHashSet::default();
@@ -1170,16 +1176,11 @@ impl Statements {
             }
             !of_an_entity
         });
+        let annotated = nodes.values().map(|(ontology, ..)| *ontology);
+        described.extend(annotated.filter(|ontology| self.order.blank(*ontology)));
         let stand_ins: FxHashMap<Term, Term> = described
             .into_iter()
-            .map(|t| {
-                let name = match (self.order.name(t), individuals.get(&t)) {
-                    (_, Some(n)) => format!("_:{}{STOOD_IN}", individual_label(*n)),
-                    (name, None) if name.starts_with("_:") => format!("{name}{STOOD_IN}"),
-                    (name, None) => format!("{ONTOLOGY_STAND_IN}{name}"),
-                };
-                (t, self.order.term(&name))
-            })
+            .map(|t| (t, self.order.term(&format!("{ONTOLOGY_STAND_IN}{}", self.order.name(t)))))
             .collect();
         if stand_ins.is_empty() {
             return false;
@@ -1188,7 +1189,9 @@ impl Statements {
             let object = node(*o);
             let of_an_ontology = self.order.is_ontology(*s) && !self.order.describes_an_entity(*p, object);
             if of_an_ontology || nodes.contains_key(s) && [source, target].contains(p) {
-                if let Some(stand_in) = object.and_then(|o| stand_ins.get(&o)) {
+                // A blank node that is a value is an individual there.
+                let named = object.filter(|o| *p == source || !self.order.blank(*o));
+                if let Some(stand_in) = named.and_then(|o| stand_ins.get(&o)) {
                     *o = Object::Node(*stand_in);
                 }
             }

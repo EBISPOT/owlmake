@@ -4895,6 +4895,58 @@ fn an_annotation_nests_whatever_its_node_is_called() {
     let _ = std::fs::remove_file(&src);
 }
 
+/// The annotations of what the header of an ontology with no IRI says are read, and read
+/// again from the RDF owlmake writes. The expected file is ROBOT 1.9.11's.
+#[test]
+fn the_annotations_of_an_unnamed_ontologys_header_are_read() {
+    let src = robot_fixture("unnamed-ontology-blocks.ttl");
+    let expected = fixture_text("unnamed-ontology-blocks.robot.ofn");
+    assert_eq!(convert_fixture(src.to_str().unwrap(), "unnamed-ontology-blocks.ofn", &[]), expected);
+    let header = |text: &str| {
+        let lines = text.lines().map(|line| line.trim_start_matches("Ontology("));
+        lines.filter(|line| line.starts_with("Annotation(")).map(str::to_string).collect::<Vec<_>>()
+    };
+    assert_eq!(header(&expected).len(), 6);
+    for ext in ["owl", "ttl"] {
+        let written = tmp(&format!("unnamed-ontology-blocks-written.{ext}"));
+        std::fs::write(&written, convert_fixture(src.to_str().unwrap(), &format!("unnamed-ontology-blocks.{ext}"), &[])).unwrap();
+        let read = convert_fixture(written.to_str().unwrap(), "unnamed-ontology-blocks-read.ofn", &[]);
+        assert_eq!(header(&read), header(&expected), "{ext}");
+        let _ = std::fs::remove_file(&written);
+    }
+}
+
+/// The header of an ontology with no IRI keeps what it says where its node is a class, an
+/// individual or the value of an annotation too.
+#[test]
+fn an_unnamed_ontology_whose_node_is_an_entity_too_keeps_its_header() {
+    let src = tmp("unnamed-too.ttl");
+    for (said, made) in [
+        ("_:o rdfs:subClassOf ex:A .", "SubClassOf(<http://org.semanticweb.owlapi/error#Error1> ex:A)"),
+        ("_:o a ex:A .", "ClassAssertion(ex:A _:genid2147483648)"),
+        ("ex:p a owl:Ontology ; ex:n _:o .", "Annotation(ex:n _:genid2147483648)"),
+    ] {
+        std::fs::write(
+            &src,
+            format!(
+                "@prefix ex: <http://example.org/> .\n\
+                 @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+                 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+                 {said}\n\
+                 _:o a owl:Ontology ; rdfs:comment \"1\" . ex:A a owl:Class . ex:n a owl:AnnotationProperty .\n\
+                 [] a owl:Axiom ; owl:annotatedSource _:o ; owl:annotatedProperty rdfs:comment ; \
+                 owl:annotatedTarget \"1\" ; rdfs:label \"why\" .\n"
+            ),
+        )
+        .unwrap();
+        let text = convert_fixture(src.to_str().unwrap(), "unnamed-too.ofn", &[]);
+        assert!(text.contains(made), "{said}: {text}");
+        assert!(text.contains("Annotation(Annotation(rdfs:label \"why\") rdfs:comment \"1\")"), "{said}: {text}");
+        assert!(!text.contains("AnnotationAssertion("), "{said}: {text}");
+    }
+    let _ = std::fs::remove_file(&src);
+}
+
 /// A qualifier in an OBO document whose key is a name the document gives a
 /// relation, by a `[Typedef]` or in a `property_value:`, is that relation:
 /// `{seeAlso="…"}` is `obo:own#seeAlso` where `seeAlso` is a typedef of ontology

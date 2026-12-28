@@ -1823,6 +1823,7 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     }
     if iris_stood_for {
         name_iris(&mut ont, rdfxml::stood_for_iri);
+        name_no_node(&mut ont);
     }
     several.restate(&b, &mut ont);
     name_atoms(&mut ont, &read.atoms);
@@ -1980,6 +1981,19 @@ fn name_iris(ont: &mut Onto, stood_for: fn(&str) -> Option<&str>) {
     for (stand_in, named) in read {
         ont.remove(&stand_in);
         ont.insert(named);
+    }
+}
+
+/// Take the label of a blank node, which is no IRI, off the ontology of `ont` it names.
+fn name_no_node(ont: &mut Onto) {
+    use horned_owl::model::{Component, MutableOntology, OntologyID};
+    let named = ont.iter().find(|ac| match &ac.component {
+        Component::OntologyID(OntologyID { iri: Some(iri), .. }) => iri.starts_with("_:"),
+        _ => false,
+    });
+    if let Some(named) = named.cloned() {
+        ont.remove(&named);
+        ont.insert(OntologyID { iri: None, viri: None });
     }
 }
 
