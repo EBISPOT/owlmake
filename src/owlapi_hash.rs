@@ -736,6 +736,12 @@ pub fn trove_set_order<K: Clone + PartialEq>(batches: &[Vec<(i32, K)>]) -> Vec<K
     slots.into_iter().rev().flatten().map(|(_, k)| k).collect()
 }
 
+/// The table size of a hash set copied from `n` members: the smallest power of two, and
+/// no less than 16, that they fill to three quarters or less.
+pub(crate) fn copy_capacity(n: usize) -> usize {
+    (n.max(12) * 4).div_ceil(3).next_power_of_two()
+}
+
 /// The capacity a `java.util.HashSet` ends at after inserting `n` elements
 /// one-by-one into a default-sized table (16 slots, load factor 0.75, doubling
 /// whenever the count exceeds the threshold).

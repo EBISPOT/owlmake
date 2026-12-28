@@ -1,13 +1,13 @@
 #[cfg(feature = "sparql-12")]
 use oxrdf::BaseDirection;
 use oxrdf::{
-    BlankNode, Dataset, GraphNameRef, Literal, NamedNode, NamedOrBlankNodeRef, QuadRef, Term,
-    TermRef,
+    BlankNode, Dataset, GraphNameRef, Literal, NamedNode, NamedNodeRef, NamedOrBlankNodeRef,
+    QuadRef, Term, TermRef,
 };
 #[cfg(feature = "sparql-12")]
 use oxrdf::{NamedOrBlankNode, Triple};
-use crate::number::{Decimal, decimal_literal, double_literal, float_literal};
-use oxsdatatypes::{Boolean, DateTime, Double, Float, Integer};
+use crate::number::{Decimal, Integer, decimal_literal, double_literal, float_literal, integer_literal, is_integer};
+use oxsdatatypes::{Boolean, DateTime, Double, Float};
 #[cfg(feature = "sep-0002")]
 use oxsdatatypes::{Date, DayTimeDuration, Duration, Time, YearMonthDuration};
 #[cfg(feature = "calendar-ext")]
@@ -482,7 +482,7 @@ impl From<ExpressionTerm> for Term {
             )
             .into(),
             ExpressionTerm::BooleanLiteral(value) => Literal::from(value).into(),
-            ExpressionTerm::IntegerLiteral(value) => Literal::from(value).into(),
+            ExpressionTerm::IntegerLiteral(value) => integer_literal(&value).into(),
             ExpressionTerm::DecimalLiteral(value) => decimal_literal(&value).into(),
             ExpressionTerm::FloatLiteral(value) => float_literal(value).into(),
             ExpressionTerm::DoubleLiteral(value) => double_literal(value).into(),
@@ -536,7 +536,7 @@ impl ExpressionTerm {
             ExpressionTerm::StringLiteral(value) => Some(!value.is_empty()),
             ExpressionTerm::FloatLiteral(value) => Some(Boolean::from(*value).into()),
             ExpressionTerm::DoubleLiteral(value) => Some(Boolean::from(*value).into()),
-            ExpressionTerm::IntegerLiteral(value) => Some(Boolean::from(*value).into()),
+            ExpressionTerm::IntegerLiteral(value) => Some(!value.is_zero()),
             ExpressionTerm::DecimalLiteral(value) => Some(!value.is_zero()),
             _ => None,
         }
@@ -558,8 +558,10 @@ fn parse_typed_literal(value: &str, datatype: &str) -> Option<ExpressionTerm> {
         "http://www.w3.org/2001/XMLSchema#decimal" => {
             ExpressionTerm::DecimalLiteral(value.parse().ok()?)
         }
-        "http://www.w3.org/2001/XMLSchema#integer"
-        | "http://www.w3.org/2001/XMLSchema#byte"
+        "http://www.w3.org/2001/XMLSchema#integer" => {
+            ExpressionTerm::IntegerLiteral(value.parse().ok()?)
+        }
+        "http://www.w3.org/2001/XMLSchema#byte"
         | "http://www.w3.org/2001/XMLSchema#short"
         | "http://www.w3.org/2001/XMLSchema#int"
         | "http://www.w3.org/2001/XMLSchema#long"
@@ -571,6 +573,9 @@ fn parse_typed_literal(value: &str, datatype: &str) -> Option<ExpressionTerm> {
         | "http://www.w3.org/2001/XMLSchema#negativeInteger"
         | "http://www.w3.org/2001/XMLSchema#nonPositiveInteger"
         | "http://www.w3.org/2001/XMLSchema#nonNegativeInteger" => {
+            if !is_integer(value, NamedNodeRef::new_unchecked(datatype)) {
+                return None;
+            }
             ExpressionTerm::IntegerLiteral(value.parse().ok()?)
         }
         "http://www.w3.org/2001/XMLSchema#dateTime"

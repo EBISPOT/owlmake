@@ -1,0 +1,95 @@
+Prefix(:=<http://example.org/edit.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/edit.owl>
+Import(<http://example.org/part.owl>)
+
+Declaration(Class(<http://example.org/A>))
+Declaration(NamedIndividual(<http://example.org/i>))
+Declaration(NamedIndividual(<http://example.org/j>))
+Declaration(NamedIndividual(<http://example.org/k>))
+Declaration(NamedIndividual(<http://example.org/l>))
+Declaration(NamedIndividual(<http://example.org/m>))
+Declaration(NamedIndividual(<http://example.org/n>))
+Declaration(Datatype(xsd:date))
+Declaration(Datatype(<internal:anonymous-constants>))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/A> (<http://example.org/A>)
+
+SubClassOf(<http://example.org/A> DataHasValue(<http://example.org/d> "of every A"))
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://example.org/i> (<http://example.org/i>)
+
+SameIndividual(<http://example.org/i> <http://example.org/j>)
+DataPropertyAssertion(<http://example.org/above> <http://example.org/i> "v"@en)
+DataPropertyAssertion(<http://example.org/above> <http://example.org/i> "w")
+DataPropertyAssertion(<http://example.org/above> <http://example.org/i> "7"^^xsd:unsignedByte)
+DataPropertyAssertion(<http://example.org/d> <http://example.org/i> "v"@en)
+DataPropertyAssertion(<http://example.org/d> <http://example.org/i> "7"^^xsd:unsignedByte)
+DataPropertyAssertion(<http://example.org/equal> <http://example.org/i> "w")
+DataPropertyAssertion(<http://example.org/top> <http://example.org/i> "v"@en)
+DataPropertyAssertion(<http://example.org/top> <http://example.org/i> "w")
+DataPropertyAssertion(<http://example.org/top> <http://example.org/i> "7"^^xsd:unsignedByte)
+
+# Individual: <http://example.org/j> (<http://example.org/j>)
+
+DataPropertyAssertion(<http://example.org/above> <http://example.org/j> "v"@en)
+DataPropertyAssertion(<http://example.org/above> <http://example.org/j> "w")
+DataPropertyAssertion(<http://example.org/above> <http://example.org/j> "7"^^xsd:unsignedByte)
+DataPropertyAssertion(<http://example.org/d> <http://example.org/j> "v"@en)
+DataPropertyAssertion(<http://example.org/d> <http://example.org/j> "7"^^xsd:unsignedByte)
+DataPropertyAssertion(<http://example.org/equal> <http://example.org/j> "w")
+DataPropertyAssertion(<http://example.org/top> <http://example.org/j> "v"@en)
+DataPropertyAssertion(<http://example.org/top> <http://example.org/j> "w")
+DataPropertyAssertion(<http://example.org/top> <http://example.org/j> "7"^^xsd:unsignedByte)
+
+# Individual: <http://example.org/k> (<http://example.org/k>)
+
+ClassAssertion(ObjectMaxCardinality(1 <http://example.org/r>) <http://example.org/k>)
+ObjectPropertyAssertion(<http://example.org/r> <http://example.org/k> <http://example.org/l>)
+ObjectPropertyAssertion(<http://example.org/r> <http://example.org/k> <http://example.org/m>)
+
+# Individual: <http://example.org/l> (<http://example.org/l>)
+
+ClassAssertion(DataHasValue(<http://example.org/d> "1.50"^^xsd:decimal) <http://example.org/l>)
+DataPropertyAssertion(<http://example.org/above> <http://example.org/l> "1.50"^^xsd:decimal)
+DataPropertyAssertion(<http://example.org/d> <http://example.org/l> "1.50"^^xsd:decimal)
+DataPropertyAssertion(<http://example.org/top> <http://example.org/l> "1.50"^^xsd:decimal)
+
+# Individual: <http://example.org/m> (<http://example.org/m>)
+
+DataPropertyAssertion(<http://example.org/above> <http://example.org/m> "1.50"^^xsd:decimal)
+DataPropertyAssertion(<http://example.org/d> <http://example.org/m> "1.50"^^xsd:decimal)
+DataPropertyAssertion(<http://example.org/top> <http://example.org/m> "1.50"^^xsd:decimal)
+
+# Individual: <http://example.org/n> (<http://example.org/n>)
+
+ClassAssertion(<http://example.org/A> <http://example.org/n>)
+ClassAssertion(ObjectMaxCardinality(2 <http://example.org/r>) <http://example.org/n>)
+ObjectPropertyAssertion(<http://example.org/r> <http://example.org/n> <http://example.org/i>)
+ObjectPropertyAssertion(<http://example.org/r> <http://example.org/n> <http://example.org/j>)
+ObjectPropertyAssertion(<http://example.org/r> <http://example.org/n> <http://example.org/k>)
+ObjectPropertyAssertion(<http://example.org/r> <http://example.org/n> <http://example.org/l>)
+ObjectPropertyAssertion(<http://example.org/r> <http://example.org/n> <http://example.org/m>)
+DataPropertyAssertion(<http://example.org/above> <http://example.org/n> "2020-01-01"^^xsd:date)
+DataPropertyAssertion(<http://example.org/above> <http://example.org/n> "2020-01-01"^^<internal:anonymous-constants>)
+DataPropertyAssertion(<http://example.org/top> <http://example.org/n> "2020-01-01"^^<internal:anonymous-constants>)
+
+
+)

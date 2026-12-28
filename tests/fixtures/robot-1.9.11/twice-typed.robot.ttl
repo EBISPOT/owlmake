@@ -1,0 +1,164 @@
+@prefix : <http://example.org/twice-typed#> .
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xml: <http://www.w3.org/XML/1998/namespace> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@base <http://example.org/twice-typed> .
+
+<http://example.org/twice-typed> rdf:type owl:Ontology .
+
+#################################################################
+#    Data properties
+#################################################################
+
+###  http://example.org/d
+ex:d rdf:type owl:DatatypeProperty ;
+     rdfs:range [ rdf:type rdfs:Datatype ;
+                  owl:oneOf [ rdf:type rdf:List ;
+                              rdf:first "a" ;
+                              rdf:rest [ rdf:type rdf:List ;
+                                         rdf:first 1 ;
+                                         rdf:rest rdf:nil
+                                       ]
+                            ]
+                ] .
+
+
+###  http://example.org/e
+ex:e rdf:type owl:DatatypeProperty ;
+     rdfs:range [ rdf:type rdfs:Datatype ;
+                  owl:oneOf [ rdf:type rdf:List ;
+                              rdf:first 1 ;
+                              rdf:rest [ rdf:type rdf:List ;
+                                         rdf:first "a" ;
+                                         rdf:rest rdf:nil
+                                       ]
+                            ]
+                ] .
+
+
+###  http://example.org/f
+ex:f rdf:type owl:DatatypeProperty ;
+     rdfs:range [ rdf:type rdfs:Datatype ;
+                  owl:unionOf ( [ rdf:type rdfs:Datatype ;
+                                  owl:oneOf [ rdf:type rdf:List ;
+                                              rdf:first "a" ;
+                                              rdf:rest [ rdf:type rdf:List ;
+                                                         rdf:first "b" ;
+                                                         rdf:rest rdf:nil
+                                                       ]
+                                            ]
+                                ]
+                                [ rdf:type rdfs:Datatype ;
+                                  owl:oneOf [ rdf:type rdf:List ;
+                                              rdf:first "b" ;
+                                              rdf:rest [ rdf:type rdf:List ;
+                                                         rdf:first "a" ;
+                                                         rdf:rest rdf:nil
+                                                       ]
+                                            ]
+                                ]
+                              )
+                ] .
+
+
+###  http://example.org/g
+ex:g rdf:type owl:DatatypeProperty ;
+     rdfs:range [ rdf:type rdfs:Datatype ;
+                  owl:onDatatype xsd:string ;
+                  owl:withRestrictions ( [ xsd:pattern "a"
+                                         ]
+                                       )
+                ] .
+
+
+#################################################################
+#    Classes
+#################################################################
+
+###  http://example.org/A
+ex:A rdf:type owl:Class ;
+     rdfs:subClassOf ex:B .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:A ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget ex:B ;
+   rdfs:comment "a"
+ ] .
+
+
+###  http://example.org/B
+ex:B rdf:type owl:Class ;
+     rdfs:subClassOf ex:C .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid20 ;
+   owl:annotatedProperty rdfs:comment ;
+   owl:annotatedTarget "a" ;
+   rdfs:label "n"
+ ] .
+
+_:genid20 rdf:type owl:Axiom ;
+           owl:annotatedSource ex:B ;
+           owl:annotatedProperty rdfs:subClassOf ;
+           owl:annotatedTarget ex:C ;
+           rdfs:comment "a" .
+
+
+###  http://example.org/C
+ex:C rdf:type owl:Class ;
+     rdfs:subClassOf [ owl:intersectionOf ( [ rdf:type owl:Restriction ;
+                                              owl:onProperty ex:d ;
+                                              owl:hasValue "a"
+                                            ]
+                                          ) ;
+                       rdf:type owl:Class
+                     ] .
+
+
+###  http://example.org/D
+ex:D rdf:type owl:Class ;
+     owl:equivalentClass [ rdf:type owl:Restriction ;
+                           owl:onProperty ex:d ;
+                           owl:hasValue "a"
+                         ] .
+
+
+###  http://example.org/E
+ex:E rdf:type owl:Class ;
+     owl:disjointUnionOf ( ex:A
+                           [ rdf:type owl:Restriction ;
+                             owl:onProperty ex:d ;
+                             owl:hasValue "a"
+                           ]
+                         ) .
+
+
+#################################################################
+#    Rules
+#################################################################
+
+<urn:swrl:var#x> rdf:type <http://www.w3.org/2003/11/swrl#Variable> .
+
+[ rdf:type <http://www.w3.org/2003/11/swrl#Imp> ;
+   <http://www.w3.org/2003/11/swrl#body> [ rdf:type <http://www.w3.org/2003/11/swrl#AtomList> ;
+                                           rdf:first [ rdf:type <http://www.w3.org/2003/11/swrl#DatavaluedPropertyAtom> ;
+                                                       <http://www.w3.org/2003/11/swrl#propertyPredicate> ex:d ;
+                                                       <http://www.w3.org/2003/11/swrl#argument1> <urn:swrl:var#x> ;
+                                                       <http://www.w3.org/2003/11/swrl#argument2> "a"
+                                                     ] ;
+                                           rdf:rest rdf:nil
+                                         ] ;
+   <http://www.w3.org/2003/11/swrl#head> [ rdf:type <http://www.w3.org/2003/11/swrl#AtomList> ;
+                                           rdf:first [ rdf:type <http://www.w3.org/2003/11/swrl#ClassAtom> ;
+                                                       <http://www.w3.org/2003/11/swrl#classPredicate> ex:A ;
+                                                       <http://www.w3.org/2003/11/swrl#argument1> <urn:swrl:var#x>
+                                                     ] ;
+                                           rdf:rest rdf:nil
+                                         ]
+ ] .
+
+###  Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi

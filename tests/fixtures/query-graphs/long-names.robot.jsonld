@@ -1,0 +1,31 @@
+{
+  "@id" : "http://example.org/A",
+  "averyveryverylongpropertynamethatgoesonandon" : "http://example.org/B",
+  "http://example.org/averyveryverylongpropertynamethatgoesonandon" : [ "short", {
+    "@type" : "xsd:date",
+    "@value" : "2020-01-01"
+  }, {
+    "@language" : "en",
+    "@value" : "x"
+  } ],
+  "averyveryverylongpropertynamethatgoesonandonandonandon" : "3",
+  "averyveryverylongpropertynamethatgoesonandon:andonandon" : {
+    "@language" : "en",
+    "@value" : "x"
+  },
+  "@context" : {
+    "averyveryverylongpropertynamethatgoesonandonandonandon" : {
+      "@id" : "http://example.org/averyveryverylongpropertynamethatgoesonandonandonandon",
+      "@type" : "http://www.w3.org/2001/XMLSchema#int"
+    },
+    "averyveryverylongpropertynamethatgoesonandon" : {
+      "@id" : "http://example.org/averyveryverylongpropertynamethatgoesonandon",
+      "@type" : "@id"
+    },
+    "@vocab" : "http://example.org/",
+    "rdf" : "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+    "owl" : "http://www.w3.org/2002/07/owl#",
+    "xsd" : "http://www.w3.org/2001/XMLSchema#",
+    "rdfs" : "http://www.w3.org/2000/01/rdf-schema#"
+  }
+}

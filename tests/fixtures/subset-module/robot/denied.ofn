@@ -1,0 +1,62 @@
+Prefix(:=<http://example.org/denied.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/denied.owl>
+
+Declaration(Class(<http://example.org/desert>))
+Declaration(Class(<http://example.org/ghost>))
+Declaration(Class(<http://example.org/harbour>))
+Declaration(Class(<http://example.org/lake>))
+Declaration(Class(<http://example.org/noisy>))
+Declaration(Class(<http://example.org/poltergeist>))
+Declaration(Class(<http://example.org/quay>))
+Declaration(Class(<http://example.org/river>))
+Declaration(Class(<http://example.org/shore>))
+Declaration(Class(<http://example.org/water-body>))
+Declaration(ObjectProperty(<http://example.org/next_to>))
+Declaration(ObjectProperty(<http://example.org/serves>))
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/desert> (<http://example.org/desert>)
+
+SubClassOf(<http://example.org/desert> ObjectComplementOf(ObjectSomeValuesFrom(<http://example.org/next_to> <http://example.org/water-body>)))
+
+# Class: <http://example.org/ghost> (<http://example.org/ghost>)
+
+SubClassOf(<http://example.org/ghost> ObjectComplementOf(<http://example.org/ghost>))
+
+# Class: <http://example.org/harbour> (<http://example.org/harbour>)
+
+SubClassOf(<http://example.org/harbour> ObjectSomeValuesFrom(<http://example.org/serves> <http://example.org/water-body>))
+
+# Class: <http://example.org/lake> (<http://example.org/lake>)
+
+SubClassOf(<http://example.org/lake> <http://example.org/water-body>)
+
+# Class: <http://example.org/poltergeist> (<http://example.org/poltergeist>)
+
+SubClassOf(<http://example.org/poltergeist> ObjectIntersectionOf(<http://example.org/ghost> <http://example.org/noisy>))
+
+# Class: <http://example.org/quay> (<http://example.org/quay>)
+
+SubClassOf(<http://example.org/quay> ObjectUnionOf(ObjectSomeValuesFrom(<http://example.org/serves> <http://example.org/lake>) ObjectSomeValuesFrom(<http://example.org/serves> <http://example.org/river>)))
+
+# Class: <http://example.org/river> (<http://example.org/river>)
+
+SubClassOf(<http://example.org/river> <http://example.org/water-body>)
+
+# Class: <http://example.org/shore> (<http://example.org/shore>)
+
+SubClassOf(<http://example.org/shore> ObjectUnionOf(ObjectSomeValuesFrom(<http://example.org/next_to> <http://example.org/lake>) ObjectSomeValuesFrom(<http://example.org/next_to> <http://example.org/river>)))
+SubClassOf(<http://example.org/shore> ObjectSomeValuesFrom(<http://example.org/next_to> <http://example.org/water-body>))
+
+
+)

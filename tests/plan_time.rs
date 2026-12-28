@@ -16,6 +16,7 @@
 //! with.
 
 mod scratch;
+mod spread;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -206,6 +207,16 @@ fn is_refused(fixture: &Path) -> bool {
     fixture.join("refused").is_file()
 }
 
+/// The fixtures that have a plan.
+fn planned() -> Vec<PathBuf> {
+    fixtures().into_iter().filter(|f| !is_refused(f)).collect()
+}
+
+/// The fixtures a build of was recorded.
+fn built() -> Vec<PathBuf> {
+    planned().into_iter().filter(|f| !f.join("no-build").is_file()).collect()
+}
+
 /// Showing a plan, listing its targets and writing its file run no command at
 /// all: the tree is as it was, apart from the plan file where one was asked
 /// for. Where the build depends on which files there are, the plan file
@@ -215,7 +226,7 @@ fn is_refused(fixture: &Path) -> bool {
 /// unrelated target writes exactly what GNU Make writes for it.
 #[test]
 fn writing_a_plan_runs_only_what_its_shape_depends_on() {
-    for fixture in fixtures().iter().filter(|f| !is_refused(f)) {
+    spread::over(&planned(), |fixture| {
         let mut expected = lines(fixture, "plan-lists");
         expected.sort();
         let first = targets(fixture).into_iter().next();
@@ -272,7 +283,7 @@ fn writing_a_plan_runs_only_what_its_shape_depends_on() {
             assert_eq!(wrote, make_wrote, "{}: building `{unrelated}`", name(fixture));
             let _ = std::fs::remove_dir_all(&dir);
         }
-    }
+    });
 }
 
 /// A configuration whose plan cannot be stated — it computes the plan's shape
@@ -304,7 +315,7 @@ fn a_plan_that_cannot_be_stated_is_refused_by_name() {
 /// difference is a value taken while the plan was written and kept.
 #[test]
 fn a_plan_does_not_change_when_only_data_does() {
-    for fixture in fixtures().iter().filter(|f| !is_refused(f)) {
+    spread::over(&planned(), |fixture| {
         let plan = |test: &str, changed: bool| {
             let dir = repository(fixture, test);
             let mut args = vec!["make", "--regenerate", "--plan-only"];
@@ -320,7 +331,7 @@ fn a_plan_does_not_change_when_only_data_does() {
         };
         let (before, after) = (plan("data-before", false), plan("data-after", true));
         assert_eq!(before, after, "{}: the plan changed with the data", name(fixture));
-    }
+    });
 }
 
 /// Names a build finds files by where its configuration names none: an edit
@@ -348,7 +359,7 @@ const CONVENTIONAL: [&str; 13] = [
 /// folder besides, are the same, byte for byte.
 #[test]
 fn a_plan_is_the_same_whatever_files_there_are() {
-    for fixture in fixtures().iter().filter(|f| !is_refused(f)) {
+    spread::over(&planned(), |fixture| {
         let plan = |test: &str, change: &dyn Fn(&Path)| {
             let dir = repository(fixture, test);
             change(&dir);
@@ -375,7 +386,7 @@ fn a_plan_is_the_same_whatever_files_there_are() {
             }
         });
         assert_eq!(without, with, "{}: the plan changed with the files there are", name(fixture));
-    }
+    });
 }
 
 /// The files a fixture's change of the tree adds (`grown/`) or takes away
@@ -607,7 +618,7 @@ fn a_listing_plans_the_same_however_it_is_spelled() {
 /// from a plan written AFTER the change gives.
 #[test]
 fn a_plan_alone_builds_what_make_builds_after_the_world_changed() {
-    for fixture in fixtures().iter().filter(|f| !is_refused(f) && !f.join("no-build").is_file()) {
+    spread::over(&built(), |fixture| {
         let expected = files(&fixture.join("expect"));
         assert!(!expected.is_empty(), "{}: no recorded build; run scripts/gen_plan_time_fixture.sh", name(fixture));
         let mut build = vec!["make".to_string()];
@@ -658,7 +669,7 @@ fn a_plan_alone_builds_what_make_builds_after_the_world_changed() {
         }
         assert_leaves_what_make_leaves(fixture, &fresh, "from a fresh plan", &stderr);
         let _ = std::fs::remove_dir_all(&dir);
-    }
+    });
 }
 
 /// A switch given as an option is the switch given as its assignment: `--keep
@@ -858,8 +869,8 @@ fn a_dry_run_says_what_make_says() {
         }
         // What a command whose output a line takes does, it does in a dry run too.
         let wrote: Vec<String> = written(&before, &after).into_keys().filter(|f| !f.starts_with("ran-in-") && f != "runs.txt").collect();
-        if !wrote.is_empty() || before.keys().any(|f| !after.contains_key(f)) {
-            return differs(&format!("a dry run changed the tree: {wrote:?}"));
+        if wrote != lines(fixture, "dry-run-writes") || before.keys().any(|f| !after.contains_key(f)) {
+            return differs(&format!("a dry run changed other files of the tree than make's does: {wrote:?}"));
         }
         let own = lines(fixture, "dry-run-says");
         if !own.is_empty() {
@@ -881,22 +892,8 @@ fn a_dry_run_says_what_make_says() {
         }
         Ok(())
     };
-    let all: Vec<PathBuf> = fixtures().into_iter().filter(|f| !is_refused(f) && !f.join("no-build").is_file()).collect();
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let failed = std::sync::Mutex::new(Vec::new());
-    std::thread::scope(|scope| {
-        for _ in 0..std::thread::available_parallelism().map_or(1, |n| n.get()).min(4) {
-            scope.spawn(|| {
-                while let Some(fixture) = all.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
-                    if let Err(why) = check(fixture) {
-                        failed.lock().unwrap().push(why);
-                    }
-                }
-            });
-        }
-    });
-    let mut failed = failed.into_inner().unwrap();
-    failed.sort();
+    let all = built();
+    let failed: Vec<String> = spread::over(&all, |fixture| check(fixture)).into_iter().filter_map(Result::err).collect();
     assert!(failed.is_empty(), "{} of {} fixtures:\n{}", failed.len(), all.len(), failed.join("\n"));
 }
 
@@ -959,7 +956,7 @@ fn candidate_variables(fixture: &Path) -> Vec<String> {
 /// is written; the file is what is held to.
 #[test]
 fn a_plan_holds_nothing_a_caller_set() {
-    for fixture in fixtures().iter().filter(|f| !is_refused(f)) {
+    spread::over(&planned(), |fixture| {
         let plan = |test: &str, under: &Assigned| {
             let dir = repository(fixture, test);
             let (ok, _, stderr) = om_under(&dir, &["make", "--regenerate", "--plan-only"], under);
@@ -1001,7 +998,7 @@ fn a_plan_holds_nothing_a_caller_set() {
             );
         }
         assert_eq!(plain, tainted, "{}: the plan changed with what a caller set", name(fixture));
-    }
+    });
 }
 
 /// An assignment a plan cannot honour is refused, by the name assigned: one

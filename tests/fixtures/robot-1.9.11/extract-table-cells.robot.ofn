@@ -1,0 +1,46 @@
+Prefix(:=<http://e.org/o#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/o>
+
+Declaration(Class(<http://e.org/A>))
+Declaration(Class(<http://e.org/B>))
+############################
+#   Annotation Properties
+############################
+
+# Annotation Property: rdfs:label (rdfs:label)
+
+AnnotationAssertion(rdfs:isDefinedBy rdfs:label <http://www.w3.org/2000/01/rdf-schema.owl>)
+
+
+############################
+#   Datatypes
+############################
+
+# Datatype: rdf:PlainLiteral (rdf:PlainLiteral)
+
+AnnotationAssertion(rdfs:isDefinedBy rdf:PlainLiteral <http://www.w3.org/1999/02/22-rdf-syntax-ns.owl>)
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://e.org/A> (alpha)
+
+AnnotationAssertion(rdfs:isDefinedBy <http://e.org/A> <http://e.org/src.owl>)
+AnnotationAssertion(rdfs:label <http://e.org/A> "alpha")
+
+# Class: <http://e.org/B> (say "hi")
+
+AnnotationAssertion(rdfs:isDefinedBy <http://e.org/B> <http://e.org/src.owl>)
+AnnotationAssertion(rdfs:label <http://e.org/B> "say \"hi\"")
+
+
+)

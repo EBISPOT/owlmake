@@ -60,7 +60,7 @@ pub fn step(piped: Option<Model>, args: &Args) -> anyhow::Result<Option<Model>> 
     let mut model = crate::cmd::take_or_load(piped, args.input.as_deref(), &args.common)?;
     args.common.apply(&mut model)?;
     let (root, imports) = crate::cmd::closure_documents(&model)?;
-    let mut found = metrics::measure(&root, &imports, set);
+    let mut found = metrics::measure(&root, &imports, set)?;
     if reasoned {
         let (consistent, unsatisfiable) = reasoner.unsatisfiable_classes(&model)?;
         found.value("consistent", consistent);

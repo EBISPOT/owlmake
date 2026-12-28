@@ -28,6 +28,7 @@
 //!   holding `src/ontology`), for the shapes only a working repository has.
 
 mod scratch;
+mod spread;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -132,20 +133,15 @@ fn repository_for(fixture: &Path, test: &str) -> std::path::PathBuf {
 #[test]
 fn builtin_rules_resolve_to_what_odk_generates() {
     let names: Vec<_> = fixtures_of("odk-1.6.1").into_iter().chain(fixtures_of("odk-1.6")).collect();
-    let mut failed = Vec::new();
-    for fixture in &names {
+    let failed = spread::over(&names, |fixture| {
         let root = repository_for(fixture, "oracle");
         let problems = compare(&root);
         let _ = std::fs::remove_dir_all(&root);
         let name = fixture.file_name().unwrap().to_string_lossy().to_string();
-        eprintln!("== fixture {name}: {} difference(s)", problems.len());
-        for p in &problems {
-            eprintln!("{p}\n");
-        }
-        if !problems.is_empty() {
-            failed.push(name);
-        }
-    }
+        eprintln!("== fixture {name}: {} difference(s)\n{}", problems.len(), problems.join("\n\n"));
+        (!problems.is_empty()).then_some(name)
+    });
+    let failed: Vec<String> = failed.into_iter().flatten().collect();
     assert!(failed.is_empty(), "fixtures whose plans differ: {failed:?}");
 }
 
@@ -382,23 +378,18 @@ use owlmake::odk::builtin::differences;
 /// the one whose file does state them all.
 #[test]
 fn a_standard_file_alone_resolves_to_the_same_plan() {
-    let mut failed = Vec::new();
-    for fixture in &fixtures_of("odk-1.6.1").into_iter().chain(fixtures_of("odk-1.6")).collect::<Vec<_>>() {
-        if fixture.ends_with(HEADER_INCLUDED) {
-            continue;
-        }
+    let mut names: Vec<_> = fixtures_of("odk-1.6.1").into_iter().chain(fixtures_of("odk-1.6")).collect();
+    names.retain(|fixture| !fixture.ends_with(HEADER_INCLUDED));
+    let failed = spread::over(&names, |fixture| {
         let name = fixture.file_name().unwrap().to_string_lossy().to_string();
         let root = repository_for(fixture, "standard");
         let (lines, problems) = file_alone_differences(&root, &name, true);
-        eprintln!("== standard file {name}: {lines} lines, {} difference(s)", problems.len());
-        for p in &problems {
-            eprintln!("{p}\n");
-        }
-        if !problems.is_empty() {
-            failed.push(name);
-        }
+        let differ = problems.len();
+        eprintln!("== standard file {name}: {lines} lines, {differ} difference(s)\n{}", problems.join("\n\n"));
         let _ = std::fs::remove_dir_all(&root);
-    }
+        (!problems.is_empty()).then_some(name)
+    });
+    let failed: Vec<String> = failed.into_iter().flatten().collect();
     assert!(failed.is_empty(), "fixtures whose plan changed: {failed:?}");
 }
 
@@ -1197,6 +1188,45 @@ fn a_file_states_the_version_a_repository_has_under_a_switch() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A repository whose own rules hold a line that is a command alone has that command in its
+/// file, with the switch the line stands under, and the file alone gives the plan its rules do.
+#[test]
+fn a_file_states_the_commands_that_lines_of_a_repositorys_rules_are() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/artefacts-all");
+    let config = std::fs::read_to_string(fixture.join("config.yaml")).unwrap();
+    let id = config.lines().find_map(|line| line.strip_prefix("id:")).unwrap().trim();
+    let root = repository_for(&fixture, "own-lines-alone");
+    let own = "$(shell mkdir -p tmp/own)\nifeq ($(IMP),false)\n$(shell mkdir -p tmp/kept)\nendif\n";
+    std::fs::write(root.join("src/ontology").join(format!("{id}.Makefile")), own).unwrap();
+    let (_, differences) = file_alone_differences(&root, "own-lines-alone", true);
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
+    let file = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    let stated = "captures:\n\
+                  - name: line\n  command: mkdir -p tmp/own\n  prints_nothing: true\n\
+                  - name: line.2\n  command: mkdir -p tmp/kept\n  prints_nothing: true\n  under: {IMP: \"false\"}\n";
+    assert!(file.contains(stated), "{file}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A repository's own rules may name files with a colon or a dollar in their names. Its file
+/// has them under those names, and gives the plan its rules do.
+#[test]
+fn a_file_states_targets_with_a_colon_or_a_dollar_in_their_names() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/artefacts-all");
+    let config = std::fs::read_to_string(fixture.join("config.yaml")).unwrap();
+    let id = config.lines().find_map(|line| line.strip_prefix("id:")).unwrap().trim();
+    let root = repository_for(&fixture, "own-names");
+    let own = "test: a\\:b.txt b$$x.txt\na\\:b.txt: b$$x.txt\n\tcp '$<' '$@'\nb$$x.txt:\n\techo b > '$@'\n";
+    std::fs::write(root.join("src/ontology").join(format!("{id}.Makefile")), own).unwrap();
+    let (_, differences) = file_alone_differences(&root, "own-names", true);
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
+    let file = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    for stated in ["target: a:b.txt\n", "target: src/ontology/b$x.txt\n"] {
+        assert!(file.contains(stated), "no `{stated}`:\n{file}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// The day of a release is what the environment of the run gives, where its command line
 /// names none; the version of the standard build is that day, and is its own assignment.
 #[test]
@@ -1411,9 +1441,14 @@ fn targets_of_make(dir: &Path, given: &[&str]) -> BTreeSet<String> {
                 }
             }
             _ => {
-                let (Some(pattern), None, Some((name, needs))) = (patterns, &rule, line.split_once(':')) else {
+                // A name may hold a colon, and is printed as it is: the one that ends it has a
+                // blank, another colon or nothing after it.
+                let ends = |at: &usize| matches!(line.as_bytes().get(at + 1), None | Some(b' ' | b':'));
+                let end = line.match_indices(':').map(|(at, _)| at).find(ends);
+                let (Some(pattern), None, Some(end)) = (patterns, &rule, end) else {
                     continue;
                 };
+                let (name, needs) = (&line[..end], &line[end + 1..]);
                 // `.PHONY`, `.PRECIOUS` and the like say something of other names.
                 let special =
                     name.strip_prefix('.').is_some_and(|n| n.chars().all(|c| c.is_ascii_uppercase() || c == '_'));
@@ -1510,34 +1545,28 @@ fn a_plan_has_the_targets_gnu_make_has() {
         .collect();
     all.extend(entries(&plan_time).into_iter().filter(|f| !f.join("refused").is_file()));
     all.extend(repositories.split(':').filter(|r| !r.is_empty()).map(std::path::PathBuf::from));
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let failed = std::sync::Mutex::new(Vec::new());
-    std::thread::scope(|scope| {
-        for _ in 0..std::thread::available_parallelism().map_or(1, |n| n.get()) {
-            scope.spawn(|| {
-                while let Some(at) = all.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
-                    let (root, dir) = if at.join("config.yaml").exists() {
-                        // Fixtures of two releases may have one name.
-                        let root = repository_for(at, &format!("make-{}", named(at.parent().unwrap())));
-                        (root.clone(), root.join("src/ontology"))
-                    } else {
-                        let root = scratch::dir().join(format!("make_{}", named(at)));
-                        let (tree, dir) = match at.join("tree").is_dir() {
-                            true => (at.join("tree"), root.clone()),
-                            false => (at.clone(), root.join("src/ontology")),
-                        };
-                        copy_without_history(&tree, &root);
-                        (root, dir)
-                    };
-                    let refused = std::fs::read_to_string(at.join("refused-args")).unwrap_or_default();
-                    let found = compare(&named(at), &dir, &refused);
-                    let _ = std::fs::remove_dir_all(&root);
-                    failed.lock().unwrap().extend(found);
-                }
-            });
-        }
-    });
-    let mut failed = failed.into_inner().unwrap();
+    let mut failed: Vec<String> = spread::over(&all, |at| {
+        let (root, dir) = if at.join("config.yaml").exists() {
+            // Fixtures of two releases may have one name.
+            let root = repository_for(at, &format!("make-{}", named(at.parent().unwrap())));
+            (root.clone(), root.join("src/ontology"))
+        } else {
+            let root = scratch::dir().join(format!("make_{}", named(at)));
+            let (tree, dir) = match at.join("tree").is_dir() {
+                true => (at.join("tree"), root.clone()),
+                false => (at.clone(), root.join("src/ontology")),
+            };
+            copy_without_history(&tree, &root);
+            (root, dir)
+        };
+        let refused = std::fs::read_to_string(at.join("refused-args")).unwrap_or_default();
+        let found = compare(&named(at), &dir, &refused);
+        let _ = std::fs::remove_dir_all(&root);
+        found
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     failed.sort();
     assert!(all.len() > 150, "only {} plans were compared", all.len());
     assert!(failed.is_empty(), "{} difference(s) from GNU Make:\n{}", failed.len(), failed.join("\n"));
@@ -2730,8 +2759,8 @@ fn first_difference(one: &str, other: &str) -> String {
 /// `OM_ORACLE_REPOS` over working repositories.
 #[test]
 fn a_plan_builds_under_each_switch_what_the_configuration_does() {
-    let mut failed = Vec::new();
-    let mut hold = |name: String, root: &Path| {
+    let hold = |name: String, root: &Path| -> Vec<String> {
+        let mut failed = Vec::new();
         let repo = OdkRepo::load(root).unwrap();
         let plan = repo.plan(&[]).unwrap();
         let switches: Vec<(String, String)> = plan
@@ -2757,16 +2786,20 @@ fn a_plan_builds_under_each_switch_what_the_configuration_does() {
             }
         }
         eprintln!("== {name}: {} switches", switches.len());
+        failed
     };
+    let mut failed = Vec::new();
     if let Ok(repos) = std::env::var("OM_ORACLE_REPOS") {
         for root in repos.split(':').filter(|r| !r.is_empty()).map(Path::new) {
-            hold(root.file_name().unwrap().to_string_lossy().into_owned(), root);
+            failed.extend(hold(root.file_name().unwrap().to_string_lossy().into_owned(), root));
         }
     }
-    for fixture in fixtures_of("odk-1.6.1") {
-        let root = repository_for(&fixture, "under_switches");
-        hold(fixture.file_name().unwrap().to_string_lossy().into_owned(), &root);
+    let of_fixtures = spread::over(&fixtures_of("odk-1.6.1"), |fixture| {
+        let root = repository_for(fixture, "under_switches");
+        let failed = hold(fixture.file_name().unwrap().to_string_lossy().into_owned(), &root);
         let _ = std::fs::remove_dir_all(&root);
-    }
+        failed
+    });
+    failed.extend(of_fixtures.into_iter().flatten());
     assert!(failed.is_empty(), "{} difference(s):\n{}", failed.len(), failed.join("\n"));
 }
