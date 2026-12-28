@@ -1,0 +1,12 @@
+Prefix(ex:=<http://example.org/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Ontology(<http://example.org/imported-kinds>
+Declaration(ObjectProperty(ex:object))
+Declaration(DataProperty(ex:data))
+Declaration(AnnotationProperty(ex:annotation))
+Declaration(Class(ex:class))
+Declaration(Datatype(ex:datatype))
+SubObjectPropertyOf(ex:usedObject ex:object)
+)
