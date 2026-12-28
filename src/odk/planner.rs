@@ -1372,6 +1372,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // product, so individual mirrors/modules need not be (re)built for a cached
     // run and their gaps don't block the release.
     let merged_cached = use_base_merging && repo.dir.join("imports/merged_import.owl").exists();
+    let merged_natively = use_base_merging && !reads_merged_mirror(make, "imports/merged_import.owl");
     let obobase = {
         let b = make.expand("$(OBOBASE)");
         if b.trim().is_empty() { "http://purl.obolibrary.org/obo".to_string() } else { b.trim().to_string() }
@@ -1422,9 +1423,11 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             // whose rule makes nothing of the mirror is a target like any other:
             // RO's `imports/other_import.owl`, which its rule prints a line about
             // and touches. What the plan records of either here is the mirror
-            // alone, where there is a rule for it. Under a merged import the merged
-            // module is what is built, and the products say what it is drawn from.
-            if !use_base_merging && !cut_from_its_mirror(repo, &p.id, &output) {
+            // alone, where there is a rule for it. So it is under a merged import whose
+            // rule draws it from the merged mirror: OBA commits an `imports/go_import.owl`
+            // of an earlier configuration, which no rule makes. Where owlmake draws the
+            // merged module from the products itself, they say what it is drawn from.
+            if !merged_natively && !cut_from_its_mirror(repo, &p.id, &output) {
                 let steps = mirror_steps(repo, &p.id);
                 if !steps.is_empty() {
                     imports.push(mirror_only(repo, &p.id, source, steps));
@@ -4005,54 +4008,10 @@ fn refresh_groups(
         import_targets.push(m.to_string());
     }
 
-    // …and anything built FROM a mirror. UBERON's `imports/local-%.owl:
-    // mirror/%.owl` is an ordinary pattern rule, and under `MIR=false` the
-    // `mirror/%.owl` rule does not exist — so GNU make finds the pattern
-    // INAPPLICABLE (a pattern rule whose prerequisites can be neither found nor
-    // made does not fire) and the committed `imports/local-*.owl` stands. Pinning
-    // the mirror alone is not enough: without this the local files were rebuilt
-    // from a mirror that is not there.
-    //
-    // What stands is a FILE. A target that reads a mirror and leaves no file of
-    // its own name is not a product of the mirror, and there is nothing of it
-    // to keep: EFO's `check_mondo_obsoletes` runs a script over
-    // `mirror/mondo.owl` and a term list, and under `IMP=false` it runs all
-    // the same, on the mirror that is there.
-    let leaves_a_file = |a: &ArtefactPlan| {
-        let t = Path::new(&a.target);
-        let bare = t.parent().is_none_or(|p| p.as_os_str().is_empty()) && t.extension().is_none();
-        !bare
-            && !make.phony.contains(&a.target)
-            && a.writes_its_name()
-    };
-    //
-    // Only where the configuration reads `IMP`. One that never mentions it
-    // builds a file made from a mirror under every value a run gives `IMP`:
-    // chebi_obo_slim's `chebi_slim.owl` is made from `mirror/chebi.owl` by an
-    // ordinary rule that no switch touches.
-    // Nor is a target the switch's that a second rule for names of its shape makes
-    // from no mirror: which of the two makes it is for the files there are to say, and
-    // the second runs whatever `IMP` is. COB cuts `imports/BFO_import.owl` by a query
-    // of its own (`imports/%_import.owl: imports/%_ontofox.txt`), the standard rule for
-    // the name being short of its term file.
-    if make.reads_variable("IMP") {
-        use crate::plan::stems::MARK;
-        let from_mirror = |a: &ArtefactPlan| {
-            a.needs.iter().any(|n| Path::new(n).parent().is_some_and(|p| p == Path::new(&mirrordir)))
-        };
-        let shapes: Vec<&ArtefactPlan> = prerequisites.iter().filter(|p| p.target.contains(MARK)).collect();
-        let made_from_none = |a: &ArtefactPlan| {
-            let fits = |p: &&&ArtefactPlan| p.target == a.target || Stem::of(&p.target, MARK, &a.target).is_some();
-            let mut fitting = shapes.iter().filter(fits).copied();
-            let Some(first) = fitting.clone().find(|p| from_mirror(p)) else { return false };
-            fitting.any(|p| p.target == first.target && !from_mirror(p))
-        };
-        for a in prerequisites {
-            if from_mirror(a) && leaves_a_file(a) && !made_from_none(a) && !import_targets.contains(&a.target) {
-                import_targets.push(a.target.clone());
-            }
-        }
-    }
+    // A file that a rule of its own makes FROM a mirror is no product of the switch:
+    // `IMP=false` takes away the rules a conditional of the switch holds, and
+    // [`join_switch_groups`] adds those. OBA's `tmp/mirror-all.owl: mirror/merged.owl …`
+    // is made under `IMP=false MIR=false` as well, from the mirrors that are there.
 
     // Whether an ORDINARY build re-fetches the mirrors — a different question
     // from whether owlmake CAN, which is what membership above answers.

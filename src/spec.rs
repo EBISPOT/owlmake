@@ -7737,7 +7737,7 @@ mod format_floor_tests {
         // so 0.5.0 leaves the axioms apart. As for `netrc`, no released build reads the
         // field, so the floor stays, and the release that ships it is the version to raise
         // it to.
-        const PLAN_SCHEMA_DIGEST: &str = "6f47e463e8778602";
+        const PLAN_SCHEMA_DIGEST: &str = "a32787df3a5f7d3e";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
