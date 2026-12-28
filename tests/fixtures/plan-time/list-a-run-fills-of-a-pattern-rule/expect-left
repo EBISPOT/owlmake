@@ -1,0 +1,8 @@
+Makefile
+a_b.up
+c_d.up
+checked.txt
+data/a.tsv
+data/b.tsv
+data/c.tsv
+parts.txt

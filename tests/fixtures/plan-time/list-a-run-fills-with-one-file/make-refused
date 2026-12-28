@@ -1,0 +1,2 @@
+TSV=data/none.tsv :: exit 2 :: make: *** No rule to make target 'data/none.tsv', needed by 'validate-tsv'.  Stop.
+TSV=data/a.tsv | data/b.tsv :: exit 2 :: make: *** No rule to make target '|', needed by 'validate-tsv'.  Stop.

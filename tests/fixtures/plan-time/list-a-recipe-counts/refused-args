@@ -1,0 +1,4 @@
+COUNTED=data/a.tsv :: COUNTED
+BESIDE=data/b.tsv :: BESIDE
+CUT=data/a.tsv :: CUT
+TWICE=data/a.tsv data/a.tsv :: TWICE
