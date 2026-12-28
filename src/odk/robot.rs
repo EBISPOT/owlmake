@@ -2207,16 +2207,17 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             // an ordinary (query, output) pair, which any form of query runs as.
             // With none, the form of the query gives it: that is what the query
             // file holds when the step runs, and the plan names the query and the
-            // folder.
+            // folder. So it does where the folder's whole name is known only when the
+            // step runs: an empty one is the current folder, and has no `/` after it.
             let format = val2("--format", "-f");
             let output_dir = val2("--output-dir", "-O");
             let listed: Vec<String> = take(&["--queries", "-Q"]).into_iter().flatten().cloned().collect();
             let (named, queries): (Vec<(String, String)>, Vec<String>) = match &format {
-                Some(format) => {
+                Some(format) if !output_dir.as_deref().is_some_and(super::makefile::may_be_empty) => {
                     let result = |q: &String| crate::plan::step::query_result(q, output_dir.as_deref(), format);
                     (listed.iter().map(|q| (q.clone(), result(q))).collect(), Vec::new())
                 }
-                None => (Vec::new(), listed),
+                _ => (Vec::new(), listed),
             };
             // The switches as the command reads them: with an update,
             // `--temporary-file` alone; otherwise `--create-tdb`, then unless

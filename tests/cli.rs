@@ -12346,6 +12346,29 @@ fn extract_refuses_and_forces_as_robot_does() {
     let _ = std::fs::remove_file(&out);
 }
 
+/// `query --queries` writes its results into the current folder where the name of the
+/// output folder is empty, as ROBOT 1.9.11 does.
+#[test]
+fn query_writes_into_the_current_folder_where_the_folder_has_an_empty_name() {
+    let dir = tmp("query-empty-folder");
+    for given in [&["--output-dir", ""][..], &["--output-dir="], &["-O", "", "--format", "csv"]] {
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let run = bin()
+            .args(["query", "-i"])
+            .arg(robot_fixture("selection-options.ofn"))
+            .arg("--queries")
+            .arg(robot_fixture("select-classes.rq"))
+            .args(given)
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{given:?}: {}", String::from_utf8_lossy(&run.stderr));
+        assert!(dir.join("select-classes.csv").is_file(), "{given:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `query --queries` writes each result into the folder it is given, and fails
 /// where the folder is not there, as ROBOT 1.9.10 does.
 #[test]

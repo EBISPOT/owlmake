@@ -10,6 +10,7 @@
 use std::path::PathBuf;
 
 use anyhow::{anyhow, bail, Context};
+use clap::builder::{OsStringValueParser, TypedValueParser};
 use clap::Args as ClapArgs;
 use oxigraph::io::RdfFormat;
 
@@ -78,8 +79,9 @@ pub struct Args {
     /// Output file for a single query (defaults to stdout).
     #[arg(short, long)]
     pub output: Option<PathBuf>,
-    /// Directory for query outputs. Used by --queries.
-    #[arg(short = 'O', long = "output-dir")]
+    /// Directory for query outputs. Used by --queries. Without it, or with an empty
+    /// name, they are written in the current one.
+    #[arg(short = 'O', long = "output-dir", value_parser = OsStringValueParser::new().map(PathBuf::from))]
     pub output_dir: Option<PathBuf>,
     /// Result format: csv, tsv or sxml for a SELECT, and ttl, nt, nq, xml or jsonld
     /// for a CONSTRUCT or a DESCRIBE; an ASK writes `true` or `false` whatever it

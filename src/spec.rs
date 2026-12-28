@@ -1720,8 +1720,9 @@ pub enum StepSpec {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         constructs: Vec<QueryResult>,
         /// Query files whose results go to `output_dir`, each in a file named
-        /// after its query with the extension the query's form gives: `csv` for
-        /// a SELECT, `txt` for an ASK, `ttl` for a CONSTRUCT or a DESCRIBE.
+        /// after its query with `format` as its extension, or else the one the
+        /// query's form gives: `csv` for a SELECT, `txt` for an ASK, `ttl` for a
+        /// CONSTRUCT or a DESCRIBE.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         queries: Vec<String>,
         /// The folder the results of `queries` go to. Without one it is the
@@ -7714,7 +7715,7 @@ mod format_floor_tests {
         //
         // A pattern target may name the others its recipe makes with it (`made_with`). An
         // older build refuses the key, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "0f83d0abf4835546";
+        const PLAN_SCHEMA_DIGEST: &str = "c6bd92ba2362eef9";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
