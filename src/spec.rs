@@ -3476,7 +3476,7 @@ const DATA_FIELDS: [&str; 14] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 110] = [
+const STATED_FIELDS: [&str; 111] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -3583,6 +3583,7 @@ const STATED_FIELDS: [&str; 110] = [
     "terms",
     "threshold",
     "trim",
+    "under",
     "updates",
     "upper_term_files",
     "upper_terms",
