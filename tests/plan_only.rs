@@ -10943,3 +10943,53 @@ fn a_diff_compares_the_ontology_it_is_handed() {
     assert_eq!(report.matches("b.ofn").count(), 1, "{args}:\n{report}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// The files of `--queries` are every word up to the next option, a command's name
+/// included, so a command that follows them has another option before it. Which lines
+/// fail, and what the others write, is as ROBOT 1.9.11 has it, by hand, in a recipe and
+/// from the plan alone.
+#[test]
+fn the_files_of_queries_are_every_word_up_to_the_next_option() {
+    let root = scratch("queries-then-a-command");
+    let cases = [
+        ("verify -i a.ofn --queries none.rq export --header ID --export o.csv", false),
+        ("verify -i a.ofn --queries none.rq convert -o o.ofn", false),
+        ("verify -i a.ofn -q none.rq convert -o o.ofn", false),
+        ("query -i a.ofn --queries none.rq convert -o o.ofn", false),
+        ("verify -i a.ofn --queries none.rq --output-dir . export --header ID --export o.csv", true),
+        ("verify --queries none.rq -i a.ofn convert -o o.ofn", true),
+        ("query -i a.ofn --queries none.rq --output-dir . convert -o o.ofn", true),
+        // A query file of the same name as a command.
+        ("verify -i a.ofn --queries none.rq reduce --output-dir . convert -o o.ofn", true),
+    ];
+    for (line, runs) in cases {
+        let file = line.rsplit(' ').next().unwrap();
+        let _ = std::fs::remove_dir_all(&root);
+        write(&root.join("a.ofn"), "Ontology(<http://example.org/a>\nDeclaration(Class(<http://example.org/A>))\n)\n");
+        for query in ["none.rq", "reduce"] {
+            write(&root.join(query), "SELECT ?s WHERE { ?s a <http://example.org/nothing> }\n");
+        }
+        write(&root.join("Makefile"), &format!("{file}: a.ofn none.rq\n\trobot {}\n", line.replace(file, "$@")));
+        for how in ["by hand", "with the Makefile", "from the plan alone"] {
+            let _ = std::fs::remove_file(root.join(file));
+            if how == "from the plan alone" {
+                let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&root).output().unwrap();
+                assert!(out.status.success(), "{line}:\n{}", String::from_utf8_lossy(&out.stderr));
+                std::fs::remove_file(root.join("Makefile")).unwrap();
+            }
+            let args: Vec<&str> = if how == "by hand" { line.split(' ').collect() } else { vec!["make", file] };
+            let out = bin().args(args).current_dir(&root).output().unwrap();
+            let said = String::from_utf8_lossy(&out.stderr);
+            assert_eq!(out.status.success(), runs, "{line}, {how}:\n{said}");
+            assert_eq!(root.join(file).exists(), runs, "{line}, {how}:\n{said}");
+            if how == "by hand" && !runs {
+                assert!(said.contains("is read as a query file, and there is none of that name"), "{line}:\n{said}");
+            }
+            if runs {
+                let written = std::fs::read_to_string(root.join(file)).unwrap();
+                assert!(written.contains("http://example.org/A"), "{line}, {how}:\n{written}");
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
