@@ -545,7 +545,8 @@ pub(crate) type Definition = (Term, Term, Result<Term, Lit>);
 #[derive(Clone)]
 pub(crate) struct Assertion {
     pub subject: Term,
-    /// The property, and what it is there: an object, a data or an annotation property.
+    /// The property, and what it is there: an object, a data or an annotation property. For
+    /// a type, `rdf:type` and a class, which the value is.
     pub property: Term,
     pub kind: Kind,
     pub value: Result<Term, Lit>,
@@ -602,6 +603,12 @@ pub(crate) struct Names {
     pub axiom_nodes: Vec<String>,
     /// The `owl:Annotation` nodes, in the order the reader translated them.
     pub annotation_nodes: Vec<String>,
+    /// The parts of axiom nodes that the document states under a word of an older
+    /// vocabulary, as `rdf:subject`: the node and the word, with the word the reader knows.
+    pub parts: HashMap<(Term, Term), Term>,
+    /// The nodes typed `owl:Axiom` that annotate an annotation of another node, as one
+    /// typed `owl:Annotation` does.
+    pub nested_blocks: HashSet<Term>,
     /// The bare copies of its annotations the reader gives an ontology after
     /// those it reads, in order.
     pub header_copies: Vec<HeaderCopy>,
@@ -772,6 +779,9 @@ pub(crate) struct Order {
     next: u64,
     named: HashMap<Term, u64>,
     axiom_nodes: Vec<Term>,
+    /// [`Names::parts`] and [`Names::nested_blocks`].
+    parts: HashMap<(Term, Term), Term>,
+    nested_blocks: HashSet<Term>,
     /// The ontologies whose annotations the reader has read.
     annotated_ontologies: HashSet<Term>,
     /// The `owl:Axiom` block whose statement the reader is handling.
@@ -874,6 +884,8 @@ impl Order {
             next: first_id,
             named: HashMap::default(),
             axiom_nodes: Vec::new(),
+            parts: HashMap::default(),
+            nested_blocks: HashSet::default(),
             annotated_ontologies: HashSet::default(),
             block: None,
             header_copies: Vec::new(),
@@ -1870,6 +1882,22 @@ impl Order {
             })
     }
 
+    /// Whether the statement `s p` names a part of an axiom node, and `s` is none.
+    pub(crate) fn is_a_part_of_no_block(&self, s: Term, p: Term) -> bool {
+        matches!(self.predicates.get(&p), Some(PredKind::Annotated)) && !self.is_a_block(s)
+    }
+
+    /// Whether the document types `t` as a node that states an axiom or an annotation, as
+    /// `owl:Axiom` is.
+    pub(crate) fn is_a_block(&self, t: Term) -> bool {
+        self.axioms.contains(&t) || self.annotations.contains(&t)
+    }
+
+    /// Whether the statement `p` of `o` says that its subject is an individual of `o`.
+    pub(crate) fn types_an_individual(&self, p: Term, o: Term) -> bool {
+        p == self.v.rdf_type && !self.builtin_types.contains_key(&o) && !self.axiom_types.contains_key(&o)
+    }
+
     /// Whether the statement `p o` types its subject `owl:NamedIndividual`.
     pub(crate) fn is_named_individual(&self, p: Term, o: Term) -> bool {
         p == self.v.rdf_type && o == self.v.owl_namedindividual
@@ -1967,6 +1995,12 @@ impl Order {
             } else if !self.axiom_types.contains_key(&o) {
                 self.individual(s);
                 self.translate_class(o);
+                // The reader knows no class by a word of OWL's vocabularies, as
+                // `rdf:Statement`.
+                let known = self.blank(o) || !self.reserved(o) || [self.v.owl_thing, self.v.owl_nothing].contains(&o);
+                if self.blank(s) && !known && !crate::io::run_options().strict {
+                    self.keep(s, p, Kind::Class, Ok(o));
+                }
                 self.consume(s, p, o);
             }
             return;
@@ -1999,8 +2033,7 @@ impl Order {
     }
 
     fn annotation_assertion_applies(&self, s: Term, p: Term) -> bool {
-        !self.axioms.contains(&s)
-            && !self.annotations.contains(&s)
+        !self.is_a_block(s)
             && (self.builtin_annotation_properties.contains(&p) || !self.reserved(p))
     }
 
@@ -2017,9 +2050,12 @@ impl Order {
     /// Keep the statement `s p` of `value`, read as an assertion about `s`, where it is one
     /// of [`Names::assertions`].
     fn assert(&mut self, s: Term, p: Term, kind: Kind, value: Result<Term, Lit>) {
-        if !self.is_asserted(s, p) {
-            return;
+        if self.is_asserted(s, p) {
+            self.keep(s, p, kind, value);
         }
+    }
+
+    fn keep(&mut self, s: Term, p: Term, kind: Kind, value: Result<Term, Lit>) {
         // One that a block annotates stands for the bare one the statement itself makes.
         let annotations = std::mem::take(&mut self.pending);
         if !annotations.is_empty() {
@@ -2099,7 +2135,7 @@ impl Order {
     }
 
     fn annotation_literal_applies(&self, s: Term, p: Term) -> bool {
-        if self.axioms.contains(&s) || self.annotations.contains(&s) {
+        if self.is_a_block(s) {
             return false;
         }
         if self.is_annotation_property(p) {
@@ -2492,6 +2528,8 @@ impl Order {
             individuals: std::mem::take(&mut self.named),
             axiom_nodes: self.axiom_nodes.iter().map(|t| self.name(*t).to_string()).collect(),
             annotation_nodes: self.annotation_order.iter().map(|t| self.name(*t).to_string()).collect(),
+            parts: std::mem::take(&mut self.parts),
+            nested_blocks: std::mem::take(&mut self.nested_blocks),
             header_copies: std::mem::take(&mut self.header_copies),
             definitions: std::mem::take(&mut self.definitions),
             data_ranges: std::mem::take(&mut self.data_range_expressions),
@@ -2559,18 +2597,18 @@ impl Order {
             AxiomKind::Axiom => {
                 let (asrc, aprop, atgt) = (v.owl_annotatedsource, v.owl_annotatedproperty, v.owl_annotatedtarget);
                 let (rsub, rpred, robj, chain) = (v.rdf_subject, v.rdf_predicate, v.rdf_object, v.owl_propertychain);
-                let source = self.resource_object(s, asrc, true).or_else(|| self.resource_object(s, rsub, true));
-                let property = self.resource_object(s, aprop, true).or_else(|| self.resource_object(s, rpred, true));
-                let target = self
-                    .resource_object(s, atgt, true)
-                    .or_else(|| self.resource_object(s, robj, true))
-                    .or_else(|| self.resource_object(s, chain, true));
+                let source = self.part(s, asrc, &[rsub]);
+                let property = self.part(s, aprop, &[rpred]);
+                let target = self.part(s, atgt, &[robj, chain]);
                 let target_literal = match target {
                     Some(_) => None,
-                    None => self.literal_object(s, atgt, true).or_else(|| self.literal_object(s, robj, true)),
+                    None => self.literal_part(s, atgt, robj),
                 };
                 if let (Some(source), Some(property)) = (source, property) {
                     self.axiom_nodes.push(s);
+                    if self.is_a_block(source) {
+                        self.nested_blocks.insert(s);
+                    }
                     self.pending = self.translate_annotations(s);
                     self.block = Some(s);
                     if let Some(target) = target {
@@ -2630,8 +2668,8 @@ impl Order {
                 let (si, ap, ti, tv) =
                     (v.owl_sourceindividual, v.owl_assertionproperty, v.owl_targetindividual, v.owl_targetvalue);
                 let (rsub, rpred, robj) = (v.rdf_subject, v.rdf_predicate, v.rdf_object);
-                let source = self.resource_object(s, si, true).or_else(|| self.resource_object(s, rsub, true));
-                let property = self.resource_object(s, ap, true).or_else(|| self.resource_object(s, rpred, true));
+                let source = self.part(s, si, &[rsub]);
+                let property = self.part(s, ap, &[rpred]);
                 let target = self.resource_object(s, ti, true);
                 let target_literal = match target {
                     Some(_) => None,
@@ -2639,8 +2677,8 @@ impl Order {
                 };
                 let (target, target_literal) = match (target, target_literal) {
                     (None, None) => {
-                        let t = self.resource_object(s, robj, true);
-                        let l = if t.is_none() { self.literal_object(s, robj, true) } else { None };
+                        let t = self.part(s, ti, &[robj]);
+                        let l = if t.is_none() { self.literal_part(s, tv, robj) } else { None };
                         (t, l)
                     }
                     other => other,
@@ -2659,6 +2697,27 @@ impl Order {
                 }
             }
         }
+    }
+
+    /// The node that the axiom node `s` names under `p`, or under the first word of
+    /// `older` it has one under ([`Names::parts`]).
+    fn part(&mut self, s: Term, p: Term, older: &[Term]) -> Option<Term> {
+        self.resource_object(s, p, true).or_else(|| {
+            older.iter().find_map(|word| {
+                let object = self.resource_object(s, *word, true)?;
+                self.parts.insert((s, *word), p);
+                Some(object)
+            })
+        })
+    }
+
+    /// [`Self::part`], for a literal.
+    fn literal_part(&mut self, s: Term, p: Term, older: Term) -> Option<Lit> {
+        self.literal_object(s, p, true).or_else(|| {
+            let object = self.literal_object(s, older, true)?;
+            self.parts.insert((s, older), p);
+            Some(object)
+        })
     }
 
     // -- translating ----------------------------------------------------------

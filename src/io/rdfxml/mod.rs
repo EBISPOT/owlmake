@@ -761,6 +761,7 @@ impl Statements {
                 || names.restated.contains(&(*s, *p, filed))
                 || matches!(o, Object::Node(o) if self.order.is_a_rule_part(*p, *o)
                     || self.order.is_a_named_restriction(*s, *p, *o))
+                || self.order.is_a_part_of_no_block(*s, *p)
                 || asserted.contains(&(*s, *p, filed))
             {
                 continue;
@@ -782,6 +783,7 @@ impl Statements {
             kept[i] = true;
         }
         drop(seen);
+        self.state_blocks(&names, &mut kept);
         let (assertions, atoms) = self.making(&names);
         // Where each literal statement a header copy repeats is, among those
         // kept. The header comes first, so there is little before it to count.
@@ -806,6 +808,7 @@ impl Statements {
         self.name_made_entities(&entity_of);
         let ontologies_apart = self.name_ontologies_apart(&names.individuals);
         self.name_expressions_apart(&mut names);
+        self.name_blocks_apart(&mut names);
         let typed_strings = self
             .statements
             .iter()
@@ -874,6 +877,29 @@ impl Statements {
             assertions,
             atoms,
         })
+    }
+
+    /// State the axiom nodes for the reader, which knows the parts of one by OWL 2's words
+    /// ([`order::Names::parts`]) and one that annotates an annotation by the type
+    /// `owl:Annotation`, which it states once ([`order::Names::nested_blocks`]).
+    fn state_blocks(&mut self, names: &order::Names, kept: &mut [bool]) {
+        if names.parts.is_empty() && names.nested_blocks.is_empty() {
+            return;
+        }
+        let rdf_type = self.order.term(RDF_TYPE);
+        let [axiom, annotation] =
+            ["Axiom", "Annotation"].map(|name| Object::Node(self.order.term(&format!("http://www.w3.org/2002/07/owl#{name}"))));
+        let typed: FxHashSet<Term> =
+            self.statements.iter().filter(|(_, p, o)| *p == rdf_type && *o == annotation).map(|(s, ..)| *s).collect();
+        for ((s, p, o), keep) in self.statements.iter_mut().zip(kept) {
+            if let Some(part) = names.parts.get(&(*s, *p)) {
+                *p = *part;
+            }
+            if *p == rdf_type && *o == axiom && names.nested_blocks.contains(s) {
+                *o = annotation;
+                *keep &= !typed.contains(s);
+            }
+        }
     }
 
     /// State each of `rules` for the reader, which takes a rule by the lists of its sides,
@@ -982,7 +1008,7 @@ impl Statements {
             return Default::default();
         }
         use horned_owl::model::{
-            Annotation, AnnotationAssertion, Component, DataPropertyAssertion, Individual, Literal,
+            Annotation, AnnotationAssertion, ClassAssertion, Component, DataPropertyAssertion, Individual, Literal,
             ObjectPropertyAssertion,
         };
         let b: Build<RcStr> = Build::new_rc();
@@ -1043,6 +1069,9 @@ impl Statements {
                     to: literal(l),
                 }
                 .into(),
+                (Kind::Class, Ok(class)) => {
+                    ClassAssertion { ce: b.class(self.order.name(class)).into(), i: individual(a.subject) }.into()
+                }
                 _ => AnnotationAssertion {
                     subject: anon(a.subject).map_or_else(|| b.iri(self.order.name(a.subject)).into(), Into::into),
                     ann: Annotation {
@@ -1267,6 +1296,41 @@ impl Statements {
             .into_iter()
             .map(|node| expressions.get(&node).copied().unwrap_or(node))
             .collect();
+    }
+
+    /// Where an axiom node is an individual of a class too, have it go by a label of its
+    /// own as the axiom node. What types it is all that is said of the individual.
+    fn name_blocks_apart(&mut self, names: &mut order::Names) {
+        let types = |order: &Order, p: Term, o: Object| matches!(o, Object::Node(o) if order.types_an_individual(p, o));
+        let blocks: FxHashSet<Term> = self
+            .statements
+            .iter()
+            .filter(|(s, p, o)| {
+                types(&self.order, *p, *o) && self.order.is_a_block(*s) && self.order.name(*s).starts_with("_:")
+            })
+            .map(|(s, ..)| *s)
+            .collect();
+        if blocks.is_empty() {
+            return;
+        }
+        let source = self.order.term(OWL_AXIOM_PARTS[0]);
+        let apart = |order: &mut Order, node: Term| order.term(&format!("{}{STOOD_IN}", order.name(node)));
+        for (s, p, o) in &mut self.statements {
+            if blocks.contains(s) && !types(&self.order, *p, *o) {
+                *s = apart(&mut self.order, *s);
+            }
+            if let Object::Node(o) = o {
+                if *p == source && blocks.contains(o) {
+                    *o = apart(&mut self.order, *o);
+                }
+            }
+        }
+        let blocks: FxHashSet<&str> = blocks.iter().map(|node| self.order.name(*node)).collect();
+        for node in names.axiom_nodes.iter_mut().chain(&mut names.annotation_nodes) {
+            if blocks.contains(node.as_str()) {
+                node.push(STOOD_IN);
+            }
+        }
     }
 
     /// Name the entity of each node of `entity_of` where a statement wants a class or a

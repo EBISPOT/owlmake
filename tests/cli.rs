@@ -4852,6 +4852,49 @@ fn a_datatype_restricted_by_no_facet_is_the_datatype() {
     let _ = std::fs::remove_file(&src);
 }
 
+/// A node that annotates an annotation is read as such whether it is typed
+/// `owl:Annotation` or `owl:Axiom`, and an axiom node whichever words name its parts and
+/// whatever class it is an individual of too. A node typed `rdf:Statement` alone is an
+/// individual, with what it says of itself. The expected files are ROBOT 1.9.11's.
+#[test]
+fn an_annotation_is_read_whatever_types_its_node() {
+    for ext in ["ofn", "owl"] {
+        let src = robot_fixture("annotation-blocks.ttl");
+        let made = convert_fixture(src.to_str().unwrap(), &format!("annotation-blocks.{ext}"), &[]);
+        assert_eq!(made, fixture_text(&format!("annotation-blocks.robot.{ext}")), "{ext}");
+    }
+}
+
+/// The annotations of an annotation nest to any depth, whatever the nodes are called.
+#[test]
+fn an_annotation_nests_whatever_its_node_is_called() {
+    let src = tmp("nested-blocks.ttl");
+    for node in ["b", "e", "i", "s"] {
+        std::fs::write(
+            &src,
+            format!(
+                "@prefix ex: <http://example.org/> .\n\
+                 @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+                 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+                 ex:o a owl:Ontology . ex:A a owl:Class ; rdfs:label \"a\" .\n\
+                 _:{node} a owl:Axiom ; owl:annotatedSource ex:A ; owl:annotatedProperty rdfs:label ; \
+                 owl:annotatedTarget \"a\" ; rdfs:comment \"why\" .\n\
+                 _:t a owl:Axiom ; owl:annotatedSource _:{node} ; owl:annotatedProperty rdfs:comment ; \
+                 owl:annotatedTarget \"why\" ; rdfs:label \"because\" .\n\
+                 [] a owl:Axiom ; owl:annotatedSource _:t ; owl:annotatedProperty rdfs:label ; \
+                 owl:annotatedTarget \"because\" ; rdfs:seeAlso \"deep\" .\n"
+            ),
+        )
+        .unwrap();
+        let made = convert_fixture(src.to_str().unwrap(), "nested-blocks.ofn", &[]);
+        let nested = "AnnotationAssertion(Annotation(Annotation(Annotation(rdfs:seeAlso \"deep\") rdfs:label \"because\") \
+                      rdfs:comment \"why\") rdfs:label ex:A \"a\")";
+        assert!(made.contains(nested), "{node}: {made}");
+        assert_eq!(made.matches("nnotation(").count(), 3, "{node}: {made}");
+    }
+    let _ = std::fs::remove_file(&src);
+}
+
 /// A qualifier in an OBO document whose key is a name the document gives a
 /// relation, by a `[Typedef]` or in a `property_value:`, is that relation:
 /// `{seeAlso="…"}` is `obo:own#seeAlso` where `seeAlso` is a typedef of ontology

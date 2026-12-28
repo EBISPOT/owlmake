@@ -1,0 +1,58 @@
+Prefix(:=<http://example.org/o#>)
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/o>
+Annotation(Annotation(Annotation(rdfs:label "of the header") rdfs:comment "header") rdfs:comment "about")
+
+Declaration(Class(ex:A))
+Declaration(Class(ex:B))
+Declaration(Class(ex:C))
+Declaration(Class(rdf:Statement))
+Declaration(ObjectProperty(ex:p))
+Declaration(NamedIndividual(ex:i))
+Declaration(NamedIndividual(ex:j))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:A (a)
+
+AnnotationAssertion(Annotation(Annotation(rdfs:label "because") rdfs:comment "why") rdfs:label ex:A "a")
+SubClassOf(Annotation(Annotation(rdfs:label "first") rdfs:comment "one") Annotation(rdfs:comment "two") ex:A ex:B)
+
+# Class: ex:B (bee)
+
+AnnotationAssertion(Annotation(rdfs:comment "in RDF's words") rdfs:label ex:B "b")
+AnnotationAssertion(Annotation(rdfs:comment "typed") rdfs:label ex:B "bee")
+
+# Class: ex:C (c)
+
+AnnotationAssertion(Annotation(rdfs:comment "a statement") rdfs:label ex:C "c")
+SubClassOf(ex:C ex:B)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: ex:i (ex:i)
+
+NegativeObjectPropertyAssertion(Annotation(rdfs:comment "not so") ex:p ex:i ex:j)
+
+
+ClassAssertion(ex:B _:genid2147483648)
+ClassAssertion(rdf:Statement _:genid2147483649)
+ClassAssertion(rdf:Statement _:genid2147483650)
+ClassAssertion(rdf:Statement _:genid2147483651)
+AnnotationAssertion(rdfs:comment _:genid2147483649 "nor this")
+AnnotationAssertion(rdfs:comment _:genid2147483650 "no axiom")
+)
