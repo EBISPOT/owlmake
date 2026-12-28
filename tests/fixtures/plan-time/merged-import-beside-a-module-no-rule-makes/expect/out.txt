@@ -1,0 +1,9 @@
+no module of b
+fetched a
+fetched b
+made imports/merged_import.owl
+a module of an earlier configuration
+a upstream
+b upstream
+a
+b
