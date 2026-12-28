@@ -5952,10 +5952,13 @@ fn mirror_as_made(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> 
     // `mirror/obi.owl: tmp/obi_mireot_terms.txt` is such a rule, and a build that finds
     // the mirror up to date leaves it. `--rebuild mirrors` asks for each to be made, and
     // one a phony rule fetches and stages is made whenever a run looks at it.
-    let by_its_age = !imp.mirror_steps.is_empty()
+    // Steps that name no write of the mirror are taken for ones that fetch, so that a run
+    // never keeps a mirror it was to refresh.
+    let mirror = mirror_file(repo.plan, imp);
+    let by_its_age = mirror_writes(&imp.mirror_steps).iter().any(|p| names_one_file(repo, p, &mirror))
         && !stages_its_mirror(repo, imp)
         && !imp.mirror_inputs.iter().any(|input| repo.leaves_no_file(&mirror_input_path(input)))
-        && !made_again_anyway(repo, &mirror_file(repo.plan, imp));
+        && !made_again_anyway(repo, &mirror);
     let refresh = refresh && !by_its_age;
     let mirror_dir = mirror_dir(repo);
     let dest = mirror_dir.join(format!("{}.owl", imp.id));
@@ -6163,10 +6166,7 @@ fn mirror_input_newer_than(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Pa
 /// staged ([`staged_mirror`]), which another rule puts in place.
 fn stages_its_mirror(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
     let staged = staged_mirror(repo, &imp.id);
-    step_built_paths(&imp.mirror_steps)
-        .into_iter()
-        .chain(crate::plan::gaps::recipe_outputs(&imp.mirror_steps))
-        .any(|p| repo.dir.join(p) == staged)
+    mirror_writes(&imp.mirror_steps).iter().any(|p| repo.dir.join(p) == staged)
 }
 
 /// Bring up to date each file a mirror's rule is made from that a rule of the
@@ -6324,6 +6324,7 @@ fn mirror_writes(steps: &[Step]) -> Vec<String> {
         match step {
             Step::Op(Op::Convert { output: Some(o), .. })
             | Step::Partial { op: Op::Convert { output: Some(o), .. }, .. } => out.push(o.clone()),
+            Step::File(recipe::FileOp::Concat { dst, .. }) => out.push(dst.clone()),
             Step::Branch { then_steps, else_steps, .. } => {
                 out.extend(mirror_writes(then_steps));
                 out.extend(mirror_writes(else_steps));
