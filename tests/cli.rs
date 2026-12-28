@@ -4611,6 +4611,42 @@ fn rdfxml_is_written_with_the_prefixes_of_its_source() {
     assert!(differ.is_empty(), "written otherwise than ROBOT writes them: {differ:?}");
 }
 
+/// What an ontology says of `owl:Thing` is in the graph a query reads, whether the
+/// document declares the class or not, and so is in what an update writes. The rows and
+/// the lines are ROBOT's.
+#[test]
+fn what_is_said_of_owl_thing_is_in_the_graph_a_query_reads() {
+    let dir = tmp("said-of-thing");
+    std::fs::create_dir_all(&dir).unwrap();
+    let query = "SELECT ?o WHERE { <http://www.w3.org/2002/07/owl#Thing> <http://e.org/p> ?o } ORDER BY ?o";
+    std::fs::write(dir.join("said.rq"), query).unwrap();
+    let update = "PREFIX owl: <http://www.w3.org/2002/07/owl#> INSERT { ?x a owl:Class } WHERE { ?x a owl:Class }";
+    std::fs::write(dir.join("nothing.ru"), update).unwrap();
+    for declared in ["", "Declaration(Class(owl:Thing))\n"] {
+        std::fs::write(
+            dir.join("o.ofn"),
+            format!(
+                "Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nOntology(<http://e.org/o>\n{declared}\
+                 Declaration(Class(<http://e.org/A>))\nDeclaration(AnnotationProperty(<http://e.org/p>))\n\
+                 AnnotationAssertion(<http://e.org/p> owl:Thing \"plain\")\n\
+                 AnnotationAssertion(Annotation(<http://e.org/p> \"of it\") <http://e.org/p> owl:Thing \"with\")\n)\n"
+            ),
+        )
+        .unwrap();
+        let ran = bin().current_dir(&dir).args(["query", "-i", "o.ofn", "-q", "said.rq", "said.csv"]).output().unwrap();
+        assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+        assert_eq!(std::fs::read_to_string(dir.join("said.csv")).unwrap().replace('\r', ""), "o\nplain\nwith\n");
+        let written = written_in(&dir, &["query", "-i", "o.ofn", "--update", "nothing.ru"], "said-of-thing.ofn").unwrap();
+        for line in [
+            "AnnotationAssertion(<http://e.org/p> owl:Thing \"plain\")",
+            "AnnotationAssertion(Annotation(<http://e.org/p> \"of it\") <http://e.org/p> owl:Thing \"with\")",
+        ] {
+            assert!(written.lines().any(|l| l == line), "no `{line}` in what the update writes:\n{written}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// An ontology may bind `xml` or `xmlns` to a namespace of its own, and RDF/XML is
 /// written with that binding. What is written is then no XML, so reading it back fails
 /// and names the declaration. ROBOT refuses the same three files.

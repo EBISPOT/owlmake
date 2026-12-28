@@ -1,20 +1,17 @@
 exit 0
-touch -t 200101010000 c.ofn mirror/b.owl imports/c_import.owl
-echo set > ages.txt
-echo mirror/a.owl >> order.log
-cp a.ofn mirror/a.owl
+cp a.ofn a.fetched
+cp a.fetched mirror/a.owl
+echo http://example.org/a > terms/a.txt
 cat terms/a.txt | sort | uniq > imports/a_terms.txt
-echo imports/a_import.owl >> order.log
 cp mirror/a.owl imports/a_import.owl
-echo mirror/b.owl >> order.log
-cp b.ofn mirror/b.owl
-echo imports/b_import.owl >> order.log
+cp b.ofn b.fetched
+cp b.fetched mirror/b.owl
+echo http://example.org/b > terms/b.txt
+cat terms/b.txt | sort | uniq > imports/b_terms.txt
 cp mirror/b.owl imports/b_import.owl
-echo mirror/c.owl >> order.log
-cp c.ofn mirror/c.owl
-echo imports/c_import.owl >> order.log
+echo http://example.org/c > terms/c.txt
+cat terms/c.txt | sort | uniq > imports/c_terms.txt
 cp mirror/c.owl imports/c_import.owl
-echo from-mirror.txt >> order.log
 cp mirror/b.owl from-mirror.txt
-cat order.log from-mirror.txt > out.txt
+cat from-mirror.txt  imports/a_import.owl  imports/b_import.owl  imports/c_import.owl > out.txt
 rm imports/a_terms.txt

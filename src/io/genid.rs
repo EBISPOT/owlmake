@@ -2208,7 +2208,8 @@ fn walk_in(
             .filter(|k| {
                 (punned(k) || !typed.contains(*k))
                     && Some(k.as_str()) != ont_iri.as_deref()
-                    && k.as_str() != OWL_THING
+                    // `owl:Thing` is a class like any other where the document declares it.
+                    && !(k.as_str() == OWL_THING && classes.iter().any(|c| c == OWL_THING))
                     && by_entity[*k]
                         .iter()
                         .any(|ac| matches!(ac.component, Component::AnnotationAssertion(_)))

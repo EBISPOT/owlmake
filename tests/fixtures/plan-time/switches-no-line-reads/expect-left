@@ -1,8 +1,8 @@
 Makefile
+a.fetched
 a.ofn
-ages.txt
+b.fetched
 b.ofn
-c.ofn
 from-mirror.txt
 imports/a_import.owl
 imports/b_import.owl
@@ -12,8 +12,8 @@ imports/c_terms.txt
 mirror/a.owl
 mirror/b.owl
 mirror/c.owl
-order.log
 out.txt
+terms/.gitkeep
 terms/a.txt
 terms/b.txt
 terms/c.txt
