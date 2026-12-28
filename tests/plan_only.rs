@@ -6847,6 +6847,55 @@ fn a_target_runs_once_in_an_invocation() {
     let _ = std::fs::remove_dir_all(&stash);
 }
 
+/// The release version is what a file holds as a run starts. Where a pattern rule makes that
+/// file again in the run, a recipe that stamps the version after it would have the new one
+/// in make: it is refused by name, with the Makefile and from the plan alone. A run that
+/// does not make the file, that names the version, or that only makes the file, builds.
+#[test]
+fn a_version_file_the_run_makes_again_is_refused_where_the_version_is_used() {
+    let root = scratch("version_made_again");
+    write(
+        &root.join("Makefile"),
+        "VERSION = $(shell cat n.txt)\n\
+         all: out.txt\n\
+         out.txt:\n\
+         \techo \"v$(VERSION)\" > $@\n\
+         %.txt: %.src\n\
+         \tcp $< $@\n",
+    );
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&root).output().unwrap();
+    let check = |how: &str| {
+        let run = |args: &[&str]| {
+            let _ = std::fs::remove_file(root.join("out.txt"));
+            write(&root.join("n.txt"), "7\n");
+            write(&root.join("n.src"), "9\n");
+            age(&root.join("n.txt"), 3600);
+            let out = om(args);
+            let made = std::fs::read_to_string(root.join("out.txt")).unwrap_or_default();
+            (out.status.success(), made, String::from_utf8_lossy(&out.stderr).to_string())
+        };
+        let built = |args: &[&str], expected: &str| {
+            let (ok, made, err) = run(args);
+            assert!(ok && made == expected, "{how}: {args:?} made {made:?}:\n{err}");
+        };
+        built(&["out.txt"], "v7\n");
+        built(&["n.txt", "out.txt", "VERSION=5"], "v5\n");
+        built(&["n.txt"], "");
+        let (ok, made, err) = run(&["n.txt", "out.txt"]);
+        assert!(!ok && made.is_empty() && err.contains("read from `n.txt`"), "{how}: made {made:?}:\n{err}");
+        // The file is made now, and the next run reads what it holds.
+        let out = om(&["n.txt", "out.txt"]);
+        assert!(out.status.success(), "{how}: {}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(std::fs::read_to_string(root.join("out.txt")).unwrap(), "v9\n", "{how}");
+    };
+    check("with the Makefile");
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+    check("from the plan alone");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A name only a pattern rule makes is built by name, with the Makefile and
 /// from the file alone, by the rule GNU Make 4.3 takes for it: of the rules
 /// whose pattern fits the name, the one that leaves the shortest stem

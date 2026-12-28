@@ -219,18 +219,14 @@ impl Told {
     }
 
     /// Whether `x` lies strictly above `y`: every node lies above the bottom
-    /// node, the top node above every other, and otherwise `x` is among the
-    /// classes `y`'s told parents reach.
+    /// node, and otherwise `x` is among the classes `y`'s told parents reach, those
+    /// of the top node included ([`Told::ancestors_of`]).
     pub(crate) fn above(&self, y: &str, x: &str) -> bool {
         if y == x {
             return false;
         }
         if self.bottom.iter().any(|c| c == y) {
             return !self.bottom.iter().any(|c| c == x);
-        }
-        let in_top = |c: &str| self.top.iter().any(|t| t == c);
-        if in_top(x) {
-            return !in_top(y);
         }
         self.ancestors_of(y).contains(x)
     }

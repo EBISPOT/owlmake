@@ -214,6 +214,9 @@ pub enum Op {
     /// synonym-type subproperty declarations.
     Normalize {
         base_iris: Vec<String>,
+        /// `--merge-axioms`: first merge the axioms that are the same but for their
+        /// annotations.
+        merge_axioms: bool,
         subset_decls: bool,
         synonym_decls: bool,
         /// `--add-source`: annotate the ontology with `dc:source <version IRI>`.
@@ -1408,10 +1411,12 @@ fn op_label(op: &Op) -> String {
         Op::ExtractUphenoRelations { relations, roots, .. } => {
             format!("extract-upheno-relations[{} rel, {} roots]", relations.len(), roots.len())
         }
-        Op::Normalize { subset_decls, synonym_decls, .. } => {
+        Op::Normalize { merge_axioms, subset_decls, synonym_decls, add_source, .. } => {
             let mut bits = vec![];
+            if *merge_axioms { bits.push("merge-axioms"); }
             if *subset_decls { bits.push("subset-decls"); }
             if *synonym_decls { bits.push("synonym-decls"); }
+            if *add_source { bits.push("add-source"); }
             format!("normalize[{}]", bits.join(", "))
         }
         Op::Prefixes { prefixes, noprefixes, add_prefixes, prefix, add_prefix } => {

@@ -1943,17 +1943,33 @@ pub(crate) fn told_parents<'a>(
     told
 }
 
-/// The classes `kind` infers to be equivalent, in pairs, and the unsatisfiable
-/// ones.
-pub(crate) fn equivalences(model: &Model, kind: ReasonerKind) -> Result<(Vec<(String, String)>, Vec<String>)> {
+/// The equivalent classes a reasoner infers.
+pub(crate) struct Equivalences {
+    /// The classes, in pairs.
+    pub pairs: Vec<(String, String)>,
+    /// The unsatisfiable classes.
+    pub unsat: Vec<String>,
+    /// The classification of `whelk`, whose classes are each equivalent to a set in
+    /// an order of its own ([`WhelkClassification::equivalents`](crate::reason::WhelkClassification::equivalents)).
+    pub whelk: Option<crate::reason::WhelkClassification>,
+}
+
+/// The classes `kind` infers to be equivalent.
+pub(crate) fn equivalences(model: &Model, kind: ReasonerKind) -> Result<Equivalences> {
     if matches!(kind, ReasonerKind::Elk | ReasonerKind::Owlmake) {
         let _unions = crate::reason::el::eliminate_unions(kind == ReasonerKind::Owlmake);
         let classified = Reasoner::classify(model);
-        return Ok((classified.equivalent_class_pairs(), classified.unsatisfiable()));
+        let (pairs, unsat) = (classified.equivalent_class_pairs(), classified.unsatisfiable());
+        return Ok(Equivalences { pairs, unsat, whelk: None });
+    }
+    if kind == ReasonerKind::Whelk {
+        let classified = crate::reason::WhelkClassification::classify(model)?;
+        let (pairs, unsat) = (classified.equivalent_class_pairs(), classified.unsatisfiable());
+        return Ok(Equivalences { pairs, unsat, whelk: Some(classified) });
     }
     let (none, datatypes) = (HashSet::new(), kind.datatypes(false));
     let found = classify(model, kind, false, true, Types::None, false, &none, PropertyCheck::None, datatypes)?;
-    Ok((found.equiv, found.unsat))
+    Ok(Equivalences { pairs: found.equiv, unsat: found.unsat, whelk: None })
 }
 
 /// Each class's direct superclasses as `kind` gives them: every class of each

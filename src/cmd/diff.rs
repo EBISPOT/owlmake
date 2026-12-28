@@ -16,7 +16,7 @@ use horned_owl::model::{AnnotatedComponent, Component, RcStr};
 use super::manchester_markdown::{Dialect, Entities, Renderer};
 use crate::diff;
 use crate::io;
-use crate::model::DocLabel;
+use crate::model::{DocLabel, DocLabels};
 
 #[derive(ClapArgs)]
 pub struct Args {
@@ -99,8 +99,8 @@ enum Source {
 impl Side {
     /// The label each ontology of the side gives an entity, the compared
     /// ontology's first.
-    fn doc_labels(&self) -> Vec<std::sync::Arc<HashMap<String, DocLabel>>> {
-        let mut docs = vec![std::sync::Arc::new(crate::cmd::doc_labels(&self.model))];
+    fn doc_labels(&self) -> Vec<DocLabels> {
+        let mut docs = vec![crate::cmd::doc_labels(&self.model).into()];
         if let Some(imports) = &self.imports {
             docs.extend(imports.banner_docs.iter().filter(|d| !d.root).map(|d| d.labels.clone()));
         }
@@ -245,7 +245,7 @@ fn odk_work_path(abs: &std::path::Path) -> Option<String> {
 
 /// The labels of the ontologies both sides read, as the report consults them:
 /// the left side's, the compared ontology first, then the right side's.
-fn label_docs(left: &Side, right: &Side) -> Vec<std::sync::Arc<HashMap<String, DocLabel>>> {
+fn label_docs(left: &Side, right: &Side) -> Vec<DocLabels> {
     let mut docs = left.doc_labels();
     docs.extend(right.doc_labels());
     docs

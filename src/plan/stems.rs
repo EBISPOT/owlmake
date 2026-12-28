@@ -162,6 +162,10 @@ fn text_for<'p>(pattern: &'p ArtefactPlan, stem: &'p Stem) -> impl Fn(&str) -> S
     // Where one name is part of another, the longer is the one that is meant.
     names.sort_by_key(|name| std::cmp::Reverse(name.len()));
     move |text: &str| {
+        // Each of the names holds the text.
+        if !text.contains(STEM) {
+            return text.to_string();
+        }
         let mut out = String::with_capacity(text.len());
         let mut rest = text;
         while let Some(next) = rest.chars().next() {
@@ -323,6 +327,7 @@ pub fn spelled_target(planned: &ArtefactPlan) -> Result<ArtefactPlan> {
 /// for it (`stem_values`) that it refers to, itself or through another, in the order
 /// they were computed.
 pub(crate) fn with_the_values_it_has(planned: ArtefactPlan, computed: Vec<StemValue>) -> Result<ArtefactPlan> {
+    let (planned, computed) = told_by_hand(planned, computed)?;
     let referred = std::cell::RefCell::new(std::collections::BTreeSet::new());
     let find = |text: &str| {
         referred.borrow_mut().extend(stem_values::values_in(text));
@@ -343,6 +348,33 @@ pub(crate) fn with_the_values_it_has(planned: ArtefactPlan, computed: Vec<StemVa
     };
     let stem_values = referred.iter().map(|n| computed[n - 1].read(&numbered)).collect();
     Ok(ArtefactPlan { stem_values, ..retext(&planned, &numbered, &|_| None)? })
+}
+
+/// `planned` and what was computed for it, with [`MARK`] wherever `$*` gave the text but in
+/// a name that is spelled by hand ([`stem_values::told_from_names`]).
+fn told_by_hand(planned: ArtefactPlan, computed: Vec<StemValue>) -> Result<(ArtefactPlan, Vec<StemValue>)> {
+    if !matches!(computed.first(), Some(StemValue::AsItIs { .. })) {
+        return Ok((planned, computed));
+    }
+    let given = stem_values::mark(1);
+    // What a prerequisite spells by hand is a name in no folder but its own. Where the text
+    // is what it begins with, the two are one.
+    let as_a_name = |name: &String| match name.starts_with(given) {
+        true => name.replace(given, MARK),
+        false => name.clone(),
+    };
+    let needs: Vec<String> = planned.needs.iter().map(as_a_name).collect();
+    let order_only: Vec<String> = planned.order_only.iter().map(as_a_name).collect();
+    let input = planned.input.as_ref().map(as_a_name);
+    let names = std::iter::once(&planned.target).chain(&needs);
+    // A name that begins with the text is the same in either way.
+    let mut names: Vec<String> =
+        names.filter(|name| name.contains(MARK) && !name.starts_with(MARK) && !name.contains(given)).cloned().collect();
+    names.sort_by_key(|name| std::cmp::Reverse(name.len()));
+    let told = |text: &str| stem_values::told_from_names(text, &names);
+    let values = computed.iter().map(|value| value.read(&told)).collect();
+    let planned = retext(&planned, &told, &|_| None)?;
+    Ok((ArtefactPlan { needs, order_only, input, ..planned }, values))
 }
 
 /// `target` with what `read` makes of every text it has, as a plan states it

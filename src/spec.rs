@@ -410,10 +410,9 @@ pub struct OwlmakeSpec {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub switch_variables: Vec<SwitchVariablesSpec>,
     /// Build variables the executor reads at build time rather than at plan time
-    /// — `SRC`, `OTHER_SRC`, `ROBOT`, `OBOBASE`, `ODK_VERSION_MAKEFILE`. They are
+    /// — `SRC`, `OTHER_SRC`, `ROBOT`, `OBOBASE`, `MIRRORDIR`. They are
     /// recorded so a plan-only repo builds exactly what the plan was generated
-    /// from: without `ODK_VERSION_MAKEFILE` the OBO Graphs writer silently stops
-    /// nesting axiom-annotation `meta`, and without `OTHER_SRC` the merged-import
+    /// from: without `OTHER_SRC` the merged-import
     /// seed loses whole component branches. A stated variable is bound before the
     /// standard build's rules are built, so they read it too.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -1757,15 +1756,19 @@ pub enum StepSpec {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         id_ranges: Vec<String>,
     },
-    /// Inject subset / synonym-type subproperty declarations.
+    /// Merge the axioms that are the same but for their annotations, inject subset
+    /// and synonym-type subproperty declarations, and annotate the ontology with
+    /// where it came from: each where the step says so.
     Normalize {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         base_iris: Vec<String>,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        merge_axioms: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         subset_decls: bool,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         synonym_decls: bool,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         add_source: bool,
     },
     /// The prefix options in force from here: the commands that follow read their
@@ -2627,8 +2630,7 @@ fn implied_robot_version(odk: Option<(u32, u32, u32)>) -> Option<(u32, u32, u32)
 ///
 /// The plan states the version once, in its `version` field, and refers to it as
 /// [`crate::plan::VERSION_REF`] everywhere else — in ontology and version IRIs,
-/// in the `owl:versionInfo` literal an annotate step stamps, in the recorded
-/// `ANNOTATE_ONTOLOGY_VERSION` a recipe expands as it runs. This replaces every
+/// in the `owl:versionInfo` literal an annotate step stamps. This replaces every
 /// reference with the version this run stamps and records it as the plan's own,
 /// so everything downstream reads an ordinary string.
 ///
@@ -4044,8 +4046,9 @@ impl StepSpec {
                 prefix: prefix.clone(),
                 add_prefix: add_prefix.clone(),
             },
-            Op::Normalize { base_iris, subset_decls, synonym_decls, add_source } => StepSpec::Normalize {
+            Op::Normalize { base_iris, merge_axioms, subset_decls, synonym_decls, add_source } => StepSpec::Normalize {
                 base_iris: base_iris.clone(),
+                merge_axioms: *merge_axioms,
                 subset_decls: *subset_decls,
                 synonym_decls: *synonym_decls,
                 add_source: *add_source,
@@ -4304,8 +4307,8 @@ impl StepSpec {
             StepSpec::Prefixes { prefixes, noprefixes, add_prefixes, prefix, add_prefix } => {
                 Step::Op(Op::Prefixes { prefixes, noprefixes, add_prefixes, prefix, add_prefix })
             }
-            StepSpec::Normalize { base_iris, subset_decls, synonym_decls, add_source } => {
-                Step::Op(Op::Normalize { base_iris, subset_decls, synonym_decls, add_source })
+            StepSpec::Normalize { base_iris, merge_axioms, subset_decls, synonym_decls, add_source } => {
+                Step::Op(Op::Normalize { base_iris, merge_axioms, subset_decls, synonym_decls, add_source })
             }
             StepSpec::Template { templates, merge, collapse_import_closure, ancestors, force } => {
                 Step::Op(Op::Template { templates, merge, collapse_import_closure, ancestors, force })
@@ -7664,11 +7667,18 @@ mod format_floor_tests {
         // the floor stays, and the release that ships the names is the version to
         // raise it to.
         //
+        // A `normalize` step may merge axioms that are the same but for their annotations
+        // (`merge_axioms`), and leaves out what it does not do. An older build reads a key
+        // that is not there as `false`, as this one does. A step's unknown keys are ignored,
+        // so 0.5.0 leaves the axioms apart. As for `netrc`, no released build reads the
+        // field, so the floor stays, and the release that ships it is the version to raise
+        // it to.
+        //
         // A group states the variable that switches it (`flag`) only where the
         // configuration tests one. Where a file states none, 0.5.0 takes `IMP` and `MIR` for
         // the switches of its groups, as it does with the file it writes itself: a run that
         // names neither builds the same, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "2f587165802af9ac";
+        const PLAN_SCHEMA_DIGEST: &str = "6b6f020320a7a135";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

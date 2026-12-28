@@ -458,6 +458,31 @@ fn a_recipe_merges_equivalent_sets_across_an_import() {
     }
 }
 
+/// A command that reads an ontology's imports from files is given the axioms a merge
+/// left them, an equivalence of classes that have all become one among them: `measure`
+/// counts it, as it does in one command line and as ROBOT does with UBERON's plugin
+/// (`scripts/gen_uberon_plugin_fixture.sh`). The names it counts for the ontology alone
+/// are not compared: ROBOT counts those of the imports among them.
+#[test]
+fn a_recipe_measures_what_a_merge_left_of_an_import() {
+    let dir = workdir("equivalent-sets-measured");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/uberon-plugin");
+    for file in ["imports.ofn", "imports-leaf.ofn", "catalog-v001.xml"] {
+        std::fs::copy(fixtures.join(file), dir.join(file)).unwrap();
+    }
+    let makefile = "measured.csv: imports.ofn\n\trobot uberon:merge-equivalent-sets -i $< -s UBERON=10 -s CL=9 \
+                    measure --metrics extended -o $@\n";
+    let (built, said) = make_from_makefile(&dir, makefile, &["measured.csv"]);
+    assert!(built, "{said}");
+    let compared = |file: std::path::PathBuf| -> Vec<String> {
+        let names = |row: &str| row.starts_with("signature_entity_count,") || row.starts_with("namespace_entity_count,");
+        std::fs::read_to_string(file).unwrap().lines().filter(|row| !names(row)).map(str::to_string).collect()
+    };
+    let expected = compared(fixtures.join("imports.measured.robot.csv"));
+    assert!(expected.iter().any(|row| row.starts_with("axiom_count_incl,")));
+    assert_eq!(compared(dir.join("measured.csv")), expected);
+}
+
 /// make's options for how it reports and when it starts a job change nothing of a build,
 /// and a line that has one builds what it builds without it. What a recipe starts is told
 /// of them in `MAKEFLAGS`. As GNU Make 4.3 has it for each line; the number of jobs, which
@@ -931,6 +956,45 @@ fn axioms_that_differ_in_the_order_of_a_set_are_one() {
     ];
     let commands = commands.map(|(command, name)| (command.to_string(), name.to_string(), name.to_string()));
     let _ = std::fs::remove_dir_all(written_as_robot_writes("set-order", &commands));
+}
+
+/// `odk:normalize` makes the normalizations its options ask for and no other: with
+/// `--add-source true` alone, as the ODK's import modules and the ChEBI slim open, it
+/// declares no subset and no synonym type. `--all` is every one but `--add-source`, less
+/// what a switch beside it turns off. What an import states is neither declared nor merged.
+/// As ROBOT 1.9.10 and the plugin of `odkfull:v1.6.1` write them
+/// (`scripts/gen_normalize_fixture.sh`).
+#[test]
+fn normalize_makes_the_normalizations_it_is_asked_for() {
+    let lines = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/normalize/lines.txt");
+    let lines = std::fs::read_to_string(lines).unwrap();
+    let commands: Vec<(String, String, String)> = lines
+        .lines()
+        .map(|line| {
+            let (name, command) = line.split_once('\t').unwrap();
+            (command.to_string(), format!("{name}.ofn"), format!("{name}.ofn"))
+        })
+        .collect();
+    assert_eq!(commands.len(), 13);
+    let dir = written_as_robot_writes("normalize", &commands);
+    let plan = std::fs::read_to_string(dir.join("owlmake.yaml")).unwrap();
+    for step in [
+        "- {op: normalize, add_source: true}",
+        "- {op: normalize, merge_axioms: true, synonym_decls: true}",
+    ] {
+        assert!(plan.contains(step), "the plan does not say `{step}`:\n{plan}");
+    }
+    for (options, said) in [
+        ("--subset-decls yes", "arg for subset-decls must be true or false"),
+        ("--subset-decls true --base-iri foo", "INVALID IRI ERROR base-iri \"foo\" is not a valid CURIE or IRI"),
+    ] {
+        let args = format!("odk:normalize -i edit.ofn {options} -o refused.ofn");
+        let out = std::process::Command::new(BIN).args(args.split(' ')).current_dir(&dir).output().unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && stderr.contains(said), "{options}: {stderr}");
+        assert!(!dir.join("refused.ofn").exists(), "{options}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// An ontology that is subtracted takes out what it imports states too, at any depth, and
@@ -3873,6 +3937,65 @@ fn a_plan_states_the_robot_version_the_workflows_install() {
         let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
         let line = plan.lines().find_map(|l| l.strip_prefix("emulate_robot_version: "));
         assert_eq!(line, stated, "installed {installed:?}:\n{plan}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+/// A hand-written Makefile whose recipes run plain `robot` runs the one of the image the
+/// repository is built in, which its wrapper script or its workflow names, so the plan states
+/// that image's release and a build from the plan alone writes as it does: the OBO of
+/// `named-individuals.robot.obo` is what ROBOT 1.9.10 of `odkfull:v1.6.1` wrote for the
+/// recipe here, without an `[Instance]` frame. The image provides no program a recipe names
+/// another way, and none where a workflow installs one.
+#[test]
+fn a_plan_states_the_release_of_the_image_whose_robot_its_recipes_run() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/robot-1.9.11");
+    let recorded = |name: &str| std::fs::read_to_string(fixtures.join(name)).unwrap();
+    let wrapper = "docker run -v $PWD/:/work -w /work --rm -ti obolibrary/odkfull:v1.6.1 \"$@\"\n";
+    let in_image = "jobs:\n  build:\n    container: obolibrary/odklite:v1.6\n    steps:\n    - run: make all\n";
+    let installs = "jobs:\n  build:\n    container: obolibrary/odkfull:v1.6.1\n    steps:\n    \
+                    - run: curl -L https://github.com/ontodev/robot/releases/download/v1.9.7/robot.jar -o robot.jar\n";
+    let command = "$(ROBOT) convert --check false -i $< -f obo -o $@";
+    let cases = [
+        ("ROBOT = robot\n", command, Some(wrapper), None, "emulate_odk_version: 1.6.1"),
+        ("ROBOT = robot --catalog catalog-v001.xml\n", command, None, Some(in_image), "emulate_odk_version: 1.6.0"),
+        ("", "robot convert --check false -i $< -f obo -o $@", Some(wrapper), Some(in_image), "emulate_odk_version: 1.6.1"),
+        ("ROBOT = robot\n", command, Some(wrapper), Some(installs), "emulate_robot_version: 1.9.7"),
+        ("ROBOT = ../bin/robot\n", command, Some(wrapper), None, ""),
+        ("ROBOT = java -jar ../robot.jar\n", command, Some(wrapper), None, ""),
+    ];
+    for (robot, recipe, script, workflow, stated) in cases {
+        let root = workdir("image-robot");
+        let write = |file: &str, text: &str| {
+            std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+            std::fs::write(root.join(file), text).unwrap();
+        };
+        write("Makefile", &format!("{robot}x.obo: x.ofn\n\t{recipe}\n"));
+        write("x.ofn", &recorded("named-individuals.ofn"));
+        if let Some(text) = script {
+            write("odk.sh", text);
+        }
+        if let Some(text) = workflow {
+            write(".github/workflows/build.yaml", text);
+        }
+        let om = |args: &[&str]| {
+            let out = std::process::Command::new(BIN).arg("make").args(args).current_dir(&root).output().unwrap();
+            assert!(out.status.success(), "{robot}{args:?}:\n{}", String::from_utf8_lossy(&out.stderr));
+        };
+        om(&["--plan-only", "--regenerate"]);
+        let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+        let says: Vec<&str> = plan.lines().filter(|l| l.starts_with("emulate_")).collect();
+        assert_eq!(says.join("\n"), stated, "{robot}{script:?} {workflow:?}:\n{plan}");
+        std::fs::remove_file(root.join("Makefile")).unwrap();
+        let _ = std::fs::remove_file(root.join("odk.sh"));
+        let _ = std::fs::remove_dir_all(root.join(".github"));
+        om(&["x.obo"]);
+        let made = std::fs::read_to_string(root.join("x.obo")).unwrap();
+        if stated.is_empty() {
+            assert!(made.contains("[Instance]"), "{robot}:\n{made}");
+        } else {
+            assert_eq!(made, recorded("named-individuals.robot.obo"), "{robot}{script:?} {workflow:?}");
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 }

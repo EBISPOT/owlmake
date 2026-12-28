@@ -450,7 +450,13 @@ pub(super) fn say_merged_import(
     ];
     steps.extend(excluded(plan));
     steps.extend([
-        Step::Op(Op::Normalize { base_iris: Vec::new(), subset_decls: true, synonym_decls: true, add_source: false }),
+        Step::Op(Op::Normalize {
+            base_iris: Vec::new(),
+            merge_axioms: false,
+            subset_decls: true,
+            synonym_decls: true,
+            add_source: false,
+        }),
         Step::Op(Op::Repair {
             invalid_references: false,
             merge_axiom_annotations: true,
