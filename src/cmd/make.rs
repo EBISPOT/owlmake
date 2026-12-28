@@ -615,25 +615,14 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         );
     }
 
-    // `IMP`, `MIR` and `PAT` steer this run only where the plan has the switch:
-    // its configuration consults it in a conditional (`gating_flags`), or a
-    // target of its own exists only under it (`when`). Anywhere else the
-    // assignment is a name the build never reads. It reaches the environment of
-    // every step, as every assignment does, and pins nothing — not the imports
-    // and mirrors the plan keeps by default, which a configuration that never
-    // mentions the switch builds under every value of it.
+    // `IMP`, `MIR` and `PAT` steer this run only where the plan has the switch: its
+    // configuration tests it (`gating_flags`), or a group of targets is switched by
+    // it. Anywhere else the assignment is a name the build never reads. It reaches
+    // the environment of every step, as every assignment does, and pins nothing — not
+    // the imports and mirrors the plan keeps by default, which a configuration that
+    // never mentions the switch builds under every value of it.
     let has_switch = |flag: &str| {
-        full_plan.gating_flags.contains_key(flag)
-            || full_plan.refresh_groups.iter().filter(|g| g.flag == flag).any(|g| {
-                g.targets.iter().any(|t| {
-                    full_plan
-                        .artefacts
-                        .iter()
-                        .chain(&full_plan.prerequisites)
-                        .chain(&full_plan.pattern_targets)
-                        .any(|a| &a.target == t)
-                })
-            })
+        full_plan.gating_flags.contains_key(flag) || full_plan.refresh_groups.iter().any(|g| g.flag == flag)
     };
     // `IMP`: whether the import modules are built again from their mirrors. `MIR`:
     // whether the mirrors are downloaded again, and nothing else: the two are

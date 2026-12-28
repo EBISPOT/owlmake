@@ -1,0 +1,9 @@
+Prefix(:=<http://example.org/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/four>
+Declaration(Class(:c2))
+AnnotationAssertion(rdfs:comment :c2 "one of 2")
+AnnotationAssertion(rdfs:isDefinedBy :c2 "three of 2")
+AnnotationAssertion(rdfs:seeAlso :c2 "two of 2")
+AnnotationAssertion(rdfs:label :c2 "four")
+)
