@@ -15,10 +15,12 @@ use spargebra::{Query, SparqlParser};
 
 use crate::model::{Model, Str};
 
+mod groups;
 mod order;
 mod patterns;
 mod sorted;
-pub(crate) use order::{grouped, rows as rows_in_order, solutions as solutions_in_order, Grouped};
+pub(crate) use groups::groups;
+pub(crate) use order::{rows as rows_in_order, solutions as solutions_in_order};
 use order::Ordered;
 
 /// The Jena node hash of a literal: `label.hashCode() * 31`, where the label
@@ -44,20 +46,21 @@ pub(crate) fn literal_value_hash(value: &str, datatype: &str, has_lang: bool) ->
         use crate::owlapi_hash::java_string_hash;
         return Some((java_string_hash(value) ^ java_string_hash(datatype)).wrapping_mul(31));
     };
-    let int_hash = |v: i128| -> Option<i32> {
+    let signed = |text: &str| text.starts_with('-');
+    let unsigned = |text: &str| text.strip_prefix(['-', '+']).unwrap_or(text).to_string();
+    let int_hash = |digits: &str, negative: bool| -> Option<i32> {
+        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let digits = digits.trim_start_matches('0');
+        if digits.len() + usize::from(negative) >= 19 {
+            return big_integer_hash(digits, negative);
+        }
+        let v: i64 = if digits.is_empty() { 0 } else { digits.parse().ok()? };
+        let v = if negative { -v } else { v };
         // `suitableInteger`: an `Integer` when it fits strictly inside the int
         // range.
-        if v > i32::MIN as i128 && v < i32::MAX as i128 {
-            Some(v as i32)
-        } else if v.to_string().len() < 19 {
-            Some((v ^ ((v as u64) >> 32) as i128) as i32)
-        } else {
-            // A `BigInteger` hashes the 32-bit words of its magnitude, highest first.
-            let magnitude = v.unsigned_abs();
-            let words = (0..4).rev().map(|i| (magnitude >> (32 * i)) as u32).skip_while(|w| *w == 0);
-            let h = words.fold(0i32, |h, w| h.wrapping_mul(31).wrapping_add(w as i32));
-            Some(if v < 0 { h.wrapping_neg() } else { h })
-        }
+        Some(if v > i64::from(i32::MIN) && v < i64::from(i32::MAX) { v as i32 } else { (v ^ (v as u64 >> 32) as i64) as i32 })
     };
     let h = match local {
         "string" | "anyURI" | "normalizedString" | "token" | "language" | "Name" | "NCName" => {
@@ -71,35 +74,18 @@ pub(crate) fn literal_value_hash(value: &str, datatype: &str, has_lang: bool) ->
         "integer" | "int" | "long" | "short" | "byte" | "nonNegativeInteger"
         | "nonPositiveInteger" | "negativeInteger" | "positiveInteger" | "unsignedInt"
         | "unsignedLong" | "unsignedShort" | "unsignedByte" => {
-            int_hash(value.trim().parse::<i128>().ok()?)?
+            int_hash(&unsigned(value.trim()), signed(value.trim()))?
         }
         "decimal" => {
-            let t = value.trim();
-            let (neg, body) = match t.strip_prefix('-') {
-                Some(b) => (true, b),
-                None => (false, t.strip_prefix('+').unwrap_or(t)),
-            };
-            let (int_part, frac_part) = body.split_once('.').unwrap_or((body, ""));
+            let (negative, body) = (signed(value.trim()), unsigned(value.trim()));
+            let (int_part, frac_part) = body.split_once('.').unwrap_or((&body, ""));
             let frac = frac_part.trim_end_matches('0');
             if frac.is_empty() {
-                let v: i128 = format!("{int_part}").parse().ok()?;
-                int_hash(if neg { -v } else { v })?
+                int_hash(int_part, negative)?
             } else {
-                let unscaled: i128 = format!("{int_part}{frac}").parse().ok()?;
-                let unscaled = if neg { -unscaled } else { unscaled };
-                let scale = frac.len() as i32;
-                // `BigDecimal.hashCode` is `31 * unscaledValue.hashCode() + scale`,
-                // and a `BigInteger` that fits one magnitude word hashes as that
-                // word, signed.
-                let mag = unscaled.unsigned_abs();
-                if mag > u32::MAX as u128 {
-                    return None;
-                }
-                let mut ih = (mag as u32) as i32;
-                if unscaled < 0 {
-                    ih = ih.wrapping_neg();
-                }
-                ih.wrapping_mul(31).wrapping_add(scale)
+                // `BigDecimal.hashCode` is `31 * unscaledValue.hashCode() + scale`.
+                let unscaled = big_integer_hash(&format!("{int_part}{frac}"), negative)?;
+                unscaled.wrapping_mul(31).wrapping_add(frac.len() as i32)
             }
         }
         "float" => value.trim().parse::<f32>().ok()?.to_bits() as i32,
@@ -111,6 +97,25 @@ pub(crate) fn literal_value_hash(value: &str, datatype: &str, has_lang: bool) ->
         _ => return None,
     };
     Some(h.wrapping_mul(31))
+}
+
+/// The hash of an integer of any size: over the 32-bit words of its magnitude,
+/// highest first, and signed.
+fn big_integer_hash(digits: &str, negative: bool) -> Option<i32> {
+    let mut words: Vec<u32> = Vec::new();
+    for digit in digits.chars() {
+        let mut carry = u64::from(digit.to_digit(10)?);
+        for word in &mut words {
+            carry += u64::from(*word) * 10;
+            *word = carry as u32;
+            carry >>= 32;
+        }
+        if carry > 0 {
+            words.push(carry as u32);
+        }
+    }
+    let h = words.iter().rev().fold(0i32, |h, w| h.wrapping_mul(31).wrapping_add(*w as i32));
+    Some(if negative { h.wrapping_neg() } else { h })
 }
 
 /// The hash of an `xsd:date` or an `xsd:dateTime`: over its fields — year, month,
@@ -689,50 +694,7 @@ impl Queryable {
     /// row with `true`/`false`; SELECT returns the projected bindings; CONSTRUCT
     /// returns the triples as N-Triples.
     pub fn query_table(&self, sparql: &str) -> Result<QueryTable> {
-        self.table(sparql, |pattern| pattern)
-    }
-
-    /// The answer to a `GROUP BY` query over solutions in order.
-    pub(crate) fn grouped_table(&self, sparql: &str, grouped: &Grouped) -> Result<QueryTable> {
-        self.table(sparql, |_| grouped.pattern.clone())
-    }
-
-    /// The rows of a `GROUP BY` query before its `DISTINCT`, `OFFSET` and
-    /// `LIMIT` leave any out, with a column after the query's own for each
-    /// variable it groups on and does not project.
-    pub(crate) fn grouped_rows(&self, sparql: &str, grouped: Option<&Grouped>) -> Result<QueryTable> {
-        self.table(sparql, |pattern| {
-            let mut rows = every_row(grouped.map_or(pattern, |g| g.pattern.clone()));
-            if let GraphPattern::Project { inner, variables } = &mut rows {
-                for key in own_group(inner).map_or(&[][..], |group| group.keys) {
-                    if !variables.contains(key) {
-                        variables.push(key.clone());
-                    }
-                }
-            }
-            rows
-        })
-    }
-
-    /// How many groups a `GROUP BY` query forms, those its `HAVING` leaves out
-    /// among them.
-    pub(crate) fn group_count(&self, sparql: &str) -> Result<usize> {
-        let groups = self.table(sparql, |pattern| {
-            let rows = every_row(pattern);
-            let GraphPattern::Project { inner, .. } = &rows else { return rows };
-            let Some(group) = own_group(inner) else { return rows };
-            let (solutions, keys) = (Box::new(group.solutions.clone()), group.keys.to_vec());
-            GraphPattern::Project {
-                inner: Box::new(GraphPattern::Group { inner: solutions, variables: keys.clone(), aggregates: Vec::new() }),
-                variables: keys,
-            }
-        })?;
-        Ok(groups.rows.len())
-    }
-
-    /// The answer to a query with `rewrite` applied to its pattern.
-    fn table(&self, sparql: &str, rewrite: impl FnOnce(GraphPattern) -> GraphPattern) -> Result<QueryTable> {
-        Ok(match self.answer(sparql, rewrite)? {
+        Ok(match self.answer(sparql, |pattern| pattern)? {
             Answer::Holds(holds) => QueryTable {
                 columns: vec!["result".to_string()],
                 rows: vec![vec![holds.to_string()]],
@@ -1150,6 +1112,21 @@ pub mod jena_order {
         (s >> 1) ^ p ^ (o.wrapping_shl(1))
     }
 
+    /// The order a map or a set gives its keys back in, from their hashes in the
+    /// order they were added: a table of sixteen buckets that doubles past three
+    /// quarters full, each key in the bucket its spread hash selects, the buckets
+    /// in ascending order and each one in the order it was filled.
+    pub fn map_order(hashes: &[i32]) -> Vec<usize> {
+        let mut capacity = 16usize;
+        while hashes.len() > capacity * 3 / 4 {
+            capacity *= 2;
+        }
+        let bucket = |h: i32| (h ^ ((h as u32) >> 16) as i32) as usize & (capacity - 1);
+        let mut order: Vec<usize> = (0..hashes.len()).collect();
+        order.sort_by_key(|&i| bucket(hashes[i]));
+        order
+    }
+
     /// The first capacity in the prime table strictly greater than `at_least`.
     pub fn next_size(at_least: i32) -> i32 {
         const PRIMES: &[i32] = &[
@@ -1363,6 +1340,17 @@ pub(crate) struct PreparedQuery {
 impl PreparedQuery {
     pub(crate) fn parse(sparql: &str) -> Result<PreparedQuery> {
         PreparedQuery::parse_as(sparql, |pattern| pattern)
+    }
+
+    /// The pattern of a `SELECT`. `None` for a query of another form.
+    fn select_pattern(sparql: &str) -> Result<Option<GraphPattern>> {
+        let query = SparqlParser::new()
+            .parse_query(&coerce_having_aliases(sparql))
+            .map_err(|e| anyhow!("SPARQL parse error: {e}"))?;
+        Ok(match query {
+            Query::Select { pattern, .. } => Some(pattern),
+            _ => None,
+        })
     }
 
     /// The query with `rewrite` applied to its pattern.
@@ -1829,11 +1817,12 @@ pub(crate) struct SolutionModifiers {
     pub sorts: bool,
     /// Whether the query or any subquery of it has an `ORDER BY`.
     pub sorts_anywhere: bool,
-    /// The variables the query's own `GROUP BY` groups on, in the order it names
-    /// them. Empty when it has none: an aggregate without one is a single
-    /// implicit group. A key that is an unnamed expression carries a name no
-    /// projection can show.
-    pub group_by: Vec<String>,
+    /// Whether a subquery keeps some of its rows and no others, which the order they
+    /// come in decides.
+    pub cut_inside: bool,
+    /// Whether the query groups its solutions: it has a `GROUP BY` of its own, or
+    /// an aggregate, which without one is of a single implicit group.
+    pub groups: bool,
     /// Whether a `HAVING`, or a `VALUES` after the query, may leave groups out.
     pub filters_groups: bool,
     /// Whether a group puts its solutions together one after another: a
@@ -1905,27 +1894,6 @@ pub(crate) fn construct_template(sparql: &str) -> Option<Vec<spargebra::term::Tr
 
 /// The [`SolutionModifiers`] of `sparql`. A text that is not a query has none.
 pub(crate) fn solution_modifiers(sparql: &str) -> SolutionModifiers {
-    fn sorts(p: &GraphPattern) -> bool {
-        match p {
-            GraphPattern::OrderBy { .. } => true,
-            GraphPattern::Join { left, right }
-            | GraphPattern::LeftJoin { left, right, .. }
-            | GraphPattern::Lateral { left, right }
-            | GraphPattern::Union { left, right }
-            | GraphPattern::Minus { left, right } => sorts(left) || sorts(right),
-            GraphPattern::Filter { inner, .. }
-            | GraphPattern::Graph { inner, .. }
-            | GraphPattern::Extend { inner, .. }
-            | GraphPattern::Project { inner, .. }
-            | GraphPattern::Distinct { inner }
-            | GraphPattern::Reduced { inner }
-            | GraphPattern::Slice { inner, .. }
-            | GraphPattern::Group { inner, .. }
-            | GraphPattern::Service { inner, .. } => sorts(inner),
-            GraphPattern::Bgp { .. } | GraphPattern::Path { .. } | GraphPattern::Values { .. } => false,
-        }
-    }
-
     // Parsed as it stands, without the rewrite that inlines a SELECT alias into
     // `ORDER BY`: the condition is wanted as the query wrote it.
     let Ok(query) = SparqlParser::new().parse_query(sparql) else {
@@ -1935,8 +1903,36 @@ pub(crate) fn solution_modifiers(sparql: &str) -> SolutionModifiers {
     | Query::Construct { pattern, .. }
     | Query::Describe { pattern, .. }
     | Query::Ask { pattern, .. }) = &query;
+    modifiers_of(pattern)
+}
 
-    let mut out = SolutionModifiers { sorts_anywhere: sorts(pattern), ..Default::default() };
+/// Whether `is` holds of `pattern` or of a part of it, a subquery's among them.
+fn any_part(pattern: &GraphPattern, is: &impl Fn(&GraphPattern) -> bool) -> bool {
+    is(pattern)
+        || match pattern {
+            GraphPattern::Join { left, right }
+            | GraphPattern::LeftJoin { left, right, .. }
+            | GraphPattern::Lateral { left, right }
+            | GraphPattern::Union { left, right }
+            | GraphPattern::Minus { left, right } => any_part(left, is) || any_part(right, is),
+            GraphPattern::Filter { inner, .. }
+            | GraphPattern::Graph { inner, .. }
+            | GraphPattern::Extend { inner, .. }
+            | GraphPattern::OrderBy { inner, .. }
+            | GraphPattern::Project { inner, .. }
+            | GraphPattern::Distinct { inner }
+            | GraphPattern::Reduced { inner }
+            | GraphPattern::Slice { inner, .. }
+            | GraphPattern::Group { inner, .. }
+            | GraphPattern::Service { inner, .. } => any_part(inner, is),
+            GraphPattern::Bgp { .. } | GraphPattern::Path { .. } | GraphPattern::Values { .. } => false,
+        }
+}
+
+/// The [`SolutionModifiers`] of a query's pattern, or a subquery's.
+fn modifiers_of(pattern: &GraphPattern) -> SolutionModifiers {
+    let sorts_anywhere = any_part(pattern, &|p| matches!(p, GraphPattern::OrderBy { .. }));
+    let mut out = SolutionModifiers { sorts_anywhere, ..Default::default() };
     // The query's own modifiers wrap its WHERE clause in a fixed nesting,
     // outermost first: slice, distinct, the projection, the order, then the
     // group ([`own_group`]).
@@ -1950,6 +1946,7 @@ pub(crate) fn solution_modifiers(sparql: &str) -> SolutionModifiers {
         out.reduced = !out.distinct;
         p = inner;
     }
+    out.cut_inside = any_part(p, &|p| matches!(p, GraphPattern::Slice { .. }));
     let GraphPattern::Project { inner, .. } = p else { return out };
     p = inner;
     if let GraphPattern::OrderBy { inner, .. } = p {
@@ -1957,7 +1954,7 @@ pub(crate) fn solution_modifiers(sparql: &str) -> SolutionModifiers {
         p = inner;
     }
     if let Some(group) = own_group(p) {
-        out.group_by = group.keys.iter().map(|v| v.as_str().to_string()).collect();
+        out.groups = true;
         out.filters_groups = group.filtered;
         out.accumulates = group.aggregates.iter().any(|(_, a)| {
             use spargebra::algebra::{AggregateExpression as A, AggregateFunction as F};
@@ -2002,6 +1999,16 @@ pub fn query_form(sparql: &str) -> QueryForm {
         }
     }
     QueryForm::Select
+}
+
+/// Whether the query's own `SELECT` shows every variable: `SELECT *`.
+fn selects_all(sparql: &str) -> bool {
+    let lower = sparql.to_ascii_lowercase();
+    let mask = code_mask(sparql);
+    let Some(select) = (0..sparql.len()).find(|&i| keyword_at(&lower, &mask, i, "select")) else { return false };
+    let shows = lower[select + "select".len()..].trim_start();
+    let shows = shows.strip_prefix("distinct").or_else(|| shows.strip_prefix("reduced")).unwrap_or(shows);
+    shows.trim_start().starts_with('*')
 }
 
 /// A simple tabular query result.
@@ -2277,7 +2284,32 @@ mod tsv_literal_tests {
 
 #[cfg(test)]
 mod solution_modifier_tests {
-    use super::{solution_modifiers, without_comments};
+    use super::{literal_value_hash, selects_all, solution_modifiers, without_comments};
+
+    #[test]
+    fn a_number_of_any_size_has_a_hash() {
+        let hash = |value: &str, datatype: &str| {
+            literal_value_hash(value, &format!("http://www.w3.org/2001/XMLSchema#{datatype}"), false)
+        };
+        let node = |h: i32| Some(h.wrapping_mul(31));
+        assert_eq!(hash("5", "integer"), node(5));
+        assert_eq!(hash("-5000000000", "integer"), node(-705032704 ^ -2));
+        assert_eq!(hash("4294967296", "decimal"), node(1));
+        assert_eq!(hash("18446744073709551616", "integer"), node(31 * 31));
+        assert_eq!(hash("-18446744073709551616", "integer"), node(-31 * 31));
+        assert_eq!(hash("340282366920938463463374607431768211456", "integer"), node(31 * 31 * 31 * 31));
+        assert_eq!(hash("1844674407370955161.60", "decimal"), node(31 * 31 * 31 + 1));
+        assert_eq!(hash("", "integer"), None);
+        assert_eq!(hash("1x", "decimal"), None);
+    }
+
+    #[test]
+    fn a_select_of_everything_is_told_by_its_star() {
+        assert!(selects_all("PREFIX : <http://x/select>\nSELECT DISTINCT * WHERE { ?s ?p ?o }"));
+        assert!(selects_all("select*{ ?s ?p ?o }"));
+        assert!(!selects_all("SELECT ?s { { SELECT * { ?s ?p ?o } } }"));
+        assert!(!selects_all("SELECT (COUNT(*) AS ?n) { ?s ?p ?o }"));
+    }
 
     #[test]
     fn the_order_is_the_querys_own_clause() {
@@ -2297,24 +2329,19 @@ mod solution_modifier_tests {
         let m = solution_modifiers(sub);
         assert!(!m.sorts);
         assert!(m.sorts_anywhere);
-        assert!(m.group_by.is_empty());
+        assert!(!m.groups && !m.cut_inside);
         let filtered = "SELECT ?s WHERE { { SELECT ?s WHERE { ?s ?p ?o } GROUP BY ?s } FILTER(isIRI(?s)) }";
-        assert!(solution_modifiers(filtered).group_by.is_empty());
+        assert!(!solution_modifiers(filtered).groups);
         assert!(!solution_modifiers(filtered).sorts_anywhere);
     }
 
     #[test]
-    fn the_group_is_the_variables_in_the_order_named() {
-        let group = |q: &str| solution_modifiers(q).group_by;
-        assert_eq!(
-            group("SELECT ?b ?a (COUNT(?o) AS ?n) WHERE { ?a ?b ?o } GROUP BY ?b ?a HAVING (COUNT(?o) > 1) ORDER BY ?n LIMIT 5"),
-            ["b", "a"]
-        );
-        assert_eq!(group("SELECT ?k (COUNT(?o) AS ?n) WHERE { ?s ?p ?o } GROUP BY (STR(?s) AS ?k)"), ["k"]);
-        assert_eq!(group("SELECT ?s (COUNT(?o) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?s VALUES ?s { <http://x/a> }"), ["s"]);
-        // An implicit group has no key, and neither has a clause in a comment.
-        assert!(group("SELECT (COUNT(?o) AS ?n) WHERE { ?s ?p ?o }").is_empty());
-        assert!(group("# group by ?s\nSELECT ?s WHERE { ?s ?p \"GROUP BY ?s\" }").is_empty());
+    fn a_query_groups_by_a_clause_or_an_aggregate_of_its_own() {
+        let groups = |q: &str| solution_modifiers(q).groups;
+        assert!(groups("SELECT ?b (COUNT(?o) AS ?n) WHERE { ?a ?b ?o } GROUP BY ?b HAVING (COUNT(?o) > 1) ORDER BY ?n LIMIT 5"));
+        assert!(groups("SELECT ?s (COUNT(?o) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?s VALUES ?s { <http://x/a> }"));
+        assert!(groups("SELECT (COUNT(?o) AS ?n) WHERE { ?s ?p ?o }"));
+        assert!(!groups("# group by ?s\nSELECT ?s WHERE { ?s ?p \"GROUP BY ?s\" }"));
     }
 
     #[test]
@@ -2328,7 +2355,7 @@ mod solution_modifier_tests {
         assert_eq!((m.offset, m.limit), (0, None));
         // A subquery's are not the query's own.
         let m = solution_modifiers(&format!("SELECT ?s WHERE {{ {{ SELECT DISTINCT ?s {GROUPED} LIMIT 5 }} }}"));
-        assert!(!m.distinct && m.limit.is_none());
+        assert!(!m.distinct && m.limit.is_none() && m.cut_inside);
     }
 
     #[test]
