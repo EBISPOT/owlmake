@@ -1476,7 +1476,10 @@ impl MakeModel {
     }
 
     fn ingest(&mut self, text: &str) -> Result<()> {
-        self.ingest_within(text, None).map(|_| ())
+        if !self.ingest_within(text, None)? {
+            self.refuse("a conditional that no `endif` closes".to_string());
+        }
+        Ok(())
     }
 
     /// Read the lines of `text`, which stand inside the conditional `within` where there is
@@ -1564,6 +1567,16 @@ impl MakeModel {
                 self.refuse(format!("a line that starts with a tab, as a recipe's does, below no rule (`{trimmed}`)"));
                 continue;
             }
+            // A line that names no rule by itself may be one once its variables are read.
+            let read = match names_a_rule(&line, raw) {
+                true => None,
+                false => match self.rule_a_line_comes_to(raw, trimmed) {
+                    Some(rule) => Some(rule),
+                    None => continue,
+                },
+            };
+            let line = read.as_deref().map_or(line, strip_comment);
+            let raw = read.as_deref().unwrap_or(raw);
             // The recipe line a rule's own line holds is the recipe's first, and a
             // `#` in it is the shell's to read.
             let own_recipe = own_line_recipe(raw);
@@ -1702,13 +1715,68 @@ impl MakeModel {
                     Some(pattern) => rule.for_each_target(&pattern).into_iter().for_each(|rule| self.add_rule(rule)),
                     None => self.add_rule(rule),
                 }
-            } else if self.holds_an_eval(line.trim()) || functions::calls_error(&line) {
-                // Its expansion is where the `$(eval …)`, or what stops the build, is
-                // refused.
-                self.expand(line.trim());
             }
         }
         Ok(cond.len() == outer)
+    }
+
+    /// The rule the line `raw` comes to, which holds no colon of its own and is about no
+    /// variable: `$(RULE)` where `RULE` is `out.txt: in.txt`, as text that reads as that rule.
+    /// `line` is the line without its comment and the blanks around it.
+    ///
+    /// `None` where it comes to nothing, as one that only prints does (`$(info …)`), and where
+    /// it comes to any other text, which refuses the plan: such a line says nothing of a build.
+    fn rule_a_line_comes_to(&self, raw: &str, line: &str) -> Option<String> {
+        // Where files are looked for is no line of a rule's.
+        if line.split_whitespace().next() == Some("vpath") {
+            return None;
+        }
+        // Its expansion is where an `$(eval …)`, or what stops the build, is refused.
+        if self.holds_an_eval(line) || functions::calls_error(line) {
+            self.expand(line);
+            return None;
+        }
+        // What stands behind a `;` is a line of the recipe, which is read when that is.
+        let (head, recipe) = match unquoted_semicolon(raw) {
+            Some(at) => (raw[..at].trim(), Some(&raw[at..])),
+            None => (line, None),
+        };
+        let why = || super::gate::Structural::line_of_a_rule(line);
+        let unknown = self.unknown_functions.borrow().clone();
+        let head = without_messages(head);
+        let read = self.read_as(true, || self.expand_inner(&head, &Autos::default(), 0));
+        // A message is nothing a build makes.
+        let is_a_message = |name: &String| matches!(name.as_str(), "info" | "warning") && !unknown.contains(name);
+        self.unknown_functions.borrow_mut().retain(|name| !is_a_message(name));
+        let is_whole = !leaves_a_reference_open(&head);
+        let said = match may_say_something(&read) {
+            _ if !is_whole => head,
+            true => self.under_the_release(self.settle(&read, &why)),
+            false => String::new(),
+        };
+        let said = said.trim();
+        if said.is_empty() && recipe.is_none() {
+            return None;
+        }
+        let (names, its_own) = match unquoted_semicolon(said) {
+            Some(at) => (&said[..at], Some(&said[at..])),
+            None => (said, None),
+        };
+        // A `$` is part of a name, and not of the value a rule's line gives a variable.
+        let can_be_written = |colon: usize| match names.contains('$') {
+            true => parse_target_variable(after_the_colon(names, colon)).is_none(),
+            false => true,
+        };
+        if !is_whole || names.contains(['#', '\n']) || !rule_colon(names).is_some_and(can_be_written) {
+            let opens_with_blanks = match raw.starts_with(' ') {
+                true => ": a line of a recipe starts with a tab, and this one with a blank",
+                false => "",
+            };
+            self.refuse(format!("a line that is no rule, no variable and no directive (`{line}`){opens_with_blanks}"));
+            return None;
+        }
+        // The names stand as they are read, and a recipe is read when it runs.
+        Some([&names.replace('$', "$$"), its_own.unwrap_or_default(), recipe.unwrap_or_default()].concat())
     }
 
     /// Take the default goal from a rule for `targets`, where nothing names one yet: the
@@ -1904,8 +1972,10 @@ impl MakeModel {
         }
     }
 
-    /// Read the conditional directive `dir`: what it consults, and which rules it leaves.
-    fn take_conditional(&mut self, mut dir: Directive, stack: &mut Vec<CondFrame>) {
+    /// Read the conditional directive `dir`, which `line` is: what it consults, and which
+    /// rules it leaves.
+    fn take_conditional(&mut self, mut dir: Directive, line: &str, stack: &mut Vec<CondFrame>) {
+        self.refuse_out_of_place(&dir, line, stack);
         let continues = matches!(dir, Directive::ElseIf(_));
         if let Directive::If(k) | Directive::ElseIf(k) = &mut dir {
             let (own, around) = match stack.split_last() {
@@ -1914,7 +1984,7 @@ impl MakeModel {
             };
             let is_asked = around.iter().all(|frame| frame.active) && !own.is_some_and(|own| own.taken);
             if is_asked {
-                self.name_what_is_tested(k);
+                self.name_what_is_tested(k, line);
             }
             *self.comparing.borrow_mut() = Self::operands_alone(k);
             match is_asked {
@@ -1929,10 +1999,30 @@ impl MakeModel {
         self.comparing.borrow_mut().clear();
     }
 
+    /// Refuse the directive `dir`, which `line` is, where `stack` holds no conditional it is
+    /// part of: an `endif` or an `else` below no `if`, or an `else` below the last half of one.
+    fn refuse_out_of_place(&self, dir: &Directive, line: &str, stack: &mut [CondFrame]) {
+        let what = match (dir, stack.last_mut()) {
+            (Directive::If(_), _) | (Directive::Endif, Some(_)) => return,
+            (Directive::Else, Some(own)) if !own.at_its_last_half => {
+                own.at_its_last_half = true;
+                return;
+            }
+            (Directive::ElseIf(_), Some(own)) if !own.at_its_last_half => return,
+            (Directive::Endif, None) => "an `endif` below no conditional",
+            _ => "an `else` below no conditional, or below another `else` of one",
+        };
+        self.refuse(format!("{what} (`{line}`)"));
+    }
+
     /// Give `k`, where it is an `ifdef` or an `ifndef`, the name of the variable it asks
-    /// about, which may be made of other variables (`ifdef $(NAME)_FILES`).
-    fn name_what_is_tested(&self, k: &mut CondKind) {
+    /// about, which may be made of other variables (`ifdef $(NAME)_FILES`). Where `line`,
+    /// which opens the conditional, compares no two texts and has to, the plan is refused.
+    fn name_what_is_tested(&self, k: &mut CondKind, line: &str) {
         let (CondKind::Def(asked) | CondKind::Ndef(asked)) = k else { return };
+        if asked.is_empty() && line.split_whitespace().any(|word| matches!(word, "ifeq" | "ifneq")) {
+            self.refuse(format!("a conditional that does not name the two texts it compares (`{line}`)"));
+        }
         let why = || super::gate::Structural::conditional(asked);
         let name = self.under_the_release(self.expand_for(asked, &why));
         if name.split_whitespace().count() > 1 {
@@ -1959,7 +2049,7 @@ impl MakeModel {
         }
         *i += 1;
         if let Some(directive) = directive {
-            self.take_conditional(directive, cond);
+            self.take_conditional(directive, trimmed, cond);
             return Ok(true);
         }
         self.note_what_a_switch_assigns(about.as_ref(), cond);
@@ -2406,7 +2496,8 @@ impl MakeModel {
                 let val = parent_active && self.eval_cond(&k);
                 // When the parent is inactive, mark `taken` so no nested `else`
                 // spuriously activates; the frame stays inactive regardless.
-                stack.push(CondFrame { active: val, taken: val || !parent_active, flags });
+                let taken = val || !parent_active;
+                stack.push(CondFrame { active: val, taken, flags, at_its_last_half: false });
             }
             Directive::ElseIf(k) => {
                 let n = stack.len();
@@ -5167,12 +5258,14 @@ fn open_double_quote(line: &str) -> bool {
 /// branch's body is currently in effect; `taken` records that some branch of
 /// this `if…else…endif` has already been selected (so later `else`s don't fire).
 /// `flags` holds the workflow flags the conditional consults — every branch of
-/// the conditional is gated by them, `else` included.
+/// the conditional is gated by them, `else` included. `at_its_last_half` is whether no
+/// `else` may follow: one that tests nothing has.
 #[derive(Debug, Clone)]
 struct CondFrame {
     active: bool,
     taken: bool,
     flags: Vec<String>,
+    at_its_last_half: bool,
 }
 
 /// A parsed conditional directive. Operands are kept raw (unexpanded); the
@@ -5221,48 +5314,38 @@ impl Operand {
 
 /// Parse a non-recipe line as a Makefile conditional directive, or `None` if it
 /// is not one. Handles `ifeq`/`ifneq` (both `(a,b)` and quoted `"a" "b"` forms),
-/// `ifdef`/`ifndef`, `else` (bare and `else if…`), and `endif`.
+/// `ifdef`/`ifndef`, `else` (bare and `else if…`), and `endif`. What follows an
+/// `endif`, or an `else` that opens no conditional of its own, says nothing.
 fn parse_conditional(trimmed: &str) -> Option<Directive> {
-    if trimmed == "endif" {
-        return Some(Directive::Endif);
+    let (word, rest) = trimmed.split_once([' ', '\t']).unwrap_or((trimmed, ""));
+    match word {
+        "endif" => Some(Directive::Endif),
+        "else" => Some(parse_cond_kind(rest.trim()).map_or(Directive::Else, Directive::ElseIf)),
+        _ => parse_cond_kind(trimmed).map(Directive::If),
     }
-    if trimmed == "else" {
-        return Some(Directive::Else);
-    }
-    if let Some(rest) = trimmed.strip_prefix("else ") {
-        // `else if…` chains; a bare `else <junk>` degrades to a plain else.
-        return Some(parse_cond_kind(rest.trim()).map_or(Directive::Else, Directive::ElseIf));
-    }
-    parse_cond_kind(trimmed).map(Directive::If)
 }
 
-/// Parse the `if*` keyword and operands of a conditional (no leading `else`).
+/// Parse the `if*` keyword and operands of a conditional (no leading `else`). A blank
+/// stands after the keyword. An `ifeq` that names no two texts is given as an `ifdef` of a
+/// variable without a name, and is refused where it is asked
+/// ([`MakeModel::name_what_is_tested`]).
 fn parse_cond_kind(s: &str) -> Option<CondKind> {
-    // `ifeq`/`ifneq` must be followed by `(` or a quote (after optional space).
-    for (kw, eq) in [("ifeq", true), ("ifneq", false)] {
-        if let Some(rest) = s.strip_prefix(kw) {
-            let rest = rest.trim_start();
-            if rest.starts_with('(') || rest.starts_with('"') || rest.starts_with('\'') {
-                let (a, b) = parse_eq_operands(rest)?;
-                let (a, b) = (Operand::from(a.as_str()), Operand::from(b.as_str()));
-                return Some(if eq { CondKind::Eq(a, b) } else { CondKind::Ne(a, b) });
-            }
-            return None;
-        }
-    }
-    // `ifdef`/`ifndef VAR` — the operand is a bare variable name.
-    for (kw, def) in [("ifdef", true), ("ifndef", false)] {
-        if let Some(rest) = s.strip_prefix(kw) {
-            let rest = rest.trim();
-            // Require a real separator so `ifdefx` isn't mistaken for `ifdef x`.
-            if rest.is_empty() || s.as_bytes()[kw.len()] != b' ' && s.as_bytes()[kw.len()] != b'\t' {
-                return None;
-            }
-            let asked = rest.to_string();
-            return Some(if def { CondKind::Def(asked) } else { CondKind::Ndef(asked) });
-        }
-    }
-    None
+    let (word, rest) = s.split_once([' ', '\t']).unwrap_or((s, ""));
+    let rest = rest.trim();
+    let equal = match word {
+        "ifeq" => true,
+        "ifneq" => false,
+        "ifdef" => return Some(CondKind::Def(rest.to_string())),
+        "ifndef" => return Some(CondKind::Ndef(rest.to_string())),
+        _ => return None,
+    };
+    let operands = rest.starts_with(['(', '"', '\'']).then(|| parse_eq_operands(rest)).flatten();
+    let operands = operands.map(|(a, b)| (Operand::from(a.as_str()), Operand::from(b.as_str())));
+    Some(match operands {
+        Some((a, b)) if equal => CondKind::Eq(a, b),
+        Some((a, b)) => CondKind::Ne(a, b),
+        None => CondKind::Def(String::new()),
+    })
 }
 
 /// Parse the two operands of an `ifeq`/`ifneq`: either `(a,b)` (comma split at
@@ -5509,6 +5592,60 @@ fn rule_colon(line: &str) -> Option<usize> {
         i += 1;
     }
     None
+}
+
+/// Whether the line `raw`, which is `line` without its comment, names a rule by itself: it
+/// has a colon, which stands before any recipe line it holds.
+fn names_a_rule(line: &str, raw: &str) -> bool {
+    rule_colon(line).is_some_and(|colon| unquoted_semicolon(raw).is_none_or(|at| colon < at))
+}
+
+/// `text` without each `$(info …)` and `$(warning …)` it calls itself, which print a message
+/// and give nothing. One that no bracket closes stays ([`leaves_a_reference_open`]).
+fn without_messages(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    while let Some(c) = text[at..].chars().next() {
+        let rest = &text[at + c.len_utf8()..];
+        let is_a_message = c == '$' && ["(info ", "{info ", "(warning ", "{warning "].iter().any(|call| rest.starts_with(call));
+        let end = if is_a_message { read_balanced(text, at + 1).1 } else { at + c.len_utf8() };
+        if !is_a_message || leaves_a_reference_open(&text[at..end]) {
+            out.push_str(&text[at..end]);
+        }
+        at = end;
+    }
+    out
+}
+
+/// Whether `text` opens a reference (`$(NAME`) that no bracket closes.
+fn leaves_a_reference_open(text: &str) -> bool {
+    let mut at = 0;
+    while let Some(dollar) = text[at..].find('$').map(|from| at + from) {
+        at = dollar + 1;
+        if text[at..].starts_with(['(', '{']) {
+            let (inner, end) = read_balanced(text, at);
+            if end < at + inner.len() + 2 {
+                return true;
+            }
+            at = end;
+        } else if text[at..].starts_with('$') {
+            at += 1;
+        }
+    }
+    false
+}
+
+/// Whether `text` holds more than blanks and what commands print, in each reading of a
+/// choice it holds.
+fn may_say_something(text: &str) -> bool {
+    pieces(text).into_iter().any(|piece| match piece {
+        Piece::Text(plain) => !plain.trim().is_empty(),
+        Piece::Held(held) => match held.kind {
+            HeldKind::Expanded | HeldKind::Stripped | HeldKind::Named => false,
+            HeldKind::Chosen => functions::texts_of(&held.command)[1..].iter().any(|text| may_say_something(text)),
+            _ => true,
+        },
+    })
 }
 
 /// Index of the `;` that ends the prerequisites of a rule whose line holds the
@@ -7782,6 +7919,41 @@ mod tests {
         m.ingest("S = true\nifeq ($(S),true)\nA_$(N) = 1\ndefine B/C\nx\nendef\nundefine D\nendif\n").unwrap();
         for (name, switched) in [("A_x", true), ("B/C", true), ("D", true), ("A", false), ("S", false)] {
             assert_eq!(m.is_switched(name), switched, "{name}");
+        }
+    }
+
+    /// A line that says nothing of a build refuses the plan, and the refusal quotes it; so does
+    /// a conditional that is not closed, not opened, or cannot be read.
+    #[test]
+    fn a_line_that_says_nothing_of_a_build_is_refused() {
+        const NO_LINE: &str = "a line that is no rule, no variable and no directive";
+        const NO_IF: &str = "below no conditional";
+        for (text, line, why) in [
+            ("no line of a build", "no line of a build", NO_LINE),
+            ("x:\n\techo 1\n    echo 2", "echo 2", "a line of a recipe starts with a tab"),
+            ("T = some words\n$(T)", "$(T)", NO_LINE),
+            ("a b = c", "a b = c", NO_LINE),
+            ("override some words", "override some words", NO_LINE),
+            ("endef", "endef", NO_LINE),
+            ("word ; echo a: b", "word ; echo a: b", NO_LINE),
+            ("; echo 1", "; echo 1", NO_LINE),
+            ("$$", "$$", NO_LINE),
+            ("<<<<<<< HEAD", "<<<<<<< HEAD", NO_LINE),
+            ("$(info hello", "$(info hello", NO_LINE),
+            ("ifeq(a,a)", "ifeq(a,a)", NO_LINE),
+            ("ifeq a b\nendif", "ifeq a b", "does not name the two texts"),
+            ("ifeq (a,b)\nelse ifneq (a)\nendif", "else ifneq (a)", "does not name the two texts"),
+            ("endif", "endif", NO_IF),
+            ("else", "else", NO_IF),
+            ("ifeq (a,a)\nelse\nelse\nendif", "else", NO_IF),
+            ("ifeq (a,a)\nelse\nelse ifeq (a,b)\nendif", "else ifeq (a,b)", NO_IF),
+            ("x:\n\techo 1\nifeq (a,a)\n\techo 2", "endif", "that no `endif` closes"),
+        ] {
+            let mut m = MakeModel::default();
+            m.ingest(&format!("{text}\n")).unwrap();
+            let refused = m.uncarried_reads();
+            let named = format!("`{line}`");
+            assert!(refused.iter().any(|said| said.contains(why) && said.contains(&named)), "{text}: {refused:?}");
         }
     }
 

@@ -98,7 +98,8 @@ impl MakeModel {
                 bail!("`{line}`: the files the build configuration includes include one another without end");
             }
             self.reading.push(name.clone());
-            let balanced = self.ingest_within(&text, Some(CondFrame { active, taken: true, flags: flags.clone() }))?;
+            let around = CondFrame { active, taken: true, flags: flags.clone(), at_its_last_half: true };
+            let balanced = self.ingest_within(&text, Some(around))?;
             self.reading.pop();
             if !balanced && active {
                 self.refuse(format!(
