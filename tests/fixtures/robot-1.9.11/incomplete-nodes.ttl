@@ -1,0 +1,35 @@
+@prefix : <http://ex.org/#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix swrl: <http://www.w3.org/2003/11/swrl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+<http://ex.org/o> a owl:Ontology .
+:A a owl:Class . :B a owl:Class . :C a owl:Class . :D a owl:Class .
+:p a owl:ObjectProperty .
+:d a owl:DatatypeProperty . :e a owl:DatatypeProperty . :f a owl:DatatypeProperty .
+:i a owl:NamedIndividual .
+# Where a class is wanted: a restriction of no property, one with no filler, and nodes that
+# say nothing of what they are.
+:A rdfs:subClassOf [ a owl:Restriction ; owl:minCardinality 2 ] .
+:B owl:equivalentClass [ a owl:Restriction ; owl:onProperty :p ] .
+:i a [ a owl:Class ] .
+:p rdfs:domain [] .
+:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a owl:Class ; rdfs:label "a class" ] ] .
+[] a owl:Axiom ; owl:annotatedSource :D ; owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget _:n ; rdfs:comment "why" .
+:D rdfs:subClassOf _:n .
+_:n a owl:Restriction ; owl:onProperty :q ; owl:maxCardinality 3 .
+<urn:x> a swrl:Variable .
+[] a swrl:Imp ;
+    swrl:body ( [ a swrl:ClassAtom ; swrl:classPredicate [ a owl:Class ] ; swrl:argument1 <urn:x> ] ) ;
+    swrl:head ( [ a swrl:DataRangeAtom ; swrl:dataRange [ a rdfs:Datatype ] ; swrl:argument1 <urn:x> ] ) .
+# Where a data range is.
+:d rdfs:range [ a rdfs:Datatype ] .
+:A rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :d ; owl:someValuesFrom [ a rdfs:Datatype ] ] .
+# Facets stated of the restriction itself, and a list with a member that is no facet.
+:e rdfs:range [ a rdfs:Datatype ; owl:onDatatype xsd:integer ; xsd:minInclusive 3 ; xsd:maxInclusive 5 ] .
+:f rdfs:range [ a rdfs:Datatype ; owl:onDatatype xsd:integer ; owl:withRestrictions ( [ xsd:minInclusive 3 ] [] ) ] .
+# Restrictions no axiom uses.
+[] a owl:Restriction ; owl:onProperty :p ; owl:minCardinality "1"^^xsd:nonNegativeInteger .
+[] a owl:Restriction ; owl:onProperty :d ; owl:hasValue "seven" .
+:r a owl:Restriction ; owl:onProperty :p ; owl:cardinality 1 .

@@ -992,3 +992,66 @@ fn an_xref_list_that_does_not_close_is_refused() {
         assert!(error.contains("missing closing ']' for the xref list"), "{list}: {error}");
     }
 }
+
+/// The document `lines` make after a header that names an ontology `x`, read as OBO.
+fn read_lines(lines: &str) -> anyhow::Result<owlmake::model::Model> {
+    let doc = format!("format-version: 1.2\nontology: x\n{lines}");
+    io::load_from(std::io::Cursor::new(doc.into_bytes()), Format::Obo)
+}
+
+/// A document in another syntax is refused, and so is one with a single line that is
+/// none of OBO's; the error names the line. ROBOT 1.9.11 refuses each of these.
+#[test]
+fn a_line_that_is_not_obo_refuses_the_document() {
+    let functional = "Ontology(<http://example.org/edit.owl>\nDeclaration(Class(<http://example.org/A>))\n)\n";
+    let read = io::load_from(std::io::Cursor::new(functional.as_bytes().to_vec()), Format::Obo);
+    let error = format!("{:#}", read.err().expect("a functional document was read as OBO"));
+    assert!(error.contains("OBO line 3: expected a tag"), "{error}");
+
+    let term = "\n[Term]\nid: X:1\nname: one\n";
+    for (lines, at, why) in [
+        // A line with no tag, in the header and in a frame.
+        (format!("nonsense\n{term}"), 3, "expected a tag"),
+        (format!("{term}nonsense\n"), 7, "expected a tag"),
+        (format!("{term}def: \"a text that\ngoes on\" []\n"), 8, "expected a tag"),
+        (format!("{term}\t\n"), 7, "expected a tag"),
+        // A frame of another name, or with more on its line than its name.
+        (format!("{term}\n[Annotation]\nid: X:2\n"), 8, "expected a [Term]"),
+        (format!("{term}\n[term]\nid: X:2\n"), 8, "expected a [Term]"),
+        (format!("{term}[note]\n"), 7, "expected a [Term]"),
+        (format!("{term}\n[Term] ! x\nid: X:2\n"), 8, "expected the end of the line"),
+        // A frame whose next line is not its `id:`.
+        ("\n[Term]\nname: one\nid: X:1\n".to_string(), 5, "expected the frame's `id:`"),
+        ("\n[Term]\n\nid: X:1\n".to_string(), 5, "expected the frame's `id:`"),
+        ("\n[Term]\n! c\nid: X:1\n".to_string(), 5, "expected the frame's `id:`"),
+        ("\n[Typedef]\n  id: r\n".to_string(), 5, "expected the frame's `id:`"),
+    ] {
+        let error = format!("{:#}", read_lines(&lines).err().unwrap_or_else(|| panic!("read {lines:?}")));
+        assert!(error.contains(&format!("OBO line {at}: {why}")), "{lines:?}: {error}");
+    }
+    let error = format!("{:#}", read_lines("\n[Term]\n").err().expect("read a frame with no line"));
+    assert!(error.contains("it ends where the `id:` of its last [Term] frame is expected"), "{error}");
+}
+
+/// Blank lines, comments, spaces ahead of a tag or a frame and after a frame's name,
+/// CRLF line ends and a byte order mark say nothing. ROBOT 1.9.11 reads each of these.
+#[test]
+fn blank_lines_comments_and_spaces_say_nothing_in_obo() {
+    let functional = |mut model| {
+        let mut written = Vec::new();
+        io::write_to(&mut model, &mut written, Format::Functional).unwrap();
+        String::from_utf8(written).unwrap()
+    };
+    let plain = "\n[Term]\nid: X:1\nname: one\nxref: A:1\n";
+    let expected = functional(read_lines(plain).unwrap());
+    assert!(expected.contains("\"one\"") && expected.contains("\"A:1\""), "{expected}");
+    for lines in [
+        "! remark\n  ! more\n   \n[Term]\nid: X:1\nname: one\nxref: A:1\n",
+        "\n  [Term]   \nid: X:1\n\n! c\nname: one\n   \n   xref: A:1\n  ! d\n",
+        "\r\n[Term]\r\nid: X:1\r\nname: one\r\nxref: A:1\r\n",
+    ] {
+        assert_eq!(functional(read_lines(lines).unwrap()), expected, "{lines:?}");
+    }
+    let marked = format!("\u{feff}format-version: 1.2\nontology: x\n{plain}");
+    assert_eq!(functional(load_obo(&marked)), expected);
+}

@@ -6,8 +6,9 @@
 #   scripts/gen_undeclared_in_imports_fixture.sh
 #
 # It writes robot/<case> in tests/fixtures/undeclared-in-imports, over edit.ofn, which
-# imports part.ofn, which imports below.ofn, and over both.ofn, which states some of what
-# part.ofn does. Needs docker, for the ROBOT 1.9.11 of the ODK image.
+# imports part.ofn, which imports below.ofn, over both.ofn, which states some of what
+# part.ofn does, and over named.ofn, which imports names.ofn. Needs docker, for the ROBOT
+# 1.9.11 of the ODK image.
 #
 # tests/recipe.rs holds owlmake to them, as commands and as a build's steps.
 set -euo pipefail
@@ -50,6 +51,20 @@ robot reason -i edit.ofn --create-new-ontology-with-annotations true relax \
 robot reason -i both.ofn --create-new-ontology true merge -o robot/new-of-both.ofn
 robot reason -i both.ofn --create-new-ontology-with-annotations true -o robot/new-of-both-annotated.ofn
 robot reason -i both.ofn --create-new-ontology true --exclude-duplicate-axioms true -o robot/new-without-duplicates.ofn
+# The closure gives a type to what it declares, and to no entity it only names. A merge
+# attributes nothing to its ontologies.
+for named in "new --create-new-ontology" "annotated --create-new-ontology-with-annotations"; do
+    read -r name option <<< "$named"
+    new_named="reason -i named.ofn $option true"
+    for format in owl ttl ofn; do
+        robot $new_named -o "robot/$name-names.$format"
+        robot $new_named remove --select imports -o "robot/$name-names-removed.$format"
+    done
+    robot $new_named merge --annotate-defined-by true -o "robot/$name-names-defined.ofn"
+    robot $new_named merge -i other.ofn --annotate-derived-from true --annotate-defined-by true -o "robot/$name-names-attributed.ofn"
+    robot $new_named merge --annotate-derived-from true --annotate-defined-by true --collapse-import-closure false \
+        merge -o "robot/$name-names-kept.ofn"
+done
 # These end that closure.
 robot $new reason merge -o robot/new-reasoned.ofn
 robot $new materialize merge -o robot/new-materialized.ofn

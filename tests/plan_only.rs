@@ -11023,3 +11023,227 @@ fn a_file_taken_as_new_is_not_made_and_what_needs_it_is() {
     }
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// A step names terms by the built-in prefix map its command has when it is run by
+/// hand, unless the plan states a release, and then by the map of that release: the
+/// one of ROBOT 1.9.11 for ODK 1.7, and the one of ROBOT 1.9.10 for ODK 1.6.1. They
+/// give `FMA:7088` to two terms. Both are held to what those two releases write of the
+/// same ontology, with the Makefile and from the plan alone.
+#[test]
+fn a_step_names_terms_by_the_prefix_map_of_the_release_the_plan_states() {
+    let root = scratch("steps-prefix-map");
+    let current = "ID,IRI\n\
+                   CHEMINF:000001,http://semanticscience.org/resource/CHEMINF_000001\n\
+                   FMA:7088,http://purl.org/sig/ont/fma/7088\n\
+                   obo:FMA_7088,http://purl.obolibrary.org/obo/FMA_7088\n";
+    let robot_1_9_10 = "ID,IRI\n\
+                   FMA:7088,http://purl.obolibrary.org/obo/FMA_7088\n\
+                   http://purl.org/sig/ont/fma/7088,http://purl.org/sig/ont/fma/7088\n\
+                   http://semanticscience.org/resource/CHEMINF_000001,http://semanticscience.org/resource/CHEMINF_000001\n";
+    let odk = |release: &str| {
+        format!("ODK_VERSION_MAKEFILE = {release}\nANNOTATE_ONTOLOGY_VERSION = annotate -V http://example.org/v\n")
+    };
+    let sig = "http://purl.org/sig/ont/fma/";
+    let obo = "http://purl.obolibrary.org/obo/FMA_";
+    for (stated, table, fma) in
+        [(String::new(), current, sig), (odk("v1.7"), current, sig), (odk("v1.6.1"), robot_1_9_10, obo)]
+    {
+        let _ = std::fs::remove_dir_all(&root);
+        write(
+            &root.join("e.ofn"),
+            "Prefix(:=<http://example.org/>)\n\
+             Ontology(<http://example.org/e>\n\
+             Declaration(Class(<http://purl.org/sig/ont/fma/7088>))\n\
+             Declaration(Class(<http://purl.obolibrary.org/obo/FMA_7088>))\n\
+             Declaration(Class(<http://semanticscience.org/resource/CHEMINF_000001>))\n\
+             )\n",
+        );
+        write(
+            &root.join("Makefile"),
+            &format!(
+                "{stated}all: o.csv p.json f.ofn\n\
+                 o.csv: e.ofn\n\trobot export -i $< --header \"ID|IRI\" --export $@\n\
+                 p.json:\n\trobot export-prefixes --output $@\n\
+                 f.ofn: e.ofn\n\trobot filter -i $< --term FMA:7088 -o $@\n"
+            ),
+        );
+        for how in ["with the Makefile", "from the plan alone"] {
+            if how == "from the plan alone" {
+                let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&root).output().unwrap();
+                assert!(out.status.success(), "{stated}{}", String::from_utf8_lossy(&out.stderr));
+                std::fs::remove_file(root.join("Makefile")).unwrap();
+                for made in ["o.csv", "p.json", "f.ofn"] {
+                    std::fs::remove_file(root.join(made)).unwrap();
+                }
+            }
+            let out = bin().args(["make", "all", "-C"]).arg(&root).output().unwrap();
+            assert!(out.status.success(), "{stated}{how}:\n{}", String::from_utf8_lossy(&out.stderr));
+            let made = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();
+            assert_eq!(made("o.csv"), table, "{stated}{how}");
+            assert!(made("p.json").contains(&format!("\"FMA\" : \"{fma}\"")), "{stated}{how}:\n{}", made("p.json"));
+            assert!(made("f.ofn").contains(&format!("Declaration(Class(<{fma}7088>))")), "{stated}{how}:\n{}", made("f.ofn"));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// `export-prefixes` in a chain writes the prefixes of its own command line, whatever
+/// the commands around it work on: they go on from one another as if it did not stand
+/// there. A line of it alone takes no ontology from the target's prerequisites. The lines
+/// and what each writes are ROBOT 1.9.11's, with the Makefile and from the plan alone.
+#[test]
+fn a_recipe_writes_prefixes_among_other_ontology_commands() {
+    let root = scratch("prefixes-in-a-chain");
+    let ontology = |classes: &str| {
+        format!("Prefix(:=<http://example.org/>)\nOntology(<http://example.org/a>\n{classes})\n")
+    };
+    // The target, its recipe, the prefix file among what it writes, and the prefix that
+    // file gives `http://example.org/`, where it gives one.
+    let cases = [
+        ("p.json", "robot merge -i a.ofn export-prefixes -o $@", "p.json", None),
+        ("p.json", "robot export-prefixes -o $@", "p.json", None),
+        ("p.json", "robot merge -i a.ofn export-prefixes > $@", "p.json", None),
+        ("p.json", "robot merge -i a.ofn export-prefixes --add-prefix 'ex: http://example.org/' -o $@", "p.json", Some("ex")),
+        ("p.json", "robot --prefix 'ex: http://example.org/' merge -i a.ofn export-prefixes -o $@", "p.json", Some("ex")),
+        ("p.json", "robot merge -i a.ofn --prefix 'ex: http://example.org/' export-prefixes -o $@", "p.json", None),
+        ("p.json", "robot merge -i a.ofn export-prefixes -o first.json export-prefixes -o $@", "p.json", None),
+        ("o.ofn", "robot merge -i a.ofn export-prefixes -o p.json remove --term http://example.org/B -o $@", "p.json", None),
+        ("o.ofn", "robot export-prefixes -o p.json remove -i a.ofn --term http://example.org/B -o $@", "p.json", None),
+        ("o.ofn", "robot remove -i a.ofn --term http://example.org/B -o $@ export-prefixes -o p.json", "p.json", None),
+    ];
+    for (goal, recipe, prefixes, bound) in cases {
+        let _ = std::fs::remove_dir_all(&root);
+        write(
+            &root.join("a.ofn"),
+            &ontology("Declaration(Class(<http://example.org/A>))\nDeclaration(Class(<http://example.org/B>))\n"),
+        );
+        write(&root.join("Makefile"), &format!("{goal}: a.ofn\n\t{recipe}\n"));
+        for how in ["with the Makefile", "from the plan alone"] {
+            if how == "from the plan alone" {
+                let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&root).output().unwrap();
+                assert!(out.status.success(), "{recipe}:\n{}", String::from_utf8_lossy(&out.stderr));
+                for gone in ["Makefile", goal, prefixes] {
+                    let _ = std::fs::remove_file(root.join(gone));
+                }
+            }
+            let out = bin().args(["make", goal, "-C"]).arg(&root).output().unwrap();
+            assert!(out.status.success(), "{recipe}, {how}:\n{}", String::from_utf8_lossy(&out.stderr));
+            let context = std::fs::read_to_string(root.join(prefixes)).unwrap();
+            assert!(context.contains("\"GO\" : \"http://purl.obolibrary.org/obo/GO_\""), "{recipe}, {how}:\n{context}");
+            let named = context.lines().find_map(|line| line.trim().strip_suffix(": \"http://example.org/\""));
+            assert_eq!(named.map(|name| name.trim().trim_matches('"')), bound, "{recipe}, {how}:\n{context}");
+            if goal == "o.ofn" {
+                let made = std::fs::read_to_string(root.join(goal)).unwrap();
+                let holds = |class: &str| made.contains(&format!("Declaration(Class(<http://example.org/{class}>))"));
+                assert_eq!((holds("A"), holds("B")), (true, false), "{recipe}, {how}:\n{made}");
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The left side of a `diff` is the ontology the command before it hands on, whatever
+/// the line says of one: `--left`, `--left-iri` and `--left-catalog` are not read, so
+/// that what they name need not be there. A `diff` that opens the line reads them. What
+/// each line reports is what ROBOT 1.9.11 does, by hand, in a recipe and from the plan
+/// alone.
+#[test]
+fn a_diff_compares_the_ontology_it_is_handed() {
+    let root = scratch("diff-in-a-chain");
+    let over_a = "2 axioms in left ontology but not in right ontology:\n\
+                  - Declaration(Class(<http://example.org/A>))\n\
+                  - OntologyID(OntologyIRI(<http://example.org/a>) VersionIRI(<null>))\n\n\
+                  2 axioms in right ontology but not in left ontology:\n\
+                  + Declaration(Class(<http://example.org/B>))\n\
+                  + OntologyID(OntologyIRI(<http://example.org/b>) VersionIRI(<null>))\n";
+    let same = "Ontologies are identical\n";
+    let cases = [
+        ("merge -i a.ofn diff --left b.ofn --right b.ofn -o o.txt", over_a),
+        ("merge -i a.ofn diff --left b.ofn --right a.ofn -o o.txt", same),
+        ("merge -i a.ofn diff --right b.ofn -o o.txt", over_a),
+        ("merge -i a.ofn diff --left none.ofn --left-catalog none.xml --right b.ofn -o o.txt", over_a),
+        ("merge -i a.ofn diff --left-iri http://none.invalid/a.ofn --right a.ofn -o o.txt", same),
+        ("merge -i a.ofn diff --left b.ofn --right a.ofn -o d.txt diff --left b.ofn --right b.ofn -o o.txt", over_a),
+        ("diff --left a.ofn --right b.ofn -o o.txt", over_a),
+        ("export-prefixes -o p.json diff --left b.ofn --right b.ofn -o o.txt", same),
+    ];
+    for (line, report) in cases {
+        let _ = std::fs::remove_dir_all(&root);
+        for (file, class) in [("a", "A"), ("b", "B")] {
+            write(
+                &root.join(format!("{file}.ofn")),
+                &format!("Ontology(<http://example.org/{file}>\nDeclaration(Class(<http://example.org/{class}>))\n)\n"),
+            );
+        }
+        write(&root.join("Makefile"), &format!("o.txt: a.ofn b.ofn\n\trobot {}\n", line.replace("o.txt", "$@")));
+        for how in ["by hand", "with the Makefile", "from the plan alone"] {
+            let _ = std::fs::remove_file(root.join("o.txt"));
+            if how == "from the plan alone" {
+                let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&root).output().unwrap();
+                assert!(out.status.success(), "{line}:\n{}", String::from_utf8_lossy(&out.stderr));
+                std::fs::remove_file(root.join("Makefile")).unwrap();
+            }
+            let args: Vec<&str> = if how == "by hand" { line.split(' ').collect() } else { vec!["make", "o.txt"] };
+            let out = bin().args(args).current_dir(&root).output().unwrap();
+            assert!(out.status.success(), "{line}, {how}:\n{}", String::from_utf8_lossy(&out.stderr));
+            assert_eq!(std::fs::read_to_string(root.join("o.txt")).unwrap(), report, "{line}, {how}");
+        }
+    }
+    // A report that says where each side was read from does not say `--left`.
+    let args = "merge -i a.ofn diff --left b.ofn --right b.ofn -f markdown -o o.txt";
+    let out = bin().args(args.split(' ')).current_dir(&root).output().unwrap();
+    assert!(out.status.success(), "{args}:\n{}", String::from_utf8_lossy(&out.stderr));
+    let report = std::fs::read_to_string(root.join("o.txt")).unwrap();
+    assert_eq!(report.matches("b.ofn").count(), 1, "{args}:\n{report}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The files of `--queries` are every word up to the next option, a command's name
+/// included, so a command that follows them has another option before it. Which lines
+/// fail, and what the others write, is as ROBOT 1.9.11 has it, by hand, in a recipe and
+/// from the plan alone.
+#[test]
+fn the_files_of_queries_are_every_word_up_to_the_next_option() {
+    let root = scratch("queries-then-a-command");
+    let cases = [
+        ("verify -i a.ofn --queries none.rq export --header ID --export o.csv", false),
+        ("verify -i a.ofn --queries none.rq convert -o o.ofn", false),
+        ("verify -i a.ofn -q none.rq convert -o o.ofn", false),
+        ("query -i a.ofn --queries none.rq convert -o o.ofn", false),
+        ("verify -i a.ofn --queries none.rq --output-dir . export --header ID --export o.csv", true),
+        ("verify --queries none.rq -i a.ofn convert -o o.ofn", true),
+        ("query -i a.ofn --queries none.rq --output-dir . convert -o o.ofn", true),
+        // A query file of the same name as a command.
+        ("verify -i a.ofn --queries none.rq reduce --output-dir . convert -o o.ofn", true),
+    ];
+    for (line, runs) in cases {
+        let file = line.rsplit(' ').next().unwrap();
+        let _ = std::fs::remove_dir_all(&root);
+        write(&root.join("a.ofn"), "Ontology(<http://example.org/a>\nDeclaration(Class(<http://example.org/A>))\n)\n");
+        for query in ["none.rq", "reduce"] {
+            write(&root.join(query), "SELECT ?s WHERE { ?s a <http://example.org/nothing> }\n");
+        }
+        write(&root.join("Makefile"), &format!("{file}: a.ofn none.rq\n\trobot {}\n", line.replace(file, "$@")));
+        for how in ["by hand", "with the Makefile", "from the plan alone"] {
+            let _ = std::fs::remove_file(root.join(file));
+            if how == "from the plan alone" {
+                let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&root).output().unwrap();
+                assert!(out.status.success(), "{line}:\n{}", String::from_utf8_lossy(&out.stderr));
+                std::fs::remove_file(root.join("Makefile")).unwrap();
+            }
+            let args: Vec<&str> = if how == "by hand" { line.split(' ').collect() } else { vec!["make", file] };
+            let out = bin().args(args).current_dir(&root).output().unwrap();
+            let said = String::from_utf8_lossy(&out.stderr);
+            assert_eq!(out.status.success(), runs, "{line}, {how}:\n{said}");
+            assert_eq!(root.join(file).exists(), runs, "{line}, {how}:\n{said}");
+            if how == "by hand" && !runs {
+                assert!(said.contains("is read as a query file, and there is none of that name"), "{line}:\n{said}");
+            }
+            if runs {
+                let written = std::fs::read_to_string(root.join(file)).unwrap();
+                assert!(written.contains("http://example.org/A"), "{line}, {how}:\n{written}");
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}

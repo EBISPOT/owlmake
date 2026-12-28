@@ -1,0 +1,77 @@
+Prefix(:=<http://example.org/edit.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/edit.owl>
+
+Declaration(Class(<http://example.org/A>))
+Declaration(Class(<http://example.org/B>))
+Declaration(Class(<http://example.org/C>))
+Declaration(Class(<http://example.org/C2>))
+Declaration(Class(<http://example.org/D>))
+Declaration(Class(<http://example.org/E>))
+Declaration(Class(<http://example.org/M>))
+Declaration(Class(<http://example.org/N>))
+Declaration(Class(<http://example.org/N2>))
+Declaration(Class(<http://example.org/X>))
+Declaration(Class(<http://example.org/Y>))
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/A> (<http://example.org/A>)
+
+SubClassOf(<http://example.org/A> <http://example.org/C>)
+SubClassOf(<http://example.org/A> <http://example.org/C2>)
+SubClassOf(<http://example.org/A> <http://example.org/D>)
+SubClassOf(<http://example.org/A> owl:Thing)
+
+# Class: <http://example.org/B> (<http://example.org/B>)
+
+SubClassOf(<http://example.org/B> <http://example.org/E>)
+SubClassOf(<http://example.org/B> <http://example.org/X>)
+SubClassOf(<http://example.org/B> <http://example.org/Y>)
+SubClassOf(<http://example.org/B> owl:Thing)
+
+# Class: <http://example.org/C> (<http://example.org/C>)
+
+SubClassOf(<http://example.org/C> <http://example.org/D>)
+SubClassOf(<http://example.org/C> owl:Thing)
+
+# Class: <http://example.org/C2> (<http://example.org/C2>)
+
+SubClassOf(<http://example.org/C2> <http://example.org/D>)
+SubClassOf(<http://example.org/C2> owl:Thing)
+
+# Class: <http://example.org/D> (<http://example.org/D>)
+
+SubClassOf(<http://example.org/D> owl:Thing)
+
+# Class: <http://example.org/E> (<http://example.org/E>)
+
+SubClassOf(<http://example.org/E> owl:Thing)
+
+# Class: <http://example.org/M> (<http://example.org/M>)
+
+SubClassOf(<http://example.org/M> <http://example.org/N>)
+
+# Class: <http://example.org/N2> (<http://example.org/N2>)
+
+SubClassOf(<http://example.org/N2> owl:Thing)
+
+# Class: <http://example.org/X> (<http://example.org/X>)
+
+SubClassOf(<http://example.org/X> <http://example.org/E>)
+SubClassOf(<http://example.org/X> owl:Thing)
+
+# Class: <http://example.org/Y> (<http://example.org/Y>)
+
+SubClassOf(<http://example.org/Y> <http://example.org/E>)
+SubClassOf(<http://example.org/Y> owl:Thing)
+
+
+)

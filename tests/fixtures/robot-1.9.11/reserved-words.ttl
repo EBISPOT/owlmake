@@ -1,0 +1,18 @@
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix dc: <http://purl.org/dc/elements/1.1/> .
+ex:o a owl:Ontology .
+ex:A a owl:Class ;
+    ex:note [ dc:date "1" ; owl:topDataProperty "text" ; owl:topObjectProperty ex:i ] ,
+        [ dc:date "2" ; owl:topDataProperty ex:i ] ,
+        [ dc:date "3" ; owl:Class ex:B , "text" ; rdf:nil ex:B , "text" ; rdfs:label "a label" ] ,
+        [ dc:date "4" ; owl:equivalentProperty ex:p ; owl:inverseOf "text" ; owl:members ex:B ; ex:p ex:i ] ,
+        [ dc:date "5" ; rdfs:domain "text" ; owl:assertionProperty [ rdfs:label "inner" ; rdfs:Datatype ex:B ] ] .
+ex:B a owl:Class ; rdfs:label "b" .
+ex:note a owl:AnnotationProperty .
+ex:p a owl:ObjectProperty .
+ex:i a owl:NamedIndividual .
+[] a ex:A ; rdf:Property ex:B ; owl:targetValue ex:B ; dc:date "6" .
+[] a owl:Axiom ; owl:annotatedSource ex:B ; owl:annotatedProperty rdfs:label ; owl:annotatedTarget "b" ; rdfs:comment "why" ; owl:Class ex:A .
