@@ -659,6 +659,15 @@ fn each_need<N>(
     first
 }
 
+/// `made`, what came of making `target`. A failure is recorded (`Repo::failed`), so that
+/// whatever reaches the target later in the run is told so and does not try it again.
+fn noting_a_failure<T>(repo: &Repo, target: &str, made: Result<T>) -> Result<T> {
+    if made.is_err() {
+        repo.failed.lock().unwrap().insert(target.to_string());
+    }
+    made
+}
+
 /// `made`, what came of making one thing a target needs, and then what comes of `next`,
 /// which makes the rest: a failure ends it, or goes on under `-k`, as in [`each_need`].
 fn and_the_rest(repo: &Repo, made: Result<()>, next: impl FnOnce() -> Result<()>) -> Result<()> {
@@ -1461,13 +1470,16 @@ fn build_named_module(
         }
         return Ok(());
     }
+    if failed_has(repo, name) {
+        return Err(Claimed::failed(name));
+    }
     if !seen.insert(name.to_string()) || memo_has(repo, name) {
         return Ok(());
     }
     let catalog = load_catalog_planned(repo);
     let work = repo.work_dir(&repo.output_dir)?;
-    build_one_import(repo, repo.plan, imp, &catalog, &work)
-        .with_context(|| format!("rebuilding import module `{}`", imp.id))?;
+    let made = build_one_import(repo, repo.plan, imp, &catalog, &work);
+    noting_a_failure(repo, name, made).with_context(|| format!("rebuilding import module `{}`", imp.id))?;
     repo.built.lock().unwrap().insert(name.to_string());
     Ok(())
 }
@@ -2063,11 +2075,7 @@ impl<'r> Release<'r> {
 
     /// Bring `need`, which `by`, something this release makes, needs, up to date.
     fn prerequisite(&self, need: &str, by: &str) -> Result<()> {
-        let made = self.visit(need, by);
-        if made.is_err() {
-            self.repo.failed.lock().unwrap().insert(need.to_string());
-        }
-        made
+        noting_a_failure(self.repo, need, self.visit(need, by))
     }
 
     /// The artefacts that make `need`: the one of that name, where the plan has a target
@@ -2998,6 +3006,15 @@ fn ensure_import_module(
     name: &str,
     seen: &mut std::collections::HashSet<String>,
 ) -> Result<bool> {
+    noting_a_failure(repo, name, visit_import_module(repo, imp, name, seen))
+}
+
+fn visit_import_module(
+    repo: &Repo,
+    imp: &crate::plan::ImportPlan,
+    name: &str,
+    seen: &mut std::collections::HashSet<String>,
+) -> Result<bool> {
     if made_by_its_rule(repo, imp, name) {
         let before = repo.made_at(name);
         run_target_recipe_inner(repo, name, seen)?;
@@ -3193,11 +3210,7 @@ fn run_target_recipe_inner(
     target: &str,
     seen: &mut std::collections::HashSet<String>,
 ) -> Result<()> {
-    let built = visit_target_recipe(repo, target, seen);
-    if built.is_err() {
-        repo.failed.lock().unwrap().insert(target.to_string());
-    }
-    built
+    noting_a_failure(repo, target, visit_target_recipe(repo, target, seen))
 }
 
 fn visit_target_recipe(
@@ -3519,11 +3532,7 @@ pub fn run_target_steps(repo: &OdkRepo, plan: &Plan, target: &str, opts: &ExecOp
             crate::spec::PLAN_FILE
         )
     })?;
-    let ran = run_own_steps(&repo, target, a, false);
-    if ran.is_err() {
-        repo.failed.lock().unwrap().insert(target.to_string());
-    }
-    ran
+    noting_a_failure(&repo, target, run_own_steps(&repo, target, a, false))
 }
 
 /// Whether `target` is made again, once what it needs is up to date: a phony
