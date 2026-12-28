@@ -2423,9 +2423,12 @@ fn pattern_targets_of(
             let planned_so = || plan_rule_by(repo, make, robot_prefix, &target, false, Some((rule, Some(mark()))));
             // What the plan computes is all that reading the rule came to, whether a step
             // refers to it or not.
-            let otherwise = |planned: &ArtefactPlan| match make.stem_values.borrow().is_empty() || rule.recipe.is_empty() {
-                true => None,
-                false => otherwise_made(repo, make, robot_prefix, rule, pattern, planned),
+            let otherwise = |planned: &ArtefactPlan| {
+                let of_the_stem = crate::plan::stem_values::of_the_stem(&target).len();
+                let computes = make.stem_values.borrow().len() > of_the_stem || !planned.stem_values.is_empty();
+                (computes && !rule.recipe.is_empty())
+                    .then(|| otherwise_made(repo, make, robot_prefix, rule, pattern, planned))
+                    .flatten()
             };
             make.stem_uses.borrow_mut().clear();
             let mut planned = planned_so();
@@ -2469,7 +2472,11 @@ fn pattern_targets_of(
                 // changes: `%` in the pattern, and `$*` for the text it
                 // stands for.
                 use crate::plan::stem_values::{holds_value, spelled_values};
-                let why = spelled_values(&why.join("; ").replace(MARK, "$*"), &|_| "$(…)".to_string());
+                let of_the_stem = crate::plan::stem_values::of_the_stem(&target).len();
+                let why = spelled_values(&why.join("; ").replace(MARK, "$*"), &|n| match n <= of_the_stem {
+                    true => "$*".to_string(),
+                    false => "$(…)".to_string(),
+                });
                 let of_the_name = |names: Vec<String>| names.into_iter().filter(|name| !holds_value(name)).collect();
                 planned = ArtefactPlan {
                     steps: vec![Step::Refused {
@@ -2742,7 +2749,7 @@ fn plan_rule_by(
 ) -> Option<ArtefactPlan> {
     let stated_once = target.contains(crate::plan::stems::MARK);
     if stated_once {
-        make.stem_values.take();
+        make.stem_values.replace(crate::plan::stem_values::of_the_stem(target));
     }
     let (planned, met) = make.met_by(|| plan_rule_read(repo, make, robot_prefix, target, by));
     let mut planned = planned?;
@@ -6582,17 +6589,13 @@ fn by_name(targets: &mut [ArtefactPlan]) {
 /// Makefile variables whose values are consumed at *execution* time and so must
 /// travel with the plan. Empty values are not recorded (they carry no more
 /// information than their absence).
-pub(crate) const EXEC_VARS: [&str; 7] = [
+pub(crate) const EXEC_VARS: [&str; 5] = [
     // `SRC` is recorded for recipes that still expand `$(SRC)`; the edit file the
     // BUILD reads is `Plan::edit_file`, resolved at ingest.
     "SRC",
     "OTHER_SRC",
     "ROBOT",
     "OBOBASE",
-    "ODK_VERSION_MAKEFILE",
-    // Read when deciding the obographs `meta` shape — a build-time question, so
-    // a plan-only repo has to carry the answer.
-    "ANNOTATE_ONTOLOGY_VERSION",
     // Where mirrors live. A hard-coded `mirror/` in the executor would write the
     // downloads of a repo that sets `$(MIRRORDIR)` somewhere its recipes do not
     // look — build configuration decided by a string constant instead of the plan.
@@ -8063,7 +8066,7 @@ fn named_prereqs(
     let mut autos = Autos::default();
     autos.set("@", target);
     if let Some(s) = stem.or(rule.stem.as_ref()) {
-        autos.set("*", &s.whole());
+        autos.set("*", &crate::plan::stem_values::given_by_the_stem(s, target));
     }
     // Order-only prerequisites are dependencies too — they just don't feed
     // `$^`/`$<`. Callers that build the graph need both; callers that expand the

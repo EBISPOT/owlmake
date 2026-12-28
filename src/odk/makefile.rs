@@ -1277,12 +1277,16 @@ impl MakeModel {
             .collect();
         let given = self.settle_parameters(&given, &|| super::gate::Structural::plan_value(&format!("$({name})")));
         // Reading one file the repository holds is how a configuration names the
-        // file its version is in.
-        let stated: String = pieces(given.trim())
+        // file its version is in. One that a pattern rule may make is that where it is all
+        // the version is: a run that makes it again finds that out
+        // ([`crate::plan::Plan::version_file`]).
+        let whole = pieces(given.trim());
+        let is_the_version = name == "VERSION" && whole.len() == 1;
+        let stated: String = whole
             .into_iter()
             .map(|piece| match piece {
                 Piece::Text(text) => text.to_string(),
-                Piece::Held(held) => match self.read_by(&held) {
+                Piece::Held(held) => match self.read_by(&held).filter(|file| is_the_version || !self.may_make(file)) {
                     Some(file) => crate::plan::file_ref(&file),
                     None => hold(held.kind, &held.key, &held.command),
                 },
@@ -3554,45 +3558,26 @@ impl MakeModel {
         holds(text) || self.vars.iter().any(|(name, variable)| !variable.simple && holds(&variable.value) && reads(name))
     }
 
-    /// Whether a rule of this configuration makes `file`: a build product, as
-    /// against a file the repository holds.
-    ///
-    /// An explicit rule makes its target when it has a recipe. A pattern rule
-    /// makes a file its target matches when each prerequisite the match gives
-    /// it is there to build from: a file the repository holds, a name the
-    /// configuration spells out, or a file some rule makes in turn. A `.PHONY`
-    /// name is no file, and a rule whose target is a bare `%`, with one colon, names
-    /// none.
+    /// Whether a rule of its own makes `file`. Whether a pattern rule does is the files'
+    /// to say, and they are read when a build runs ([`MakeModel::may_make`]).
     fn makes(&self, file: &str) -> bool {
-        self.makes_within(file, 4)
+        !self.phony.contains(file) && self.rules.get(file).is_some_and(|r| !r.recipe.is_empty())
     }
 
-    fn makes_within(&self, file: &str, chain: usize) -> bool {
-        if self.phony.contains(file) {
-            return false;
-        }
-        if self.rules.get(file).is_some_and(|r| !r.recipe.is_empty()) {
-            return true;
-        }
-        let there = |p: &str| {
-            self.mentioned_explicitly(p)
-                || self.base_dir.as_deref().map_or_else(|| Path::new(p).exists(), |d| d.join(p).exists())
-                || (chain > 0 && self.makes_within(p, chain - 1))
-        };
-        self.pattern_rules.iter().filter(|r| !r.recipe.is_empty()).any(|r| {
-            r.targets.iter().filter(|t| t.as_str() != "%" || r.double_colon).any(|t| {
-                Stem::of(t, "%", file).is_some_and(|stem| {
-                    r.prereqs.iter().filter(|p| is_pattern(p)).all(|p| there(&stem.names(p, "%")))
-                })
-            })
-        })
+    /// Whether a rule makes `file`, or a pattern rule does where the files it makes it from
+    /// are there.
+    fn may_make(&self, file: &str) -> bool {
+        // One for every name is for a file only where nothing else is known of it.
+        let for_any_name = |rule: &Rule, stem: &Stem| stem.whole() == file && !rule.double_colon;
+        self.makes(file)
+            || self.pattern_rules_for(file).iter().any(|(rule, stem)| !rule.recipe.is_empty() && !for_any_name(rule, stem))
     }
 
     /// Whether `cmd` names a file a rule of this configuration makes, as one of
     /// its words: `head -1 tmp/n.txt`, `wc -l < tmp/n.txt`, `grep -c x ./tmp/n.txt`.
     /// A word that is a pattern over file names (`tmp/*.txt`) names no one file.
     fn names_made_file(&self, cmd: &str) -> bool {
-        shell_words(cmd).any(|w| self.makes(w))
+        shell_words(cmd).any(|w| self.may_make(w))
     }
 
     /// What this configuration asks for that no plan can state, each named
@@ -5054,7 +5039,7 @@ impl Autos {
         }
         autos.set("|", &last.join(" "));
         if let Some(stem) = stem {
-            autos.set("*", &stem.whole());
+            autos.set("*", &crate::plan::stem_values::given_by_the_stem(stem, target));
         }
         autos
     }
@@ -6520,8 +6505,10 @@ impl MakeModel {
         hold(kind, &id.to_string(), cmd)
     }
 
-    /// The file whose contents are all that the held command `h` prints, where no
-    /// rule makes it: one the repository holds, that a curator edits. A file named
+    /// The file whose contents are all that the held command `h` prints, where it has no
+    /// rule of its own: one the repository holds, that a curator edits, or that a pattern
+    /// rule makes where the files it makes it from are there. A step reads either once what
+    /// its target needs is made. A file named
     /// after the text a pattern rule's `%` stands for is one file for each name,
     /// and none.
     fn read_by(&self, h: &Held) -> Option<String> {
@@ -6536,7 +6523,7 @@ impl MakeModel {
             | HeldKind::Chosen => return None,
         };
         let file = read_file_command(&command)?;
-        (!self.makes(file) && !file.contains(crate::plan::stems::MARK)).then(|| file.to_string())
+        (!self.makes(file) && !crate::plan::stem_values::holds_mark(file)).then(|| file.to_string())
     }
 
     /// Settle which of the files the commands of `parked` read are named in the
@@ -6723,7 +6710,7 @@ impl MakeModel {
     /// one folder. So does one with the text of a pattern rule's `%` in it: the names
     /// are those of another pattern for each name the rule makes.
     fn names_of(&self, each: crate::plan::Each, why: &super::gate::Structural) -> String {
-        if each.pattern.contains(crate::plan::stems::MARK) {
+        if crate::plan::stem_values::holds_mark(&each.pattern) {
             self.stem_use(format!("is part of `{}`, a pattern of file names", each.pattern));
             return String::new();
         }
@@ -8788,6 +8775,13 @@ impl MakeModel {
         let mut out: std::collections::BTreeMap<String, OwnVariable> = Default::default();
         for line in lines {
             if self.command_line_vars.contains(&line.name) && !line.how.overriding && !Self::is_run_input(&line.name) {
+                continue;
+            }
+            // A default for the names of one pattern gives nothing where a line for another
+            // has, but says whether the variable is exported and `private`. A target's own
+            // lines give it its variables whatever those for patterns do.
+            if let Some(own) = out.get_mut(&line.name).filter(|_| line.how.yields && is_pattern(&line.of)) {
+                (own.how.private, own.how.exported) = (line.how.private, line.how.exported);
                 continue;
             }
             let (after_the_builds, how) = (line.adds, line.how);
