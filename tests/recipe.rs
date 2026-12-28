@@ -1236,6 +1236,132 @@ fn the_structural_reasoner_has_the_classes_equal_to_thing_and_nothing() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Why a class that has no members is below another is why it has none, and why every
+/// class is below one that `owl:Thing` is below is why `owl:Thing` is. As ROBOT 1.9.11
+/// writes them (`scripts/gen_reasoner_readings_fixture.sh`).
+#[test]
+fn explain_gives_the_reason_a_class_has_no_members() {
+    let files = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/reasoner-readings");
+    let dir = workdir("reasons-for-no-members");
+    for name in ["unsatisfiable", "disjoint", "above-thing"] {
+        for reasoner in ["elk", "emr", "whelk"] {
+            let report = dir.join(format!("{name}.{reasoner}.md"));
+            let out = std::process::Command::new(BIN)
+                .args(["explain", "--reasoner", reasoner, "--axiom"])
+                .arg("http://example.org/C SubClassOf http://example.org/D")
+                .arg("-i")
+                .arg(files.join(format!("{name}.ofn")))
+                .arg("--explanation")
+                .arg(&report)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{name}, {reasoner}: {}", String::from_utf8_lossy(&out.stderr));
+            let read = |path: PathBuf| std::fs::read_to_string(path).unwrap();
+            let robot = files.join("robot").join(report.file_name().unwrap());
+            assert_eq!(read(report), read(robot), "{name}, {reasoner}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// `materialize` leaves out a term that names no IRI, and says which. With no term left it
+/// materializes every object property, and with one that is no property of the ontology
+/// none. As ROBOT 1.9.11 writes them (`scripts/gen_reasoner_readings_fixture.sh`).
+#[test]
+fn materialize_leaves_out_a_term_it_cannot_read() {
+    let commands = [
+        ("--term nope:x", "unread-term.ofn"),
+        ("--term-file unread-terms.txt", "unread-terms.ofn"),
+        ("--term nope:x --term http://example.org/r", "read-term.ofn"),
+        ("--term nope:x --term http://example.org/other", "other-term.ofn"),
+    ];
+    let commands = commands
+        .map(|(terms, name)| (format!("materialize -i properties.ofn --reasoner elk {terms}"), name.to_string(), name.to_string()));
+    let dir = written_as_robot_writes("reasoner-readings", &commands);
+    let args = format!("{} -o out.ofn", commands[0].0);
+    let out = std::process::Command::new(BIN).args(args.split(' ')).current_dir(&dir).output().unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(said.contains("term `nope:x` is left out"), "{said}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// jfact takes `owl:topDataProperty` in every axiom but a disjointness: every individual
+/// has a value of it and none has all its values in one range. It reads past a key, and it
+/// refuses an ontology that states a number too large for its datatype, naming the number.
+/// As ROBOT 1.9.11 writes and refuses them (`scripts/gen_reasoner_readings_fixture.sh`).
+#[test]
+fn jfact_reads_the_top_data_property_keys_and_numbers_in_its_own_way() {
+    let dir = workdir("jfact-readings");
+    let files = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/reasoner-readings");
+    let reason = |input: &Path, reasoner: &str| {
+        let output = dir.join("out.ofn");
+        let _ = std::fs::remove_file(&output);
+        let out = std::process::Command::new(BIN)
+            .args(["reason", "--reasoner", reasoner, "--include-indirect", "true"])
+            .args(["--equivalent-classes-allowed", "all"])
+            .args(["--axiom-generators", "SubClass EquivalentClass ClassAssertion PropertyAssertion"])
+            .arg("-i")
+            .arg(input)
+            .arg("-o")
+            .arg(&output)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stderr).into_owned();
+        std::fs::read_to_string(output).map_err(|_| said)
+    };
+    for name in ["top-data.ofn", "numbers.ofn"] {
+        let robot = std::fs::read_to_string(files.join("robot").join(name)).unwrap();
+        assert_eq!(reason(&files.join(name), "jfact").unwrap(), robot, "{name}");
+    }
+    let refused = reason(&files.join("top-data.ofn"), "hermit").unwrap_err();
+    assert!(refused.contains("owl:topDataProperty is only allowed to occur"), "{refused}");
+
+    let inconsistent = "ontology is inconsistent";
+    let below = "SubDataPropertyOf(owl:topDataProperty :g) SubDataPropertyOf(:g :h)";
+    for (axioms, refusal) in [
+        ("FunctionalDataProperty(owl:topDataProperty)".to_string(), inconsistent),
+        ("NegativeDataPropertyAssertion(owl:topDataProperty :a \"1\")".to_string(), inconsistent),
+        (format!("{below} FunctionalDataProperty(:h)"), inconsistent),
+        (format!("{below} NegativeDataPropertyAssertion(:h :a \"1\")"), inconsistent),
+        (format!("{below} SubDataPropertyOf(:h owl:bottomDataProperty)"), inconsistent),
+        ("EquivalentDataProperties(owl:topDataProperty :g) FunctionalDataProperty(:g)".to_string(), inconsistent),
+        ("SubClassOf(:C DataExactCardinality(0 owl:topDataProperty))".to_string(), "ontology is incoherent"),
+        ("DisjointDataProperties(:g owl:topDataProperty)".to_string(), "owl:topDataProperty is only allowed to occur"),
+        ("DataPropertyAssertion(:g :a \"70000\"^^xsd:short)".to_string(), "\"70000\" is no value of datatype"),
+        ("SubClassOf(:C DataHasValue(:g \"-1\"^^xsd:unsignedInt))".to_string(), "\"-1\" is no value of datatype"),
+        ("DataPropertyRange(:g DataOneOf(\"0\"^^xsd:positiveInteger))".to_string(), "\"0\" is no value of datatype"),
+    ] {
+        let input = dir.join("in.ofn");
+        let prefixes = "Prefix(:=<http://example.org/>)\nPrefix(owl:=<http://www.w3.org/2002/07/owl#>)\n\
+                        Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)\n";
+        std::fs::write(&input, format!("{prefixes}Ontology(<http://example.org/t.owl>\n{axioms}\n)\n")).unwrap();
+        let said = reason(&input, "jfact").expect_err(&axioms);
+        assert!(said.contains(refusal), "{axioms}: {said}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// `diff` compares what the ontology handed to it states itself, not what its imports
+/// do. After `reason --create-new-ontology true`, which takes its imports out, `measure`
+/// still counts what they state, but for the metrics of logical axioms alone. As ROBOT
+/// 1.9.11 writes them (`scripts/gen_former_imports_fixture.sh`).
+#[test]
+fn a_command_is_handed_an_ontology_with_the_imports_robot_gives_it() {
+    let reasoned = "reason -i edit.ofn --reasoner ELK";
+    let new = format!("{reasoned} --create-new-ontology true");
+    let commands = [
+        (format!("{new} diff --right edit.ofn"), "new.txt"),
+        (format!("{new} diff --right edit.ofn --labels true"), "new-labels.txt"),
+        (format!("{reasoned} diff --right edit.ofn"), "reasoned.txt"),
+        ("merge -i edit.ofn --collapse-import-closure false diff --right edit.ofn".to_string(), "merged.txt"),
+        (format!("{new} measure --metrics all"), "new.tsv"),
+        (format!("{reasoned} measure --metrics all"), "reasoned.tsv"),
+    ];
+    let commands = commands.map(|(command, name)| (command, name.to_string(), name.to_string()));
+    let dir = written_as_robot_writes("former-imports", &commands);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// An ontology `reason` or `materialize` asserts nothing in is written as it was read, with
 /// a declaration of each entity only an import names. One the command changes is written
 /// without them, and so is one that `elk` or `whelk` probes an object property of. A
