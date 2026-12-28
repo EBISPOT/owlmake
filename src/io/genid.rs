@@ -513,6 +513,10 @@ pub struct Genids {
     /// For each annotated general axiom, by its `axiom_identity`, the node of
     /// the `owl:Axiom` that reifies it.
     pub general_reif: HashMap<u64, u64>,
+    /// For each annotated equivalence or sameness of three or more members, by its
+    /// `axiom_identity`, the nodes of the `owl:Axiom`s that reify its pairs: each by the
+    /// place of the pair's first member among the ordered members.
+    pub chain_reif: HashMap<(u64, usize), u64>,
     /// The general axiom being numbered, by its `axiom_identity`, and how deep
     /// the axioms being translated are nested in it: the axioms it reaches
     /// through anonymous individuals are translated inside it.
@@ -2717,7 +2721,7 @@ impl Genids {
                 self.record_operands = !desharded;
                 let members = ordered_ces(&ax.0);
                 if members.len() > 2 {
-                    self.chain_ce(owner, &members, &ac.ann);
+                    self.chain_ce(owner, &members, ac);
                     for m in &members {
                         if let CE::Class(c) = m {
                             self.also_from(Kind::Class, &c.0);
@@ -2730,7 +2734,7 @@ impl Genids {
             }
             Component::EquivalentObjectProperties(ax) if ordered_opes(&ax.0).len() > 2 => {
                 let members = ordered_opes(&ax.0);
-                self.chain_ope(owner, &members, &ac.ann);
+                self.chain_ope(owner, &members, ac);
                 for m in members {
                     if let OPE::ObjectProperty(p) = m {
                         self.also_from(Kind::ObjectProperty, &p.0);
@@ -2756,6 +2760,7 @@ impl Genids {
                         })
                         .collect();
                     let mut first = None;
+                    let axiom = axiom_identity(ac);
                     for i in crate::owlapi_hash::hashset_order(&hashes) {
                         let (a, b) = (members[i], members[i + 1]);
                         let (a, b) = (self.entity(Kind::DataProperty, &a.0), self.entity(Kind::DataProperty, &b.0));
@@ -2765,11 +2770,7 @@ impl Genids {
                         }
                         let rid = self.fresh();
                         self.state_reification(rid, &a, P_EQUIV_PROPERTY, &b);
-                        let sig = format!(
-                            "{P_EQUIV_PROPERTY}\u{1}R\u{1}{}",
-                            crate::io::owlrdf::esc_attr(members[i + 1].0.as_ref())
-                        );
-                        self.reif.entry(self.cur_owner.clone()).or_default().push((sig, rid));
+                        self.chain_reif.entry((axiom, i)).or_insert(rid);
                         self.translate_pair_annotations(&mut first, rid, &ac.ann);
                     }
                 }
@@ -3171,7 +3172,7 @@ impl Genids {
                     self.translate_node_annotations(node, &ac.ann);
                     self.also_from_individuals(&ax.0);
                 } else {
-                    self.individual_pairs(&ax.0, &ac.ann, false, "http://www.w3.org/2002/07/owl#differentFrom");
+                    self.individual_pairs(&ax.0, ac, false, "http://www.w3.org/2002/07/owl#differentFrom");
                 }
             }
             // A sameness is one `owl:sameAs` edge per consecutive pair of its
@@ -3195,7 +3196,7 @@ impl Genids {
                 self.also_from_individuals(&ax.0);
             }
             Component::SameIndividual(ax) => {
-                self.individual_pairs(&ax.0, &ac.ann, true, "http://www.w3.org/2002/07/owl#sameAs");
+                self.individual_pairs(&ax.0, ac, true, "http://www.w3.org/2002/07/owl#sameAs");
                 self.also_from_individuals(&ax.0);
             }
             // Declarations, property characteristics and the binary property
@@ -3390,11 +3391,16 @@ impl Genids {
     fn individual_pairs(
         &mut self,
         members: &[Individual<RcStr>],
-        anns: &std::collections::BTreeSet<Annotation<RcStr>>,
+        ac: &AnnotatedComponent<RcStr>,
         consecutive: bool,
         pred: &'static str,
     ) {
+        let anns = &ac.ann;
         let pairs = individual_pair_list(members, anns, consecutive, self.order);
+        // The pairs of three or more named members are a chain's.
+        let chain = (pairs.len() > 1 && all_named(members)).then(|| axiom_identity(ac));
+        let mut firsts: Vec<&Individual<RcStr>> = pairs.iter().map(|(a, _)| *a).collect();
+        firsts.sort_by(|a, b| cmp_individual(a, b));
         let mut first = None;
         for (a, b) in pairs {
             let (s, o) = (self.translate_individual(a), self.translate_individual(b));
@@ -3408,7 +3414,10 @@ impl Genids {
                 if let Some(axiom) = self.cur_anon_axiom {
                     self.anon_reif.entry(axiom).or_default().push(rid);
                 }
-                if let (Individual::Named(_), Individual::Named(o)) = (a, b) {
+                if let Some(axiom) = chain {
+                    let place = firsts.iter().position(|first| *first == a).unwrap_or(0);
+                    self.chain_reif.entry((axiom, place)).or_insert(rid);
+                } else if let (Individual::Named(_), Individual::Named(o)) = (a, b) {
                     let sig = format!("{pred}\u{1}R\u{1}{}", crate::io::owlrdf::esc_attr(o.0.as_ref()));
                     self.reif.entry(self.cur_owner.clone()).or_default().push((sig, rid));
                 }
@@ -3633,7 +3642,8 @@ impl Genids {
     /// names that axiom's node, and the subject of the next pair is a node of
     /// its own, nested in that pair's reification. Every anonymous member's id
     /// is recorded under `NARY⊕sig` for the writer.
-    fn chain_ce(&mut self, owner: &str, members: &[&CE<RcStr>], anns: &std::collections::BTreeSet<Annotation<RcStr>>) {
+    fn chain_ce(&mut self, owner: &str, members: &[&CE<RcStr>], ac: &AnnotatedComponent<RcStr>) {
+        let (anns, axiom) = (&ac.ann, axiom_identity(ac));
         let record = self.record_operands;
         let mut first = None;
         let first_anon = !matches!(members[0], CE::Class(_));
@@ -3686,14 +3696,7 @@ impl Genids {
             }
             let rid = self.fresh();
             self.state_reification(rid, &subject, P_EQUIV, &object_node);
-            let target = match object {
-                CE::Class(c) => format!("R\u{1}{}", crate::io::owlrdf::esc_attr(c.0.as_ref())),
-                _ => format!("N\u{1}genid{}", id.unwrap_or(0)),
-            };
-            // The first member, anonymous, is nested in its reification, as is
-            // a subject that is a node of its own.
-            let nested = if (i == 0 && first_anon) || fresh_subject { "~" } else { "" };
-            self.reif.entry(self.cur_owner.clone()).or_default().push((format!("{nested}{P_EQUIV}\u{1}{target}"), rid));
+            self.chain_reif.entry((axiom, i)).or_insert(rid);
             self.translate_pair_annotations(&mut first, rid, anns);
             // The host's own pair is found as a binary equivalence's target is.
             if i == 0 && !first_anon {
@@ -3708,7 +3711,8 @@ impl Genids {
     /// inverse member is a node of its own, recorded under `NARY⊕INV⊕iri`,
     /// but for the object of a pair an equal axiom stated before, which names
     /// that axiom's node, and is a node of its own again as the next subject.
-    fn chain_ope(&mut self, owner: &str, members: &[&OPE<RcStr>], anns: &std::collections::BTreeSet<Annotation<RcStr>>) {
+    fn chain_ope(&mut self, owner: &str, members: &[&OPE<RcStr>], ac: &AnnotatedComponent<RcStr>) {
+        let (anns, axiom) = (&ac.ann, axiom_identity(ac));
         let node = |g: &mut Self, ope: &OPE<RcStr>, twin: Option<String>| match ope {
             OPE::InverseObjectProperty(p) => {
                 let stated = twin.as_ref().and_then(|t| g.eq_sigs.get(t).copied().flatten());
@@ -3743,15 +3747,7 @@ impl Genids {
             }
             let rid = self.fresh();
             self.state_reification(rid, &subject, P_EQUIV_PROPERTY, &object_node);
-            let target = match (object, id) {
-                (OPE::ObjectProperty(p), _) => format!("R\u{1}{}", crate::io::owlrdf::esc_attr(p.0.as_ref())),
-                (_, id) => format!("N\u{1}genid{}", id.unwrap_or(0)),
-            };
-            let nested = if (i == 0 && first_anon) || fresh_subject { "~" } else { "" };
-            self.reif
-                .entry(self.cur_owner.clone())
-                .or_default()
-                .push((format!("{nested}{P_EQUIV_PROPERTY}\u{1}{target}"), rid));
+            self.chain_reif.entry((axiom, i)).or_insert(rid);
             self.translate_pair_annotations(&mut first, rid, anns);
         }
     }

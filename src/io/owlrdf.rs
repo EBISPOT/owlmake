@@ -2288,22 +2288,45 @@ fn write_root_blocks<W: Write>(
     let (_, host_iri) = host;
     // One block per member, holding every statement of the host's graph it is
     // the subject of.
-    let mut blocks: Vec<(&str, Kind, String)> = Vec::new();
+    let mut blocks: Vec<(&str, Kind, Vec<&str>)> = Vec::new();
     for ((kind, member), body) in roots.get(host).into_iter().flatten() {
         if member == host_iri {
             continue;
         }
         match blocks.iter_mut().find(|(m, ..)| *m == member.as_str()) {
-            Some((.., b)) => b.push_str(body),
-            None => blocks.push((member, *kind, body.clone())),
+            Some((.., bodies)) => bodies.push(body),
+            None => blocks.push((member, *kind, vec![body])),
         }
     }
     blocks.sort_by(|a, b| a.1.index().cmp(&b.1.index()).then_with(|| iri_key(a.0).cmp(&iri_key(b.0))));
-    for (member, kind, body) in blocks {
+    for (member, kind, bodies) in blocks {
         let elem = if missing_type(kind, member) { type_element(kind) } else { "rdf:Description" };
-        write_entity(w, host_iri, elem, member, &body, anon_roots)?;
+        write_entity(w, host_iri, elem, member, &stated_once(&bodies), anon_roots)?;
     }
     Ok(())
+}
+
+/// What `bodies`, each of some statements about one subject, state together: an edge to a
+/// named thing once, those edges first and in the order of the IRIs.
+fn stated_once(bodies: &[&str]) -> String {
+    if let [body] = bodies {
+        return body.to_string();
+    }
+    let mut edges: Vec<&str> = Vec::new();
+    let mut others = String::new();
+    for statement in bodies.iter().flat_map(|body| statements(body)) {
+        if !statement.contains(" rdf:resource=\"") || statement.lines().count() > 1 {
+            others.push_str(statement);
+        } else if !edges.contains(&statement) {
+            edges.push(statement);
+        }
+    }
+    let predicate = |edge: &str| edge.split_once(" rdf:resource=").map(|(predicate, _)| predicate.to_string());
+    if edges.iter().all(|edge| predicate(edge) == predicate(edges[0])) {
+        let object = |edge: &str| between(edge, " rdf:resource=\"", "\"").map(|iri| iri.to_string()).unwrap_or_default();
+        edges.sort_by(|a, b| iri_key(&object(a)).cmp(&iri_key(&object(b))));
+    }
+    edges.concat() + &others
 }
 
 fn write_entity<W: Write>(w: &mut W, graph: &str, elem: &str, iri: &str, body: &str, after: &str) -> Result<()> {
@@ -2999,10 +3022,18 @@ struct Chain<'a> {
     /// The id of each member defined by id.
     ids: Vec<Option<String>>,
     anns: Vec<(String, AnnotationValue<RcStr>)>,
+    /// The node of each pair's reification, by the place of the member that is its
+    /// subject, where the numbering pass gave it one.
+    nodes: Vec<Option<u64>>,
     /// Whether the pairs are an equal axiom's, stated before: each anonymous
     /// member after the first is then, as the subject of its pair, a node of
     /// its own, nested in that pair's reification.
     fresh: bool,
+}
+
+/// The line ahead of a root block that names the node it is, where that is known.
+fn node_line(node: Option<u64>) -> String {
+    node.map(|node| format!("{ROOT_KEY}{node}\n")).unwrap_or_default()
 }
 
 impl Chain<'_> {
@@ -3046,8 +3077,8 @@ impl Chain<'_> {
         Some((g, def))
     }
 
-    /// The reification of the pair member `i` is the subject of. A source that
-    /// is neither named nor defined by id is nested in it.
+    /// The reification of the pair member `i` is the subject of, after a line that names its
+    /// node. A source that is neither named nor defined by id is nested in it.
     fn reif(&self, i: usize, prefixes: &[(String, String)]) -> String {
         let slot = |role: &str, j: usize| match (&self.members[j], self.ids[j].as_deref()) {
             (ChainMember::Named(iri), _) => format!("        <owl:{role} rdf:resource=\"{}\"/>\n", esc_attr(iri)),
@@ -3056,7 +3087,8 @@ impl Chain<'_> {
             }
             _ => format!("        <owl:{role}>\n{}        </owl:{role}>\n", self.nested(j, 12)),
         };
-        let mut s = String::from("    <owl:Axiom>\n");
+        let mut s = node_line(self.nodes[i]);
+        s.push_str("    <owl:Axiom>\n");
         s.push_str(&slot("annotatedSource", i));
         s.push_str(&format!("        <owl:annotatedProperty rdf:resource=\"{}\"/>\n", self.pred));
         s.push_str(&slot("annotatedTarget", i + 1));
@@ -6080,7 +6112,15 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     let annotated_chains: HashSet<&Component<RcStr>> =
         chains.iter().filter(|ac| annotated(ac)).map(|&ac| &ac.component).collect();
     let mut chain_ids: HashMap<&Component<RcStr>, Vec<Option<String>>> = HashMap::new();
+    // The nodes of the reifications of the pairs that the hosts' own blocks state among
+    // their equivalences, by host, second member and annotations.
+    type HostPair = (String, String, Vec<(String, AnnotationValue<RcStr>)>);
+    let mut host_pairs: HashMap<HostPair, Vec<u64>> = HashMap::new();
     for ac in chains {
+        let axiom = annotated(ac).then(|| crate::io::genid::axiom_identity(ac));
+        let nodes = |members: usize| -> Vec<Option<u64>> {
+            (0..members).map(|i| genid_pass.chain_reif.get(&(axiom?, i)).copied()).collect()
+        };
         match &ac.component {
             Component::EquivalentClasses(eq) => {
                 // A chain of consecutive pairs in the graph of the first member
@@ -6131,6 +6171,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                         .collect(),
                     ids,
                     anns: anns.clone(),
+                    nodes: nodes(members.len()),
                     fresh: stated.is_some(),
                 };
                 match host {
@@ -6146,6 +6187,10 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                                 }
                             }
                         }
+                        if let Some(node) = chain.nodes[0] {
+                            let pair = (host.clone(), crate::io::genid::ce_sig(members[1]), anns.clone());
+                            host_pairs.entry(pair).or_default().push(node);
+                        }
                         equiv_class.entry(host.clone()).or_default().push((members[1].clone(), anns));
                         match stated {
                             Some(_) => chain.place_reifs(&host, 1, &prefixes, &mut chain_roots),
@@ -6160,7 +6205,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                             let (roots, mut defs) = order_roots(
                                 "",
                                 &reifs,
-                                reif_genids.get("__general__"),
+                                None,
                                 &genid_pass.nested,
                                 &mut stated_nested,
                                 &prefixes,
@@ -6213,13 +6258,15 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                         .collect(),
                     ids,
                     anns: anns.clone(),
+                    nodes: nodes(members.len()),
                     fresh: stated.is_some(),
                 };
                 match (&chain.members[0], &chain.members[1]) {
                     // The host's own pair is an edge of its block.
                     (ChainMember::Named(first), ChainMember::Named(second)) if *first == host => {
                         if !anns.is_empty() {
-                            edge_reifs.entry((Kind::ObjectProperty, host.clone())).or_default().push((P_EQUIV_PROPERTY, host.clone(), second.clone(), anns.clone()));
+                            let roots = chain_roots.entry((Kind::ObjectProperty, host.clone())).or_default();
+                            roots.push_str(&chain.reif(0, &prefixes));
                         }
                         op_equiv.entry(host.clone()).or_default().push(second.clone());
                         match stated {
@@ -6259,14 +6306,6 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             Component::SameIndividual(si) => {
                 let named: Vec<String> = sorted_members(&si.0).into_iter().flatten().collect();
                 let host = named[0].clone();
-                if annotated(ac) {
-                    edge_reifs.entry((Kind::NamedIndividual, host.clone())).or_default().push((
-                        "http://www.w3.org/2002/07/owl#sameAs",
-                        host.clone(),
-                        named[1].clone(),
-                        ax_anns(ac),
-                    ));
-                }
                 let chain = Chain {
                     tag: "owl:sameAs",
                     pred: "http://www.w3.org/2002/07/owl#sameAs",
@@ -6274,8 +6313,13 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     members: named.iter().map(|m| ChainMember::Named(m.clone())).collect(),
                     ids: vec![None; named.len()],
                     anns: ax_anns(ac),
+                    nodes: nodes(named.len()),
                     fresh: false,
                 };
+                if annotated(ac) {
+                    let roots = chain_roots.entry((Kind::NamedIndividual, host.clone())).or_default();
+                    roots.push_str(&chain.reif(0, &prefixes));
+                }
                 if chain_ids.insert(&ac.component, Vec::new()).is_some() {
                     chain.place_reifs(&host, 1, &prefixes, &mut chain_roots);
                 } else {
@@ -6289,9 +6333,6 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 members.dedup();
                 let anns = ax_anns(ac);
                 let host = members[0].clone();
-                if !anns.is_empty() {
-                    edge_reifs.entry((Kind::DataProperty, host.clone())).or_default().push((P_EQUIV_PROPERTY, host.clone(), members[1].clone(), anns.clone()));
-                }
                 let chain = Chain {
                     tag: "owl:equivalentProperty",
                     pred: P_EQUIV_PROPERTY,
@@ -6299,8 +6340,13 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     members: members.iter().map(|m| ChainMember::Named(m.clone())).collect(),
                     ids: vec![None; members.len()],
                     anns,
+                    nodes: nodes(members.len()),
                     fresh: false,
                 };
+                if annotated(ac) {
+                    let roots = chain_roots.entry((Kind::DataProperty, host.clone())).or_default();
+                    roots.push_str(&chain.reif(0, &prefixes));
+                }
                 if chain_ids.insert(&ac.component, Vec::new()).is_some() {
                     chain.place_reifs(&host, 1, &prefixes, &mut chain_roots);
                 } else {
@@ -7167,6 +7213,12 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             .filter(|(ce, anns)| !matches!(ce, CE::Class(_)) && !anns.is_empty())
             .map(|(ce, _)| ce_sig(ce))
             .collect();
+        let mut pair_node = |eq: &CE<RcStr>, anns: &Vec<(String, AnnotationValue<RcStr>)>| {
+            if host_pairs.is_empty() {
+                return None;
+            }
+            host_pairs.get_mut(&(iri.clone(), crate::io::genid::ce_sig(eq), anns.clone())).and_then(|nodes| nodes.pop())
+        };
         for (eq, anns) in &eqs {
             match eq {
                 CE::Class(c) => {
@@ -7181,6 +7233,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                             "        <owl:annotatedTarget rdf:resource=\"{}\"/>\n",
                             esc_attr(c.0.as_ref())
                         );
+                        equiv_reif.push_str(&node_line(pair_node(eq, anns)));
                         equiv_reif.push_str(&edge_reif(iri, EQUIV_PROP, &target, anns, prefixes));
                     }
                 }
@@ -7197,6 +7250,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                             body.push_str(&format!("        <owl:equivalentClass>\n{inner}        </owl:equivalentClass>\n"));
                         }
                         let target = format!("        <owl:annotatedTarget>\n{inner}        </owl:annotatedTarget>\n");
+                        equiv_reif.push_str(&node_line(pair_node(eq, anns)));
                         equiv_reif.push_str(&edge_reif(iri, EQUIV_PROP, &target, anns, prefixes));
                     } else if let Some(gid) = ann_q.get(aqi).cloned() {
                         aqi += 1;
@@ -7204,6 +7258,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                             body.push_str(&format!("        <owl:equivalentClass rdf:nodeID=\"{gid}\"/>\n"));
                         }
                         let target = format!("        <owl:annotatedTarget rdf:nodeID=\"{gid}\"/>\n");
+                        equiv_reif.push_str(&node_line(pair_node(eq, anns)));
                         equiv_reif.push_str(&edge_reif(iri, EQUIV_PROP, &target, anns, prefixes));
                     } else {
                         let inner = render_ce(eq, 12, &operand_map);
