@@ -16867,6 +16867,15 @@ fn ubergraph_writes_every_link_of_a_class_that_contradicts_itself() {
     ubergraph_matches_the_relation_graph_of("contradiction");
 }
 
+/// What an `only` or an at-most-one restriction has inside is asked about where the
+/// restriction is, in the relation graph: a union is followed to it from a definition, the
+/// left of an axiom and another restriction, and not from a restriction a class is only
+/// stated to be or one in a range. A union inside one asks about its members.
+#[test]
+fn ubergraph_follows_a_union_to_what_an_only_restriction_asks_about() {
+    ubergraph_matches_the_relation_graph_of("only-asks");
+}
+
 /// The reference count of a term is the number of classes that refer to it, itself among
 /// them, each once however many properties link it to the term: by a property and the
 /// ones above it, by two that have nothing to do with each other, or as a subclass too.
