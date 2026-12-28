@@ -255,7 +255,16 @@ impl Drop for Claim<'_> {
         if let Some(at) = state.held.iter().rposition(|(k, _)| *k == self.key) {
             state.held.remove(at);
         }
-        self.repo.claims.not_there.lock().unwrap().remove(&self.key);
+        // One recipe makes the files of a pattern rule of several, so with one of them made
+        // none of them has its recipe to wait for.
+        let mut not_there = self.repo.claims.not_there.lock().unwrap();
+        not_there.remove(&self.key);
+        if self.succeeded && !not_there.is_empty() {
+            for name in self.repo.made_at_once_with(&self.key).unwrap_or_default() {
+                not_there.remove(&name);
+            }
+        }
+        drop(not_there);
         if self.succeeded {
             self.repo.built.lock().unwrap().insert(std::mem::take(&mut self.key));
         }
@@ -266,7 +275,8 @@ impl Drop for Claim<'_> {
 /// The files that are only on the way to a target, as the run looks at them before it makes
 /// any. One that is not there then is made by its own recipe when its turn comes, whatever
 /// the recipe of another writes under its name: `f.r` needs `f.p` and `f.q`, which pattern
-/// rules make, and the recipe for `f.p` writes an `f.q` too.
+/// rules make, and the recipe for `f.p` writes an `f.q` too. The recipe of a pattern rule of
+/// several files (`%.p %.q: %.a`) is the own recipe of each.
 pub(crate) struct OnTheWay<'r> {
     /// What the target needs, but for what has been looked at.
     needs: &'r [String],

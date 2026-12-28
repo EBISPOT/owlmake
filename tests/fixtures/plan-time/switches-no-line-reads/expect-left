@@ -1,0 +1,16 @@
+Makefile
+a.fetched
+a.ofn
+b.fetched
+b.ofn
+from-mirror.txt
+imports/a_import.owl
+imports/a_terms.txt
+imports/b_import.owl
+imports/b_terms.txt
+imports/c_import.owl
+imports/c_terms.txt
+mirror/a.owl
+mirror/b.owl
+mirror/c.owl
+out.txt

@@ -1,0 +1,3 @@
+VERSION= :: exit 0 :: 
+env TODAY= :: exit 0 :: 
+MIR=false ; TODAY= :: exit 0 :: 

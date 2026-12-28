@@ -1,0 +1,10 @@
+4 axioms in left ontology but not in right ontology:
+- SubClassOf(<http://example.org/M>[m] <http://example.org/P>)
+- SubClassOf(<http://example.org/N> <owl:Thing>)
+- SubClassOf(<http://example.org/P> <http://example.org/Q>)
+- SubClassOf(<http://example.org/Q> <owl:Thing>)
+
+3 axioms in right ontology but not in left ontology:
++ AnnotationAssertion(<rdfs:label> <http://example.org/A>[a] "a")
++ Declaration(Class(<http://example.org/A>[a]))
++ Import(<http://example.org/part.owl>)

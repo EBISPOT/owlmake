@@ -1,0 +1,2 @@
+VERSION=dev :: VERSION=dev
+MIR=false ; VERSION=old :: VERSION=old

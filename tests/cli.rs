@@ -4720,6 +4720,58 @@ fn rdfxml_is_written_with_the_prefixes_of_its_source() {
     assert!(differ.is_empty(), "written otherwise than ROBOT writes them: {differ:?}");
 }
 
+/// What an ontology says of `owl:Thing` is in the graph a query reads, whether the
+/// document declares the class or not, and so is in what an update writes. The rows and
+/// the lines are ROBOT's.
+#[test]
+fn what_is_said_of_owl_thing_is_in_the_graph_a_query_reads() {
+    let dir = tmp("said-of-thing");
+    std::fs::create_dir_all(&dir).unwrap();
+    let query = "SELECT ?o WHERE { <http://www.w3.org/2002/07/owl#Thing> <http://e.org/p> ?o } ORDER BY ?o";
+    std::fs::write(dir.join("said.rq"), query).unwrap();
+    let update = "PREFIX owl: <http://www.w3.org/2002/07/owl#> INSERT { ?x a owl:Class } WHERE { ?x a owl:Class }";
+    std::fs::write(dir.join("nothing.ru"), update).unwrap();
+    for declared in ["", "Declaration(Class(owl:Thing))\n"] {
+        std::fs::write(
+            dir.join("o.ofn"),
+            format!(
+                "Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nOntology(<http://e.org/o>\n{declared}\
+                 Declaration(Class(<http://e.org/A>))\nDeclaration(AnnotationProperty(<http://e.org/p>))\n\
+                 AnnotationAssertion(<http://e.org/p> owl:Thing \"plain\")\n\
+                 AnnotationAssertion(Annotation(<http://e.org/p> \"of it\") <http://e.org/p> owl:Thing \"with\")\n)\n"
+            ),
+        )
+        .unwrap();
+        let ran = bin().current_dir(&dir).args(["query", "-i", "o.ofn", "-q", "said.rq", "said.csv"]).output().unwrap();
+        assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+        assert_eq!(std::fs::read_to_string(dir.join("said.csv")).unwrap().replace('\r', ""), "o\nplain\nwith\n");
+        let written = written_in(&dir, &["query", "-i", "o.ofn", "--update", "nothing.ru"], "said-of-thing.ofn").unwrap();
+        for line in [
+            "AnnotationAssertion(<http://e.org/p> owl:Thing \"plain\")",
+            "AnnotationAssertion(Annotation(<http://e.org/p> \"of it\") <http://e.org/p> owl:Thing \"with\")",
+        ] {
+            assert!(written.lines().any(|l| l == line), "no `{line}` in what the update writes:\n{written}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// An ontology may bind `xml` or `xmlns` to a namespace of its own, and RDF/XML is
+/// written with that binding. What is written is then no XML, so reading it back fails
+/// and names the declaration. ROBOT refuses the same three files.
+#[test]
+fn rdfxml_that_declares_what_xml_keeps_for_itself_is_refused() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/source-prefixes");
+    for (file, named) in [
+        ("own-xml-name.out.owl", "xmlns:xml=\"https://www.w3.org/TR/xml#\""),
+        ("own-xml-name-and-xml.out.owl", "xmlns:x=\"http://www.w3.org/XML/1998/namespace\""),
+        ("own-xmlns-name.out.owl", "xmlns:xmlns=\"http://ex.org/n#\""),
+    ] {
+        let said = written_in(&fixture, &["convert", "-i", file], "refused-names.ofn").unwrap_err();
+        assert!(said.contains(named), "{file}: the refusal does not name `{named}`: {said}");
+    }
+}
+
 /// The text of the document `args` have the command write, run in `dir`.
 fn written_in(dir: &std::path::Path, args: &[&str], name: &str) -> Result<String, String> {
     let out = tmp(name);
@@ -8831,6 +8883,39 @@ fn diff_writes_each_report_as_robot_does() {
     between("diff-markdown.ofn", "diff-render-left.ofn", &html, "diff-markdown-removed.robot.html");
     run("annotated-terms.omn.ofn", &html, "annotated-terms.diff.robot.html");
     between("iri-labels.ofn", "iri-labels-right.ofn", &html, "iri-labels.diff.robot.html");
+}
+
+/// A plan that states a release before 1.9.8 has a Markdown diff list the changes of a
+/// frame by the type of their axioms, those of one type in the order a set of the
+/// changes iterates in, and end without its last newline. The reports are ROBOT 1.9.7's.
+#[test]
+fn a_markdown_diff_lists_changes_as_the_release_a_plan_states() {
+    for (left, right, expected) in [
+        ("diff-class-left.ofn", "diff-class.ofn", "diff-class.1.9.7.robot.md"),
+        ("diff-markdown-axioms.ofn", "diff-render-left.ofn", "diff-markdown-axioms-removed.1.9.7.robot.md"),
+        ("diff-render-left.ofn", "annotated-terms.omn.ofn", "annotated-terms.diff.1.9.7.robot.md"),
+        // Frames of three changes in a report of twelve, four changes in all of an
+        // ontology of five axioms, and an ontology of four.
+        ("diff-few-left.ofn", "diff-few.ofn", "diff-few.1.9.7.robot.md"),
+        ("diff-four-changes-left.ofn", "diff-four-changes.ofn", "diff-four-changes.1.9.7.robot.md"),
+        ("diff-four-axioms-left.ofn", "diff-four-axioms.ofn", "diff-four-axioms.1.9.7.robot.md"),
+    ] {
+        let out = tmp(&format!("{expected}.txt"));
+        let run = bin()
+            .args(["__emulate-robot-version=1.9.7", "diff", "--left"])
+            .arg(robot_fixture(left))
+            .arg("--right")
+            .arg(robot_fixture(right))
+            .args(["-f", "markdown", "-o"])
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{expected}: {}", String::from_utf8_lossy(&run.stderr));
+        let comparable =
+            |text: String| -> String { text.split_inclusive('\n').filter(|l| !l.starts_with("- Loaded from: ")).collect() };
+        assert_eq!(comparable(std::fs::read_to_string(&out).unwrap()), comparable(fixture_text(expected)), "{expected}");
+        let _ = std::fs::remove_file(&out);
+    }
 }
 
 /// A rule with an empty head has no subject, so the markdown report has no

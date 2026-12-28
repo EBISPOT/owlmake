@@ -4845,7 +4845,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "IRI namespace(s) whose properties get declarations (repeatable). Each one is ADDED to the built-in OBO / EFO / Biolink namespaces rather than replacing them, so naming one namespace does not stop the others being declared"
+          "help": "A namespace whose properties get declarations (repeatable), as an IRI or a CURIE. Each one is ADDED to the built-in OBO and EFO namespaces rather than replacing them, so naming one namespace does not stop the others being declared"
         },
         {
           "id": "subset_decls",
@@ -4867,7 +4867,7 @@
           ],
           "defaults": [],
           "hidden": false,
-          "help": "Inject `SubAnnotationPropertyOf(.., oboInOwl:SubsetProperty)` for subset properties (`<bool>`, default true)"
+          "help": "Inject `SubAnnotationPropertyOf(.., oboInOwl:SubsetProperty)` for subset properties (`<bool>`, default false)"
         },
         {
           "id": "synonym_decls",
@@ -4889,7 +4889,29 @@
           ],
           "defaults": [],
           "hidden": false,
-          "help": "Inject `SubAnnotationPropertyOf(.., oboInOwl:SynonymTypeProperty)` for synonym-type properties (`<bool>`, default true)"
+          "help": "Inject `SubAnnotationPropertyOf(.., oboInOwl:SynonymTypeProperty)` for synonym-type properties (`<bool>`, default false)"
+        },
+        {
+          "id": "merge_axioms",
+          "longs": [
+            "merge-axioms"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "MERGE_AXIOMS"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Merge the axioms that are the same but for their annotations (`<bool>`, default false)"
         },
         {
           "id": "add_source",
@@ -4912,6 +4934,30 @@
           "defaults": [],
           "hidden": false,
           "help": "Annotate the ontology with `dc:source <its version IRI>` (`<bool>`, default false). A no-op when the ontology has no version IRI"
+        },
+        {
+          "id": "all",
+          "longs": [
+            "all"
+          ],
+          "shorts": [
+            "a"
+          ],
+          "action": "set_true",
+          "value_names": [
+            "ALL"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Merge axioms and inject both kinds of declarations, but for any of these that is given `false`"
         },
         {
           "id": "input_iri",

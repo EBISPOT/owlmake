@@ -1,0 +1,3 @@
+{param:CLEANFILES}
+{param:KEPT}
+v{version}
