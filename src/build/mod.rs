@@ -806,7 +806,7 @@ fn kept_by(repo: &Repo, target: &str, a: &ArtefactPlan) -> Option<Pin> {
 /// import modules owlmake makes by its own engines are members of their groups, a module
 /// the plan states a rule for only where the switch decides that rule or the run keeps
 /// the group by its name (`imports_kept`). A mirror whose recipe tests the switches itself
-/// has a rule under every value of them ([`mirror_tests_the_imports`]).
+/// has a rule under every value of them ([`crate::plan::ImportPlan::mirror_tests_imports`]).
 pub fn ruleless(
     plan: &Plan,
     mirrors_pinned: bool,
@@ -829,7 +829,7 @@ pub fn ruleless(
         let modules = plan.imports.iter().map(|i| i.output.clone()).chain(plan.merged_import.clone());
         out.extend(modules.filter(|name| imports_kept || !has_a_rule(name)));
     }
-    for imp in plan.imports.iter().filter(|imp| mirror_tests_the_imports(plan, imp)) {
+    for imp in plan.imports.iter().filter(|imp| imp.mirror_tests_imports) {
         out.remove(&mirror_file(plan, imp));
         out.remove(&mirror_name(&imp.id));
     }
@@ -911,30 +911,20 @@ fn is_import_target(repo: &Repo, target: &str) -> bool {
             .any(|g| g.targets.iter().any(|t| same(t)))
 }
 
-/// Whether the recipes that make the mirror of `imp` test the switch of the imports beside
-/// their own (`if [ $(MIR) = true ] && [ $(IMP) = true ]; then curl …`), which the plan
-/// states by listing the mirror in the `imports` group. With either switch off such a
-/// recipe runs and does nothing: the mirror stands, and one that is not there is no error
-/// of its own.
-fn mirror_tests_the_imports(plan: &Plan, imp: &crate::plan::ImportPlan) -> bool {
-    let mirror = mirror_file(plan, imp);
-    let mut groups = plan.refresh_groups.iter().filter(|g| g.name == "imports");
-    groups.any(|g| g.targets.iter().any(|t| crate::plan::plain_name(t) == crate::plan::plain_name(&mirror)))
-}
-
 /// Whether the recipe of the mirror of `imp` does nothing in this run
-/// ([`mirror_tests_the_imports`]) where there is no such file. The mirror is made then,
-/// and is no file, so what needs it is made again and fails for want of it.
+/// ([`crate::plan::ImportPlan::mirror_tests_imports`]) where there is no such file. The
+/// mirror is made then, and is no file, so what needs it is made again and fails for want
+/// of it.
 fn mirror_made_of_nothing(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
     mirror_pinned(repo, imp)
-        && mirror_tests_the_imports(repo.plan, imp)
+        && imp.mirror_tests_imports
         && !repo.there(&repo.dir.join(mirror_file(repo.plan, imp)))
 }
 
 /// Whether this run keeps the mirror of `imp` because it pins the imports
-/// ([`mirror_tests_the_imports`]).
+/// ([`crate::plan::ImportPlan::mirror_tests_imports`]).
 fn pinned_by_the_imports(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
-    repo.imports_pinned && mirror_tests_the_imports(repo.plan, imp)
+    repo.imports_pinned && imp.mirror_tests_imports
 }
 
 /// Whether this run keeps the mirror of `imp` as it is, there or not: it turned the
@@ -6215,7 +6205,7 @@ fn mirror_as_made(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> 
     // nothing. A pinned input that is absent is an error, not a licence to go and
     // get a different one (P5).
     if !refresh {
-        if pinned && mirror_tests_the_imports(repo.plan, imp) {
+        if pinned && imp.mirror_tests_imports {
             status!("mirror: {} is not there, and the recipe that makes it does nothing ({switch}=false)", imp.id);
             if let Some(mut held) = held {
                 held.succeed();

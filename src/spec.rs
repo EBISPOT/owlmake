@@ -501,6 +501,11 @@ pub struct ImportSpec {
     /// however new the module is.
     #[serde(default, skip_serializing_if = "is_false")]
     pub mirror_intermediate: bool,
+    /// The recipe that makes the mirror tests the switch of the imports beside its own
+    /// (`if [ $(MIR) = true ] && [ $(IMP) = true ]`), so a run that turns either off leaves
+    /// the mirror as it is, there or not.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub mirror_tests_imports: bool,
 }
 
 /// One SPARQL `--query`/`--select`/`--construct` invocation: the query file and
@@ -834,6 +839,7 @@ impl ImportSpec {
             mirror_inputs: i.mirror_inputs.clone(),
             mirror_order_only: i.mirror_order_only.clone(),
             mirror_intermediate: i.mirror_intermediate,
+            mirror_tests_imports: i.mirror_tests_imports,
         }
     }
 
@@ -860,6 +866,7 @@ impl ImportSpec {
             mirror_inputs: self.mirror_inputs,
             mirror_order_only: self.mirror_order_only,
             mirror_intermediate: self.mirror_intermediate,
+            mirror_tests_imports: self.mirror_tests_imports,
             by_its_rule: false,
         };
         let (cached, absent) = crate::plan::gaps::import_state(dir, mirror_dir, &plan, merged_cached);
@@ -7689,7 +7696,11 @@ mod format_floor_tests {
         // floor above this build's own version would refuse the plans it writes, so
         // the floor stays, and the release that ships the names is the version to
         // raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "fc6d2ff74d5c8fe3";
+        //
+        // An import may say that the recipe of its mirror tests the switch of the imports
+        // (`mirror_tests_imports`). An older build refuses the key, as it does
+        // `mirror_intermediate`, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "9bbe65bd651ffa8a";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -7738,6 +7749,7 @@ mod round_trip_tests {
                 mirror_inputs: vec!["hp_version.txt".into()],
                 mirror_order_only: vec!["tmp".into()],
                 mirror_intermediate: true,
+                mirror_tests_imports: true,
                 by_its_rule: false,
             }],
             merged_import: Some("imports/merged_import.owl".into()),
@@ -8075,6 +8087,7 @@ mod round_trip_tests {
             "what a mirror needs was dropped: its steps would run before it is there"
         );
         assert!(back.imports[0].mirror_intermediate, "a missing mirror would no longer make its module again");
+        assert!(back.imports[0].mirror_tests_imports, "`IMP=false` would fetch the mirror");
         assert_eq!(back.version, plan.version);
         assert_eq!(back.ontology_iri, plan.ontology_iri);
         assert_eq!(back.use_base_merging, plan.use_base_merging);

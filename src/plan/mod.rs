@@ -1053,6 +1053,11 @@ pub struct ImportPlan {
     /// again only where what the mirror is made from is newer than the module, as what a
     /// phony target makes always is.
     pub mirror_intermediate: bool,
+    /// The recipe that makes the mirror tests the switch of the imports beside its own
+    /// (`if [ $(MIR) = true ] && [ $(IMP) = true ]; then curl …`). With either off the
+    /// recipe runs and does nothing: the mirror stands, there or not. The mirror is of the
+    /// `imports` group as well then ([`RefreshGroup`]).
+    pub mirror_tests_imports: bool,
     /// The switches of this run select another recipe for the target of the module than
     /// `steps` are written from ([`crate::spec::bind_switches`]): one that does nothing
     /// (`if [ $(IMP) = true ]` under `IMP=false`), or what another half of the

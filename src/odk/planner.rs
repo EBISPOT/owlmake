@@ -1397,6 +1397,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                 mirror_inputs: mirror_inputs(repo, &p.id),
                 mirror_order_only: mirror_order_only(repo, &p.id),
                 mirror_intermediate: mirror_intermediate(repo, &p.id),
+                mirror_tests_imports: mirror_tests_imports(repo, &p.id),
                 by_its_rule: false,
             });
         }
@@ -3908,12 +3909,7 @@ fn refresh_groups(
     // all the same.
     if make.reads_variable("IMP") {
         import_targets.retain(|target| tests("IMP", target) != Some(false));
-        // A mirror whose recipes test `IMP` beside `MIR` is not fetched under either.
-        let fetched_with_the_imports = |i: &&ImportPlan| {
-            !i.has_no_mirror_rule()
-                && [format!("{mirrordir}/{}.owl", i.id), format!("mirror-{}", i.id)].iter().any(|t| tests("IMP", t) == Some(true))
-        };
-        let mirrors = imports.iter().filter(fetched_with_the_imports).map(|i| format!("{mirrordir}/{}.owl", i.id));
+        let mirrors = imports.iter().filter(|i| i.mirror_tests_imports).map(|i| format!("{mirrordir}/{}.owl", i.id));
         import_targets.extend(mirrors);
     }
 
@@ -6632,6 +6628,14 @@ fn mirror_intermediate(repo: &OdkRepo, id: &str) -> bool {
     by_pattern.is_some_and(|by_pattern| is_intermediate(&repo.make, &mirror, by_pattern))
 }
 
+/// Whether a recipe of the mirror of `id` tests the switch of the imports — see
+/// `ImportPlan::mirror_tests_imports`.
+fn mirror_tests_imports(repo: &OdkRepo, id: &str) -> bool {
+    let of_the_mirror = [format!("{}/{id}.owl", mirror_dir(&repo.make)), format!("mirror-{id}")];
+    let rules = of_the_mirror.iter().filter_map(|name| repo.make.rule_for(name));
+    rules.into_iter().any(|(rule, _)| rule.recipe.iter().any(|line| line.contains("$(IMP)")))
+}
+
 /// Whether `name` is a phony target with a recipe: one that writes a file, if
 /// it writes any, under another name.
 fn makes_no_file(repo: &OdkRepo, name: &str) -> bool {
@@ -6818,6 +6822,7 @@ fn mirror_only(repo: &OdkRepo, id: &str, source: String, steps: Vec<Step>) -> Im
         mirror_inputs: mirror_inputs(repo, id),
         mirror_order_only: mirror_order_only(repo, id),
         mirror_intermediate: mirror_intermediate(repo, id),
+        mirror_tests_imports: mirror_tests_imports(repo, id),
         by_its_rule: false,
     }
 }
