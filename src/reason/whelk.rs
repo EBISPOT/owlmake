@@ -691,6 +691,17 @@ impl WhelkClassification {
         self.sub_of(sub, sup)
     }
 
+    /// Whether the ontology entails `sub ⊑ sup`: the closure records it, or records
+    /// `sub` below `owl:Nothing`, which puts it below every class, or `owl:Thing`
+    /// below `sup`. Every class lies between `owl:Nothing` and `owl:Thing`.
+    pub fn entails_subsumption(&self, sub: &str, sup: &str) -> bool {
+        sub == OWL_NOTHING
+            || sup == OWL_THING
+            || [(sub, sup), (sub, OWL_NOTHING), (OWL_THING, sup), (OWL_THING, OWL_NOTHING)]
+                .iter()
+                .any(|(a, b)| self.sub_of(a, b))
+    }
+
     /// The classes of the top node: `owl:Thing` first, then the classes it is
     /// a subclass of, sorted.
     pub fn top_node(&self) -> Vec<String> {

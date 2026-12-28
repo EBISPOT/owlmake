@@ -242,6 +242,9 @@ struct Scope<'d> {
     docs: Vec<usize>,
     /// The distinct axioms.
     axioms: Vec<Held<'d>>,
+    /// Those the logical ones are of, where they are not `axioms`: the ontology's own,
+    /// for a closure that outlives its imports ([`Model::outlives_imports`]).
+    own: Option<Vec<Held<'d>>>,
     signature: Signature,
 }
 
@@ -251,6 +254,7 @@ impl<'d> Scope<'d> {
             suffix: "",
             docs: vec![0],
             axioms: by_axiom_hash(docs[0].held().collect()),
+            own: None,
             signature: docs[0].signature.clone(),
         }
     }
@@ -263,6 +267,7 @@ impl<'d> Scope<'d> {
             suffix: "_incl",
             docs: sorted,
             axioms: by_axiom_hash(docs.iter().flat_map(Doc::held).filter(|held| seen.insert(compared(held.ax))).collect()),
+            own: docs[0].model.outlives_imports().then(|| docs[0].held().collect()),
             signature: docs.iter().flat_map(|d| d.signature.iter().cloned()).collect(),
         }
     }
@@ -282,7 +287,8 @@ impl<'d> Scope<'d> {
     /// The axioms of the three boxes, every logical one but a rule, in the order a
     /// hash table of these alone holds them.
     fn logical(&self) -> Vec<Held<'d>> {
-        by_axiom_hash(self.axioms.iter().copied().filter(|held| part(held.ax).is_logical()).collect())
+        let axioms = self.own.as_ref().unwrap_or(&self.axioms);
+        by_axiom_hash(axioms.iter().copied().filter(|held| part(held.ax).is_logical()).collect())
     }
 
     fn count_in(&self, wanted: Part) -> usize {
@@ -412,7 +418,7 @@ fn essential(
 
         let (tbox, rbox, abox) = (scope.count_in(Part::T), scope.count_in(Part::R), scope.count_in(Part::A));
         out.value(scope.name("axiom_count"), scope.axioms.len());
-        out.value(scope.name("logical_axiom_count"), tbox + rbox + abox);
+        out.value(scope.name("logical_axiom_count"), scope.logical().len());
         out.value(scope.name("tbox_axiom_count"), tbox);
         out.value(scope.name("rbox_axiom_count"), rbox);
         out.value(scope.name("tboxrbox_axiom_count"), tbox + rbox);

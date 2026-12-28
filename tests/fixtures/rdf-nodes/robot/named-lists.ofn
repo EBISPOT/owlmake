@@ -1,0 +1,88 @@
+Prefix(:=<http://example.org/named-lists#>)
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/named-lists>
+
+Declaration(Class(ex:A))
+Declaration(Class(ex:B))
+Declaration(Class(ex:C))
+Declaration(Class(ex:D))
+Declaration(Class(ex:E))
+Declaration(ObjectProperty(ex:p))
+Declaration(ObjectProperty(ex:q))
+Declaration(ObjectProperty(ex:r))
+Declaration(DataProperty(ex:d))
+Declaration(DataProperty(ex:e))
+Declaration(DataProperty(ex:f))
+Declaration(NamedIndividual(ex:c18))
+Declaration(NamedIndividual(ex:i))
+Declaration(NamedIndividual(ex:j))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: ex:p (ex:p)
+
+DisjointObjectProperties(ex:p ex:q)
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: ex:d (ex:d)
+
+DataPropertyRange(ex:d DataOneOf("a" "b"))
+
+# Data Property: ex:e (ex:e)
+
+DataPropertyRange(ex:e DatatypeRestriction(xsd:integer xsd:minInclusive "1"^^xsd:integer xsd:maxInclusive "5"^^xsd:integer))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:A (ex:A)
+
+EquivalentClasses(ex:A ObjectUnionOf(ex:B ex:C))
+
+# Class: ex:B (ex:B)
+
+DisjointUnion(ex:B ex:D ex:E)
+
+# Class: ex:C (ex:C)
+
+SubClassOf(ex:C ObjectUnionOf(ex:D ex:E))
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: ex:c18 (a list)
+
+AnnotationAssertion(rdfs:label ex:c18 "a list")
+ClassAssertion(ex:A ex:c18)
+
+# Individual: ex:i (ex:i)
+
+ObjectPropertyAssertion(ex:q ex:i ex:c18)
+
+# Individual: ex:j (ex:j)
+
+
+
+DisjointClasses(ex:A ex:B ex:C)
+DifferentIndividuals(ex:i ex:j)
+SubObjectPropertyOf(Annotation(rdfs:comment "a chain") ObjectPropertyChain(ex:q ex:r) ex:p)
+HasKey(ex:C (ex:p) ())
+)

@@ -1,0 +1,20 @@
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+# Datatypes defined by what only a data range holds.
+<http://example.org/literal-definitions> a owl:Ontology .
+ex:A a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:d ; owl:someValuesFrom ex:Typed ] .
+ex:d a owl:DatatypeProperty ; rdfs:range ex:Typed .
+ex:Typed a rdfs:Datatype ; owl:oneOf ( "a" "b"@en 1 ) .
+ex:Untyped owl:oneOf ( "a" "b" ) .
+ex:Both a rdfs:Datatype , owl:Class ; owl:oneOf ( "a" ) .
+ex:Nested a rdfs:Datatype ; owl:unionOf ( xsd:integer [ a rdfs:Datatype ; owl:oneOf ( "a" "b" ) ] ) .
+ex:Facets a rdfs:Datatype ; owl:unionOf ( xsd:string
+    [ a rdfs:Datatype ; owl:onDatatype xsd:integer ; owl:withRestrictions ( [ xsd:minInclusive 1 ] ) ] ) .
+ex:Complement a rdfs:Datatype ; owl:intersectionOf ( xsd:string [ a rdfs:Datatype ; owl:datatypeComplementOf ex:Typed ] ) .
+ex:Annotated a rdfs:Datatype ; owl:oneOf _:l .
+_:l rdf:first "c" ; rdf:rest rdf:nil .
+[] a owl:Axiom ; owl:annotatedSource ex:Annotated ; owl:annotatedProperty owl:oneOf ; owl:annotatedTarget _:l ; rdfs:comment "one value" .

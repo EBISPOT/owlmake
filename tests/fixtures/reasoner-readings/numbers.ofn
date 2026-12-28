@@ -1,0 +1,13 @@
+Prefix(:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Ontology(<http://example.org/numbers.owl>
+Declaration(Class(:A))
+Declaration(Datatype(:none))
+Declaration(DataProperty(:number))
+DatatypeDefinition(:none DataOneOf("70000"^^xsd:short))
+SubClassOf(Annotation(rdfs:comment "70000"^^xsd:short) :A DataHasValue(:number "-128"^^xsd:byte))
+DataPropertyAssertion(:number :a "32767"^^xsd:unsignedByte)
+DataPropertyAssertion(:number :a "18446744073709551616"^^xsd:unsignedLong)
+)

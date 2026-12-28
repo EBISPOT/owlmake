@@ -1157,17 +1157,19 @@ def _chain_materialize(self, *, input: Optional[StrOrPath] = None, output: Optio
 Chain.materialize = _chain_materialize
 
 
-def normalize(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, base_iri: Optional[Sequence[StrOrPath]] = None, subset_decls: Optional[bool] = None, synonym_decls: Optional[bool] = None, add_source: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+def normalize(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, base_iri: Optional[Sequence[StrOrPath]] = None, subset_decls: Optional[bool] = None, synonym_decls: Optional[bool] = None, merge_axioms: Optional[bool] = None, add_source: Optional[bool] = None, all: bool = False, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Inject subset / synonym-type subproperty declarations (`odk:normalize`)
 
     Flags:
     input: (--input / -i)
     output: (--output / -o)
     format: (--format / -f)
-    base_iri: (--base-iri) IRI namespace(s) whose properties get declarations (repeatable). Each one is ADDED to the built-in OBO / EFO / Biolink namespaces rather than replacing them, so naming one namespace does not stop the others being declared
-    subset_decls: (--subset-decls) Inject `SubAnnotationPropertyOf(.., oboInOwl:SubsetProperty)` for subset properties (`<bool>`, default true)
-    synonym_decls: (--synonym-decls) Inject `SubAnnotationPropertyOf(.., oboInOwl:SynonymTypeProperty)` for synonym-type properties (`<bool>`, default true)
+    base_iri: (--base-iri) A namespace whose properties get declarations (repeatable), as an IRI or a CURIE. Each one is ADDED to the built-in OBO and EFO namespaces rather than replacing them, so naming one namespace does not stop the others being declared
+    subset_decls: (--subset-decls) Inject `SubAnnotationPropertyOf(.., oboInOwl:SubsetProperty)` for subset properties (`<bool>`, default false)
+    synonym_decls: (--synonym-decls) Inject `SubAnnotationPropertyOf(.., oboInOwl:SynonymTypeProperty)` for synonym-type properties (`<bool>`, default false)
+    merge_axioms: (--merge-axioms) Merge the axioms that are the same but for their annotations (`<bool>`, default false)
     add_source: (--add-source) Annotate the ontology with `dc:source <its version IRI>` (`<bool>`, default false). A no-op when the ontology has no version IRI
+    all: (--all / -a) Merge axioms and inject both kinds of declarations, but for any of these that is given `false`
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -1187,7 +1189,9 @@ def normalize(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] 
         "base_iri": base_iri,
         "subset_decls": subset_decls,
         "synonym_decls": synonym_decls,
+        "merge_axioms": merge_axioms,
         "add_source": add_source,
+        "all": all,
         "input_iri": input_iri,
         "input_format": input_format,
         "prefixes": prefixes,
@@ -1202,17 +1206,19 @@ def normalize(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] 
     }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
-def _chain_normalize(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, base_iri: Optional[Sequence[StrOrPath]] = None, subset_decls: Optional[bool] = None, synonym_decls: Optional[bool] = None, add_source: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+def _chain_normalize(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, base_iri: Optional[Sequence[StrOrPath]] = None, subset_decls: Optional[bool] = None, synonym_decls: Optional[bool] = None, merge_axioms: Optional[bool] = None, add_source: Optional[bool] = None, all: bool = False, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
     """Inject subset / synonym-type subproperty declarations (`odk:normalize`)
 
     Flags:
     input: (--input / -i)
     output: (--output / -o)
     format: (--format / -f)
-    base_iri: (--base-iri) IRI namespace(s) whose properties get declarations (repeatable). Each one is ADDED to the built-in OBO / EFO / Biolink namespaces rather than replacing them, so naming one namespace does not stop the others being declared
-    subset_decls: (--subset-decls) Inject `SubAnnotationPropertyOf(.., oboInOwl:SubsetProperty)` for subset properties (`<bool>`, default true)
-    synonym_decls: (--synonym-decls) Inject `SubAnnotationPropertyOf(.., oboInOwl:SynonymTypeProperty)` for synonym-type properties (`<bool>`, default true)
+    base_iri: (--base-iri) A namespace whose properties get declarations (repeatable), as an IRI or a CURIE. Each one is ADDED to the built-in OBO and EFO namespaces rather than replacing them, so naming one namespace does not stop the others being declared
+    subset_decls: (--subset-decls) Inject `SubAnnotationPropertyOf(.., oboInOwl:SubsetProperty)` for subset properties (`<bool>`, default false)
+    synonym_decls: (--synonym-decls) Inject `SubAnnotationPropertyOf(.., oboInOwl:SynonymTypeProperty)` for synonym-type properties (`<bool>`, default false)
+    merge_axioms: (--merge-axioms) Merge the axioms that are the same but for their annotations (`<bool>`, default false)
     add_source: (--add-source) Annotate the ontology with `dc:source <its version IRI>` (`<bool>`, default false). A no-op when the ontology has no version IRI
+    all: (--all / -a) Merge axioms and inject both kinds of declarations, but for any of these that is given `false`
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -1232,7 +1238,9 @@ def _chain_normalize(self, *, input: Optional[StrOrPath] = None, output: Optiona
         "base_iri": base_iri,
         "subset_decls": subset_decls,
         "synonym_decls": synonym_decls,
+        "merge_axioms": merge_axioms,
         "add_source": add_source,
+        "all": all,
         "input_iri": input_iri,
         "input_format": input_format,
         "prefixes": prefixes,

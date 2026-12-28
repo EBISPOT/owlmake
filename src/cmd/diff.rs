@@ -382,8 +382,13 @@ pub fn step(
     let named = args.left.is_some() || args.left_iri.is_some();
     let left = match (&piped, &args.input) {
         // Cloned, not taken: `diff` leaves the chained ontology in place for
-        // whatever follows it, and `step` returns `piped` unchanged below.
-        (Some(m), _) => Side { model: m.clone(), imports: None, source: Source::Piped },
+        // whatever follows it, and `step` returns `piped` unchanged below. What its
+        // imports lent it is no part of either side.
+        (Some(m), _) => {
+            let mut model = m.clone();
+            crate::cmd::set_imports_apart(&mut model);
+            Side { model, imports: None, source: Source::Piped }
+        }
         (None, Some(p)) if !named => {
             load_side(Some(p), None, "left", args.left_catalog.as_deref(), &args.common)?
         }
