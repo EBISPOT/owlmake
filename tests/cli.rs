@@ -8419,6 +8419,11 @@ fn a_markdown_diff_lists_changes_as_the_release_a_plan_states() {
         ("diff-class-left.ofn", "diff-class.ofn", "diff-class.1.9.7.robot.md"),
         ("diff-markdown-axioms.ofn", "diff-render-left.ofn", "diff-markdown-axioms-removed.1.9.7.robot.md"),
         ("diff-render-left.ofn", "annotated-terms.omn.ofn", "annotated-terms.diff.1.9.7.robot.md"),
+        // Frames of three changes in a report of twelve, four changes in all of an
+        // ontology of five axioms, and an ontology of four.
+        ("diff-few-left.ofn", "diff-few.ofn", "diff-few.1.9.7.robot.md"),
+        ("diff-four-changes-left.ofn", "diff-four-changes.ofn", "diff-four-changes.1.9.7.robot.md"),
+        ("diff-four-axioms-left.ofn", "diff-four-axioms.ofn", "diff-four-axioms.1.9.7.robot.md"),
     ] {
         let out = tmp(&format!("{expected}.txt"));
         let run = bin()

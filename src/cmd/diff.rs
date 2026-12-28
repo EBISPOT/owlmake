@@ -81,6 +81,13 @@ struct Side {
     source: Source,
 }
 
+impl Side {
+    /// How many axioms the ontology compared has, its imports' not among them.
+    fn axioms(&self) -> usize {
+        self.model.ont.iter().filter(|ac| crate::cmd::merge::is_axiom(&ac.component)).count()
+    }
+}
+
 /// Where a side's ontology was read from.
 enum Source {
     File(PathBuf),
@@ -569,8 +576,9 @@ struct Frame<'a> {
 /// subject and its changes in the order they are listed. Imports first, then
 /// ontology annotations, whether or not either changed, then every other frame
 /// sorted by its header; frames with the same header keep the order a hash map
-/// keyed by their groupings iterates ([`hash_map_order`]).
-fn frames<'a>(d: &'a diff::Diff, names: &Renderer) -> anyhow::Result<Vec<Frame<'a>>> {
+/// keyed by their groupings iterates ([`hash_map_order`]). `stated` is how many axioms
+/// each of the two ontologies has ([`ChangeSet::of`]).
+fn frames<'a>(d: &'a diff::Diff, stated: [usize; 2], names: &Renderer) -> anyhow::Result<Vec<Frame<'a>>> {
     // A rule with an empty head has no subject, and so no frame to list it in.
     let headless = |ac: &&AnnotatedComponent<RcStr>| matches!(&ac.component, Component::Rule(r) if r.head.is_empty());
     if d.only_left.iter().chain(&d.only_right).any(|ac| headless(&ac)) {
@@ -628,7 +636,7 @@ fn frames<'a>(d: &'a diff::Diff, names: &Renderer) -> anyhow::Result<Vec<Frame<'
     rest.sort_by(|a, b| a.1.cmp(&b.1));
     let ordered = [&Grouping::Imports, &Grouping::Annotations].into_iter().chain(rest.into_iter().map(|(g, _)| g));
     let by_type = LISTS_BY_TYPE.load(std::sync::atomic::Ordering::Relaxed);
-    let whole = by_type.then(|| ChangeSet::of(d, order));
+    let whole = by_type.then(|| ChangeSet::of(d, stated, order));
     Ok(ordered
         .map(|g| {
             let (mut removed, mut added) = groups.remove(g).unwrap_or_default();
@@ -667,16 +675,23 @@ pub fn set_lists_by_type(on: bool) {
 /// that list their changes by the type of the axiom alone: those of one type stay in
 /// the order of the set.
 ///
-/// A set of more than four is a hash trie of the changes; one of up to four keeps the
-/// order they were put in, which is that of the two sides' axioms, each side a set of
-/// its own. The changes of one frame are a set again, filled in the order of the whole.
+/// The set is a hash trie of the changes, and one of up to four that was put together
+/// from single changes keeps them in the order they were put in. A side's changes are
+/// part of the set of its axioms, so they are a trie where the ontology has more than
+/// four, however few of them changed. The two sides together are one where the left
+/// side is or where they come to more than four, and the changes of one frame are what
+/// the whole is.
 ///
 /// An axiom that restricts a datatype has no place of its own: the hash of a facet is
-/// one the runtime of the program gives it, and moves with the runtime.
+/// one the runtime of the program gives it, and moves with the runtime. Nor have two
+/// of an ontology of up to four axioms that fall in one bucket of the table they are
+/// read from.
 struct ChangeSet<'a> {
     /// Each change by its axiom's place in memory, with its rank in the whole set and
     /// its hash there.
     ranks: std::collections::HashMap<*const AnnotatedComponent<RcStr>, (usize, i32)>,
+    /// Whether the set is a hash trie.
+    hashed: bool,
     of: std::marker::PhantomData<&'a ()>,
 }
 
@@ -684,39 +699,33 @@ impl<'a> ChangeSet<'a> {
     /// The most a set holds without hashing.
     const SMALL: usize = 4;
 
-    fn of(d: &'a diff::Diff, order: crate::io::natural_order::NaturalOrder) -> Self {
-        let own = |ac: &AnnotatedComponent<RcStr>| change_hash(ac, order);
-        let as_a_set = |side: &'a [AnnotatedComponent<RcStr>]| -> Vec<&'a AnnotatedComponent<RcStr>> {
-            let hashes: Vec<i32> = side.iter().map(|ac| own(ac).1).collect();
-            hash_map_order(&hashes).into_iter().map(|i| &side[i]).collect()
+    /// The changes `d` of two ontologies that state so many axioms (`stated`, the left
+    /// one's first).
+    fn of(d: &'a diff::Diff, stated: [usize; 2], order: crate::io::natural_order::NaturalOrder) -> Self {
+        let mut changes: Vec<(&AnnotatedComponent<RcStr>, i32)> = Vec::new();
+        for ((side, added), stated) in [(&d.only_left, false), (&d.only_right, true)].into_iter().zip(stated) {
+            let hashes: Vec<(i32, i32)> = side.iter().map(|ac| change_hash(ac, added, order)).collect();
+            let places = match stated > Self::SMALL {
+                true => hash_map_order(&hashes.iter().map(|(_, change)| *change).collect::<Vec<i32>>()),
+                false => {
+                    let mut places: Vec<usize> = (0..side.len()).collect();
+                    places.sort_by_key(|&i| crate::cmd::explain_blackbox::bucket(hashes[i].0, 16));
+                    places
+                }
+            };
+            changes.extend(places.into_iter().map(|i| (&side[i], hashes[i].1)));
+        }
+        let hashed = stated[0] > Self::SMALL || changes.len() > Self::SMALL;
+        let places = match hashed {
+            true => hash_map_order(&changes.iter().map(|(_, h)| *h).collect::<Vec<i32>>()),
+            false => (0..changes.len()).collect(),
         };
-        let sides = [(as_a_set(&d.only_left), false), (as_a_set(&d.only_right), true)];
-        let changes = sides.into_iter().flat_map(|(side, added)| side.into_iter().map(move |ac| (ac, added)));
-        let changes: Vec<(&AnnotatedComponent<RcStr>, i32)> = changes
-            .map(|(ac, added)| {
-                let (kind, hash) = own(ac);
-                let mut h = scala_mix(0xcafe_babe_u32 as i32, crate::owlapi_hash::java_string_hash(kind));
-                h = scala_mix(h, hash);
-                h = scala_mix(h, if added { 1231 } else { 1237 });
-                (ac, scala_finalize(h, 2))
-            })
-            .collect();
-        let hashes: Vec<i32> = changes.iter().map(|(_, h)| *h).collect();
-        let ranks = Self::iterated(&hashes)
+        let ranks = places
             .into_iter()
             .enumerate()
             .map(|(rank, i)| (std::ptr::from_ref(changes[i].0), (rank, changes[i].1)))
             .collect();
-        ChangeSet { ranks, of: std::marker::PhantomData }
-    }
-
-    /// The order a set iterates in whose elements, put in in the order given, have
-    /// these hashes.
-    fn iterated(hashes: &[i32]) -> Vec<usize> {
-        match hashes.len() <= Self::SMALL {
-            true => (0..hashes.len()).collect(),
-            false => hash_map_order(hashes),
-        }
+        ChangeSet { ranks, hashed, of: std::marker::PhantomData }
     }
 
     /// What one frame lists as `removed` and as `added`.
@@ -727,11 +736,10 @@ impl<'a> ChangeSet<'a> {
         added: &[&'a AnnotatedComponent<RcStr>],
     ) -> (Vec<&'a AnnotatedComponent<RcStr>>, Vec<&'a AnnotatedComponent<RcStr>>) {
         let rank = |ac: &AnnotatedComponent<RcStr>| self.ranks[&std::ptr::from_ref(ac)];
-        let hashed = removed.len() + added.len() > Self::SMALL;
         let list = |items: &[&'a AnnotatedComponent<RcStr>]| {
             let mut items = items.to_vec();
             items.sort_by_key(|ac| rank(ac).0);
-            if hashed {
+            if self.hashed {
                 let hashes: Vec<i32> = items.iter().map(|ac| rank(ac).1).collect();
                 items = hash_map_order(&hashes).into_iter().map(|i| items[i]).collect();
             }
@@ -742,16 +750,19 @@ impl<'a> ChangeSet<'a> {
     }
 }
 
-/// What kind of change `ac` is, by the name its hash is made with, and the hash of the
-/// axiom, import or annotation itself.
-fn change_hash(ac: &AnnotatedComponent<RcStr>, order: crate::io::natural_order::NaturalOrder) -> (&'static str, i32) {
-    use crate::owlapi_hash::{annotation_assertion_of_hash, annotation_hash, axiom_hash, iri_hash};
-    match &ac.component {
+/// The hash of the axiom, import or annotation that `ac` is, and that of the change that
+/// it was `added` or removed.
+fn change_hash(ac: &AnnotatedComponent<RcStr>, added: bool, order: crate::io::natural_order::NaturalOrder) -> (i32, i32) {
+    use crate::owlapi_hash::{annotation_assertion_of_hash, annotation_hash, axiom_hash, iri_hash, java_string_hash};
+    let (kind, own) = match &ac.component {
         Component::Import(import) => ("ModifiedImport", iri_hash(import.0.as_ref())),
         Component::OntologyAnnotation(a) => ("ModifiedAnnotation", annotation_hash(&a.0)),
         Component::AnnotationAssertion(aa) => ("ModifiedAxiom", annotation_assertion_of_hash(aa, &ac.ann, order)),
         c => ("ModifiedAxiom", axiom_hash(c, &ac.ann, order).unwrap_or(0)),
-    }
+    };
+    let h = scala_mix(0xcafe_babe_u32 as i32, java_string_hash(kind));
+    let h = scala_mix(scala_mix(h, own), if added { 1231 } else { 1237 });
+    (own, scala_finalize(h, 2))
 }
 
 /// The name of an axiom's type, by which the changes of a frame are listed
@@ -851,7 +862,7 @@ fn render_markdown(args: &Args, left: &Side, right: &Side, d: &diff::Diff) -> an
         let rendered: Vec<String> = items.iter().map(|ac| markdown_item(&links, ac)).collect();
         format!("#### {name}\n{}", rendered.join("\n"))
     };
-    for frame in frames(d, &names)? {
+    for frame in frames(d, [left.axioms(), right.axioms()], &names)? {
         let iri = frame.iri.map(|iri| format!("`{iri}`")).unwrap_or_default();
         // A blank line, then the frame itself: a `### <header> <iri>` line, the
         // removed list and the added list.
@@ -935,7 +946,7 @@ fn render_html(args: &Args, left: &Side, right: &Side, d: &diff::Diff) -> anyhow
             rendered.join("\n")
         )
     };
-    for frame in frames(d, &names)? {
+    for frame in frames(d, [left.axioms(), right.axioms()], &names)? {
         let iri = frame.iri.map(|iri| format!("- {iri}")).unwrap_or_default();
         out.push_str(&format!(
             "\n<div class=\"frame\">\n        <h3>{}\n          <span class=\"frame-iri\">{iri}</span>\n        \
