@@ -758,6 +758,18 @@ pub fn hashset_order(hashes: &[i32]) -> Vec<usize> {
 /// them: `subject_total` sizes the subject's set, `ontology_total` the
 /// ontology's. Returns indices into `hashes`.
 pub fn subject_assertion_order(hashes: &[i32], subject_total: usize, ontology_total: usize) -> Vec<usize> {
+    grown_assertion_order(hashes, |_| 0, subject_total, ontology_total)
+}
+
+/// [`subject_assertion_order`] where the subject has not had all its members from the
+/// first: `came` says when each came, and it stands behind those of its bucket that were
+/// there before it.
+pub fn grown_assertion_order(
+    hashes: &[i32],
+    came: impl Fn(usize) -> u32,
+    subject_total: usize,
+    ontology_total: usize,
+) -> Vec<usize> {
     let sub_cap = java_hashset_capacity(subject_total) as u32;
     let all_cap = java_hashset_capacity(ontology_total) as u32;
     let bucket = |h: i32, cap: u32| {
@@ -765,7 +777,7 @@ pub fn subject_assertion_order(hashes: &[i32], subject_total: usize, ontology_to
         (h ^ (h >> 16)) & (cap - 1)
     };
     let mut idx: Vec<usize> = (0..hashes.len()).collect();
-    idx.sort_by_key(|&i| (bucket(hashes[i], sub_cap), bucket(hashes[i], all_cap)));
+    idx.sort_by_key(|&i| (bucket(hashes[i], sub_cap), came(i), bucket(hashes[i], all_cap)));
     idx
 }
 
@@ -795,26 +807,35 @@ pub fn class_hash(iri: &str) -> i32 {
     tag(P_CLASS, &[iri_hash(iri)])
 }
 
-/// The iteration order of a reasoner NODE's member classes: a table of four
-/// slots that doubles whenever a member fills it past three quarters, over the
-/// classes' content hashes, with same-bucket ties resolved by the DEFAULT-sized
-/// table the members passed through on their way in. The residual tie (same
-/// bucket in BOTH tables) falls back to IRI order.
+/// The iteration order of a reasoner NODE's member classes
+/// ([`class_node_order_of`]), which passed through a DEFAULT-sized table on
+/// their way in. The residual tie (same bucket in BOTH tables) falls back to
+/// IRI order.
 pub fn class_node_order(iris: &[String]) -> Vec<usize> {
-    let mut cap = 4usize;
-    while iris.len() > cap * 3 / 4 {
+    let slot = |iri: &str| {
+        let h = class_hash(iri) as u32;
+        (h ^ (h >> 16)) & 15
+    };
+    let mut added: Vec<usize> = (0..iris.len()).collect();
+    added.sort_by_key(|&i| (slot(&iris[i]), &iris[i]));
+    let members: Vec<String> = added.iter().map(|&i| iris[i].clone()).collect();
+    class_node_order_of(&members).into_iter().map(|i| added[i]).collect()
+}
+
+/// The iteration order of a reasoner NODE whose member classes were added in the
+/// order given: that of a table of four slots that doubles whenever a member
+/// fills it past three quarters, over the classes' content hashes. Members in
+/// one bucket stand in the order they were added in.
+pub fn class_node_order_of(added: &[String]) -> Vec<usize> {
+    let mut cap = 4u32;
+    while added.len() > cap as usize * 3 / 4 {
         cap <<= 1;
     }
-    let mut idx: Vec<usize> = (0..iris.len()).collect();
-    let keys: Vec<(u32, u32, &String)> = iris
-        .iter()
-        .map(|iri| {
-            let h = tag(P_CLASS, &[iri_hash(iri)]) as u32;
-            let s = h ^ (h >> 16);
-            (s & (cap as u32 - 1), s & 15, iri)
-        })
-        .collect();
-    idx.sort_by(|&a, &b| keys[a].cmp(&keys[b]));
+    let mut idx: Vec<usize> = (0..added.len()).collect();
+    idx.sort_by_key(|&i| {
+        let h = class_hash(&added[i]) as u32;
+        (h ^ (h >> 16)) & (cap - 1)
+    });
     idx
 }
 

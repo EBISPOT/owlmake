@@ -4719,7 +4719,32 @@ fn refuse_steps_without_a_version(repo: &Repo, target: &str, steps: &[Step]) -> 
         refers |= text.contains(crate::plan::VERSION_REF);
         Ok(None)
     })?;
-    if refers { refuse_without_a_version(repo, target) } else { Ok(()) }
+    if refers { refuse_without_a_version(repo, target) } else { refuse_a_version_made_since(repo, target, steps) }
+}
+
+/// Fail `target` where `steps` stamp the version this run started with and the file it is
+/// read from holds another now, which a pattern target of the plan has made: a recipe reads
+/// the file as it is about to run, and the run read it once, as it started.
+fn refuse_a_version_made_since(repo: &Repo, target: &str, steps: &[Step]) -> Result<()> {
+    let version = &repo.plan.version;
+    let Some(file) = repo.plan.version_file.as_ref().filter(|_| !version.is_empty()) else { return Ok(()) };
+    let made = !crate::plan::stems::fits(&repo.plan.pattern_targets, file).is_empty();
+    let holds = || std::fs::read_to_string(repo.dir.join(file)).map(|text| crate::plan::file_contents(&text)).ok();
+    if !made || holds().as_ref() == Some(version) {
+        return Ok(());
+    }
+    let mut stamps = false;
+    crate::spec::rewrite_step_strings(steps, &mut |_, _, text| {
+        stamps |= text.contains(version.as_str());
+        Ok(None)
+    })?;
+    if stamps {
+        bail!(
+            "target `{target}` uses the release version, which this run read from `{file}` as it started (`{version}`), \
+             and the run has made that file again since. Run it once more, or name the version with VERSION="
+        );
+    }
+    Ok(())
 }
 
 /// What the plan's own captures printed for this run, each by its name: run
@@ -6034,7 +6059,12 @@ fn mirror_as_made(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> 
     let mirror = mirror_file(repo.plan, imp);
     let has_a_rule = !imp.mirror_steps.is_empty() || imp.source == "<custom mirror script>";
     let anyway = has_a_rule && !repo.mirrors_pinned && made_again_anyway(repo, &mirror);
-    let refresh = refresh || anyway;
+    // A run that fetches the mirrors makes one of a plain rule as it makes any file:
+    // where it is absent, or older than a file the rule is made from. OBA's
+    // `mirror/obi.owl: tmp/obi_mireot_terms.txt` is such a rule, and a build that finds
+    // the mirror up to date leaves it. `--rebuild mirrors` asks for each to be made.
+    let by_its_age = made_by_a_plain_rule(repo, imp) && !repo.rebuilds("mirrors");
+    let refresh = (refresh && !by_its_age) || anyway;
     let mirror_dir = mirror_dir(repo);
     let dest = mirror_dir.join(format!("{}.owl", imp.id));
     // A mirror nothing in the build makes is a file the repository holds, read as
@@ -6135,11 +6165,8 @@ fn mirror_as_made(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> 
         // The explicit `MIR=false` above still refuses — that pin was stated
         // about this run (P5) — and the fetch announces itself.
         match &outdated {
-            Some(input) => status!(
-                "make: mirror `{}` is kept by default but older than {input} — making it again",
-                imp.id
-            ),
-            None => status!("make: mirror `{}` is kept by default but absent — fetching it this once", imp.id),
+            Some(input) => status!("make: mirror `{}` is older than {input} — making it again", imp.id),
+            None => status!("make: mirror `{}` is absent — making it", imp.id),
         }
     }
     let Some(mut held) = held else {
@@ -6239,6 +6266,14 @@ fn mirror_always_made(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
         || imp.mirror_inputs.iter().any(|input| repo.leaves_no_file(&mirror_input_path(input)))
 }
 
+/// Whether the mirror of `imp` is made by a rule like any file's: its steps write the
+/// mirror itself, and nothing has it made by every run. Steps that name no such write
+/// are taken for ones that fetch, so that a run never keeps a mirror it was to refresh.
+fn made_by_a_plain_rule(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
+    let mirror = mirror_file(repo.plan, imp);
+    mirror_writes(&imp.mirror_steps).iter().any(|p| names_one_file(repo, p, &mirror)) && !mirror_always_made(repo, imp)
+}
+
 /// Whether the mirror of `imp` is an intermediate, as [`Repo::is_intermediate`] says of a
 /// target: a file only pattern rules name, or one the build removes when it is done.
 fn mirror_goes(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
@@ -6264,10 +6299,7 @@ fn ensure_mirror_for(repo: &Repo, imp: &crate::plan::ImportPlan, target: &str) -
 /// staged ([`staged_mirror`]), which another rule puts in place.
 fn stages_its_mirror(repo: &Repo, imp: &crate::plan::ImportPlan) -> bool {
     let staged = staged_mirror(repo, &imp.id);
-    step_built_paths(&imp.mirror_steps)
-        .into_iter()
-        .chain(crate::plan::gaps::recipe_outputs(&imp.mirror_steps))
-        .any(|p| repo.dir.join(p) == staged)
+    mirror_writes(&imp.mirror_steps).iter().any(|p| repo.dir.join(p) == staged)
 }
 
 /// Bring up to date each file a mirror's rule is made from that a rule of the
@@ -6427,6 +6459,7 @@ fn mirror_writes(steps: &[Step]) -> Vec<String> {
         match step {
             Step::Op(Op::Convert { output: Some(o), .. })
             | Step::Partial { op: Op::Convert { output: Some(o), .. }, .. } => out.push(o.clone()),
+            Step::File(recipe::FileOp::Concat { dst, .. }) => out.push(dst.clone()),
             Step::Branch { then_steps, else_steps, .. } => {
                 out.extend(mirror_writes(then_steps));
                 out.extend(mirror_writes(else_steps));

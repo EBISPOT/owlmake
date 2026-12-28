@@ -31,7 +31,7 @@ pub type CmOnto = ComponentMappedOntology<RcStr, RcAnnotatedComponent>;
 pub struct BannerDoc {
     pub iri: Option<String>,
     pub version: Option<String>,
-    pub labels: std::sync::Arc<std::collections::HashMap<String, DocLabel>>,
+    pub labels: DocLabels,
     /// The IRI it was imported under, where it was read as an import.
     pub imported_as: Option<String>,
     /// The IRIs it imports, in the order [`Model::imports`] gives them.
@@ -42,6 +42,53 @@ pub struct BannerDoc {
     /// carries when written.
     pub root: bool,
 }
+
+type Labels = std::collections::HashMap<String, DocLabel>;
+
+/// The label a document gives each entity. Where a rename has changed what they are,
+/// they are worked out when they are first asked for ([`DocLabels::later`]): most
+/// output names nothing by them.
+#[derive(Clone)]
+pub struct DocLabels(std::rc::Rc<std::cell::LazyCell<Labels, Box<dyn FnOnce() -> Labels>>>);
+
+impl DocLabels {
+    pub(crate) fn later(labels: impl FnOnce() -> Labels + 'static) -> DocLabels {
+        DocLabels(std::rc::Rc::new(std::cell::LazyCell::new(Box::new(labels))))
+    }
+}
+
+impl From<Labels> for DocLabels {
+    fn from(labels: Labels) -> DocLabels {
+        DocLabels::later(move || labels)
+    }
+}
+
+impl Default for DocLabels {
+    fn default() -> DocLabels {
+        Labels::new().into()
+    }
+}
+
+impl std::ops::Deref for DocLabels {
+    type Target = Labels;
+    fn deref(&self) -> &Labels {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for DocLabels {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        (**self).fmt(f)
+    }
+}
+
+impl PartialEq for DocLabels {
+    fn eq(&self, other: &DocLabels) -> bool {
+        std::rc::Rc::ptr_eq(&self.0, &other.0) || **self == **other
+    }
+}
+
+impl Eq for DocLabels {}
 
 /// The text two ontologies' identities compare by, that of an IRI and a version
 /// IRI: an ontology without an IRI is before every other.
@@ -83,6 +130,14 @@ impl ImportSource {
     /// The import read from the file `path`, whatever IRI names it.
     pub(crate) fn file(path: &std::path::Path) -> ImportSource {
         ImportSource { iri: String::new(), path: Some(path.to_path_buf()), direct: false }
+    }
+
+    /// The ontology the document holds.
+    pub(crate) fn read(&self) -> anyhow::Result<Model> {
+        match &self.path {
+            Some(path) => crate::io::load_import(path),
+            None => crate::io::load_import_iri(&self.iri),
+        }
     }
 
     /// Whether this is the document of `other`, however the two spell its path.
@@ -158,7 +213,8 @@ impl ImportsChanged {
         for (_, change) in self.0.iter().skip(known) {
             change.make(closure);
             if let ImportChange::Renamed(map) = change {
-                crate::cmd::rename::rename_what_imports_say(closure, map);
+                let labels = crate::cmd::rename::labels_of(closure.ont.iter(), map);
+                crate::cmd::rename::rename_what_imports_say(closure, map, &labels, self);
             }
         }
     }
@@ -482,6 +538,9 @@ pub struct Model {
     pub imports_apart: Option<ImportsApart>,
     /// What the commands before have done to the ontologies this one imports.
     pub imports_changed: ImportsChanged,
+    /// The labels the ontology has come to have since it was opened. An entity's set of
+    /// assertions has them behind the ones it had ([`crate::io::entities::held_labels`]).
+    pub labels_since: LabelsSince,
     /// Where the imports of this document are found, for a command that works on
     /// the closure of a document read without it.
     pub imports_from: Option<ImportsFrom>,
@@ -714,6 +773,22 @@ pub enum ReadFrom {
     Iri(String),
 }
 
+/// The labels an ontology has come to have, each with when.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LabelsSince {
+    /// How many times it has come to have some.
+    times: u32,
+    /// Each assertion of a label, by the last of those times.
+    came: std::collections::HashMap<AnnotatedComponent<RcStr>, u32>,
+}
+
+impl LabelsSince {
+    /// When `label` came; 0 for one that was there before the others.
+    pub(crate) fn came(&self, label: &AnnotatedComponent<RcStr>) -> u32 {
+        self.came.get(label).copied().unwrap_or(0)
+    }
+}
+
 /// How an ontology came to be open, as a comparison says of the ontology the command
 /// before it hands on.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -805,6 +880,7 @@ impl Model {
             also_imported: Default::default(),
             imports_apart: None,
             imports_changed: Default::default(),
+            labels_since: Default::default(),
             imports_from: None,
             imports_unread: false,
             owl_shared_owners: std::collections::HashMap::new(),
@@ -872,6 +948,7 @@ impl Model {
             also_imported: Default::default(),
             imports_apart: None,
             imports_changed: Default::default(),
+            labels_since: Default::default(),
             imports_from: None,
             imports_unread: false,
             owl_shared_owners: std::collections::HashMap::new(),
@@ -925,6 +1002,7 @@ impl Model {
         self.also_imported = other.also_imported.clone();
         self.imports_apart = other.imports_apart.clone();
         self.imports_changed = other.imports_changed.clone();
+        self.labels_since = other.labels_since.clone();
         self.imports_from = other.imports_from.clone();
         self.imports_unread = other.imports_unread;
         self.owl_shared_owners = other.owl_shared_owners.clone();
@@ -1004,6 +1082,14 @@ impl Model {
     pub fn leave_imports_unread(&mut self) {
         self.imports_unread = true;
         self.imports_closure = Some(ImportsClosure::default());
+    }
+
+    /// The ontology has come to have `axioms`, some of which may be labels.
+    pub(crate) fn has_come_to_have<'a>(&mut self, axioms: impl Iterator<Item = &'a AnnotatedComponent<RcStr>>) {
+        let since = &mut self.labels_since;
+        since.times += 1;
+        let labels = axioms.filter(|ac| crate::io::entities::label_subject(ac).is_some());
+        since.came.extend(labels.map(|ac| (ac.clone(), since.times)));
     }
 
     /// This ontology was read from `from`, unless it is one that a step of a build hands

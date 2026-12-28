@@ -683,6 +683,31 @@ fn a_recipe_merges_equivalent_sets_across_an_import() {
     }
 }
 
+/// A command that reads an ontology's imports from files is given the axioms a merge
+/// left them, an equivalence of classes that have all become one among them: `measure`
+/// counts it, as it does in one command line and as ROBOT does with UBERON's plugin
+/// (`scripts/gen_uberon_plugin_fixture.sh`). The names it counts for the ontology alone
+/// are not compared: ROBOT counts those of the imports among them.
+#[test]
+fn a_recipe_measures_what_a_merge_left_of_an_import() {
+    let dir = workdir("equivalent-sets-measured");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/uberon-plugin");
+    for file in ["imports.ofn", "imports-leaf.ofn", "catalog-v001.xml"] {
+        std::fs::copy(fixtures.join(file), dir.join(file)).unwrap();
+    }
+    let makefile = "measured.csv: imports.ofn\n\trobot uberon:merge-equivalent-sets -i $< -s UBERON=10 -s CL=9 \
+                    measure --metrics extended -o $@\n";
+    let (built, said) = make_from_makefile(&dir, makefile, &["measured.csv"]);
+    assert!(built, "{said}");
+    let compared = |file: std::path::PathBuf| -> Vec<String> {
+        let names = |row: &str| row.starts_with("signature_entity_count,") || row.starts_with("namespace_entity_count,");
+        std::fs::read_to_string(file).unwrap().lines().filter(|row| !names(row)).map(str::to_string).collect()
+    };
+    let expected = compared(fixtures.join("imports.measured.robot.csv"));
+    assert!(expected.iter().any(|row| row.starts_with("axiom_count_incl,")));
+    assert_eq!(compared(dir.join("measured.csv")), expected);
+}
+
 /// make's options for how it reports and when it starts a job change nothing of a build,
 /// and a line that has one builds what it builds without it. What a recipe starts is told
 /// of them in `MAKEFLAGS`. As GNU Make 4.3 has it for each line; the number of jobs, which
@@ -1624,6 +1649,25 @@ fn a_merge_that_keeps_the_imports_has_each_once() {
 fn a_merge_names_a_class_by_no_label_of_another_input_s_imports() {
     let commands = [("merge -i first.ofn -i second.ofn".to_string(), "merged.ofn".to_string(), "merged.ofn".to_string())];
     let _ = std::fs::remove_dir_all(written_as_robot_writes("merge-labels", &commands));
+}
+
+/// Of two labels of a class that share a slot of its hash table, the comment over the class
+/// has the one the ontology had first: another input of a merge, a template and the imports
+/// a merge takes in give it theirs later. As ROBOT 1.9.11 writes them
+/// (`scripts/gen_labels_in_a_slot_fixture.sh`).
+#[test]
+fn a_class_keeps_the_name_it_had_before_a_label_that_shares_its_slot_came() {
+    let renamed = "rename -i first.ofn --mapping http://example.org/t#C60 http://example.org/t#D60 merge -i second.ofn";
+    let commands = [
+        ("merge -i first.owl -i second.ofn", "rdf.ofn"),
+        ("convert -i first.ofn -o first-again.ofn merge -i second.ofn", "written.ofn"),
+        ("reason -i first.ofn merge -i second.ofn", "reasoned.ofn"),
+        (renamed, "renamed.ofn"),
+        ("template -i first.owl --merge-before --template template.tsv", "template.ofn"),
+        ("convert -i importing.ofn -o importing-again.ofn merge", "imported.ofn"),
+    ];
+    let commands = commands.map(|(command, name)| (command.to_string(), name.to_string(), name.to_string()));
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("labels-in-a-slot", &commands));
 }
 
 /// `diff` after another command says where the ontology that command hands on was loaded

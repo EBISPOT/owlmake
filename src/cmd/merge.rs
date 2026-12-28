@@ -172,6 +172,8 @@ pub fn step(piped: Option<Model>, args: &Args) -> anyhow::Result<Option<Model>> 
         }
         // A collapsed merge writes ONE self-contained document: the closure's
         // axioms are the result's own.
+        let lent = std::mem::take(&mut merged.imported_components);
+        merged.has_come_to_have(lent.iter());
         merged.detach_import_closure();
     } else if !imports.is_empty() {
         // The first input still imports what it imported, and its closure is
@@ -696,11 +698,17 @@ fn add_annotations(merged: &mut Model, held: &mut Held, other: &Model) {
 /// its imports, which are its own.
 pub(crate) fn add_axioms(merged: &mut Model, held: &mut Held, other: &Model) {
     let state = agree(merged, held, other);
+    let mut labels = Vec::new();
     for ac in other.ont.iter() {
         if is_axiom(&ac.component) {
-            held.insert(&mut merged.ont, state(ac).into_owned());
+            let ac = state(ac).into_owned();
+            let label = crate::io::entities::label_subject(&ac).is_some().then(|| ac.clone());
+            if held.insert(&mut merged.ont, ac) {
+                labels.extend(label);
+            }
         }
     }
+    merged.has_come_to_have(labels.iter());
 }
 
 /// Whether a component is an axiom, and not what an ontology says of itself.

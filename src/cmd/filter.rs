@@ -2,7 +2,7 @@
 //! terms and `--select` groups choose objects, and how an axiom is judged
 //! against them, is [`crate::cmd::objects`].
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use anyhow::Result;
@@ -200,8 +200,7 @@ pub fn filter_with(
 
     let mut kept: Vec<AnnotatedComponent<RcStr>> = Vec::new();
     let mut bridges: Vec<Component<RcStr>> = Vec::new();
-    let mut span_shared = HashMap::new();
-    let mut cross_add = HashMap::new();
+    let mut relinks = crate::cmd::remove::Relinks::default();
     {
         let sel = Selection::new(&model);
         let request = Request {
@@ -225,7 +224,7 @@ pub fn filter_with(
             };
             kept = objects::judge_axioms(sel.axioms(), &chosen, &judge)?;
             if Switch::read(opts.preserve_structure.as_ref(), "preserve-structure", true)? {
-                bridges = span_kept(&model, &chosen, &axiom_selectors, &base, &mut span_shared, &mut cross_add);
+                bridges = span_kept(&model, &chosen, &axiom_selectors, &base, &mut relinks);
             }
             if annotations {
                 kept.extend(sel.annotation_axioms(&chosen));
@@ -234,8 +233,7 @@ pub fn filter_with(
     }
 
     let mut model = model;
-    model.cross_shared.extend(cross_add);
-    model.span_shared.extend(span_shared);
+    model.span_shared.extend(relinks.shared());
     let mut kept = {
         use horned_owl::model::MutableOntology;
         use horned_owl::ontology::set::SetOntology;
@@ -326,11 +324,10 @@ fn span_kept(
     chosen: &HashSet<objects::Obj>,
     axiom_selectors: &[String],
     base: &[String],
-    shared: &mut HashMap<String, u64>,
-    cross: &mut HashMap<String, u64>,
+    relinks: &mut crate::cmd::remove::Relinks,
 ) -> Vec<Component<RcStr>> {
     let root = crate::cmd::remove::own_ontology(model);
-    let bridges = crate::cmd::remove::span_gaps(root.as_ref().unwrap_or(model), chosen, shared, cross);
+    let bridges = crate::cmd::remove::span_gaps(root.as_ref().unwrap_or(model), chosen, relinks);
     let (internal, external) = objects::namespace_flags(axiom_selectors);
     bridges.into_iter().filter(|b| objects::in_namespace(b, internal, external, base)).collect()
 }

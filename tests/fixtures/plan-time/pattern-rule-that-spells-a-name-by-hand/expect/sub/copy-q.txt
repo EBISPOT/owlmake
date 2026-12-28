@@ -1,0 +1,2 @@
+g
+by hand copy-sub/q.txt from-sub/q.src xsub/qy

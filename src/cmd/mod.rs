@@ -1116,7 +1116,7 @@ pub(crate) fn banner_doc_of(model: &Model, root: bool) -> crate::model::BannerDo
     crate::model::BannerDoc {
         iri,
         version,
-        labels: std::sync::Arc::new(doc_labels(model)),
+        labels: doc_labels(model).into(),
         imported_as: None,
         imports: imports_of(model),
         syntax: model.syntax,

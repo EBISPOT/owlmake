@@ -328,9 +328,12 @@ pub fn step(
             None => anyhow::anyhow!(none),
         });
     }
-    for ac in out.ont.iter() {
-        model.ont.insert(ac.clone());
-    }
+    let labels: Vec<_> = out
+        .ont
+        .iter()
+        .filter(|ac| model.ont.insert((*ac).clone()) && crate::io::entities::label_subject(ac).is_some())
+        .collect();
+    model.has_come_to_have(labels.into_iter());
     // The input counts as changed whatever the merge added to it.
     model.mark_root_changed();
     // `--collapse-import-closure true` takes the input's imports out of it. The

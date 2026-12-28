@@ -1372,6 +1372,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // product, so individual mirrors/modules need not be (re)built for a cached
     // run and their gaps don't block the release.
     let merged_cached = use_base_merging && repo.dir.join("imports/merged_import.owl").exists();
+    let merged_natively = use_base_merging && !reads_merged_mirror(make, "imports/merged_import.owl");
     let obobase = {
         let b = make.expand("$(OBOBASE)");
         if b.trim().is_empty() { "http://purl.obolibrary.org/obo".to_string() } else { b.trim().to_string() }
@@ -1422,9 +1423,11 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             // whose rule makes nothing of the mirror is a target like any other:
             // RO's `imports/other_import.owl`, which its rule prints a line about
             // and touches. What the plan records of either here is the mirror
-            // alone, where there is a rule for it. Under a merged import the merged
-            // module is what is built, and the products say what it is drawn from.
-            if !use_base_merging && !cut_from_its_mirror(repo, &p.id, &output) {
+            // alone, where there is a rule for it. So it is under a merged import whose
+            // rule draws it from the merged mirror: OBA commits an `imports/go_import.owl`
+            // of an earlier configuration, which no rule makes. Where owlmake draws the
+            // merged module from the products itself, they say what it is drawn from.
+            if !merged_natively && !cut_from_its_mirror(repo, &p.id, &output) {
                 let steps = mirror_steps(repo, &p.id);
                 if !steps.is_empty() {
                     imports.push(mirror_only(repo, &p.id, source, steps));
@@ -2406,9 +2409,12 @@ fn pattern_targets_of(
             let planned_so = || plan_rule_by(repo, make, robot_prefix, &target, false, Some((rule, Some(mark()))));
             // What the plan computes is all that reading the rule came to, whether a step
             // refers to it or not.
-            let otherwise = |planned: &ArtefactPlan| match make.stem_values.borrow().is_empty() || rule.recipe.is_empty() {
-                true => None,
-                false => otherwise_made(repo, make, robot_prefix, rule, pattern, planned),
+            let otherwise = |planned: &ArtefactPlan| {
+                let of_the_stem = crate::plan::stem_values::of_the_stem(&target).len();
+                let computes = make.stem_values.borrow().len() > of_the_stem || !planned.stem_values.is_empty();
+                (computes && !rule.recipe.is_empty())
+                    .then(|| otherwise_made(repo, make, robot_prefix, rule, pattern, planned))
+                    .flatten()
             };
             make.stem_uses.borrow_mut().clear();
             let mut planned = planned_so();
@@ -2452,7 +2458,11 @@ fn pattern_targets_of(
                 // changes: `%` in the pattern, and `$*` for the text it
                 // stands for.
                 use crate::plan::stem_values::{holds_value, spelled_values};
-                let why = spelled_values(&why.join("; ").replace(MARK, "$*"), &|_| "$(…)".to_string());
+                let of_the_stem = crate::plan::stem_values::of_the_stem(&target).len();
+                let why = spelled_values(&why.join("; ").replace(MARK, "$*"), &|n| match n <= of_the_stem {
+                    true => "$*".to_string(),
+                    false => "$(…)".to_string(),
+                });
                 let of_the_name = |names: Vec<String>| names.into_iter().filter(|name| !holds_value(name)).collect();
                 planned = ArtefactPlan {
                     steps: vec![Step::Refused {
@@ -2534,6 +2544,7 @@ fn otherwise_made(
         .rules
         .values()
         .flat_map(|named| named.prereqs.iter().chain(&named.order_only))
+        .filter(|name| Stem::of(pattern, "%", name).is_some())
         .filter(|name| make.rule_for(name).is_some_and(|(by, _)| std::ptr::eq(by, rule)))
         .filter(|name| !crate::plan::listing::holds_stand_in(name))
         .collect();
@@ -2573,17 +2584,20 @@ fn otherwise_made(
         });
         !there.zip(made).is_some_and(|(there, made)| said(&there) == said(&made))
     };
-    let found = make.leaving_no_trace(|| {
-        let mut runs = given.iter().flat_map(|given| names.iter().map(move |name| (name, *given)));
-        runs.find(|(name, given)| made_otherwise(name, given))
-    });
-    make.named_after_a_text.take();
-    found.map(|(name, given)| match given {
-        "" => format!("`{name}` is made otherwise than by what the plan would compute from its name"),
-        _ => format!(
-            "`{name}` is made otherwise than by what the plan would compute from its name in a run that gives the \
-             variable named after it a value (`{given}`)"
-        ),
+    let of = super::makefile::HeldTarget { rule: rule.clone(), names: names.clone(), target: said(planned), computes: computed };
+    make.held_once(of, || {
+        let found = make.leaving_no_trace(|| {
+            let mut runs = given.iter().flat_map(|given| names.iter().map(move |name| (name, *given)));
+            runs.find(|(name, given)| made_otherwise(name, given))
+        });
+        make.named_after_a_text.take();
+        found.map(|(name, given)| match given {
+            "" => format!("`{name}` is made otherwise than by what the plan would compute from its name"),
+            _ => format!(
+                "`{name}` is made otherwise than by what the plan would compute from its name in a run that gives the \
+                 variable named after it a value (`{given}`)"
+            ),
+        })
     })
 }
 
@@ -2709,7 +2723,7 @@ fn plan_rule_by(
 ) -> Option<ArtefactPlan> {
     let stated_once = target.contains(crate::plan::stems::MARK);
     if stated_once {
-        make.stem_values.take();
+        make.stem_values.replace(crate::plan::stem_values::of_the_stem(target));
     }
     let (planned, met) = make.met_by(|| plan_rule_read(repo, make, robot_prefix, target, by));
     let mut planned = planned?;
@@ -4017,54 +4031,10 @@ fn refresh_groups(
         import_targets.push(m.to_string());
     }
 
-    // …and anything built FROM a mirror. UBERON's `imports/local-%.owl:
-    // mirror/%.owl` is an ordinary pattern rule, and under `MIR=false` the
-    // `mirror/%.owl` rule does not exist — so GNU make finds the pattern
-    // INAPPLICABLE (a pattern rule whose prerequisites can be neither found nor
-    // made does not fire) and the committed `imports/local-*.owl` stands. Pinning
-    // the mirror alone is not enough: without this the local files were rebuilt
-    // from a mirror that is not there.
-    //
-    // What stands is a FILE. A target that reads a mirror and leaves no file of
-    // its own name is not a product of the mirror, and there is nothing of it
-    // to keep: EFO's `check_mondo_obsoletes` runs a script over
-    // `mirror/mondo.owl` and a term list, and under `IMP=false` it runs all
-    // the same, on the mirror that is there.
-    let leaves_a_file = |a: &ArtefactPlan| {
-        let t = Path::new(&a.target);
-        let bare = t.parent().is_none_or(|p| p.as_os_str().is_empty()) && t.extension().is_none();
-        !bare
-            && !make.phony.contains(&a.target)
-            && a.writes_its_name()
-    };
-    //
-    // Only where the configuration reads `IMP`. One that never mentions it
-    // builds a file made from a mirror under every value a run gives `IMP`:
-    // chebi_obo_slim's `chebi_slim.owl` is made from `mirror/chebi.owl` by an
-    // ordinary rule that no switch touches.
-    // Nor is a target the switch's that a second rule for names of its shape makes
-    // from no mirror: which of the two makes it is for the files there are to say, and
-    // the second runs whatever `IMP` is. COB cuts `imports/BFO_import.owl` by a query
-    // of its own (`imports/%_import.owl: imports/%_ontofox.txt`), the standard rule for
-    // the name being short of its term file.
-    if make.reads_variable("IMP") {
-        use crate::plan::stems::MARK;
-        let from_mirror = |a: &ArtefactPlan| {
-            a.needs.iter().any(|n| Path::new(n).parent().is_some_and(|p| p == Path::new(&mirrordir)))
-        };
-        let shapes: Vec<&ArtefactPlan> = prerequisites.iter().filter(|p| p.target.contains(MARK)).collect();
-        let made_from_none = |a: &ArtefactPlan| {
-            let fits = |p: &&&ArtefactPlan| p.target == a.target || Stem::of(&p.target, MARK, &a.target).is_some();
-            let mut fitting = shapes.iter().filter(fits).copied();
-            let Some(first) = fitting.clone().find(|p| from_mirror(p)) else { return false };
-            fitting.any(|p| p.target == first.target && !from_mirror(p))
-        };
-        for a in prerequisites {
-            if from_mirror(a) && leaves_a_file(a) && !made_from_none(a) && !import_targets.contains(&a.target) {
-                import_targets.push(a.target.clone());
-            }
-        }
-    }
+    // A file that a rule of its own makes FROM a mirror is no product of the switch:
+    // `IMP=false` takes away the rules a conditional of the switch holds, and
+    // [`join_switch_groups`] adds those. OBA's `tmp/mirror-all.owl: mirror/merged.owl …`
+    // is made under `IMP=false MIR=false` as well, from the mirrors that are there.
 
     // Whether an ORDINARY build re-fetches the mirrors — a different question
     // from whether owlmake CAN, which is what membership above answers.
@@ -6541,17 +6511,13 @@ fn by_name(targets: &mut [ArtefactPlan]) {
 /// Makefile variables whose values are consumed at *execution* time and so must
 /// travel with the plan. Empty values are not recorded (they carry no more
 /// information than their absence).
-pub(crate) const EXEC_VARS: [&str; 7] = [
+pub(crate) const EXEC_VARS: [&str; 5] = [
     // `SRC` is recorded for recipes that still expand `$(SRC)`; the edit file the
     // BUILD reads is `Plan::edit_file`, resolved at ingest.
     "SRC",
     "OTHER_SRC",
     "ROBOT",
     "OBOBASE",
-    "ODK_VERSION_MAKEFILE",
-    // Read when deciding the obographs `meta` shape — a build-time question, so
-    // a plan-only repo has to carry the answer.
-    "ANNOTATE_ONTOLOGY_VERSION",
     // Where mirrors live. A hard-coded `mirror/` in the executor would write the
     // downloads of a repo that sets `$(MIRRORDIR)` somewhere its recipes do not
     // look — build configuration decided by a string constant instead of the plan.
@@ -7967,7 +7933,7 @@ fn named_prereqs(
     let mut autos = Autos::default();
     autos.set("@", target);
     if let Some(s) = stem.or(rule.stem.as_ref()) {
-        autos.set("*", &s.whole());
+        autos.set("*", &crate::plan::stem_values::given_by_the_stem(s, target));
     }
     // Order-only prerequisites are dependencies too — they just don't feed
     // `$^`/`$<`. Callers that build the graph need both; callers that expand the
@@ -8159,5 +8125,36 @@ mod target_write_tests {
         }
         // A copy of the target to somewhere else puts nothing there.
         assert!(after("cp y.owl tmp/y.owl").is_empty());
+    }
+}
+
+#[cfg(test)]
+mod pattern_target_tests {
+    use super::*;
+
+    /// A plan reads the configuration under each value of a switch, for each case of a
+    /// parameter, and without the blank a value ends with, and for each two of these. A
+    /// pattern target that every reading states alike is held to its rule in one of them.
+    #[test]
+    fn a_pattern_target_is_held_to_its_rule_once_however_often_the_configuration_is_read() {
+        let root = crate::scratch::dir().join("held_once");
+        let dir = root.join("src/ontology");
+        std::fs::create_dir_all(&dir).unwrap();
+        let text = "IMP = true\nMIR = true\nMODE ?= slow\nID_human = 9606\nID_mouse = 10090\n\
+                    FIRST = one # said first\nSECOND = two # said second\n\
+                    all: a.txt b.txt c.txt notes.txt human.id\n\
+                    ifeq ($(IMP),true)\na.txt:\n\techo a > $@\nendif\n\
+                    ifeq ($(MIR),true)\nb.txt:\n\techo b > $@\nendif\n\
+                    ifeq ($(MODE),fast)\nc.txt:\n\techo fast > $@\nelse\nc.txt:\n\techo slow > $@\nendif\n\
+                    notes.txt:\n\techo '$(FIRST)$(SECOND)' > $@\n\
+                    %.id:\n\techo $(ID_$*) > $@\n";
+        std::fs::write(dir.join("Makefile"), text).unwrap();
+        let repo = OdkRepo::load(&root).unwrap();
+        let plan = repo.plan(&[]).unwrap();
+        let stated: Vec<(&str, bool)> =
+            plan.pattern_targets.iter().map(|a| (a.target.as_str(), a.stem_values.is_empty())).collect();
+        assert_eq!(stated, [("{stem}.id", false)]);
+        assert_eq!(repo.make.holdings.borrow().len(), 1);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
