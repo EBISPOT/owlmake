@@ -751,9 +751,6 @@ pub(crate) struct Order {
     /// [`Names::property_kinds`].
     property_kinds: Vec<PropertyKind>,
     annotation_properties: HashSet<Term>,
-    /// The properties that are of a kind by their `rdfs:range` or by an
-    /// `owl:inverseOf`, where no statement read before it says so.
-    kind_by_use: HashSet<Term>,
     /// [`Names::sides`].
     sides: Vec<Side>,
     /// [`Names::sub_properties`].
@@ -872,7 +869,6 @@ impl Order {
             declared_properties: HashSet::default(),
             property_kinds: Vec::new(),
             annotation_properties: HashSet::default(),
-            kind_by_use: HashSet::default(),
             sides: Vec::new(),
             sub_properties: Vec::new(),
             related: Vec::new(),
@@ -1650,13 +1646,7 @@ impl Order {
                 false
             }
             PredKind::InverseOf => {
-                // A strict reading takes no kind from an inverse.
-                let strict = crate::io::run_options().strict;
-                for t in [s, o] {
-                    if self.object_properties.insert(t) && !self.blank(t) && !strict {
-                        self.kind_by_use.insert(t);
-                    }
-                }
+                self.object_properties.extend([s, o]);
                 false
             }
             PredKind::OnProperty => {
@@ -1992,16 +1982,11 @@ impl Order {
     }
 
     /// Whether `s p o` would relate two properties and does not: a statement of
-    /// equivalent or disjoint properties, one of them for annotations or of a kind
-    /// its range or its inverse alone says, that are neither both object properties
-    /// nor both data properties. Two properties are equivalent or disjoint as object or
-    /// as data properties.
+    /// equivalent or disjoint properties that are neither both object properties nor both
+    /// data properties, by what the document and its imports say of each. Neither lends
+    /// the other its kind.
     fn relates_nothing(&self, s: Term, p: Term, o: Term) -> bool {
         [self.v.owl_equivalentproperty, self.v.owl_propertydisjointwith].contains(&p)
-            && (self.is_annotation_property(s)
-                || self.is_annotation_property(o)
-                || self.kind_by_use.contains(&s)
-                || self.kind_by_use.contains(&o))
             && !(self.object_properties.contains(&s) && self.object_properties.contains(&o))
             && !(self.data_properties.contains(&s) && self.data_properties.contains(&o))
     }
@@ -2443,16 +2428,12 @@ impl Order {
         self.consume(s, p, o);
     }
 
-    /// Take the property `s` for one of `kind`, which its range is of. A strict
-    /// reading takes no kind from a range.
+    /// Take the property `s` for one of `kind`, which its range is of.
     fn kind_by_range(&mut self, s: Term, kind: Kind) {
-        let known = match kind {
-            Kind::ObjectProperty => &mut self.object_properties,
-            _ => &mut self.data_properties,
+        match kind {
+            Kind::ObjectProperty => self.object_properties.insert(s),
+            _ => self.data_properties.insert(s),
         };
-        if known.insert(s) && !self.blank(s) && !crate::io::run_options().strict {
-            self.kind_by_use.insert(s);
-        }
     }
 
     fn sub_property(&mut self, s: Term, p: Term, o: Term) {

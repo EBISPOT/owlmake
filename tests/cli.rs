@@ -6730,6 +6730,31 @@ fn a_list_of_disjoint_properties_is_of_the_kind_of_its_first() {
     );
 }
 
+/// Two properties are equivalent or disjoint where the document or its imports say of both
+/// that they are object properties, or data properties. Where one of the two has no kind,
+/// or another one, the statement is left out and named among those that could not be
+/// parsed, and `--strict` refuses the document for it. As ROBOT 1.9.11 converts
+/// `one-declared.ttl`.
+#[test]
+fn a_property_does_not_lend_its_kind_to_one_it_is_equivalent_to_or_disjoint_with() {
+    assert_fixture_writes(
+        "property-kinds",
+        &[
+            ("convert", "one-declared.ttl", "one-declared.robot.ofn"),
+            ("convert", "one-declared.ttl", "one-declared.robot.owl"),
+        ],
+    );
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/property-kinds/one-declared.ttl");
+    let out = tmp("one-declared-unread.ofn");
+    let convert = |options: &[&str]| {
+        bin().arg("convert").args(options).arg("-i").arg(&source).arg("-o").arg(&out).output().unwrap()
+    };
+    let said = String::from_utf8_lossy(&convert(&[]).stdout).to_string();
+    let (_, unread) = said.split_once(" ERROR org.obolibrary.robot.IOHelper - ").expect("nothing is named unread");
+    assert_eq!(unread, fixture_text("one-declared.unread.txt"));
+    assert!(!convert(&["--strict"]).status.success());
+}
+
 /// A property is an annotation property by its `rdfs:domain` where no other
 /// statement of an RDF document gives it a kind, and what is
 /// `owl:FunctionalProperty` alone has no kind and is not read. What is typed
