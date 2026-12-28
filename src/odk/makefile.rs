@@ -622,6 +622,16 @@ pub struct MakeModel {
     /// The commands immediate assignments made, each under its name, in the
     /// order they were made ([`MakeModel::name_held`]).
     named: std::cell::RefCell<Vec<NamedCommand>>,
+    /// How many of those had been made when the last line ran that is a command alone
+    /// ([`MakeModel::run_for_what_it_does`]): what one of them prints may be another thing
+    /// below it.
+    named_before: std::cell::Cell<usize>,
+    /// Where the line being read stands: its number in the text it is part of, below that
+    /// of the line which includes that text, and so on up to which of the texts the
+    /// configuration is made of it is. It is the same whatever half of a conditional is taken.
+    reading_at: Vec<usize>,
+    /// How many texts the configuration is made of so far.
+    texts_read: usize,
     /// The named commands a step takes where a shell would read one unquoted
     /// word.
     bare_named: std::cell::RefCell<std::collections::BTreeSet<String>>,
@@ -1592,6 +1602,8 @@ impl MakeModel {
     }
 
     fn ingest(&mut self, text: &str) -> Result<()> {
+        self.texts_read += 1;
+        self.reading_at = vec![self.texts_read];
         if !self.ingest_within(text, None)? {
             self.refuse("a conditional that no `endif` closes".to_string());
         }
@@ -1614,7 +1626,10 @@ impl MakeModel {
         let mut cond: Vec<CondFrame> = within.into_iter().collect();
         let outer = cond.len();
         let mut i = 0;
+        let depth = self.reading_at.len();
         while i < logical.len() {
+            self.reading_at.truncate(depth);
+            self.reading_at.push(i);
             if self.leaves_a_rule_open(&logical, &mut i, &mut cond)? {
                 continue;
             }
@@ -1839,6 +1854,7 @@ impl MakeModel {
                 }
             }
         }
+        self.reading_at.truncate(depth);
         Ok(cond.len() == outer)
     }
 
@@ -1846,8 +1862,10 @@ impl MakeModel {
     /// variable: `$(RULE)` where `RULE` is `out.txt: in.txt`, as text that reads as that rule.
     /// `line` is the line without its comment and the blanks around it.
     ///
-    /// `None` where it comes to nothing, as one that only prints does (`$(info …)`), and where
-    /// it comes to any other text, which refuses the plan: such a line says nothing of a build.
+    /// `None` where it comes to nothing, as one that only prints does (`$(info …)`) and one
+    /// that is a command alone (`$(shell mkdir -p tmp)`), which a build runs as it starts. And
+    /// where it comes to any other text, which refuses the plan: such a line says nothing of a
+    /// build.
     fn rule_a_line_comes_to(&self, raw: &str, line: &str) -> Option<String> {
         // Where files are looked for is no line of a rule's.
         if line.split_whitespace().next() == Some("vpath") {
@@ -1878,6 +1896,7 @@ impl MakeModel {
         };
         let said = said.trim();
         if said.is_empty() && recipe.is_none() {
+            self.run_for_what_it_does(&read);
             return None;
         }
         let (names, its_own) = match unquoted_semicolon(said) {
@@ -6363,6 +6382,9 @@ pub(crate) fn match_pattern(pat: &str, word: &str) -> Option<String> {
 /// [`MakeModel::settle`] answers the ones a plan's shape depends on.
 const HELD_SEP: char = '\u{4}';
 
+/// What a command is called that a line of the configuration is alone.
+pub(super) const COMMAND_ALONE: &str = "line";
+
 /// What a value read for no target holds where it names the one being built.
 const NO_TARGET: char = '\u{f8ff}';
 
@@ -6461,10 +6483,25 @@ fn hold(kind: HeldKind, key: &str, command: &str) -> String {
     format!("{HELD_OPEN}{kind}{key}{HELD_SEP}{command}{HELD_CLOSE}")
 }
 
-/// A command an immediate assignment made ([`HeldKind::Named`]).
+/// A command that a build runs once, when it starts, as a plan states it.
+#[derive(Clone, PartialEq, Debug)]
+pub(super) struct MadeCapture {
+    pub name: String,
+    /// Where the configuration has it ([`NamedCommand::at`]).
+    pub at: (Vec<usize>, usize),
+    /// A line that is a command alone has it run, and no assignment.
+    pub alone: bool,
+    pub capture: crate::plan::step::Capture,
+}
+
+/// A command an immediate assignment made ([`HeldKind::Named`]), or a line that is a
+/// command alone ([`MakeModel::run_for_what_it_does`]).
 #[derive(Clone, PartialEq, Eq, Debug)]
 struct NamedCommand {
     name: String,
+    /// The line it is made on ([`MakeModel::reading_at`]), and which of the commands of that
+    /// line it is.
+    at: (Vec<usize>, usize),
     command: String,
     /// The shell the configuration named where the assignment stands.
     shell: crate::plan::RecipeShell,
@@ -6476,6 +6513,10 @@ struct NamedCommand {
     on_demand: bool,
     /// What it prints is expanded where it is read ([`MakeModel::printed_variable`]).
     expanded: bool,
+    /// It runs for what it does ([`crate::plan::step::Capture::prints_nothing`]).
+    prints_nothing: bool,
+    /// It is made by a line that is a command alone.
+    alone: bool,
 }
 
 /// A piece of expanded text: plain text, or a held command.
@@ -7329,7 +7370,7 @@ impl MakeModel {
         let same = |n: &&mut NamedCommand| {
             n.command == command && n.strip == strip && n.chooses == chooses && n.expanded == expanded
         };
-        if let Some(there) = named.iter_mut().find(same) {
+        if let Some(there) = named.iter_mut().skip(self.named_before.get()).find(same) {
             there.on_demand &= on_demand;
             return there.name.clone();
         }
@@ -7340,8 +7381,36 @@ impl MakeModel {
             name = format!("{variable}.{n}");
         }
         let shell = self.shell_so_far();
-        named.push(NamedCommand { name: name.clone(), command, shell, strip, chooses, on_demand, expanded });
+        let at = (self.reading_at.clone(), named.iter().filter(|there| there.at.0 == self.reading_at).count());
+        let (prints_nothing, alone) = (false, false);
+        named.push(NamedCommand {
+            name: name.clone(), at, command, shell, strip, chooses, on_demand, expanded, prints_nothing, alone,
+        });
         name
+    }
+
+    /// Have a build run, as it starts, each command `read` holds, which is all that a line
+    /// of the configuration comes to. It runs for what it does: the line says what it prints,
+    /// so it is to print nothing. It runs once for each such line, whatever ran above it.
+    fn run_for_what_it_does(&self, read: &str) {
+        for piece in pieces(read) {
+            let Piece::Held(held) = piece else { continue };
+            let before = self.named.borrow().len();
+            self.named_before.set(before);
+            let name = match held.kind {
+                HeldKind::Named => held.key,
+                _ => {
+                    let named = self.name_held(COMMAND_ALONE, &hold(held.kind, &held.key, &held.command));
+                    let mut named = pieces(&named).into_iter();
+                    let Some(Piece::Held(Held { kind: HeldKind::Named, key, .. })) = named.next() else { continue };
+                    key
+                }
+            };
+            let mut made = self.named.borrow_mut();
+            made.iter_mut().filter(|n| n.name == name).for_each(|n| n.prints_nothing = true);
+            made.iter_mut().skip(before).for_each(|n| n.alone = true);
+            self.named_before.set(made.len());
+        }
     }
 
     /// Whether `h` is what the build gives once for a choice ([`NamedCommand::chooses`]).
@@ -7358,11 +7427,22 @@ impl MakeModel {
     /// The commands a build of this configuration runs once, when it starts,
     /// each under its name, in the order the configuration made them.
     pub fn plan_captures(&self) -> Vec<(String, crate::plan::step::Capture)> {
-        let mut out = self.stated_captures.clone();
-        for NamedCommand { name, command, strip, chooses, on_demand, expanded, .. } in self.named.borrow().iter() {
-            if out.iter().any(|(n, _)| n == name) {
-                continue;
-            }
+        self.with_stated_captures(self.captures_made())
+    }
+
+    /// The captures the plan file states, and then those of `made` it states none in the
+    /// place of.
+    pub(super) fn with_stated_captures(&self, made: Vec<MadeCapture>) -> Vec<(String, crate::plan::step::Capture)> {
+        let stated = &self.stated_captures;
+        let made = made.into_iter().filter(|made| !stated.iter().any(|(name, _)| *name == made.name));
+        stated.iter().cloned().chain(made.map(|made| (made.name, made.capture))).collect()
+    }
+
+    /// The commands the lines of the configuration have a build run once, when it starts,
+    /// in the order of the lines.
+    pub(super) fn captures_made(&self) -> Vec<MadeCapture> {
+        let mut out: Vec<MadeCapture> = Vec::new();
+        for NamedCommand { name, at, command, strip, chooses, on_demand, expanded, prints_nothing, alone, .. } in self.named.borrow().iter() {
             let mut capture = match chooses {
                 true => {
                     let h = Held { kind: HeldKind::Chosen, key: name.clone(), command: command.clone() };
@@ -7381,13 +7461,16 @@ impl MakeModel {
                         strip: *strip,
                         word: false,
                         single_quoted: false,
+                        prints_nothing: false,
+                        under: Default::default(),
                     }
                 }
             };
             capture.on_demand = *on_demand;
             capture.expanded = *expanded;
+            capture.prints_nothing = *prints_nothing;
             capture.word = self.bare_named.borrow().contains(name);
-            out.push((name.clone(), capture));
+            out.push(MadeCapture { name: name.clone(), at: at.clone(), alone: *alone, capture });
         }
         out
     }
@@ -7474,6 +7557,8 @@ impl MakeModel {
                             strip: h.kind == HeldKind::Stripped,
                             word: false,
                             single_quoted: quoting == Quoting::Single,
+                            prints_nothing: false,
+                            under: Default::default(),
                         }
                     }
                 };
@@ -7530,6 +7615,8 @@ impl MakeModel {
             strip: false,
             word: false,
             single_quoted: false,
+            prints_nothing: false,
+            under: Default::default(),
         }
     }
 

@@ -21,6 +21,7 @@ use super::workflows::Version;
 use super::OdkRepo;
 
 mod blanks;
+mod lines_alone;
 mod patterns;
 
 pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
@@ -1700,6 +1701,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     }
     let precious = precious_targets(make, &under_other_values, &artefacts, &prerequisites, &imports);
     let exported_cases = switch_exports(&under_other_values, (&exported, &shell))?;
+    let captures = lines_alone::run_as_a_build_starts(make, &under_other_values);
     let switch_variables = switch_variables(make, &under_other_values);
     // The targets whose rule stands under a switch in its other half, with the
     // switch.
@@ -1908,7 +1910,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             .map(|t| crate::plan::stems::spelled(t))
             .collect(),
         pattern_targets: stated_patterns,
-        captures: make.plan_captures(),
+        captures,
         parameters: make.parameters(),
         edit_file,
         catalog_file,
@@ -4348,6 +4350,7 @@ fn attach_joint_branches(
     let reach = Reach::of_each(make, &halves, &named);
     let another_goal: Vec<bool> =
         halves.iter().map(|half| goal.under(half, &[], goal.targets, artefacts, prerequisites).is_some()).collect();
+    let runs_another: Vec<bool> = halves.iter().map(|half| lines_alone::differ(make, &half.repo.make)).collect();
     let comes_to = |a: usize, b: usize| comes_to_test(&halves[a].repo.make, halves[b], &make.comes_to_test);
     let one_inside_the_other = |a: usize, b: usize| b < first_held && (comes_to(a, b) || comes_to(b, a));
     let mut sets: Vec<Vec<usize>> = (0..halves.len())
@@ -4355,7 +4358,9 @@ fn attach_joint_branches(
         .filter(|(a, b)| match *b >= first_held {
             true => *a < first_held && undone(*a, *b),
             false => {
-                (another_goal[*a] && another_goal[*b]) || reach[*a].may_meet(&reach[*b]) || one_inside_the_other(*a, *b)
+                (another_goal[*a] && another_goal[*b])
+                    || (runs_another[*a] && runs_another[*b])
+                    || reach[*a].may_meet(&reach[*b]) || one_inside_the_other(*a, *b)
             }
         })
         .map(|(a, b)| vec![a, b])
@@ -4372,9 +4377,11 @@ fn attach_joint_branches(
             let values: SwitchValues = of.iter().flat_map(|half| half.values.clone()).collect();
             let Some(there) = repo.under(&values) else { continue };
             let mut half = OtherHalf::of(make, values, there);
-            // Each switch a conditional comes to be on under these values together.
+            // Each switch a conditional comes to be on under these values together, and each
+            // that has a part in the commands a build runs as it starts, where these have.
+            let of_the_start = |more: usize| set.iter().chain([&more]).all(|at| *at < first_held && runs_another[*at]);
             for more in (0..halves.len()).filter(|more| !set.contains(more)) {
-                if comes_to_test(&half.repo.make, halves[more], &tested) {
+                if comes_to_test(&half.repo.make, halves[more], &tested) || of_the_start(more) {
                     let mut set = set.clone();
                     set.push(more);
                     set.sort_unstable();
@@ -4406,7 +4413,9 @@ fn attach_joint_branches(
             let exports_meet =
                 set.iter().any(|a| set.iter().any(|b| !reach[*a].exports.is_disjoint(&reach[*b].changes) && a != b));
             let named: Vec<String> = artefacts.iter().chain(prerequisites.iter()).map(|a| a.target.clone()).collect();
-            if !goals_meet && !exports_meet && !meeting.anywhere(make, &named) {
+            // Nor is what a build runs as it starts what one of them alone says.
+            let runs_meet = of.iter().copied().chain([&half]).any(|one| lines_alone::differ(make, &one.repo.make));
+            if !goals_meet && !exports_meet && !runs_meet && !meeting.anywhere(make, &named) {
                 continue;
             }
             let patterns_meet = held
@@ -4487,7 +4496,7 @@ fn attach_joint_branches(
             }
             // One in which every target, the goal and every variable is as the cases of
             // fewer switches say has nothing to be stated.
-            let states_more = found || goals_meet || exports_meet || !meeting.variables.is_empty();
+            let states_more = found || goals_meet || exports_meet || runs_meet || !meeting.variables.is_empty();
             if states_more || half.repo.make.default_goal() != make.default_goal() {
                 drop(meeting);
                 joint.push(half);

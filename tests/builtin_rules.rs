@@ -1197,6 +1197,26 @@ fn a_file_states_the_version_a_repository_has_under_a_switch() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A repository whose own rules hold a line that is a command alone has that command in its
+/// file, with the switch the line stands under, and the file alone gives the plan its rules do.
+#[test]
+fn a_file_states_the_commands_that_lines_of_a_repositorys_rules_are() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/artefacts-all");
+    let config = std::fs::read_to_string(fixture.join("config.yaml")).unwrap();
+    let id = config.lines().find_map(|line| line.strip_prefix("id:")).unwrap().trim();
+    let root = repository_for(&fixture, "own-lines-alone");
+    let own = "$(shell mkdir -p tmp/own)\nifeq ($(IMP),false)\n$(shell mkdir -p tmp/kept)\nendif\n";
+    std::fs::write(root.join("src/ontology").join(format!("{id}.Makefile")), own).unwrap();
+    let (_, differences) = file_alone_differences(&root, "own-lines-alone", true);
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
+    let file = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    let stated = "captures:\n\
+                  - name: line\n  command: mkdir -p tmp/own\n  prints_nothing: true\n\
+                  - name: line.2\n  command: mkdir -p tmp/kept\n  prints_nothing: true\n  under: {IMP: \"false\"}\n";
+    assert!(file.contains(stated), "{file}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// The day of a release is what the environment of the run gives, where its command line
 /// names none; the version of the standard build is that day, and is its own assignment.
 #[test]
