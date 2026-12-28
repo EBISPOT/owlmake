@@ -30,6 +30,40 @@ ex:q rdf:type owl:ObjectProperty .
  ] .
 
 
+###  http://example.org/r
+ex:r rdf:type owl:ObjectProperty ;
+     owl:propertyChainAxiom _:genid4 .
+
+_:genid4 rdf:type rdf:List ;
+          rdf:first ex:p ;
+          rdf:rest ( ex:q
+                   ) .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:r ;
+   owl:annotatedProperty owl:propertyChainAxiom ;
+   owl:annotatedTarget _:genid4 ;
+   rdfs:comment "r"
+ ] .
+
+
+###  http://example.org/s
+ex:s rdf:type owl:ObjectProperty ;
+     owl:propertyChainAxiom _:genid7 .
+
+_:genid7 rdf:type rdf:List ;
+          rdf:first ex:p ;
+          rdf:rest ( ex:q
+                   ) .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:s ;
+   owl:annotatedProperty owl:propertyChainAxiom ;
+   owl:annotatedTarget _:genid7 ;
+   rdfs:comment "s"
+ ] .
+
+
 #################################################################
 #    Classes
 #################################################################
@@ -67,16 +101,16 @@ ex:C rdf:type owl:Class ;
                                          ex:E
                                        )
                          ] ,
-                         _:genid13 .
+                         _:genid19 .
 
-_:genid13 rdf:type owl:Restriction ;
+_:genid19 rdf:type owl:Restriction ;
            owl:onProperty ex:p ;
            owl:someValuesFrom ex:B .
 
 [ rdf:type owl:Axiom ;
    owl:annotatedSource ex:C ;
    owl:annotatedProperty owl:equivalentClass ;
-   owl:annotatedTarget _:genid13 ;
+   owl:annotatedTarget _:genid19 ;
    rdfs:comment "equivalent"
  ] .
 
@@ -85,9 +119,9 @@ _:genid13 rdf:type owl:Restriction ;
 ex:D rdf:type owl:Class ;
      rdfs:subClassOf ex:B ;
      owl:disjointWith ex:E ,
-                      _:genid16 .
+                      _:genid22 .
 
-_:genid16 rdf:type owl:Restriction ;
+_:genid22 rdf:type owl:Restriction ;
            owl:onProperty ex:p ;
            owl:someValuesFrom ex:C .
 
@@ -101,7 +135,7 @@ _:genid16 rdf:type owl:Restriction ;
 [ rdf:type owl:Axiom ;
    owl:annotatedSource ex:D ;
    owl:annotatedProperty owl:disjointWith ;
-   owl:annotatedTarget _:genid16 ;
+   owl:annotatedTarget _:genid22 ;
    rdfs:comment "disjoint"
  ] .
 

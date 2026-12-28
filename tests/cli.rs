@@ -6833,12 +6833,13 @@ fn a_list_whose_cells_have_iris_is_read() {
     assert_rdf_nodes_as_robot("named-lists.ttl");
 }
 
-/// Each thing that has a list has all of it, where the document gives several the same one.
-/// An axiom of an expression that only the `owl:Axiom` node annotating it states is read,
+/// Each thing that has a list has all of it, where the document gives several the same one
+/// or an equal one, and the axiom of each keeps its annotations. An axiom of an expression that only the `owl:Axiom` node annotating it states is read,
 /// and a node with a part stated twice is read by one of the two.
 #[test]
 fn a_list_of_several_things_and_an_axiom_its_annotation_states_are_read() {
     assert_rdf_nodes_as_robot("shared-lists.ttl");
+    assert_rdf_nodes_as_robot("equal-lists.ttl");
 }
 
 /// Two uses of one list whose cells have IRIs have all of it, both of them.

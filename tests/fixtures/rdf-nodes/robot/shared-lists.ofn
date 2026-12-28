@@ -16,6 +16,8 @@ Declaration(Class(ex:D))
 Declaration(Class(ex:E))
 Declaration(ObjectProperty(ex:p))
 Declaration(ObjectProperty(ex:q))
+Declaration(ObjectProperty(ex:r))
+Declaration(ObjectProperty(ex:s))
 
 
 
@@ -46,4 +48,6 @@ DisjointClasses(Annotation(rdfs:comment "disjoint") ex:D ObjectSomeValuesFrom(ex
 
 SubClassOf(Annotation(rdfs:comment "below") ObjectSomeValuesFrom(ex:p ex:A) ex:B)
 SubObjectPropertyOf(Annotation(rdfs:comment "an inverse") ObjectInverseOf(ex:q) ex:p)
+SubObjectPropertyOf(Annotation(rdfs:comment "r") ObjectPropertyChain(ex:p ex:q) ex:r)
+SubObjectPropertyOf(Annotation(rdfs:comment "s") ObjectPropertyChain(ex:p ex:q) ex:s)
 )

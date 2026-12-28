@@ -143,7 +143,9 @@ const OBJECT_PROPERTY_STAND_IN: &str = "urn:owlmake:names-an-object-property:";
 /// [`Read::entities_apart`], or where [`Triples::declare_properties_last`] named a
 /// class.
 pub(crate) fn stood_for_iri(iri: &str) -> Option<&str> {
-    [ONTOLOGY_STAND_IN, CLASS_STAND_IN, OBJECT_PROPERTY_STAND_IN].iter().find_map(|stand_in| iri.strip_prefix(stand_in))
+    [ONTOLOGY_STAND_IN, CLASS_STAND_IN, OBJECT_PROPERTY_STAND_IN]
+        .iter()
+        .find_map(|stand_in| iri.strip_prefix(stand_in))
 }
 
 /// What the variable of an atom that stands for one of a rule's starts with, before the
@@ -736,8 +738,8 @@ impl Statements {
     }
 
     /// State each of `definitions` that the reader would take nothing from, since the
-    /// document does not declare the name a class or the definition lists literals, as an
-    /// equivalence: of the name and a node that is the expression. The name goes by one of
+    /// document does not declare the name a class or the definition lists literals, and each
+    /// that an axiom node annotates, as an equivalence: of the name and a node that is the expression. The name goes by one of
     /// its own there ([`stood_for_iri`]), since the document may declare it something else
     /// than what it defines. Whether any does.
     fn state_definitions(&mut self, definitions: &[order::NamedDefinition]) -> bool {
@@ -748,14 +750,17 @@ impl Statements {
             [RDF_TYPE, OWL_CLASS, RDFS_DATATYPE, OWL_EQUIVALENT_CLASS].map(|name| self.order.term(name));
         let property = self.order.term(OWL_ANNOTATED_PROPERTY);
         let [source, target] = OWL_AXIOM_PARTS.map(|part| self.order.term(part));
-        let declared: FxHashSet<Term> =
-            self.statements.iter().filter(|(_, p, o)| *p == rdf_type && *o == Object::Node(class)).map(|(s, ..)| *s).collect();
+        let declares = |(_, p, o): &&Statement| *p == rdf_type && *o == Object::Node(class);
+        let declared: FxHashSet<Term> = self.statements.iter().filter(declares).map(|(s, ..)| *s).collect();
         // Each statement to restate, with the name and the node to state it of.
         let mut restated: FxHashMap<Statement, (Term, Term)> = FxHashMap::default();
         // The axiom nodes that annotate one, with the statement each annotates.
         let mut blocks: FxHashMap<Term, Statement> = FxHashMap::default();
         let mut stated: Vec<Statement> = Vec::new();
-        for of in definitions.iter().filter(|of| of.data || of.literals || !declared.contains(&of.name)) {
+        let is_read = |of: &order::NamedDefinition| {
+            declared.contains(&of.name) && !of.data && !of.literals && of.block.is_none()
+        };
+        for of in definitions.iter().filter(|of| !is_read(of)) {
             let statement = (of.name, of.connective, Object::Node(of.object));
             blocks.extend(of.block.map(|block| (block, statement)));
             if restated.contains_key(&statement) {
@@ -831,12 +836,20 @@ impl Statements {
 
     /// Have each thing that has a list hold cells of its own, where the document gives two
     /// the same, or lists that end in the same cells: the reader takes the cells of a list
-    /// for the first thing that has it.
+    /// for the first thing that has it. An axiom node that annotates an axiom of a list is
+    /// one of these things, since the reader finds the axiom by what the list holds.
     fn copy_shared_lists(&mut self, names: &mut order::Names) {
         let [first, rest, nil] = ["first", "rest", "nil"].map(|name| self.order.term(&format!("{RDF}{name}")));
+        let (property, target) = (self.order.term(OWL_ANNOTATED_PROPERTY), self.order.term(OWL_AXIOM_PARTS[1]));
+        let of_a_list = |(_, p, o): &&Statement| *p == property && o.node().is_some_and(|p| self.order.is_of_a_list(p));
+        let blocks: FxHashSet<Term> = self.statements.iter().filter(of_a_list).map(|(s, ..)| *s).collect();
         let mut held: FxHashSet<Term> = FxHashSet::default();
-        let list_of = |order: &Order, (_, p, o): Statement| o.node().filter(|o| *o != nil && order.has_a_list(p));
-        if self.statements.iter().filter_map(|statement| list_of(&self.order, *statement)).all(|list| held.insert(list)) {
+        let list_of = |order: &Order, (s, p, o): Statement| {
+            let of_a_list = order.has_a_list(p) || p == target && blocks.contains(&s);
+            o.node().filter(|o| *o != nil && of_a_list)
+        };
+        let mut lists = self.statements.iter().filter_map(|statement| list_of(&self.order, *statement));
+        if lists.all(|list| held.insert(list)) {
             return;
         }
         let mut rests: FxHashMap<Term, Term> = FxHashMap::default();
@@ -854,20 +867,23 @@ impl Statements {
         for &statement in &self.statements {
             let Some(list) = list_of(&self.order, statement).filter(|_| statement.1 != rest) else { continue };
             // The statement whose object the cell is, the thing's own or the one of the cell
-            // ahead: that of a cell another thing took names a copy.
+            // ahead: that of a cell another thing took names a copy. A list ends where it
+            // comes back to a cell of its own.
             let (mut holds, mut cell) = (statement, Some(list));
             let mut seen: FxHashSet<Term> = FxHashSet::default();
-            while let Some(at) = cell.filter(|cell| seen.insert(*cell) && taken.insert(*cell)) {
+            while let Some(at) = cell.filter(|cell| !taken.contains(cell)) {
+                seen.insert(at);
+                taken.insert(at);
                 cell = rests.get(&at).copied();
                 holds = (at, rest, Object::Node(cell.unwrap_or(nil)));
             }
-            seen.clear();
             let mut before = None;
             while let Some(at) = cell.filter(|cell| seen.insert(*cell)) {
                 let copy = self.order.term(&format!("_:owlmake-stand-in-copy-{}-{}", copied.len(), copies.len()));
-                match before {
-                    None => copied.insert(holds, copy).map_or((), drop),
-                    Some(before) => copies.push((before, rest, Object::Node(copy))),
+                if let Some(before) = before {
+                    copies.push((before, rest, Object::Node(copy)));
+                } else {
+                    copied.insert(holds, copy);
                 }
                 copies.extend(firsts.get(&at).into_iter().flatten().map(|member| (copy, first, *member)));
                 before = Some(copy);

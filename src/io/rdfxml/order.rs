@@ -2045,6 +2045,12 @@ impl Order {
         .contains(&p)
     }
 
+    /// Whether a statement under `p` states an axiom of the members of the list that is its
+    /// object, and of no expression that the list is of.
+    pub(crate) fn is_of_a_list(&self, p: Term) -> bool {
+        [self.v.owl_propertychainaxiom, self.v.owl_disjointunionof, self.v.owl_haskey].contains(&p)
+    }
+
     /// Whether the document types `t` as a node that states an axiom or an annotation, as
     /// `owl:Axiom` is.
     pub(crate) fn is_a_block(&self, t: Term) -> bool {

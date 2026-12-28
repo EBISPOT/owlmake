@@ -8,7 +8,8 @@
 # It writes robot/<input>.<format> in tests/fixtures/rdf-nodes, over the documents there.
 # Each is converted twice, since ROBOT names the blank nodes of Turtle anew each time and
 # reads some documents by the order of the names; a document it reads two ways has no place
-# here. Needs docker, for the ROBOT 1.9.11 of the ODK image.
+# here. equal-lists.ttl is what ROBOT writes of annotated axioms of two properties and of
+# two classes that have equal lists. Needs docker, for the ROBOT 1.9.11 of the ODK image.
 #
 # tests/cli.rs holds owlmake to them. literal-definitions.ttl is not among them: ROBOT
 # drops the literals, and literal-definitions.ofn is what owlmake reads.
@@ -21,7 +22,7 @@ docker run --rm -i -v "$here/tests/fixtures/rdf-nodes:/files" -w /files "$image"
 set -euo pipefail
 export ROBOT_JAVA_ARGS=-Xmx1G
 mkdir -p robot
-for input in named-blocks.ttl named-blocks-xml.owl named-lists.ttl shared-lists.ttl \
+for input in named-blocks.ttl named-blocks-xml.owl named-lists.ttl shared-lists.ttl equal-lists.ttl \
              named-definitions.ttl lists-with-an-inverse.ttl written-alike.ofn; do
   for format in ofn owl ttl; do
     out="robot/${input%.*}.$format"

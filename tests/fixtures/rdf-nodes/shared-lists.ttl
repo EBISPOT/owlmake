@@ -16,6 +16,12 @@ ex:C a owl:Class ; owl:unionOf _:l .
 [] a owl:AllDisjointClasses ; owl:members _:l .
 _:l rdf:first ex:D ; rdf:rest _:m . _:m rdf:first ex:E ; rdf:rest rdf:nil .
 
+ex:r a owl:ObjectProperty ; owl:propertyChainAxiom _:n .
+ex:s a owl:ObjectProperty ; owl:propertyChainAxiom _:n .
+_:n rdf:first ex:p ; rdf:rest [ rdf:first ex:q ; rdf:rest rdf:nil ] .
+[] a owl:Axiom ; owl:annotatedSource ex:r ; owl:annotatedProperty owl:propertyChainAxiom ; owl:annotatedTarget _:n ; rdfs:comment "r" .
+[] a owl:Axiom ; owl:annotatedSource ex:s ; owl:annotatedProperty owl:propertyChainAxiom ; owl:annotatedTarget _:n ; rdfs:comment "s" .
+
 [] a owl:Axiom ; owl:annotatedSource [ a owl:Restriction ; owl:onProperty ex:p ; owl:someValuesFrom ex:A ] ;
     owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget ex:B ; rdfs:comment "below" .
 [] a owl:Axiom ; owl:annotatedSource [ a owl:Restriction ; owl:onProperty ex:p ; owl:someValuesFrom ex:B ] ;

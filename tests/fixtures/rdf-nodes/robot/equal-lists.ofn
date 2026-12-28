@@ -1,0 +1,40 @@
+Prefix(:=<http://example.org/o#>)
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/o>
+
+Declaration(Class(ex:A))
+Declaration(Class(ex:B))
+Declaration(Class(ex:C))
+Declaration(Class(ex:D))
+Declaration(ObjectProperty(ex:p))
+Declaration(ObjectProperty(ex:q))
+Declaration(ObjectProperty(ex:r))
+Declaration(ObjectProperty(ex:s))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:A (ex:A)
+
+DisjointUnion(Annotation(rdfs:comment "A") ex:A ex:C ex:D)
+
+# Class: ex:B (ex:B)
+
+DisjointUnion(Annotation(rdfs:comment "B") ex:B ex:C ex:D)
+
+
+SubObjectPropertyOf(Annotation(rdfs:comment "r") ObjectPropertyChain(ex:p ex:q) ex:r)
+SubObjectPropertyOf(Annotation(rdfs:comment "s") ObjectPropertyChain(ex:p ex:q) ex:s)
+HasKey(Annotation(rdfs:comment "A") ex:A (ex:p) ())
+HasKey(Annotation(rdfs:comment "B") ex:B (ex:p) ())
+)
