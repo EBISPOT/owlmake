@@ -113,6 +113,8 @@ pub(crate) mod rdfxml;
 mod xml_entities;
 pub(crate) mod shared_key;
 pub mod turtle;
+pub(crate) mod graph_jsonld;
+pub(crate) mod graph_rdfxml;
 pub mod jena_ttl;
 
 /// A serialization format for OWL ontologies.
