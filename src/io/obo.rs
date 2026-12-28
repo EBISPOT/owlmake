@@ -1003,13 +1003,12 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
         if opens_frame && !line.starts_with("id:") {
             return Err(refuse("expected the frame's `id:`, which is its first line"));
         }
-        // `raw` is what follows the tag's `:`, and `text` the same without its `!`
-        // comment.
+        // `raw` is what follows the tag's `:`, and `value` the same without its `!`
+        // comment and the spaces around it.
         let Some((key, raw)) = rest.split_once(':') else {
             return Err(refuse("expected a tag and the `:` after it"));
         };
-        let text = strip_comment(raw);
-        let value = text.trim_matches(' ');
+        let value = clause_text(raw);
         let kind = current.as_ref().map(|(kind, _)| kind.as_str());
         let mut tag = current_tag(key).to_string();
         if kind == Some("Typedef") && tag == "is_metadata" {
@@ -1021,9 +1020,7 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
             // A deprecated `exact_synonym: "…" […]` is a synonym of that scope;
             // its `[…]` list is required.
             (Some(scope), _) if value.starts_with('"') => {
-                let Some((_, rest)) = parse_quoted(value) else {
-                    return Err(refuse(anyhow::anyhow!("the synonym's quoted text does not end")));
-                };
+                let rest = parse_quoted(value).map_or("", |(_, rest)| rest);
                 if !rest.trim_start_matches(' ').starts_with('[') {
                     return Err(refuse(anyhow::anyhow!("expected an xref list, or at least an empty list '[]'")));
                 }
@@ -1151,7 +1148,7 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
                 }),
                 qualifier_anns(&b, s),
             );
-            if let Some((name, after)) = parse_quoted(rest.trim()) {
+            if let Some((name, after)) = parse_quoted(rest.trim_start_matches(' ')) {
                 assert_ann(&b, &mut ont, &iri, tag_prop(descr_prop), &name);
                 // A synonym type's scope is the synonym property its
                 // synonyms take.
@@ -1338,7 +1335,7 @@ fn first_uses(header: &Stanza, stanzas: &[(String, Stanza)]) -> HashMap<String, 
     // The property a clause names by an id, when it names one by a bare name.
     fn property_of(c: &Clause) -> Option<String> {
         if c.tag == "property_value" {
-            return property_of_value(c.value.trim()).map(|(id, _)| id).filter(|id| !id.contains(':'));
+            return property_of_value(&c.value).map(|(id, _)| id).filter(|id| !id.contains(':'));
         }
         let mut words = clause_ids(&c.value);
         let first = words.next()?;
@@ -1521,8 +1518,8 @@ fn declare_tag_properties(b: &Build<RcStr>, ont: &mut SetOntology<RcStr>) {
 /// The IRIs the `import:` lines of an OBO document's header name, in document order.
 pub(crate) fn imports(text: &str) -> Vec<String> {
     let mut named = Vec::new();
-    for line in text.lines().map(strip_comment) {
-        let line = line.trim();
+    for line in text.lines() {
+        let line = split_comment(line).0.trim();
         if line.starts_with('[') && line.ends_with(']') {
             break;
         }
@@ -1533,10 +1530,10 @@ pub(crate) fn imports(text: &str) -> Vec<String> {
     named
 }
 
-fn strip_comment(line: &str) -> String {
-    // OBO `!` comments apply only *outside* quoted strings and when not escaped
-    // (`\!`). A naive cut at " ! " would truncate literals like
-    // `"… UBERON:0000091 ! bilaminar disc"`, so track quoting and escaping.
+/// `line` without its `!` comment and the spaces before one, and whether it ends
+/// inside a quoted text. A `!` that a backslash escapes, or that stands in a quoted
+/// text, starts no comment.
+fn split_comment(line: &str) -> (&str, bool) {
     let bytes = line.as_bytes();
     let mut in_quote = false;
     let mut i = 0;
@@ -1547,15 +1544,21 @@ fn strip_comment(line: &str) -> String {
                 continue;
             }
             b'"' => in_quote = !in_quote,
-            b'!' if !in_quote => {
-                // A comment, and the spaces before it.
-                return line[..i].trim_end_matches(' ').to_string();
-            }
+            b'!' if !in_quote => return (line[..i].trim_end_matches(' '), false),
             _ => {}
         }
         i += 1;
     }
-    line.to_string()
+    (line, in_quote)
+}
+
+/// The text of a clause that follows its tag's `:`, without its `!` comment and the
+/// spaces around it. The spaces at the end of a quoted text that does not close are
+/// part of that text ([`parse_quoted`]).
+fn clause_text(raw: &str) -> &str {
+    let (text, open) = split_comment(raw);
+    let text = text.trim_start_matches(' ');
+    if open { text } else { text.trim_end_matches(' ') }
 }
 
 /// An OBO-native string annotation.
@@ -2149,10 +2152,10 @@ fn assert_ann_typed(
 /// the text after it.
 fn property_of_value(v: &str) -> Option<(String, &str)> {
     if let Some((id, rest)) = parse_quoted(v) {
-        return Some((id, rest.trim()));
+        return Some((id, rest.trim_start()));
     }
     let (id, rest) = split_id(v);
-    let value = rest.trim();
+    let value = rest.trim_start();
     (!id.is_empty() && !value.is_empty()).then_some((id, value))
 }
 
@@ -2169,8 +2172,7 @@ fn property_value_annotation(
     value: &str,
     nl_to_space: bool,
 ) -> Option<(Annotation<RcStr>, Vec<Annotation<RcStr>>)> {
-    let v = value.trim();
-    let (rel, rest) = property_of_value(v)?;
+    let (rel, rest) = property_of_value(value)?;
     let prop = property_iri(&rel);
     let anns = qualifier_anns(b, value);
     // `nl_to_space` is the stanza-level flag the callers thread in (a Term and the
@@ -2239,9 +2241,6 @@ fn expand_datatype(dt: &str) -> String {
     }
 }
 
-/// Parse an OBO-quoted string at the start of `s` (which must begin with `"`),
-/// honoring `\"`/`\\`/`\n`/`\t` escapes and multi-byte characters. Returns the
-/// unescaped content and the remainder after the closing quote.
 /// Unescape an OBO string value (`\n`→newline, `\t`→tab, `\W`→space, and a
 /// backslash before any other char drops the backslash). Unquoted values such as
 /// `comment:` are unescaped too.
@@ -2276,6 +2275,11 @@ fn unescape_obo(s: &str) -> String {
     out
 }
 
+/// Parse an OBO-quoted string at the start of `s` (which must begin with `"`),
+/// honoring `\"`/`\\`/`\n`/`\t` escapes and multi-byte characters. Returns the
+/// unescaped content and the remainder after the closing quote. A text whose quote
+/// is not closed runs to the end of the line: its brackets, its `{` and its `!` are
+/// text, and nothing remains after it.
 fn parse_quoted(s: &str) -> Option<(String, &str)> {
     parse_quoted_nl(s, true)
 }
@@ -2309,7 +2313,7 @@ fn parse_quoted_nl(s: &str, nl_to_space: bool) -> Option<(String, &str)> {
             out.push(c);
         }
     }
-    None
+    Some((out, ""))
 }
 
 fn synonym_property(value: &str) -> &'static str {
@@ -2407,7 +2411,7 @@ fn frame_annotations_to_owl(
 /// and its qualifiers as axiom annotations.
 fn definitions_to_owl(b: &Build<RcStr>, ont: &mut SetOntology<RcStr>, iri: &str, st: &Stanza) {
     for raw in st.all("def") {
-        if let Some((def, rest)) = parse_quoted(raw.trim()) {
+        if let Some((def, rest)) = parse_quoted(raw) {
             let mut anns = dbxref_anns(b, rest);
             anns.extend(qualifier_anns(b, rest));
             assert_ann_with(b, ont, iri, IAO_DEF, &def, anns);
@@ -2731,7 +2735,7 @@ fn typedef_to_owl(
         ("expand_assertion_to", IAO_EXPAND_ASSERTION_TO),
     ] {
         for v in st.all(tag) {
-            if let Some((text, rest)) = parse_quoted(v.trim()) {
+            if let Some((text, rest)) = parse_quoted(v) {
                 assert_ann_with(b, ont, &iri, prop, &text, dbxref_anns(b, rest));
             }
         }

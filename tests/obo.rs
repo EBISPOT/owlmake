@@ -999,6 +999,38 @@ fn read_lines(lines: &str) -> anyhow::Result<owlmake::model::Model> {
     io::load_from(std::io::Cursor::new(doc.into_bytes()), Format::Obo)
 }
 
+/// A quoted text whose quote is not closed runs to the end of its line, the spaces
+/// there included: what would be an xref list, a qualifier block or a comment after a
+/// closed one is part of the text. ROBOT 1.9.11 reads each of these the same.
+#[test]
+fn a_quoted_text_that_is_not_closed_runs_to_the_end_of_its_line() {
+    let term = "\n[Term]\nid: X:1\n";
+    let typedef = "\n[Typedef]\nid: r\n";
+    for (lines, read) in [
+        (format!("{term}def: \"unclosed []\n"), "obo/IAO_0000115> <http://purl.obolibrary.org/obo/X_1> \"unclosed []\")"),
+        (format!("{term}def: \"unclosed [PMID:1] ! c \n"), "obo/X_1> \"unclosed [PMID:1] ! c \")"),
+        (format!("{term}def: \"unclosed {{source=x}}\n"), "obo/X_1> \"unclosed {source=x}\")"),
+        (format!("{term}def: \"an \\\"escaped\\\" one\n"), "obo/X_1> \"an \\\"escaped\\\" one\")"),
+        (format!("{term}def: \"\n"), "obo/IAO_0000115> <http://purl.obolibrary.org/obo/X_1> \"\")"),
+        (format!("{term}xref: X:2 \"unclosed ! c\n"), "(Annotation(rdfs:label \"unclosed ! c\")"),
+        (format!("{typedef}def: \"unclosed []\n"), "obo/x#r> \"unclosed []\")"),
+        (format!("{typedef}expand_assertion_to: \"unclosed []\n"), "obo/x#r> \"unclosed []\")"),
+        (format!("{typedef}expand_expression_to: \"unclosed []\n"), "obo/x#r> \"unclosed []\")"),
+        (format!("subsetdef: s \"unclosed ! c\n{term}"), "(rdfs:comment <http://purl.obolibrary.org/obo/x#s> \"unclosed ! c\")"),
+        (format!("synonymtypedef: s \"unclosed EXACT\n{term}"), "(rdfs:label <http://purl.obolibrary.org/obo/x#s> \"unclosed EXACT\")"),
+    ] {
+        let mut written = Vec::new();
+        io::write_to(&mut read_lines(&lines).unwrap(), &mut written, Format::Functional).unwrap();
+        let written = String::from_utf8(written).unwrap();
+        assert!(written.contains(read), "{lines:?}: {written}");
+    }
+    // A synonym has to have its xref list, which an unclosed text leaves no room for.
+    for synonym in ["synonym: \"unclosed EXACT []", "exact_synonym: \"unclosed []"] {
+        let error = format!("{:#}", read_lines(&format!("{term}{synonym}\n")).err().expect("read an unclosed synonym"));
+        assert!(error.contains("OBO line 6: expected an xref list"), "{synonym}: {error}");
+    }
+}
+
 /// A document in another syntax is refused, and so is one with a single line that is
 /// none of OBO's; the error names the line. ROBOT 1.9.11 refuses each of these.
 #[test]
