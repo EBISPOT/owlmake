@@ -1800,11 +1800,17 @@ pub enum StepSpec {
     /// Collapse equivalent-class cliques by IRI-prefix priority.
     MergeEquivalentSets {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        set_prefix: Vec<String>,
+        iri_priority: Vec<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        label_prefix: Vec<String>,
+        label_priority: Vec<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        definition_prefix: Vec<String>,
+        comment_priority: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        definition_priority: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        preserve: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reasoner: Option<String>,
     },
     /// Convert a Babelon translation TSV into OWL annotation axioms.
     Babelon {
@@ -3370,7 +3376,7 @@ const DATA_FIELDS: [&str; 14] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 108] = [
+const STATED_FIELDS: [&str; 110] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -3390,9 +3396,10 @@ const STATED_FIELDS: [&str; 108] = [
     "catalog",
     "clean_obo",
     "command",
+    "comment_priority",
     "condition",
     "datatype",
-    "definition_prefix",
+    "definition_priority",
     "dst",
     "dump_unsatisfiable",
     "each",
@@ -3419,8 +3426,9 @@ const STATED_FIELDS: [&str; 108] = [
     "input",
     "inputs",
     "intermediates",
+    "iri_priority",
     "items",
-    "label_prefix",
+    "label_priority",
     "lang",
     "language_code",
     "lower_term_files",
@@ -3448,6 +3456,7 @@ const STATED_FIELDS: [&str; 108] = [
     "precious_files",
     "prefix_mappings",
     "prefixes",
+    "preserve",
     "preserve_structure",
     "properties",
     "property",
@@ -3460,7 +3469,6 @@ const STATED_FIELDS: [&str; 108] = [
     "roots",
     "second_input",
     "selects",
-    "set_prefix",
     "signature",
     "sources",
     "src",
@@ -3982,11 +3990,14 @@ impl StepSpec {
                     annotation_properties_file: annotation_properties_file.clone(),
                 }
             }
-            Op::MergeEquivalentSets { set_prefix, label_prefix, definition_prefix } => {
+            Op::MergeEquivalentSets { iri_priority, label_priority, comment_priority, definition_priority, preserve, reasoner } => {
                 StepSpec::MergeEquivalentSets {
-                    set_prefix: set_prefix.clone(),
-                    label_prefix: label_prefix.clone(),
-                    definition_prefix: definition_prefix.clone(),
+                    iri_priority: iri_priority.clone(),
+                    label_priority: label_priority.clone(),
+                    comment_priority: comment_priority.clone(),
+                    definition_priority: definition_priority.clone(),
+                    preserve: preserve.clone(),
+                    reasoner: reasoner.clone(),
                 }
             }
             Op::Babelon { input, output, format } => {
@@ -4290,8 +4301,8 @@ impl StepSpec {
             StepSpec::MakeSubsetByProperties { properties } => {
                 Step::Op(Op::MakeSubsetByProperties { properties })
             }
-            StepSpec::MergeEquivalentSets { set_prefix, label_prefix, definition_prefix } => {
-                Step::Op(Op::MergeEquivalentSets { set_prefix, label_prefix, definition_prefix })
+            StepSpec::MergeEquivalentSets { iri_priority, label_priority, comment_priority, definition_priority, preserve, reasoner } => {
+                Step::Op(Op::MergeEquivalentSets { iri_priority, label_priority, comment_priority, definition_priority, preserve, reasoner })
             }
             StepSpec::Shell { command, requires } => Step::Shell { command, requires },
             StepSpec::OrElse { steps, command, requires } => {
@@ -7500,7 +7511,15 @@ mod format_floor_tests {
         //
         // A parameter may say what lines add to the value a run's environment gives it
         // (`added`). An older build refuses the key, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "12bbe4d54aa29c6e";
+        //
+        // `merge-equivalent-sets` states its options under the names the command
+        // has for them, `iri_priority` for `set_prefix` and the rest, with
+        // `comment_priority`, `preserve` and `reasoner` among them. 0.5.0 ignores
+        // the names it does not know and merges by no priority. As for `netrc`, a
+        // floor above this build's own version would refuse the plans it writes, so
+        // the floor stays, and the release that ships the names is the version to
+        // raise it to.
+        const PLAN_SCHEMA_DIGEST: &str = "5b35e9d9f949d59f";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
