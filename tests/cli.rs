@@ -4876,6 +4876,17 @@ fn a_blocks_other_types_stand_where_its_axioms_name_them() {
     assert_eq!(owltools_fixture("punned-types.ofn", "punned-types.owl"), fixture_text("punned-types.owltools.owl"));
 }
 
+/// A string stated both untyped and as an `xsd:string` in one set is one string: one
+/// value of a list, one operand, one facet, one atom, one annotation. It is typed as
+/// the first of the two is, which puts it before or after a number.
+#[test]
+fn a_string_stated_typed_and_untyped_in_one_set_is_written_once() {
+    for extension in ["ofn", "owl", "omn", "ttl"] {
+        let written = convert_fixture("twice-typed.ofn", &format!("twice-typed.{extension}"), &[]);
+        assert_eq!(written, fixture_text(&format!("twice-typed.robot.{extension}")), "{extension}");
+    }
+}
+
 /// An element in the document's default namespace is written with no prefix. In the RDFS
 /// and the OWL vocabularies, whose own IRI gives that namespace, those are the names the
 /// layout itself is made of, `<domain>` and `<Class>`. Either reads back as the ontology
