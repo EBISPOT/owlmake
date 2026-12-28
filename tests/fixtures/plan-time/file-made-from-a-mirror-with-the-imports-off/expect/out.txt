@@ -1,8 +1,8 @@
 a mirror
 base
-b upstream
-b upstream again
+b as committed
+c upstream
 made tmp/all.txt
 b as committed
-made mirror/b.txt
-made imports/local-b.txt
+made mirror/c.txt
+made imports/local-c.txt

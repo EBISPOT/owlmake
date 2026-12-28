@@ -3,11 +3,10 @@ make IMP=false MIR=false tmp/all.txt imports/local-b.txt
 cat mirror/a.owl base.txt > tmp/all.txt
 echo made tmp/all.txt >> runs.txt
 cat imports/local-b.txt >> runs.txt
-echo b upstream again >> upstream/b.txt
-make IMP=false imports/local-b.txt
-cat upstream/b.txt > mirror/b.txt
-echo made mirror/b.txt >> runs.txt
-cat mirror/b.txt > imports/local-b.txt
-echo made imports/local-b.txt >> runs.txt
-rm mirror/b.txt
-cat tmp/all.txt imports/local-b.txt runs.txt > out.txt
+make IMP=false imports/local-c.txt
+cat upstream/c.txt > mirror/c.txt
+echo made mirror/c.txt >> runs.txt
+cat mirror/c.txt > imports/local-c.txt
+echo made imports/local-c.txt >> runs.txt
+rm mirror/c.txt
+cat tmp/all.txt imports/local-b.txt imports/local-c.txt runs.txt > out.txt

@@ -2,6 +2,7 @@ Makefile
 base.txt
 imports/.gitkeep
 imports/local-b.txt
+imports/local-c.txt
 mirror/a.owl
 out.txt
 runs.txt
@@ -10,3 +11,4 @@ tmp/all.txt
 upstream/a.ofn
 upstream/b.ofn
 upstream/b.txt
+upstream/c.txt
