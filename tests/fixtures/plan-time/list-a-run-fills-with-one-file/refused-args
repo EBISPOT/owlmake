@@ -1,2 +1,2 @@
-TSV=data/none.tsv :: data/none.tsv
+TSV=data/none.tsv :: validate-tsv
 TSV=data/a.tsv | data/b.tsv :: `|`
