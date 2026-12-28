@@ -14822,7 +14822,7 @@ fn explain_places_axioms_annotated_with_anonymous_individuals_by_their_node_ids(
 /// ROBOT's renderer does: the union's members and the key's property lists
 /// sorted, the key's object and data properties run together, and the rule's
 /// atoms in the order it lists them, a complex class atom in parentheses. The
-/// expected reports are ROBOT 1.9.11's; the key's place in its explanation
+/// expected reports are ROBOT 1.9.11's on Java 21; the key's place in its explanation
 /// follows the key's hash, which leaves its annotations out.
 #[test]
 fn explain_writes_disjoint_unions_keys_and_rules_in_the_markdown_report() {

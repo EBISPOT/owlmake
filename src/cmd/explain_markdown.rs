@@ -27,7 +27,7 @@ use horned_owl::model::{
 
 use super::manchester_markdown::{Dialect, Entities, Renderer};
 use crate::io::natural_order::{sorted_set, NaturalOrder};
-use crate::owlapi_hash::axiom_hash;
+use crate::owlapi_hash::{axiom_hash, copy_capacity};
 use crate::sig::kind;
 
 type Ax = AnnotatedComponent<RcStr>;
@@ -107,11 +107,6 @@ fn spread(h: i32) -> u32 {
 /// The capacity a `HashSet` built empty and filled one by one ends at.
 fn grown_capacity(n: usize) -> usize {
     crate::owlapi_hash::java_hashset_capacity(n)
-}
-
-/// The capacity of a `HashSet` copied from a collection of `n`.
-fn copied_capacity(n: usize) -> usize {
-    std::cmp::max((n as f64 / 0.75) as usize + 1, 16).next_power_of_two()
 }
 
 /// The order a `HashSet` of these hashes iterates in, given the order the
@@ -576,7 +571,7 @@ impl<'a> Orderer<'a> {
 /// into sets sized for it, from the order the search left them in.
 fn justification_order(axioms: &[Ax], order: NaturalOrder) -> Vec<usize> {
     let hashes: Vec<i32> = axioms.iter().map(|ac| ax_hash(ac, order)).collect();
-    hashset_order(&hashes, copied_capacity(axioms.len()))
+    hashset_order(&hashes, copy_capacity(axioms.len()))
 }
 
 fn render_tree(r: &Renderer, o: &Orderer, entailment: &str, node: usize, depth: usize, out: &mut String) {

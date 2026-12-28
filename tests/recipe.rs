@@ -900,6 +900,34 @@ fn hermit_asserts_the_inferred_values_of_data_properties() {
     let _ = std::fs::remove_dir_all(written_as_robot_writes("data-values", &commands));
 }
 
+/// Of explanations that are equally short, `explain` gives the one ROBOT 1.9.11 most often
+/// gives, and `reason` with `elk` names eleven unsatisfiable classes in its order
+/// (`scripts/gen_equal_explanations_fixture.sh`).
+#[test]
+fn explain_gives_the_usual_one_of_equally_short_explanations() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/equal-explanations");
+    let recorded = |name: &str| std::fs::read_to_string(fixtures.join("robot").join(name)).unwrap();
+    let dir = workdir("equal-explanations");
+    let om = |args: &[&str]| {
+        let out = std::process::Command::new(BIN).args(args).current_dir(&fixtures).output().unwrap();
+        String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).into_owned()
+    };
+    for (name, sub, sup) in [("two", "C0", "C2"), ("routes", "S", "T")] {
+        let axiom = format!("http://example.org/{sub} SubClassOf http://example.org/{sup}");
+        let (input, wrote) = (format!("{name}.ofn"), dir.join(format!("{name}.md")));
+        let said = om(&[
+            "explain", "-i", &input, "--reasoner", "ELK", "--axiom", &axiom, "--explanation", wrote.to_str().unwrap(),
+        ]);
+        assert_eq!(std::fs::read_to_string(&wrote).expect(&said), recorded(&format!("{name}.md")), "{name}");
+    }
+    let output = dir.join("reasoned.ofn");
+    let said = om(&["reason", "-i", "unsatisfiable.ofn", "--reasoner", "ELK", "-o", output.to_str().unwrap()]);
+    let named: String =
+        said.lines().filter_map(|l| l.split_once("    unsatisfiable: ")).map(|(_, c)| format!("{c}\n")).collect();
+    assert_eq!(named, recorded("unsatisfiable.txt"), "{said}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// The structural reasoner has a class told equal to `owl:Thing` or to `owl:Nothing` in
 /// its node. `reduce` keeps an axiom the hierarchy does not lead to, MIREOT extraction
 /// declares `owl:Thing` where a class equal to it brings it, and `materialize` refuses an
