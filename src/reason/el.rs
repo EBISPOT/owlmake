@@ -306,13 +306,14 @@ impl Reasoner {
     /// contradicts itself has every link that follows from what is said of it, as any
     /// other has. `restrictions` are those `model` names as classes
     /// ([`axioms_read`](crate::reason::whelk::axioms_read)): where the ontology asks about
-    /// one of them, it asks about what is in it too.
-    pub(crate) fn classify_graph(model: &Model, restrictions: Vec<Restriction>) -> Reasoner {
+    /// one of them, it asks about what is in it too. With `denials` a "not" asks about
+    /// what it denies, as what is both contradicts itself.
+    pub(crate) fn classify_graph(model: &Model, restrictions: Vec<Restriction>, denials: bool) -> Reasoner {
         let _mem_guard = spawn_mem_watchdog();
         let _unions = eliminate_unions(true);
         let t0 = crate::time::Instant::now();
         let timing = std::env::var_os("OWLMAKE_TIMING").is_some();
-        let b = Self::normalize(model, &[], Some(restrictions), t0, timing);
+        let b = Self::normalize(model, &[], Some((restrictions, denials)), t0, timing);
         b.finish(true, timing, t0)
     }
 
@@ -360,17 +361,21 @@ impl Reasoner {
     /// Build the normalized [`Builder`] (interning + RBox/TBox normal forms) from
     /// a model. Shared by [`Reasoner::classify_probing`] and [`Reasoner::classify_consume_probing`];
     /// the returned `Builder` is fully owned and holds no reference to `model`.
-    /// `graph` is for [`Reasoner::classify_graph`], and holds its `restrictions`.
+    /// `graph` is for [`Reasoner::classify_graph`], and holds its `restrictions` and
+    /// `denials`.
     fn normalize(
         model: &Model,
         probes: &[String],
-        graph: Option<Vec<Restriction>>,
+        graph: Option<(Vec<Restriction>, bool)>,
         t0: crate::time::Instant,
         timing: bool,
     ) -> Builder {
         let mut b = Builder::new();
-        b.for_graph = graph.is_some();
-        b.fillers = graph.into_iter().flatten().map(|r| (r.atom, r.filler)).collect();
+        if let Some((restrictions, denials)) = graph {
+            b.for_graph = true;
+            b.denials = denials;
+            b.fillers = restrictions.into_iter().map(|r| (r.atom, r.filler)).collect();
+        }
         // Capture the elk-vs-owlmake mode once: it decides whether an axiom with
         // a non-EL sub-expression is dropped whole (elk) or has its EL part
         // salvaged (owlmake).
@@ -1215,6 +1220,8 @@ struct Builder {
     /// a restriction or a conjunction is recognized only where an axiom asks about it, and
     /// an unsatisfiable class goes on collecting what it is below.
     for_graph: bool,
+    /// Whether a complement asks about what it denies ([`Reasoner::classify_graph`]).
+    denials: bool,
     /// What an axiom asks about, itself: what it says something of, and the members of
     /// a union. Empty unless `for_graph`.
     asked: HashSet<CId>,
@@ -1238,6 +1245,7 @@ impl Builder {
             class_iri: Vec::new(),
             kind: Vec::new(),
             for_graph: false,
+            denials: false,
             asked: HashSet::default(),
             fillers: HashMap::default(),
             filler_of: HashMap::default(),
@@ -1796,12 +1804,18 @@ impl Builder {
     /// `¬D ⊓ D ⊑ ⊥`). N is otherwise opaque.
     fn intern_complement(&mut self, inner: CId) -> CId {
         let key = format!("NOT:{inner}");
-        if let Some(&n) = self.expr_memo.get(&key) {
-            return n;
+        let n = match self.expr_memo.get(&key) {
+            Some(&n) => n,
+            None => {
+                let n = self.fresh_class(COMPLEMENT);
+                self.nfs.push(Nf::And(n, inner, BOT));
+                self.expr_memo.insert(key, n);
+                n
+            }
+        };
+        if self.denials && !self.in_ranges {
+            self.ask(n);
         }
-        let n = self.fresh_class(COMPLEMENT);
-        self.nfs.push(Nf::And(n, inner, BOT));
-        self.expr_memo.insert(key, n);
         n
     }
 

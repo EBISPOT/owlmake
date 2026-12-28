@@ -1436,10 +1436,11 @@ fn a_subset_module_takes_the_options_of_every_module() {
 /// another restriction leads to, and a class may be linked to itself. A disjoint union,
 /// and an axiom with a minimum or an exact cardinality or an inverse property in it,
 /// entails nothing, by none of its parts. An `only` or an at-most-one restriction is a
-/// class of its own, which every class stated with it is below. A term is left out that
-/// names two entities, as an individual with an entailed type does. An entity the language
-/// defines is written in the section of its kind where something is stated of it. As ROBOT
-/// 1.9.10 writes them
+/// class of its own, which every class stated with it is below. A union is followed to what
+/// a "not" denies as well, and nothing is written to be below a class that contradicts
+/// itself. A term is left out that names two entities, as an individual with an entailed
+/// type does. An entity the language defines is written in the section of its kind where
+/// something is stated of it. As ROBOT 1.9.10 and 1.9.11 write them
 /// (`scripts/gen_subset_module_fixture.sh`).
 #[test]
 fn a_subset_module_and_the_built_in_entities_are_written_as_robot_writes_them() {
@@ -1449,7 +1450,7 @@ fn a_subset_module_and_the_built_in_entities_are_written_as_robot_writes_them() 
         (format!("{} --imports exclude", subset("root", "property")), "property-excluded.ofn".to_string()),
         (format!("{} --annotate-with-source true", subset("root", "root")), "sources.owl".to_string()),
     ];
-    commands.extend(["root", "individuals", "unions", "itself", "unread", "only", "nested"].map(|name| (subset(name, name), format!("{name}.ofn"))));
+    commands.extend(["root", "individuals", "unions", "itself", "unread", "only", "nested", "denied"].map(|name| (subset(name, name), format!("{name}.ofn"))));
     commands.extend(["ttl", "owl"].map(|format| ("convert -i built-in.ofn".to_string(), format!("built-in.{format}"))));
     let commands: Vec<_> = commands.into_iter().map(|(command, name)| (command, name.clone(), name)).collect();
     let _ = std::fs::remove_dir_all(written_as_robot_writes("subset-module", &commands));

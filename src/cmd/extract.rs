@@ -251,7 +251,7 @@ fn subset_module(
         const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
         // The graph follows a union to what every member of it is below; the reduce,
         // which classifies as `elk` does, follows none.
-        let reasoner = crate::ubergraph::edges::classify(&model);
+        let reasoner = crate::ubergraph::edges::classify(&model, true);
         // A class that only a declaration names is no part of the graph, so a
         // reflexive property does not link it to itself.
         let mut links = reasoner.materialize_all(&relations);
@@ -272,7 +272,12 @@ fn subset_module(
                 },
             }));
         }
+        // Nothing is written to be below a class that contradicts itself.
+        let impossible: HashSet<String> = reasoner.unsatisfiable().into_iter().collect();
         for (sub, sup) in reasoner.all_subsumptions() {
+            if impossible.contains(&sup) {
+                continue;
+            }
             if sub == OWL_THING || sup == OWL_THING || sub == OWL_NOTHING || sup == OWL_NOTHING {
                 continue;
             }

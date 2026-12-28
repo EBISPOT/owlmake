@@ -32,13 +32,15 @@ use crate::ubergraph::{iri, IriTriple};
 /// part of a body, a limb is part of a body. A class stated with the `only` or
 /// at-most-one restriction another is defined by is below that other. It takes nothing
 /// from an axiom it does not read whole
-/// ([`axioms_read`](crate::reason::whelk::axioms_read)).
-pub fn classify(model: &Model) -> Reasoner {
+/// ([`axioms_read`](crate::reason::whelk::axioms_read)). With `denials` it follows a union
+/// to what a "not" denies too: a shore that is next to a river or next to a lake, both
+/// water bodies, is next to a water body where a desert is "not next to a water body".
+pub fn classify(model: &Model, denials: bool) -> Reasoner {
     match crate::reason::whelk::axioms_read(model) {
-        Cow::Borrowed(_) => Reasoner::classify_graph(model, Vec::new()),
+        Cow::Borrowed(_) => Reasoner::classify_graph(model, Vec::new(), denials),
         Cow::Owned(ont) => {
             let restrictions = crate::reason::whelk::restrictions(model);
-            Reasoner::classify_graph(&Model { ont, ..Model::default() }, restrictions)
+            Reasoner::classify_graph(&Model { ont, ..Model::default() }, restrictions, denials)
         }
     }
 }

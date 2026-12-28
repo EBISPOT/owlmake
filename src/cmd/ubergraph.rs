@@ -150,7 +150,7 @@ pub fn step(piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     // 4. Redundant + non-redundant property graphs ------------------------------
     drop(reasoner);
     status!("ubergraph: materializing redundant relation graph …");
-    let redundant = edges::redundant_graph(&merged, &edges::classify(&merged), &props);
+    let redundant = edges::redundant_graph(&merged, &edges::classify(&merged, false), &props);
     status!("ubergraph: redundant graph has {} edge(s)", redundant.len());
     let nonredundant = prune::nonredundant(&redundant, &transitive, &subprop);
     status!("ubergraph: non-redundant graph has {} edge(s)", nonredundant.len());
