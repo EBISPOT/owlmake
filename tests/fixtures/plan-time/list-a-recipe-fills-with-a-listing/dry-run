@@ -1,0 +1,7 @@
+exit 0
+make validate-tsv TSV="data/a.tsv data/b.tsv data/c.tsv"
+mkdir -p tmp
+for FILE in data/a.tsv ; do \
+	sh check.sh $FILE > tmp/validate.txt; \
+	if [ -s tmp/validate.txt ]; then cat tmp/validate.txt && exit 1; fi ; \
+done

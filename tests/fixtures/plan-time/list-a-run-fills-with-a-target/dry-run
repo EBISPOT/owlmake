@@ -1,0 +1,3 @@
+exit 0
+echo made > made.txt
+cat made.txt data/a.tsv > out.txt
