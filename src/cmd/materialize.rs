@@ -158,7 +158,7 @@ fn materialize_imports(
         for axiom in &gained {
             documents[i].1.ont.insert(axiom.clone());
         }
-        model.imports_gained.add(source, gained);
+        model.imports_changed.add(source, gained);
     }
     Ok(())
 }
