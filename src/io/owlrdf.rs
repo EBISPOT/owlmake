@@ -1553,6 +1553,18 @@ pub(crate) fn in_the_profile_of(model: &Model) -> impl Drop {
     Before(INLINE_ANON.with(|c| c.replace(model.owlapi_456)))
 }
 
+/// This thread orders literals as a document of `model` does, until the value returned is
+/// dropped: by the profile of the model, and untyped ones as [`plain_datatype`] says.
+pub(crate) fn in_the_literal_order_of(model: &Model) -> impl Drop {
+    struct Before<P>(#[allow(dead_code)] P, bool);
+    impl<P> Drop for Before<P> {
+        fn drop(&mut self) {
+            PLAIN_TYPED.with(|c| c.set(self.1));
+        }
+    }
+    Before(in_the_profile_of(model), PLAIN_TYPED.with(|c| c.replace(model.plain_literals_typed)))
+}
+
 /// The natural order of the document being written — see
 /// [`crate::model::Model::plain_literals_typed`].
 fn document_order() -> crate::io::natural_order::NaturalOrder {
