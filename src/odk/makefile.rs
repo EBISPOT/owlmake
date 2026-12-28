@@ -7832,6 +7832,17 @@ impl MakeModel {
         self.rules.get(".IGNORE").into_iter().flat_map(|ignored| &ignored.prereqs)
     }
 
+    /// The files the configuration says the build keeps, by name (`.SECONDARY: FILE…`),
+    /// that no rule is for by name. One known only when the build runs is left out.
+    pub(super) fn kept_names(&self) -> Vec<String> {
+        let said = [".PRECIOUS", ".SECONDARY", ".NOTINTERMEDIATE"].into_iter().filter_map(|said| self.rules.get(said));
+        let names = said.flat_map(|rule| &rule.prereqs).flat_map(|text| self.names_in(text));
+        let is_plain = |name: &String| {
+            !is_pattern(name) && !holds_command(name) && !crate::plan::listing::holds_stand_in(name)
+        };
+        names.filter(|name| is_plain(name) && !self.rules.contains_key(name)).collect()
+    }
+
     /// Refuse a `.IGNORE` that names some of the targets one recipe makes and not
     /// the others: whether the recipe goes on past what fails would depend on which
     /// of them a run asks for.

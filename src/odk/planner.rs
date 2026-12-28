@@ -2465,6 +2465,7 @@ fn pattern_targets_of(
                     // What it needs says which names it is the rule of.
                     needs: of_the_name(planned.needs),
                     order_only: of_the_name(planned.order_only),
+                    made_with: planned.made_with,
                     ..crate::spec::ArtefactSpec::named(&target).into_plan()
                 };
             }
@@ -6127,7 +6128,7 @@ fn plan_prerequisites(
         // only way to NAME a target now, and one that is not written down cannot
         // be asked for: without the entry `om qc` fails with "no rule to make
         // target" while the four targets it groups are all present.
-        let by = stem.is_some().then(|| (rule, stem));
+        let by = stem.is_some().then(|| (rule, stem.clone()));
         let planned_ok = plan_rule_by(repo, make, robot_prefix, target, false, by);
         if std::env::var("OM_PLAN_DEBUG").is_ok() {
             eprintln!(
@@ -6148,6 +6149,16 @@ fn plan_prerequisites(
             makes_of(&p.steps, None, &mut makes);
             let refused = |goal: &String| refused_by_a_pattern(repo, make, patterned, goal, &[], &mut HashSet::new());
             named.extend(makes.iter().flat_map(|args| make_goals(args)).filter(|goal| written_out(goal) && refused(goal)));
+            // And each other file its recipe makes, where the pattern target of that file
+            // refuses to run: a run that needs one has this target to make it.
+            if let (Some(pattern), Some(stem)) = (pattern, &stem) {
+                let refuses = |of: &&String| {
+                    let of = crate::plan::percent_replaced(of, crate::plan::stems::MARK);
+                    patterned.iter().any(|p| p.refused && p.target.target == of)
+                };
+                let beside = pattern.targets.iter().filter(refuses).map(|of| stem.names(of, "%"));
+                named.extend(beside.filter(|name| name != target));
+            }
             for name in named {
                 visit(repo, make, robot_prefix, &name, depth - 1, is_artefact, native, planned, out, budget, files, &[], patterned);
             }
@@ -6210,6 +6221,7 @@ fn plan_prerequisites(
     // are not targets themselves, and recording one would produce a plan entry
     // whose "prerequisites" were the phony list. A path that begins with a dot
     // is a target: a rule for `../sparql/terms.sparql` is planned as any other.
+    let kept = make.kept_names();
     let mut others: Vec<&String> = make
         .rules
         .keys()
@@ -6217,6 +6229,8 @@ fn plan_prerequisites(
         .chain(make.given_variables().filter(|t| !make.rules.contains_key(*t)))
         // Or that `.IGNORE` names.
         .chain(make.ignored_names().filter(|t| !make.rules.contains_key(*t)))
+        // Or that it says the build keeps.
+        .chain(&kept)
         .filter(|t| !super::makefile::declares_about_targets(t))
         .collect();
     others.sort();
