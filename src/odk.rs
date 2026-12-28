@@ -993,19 +993,22 @@ impl OdkRepo {
         }
         // A variable the file holds to its value is held to it in the standard
         // targets too. One that is another target than the file's base gives in
-        // that alone follows from the file, which does not state it.
+        // that alone follows from the file, which does not state it. One that a
+        // pattern target of the file makes is the repository's own, and stated.
         if !spec.assigned.is_empty() {
+            use crate::plan::stems::{Stem, STEM};
             let (stated, base) = (builtin::comparable(&whole), builtin::comparable(&base));
             let named = |t: &crate::spec::ArtefactSpec| format!("target {}", t.target);
+            let is_standard = |t: &crate::spec::ArtefactSpec| {
+                let made = |by: &crate::spec::ArtefactSpec| Stem::of(&by.target, STEM, &t.target).is_some();
+                !t.extends && base.contains_key(&named(t)) && !spec.targets.iter().any(made)
+            };
             let mut short = spec.clone();
-            short.targets.retain(|t| t.extends || !base.contains_key(&named(t)));
+            short.targets.retain(|t| !is_standard(t));
             if short.targets.len() < spec.targets.len() {
                 let implied = builtin::comparable(&resolve(&short)?);
-                let is_implied = |t: &crate::spec::ArtefactSpec| {
-                    let name = named(t);
-                    base.contains_key(&name) && implied.get(&name) == stated.get(&name)
-                };
-                short.targets = spec.targets.iter().filter(|t| t.extends || !is_implied(t)).cloned().collect();
+                let is_implied = |t: &crate::spec::ArtefactSpec| implied.get(&named(t)) == stated.get(&named(t));
+                short.targets = spec.targets.iter().filter(|t| !is_standard(t) || !is_implied(t)).cloned().collect();
                 if short.targets.len() < spec.targets.len() && builtin::comparable(&resolve(&short)?) == stated {
                     spec = short;
                 }

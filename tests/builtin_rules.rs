@@ -686,12 +686,16 @@ fn a_file_names_the_standard_build_it_is_written_against() {
 /// whose mirror is made from what it writes all the same. And a pattern rule of
 /// its own for the components has the file state the components, each naming the
 /// stamp it needs: it states the stamps as well, which are intermediates only
-/// while no rule names them.
+/// while no rule names them. A subset that a pattern rule of its own makes is the
+/// repository's too, and stated beside the variable that rule reads.
 #[test]
 fn a_file_states_no_standard_target_that_follows_from_the_rest_of_it() {
-    let stated = |fixture: &str| {
-        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.7").join(fixture);
+    let stated = |fixture: &str, id: &str, added: &str| {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(fixture);
         let root = repository_for(&fixture, "stated");
+        let own = root.join(format!("src/ontology/{id}.Makefile"));
+        let rules = std::fs::read_to_string(&own).expect("the rules of the repository");
+        std::fs::write(&own, rules + added).unwrap();
         let spec = OdkRepo::spec_for(&root).expect("writing the file");
         let (_, problems) = file_alone_differences(&root, "stated", true);
         assert!(problems.is_empty(), "{}: {}", fixture.display(), problems.join("\n"));
@@ -699,11 +703,19 @@ fn a_file_states_no_standard_target_that_follows_from_the_rest_of_it() {
         let targets = spec.targets.iter().map(|t| t.target.clone()).collect::<Vec<_>>();
         (targets, spec.assigned.keys().cloned().collect::<Vec<_>>())
     };
-    assert_eq!(stated("own-held-variable"), (vec!["download-mirror-go".to_string()], vec!["OBOBASE".to_string()]));
-    let (targets, _) = stated("own-component-pattern");
-    for stamp in ["tmp/stamp-component-one.owl", "tmp/stamp-component-two.owl"] {
-        assert!(targets.iter().any(|t| t == stamp), "the file does not state `{stamp}`: {targets:?}");
-    }
+    let held = (vec!["download-mirror-go".to_string()], vec!["OBOBASE".to_string()]);
+    assert_eq!(stated("odk-1.7/own-held-variable", "ohv", ""), held);
+    let states = |targets: &[String], one: &str| {
+        assert!(targets.iter().any(|t| t == one), "the file does not state `{one}`: {targets:?}");
+    };
+    let (targets, _) = stated("odk-1.7/own-component-pattern", "ocp", "");
+    states(&targets, "tmp/stamp-component-one.owl");
+    states(&targets, "tmp/stamp-component-two.owl");
+    let subsets = "KEPT = rdfs:label\n$(SUBSETDIR)/%GA.owl: $(ONT).owl | $(SUBSETDIR)\n\
+                   \t$(ROBOT) filter --input $< --term $(KEPT) --trim false --output $@\n";
+    let (targets, held) = stated("odk-1.6.1/coho", "coho", subsets);
+    assert!(held.iter().any(|name| name == "KEPT"), "{held:?}");
+    states(&targets, "subsets/EGA.owl");
 }
 
 /// Write the file of the repository at `root`, take its build files out, and
@@ -797,7 +809,7 @@ fn a_file_states_a_listing_added_to_a_standard_target_as_what_it_adds() {
 #[test]
 fn a_repository_planned_again_gives_the_plan_it_gave() {
     let mut differing = Vec::new();
-    for release in ["odk-1.5.4", "odk-1.6", "odk-1.6.1"] {
+    for release in ["odk-1.5.4", "odk-1.6", "odk-1.6.1", "odk-1.7"] {
         for fixture in fixtures_of(release) {
             let root = repository_for(&fixture, "again");
             let repo = OdkRepo::load(&root).expect("loading");
@@ -1389,7 +1401,7 @@ fn a_plan_states_each_name_a_pattern_rule_makes_for_its_targets() {
             failed.push(format!("{name}: {}", unstated.join("; ")));
         }
     };
-    for release in ["odk-1.5.4", "odk-1.6", "odk-1.6.1"] {
+    for release in ["odk-1.5.4", "odk-1.6", "odk-1.6.1", "odk-1.7"] {
         for fixture in fixtures_of(release) {
             let root = repository_for(&fixture, "stated");
             check(fixture.file_name().unwrap().to_string_lossy().into_owned(), &root);
@@ -2190,7 +2202,7 @@ fn a_file_is_refused_for_what_its_base_cannot_honour() {
 /// built-in rules, and from the file alone.
 #[test]
 fn a_plan_lists_its_targets_by_name() {
-    let names: Vec<_> = ["odk-1.6.1", "odk-1.6", "odk-1.5.4"].into_iter().flat_map(fixtures_of).collect();
+    let names: Vec<_> = ["odk-1.7", "odk-1.6.1", "odk-1.6", "odk-1.5.4"].into_iter().flat_map(fixtures_of).collect();
     let mut unordered = Vec::new();
     let mut check = |fixture: &str, route: &str, repo: OdkRepo| {
         let plan = repo.plan(&[]).expect("planning");
@@ -2836,7 +2848,7 @@ fn a_plan_builds_under_each_switch_what_the_configuration_does() {
             hold(root.file_name().unwrap().to_string_lossy().into_owned(), root);
         }
     }
-    for fixture in fixtures_of("odk-1.6.1") {
+    for fixture in fixtures_of("odk-1.6.1").into_iter().chain(fixtures_of("odk-1.7")) {
         let root = repository_for(&fixture, "under_switches");
         hold(fixture.file_name().unwrap().to_string_lossy().into_owned(), &root);
         let _ = std::fs::remove_dir_all(&root);
