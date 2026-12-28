@@ -1,0 +1,72 @@
+Prefix(:=<http://example.org/told-itself.ofn#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/told-itself.ofn>
+
+Declaration(Class(<http://example.org/told-itself#Alone>))
+Declaration(Class(<http://example.org/told-itself#Below>))
+Declaration(Class(<http://example.org/told-itself#Loop>))
+Declaration(Class(<http://example.org/told-itself#Round>))
+Declaration(Class(<http://example.org/told-itself#Under>))
+Declaration(ObjectProperty(<http://example.org/told-itself#part>))
+Declaration(DataProperty(<http://example.org/told-itself#size>))
+Declaration(NamedIndividual(<http://example.org/told-itself#thing>))
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://example.org/told-itself#part> (<http://example.org/told-itself#part>)
+
+SubObjectPropertyOf(<http://example.org/told-itself#part> <http://example.org/told-itself#part>)
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: <http://example.org/told-itself#size> (<http://example.org/told-itself#size>)
+
+SubDataPropertyOf(<http://example.org/told-itself#size> <http://example.org/told-itself#size>)
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/told-itself#Alone> (<http://example.org/told-itself#Alone>)
+
+SubClassOf(<http://example.org/told-itself#Alone> <http://example.org/told-itself#Alone>)
+
+# Class: <http://example.org/told-itself#Below> (<http://example.org/told-itself#Below>)
+
+SubClassOf(<http://example.org/told-itself#Below> <http://example.org/told-itself#Alone>)
+
+# Class: <http://example.org/told-itself#Loop> (<http://example.org/told-itself#Loop>)
+
+SubClassOf(<http://example.org/told-itself#Loop> <http://example.org/told-itself#Round>)
+
+# Class: <http://example.org/told-itself#Round> (<http://example.org/told-itself#Round>)
+
+SubClassOf(<http://example.org/told-itself#Round> <http://example.org/told-itself#Loop>)
+
+# Class: <http://example.org/told-itself#Under> (<http://example.org/told-itself#Under>)
+
+SubClassOf(<http://example.org/told-itself#Under> <http://example.org/told-itself#Below>)
+SubClassOf(<http://example.org/told-itself#Under> owl:Thing)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://example.org/told-itself#thing> (<http://example.org/told-itself#thing>)
+
+ClassAssertion(<http://example.org/told-itself#Below> <http://example.org/told-itself#thing>)
+
+
+)

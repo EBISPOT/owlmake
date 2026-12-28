@@ -342,8 +342,6 @@ fn no_new_environment_variables_decide_output() {
         "OWLMAKE_TIMESTAMPS",
         "OWLMAKE_STACK_GIB",
         "COLUMNS",
-        // span/axiom tracing in remove/filter
-        "OM_SPAN_LOG",
         // Traces which classes each subset closure round pulls in, and the
         // axiom that pulled them, to stderr. The closure itself is unchanged.
         "OM_DEBUG_SUBSET",
