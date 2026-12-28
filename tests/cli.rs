@@ -13552,8 +13552,11 @@ PREFIX o: <http://other.org/>
 /// grouping hash table hands them back in: by the slot of the key's hash, and
 /// within a slot in the order the groups were first reached in, whatever the key
 /// is. The groups a `HAVING` leaves out count towards the table's size, and
-/// `DISTINCT`, `LIMIT` and `OFFSET` are of the rows in that order. The expected
-/// files are ROBOT 1.9.10's (ODK v1.6.1), the same three times over.
+/// `DISTINCT`, `LIMIT` and `OFFSET` are of the rows in that order. A key without a
+/// name is hashed under the one the query numbers it by, and a subquery's groups
+/// come out of a table of their own, wherever the subquery stands. The expected
+/// files are ROBOT 1.9.10's (ODK v1.6.1), from `large-integers` on ROBOT 1.9.11's,
+/// the same three times over.
 #[test]
 fn query_writes_groups_in_the_order_the_grouping_table_holds_them() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-groups");
@@ -13571,6 +13574,23 @@ fn query_writes_groups_in_the_order_the_grouping_table_holds_them() {
         "integers",
         "decimals",
         "dates",
+        "large-integers",
+        "quotients",
+        "values-after",
+        "unnamed-key",
+        "unnamed-key-having",
+        "subquery",
+        "subquery-alone",
+        "subquery-filtered",
+        "subquery-first",
+        "subquery-last",
+        "subquery-having",
+        "subquery-limited",
+        "subquery-minus",
+        "subquery-nested",
+        "subquery-optional",
+        "subqueries",
+        "over-subquery",
     ] {
         let out = tmp(&format!("groups-{name}.tsv"));
         let run = bin()
