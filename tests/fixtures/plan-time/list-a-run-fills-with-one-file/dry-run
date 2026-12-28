@@ -1,0 +1,6 @@
+exit 0
+mkdir -p tmp
+for FILE in data/b.tsv ; do \
+	sh check.sh $FILE > tmp/validate.txt; \
+	if [ -s tmp/validate.txt ]; then cat tmp/validate.txt && exit 1; fi ; \
+done
