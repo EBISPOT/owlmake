@@ -1859,7 +1859,7 @@ struct Release<'r> {
     written_by: std::collections::HashMap<String, Vec<usize>>,
     /// The artefacts this run makes, as places in the plan.
     buildable: &'r [usize],
-    /// The import modules the artefacts are made from by name ([`modules_named`]).
+    /// The import modules the artefacts are made from by name ([`named_by`]).
     modules: Vec<&'r crate::plan::ImportPlan>,
     /// The artefacts come to so far, each with whether what came of it is known. One
     /// that is not is being made.
@@ -2110,9 +2110,9 @@ impl<'r> Release<'r> {
     }
 
     /// Bring up to date an import module something this release makes is made from by
-    /// name. A module on disk is kept. An absent one is built from its pipeline, or
-    /// refused under an explicit `IMP=false` (see [`ensure_import_module`]). Its stage
-    /// closes on which of the two it did.
+    /// name. It is kept or built as its age, the run's switches and what the run asks to
+    /// have rebuilt say (see [`ensure_import_module`]). Its stage closes on which of the
+    /// two it did.
     fn module(&self, imp: &'r crate::plan::ImportPlan) -> Result<()> {
         match self.cut.lock().unwrap().get(imp.output.as_str()) {
             Some(Some(_)) => return Ok(()),
@@ -3252,8 +3252,7 @@ fn visit_target_recipe(
     // late, and for UBERON that closure is `mirror/merged.owl` and the fifteen
     // upstream mirrors under it: `om make IMP=false MIR=false all_assets`
     // downloaded 124 MB of `pr_slim.owl` before ever reaching a pin that would
-    // have said "pinned". `ensure_prerequisite` already decides it in this
-    // position and says why; this path never got the same treatment.
+    // have said "pinned". A release decides it in the same place ([`Release::file`]).
     //
     // The file need NOT already exist. Under `MIR=false` GNU make has no rule for
     // an absent mirror and stops with "No rule to make target"; downloading it
