@@ -1,0 +1,3 @@
+1, 2, 3 and more, outside 4, outside, own, 7, off
+ -- MIR:=false SEVEN=7 SIX=outside FIVE=outside FOUR=outside\ 4 THREE=3\ and\ more TWO:=2 ONE:=1
+1, 2, 3 and more still, outside 4, outside, outside, none, off

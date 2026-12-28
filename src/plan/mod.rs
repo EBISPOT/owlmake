@@ -1791,16 +1791,76 @@ pub fn same_value(stated: &str, given: &str) -> bool {
 /// The variable whose value is the target a build given none makes.
 pub const DEFAULT_GOAL: &str = ".DEFAULT_GOAL";
 
+/// The variables make gives a meaning of its own whose names open with a dot.
+const DOTTED: [&str; 10] = [
+    DEFAULT_GOAL, shell::FLAGS_NAME, ".EXTRA_PREREQS", ".FEATURES", ".INCLUDE_DIRS", ".LIBPATTERNS", ".LOADED",
+    ".RECIPEPREFIX", ".SHELLSTATUS", ".VARIABLES",
+];
+
 /// Whether `name` can be a parameter: a name a command line can assign, and the environment
-/// can give a value. It opens with a letter, a digit or `_`, and holds these and `.`, `/`, `-`,
-/// `+`, `@` and `~` (`a/b`). A number is the name of an argument of a `$(call …)`, and a `+` at
-/// the end is part of an operator (`NAME+=VALUE`).
+/// can give a value. It opens with a letter, a digit, `_` or `.`, and holds these and `/`,
+/// `-`, `+`, `@`, `~`, `,` and `%` (`a/b`).
 pub fn is_parameter_name(name: &str) -> bool {
-    let is_plain = |c: char| c.is_alphanumeric() || c == '_';
-    name.starts_with(is_plain)
-        && !name.ends_with('+')
-        && !name.chars().all(|c| c.is_ascii_digit())
-        && name.chars().all(|c| is_plain(c) || "./-+@~".contains(c))
+    why_no_parameter(name).is_none()
+}
+
+/// Why no run gives the variable `name` a value, where that is so.
+pub fn why_no_parameter(name: &str) -> Option<String> {
+    let is_plain = |c: char| c.is_alphanumeric() || c == '_' || c == '.';
+    let is_held = |c: char| is_plain(c) || "/-+@~,%".contains(c);
+    if name.is_empty() {
+        return Some("it names no variable".to_string());
+    }
+    if name.chars().all(|c| c.is_ascii_digit()) {
+        return Some(format!("`$({name})` is an argument of the text a `$(call …)` gives, and no variable of a build"));
+    }
+    if DOTTED.contains(&name) {
+        return Some(format!("`{name}` is a variable of make's own, which this build has none for"));
+    }
+    let held = name.chars().find(|c| !is_held(*c)).or_else(|| name.chars().next().filter(|c| !is_plain(*c)));
+    // A `+` at the end is read as part of an operator (`NAME+=VALUE`).
+    let held = held.or_else(|| name.ends_with('+').then_some('+'));
+    held.map(|c| format!("the name `{name}` has a `{c}` where the name of a variable of a plan has none"))
+}
+
+/// What a word of a command line gives a variable: `NAME=VALUE`, and `NAME:=VALUE`,
+/// `NAME::=VALUE`, `NAME+=VALUE`, `NAME?=VALUE` and `NAME!=COMMAND`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Assignment {
+    pub name: String,
+    /// `=`, `:=` for `::=` too, `+=`, `?=` or `!=`.
+    pub operator: &'static str,
+    /// The value as the word writes it, without the blanks before it.
+    pub text: String,
+}
+
+impl Assignment {
+    /// What `word` assigns, where it assigns anything. Blanks may stand around the name and
+    /// after the operator. One with a `:`, a `#` or a blank in the name, or a reference to a
+    /// variable, is the name of a target.
+    pub fn read(word: &str) -> Option<Assignment> {
+        const OPERATORS: [(&str, &str); 6] = [("::=", ":="), (":=", ":="), ("+=", "+="), ("?=", "?="), ("!=", "!="), ("=", "=")];
+        let is_blank = |c: char| c.is_ascii_whitespace();
+        let word = word.trim_start_matches(is_blank);
+        let opens = |rest: &str| OPERATORS.into_iter().find(|(written, _)| rest.starts_with(written));
+        for (at, c) in word.char_indices() {
+            let rest = word[at..].trim_start_matches(is_blank);
+            if let Some((written, operator)) = opens(rest) {
+                let text = rest[written.len()..].trim_start_matches(is_blank).to_string();
+                return Some(Assignment { name: word[..at].to_string(), operator, text });
+            }
+            if is_blank(c) || matches!(c, ':' | '#' | '$') {
+                return None;
+            }
+        }
+        None
+    }
+}
+
+impl std::fmt::Display for Assignment {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "{}{}{}", self.name, self.operator, self.text)
+    }
 }
 
 /// Whether a shell can read the variable `name` from its environment: a letter or `_`, and

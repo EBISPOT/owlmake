@@ -925,10 +925,10 @@ impl OdkRepo {
         self.spec.as_ref().map(|s| s.imports.as_slice()).unwrap_or(&[])
     }
 
-    /// Whether its file says which targets the switch `flag` builds again.
-    pub(crate) fn has_its_own_group(&self, flag: &str) -> bool {
-        let mut groups = self.spec.iter().flat_map(|spec| spec.refresh_groups.iter().flatten());
-        groups.any(|group| group.flag == flag)
+    /// Whether its file says what value it is written under for the variable `name`, which a
+    /// conditional tests.
+    pub(crate) fn states_what_is_tested(&self, name: &str) -> bool {
+        self.spec.as_ref().is_some_and(|spec| spec.gating_flags.contains_key(name))
     }
 
     /// The pattern products its file states.

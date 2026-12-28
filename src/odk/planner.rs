@@ -155,7 +155,10 @@ fn build_from_the_rules(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         let mut prevent = std::collections::BTreeSet::new();
         let plan = build_as_resolved(repo, only).and_then(|mut plan| {
             record_parameter_cases(repo, only, &mut plan)?;
-            prevent = record_recipe_assignments(repo, only, &mut plan)?;
+            // A file that states every rule states the values its recipes give as well.
+            if !repo.own_build() {
+                prevent = record_recipe_assignments(repo, only, &mut plan)?;
+            }
             state_input_words(&repo.make, &mut plan);
             drop_unread_inputs(&mut plan)?;
             state_run_switches(&repo.make, &mut plan);
@@ -779,9 +782,10 @@ fn record_recipe_assignments(
     for (name, parameter) in plan.parameters.iter().filter(|(_, p)| p.fixed) {
         assigned.entry(name.clone()).or_insert_with(|| Some(parameter.default.clone()));
     }
-    // One a conditional tests has the value the plan was resolved under. What the
-    // repository's file says is a switch is one.
-    for (name, value) in plan.tested_as_no_switch().filter(|(name, _)| !repo.has_its_own_group(name)) {
+    // One a conditional tests has the value the plan was resolved under. Where the
+    // repository's file states that value, its conditionals are resolved, and the file says
+    // what another value builds.
+    for (name, value) in plan.tested_as_no_switch().filter(|(name, _)| !repo.states_what_is_tested(name)) {
         assigned.entry(name.to_string()).or_insert_with(|| Some(value.to_string()));
     }
     let catalog = plan.catalog_file.clone();
@@ -804,12 +808,12 @@ fn record_recipe_assignments(
     let started = |args: &[String], under: &Values| -> (Values, Vec<String>) {
         let mut values = under.clone();
         for (name, value) in args.iter().filter_map(|a| command_line_assignment(a)) {
-            if !assigned.contains_key(name) || told_by_name(name) {
+            if !assigned.contains_key(&name) || told_by_name(&name) {
                 continue;
             }
-            match own(name, value) {
-                true => values.remove(name),
-                false => values.insert(name.to_string(), value.trim().to_string()),
+            match own(&name, &value) {
+                true => values.remove(&name),
+                false => values.insert(name, value.trim().to_string()),
             };
         }
         (values, make_goals(args))
@@ -1135,7 +1139,7 @@ fn makes_of<'a>(steps: &'a [Step], mut capture: Option<&'a [Capture]>, out: &mut
                 if !elsewhere {
                     let given = |arg: &String| -> Option<String> {
                         let (name, value) = command_line_assignment(arg)?;
-                        Some(format!("{name}={}", listed_value(value, capture)?))
+                        Some(format!("{name}={}", listed_value(&value, capture)?))
                     };
                     out.push(args.iter().map(|arg| given(arg).unwrap_or_else(|| arg.clone())).collect());
                 }
@@ -1191,11 +1195,11 @@ fn make_goals(args: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// The variable and value a word of a make's command line assigns, when it is
-/// an assignment: `NAME=value`.
-fn command_line_assignment(word: &str) -> Option<(&str, &str)> {
-    let (name, value) = word.split_once('=')?;
-    crate::plan::is_parameter_name(name).then_some((name, value))
+/// The variable and value a word of a make's command line assigns, when it is an assignment
+/// that says the whole value itself: `NAME=value` and `NAME:=value`.
+fn command_line_assignment(word: &str) -> Option<(String, String)> {
+    let crate::plan::Assignment { name, operator, text } = crate::plan::Assignment::read(word)?;
+    (matches!(operator, "=" | ":=") && crate::plan::is_parameter_name(&name)).then_some((name, text))
 }
 
 /// Whether `value`, as a plan holds it, is written out in full where the plan

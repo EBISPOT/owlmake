@@ -176,6 +176,13 @@ changed the build is never accepted and ignored. `tests/plan_time.rs` holds
 every fixture to this against GNU Make: planned under one caller's values,
 built from the plan alone under another's.
 
+A command line gives a value by every operator make reads there: `NAME:=value`, `NAME+=value`,
+which adds to what stands before it on the line or in the environment, and `NAME?=value`,
+which leaves both as they are. A name may hold a `,` or a `%` and may open with a dot. What is
+refused says why: a value a command prints (`NAME!=command`), one that refers to another
+variable (`NAME=$(OTHER)`), and a name no plan holds, as `1`, `a;b` or one of make's own
+(`.RECIPEPREFIX`).
+
 A variable only recipes read is carried instead, where the plan can hand a
 run's value to it. The build configuration assigns it plain text and nothing
 but a recipe reads it, and either its value would decide the test of a recipe's

@@ -57,7 +57,9 @@ pub fn references(text: &str) -> impl Iterator<Item = Reference<'_>> {
         if let Some(called) = text[at..].strip_prefix("call").filter(|rest| rest.starts_with(char::is_whitespace)) {
             at = text.len() - called.trim_start().len();
         }
-        let end = text[at..].find(|c: char| c.is_whitespace() || "$:=(){},".contains(c)).map_or(text.len(), |n| at + n);
+        // A comma ends the name of what is called, and is part of any other (`$(a,b)`).
+        let ends = |c: char| c.is_whitespace() || "$:=(){}".contains(c) || (c == ',' && at > from + 1);
+        let end = text[at..].find(ends).map_or(text.len(), |n| at + n);
         let name = &text[at..end];
         match text[end..].chars().next() {
             Some('$') => return Some(Reference::Computed(name)),
@@ -4548,7 +4550,8 @@ impl MakeModel {
         }
         let before = self.blanks_read.get();
         let value = read();
-        if self.blanks_read.get() != before && !stands && !self.as_words.get() {
+        // The names that share a blank are written a comma apart ([`crate::plan::blank_ref`]).
+        if self.blanks_read.get() != before && !stands && !self.as_words.get() && !name.contains(',') {
             self.ending_blanks.borrow_mut().insert(name.to_string());
             if self.testing.get() {
                 self.tested_blanks.borrow_mut().insert(name.to_string());
@@ -9505,7 +9508,8 @@ mod oba_shape_tests {
 /// rules for compiling programs. One the configuration assigns is the
 /// configuration's own variable; `MAKE` and `SHELL` are bound, and `CURDIR`
 /// is the directory the build runs in. `MAKELEVEL` is a parameter.
-const MAKES_OWN: [&str; 42] = [
+const MAKES_OWN: [&str; 48] = [
+    ".FEATURES", ".INCLUDE_DIRS", ".LIBPATTERNS", ".LOADED", ".SHELLSTATUS", ".VARIABLES",
     "MAKECMDGOALS", "MAKEFILE_LIST", "MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "MAKEOVERRIDES",
     "MAKEFILES", "MAKE_VERSION", "MAKE_HOST", "MAKE_COMMAND", "MAKE_RESTARTS", "MAKE_TERMOUT",
     "MAKE_TERMERR", "VPATH", "SUFFIXES", "OUTPUT_OPTION", "AR", "ARFLAGS", "AS", "CC", "CXX", "CPP", "FC",

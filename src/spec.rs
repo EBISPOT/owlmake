@@ -382,11 +382,12 @@ pub struct OwlmakeSpec {
     /// make running the recipe was given. The file describes the build under each, and a target that
     /// comes out differently says so with a branch whose `assigned` is the
     /// entry. A run that gives exactly an entry's values builds under it.
-    /// Stated, it replaces the entries the build derives from its recipes. A
+    /// Stated, it replaces the entries the standard build derives from its recipes,
+    /// also where it has none: the file does not say what is built under those. A
     /// value made of the names of the files a pattern names is a list of its
     /// words, with an `each` for those names.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub recipe_assignments: Vec<RecipeValuesSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipe_assignments: Option<Vec<RecipeValuesSpec>>,
     /// The variables the build exports: each is in the environment of every
     /// process a step starts, with this value, unless the run's command line
     /// gives it another. A value may refer to a parameter (`{param:NAME}`), to
@@ -2373,7 +2374,9 @@ impl OwlmakeSpec {
             gating_flags: plan.gating_flags.clone(),
             switch_words: plan.switch_words.clone(),
             assigned: plan.assigned.clone(),
-            recipe_assignments: plan.recipe_assignments.iter().map(recipe_values_spec).collect(),
+            recipe_assignments: Some(&plan.recipe_assignments)
+                .filter(|sets| !sets.is_empty())
+                .map(|sets| sets.iter().map(recipe_values_spec).collect()),
             exported: plan.exported.iter().map(|(name, value)| (name.clone(), Some(value.clone()))).collect(),
             exported_cases: plan.exported_cases.iter().map(ExportCaseSpec::from_case).collect(),
             run_options: plan.run_options.clone(),
@@ -2511,7 +2514,7 @@ impl OwlmakeSpec {
             gating_flags: self.gating_flags,
             switch_words: self.switch_words,
             assigned: self.assigned,
-            recipe_assignments: self.recipe_assignments.into_iter().map(recipe_values).collect(),
+            recipe_assignments: self.recipe_assignments.into_iter().flatten().map(recipe_values).collect(),
             exported: self.exported.into_iter().filter_map(|(name, value)| Some((name, value?))).collect(),
             exported_cases: self.exported_cases.into_iter().map(ExportCaseSpec::into_case).collect(),
             run_options: self.run_options,
@@ -2593,8 +2596,8 @@ impl OwlmakeSpec {
         for name in self.parameters.keys().filter(|name| !self.assigned.contains_key(*name)) {
             plan.assigned.remove(name);
         }
-        if !self.recipe_assignments.is_empty() {
-            plan.recipe_assignments = self.recipe_assignments.iter().cloned().map(recipe_values).collect();
+        if let Some(sets) = &self.recipe_assignments {
+            plan.recipe_assignments = sets.iter().cloned().map(recipe_values).collect();
         }
         for (name, value) in &self.exported {
             match value {
@@ -5909,7 +5912,7 @@ impl OwlmakeSpec {
         // The values a recipe gives are derived only from rules that read the
         // variables: a build stated whole states them.
         if mine.recipe_assignments != derived.recipe_assignments {
-            self.recipe_assignments = mine.recipe_assignments.iter().map(recipe_values_spec).collect();
+            self.recipe_assignments = Some(mine.recipe_assignments.iter().map(recipe_values_spec).collect());
         }
         if mine.stops != derived.stops {
             self.stops = mine.stops.iter().map(StopSpec::from_case).collect();
@@ -7788,7 +7791,13 @@ mod format_floor_tests {
         // knows neither key and refuses the file. The texts it compares those two with may
         // stand among `switch_words`: an older build reads them of a switch alone, and
         // refuses each value but the one stated. So the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "d9284d12f1100369";
+        //
+        // A file may state that its recipes give no other values the build is described
+        // under (`recipe_assignments: []`), where the standard build would derive some. An
+        // older build reads that as nothing said and derives them, as it does from a file
+        // that states every rule. As for `netrc`, the floor stays, and the release that
+        // ships it is the version to raise it to.
+        const PLAN_SCHEMA_DIGEST: &str = "3a7763d203d17a9f";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
