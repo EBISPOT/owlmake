@@ -17502,6 +17502,37 @@ fn ubergraph_matches_the_relation_graph_of(name: &str) -> std::path::PathBuf {
     out
 }
 
+/// `om semsql make` writes the rows of `statements` and of `entailed_edge` that SemSQL
+/// writes. Each class of the ontology is below itself there, one that only a declaration
+/// or a disjointness names and one with no instances as well (`each`). What a property
+/// leads to is of the class that is its range, or of both that are; of a range that is one
+/// class or another nothing follows (`ranges`). Recorded by scripts/gen_semsql_fixture.sh.
+#[test]
+fn semsql_make_writes_the_rows_semsql_writes() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/semsql");
+    let blank = regex::Regex::new("_:[A-Za-z0-9]+").unwrap();
+    for name in ["each", "ranges"] {
+        let folder = scratch::dir();
+        std::fs::copy(fixtures.join(format!("{name}.owl")), folder.join(format!("{name}.owl"))).unwrap();
+        let out = bin().args(["semsql", "make", &format!("{name}.db")]).current_dir(&folder).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let database = rusqlite::Connection::open(folder.join(format!("{name}.db"))).unwrap();
+        for table in ["entailed_edge", "statements"] {
+            let mut query = database.prepare(&format!("select * from {table}")).unwrap();
+            let columns = query.column_count();
+            let row = |row: &rusqlite::Row| -> rusqlite::Result<String> {
+                let values: rusqlite::Result<Vec<Option<String>>> = (0..columns).map(|i| row.get(i)).collect();
+                Ok(values?.into_iter().map(Option::unwrap_or_default).collect::<Vec<_>>().join("\t"))
+            };
+            let rows = query.query_map([], row).unwrap().map(|row| blank.replace_all(&row.unwrap(), "_:").into_owned());
+            let mut rows: Vec<String> = rows.collect();
+            rows.sort();
+            let recorded = std::fs::read_to_string(fixtures.join(format!("{name}.{table}.tsv"))).unwrap();
+            assert_eq!(rows, recorded.lines().collect::<Vec<_>>(), "{name}: {table}");
+        }
+    }
+}
+
 /// The redundant graph `om ubergraph` writes is the relation graph of the ontology,
 /// each link of a class to itself in it: from a restriction on the class, a cycle, a
 /// property chain, a filler below the class, a range, a self restriction, an
