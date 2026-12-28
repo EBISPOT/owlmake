@@ -16967,9 +16967,9 @@ fn validate_id_ranges_prints_the_policy_as_json() {
 }
 
 /// Run `om ubergraph` over an ontology of tests/fixtures/relation-graph and hold the
-/// redundant graph and the information content it writes to those recorded for it, which
+/// redundant graph it writes to the one recorded for it, which
 /// scripts/gen_relation_graph_fixture.sh writes. Gives the folder of the run's output.
-fn ubergraph_matches_the_relation_graph_of(name: &str) -> std::path::PathBuf {
+fn ubergraph_writes_the_relation_graph_of(name: &str) -> std::path::PathBuf {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/relation-graph");
     let out = tmp(&format!("ubergraph-{name}"));
     let input = fixtures.join(format!("{name}.ofn"));
@@ -16981,7 +16981,14 @@ fn ubergraph_matches_the_relation_graph_of(name: &str) -> std::path::PathBuf {
     let extra: Vec<&str> = graph.lines().filter(|l| !expected.lines().any(|e| e == *l)).collect();
     assert!(missing.is_empty() && extra.is_empty(), "{name}: missing {missing:#?}, extra {extra:#?}");
     assert_eq!(graph, expected, "{name}");
+    out
+}
 
+/// As [`ubergraph_writes_the_relation_graph_of`], and the information content of each
+/// term as well.
+fn ubergraph_matches_the_relation_graph_of(name: &str) -> std::path::PathBuf {
+    let out = ubergraph_writes_the_relation_graph_of(name);
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/relation-graph");
     let scores = std::fs::read_to_string(out.join("information-content.nt")).unwrap();
     let mut written: std::collections::BTreeMap<&str, [&str; 3]> = Default::default();
     for line in scores.lines() {
@@ -17040,6 +17047,30 @@ fn ubergraph_follows_a_union_to_the_restrictions_the_ontology_asks_about() {
 #[test]
 fn ubergraph_writes_every_link_of_a_class_that_contradicts_itself() {
     ubergraph_matches_the_relation_graph_of("contradiction");
+}
+
+/// A class that `owl:Nothing` is part of has the links that follow from the rest of what
+/// defines it, in the relation graph, and one with a link to `owl:Nothing` has that link to
+/// each class an axiom names. The merged ontology has no axiom that names `owl:Nothing`,
+/// and the graph takes nothing from one that `--unmerge` takes away.
+#[test]
+fn ubergraph_writes_the_links_of_a_class_that_nothing_is_part_of() {
+    let out = ubergraph_writes_the_relation_graph_of("nothing");
+    let merged = std::fs::read_to_string(out.join("ontologies-merged.ofn")).unwrap();
+    assert!(!merged.contains("owl:Nothing") && !merged.contains("owl#Nothing>"), "{merged}");
+
+    let patch = tmp("ubergraph-nothing.patch.ofn");
+    let axiom = "EquivalentClasses(:unicorn ObjectIntersectionOf(:animal owl:Nothing))";
+    let input = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/relation-graph/nothing.ofn");
+    let head: Vec<String> = std::fs::read_to_string(input).unwrap().lines().take(3).map(String::from).collect();
+    std::fs::write(&patch, format!("{}\n{axiom}\n)\n", head.join("\n"))).unwrap();
+    let ran = bin().args(["ubergraph", "--offline", "-i", input, "--unmerge"]).arg(&patch).arg("-o").arg(&out).output();
+    let ran = ran.unwrap();
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    let graph = std::fs::read_to_string(out.join("properties-redundant.nt")).unwrap();
+    let animal = "<http://example.org/unicorn> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <http://example.org/animal>";
+    assert!(graph.contains("<http://example.org/hermit> <http://example.org/has_guest>"), "{graph}");
+    assert!(!graph.contains(animal), "{graph}");
 }
 
 /// What an `only` or an at-most-one restriction has inside is asked about where the

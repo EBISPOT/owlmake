@@ -9,8 +9,8 @@
 # where classes are linked to themselves; unread.ofn, whose axioms entail nothing by a part
 # of them; only.ofn, where classes share an `only` restriction; nested.ofn, where a union is
 # followed to what the ontology asks about; denied.ofn, where a "not" asks, and where classes
-# contradict themselves; and built-in.ofn. Each .txt lists the terms of a
-# module. Needs docker, for the ROBOT of the ODK image.
+# contradict themselves; nothing.ofn, whose axioms name owl:Nothing; and built-in.ofn. Each
+# .txt lists the terms of a module. Needs docker, for the ROBOT of the ODK image.
 #
 # tests/recipe.rs holds owlmake to them, as commands and as a build's steps.
 set -euo pipefail
@@ -22,7 +22,7 @@ docker run --rm -i -v "$here/tests/fixtures/subset-module:/files" -w /files "$im
 set -euo pipefail
 export ROBOT_JAVA_ARGS=-Xmx1G
 mkdir -p robot
-for name in root individuals unions itself unread only nested denied; do
+for name in root individuals unions itself unread only nested denied nothing; do
     robot extract -i $name.ofn --method subset --term-file $name.txt -o robot/$name.ofn
 done
 robot extract -i root.ofn --method subset --term-file property.txt -o robot/property.ofn
