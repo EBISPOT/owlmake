@@ -1888,171 +1888,6 @@ fn unrun_commands(value: &serde_json::Value, found: &mut std::collections::BTree
     }
 }
 
-/// Give each target that opens the edit file as an ontology the modules of its
-/// import closure that the plan builds, for a run that asked for the imports to
-/// be rebuilt: they are made again before the target reads them. No other run
-/// asks this, and a target of one needs what its rule names.
-///
-/// A module whose own pipeline is seeded from such a target — the merged
-/// module, drawn from the merged edit file — is left out, since neither could
-/// then be built first; it is read as it stands.
-///
-/// What this adds is a fact about the checkout and the run, so it is worked out
-/// for a plan that is about to run and never written into one.
-pub(crate) fn closure_module_needs(dir: &Path, plan: &mut Plan) {
-    let dbg = std::env::var_os("OM_CLOSURE_DEBUG").is_some();
-    let Some(edit) = plan.edit_file.clone() else {
-        if dbg {
-            eprintln!("[closure-needs] no edit file");
-        }
-        return;
-    };
-    let edit_path = dir.join(&edit);
-    let Ok(named) = crate::io::imports_named_in(&edit_path) else {
-        if dbg {
-            eprintln!("[closure-needs] cannot read {}", edit_path.display());
-        }
-        return;
-    };
-    let catalog = crate::build::load_catalog(dir);
-    // An import's output is spelled from the ontology directory, an artefact's
-    // prerequisite from the repository root.
-    let canon_dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
-    let dir_rel = |p: &std::path::Path| -> Option<String> {
-        match p.canonicalize() {
-            Ok(real) => real.strip_prefix(&canon_dir).ok().map(|r| r.to_string_lossy().into_owned()),
-            // A module that is not on disk yet is in the closure all the same —
-            // EFO gitignores `imports/mondo_import.owl` — at the path the catalog
-            // gives it under this directory.
-            Err(_) => p.strip_prefix(dir).ok().and_then(path_below),
-        }
-    };
-    // (the import's output, the prerequisite that names it), in the order the
-    // plan lists its imports, which is the order the build configuration builds
-    // the modules in (EFO's `all_imports`, ODK's `IMPORT_FILES`). The order the
-    // edit file declares them in is how it was last saved, and says nothing
-    // about the build.
-    let mut modules: Vec<(String, String)> = named
-        .iter()
-        .filter_map(|iri| crate::cmd::catalog_resolve(&catalog, iri))
-        .filter_map(|p| Some((dir_rel(&p)?, p.display().to_string())))
-        .filter(|(out, _)| plan.imports.iter().any(|i| !i.is_mirror_only() && i.output == *out))
-        .collect();
-    modules.sort_by_key(|(out, _)| plan.imports.iter().position(|i| i.output == *out));
-    if modules.is_empty() {
-        if dbg {
-            eprintln!("[closure-needs] no module of the closure is this run's to make");
-        }
-        return;
-    }
-    // At this point every path of the plan is spelled from the ontology
-    // directory, as the import outputs are.
-    let same_file = |a: &str, b: &std::path::Path| {
-        let pa = dir.join(a);
-        pa.canonicalize().ok() == b.canonicalize().ok() || pa == b
-    };
-    let opens_closure = |a: &crate::plan::ArtefactPlan| {
-        let opens_edit = a.inputs().any(|i| same_file(i, &edit_path))
-            || Step::flattened(&a.steps).any(|s| match s {
-                Step::Op(Op::Merge { inputs, .. }) | Step::Partial { op: Op::Merge { inputs, .. }, .. } => {
-                    inputs.iter().any(|i| same_file(i, &edit_path))
-                }
-                Step::Boundary { input: Some(i), .. } => same_file(i, &edit_path),
-                _ => false,
-            });
-        // Reading the closure: an ontology step does; a query reads only the
-        // root unless it unions the graphs; a shell line reads text.
-        let reads_closure = |op: &Op| match op {
-            Op::Query { use_graphs, .. } => *use_graphs,
-            _ => true,
-        };
-        opens_edit
-            && Step::flattened(&a.steps).any(|s| match s {
-                Step::Op(op) | Step::Partial { op, .. } => reads_closure(op),
-                Step::OwlmakeCli { name, .. } => !matches!(
-                    name.as_str(),
-                    "grep" | "egrep" | "sed" | "comm" | "sort" | "uniq" | "cat" | "jq" | "obo-grep" | "obo-grep.pl"
-                ),
-                _ => false,
-            })
-    };
-    // Whether a module's pipeline reaches, through the plan's targets, an
-    // artefact that opens the closure.
-    let seeded_from_closure = |imp: &crate::plan::ImportPlan| -> bool {
-        let mut queue: Vec<String> = crate::plan::gaps::step_term_files(&imp.steps);
-        let mut seen: std::collections::HashSet<String> = Default::default();
-        while let Some(f) = queue.pop() {
-            if !seen.insert(f.clone()) {
-                continue;
-            }
-            let Some(a) = plan.artefacts.iter().chain(plan.prerequisites.iter()).find(|a| a.target == f)
-            else {
-                continue;
-            };
-            if opens_closure(a) {
-                if dbg {
-                    eprintln!("[closure-needs] {} is seeded through {} (input={:?})", imp.id, a.target, a.input);
-                }
-                return true;
-            }
-            queue.extend(a.needs.iter().cloned());
-            queue.extend(a.inputs().cloned());
-        }
-        false
-    };
-    let needed: Vec<String> = modules
-        .iter()
-        .filter(|(out, _)| {
-            plan.imports.iter().find(|i| i.output == *out).is_some_and(|i| !seeded_from_closure(i))
-        })
-        .map(|(out, _)| out.clone())
-        .collect();
-    if dbg {
-        eprintln!("[closure-needs] modules of {edit}: {modules:?}; prerequisites: {needed:?}");
-    }
-    if needed.is_empty() {
-        return;
-    }
-    let targets: Vec<String> = plan
-        .artefacts
-        .iter()
-        .chain(plan.prerequisites.iter())
-        .filter(|a| opens_closure(a))
-        .map(|a| a.target.clone())
-        .collect();
-    for a in plan.artefacts.iter_mut().chain(plan.prerequisites.iter_mut()) {
-        if !targets.contains(&a.target) {
-            continue;
-        }
-        for m in &needed {
-            if !a.needs.contains(m) {
-                a.needs.push(m.clone());
-            }
-        }
-        if dbg {
-            eprintln!("[closure-needs] {} needs {:?}", a.target, a.needs);
-        }
-    }
-}
-
-/// `p`, a path relative to a directory, written as a path below that directory
-/// (`./imports/x.owl` → `imports/x.owl`); `None` for one that leaves it.
-fn path_below(p: &Path) -> Option<String> {
-    use std::path::Component;
-    let mut parts: Vec<String> = Vec::new();
-    for c in p.components() {
-        match c {
-            Component::CurDir => {}
-            Component::Normal(s) => parts.push(s.to_string_lossy().into_owned()),
-            Component::ParentDir => {
-                parts.pop()?;
-            }
-            Component::RootDir | Component::Prefix(_) => return None,
-        }
-    }
-    (!parts.is_empty()).then(|| parts.join("/"))
-}
-
 /// The names of what the build releases: each release artefact `<id>-<art>.owl`, the
 /// primary `<id>.owl`, and the configured export formats of the primary — the
 /// conventions of the standard build, which a build of the repository's own has none
@@ -3466,11 +3301,11 @@ fn given_to_what_it_needs(
 /// else knows what `all` meant. Members are pruned to the ones a default build
 /// should actually run on its own:
 ///
-///   * import modules and anything reachable from an artefact's `needs` are
-///     dropped — the release pipeline already governs them, and EFO's `all`
-///     otherwise expands to fourteen `imports/%_import.owl` whose mirrors are
-///     gitignored, so a bare `om` would start re-downloading upstream ontologies;
-///   * the ODK aggregate names are dropped for the same reason;
+///   * what an artefact needs is dropped where the goal names it after the release,
+///     which has made it by then, and so are the ODK aggregate names. `all_imports`
+///     stays there too where it groups a module no artefact needs: EFO's fourteen, of
+///     which the release needs one. Each is brought up to date, or stands where nothing
+///     makes its mirror, before what comes after it in the goal reads it;
 ///   * a member that has a rule but no entry in the plan is dropped with a note,
 ///     since a plan that advertises a default build it cannot perform is the
 ///     "nothing in a plan should be inert" failure.
@@ -3537,7 +3372,6 @@ fn default_targets(
         }
     }
     const AGGREGATES: &[&str] = &[
-        "all_imports",
         "refresh_imports",
         "no_mirror_refresh_imports",
         "refresh_imports_excluding_large",
@@ -3694,6 +3528,12 @@ fn default_targets(
         if AGGREGATES.contains(&norm.as_str()) {
             continue;
         }
+        // What the release makes on its way is made where the goal names it, ahead of the
+        // release: it fails there, and nothing after it is made.
+        let left_to_the_release = names_release && pushed_release;
+        if norm == "all_imports" && left_to_the_release && needs_of(&m).iter().all(|n| covered.contains(n.as_str())) {
+            continue;
+        }
         // The release member expands to the artefact set, once, in place.
         if norm == "release" || norm == "all" {
             if !pushed_release {
@@ -3716,7 +3556,7 @@ fn default_targets(
             }
             continue;
         }
-        if names_release && covered.contains(m.as_str()) {
+        if left_to_the_release && covered.contains(m.as_str()) {
             continue;
         }
         if !nameable.contains(m.as_str()) {
@@ -6726,13 +6566,11 @@ fn mirror_order_only(repo: &OdkRepo, id: &str) -> Vec<String> {
     out
 }
 
-/// Whether the mirror of `id` is an intermediate a phony target makes — see
-/// `ImportPlan::mirror_intermediate`.
+/// Whether the mirror of `id` is an intermediate — see `ImportPlan::mirror_intermediate`.
 fn mirror_intermediate(repo: &OdkRepo, id: &str) -> bool {
     let mirror = format!("{}/{id}.owl", mirror_dir(&repo.make));
-    let Some((rule, stem)) = repo.make.rule_for(&mirror) else { return false };
-    is_intermediate(&repo.make, &mirror, stem.is_some())
-        && expanded_prereqs_opt(repo, rule, stem.as_ref(), &mirror, false).iter().any(|need| repo.make.phony.contains(need))
+    let by_pattern = repo.make.rule_for(&mirror).map(|(_, stem)| stem.is_some());
+    by_pattern.is_some_and(|by_pattern| is_intermediate(&repo.make, &mirror, by_pattern))
 }
 
 /// Whether `name` is a phony target with a recipe: one that writes a file, if
@@ -7588,8 +7426,8 @@ fn precious_targets(
 
 /// Every path the build writes on its way to something else and does not keep:
 /// the stage files an import pipeline threads the model through, the targets
-/// the build configuration reaches only through a pattern, and the mirrors it
-/// reaches so and makes in every build ([`made_in_every_build`]).
+/// the build configuration reaches only through a pattern, and the mirrors whose
+/// rule it reaches so.
 fn transient_targets(
     repo: &OdkRepo,
     imports: &[ImportPlan],
@@ -7600,7 +7438,7 @@ fn transient_targets(
     let mut out: std::collections::BTreeSet<String> = Default::default();
     for imp in imports {
         let mirror = format!("{}/{}.owl", mirror_dir(make), imp.id);
-        if !imp.has_no_mirror_rule() && !kept_after_build(make, &mirror) && made_in_every_build(repo, &mirror) {
+        if make.rule_for(&mirror).is_some() && !kept_after_build(make, &mirror) {
             out.insert(mirror);
         }
         for step in &imp.steps {
@@ -7617,14 +7455,6 @@ fn transient_targets(
         }
     }
     out.into_iter().collect()
-}
-
-/// Whether the rule for `target` needs a phony name, so that whatever is there the
-/// target is made in every build that asks for it.
-fn made_in_every_build(repo: &OdkRepo, target: &str) -> bool {
-    repo.make.rule_for(target).is_some_and(|(rule, stem)| {
-        expanded_prereqs_opt(repo, rule, stem.as_ref(), target, false).iter().any(|need| repo.make.phony.contains(need))
-    })
 }
 
 /// The canonical import pipeline when the repo ships no per-import recipe: an

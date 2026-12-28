@@ -1,0 +1,9 @@
+exit 0
+make IMP=false imports/a_import.owl
+echo "a stands" > runs.txt
+make IMP=false imports/b_import.owl && echo "b is there" >> runs.txt
+make imports/b_import.owl
+cat mirror/b.owl > imports/b_import.owl
+echo made imports/b_import.owl >> runs.txt
+ls imports > out.txt
+cat runs.txt >> out.txt

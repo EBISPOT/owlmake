@@ -1,0 +1,17 @@
+imports:
+a_import.owl
+
+mirror:
+named mirror-a
+made mirror/a.owl
+made imports/a_import.owl
+# up to date
+named mirror-a
+named mirror-a
+made kept.txt
+named mirror-a
+# newer upstream
+named mirror-a
+made mirror/a.owl
+made imports/a_import.owl
+made kept.txt
