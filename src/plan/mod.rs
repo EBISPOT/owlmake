@@ -2122,9 +2122,10 @@ pub struct Plan {
     /// [`assigned`](Self::assigned): it gives a variable the value stated for its
     /// switches, or is refused.
     pub switch_variables: Vec<SwitchVariables>,
-    /// Targets declared `.PHONY` by the repo: they name no file and are always
-    /// out of date. Carried so execution can apply the up-to-date rule to real
-    /// file targets without ever treating a phony aggregate as satisfied.
+    /// Targets declared `.PHONY` by the repo: they are always out of date, whether
+    /// or not their recipes write files of their names. Carried so execution can
+    /// apply the up-to-date rule to the other targets without ever treating one of
+    /// these as satisfied.
     pub phony: Vec<String>,
     /// Paths the build writes on its way to something else and does not keep.
     ///
@@ -2311,9 +2312,10 @@ impl Plan {
     /// the build configuration bothered to be.
     ///
     /// This answers only whether a MISSING file is worth a word. It is deliberately
-    /// not the test for whether to WRITE one: a bare name can still be a real file
-    /// target whose recipe ends `-o $@`, and skipping that write destroys output.
-    /// See the declared-phony-only check in `run_artefact`.
+    /// not the test for whether to WRITE one: a bare name or a declared phony one can
+    /// still be a file whose recipe ends `-o $@`, and skipping that write destroys
+    /// output. What the recipe writes says that
+    /// ([`side_effect_only`](ArtefactPlan::side_effect_only)).
     pub fn names_a_file(&self, target: &str) -> bool {
         if self.is_phony(target) {
             return false;
@@ -2332,10 +2334,11 @@ impl Plan {
 
     /// Whether `target` is declared `.PHONY`.
     ///
-    /// A phony target names no file. It is always out of date however old a file
-    /// sharing its name happens to be, and nothing may write a file under it —
-    /// its recipe puts its output wherever the recipe says, which for a name like
-    /// `component-download-hra_subset.owl` is a staging copy under `tmp/`.
+    /// A phony target is always out of date, however new a file of its name is, and
+    /// that is all it says. Its recipe writes what it says it writes: a component
+    /// marked phony to have it made on every run (`-o $@`) is a file, and
+    /// `component-download-hra_subset.owl`, whose recipe writes a staging copy under
+    /// `tmp/`, is none.
     pub fn is_phony(&self, target: &str) -> bool {
         self.phony.iter().any(|p| p == target)
     }

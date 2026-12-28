@@ -6932,6 +6932,12 @@ pub(crate) fn with_backticks(line: &str, answer: &dyn Fn(&str) -> Option<String>
     out
 }
 
+/// Whether `word`, of a parked line, may be empty: it holds nothing but what a command
+/// prints or a run gives.
+pub(super) fn may_be_empty(word: &str) -> bool {
+    word.split(HELD_OPEN).all(|part| part.split_once(HELD_CLOSE).map_or(part, |(_, after)| after).is_empty())
+}
+
 /// The word that stands for the `n`-th command a parked line holds.
 fn parked_word(n: usize) -> String {
     format!("{HELD_OPEN}{n}{HELD_CLOSE}")

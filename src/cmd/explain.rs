@@ -108,7 +108,10 @@ pub fn step(
     let mut model = crate::cmd::take_or_load(piped, args.input.as_deref(), &args.common)?;
     args.common.apply(&mut model)?;
     if args.output.is_some() {
-        crate::cmd::maybe_save(&mut model.clone(), args.output.as_deref(), args.format.as_deref())?;
+        // No closure that outlives its imports is saved with it: the document declares
+        // what it names and does not declare itself.
+        let mut given = alone(&model).unwrap_or_else(|| model.clone());
+        crate::cmd::maybe_save(&mut given, args.output.as_deref(), args.format.as_deref())?;
     }
 
     // `--reasoner` is validated up front, exactly as `reason` validates it: a
@@ -271,9 +274,10 @@ pub fn step(
     // multi-hundred-megabyte input that is most of the resident memory.
     let seed: HashSet<String> = targets.iter().flat_map(|(a, b)| [a.clone(), b.clone()]).collect();
     // The examined ontology's label assertions, by subject: the ontology of the
-    // justifications carries the labels of every term they name.
+    // justifications carries the labels of every term they name. What an import calls a
+    // term is in the comments that name it alone.
     let mut labels: std::collections::HashMap<String, Vec<AnnotatedComponent<RcStr>>> = Default::default();
-    for ac in model.ont.iter() {
+    for ac in model.ont.iter().filter(|ac| !model.imported_components.contains(*ac)) {
         if let Component::AnnotationAssertion(aa) = &ac.component {
             if aa.ann.ap.0.as_ref() == "http://www.w3.org/2000/01/rdf-schema#label" {
                 if let horned_owl::model::AnnotationSubject::IRI(iri) = &aa.subject {
@@ -282,9 +286,21 @@ pub fn step(
             }
         }
     }
+    let shown = match model.banner_docs.is_empty() && model.banner_labels.is_empty() {
+        true => crate::cmd::doc_labels(&model),
+        false => crate::cmd::closure_doc_labels(&model),
+    };
     // What the markdown report needs of the examined ontology: the label each
     // entity is shown with, and which ontology each axiom comes from.
-    let md_labels = if args.explanation.is_some() { crate::cmd::rdfs_labels(&model) } else { Default::default() };
+    let mut md_labels = Default::default();
+    if args.explanation.is_some() {
+        md_labels = crate::cmd::rdfs_labels(&model);
+        for (iri, label) in &shown {
+            if !md_labels.contains_key(iri) {
+                md_labels.insert(iri.clone(), label.short_form());
+            }
+        }
+    }
     let order = model.natural_order();
     // The root ontology's own logical axioms, which an inconsistency search's
     // set of axioms is made with room for.
@@ -372,7 +388,7 @@ pub fn step(
     }
     let mut out = Model::from_parts(just, horned_owl::curie::PrefixMapping::default());
     out.plain_literals_typed = plain_literals_typed;
-    out.banner_labels = crate::cmd::doc_labels(&out);
+    out.banner_labels = shown;
     Ok(Some(out))
 }
 

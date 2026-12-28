@@ -10,6 +10,7 @@
 use std::path::PathBuf;
 
 use anyhow::{anyhow, bail, Context};
+use clap::builder::{OsStringValueParser, TypedValueParser};
 use clap::Args as ClapArgs;
 use oxigraph::io::RdfFormat;
 
@@ -75,11 +76,14 @@ pub struct Args {
     /// saved by --output.
     #[arg(short = 'u', long = "update", num_args = 1..)]
     pub update: Vec<PathBuf>,
-    /// Output file for a single query (defaults to stdout).
+    /// Output file for a single query (defaults to stdout), or for the ontology an
+    /// --update leaves. With queries that each name their own OUTPUT, and with
+    /// --queries, nothing is written to it.
     #[arg(short, long)]
     pub output: Option<PathBuf>,
-    /// Directory for query outputs. Used by --queries.
-    #[arg(short = 'O', long = "output-dir")]
+    /// Directory for query outputs. Used by --queries. Without it, or with an empty
+    /// name, they are written in the current one.
+    #[arg(short = 'O', long = "output-dir", value_parser = OsStringValueParser::new().map(PathBuf::from))]
     pub output_dir: Option<PathBuf>,
     /// Result format: csv, tsv or sxml for a SELECT, and ttl, nt, nq, xml or jsonld
     /// for a CONSTRUCT or a DESCRIBE; an ASK writes `true` or `false` whatever it
@@ -715,14 +719,14 @@ pub fn step(
         bail!("query requires --query/--query-string, --construct, --select, --query-pair, --queries, or --update");
     }
 
-    // If only updates ran (no query wrote to --output), save the updated model.
-    // Only a *single*-form query (no dedicated OUTPUT) consumes --output — which,
-    // since `--select`/`--construct` chunk in twos, is an ODD-length list.
+    // An update's ontology is what `--output` is for, unless a query wrote its result
+    // there. Only a *single*-form query (no dedicated OUTPUT) does — which, since
+    // `--select`/`--construct` chunk in twos, is an ODD-length list.
     let wrote_output = args.query.len() == 1
         || args.query_string.is_some()
         || args.construct.len() % 2 == 1
         || args.select.len() % 2 == 1;
-    if !wrote_output {
+    if !args.update.is_empty() && !wrote_output {
         crate::cmd::maybe_save(&mut model, args.output.as_deref(), None)?;
     }
 

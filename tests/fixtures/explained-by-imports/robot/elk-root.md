@@ -1,15 +1,15 @@
-## [X](http://example.org/X) SubClassOf [Nothing](http://www.w3.org/2002/07/owl#Nothing) ##
+## [x term](http://example.org/X) SubClassOf [Nothing](http://www.w3.org/2002/07/owl#Nothing) ##
 
-  - [X](http://example.org/X) SubClassOf [Y](http://example.org/Y)
+  - [x term](http://example.org/X) SubClassOf [Y](http://example.org/Y)
     - [Y](http://example.org/Y) SubClassOf [D](http://example.org/D)
-  - [X](http://example.org/X) SubClassOf [Z](http://example.org/Z)
+  - [x term](http://example.org/X) SubClassOf [Z](http://example.org/Z)
     - [Z](http://example.org/Z) SubClassOf [E](http://example.org/E)
   - [D](http://example.org/D) DisjointWith [E](http://example.org/E)
 
 # Axiom Impact 
 ## Axioms used 1 times
-- [X](http://example.org/X) SubClassOf [Y](http://example.org/Y) [part.owl,edit.owl]
-- [X](http://example.org/X) SubClassOf [Z](http://example.org/Z) [part.owl,edit.owl]
+- [x term](http://example.org/X) SubClassOf [Y](http://example.org/Y) [part.owl,edit.owl]
+- [x term](http://example.org/X) SubClassOf [Z](http://example.org/Z) [part.owl,edit.owl]
 - [Y](http://example.org/Y) SubClassOf [D](http://example.org/D) [other.owl,part.owl,edit.owl]
 - [Z](http://example.org/Z) SubClassOf [E](http://example.org/E) [part.owl,edit.owl]
 - [D](http://example.org/D) DisjointWith [E](http://example.org/E) [part.owl]

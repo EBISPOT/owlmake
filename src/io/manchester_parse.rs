@@ -187,7 +187,7 @@ enum Kind {
     Number,
     /// A double-quoted string literal, optionally typed or language-tagged.
     Str,
-    /// A facet operator: `<`, `<=`, `>`, `>=`.
+    /// The `<` or `>` of a facet; the `=` of `<=` and `>=` is a word after it.
     Op,
 }
 
@@ -510,11 +510,15 @@ impl Parser<'_> {
         let mut out = Vec::new();
         loop {
             let tok = self.advance().ok_or_else(|| "expected a facet".to_string())?;
+            let or_equal = tok.kind == Kind::Op && self.word_at(0) == Some("=");
+            if or_equal {
+                self.advance();
+            }
             let f = match (tok.kind, tok.text.as_str()) {
+                (Kind::Op, "<") if or_equal => Facet::MaxInclusive,
                 (Kind::Op, "<") => Facet::MaxExclusive,
-                (Kind::Op, "<=") => Facet::MaxInclusive,
-                (Kind::Op, ">") => Facet::MinExclusive,
-                (Kind::Op, ">=") => Facet::MinInclusive,
+                (Kind::Op, _) if or_equal => Facet::MinInclusive,
+                (Kind::Op, _) => Facet::MinExclusive,
                 (Kind::Word, "length") => Facet::Length,
                 (Kind::Word, "minLength") => Facet::MinLength,
                 (Kind::Word, "maxLength") => Facet::MaxLength,
@@ -621,6 +625,10 @@ fn is_space(c: char) -> bool {
 ///
 /// A word runs until white space, a bracket, a comma or one of `^ @ < > = ?`;
 /// `^`, `=` and `?` are words of their own, and `@` begins one (a language tag).
+/// A `<` begins an IRI where a `>` comes before any white space, and is a facet's
+/// where white space comes first: `[< 5]` and `[<= 5]` bound a number, and in
+/// `[<5]` neither comes, so it is refused. A word a `<` stands right after is
+/// dropped, so `abc<def>` is `<def>`.
 /// A single quote begins a quoted name, and a quote met inside a word goes on
 /// with that word, so `o'neil` is one name. Either runs through the next quote,
 /// or to the end of the text, and inside it a backslash before a quote or a
@@ -659,33 +667,24 @@ fn tokenize(s: &str) -> Result<Vec<Token>, String> {
                 push_word(&mut toks, &mut word, &mut quoted);
             }
             '<' => {
-                push_word(&mut toks, &mut word, &mut quoted);
-                let next = chars.get(i).copied();
-                if next == Some('=') {
-                    toks.push(Token::new("<=", Kind::Op));
-                    i += 1;
-                } else if next.is_none_or(|d| d.is_whitespace() || d.is_ascii_digit()) {
-                    toks.push(Token::new("<", Kind::Op));
-                } else {
-                    let start = i - 1;
-                    while i < chars.len() && chars[i] != '>' {
-                        i += 1;
+                word.clear();
+                quoted = false;
+                let ends = |d: &char| *d == '>' || crate::dosdp::java::is_whitespace(*d);
+                match chars[i..].iter().position(ends).map(|n| i + n) {
+                    Some(end) if chars[end] == '>' => {
+                        toks.push(Token::new(chars[i - 1..=end].iter().collect::<String>(), Kind::Iri));
+                        i = end + 1;
                     }
-                    if i >= chars.len() {
-                        return Err("unterminated '<...>' IRI".to_string());
+                    Some(_) => toks.push(Token::new("<", Kind::Op)),
+                    None => {
+                        let open: String = chars[i - 1..].iter().collect();
+                        return Err(format!("'{open}' is an IRI with no '>': a facet has a space after its '<'"));
                     }
-                    i += 1;
-                    toks.push(Token::new(chars[start..i].iter().collect::<String>(), Kind::Iri));
                 }
             }
             '>' => {
                 push_word(&mut toks, &mut word, &mut quoted);
-                if chars.get(i) == Some(&'=') {
-                    toks.push(Token::new(">=", Kind::Op));
-                    i += 1;
-                } else {
-                    toks.push(Token::new(">", Kind::Op));
-                }
+                toks.push(Token::new(">", Kind::Op));
             }
             c if is_space(c) => push_word(&mut toks, &mut word, &mut quoted),
             '#' | '*' => {

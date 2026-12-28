@@ -231,6 +231,9 @@ enum Work {
     /// back to those conjuncts (they are present), unlike a `Sub` arrival via a
     /// told/injected edge. This is the composed-vs-decomposed subsumer split.
     SubC(CId, CId),
+    /// D, a restriction to ⊥, was newly added to S(X) as X has a link to a class that
+    /// contradicts itself: X has no link to ⊥ by that.
+    Held(CId, CId),
     /// (X,Y) was newly added to R(r).
     Link(RId, CId, CId),
 }
@@ -307,12 +310,18 @@ impl Reasoner {
     /// other has. `restrictions` are those `model` names as classes
     /// ([`axioms_read`](crate::reason::whelk::axioms_read)): where the ontology asks about
     /// one of them, it asks about what is in it too.
-    pub(crate) fn classify_graph(model: &Model, restrictions: Vec<Restriction>) -> Reasoner {
+    ///
+    /// `owl:Nothing` is a class like another that every class an axiom names is above, so
+    /// "`d` and nothing" is below `d`, and what has a link to nothing has that link to each
+    /// of those classes. With `impossible` the classes that contradict themselves are
+    /// found, and a "not" asks about what it denies, as what is both is one of them.
+    /// Without it no class is found to be below `owl:Nothing`.
+    pub(crate) fn classify_graph(model: &Model, restrictions: Vec<Restriction>, impossible: bool) -> Reasoner {
         let _mem_guard = spawn_mem_watchdog();
         let _unions = eliminate_unions(true);
         let t0 = crate::time::Instant::now();
         let timing = std::env::var_os("OWLMAKE_TIMING").is_some();
-        let b = Self::normalize(model, &[], Some(restrictions), t0, timing);
+        let b = Self::normalize(model, &[], Some((restrictions, impossible)), t0, timing);
         b.finish(true, timing, t0)
     }
 
@@ -360,17 +369,21 @@ impl Reasoner {
     /// Build the normalized [`Builder`] (interning + RBox/TBox normal forms) from
     /// a model. Shared by [`Reasoner::classify_probing`] and [`Reasoner::classify_consume_probing`];
     /// the returned `Builder` is fully owned and holds no reference to `model`.
-    /// `graph` is for [`Reasoner::classify_graph`], and holds its `restrictions`.
+    /// `graph` is for [`Reasoner::classify_graph`], and holds its `restrictions` and
+    /// `impossible`.
     fn normalize(
         model: &Model,
         probes: &[String],
-        graph: Option<Vec<Restriction>>,
+        graph: Option<(Vec<Restriction>, bool)>,
         t0: crate::time::Instant,
         timing: bool,
     ) -> Builder {
         let mut b = Builder::new();
-        b.for_graph = graph.is_some();
-        b.fillers = graph.into_iter().flatten().map(|r| (r.atom, r.filler)).collect();
+        if let Some((restrictions, impossible)) = graph {
+            b.for_graph = true;
+            b.impossible = impossible;
+            b.fillers = restrictions.into_iter().map(|r| (r.atom, r.filler)).collect();
+        }
         // Capture the elk-vs-owlmake mode once: it decides whether an axiom with
         // a non-EL sub-expression is dropped whole (elk) or has its EL part
         // salvaged (owlmake).
@@ -426,7 +439,7 @@ impl Reasoner {
             }
         }
         bar.finish(total);
-        if b.for_graph && !b.unions.is_empty() {
+        if b.for_graph {
             b.recognize_what_is_asked();
         }
         if b.whelk && !b.unions.is_empty() {
@@ -1215,6 +1228,11 @@ struct Builder {
     /// a restriction or a conjunction is recognized only where an axiom asks about it, and
     /// an unsatisfiable class goes on collecting what it is below.
     for_graph: bool,
+    /// Whether a graph has the classes that contradict themselves found
+    /// ([`Reasoner::classify_graph`]).
+    impossible: bool,
+    /// The classes an axiom names, a declaration aside. Empty unless `for_graph`.
+    in_axioms: HashSet<CId>,
     /// What an axiom asks about, itself: what it says something of, and the members of
     /// a union. Empty unless `for_graph`.
     asked: HashSet<CId>,
@@ -1238,6 +1256,8 @@ impl Builder {
             class_iri: Vec::new(),
             kind: Vec::new(),
             for_graph: false,
+            impossible: false,
+            in_axioms: HashSet::default(),
             asked: HashSet::default(),
             fillers: HashMap::default(),
             filler_of: HashMap::default(),
@@ -1289,6 +1309,9 @@ impl Builder {
     /// ([`Builder::recognize_what_is_asked`]).
     fn class_in_axiom(&mut self, iri: &str) -> CId {
         let c = self.intern_class(iri);
+        if self.for_graph {
+            self.in_axioms.insert(c);
+        }
         if let Some(filler) = self.fillers.remove(iri) {
             if let Some(f) = self.flatten(&filler) {
                 self.filler_of.insert(c, f);
@@ -1580,6 +1603,13 @@ impl Builder {
                     }
                 };
                 let f = self.augmented_filler(r, filler);
+                if f == BOT && self.for_graph {
+                    // Stated through the restriction, which may have been found of the
+                    // class already ([`Work::Held`]).
+                    let some = self.intern_some(r, BOT);
+                    self.nfs.push(Nf::Sub(lhs, some));
+                    return;
+                }
                 self.nfs.push(Nf::SomeSup(lhs, r, f));
             }
             CE::ObjectHasValue { ope, i } => {
@@ -1661,6 +1691,8 @@ impl Builder {
         let ranges: HashMap<CId, &[CId]> =
             self.unions.iter().filter(|(u, _)| self.range_unions.contains(u)).map(|(u, m)| (*u, &m[..])).collect();
         let nfs = self.nfs.iter().enumerate().filter(|&(i, nf)| match *nf {
+            Nf::Sub(_, BOT) | Nf::Decomp(_, BOT) | Nf::And(_, _, BOT) | Nf::SomeSub(_, _, BOT) if !self.impossible => false,
+            Nf::And(x, _, BOT) if self.kind[x as usize] == COMPLEMENT => !recognizes_unasked(i, x),
             Nf::SomeSub(_, _, x) | Nf::And(_, _, x) => !recognizes_unasked(i, x),
             Nf::Sub(member, u) => !ranges.get(&u).is_some_and(|members| members.contains(&member)),
             _ => true,
@@ -1755,29 +1787,40 @@ impl Builder {
         let mut ids = disjuncts.to_vec();
         ids.sort_unstable();
         ids.dedup();
-        if ids.contains(&TOP) {
-            return TOP; // X ⊔ ⊤ = ⊤
-        }
-        ids.retain(|&x| x != BOT); // ⊥ is the identity of ⊔
-        if ids.is_empty() {
-            return BOT;
-        }
-        if ids.len() == 1 {
-            return ids[0];
-        }
-        let key = format!("OR:{ids:?}");
         if !self.in_ranges {
             for &d in &ids {
                 self.ask(d);
             }
         }
+        if ids.contains(&TOP) {
+            return TOP; // X ⊔ ⊤ = ⊤
+        }
+        let named = ids.len();
+        ids.retain(|&x| x != BOT); // ⊥ is the identity of ⊔
+        if ids.is_empty() {
+            return BOT;
+        }
+        // What is below ⊥ is stated to be below the union, and so below what the union is.
+        let below = (self.for_graph && !self.in_ranges && ids.len() < named).then_some(BOT);
+        let key = format!("OR:{ids:?}");
+        // What a range has a union of is not followed to what is above its members, and a
+        // union of one class is no exception.
+        if ids.len() == 1 && !(self.for_graph && self.in_ranges) {
+            if let Some(u) = self.expr_memo.get(&key) {
+                self.range_unions.remove(u);
+            }
+            self.nfs.extend(below.map(|b| Nf::Sub(b, ids[0])));
+            return ids[0];
+        }
         if let Some(&u) = self.expr_memo.get(&key) {
             if !self.in_ranges {
                 self.range_unions.remove(&u);
             }
+            self.nfs.extend(below.map(|b| Nf::Sub(b, u)));
             return u;
         }
         let u = self.fresh_class(3);
+        self.nfs.extend(below.map(|b| Nf::Sub(b, u)));
         if self.in_ranges {
             self.range_unions.insert(u);
         }
@@ -1796,12 +1839,18 @@ impl Builder {
     /// `¬D ⊓ D ⊑ ⊥`). N is otherwise opaque.
     fn intern_complement(&mut self, inner: CId) -> CId {
         let key = format!("NOT:{inner}");
-        if let Some(&n) = self.expr_memo.get(&key) {
-            return n;
+        let n = match self.expr_memo.get(&key) {
+            Some(&n) => n,
+            None => {
+                let n = self.fresh_class(COMPLEMENT);
+                self.nfs.push(Nf::And(n, inner, BOT));
+                self.expr_memo.insert(key, n);
+                n
+            }
+        };
+        if self.impossible && !self.in_ranges {
+            self.ask(n);
         }
-        let n = self.fresh_class(COMPLEMENT);
-        self.nfs.push(Nf::And(n, inner, BOT));
-        self.expr_memo.insert(key, n);
         n
     }
 
@@ -1853,12 +1902,14 @@ impl Builder {
         atoms.sort_unstable();
         atoms.dedup();
         atoms.retain(|&x| x != TOP);
-        if atoms.contains(&BOT) {
+        // In a graph a link to ⊥ itself is a link to every class, and one to what the
+        // range makes impossible is not.
+        if atoms.contains(&BOT) && !self.for_graph {
             return BOT;
         }
         match atoms.len() {
             0 => TOP,
-            1 => atoms[0],
+            1 if atoms[0] != BOT => atoms[0],
             _ => {
                 let key = format!("FILL:{atoms:?}");
                 if let Some(&x) = self.expr_memo.get(&key) {
@@ -1881,7 +1932,7 @@ impl Builder {
         ids.sort_unstable();
         ids.dedup();
         ids.retain(|&x| x != TOP); // ⊤ is the identity of ⊓
-        if ids.contains(&BOT) {
+        if ids.contains(&BOT) && !self.for_graph {
             return BOT;
         }
         if ids.is_empty() {
@@ -2154,6 +2205,14 @@ impl Builder {
             // and the universal role's ⊤→individual links; then run to fixpoint.
             state.s = vec![HashSet::default(); n_classes];
             for c in 0..n_classes as CId {
+                // Nothing is concluded of ⊥ itself in a graph: what is below it is below
+                // each class, and what has a link to it is read off that link.
+                if c == BOT && self.for_graph {
+                    if self.impossible {
+                        state.s[BOT as usize].insert(BOT);
+                    }
+                    continue;
+                }
                 state.s[c as usize].insert(c);
                 state.s[c as usize].insert(TOP);
                 state.agenda.push(Work::Sub(c, c));
@@ -2163,7 +2222,7 @@ impl Builder {
             }
             for &r in &self.reflexive {
                 let rng = self.eff_range.get(&r).cloned().unwrap_or_default();
-                for c in 0..n_classes as CId {
+                for c in (0..n_classes as CId).filter(|&c| c != BOT || !self.for_graph) {
                     add_link(&mut state, r, c, c);
                     for &rc in &rng {
                         add_sub(&mut state, c, rc);
@@ -2176,6 +2235,7 @@ impl Builder {
                 }
             }
             saturate(&ax, &mut state);
+            state.s[BOT as usize].extend(&self.in_axioms);
         }
         if timing {
             let s_entries: usize = state.s.iter().map(|s| s.len()).sum();
@@ -2296,8 +2356,9 @@ impl Builder {
 fn saturate(ax: &Axioms, st: &mut State) {
     while let Some(work) = st.agenda.pop() {
         match work {
-            Work::Sub(x, d) => apply_sub(ax, st, x, d, false),
-            Work::SubC(x, d) => apply_sub(ax, st, x, d, true),
+            Work::Sub(x, d) => apply_sub(ax, st, x, d, Found::Stated),
+            Work::SubC(x, d) => apply_sub(ax, st, x, d, Found::Composed),
+            Work::Held(x, d) => apply_sub(ax, st, x, d, Found::Held),
             Work::Link(r, x, y) => apply_link(ax, st, r, x, y),
         }
     }
@@ -3188,6 +3249,15 @@ fn add_sub_composed(st: &mut State, x: CId, d: CId) {
     }
 }
 
+/// Add `e` to S(x), where `x` has a link to what is below `filler` and `∃r.filler ⊑ e`.
+fn add_restriction(st: &mut State, x: CId, filler: CId, e: CId) {
+    if filler != BOT || !st.whole {
+        add_sub(st, x, e);
+    } else if st.s[x as usize].insert(e) {
+        st.agenda.push(Work::Held(x, e));
+    }
+}
+
 /// Try to add (x,y) to R(r); update indexes and enqueue if newly added.
 fn add_link(st: &mut State, r: RId, x: CId, y: CId) {
     if st.r_succ.entry((r, x)).or_default().insert(y) {
@@ -3196,10 +3266,18 @@ fn add_link(st: &mut State, r: RId, x: CId, y: CId) {
     }
 }
 
+/// How a subsumer was found ([`Work`]).
+#[derive(Clone, Copy, PartialEq)]
+enum Found {
+    Stated,
+    Composed,
+    Held,
+}
+
 /// Handle "d newly in S(x)". `ax` (immutable axiom indexes) and `st` (mutable
 /// saturation state) are disjoint borrows, so the index `Vec`s are iterated by
 /// reference without cloning.
-fn apply_sub(ax: &Axioms, st: &mut State, x: CId, d: CId, composed: bool) {
+fn apply_sub(ax: &Axioms, st: &mut State, x: CId, d: CId, found: Found) {
     // CR1: d ⊑ e
     if let Some(es) = ax.sub.get(&d) {
         for &e in es {
@@ -3210,7 +3288,7 @@ fn apply_sub(ax: &Axioms, st: &mut State, x: CId, d: CId, composed: bool) {
     // And rule (CR2), in which case its conjuncts are already present. A
     // told/injected conjunction — e.g. an augmented existential filler
     // `FILL ⊑ a⊓b` — arrives WITHOUT its conjuncts, so it must be decomposed.
-    if !composed {
+    if found != Found::Composed {
         if let Some(cs) = ax.decomp.get(&d) {
             for &c in cs {
                 add_sub(st, x, c);
@@ -3226,7 +3304,7 @@ fn apply_sub(ax: &Axioms, st: &mut State, x: CId, d: CId, composed: bool) {
         }
     }
     // CR3: d ⊑ ∃r.e  ⟹  link (x,e) in R(r)
-    if let Some(rs) = ax.some_sup.get(&d) {
+    if let Some(rs) = ax.some_sup.get(&d).filter(|_| found != Found::Held) {
         for &(r, e) in rs {
             add_link(st, r, x, e);
         }
@@ -3301,7 +3379,7 @@ fn apply_sub(ax: &Axioms, st: &mut State, x: CId, d: CId, composed: bool) {
             if d_is_filler {
                 if let Some(es) = ax.some_sub.get(&(r, d)) {
                     for &e in es {
-                        add_sub(st, w, e);
+                        add_restriction(st, w, d, e);
                     }
                 }
             }
@@ -3325,7 +3403,7 @@ fn apply_link(ax: &Axioms, st: &mut State, r: RId, x: CId, y: CId) {
                     if st.s[y as usize].contains(&a) {
                         if let Some(es) = ax.some_sub.get(&(r, a)) {
                             for &e in es {
-                                add_sub(st, x, e);
+                                add_restriction(st, x, a, e);
                             }
                         }
                     }
@@ -3338,7 +3416,7 @@ fn apply_link(ax: &Axioms, st: &mut State, r: RId, x: CId, y: CId) {
                 for &cprime in &sy {
                     if let Some(es) = ax.some_sub.get(&(r, cprime)) {
                         for &e in es {
-                            add_sub(st, x, e);
+                            add_restriction(st, x, cprime, e);
                         }
                     }
                 }

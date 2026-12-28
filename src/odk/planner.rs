@@ -7812,7 +7812,7 @@ fn fold_output_bookkeeping(steps: &mut Vec<Step>, target: &str, is_target: &dyn 
         };
         let folds = !put(before)
             && crate::plan::made::closing_write_follows(staging, is_target)
-            && same_file(dst, target)
+            && is_target(dst)
             && crate::io::Format::from_path(std::path::Path::new(target)).is_ok()
             && matches!((staged, src.as_slice()), (Some(o), [only]) if o == only && !same_file(o, target));
         if folds {
@@ -7846,7 +7846,7 @@ fn fold_output_bookkeeping(steps: &mut Vec<Step>, target: &str, is_target: &dyn 
     // A closing `convert` that names the target outright is the same write.
     let stands = put(steps);
     if let Some(Step::Op(robot::Op::Convert { output, .. })) = steps.last_mut() {
-        if !stands && output.as_deref().is_some_and(|o| same_file(o, target)) {
+        if !stands && output.as_deref().is_some_and(is_target) {
             closes = true;
             *output = None;
         }

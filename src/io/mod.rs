@@ -2142,10 +2142,12 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             let mut banner_labels = std::collections::HashMap::new();
             let mut imports_unread = false;
             let mut strings_typed = false;
+            let mut closure = Vec::new();
             if let Some(mk) = in_path().and_then(|p| ofncache::read(&p, text.as_bytes())) {
                 banner_labels = mk.labels;
                 imports_unread = mk.imports_unread;
                 strings_typed = mk.strings_typed;
+                closure = mk.closure;
                 syntax = mk.syntax;
                 prefixes_cleared = mk.prefixes_cleared;
                 rdf_prefixes = mk.rdf_prefixes;
@@ -2200,6 +2202,12 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             model.plain_literals_typed = strings_typed;
             if imports_unread {
                 model.leave_imports_unread();
+            }
+            // Which documents these are. What opens the ontology reads them
+            // (`crate::cmd::read_outliving_closure`).
+            if !closure.is_empty() {
+                model.imports_closure =
+                    Some(crate::model::ImportsClosure { documents: closure, outlives_imports: true, ..Default::default() });
             }
             model.idspaces = idspaces;
             // A document owlmake wrote carries its source's xmlns in `#rdfxmlns`.
@@ -2840,9 +2848,12 @@ fn write_to_with<W: Write>(
                 };
                 mk.anonshare = shared_anon.into_iter().collect();
                 mk.sharedowner = model.owl_shared_owners.clone().into_iter().collect();
-                // The labels of what the ontology imported are out of reach of the
-                // command once it imports nothing.
-                if model.banner_docs.len() > 1 && order.is_empty() {
+                if let Some(closure) = model.imports_closure.as_ref().filter(|closure| closure.outlives_imports) {
+                    mk.closure = closure.documents.clone();
+                }
+                // The labels of what the ontology imported, or was made from, are out of
+                // reach of the command once it imports nothing.
+                if model.banner_docs.len() > 1 && order.is_empty() || !model.banner_labels.is_empty() {
                     mk.labels = crate::cmd::closure_doc_labels(model);
                 }
                 PENDING_MARKERS.with(|c| *c.borrow_mut() = Some(mk));

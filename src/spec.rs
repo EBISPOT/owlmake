@@ -272,8 +272,9 @@ pub struct OwlmakeSpec {
     /// each parameter the answer depends on, as a target's `branches` do.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub default_target_cases: Vec<GoalCaseSpec>,
-    /// Targets that name no file — always out of date, never satisfied by a
-    /// same-named file. Joined to the standard build's phony names.
+    /// Targets that are always out of date, never satisfied by a file of their
+    /// name. Most name no file; one whose recipe writes its target is that file,
+    /// made again on every run. Joined to the standard build's phony names.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub phony: Vec<String>,
     /// Paths the build writes on its way to something else and does not keep — a
@@ -1720,8 +1721,9 @@ pub enum StepSpec {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         constructs: Vec<QueryResult>,
         /// Query files whose results go to `output_dir`, each in a file named
-        /// after its query with the extension the query's form gives: `csv` for
-        /// a SELECT, `txt` for an ASK, `ttl` for a CONSTRUCT or a DESCRIBE.
+        /// after its query with `format` as its extension, or else the one the
+        /// query's form gives: `csv` for a SELECT, `txt` for an ASK, `ttl` for a
+        /// CONSTRUCT or a DESCRIBE.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         queries: Vec<String>,
         /// The folder the results of `queries` go to. Without one it is the
@@ -7725,7 +7727,7 @@ mod format_floor_tests {
         // An older build passes over both, and runs the command under every value. As for
         // `netrc`, the floor stays, and the release that ships them is the version to
         // raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "0b65e1aaeaec0ee8";
+        const PLAN_SCHEMA_DIGEST: &str = "413d4f03970577b3";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

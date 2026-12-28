@@ -485,6 +485,43 @@ fn template_reads_quotes_inside_names_as_robot_does() {
     }
 }
 
+/// The table of a command — a template, the mappings of `rename`, the `--sources` of
+/// `extract` — is read with its quotes and backslashes as
+/// `table::read_instructions` has them, and a cell with a `<` right before a number
+/// that no white space follows is refused. The documents are what ROBOT 1.9.11 writes
+/// over `table-cells.ofn`, and it refuses the same cells.
+#[test]
+fn the_cells_of_a_table_are_read_as_robot_reads_them() {
+    let run = |args: &[&str]| {
+        let dir = robot_fixture("");
+        let args: Vec<&str> = ["--prefix", "e: http://e.org/"].iter().chain(args).copied().collect();
+        written_in(&dir, &args, &format!("table-cells-{}.ofn", args[2]))
+    };
+    let mappings = ["rename", "-i", "table-cells.ofn", "--mappings", "rename-table-cells.mappings.csv"];
+    assert_eq!(run(&mappings).unwrap(), fixture_text("rename-table-cells.robot.ofn"));
+    let sources = [
+        "extract", "-i", "table-cells.ofn", "--method", "BOT", "--term", "e:A", "--term", "e:B",
+        "--annotate-with-source", "true", "--sources", "extract-table-cells.sources.tsv",
+    ];
+    assert_eq!(run(&sources).unwrap(), fixture_text("extract-table-cells.robot.ofn"));
+    let template = ["template", "-i", "table-cells.ofn", "-t", "template-table-cells.tsv"];
+    assert_eq!(run(&template).unwrap(), fixture_text("template-table-cells.robot.ofn"));
+
+    for cell in [
+        "'dee' value \"x\"",
+        "'dee' some xsd:integer[<5]",
+        "'dee' some xsd:integer[<=5]",
+        "'dee' some xsd:integer[>3,<5]",
+        "\"alpha",
+    ] {
+        let table = tmp("table-cells-refused.tsv");
+        std::fs::write(&table, format!("ID\tS\nID\tSC %\ne:X\t{cell}\n")).unwrap();
+        let refused = run(&["template", "-i", "table-cells.ofn", "-t", table.to_str().unwrap()]);
+        assert!(refused.is_err(), "{cell}: {refused:?}");
+        let _ = std::fs::remove_file(&table);
+    }
+}
+
 #[test]
 fn explain_finds_justification() {
     // The canonical EL inference; explain must return a non-empty justification.
@@ -12375,6 +12412,63 @@ fn extract_refuses_and_forces_as_robot_does() {
     let _ = std::fs::remove_file(&out);
 }
 
+/// `query --queries` writes its results into the current folder where the name of the
+/// output folder is empty, as ROBOT 1.9.11 does.
+#[test]
+fn query_writes_into_the_current_folder_where_the_folder_has_an_empty_name() {
+    let dir = tmp("query-empty-folder");
+    for given in [&["--output-dir", ""][..], &["--output-dir="], &["-O", "", "--format", "csv"]] {
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let run = bin()
+            .args(["query", "-i"])
+            .arg(robot_fixture("selection-options.ofn"))
+            .arg("--queries")
+            .arg(robot_fixture("select-classes.rq"))
+            .args(given)
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{given:?}: {}", String::from_utf8_lossy(&run.stderr));
+        assert!(dir.join("select-classes.csv").is_file(), "{given:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `query` writes the ontology to its `-o` after an update, and where it only asks
+/// queries, each with a file of its own, writes their results alone. As ROBOT 1.9.11
+/// does.
+#[test]
+fn query_writes_the_ontology_only_after_an_update() {
+    let dir = tmp("query-output");
+    let cases: [(&[&str], &[&str]); 6] = [
+        (&["--query", "some.rq", "s.csv"], &["s.csv"]),
+        (&["--select", "some.rq", "s.csv", "--query", "some.rq", "t.csv"], &["s.csv", "t.csv"]),
+        (&["--construct", "graph.rq", "g.ttl"], &["g.ttl"]),
+        (&["--queries", "some.rq"], &["some.csv"]),
+        (&["--update", "add.ru"], &["x.ofn"]),
+        (&["--query", "some.rq", "s.csv", "convert", "-o", "y.ofn"], &["s.csv", "y.ofn"]),
+    ];
+    for (args, written) in cases {
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, text) in [
+            ("a.ofn", "Ontology(<http://e.org/a>\nDeclaration(Class(<http://e.org/A>))\n)\n"),
+            ("some.rq", "SELECT ?s WHERE { ?s ?p ?o }"),
+            ("graph.rq", "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }"),
+            ("add.ru", "INSERT DATA { <http://e.org/B> a <http://www.w3.org/2002/07/owl#Class> }"),
+        ] {
+            std::fs::write(dir.join(name), text).unwrap();
+        }
+        let run = bin().args(["query", "-i", "a.ofn", "-o", "x.ofn"]).args(args).current_dir(&dir).output().unwrap();
+        assert!(run.status.success(), "{args:?}: {}", String::from_utf8_lossy(&run.stderr));
+        for file in ["s.csv", "t.csv", "g.ttl", "some.csv", "x.ofn", "y.ofn"] {
+            assert_eq!(dir.join(file).exists(), written.contains(&file), "{args:?}: {file}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `query --queries` writes each result into the folder it is given, and fails
 /// where the folder is not there, as ROBOT 1.9.10 does.
 #[test]
@@ -17116,9 +17210,9 @@ fn validate_id_ranges_prints_the_policy_as_json() {
 }
 
 /// Run `om ubergraph` over an ontology of tests/fixtures/relation-graph and hold the
-/// redundant graph and the information content it writes to those recorded for it, which
+/// redundant graph it writes to the one recorded for it, which
 /// scripts/gen_relation_graph_fixture.sh writes. Gives the folder of the run's output.
-fn ubergraph_matches_the_relation_graph_of(name: &str) -> std::path::PathBuf {
+fn ubergraph_writes_the_relation_graph_of(name: &str) -> std::path::PathBuf {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/relation-graph");
     let out = tmp(&format!("ubergraph-{name}"));
     let input = fixtures.join(format!("{name}.ofn"));
@@ -17130,7 +17224,14 @@ fn ubergraph_matches_the_relation_graph_of(name: &str) -> std::path::PathBuf {
     let extra: Vec<&str> = graph.lines().filter(|l| !expected.lines().any(|e| e == *l)).collect();
     assert!(missing.is_empty() && extra.is_empty(), "{name}: missing {missing:#?}, extra {extra:#?}");
     assert_eq!(graph, expected, "{name}");
+    out
+}
 
+/// As [`ubergraph_writes_the_relation_graph_of`], and the information content of each
+/// term as well.
+fn ubergraph_matches_the_relation_graph_of(name: &str) -> std::path::PathBuf {
+    let out = ubergraph_writes_the_relation_graph_of(name);
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/relation-graph");
     let scores = std::fs::read_to_string(out.join("information-content.nt")).unwrap();
     let mut written: std::collections::BTreeMap<&str, [&str; 3]> = Default::default();
     for line in scores.lines() {
@@ -17189,6 +17290,30 @@ fn ubergraph_follows_a_union_to_the_restrictions_the_ontology_asks_about() {
 #[test]
 fn ubergraph_writes_every_link_of_a_class_that_contradicts_itself() {
     ubergraph_matches_the_relation_graph_of("contradiction");
+}
+
+/// A class that `owl:Nothing` is part of has the links that follow from the rest of what
+/// defines it, in the relation graph, and one with a link to `owl:Nothing` has that link to
+/// each class an axiom names. The merged ontology has no axiom that names `owl:Nothing`,
+/// and the graph takes nothing from one that `--unmerge` takes away.
+#[test]
+fn ubergraph_writes_the_links_of_a_class_that_nothing_is_part_of() {
+    let out = ubergraph_writes_the_relation_graph_of("nothing");
+    let merged = std::fs::read_to_string(out.join("ontologies-merged.ofn")).unwrap();
+    assert!(!merged.contains("owl:Nothing") && !merged.contains("owl#Nothing>"), "{merged}");
+
+    let patch = tmp("ubergraph-nothing.patch.ofn");
+    let axiom = "EquivalentClasses(:unicorn ObjectIntersectionOf(:animal owl:Nothing))";
+    let input = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/relation-graph/nothing.ofn");
+    let head: Vec<String> = std::fs::read_to_string(input).unwrap().lines().take(3).map(String::from).collect();
+    std::fs::write(&patch, format!("{}\n{axiom}\n)\n", head.join("\n"))).unwrap();
+    let ran = bin().args(["ubergraph", "--offline", "-i", input, "--unmerge"]).arg(&patch).arg("-o").arg(&out).output();
+    let ran = ran.unwrap();
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    let graph = std::fs::read_to_string(out.join("properties-redundant.nt")).unwrap();
+    let animal = "<http://example.org/unicorn> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <http://example.org/animal>";
+    assert!(graph.contains("<http://example.org/hermit> <http://example.org/has_guest>"), "{graph}");
+    assert!(!graph.contains(animal), "{graph}");
 }
 
 /// What an `only` or an at-most-one restriction has inside is asked about where the
@@ -18416,13 +18541,14 @@ fn the_reasoners_normalize_bar_counts_axioms() {
 
 /// `measure --metrics all` gives the table ROBOT 1.9.11 gives: of an ontology with
 /// every kind of axiom; of one that imports, whose entities are counted with those of
-/// its imports; and of one where the class most superclasses name is not the one an
+/// its imports; of one where the class most superclasses name is not the one an
 /// axiom names last, and where an individual is said to be one of those listed, which
-/// is no tautology.
+/// is no tautology; and of three whose entities' IRIs have the characters of a
+/// pattern, by which an axiom's length and the most frequent class are counted.
 #[test]
 fn measure_gives_every_metric() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/measure");
-    for name in ["full", "x", "counts"] {
+    for name in ["full", "x", "counts", "pattern-dot", "pattern-brackets", "pattern-repeats"] {
         let out = bin()
             .args(["measure", "-i", &format!("{name}.ofn"), "--metrics", "all"])
             .current_dir(&dir)
@@ -18433,4 +18559,18 @@ fn measure_gives_every_metric() {
         let ours = String::from_utf8(out.stdout).unwrap();
         assert_eq!(ours.lines().collect::<Vec<_>>(), robot.lines().collect::<Vec<_>>(), "{name}");
     }
+}
+
+/// `measure --metrics all` refuses an ontology with an entity whose IRI is no pattern, as
+/// ROBOT 1.9.11 does; the metrics that count no names are given.
+#[test]
+fn measure_refuses_an_iri_that_is_no_pattern() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/measure");
+    let measure = |metrics: &str| {
+        bin().args(["measure", "-i", "pattern-refused.ofn", "--metrics", metrics]).current_dir(&dir).output().unwrap()
+    };
+    let out = measure("all");
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && said.contains("<http://example.org/a(b>"), "{said}");
+    assert!(measure("extended").status.success());
 }

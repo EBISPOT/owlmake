@@ -287,8 +287,35 @@ fn single_input(input: Option<&Path>, common: &CommonArgs) -> Result<(Model, Str
     }
     let path = input
         .context("missing input: provide --input/--input-iri or pipe from a previous command")?;
-    let model = load_before_imports(common.catalog.as_deref(), Some(path), || io::load_with(path, fmt))?;
+    let mut model = load_before_imports(common.catalog.as_deref(), Some(path), || io::load_with(path, fmt))?;
+    read_outliving_closure(&mut model)?;
     Ok((model, path.display().to_string()))
+}
+
+/// Lend `model`, which a step of a build handed on in a file, the closure that outlives
+/// its imports ([`crate::model::ImportsClosure::outlives_imports`]), where it has one:
+/// the file says which documents that is of.
+pub(crate) fn read_outliving_closure(model: &mut Model) -> Result<()> {
+    if model.closure_lent || !model.outlives_imports() {
+        return Ok(());
+    }
+    let sources = model.imports_closure.take().map(|closure| closure.documents).unwrap_or_default();
+    if model.banner_docs.is_empty() {
+        model.banner_docs.push(banner_doc_of(model, true));
+    }
+    let mut held = crate::identity::Held::of(model.ont.iter());
+    for source in sources {
+        let imported = match &source.path {
+            Some(path) => io::load_import(path)?,
+            None => io::load_import_iri(&source.iri)?,
+        };
+        lend_import(model, &mut held, source, &imported);
+    }
+    finish_lending(model);
+    if let Some(closure) = model.imports_closure.as_mut() {
+        closure.outlives_imports = true;
+    }
+    Ok(())
 }
 
 /// What is said of an `--input` given to a command that has the ontology of the
@@ -340,6 +367,7 @@ pub(crate) fn take_or_load_documents(
         }
         None => {
             let (mut model, _) = single_input(input, common)?;
+            set_imports_apart(&mut model);
             model.imports_from = Some(common.imports_from(input));
             model
         }
@@ -439,6 +467,7 @@ pub fn take_or_load_no_imports(
         return Ok(model);
     }
     let (mut model, _) = single_input(input, common)?;
+    set_imports_apart(&mut model);
     read_imports_closure(&mut model, input, common)?;
     Ok(model)
 }
