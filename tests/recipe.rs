@@ -750,6 +750,36 @@ fn a_reasoner_asserts_the_property_assertions_it_infers() {
     let _ = std::fs::remove_dir_all(written_as_robot_writes("property-assertions", &commands));
 }
 
+/// The structural reasoner infers from what it is told, and is told what `reason` asserts:
+/// with `--include-indirect` the superclasses further up stay. Of an ontology that
+/// `--create-new-ontology` made over imports, the imports tell which classes are
+/// equivalent and which are below `owl:Thing`, and the ontology alone what else a class is
+/// below. As ROBOT 1.9.11 writes them (`scripts/gen_structural_hierarchy_fixture.sh`).
+#[test]
+fn the_structural_reasoner_infers_from_what_it_is_told() {
+    let structural = "reason --reasoner structural";
+    let indirect = "--include-indirect true";
+    let new = "--create-new-ontology true";
+    let term = "--term http://example.org";
+    let only = "--trim false --axioms subclass --preserve-structure false";
+    let commands = [
+        (format!("{structural} -i chain.ofn {indirect}"), "chain-indirect.ofn"),
+        (format!("{structural} -i cycles.ofn {new}"), "cycles.ofn"),
+        (format!("{structural} -i edit.ofn {indirect}"), "edit-indirect.ofn"),
+        (format!("reason -i edit.ofn {new} --exclude-owl-thing true remove {term}/D {structural}"), "untold-class.ofn"),
+        (
+            format!("reason -i edit.ofn {new} remove {term}/X {term}/Y {term}/E {only} {structural}"),
+            "untold-cycle.ofn",
+        ),
+        (
+            format!("reason -i edit.ofn {new} remove {term}/N {term}/N2 {term}/E {only} {structural} {indirect}"),
+            "untold-parts.ofn",
+        ),
+    ];
+    let commands = commands.map(|(command, name)| (command, name.to_string(), name.to_string()));
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("structural-hierarchy", &commands));
+}
+
 /// An imported document imports what its import statements name, in whatever syntax it is
 /// and however the statement spells the address, and nothing that a comment or a quoted
 /// text of it holds. As ROBOT 1.9.11 writes them
@@ -1050,9 +1080,9 @@ fn an_import_keeps_its_axioms_through_a_chain() {
 /// The ontology `reason --create-new-ontology` makes imports nothing, and states what a
 /// command asserts in it though the closure it was made over states the same. A reasoner
 /// still reads that closure, and infers of the classes, the individuals and the properties
-/// the ontology itself names: the structural one reads its equivalences alone, and `emr`
-/// and `materialize` none of it. As ROBOT 1.9.11 writes them
-/// (`scripts/gen_imports_in_a_chain_fixture.sh`).
+/// the ontology itself names: the structural one reads only which classes
+/// are equivalent and which are below `owl:Thing`, and `emr` and `materialize` none of
+/// it. As ROBOT 1.9.11 writes them (`scripts/gen_imports_in_a_chain_fixture.sh`).
 #[test]
 fn a_new_ontology_is_reasoned_over_with_the_closure_it_was_made_over() {
     let term = "--term http://example.org";
