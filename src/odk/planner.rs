@@ -7539,7 +7539,7 @@ fn transient_targets(
         }
         for step in &imp.steps {
             if let Step::Op(Op::Write { path }) = step {
-                if !kept_after_build(make, path) {
+                if !crate::build::same_path(path, &imp.output) && !kept_after_build(make, path) {
                     out.insert(path.clone());
                 }
             }
@@ -7633,12 +7633,11 @@ fn is_target_of<'t>(repo: &OdkRepo, target: &'t str) -> impl Fn(&str) -> bool + 
     move |path| crate::build::same_target(path, target, &dir)
 }
 
-/// Drop each write of the target that the pipeline's closing write performs.
+/// Drop the write of the target that the pipeline's closing write performs.
 ///
 /// The closing write writes the target from the model the steps end with. A
-/// command's `-o $@` is that write when nothing after it works on the file or on
-/// an ontology — the rule's final `-o $@` — and it is a write the target does not
-/// keep when a later step writes the target again before anything reads it.
+/// command's `-o $@` is that write when no later step goes on past it
+/// ([`made::goes_on_past`]): the rule's final `-o $@`.
 ///
 /// Any other is where the target is written, and is kept. A later step that works
 /// on the file needs it on disk: an invocation over it (MONDO's
@@ -7648,12 +7647,13 @@ fn is_target_of<'t>(repo: &OdkRepo, target: &'t str) -> impl Fn(&str) -> bool + 
 /// tolerated or in a branch as much as on its own. So does one that may work on
 /// it and does not say so, as a script or a pattern of file names may. It would
 /// otherwise take whatever an earlier build left at the target, or find nothing
-/// there. And a
-/// chain that goes on past it with a command that changes the model leaves the
-/// target as it stands at the `-o`, not as the chain ends: MONDO's `$(ONT).owl`
+/// there. A chain that goes on past it with a command that changes the model leaves
+/// the target as it stands at the `-o`, not as the chain ends: MONDO's `$(ONT).owl`
 /// is `merge … annotate … -o $@ convert --add-prefixes config/prefixes.jsonld
 /// -f ofn -o tmp/mondo.owl.ofn`, and only `tmp/mondo.owl.ofn` declares the
-/// prefixes the `convert` adds.
+/// prefixes the `convert` adds. And where a later step fails, the target is there
+/// as the `-o` left it, to see what failed: `merge … -o $@ verify --queries …`, or
+/// `reason … -o $@ annotate … -o $@`.
 ///
 /// The final `-o $@` is kept too where the steps before it left the target on
 /// disk and its command opens another file: what a step has written or put there
@@ -7668,64 +7668,19 @@ fn is_target_of<'t>(repo: &OdkRepo, target: &'t str) -> impl Fn(&str) -> bool + 
 /// Returns whether the closing write stands for one left out.
 ///
 /// [`made::closing_write_follows`]: crate::plan::made::closing_write_follows
+/// [`made::goes_on_past`]: crate::plan::made::goes_on_past
 fn drop_target_write(steps: &mut Vec<Step>, is_target: &dyn Fn(&str) -> bool) -> bool {
-    use crate::plan::made::{closing_write_follows, FileUse};
-    #[derive(PartialEq)]
-    enum Write {
-        Stands,
-        Overwritten,
-        Closing,
-    }
-    // Whether a step, whatever the build finds, leaves a file at the target that
-    // holds nothing of the one before it.
-    let replaces = |s: &Step| {
-        let used = FileUse::of(s, is_target);
-        match s {
-            Step::File(_) | Step::Shell { .. } => used.writes && !used.needs,
-            Step::Op(_) => writes_file(s, is_target) || puts_file(s, is_target),
-            _ => false,
-        }
-    };
-    let fate = |later: &[Step]| {
-        let mut goes_on = false;
-        for s in later {
-            let used = FileUse::of(s, is_target);
-            if s.opens(is_target) || used.needs || used.looks {
-                return Write::Stands;
-            }
-            if replaces(s) {
-                return Write::Overwritten;
-            }
-            goes_on |= changes_model(s);
-        }
-        if goes_on { Write::Stands } else { Write::Closing }
-    };
+    use crate::plan::made::{closing_write_follows, goes_on_past};
     let writes_target = |s: &Step| matches!(s, Step::Op(robot::Op::Write { path }) if is_target(path));
-    let mut closing = None;
-    let mut i = 0;
-    while i < steps.len() {
-        if writes_target(&steps[i]) {
-            match fate(&steps[i + 1..]) {
-                Write::Stands => {}
-                Write::Overwritten => {
-                    steps.remove(i);
-                    continue;
-                }
-                Write::Closing => {
-                    closing = Some((i, steps.remove(i)));
-                    continue;
-                }
-            }
-        }
-        i += 1;
+    let Some(at) = steps.iter().rposition(writes_target).filter(|at| !goes_on_past(&steps[at + 1..], is_target)) else {
+        return false;
+    };
+    let write = steps.remove(at);
+    let closes = closing_write_follows(steps, is_target);
+    if !closes {
+        steps.insert(at, write);
     }
-    match closing {
-        Some((at, write)) if !closing_write_follows(steps, is_target) => {
-            steps.insert(at, write);
-            false
-        }
-        closing => closing.is_some(),
-    }
+    closes
 }
 
 /// Whether `step` writes a file `is_file` names: a command's `-o`, a `convert`'s
@@ -8127,10 +8082,9 @@ mod target_write_tests {
             .collect()
     }
 
-    /// A command's `-o $@` is the closing write when nothing after it changes the
-    /// model, or when a later command writes the target again. Where the chain
-    /// goes on past it with a command that changes the model, it is kept: the
-    /// target holds the document as it stood there.
+    /// A command's `-o $@` is the closing write when nothing after it works on an
+    /// ontology or can fail. Where the chain goes on past it, it is kept: the target
+    /// holds the document as it stood there, also when a later command fails.
     #[test]
     fn a_write_of_the_target_the_chain_goes_on_from_is_kept() {
         // MONDO's `$(ONT).owl`: the prefixes are added after the target is written.
@@ -8143,18 +8097,17 @@ mod target_write_tests {
             ["x.owl"],
             "the write of x.owl is dropped, so x.owl is written as the chain ends, with the prefixes added after it"
         );
-        // The rule's final `-o $@`.
-        assert!(kept_writes("robot merge -i r.owl annotate -V http://x/v/x.owl -o x.owl", "x.owl").is_empty());
-        // A chain that only writes other files after it.
-        assert!(kept_writes("robot annotate -i r.owl -V http://x/v/x.owl -o x.owl convert -f obo -o x.obo", "x.owl").is_empty());
-        // A later command writes the target again, and that write is the target's.
-        assert!(kept_writes("robot annotate -i r.owl -V http://x/v/x.owl -o x.owl reason -o x.owl", "x.owl").is_empty());
-        assert!(kept_writes(
-            "robot merge -i r.owl annotate -V http://x/v/x.owl -o tmp/x.owl.ofn \
-             convert --add-prefixes p.jsonld -f ofn -o tmp/x.owl.ofn",
-            "tmp/x.owl.ofn"
-        )
-        .is_empty());
+        // The rule's final `-o $@`, and one that only words follow.
+        for line in ["robot annotate -i r.owl -V http://x/v/x.owl -o x.owl", "robot merge -i r.owl -o x.owl && echo made"] {
+            assert!(kept_writes(line, "x.owl").is_empty(), "{line}");
+        }
+        // A later command that fails leaves what this one wrote: one that writes other
+        // files, one that writes none, one that writes the target again.
+        for later in ["convert -f obo -o x.obo", "verify --queries q.rq", "&& test -f y.owl"] {
+            let line = format!("robot merge -i r.owl -o x.owl {later}");
+            assert_eq!(kept_writes(&line, "x.owl"), ["x.owl"], "{line}");
+        }
+        assert_eq!(kept_writes("robot merge -i r.owl -o x.owl reason -o x.owl", "x.owl"), ["x.owl", "x.owl"]);
     }
 
     /// Once a step puts a file at the target, the target is that file and no
