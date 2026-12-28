@@ -1,0 +1,20 @@
+<rdf:RDF
+    xmlns:sh="http://sh.org/"
+    xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+    xmlns:owl="http://owl.org/"
+    xmlns:CL="http://CL.org/"
+    xmlns:cito="http://cito.org/"
+    xmlns:dc="http://dc.org/"
+    xmlns:GO="http://GO.org/"
+    xmlns:skos="http://skos.org/"
+    xmlns:sssom="http://sssom.org/"
+    xmlns:IAO="http://IAO.org/"
+    xmlns:dcterms="http://dcterms.org/"
+    xmlns:swrl="http://swrl.org/"
+    xmlns:ex="http://ex.org/"
+    xmlns:UBERON="http://UBERON.org/"
+    xmlns:foaf="http://foaf.org/">
+  <rdf:Description rdf:about="http://foaf.org/a">
+    <CL:p rdf:resource="http://UBERON.org/c"/>
+  </rdf:Description>
+</rdf:RDF>

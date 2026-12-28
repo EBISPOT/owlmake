@@ -1,0 +1,5 @@
+?s	?l
+<http://example.org/A>	"colour"@en-gb
+<http://example.org/A>	"color"@en-us
+<http://example.org/B>	"a name that is longer than sixteen letters"@en-gb
+<http://example.org/C>	"a private tag"@x-a-tag-that-is-long

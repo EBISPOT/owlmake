@@ -13795,9 +13795,11 @@ PREFIX o: <http://other.org/>
 /// is. The groups a `HAVING` leaves out count towards the table's size, and
 /// `DISTINCT`, `LIMIT` and `OFFSET` are of the rows in that order. A key without a
 /// name is hashed under the one the query numbers it by, and a subquery's groups
-/// come out of a table of their own, wherever the subquery stands. The expected
-/// files are ROBOT 1.9.10's (ODK v1.6.1), from `large-integers` on ROBOT 1.9.11's,
-/// the same three times over.
+/// come out of a table of their own, wherever the subquery stands. A subquery that
+/// does not group (`plain-subquery…`) is asked for each solution before it, a filter
+/// on what it shows tried inside it, and a `DISTINCT` one gives each solution once. The
+/// expected files are ROBOT 1.9.10's (ODK v1.6.1), from `large-integers` on ROBOT
+/// 1.9.11's, the same three times over.
 #[test]
 fn query_writes_groups_in_the_order_the_grouping_table_holds_them() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-groups");
@@ -13832,6 +13834,18 @@ fn query_writes_groups_in_the_order_the_grouping_table_holds_them() {
         "subquery-optional",
         "subqueries",
         "over-subquery",
+        "plain-subquery",
+        "plain-subquery-distinct",
+        "plain-subquery-filtered",
+        "plain-subquery-one-of",
+        "plain-subquery-nested",
+        "plain-subquery-hides",
+        "plain-subquery-optional",
+        "plain-subquery-union",
+        "plain-subquery-whole",
+        "plain-subquery-computed",
+        "plain-subquery-over-groups",
+        "plain-subquery-grouped",
     ] {
         let out = tmp(&format!("groups-{name}.tsv"));
         let run = bin()
@@ -13895,6 +13909,66 @@ fn query_lays_out_a_graph_as_rdf_xml_and_as_json_ld() {
                 "{name} as {format}"
             );
         }
+    }
+}
+
+/// A constructed graph is written with the prefixes the query declares, resolved
+/// against its `BASE` and in the order a map of them has: not one in a comment or a
+/// text, and each one whatever words its name or IRI holds. `CONSTRUCT WHERE { … }`
+/// has its pattern for a template. The `.robot.*` files are ROBOT 1.9.11's, the same
+/// three times over.
+#[test]
+fn query_writes_a_graph_with_the_prefixes_the_query_declares() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-graphs");
+    for name in ["declared-prefixes", "pattern-for-template", "many-prefixes"] {
+        for format in ["ttl", "xml", "jsonld"] {
+            let out = tmp(&format!("prefixes-{name}.{format}"));
+            let run = bin()
+                .args(["query", "--format", format, "-i"])
+                .arg(fixtures.join("graph.ofn"))
+                .arg("--query")
+                .arg(fixtures.join(format!("{name}.sparql")))
+                .arg(&out)
+                .output()
+                .unwrap();
+            assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+            assert_eq!(
+                std::fs::read_to_string(&out).unwrap(),
+                std::fs::read_to_string(fixtures.join(format!("{name}.robot.{format}"))).unwrap(),
+                "{name} as {format}"
+            );
+        }
+    }
+}
+
+/// A language tag is written with the letters the query has. Two spellings of one tag
+/// are two terms: two rows, two groups, two to `DISTINCT` and to `MINUS`. An operator
+/// takes them for one language, and so does a triple pattern, which finds a text of the
+/// ontology, whose tags are in lower case, by any spelling. The `.robot.*` files are
+/// ROBOT 1.9.11's, the same three times over.
+#[test]
+fn query_writes_a_language_tag_as_the_query_spells_it() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-languages");
+    let mut answers: Vec<String> = std::fs::read_dir(&fixtures)
+        .unwrap()
+        .filter_map(|entry| entry.unwrap().file_name().to_str().filter(|n| n.contains(".robot.")).map(str::to_owned))
+        .collect();
+    answers.sort();
+    assert_eq!(answers.len(), 13);
+    for answer in answers {
+        let (name, format) = answer.split_once(".robot.").unwrap();
+        let out = tmp(&format!("languages-{name}.{format}"));
+        let run = bin()
+            .args(["query", "-i"])
+            .arg(fixtures.join("languages.ofn"))
+            .arg("--query")
+            .arg(fixtures.join(format!("{name}.sparql")))
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        let robot = std::fs::read_to_string(fixtures.join(&answer)).unwrap();
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), robot, "{name}");
     }
 }
 
@@ -14058,8 +14132,10 @@ fn query_keeps_the_spelling_of_a_number_and_matches_its_value() {
 /// is whole or not and with every digit it has, a quotient that does not end to 24
 /// digits, a double with an exponent, and a float with a fraction. What is cast from
 /// text keeps its spelling, what is handed on keeps the one it has, a sum of one
-/// number among it, and a part of a date is as the date has it. As ROBOT 1.9.11
-/// answers each query over `numbers.ttl`.
+/// number among it, and a part of a date is as the date has it. A sign right ahead of
+/// a number is part of it, operators of one kind are worked out from the left, and
+/// `SUBSTR` counts places before the first character. As ROBOT 1.9.11 answers each
+/// query over `numbers.ttl`.
 #[test]
 fn a_computed_number_is_written_with_its_fraction_and_exponent() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/computed-numbers");
@@ -14068,7 +14144,7 @@ fn a_computed_number_is_written_with_its_fraction_and_exponent() {
         .filter_map(|entry| entry.unwrap().file_name().to_str()?.strip_suffix(".sparql").map(str::to_owned))
         .collect();
     queries.sort();
-    assert_eq!(queries.len(), 29);
+    assert_eq!(queries.len(), 32);
     let mut wrong = Vec::new();
     for name in queries {
         let ext = if name == "constructed" { "ttl" } else { "tsv" };

@@ -270,6 +270,16 @@ impl<'a, D: QueryableDataset<'a>> EvalDataset<'a, D> {
             .map_err(|e| QueryEvaluationError::Dataset(Box::new(e)))
     }
 
+    fn is_same_term(
+        &self,
+        a: &D::InternalTerm,
+        b: &D::InternalTerm,
+    ) -> Result<bool, QueryEvaluationError> {
+        self.dataset
+            .is_same_term(a, b)
+            .map_err(|e| QueryEvaluationError::Dataset(Box::new(e)))
+    }
+
     fn externalize_expression_term(
         &self,
         term: D::InternalTerm,
@@ -2237,6 +2247,11 @@ impl<'a, D: QueryableDataset<'a>> ExpressionEvaluatorContext<'a>
     fn build_externalize_term(&mut self) -> impl Fn(Self::Term) -> Option<Term> + 'a {
         let dataset = self.evaluator.dataset.clone();
         move |t| dataset.externalize_term(t).ok()
+    }
+
+    fn build_is_same_term(&mut self) -> impl Fn(&Self::Term, &Self::Term) -> Option<bool> + 'a {
+        let dataset = self.evaluator.dataset.clone();
+        move |a, b| dataset.is_same_term(a, b).ok()
     }
 
     fn now(&mut self) -> DateTime {

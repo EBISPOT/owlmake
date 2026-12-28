@@ -18,6 +18,7 @@ use crate::model::{Model, Str};
 mod groups;
 mod order;
 mod patterns;
+mod scope;
 mod sorted;
 pub(crate) use groups::groups;
 pub(crate) use order::{rows as rows_in_order, solutions as solutions_in_order};
@@ -214,10 +215,13 @@ enum OrderObject {
 }
 
 impl OrderObject {
+    /// The graph has every language tag in lower case, and finds a text by its tag
+    /// whatever its case.
     fn literal(l: &oxigraph::model::Literal) -> OrderObject {
         use std::hash::{Hash, Hasher};
         let mut written = rustc_hash::FxHasher::default();
-        (l.value(), l.language().unwrap_or_default(), l.datatype().as_str()).hash(&mut written);
+        let language = l.language().unwrap_or_default().to_ascii_lowercase();
+        (l.value(), language.as_str(), l.datatype().as_str()).hash(&mut written);
         let value = literal_value_hash(l.value(), l.datatype().as_str(), l.language().is_some());
         OrderObject::Literal(value, written.finish() as u32)
     }
@@ -941,31 +945,17 @@ impl Queryable {
     }
 }
 
-/// The `PREFIX name: <iri>` declarations of a query's prologue, in order.
-///
-/// Only the prologue — everything up to the first query form — so a `PREFIX`
-/// inside a string literal in the WHERE clause cannot be mistaken for one.
+/// The `PREFIX name: <iri>` declarations of a query's prologue, in order. A name
+/// declared again has its last IRI, in its first place.
 pub(crate) fn query_prefixes(sparql: &str) -> Vec<(String, String)> {
-    let head = {
-        let upper = sparql.to_ascii_uppercase();
-        ["CONSTRUCT", "SELECT", "ASK", "DESCRIBE", "INSERT", "DELETE"]
-            .iter()
-            .filter_map(|k| upper.find(k))
-            .min()
-            .map_or(sparql, |i| &sparql[..i])
-    };
-    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    let re = RE.get_or_init(|| {
-        regex::Regex::new(r"(?i)\bPREFIX\s+([A-Za-z_][A-Za-z0-9_.\-]*)?\s*:\s*<([^>]*)>").unwrap()
-    });
-    re.captures_iter(head)
-        .map(|c| {
-            (
-                c.get(1).map_or(String::new(), |m| m.as_str().to_string()),
-                c[2].to_string(),
-            )
-        })
-        .collect()
+    let mut prefixes: Vec<(String, String)> = Vec::new();
+    for (name, iri) in SparqlParser::new().parse_prologue(sparql).prefixes {
+        match prefixes.iter_mut().find(|(known, _)| *known == name) {
+            Some(known) => known.1 = iri,
+            None => prefixes.push((name, iri)),
+        }
+    }
+    prefixes
 }
 
 fn term_to_string(t: &Term) -> String {
@@ -1125,6 +1115,33 @@ pub mod jena_order {
         let mut order: Vec<usize> = (0..hashes.len()).collect();
         order.sort_by_key(|&i| bucket(hashes[i]));
         order
+    }
+
+    /// [`map_order`] of a map that many threads may write to. It doubles once three
+    /// quarters full, and a bucket that is divided then has the keys ahead of its last
+    /// run of one half put in front of that run one by one, which turns them round.
+    pub fn shared_map_order(hashes: &[i32]) -> Vec<usize> {
+        let spread = |i: usize| (hashes[i] ^ ((hashes[i] as u32) >> 16) as i32) as usize & 0x7fff_ffff;
+        let mut buckets: Vec<Vec<usize>> = vec![Vec::new(); 16];
+        for key in 0..hashes.len() {
+            let capacity = buckets.len();
+            buckets[spread(key) & (capacity - 1)].push(key);
+            if key + 1 < capacity * 3 / 4 {
+                continue;
+            }
+            let mut halves = [vec![Vec::new(); capacity], vec![Vec::new(); capacity]];
+            for (at, bucket) in buckets.iter().enumerate().filter(|(_, bucket)| !bucket.is_empty()) {
+                let half = |key: usize| usize::from(spread(key) & capacity != 0);
+                let last = half(bucket[bucket.len() - 1]);
+                let run = bucket.iter().rposition(|&key| half(key) != last).map_or(0, |before| before + 1);
+                halves[last][at] = bucket[run..].to_vec();
+                for &key in &bucket[..run] {
+                    halves[half(key)][at].insert(0, key);
+                }
+            }
+            buckets = halves.concat();
+        }
+        buckets.concat()
     }
 
     /// The first capacity in the prime table strictly greater than `at_least`.
@@ -1978,37 +1995,59 @@ pub enum QueryForm {
     Describe,
 }
 
-/// The form of `sparql`, found by skipping the prologue. Detected textually so a
-/// query that fails to parse still gets a sensible output extension, and via
-/// [`code_mask`] so a `SELECT` inside a comment or literal is ignored.
+/// The form of `sparql`: the word after its prologue. A text that has none of the
+/// four there is no query, and is told so by whatever reads it as a `SELECT`.
 pub fn query_form(sparql: &str) -> QueryForm {
-    let lower = sparql.to_ascii_lowercase();
-    let mask = code_mask(sparql);
-    for i in 0..sparql.len() {
-        if keyword_at(&lower, &mask, i, "select") {
-            return QueryForm::Select;
-        }
-        if keyword_at(&lower, &mask, i, "ask") {
-            return QueryForm::Ask;
-        }
-        if keyword_at(&lower, &mask, i, "construct") {
-            return QueryForm::Construct;
-        }
-        if keyword_at(&lower, &mask, i, "describe") {
-            return QueryForm::Describe;
-        }
+    let form = &sparql[SparqlParser::new().parse_prologue(sparql).end..];
+    let form = &form[..form.bytes().take_while(u8::is_ascii_alphabetic).count()];
+    match form.to_ascii_lowercase().as_str() {
+        "ask" => QueryForm::Ask,
+        "construct" => QueryForm::Construct,
+        "describe" => QueryForm::Describe,
+        _ => QueryForm::Select,
     }
-    QueryForm::Select
+}
+
+/// A `CONSTRUCT` rewritten to `SELECT` the solutions its template is filled in from.
+/// `None` for a query of another form.
+pub(crate) fn construct_as_select(sparql: &str) -> Option<String> {
+    if query_form(sparql) != QueryForm::Construct {
+        return None;
+    }
+    let at = SparqlParser::new().parse_prologue(sparql).end;
+    let after = at + "construct".len();
+    let mask = code_mask(sparql);
+    let bytes = sparql.as_bytes();
+    let next = (after..bytes.len()).find(|&i| mask[i] && !bytes[i].is_ascii_whitespace())?;
+    // `CONSTRUCT WHERE { … }` has its pattern for a template.
+    let pattern = if bytes[next] == b'{' { matching(bytes, &mask, next, b'}')? + 1 } else { after };
+    Some(format!("{}SELECT * {}", &sparql[..at], &sparql[pattern..]))
 }
 
 /// Whether the query's own `SELECT` shows every variable: `SELECT *`.
 fn selects_all(sparql: &str) -> bool {
+    shows_all(sparql).first().copied().unwrap_or(false)
+}
+
+/// Whether each subquery is a `SELECT *`. `None` where some are and others are not.
+fn subqueries_select_all(sparql: &str) -> Option<bool> {
+    let subqueries: Vec<bool> = shows_all(sparql).into_iter().skip(1).collect();
+    let all = subqueries.iter().all(|all| *all);
+    (all || !subqueries.contains(&true)).then_some(all)
+}
+
+/// Whether each `SELECT` of a query shows every variable, in the order of the text.
+fn shows_all(sparql: &str) -> Vec<bool> {
     let lower = sparql.to_ascii_lowercase();
     let mask = code_mask(sparql);
-    let Some(select) = (0..sparql.len()).find(|&i| keyword_at(&lower, &mask, i, "select")) else { return false };
-    let shows = lower[select + "select".len()..].trim_start();
-    let shows = shows.strip_prefix("distinct").or_else(|| shows.strip_prefix("reduced")).unwrap_or(shows);
-    shows.trim_start().starts_with('*')
+    let selects = (0..sparql.len()).filter(|&i| keyword_at(&lower, &mask, i, "select"));
+    selects
+        .map(|select| {
+            let shows = lower[select + "select".len()..].trim_start();
+            let shows = shows.strip_prefix("distinct").or_else(|| shows.strip_prefix("reduced")).unwrap_or(shows);
+            shows.trim_start().starts_with('*')
+        })
+        .collect()
 }
 
 /// A simple tabular query result.
@@ -2378,7 +2417,7 @@ mod query_form_tests {
             QueryForm::Ask
         );
         assert_eq!(
-            query_form("PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nCONSTRUCT { ?s ?p ?o } WHERE {}"),
+            query_form("PREFIX select: <http://x.org/ask#>\nCONSTRUCT { ?s ?p ?o } WHERE {}"),
             QueryForm::Construct
         );
         assert_eq!(query_form("SELECT ?s WHERE { ?s ?p ?o }"), QueryForm::Select);

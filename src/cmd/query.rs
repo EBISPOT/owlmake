@@ -821,38 +821,6 @@ fn run_queries(
     Ok(())
 }
 
-/// The `CONSTRUCT { … }` template block, braces included.
-fn construct_block(sparql: &str) -> Option<&str> {
-    let at = sparql.to_ascii_uppercase().find("CONSTRUCT")?;
-    let open = sparql[at..].find('{')? + at;
-    let bytes = sparql.as_bytes();
-    let mut depth = 0usize;
-    let mut i = open;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'{' => depth += 1,
-            b'}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(&sparql[open..=i]);
-                }
-            }
-            _ => {}
-        }
-        i += 1;
-    }
-    None
-}
-
-/// The query rewritten to SELECT the solutions its template is instantiated
-/// over: the `CONSTRUCT { … }` block becomes `SELECT *`, everything else stays.
-fn construct_as_select(sparql: &str) -> Option<String> {
-    let at = sparql.to_ascii_uppercase().find("CONSTRUCT")?;
-    let block = construct_block(sparql)?;
-    let block_end = block.as_ptr() as usize - sparql.as_ptr() as usize + block.len();
-    Some(format!("{}SELECT *{}", &sparql[..at], &sparql[block_end..]))
-}
-
 /// Write a result to `out`, or to standard output, where one that does not end
 /// its last line has it ended.
 fn write_result(out: Option<&std::path::Path>, written: &[u8]) -> anyhow::Result<()> {
@@ -929,7 +897,7 @@ fn constructed_graph(q: &Queryable, sparql: &str) -> anyhow::Result<Option<crate
     use crate::io::jena_ttl::{JNode, JenaGraph};
     use oxigraph::model::Term;
     use spargebra::term::{NamedNodePattern, TermPattern};
-    let (Some(template), Some(select)) = (crate::sparql::construct_template(sparql), construct_as_select(sparql))
+    let (Some(template), Some(select)) = (crate::sparql::construct_template(sparql), crate::sparql::construct_as_select(sparql))
     else {
         // The parser reports what is wrong with it.
         return Ok(None);

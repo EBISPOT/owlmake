@@ -1,0 +1,3 @@
+PREFIX : <http://example.org/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?c ?n ?m WHERE { ?c :count ?n { SELECT ?c (UCASE(?k) AS ?m) WHERE { ?c :category ?k } } FILTER(?m != "CATEGORY 1") }

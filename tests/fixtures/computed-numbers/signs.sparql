@@ -1,0 +1,2 @@
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+SELECT (+5 AS ?a) (+5.50 AS ?b) (+5e0 AS ?c) (-05.50 AS ?d) (-0 AS ?e) (+ 5 AS ?f) (- 5 AS ?g) (+(5) AS ?h) (+ +5 AS ?i) (- +5 AS ?j) (1 +5 AS ?k) (2 * -3 AS ?l) (STR(+5) AS ?m) (+5 = 5 AS ?n) (sameTerm(+5, 5) AS ?o) (IF(true, +5, 1) AS ?p) (COALESCE(+5.5) AS ?q) ?r WHERE { VALUES ?r { +5 -5 "+5"^^xsd:integer } }

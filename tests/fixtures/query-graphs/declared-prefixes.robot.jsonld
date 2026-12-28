@@ -1,0 +1,19 @@
+{
+  "@id" : "t:a",
+  "q" : [ "http://base.org/dir/rel", "a-b.c:e", "http://d.org/b" ],
+  "p" : "PREFIX z: <http://z.org/> }",
+  "@context" : {
+    "q" : {
+      "@id" : "http://select.org/construct/q",
+      "@type" : "@id"
+    },
+    "p" : {
+      "@id" : "http://x.org/more-tasks#p"
+    },
+    "@vocab" : "http://d.org/",
+    "select" : "http://select.org/construct/",
+    "t" : "http://x.org/more-tasks#",
+    "a-b.c" : "http://base.org/dir/relative/",
+    "unused" : "http://ask.org/describe#"
+  }
+}

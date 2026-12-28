@@ -129,6 +129,21 @@ impl SparqlParser {
         Ok(parser::QueryUnit(&query, &mut state).map_err(SparqlSyntaxErrorKind::Syntax)?)
     }
 
+    /// owlmake: read what stands ahead of the form of a query, whether or not the rest
+    /// of it is one.
+    pub fn parse_prologue(self, query: &str) -> Prologue {
+        let mut state = ParserState::new(
+            self.base_iri,
+            self.prefixes,
+            self.custom_aggregate_functions,
+        );
+        let end = parser::PrologueInit(query, &mut state).unwrap_or_default();
+        Prologue {
+            prefixes: state.declared,
+            end,
+        }
+    }
+
     /// Parse the given update string using the already set options.
     ///
     /// ```
@@ -159,6 +174,14 @@ impl SparqlParser {
             base_iri: state.base_iri,
         })
     }
+}
+
+/// owlmake: what stands ahead of the form of a query.
+pub struct Prologue {
+    /// The prefixes it declares and the IRI of each, in the order of the declarations.
+    pub prefixes: Vec<(String, String)>,
+    /// Where the form starts, or the first thing that is no declaration.
+    pub end: usize,
 }
 
 /// Error returned during SPARQL parsing.
@@ -992,6 +1015,8 @@ enum Either<L, R> {
 pub struct ParserState {
     base_iri: Option<Iri<String>>,
     prefixes: HashMap<String, String>,
+    /// The prefixes in the order they are declared.
+    declared: Vec<(String, String)>,
     custom_aggregate_functions: HashSet<NamedNode>,
     used_bnodes: HashSet<BlankNode>,
     currently_used_bnodes: HashSet<BlankNode>,
@@ -1009,6 +1034,7 @@ impl ParserState {
         Self {
             base_iri,
             prefixes,
+            declared: Vec::new(),
             custom_aggregate_functions,
             used_bnodes: HashSet::new(),
             currently_used_bnodes: HashSet::new(),
@@ -1131,6 +1157,8 @@ parser! {
             q
         }
 
+        pub rule PrologueInit() -> usize = _ Prologue() _ end:position!() [_]* { end }
+
         pub rule UpdateInit() -> Vec<GraphUpdateOperation> = Update()
 
         rule Prologue() = (BaseDecl() _ / PrefixDecl() _ / VersionDecl() _)* {}
@@ -1140,6 +1168,7 @@ parser! {
         }
 
         rule PrefixDecl() = i("PREFIX") _ ns:PNAME_NS() _ i:IRIREF() {
+            state.declared.push((ns.into(), i.as_str().to_owned()));
             state.prefixes.insert(ns.into(), i.into_inner());
         }
 
@@ -2185,30 +2214,37 @@ parser! {
 
         rule NumericExpression() -> Expression = AdditiveExpression()
 
-        rule AdditiveExpression() -> Expression = a:MultiplicativeExpression() _ o:AdditiveExpression_inner()? { match o {
-            Some(("+", b)) => Expression::Add(Box::new(a), Box::new(b)),
-            Some(("-", b)) => Expression::Subtract(Box::new(a), Box::new(b)),
-            Some(_) => unreachable!(),
-            None => a,
-        } }
-        rule AdditiveExpression_inner() -> (&'input str, Expression) = s: $("+" / "-") _ e:AdditiveExpression() {
+        // owlmake: operators of one precedence are taken from the left: `1 - 2 - 3` is
+        // `(1 - 2) - 3`.
+        rule AdditiveExpression() -> Expression = a:MultiplicativeExpression() _ o:AdditiveExpression_inner()* {
+            o.into_iter().fold(a, |a, (s, b)| match s {
+                "+" => Expression::Add(Box::new(a), Box::new(b)),
+                _ => Expression::Subtract(Box::new(a), Box::new(b)),
+            })
+        }
+        rule AdditiveExpression_inner() -> (&'input str, Expression) = s: $("+" / "-") _ e:MultiplicativeExpression() _ {
             (s, e)
         }
 
-        rule MultiplicativeExpression() -> Expression = a:UnaryExpression() _ o: MultiplicativeExpression_inner()? { match o {
-            Some(("*", b)) => Expression::Multiply(Box::new(a), Box::new(b)),
-            Some(("/", b)) => Expression::Divide(Box::new(a), Box::new(b)),
-            Some(_) => unreachable!(),
-            None => a
-        } }
-        rule MultiplicativeExpression_inner() -> (&'input str, Expression) = s: $("*" / "/") _ e:MultiplicativeExpression() {
+        rule MultiplicativeExpression() -> Expression = a:UnaryExpression() _ o: MultiplicativeExpression_inner()* {
+            o.into_iter().fold(a, |a, (s, b)| match s {
+                "*" => Expression::Multiply(Box::new(a), Box::new(b)),
+                _ => Expression::Divide(Box::new(a), Box::new(b)),
+            })
+        }
+        rule MultiplicativeExpression_inner() -> (&'input str, Expression) = s: $("*" / "/") _ e:UnaryExpression() _ {
             (s, e)
         }
 
         rule UnaryExpression() -> Expression = s: "!" _ e:UnaryExpression() {?
             #[cfg(feature = "sparql-12")]{Ok(Expression::Not(Box::new(e)))}
             #[cfg(not(feature = "sparql-12"))]{Err("Double negation (!!) is only available in SPARQL 1.2")}
-        } / s: $("!" / "+" / "-")? _ e:PrimaryExpression() { match s {
+        } /
+        // owlmake: a sign with a number right after it is a part of the number, which is
+        // written with it: `+5`.
+        l:NumericLiteralPositive() { l.into() } /
+        l:NumericLiteralNegative() { l.into() } /
+        s: $("!" / "+" / "-")? _ e:PrimaryExpression() { match s {
             Some("!") => Expression::Not(Box::new(e)),
             Some("+") => Expression::UnaryPlus(Box::new(e)),
             Some("-") => Expression::UnaryMinus(Box::new(e)),
@@ -2495,7 +2531,8 @@ parser! {
 
         rule LANGDIR() -> (LanguageTag<String>, Option<bool>) = "@" l:$(['a' ..= 'z' | 'A' ..= 'Z']+ ("-" ['a' ..= 'z' | 'A' ..= 'Z' | '0' ..= '9']+)*) d:$("--" ['a' ..= 'z' | 'A' ..= 'Z']+)? {?
             Ok((
-                LanguageTag::parse(l.to_ascii_lowercase()).map_err(|_| "language tag parsing failed")?,
+                // owlmake: a tag keeps the letters the query has.
+                LanguageTag::parse(l.to_owned()).map_err(|_| "language tag parsing failed")?,
                 d.map(|d| match d {
                     "--ltr" => Ok(true),
                     "--rtl" => Ok(false),
@@ -2510,17 +2547,17 @@ parser! {
 
         rule DOUBLE() = (['0'..='9']+ "." ['0'..='9']* / "." ['0'..='9']+ / ['0'..='9']+) EXPONENT()
 
-        rule INTEGER_POSITIVE() = "+" _ INTEGER()
+        rule INTEGER_POSITIVE() = "+" INTEGER()
 
-        rule DECIMAL_POSITIVE() = "+" _ DECIMAL()
+        rule DECIMAL_POSITIVE() = "+" DECIMAL()
 
-        rule DOUBLE_POSITIVE() = "+" _ DOUBLE()
+        rule DOUBLE_POSITIVE() = "+" DOUBLE()
 
-        rule INTEGER_NEGATIVE() = "-" _ INTEGER()
+        rule INTEGER_NEGATIVE() = "-" INTEGER()
 
-        rule DECIMAL_NEGATIVE() = "-" _ DECIMAL()
+        rule DECIMAL_NEGATIVE() = "-" DECIMAL()
 
-        rule DOUBLE_NEGATIVE() = "-" _ DOUBLE()
+        rule DOUBLE_NEGATIVE() = "-" DOUBLE()
 
         rule EXPONENT() = ['e' | 'E'] ['+' | '-']? ['0'..='9']+
 
