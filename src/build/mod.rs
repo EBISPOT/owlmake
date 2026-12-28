@@ -761,6 +761,23 @@ fn pinned_by(repo: &Repo, target: &str) -> Option<Pin> {
         .map(|g| Pin { flag: g.flag.clone(), group: g.name.clone(), explicit: true })
 }
 
+/// The pin that keeps `target`, which the rule `a` makes, whatever its age.
+///
+/// A target the run keeps only because that is its group's default is still
+/// the product of its own rule where the build has a rule for the mirror it
+/// is made from, as an import module cut from such a mirror is
+/// ([`ensure_import_module`]), and where it is a module whose mirror is not
+/// there: it is an ordinary file target, made again when what it is made from
+/// is newer than it. EFO's
+/// `build/mondo-mirror-obsoletes.tsv` reads `mirror/mondo.owl`, which
+/// `mondo_mirror_version.txt` pins, so a new MONDO release there leaves the
+/// table out of date. A target the caller pinned stands whatever its age.
+fn kept_by(repo: &Repo, target: &str, a: &ArtefactPlan) -> Option<Pin> {
+    let follows_its_rule =
+        made_from_a_mirror_with_a_rule(repo, a) || import_module_for(repo.plan, target).is_some();
+    pinned_by(repo, target).filter(|pin| pin.explicit || !follows_its_rule)
+}
+
 /// The targets of `plan` a run has no rule for: the members of each group it was
 /// told to keep. The rules that make them stand under the switch the run turned
 /// off, so each is a file of the repository or nothing at all, and what a pattern
@@ -1508,8 +1525,11 @@ pub fn build_import_module(repo: &OdkRepo, plan: &Plan, id: &str, opts: &ExecOpt
     if imp.is_mirror_only() {
         bail!("`{id}` is a mirror and is made into no module: `om make mirror/{id}.owl` builds it");
     }
-    if opts.imports_pinned {
-        status!("make: `{}` pinned (IMP=false)", imp.output);
+    if let Some(pin) = pinned_by(&r, &imp.output).filter(|_| opts.imports_pinned) {
+        if !r.there(&r.dir.join(&imp.output)) {
+            return Err(pin.absent(&imp.output));
+        }
+        status!("make: `{}` {}", imp.output, pin.kept());
         return Ok(());
     }
     r.refresh_imports = true;
@@ -2157,7 +2177,12 @@ impl<'r> Release<'r> {
         // committed and up to date, but its own prerequisite `mirror/merged.owl` is
         // not, so recursing first sends a plain release build off to rebuild the
         // merged mirror from 23 mirrors it never downloads.
-        if repo.target_file(target).is_some() && pinned_by(repo, target).is_some() {
+        let merged = repo.plan.merged_import.as_deref().is_some_and(|m| names_one_file(repo, m, target));
+        let pin = match self.by_target.get(target).filter(|_| !merged) {
+            Some(a) => kept_by(repo, target, a),
+            None => pinned_by(repo, target),
+        };
+        if repo.target_file(target).is_some() && pin.is_some() {
             repo.claims.leave(target);
             return Ok(());
         }
@@ -3233,20 +3258,7 @@ fn visit_target_recipe(
     // an absent mirror and stops with "No rule to make target"; downloading it
     // instead is a silent substitution of a different input (P5), and it is how a
     // `MIR=false` run came to overwrite pinned copies with today's upstream.
-    //
-    // A target the run keeps only because that is its group's default is still
-    // the product of its own rule where the build has a rule for the mirror it
-    // is made from, as an import module cut from such a mirror is
-    // ([`ensure_import_module`]), and where it is a module whose mirror is not
-    // there: it is an ordinary file target, made again when what it is made from
-    // is newer than it. EFO's
-    // `build/mondo-mirror-obsoletes.tsv` reads `mirror/mondo.owl`, which
-    // `mondo_mirror_version.txt` pins, so a new MONDO release there leaves the
-    // table out of date. A target the caller pinned stands whatever its age.
-    let follows_its_rule =
-        made_from_a_mirror_with_a_rule(repo, a) || import_module_for(repo.plan, target).is_some();
-    let pin = pinned_by(repo, target).filter(|pin| pin.explicit || !follows_its_rule);
-    if let Some(pin) = pin {
+    if let Some(pin) = kept_by(repo, target, a) {
         if repo.there(&repo.dir.join(target)) {
             status!("make: `{target}` {}", pin.kept());
             repo.claims.leave(target);
