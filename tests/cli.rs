@@ -1944,7 +1944,8 @@ fn species_and_equivalent_set_merges_keep_axiom_annotations() {
 ///
 /// Priorities without a score rank as they are given, a score is any number, and
 /// of several prefixes an IRI has, the first in a hash table's order scores it.
-/// `whelk` leaves one member of each set out. The classes of an import are merged
+/// `whelk` leaves one member of each set out, and of two members with one priority
+/// keeps the one it hands over first. The classes of an import are merged
 /// where the ontology names one, and the import stays one: what it holds is
 /// renamed for the next command and not written. Recorded by `scripts/gen_uberon_plugin_fixture.sh`.
 #[test]
@@ -1968,6 +1969,7 @@ fn equivalent_sets_are_merged_as_uberons_plugin_merges_them() {
                 .collect(),
         ),
         ("equivalent-sets.ofn", "equivalent-sets.whelk", vec!["-s", "CL=9", "-r", "whelk"]),
+        ("whelk-ties.ofn", "whelk-ties", vec!["-s", "UBERON=2", "-s", "CL=1", "-r", "whelk"]),
         ("prefixes.owl", "prefixes", vec!["-s", "CL=9", "-l", "CL=9"]),
         ("imports.ofn", "imports", vec!["-s", "UBERON=10", "-s", "CL=9", "-l", "UBERON=10", "-l", "CL=9"]),
         ("imports.ofn", "imports.merged", vec!["-s", "UBERON=10", "-s", "CL=9", "merge"]),
@@ -1991,6 +1993,33 @@ fn equivalent_sets_are_merged_as_uberons_plugin_merges_them() {
         assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
         let expected = std::fs::read_to_string(fixtures.join(format!("{name}.robot.owl"))).unwrap();
         assert_eq!(std::fs::read_to_string(&out).unwrap(), expected, "{name}");
+    }
+}
+
+/// The comment over a merged class, and beside its id in OBO, names the label its set
+/// of assertions holds first under its new name. One it had stands before one the
+/// merge gave it, and those an import gives are the import's to order. As UBERON's
+/// plugin for ROBOT has it (`scripts/gen_uberon_plugin_fixture.sh`).
+#[test]
+fn a_comment_names_a_merged_class_as_robot_does() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/uberon-plugin");
+    for (input, args, name) in [
+        ("imports.ofn", "-s UBERON=10 -s CL=9", "imports.comments.robot.ofn"),
+        ("renamed-labels.ofn", "-s ZFA=2 convert -f obo", "renamed-labels.robot.obo"),
+    ] {
+        let out = tmp(name);
+        let run = bin()
+            .args(["uberon:merge-equivalent-sets", "-i"])
+            .arg(fixtures.join(input))
+            .args(args.split(' '))
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        let expected = std::fs::read_to_string(fixtures.join(name)).unwrap();
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), expected, "{name}");
+        let _ = std::fs::remove_file(&out);
     }
 }
 
@@ -16023,6 +16052,57 @@ fn minimal_intermediates_are_taken_out_in_one_pass() {
         let robot = fixture_text(&format!("collapse-once.{name}.robot.ofn"));
         assert_eq!(std::fs::read_to_string(&out).unwrap(), robot, "{name}");
     }
+    let _ = std::fs::remove_file(&out);
+}
+
+/// A class told only that it is its own subclass has no class above it, `owl:Thing`
+/// neither, and no more has a property: an extracted module, the structural reasoner
+/// and what is under such a class have it so. What the structural reasoner has
+/// asserted it is told, and none of it is redundant. As ROBOT 1.9.11 has it.
+#[test]
+fn a_class_told_only_itself_has_nothing_above_it() {
+    let out = tmp("told-itself.ofn");
+    for (name, args) in [
+        ("module", "extract -m MIREOT --lower-term #Below --lower-term #Loop --lower-term #part --lower-term #size"),
+        ("reasoned", "reason -r structural --equivalent-classes-allowed all"),
+        ("indirect", "reason -r structural --equivalent-classes-allowed all --include-indirect true"),
+        (
+            "types",
+            "reason -r structural --equivalent-classes-allowed all --include-indirect true \
+             --axiom-generators ClassAssertion",
+        ),
+        ("reduced", "reduce -r structural"),
+    ] {
+        let run = bin()
+            .args(args.replace('#', "http://example.org/told-itself#").split(' '))
+            .arg("-i")
+            .arg(robot_fixture("told-itself.ofn"))
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        let robot = fixture_text(&format!("told-itself.{name}.robot.ofn"));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), robot, "{name}");
+    }
+    let _ = std::fs::remove_file(&out);
+}
+
+/// Classes linked to one expression of a class `collapse` takes out hold one node,
+/// whichever pass links them: `Early` is linked to that of `Mid` in the first, `Under`
+/// and `Low` in the second, once `Late` is out. As ROBOT 1.9.11 numbers them.
+#[test]
+fn classes_linked_to_one_expression_in_two_passes_share_its_node() {
+    let out = tmp("collapse-late.owl");
+    let run = bin()
+        .args(["collapse", "--threshold", "3", "-i"])
+        .arg(robot_fixture("collapse-late.ofn"))
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text("collapse-late.robot.owl"));
     let _ = std::fs::remove_file(&out);
 }
 

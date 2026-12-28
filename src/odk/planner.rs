@@ -1372,6 +1372,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // product, so individual mirrors/modules need not be (re)built for a cached
     // run and their gaps don't block the release.
     let merged_cached = use_base_merging && repo.dir.join("imports/merged_import.owl").exists();
+    let merged_natively = use_base_merging && !reads_merged_mirror(make, "imports/merged_import.owl");
     let obobase = {
         let b = make.expand("$(OBOBASE)");
         if b.trim().is_empty() { "http://purl.obolibrary.org/obo".to_string() } else { b.trim().to_string() }
@@ -1422,9 +1423,11 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             // whose rule makes nothing of the mirror is a target like any other:
             // RO's `imports/other_import.owl`, which its rule prints a line about
             // and touches. What the plan records of either here is the mirror
-            // alone, where there is a rule for it. Under a merged import the merged
-            // module is what is built, and the products say what it is drawn from.
-            if !use_base_merging && !cut_from_its_mirror(repo, &p.id, &output) {
+            // alone, where there is a rule for it. So it is under a merged import whose
+            // rule draws it from the merged mirror: OBA commits an `imports/go_import.owl`
+            // of an earlier configuration, which no rule makes. Where owlmake draws the
+            // merged module from the products itself, they say what it is drawn from.
+            if !merged_natively && !cut_from_its_mirror(repo, &p.id, &output) {
                 let steps = mirror_steps(repo, &p.id);
                 if !steps.is_empty() {
                     imports.push(mirror_only(repo, &p.id, source, steps));
@@ -4020,13 +4023,15 @@ fn refresh_groups(
         import_targets.push(m.to_string());
     }
 
-    // Where the configuration reads `IMP`, the switch covers the modules whose rule it
-    // decides, by an `ifeq` around the rule or a test in its recipe, and those the plan
-    // has no rule for. One made by a rule that stands under either value is made under
-    // `IMP=false` as any file is, and so is a file cut from a mirror (`cut.txt:
-    // mirror/a.owl`); such a file joins the group only by the guard of its own rule
-    // ([`join_switch_groups`]). `--rebuild imports` and `--keep imports` reach every module
-    // all the same.
+    // A file that a rule of its own makes FROM a mirror is no product of the switch:
+    // `IMP=false` takes away the rules a conditional of the switch holds, and
+    // [`join_switch_groups`] adds those. OBA's `tmp/mirror-all.owl: mirror/merged.owl …`
+    // is made under `IMP=false MIR=false` as well, from the mirrors that are there.
+    //
+    // Nor is a module one where the configuration reads `IMP` and the module's rule stands
+    // whatever it is: neither an `ifeq` around the rule nor a test in its recipe asks. The
+    // mirrors whose recipes test `IMP` beside `MIR` are the switch's too. `--rebuild
+    // imports` and `--keep imports` reach every module all the same.
     if make.reads_variable("IMP") {
         import_targets.retain(|target| tests("IMP", target) != Some(false));
         let mirrors = imports.iter().filter(|i| i.mirror_tests_imports).map(|i| format!("{mirrordir}/{}.owl", i.id));

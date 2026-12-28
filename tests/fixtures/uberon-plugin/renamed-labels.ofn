@@ -1,0 +1,6 @@
+Prefix(:=<http://purl.obolibrary.org/obo/>)
+Ontology(<http://example.org/renamed-labels.ofn>
+Import(<http://example.org/renamed-labels-leaf.ofn>)
+Declaration(Class(:ZFA_1))
+SubClassOf(:ZFA_1 :ZFA_427)
+)
