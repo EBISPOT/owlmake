@@ -70,14 +70,15 @@ const PARSE_TYPE_LITERAL: &str = " rdf:parseType=\"Literal\"";
 /// markup as it stands. In the OWL API 4.5.6 profile an `xsd:string` is typed as
 /// any other datatype is.
 pub(crate) fn literal_parts(l: &Literal<RcStr>) -> (String, String) {
+    let typed = OWLAPI_456.with(|c| c.get());
     match l {
-        Literal::Simple { literal } if inline_anon() && plain_datatype() == XSD_STRING => {
+        Literal::Simple { literal } if typed && plain_datatype() == XSD_STRING => {
             (format!(" rdf:datatype=\"{XSD_STRING}\""), text(literal))
         }
         Literal::Simple { literal } => (String::new(), text(literal)),
         Literal::Language { literal, lang } => (format!(" xml:lang=\"{lang}\""), text(literal)),
         Literal::Datatype { literal, datatype_iri } => match datatype_iri.as_ref() {
-            XSD_STRING if !inline_anon() => (String::new(), text(literal)),
+            XSD_STRING if !typed => (String::new(), text(literal)),
             RDF_XML_LITERAL => (PARSE_TYPE_LITERAL.to_string(), hold(literal)),
             dt => (format!(" rdf:datatype=\"{}\"", esc_attr(dt)), text(literal)),
         },
@@ -473,144 +474,14 @@ thread_local! {
     /// [`try_save`]; consulted by [`ann_key`], which is a free function reached from
     /// a dozen call sites.
     static PLAIN_TYPED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// `Model::owlapi_456` for the document being written: render every
-    /// anonymous class expression inline at each reference — no blank-node
-    /// numbering, no `rdf:nodeID`, an annotated axiom's `owl:annotatedTarget`
-    /// carries a full copy of the expression — and stamp the 4.5.6 banner.
-    /// Set for a write by [`in_the_profile_of`]; consulted where an annotated axiom
-    /// or a general class axiom would otherwise share a node with its reification,
-    /// and wherever literals are ordered ([`literals_by_text`]).
-    static INLINE_ANON: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// `Model::owlapi_456` for the document being written, which decides how its
+    /// literals are ordered ([`literals_by_text`]) and typed ([`literal_parts`]).
+    /// Set for a write by [`in_the_profile_of`].
+    static OWLAPI_456: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Whether the end of each rendered object — an entity's block with the
     /// nodes that follow it, an annotated IRI's, a general axiom's — is marked
     /// with an `OBJECT_END` comment, for the Turtle writer to read.
     static OBJECT_ENDS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// The anonymous individuals of the document being written that appear more
-    /// than once (see [`anonymous_appearances`]): each is written by its node id
-    /// wherever it is an object. One that appears once is written in place.
-    static ANON_REPEATED: std::cell::RefCell<std::collections::HashSet<String>> =
-        std::cell::RefCell::new(std::collections::HashSet::new());
-}
-
-/// How many times each anonymous individual appears in the document: as either
-/// end of an object property assertion, the object of a negative one, a member
-/// of a same- or different-individuals axiom, a value in a class expression or a
-/// rule, or the value of an annotation. A subject an assertion is about — of a
-/// class assertion, a data property assertion, an annotation assertion — is not
-/// an appearance.
-fn anonymous_appearances(model: &Model) -> HashMap<String, usize> {
-    anonymous_references(model, true)
-}
-
-/// The anonymous individuals the document states something ABOUT elsewhere than
-/// in a block of their own: every object position an individual takes (a
-/// property assertion's object, an annotation value, a class expression's
-/// individual, a member of a sameness or difference, a rule argument).
-fn anonymous_objects(model: &Model) -> HashSet<String> {
-    anonymous_references(model, false).into_keys().collect()
-}
-
-/// How many times each anonymous individual appears where an
-/// [`anonymous_appearances`] count takes it; the subject of an object property
-/// assertion counts only when `assertion_subjects` (its object always does).
-fn anonymous_references(model: &Model, assertion_subjects: bool) -> HashMap<String, usize> {
-    use horned_owl::model::{AnnotationValue as AV, Atom, IArgument};
-    let mut n: HashMap<String, usize> = HashMap::new();
-    fn ind(n: &mut HashMap<String, usize>, i: &Individual<RcStr>) {
-        if let Individual::Anonymous(a) = i {
-            *n.entry(a.0.as_ref().to_string()).or_default() += 1;
-        }
-    }
-    fn ce(n: &mut HashMap<String, usize>, c: &CE<RcStr>) {
-        match c {
-            CE::ObjectHasValue { i, .. } => ind(n, i),
-            CE::ObjectOneOf(v) => v.iter().for_each(|i| ind(n, i)),
-            CE::ObjectIntersectionOf(v) | CE::ObjectUnionOf(v) => v.iter().for_each(|x| ce(n, x)),
-            CE::ObjectComplementOf(x) => ce(n, x),
-            CE::ObjectSomeValuesFrom { bce, .. }
-            | CE::ObjectAllValuesFrom { bce, .. }
-            | CE::ObjectMinCardinality { bce, .. }
-            | CE::ObjectMaxCardinality { bce, .. }
-            | CE::ObjectExactCardinality { bce, .. } => ce(n, bce),
-            _ => {}
-        }
-    }
-    fn ann(n: &mut HashMap<String, usize>, a: &horned_owl::model::Annotation<RcStr>) {
-        if let AV::AnonymousIndividual(x) = &a.av {
-            *n.entry(x.0.as_ref().to_string()).or_default() += 1;
-        }
-    }
-    fn iarg(n: &mut HashMap<String, usize>, a: &IArgument<RcStr>) {
-        if let IArgument::Individual(i) = a {
-            ind(n, i);
-        }
-    }
-    for ac in model.ont.iter() {
-        for a in &ac.ann {
-            ann(&mut n, a);
-        }
-        match &ac.component {
-            Component::OntologyAnnotation(o) => ann(&mut n, &o.0),
-            Component::AnnotationAssertion(aa) => ann(&mut n, &aa.ann),
-            Component::ObjectPropertyAssertion(a) => {
-                // An assertion on an inverse is stated the other way round.
-                let (from, to) = match a.ope {
-                    OPE::ObjectProperty(_) => (&a.from, &a.to),
-                    OPE::InverseObjectProperty(_) => (&a.to, &a.from),
-                };
-                if assertion_subjects {
-                    ind(&mut n, from);
-                }
-                ind(&mut n, to);
-            }
-            Component::NegativeObjectPropertyAssertion(a) => ind(&mut n, &a.to),
-            Component::SameIndividual(a) => a.0.iter().for_each(|i| ind(&mut n, i)),
-            Component::DifferentIndividuals(a) => a.0.iter().for_each(|i| ind(&mut n, i)),
-            Component::ClassAssertion(a) => ce(&mut n, &a.ce),
-            Component::SubClassOf(a) => {
-                ce(&mut n, &a.sub);
-                ce(&mut n, &a.sup);
-            }
-            Component::EquivalentClasses(a) => a.0.iter().for_each(|x| ce(&mut n, x)),
-            Component::DisjointClasses(a) => a.0.iter().for_each(|x| ce(&mut n, x)),
-            Component::DisjointUnion(a) => a.1.iter().for_each(|x| ce(&mut n, x)),
-            Component::ObjectPropertyDomain(a) => ce(&mut n, &a.ce),
-            Component::ObjectPropertyRange(a) => ce(&mut n, &a.ce),
-            Component::DataPropertyDomain(a) => ce(&mut n, &a.ce),
-            Component::HasKey(a) => ce(&mut n, &a.ce),
-            Component::Rule(r) => {
-                for atom in r.head.iter().chain(r.body.iter()) {
-                    match atom {
-                        Atom::ClassAtom { pred, arg } => {
-                            ce(&mut n, pred);
-                            iarg(&mut n, arg);
-                        }
-                        Atom::ObjectPropertyAtom { args, .. } => {
-                            iarg(&mut n, &args.0);
-                            iarg(&mut n, &args.1);
-                        }
-                        Atom::SameIndividualAtom(a, b) | Atom::DifferentIndividualsAtom(a, b) => {
-                            iarg(&mut n, a);
-                            iarg(&mut n, b);
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    n
-}
-
-/// An anonymous individual in object position: in place when it appears once,
-/// by its node id otherwise.
-fn anonymous_object(id: &str, pad: &str) -> String {
-    if ANON_REPEATED.with(|r| r.borrow().contains(id)) {
-        format!("{pad}<rdf:Description rdf:nodeID=\"{}\"/>\n", esc_attr(id.trim_start_matches("_:")))
-    } else {
-        format!("{pad}<rdf:Description/>\n")
-    }
 }
 
 // === Anonymous individuals ===============================================
@@ -715,20 +586,12 @@ fn anon_doc_active() -> bool {
 /// The anonymous individual `x` as the object of the property element `q`
 /// at `pad`.
 fn anon_slot(q: &str, x: &str, pad: &str) -> String {
-    if anon_doc_active() {
-        format!("{pad}{ANON_SLOT}{q}{ANON_SEP}{x}\n")
-    } else {
-        format!("{pad}<{q}>\n{pad}    <rdf:Description/>\n{pad}</{q}>\n")
-    }
+    format!("{pad}{ANON_SLOT}{q}{ANON_SEP}{x}\n")
 }
 
 /// The anonymous individual `x` as a member of a collection at `pad`.
 fn anon_item(x: &str, pad: &str) -> String {
-    if anon_doc_active() {
-        format!("{pad}{ANON_SLOT}{ANON_SEP}{x}\n")
-    } else {
-        anonymous_object(x, pad)
-    }
+    format!("{pad}{ANON_SLOT}{ANON_SEP}{x}\n")
 }
 
 /// An individual as the object of the property element `q` at `pad`.
@@ -1534,28 +1397,22 @@ pub(crate) fn end_object<W: Write>(w: &mut W) -> Result<()> {
     Ok(())
 }
 
-/// Whether this document renders anonymous class expressions inline everywhere
-/// — see [`crate::model::Model::owlapi_456`].
-pub(crate) fn inline_anon() -> bool {
-    INLINE_ANON.with(|c| c.get())
-}
-
 /// Whether the document being written orders its literals by their text before
 /// their datatype — see [`crate::model::Model::owlapi_456`].
 pub(crate) fn literals_by_text() -> bool {
-    inline_anon()
+    OWLAPI_456.with(|c| c.get())
 }
 
 /// This thread writes a document of `model`'s profile until the value returned is
-/// dropped: [`inline_anon`] and [`literals_by_text`] answer for it.
+/// dropped: [`literals_by_text`] and [`literal_parts`] answer for it.
 pub(crate) fn in_the_profile_of(model: &Model) -> impl Drop {
     struct Before(bool);
     impl Drop for Before {
         fn drop(&mut self) {
-            INLINE_ANON.with(|c| c.set(self.0));
+            OWLAPI_456.with(|c| c.set(self.0));
         }
     }
-    Before(INLINE_ANON.with(|c| c.replace(model.owlapi_456)))
+    Before(OWLAPI_456.with(|c| c.replace(model.owlapi_456)))
 }
 
 /// This thread orders literals as a document of `model` does, until the value returned is
@@ -2133,7 +1990,7 @@ fn write_header_and_ontology<W: Write>(
 fn untyped_string(av: &AnnotationValue<RcStr>) -> AnnotationValue<RcStr> {
     match av {
         AnnotationValue::Literal(Literal::Datatype { literal, datatype_iri })
-            if datatype_iri.as_ref() == XSD_STRING && !inline_anon() =>
+            if datatype_iri.as_ref() == XSD_STRING =>
         {
             AnnotationValue::Literal(Literal::Simple { literal: literal.clone() })
         }
@@ -2494,10 +2351,7 @@ pub(crate) fn reif_signature(block: &str) -> String {
         format!("C\u{1}{members}")
     } else if let Some(v) = between(block, "<owl:annotatedTarget", "</owl:annotatedTarget>") {
         // Plain/typed/lang literal: skip any attributes up to the closing `>`.
-        let (attributes, text) = v.split_once('>').unwrap_or((v, ""));
-        if inline_anon() && text.trim_start().starts_with('<') && !attributes.contains("parseType") {
-            return format!("{prop}{}", "\u{1}A\u{1}");
-        }
+        let text = v.split_once('>').map_or("", |(_, text)| text);
         format!("L\u{1}{text}")
     } else {
         String::new()
@@ -2644,8 +2498,7 @@ fn order_roots(
 /// id, and the roots in its place are the `owl:Annotation` nodes of its
 /// annotations (see `annotation_roots`), each keyed by its own id. The axiom's
 /// block itself is returned, by id, to be defined after the first root that
-/// names it; an inline-anon document writes it in each of them instead. The nodes so
-/// stated are added to `stated`.
+/// names it. The nodes so stated are added to `stated`.
 fn nested_roots(
     blocks: Vec<KeyedBlock>,
     nested: &HashMap<u64, crate::io::genid::NestedAnnotations>,
@@ -2654,18 +2507,13 @@ fn nested_roots(
 ) -> (Vec<KeyedBlock>, Vec<(String, String)>) {
     let mut roots = Vec::new();
     let mut defs = Vec::new();
-    // The blocks of the axiom nodes, by node, where the document writes them in place.
-    let in_place: HashMap<u64, String> = match inline_anon() {
-        true => blocks.iter().filter_map(|(key, _, block)| Some(((*key)?, block.clone()))).collect(),
-        false => HashMap::new(),
-    };
     for (key, i, block) in blocks {
         match key.and_then(|g| nested.get(&g).map(|n| (g, n))) {
             Some((g, n)) => {
                 stated.insert(g);
                 let gid = format!("genid{g}");
                 defs.push((gid.clone(), inject_nodeid(&block, &gid)));
-                for (id, root) in annotation_roots(g, n, &in_place, prefixes) {
+                for (id, root) in annotation_roots(g, n, prefixes) {
                     roots.push((Some(id), i, root));
                 }
             }
@@ -2680,9 +2528,6 @@ fn nested_roots(
             },
         }
     }
-    if inline_anon() {
-        defs.clear();
-    }
     (roots, defs)
 }
 
@@ -2690,19 +2535,15 @@ fn nested_roots(
 /// roots of its graph, with their ids. Each annotation that is annotated is a
 /// node of its own whose source is what it annotates — `node`, by id, or the
 /// annotation it is on, nested — and the roots are those none of whose own
-/// annotations is annotated. A node of `in_place` is written there and not named alone.
+/// annotations is annotated.
 fn annotation_roots(
     node: u64,
     nested: &crate::io::genid::NestedAnnotations,
-    in_place: &HashMap<u64, String>,
     prefixes: &[(String, String)],
 ) -> Vec<(u64, String)> {
     let mut ids = nested.ids.iter().copied();
     let mut roots = Vec::new();
-    let source = |n: u64| match in_place.get(&n) {
-        Some(block) => nested_source(&inject_nodeid(block, &format!("genid{n}"))),
-        None => format!("        <owl:annotatedSource rdf:nodeID=\"genid{n}\"/>\n"),
-    };
+    let source = |n: u64| format!("        <owl:annotatedSource rdf:nodeID=\"genid{n}\"/>\n");
     // The later pairs of an axiom written as pairs annotate the same nodes.
     let more: String = nested.sources.iter().map(|n| source(*n)).collect();
     annotation_nodes(&nested.anns, &source(node), &more, &mut ids, &mut roots, prefixes);
@@ -2888,21 +2729,7 @@ fn render_ce(ce: &CE<RcStr>, indent: usize, g: &Genids) -> String {
                 Individual::Named(n) => {
                     format!("{pad2}<owl:hasValue rdf:resource=\"{}\"/>\n", esc_attr(n.0.as_ref()))
                 }
-                Individual::Anonymous(a) if anon_doc_active() => anon_slot("owl:hasValue", a.0.as_ref(), &pad2),
-                Individual::Anonymous(a) => {
-                    let id = a.0.as_ref();
-                    if ANON_REPEATED.with(|r| r.borrow().contains(id)) {
-                        format!(
-                            "{pad2}<owl:hasValue rdf:nodeID=\"{}\"/>\n",
-                            esc_attr(id.trim_start_matches("_:"))
-                        )
-                    } else {
-                        format!(
-                            "{pad2}<owl:hasValue>\n{}{pad2}</owl:hasValue>\n",
-                            anonymous_object(id, &" ".repeat(indent + 8))
-                        )
-                    }
-                }
+                Individual::Anonymous(a) => anon_slot("owl:hasValue", a.0.as_ref(), &pad2),
             };
             format!(
                 "{pad}<owl:Restriction>\n{}{value}{pad}</owl:Restriction>\n",
@@ -3710,8 +3537,7 @@ pub(crate) fn facet_rank(iri: &str) -> usize {
 /// resource in both places. An anonymous range of an annotated axiom is a node
 /// of its own: named by the id the numbering pass gave it (`seq`, recorded once
 /// for each annotated axiom and consumed in allocation order from `pos`) in the
-/// edge and in each reification, and defined once. An inline-anon document
-/// numbers nothing: each axiom nests a copy in its edge and in its reification.
+/// edge and in each reification, and defined once.
 fn data_range_statement(
     subject: &str,
     (tag, prop): (&str, &str),
@@ -3726,10 +3552,6 @@ fn data_range_statement(
     let mut out = Statement::default();
     let target = match dr {
         DR::Datatype(d) => format!("        <owl:annotatedTarget rdf:resource=\"{}\"/>\n", esc_attr(d.0.as_ref())),
-        _ if inline_anon() => {
-            out.edges = edge.repeat(t.own_edges());
-            render_data_range_at("owl:annotatedTarget", dr, 8)
-        }
         _ if t.annotated.is_empty() => String::new(),
         _ => {
             let sig = crate::io::genid::dr_sig(dr);
@@ -3810,7 +3632,7 @@ fn class_statement(
         by_sig.and_then(|m| m.get(&sig)).copied().filter(|_| reused.is_some_and(|r| r.contains(&sig)))
     };
     let mut inside = Genids::new();
-    if reused.is_some_and(|r| !r.is_empty()) && !inline_anon() {
+    if reused.is_some_and(|r| !r.is_empty()) {
         let mut found = horned_owl::visitor::immutable::Walk::new(Expressions::default());
         found.class_expression(ce);
         for inner in found.into_visit().0.iter().skip(1) {
@@ -3823,10 +3645,6 @@ fn class_statement(
     let mut out = Statement::default();
     let target = match ce {
         CE::Class(c) => format!("        <owl:annotatedTarget rdf:resource=\"{}\"/>\n", esc_attr(c.0.as_ref())),
-        _ if inline_anon() => {
-            out.edges = edge.repeat(t.own_edges());
-            format!("        <owl:annotatedTarget>\n{}        </owl:annotatedTarget>\n", render_ce(ce, 12, &inside))
-        }
         _ if t.annotated.is_empty() && named_elsewhere(ce).is_none() => String::new(),
         _ => {
             let id = match t.annotated.len() {
@@ -3906,27 +3724,14 @@ struct Twins<'a, T> {
     /// Whether an unannotated axiom states it.
     plain: bool,
     annotated: Vec<&'a [(String, AnnotationValue<RcStr>)]>,
-    /// Whether the source names one target for the annotated axioms, so that they state
-    /// one edge in an inline-anon document too ([`crate::model::Model::one_target`]).
-    one_target: bool,
 }
 
-impl<T> Twins<'_, T> {
-    /// The edges an inline-anon document states of the value where it is anonymous: one
-    /// for each axiom, each with a copy of it.
-    fn own_edges(&self) -> usize {
-        usize::from(self.plain) + if self.one_target { self.annotated.len().min(1) } else { self.annotated.len() }
-    }
-}
-
-/// `values`, of an edge of which the source names `one_target` for its annotated axioms
-/// or does not, as one statement per distinct value, ordered by `cmp`: axioms that
+/// `values` as one statement per distinct value, ordered by `cmp`: axioms that
 /// differ only in their annotations state one edge, of one node, and each
 /// annotated one reifies it.
 #[allow(clippy::type_complexity)]
 fn twins<'a, T>(
     values: &'a [(T, Vec<(String, AnnotationValue<RcStr>)>)],
-    one_target: bool,
     cmp: impl Fn(&T, &T) -> std::cmp::Ordering,
 ) -> Vec<Twins<'a, T>> {
     let mut sorted: Vec<(&'a T, Vec<(String, AnnotationValue<RcStr>)>, &'a [(String, AnnotationValue<RcStr>)])> =
@@ -3937,7 +3742,7 @@ fn twins<'a, T>(
     let mut out: Vec<Twins<'a, T>> = Vec::new();
     for (value, _, anns) in sorted {
         if !out.last().is_some_and(|t| cmp(t.value, value).is_eq()) {
-            out.push(Twins { value, plain: false, annotated: Vec::new(), one_target });
+            out.push(Twins { value, plain: false, annotated: Vec::new() });
         }
         let t = out.last_mut().expect("pushed above");
         if anns.is_empty() {
@@ -4104,35 +3909,16 @@ fn render_gci_equivalent_annotated(
     ops.sort_by(|a, b| cmp_ce(a, b));
     let (src, tgt) = (ops[0], ops[1]);
     let no_g = Genids::new();
-    // Inline-anon: the edge nests a full copy of the target inside the source
-    // block, the annotatedTarget carries another, and no standalone definition
-    // follows the axiom.
-    let (edge, target, defn) = if inline_anon() {
-        (
-            format!(
-                "                <owl:equivalentClass>\n{}                </owl:equivalentClass>\n",
-                render_ce(tgt, 20, &no_g)
-            ),
-            format!(
-                "        <owl:annotatedTarget>\n{}        </owl:annotatedTarget>\n",
-                render_ce(tgt, 12, &no_g)
-            ),
-            String::new(),
-        )
-    } else {
-        let gid = gid_override.clone().unwrap_or_else(|| {
-            shared
-                .get("__general__")
-                .and_then(|m| m.get(&crate::io::genid::ce_sig(tgt)))
-                .map(|g| format!("genid{g}"))
-                .unwrap_or_default()
-        });
-        (
-            format!("                <owl:equivalentClass rdf:nodeID=\"{gid}\"/>\n"),
-            format!("        <owl:annotatedTarget rdf:nodeID=\"{gid}\"/>\n"),
-            inject_nodeid(&render_ce(tgt, 4, &no_g), &gid),
-        )
-    };
+    let gid = gid_override.clone().unwrap_or_else(|| {
+        shared
+            .get("__general__")
+            .and_then(|m| m.get(&crate::io::genid::ce_sig(tgt)))
+            .map(|g| format!("genid{g}"))
+            .unwrap_or_default()
+    });
+    let edge = format!("                <owl:equivalentClass rdf:nodeID=\"{gid}\"/>\n");
+    let target = format!("        <owl:annotatedTarget rdf:nodeID=\"{gid}\"/>\n");
+    let defn = inject_nodeid(&render_ce(tgt, 4, &no_g), &gid);
     let src_block = insert_before_close(&render_ce(src, 12, &no_g), &edge);
     let mut s = String::from("    <owl:Axiom>\n");
     s.push_str("        <owl:annotatedSource>\n");
@@ -4198,17 +3984,6 @@ fn render_gci_subclass_annotated(
                 String::new(),
             )
         }
-        _ if inline_anon() => (
-            format!(
-                "                <rdfs:subClassOf>\n{}                </rdfs:subClassOf>\n",
-                render_ce(sup, 20, &no_g)
-            ),
-            format!(
-                "        <owl:annotatedTarget>\n{}        </owl:annotatedTarget>\n",
-                render_ce(sup, 12, &no_g)
-            ),
-            String::new(),
-        ),
         _ => {
             let gid = gid_override.clone().unwrap_or_else(|| {
                 shared
@@ -4259,36 +4034,17 @@ fn render_gci_disjoint_annotated(
     ops.sort_by(|a, b| cmp_ce(a, b));
     let (src, tgt) = (ops[0], ops[1]);
     let no_g = Genids::new();
-    // Inline-anon: the edge nests a full copy of the target inside the source
-    // block, the annotatedTarget carries another, and no standalone definition
-    // follows the axiom.
-    let (edge, target, defn) = if inline_anon() {
-        (
-            format!(
-                "                <owl:disjointWith>\n{}                </owl:disjointWith>\n",
-                render_ce(tgt, 20, &no_g)
-            ),
-            format!(
-                "        <owl:annotatedTarget>\n{}        </owl:annotatedTarget>\n",
-                render_ce(tgt, 12, &no_g)
-            ),
-            String::new(),
-        )
-    } else {
-        let gid = gid_override.clone().unwrap_or_else(|| {
-            shared
-                .get("__general__")
-                .and_then(|m| m.get(&crate::io::genid::ce_sig(tgt)))
-                .map(|g| format!("genid{g}"))
-                .unwrap_or_default()
-        });
-        (
-            format!("                <owl:disjointWith rdf:nodeID=\"{gid}\"/>\n"),
-            format!("        <owl:annotatedTarget rdf:nodeID=\"{gid}\"/>\n"),
-            // Target restriction standalone with nodeID (the shared node's definition).
-            inject_nodeid(&render_ce(tgt, 4, &no_g), &gid),
-        )
-    };
+    let gid = gid_override.clone().unwrap_or_else(|| {
+        shared
+            .get("__general__")
+            .and_then(|m| m.get(&crate::io::genid::ce_sig(tgt)))
+            .map(|g| format!("genid{g}"))
+            .unwrap_or_default()
+    });
+    let edge = format!("                <owl:disjointWith rdf:nodeID=\"{gid}\"/>\n");
+    let target = format!("        <owl:annotatedTarget rdf:nodeID=\"{gid}\"/>\n");
+    // Target restriction standalone with nodeID (the shared node's definition).
+    let defn = inject_nodeid(&render_ce(tgt, 4, &no_g), &gid);
     let src_block = insert_before_close(&render_ce(src, 12, &no_g), &edge);
     let mut s = String::from("    <owl:Axiom>\n");
     s.push_str("        <owl:annotatedSource>\n");
@@ -4565,7 +4321,7 @@ fn annotation_body(
             }
         }
         for (p, av, nested) in &sorted {
-            if !nested.is_empty() && !(anon_doc_active() && matches!(av, AnnotationValue::AnonymousIndividual(_))) {
+            if !nested.is_empty() && !matches!(av, AnnotationValue::AnonymousIndividual(_)) {
                 after.push_str(&render_reification(iri, p, av, nested, prefixes));
             }
         }
@@ -4661,9 +4417,6 @@ fn save_inner<W: Write>(model: &mut Model, written: &DocumentPrefixes, w: &mut W
     // Which datatype this document's untyped literals key as; it decides their
     // sort position against typed ones (see `plain_datatype`).
     key_untyped_literals_as(model);
-    let repeated: std::collections::HashSet<String> =
-        anonymous_appearances(model).into_iter().filter(|(_, n)| *n > 1).map(|(id, _)| id).collect();
-    ANON_REPEATED.with(|r| *r.borrow_mut() = repeated);
     // The class frames holding a plain/`xsd:string` twin, each with its
     // annotation assertions in the order it writes them; read after the datatype
     // key above is set, which they are ordered by.
@@ -4840,32 +4593,21 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         prefixes.insert(0, (String::new(), document_namespace(&hdr_iri)));
     }
     let prefixes = prefixes;
-    // Compute genid blank-node numbering from the model (replaces the ids scanned
-    // from the input document, which are wrong once om re-numbers). An
-    // inline-anon document writes none of its numbers, and orders its `owl:Axiom`
-    // blocks and its rules by them: the pass gives those alone, and every other
-    // lookup below comes back empty — which is what routes each anonymous
-    // expression to its inline rendering.
     if model.owlapi_456 {
         return crate::io::rdf_frames::write(model, &written.declared, &prefixes, &twin_orders, w);
     }
+    // Compute genid blank-node numbering from the model (replaces the ids scanned
+    // from the input document, which are wrong once om re-numbers).
     let genid_pass = crate::io::genid::compute(model, &twin_orders, 0, 0);
     drop(twin_orders);
     // Publish which anonymous expressions ended up sharing ONE blank node, so the
     // OFN file handed on right after this can carry the fact to the next command.
     // Without it the identity is lost and the next RDF/XML write renumbers.
-    if !model.owlapi_456 {
-        model.rdf_shared_anon = genid_pass
-            .shared
-            .iter()
-            .map(|(owner, m)| {
-                (
-                    owner.clone(),
-                    m.keys().map(|sig| crate::io::anon_sig_hash(sig)).collect(),
-                )
-            })
-            .collect();
-    }
+    model.rdf_shared_anon = genid_pass
+        .shared
+        .iter()
+        .map(|(owner, m)| (owner.clone(), m.keys().map(|sig| crate::io::anon_sig_hash(sig)).collect()))
+        .collect();
     let shared_genids = &genid_pass.shared;
     // Per-owner genids in ALLOCATION order, consumed positionally below: two
     // annotated axioms over structurally-equal expressions are two distinct nodes,
@@ -4945,13 +4687,6 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     type PropReif = (String, String, Option<String>, Vec<(String, AnnotationValue<RcStr>)>, bool);
     let mut prop_reif: BTreeMap<String, Vec<PropReif>> = BTreeMap::new();
     let mut ann_assertions: BTreeMap<String, Vec<Ann>> = BTreeMap::new();
-    let mut anon_ind: BTreeMap<String, Vec<Ann>> = BTreeMap::new();
-    // `rdf:type` of an anonymous individual — `ClassAssertion(C, _:x)`, the first
-    // child of its `<rdf:Description>` block. It is what says the block describes
-    // an individual at all: a reader meeting a bare blank node with only
-    // annotations on it has nothing to tell it apart from the structure a
-    // document leaves behind, and an SSSOM mapping set is exactly this shape.
-    let mut anon_ind_types: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut sub_ann_prop: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut sub_obj_prop: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut sub_data_prop: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -5060,15 +4795,11 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     // the target.
     type EdgeReif = (&'static str, String, String, Vec<(String, AnnotationValue<RcStr>)>);
     let mut edge_reifs: HashMap<Entity, Vec<EdgeReif>> = HashMap::new();
-    // Those of the pairs of named classes a class's frame has a block of: each
-    // disjointness, and each equivalence that is stated of the other class.
+    // Those of the pairs of named classes that are disjoint.
     let mut class_pair_reifs: HashMap<Entity, Vec<EdgeReif>> = HashMap::new();
-    // An annotated axiom about the pair `a` and `b`, stated of `a`. An inline-anon
-    // document writes its block in the frame of each.
+    // An annotated axiom about the pair `a` and `b`, stated of `a`.
     let pair_reif = |reifs: &mut HashMap<Entity, Vec<EdgeReif>>, kind: Kind, pred, a: &String, b: &String, ac| {
-        for frame in [a, b].into_iter().take(if inline_anon() && a != b { 2 } else { 1 }) {
-            reifs.entry((kind, frame.clone())).or_default().push((pred, a.clone(), b.clone(), ax_anns(ac)));
-        }
+        reifs.entry((kind, a.clone())).or_default().push((pred, a.clone(), b.clone(), ax_anns(ac)));
     };
     // A binary property axiom is stated of its first member in order.
     let ordered = |a: String, b: String| if iri_key(&a) <= iri_key(&b) { (a, b) } else { (b, a) };
@@ -5094,10 +4825,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     // annotations. Any one of them stops the write before its first byte.
     let mut left_out: Vec<&AnnotatedComponent<RcStr>> = Vec::new();
     // Anonymous individuals are written from the model.
-    // A document that numbers no node has none to state an individual from, and
-    // writes what is stated of each where the individuals stand.
-    let anon_model =
-        !model.owlapi_456 && model.ont.iter().any(|ac| !crate::io::genid::referenced_anonymous(ac).is_empty());
+    let anon_model = model.ont.iter().any(|ac| !crate::io::genid::referenced_anonymous(ac).is_empty());
     let individual_roots = individual_roots(model, &genid_pass);
     // The statements of root blocks that an axiom about an anonymous
     // individual makes, by the position the numbering pass reached the axiom
@@ -5112,13 +4840,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         ANON_DOC.with(|d| *d.borrow_mut() = Some(doc));
     }
     let annotated = |ac: &AnnotatedComponent<RcStr>| !ac.ann.is_empty();
-    // An anonymous individual that is also an object somewhere is stated where it
-    // is the object, with everything said about it nested there; this layout
-    // gives each such statement a block of its own instead.
-    let anon_objects = anonymous_objects(model);
-    let nested_anon = |i: &str| anon_objects.contains(i);
     let mut chains: Vec<&AnnotatedComponent<RcStr>> = Vec::new();
-    let mut same: Vec<&AnnotatedComponent<RcStr>> = Vec::new();
     for ac in model.ont.iter() {
         // An annotation of an annotation is stated on the ontology, and on an
         // axiom the numbering pass numbered its nodes for.
@@ -5186,7 +4908,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                                 recorded(format!("~INV\u{1}{pred}\u{1}{}", o.0.as_ref()))
                                     .map(|gid| (inverse_node_def(&gid, o.0.as_ref()), gid))
                             }
-                            EdgeObject::Class(ce) if !matches!(ce, CE::Class(_)) && !inline_anon() => {
+                            EdgeObject::Class(ce) if !matches!(ce, CE::Class(_)) => {
                                 recorded(format!("INVCE\u{1}{pred}\u{1}{}", crate::io::genid::ce_sig(ce)))
                                     .map(|gid| (inject_nodeid(&render_ce(ce, 4, &no_g), &gid), gid))
                             }
@@ -5395,16 +5117,8 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 }));
                 disjoint_union.entry(du.0 .0.as_ref().to_string()).or_default().push((items, named, ax_anns(ac)));
             }
-            // An inline-anon document states every difference of named individuals
-            // as one node with its members, and none of its annotations.
-            Component::DifferentIndividuals(di) if inline_anon() && crate::io::genid::all_named(&di.0) => {
-                let members: Vec<String> = sorted_members(&di.0).into_iter().flatten().collect();
-                gci_blocks.push((ac, render_all_different(&members, "")));
-            }
-            // …and every pair of a sameness as an edge.
-            Component::SameIndividual(si) if inline_anon() && crate::io::genid::all_named(&si.0) => same.push(ac),
             Component::DifferentIndividuals(di) => {
-                let members = if anon_model { slot_members(&di.0) } else { sorted_members(&di.0) };
+                let members = slot_members(&di.0);
                 let slot = |m: &Option<String>| m.as_ref().is_some_and(|x| x.starts_with(ANON_SLOT));
                 match (members.len(), members.first()) {
                     // A pair of anonymous individuals is stated where the first
@@ -5446,9 +5160,6 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     }
                     (2, _) => left_out.push(ac),
                     _ => {
-                        if members.iter().any(Option::is_none) {
-                            left_out.push(ac);
-                        }
                         let named: Vec<String> = members.into_iter().flatten().collect();
                         let identity = crate::io::genid::axiom_identity(ac);
                         let own_graph = format!("{}{identity}", crate::io::genid::GENERAL_GRAPH);
@@ -5474,7 +5185,6 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 // An annotated pair of named members reifies its one edge, and
                 // a longer sameness of named members each of its pairs.
                 let all_named = members.iter().all(Option::is_some);
-                let named_pair = members.len() == 2 && all_named;
                 // A sameness with an anonymous member is stated in the graph
                 // that reaches it first: its first member's, or one that names
                 // one of its anonymous members before. A named member that is
@@ -5485,7 +5195,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 // unannotated one, which no graph states, is an edge of the
                 // member's own block all the same. A sameness of anonymous
                 // individuals only is stated where its first member is.
-                if anon_model && !all_named {
+                if !all_named {
                     let members = slot_members(&si.0);
                     let named = |m: &Option<String>| m.clone().filter(|m| !m.starts_with(ANON_SLOT));
                     let Some(first) = members.first().and_then(named) else { continue };
@@ -5505,17 +5215,11 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     }
                     continue;
                 }
-                if (annotated(ac) && !all_named)
-                    || members.first().is_some_and(Option::is_none)
-                    || (members.len() > 2 && members.iter().any(Option::is_none))
-                {
-                    left_out.push(ac);
-                }
-                if members.len() > 2 && all_named {
+                if members.len() > 2 {
                     // A chain, placed after the rest.
                     chains.push(ac);
                 } else {
-                    if annotated(ac) && named_pair {
+                    if annotated(ac) && members.len() == 2 {
                         if let (Some(subject), Some(object)) = (&members[0], &members[1]) {
                             edge_reifs.entry((Kind::NamedIndividual, subject.clone())).or_default().push((
                                 "http://www.w3.org/2002/07/owl#sameAs",
@@ -5562,18 +5266,6 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                         ac.ann.iter().map(|a| (a.ap.0.as_ref().to_string(), a.av.clone())).collect();
                     if let CE::Class(a) = &eq.0[0] {
                         equiv_class.entry(a.0.as_ref().to_string()).or_default().push((eq.0[1].clone(), anns));
-                        // The block of `a` is written with its edge.
-                        match &eq.0[1] {
-                            CE::Class(b) if inline_anon() && annotated(ac) && a != b => {
-                                class_pair_reifs.entry((Kind::Class, b.0.to_string())).or_default().push((
-                                    P_EQUIV_CLASS,
-                                    a.0.to_string(),
-                                    b.0.to_string(),
-                                    ax_anns(ac),
-                                ));
-                            }
-                            _ => {}
-                        }
                     } else if let CE::Class(b) = &eq.0[1] {
                         equiv_class.entry(b.0.as_ref().to_string()).or_default().push((eq.0[0].clone(), anns));
                     } else if ac.ann.is_empty() {
@@ -5662,14 +5354,8 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 }
             }
             Component::ClassAssertion(ca) => {
-                if match &ca.i {
-                    Individual::Named(_) => false,
-                    Individual::Anonymous(a) => !anon_model && (annotated(ac) || nested_anon(a.0.as_ref())),
-                } {
-                    left_out.push(ac);
-                }
                 match (&ca.i, &ca.ce) {
-                    (Individual::Anonymous(_), _) if anon_model => {}
+                    (Individual::Anonymous(_), _) => {}
                     (Individual::Named(i), CE::Class(c)) => {
                         let (i, c) = (i.0.as_ref().to_string(), c.0.as_ref().to_string());
                         if annotated(ac) {
@@ -5681,11 +5367,6 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                         .entry(i.0.as_ref().to_string())
                         .or_default()
                         .push((ce.clone(), ax_anns(ac))),
-                    (Individual::Anonymous(a), CE::Class(c)) => anon_ind_types
-                        .entry(a.0.as_ref().to_string())
-                        .or_default()
-                        .push(c.0.as_ref().to_string()),
-                    _ => left_out.push(ac),
                 }
             }
             // A property assertion on a named individual renders as a child of its
@@ -5700,16 +5381,13 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     OPE::ObjectProperty(p) => (p, &opa.from, &opa.to),
                     OPE::InverseObjectProperty(p) => (p, &opa.to, &opa.from),
                 };
-                if !anon_model && !matches!((from, to), (Individual::Named(_), Individual::Named(_))) {
-                    left_out.push(ac);
-                }
                 // A named individual's assertion of an anonymous one, the
                 // object written where the individual's graph writes it. On an
                 // inverse, a graph that reaches the anonymous individual before
                 // the named one's writes it in the named one's root block when
                 // it writes one; no graph states it otherwise, and it is
                 // written in the named one's own block all the same.
-                if let (true, Individual::Named(s), Individual::Anonymous(o)) = (anon_model, from, to) {
+                if let (Individual::Named(s), Individual::Anonymous(o)) = (from, to) {
                     let identity = crate::io::genid::axiom_identity(ac);
                     let home = genid_pass.anon_home.get(&identity).filter(|g| g.as_str() != s.0.as_ref());
                     match home.filter(|g| individual_roots.contains(&((*g).clone(), s.0.as_ref().to_string()))) {
@@ -5747,9 +5425,6 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 }
             }
             Component::DataPropertyAssertion(dpa) => {
-                if !anon_model && !matches!(dpa.from, Individual::Named(_)) {
-                    left_out.push(ac);
-                }
                 if let Individual::Named(s) = &dpa.from {
                     let (attrs, _) = literal_parts(&dpa.to);
                     ind_props.entry(s.0.as_ref().to_string()).or_default().push((
@@ -5819,9 +5494,6 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             // data ones, each by property and then by target.
             // Its annotations are statements of that node, after its terms.
             Component::NegativeObjectPropertyAssertion(n) => {
-                if !anon_model && !matches!((&n.from, &n.to), (Individual::Named(_), Individual::Named(_))) {
-                    left_out.push(ac);
-                }
                 if let (Individual::Named(src), Individual::Named(tgt)) = (&n.from, &n.to) {
                     // An inverse property is a node of its own, nested in the slot.
                     let (key, prop) = match &n.ope {
@@ -5851,9 +5523,6 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 }
             }
             Component::NegativeDataPropertyAssertion(n) => {
-                if !anon_model && !matches!(n.from, Individual::Named(_)) {
-                    left_out.push(ac);
-                }
                 if let Individual::Named(src) = &n.from {
                     neg_assertions.entry(src.0.as_ref().to_string()).or_default().push((
                         1,
@@ -6095,51 +5764,14 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     .map(|a| (a.ap.0.as_ref().to_string(), a.av.clone()))
                     .collect();
                 let entry = (aa.ann.ap.0.as_ref().to_string(), aa.ann.av.clone(), nested);
-                if !anon_model
-                    && ((annotated(ac)
-                        && (matches!(aa.subject, horned_owl::model::AnnotationSubject::AnonymousIndividual(_))
-                            || matches!(aa.ann.av, AnnotationValue::AnonymousIndividual(_))))
-                        || matches!(&aa.subject, horned_owl::model::AnnotationSubject::AnonymousIndividual(a) if nested_anon(a.0.as_ref())))
-                {
-                    left_out.push(ac);
-                }
                 match &aa.subject {
                     horned_owl::model::AnnotationSubject::IRI(s) => {
                         ann_assertions.entry(s.as_ref().to_string()).or_default().push(entry);
                     }
-                    horned_owl::model::AnnotationSubject::AnonymousIndividual(_) if anon_model => {}
-                    horned_owl::model::AnnotationSubject::AnonymousIndividual(a) => {
-                        anon_ind.entry(a.0.as_ref().to_string()).or_default().push(entry);
-                    }
+                    horned_owl::model::AnnotationSubject::AnonymousIndividual(_) => {}
                 }
             }
             _ => {}
-        }
-    }
-    // The samenesses an inline-anon document states every pair of, in the order of the
-    // axioms, which their edges keep: each edge is of the first of its two, and an
-    // annotated axiom has its block in the frame of each member.
-    same.sort_by(|a, b| crate::io::genid::cmp_annotated_axiom(a, b));
-    for ac in same {
-        const SAME_AS: &str = "http://www.w3.org/2002/07/owl#sameAs";
-        let Component::SameIndividual(si) = &ac.component else { unreachable!() };
-        let members: Vec<String> = sorted_members(&si.0).into_iter().flatten().collect();
-        for (i, a) in members.iter().enumerate() {
-            for b in &members[i + 1..] {
-                ind_identity.entry(a.clone()).or_default().push(("owl:sameAs", Some(b.clone())));
-            }
-        }
-        let (true, [a, b, rest @ ..]) = (annotated(ac), members.as_slice()) else { continue };
-        let target = |m: &String| format!("        <owl:annotatedTarget rdf:resource=\"{}\"/>\n", esc_attr(m));
-        let source = |m: &String| format!("        <owl:annotatedSource rdf:resource=\"{}\"/>\n", esc_attr(m));
-        // The pairs share one node: it states the first pair, its annotations, and then
-        // what the other pairs add.
-        let mut block = edge_reif(a, SAME_AS, &target(b), &ax_anns(ac), &prefixes);
-        let sources = if rest.is_empty() { &[][..] } else { &members[1..members.len() - 1] };
-        let more: String = rest.iter().map(target).chain(sources.iter().map(source)).collect();
-        block.insert_str(block.len() - "    </owl:Axiom>\n".len(), &more);
-        for frame in &members {
-            chain_roots.entry((Kind::NamedIndividual, frame.clone())).or_default().push_str(&block);
         }
     }
     // The equivalences of three or more members, in the order their axioms
@@ -6191,7 +5823,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                             // they were numbered, whether it names them or not.
                             let sig = format!("NARY\u{1}{}", crate::io::genid::ce_sig(m));
                             let id = seq_id(shared_seq.get(&owner), &sig, &mut taken_ids);
-                            id.filter(|_| i > 0 && named_ids && !inline_anon()).map(|g| format!("genid{g}"))
+                            id.filter(|_| i > 0 && named_ids).map(|g| format!("genid{g}"))
                         })
                         .collect(),
                 };
@@ -6472,14 +6104,8 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     // The root-block members whose type the document must state where their
     // host's graph names them.
     let declared_entities = crate::io::entities::declared(model);
-    // In the OWL API 4.5.6 profile a document does not state the type of an
-    // entity that only the ontology's own annotations name, and a datatype that
-    // only they name is no entity of the document.
-    let header_only = if model.owlapi_456 { crate::io::entities::header_only(model) } else { HashSet::new() };
-    let states_type = |kind: Kind, iri: &str| {
-        crate::io::entities::missing_type(model, &declared_entities, kind, iri)
-            && !header_only.contains(&crate::io::entities::closure_key(kind, iri))
-    };
+    let states_type =
+        |kind: Kind, iri: &str| crate::io::entities::missing_type(model, &declared_entities, kind, iri);
     let typed_roots: HashSet<Entity> = root_blocks
         .values()
         .flatten()
@@ -6536,7 +6162,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 *last = Some(&ac.component);
             }
             let named = crate::io::entities::kinds_named(ac, false, iri).len();
-            for (i, kind) in crate::io::entities::kinds_named(ac, !model.owlapi_456, iri).into_iter().enumerate() {
+            for (i, kind) in crate::io::entities::kinds_named(ac, true, iri).into_iter().enumerate() {
                 let t = type_iri(kind);
                 if Some(t) == block.0 || !states_type(kind, iri) {
                     continue;
@@ -6582,8 +6208,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         // disappear. This is what keeps `filtered.owl`/`reasoned.owl` stub-free
         // while `mondo-base.owl`, which strips the imports first, gets exactly two.
         let undeclared = |kind: &str, iri: &String| -> bool {
-            let key = format!("{kind}\u{0}{iri}");
-            !model.imports_have(&key) && !header_only.contains(&key)
+            !model.imports_have(&format!("{kind}\u{0}{iri}"))
         };
         // …unless the entity has a BODY here. Every signature entity whose graph is
         // non-empty gets a section; the closure check is only about materialising a
@@ -6680,21 +6305,15 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         // signature just the same, and gets the same stub: OBI types a creation date
         // `^^xsd:date` and nowhere declares it. So is the datatype of a string that
         // states none.
-        let in_header = |i: &str| header_only.contains(&crate::io::entities::closure_key(Kind::Datatype, i));
         datatypes.extend(
             signature
                 .iter()
-                .filter(|(k, i)| *k == Kind::Datatype && keep("dt", Kind::Datatype, i) && !in_header(i))
+                .filter(|(k, i)| *k == Kind::Datatype && keep("dt", Kind::Datatype, i))
                 .map(|(_, i)| i.clone()),
         );
     }
 
     let prefixes = &prefixes;
-    // Whether the annotated axioms of an edge of `iri` name one target in the source.
-    let source_edges = &model.one_target;
-    let one_target = |iri: &str, property: &str| {
-        !source_edges.is_empty() && source_edges.contains(&(iri.to_string(), property.to_string()))
-    };
     // The `owl:Axiom` blocks for this entity's annotated `rdf:type` axioms — its
     // `Declaration`, and each property characteristic it carries. They reify like
     // any other annotated axiom and sit with the rest of the entity's blocks.
@@ -6773,7 +6392,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             ("rdfs:domain", P_DOMAIN, ap_domain.get(iri)),
         ] {
             let by_iri = |a: &String, b: &String| iri_key(a).cmp(&iri_key(b));
-            for t in twins(vals.map_or(&[][..], Vec::as_slice), false, by_iri) {
+            for t in twins(vals.map_or(&[][..], Vec::as_slice), by_iri) {
                 body.push_str(&format!("        <{tag} rdf:resource=\"{}\"/>\n", esc_attr(t.value)));
                 let target = format!("        <owl:annotatedTarget rdf:resource=\"{}\"/>\n", esc_attr(t.value));
                 for anns in &t.annotated {
@@ -6812,7 +6431,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         // does.
         body.push_str(&abody);
         if let Some(defs) = datatype_defs.get(iri) {
-            for t in twins(defs, one_target(iri, P_EQUIV_CLASS), crate::io::owlfunc::cmp_dr) {
+            for t in twins(defs, crate::io::owlfunc::cmp_dr) {
                 let st = data_range_statement(
                     iri,
                     ("owl:equivalentClass", P_EQUIV_CLASS),
@@ -6932,7 +6551,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             ("rdfs:domain", P_DOMAIN, op_domain.get(iri)),
             ("rdfs:range", P_RANGE, op_range.get(iri)),
         ] {
-            for t in twins(vals.map_or(&[][..], Vec::as_slice), one_target(iri, prop), cmp_ce) {
+            for t in twins(vals.map_or(&[][..], Vec::as_slice), cmp_ce) {
                 let st = class_statement(
                     iri,
                     (tag, prop),
@@ -7052,7 +6671,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             let mut dr_defs = String::new();
             let mut seq_pos = 0usize;
             let domains = dp_domain.get(iri).map_or(&[][..], Vec::as_slice);
-            for t in twins(domains, one_target(iri, P_DOMAIN), cmp_ce) {
+            for t in twins(domains, cmp_ce) {
                 let st = class_statement(
                     iri,
                     ("rdfs:domain", P_DOMAIN),
@@ -7069,7 +6688,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 dr_reif.push_str(&st.reifs);
             }
             let ranges = dp_range.get(iri).map_or(&[][..], Vec::as_slice);
-            for t in twins(ranges, one_target(iri, P_RANGE), crate::io::owlfunc::cmp_dr) {
+            for t in twins(ranges, crate::io::owlfunc::cmp_dr) {
                 let st =
                     data_range_statement(iri, ("rdfs:range", P_RANGE), &t, shared_seq.get(iri.as_str()), &mut seq_pos, prefixes);
                 body.push_str(&st.edges);
@@ -7181,15 +6800,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         let mut ann_q: Vec<String> = Vec::new();
         let mut defs: Vec<(String, &CE<RcStr>)> = Vec::new();
         let mut gi = 0usize;
-        // An inline-anon document numbers nothing: the maps and the genid queue
-        // stay empty, so every annotated anonymous expression below takes its
-        // inline rendering.
-        for (ce, anns) in eqs
-            .iter()
-            .chain(sups.iter())
-            .chain(dj_ann_refs.iter())
-            .take_while(|_| !inline_anon())
-        {
+        for (ce, anns) in eqs.iter().chain(sups.iter()).chain(dj_ann_refs.iter()) {
             if matches!(ce, CE::Class(_)) || anns.is_empty() {
                 continue;
             }
@@ -7239,7 +6850,6 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         // Two annotated axioms over one node are one triple: the edge renders
         // once, each axiom keeps its own reification.
         let mut seen_ann_eq_gid: HashSet<String> = HashSet::new();
-        let (mut seen_inline_eq, mut seen_inline_sup): (HashSet<String>, HashSet<String>) = Default::default();
         // The node an annotated axiom of ANOTHER predicate gave this structure is
         // this edge's object only where the numbering pass shared it, on
         // identity; otherwise the edge has an object of its own.
@@ -7278,21 +6888,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     }
                 }
                 _ if !anns.is_empty() => {
-                    if inline_anon() {
-                        // Inline-anon: every axiom renders its own full inline
-                        // edge — two axioms over structurally-equal expressions
-                        // are two anonymous nodes, unless the source names one for
-                        // both — and the reification's annotatedTarget carries its
-                        // own copy.
-                        let inner = render_ce(eq, 12, &operand_map);
-                        let stated = one_target(iri, P_EQUIV_CLASS) && !seen_inline_eq.insert(ce_sig(eq));
-                        if !inner.is_empty() && !stated {
-                            body.push_str(&format!("        <owl:equivalentClass>\n{inner}        </owl:equivalentClass>\n"));
-                        }
-                        let target = format!("        <owl:annotatedTarget>\n{inner}        </owl:annotatedTarget>\n");
-                        equiv_reif.push_str(&node_line(pair_node(eq, anns)));
-                        equiv_reif.push_str(&edge_reif(iri, EQUIV_PROP, &target, anns, prefixes));
-                    } else if let Some(gid) = ann_q.get(aqi).cloned() {
+                    if let Some(gid) = ann_q.get(aqi).cloned() {
                         aqi += 1;
                         if seen_ann_eq_gid.insert(gid.clone()) {
                             body.push_str(&format!("        <owl:equivalentClass rdf:nodeID=\"{gid}\"/>\n"));
@@ -7307,7 +6903,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 }
                 _ => {
                     let sig = ce_sig(eq);
-                    if !inline_anon() && annotated_eq_sigs.contains(&sig) {
+                    if annotated_eq_sigs.contains(&sig) {
                         WRITER_SKIPS.with(|c| c.set(c.get() + 1));
                         // An annotated equivalence over this expression already
                         // emitted the `rdf:nodeID` edge; that is this axiom's
@@ -7378,20 +6974,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     }
                 }
                 _ if !anns.is_empty() => {
-                    if inline_anon() {
-                        // Inline-anon: every axiom renders its own full inline
-                        // edge — two axioms over structurally-equal expressions
-                        // are two anonymous nodes, unless the source names one for
-                        // both — and the reification's annotatedTarget carries its
-                        // own copy.
-                        let inner = render_ce(sup, 12, &operand_map);
-                        let stated = one_target(iri, SUB_PROP) && !seen_inline_sup.insert(ce_sig(sup));
-                        if !inner.is_empty() && !stated {
-                            body.push_str(&format!("        <rdfs:subClassOf>\n{inner}        </rdfs:subClassOf>\n"));
-                        }
-                        let target = format!("        <owl:annotatedTarget>\n{inner}        </owl:annotatedTarget>\n");
-                        sub_reif.push_str(&edge_reif(iri, SUB_PROP, &target, anns, prefixes));
-                    } else if let Some(gid) = ann_q.get(aqi).cloned() {
+                    if let Some(gid) = ann_q.get(aqi).cloned() {
                         aqi += 1;
                         // Two annotated axioms over one shared node are one RDF
                         // triple: the edge renders once, each axiom keeps its own
@@ -7408,7 +6991,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 }
                 _ => {
                     let sig = ce_sig(sup);
-                    if !inline_anon() && annotated_sub_sigs.contains(&sig) {
+                    if annotated_sub_sigs.contains(&sig) {
                         WRITER_SKIPS.with(|c| c.set(c.get() + 1));
                         // An annotated SubClassOf over this same expression already
                         // emitted `<rdfs:subClassOf rdf:nodeID="genidN"/>`; that IS
@@ -7440,24 +7023,6 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 dj_ann.iter().filter(|(ce, _)| ce_sig(ce) == sig).map(|(_, anns)| anns).collect();
             if !twins.is_empty() {
                 let pred = "http://www.w3.org/2002/07/owl#disjointWith";
-                if inline_anon() {
-                    // Inline-anon: each axiom's own inline edge, and the
-                    // reification's annotatedTarget carries its own copy.
-                    let inner = render_ce(dj, 12, &no_g);
-                    let axioms = disjoint_class.get(iri).map_or(0, |v| v.iter().filter(|ce| ce_sig(ce) == sig).count());
-                    let mut edges = axioms.max(twins.len());
-                    if one_target(iri, pred) {
-                        edges -= twins.len() - 1;
-                    }
-                    for _ in 0..edges {
-                        body.push_str(&format!("        <owl:disjointWith>\n{inner}        </owl:disjointWith>\n"));
-                    }
-                    let target = format!("        <owl:annotatedTarget>\n{inner}        </owl:annotatedTarget>\n");
-                    for anns in &twins {
-                        dj_anon_reif.push_str(&edge_reif(iri, pred, &target, anns, prefixes));
-                    }
-                    continue;
-                }
                 if let Some(gid) = ann_q.get(aqi).cloned() {
                     aqi += twins.len();
                     body.push_str(&format!("        <owl:disjointWith rdf:nodeID=\"{gid}\"/>\n"));
@@ -7608,7 +7173,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             let mut ce_type_reif = String::new();
             let mut seq_pos = 0usize;
             let types = ind_types_anon.get(iri).map_or(&[][..], Vec::as_slice);
-            for t in twins(types, one_target(iri, P_RDF_TYPE), cmp_ce) {
+            for t in twins(types, cmp_ce) {
                 let st = class_statement(
                     iri,
                     ("rdf:type", P_RDF_TYPE),
@@ -7630,11 +7195,9 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 // `owl:sameAs` ranks ahead of `owl:differentFrom` among a
                 // subject's statements.
                 let rank = |p: &str| u8::from(p != "owl:sameAs");
-                if !inline_anon() {
-                    edges.sort_by(|a, b| {
-                        rank(a.0).cmp(&rank(b.0)).then_with(|| identity_key(&a.1).cmp(&identity_key(&b.1)))
-                    });
-                }
+                edges.sort_by(|a, b| {
+                    rank(a.0).cmp(&rank(b.0)).then_with(|| identity_key(&a.1).cmp(&identity_key(&b.1)))
+                });
                 // Two axioms stating one edge of named members state it once;
                 // each unnamed member is a node of its own.
                 let mut stated = HashSet::new();
@@ -7786,27 +7349,6 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             write!(w, "{}", resolve_anon(&graph, &place_defs(&roots, Some(&defs))))?;
         }
     }
-    {
-        // What the numbering pass did not number, in the order of the labels,
-        // which are numbers taken in document order.
-        let ids: std::collections::BTreeSet<&String> = anon_ind.keys().chain(anon_ind_types.keys()).collect();
-        for id in ids {
-            // The type first, as it is for a named individual. It is also what
-            // makes the block readable: without it a bare `<rdf:Description>`
-            // carrying only annotations says nothing that distinguishes an
-            // individual from leftover structure.
-            let (elem, mut body) = element_of(sorted_res(&anon_ind_types, id), prefixes);
-            let mut anns = anon_ind.get(id).cloned().unwrap_or_default();
-            anns.sort_by(|a, b| ann_key(&a.0, &a.1).cmp(&ann_key(&b.0, &b.1)));
-            for (p, av, _) in &anns {
-                body.push_str(&render_ann(p, av, prefixes));
-            }
-            match body.as_str() {
-                "" => write!(w, "    <{elem}/>\n")?,
-                _ => write!(w, "    <{elem}>\n{body}    </{elem}>\n")?,
-            }
-        }
-    }
 
     // Annotations: annotation assertions whose subject IRI no typed block carried
     // — the IRI is punned, or it is in no entity signature at all. So both an IRI
@@ -7904,14 +7446,12 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     stated_nested.insert(node);
                     stated_nested.extend(n.sources.iter().copied());
                     let gid = format!("genid{node}");
-                    let in_place = inline_anon().then(|| (node, b.clone())).into_iter().collect();
-                    let roots: Vec<KeyedBlock> = annotation_roots(node, n, &in_place, prefixes)
+                    let roots: Vec<KeyedBlock> = annotation_roots(node, n, prefixes)
                         .into_iter()
                         .map(|(id, root)| (Some(id), 0, root))
                         .collect();
                     let roots = sorted_blocks(roots);
-                    let def = in_place.is_empty().then(|| (gid.clone(), inject_nodeid(b, &gid)));
-                    let text = place_defs(&roots, Some(&def.into_iter().collect()));
+                    let text = place_defs(&roots, Some(&vec![(gid.clone(), inject_nodeid(b, &gid))]));
                     write!(w, "{}", resolve_anon(&graph, &text))?;
                 }
                 None => write!(w, "{}", resolve_anon(&graph, b))?,
@@ -7977,17 +7517,13 @@ fn swrl_iarg(arg: &horned_owl::model::IArgument<RcStr>) -> String {
 }
 
 /// An individual-or-variable argument in its value slot. A variable and a named
-/// individual are the IRI they name; an ANONYMOUS individual is a blank node,
-/// which nests as a description where the reference would go — empty, or naming
-/// its node when the individual appears more than once.
+/// individual are the IRI they name; an ANONYMOUS individual is a blank node, whose
+/// place is marked ([`anon_slot`]).
 fn swrl_iarg_slot(tag: &str, arg: &horned_owl::model::IArgument<RcStr>, indent: usize) -> String {
     use horned_owl::model::{IArgument, Individual};
     let pad = " ".repeat(indent);
     match arg {
-        IArgument::Individual(Individual::Anonymous(a)) if anon_doc_active() => anon_slot(tag, a.0.as_ref(), &pad),
-        IArgument::Individual(Individual::Anonymous(a)) => {
-            format!("{pad}<{tag}>\n{}{pad}</{tag}>\n", anonymous_object(a.0.as_ref(), &format!("{pad}    ")))
-        }
+        IArgument::Individual(Individual::Anonymous(a)) => anon_slot(tag, a.0.as_ref(), &pad),
         other => format!("{pad}<{tag} rdf:resource=\"{}\"/>\n", esc_attr(&swrl_iarg(other))),
     }
 }
@@ -8261,12 +7797,9 @@ fn write_rules<W: Write>(
         match nested.get(id) {
             Some(n) => {
                 stated.insert(*id);
-                let in_place: HashMap<u64, String> = inline_anon().then(|| (*id, b.clone())).into_iter().collect();
-                if in_place.is_empty() {
-                    let gid = format!("genid{id}");
-                    defs.push((gid.clone(), inject_nodeid(&b, &gid)));
-                }
-                let roots = annotation_roots(*id, n, &in_place, prefixes);
+                let gid = format!("genid{id}");
+                defs.push((gid.clone(), inject_nodeid(&b, &gid)));
+                let roots = annotation_roots(*id, n, prefixes);
                 blocks.extend(roots.into_iter().map(|(root_id, root)| (Some(root_id), i, root)));
             }
             None => blocks.push((Some(*id), i, b)),

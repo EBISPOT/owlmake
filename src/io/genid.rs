@@ -3963,7 +3963,6 @@ impl Genids {
             OPE::ObjectProperty(_) => None,
         };
         let mut subject_id = node(self, members[0], None);
-        let first_anon = subject_id.is_some();
         let mut first = None;
         let mut borrowed = false;
         for i in 0..members.len() - 1 {
