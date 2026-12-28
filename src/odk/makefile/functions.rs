@@ -175,6 +175,11 @@ impl MakeModel {
                     }
                     continue;
                 }
+                // What a pattern target computes from its name is nothing for some names.
+                Piece::Text(text) if self.may_be_nothing(text) => {
+                    self.stem_use("decides whether a text of `$(if …)`, `$(or …)` or `$(and …)` is empty".to_string());
+                    return Holds::Something;
+                }
                 Piece::Text(text) if is_there(text) => return Holds::Something,
                 Piece::Text(text) => {
                     asked.push_str(&hold(HeldKind::Computed, text, text));
