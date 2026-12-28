@@ -13804,6 +13804,48 @@ fn verify_and_report_give_a_querys_rows_in_its_order() {
     );
 }
 
+/// `verify` writes what each failing query found to a file named after the query, in
+/// the current folder where no output folder is named or its name is empty, whether or
+/// not what it found fails the command. A query that finds nothing leaves its file as it
+/// was, and one that cannot be run leaves those of the queries before it. The files are
+/// ROBOT 1.9.11's.
+#[test]
+fn verify_leaves_what_a_query_found_in_the_current_folder() {
+    const FOUND: &str = "s,o\r\nhttp://e.org/a,http://e.org/b\r\n";
+    let dir = tmp("verify-found");
+    let cases: [(&[&str], bool, &[&str]); 6] = [
+        (&["--queries", "parents.rq"], false, &["parents.csv"]),
+        (&["--queries", "parents.rq", "--fail-on-violation", "false"], true, &["parents.csv"]),
+        (&["--queries", "none.rq", "parents.rq", "sub/a.b.sparql"], false, &["parents.csv", "a.b.csv"]),
+        (&["--queries", "parents.rq", "ask.rq"], false, &["parents.csv"]),
+        (&["--output-dir", "", "--queries", "parents.rq"], false, &["parents.csv"]),
+        (&["--output-dir", "sub", "--queries", "parents.rq"], false, &["sub/parents.csv"]),
+    ];
+    for (args, passes, found) in cases {
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("x.ofn"), "Ontology(\nSubClassOf(<http://e.org/a> <http://e.org/b>)\n)\n").unwrap();
+        let parents = "SELECT ?s ?o WHERE { ?s <http://www.w3.org/2000/01/rdf-schema#subClassOf> ?o }";
+        for (name, text) in [
+            ("parents.rq", parents),
+            ("sub/a.b.sparql", parents),
+            ("none.rq", "SELECT ?s WHERE { ?s a <http://nowhere> }"),
+            ("ask.rq", "ASK { ?s ?p ?o }"),
+            ("none.csv", "as it was\n"),
+        ] {
+            std::fs::write(dir.join(name), text).unwrap();
+        }
+        let run = bin().args(["verify", "-i", "x.ofn"]).args(args).current_dir(&dir).output().unwrap();
+        assert_eq!(run.status.success(), passes, "{args:?}: {}", String::from_utf8_lossy(&run.stderr));
+        for file in ["parents.csv", "a.b.csv", "sub/parents.csv"] {
+            let written = std::fs::read_to_string(dir.join(file)).ok();
+            assert_eq!(written.as_deref(), found.contains(&file).then_some(FOUND), "{args:?}: {file}");
+        }
+        assert_eq!(std::fs::read_to_string(dir.join("none.csv")).unwrap(), "as it was\n", "{args:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `verify` counts the rows of a query, which only a `SELECT` gives: any other query
 /// stops it, whether or not it finds anything, with what the queries before it
 /// said. A `report` rule that is no `SELECT` stops the report. The messages are

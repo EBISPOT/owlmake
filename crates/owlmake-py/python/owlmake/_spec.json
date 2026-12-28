@@ -13501,7 +13501,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Directory to write per-query violation reports"
+          "help": "Directory to write per-query violation reports. Without it, or with an empty name, they are written in the current one"
         },
         {
           "id": "format",
