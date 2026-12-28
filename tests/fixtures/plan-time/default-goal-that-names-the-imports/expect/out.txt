@@ -1,0 +1,8 @@
+a_import.owl
+b_import.owl
+made imports/a_import.owl
+made imports/b_import.owl
+made x.owl
+# up to date
+# the mirror of a is newer
+made imports/a_import.owl

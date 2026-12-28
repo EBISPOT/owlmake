@@ -1,0 +1,14 @@
+made mirror/a.owl
+made imports/a_import.owl
+made kept.txt
+# up to date
+# -B
+made mirror/a.owl
+made imports/a_import.owl
+made kept.txt
+# -B, the module
+made mirror/a.owl
+made imports/a_import.owl
+# -B, the mirrors' rules off
+made imports/a_import.owl
+made kept.txt

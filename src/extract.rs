@@ -522,11 +522,18 @@ fn is_about(comp: &Component<RcStr>, individuals: &HashSet<Individual<RcStr>>) -
 /// the module is collapsed at threshold 2, keeping the terms. Under `none`
 /// every class goes but the terms and those a term's superclasses, equivalents
 /// and disjoints name, `owl:Thing` like any other, with every axiom naming one
-/// that goes, and nothing bridges across them.
+/// that goes, and nothing bridges across them. A module is an ontology of its
+/// own: an axiom an import gave it is trimmed as any other is.
 fn intermediates(mut module: Model, seed: &HashSet<String>, mode: Intermediates) -> anyhow::Result<Model> {
+    if mode != Intermediates::All {
+        module.detach_import_closure();
+    }
     match mode {
         Intermediates::All => Ok(module),
-        Intermediates::Minimal => Ok(crate::cmd::collapse::collapse(module, 2, seed)?.0),
+        Intermediates::Minimal => {
+            use crate::cmd::collapse::{collapse, Passes};
+            Ok(collapse(module, 2, seed, Passes::One)?.0)
+        }
         Intermediates::None => {
             let of_seed = |ce: &CE<RcStr>| matches!(ce, CE::Class(c) if seed.contains(c.0.as_ref()));
             let mut keep: HashSet<String> = seed.clone();

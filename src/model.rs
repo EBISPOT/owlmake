@@ -98,34 +98,73 @@ impl ImportSource {
     }
 }
 
-/// What the commands of a chain have added to the ontologies a model imports: the axioms
-/// of each addition, with the document of the ontology that has them. The documents do
-/// not state them, so whatever reads one again as an import of the model gives it its own.
+/// What the commands of a chain have done to the ontologies a model imports, in order: each
+/// change with the documents of the ontologies it was made to. The documents do not state
+/// it, so whatever reads one again as an import of the model gives it its own.
 #[derive(Clone, Debug, Default)]
-pub struct ImportsGained(Vec<(ImportSource, Vec<AnnotatedComponent<RcStr>>)>);
+pub struct ImportsChanged(Vec<(Vec<ImportSource>, ImportChange)>);
 
-impl ImportsGained {
+#[derive(Clone, Debug)]
+enum ImportChange {
+    /// The ontology has these axioms as well.
+    Gained(Vec<AnnotatedComponent<RcStr>>),
+    /// The entities of these IRIs have other IRIs, all changed at once.
+    Renamed(std::collections::HashMap<String, String>),
+}
+
+impl ImportChange {
+    fn make(&self, ontology: &mut Model) {
+        use horned_owl::model::MutableOntology;
+        match self {
+            ImportChange::Gained(axioms) => {
+                for axiom in axioms {
+                    ontology.ont.insert(axiom.clone());
+                }
+            }
+            ImportChange::Renamed(map) => crate::cmd::rename::rename_entities_at_once(ontology, map, |_| false),
+        }
+    }
+}
+
+impl ImportsChanged {
     /// The ontology read from `source` has `axioms` as well.
     pub(crate) fn add(&mut self, source: ImportSource, axioms: Vec<AnnotatedComponent<RcStr>>) {
         if !axioms.is_empty() {
-            self.0.push((source, axioms));
+            self.0.push((vec![source], ImportChange::Gained(axioms)));
         }
     }
 
-    /// Give `ontology`, read from `source`, what it has gained.
+    /// In the ontologies read from `sources`, the entities `map` maps are renamed.
+    pub(crate) fn rename(&mut self, sources: Vec<ImportSource>, map: &std::collections::HashMap<String, String>) {
+        if !map.is_empty() && !sources.is_empty() {
+            self.0.push((sources, ImportChange::Renamed(map.clone())));
+        }
+    }
+
+    /// Make to `ontology`, read from `source`, the changes that were made to it.
     pub(crate) fn give(&self, source: &ImportSource, ontology: &mut Model) {
-        use horned_owl::model::MutableOntology;
-        for (_, axioms) in self.0.iter().filter(|(gained, _)| gained.is_of(source)) {
-            for axiom in axioms {
-                ontology.ont.insert(axiom.clone());
+        for (changed, change) in &self.0 {
+            if changed.iter().any(|changed| changed.is_of(source)) {
+                change.make(ontology);
             }
         }
     }
 
-    /// The documents whose ontologies have gained something, each once.
+    /// Make to `closure`, which holds all the model imports, every change after the first
+    /// `known`.
+    pub(crate) fn give_closure(&self, known: usize, closure: &mut Model) {
+        for (_, change) in self.0.iter().skip(known) {
+            change.make(closure);
+            if let ImportChange::Renamed(map) = change {
+                crate::cmd::rename::rename_what_imports_say(closure, map);
+            }
+        }
+    }
+
+    /// The documents whose ontologies have changed, each once.
     pub(crate) fn sources(&self) -> Vec<&ImportSource> {
         let mut sources: Vec<&ImportSource> = Vec::new();
-        for (source, _) in &self.0 {
+        for source in self.0.iter().flat_map(|(changed, _)| changed) {
             if !sources.iter().any(|known| known.is_of(source)) {
                 sources.push(source);
             }
@@ -133,14 +172,9 @@ impl ImportsGained {
         sources
     }
 
-    /// How many additions there have been.
+    /// How many changes there have been.
     pub(crate) fn len(&self) -> usize {
         self.0.len()
-    }
-
-    /// The axioms of every addition after the first `known`.
-    pub(crate) fn since(&self, known: usize) -> impl Iterator<Item = &AnnotatedComponent<RcStr>> {
-        self.0.iter().skip(known).flat_map(|(_, axioms)| axioms)
     }
 }
 
@@ -362,8 +396,8 @@ pub struct Model {
     /// a command that works on the root alone, and a save, leave it here for the
     /// next command that works on the closure.
     pub imports_apart: Option<ImportsApart>,
-    /// What the commands before have added to the ontologies this one imports.
-    pub imports_gained: ImportsGained,
+    /// What the commands before have done to the ontologies this one imports.
+    pub imports_changed: ImportsChanged,
     /// Where the imports of this document are found, for a command that works on
     /// the closure of a document read without it.
     pub imports_from: Option<ImportsFrom>,
@@ -629,7 +663,7 @@ impl Model {
             imported_components: Default::default(),
             also_imported: Default::default(),
             imports_apart: None,
-            imports_gained: Default::default(),
+            imports_changed: Default::default(),
             imports_from: None,
             imports_unread: false,
             owl_shared_owners: std::collections::HashMap::new(),
@@ -694,7 +728,7 @@ impl Model {
             imported_components: Default::default(),
             also_imported: Default::default(),
             imports_apart: None,
-            imports_gained: Default::default(),
+            imports_changed: Default::default(),
             imports_from: None,
             imports_unread: false,
             owl_shared_owners: std::collections::HashMap::new(),
@@ -745,7 +779,7 @@ impl Model {
         self.imported_components = other.imported_components.clone();
         self.also_imported = other.also_imported.clone();
         self.imports_apart = other.imports_apart.clone();
-        self.imports_gained = other.imports_gained.clone();
+        self.imports_changed = other.imports_changed.clone();
         self.imports_from = other.imports_from.clone();
         self.imports_unread = other.imports_unread;
         self.owl_shared_owners = other.owl_shared_owners.clone();
@@ -811,7 +845,7 @@ impl Model {
         self.also_imported.clear();
         self.import_sources.clear();
         self.imports_apart = None;
-        self.imports_gained = Default::default();
+        self.imports_changed = Default::default();
         // The closure's entities described a document that still imported;
         // once the closure's axioms are the document's own, an entity the
         // closure declared is declared HERE, and suppressing its stub or its

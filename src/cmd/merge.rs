@@ -341,7 +341,7 @@ impl Input {
                 return Ok((Input { doc, imports: Vec::new(), fresh: false }, true));
             }
             let sources = std::mem::take(&mut doc.import_sources);
-            let gained = std::mem::take(&mut doc.imports_gained);
+            let gained = std::mem::take(&mut doc.imports_changed);
             crate::cmd::set_imports_apart(&mut doc);
             doc.detach_import_closure();
             doc.banner_docs.truncate(1);
@@ -366,7 +366,7 @@ impl Input {
             crate::cmd::imports_of(&doc),
             &crate::cmd::command_import_rule(&map, &base),
             |source, mut m, _| {
-                doc.imports_gained.give(&source, &mut m);
+                doc.imports_changed.give(&source, &mut m);
                 read.push((source, m));
                 Ok(())
             },

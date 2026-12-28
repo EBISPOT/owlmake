@@ -3382,8 +3382,8 @@ fn efo_imports_fixture(root: &Path, plan: Option<&str>) {
 /// module's own pipeline, just before its module; a term list made from files
 /// nothing changed left as it is, though a file of the same name in another
 /// directory is made from a mirror; and no member of the imports group that
-/// nothing the run builds needs. A file that states each module once, by its
-/// pipeline alone, rebuilds the same way.
+/// nothing the run builds needs, nor a module that only the edit file's imports name. A
+/// file that states each module once, by its pipeline alone, rebuilds the same way.
 #[test]
 fn a_rebuild_of_the_imports_makes_what_make_makes_in_its_sequence() {
     // What GNU Make 4.3 makes for each goal with both mirrors new (`make -W
@@ -3400,7 +3400,8 @@ fn a_rebuild_of_the_imports_makes_what_make_makes_in_its_sequence() {
     const ALL_IMPORTS: [&str; 5] =
         ["imports/b_bot.owl", "imports/b_import.owl", "imports/a_terms.txt", "imports/a_bot.owl", "imports/a_import.owl"];
     const FOREIGN: [&str; 1] = ["qc/b_terms.txt"];
-    let cases: [(&[&str], &[&str]); 3] = [(&[], &ALL), (&["all_imports"], &ALL_IMPORTS), (&["foreign"], &FOREIGN)];
+    let cases: [(&[&str], &[&str]); 4] =
+        [(&[], &ALL), (&["all_imports"], &ALL_IMPORTS), (&["foreign"], &FOREIGN), (&["release"], &["x.owl"])];
     let root = scratch("efo_imports");
     let ont = root.join("src/ontology");
 
@@ -3437,6 +3438,10 @@ fn a_rebuild_of_the_imports_makes_what_make_makes_in_its_sequence() {
         efo_imports_fixture(&root, Some(plan));
         if how != "with the Makefile" {
             std::fs::remove_file(ont.join("Makefile")).unwrap();
+        }
+        // What no rule names the edit file reads as it stands, so it has to be there.
+        if goals == ["release"] {
+            write(&ont.join("imports/a_import.owl"), "Ontology(<http://example.org/x/imports/a_import.owl>)\n");
         }
         let out = bin().args(["make", "--rebuild", "imports"]).args(goals).arg("-C").arg(&ont).output().unwrap();
         let asked = format!("{how}, `om make --rebuild imports {}`", goals.join(" "));
@@ -4611,7 +4616,7 @@ fn a_module_the_makefile_has_no_rule_for_is_a_file() {
 /// (EFO's `normalize_src` in a checkout without `imports/mondo_import.owl`,
 /// #288). So for a target of the repository's own and for the release alike.
 /// Once the module has been asked for by name, both are built. `--rebuild
-/// imports` asks for it.
+/// imports` makes what the target needs of the imports, and so none of them here.
 #[test]
 fn a_target_that_reads_the_edit_file_fails_where_a_module_it_imports_is_not_there() {
     let root = scratch("closure_absent");
@@ -4643,8 +4648,12 @@ fn a_target_that_reads_the_edit_file_fails_where_a_module_it_imports_is_not_ther
             assert!(ok, "{how}: `om make {goal}` with the module there:\n{said}");
 
             efo_imports_fixture(&root, Some(&plan));
+            if how != "with the Makefile" {
+                std::fs::remove_file(ont.join("Makefile")).unwrap();
+            }
             let (ok, said) = om(&[goal, "--rebuild", "imports"]);
-            assert!(ok && ont.join("imports/a_import.owl").exists(), "{how}: `--rebuild imports`:\n{said}");
+            assert!(!ok && said.contains("imports/a_import.owl"), "{how}: `--rebuild imports`:\n{said}");
+            assert_eq!(before, files_under(&root), "{how}: `--rebuild imports` wrote something:\n{said}");
         }
     }
     let _ = std::fs::remove_dir_all(&root);
@@ -8273,6 +8282,183 @@ fn an_imports_mirror_made_from_a_file_goes_by_its_age() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A module goes by its age once its mirror is up to date, whichever goal reaches it: a
+/// run that fetches the mirror cuts the module again where what came differs from the
+/// mirror there was, and leaves it otherwise, also where `MIR=true` turns on a rule that
+/// finds the mirror up to date. The module each build leaves is GNU Make 4.3's.
+#[test]
+fn a_module_is_cut_again_only_where_its_mirror_is_new() {
+    let fetched = "mirror/%.owl: mirror-%\n\tif cmp -s tmp/mirror-$*.owl $@; then echo same; else cp tmp/mirror-$*.owl $@; fi\n\
+                   mirror-a:\n\tmkdir -p tmp\n\tcp pin tmp/$@.owl\n";
+    let of_a_file = "ifeq ($(MIR),true)\nmirror/a.owl: pin\n\tcp $< $@\nmirror-a: pin\n\t@:\nendif\n";
+    let root = scratch("module_by_its_mirror");
+    let ont = root.join("src/ontology");
+    let holds = |name: &str| format!("Ontology(<http://x.org/{name}>)\n");
+    for (mirrors, rules, upstream, args, module) in [
+        ("true", fetched, "mirror", &["imports/a_import.owl"][..], "module"),
+        ("true", fetched, "mirror", &["x.owl"], "module"),
+        ("true", fetched, "new", &["thing.txt"], "new"),
+        ("true", fetched, "new", &["x.owl"], "new"),
+        ("false", of_a_file, "new", &["all", "MIR=true"], "module"),
+    ] {
+        let _ = std::fs::remove_dir_all(&root);
+        write(
+            &ont.join("Makefile"),
+            &format!(
+                "ONT = x\nSRC = x-edit.owl\nMIRRORDIR = mirror\nMIR = {mirrors}\nIMP = true\n\
+                 ASSETS = imports/a_import.owl x.owl\nRELEASE_ASSETS = x.owl\n.PHONY: mirror-a all\n\
+                 .PRECIOUS: mirror/%.owl\nall: imports/a_import.owl\nimports/a_import.owl: mirror/a.owl\n\tcp $< $@\n\
+                 thing.txt: imports/a_import.owl\n\tcp $< $@\nx.owl: x-edit.owl imports/a_import.owl\n\tcp $< $@\n{rules}"
+            ),
+        );
+        write(&ont.join("x-odk.yaml"), "id: x\nimport_group:\n  products:\n    - id: a\n      mirror_type: custom\n");
+        let om = |args: &[&str], how: &str| {
+            let out = bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+            assert!(out.status.success(), "`om make {args:?}` {how}:\n{}", String::from_utf8_lossy(&out.stderr));
+        };
+        om(&["--regenerate", "--plan-only"], "to write the plan");
+        for how in ["with the build configuration", "from the plan alone"] {
+            let files = [("x-edit.owl", "edit"), ("pin", upstream), ("mirror/a.owl", "mirror"), ("imports/a_import.owl", "module")];
+            for (seconds, (file, name)) in (1..=4).rev().zip(files) {
+                write(&ont.join(file), &holds(name));
+                age(&ont.join(file), seconds * 10);
+            }
+            om(args, how);
+            let left = std::fs::read_to_string(ont.join("imports/a_import.owl")).unwrap();
+            assert_eq!(left, holds(module), "MIR = {mirrors}, upstream holds `{upstream}`, {args:?} {how}");
+            for made in ["Makefile", "x-odk.yaml", "thing.txt", "x.owl"] {
+                let _ = std::fs::remove_file(ont.join(made));
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A module the file states by its import alone, with no target of its name, is made from
+/// the import's mirror: it is made again where the mirror is, and stands otherwise.
+#[test]
+fn a_module_without_a_rule_of_its_own_follows_its_mirror() {
+    let root = scratch("module_stated_by_its_import");
+    let ont = root.join("src/ontology");
+    let holds = |name: &str| format!("Ontology(<http://x.org/{name}>)\n");
+    for (oldest_first, module) in [
+        (["x-edit.owl", "pin", "mirror/a.owl", "imports/a_import.owl"], "a_import.owl"),
+        (["x-edit.owl", "mirror/a.owl", "imports/a_import.owl", "pin"], "pin"),
+    ] {
+        let _ = std::fs::remove_dir_all(&root);
+        write(
+            &root.join("owlmake.yaml"),
+            "use_builtin_rules: false\nid: x\nversion: '{today}'\nedit_file: src/ontology/x-edit.owl\n\
+             default_targets: [src/ontology/imports/a_import.owl]\nimports:\n- id: a\n\
+             \u{20} source: <custom mirror script>\n\u{20} output: src/ontology/imports/a_import.owl\n\u{20} steps:\n\
+             \u{20} - {op: copy-file, src: [src/ontology/mirror/a.owl], dst: src/ontology/imports/a_import.owl}\n\
+             \u{20} product: {id: a, mirror_type: custom}\n\u{20} mirror_inputs: [src/ontology/pin]\n\u{20} mirror_steps:\n\
+             \u{20} - {op: copy-file, src: [src/ontology/pin], dst: src/ontology/mirror/a.owl}\n",
+        );
+        for (seconds, file) in (1..=4).rev().zip(oldest_first) {
+            write(&ont.join(file), &holds(file.rsplit('/').next().unwrap()));
+            age(&ont.join(file), seconds * 10);
+        }
+        let out = bin().args(["make", "imports/a_import.owl", "-C"]).arg(&ont).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{said}");
+        let left = std::fs::read_to_string(ont.join("imports/a_import.owl")).unwrap();
+        assert_eq!(left, holds(module), "oldest first: {oldest_first:?}\n{said}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Under `MIR=false` nothing makes a mirror. A module that a pattern rule makes from one
+/// that is not there has no rule then, so the file on disk stands, and one that is not there
+/// cannot be made; a module whose own rule names the mirror fails for want of it. GNU Make
+/// 4.3 ends as each run here does.
+#[test]
+fn a_module_stands_where_the_run_leaves_its_mirror_without_a_rule() {
+    let root = scratch("module_pinned_without_a_mirror");
+    let ont = root.join("src/ontology");
+    for (mirrors, rule, there, args, builds) in [
+        ("true", "imports/%_import.owl: mirror/%.owl", true, &["thing.txt", "MIR=false"][..], true),
+        ("false", "imports/%_import.owl: mirror/%.owl", true, &["imports/a_import.owl"], true),
+        ("true", "imports/%_import.owl: mirror/%.owl", false, &["thing.txt", "MIR=false"], false),
+        ("true", "imports/a_import.owl: mirror/a.owl", true, &["thing.txt", "MIR=false"], false),
+    ] {
+        let _ = std::fs::remove_dir_all(&root);
+        write(
+            &ont.join("Makefile"),
+            &format!(
+                "ONT = x\nSRC = x-edit.owl\nMIRRORDIR = mirror\nMIR = {mirrors}\nIMP = true\n.PHONY: mirror-a all\n\
+                 all: imports/a_import.owl\n{rule}\n\tcp $< $@\nthing.txt: imports/a_import.owl\n\tcp $< $@\n\
+                 ifeq ($(MIR),true)\nmirror/%.owl: mirror-%\n\tcp tmp/mirror-$*.owl $@\n\
+                 mirror-a:\n\tmkdir -p tmp mirror\n\tcp x-edit.owl tmp/$@.owl\nendif\n"
+            ),
+        );
+        write(&ont.join("x-odk.yaml"), "id: x\nimport_group:\n  products:\n    - id: a\n      mirror_type: custom\n");
+        write(&ont.join("x-edit.owl"), "Ontology(<http://x.org/edit>)\n");
+        let module = "Ontology(<http://x.org/module>)\n";
+        if there {
+            write(&ont.join("imports/a_import.owl"), module);
+        }
+        let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+        om(&["--regenerate", "--plan-only"]);
+        for how in ["with the build configuration", "from the plan alone"] {
+            let out = om(args);
+            let said = String::from_utf8_lossy(&out.stderr);
+            assert_eq!(out.status.success(), builds, "MIR = {mirrors}, `{rule}`, module there: {there}, {args:?} {how}:\n{said}");
+            let left = std::fs::read_to_string(ont.join("imports/a_import.owl")).ok();
+            assert_eq!(left.as_deref(), there.then_some(module), "MIR = {mirrors}, `{rule}`, {args:?} {how}:\n{said}");
+            assert!(!ont.join("mirror/a.owl").exists(), "a mirror was made under MIR=false {how}:\n{said}");
+            for file in ["Makefile", "x-odk.yaml", "thing.txt"] {
+                let _ = std::fs::remove_file(ont.join(file));
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Each spelling of a standard switch builds in a repository with nothing under it, as
+/// `make IMP=true` and `make IMP=false` do there. A group nobody has is refused by name.
+#[test]
+fn a_standard_group_with_nothing_in_it_is_rebuilt_and_kept() {
+    let root = scratch("nothing_imported");
+    write(&root.join("owlmake.yaml"), "id: tiny\n");
+    let ont = root.join("src/ontology");
+    write(&ont.join("tiny-edit.owl"), "Ontology(<http://purl.obolibrary.org/obo/tiny.owl>)\n");
+    let om = |args: &[&str]| bin().args(["make", "tiny.owl"]).args(args).arg("-C").arg(&ont).output().unwrap();
+    for args in [&["IMP=true"][..], &["--rebuild", "imports"], &["IMP=false"], &["--keep", "imports"], &["--rebuild", "patterns"]] {
+        let _ = std::fs::remove_file(ont.join("tiny.owl"));
+        let out = om(args);
+        assert!(out.status.success(), "{args:?}:\n{}", String::from_utf8_lossy(&out.stderr));
+        assert!(ont.join("tiny.owl").is_file(), "{args:?} built nothing");
+    }
+    let out = om(&["--rebuild", "importz"]);
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && said.contains("no `importz` group"), "{said}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// `--list-files` names files alone: the mirror of an import, and not the phony name that
+/// fetches it, which `--list-targets` gives with the rest.
+#[test]
+fn a_list_of_files_holds_no_phony_mirror() {
+    let root = scratch("files_listed");
+    write(&root.join("owlmake.yaml"), "id: tiny\nimport_group:\n  products:\n  - id: ro\n");
+    let ont = root.join("src/ontology");
+    write(&ont.join("tiny-edit.owl"), "Ontology(<http://purl.obolibrary.org/obo/tiny.owl>)\n");
+    write(&ont.join("imports/ro_terms.txt"), "http://purl.obolibrary.org/obo/BFO_0000050\n");
+    let listed = |how: &str| -> Vec<String> {
+        let out = bin().args(["make", how, "-C"]).arg(&ont).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).lines().map(str::to_string).collect()
+    };
+    let (targets, files) = (listed("--list-targets"), listed("--list-files"));
+    for name in ["mirror/ro.owl", "imports/ro_import.owl"] {
+        assert!(targets.iter().chain(&files).filter(|n| *n == name).count() == 2, "`{name}` is a target and a file");
+    }
+    assert!(targets.iter().any(|name| name == "mirror-ro"), "`mirror-ro` is a target: {targets:?}");
+    assert!(!files.iter().any(|name| name == "mirror-ro"), "`mirror-ro` is no file: {files:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// **The acceptance test applied to the switches an engine's recipes test.**
 ///
 /// A build whose mirror, module and pattern recipes test `MIR`, `IMP` and `PAT`
@@ -9645,9 +9831,9 @@ fn an_import_is_cut_from_a_mirror_the_repository_holds() {
             assert!(std::fs::read_to_string(ont.join("tiny.owl")).unwrap().contains("X_1"), "{how}, {args:?}:\n{log}");
             assert_eq!(std::fs::read_to_string(ont.join("upstream/x.owl")).unwrap(), mirror, "{how}, {args:?}");
         }
-        // The plan has no mirror to make, so there is no such group to rebuild.
+        // The plan has no mirror to make, so there is nothing to rebuild.
         let out = om(&["tiny.owl", "--rebuild", "mirrors"]);
-        assert!(!out.status.success() && err(&out).contains("declares no `mirrors` group"), "{how}:\n{}", err(&out));
+        assert!(out.status.success() && err(&out).contains("nothing named `mirrors`"), "{how}:\n{}", err(&out));
         clear();
         std::fs::rename(ont.join("upstream/x.owl"), root.join("x.stash")).unwrap();
         let out = om(&["tiny.owl"]);
