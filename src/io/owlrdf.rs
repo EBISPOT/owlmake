@@ -1224,7 +1224,7 @@ fn build_anon_doc<'m>(
                 let x = a.0.as_ref();
                 // The target of an annotated assertion is named by id.
                 let target = match &ax.ce {
-                    CE::Class(c) if matches!(c.0.as_ref(), "http://www.w3.org/2002/07/owl#Thing" | "http://www.w3.org/2002/07/owl#Nothing") => {
+                    CE::Class(c) if names_an_element(c.0.as_ref()) => {
                         doc.edge(graph, x, AnonEdge::Element(qname(c.0.as_ref(), prefixes)), annotated);
                         format!("        <owl:annotatedTarget rdf:resource=\"{}\"/>\n", esc_attr(c.0.as_ref()))
                     }
@@ -1625,12 +1625,18 @@ impl DocumentPrefixes {
     /// Each prefix of the rendered body that the document writes another way, with
     /// the one it is written with: `default` is the document's default namespace,
     /// whose elements have none.
-    fn renamed(&self, default: Option<&str>) -> Vec<(&str, &str)> {
+    ///
+    /// The layout's own names alone need it, since [`qname`] renders any other name of
+    /// the default namespace without a prefix. RDF's keep their prefix even there: its
+    /// attributes are among them, and an attribute with no prefix is in no namespace,
+    /// so an `about` would not be the `rdf:about` a reader looks for.
+    fn renamed(&self, default: &str) -> Vec<(&str, &str)> {
+        let unprefixed = |ns: &str| ns == default && [OWL_NS, RDFS_NS].contains(&ns);
         let mut out: Vec<(&str, &str)> = self
             .rendered
             .iter()
             .zip(&self.declared)
-            .map(|((rendered, _), (written, ns))| (rendered.as_str(), if default == Some(ns) { "" } else { written }))
+            .map(|((rendered, _), (written, ns))| (rendered.as_str(), if unprefixed(ns) { "" } else { written }))
             .collect();
         out.retain(|(rendered, written)| rendered != written);
         out
@@ -2111,15 +2117,6 @@ fn write_banner<W: Write>(w: &mut W, name: &str) -> Result<()> {
     Ok(())
 }
 
-/// Is `iri` in one of the four vocabularies the languages define (XSD, RDF,
-/// RDFS, OWL)? An individual typed by such a class takes it as its element.
-fn builtin_ns(iri: &str) -> bool {
-    iri.starts_with("http://www.w3.org/2001/XMLSchema#")
-        || iri.starts_with("http://www.w3.org/1999/02/22-rdf-syntax-ns#")
-        || iri.starts_with("http://www.w3.org/2000/01/rdf-schema#")
-        || iri.starts_with("http://www.w3.org/2002/07/owl#")
-}
-
 /// An entity-banner comment's text: the IRI is XML-escaped, then every `--` is
 /// turned into `&#45;&#45;`, because an XML comment may not contain one. So a
 /// source IRI with a query string or a doubled hyphen — GSSO cites Google Books
@@ -2137,6 +2134,53 @@ fn esc_comment(iri: &str) -> String {
 /// anonymous member first; the member's kind, and the statements of the graph
 /// it is the subject of.
 type RootBlocks = BTreeMap<String, Vec<(String, Kind, String)>>;
+
+/// Whether the element of a node may be named after its type `iri`. Of a node's types
+/// that may, the last names it, and every other type is an `rdf:type` in it: an
+/// individual's own type comes first, then the classes it is asserted to be of, by
+/// IRI. A node with none is an `rdf:Description`.
+fn names_an_element(iri: &str) -> bool {
+    if let Some(local) = iri.strip_prefix(OWL_NS) {
+        return matches!(
+            local,
+            "Class"
+                | "ObjectProperty"
+                | "DatatypeProperty"
+                | "AnnotationProperty"
+                | "Restriction"
+                | "Thing"
+                | "Nothing"
+                | "Ontology"
+                | "NamedIndividual"
+                | "Axiom"
+                | "Annotation"
+        );
+    }
+    iri.strip_prefix(RDFS_NS) == Some("Datatype")
+}
+
+/// The element of a node of `types`, which stand in the order the node's graph states
+/// them, and the `rdf:type` lines of those that do not name it ([`names_an_element`]).
+fn element_of(mut types: Vec<String>, prefixes: &[(String, String)]) -> (String, String) {
+    let elem = match types.iter().rposition(|t| names_an_element(t)) {
+        Some(i) => qname(&types.remove(i), prefixes),
+        None => "rdf:Description".to_string(),
+    };
+    let lines = types.iter().map(|t| format!("        <rdf:type rdf:resource=\"{}\"/>\n", esc_attr(t))).collect();
+    (elem, lines)
+}
+
+/// The type a document states of an entity that is a `kind`.
+fn type_iri(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Class => "http://www.w3.org/2002/07/owl#Class",
+        Kind::ObjectProperty => "http://www.w3.org/2002/07/owl#ObjectProperty",
+        Kind::DataProperty => "http://www.w3.org/2002/07/owl#DatatypeProperty",
+        Kind::NamedIndividual => OWL_NAMED_INDIVIDUAL,
+        Kind::AnnotationProperty => "http://www.w3.org/2002/07/owl#AnnotationProperty",
+        Kind::Datatype => "http://www.w3.org/2000/01/rdf-schema#Datatype",
+    }
+}
 
 /// The element of a block that states an entity's type as `kind`.
 fn type_element(kind: Kind) -> &'static str {
@@ -4347,10 +4391,10 @@ fn annotation_body(
 /// Serialize `model` as RDF/XML.
 ///
 /// The body is rendered with one spelling of the layout's names, `owl:`, `rdf:` and
-/// `rdfs:`. A document that has another prefix for one of them, or has one of them
-/// for its default namespace, as one with no ontology IRI has OWL's, is buffered and
-/// its names written at the end ([`rename_prefixes`]). Every other document streams
-/// straight out.
+/// `rdfs:`. A document that has another prefix for one of them, or has OWL's or RDFS's
+/// for its default namespace, as the RDFS vocabulary has its own and an ontology with no
+/// IRI has OWL's, is buffered and its names written at the end ([`rename_prefixes`]).
+/// Every other document streams straight out.
 ///
 /// When the model holds axioms whose shape this layout cannot state, nothing is
 /// written and they come back, in functional syntax.
@@ -4370,15 +4414,17 @@ pub(crate) fn try_save<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<Str
 /// [`try_save`], of a model whose literals are spelled as they are written.
 fn save_document<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<String>> {
     check_xml_literals(model)?;
-    let has_iri = model.ont.iter().any(|ac| {
-        matches!(&ac.component, Component::OntologyID(id) if id.iri.is_some())
+    let iri = model.ont.iter().find_map(|ac| match &ac.component {
+        Component::OntologyID(id) => id.iri.as_ref(),
+        _ => None,
     });
     let prefixes = document_prefixes(model);
-    let default = match &model.default_namespace {
-        Some(namespace) => Some(namespace.as_str()),
-        None => (!has_iri).then_some(OWL_NS),
+    let default = match (&model.default_namespace, iri) {
+        (Some(namespace), _) => namespace.clone(),
+        (None, Some(iri)) => document_namespace(iri),
+        (None, None) => OWL_NS.to_string(),
     };
-    let renamed = prefixes.renamed(default);
+    let renamed = prefixes.renamed(&default);
     let anonymous = model.ont.iter().any(|ac| !crate::io::genid::referenced_anonymous(ac).is_empty());
     if renamed.is_empty() && !anonymous {
         return save_inner(model, &prefixes, &mut Written(w));
@@ -6236,21 +6282,6 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         .map(|(m, k, _)| (*k, m.clone()))
         .collect();
     let missing_type = |k: Kind, iri: &str| typed_roots.contains(&(k, iri.to_string()));
-    // The element of an entity's block names its kind where the ontology declares
-    // it or has to state its type itself (an individual's may name a built-in
-    // class it is an instance of instead). A block of an entity that is built in,
-    // or that an ontology it imports has, says nothing of the kind and is an
-    // `rdf:Description`: EFO's edit file holds axioms about classes of CHEBI, GO
-    // and MONDO that its imports declare, and RO's the axioms of properties that
-    // its components do.
-    let entity_element = |kind: Kind, iri: &str| {
-        let declared = declared_entities.contains(&(kind, iri.to_string()));
-        if declared || states_type(kind, iri) {
-            type_element(kind)
-        } else {
-            "rdf:Description"
-        }
-    };
     // A PUNNED IRI's annotation assertions never attach to a typed block: they are
     // picked up in the trailing `Annotations` section instead — the same place an
     // IRI that is no entity at all is rendered. GSSO puns `GSSO_000699` as both a
@@ -6268,6 +6299,54 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         }
     }
     let punned = &punned;
+    // The other kinds an entity's block types it as. The block types every entity its
+    // axioms name whose type the document has to state, and one of those may have the
+    // block's own IRI: a property that is asserted of itself, as in
+    // `ex:issued ex:issued "2008"`, is an individual and a property in the
+    // individual's block. By the type of the block's kind (none for the block of an
+    // IRI's annotations) and its IRI, in the order the block's axioms name them. The
+    // OWL API 4.5.6 profile types no property for annotating an axiom.
+    let block_type = |ac: &AnnotatedComponent<RcStr>| crate::io::genid::owner_kind(&ac.component).map(|k| k.type_iri());
+    let mut also_typed: HashMap<(Option<&str>, &str), Vec<&str>> = HashMap::new();
+    if !punned.is_empty() {
+        let mut naming: Vec<(&str, &AnnotatedComponent<RcStr>, Vec<&str>)> = Vec::new();
+        for ac in model.ont.iter() {
+            let Some(iri) = crate::io::genid::owner_iri(&ac.component).and_then(|iri| punned.get(&iri)) else { continue };
+            let types: Vec<&str> = crate::io::entities::kinds_named(ac, !model.owlapi_456, iri)
+                .into_iter()
+                .filter(|kind| states_type(*kind, iri))
+                .map(type_iri)
+                .filter(|t| Some(*t) != block_type(ac))
+                .collect();
+            if !types.is_empty() {
+                naming.push((iri, ac, types));
+            }
+        }
+        naming.sort_by(|a, b| crate::io::genid::cmp_annotated_axiom(a.1, b.1));
+        for (iri, ac, types) in naming {
+            let block = also_typed.entry((block_type(ac), iri)).or_default();
+            for t in types {
+                if !block.contains(&t) {
+                    block.push(t);
+                }
+            }
+        }
+    }
+    let also_typed = |kind: Option<Kind>, iri: &str| -> Vec<String> {
+        also_typed.get(&(kind.map(type_iri), iri)).into_iter().flatten().map(|t| t.to_string()).collect()
+    };
+    // The types an entity's block states: its kind where the ontology declares it or
+    // has to state its type itself, then the other kinds it types it as. An entity that
+    // is built in, or that an ontology it imports has, has no type of its own there:
+    // EFO's edit file holds axioms about classes of CHEBI, GO and MONDO that its
+    // imports declare, and RO's the axioms of properties that its components do.
+    let own_type = |kind: Kind, iri: &str| {
+        let stated = declared_entities.contains(&(kind, iri.to_string())) || states_type(kind, iri);
+        stated.then(|| type_iri(kind).to_string())
+    };
+    let entity_element = |kind: Kind, iri: &str| {
+        element_of(own_type(kind, iri).into_iter().chain(also_typed(Some(kind), iri)).collect(), &prefixes)
+    };
     {
         let sig = crate::cmd::select::signature_entities(model);
         // A BUILT-IN entity never gets a stub either: an ontology using
@@ -6492,8 +6571,8 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             prefixes,
         );
         let after = place_defs(&roots, Some(&defs));
-        let elem = entity_element(Kind::AnnotationProperty, iri);
-        write_entity(w, iri, elem, iri, &body, &after)?;
+        let (elem, types) = entity_element(Kind::AnnotationProperty, iri);
+        write_entity(w, iri, &elem, iri, &format!("{types}{body}"), &after)?;
         write_root_blocks(w, iri, &root_blocks, &roots, &missing_type)?;
     }
 
@@ -6536,7 +6615,8 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             prefixes,
         );
         let after = place_defs(&format!("{defs_after}{roots}"), Some(&defs));
-        write_entity(w, iri, entity_element(Kind::Datatype, iri), iri, &body, &after)?;
+        let (elem, types) = entity_element(Kind::Datatype, iri);
+        write_entity(w, iri, &elem, iri, &format!("{types}{body}"), &after)?;
         write_root_blocks(w, iri, &root_blocks, &roots, &missing_type)?;
     }
     // A datatype's block uses the `rdfs:Datatype` element, not an `owl:` one; it
@@ -6715,7 +6795,8 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         root_defs.extend(chain_defs.get(iri).into_iter().flatten().cloned());
         root_defs.extend(inv_defs.get(iri).into_iter().flatten().cloned());
         let after = place_defs(&format!("{defs}{anon_roots}"), Some(&root_defs));
-        write_entity(w, iri, entity_element(Kind::ObjectProperty, iri), iri, &body, &after)?;
+        let (elem, types) = entity_element(Kind::ObjectProperty, iri);
+        write_entity(w, iri, &elem, iri, &format!("{types}{body}"), &after)?;
         write_root_blocks(w, iri, &root_blocks, &anon_roots, &missing_type)?;
     }
 
@@ -6795,7 +6876,8 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 prefixes,
             );
             let after = place_defs(&format!("{dr_defs}{anon_roots}"), Some(&root_defs));
-            write_entity(w, iri, entity_element(Kind::DataProperty, iri), iri, &body, &after)?;
+            let (elem, types) = entity_element(Kind::DataProperty, iri);
+            write_entity(w, iri, &elem, iri, &format!("{types}{body}"), &after)?;
             write_root_blocks(w, iri, &root_blocks, &anon_roots, &missing_type)?;
         }
     }
@@ -7260,8 +7342,8 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         root_defs.extend(chain_defs.get(iri).into_iter().flatten().cloned());
         let after = place_defs_after(&anon_defs, &format!("{list_defs}{reifs}"), Some(&root_defs));
         let anon_roots = reifs;
-        let elem = entity_element(Kind::Class, iri);
-        write_entity(w, iri, elem, iri, &body, &after)?;
+        let (elem, types) = entity_element(Kind::Class, iri);
+        write_entity(w, iri, &elem, iri, &format!("{types}{body}"), &after)?;
         write_root_blocks(w, iri, &root_blocks, &anon_roots, &missing_type)?;
     }
     // owl:Thing is a built-in class, and an UNDECLARED entity carrying only
@@ -7286,31 +7368,24 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         for iri in &individuals {
             let (abody, ann_after) = annotation_body(iri, entity_anns(iri), None, prefixes);
             let mut body = String::new();
-            // The element names the individual's type where the LANGUAGE supplies
-            // one — `owl:Thing` — and `owl:NamedIndividual` drops back to being an
-            // `rdf:type` child. An individual typed only by the ontology's own
-            // classes keeps `owl:NamedIndividual` as its element and lists those
-            // classes as children: OBI does both, one obsolete role typed
-            // `owl:Thing` against the rest typed by OBI classes.
-            // The declared type comes first, ahead of every asserted class.
-            let element = entity_element(Kind::NamedIndividual, iri);
-            let mut types = sorted_res(&ind_types, iri);
-            let elem = match types.iter().position(|t| builtin_ns(t) && t != OWL_NAMED_INDIVIDUAL) {
-                Some(i) => {
-                    let t = types.remove(i);
-                    if element == type_element(Kind::NamedIndividual) {
-                        types.insert(0, OWL_NAMED_INDIVIDUAL.to_string());
-                    }
-                    qname(&t, prefixes)
+            // Its declared type first, where the document states it, then every
+            // class it is asserted to be of and every other kind its axioms name it
+            // as; the last that may names the element ([`names_an_element`]). OBI does both: one obsolete role typed
+            // `owl:Thing` is an `owl:Thing` with `owl:NamedIndividual` inside, and
+            // the rest, typed by OBI's classes, are `owl:NamedIndividual`s.
+            let mut types: Vec<String> = own_type(Kind::NamedIndividual, iri).into_iter().collect();
+            let also = also_typed(Some(Kind::NamedIndividual), iri);
+            for t in sorted_res(&ind_types, iri) {
+                if t == *iri && also.iter().any(|t| t == type_iri(Kind::Class)) {
+                    types.push(type_iri(Kind::Class).to_string());
                 }
-                None => element.to_string(),
-            };
-            for t in types {
-                body.push_str(&format!(
-                    "        <rdf:type rdf:resource=\"{}\"/>\n",
-                    esc_attr(&t)
-                ));
+                types.push(t);
             }
+            types.extend(also);
+            let mut stated = HashSet::new();
+            types.retain(|t| stated.insert(t.clone()));
+            let (elem, types) = element_of(types, prefixes);
+            body.push_str(&types);
             // A named type is a bare `rdf:resource` and sorts ahead of every
             // expression; the expressions follow, in class-expression order. An annotated
             // one is a node of its own, as an annotated domain is.
@@ -7489,30 +7564,27 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         // which are numbers taken in document order.
         let ids: std::collections::BTreeSet<&String> = anon_ind.keys().chain(anon_ind_types.keys()).collect();
         for id in ids {
-            let mut body = String::new();
             // The type first, as it is for a named individual. It is also what
             // makes the block readable: without it a bare `<rdf:Description>`
             // carrying only annotations says nothing that distinguishes an
             // individual from leftover structure.
-            for c in anon_ind_types.get(id).into_iter().flatten() {
-                body.push_str(&format!(
-                    "        <rdf:type rdf:resource=\"{}\"/>\n",
-                    esc_attr(c)
-                ));
-            }
+            let (elem, mut body) = element_of(sorted_res(&anon_ind_types, id), prefixes);
             let mut anns = anon_ind.get(id).cloned().unwrap_or_default();
             anns.sort_by(|a, b| ann_key(&a.0, &a.1).cmp(&ann_key(&b.0, &b.1)));
             for (p, av, _) in &anns {
                 body.push_str(&render_ann(p, av, prefixes));
             }
-            write!(w, "    <rdf:Description>\n{body}    </rdf:Description>\n")?;
+            match body.as_str() {
+                "" => write!(w, "    <{elem}/>\n")?,
+                _ => write!(w, "    <{elem}>\n{body}    </{elem}>\n")?,
+            }
         }
     }
 
     // Annotations: annotation assertions whose subject IRI no typed block carried
     // — the IRI is punned, or it is in no entity signature at all. So both an IRI
-    // that is no entity AND one that is two entities land here, under an
-    // `rdf:Description` (no leading `<!-- IRI -->` comment).
+    // that is no entity AND one that is two entities land here (no leading
+    // `<!-- IRI -->` comment).
     let typed: std::collections::HashSet<&String> = ann_props
         .iter()
         .chain(datatypes.iter())
@@ -7551,11 +7623,14 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             let (after, root_defs) =
                 order_roots(iri, &after, reif_genids.get(*iri), &genid_pass.nested, &mut stated_nested, prefixes);
             let after = place_defs(&after, Some(&root_defs));
-            // rdf:Description block, no per-entity comment or separators.
+            // An `rdf:Description` unless the IRI is a property that annotates itself,
+            // with no per-entity comment or separators.
+            let (elem, types) = element_of(also_typed(None, iri), prefixes);
+            let body = format!("{types}{body}");
             let about = esc_attr(iri);
             let block = match body.as_str() {
-                "" => format!("    <rdf:Description rdf:about=\"{about}\"/>\n"),
-                _ => format!("    <rdf:Description rdf:about=\"{about}\">\n{body}    </rdf:Description>\n"),
+                "" => format!("    <{elem} rdf:about=\"{about}\"/>\n"),
+                _ => format!("    <{elem} rdf:about=\"{about}\">\n{body}    </{elem}>\n"),
             };
             write!(w, "{}", resolve_anon(iri, &format!("{block}{after}")))?;
             end_object(w)?;

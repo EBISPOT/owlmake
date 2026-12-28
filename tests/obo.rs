@@ -999,6 +999,38 @@ fn read_lines(lines: &str) -> anyhow::Result<owlmake::model::Model> {
     io::load_from(std::io::Cursor::new(doc.into_bytes()), Format::Obo)
 }
 
+/// A quoted text whose quote is not closed runs to the end of its line, the spaces
+/// there included: what would be an xref list, a qualifier block or a comment after a
+/// closed one is part of the text. ROBOT 1.9.11 reads each of these the same.
+#[test]
+fn a_quoted_text_that_is_not_closed_runs_to_the_end_of_its_line() {
+    let term = "\n[Term]\nid: X:1\n";
+    let typedef = "\n[Typedef]\nid: r\n";
+    for (lines, read) in [
+        (format!("{term}def: \"unclosed []\n"), "obo/IAO_0000115> <http://purl.obolibrary.org/obo/X_1> \"unclosed []\")"),
+        (format!("{term}def: \"unclosed [PMID:1] ! c \n"), "obo/X_1> \"unclosed [PMID:1] ! c \")"),
+        (format!("{term}def: \"unclosed {{source=x}}\n"), "obo/X_1> \"unclosed {source=x}\")"),
+        (format!("{term}def: \"an \\\"escaped\\\" one\n"), "obo/X_1> \"an \\\"escaped\\\" one\")"),
+        (format!("{term}def: \"\n"), "obo/IAO_0000115> <http://purl.obolibrary.org/obo/X_1> \"\")"),
+        (format!("{term}xref: X:2 \"unclosed ! c\n"), "(Annotation(rdfs:label \"unclosed ! c\")"),
+        (format!("{typedef}def: \"unclosed []\n"), "obo/x#r> \"unclosed []\")"),
+        (format!("{typedef}expand_assertion_to: \"unclosed []\n"), "obo/x#r> \"unclosed []\")"),
+        (format!("{typedef}expand_expression_to: \"unclosed []\n"), "obo/x#r> \"unclosed []\")"),
+        (format!("subsetdef: s \"unclosed ! c\n{term}"), "(rdfs:comment <http://purl.obolibrary.org/obo/x#s> \"unclosed ! c\")"),
+        (format!("synonymtypedef: s \"unclosed EXACT\n{term}"), "(rdfs:label <http://purl.obolibrary.org/obo/x#s> \"unclosed EXACT\")"),
+    ] {
+        let mut written = Vec::new();
+        io::write_to(&mut read_lines(&lines).unwrap(), &mut written, Format::Functional).unwrap();
+        let written = String::from_utf8(written).unwrap();
+        assert!(written.contains(read), "{lines:?}: {written}");
+    }
+    // A synonym has to have its xref list, which an unclosed text leaves no room for.
+    for synonym in ["synonym: \"unclosed EXACT []", "exact_synonym: \"unclosed []"] {
+        let error = format!("{:#}", read_lines(&format!("{term}{synonym}\n")).err().expect("read an unclosed synonym"));
+        assert!(error.contains("OBO line 6: expected an xref list"), "{synonym}: {error}");
+    }
+}
+
 /// A document in another syntax is refused, and so is one with a single line that is
 /// none of OBO's; the error names the line. ROBOT 1.9.11 refuses each of these.
 #[test]
@@ -1034,7 +1066,7 @@ fn a_line_that_is_not_obo_refuses_the_document() {
 }
 
 /// Blank lines, comments, spaces ahead of a tag or a frame and after a frame's name,
-/// CRLF line ends and a byte order mark say nothing. ROBOT 1.9.11 reads each of these.
+/// CRLF and lone CR line ends and a byte order mark say nothing. ROBOT 1.9.11 reads each of these.
 #[test]
 fn blank_lines_comments_and_spaces_say_nothing_in_obo() {
     let functional = |mut model| {
@@ -1049,9 +1081,28 @@ fn blank_lines_comments_and_spaces_say_nothing_in_obo() {
         "! remark\n  ! more\n   \n[Term]\nid: X:1\nname: one\nxref: A:1\n",
         "\n  [Term]   \nid: X:1\n\n! c\nname: one\n   \n   xref: A:1\n  ! d\n",
         "\r\n[Term]\r\nid: X:1\r\nname: one\r\nxref: A:1\r\n",
+        "\r[Term]\rid: X:1\rname: one\rxref: A:1\r",
+        "\r\n\r[Term]\rid: X:1\r\nname: one\nxref: A:1",
     ] {
         assert_eq!(functional(read_lines(lines).unwrap()), expected, "{lines:?}");
     }
     let marked = format!("\u{feff}format-version: 1.2\nontology: x\n{plain}");
     assert_eq!(functional(load_obo(&marked)), expected);
+    let returns = marked.replace('\n', "\r");
+    assert_eq!(functional(load_obo(&returns)), expected);
+    // Read a byte at a time, so that a CR and its LF never arrive together.
+    let bytes = std::io::Cursor::new(marked.replace('\n', "\r\n").into_bytes());
+    let mut model = io::load_from(std::io::BufReader::with_capacity(1, bytes), Format::Obo).unwrap();
+    let mut written = Vec::new();
+    io::write_to(&mut model, &mut written, Format::Functional).unwrap();
+    assert_eq!(String::from_utf8(written).unwrap(), expected);
+}
+
+/// A lone CR ends a line in the middle of a document of LF lines too, so what comes
+/// after it is a line of its own, which the error names. ROBOT 1.9.11 refuses it.
+#[test]
+fn a_lone_carriage_return_ends_a_line() {
+    let error = read_lines("\n[Term]\nid: X:1\nname: one\rtwo\n").err().expect("read `two` as a line");
+    assert!(format!("{error:#}").contains("OBO line 7: expected a tag"), "{error:#}");
+    assert!(read_lines("\n[Term]\nid: X:1\nname: one\rcomment: two\n").is_ok());
 }
