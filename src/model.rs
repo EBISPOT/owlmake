@@ -255,6 +255,9 @@ pub struct ImportsClosure {
     pub signature: std::collections::HashSet<String>,
     /// The entities an imported ontology declares.
     pub declared: std::collections::HashSet<String>,
+    /// What each ontology of the closure names, by which a writer tells which of them
+    /// names an entity first ([`ImportsClosure::first_named`]).
+    pub(crate) naming: Vec<Naming>,
     /// Where each ontology of the closure was read from, in the order they were
     /// read — what a writer that renders every ontology of the closure on its
     /// own reads them back from.
@@ -278,11 +281,63 @@ pub struct ImportsClosure {
     pub(crate) rules: std::collections::HashMap<AnnotatedComponent<RcStr>, Vec<u16>>,
 }
 
+/// What an ontology of an imports closure names.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Naming {
+    /// The IRI it is imported by, and its own.
+    iris: Vec<String>,
+    /// What it stands by among the ontologies of a closure ([`identity_key`]).
+    identity: Vec<u16>,
+    imports: Vec<String>,
+    /// The entities it names and does not declare itself, by the keys of
+    /// [`ImportsClosure::signature`], in natural order. Those built in are left out.
+    pub(crate) undeclared: Vec<String>,
+}
+
 impl ImportsClosure {
     /// Add an imported ontology, read from `source`.
     pub fn add(&mut self, source: ImportSource, imported: &Model) {
-        self.add_entities(imported);
+        self.add_entities(&source, imported);
         self.documents.push(source);
+    }
+
+    /// The place of each entity that an ontology of the closure names and does not
+    /// declare, among the entities the ontologies name: the ontologies in the order of
+    /// their identities, each ahead of those it imports itself, and the entities of each in
+    /// natural order.
+    pub(crate) fn first_named(&self) -> std::collections::HashMap<&str, usize> {
+        let mut by_identity: Vec<&Naming> = self.naming.iter().collect();
+        by_identity.sort_by(|a, b| a.identity.cmp(&b.identity));
+        /// The ontologies `from` imports, directly or not.
+        fn reached<'a>(from: &'a Naming, all: &[&'a Naming], into: &mut Vec<*const Naming>) {
+            for of in all.iter().filter(|of| from.imports.iter().any(|iri| of.iris.contains(iri))) {
+                if !into.contains(&(*of as *const Naming)) {
+                    into.push(*of);
+                    reached(of, all, into);
+                }
+            }
+        }
+        fn name<'a>(
+            of: &'a Naming,
+            all: &[&'a Naming],
+            seen: &mut Vec<*const Naming>,
+            places: &mut std::collections::HashMap<&'a str, usize>,
+        ) {
+            if seen.contains(&(of as *const Naming)) {
+                return;
+            }
+            seen.push(of);
+            for entity in &of.undeclared {
+                let place = places.len();
+                places.entry(entity.as_str()).or_insert(place);
+            }
+            let mut below = Vec::new();
+            reached(of, all, &mut below);
+            all.iter().filter(|of| below.contains(&(**of as *const Naming))).for_each(|of| name(of, all, seen, places));
+        }
+        let (mut seen, mut places) = (Vec::new(), std::collections::HashMap::new());
+        by_identity.iter().for_each(|of| name(of, &by_identity, &mut seen, &mut places));
+        places
     }
 
     /// The name each entity has among `root` and the ontologies of its closure:
@@ -302,10 +357,26 @@ impl ImportsClosure {
         names
     }
 
-    fn add_entities(&mut self, imported: &Model) {
-        use crate::io::entities::{closure_key, declared, signature};
-        self.signature.extend(signature(imported).into_iter().map(|(kind, iri)| closure_key(kind, &iri)));
-        self.declared.extend(declared(imported).into_iter().map(|(kind, iri)| closure_key(kind, &iri)));
+    fn add_entities(&mut self, source: &ImportSource, imported: &Model) {
+        use crate::io::entities::{closure_key, declared, is_builtin, natural_order_of, signature};
+        let (named, declared) = (signature(imported), declared(imported));
+        let undeclared = named.iter().filter(|entity| !is_builtin(entity.0, &entity.1) && !declared.contains(entity));
+        let mut undeclared: Vec<_> = undeclared.collect();
+        undeclared.sort_by(|a, b| natural_order_of(a, b));
+        let id = imported.ont.iter().find_map(|ac| match &ac.component {
+            horned_owl::model::Component::OntologyID(id) => Some(id),
+            _ => None,
+        });
+        let [iri, version] =
+            [id.and_then(|id| id.iri.as_ref()), id.and_then(|id| id.viri.as_ref())].map(|iri| iri.map(|iri| iri.to_string()));
+        self.naming.push(Naming {
+            identity: identity_key(iri.as_deref(), version.as_deref()),
+            iris: [Some(source.iri.clone()), iri, version].into_iter().flatten().collect(),
+            imports: imported.imports(),
+            undeclared: undeclared.into_iter().map(|(kind, iri)| closure_key(*kind, iri)).collect(),
+        });
+        self.signature.extend(named.into_iter().map(|(kind, iri)| closure_key(kind, &iri)));
+        self.declared.extend(declared.into_iter().map(|(kind, iri)| closure_key(kind, &iri)));
     }
 
     /// The annotation properties in the closure's signature.

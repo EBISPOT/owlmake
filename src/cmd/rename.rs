@@ -678,14 +678,15 @@ pub(crate) fn rename_what_imports_say(
     }
     let Some(mut closure) = model.imports_closure.take() else { return };
     // Each entity stands under its kind and its IRI.
+    let named = |entity: String| match entity.split_once('\u{0}') {
+        Some((kind, iri)) if map.contains_key(iri) => format!("{kind}\u{0}{}", map[iri]),
+        _ => entity,
+    };
     for entities in [&mut closure.signature, &mut closure.declared] {
-        *entities = std::mem::take(entities)
-            .into_iter()
-            .map(|entity| match entity.split_once('\u{0}') {
-                Some((kind, iri)) if map.contains_key(iri) => format!("{kind}\u{0}{}", map[iri]),
-                _ => entity,
-            })
-            .collect();
+        *entities = std::mem::take(entities).into_iter().map(named).collect();
+    }
+    for ontology in &mut closure.naming {
+        ontology.undeclared = std::mem::take(&mut ontology.undeclared).into_iter().map(named).collect();
     }
     for (rule, of) in std::mem::take(&mut closure.rules) {
         let mut alone = Model::of_axioms([rule].into_iter().collect(), model);
