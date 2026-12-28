@@ -3180,7 +3180,7 @@ pub(crate) fn document_iri() -> Option<String> {
 /// the working directory as written, `.` and `..` included, with repeated and
 /// trailing separators dropped and every character a URI path cannot hold
 /// percent-escaped.
-fn file_iri(path: &Path) -> Option<String> {
+pub(crate) fn file_iri(path: &Path) -> Option<String> {
     let text = path.to_str()?;
     let joined = if text.starts_with('/') {
         text.to_string()

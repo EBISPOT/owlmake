@@ -8693,6 +8693,57 @@ fn diff_writes_each_report_as_robot_does() {
     between("iri-labels.ofn", "iri-labels-right.ofn", &html, "iri-labels.diff.robot.html");
 }
 
+/// A report names each document by the path the command gives, made absolute and no more:
+/// `..` and the name of a link stay, separators that repeat are one, and what a URI path
+/// cannot hold is escaped. In a repository whose plan emulates an ODK release the path is
+/// the one the file has at `/work`, where that ODK has the repository. As ROBOT 1.9.10 in
+/// `odkfull:v1.6.1` names them.
+#[cfg(unix)]
+#[test]
+fn diff_names_each_document_by_the_path_it_was_given() {
+    let root = std::fs::canonicalize(scratch::dir()).unwrap().join("repository");
+    let ontology = root.join("src/ontology");
+    std::fs::create_dir_all(ontology.join("sub dir")).unwrap();
+    std::fs::create_dir_all(root.join("\u{e9}")).unwrap();
+    let declaring = |class: &str| format!("Ontology(<http://example.org/a.owl>\nDeclaration(Class(<http://example.org/{class}>))\n)\n");
+    std::fs::write(ontology.join("a.ofn"), declaring("A")).unwrap();
+    for file in ["b.ofn", "src/ontology/sub dir/b.ofn", "\u{e9}/b.ofn"] {
+        std::fs::write(root.join(file), declaring("B")).unwrap();
+    }
+    std::os::unix::fs::symlink("../../b.ofn", ontology.join("link.ofn")).unwrap();
+    let loaded_from = |right: &str, format: &str| {
+        let report = root.join("report");
+        let run = bin()
+            .current_dir(&ontology)
+            .args(["diff", "--left", "a.ofn", "--right", right, "-f", format, "-o"])
+            .arg(&report)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{right}: {}", String::from_utf8_lossy(&run.stderr));
+        let report = std::fs::read_to_string(&report).unwrap();
+        report.lines().filter(|l| l.contains("Loaded from")).last().unwrap().trim().to_string()
+    };
+    let absolute = format!("{}//b.ofn", root.display());
+    let cases = [
+        ("../../b.ofn", "/src/ontology/../../b.ofn"),
+        ("..//..//b.ofn", "/src/ontology/../../b.ofn"),
+        ("sub dir/b.ofn", "/src/ontology/sub%20dir/b.ofn"),
+        ("link.ofn", "/src/ontology/link.ofn"),
+        ("../../\u{e9}/b.ofn", "/src/ontology/../../\u{e9}/b.ofn"),
+        (&absolute, "/b.ofn"),
+    ];
+    for (plan, at) in [("", root.to_str().unwrap()), ("emulate_odk_version: 1.6.1\n", "/work")] {
+        if !plan.is_empty() {
+            std::fs::write(root.join("owlmake.yaml"), plan).unwrap();
+        }
+        for (right, named) in cases {
+            assert_eq!(loaded_from(right, "markdown"), format!("- Loaded from: `file:{at}{named}`"), "{right}");
+            let named = named.replace('\u{e9}', "&eacute;");
+            assert_eq!(loaded_from(right, "html"), format!("<li>Loaded from: &lt;file:{at}{named}&gt;</li>"), "{right}");
+        }
+    }
+}
+
 /// A rule with an empty head has no subject, so the markdown report has no
 /// frame to list it in: the command fails and writes no report.
 #[test]
