@@ -658,6 +658,13 @@ pub struct MakeModel {
     /// the value a command line gives: it adds to that (`override VERSION += rc`), or stands
     /// below a line that takes it.
     partly_overriding: std::collections::BTreeSet<String>,
+    /// The variables that an assignment marked `override` has given a value so far, in whole
+    /// or in part: a line below it changes one only where it is marked so too.
+    kept: std::collections::HashSet<String>,
+    /// Those that a line marked so gives a default (`override NAME ?= VALUE`) and no line
+    /// above it a value. One a run's environment gives a value is changed by a line below
+    /// it, and one that has the default is not.
+    kept_by_default: std::collections::HashSet<String>,
     /// The variables a line marks `private`: the lines of the configuration read the value
     /// each has, and what is read for a target, its recipe above all, finds none
     /// ([`MakeModel::is_kept_from`]).
@@ -2390,9 +2397,9 @@ impl MakeModel {
 
     /// Assign `name` as a line does whose `modifiers` say `override`, `export` or `private`.
     fn assign_as_marked(&mut self, name: &str, op: &str, value: &str, modifiers: &[&str]) {
-        // A default yields to what a run gives an input of every run, marked so or not.
-        let yields = Self::is_run_input(name) && op == "?=";
-        if modifiers.contains(&"override") && !yields {
+        let overrides = modifiers.contains(&"override");
+        // A default yields to what a run gives the variable, marked so or not.
+        if overrides && op != "?=" {
             self.overriding.insert(name.to_string());
             let is_taken_above = self.inputs_read.borrow().contains_key(name);
             if Self::is_run_input(name) && !self.settled.contains(name) && (op == "+=" || is_taken_above) {
@@ -2411,7 +2418,50 @@ impl MakeModel {
             }
             self.private.insert(name.to_string());
         }
+        if overrides {
+            self.keep_from_plain_lines(name, op);
+        } else if self.stands_above_a_plain_line(name, op, &format!("{name} {op} {value}")) {
+            // The line changes nothing, and a command it holds is run all the same.
+            match op {
+                ":=" | "::=" => drop(self.expanded_variable(name, value)),
+                "!=" => drop(self.printed_variable(name, value)),
+                _ => {}
+            }
+            return;
+        }
         self.apply_assignment(name, op, value);
+    }
+
+    /// Take it that a line marked `override` assigns `name` with `op`: below it a line that is
+    /// not marked so leaves the variable as it is ([`MakeModel::kept`]). A default given to a
+    /// variable that has a value already says nothing of it.
+    fn keep_from_plain_lines(&mut self, name: &str, op: &str) {
+        let is_default = op == "?=";
+        if is_default && self.vars.contains_key(name) && !self.undefined.contains(name) {
+            return;
+        }
+        let is_the_runs = !self.undefined.contains(name) && (self.is_left_to_the_caller(name) || Self::is_run_input(name));
+        match is_default && is_the_runs {
+            true => self.kept_by_default.insert(name.to_string()),
+            false => {
+                self.kept_by_default.remove(name);
+                self.kept.insert(name.to_string())
+            }
+        };
+    }
+
+    /// Whether the value of `name` stands whatever `line`, which is not marked `override` and
+    /// is about the variable with `op`, says of it. Where that is the run's to say, the plan
+    /// is refused.
+    fn stands_above_a_plain_line(&self, name: &str, op: &str, line: &str) -> bool {
+        let is_the_runs = op != "?=" && self.kept_by_default.contains(name);
+        if is_the_runs {
+            self.refuse(format!(
+                "`{}` below `override {name} ?= …`, which changes `{name}` only where the environment of a run gives it a value",
+                line.lines().next().unwrap_or_default().trim_end()
+            ));
+        }
+        is_the_runs || self.kept.contains(name)
     }
 
     /// Whether the variable `name` is kept from what `autos` is read for: a line marks it
@@ -2428,10 +2478,13 @@ impl MakeModel {
         if MAKES_OWN.contains(&name) || Self::is_run_input(name) || matches!(name, "MAKE" | "SHELL" | CURDIR) {
             return self.refuse(format!("`undefine {name}`: a plan has the value of `{name}` from the run or the build itself"));
         }
-        if !overrides && (self.overriding.contains(name) || self.command_line_vars.contains(name)) {
+        let stands = !overrides && self.stands_above_a_plain_line(name, "undefine", &format!("undefine {name}"));
+        if stands || (!overrides && self.command_line_vars.contains(name)) {
             return;
         }
         if overrides {
+            self.kept.remove(name);
+            self.kept_by_default.remove(name);
             self.command_line_vars.remove(name);
             self.overriding.insert(name.to_string());
             self.settled.insert(name.to_string());
@@ -3287,7 +3340,9 @@ impl MakeModel {
             }
             let value = whole(value);
             let overrides = modifiers.contains(&"override");
-            let stands = self.command_line_vars.contains(name) || self.overriding.contains(name) || autos.overrides(name);
+            let stands = self.command_line_vars.contains(name)
+                || autos.overrides(name)
+                || (!overrides && self.stands_above_a_plain_line(name, op, line.trim()));
             let adds_nothing = op == "+=" && value.is_empty();
             if (stands && !overrides) || adds_nothing {
                 continue;
@@ -8507,14 +8562,36 @@ impl MakeModel {
     }
 
     /// The variables `lines` give one target, by name, each line after those
-    /// before it.
+    /// before it. A line marked `override` keeps its variable from those after it that
+    /// are not, among the lines for patterns and among the target's own: the second give
+    /// the target its variables whatever the first do.
     fn as_lines_give<'a>(
         &self,
         lines: impl Iterator<Item = &'a TargetVariable>,
     ) -> std::collections::BTreeMap<String, OwnVariable> {
         let mut out: std::collections::BTreeMap<String, OwnVariable> = Default::default();
+        // Whether the line that keeps one gives it only where the run does not (`?=`).
+        let mut kept: std::collections::BTreeMap<(&str, bool), bool> = Default::default();
         for line in lines {
             if self.command_line_vars.contains(&line.name) && !line.how.overriding && !Self::is_run_input(&line.name) {
+                continue;
+            }
+            let among = (line.name.as_str(), is_pattern(&line.of));
+            if line.how.overriding {
+                kept.insert(among, line.how.yields);
+            } else if let (Some(by_default), Some(own)) = (kept.get(&among), out.get_mut(&line.name)) {
+                if *by_default && !line.how.yields {
+                    self.refuse(format!(
+                        "the variable `{0}` of `{1}`, which a line assigns below `override {0} ?= …`: it counts only where \
+                         the environment of a run gives `{0}` a value",
+                        line.name, line.of
+                    ));
+                }
+                // How the target has it is said by every line, and so is whether it is in the
+                // place of the build's.
+                own.how.private |= line.how.private;
+                own.how.exported |= line.how.exported;
+                own.after_the_builds &= line.adds || line.how.yields;
                 continue;
             }
             let (after_the_builds, how) = (line.adds, line.how);
