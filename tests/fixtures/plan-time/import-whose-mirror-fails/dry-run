@@ -1,0 +1,32 @@
+exit 0
+make imports/a_import.owl imports/b_import.owl
+echo fetching mirror/a.owl >> runs.txt
+false
+cat a.ofn > mirror/a.owl
+cat terms.txt > imports/a_terms.txt
+echo made imports/a_terms.txt >> runs.txt
+cat mirror/a.owl imports/a_terms.txt > imports/a_import.owl
+echo made imports/a_import.owl >> runs.txt
+echo fetching mirror/b.owl >> runs.txt
+cat b.ofn > mirror/b.owl
+cat terms.txt > imports/b_terms.txt
+echo made imports/b_terms.txt >> runs.txt
+cat mirror/b.owl imports/b_terms.txt > imports/b_import.owl
+echo made imports/b_import.owl >> runs.txt
+echo "# under -k" >> runs.txt
+make -k imports/a_import.owl imports/b_import.owl
+echo fetching mirror/a.owl >> runs.txt
+false
+cat a.ofn > mirror/a.owl
+cat terms.txt > imports/a_terms.txt
+echo made imports/a_terms.txt >> runs.txt
+cat mirror/a.owl imports/a_terms.txt > imports/a_import.owl
+echo made imports/a_import.owl >> runs.txt
+echo fetching mirror/b.owl >> runs.txt
+cat b.ofn > mirror/b.owl
+cat terms.txt > imports/b_terms.txt
+echo made imports/b_terms.txt >> runs.txt
+cat mirror/b.owl imports/b_terms.txt > imports/b_import.owl
+echo made imports/b_import.owl >> runs.txt
+ls imports mirror > out.txt
+cat runs.txt >> out.txt

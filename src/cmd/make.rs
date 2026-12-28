@@ -809,13 +809,9 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // they are not the target's to make or to bring up to date: EFO's
     // `allocate-definitive-ids`, which needs the edit file and nothing else,
     // rewrites it without fetching a mirror, and where a module is not on disk
-    // the step that opens the edit file fails for want of it.
+    // the step that opens the edit file fails for want of it. That is so of a run
+    // asked to rebuild the imports too: it rebuilds what its goals need of them.
     //
-    // Asked for by the group's name, the imports are rebuilt wherever a target of
-    // the run reads them; `IMP=true` and `MIR=true` only make the groups' rules
-    // exist, and a target that names no module rebuilds none under them.
-    let rebuild_what_is_read = args.rebuild.iter().any(|g| g == "imports" || g == "mirrors")
-        || matches!(flag_imports, Some(ImportsMode::Fresh));
     // `IMP=false` / `--keep imports` is the caller pinning the imports group for
     // THIS run, and a switch the configuration leaves off pins its group in every
     // run that does not turn it on. It has to travel with the other run inputs,
@@ -855,9 +851,6 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         // A run asked for nothing is asked for what the plan names.
         let asked_for = if goals.is_empty() { plan.default_targets.clone() } else { goals.clone() };
         crate::plan::stems::choose_for_the_files(&mut plan, &repo.dir, ruleless, &asked_for)?;
-        if rebuild_what_is_read {
-            crate::odk::planner::closure_module_needs(&repo.dir, &mut plan);
-        }
         build::assume_new(&mut plan, &assume_new, &repo.dir, &repo.root);
         Ok(plan)
     };
@@ -881,6 +874,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             // A pattern target is a target for every name of its shape, and so
             // is no one file.
             .chain(full_plan.pattern_targets.iter().filter(|_| !args.list_files).map(|p| p.target.clone()))
+            .filter(|name| !args.list_files || full_plan.names_a_file(name))
             .collect();
         names.sort();
         names.dedup();
@@ -1017,13 +1011,20 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // spawn.
     // `--rebuild`/`--keep` name groups the PLAN declares. Asking to rebuild a
     // group the plan does not have is a hard error — it is a request the plan
-    // cannot satisfy. Asking to KEEP one is a no-op with a note: preserving
-    // something the plan cannot rebuild is trivially satisfied, and refusing it
-    // would break `MIR=false` on a repo that declares no such group at all.
-    // Membership says what CAN be re-fetched, the default says whether an
-    // ordinary build DOES.
+    // cannot satisfy — unless it is one of the standard build's, which a
+    // repository with nothing in it has all the same: `--rebuild imports` is
+    // `IMP=true` where nothing is imported. That is a no-op with a note, and so is
+    // asking to KEEP any group: preserving something the plan cannot rebuild is
+    // trivially satisfied, and refusing it would break `MIR=false` on a repo that
+    // declares no such group at all. Membership says what CAN be re-fetched, the
+    // default says whether an ordinary build DOES.
     for g in &args.rebuild {
-        if !full_plan.refresh_groups.iter().any(|r| &r.name == g) {
+        if full_plan.refresh_groups.iter().any(|r| &r.name == g) {
+            continue;
+        }
+        if crate::plan::STANDARD_SWITCHES.iter().any(|flag| crate::plan::switch_group_name(flag) == *g) {
+            status!("make: nothing named `{g}` in this plan to rebuild");
+        } else {
             bail!(
                 "this plan declares no `{g}` group to rebuild\navailable groups: {}",
                 if full_plan.refresh_groups.is_empty() {
@@ -1473,7 +1474,7 @@ fn obtain_plan(
             }
         }
     };
-    crate::plan::stems::take_switched(&mut plan, &|plan, flag| run.turns_on(plan, flag));
+    pattern_targets_of_the_run(&mut plan, run);
     add_pattern_goals(&repo, &mut plan, goals)?;
     let plan = bind_run_inputs(&repo, plan, run)?;
     Ok((repo, plan))
@@ -1508,6 +1509,33 @@ fn add_pattern_goals(repo: &OdkRepo, plan: &mut Plan, goals: &[String]) -> Resul
     Ok(())
 }
 
+/// Make the pattern targets of `plan` what they are in this run, before a name is made
+/// from any: each has the rule there is under the run's switches
+/// ([`crate::plan::stems::take_switched`]), and what one looks up for a text the plan
+/// has nothing for is what the run gives the variable named after that text, on its
+/// command line or in its environment, as a make would read it there.
+fn pattern_targets_of_the_run(plan: &mut Plan, run: &MakeVars) {
+    use crate::plan::stem_values::{named_after, StemValue};
+    crate::plan::stems::take_switched(plan, &|plan, flag| run.turns_on(plan, flag));
+    let ways = plan.pattern_targets.iter_mut().flat_map(|target| {
+        std::iter::once(&mut target.stem_values).chain(target.branches.iter_mut().map(|b| &mut b.stem_values))
+    });
+    let looked_up = ways.flatten().filter_map(|value| match value {
+        StemValue::LookUp { values, variable, .. } => Some((values, variable)),
+        _ => None,
+    });
+    for (values, variable) in looked_up {
+        // What the command line gives stands over what the environment does.
+        let given = variables_named_like(variable).into_iter().chain(run.all.iter().cloned());
+        let of_a_text = given.filter_map(|(name, value)| {
+            let text = named_after(variable, &name).filter(|text| !text.is_empty())?;
+            (!values.contains_key(text)).then(|| (text.to_string(), value))
+        });
+        let new: Vec<(String, String)> = of_a_text.collect();
+        values.extend(new);
+    }
+}
+
 /// `plan` as this run builds it: each target is built as the cases of the
 /// run's parameters call for, each parameter the plan declares has the value
 /// the run gives it, in every step that refers to it, and the release version and
@@ -1522,7 +1550,7 @@ fn add_pattern_goals(repo: &OdkRepo, plan: &mut Plan, goals: &[String]) -> Resul
 fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
     let mut plan = spec::bind_blanks(&plan, &|name| value_given(&plan, run, name), &repo.dir)?.unwrap_or(plan);
     refuse_values_not_stated(&plan, run)?;
-    crate::plan::stems::take_switched(&mut plan, &|plan, flag| run.turns_on(plan, flag));
+    pattern_targets_of_the_run(&mut plan, run);
     // A variable is what the configuration makes it under this run's switches.
     let on: std::collections::BTreeMap<String, bool> =
         plan.switches().into_iter().map(|flag| (flag.to_string(), run.turns_on(&plan, flag))).collect();
@@ -2151,6 +2179,16 @@ fn run_parameters(
         }
     }
     Ok((values, given))
+}
+
+/// The variables of this run's environment that are among those `variable` names, by which
+/// a pattern target of the plan looks one up.
+fn variables_named_like(variable: &str) -> Vec<(String, String)> {
+    let named = |name: &str| crate::plan::stem_values::named_after(variable, name).is_some();
+    std::env::vars_os()
+        .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
+        .filter(|(name, _)| named(name))
+        .collect()
 }
 
 /// What the environment of this run holds for the parameter `name` the plan
