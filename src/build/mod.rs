@@ -1514,10 +1514,6 @@ pub fn run_target_recipe(
 /// starts inheriting the document's prefixes.
 const ROBOT_1_9_9: (u32, u32, u32) = (1, 9, 9);
 
-/// The artefact-format generation of a build whose plan states no version: the
-/// newest whose version-dependent behaviours are owlmake's own conventions.
-const CURRENT_ROBOT: (u32, u32, u32) = (1, 9, 10);
-
 /// Apply the byte-level output conventions a repo's existing releases were made
 /// under, from the one plan field that records which side of the boundary it is
 /// on.
@@ -1584,10 +1580,11 @@ impl Emulation {
 static EMULATION: std::sync::Mutex<Option<Emulation>> = std::sync::Mutex::new(None);
 
 /// Put this process under `emulation`, setting every byte behaviour it decides
-/// (see [`set_robot_behaviours`]). `None` returns them to the conventions of a
-/// run no plan governs.
+/// (see [`set_robot_behaviours`]). `None`, a run no plan governs, and a plan that
+/// states no version both have owlmake's own conventions, so a step writes what
+/// its command writes when it is run by hand.
 pub fn set_emulation(emulation: Option<Emulation>) {
-    let robot = emulation.map(|e| e.robot.unwrap_or(CURRENT_ROBOT));
+    let robot = emulation.and_then(|e| e.robot);
     let post_1_9_9 = robot.map(|v| v >= ROBOT_1_9_9);
     let own_conventions = !emulation.is_some_and(|e| e.is_stated());
     crate::io::obograph::set_nest_axiom_anns(post_1_9_9.unwrap_or(true));

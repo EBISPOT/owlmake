@@ -10769,3 +10769,66 @@ fn a_file_taken_as_new_is_not_made_and_what_needs_it_is() {
     }
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// A step names terms by the built-in prefix map its command has when it is run by
+/// hand, unless the plan states a release, and then by the map of that release: the
+/// one of ROBOT 1.9.11 for ODK 1.7, and the one of ROBOT 1.9.10 for ODK 1.6.1. They
+/// give `FMA:7088` to two terms. Both are held to what those two releases write of the
+/// same ontology, with the Makefile and from the plan alone.
+#[test]
+fn a_step_names_terms_by_the_prefix_map_of_the_release_the_plan_states() {
+    let root = scratch("steps-prefix-map");
+    let current = "ID,IRI\n\
+                   CHEMINF:000001,http://semanticscience.org/resource/CHEMINF_000001\n\
+                   FMA:7088,http://purl.org/sig/ont/fma/7088\n\
+                   obo:FMA_7088,http://purl.obolibrary.org/obo/FMA_7088\n";
+    let robot_1_9_10 = "ID,IRI\n\
+                   FMA:7088,http://purl.obolibrary.org/obo/FMA_7088\n\
+                   http://purl.org/sig/ont/fma/7088,http://purl.org/sig/ont/fma/7088\n\
+                   http://semanticscience.org/resource/CHEMINF_000001,http://semanticscience.org/resource/CHEMINF_000001\n";
+    let odk = |release: &str| {
+        format!("ODK_VERSION_MAKEFILE = {release}\nANNOTATE_ONTOLOGY_VERSION = annotate -V http://example.org/v\n")
+    };
+    let sig = "http://purl.org/sig/ont/fma/";
+    let obo = "http://purl.obolibrary.org/obo/FMA_";
+    for (stated, table, fma) in
+        [(String::new(), current, sig), (odk("v1.7"), current, sig), (odk("v1.6.1"), robot_1_9_10, obo)]
+    {
+        let _ = std::fs::remove_dir_all(&root);
+        write(
+            &root.join("e.ofn"),
+            "Prefix(:=<http://example.org/>)\n\
+             Ontology(<http://example.org/e>\n\
+             Declaration(Class(<http://purl.org/sig/ont/fma/7088>))\n\
+             Declaration(Class(<http://purl.obolibrary.org/obo/FMA_7088>))\n\
+             Declaration(Class(<http://semanticscience.org/resource/CHEMINF_000001>))\n\
+             )\n",
+        );
+        write(
+            &root.join("Makefile"),
+            &format!(
+                "{stated}all: o.csv p.json f.ofn\n\
+                 o.csv: e.ofn\n\trobot export -i $< --header \"ID|IRI\" --export $@\n\
+                 p.json:\n\trobot export-prefixes --output $@\n\
+                 f.ofn: e.ofn\n\trobot filter -i $< --term FMA:7088 -o $@\n"
+            ),
+        );
+        for how in ["with the Makefile", "from the plan alone"] {
+            if how == "from the plan alone" {
+                let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&root).output().unwrap();
+                assert!(out.status.success(), "{stated}{}", String::from_utf8_lossy(&out.stderr));
+                std::fs::remove_file(root.join("Makefile")).unwrap();
+                for made in ["o.csv", "p.json", "f.ofn"] {
+                    std::fs::remove_file(root.join(made)).unwrap();
+                }
+            }
+            let out = bin().args(["make", "all", "-C"]).arg(&root).output().unwrap();
+            assert!(out.status.success(), "{stated}{how}:\n{}", String::from_utf8_lossy(&out.stderr));
+            let made = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();
+            assert_eq!(made("o.csv"), table, "{stated}{how}");
+            assert!(made("p.json").contains(&format!("\"FMA\" : \"{fma}\"")), "{stated}{how}:\n{}", made("p.json"));
+            assert!(made("f.ofn").contains(&format!("Declaration(Class(<{fma}7088>))")), "{stated}{how}:\n{}", made("f.ofn"));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
