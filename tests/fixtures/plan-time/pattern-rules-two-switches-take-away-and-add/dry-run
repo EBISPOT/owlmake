@@ -1,0 +1,8 @@
+exit 0
+echo "in b" > b.t
+echo "no h too" > h.t
+echo "any z" > z.t
+echo "first t" > t.k
+echo "any q" > q.u
+cp q.u q.u.src
+rm q.u

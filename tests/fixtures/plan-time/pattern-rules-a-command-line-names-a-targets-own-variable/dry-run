@@ -1,0 +1,4 @@
+exit 0
+echo "in q cmd q.in" > q.t
+echo "in h cmd h.in" > h.t
+echo "in r cmd r.in" > r.t

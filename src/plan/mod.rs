@@ -132,6 +132,14 @@ pub struct ArtefactPlan {
     /// there, or are spelled out by the build, and never for one that another
     /// pattern target would have to make one of them for.
     pub terminal: bool,
+    /// Of a pattern target: the others the recipe that makes it makes with it, which are
+    /// the targets of one rule (`%.g %.h: %.a`), each with `{stem}` where the names differ.
+    pub made_with: Vec<String>,
+    /// Of a pattern target: the one name of its shape it is for. It says how the rule of
+    /// the pattern target of the same name after it makes that name, where that is not
+    /// how the rule makes the others: a line gives the name a variable of its own, or a
+    /// rule of its own more to need, or no plan can state how the rule makes the name.
+    pub only_for: Option<String>,
     /// The variables the target's steps are written under a value of its own for,
     /// which other targets do not have (`x: V = 1`, or an `$(eval V := 1)` of its recipe
     /// where another recipe reads `V`), each with that value, or
@@ -225,12 +233,6 @@ pub struct OwnRule {
     /// Which of `needs` are order-only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub order_only: Vec<String>,
-    /// Another pattern target the name fits would not make the target as it makes
-    /// other names, with these among what it needs: its steps name everything its
-    /// target needs. The target is made by the one it is stated by, or by none,
-    /// and a run whose files call for another is refused.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub first_only: bool,
 }
 
 /// What selects a [`Branch`].
@@ -822,6 +824,7 @@ pub struct Branch {
     pub by_pattern: Option<bool>,
     pub always: bool,
     pub terminal: bool,
+    pub made_with: Vec<String>,
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
     /// What this branch of a pattern target computes from the text of the name.
     pub stem_values: Vec<stem_values::StemValue>,
@@ -846,6 +849,7 @@ impl Branch {
             by_pattern: plan.by_pattern,
             always: plan.always,
             terminal: plan.terminal,
+            made_with: plan.made_with.clone(),
             own_variables: plan.own_variables.clone(),
             stem_values: plan.stem_values.clone(),
             recipe_variables: plan.recipe_variables.clone(),
@@ -876,9 +880,7 @@ impl OwnRule {
         let alike = |a: &[String], b: &[String]| {
             a.len() == b.len() && a.iter().zip(b).all(|(a, b)| listing::same_prerequisite(a, b))
         };
-        alike(&self.needs, &other.needs)
-            && alike(&self.order_only, &other.order_only)
-            && self.first_only == other.first_only
+        alike(&self.needs, &other.needs) && alike(&self.order_only, &other.order_only)
     }
 }
 
@@ -955,6 +957,12 @@ impl ArtefactPlan {
         Some(rules)
     }
 
+    /// The name a line of the build configuration calls this by: the one name an entry
+    /// is for ([`ArtefactPlan::only_for`]), and otherwise the target's.
+    pub fn name(&self) -> &str {
+        self.only_for.as_deref().unwrap_or(&self.target)
+    }
+
     /// This target, as a pattern target makes it, with what `own`, the rule of
     /// its own, gives it to need after what it needs already. A name both give
     /// stands once, and is order-only only where each says so.
@@ -992,6 +1000,7 @@ impl ArtefactPlan {
         self.intermediate = branch.intermediate;
         self.always = branch.always;
         self.terminal = branch.terminal;
+        self.made_with = branch.made_with;
         self.own_variables = branch.own_variables;
         self.stem_values = branch.stem_values;
         self.recipe_variables = branch.recipe_variables;

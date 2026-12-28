@@ -6251,6 +6251,73 @@ fn a_target_no_plan_can_state_is_refused_and_the_others_are_made() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// Where a line gives a target a variable that the recipe of something it needs reads, and
+/// another pattern rule before that one may make what it needs, the files there are say
+/// whether a plan can state it: it is made by the first, and refused by name where the one
+/// that reads the variable makes it. A file that says how a pattern target makes a name of
+/// another shape is refused as well. With the Makefile and from the file alone.
+#[test]
+fn a_need_made_by_a_later_pattern_rule_that_reads_a_targets_variable_is_refused() {
+    let root = scratch("handed_to_a_later_rule");
+    let makefile = "V = all\nx.out: V = one\nx.out: x.mid\n\tcp $< $@\n%.mid: %.a\n\techo first > $@\n\
+                    %.mid: %.b\n\techo second $(V) > $@\n";
+    let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    for how in ["with the Makefile", "from the file alone"] {
+        for (there, holds) in [("x.a", Some("first\n")), ("x.b", None)] {
+            let _ = std::fs::remove_dir_all(&root);
+            write(&root.join("Makefile"), makefile);
+            write(&root.join(there), "");
+            let out = om(&["--plan-only", "--regenerate"]);
+            assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+            if how == "from the file alone" {
+                std::fs::remove_file(root.join("Makefile")).unwrap();
+            }
+            let out = om(&["x.out"]);
+            let told = format!("{how}, {there}:\n{}", err(&out));
+            assert_eq!(std::fs::read_to_string(root.join("x.out")).ok().as_deref(), holds, "{told}");
+            assert_eq!(out.status.success(), holds.is_some(), "{told}");
+            let why = "the line `x.out: … V = …` gives `V` to all it needs as well, and the recipe of `x.mid` reads it";
+            assert!(holds.is_some() || err(&out).contains(why), "{told}");
+        }
+    }
+    let file = root.join("owlmake.yaml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("only_for: x.mid"), "{text}");
+    write(&file, &text.replace("only_for: x.mid", "only_for: x.out"));
+    let out = om(&["x.out"]);
+    let why = "is `only_for` `x.out`, which is no name of its shape";
+    assert!(!out.status.success() && err(&out).contains(why), "{}", err(&out));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// What the recipe of a pattern target makes with it is another pattern target: the file
+/// says so with `made_with`, and one that names a target of one name there, or says it of
+/// one, is refused by that name.
+#[test]
+fn what_a_pattern_target_is_made_with_is_a_pattern_target() {
+    let root = scratch("made_with");
+    write(&root.join("Makefile"), "x: f.g f.h\n\tcat $^ > $@\n%.g %.h: %.a\n\techo g > $*.g\n\techo h > $*.h\n");
+    write(&root.join("f.a"), "");
+    let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+    let file = root.join("owlmake.yaml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let said = "made_with: [\"{stem}.h\"]";
+    assert!(text.contains(said), "{text}");
+    write(&file, &text.replace(said, "made_with: [f.h]"));
+    let out = om(&["x"]);
+    let told = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(!out.status.success() && told.contains("target `{stem}.g` has `f.h` for one of the pattern targets"), "{told}");
+    write(&file, &text);
+    let out = om(&["x"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(std::fs::read_to_string(root.join("x")).unwrap(), "g\nh\n");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// What a run's command line gives a variable stands in the place of what a line
 /// gives one target, as it does in the place of what every other target has. What the
 /// run's environment gives does not, and nor does a command line where the line says

@@ -189,10 +189,23 @@ pub struct Rule {
     /// for a name whose prerequisites are there without another pattern rule to
     /// make them.
     pub double_colon: bool,
+    /// Where a plan file states the pattern rule: which of its targets that is.
+    pub stated: Option<Stated>,
     /// Where the target has several double-colon rules, each of them, in the order
     /// they are written: `recipe`, `prereqs` and `order_only` hold those of all of
     /// them. Empty for one rule.
     pub several: Vec<Rule>,
+}
+
+/// The pattern target of a plan file that a rule stands for ([`Rule::stated`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stated {
+    /// Its place among the targets the file states.
+    pub at: usize,
+    /// It has a rule, whatever value a run gives a switch.
+    pub has_a_rule: bool,
+    /// The one name it is for ([`crate::plan::ArtefactPlan::only_for`]).
+    pub only_for: Option<String>,
 }
 
 impl Rule {
@@ -526,6 +539,9 @@ pub struct MakeModel {
     pub pattern_rules: Vec<Rule>,
     /// The patterns whose rule took the place of one with the same prerequisites.
     pub(super) defined_again: std::collections::BTreeSet<String>,
+    /// The rules another one took the place of, each with the recipe and the conditionals
+    /// it had: a build has it where a switch takes the later one away.
+    pub(super) replaced: Vec<Rule>,
     /// The targets with a rule of their own that gives them prerequisites and no
     /// recipe, and pattern rules that give one: the ways each is made, in the
     /// order they are tried ([`MakeModel::join_pattern_rules`]).
@@ -814,10 +830,22 @@ pub struct MakeModel {
     /// Whether the build makes something with an engine of owlmake's own
     /// ([`Under::engines`]).
     engines: bool,
-    /// The workflow switches a conditional tests whose value the configuration leaves
-    /// to the run, each with whether it gives it a default
-    /// ([`MakeModel::take_for_a_switch`]).
+    /// The switches a conditional tests whose value the configuration leaves to the run,
+    /// each with whether it gives it a default ([`MakeModel::take_for_a_switch`]).
     run_switches: std::collections::BTreeMap<String, bool>,
+    /// The variables the configuration leaves to the run that are switches of this
+    /// resolution, besides the workflow switches ([`Under::switches`]).
+    switches_of_the_run: std::collections::BTreeSet<String>,
+    /// The variables a conditional inside the block of a switch compares with a boolean
+    /// word, and the ones any other conditional consults
+    /// ([`MakeModel::may_be_switches_of_the_run`]).
+    compared_inside_a_switch: std::collections::BTreeSet<String>,
+    consulted_otherwise: std::collections::BTreeSet<String>,
+    /// Of each variable a line gives a default (`NAME ?= …`), the innermost half of a
+    /// conditional the line stands in ([`half_of`]).
+    defaulted_in: std::collections::BTreeMap<String, usize>,
+    /// How many halves of conditionals this resolution has come to.
+    halves: usize,
     /// The workflow switches a recipe of one of owlmake's own engines was read
     /// under ([`MakeModel::engine_switches`]).
     engine_switches: std::cell::RefCell<std::collections::BTreeSet<String>>,
@@ -961,6 +989,9 @@ pub struct Under<'a> {
     /// The build makes something with an engine of owlmake's own, which its workflow
     /// switches say whether to run ([`MakeModel::take_for_a_switch`]).
     pub engines: bool,
+    /// The variables the configuration leaves to the run that are switches all the same
+    /// ([`MakeModel::may_be_switches_of_the_run`]).
+    pub switches: Option<&'a std::collections::BTreeSet<String>>,
     /// The variables read without the blank their value ends with, or a value they are made
     /// of does, as a run whose command line gives each the same value without it reads them.
     pub without_blanks: Option<&'a std::collections::BTreeSet<String>>,
@@ -1078,6 +1109,32 @@ impl MakeModel {
         Self::WORKFLOW_FLAGS.iter().filter(|name| self.left_to_the_run(name)).any(|name| tested(name))
     }
 
+    /// The variables this resolution was given for switches ([`Under::switches`]).
+    pub(super) fn switches_of_the_run(&self) -> &std::collections::BTreeSet<String> {
+        &self.switches_of_the_run
+    }
+
+    /// The variables whose value the configuration leaves to the run that may be switches
+    /// for all that: every conditional on one stands inside the block of a switch and
+    /// compares it with a boolean word (`ifeq ($(DEEP),true)` inside `ifeq ($(FAST),true)`,
+    /// with `DEEP ?= false`). A target it changes has another recipe for some values of both
+    /// together, which the plan states for switches ([`crate::plan::BranchOf::Switches`]) and
+    /// not for a switch and a parameter.
+    ///
+    /// A switch has one value, so what gives it a default is plain text and stands above
+    /// every conditional on it, in the same half of a block where it stands in one. A line
+    /// that reads such a one may stand outside that half, where it has no value.
+    pub(super) fn may_be_switches_of_the_run(&self) -> Vec<&String> {
+        let left = |name: &&String| {
+            !self.consulted_otherwise.contains(*name)
+                && self.left_to_the_run(name)
+                && !self.recipe_only.contains(*name)
+                && !Self::is_run_input(name)
+                && !(self.read_by_lines.contains(*name) && self.defaulted_in.get(*name).is_some_and(|half| *half != 0))
+        };
+        self.compared_inside_a_switch.iter().filter(left).collect()
+    }
+
     /// Whether the build makes something with an engine of owlmake's own.
     pub(super) fn has_engines(&self) -> bool {
         self.engines
@@ -1090,8 +1147,12 @@ impl MakeModel {
     /// other value are the half of the build it selects, whoever gives it that value
     /// ([`MakeModel::run_switches`]). In any other build it is a parameter like any
     /// variable the configuration leaves to the run, whose cases the plan states.
+    ///
+    /// So is any other variable that this resolution is given for a switch
+    /// ([`Under::switches`]).
     pub(super) fn take_for_a_switch(&mut self, name: &str) {
-        if !self.engines || !Self::WORKFLOW_FLAGS.contains(&name) || !self.left_to_the_run(name) {
+        let of_an_engine = self.engines && Self::WORKFLOW_FLAGS.contains(&name);
+        if !(of_an_engine || self.switches_of_the_run.contains(name)) || !self.left_to_the_run(name) {
             return;
         }
         let given = self.vars.contains_key(name);
@@ -1383,6 +1444,7 @@ impl MakeModel {
         m.assumed = under.cases.iter().cloned().collect();
         m.recipe_only = under.recipe_only.unwrap_or_default().iter().cloned().collect();
         m.engines = under.engines;
+        m.switches_of_the_run = under.switches.cloned().unwrap_or_default();
         m.release_as_read = under.release_as_read;
         match under.lists {
             Lists::OfParameters => {}
@@ -1562,6 +1624,7 @@ impl MakeModel {
             let trimmed = line.trim();
             let about = variable_line(&line);
             self.note_what_a_switch_assigns(about.as_ref(), &cond);
+            self.note_a_default(about.as_ref(), &cond);
             // A `define VAR … endef` multi-line variable. The block body is
             // a *variable value*, not rules — this is essential because ODK's
             // `define data`/help block contains lines like `* test: …`,
@@ -1915,13 +1978,17 @@ impl MakeModel {
         if rule.targets.iter().any(|t| is_pattern(t)) {
             // A pattern rule defined again, with the same prerequisites, takes
             // the place of the one before it. One with others is a second rule
-            // for the same names.
-            let there_were = self.pattern_rules.len();
-            self.pattern_rules.retain(|r| {
-                (&r.targets, &r.prereqs, &r.order_only) != (&rule.targets, &rule.prereqs, &rule.order_only)
-            });
-            if self.pattern_rules.len() < there_were {
+            // for the same names, and so is each a plan file states: the file says
+            // of each under which values of the switches there is a rule.
+            let stands = |r: &Rule| {
+                (r.stated.is_some() && rule.stated.is_some())
+                    || (&r.targets, &r.prereqs, &r.order_only) != (&rule.targets, &rule.prereqs, &rule.order_only)
+            };
+            let (stand, before) = std::mem::take(&mut self.pattern_rules).into_iter().partition(stands);
+            self.pattern_rules = stand;
+            if !before.is_empty() {
                 self.defined_again.extend(rule.targets.iter().cloned());
+                self.replaced.extend(before);
             }
             self.pattern_rules.push(rule);
         } else {
@@ -1981,6 +2048,9 @@ impl MakeModel {
                         // of the `test_obo` product the ODK actually
                         // publishes.
                         let overrides = !rule.recipe.is_empty();
+                        if overrides && !old.recipe.is_empty() && !declares_about_targets(t) {
+                            self.replaced.push(Rule { targets: vec![t.clone()], ..old.clone() });
+                        }
                         // A name both give is a prerequisite twice, which
                         // `$+` says and nothing else does ([`Needed`]).
                         let join = |mut lead: Vec<String>, rest: Vec<String>| {
@@ -2051,9 +2121,25 @@ impl MakeModel {
                 false => self.tested_in_another_half(k),
             }
             self.testing.set(true);
+            let compares = self.tests_a_boolean(k);
+            for name in Self::cond_var_names(k) {
+                let is_another_switch = |flag: &String| *flag != name && self.switch_vars.contains(flag);
+                let inside = around.iter().flat_map(|frame| &frame.flags).any(is_another_switch);
+                let alone = || Self::operands_alone(k).iter().any(|(operand, _)| *operand == name);
+                let below_its_default = self.defaulted_in.get(&name).is_none_or(|half| stands_in(around, *half));
+                match inside && compares && below_its_default && alone() {
+                    true => self.compared_inside_a_switch.insert(name),
+                    false => self.consulted_otherwise.insert(name),
+                };
+            }
             self.consulted(k);
         }
+        let ends = matches!(dir, Directive::Endif);
         self.apply_conditional(dir, stack);
+        if let Some(frame) = stack.last_mut().filter(|_| !ends) {
+            self.halves += 1;
+            frame.half = self.halves;
+        }
         self.testing.set(false);
         self.comparing.borrow_mut().clear();
     }
@@ -2112,6 +2198,7 @@ impl MakeModel {
             return Ok(true);
         }
         self.note_what_a_switch_assigns(about.as_ref(), cond);
+        self.note_a_default(about.as_ref(), cond);
         if let Some((modifiers, says)) = &about {
             self.assigned_where_not_taken(modifiers, says);
             if matches!(says, Says::Defined(_)) {
@@ -2121,6 +2208,22 @@ impl MakeModel {
             self.include(trimmed, optional, names, cond)?;
         }
         Ok(true)
+    }
+
+    /// Note the default `about`, what a line says of a variable, gives it where the line
+    /// stands inside the conditionals `cond`. One below another that holds there gives
+    /// nothing; one below a conditional on the variable, one made of other variables, and a
+    /// second one leave it no switch ([`MakeModel::may_be_switches_of_the_run`]).
+    fn note_a_default(&mut self, about: Option<&(Vec<&str>, Says)>, cond: &[CondFrame]) {
+        let Some((_, says @ Says::Assigned { op: "?=", value, .. })) = about else { return };
+        let name = says.name_as_read();
+        if self.defaulted_in.get(&name).is_some_and(|half| stands_in(cond, *half)) {
+            return;
+        }
+        if value.contains('$') || self.defaulted_in.contains_key(&name) || self.compared_inside_a_switch.contains(&name) {
+            self.consulted_otherwise.insert(name.clone());
+        }
+        self.defaulted_in.insert(name, half_of(cond));
     }
 
     /// Note the variable `about`, what a line says of one, is of, where the line stands
@@ -2556,7 +2659,7 @@ impl MakeModel {
                 // When the parent is inactive, mark `taken` so no nested `else`
                 // spuriously activates; the frame stays inactive regardless.
                 let taken = val || !parent_active;
-                stack.push(CondFrame { active: val, taken, flags, at_its_last_half: false });
+                stack.push(CondFrame { active: val, taken, flags, at_its_last_half: false, half: 0 });
             }
             Directive::ElseIf(k) => {
                 let n = stack.len();
@@ -3114,6 +3217,14 @@ impl MakeModel {
             .iter()
             .flat_map(|rule| rule.targets.iter().filter_map(move |t| Some((rule, t, Stem::of(t, "%", name)?))))
             .collect();
+        // One a plan file states for one name makes no other.
+        let of_another = |rule: &Rule| rule.stated.as_ref().and_then(|stated| stated.only_for.as_ref()).is_some_and(|one| one != name);
+        fits.retain(|(rule, _, _)| !of_another(rule));
+        // One a plan file has no rule in as it is written makes no name another does.
+        let has_a_rule = |rule: &Rule| rule.stated.as_ref().is_none_or(|stated| stated.has_a_rule);
+        if fits.iter().any(|(rule, _, _)| has_a_rule(rule)) {
+            fits.retain(|(rule, _, _)| has_a_rule(rule));
+        }
         // A rule that gives prerequisites and no recipe makes no name.
         let makes = |rule: &Rule| !rule.recipe.is_empty() || rule.prereqs.is_empty() || self.states(rule);
         let for_any_name = |rule: &Rule, pattern: &str| pattern == ANY_NAME && !rule.double_colon;
@@ -3259,6 +3370,18 @@ impl MakeModel {
     pub(super) fn fits_as_any_name(&self, name: &str) -> bool {
         !self.rules.contains_key(name)
             && self.pattern_rules_for(name).first().is_some_and(|(rule, _)| rule.targets.iter().any(|t| t == "%"))
+    }
+
+    /// The pattern rules `name` is of the shape of that may make it, for some files there
+    /// are ([`MakeModel::pattern_rules_for`], [`MakeModel::never_used`]).
+    pub(super) fn pattern_rules_that_may_make(&self, name: &str) -> Vec<(&Rule, Stem)> {
+        let mut fits = self.pattern_rules_for(name);
+        fits.retain(|(rule, stem)| {
+            let at = self.pattern_rules.iter().position(|r| std::ptr::eq(r, *rule));
+            let pattern = rule.targets.iter().find(|t| Stem::of(t, "%", name).as_ref() == Some(stem));
+            !at.zip(pattern).is_some_and(|(at, pattern)| self.never_used(at, pattern))
+        });
+        fits
     }
 
     /// Whether the `nth` pattern rule makes no name by `pattern`, whatever files
@@ -5589,6 +5712,20 @@ struct CondFrame {
     taken: bool,
     flags: Vec<String>,
     at_its_last_half: bool,
+    /// Which of the halves of all the conditionals read so far the lines now stand in, and
+    /// 0 where a file that is included in none is read.
+    half: usize,
+}
+
+/// The innermost half of a conditional a line inside `cond` stands in, and 0 for none.
+fn half_of(cond: &[CondFrame]) -> usize {
+    cond.iter().rev().map(|frame| frame.half).find(|half| *half != 0).unwrap_or(0)
+}
+
+/// Whether a line inside the conditionals `cond` is read only where one that stands in
+/// `half` is ([`half_of`]).
+fn stands_in(cond: &[CondFrame], half: usize) -> bool {
+    half == 0 || cond.iter().any(|frame| frame.half == half)
 }
 
 /// A parsed conditional directive. Operands are kept raw (unexpanded); the
