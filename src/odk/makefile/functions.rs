@@ -138,15 +138,14 @@ impl MakeModel {
             ));
             return String::new();
         }
-        let stopped = (self.stops_with.take(), self.stopped.take());
-        let (made, made_otherwise) = (then(), other());
-        if self.stopped.replace(stopped.1).is_some() {
-            self.stops_with.replace(stopped.0);
+        let before = (self.stops_with.take(), self.stopped.take());
+        let (then, other) = (then(), other());
+        let (recipe_stops, line_stops) = (self.stops_with.replace(before.0), self.stopped.replace(before.1));
+        if line_stops.is_some() {
             self.refuse(format!("whether `{call}` stops the build with its `$(error …)`, which is known only when the build runs"));
             return String::new();
         }
-        let (then, other) = (made, made_otherwise);
-        if self.stops_with.replace(stopped.0).is_some() {
+        if recipe_stops.is_some() {
             self.undecided.borrow_mut().insert(format!(
                 "whether `{call}` stops the build with its `$(error …)` is known only when the build runs"
             ));
