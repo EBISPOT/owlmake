@@ -3833,10 +3833,9 @@ fn make_imports_fresh(
         &crate::cmd::normalize::NormalizeOptions {
             subset_decls: true,
             synonym_decls: true,
-            add_source: false,
             ..Default::default()
         },
-    );
+    )?;
     // 3. `repair --merge-axiom-annotations true` — and nothing else: given the
     //    merge to make, repair migrates no reference.
     module = crate::cmd::repair::repair_with(
@@ -9075,20 +9074,15 @@ fn run_op(
             .apply(&mut model)?;
             model
         }
-        Op::Normalize { base_iris, subset_decls, synonym_decls, add_source } => {
-            // A recorded `--base-iri` NARROWS nothing: the namespaces it names are
-            // declared IN ADDITION to the built-in OBO / EFO / Biolink ones.
+        Op::Normalize { base_iris, merge_axioms, subset_decls, synonym_decls, add_source } => {
             let opts = cmd::normalize::NormalizeOptions {
-                base_iris: cmd::normalize::NormalizeOptions::default()
-                    .base_iris
-                    .into_iter()
-                    .chain(base_iris.iter().cloned())
-                    .collect(),
+                base_iris: base_iris.clone(),
+                merge_axioms: *merge_axioms,
                 subset_decls: *subset_decls,
                 synonym_decls: *synonym_decls,
                 add_source: *add_source,
             };
-            cmd::normalize::normalize_with(model, &opts)
+            cmd::normalize::normalize_with(model, &opts)?
         }
         Op::Babelon { input, output, format } => {
             // Source op: read the translation TSV (relative to the ontology dir)

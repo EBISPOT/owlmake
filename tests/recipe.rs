@@ -840,6 +840,45 @@ fn axioms_that_differ_in_the_order_of_a_set_are_one() {
     let _ = std::fs::remove_dir_all(written_as_robot_writes("set-order", &commands));
 }
 
+/// `odk:normalize` makes the normalizations its options ask for and no other: with
+/// `--add-source true` alone, as the ODK's import modules and the ChEBI slim open, it
+/// declares no subset and no synonym type. `--all` is every one but `--add-source`, less
+/// what a switch beside it turns off. What an import states is neither declared nor merged.
+/// As ROBOT 1.9.10 and the plugin of `odkfull:v1.6.1` write them
+/// (`scripts/gen_normalize_fixture.sh`).
+#[test]
+fn normalize_makes_the_normalizations_it_is_asked_for() {
+    let lines = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/normalize/lines.txt");
+    let lines = std::fs::read_to_string(lines).unwrap();
+    let commands: Vec<(String, String, String)> = lines
+        .lines()
+        .map(|line| {
+            let (name, command) = line.split_once('\t').unwrap();
+            (command.to_string(), format!("{name}.ofn"), format!("{name}.ofn"))
+        })
+        .collect();
+    assert_eq!(commands.len(), 13);
+    let dir = written_as_robot_writes("normalize", &commands);
+    let plan = std::fs::read_to_string(dir.join("owlmake.yaml")).unwrap();
+    for step in [
+        "- {op: normalize, add_source: true}",
+        "- {op: normalize, merge_axioms: true, synonym_decls: true}",
+    ] {
+        assert!(plan.contains(step), "the plan does not say `{step}`:\n{plan}");
+    }
+    for (options, said) in [
+        ("--subset-decls yes", "arg for subset-decls must be true or false"),
+        ("--subset-decls true --base-iri foo", "INVALID IRI ERROR base-iri \"foo\" is not a valid CURIE or IRI"),
+    ] {
+        let args = format!("odk:normalize -i edit.ofn {options} -o refused.ofn");
+        let out = std::process::Command::new(BIN).args(args.split(' ')).current_dir(&dir).output().unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && stderr.contains(said), "{options}: {stderr}");
+        assert!(!dir.join("refused.ofn").exists(), "{options}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// An ontology that is subtracted takes out what it imports states too, at any depth, and
 /// whether it is named by its file or its IRI. The imports of the ontology it is taken
 /// from stay. As ROBOT 1.9.11 writes them (`scripts/gen_unmerge_imports_fixture.sh`).

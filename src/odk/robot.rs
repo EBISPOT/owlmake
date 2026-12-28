@@ -1942,12 +1942,17 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
     }
 
     let step = match name {
-        "normalize" => Step::Op(Op::Normalize {
-            base_iris: all("--base-iri"),
-            subset_decls: boolv("--subset-decls").unwrap_or(true),
-            synonym_decls: boolv("--synonym-decls").unwrap_or(true),
-            add_source: boolv("--add-source").unwrap_or(false),
-        }),
+        "normalize" => {
+            // `--all` asks for the three that a switch of its own does not turn off.
+            let every = has("--all") | has("-a");
+            Step::Op(Op::Normalize {
+                base_iris: all("--base-iri"),
+                merge_axioms: switch("--merge-axioms", true, false).unwrap_or(every),
+                subset_decls: switch("--subset-decls", true, false).unwrap_or(every),
+                synonym_decls: switch("--synonym-decls", true, false).unwrap_or(every),
+                add_source: switch("--add-source", true, false).unwrap_or(false),
+            })
+        }
         "merge-equivalent-sets" => Step::Op(Op::MergeEquivalentSets {
             set_prefix: all2("-s", "--set-prefix"),
             label_prefix: all2("-l", "--label-prefix"),
