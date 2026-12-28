@@ -1,0 +1,4 @@
+Prefix(:=<http://e.org/>)
+Ontology(<http://e.org/x-edit.owl>
+Declaration(Class(:A))
+)

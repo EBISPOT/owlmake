@@ -1,0 +1,8 @@
+made mirror/a.owl
+made cut.txt
+made x.owl
+# up to date
+# newer upstream
+made mirror/a.owl
+made cut.txt
+made x.owl
