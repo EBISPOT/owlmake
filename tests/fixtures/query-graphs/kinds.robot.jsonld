@@ -1,0 +1,35 @@
+{
+  "@graph" : [ {
+    "@id" : "http://example.org/A",
+    "@type" : "owl:Class",
+    "p" : "x"
+  }, {
+    "@id" : "http://example.org/B",
+    "@type" : "owl:ObjectProperty"
+  }, {
+    "@id" : "http://example.org/C",
+    "@type" : "owl:Ontology"
+  }, {
+    "@id" : "http://example.org/D",
+    "@type" : "rdfs:Datatype"
+  }, {
+    "@id" : "http://example.org/E",
+    "@type" : "T"
+  }, {
+    "@id" : "http://example.org/F",
+    "q" : "z"
+  } ],
+  "@context" : {
+    "p" : {
+      "@id" : "http://example.org/p"
+    },
+    "q" : {
+      "@id" : "http://example.org/q"
+    },
+    "@vocab" : "http://example.org/",
+    "rdf" : "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+    "owl" : "http://www.w3.org/2002/07/owl#",
+    "xsd" : "http://www.w3.org/2001/XMLSchema#",
+    "rdfs" : "http://www.w3.org/2000/01/rdf-schema#"
+  }
+}

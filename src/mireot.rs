@@ -5,13 +5,18 @@
 //! own, each with its annotations, and with the property it asserts declared
 //! when nothing the module holds names that property yet — and the hierarchy
 //! axioms joining it to the terms it brings in turn. A datatype brings
-//! nothing, and `owl:Thing` is never declared.
+//! nothing. `owl:Thing` brings its declaration and its annotations where the
+//! input's own axioms lead to it: it is one of the terms given, a descent
+//! reaches it, or a climb reaches it by the name of a class told equal to it.
+//! A climb that ends at `owl:Thing` alone brings neither, and nor does one that
+//! comes to it once the module names it.
 //!
 //! - **Ancestors** are read over the input and every ontology it imports, as
 //!   the structural reasoner reads them. A class's direct superclasses are the
 //!   classes of each node its told parents fall in, none reduced away; a class
 //!   told none outside its own node sits under `owl:Thing`, and the classes of
-//!   its own node are no superclass of it. Object properties are told by
+//!   its own node are no superclass of it. `owl:Nothing`'s sit under every
+//!   class nothing else is told to be below. Object properties are told by
 //!   sub-property, equivalence and inverse axioms, data properties by
 //!   sub-property axioms alone; either, told none, sits under its top
 //!   property, and an object property told only inverses sits under nothing.
@@ -32,8 +37,8 @@
 //!   sub-properties.
 //!
 //! A walk that meets a cycle it cannot leave — a cycle of annotation
-//! properties above a climb, any asserted cycle below a descent — has no end,
-//! and fails.
+//! properties above a climb, a class told it is below `owl:Nothing` and not
+//! equal to it, any asserted cycle below a descent — has no end, and fails.
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -68,6 +73,12 @@ const INVERSE: char = '\u{1}';
 pub(crate) struct Term {
     pub kind: u8,
     pub iri: String,
+}
+
+impl Term {
+    fn is_thing(&self) -> bool {
+        self.kind == kind::CLASS && self.iri == OWL_THING
+    }
 }
 
 /// The terms of a module, and what they bring.
@@ -547,18 +558,20 @@ impl<'a> Index<'a> {
     }
 
     /// Fail when the climb from `term` meets a cycle it cannot leave, which an
-    /// annotation property's can.
+    /// annotation property's can, and a class's where one is told it is below
+    /// `owl:Nothing`.
     fn climb_ends(&self, term: &Term) -> Result<()> {
-        if term.kind != kind::ANNOTATION_PROPERTY {
+        let kinds = match term.kind {
+            kind::ANNOTATION_PROPERTY => "annotation properties",
+            kind::CLASS if self.classes.holds_below_bottom() => "classes",
+            _ => return Ok(()),
+        };
+        let of = |n: &str| Term { kind: term.kind, iri: n.to_string() };
+        if self.upper.contains(term) {
             return Ok(());
         }
-        let next = |n: &str| self.annotation_parents.get(n).cloned().unwrap_or_default();
-        let stop = |n: &str| self.upper.contains(&Term { kind: term.kind, iri: n.to_string() });
-        if let Some(at) = cycle_from(&term.iri, next, stop) {
-            bail!(
-                "MIREOT: the annotation properties above <{}> make a cycle through <{at}>, so its ancestors never end",
-                term.iri
-            );
+        if let Some(at) = cycle_from(&term.iri, |n| self.parents(&of(n)), |n| self.upper.contains(&of(n))) {
+            bail!("MIREOT: the {kinds} above <{}> make a cycle through <{at}>, so its ancestors never end", term.iri);
         }
         Ok(())
     }
@@ -579,6 +592,8 @@ struct Module {
     out: Onto,
     /// The annotation properties what the module holds names.
     properties: HashSet<String>,
+    /// Whether what the module holds names `owl:Thing`.
+    names_thing: bool,
     /// The terms whose ancestors are in `out`.
     climbed: HashSet<Term>,
 }
@@ -587,13 +602,20 @@ impl Module {
     fn insert(&mut self, ac: AnnotatedComponent<RcStr>) {
         self.properties.extend(crate::sig::annotation_properties(&ac.component));
         self.properties.extend(ac.ann.iter().map(|a| a.ap.0.to_string()));
+        self.names_thing |= match &ac.component {
+            Component::DeclareClass(d) => d.0 .0.as_ref() == OWL_THING,
+            Component::SubClassOf(sc) => {
+                [&sc.sub, &sc.sup].iter().any(|c| matches!(c, CE::Class(c) if c.0.as_ref() == OWL_THING))
+            }
+            _ => false,
+        };
         self.out.insert(ac);
     }
 
     /// Bring `term`: its declaration and its annotations. A datatype brings
-    /// nothing.
+    /// nothing, and nor does `owl:Thing` once the module names it.
     fn bring(&mut self, index: &Index, term: &Term) {
-        if term.kind == kind::DATATYPE {
+        if term.kind == kind::DATATYPE || (term.is_thing() && self.names_thing) {
             return;
         }
         self.declare(term);
@@ -604,7 +626,6 @@ impl Module {
         let b: Build<RcStr> = Build::new();
         let iri = term.iri.as_str();
         let declaration = match term.kind {
-            kind::CLASS if iri == OWL_THING => return,
             kind::CLASS => Component::DeclareClass(DeclareClass(b.class(iri))),
             kind::OBJECT_PROPERTY => Component::DeclareObjectProperty(DeclareObjectProperty(b.object_property(iri))),
             kind::DATA_PROPERTY => Component::DeclareDataProperty(DeclareDataProperty(b.data_property(iri))),
@@ -666,9 +687,11 @@ impl Module {
             };
             *next += 1;
             let t = t.clone();
-            self.insert(below(t.kind, &t.iri, &parent).into());
             let parent = Term { kind: t.kind, iri: parent };
-            self.bring(index, &parent);
+            if !parent.is_thing() || index.classes.top.len() > 1 {
+                self.bring(index, &parent);
+            }
+            self.insert(below(t.kind, &t.iri, &parent.iri).into());
             enter(self, &mut path, parent);
         }
         Ok(())
@@ -715,8 +738,8 @@ impl Module {
             };
             *next += 1;
             let n = n.clone();
-            self.insert(below(term.kind, &child, &n).into());
             self.bring(index, &Term { kind: term.kind, iri: child.clone() });
+            self.insert(below(term.kind, &child, &n).into());
             if seen.insert(child.clone()) {
                 path.push((child, 0));
             }
@@ -739,7 +762,10 @@ impl Module {
             let n = n.clone();
             if index.children(term.kind, &child, false).is_empty() {
                 self.insert(below(term.kind, &child, &term.iri).into());
-                self.declare(&Term { kind: term.kind, iri: child });
+                let leaf = Term { kind: term.kind, iri: child };
+                if !leaf.is_thing() {
+                    self.declare(&leaf);
+                }
                 self.bring_annotations(index, &n);
             } else if seen.insert(child.clone()) {
                 path.push((child, 0));

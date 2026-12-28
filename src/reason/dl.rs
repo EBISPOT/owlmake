@@ -34,6 +34,7 @@
 //! datatype's own ([`read_literal`]).
 
 use std::cell::{Cell, RefCell};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::OnceLock;
 
 use horned_owl::model::{ArcStr, Build, Class, ClassExpression, RcStr};
@@ -279,12 +280,7 @@ fn die(e: String) -> ! {
 /// With it comes the message HermiT refuses the ontology with for an anonymous
 /// individual OWL 2 DL does not allow where it stands, when there is one.
 fn to_arc(model: &Model, reading: Reading) -> (SetOntology<ArcStr>, Option<String>) {
-    let cv = ArcConv {
-        build: Build::new_arc(),
-        reading,
-        named: Cell::new(false),
-        refusal: RefCell::new(None),
-    };
+    let cv = ArcConv::new(reading, false);
     let mut ont: SetOntology<ArcStr> = crate::reason::owl_axioms(model)
         .iter()
         // DocIRI is horned-owl bookkeeping (where the document was loaded
@@ -303,6 +299,78 @@ fn to_arc(model: &Model, reading: Reading) -> (SetOntology<ArcStr>, Option<Strin
 
 /// The namespace of the constants hermit-rs makes of anonymous individuals.
 const ANONYMOUS: &str = "internal:anonymous#";
+
+/// The datatype HermiT gives the constant that stands for a literal of a datatype it
+/// does not support, and so the literal it answers with.
+const UNSUPPORTED: &str = "internal:anonymous-constants";
+
+/// The values `model` states each individual to have of a data property, by property: by
+/// a data property assertion, by a class assertion that comes to one (`DataHasValue`,
+/// `DataSomeValuesFrom` of a single literal), and by a rule without a body. An anonymous
+/// individual goes by the name of its constant ([`ANONYMOUS`]).
+fn told_values(model: &Model) -> Result<HashMap<String, Vec<(String, ho::Literal<RcStr>)>>, String> {
+    const LANG_STRING: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#langString";
+    use hermit_rs::structural::{Fact, OWLAxioms, OWLNormalization};
+    let cv = ArcConv::new(Reading::Hermit, true);
+    let stating: SetOntology<ArcStr> = crate::reason::owl_axioms(model)
+        .iter()
+        .filter(|ac| {
+            matches!(
+                ac.component,
+                ho::Component::ClassAssertion(_) | ho::Component::DataPropertyAssertion(_) | ho::Component::Rule(_)
+            )
+        })
+        .map(|ac| cv.annotated_component(ac))
+        .collect();
+    let mut normalization = OWLNormalization::new(OWLAxioms::new(), 0);
+    normalization.process_ontology(&stating)?;
+    let build = Build::new_rc();
+    let mut told: HashMap<String, Vec<(String, ho::Literal<RcStr>)>> = HashMap::new();
+    for fact in normalization.into_axioms().facts {
+        let Fact::DataPropertyAssertion { dp, from, to } = fact else { continue };
+        let from = match from {
+            ho::Individual::Named(from) => from.0.to_string(),
+            ho::Individual::Anonymous(from) => format!("{ANONYMOUS}{}", &*from),
+        };
+        let to = match to {
+            ho::Literal::Simple { literal } => ho::Literal::Simple { literal },
+            ho::Literal::Language { literal, lang } => ho::Literal::Language { literal, lang },
+            // HermiT reads one without a language as the plain literal.
+            ho::Literal::Datatype { literal, datatype_iri } if &*datatype_iri == LANG_STRING => {
+                ho::Literal::Simple { literal }
+            }
+            ho::Literal::Datatype { literal, datatype_iri } => {
+                let supported = hermit_rs::datatype_value::is_supported_datatype(&datatype_iri);
+                let datatype = if supported { &*datatype_iri } else { UNSUPPORTED };
+                ho::Literal::Datatype { literal, datatype_iri: build.iri(datatype) }
+            }
+        };
+        told.entry(dp.0.to_string()).or_default().push((from, to));
+    }
+    Ok(told)
+}
+
+/// The clauses and facts hermit-rs reasons over `ont` with.
+fn clausified(ont: &SetOntology<ArcStr>, datatypes: Datatypes) -> Result<hermit_rs::model::DLOntology, String> {
+    use hermit_rs::structural::{
+        BuiltInPropertyManager, Configuration, OWLAxioms, OWLAxiomsExpressivity, OWLClausification, OWLNormalization,
+        ObjectPropertyInclusionManager,
+    };
+    let mut normalization = OWLNormalization::new(OWLAxioms::new(), 0);
+    normalization.process_ontology(ont)?;
+    let definitions = normalization.definitions_count();
+    let mut axioms = normalization.into_axioms();
+    BuiltInPropertyManager::new().axiomatize_built_in_properties_as_needed(&mut axioms);
+    let inclusions = ObjectPropertyInclusionManager::new(&mut axioms)?;
+    inclusions.rewrite_negative_object_property_assertions(&mut axioms, definitions);
+    inclusions.rewrite_axioms(&mut axioms, 0)?;
+    let expressivity = OWLAxiomsExpressivity::new(&axioms);
+    OWLClausification::new(Configuration { ignore_unsupported_datatypes: datatypes == Datatypes::Lenient }).clausify(
+        "http://hermit-rs/anonymous-ontology",
+        &axioms,
+        &expressivity,
+    )
+}
 
 /// A literal's lexical form and datatype as hermit-rs reads them, for one whose
 /// value HermiT takes from a form outside the datatype's lexical space; `None` for
@@ -383,6 +451,9 @@ fn is_anonymous(i: &ho::Individual<RcStr>) -> bool {
 struct ArcConv {
     build: Build<ArcStr>,
     reading: Reading,
+    /// Whether a literal keeps the lexical form and datatype it is written with, and not
+    /// those hermit-rs reads it by ([`read_literal`]).
+    literals_as_written: bool,
     /// Whether an anonymous individual was given a name, for an axiom hermit-rs
     /// takes named individuals only in ([`ArcConv::identified`]).
     named: Cell<bool>,
@@ -395,6 +466,16 @@ struct ArcConv {
 // real horned-owl type names (rather than glob-importing) keeps every variant
 // checked by the compiler — if horned-owl adds a component, this stops building.
 impl ArcConv {
+    fn new(reading: Reading, literals_as_written: bool) -> ArcConv {
+        ArcConv {
+            build: Build::new_arc(),
+            reading,
+            literals_as_written,
+            named: Cell::new(false),
+            refusal: RefCell::new(None),
+        }
+    }
+
     fn iri(&self, i: &ho::IRI<RcStr>) -> ho::IRI<ArcStr> {
         self.build.iri(&**i)
     }
@@ -465,7 +546,7 @@ impl ArcConv {
             ho::Literal::Datatype {
                 literal,
                 datatype_iri,
-            } => match read_literal(literal, datatype_iri) {
+            } => match read_literal(literal, datatype_iri).filter(|_| !self.literals_as_written) {
                 Some((literal, datatype)) => {
                     ho::Literal::Datatype { literal, datatype_iri: self.build.iri(datatype) }
                 }
@@ -1080,6 +1161,107 @@ impl DlReasoner {
         out.sort();
         out.dedup();
         out
+    }
+
+    /// The values HermiT gives the named individuals of data properties, as
+    /// `(individual, property, value)` triples, over `properties`, or over every data
+    /// property when that is empty. `model` is the ontology this reasoner was made of,
+    /// which must be consistent.
+    ///
+    /// An individual has of a property the values that it, or an individual entailed to
+    /// be the same, is stated to have ([`told_values`]) of that property or of one
+    /// strictly below it. A property equivalent to it is not below it, and lends it
+    /// nothing.
+    pub fn data_property_assertions(
+        &self,
+        model: &Model,
+        properties: &HashSet<String>,
+    ) -> Vec<(String, String, ho::Literal<RcStr>)> {
+        const BOTTOM: &str = "http://www.w3.org/2002/07/owl#bottomDataProperty";
+        let told = told_values(model).unwrap_or_else(|e| die(e));
+        if told.is_empty() {
+            return Vec::new();
+        }
+        let _hb = crate::progress::Heartbeat::start("reason: hermit-rs retrieving data property values");
+        let hierarchy =
+            hermit::classify_data_properties_with_configuration(&self.ont, &answering_configuration(self.datatypes))
+                .unwrap_or_else(|e| die(e));
+        let same = self.same_individuals(&told.values().flatten().map(|(i, _)| i.as_str()).collect());
+        let asked: BTreeSet<String> = match properties.is_empty() {
+            true => hierarchy.all_elements().into_iter().map(|p| p.0.to_string()).collect(),
+            false => properties.iter().cloned().collect(),
+        };
+        let build = Build::new_arc();
+        let mut out = BTreeSet::new();
+        for property in asked {
+            let mut lending: HashSet<String> = hierarchy
+                .sub_elements(&build.data_property(property.as_str()), false)
+                .into_iter()
+                .map(|p| p.0.to_string())
+                .collect();
+            lending.insert(property.clone());
+            for (individual, value) in lending.iter().filter(|p| *p != BOTTOM).filter_map(|p| told.get(p)).flatten() {
+                for i in same[individual.as_str()].iter().filter(|i| !i.starts_with(ANONYMOUS)) {
+                    out.insert((i.clone(), property.clone(), value.clone()));
+                }
+            }
+        }
+        out.into_iter().collect()
+    }
+
+    /// The individuals entailed to be the same as each of `individuals`, which is among
+    /// them, an anonymous one by the name of its constant ([`ANONYMOUS`]). The ontology
+    /// must be consistent.
+    fn same_individuals<'a>(&self, individuals: &BTreeSet<&'a str>) -> HashMap<&'a str, Vec<String>> {
+        use hermit_rs::model::{Atom, DLPredicate, Individual, Term};
+        use hermit_rs::tableau::dependency_set::DependencySetOps;
+        let dl = clausified(&self.ont, self.datatypes).unwrap_or_else(|e| die(e));
+        let reasoner = hermit::Reasoner::with_configuration(&dl, answering_configuration(self.datatypes));
+        // Two that one model of the ontology keeps apart are not the same in all of them,
+        // and two it takes for one without having had a choice are.
+        let mut together: HashMap<_, Vec<(String, bool)>> = HashMap::new();
+        if let Some((tableau, nodes)) = reasoner.saturate_for_instances() {
+            for (individual, node) in nodes {
+                let iri = individual.iri();
+                if iri.starts_with("internal:") && !iri.starts_with(ANONYMOUS) {
+                    continue;
+                }
+                let (mut at, mut certain) = (node, true);
+                while let Some(into) = tableau.node(at).get_merged_into() {
+                    certain &= tableau.node(at).get_merged_into_dependency_set().is_none_or(|d| d.is_empty());
+                    at = into;
+                }
+                together.entry(at).or_default().push((iri.to_string(), certain));
+            }
+        }
+        let mut manager = reasoner.new_manager();
+        let mut entailed = |a: &str, b: &str| {
+            let apart = [a, b].map(|i| Term::Individual(Individual::create(i)));
+            !reasoner.is_consistent_with_test_atoms(&mut manager, &[Atom::create(DLPredicate::Inequality, apart.into())])
+        };
+        let mut same: HashMap<&str, Vec<String>> = HashMap::new();
+        for mut group in together.into_values() {
+            group.sort();
+            // The first class is of those that are certainly one.
+            let (certain, others): (Vec<_>, Vec<_>) = group.into_iter().partition(|(_, certain)| *certain);
+            let mut classes: Vec<Vec<String>> = vec![certain.into_iter().map(|(i, _)| i).collect()];
+            classes.retain(|class| !class.is_empty());
+            for (i, _) in others {
+                match classes.iter().position(|class| entailed(&class[0], &i)) {
+                    Some(n) => classes[n].push(i),
+                    None => classes.push(vec![i]),
+                }
+            }
+            for class in classes {
+                for i in class.iter().filter_map(|i| individuals.get(i.as_str())) {
+                    same.insert(i, class.clone());
+                }
+            }
+        }
+        for i in individuals {
+            same.entry(i).or_insert_with(|| vec![i.to_string()]);
+        }
+        same
     }
 
     /// The classified taxonomy (computed once). hermit-rs returns its

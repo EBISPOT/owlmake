@@ -1,0 +1,25 @@
+{
+  "@id" : "http://example.org/A",
+  "x" : "<b>x</b>",
+  "y" : "<b>x",
+  "z" : "a & b",
+  "@context" : {
+    "z" : {
+      "@id" : "http://example.org/z",
+      "@type" : "http://www.w3.org/1999/02/22-rdf-syntax-ns#XMLLiteral"
+    },
+    "y" : {
+      "@id" : "http://example.org/y",
+      "@type" : "http://www.w3.org/1999/02/22-rdf-syntax-ns#XMLLiteral"
+    },
+    "x" : {
+      "@id" : "http://example.org/x",
+      "@type" : "http://www.w3.org/1999/02/22-rdf-syntax-ns#XMLLiteral"
+    },
+    "@vocab" : "http://example.org/",
+    "rdf" : "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+    "owl" : "http://www.w3.org/2002/07/owl#",
+    "xsd" : "http://www.w3.org/2001/XMLSchema#",
+    "rdfs" : "http://www.w3.org/2000/01/rdf-schema#"
+  }
+}

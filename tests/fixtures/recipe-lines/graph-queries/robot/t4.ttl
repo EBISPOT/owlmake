@@ -1,0 +1,11 @@
+<http://example.org/C>
+        a       <http://www.w3.org/2002/07/owl#Class> .
+
+<http://example.org/B>
+        a       <http://www.w3.org/2002/07/owl#Class> .
+
+<http://example.org/A>
+        a       <http://www.w3.org/2002/07/owl#Class> .
+
+<http://example.org/D>
+        a       <http://www.w3.org/2002/07/owl#Class> .

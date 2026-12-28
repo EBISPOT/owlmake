@@ -1,0 +1,7 @@
+exit 0
+echo "any q" > q.t
+echo "any h" > h.u
+echo "in b" > b.v
+echo "in q" > q.k
+echo "no h" > h.k
+echo "any own" > own.t

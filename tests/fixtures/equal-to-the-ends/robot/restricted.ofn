@@ -1,0 +1,52 @@
+Prefix(:=<http://example.org/restricted.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/restricted.owl>
+
+Declaration(Class(<http://example.org/P>))
+Declaration(Class(<http://example.org/Q>))
+Declaration(Class(<http://example.org/R>))
+Declaration(Class(<http://example.org/W>))
+Declaration(Class(<http://example.org/X>))
+Declaration(Class(<http://example.org/Y>))
+Declaration(Class(<http://example.org/Z>))
+Declaration(ObjectProperty(<http://example.org/r>))
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/P> (<http://example.org/P>)
+
+SubClassOf(<http://example.org/P> owl:Thing)
+
+# Class: <http://example.org/Q> (<http://example.org/Q>)
+
+SubClassOf(<http://example.org/Q> <http://example.org/R>)
+
+# Class: <http://example.org/W> (<http://example.org/W>)
+
+EquivalentClasses(<http://example.org/W> owl:Thing)
+
+# Class: <http://example.org/X> (<http://example.org/X>)
+
+EquivalentClasses(<http://example.org/X> owl:Nothing)
+SubClassOf(<http://example.org/X> <http://example.org/Q>)
+SubClassOf(<http://example.org/X> owl:Nothing)
+
+# Class: <http://example.org/Y> (<http://example.org/Y>)
+
+SubClassOf(<http://example.org/Y> <http://example.org/Q>)
+SubClassOf(<http://example.org/Y> ObjectIntersectionOf(<http://example.org/Q> ObjectSomeValuesFrom(<http://example.org/r> <http://example.org/P>)))
+
+# Class: <http://example.org/Z> (<http://example.org/Z>)
+
+EquivalentClasses(<http://example.org/Z> ObjectSomeValuesFrom(<http://example.org/r> <http://example.org/Q>))
+
+
+)

@@ -1,0 +1,20 @@
+exit 0
+echo 'p of one' > one.p
+echo 'one.q beside one.p' > one.q
+echo 'one.q of its own' > one.q
+cat one.p one.q > one.r
+echo 'p of deep' > deep.p
+echo 'deep.q beside deep.p' > deep.q
+echo 'deep.q of its own' > deep.q
+echo "e of `cat deep.q`" > deep.e
+cat deep.p deep.e > deep.d
+echo first > first.txt
+echo 'last.q beside first.txt' > last.q
+echo 'last.q of its own' > last.q
+cat first.txt last.q > last.f
+echo x > x.txt
+echo 'y.txt beside x.txt' > y.txt
+echo 'y.txt of its own' > y.txt
+cat x.txt y.txt > named.txt
+cat one.r deep.d last.f named.txt > out.txt
+rm deep.p x.txt one.p deep.e last.q deep.q y.txt one.q

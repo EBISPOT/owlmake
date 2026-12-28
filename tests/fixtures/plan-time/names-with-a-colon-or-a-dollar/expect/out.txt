@@ -1,0 +1,9 @@
+a:b.txt b$x.txt c:d.txt f:one.txt f:two.txt s$one.txt p$q.up and o:o$.txt
+b$x.txt all
+s$one.txt one one.txt
+p$q.up p$q p$q.low
+a:b.txt own
+c:d.txt all
+f:one.txt one one.txt
+f:two.txt two two.txt
+o:o$.txt all
