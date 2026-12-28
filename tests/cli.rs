@@ -4847,6 +4847,55 @@ fn a_property_that_describes_itself_is_typed_as_one_where_it_does() {
     assert_eq!(owltools_fixture("self-described.ofn", "self-described.owl"), fixture_text("self-described.owltools.owl"));
 }
 
+/// An element in the document's default namespace is written with no prefix. In the RDFS
+/// and the OWL vocabularies, whose own IRI gives that namespace, those are the names the
+/// layout itself is made of, `<domain>` and `<Class>`. Either reads back as the ontology
+/// it was written from. The expected files are ROBOT 1.9.11's.
+#[test]
+fn a_vocabularys_own_elements_have_no_prefix() {
+    for name in ["vocabulary-rdfs", "vocabulary-owl"] {
+        let ttl = format!("{name}.ttl");
+        let written = format!("{name}.robot.owl");
+        assert_eq!(convert_fixture(&ttl, &format!("{name}.owl"), &[]), fixture_text(&written), "{name}");
+        assert_eq!(
+            convert_fixture(&written, &format!("{name}-again.ofn"), &[]),
+            convert_fixture(&ttl, &format!("{name}.ofn"), &[]),
+            "{name}"
+        );
+    }
+}
+
+/// RDF's own names keep their prefix where RDF's is the default namespace, since an
+/// attribute with no prefix is in no namespace: the copy of such a document says of its
+/// ontology and its classes what the document does.
+#[test]
+fn a_document_whose_default_namespace_is_rdfs_own_is_mirrored_whole() {
+    let dir = tmp("mirror-rdf-default");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("in.owl");
+    std::fs::write(
+        &source,
+        r#"<?xml version="1.0"?>
+<rdf:RDF xmlns="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:owl="http://www.w3.org/2002/07/owl#">
+    <owl:Ontology rdf:about="http://example.org/m"/>
+    <owl:Class rdf:about="http://example.org/A"/>
+</rdf:RDF>
+"#,
+    )
+    .unwrap();
+    let out = dir.join("mirror");
+    let run = bin().args(["mirror", "-i"]).arg(&source).arg("-d").arg(&out).arg("-o").arg(dir.join("c.xml")).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let copy = std::fs::read_to_string(out.join("example.org/m")).unwrap();
+    assert!(copy.contains(r#"<rdf:RDF xmlns="http://www.w3.org/1999/02/22-rdf-syntax-ns#""#), "{copy}");
+    assert!(copy.contains(r#"<owl:Ontology rdf:about="http://example.org/m"/>"#), "{copy}");
+    assert!(copy.contains(r#"<owl:Class rdf:about="http://example.org/A"/>"#), "{copy}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A SWRL rule may have nothing in its body, which says its head always holds, or
 /// nothing in its head, which says its body never does: a side that is the empty list,
 /// and one the document leaves out. Each is read, and an RDF format writes such a side

@@ -1625,12 +1625,18 @@ impl DocumentPrefixes {
     /// Each prefix of the rendered body that the document writes another way, with
     /// the one it is written with: `default` is the document's default namespace,
     /// whose elements have none.
-    fn renamed(&self, default: Option<&str>) -> Vec<(&str, &str)> {
+    ///
+    /// The layout's own names alone need it, since [`qname`] renders any other name of
+    /// the default namespace without a prefix. RDF's keep their prefix even there: its
+    /// attributes are among them, and an attribute with no prefix is in no namespace,
+    /// so an `about` would not be the `rdf:about` a reader looks for.
+    fn renamed(&self, default: &str) -> Vec<(&str, &str)> {
+        let unprefixed = |ns: &str| ns == default && [OWL_NS, RDFS_NS].contains(&ns);
         let mut out: Vec<(&str, &str)> = self
             .rendered
             .iter()
             .zip(&self.declared)
-            .map(|((rendered, _), (written, ns))| (rendered.as_str(), if default == Some(ns) { "" } else { written }))
+            .map(|((rendered, _), (written, ns))| (rendered.as_str(), if unprefixed(ns) { "" } else { written }))
             .collect();
         out.retain(|(rendered, written)| rendered != written);
         out
@@ -4385,10 +4391,10 @@ fn annotation_body(
 /// Serialize `model` as RDF/XML.
 ///
 /// The body is rendered with one spelling of the layout's names, `owl:`, `rdf:` and
-/// `rdfs:`. A document that has another prefix for one of them, or has one of them
-/// for its default namespace, as one with no ontology IRI has OWL's, is buffered and
-/// its names written at the end ([`rename_prefixes`]). Every other document streams
-/// straight out.
+/// `rdfs:`. A document that has another prefix for one of them, or has OWL's or RDFS's
+/// for its default namespace, as the RDFS vocabulary has its own and an ontology with no
+/// IRI has OWL's, is buffered and its names written at the end ([`rename_prefixes`]).
+/// Every other document streams straight out.
 ///
 /// When the model holds axioms whose shape this layout cannot state, nothing is
 /// written and they come back, in functional syntax.
@@ -4408,15 +4414,17 @@ pub(crate) fn try_save<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<Str
 /// [`try_save`], of a model whose literals are spelled as they are written.
 fn save_document<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<String>> {
     check_xml_literals(model)?;
-    let has_iri = model.ont.iter().any(|ac| {
-        matches!(&ac.component, Component::OntologyID(id) if id.iri.is_some())
+    let iri = model.ont.iter().find_map(|ac| match &ac.component {
+        Component::OntologyID(id) => id.iri.as_ref(),
+        _ => None,
     });
     let prefixes = document_prefixes(model);
-    let default = match &model.default_namespace {
-        Some(namespace) => Some(namespace.as_str()),
-        None => (!has_iri).then_some(OWL_NS),
+    let default = match (&model.default_namespace, iri) {
+        (Some(namespace), _) => namespace.clone(),
+        (None, Some(iri)) => document_namespace(iri),
+        (None, None) => OWL_NS.to_string(),
     };
-    let renamed = prefixes.renamed(default);
+    let renamed = prefixes.renamed(&default);
     let anonymous = model.ont.iter().any(|ac| !crate::io::genid::referenced_anonymous(ac).is_empty());
     if renamed.is_empty() && !anonymous {
         return save_inner(model, &prefixes, &mut Written(w));
