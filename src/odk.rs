@@ -369,7 +369,7 @@ fn configuration_under(
             // rule in a repository's own Makefile does; any other replaces those for
             // its pattern, and stands in the place of the first of them, unless it
             // says its rule is defined again. The file may state one pattern more
-            // than once, each with needs of its own.
+            // than once.
             let pattern = |text: &String| text.replacen(crate::plan::stems::STEM, "%", 1);
             let replaces = |t: &&crate::spec::ArtefactSpec| crate::plan::stems::holds_stem(&t.target) && !t.extends;
             let replaced: std::collections::BTreeSet<String> =
@@ -382,7 +382,7 @@ fn configuration_under(
                 Some(p) => !again.contains(p) && placed.insert(p.clone()),
                 None => true,
             });
-            for t in &spec.targets {
+            for (at, t) in spec.targets.iter().enumerate() {
                 // A target that exists only under a group's switch makes the
                 // switch one of the build's, as the conditional around its rule
                 // did.
@@ -414,6 +414,7 @@ fn configuration_under(
                         recipe: Vec::new(),
                         guards,
                         double_colon: t.terminal,
+                        stated: Some(makefile::Stated { at, has_a_rule: !t.missing_rule }),
                         ..Default::default()
                     };
                     match has_a_place {
@@ -868,21 +869,9 @@ impl OdkRepo {
     }
 
     /// The pattern target its file states that `rule` stands for: the rule
-    /// [`configuration`] made of it, whose target is the stated name with `%`
-    /// where [`crate::plan::stems::STEM`] stands. A rule the configuration
-    /// gives a recipe is its own.
+    /// [`configuration`] made of it.
     pub(crate) fn own_pattern_target(&self, rule: &makefile::Rule) -> Option<&crate::spec::ArtefactSpec> {
-        use crate::plan::stems::{holds_stem, STEM};
-        if !rule.recipe.is_empty() {
-            return None;
-        }
-        let stated = |pattern: &String| crate::plan::percent_replaced(pattern, STEM);
-        let needs: Vec<String> = rule.prereqs.iter().map(stated).collect();
-        self.own_targets().iter().find(|t| {
-            holds_stem(&t.target)
-                && rule.targets.iter().any(|p| stated(p) == t.target)
-                && t.needs.iter().filter(|n| !t.order_only.contains(n)).eq(&needs)
-        })
+        self.own_targets().get(rule.stated.as_ref()?.at)
     }
 
     /// The imports its file states, each taken as written.

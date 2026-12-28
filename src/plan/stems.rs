@@ -334,18 +334,24 @@ fn add_files_needed(plan: &mut Plan, names: &[String], goals: &[String], dir: &P
     Ok(added)
 }
 
-/// Give each pattern target of `plan` that has a rule under one value of a switch
-/// alone the rule it has in this run, where `on` says which switches the run
-/// turns on. A name is made from the pattern targets there are, so this comes
-/// before any name is looked for. Asked again of the same plan, it changes
-/// nothing.
+/// Give each pattern target of `plan` the rule it has in this run, or none, where `on`
+/// says which switches the run turns on. A name is made from the pattern targets there
+/// are, so this comes before any name is looked for. A switch whose value one of them says
+/// something of keeps none of the files of that name. Asked again of the same plan, it
+/// changes nothing.
 pub fn take_switched(plan: &mut Plan, on: &dyn Fn(&Plan, &str) -> bool) {
     let mut targets = std::mem::take(&mut plan.pattern_targets);
-    for target in targets.iter_mut().filter(|t| t.missing_rule) {
-        let chosen = super::chosen_by_switches(&target.branches, |b| &b.of, &|flag| on(plan, flag));
-        if let Some(branch) = chosen.filter(|b| !b.missing_rule).cloned() {
+    let mut said: Vec<(String, String)> = Vec::new();
+    for target in &mut targets {
+        let on = |flag: &str| on(plan, flag);
+        let stated = super::stated_under(&target.branches, &on);
+        said.extend(stated.into_iter().map(|flag| (flag.to_string(), target.target.clone())));
+        if let Some(branch) = super::chosen_by_switches(&target.branches, |b| &b.of, &on).cloned() {
             target.take(branch);
         }
+    }
+    for (flag, target) in said {
+        plan.refresh_groups.iter_mut().filter(|g| g.flag == flag).for_each(|g| g.targets.retain(|t| *t != target));
     }
     plan.pattern_targets = targets;
 }
@@ -353,7 +359,9 @@ pub fn take_switched(plan: &mut Plan, on: &dyn Fn(&Plan, &str) -> bool) {
 /// Add `target`, which the pattern target at `from` made.
 fn add(plan: &mut Plan, mut target: ArtefactPlan, from: usize, intermediate: bool) {
     let pattern = plan.pattern_targets[from].target.clone();
+    // Whichever of the pattern target's rules this run has made it.
     target.intermediate = intermediate;
+    target.branches.iter_mut().for_each(|branch| branch.intermediate = intermediate);
     if intermediate && plan.transient_targets.contains(&pattern) {
         plan.transient_targets.push(target.target.clone());
     }
@@ -673,7 +681,8 @@ impl Search<'_> {
         for need in needs {
             let stated = || {
                 let written = self.known.provided.contains(need) || self.known.written.contains_key(need);
-                (written || (target_of(self.plan, need).is_some() && !self.known.ruleless.contains(need)))
+                let has_a_rule = target_of(self.plan, need).is_some_and(|target| !target.missing_rule);
+                (written || (has_a_rule && !self.known.ruleless.contains(need)))
                     && !self.known.made_for_any_name(need)
                     && self.known.missing_for(need, &|file| self.dir.join(file).exists()).is_none()
             };
@@ -703,7 +712,7 @@ impl Search<'_> {
     /// besides. An intermediate is on the way to another name.
     fn is_named(&self, name: &str) -> bool {
         match target_of(self.plan, name) {
-            Some(target) if !self.known.ruleless.contains(name) && !target.intermediate => true,
+            Some(target) if !self.known.ruleless.contains(name) && !target.intermediate && !target.missing_rule => true,
             _ => self.known.named.contains(name),
         }
     }

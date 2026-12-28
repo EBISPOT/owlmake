@@ -189,10 +189,21 @@ pub struct Rule {
     /// for a name whose prerequisites are there without another pattern rule to
     /// make them.
     pub double_colon: bool,
+    /// Where a plan file states the pattern rule: which of its targets that is.
+    pub stated: Option<Stated>,
     /// Where the target has several double-colon rules, each of them, in the order
     /// they are written: `recipe`, `prereqs` and `order_only` hold those of all of
     /// them. Empty for one rule.
     pub several: Vec<Rule>,
+}
+
+/// The pattern target of a plan file that a rule stands for ([`Rule::stated`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stated {
+    /// Its place among the targets the file states.
+    pub at: usize,
+    /// It has a rule, whatever value a run gives a switch.
+    pub has_a_rule: bool,
 }
 
 impl Rule {
@@ -526,6 +537,9 @@ pub struct MakeModel {
     pub pattern_rules: Vec<Rule>,
     /// The patterns whose rule took the place of one with the same prerequisites.
     pub(super) defined_again: std::collections::BTreeSet<String>,
+    /// The rules another one took the place of, each with the recipe and the conditionals
+    /// it had: a build has it where a switch takes the later one away.
+    pub(super) replaced: Vec<Rule>,
     /// The targets with a rule of their own that gives them prerequisites and no
     /// recipe, and pattern rules that give one: the ways each is made, in the
     /// order they are tried ([`MakeModel::join_pattern_rules`]).
@@ -1777,13 +1791,17 @@ impl MakeModel {
         if rule.targets.iter().any(|t| is_pattern(t)) {
             // A pattern rule defined again, with the same prerequisites, takes
             // the place of the one before it. One with others is a second rule
-            // for the same names.
-            let there_were = self.pattern_rules.len();
-            self.pattern_rules.retain(|r| {
-                (&r.targets, &r.prereqs, &r.order_only) != (&rule.targets, &rule.prereqs, &rule.order_only)
-            });
-            if self.pattern_rules.len() < there_were {
+            // for the same names, and so is each a plan file states: the file says
+            // of each under which values of the switches there is a rule.
+            let stands = |r: &Rule| {
+                (r.stated.is_some() && rule.stated.is_some())
+                    || (&r.targets, &r.prereqs, &r.order_only) != (&rule.targets, &rule.prereqs, &rule.order_only)
+            };
+            let (stand, before) = std::mem::take(&mut self.pattern_rules).into_iter().partition(stands);
+            self.pattern_rules = stand;
+            if !before.is_empty() {
                 self.defined_again.extend(rule.targets.iter().cloned());
+                self.replaced.extend(before);
             }
             self.pattern_rules.push(rule);
         } else {
@@ -1843,6 +1861,9 @@ impl MakeModel {
                         // of the `test_obo` product the ODK actually
                         // publishes.
                         let overrides = !rule.recipe.is_empty();
+                        if overrides && !old.recipe.is_empty() && !declares_about_targets(t) {
+                            self.replaced.push(Rule { targets: vec![t.clone()], ..old.clone() });
+                        }
                         // A name both give is a prerequisite twice, which
                         // `$+` says and nothing else does ([`Needed`]).
                         let join = |mut lead: Vec<String>, rest: Vec<String>| {
@@ -2833,6 +2854,11 @@ impl MakeModel {
             .iter()
             .flat_map(|rule| rule.targets.iter().filter_map(move |t| Some((rule, t, Stem::of(t, "%", name)?))))
             .collect();
+        // One a plan file has no rule in as it is written makes no name another does.
+        let has_a_rule = |rule: &Rule| rule.stated.as_ref().is_none_or(|stated| stated.has_a_rule);
+        if fits.iter().any(|(rule, _, _)| has_a_rule(rule)) {
+            fits.retain(|(rule, _, _)| has_a_rule(rule));
+        }
         // A rule that gives prerequisites and no recipe makes no name.
         let makes = |rule: &Rule| !rule.recipe.is_empty() || rule.prereqs.is_empty() || self.states(rule);
         let for_any_name = |rule: &Rule, pattern: &str| pattern == ANY_NAME && !rule.double_colon;
@@ -2978,6 +3004,18 @@ impl MakeModel {
     pub(super) fn fits_as_any_name(&self, name: &str) -> bool {
         !self.rules.contains_key(name)
             && self.pattern_rules_for(name).first().is_some_and(|(rule, _)| rule.targets.iter().any(|t| t == "%"))
+    }
+
+    /// The pattern rules `name` is of the shape of that may make it, for some files there
+    /// are ([`MakeModel::pattern_rules_for`], [`MakeModel::never_used`]).
+    pub(super) fn pattern_rules_that_may_make(&self, name: &str) -> Vec<(&Rule, Stem)> {
+        let mut fits = self.pattern_rules_for(name);
+        fits.retain(|(rule, stem)| {
+            let at = self.pattern_rules.iter().position(|r| std::ptr::eq(r, *rule));
+            let pattern = rule.targets.iter().find(|t| Stem::of(t, "%", name).as_ref() == Some(stem));
+            !at.zip(pattern).is_some_and(|(at, pattern)| self.never_used(at, pattern))
+        });
+        fits
     }
 
     /// Whether the `nth` pattern rule makes no name by `pattern`, whatever files
