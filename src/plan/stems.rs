@@ -679,8 +679,7 @@ pub(crate) fn fits(patterns: &[ArtefactPlan], name: &str) -> Vec<(usize, Stem)> 
     let mut fits: Vec<(usize, Stem)> = patterns
         .iter()
         .enumerate()
-        // One with nothing to run builds nothing: no name is built from it.
-        .filter(|(_, p)| p.has_a_recipe() && !p.missing_rule)
+        .filter(|(_, p)| !p.missing_rule)
         .filter(|(_, p)| p.only_for.as_ref().is_none_or(|one| one == name))
         .filter_map(|(i, p)| Stem::of(&p.target, STEM, name).map(|stem| (i, stem)))
         .collect();

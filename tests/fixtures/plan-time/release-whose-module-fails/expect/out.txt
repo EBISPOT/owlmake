@@ -1,0 +1,13 @@
+imports:
+b_import.owl
+
+mirror:
+a.owl
+b.owl
+cutting imports/a_import.owl
+# under -k
+cutting imports/a_import.owl
+cutting imports/b_import.owl
+made y.owl
+Ontology(<http://e.org/x>)
+Ontology(<http://e.org/b>)
