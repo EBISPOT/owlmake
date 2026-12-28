@@ -1429,7 +1429,12 @@ fn classify(
                 } else {
                     Vec::new()
                 },
-                data_property_assertions: Vec::new(),
+                // jfact gives an individual no value of a data property.
+                data_property_assertions: if need_property_assertions && consistent && kind == ReasonerKind::Hermit {
+                    r.data_property_assertions(model, assertion_properties)
+                } else {
+                    Vec::new()
+                },
                 unsat_properties,
                 holds_thing: true,
             }

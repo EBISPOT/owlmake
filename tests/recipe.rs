@@ -879,6 +879,27 @@ fn a_reasoner_asserts_the_property_assertions_it_infers() {
     let _ = std::fs::remove_dir_all(written_as_robot_writes("property-assertions", &commands));
 }
 
+/// `hermit` gives an individual the values that it, or an individual that is the same, is
+/// stated to have of a data property or of one below it, and none for an equivalent
+/// property. A literal of a datatype it does not support is one of
+/// `internal:anonymous-constants`. `jfact` gives no value. As ROBOT 1.9.11 writes them
+/// (`scripts/gen_data_values_fixture.sh`).
+#[test]
+fn hermit_asserts_the_inferred_values_of_data_properties() {
+    let mut commands = Vec::new();
+    for (name, options) in [
+        ("hermit", ""),
+        ("hermit-new", " --create-new-ontology true"),
+        ("hermit-unstated", " --exclude-duplicate-axioms true"),
+        ("jfact", ""),
+    ] {
+        let reasoner = name.split('-').next().unwrap();
+        let command = format!("reason -i edit.ofn --reasoner {reasoner} --axiom-generators PropertyAssertion{options}");
+        commands.push((command, format!("{name}.ofn"), format!("{name}.ofn")));
+    }
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("data-values", &commands));
+}
+
 /// An ontology `reason` or `materialize` asserts nothing in is written as it was read, with
 /// a declaration of each entity only an import names. One the command changes is written
 /// without them, and so is one that `elk` or `whelk` probes an object property of. A
