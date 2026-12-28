@@ -1,0 +1,4 @@
+exit 0
+cat a.txt b.txt > all.new
+mv all.new all.txt
+echo "a.txt b.txt" >> all.txt

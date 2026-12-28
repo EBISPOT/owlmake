@@ -34,6 +34,10 @@ use serde_json::Value;
 pub struct Each {
     /// A path from the build directory whose last part may hold `*`, `?` and
     /// `[…]`; a path with none of them names the one file, when it is there.
+    ///
+    /// Or a reference to a parameter (`{param:TSV}`) and nothing else, for a
+    /// list of files a run gives: its names are the words of the run's value, in
+    /// their order, whether or not the files are there.
     pub pattern: String,
     /// Texts a name must not hold: a name whose path holds one of them is
     /// left out. A `.` in a text stands for any one character.
@@ -96,6 +100,10 @@ fn unwritten(text: &str) -> String {
     text.chars().map(|c| char::from_u32((c as u32).wrapping_sub(WRITTEN_FROM)).unwrap_or(c)).collect()
 }
 
+/// How a pattern that is a parameter's value is written once a run has given
+/// it ([`give`]): this, each name on a line of its own, and `}`.
+const GIVEN: &str = "{names:";
+
 impl Each {
     pub fn of(pattern: &str, excluding: &[String]) -> Each {
         Each { pattern: pattern.to_string(), excluding: excluding.to_vec(), except: Vec::new(), required: false }
@@ -106,10 +114,30 @@ impl Each {
         Each { required: true, ..Each::of(pattern, &[]) }
     }
 
+    /// The names a run gives the parameter `name`.
+    pub fn of_parameter(name: &str) -> Each {
+        Each::of(&super::param_ref(name), &[])
+    }
+
+    /// The parameter whose value the names are.
+    pub fn parameter(&self) -> Option<&str> {
+        let name = self.pattern.strip_prefix(super::PARAM_REF_OPEN)?.strip_suffix('}')?;
+        super::is_parameter_name(name).then_some(name)
+    }
+
+    /// The names a run gave that parameter ([`give`]).
+    fn given(&self) -> Option<&str> {
+        self.pattern.strip_prefix(GIVEN)?.strip_suffix('}')
+    }
+
     /// The pattern's directory as it writes it, and the text of its last
     /// part that every name opens with and closes with. A pattern that is one
     /// plain path closes with that path's extension.
     fn literal_parts(&self) -> (&str, &str, &str) {
+        // A name a run gives opens and closes with no text known before.
+        if self.parameter().or(self.given()).is_some() {
+            return ("", "", "");
+        }
         let (within, last) = match self.pattern.rfind('/') {
             Some(i) => (&self.pattern[..=i], &self.pattern[i + 1..]),
             None => ("", self.pattern.as_str()),
@@ -143,6 +171,12 @@ impl Each {
     /// without the ones left out. A pattern gives a build files: a directory
     /// among its names is refused, but for a [`Each::required`] one.
     pub fn names_under(&self, dir: Option<&Path>) -> Result<Vec<String>> {
+        if let Some(names) = self.given() {
+            return Ok(names.lines().map(str::to_string).collect());
+        }
+        if let Some(name) = self.parameter() {
+            bail!("internal: the names `{name}` gives were asked for before a run gave them");
+        }
         let mut names = matching(&self.pattern, dir);
         if self.required && names.is_empty() {
             return Ok(vec![self.pattern.clone()]);
@@ -164,7 +198,12 @@ impl Each {
 
     /// Whether a file at `path` would be one of this pattern's names: the
     /// pattern stands for it and it is not left out.
+    ///
+    /// Which names a run gives is not known before it does.
     pub fn would_name(&self, path: &str) -> bool {
+        if self.parameter().or(self.given()).is_some() {
+            return false;
+        }
         let plain = |p: &str| p.strip_prefix("./").unwrap_or(p).to_string();
         let (path, pattern) = (plain(path), plain(&self.pattern));
         let split = |p: &str| match p.rfind('/') {
@@ -951,6 +990,106 @@ fn refuse_outside_a_sequence(key: &str, value: &Value) -> Result<()> {
     Ok(())
 }
 
+/// Give each pattern of `plan` that is a parameter's value the names it stands for in this
+/// run ([`names_given`]): in every stand-in, and in the words a capture lists when a
+/// recipe runs. `value` is what the run gives the parameter of a name.
+///
+/// A target that is among its own names is made without it, and what it needs still says
+/// so.
+pub fn give(plan: &mut Value, dir: Option<&Path>, value: &dyn Fn(&str) -> Result<String>) -> Result<()> {
+    let read: std::cell::RefCell<std::collections::BTreeMap<String, Vec<String>>> = Default::default();
+    let names = |name: &str| -> Result<Vec<String>> {
+        if let Some(names) = read.borrow().get(name) {
+            return Ok(names.clone());
+        }
+        let names = names_given(name, &value(name)?, dir)?;
+        read.borrow_mut().insert(name.to_string(), names.clone());
+        Ok(names)
+    };
+    give_for(plan, None, &names)
+}
+
+/// [`give`], in what is said of the target `made`.
+fn give_for(plan: &mut Value, made: Option<&str>, names: &dyn Fn(&str) -> Result<Vec<String>>) -> Result<()> {
+    let given = |pattern: &str| -> Result<Option<String>> {
+        let each = Each::of(pattern, &[]);
+        let Some(name) = each.parameter() else { return Ok(None) };
+        let names: Vec<String> = names(name)?.into_iter().filter(|name| Some(name.as_str()) != made).collect();
+        Ok(Some(format!("{GIVEN}{}}}", names.join("\n"))))
+    };
+    match plan {
+        Value::String(text) if holds_stand_in(text) => {
+            let mut failed = None;
+            *text = remarked(text, &mut |mark| match given(&mark.each.pattern) {
+                Ok(names) => mark.each.pattern = names.unwrap_or(std::mem::take(&mut mark.each.pattern)),
+                Err(e) => failed = Some(e),
+            });
+            failed.map_or(Ok(()), Err)
+        }
+        Value::Array(items) => items.iter_mut().try_for_each(|item| give_for(item, made, names)),
+        Value::Object(fields) => {
+            let target = fields.get("target").and_then(Value::as_str).map(str::to_string);
+            let made = target.as_deref().or(made);
+            for (key, field) in fields.iter_mut() {
+                let made = made.filter(|_| key != "needs");
+                match field {
+                    Value::String(pattern) if key == "each" => *pattern = given(pattern)?.unwrap_or(std::mem::take(pattern)),
+                    _ => give_for(field, made, names)?,
+                }
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The names a run gives the parameter `name` by the value `value`: its words, each once
+/// and without the `./` it opens with. A word that is a pattern, in any part of its path,
+/// gives the files there are of it, and itself where there are none.
+///
+/// A rule's list of what it needs says more than names: where the order-only ones start
+/// (`|`), where a recipe does (`;`), what a target is one of (`:`), what a variable holds.
+/// A value that would say any of it is refused.
+fn names_given(name: &str, value: &str, dir: Option<&Path>) -> Result<Vec<String>> {
+    let mut names: Vec<String> = Vec::new();
+    for word in value.split_whitespace() {
+        if let Some(sign) = word.find(['$', '\\', '|', ';', ':', '(', ')']).or(word.starts_with('~').then_some(0)) {
+            bail!(
+                "`{name}={value}` gives the names of the files a target is made from, and the `{}` of `{word}` is read \
+                 there as more than part of a name: a run names each file as it is, or by a pattern (`data/*.tsv`)",
+                &word[sign..=sign]
+            );
+        }
+        let word = match word.strip_prefix("./").map(|rest| rest.trim_start_matches('/')) {
+            Some(rest) if !rest.is_empty() => rest,
+            _ => word,
+        };
+        let mut files = files_of(word, dir);
+        files.sort();
+        if files.is_empty() {
+            files.push(word.to_string());
+        }
+        for file in files {
+            if !names.contains(&file) {
+                names.push(file);
+            }
+        }
+    }
+    Ok(names)
+}
+
+/// The files there are of `path` under `dir`, any part of which may be a pattern.
+fn files_of(path: &str, dir: Option<&Path>) -> Vec<String> {
+    let folder = path.find(['*', '?', '[']).and_then(|at| Some(at + path[at..].find('/')?));
+    match folder {
+        None => matching(path, dir),
+        Some(end) => matching(&path[..end], dir)
+            .iter()
+            .flat_map(|folder| files_of(&format!("{folder}{}", &path[end..]), dir))
+            .collect(),
+    }
+}
+
 /// Replace every element of `plan` that holds a stand-in by one element for
 /// each name its pattern gives under `dir`, in byte order of the names, and
 /// every stand-in for the first of a pattern's names by that name.
@@ -1368,6 +1507,34 @@ mod tests {
             std::fs::write(path, "").unwrap();
         }
         dir
+    }
+
+    /// A list a run fills is the words of the run's value in their order: a
+    /// pattern among them is the files there are of it.
+    #[test]
+    fn the_names_a_run_gives_are_the_words_of_its_value() {
+        let dir = scratch("given", &["data/a.tsv", "data/b.tsv", "more/c d.tsv"]);
+        let names = |value: &str| {
+            let mut plan = json!([Each::of_parameter("TSV").stand_in(1)]);
+            give(&mut plan, Some(&dir), &|name| {
+                assert_eq!(name, "TSV");
+                Ok(value.to_string())
+            })
+            .unwrap();
+            expand(&mut plan, Some(&dir)).unwrap();
+            plan
+        };
+        assert_eq!(names("data/b.tsv  data/a.tsv data/b.tsv"), json!(["data/b.tsv", "data/a.tsv"]));
+        assert_eq!(names("./data/b.tsv data/*.tsv"), json!(["data/b.tsv", "data/a.tsv"]));
+        assert_eq!(names("d?ta/[!a].tsv */a.tsv"), json!(["data/b.tsv", "data/a.tsv"]));
+        assert_eq!(names("more/*.tsv data/a.tsv"), json!(["more/c d.tsv", "data/a.tsv"]));
+        assert_eq!(names("none.tsv data/*.csv"), json!(["none.tsv", "data/*.csv"]));
+        assert_eq!(names(""), json!([]));
+        for value in ["a.tsv | b.tsv", "$(ALL)", "q\\ x.tsv", "~/a.tsv", "a.tsv;rm"] {
+            let refused = names_given("TSV", value, Some(&dir)).unwrap_err().to_string();
+            assert!(refused.contains(&format!("`TSV={value}`")), "{refused}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A prerequisite two lists give one target is one, though each list reads
