@@ -102,6 +102,9 @@ pub fn materialize_with(
     // outlives its imports.
     crate::cmd::end_outliving_closure(&mut model);
     materialize_imports(&mut model, props, kind, create_new_ontology)?;
+    if crate::cmd::reason::changed_to_classify(&model, kind.property_check(true), true) {
+        model.mark_root_changed();
+    }
     if let Some(superclasses) = superclasses(&model, props, kind, create_new_ontology)? {
         let (existential, named) = (superclasses.relations.len(), superclasses.named.len());
         assert_superclasses(&mut model, superclasses);

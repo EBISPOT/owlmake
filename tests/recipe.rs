@@ -823,6 +823,58 @@ fn a_reasoner_asserts_the_property_assertions_it_infers() {
     let _ = std::fs::remove_dir_all(written_as_robot_writes("property-assertions", &commands));
 }
 
+/// An ontology `reason` or `materialize` asserts nothing in is written as it was read, with
+/// a declaration of each entity only an import names. One the command changes is written
+/// without them, and so is one that `elk` or `whelk` probes an object property of. A
+/// class is asserted below no class equivalent to it. As ROBOT 1.9.11 writes them
+/// (`scripts/gen_declared_by_reason_fixture.sh`).
+#[test]
+fn reason_leaves_an_ontology_it_asserts_nothing_in_as_it_was_read() {
+    let equivalent = "--axiom-generators EquivalentClass";
+    let unstated = "--exclude-duplicate-axioms true";
+    let mut commands = vec![
+        (format!("reason -i edit.ofn {unstated}"), "unstated.ofn".to_string()),
+        ("reason -i edit.ofn".into(), "asserted.ofn".into()),
+        (
+            format!("reason -i edit.ofn {equivalent} annotate --version-iri http://example.org/v1"),
+            "annotated.ofn".into(),
+        ),
+        (
+            "materialize -i edit-related.ofn --reasoner whelk --term http://example.org/none".into(),
+            "materialized.ofn".into(),
+        ),
+        (format!("reason -i mutual.ofn --reasoner hermit {unstated}"), "mutual.ofn".into()),
+        (
+            "reason -i mutual.ofn --reasoner hermit --annotate-inferred-axioms true".into(),
+            "mutual-annotated.ofn".into(),
+        ),
+    ];
+    for reasoner in ["elk", "emr", "whelk", "hermit"] {
+        commands.push((format!("reason -i edit.ofn --reasoner {reasoner} {equivalent}"), format!("{reasoner}.ofn")));
+        commands.push((
+            format!("reason -i edit-related.ofn --reasoner {reasoner} {equivalent}"),
+            format!("{reasoner}-related.ofn"),
+        ));
+    }
+    let commands: Vec<_> = commands.into_iter().map(|(command, name)| (command, name.clone(), name)).collect();
+    let dir = written_as_robot_writes("declared-by-reason", &commands);
+
+    // An ontology with no IRI is given one for as long as its expressions are
+    // materialized, so it is changed.
+    for (command, declared) in [
+        (format!("reason --reasoner elk {equivalent}"), true),
+        (format!("reason --reasoner emr {equivalent}"), false),
+        ("materialize".to_string(), false),
+    ] {
+        let line = format!("{command} -i anonymous.ofn -o anonymous-out.ofn");
+        let out = std::process::Command::new(BIN).args(line.split(' ')).current_dir(&dir).output().unwrap();
+        assert!(out.status.success(), "om {line}: {}", String::from_utf8_lossy(&out.stderr));
+        let written = std::fs::read_to_string(dir.join("anonymous-out.ofn")).unwrap();
+        assert_eq!(written.contains("Declaration(NamedIndividual(<http://example.org/lone>))"), declared, "{line}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The structural reasoner infers from what it is told, and is told what `reason` asserts:
 /// with `--include-indirect` the superclasses further up stay. Of an ontology that
 /// `--create-new-ontology` made over imports, the imports tell which classes are

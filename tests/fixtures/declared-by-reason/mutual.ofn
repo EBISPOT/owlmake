@@ -1,0 +1,11 @@
+Prefix(:=<http://example.org/>)
+Ontology(<http://example.org/mutual.owl>
+Import(<http://example.org/part.owl>)
+Declaration(Class(:A))
+Declaration(Class(:B))
+Declaration(Class(:P))
+EquivalentClasses(:A :B)
+SubClassOf(:A :P)
+SubClassOf(:B :P)
+SubClassOf(:P :Q)
+)

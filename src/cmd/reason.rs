@@ -777,6 +777,7 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
         None
     };
     let check = kind.property_check(false);
+    let changed_to_classify = changed_to_classify(&model, check, kind == ReasonerKind::Emr);
     let mut model = Some(model);
     let cls = if free_model {
         let union_elim = kind == ReasonerKind::Owlmake;
@@ -916,14 +917,13 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
     // The structural reasoner gives the superclasses of every class itself, the top
     // node's among them.
     let structural = kind == ReasonerKind::Structural;
-    let mut base: Vec<(String, String)> = if opts.include_indirect && structural {
-        all
-    } else if opts.include_indirect {
-        // The members of a class's own node are no superclass of it.
-        let pairs: HashSet<(&str, &str)> = all.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
-        all.iter().filter(|(a, b)| !pairs.contains(&(b.as_str(), a.as_str()))).cloned().collect()
+    let superclasses = if opts.include_indirect { &all } else { &direct };
+    let mut base: Vec<(String, String)> = if structural {
+        superclasses.clone()
     } else {
-        direct.clone()
+        // The members of a class's own node are no superclass of it.
+        let pairs: HashSet<(&str, &str)> = superclasses.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        superclasses.iter().filter(|(a, b)| !pairs.contains(&(b.as_str(), a.as_str()))).cloned().collect()
     };
     base.retain(|(sub, sup)| {
         signature_classes.contains(sub)
@@ -996,6 +996,9 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
         // The model itself is the output (free_model is false).
         None => std::mem::take(model.as_mut().expect("model retained for merge output")),
     };
+    if changed_to_classify {
+        target.mark_root_changed();
+    }
 
     let infer_prop = target
         .build
@@ -1131,6 +1134,9 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
             };
             if restrictions.assert(&mut target, &c, &r, &d, ann) || imported {
                 added += 1;
+                target.mark_root_changed();
+            } else if opts.annotate_inferred_axioms {
+                target.mark_root_changed();
             }
         }
     }
@@ -1315,14 +1321,18 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
             .collect();
         for ac in to_remove {
             target.ont.remove(&ac);
+            target.mark_root_changed();
         }
     }
 
     // The axioms the imports lent are still theirs, but for those an inference
-    // asserted in the root ([`insert_axiom`]).
+    // asserted in the root ([`insert_axiom`]). The root is as it was read unless an
+    // axiom was asserted in it or removed from it.
     let imported = std::mem::take(&mut target.imported_components);
     let asserted_as_well = std::mem::take(&mut target.also_imported);
+    let root_as_read = target.root_as_read;
     target.carry_meta_from(&meta_src);
+    target.root_as_read = root_as_read;
     target.imported_components = imported;
     target.also_imported.extend(asserted_as_well);
     if target.outlives_imports() {
@@ -1334,7 +1344,6 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
             closure.outlives_imports = true;
         }
     }
-    target.mark_root_changed();
     Ok(target)
 }
 
@@ -1536,6 +1545,22 @@ fn el_unsatisfiable_properties(
         PropertyCheck::Told => told,
         PropertyCheck::BottomNode | PropertyCheck::None => Vec::new(),
     }
+}
+
+/// Whether classifying the ontology changes it for as long as that takes, which counts
+/// as a change of its content ([`Model::mark_root_changed`]). Probing states a probe of
+/// each object property the ontology or one it imports names ([`PropertyCheck::Probe`]).
+/// A reasoner that materializes expressions works on an ontology that imports this one:
+/// a probe is stated in that, and this one is given an IRI to import it by where it has
+/// none.
+pub(crate) fn changed_to_classify(model: &Model, check: PropertyCheck, materializing: bool) -> bool {
+    if materializing {
+        return crate::build::model_ontology_id(model).0.is_none();
+    }
+    let names_object_property = |ac: &AnnotatedComponent<crate::model::Str>| {
+        crate::sig::typed_signature(&ac.component).iter().any(|(k, _)| *k == crate::sig::kind::OBJECT_PROPERTY)
+    };
+    check == PropertyCheck::Probe && model.ont.iter().any(names_object_property)
 }
 
 /// The object properties in the ontology's signature, sorted: one probe each.
@@ -2135,6 +2160,9 @@ fn log_unsatisfiable(listed: &[String]) {
 /// Annotated with `is_inferred true`, it takes the place of the same axiom
 /// asserted without annotations, which is then the inferred one. Only a
 /// `SubClassOf` can be annotated: any other inferred axiom is refused.
+///
+/// The root counts as changed ([`Model::mark_root_changed`]) but where it states
+/// the axiom already and none is annotated.
 fn insert_axiom(
     model: &mut Model,
     component: Component<crate::model::Str>,
@@ -2144,7 +2172,11 @@ fn insert_axiom(
     let plain = AnnotatedComponent { component, ann: Default::default() };
     if !annotate {
         // An inference the root's imports assert is asserted in the root as well.
-        return Ok(model.assert_own(plain));
+        let added = model.assert_own(plain);
+        if added {
+            model.mark_root_changed();
+        }
+        return Ok(added);
     }
     let component = plain.component;
     if !matches!(component, Component::SubClassOf(_)) {
@@ -2163,6 +2195,7 @@ fn insert_axiom(
     if !model.imported_components.contains(&plain) {
         model.ont.remove(&plain);
     }
+    model.mark_root_changed();
     Ok(model.ont.insert(AnnotatedComponent { component, ann: inferred(infer_prop) }))
 }
 
