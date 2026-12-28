@@ -411,10 +411,9 @@ pub struct OwlmakeSpec {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub switch_variables: Vec<SwitchVariablesSpec>,
     /// Build variables the executor reads at build time rather than at plan time
-    /// — `SRC`, `OTHER_SRC`, `ROBOT`, `OBOBASE`, `ODK_VERSION_MAKEFILE`. They are
+    /// — `SRC`, `OTHER_SRC`, `ROBOT`, `OBOBASE`, `MIRRORDIR`. They are
     /// recorded so a plan-only repo builds exactly what the plan was generated
-    /// from: without `ODK_VERSION_MAKEFILE` the OBO Graphs writer silently stops
-    /// nesting axiom-annotation `meta`, and without `OTHER_SRC` the merged-import
+    /// from: without `OTHER_SRC` the merged-import
     /// seed loses whole component branches. A stated variable is bound before the
     /// standard build's rules are built, so they read it too.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -2649,8 +2648,7 @@ fn implied_robot_version(odk: Option<(u32, u32, u32)>) -> Option<(u32, u32, u32)
 ///
 /// The plan states the version once, in its `version` field, and refers to it as
 /// [`crate::plan::VERSION_REF`] everywhere else — in ontology and version IRIs,
-/// in the `owl:versionInfo` literal an annotate step stamps, in the recorded
-/// `ANNOTATE_ONTOLOGY_VERSION` a recipe expands as it runs. This replaces every
+/// in the `owl:versionInfo` literal an annotate step stamps. This replaces every
 /// reference with the version this run stamps and records it as the plan's own,
 /// so everything downstream reads an ordinary string.
 ///
@@ -7727,7 +7725,7 @@ mod format_floor_tests {
         // An older build passes over both, and runs the command under every value. As for
         // `netrc`, the floor stays, and the release that ships them is the version to
         // raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "413d4f03970577b3";
+        const PLAN_SCHEMA_DIGEST: &str = "0df54474a51d3f7c";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

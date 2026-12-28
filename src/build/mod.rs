@@ -4717,7 +4717,32 @@ fn refuse_steps_without_a_version(repo: &Repo, target: &str, steps: &[Step]) -> 
         refers |= text.contains(crate::plan::VERSION_REF);
         Ok(None)
     })?;
-    if refers { refuse_without_a_version(repo, target) } else { Ok(()) }
+    if refers { refuse_without_a_version(repo, target) } else { refuse_a_version_made_since(repo, target, steps) }
+}
+
+/// Fail `target` where `steps` stamp the version this run started with and the file it is
+/// read from holds another now, which a pattern target of the plan has made: a recipe reads
+/// the file as it is about to run, and the run read it once, as it started.
+fn refuse_a_version_made_since(repo: &Repo, target: &str, steps: &[Step]) -> Result<()> {
+    let version = &repo.plan.version;
+    let Some(file) = repo.plan.version_file.as_ref().filter(|_| !version.is_empty()) else { return Ok(()) };
+    let made = !crate::plan::stems::fits(&repo.plan.pattern_targets, file).is_empty();
+    let holds = || std::fs::read_to_string(repo.dir.join(file)).map(|text| crate::plan::file_contents(&text)).ok();
+    if !made || holds().as_ref() == Some(version) {
+        return Ok(());
+    }
+    let mut stamps = false;
+    crate::spec::rewrite_step_strings(steps, &mut |_, _, text| {
+        stamps |= text.contains(version.as_str());
+        Ok(None)
+    })?;
+    if stamps {
+        bail!(
+            "target `{target}` uses the release version, which this run read from `{file}` as it started (`{version}`), \
+             and the run has made that file again since. Run it once more, or name the version with VERSION="
+        );
+    }
+    Ok(())
 }
 
 /// What the plan's own captures printed for this run, each by its name: run
