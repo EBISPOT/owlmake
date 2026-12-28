@@ -4080,6 +4080,15 @@ fn refresh_groups(
         Freshness::Keep
     };
 
+    // The variable that switches a group, where the configuration tests it: in a
+    // conditional, or in the recipe of what owlmake makes with an engine of its own.
+    // EFO's names neither `IMP` nor `MIR`, so its modules and its mirror are made as
+    // any file is whatever a run gives the two; `--rebuild imports` still names the
+    // modules.
+    let switched_by = |flag: &str| {
+        let tested = make.switch_vars.contains(flag) || engine_switches.contains_key(flag);
+        if tested { flag.to_string() } else { String::new() }
+    };
     let mut groups: Vec<RefreshGroup> = [
         ("mirrors", "MIR", mirrors, mirrors_default),
         ("imports", "IMP", import_targets, imports_default),
@@ -4088,7 +4097,7 @@ fn refresh_groups(
     .filter(|(_, _, t, _)| !t.is_empty())
     .map(|(name, flag, targets, default)| RefreshGroup {
         name: name.to_string(),
-        flag: flag.to_string(),
+        flag: switched_by(flag),
         targets,
         default,
     })

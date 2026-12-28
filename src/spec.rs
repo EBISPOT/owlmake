@@ -7785,7 +7785,12 @@ mod format_floor_tests {
         // so 0.5.0 leaves the axioms apart. As for `netrc`, no released build reads the
         // field, so the floor stays, and the release that ships it is the version to raise
         // it to.
-        const PLAN_SCHEMA_DIGEST: &str = "8bfa21a2e8601803";
+        //
+        // A group states the variable that switches it (`flag`) only where the
+        // configuration tests one. Where a file states none, 0.5.0 takes `IMP` and `MIR` for
+        // the switches of its groups, as it does with the file it writes itself: a run that
+        // names neither builds the same, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "99703df342819db2";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
