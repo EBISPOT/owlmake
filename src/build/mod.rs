@@ -5269,7 +5269,7 @@ fn run_cli_robot_step(
     // working directory, so there is no importing-file neighbour to fall back on.
     // What the steps have added to an import is in no file of the repository, so the
     // command is given those imports, and the catalog that leads to them.
-    let gained = GainedImports::written(repo, &model, &argv, work)?;
+    let gained = ChangedImports::written(repo, &model, &argv, work)?;
     if let Some(gained) = &gained {
         match argv.iter().position(|a| a == "--catalog") {
             Some(named) if named + 1 < argv.len() => argv[named + 1] = arg_path(&gained.catalog),
@@ -5304,25 +5304,25 @@ fn run_cli_robot_step(
         return Ok(model);
     }
     let mut handed_on = crate::io::load(&piped_out)?;
-    handed_on.imports_gained = model.imports_gained;
+    handed_on.imports_changed = model.imports_changed;
     Ok(handed_on)
 }
 
-/// The imports of a pipeline's model that its steps have added axioms to
-/// ([`crate::model::ImportsGained`]), written with them for a command that reads the
+/// The imports of a pipeline's model that its steps have changed
+/// ([`crate::model::ImportsChanged`]), written with them for a command that reads the
 /// model's imports closure from files.
-struct GainedImports {
+struct ChangedImports {
     /// The catalog the command finds the imports by: these, and every other import where
     /// it was.
     catalog: StepFile,
     _documents: Vec<StepFile>,
 }
 
-impl GainedImports {
+impl ChangedImports {
     /// Those of `model`, for the command line `argv`; none where its imports are as
     /// their files state them.
-    fn written(repo: &Repo, model: &crate::model::Model, argv: &[String], work: &Path) -> Result<Option<GainedImports>> {
-        let sources = model.imports_gained.sources();
+    fn written(repo: &Repo, model: &crate::model::Model, argv: &[String], work: &Path) -> Result<Option<ChangedImports>> {
+        let sources = model.imports_changed.sources();
         if sources.is_empty() {
             return Ok(None);
         }
@@ -5337,7 +5337,7 @@ impl GainedImports {
                 Some(path) => crate::io::load_import(path)?,
                 None => crate::io::load_import_iri(&source.iri)?,
             };
-            model.imports_gained.give(source, &mut import);
+            model.imports_changed.give(source, &mut import);
             let file = StepFile::new(work, "import.ofn");
             crate::io::save_as(&mut import, &file, crate::io::Format::Functional)?;
             for path in catalog.values_mut().filter(|path| crate::model::ImportSource::file(path).is_of(source)) {
@@ -5351,7 +5351,7 @@ impl GainedImports {
         }
         let file = StepFile::new(work, "catalog.xml");
         std::fs::write(&*file, crate::cmd::catalog_text(&catalog)?)?;
-        Ok(Some(GainedImports { catalog: file, _documents: documents }))
+        Ok(Some(ChangedImports { catalog: file, _documents: documents }))
     }
 }
 
@@ -5600,30 +5600,26 @@ impl OpenedBy {
 #[derive(Default)]
 struct Closure {
     read: Option<Option<crate::model::Model>>,
-    /// How much of what the steps have added to the imports it holds
-    /// ([`crate::model::ImportsGained`]).
-    gained: usize,
+    /// How much of what the steps have done to the imports it holds
+    /// ([`crate::model::ImportsChanged`]).
+    changed: usize,
 }
 
 impl Closure {
-    /// What `model` imports, in one model; `None` when it imports nothing.
+    /// What `model` imports, in one model, as the steps so far have left it;
+    /// `None` when it imports nothing.
     fn of(
         &mut self,
         repo: &Repo,
         model: &crate::model::Model,
         catalog: &BTreeMap<String, PathBuf>,
     ) -> Result<Option<&crate::model::Model>> {
-        use horned_owl::model::MutableOntology;
         match &mut self.read {
             None => self.read = Some(load_closure(repo, model, catalog)?),
             Some(None) => {}
-            Some(Some(closure)) => {
-                for axiom in model.imports_gained.since(self.gained) {
-                    closure.ont.insert(axiom.clone());
-                }
-            }
+            Some(Some(closure)) => model.imports_changed.give_closure(self.changed, closure),
         }
-        self.gained = model.imports_gained.len();
+        self.changed = model.imports_changed.len();
         Ok(self.read.as_ref().and_then(Option::as_ref))
     }
 
@@ -5639,6 +5635,7 @@ impl Closure {
     ) -> Result<Option<&crate::model::Model>> {
         match op {
             Op::Reason { .. } | Op::Reduce { .. } | Op::Materialize { .. } | Op::Repair { invalid_references: true, .. }
+            | Op::MergeEquivalentSets { .. }
                 if model_has_closure(model) =>
             {
                 self.of(repo, model, catalog)
@@ -8137,7 +8134,7 @@ pub(crate) fn load_closure(
         // Where each document was read from, for a writer that renders each
         // ontology of the closure on its own.
         let source = crate::model::ImportSource { iri, path: Some(f), direct: false };
-        model.imports_gained.give(&source, &mut imported);
+        model.imports_changed.give(&source, &mut imported);
         let labels = crate::cmd::banner_doc_of(&imported, false);
         closure.import_sources.push(source.clone());
         closure.banner_docs.push(labels.clone());
@@ -8161,7 +8158,7 @@ fn lend_closure(repo: &Repo, model: &mut crate::model::Model, catalog: &BTreeMap
     for (iri, file) in import_closure_of_model(model, &repo.dir, catalog, &mut std::collections::HashSet::new())? {
         let mut imported = crate::io::load_import(&file)?;
         let source = crate::model::ImportSource { iri, path: Some(file), direct: false };
-        model.imports_gained.give(&source, &mut imported);
+        model.imports_changed.give(&source, &mut imported);
         cmd::lend_import(model, &mut held, source, &imported);
     }
     cmd::finish_lending(model);
@@ -8662,7 +8659,7 @@ fn run_op(
                 let mut settled: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
                 let mut read_closure = |model: &mut crate::model::Model,
                                         files: Vec<(String, PathBuf)>,
-                                        gained: &crate::model::ImportsGained|
+                                        changed: &crate::model::ImportsChanged|
                  -> Result<Vec<crate::model::Model>> {
                     let mut closure = Vec::new();
                     for (iri, f) in files {
@@ -8671,7 +8668,7 @@ fn run_op(
                         }
                         let mut import = crate::io::load_import(&f)?;
                         let source = crate::model::ImportSource { iri, path: Some(f.clone()), direct: false };
-                        gained.give(&source, &mut import);
+                        changed.give(&source, &mut import);
                         // It is opened with the document, and is one more the
                         // banners draw from.
                         if !model.banner_docs.is_empty() {
@@ -8686,10 +8683,10 @@ fn run_op(
                 };
                 let mut held = Held::of(model.ont.iter());
                 let files = closure_of(&model, catalog)?;
-                // What the steps before added to the model's imports is of those
+                // What the steps before did to the model's imports is of those
                 // alone: another input is read with its imports as they are written.
-                let gained = std::mem::take(&mut model.imports_gained);
-                let imports = read_closure(&mut model, files, &gained)?;
+                let changed = std::mem::take(&mut model.imports_changed);
+                let imports = read_closure(&mut model, files, &changed)?;
                 crate::cmd::merge::merge_closure(&mut model, &mut held, imports);
                 let own = by_its_own();
                 let catalog = own.as_ref().map_or(catalog, |by| &by.catalog);
@@ -8713,7 +8710,7 @@ fn run_op(
                         .map(|(iri, f)| {
                             let mut m = crate::io::load_import(&f)?;
                             let source = crate::model::ImportSource { iri, path: Some(f), direct: false };
-                            doc.imports_gained.give(&source, &mut m);
+                            doc.imports_changed.give(&source, &mut m);
                             Ok((source, m))
                         })
                         .collect()
@@ -9261,9 +9258,29 @@ fn run_op(
             };
             cmd::rewrite_def::rewrite_with_maps(model, &maps, &opts)
         }
-        Op::MergeEquivalentSets { set_prefix, label_prefix, definition_prefix } => {
-            use crate::cmd::merge_equivalent_sets as mes;
-            mes::merge_equivalent_sets(model, &mes::Merge::of(set_prefix, label_prefix, definition_prefix))?
+        Op::MergeEquivalentSets {
+            iri_priority,
+            label_priority,
+            comment_priority,
+            definition_priority,
+            preserve,
+            reasoner,
+        } => {
+            use crate::cmd::merge_equivalent_sets::{merge_equivalent_sets, Options, Scores};
+            let options = Options {
+                iri: Scores::read(iri_priority)?,
+                label: Scores::read(label_priority)?,
+                comment: Scores::read(comment_priority)?,
+                definition: Scores::read(definition_priority)?,
+                preserve: preserve.clone(),
+                reasoner: cmd::reason::ReasonerKind::parse_without_emr(reasoner.as_deref().unwrap_or("elk"))?,
+                drop_xrefs: false,
+            };
+            let merge = |model| merge_equivalent_sets(model, &options);
+            match closure {
+                None => merge(model)?,
+                Some(c) => over_closure(model, c, merge)?,
+            }
         }
         Op::Query { updates, selects, constructs, queries, output_dir, format, use_graphs, tdb } => {
             // Recipe paths are relative to the ontology dir.
