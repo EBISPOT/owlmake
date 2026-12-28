@@ -1758,8 +1758,9 @@ pub fn compute(model: &Model, frame_orders: &FrameOrders, debug_lo: u64, debug_h
 pub const TARGET_IN_PLACE: &str = "\u{1}A\u{1}";
 
 /// What [`compute`] tells of a document in the profile of [`Model::owlapi_456`], which
-/// names no node by its number: the numbers its `owl:Axiom` blocks and its rules are
-/// ordered by. An axiom is numbered in the frame of each entity it is about, and an
+/// names no node by its number but that of an axiom whose annotations are annotated: the
+/// numbers its `owl:Axiom` blocks and its rules are ordered by, and the nodes of the
+/// annotations of annotations, but for those of the ontology's annotations. An axiom is numbered in the frame of each entity it is about, and an
 /// expression that several graphs name takes a node of its own in each. The target of
 /// an axiom is written in place where it is anonymous, and has the signature of that.
 pub fn orders_456(model: &Model, frame_orders: &FrameOrders) -> Genids {
@@ -1771,7 +1772,15 @@ pub fn orders_456(model: &Model, frame_orders: &FrameOrders) -> Genids {
             sig.push_str(TARGET_IN_PLACE);
         }
     }
-    Genids { reif, rule_ids: walked.rule_ids, ..Default::default() }
+    Genids {
+        reif,
+        rule_ids: walked.rule_ids,
+        chain_reif: walked.chain_reif,
+        nested: walked.nested,
+        nested_axioms: walked.nested_axioms,
+        general_nested: walked.general_nested,
+        ..Default::default()
+    }
 }
 
 /// Hand on the statements of `model`'s graph, in order, some at a time
@@ -2046,7 +2055,9 @@ fn walk_in(
     let ont_anns = crate::owlapi_annotations::held_by(&model.ont);
     g.begin_graph(HEADER_GRAPH.to_string());
     let ontology = g.state_header(model);
-    for oa in &ont_anns {
+    // Where each graph numbers its own nodes, the annotations of the ontology's
+    // annotations are no part of the document.
+    for oa in ont_anns.iter().filter(|_| !nodes_of_one_graph) {
         let mark = g.annotation_nodes.len();
         g.translate_annotation(&ontology, oa);
         if g.annotation_nodes.len() > mark {
@@ -2119,6 +2130,11 @@ fn walk_in(
                     if let Some(of) = g.recording.as_ref().filter(|r| r.untyped.contains(&(kind, iri.clone()))).map(|_| kind) {
                         g.state_type(&Node::Iri(RcStr::from(iri.as_str())), of.type_iri());
                     }
+                }
+                // Where each graph numbers its own nodes, a datatype's definitions are
+                // numbered once ahead of all that is said of it, and again in their place.
+                if g.nodes_of_one_graph && kind == Kind::Datatype {
+                    g.counter += definition_nodes(&axioms);
                 }
                 for ac in axioms {
                     if g.trace.as_deref() == Some(iri.as_str()) {
@@ -2528,6 +2544,31 @@ fn names_one_target(edges: &std::collections::HashSet<(String, String)>, owner: 
         _ => return false,
     };
     edges.contains(&(owner.to_string(), property.to_string()))
+}
+
+/// How many nodes the datatype definitions among `axioms` take: those of each one's data
+/// range, and of an annotated one its `owl:Axiom` and each annotation that is annotated.
+fn definition_nodes(axioms: &[&AnnotatedComponent<RcStr>]) -> u64 {
+    use horned_owl::model::DataRange as DR;
+    fn of_range(dr: &DR<RcStr>) -> u64 {
+        match dr {
+            DR::Datatype(_) => 0,
+            DR::DataIntersectionOf(of) | DR::DataUnionOf(of) => 1 + of.iter().map(|dr| 1 + of_range(dr)).sum::<u64>(),
+            DR::DataComplementOf(of) => 1 + of_range(of),
+            DR::DataOneOf(literals) => 1 + literals.len() as u64,
+            DR::DatatypeRestriction(_, facets) => 1 + 2 * facets.len() as u64,
+        }
+    }
+    fn annotated(anns: &std::collections::BTreeSet<Annotation<RcStr>>) -> u64 {
+        anns.iter().filter(|a| !a.ann.is_empty()).map(|a| 1 + annotated(&a.ann)).sum()
+    }
+    let definitions = axioms.iter().filter_map(|ac| match &ac.component {
+        Component::DatatypeDefinition(ax) => Some((ax, &ac.ann)),
+        _ => None,
+    });
+    definitions
+        .map(|(ax, anns)| of_range(&ax.range) + if anns.is_empty() { 0 } else { 1 + annotated(anns) })
+        .sum()
 }
 
 /// Whether every one of `members` is a named individual.

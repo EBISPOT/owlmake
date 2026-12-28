@@ -2619,7 +2619,8 @@ fn order_roots(
 /// id, and the roots in its place are the `owl:Annotation` nodes of its
 /// annotations (see `annotation_roots`), each keyed by its own id. The axiom's
 /// block itself is returned, by id, to be defined after the first root that
-/// names it. The nodes so stated are added to `stated`.
+/// names it; an inline-anon document writes it in each of them instead. The nodes so
+/// stated are added to `stated`.
 fn nested_roots(
     blocks: Vec<KeyedBlock>,
     nested: &HashMap<u64, crate::io::genid::NestedAnnotations>,
@@ -2628,13 +2629,18 @@ fn nested_roots(
 ) -> (Vec<KeyedBlock>, Vec<(String, String)>) {
     let mut roots = Vec::new();
     let mut defs = Vec::new();
+    // The blocks of the axiom nodes, by node, where the document writes them in place.
+    let in_place: HashMap<u64, String> = match inline_anon() {
+        true => blocks.iter().filter_map(|(key, _, block)| Some(((*key)?, block.clone()))).collect(),
+        false => HashMap::new(),
+    };
     for (key, i, block) in blocks {
         match key.and_then(|g| nested.get(&g).map(|n| (g, n))) {
             Some((g, n)) => {
                 stated.insert(g);
                 let gid = format!("genid{g}");
                 defs.push((gid.clone(), inject_nodeid(&block, &gid)));
-                for (id, root) in annotation_roots(g, n, prefixes) {
+                for (id, root) in annotation_roots(g, n, &in_place, prefixes) {
                     roots.push((Some(id), i, root));
                 }
             }
@@ -2649,6 +2655,9 @@ fn nested_roots(
             },
         }
     }
+    if inline_anon() {
+        defs.clear();
+    }
     (roots, defs)
 }
 
@@ -2656,20 +2665,29 @@ fn nested_roots(
 /// roots of its graph, with their ids. Each annotation that is annotated is a
 /// node of its own whose source is what it annotates — `node`, by id, or the
 /// annotation it is on, nested — and the roots are those none of whose own
-/// annotations is annotated.
+/// annotations is annotated. A node of `in_place` is written there and not named alone.
 fn annotation_roots(
     node: u64,
     nested: &crate::io::genid::NestedAnnotations,
+    in_place: &HashMap<u64, String>,
     prefixes: &[(String, String)],
 ) -> Vec<(u64, String)> {
     let mut ids = nested.ids.iter().copied();
     let mut roots = Vec::new();
-    let source = format!("        <owl:annotatedSource rdf:nodeID=\"genid{node}\"/>\n");
+    let source = |n: u64| match in_place.get(&n) {
+        Some(block) => nested_source(&inject_nodeid(block, &format!("genid{n}"))),
+        None => format!("        <owl:annotatedSource rdf:nodeID=\"genid{n}\"/>\n"),
+    };
     // The later pairs of an axiom written as pairs annotate the same nodes.
-    let more: String =
-        nested.sources.iter().map(|n| format!("        <owl:annotatedSource rdf:nodeID=\"genid{n}\"/>\n")).collect();
-    annotation_nodes(&nested.anns, &source, &more, &mut ids, &mut roots, prefixes);
+    let more: String = nested.sources.iter().map(|n| source(*n)).collect();
+    annotation_nodes(&nested.anns, &source(node), &more, &mut ids, &mut roots, prefixes);
     roots
+}
+
+/// The `owl:annotatedSource` of a root that nests `node`, itself written as a root.
+fn nested_source(node: &str) -> String {
+    let inner: String = node.split_inclusive('\n').map(|line| format!("        {line}")).collect();
+    format!("        <owl:annotatedSource>\n{inner}        </owl:annotatedSource>\n")
 }
 
 /// The roots among the nodes of `anns`, whose source is `source` and, after
@@ -2709,9 +2727,7 @@ fn annotation_nodes(
         node.push_str(more);
         node.push_str("    </owl:Annotation>\n");
         if a.ann.iter().any(|x| !x.ann.is_empty()) {
-            let inner: String = node.split_inclusive('\n').map(|line| format!("        {line}")).collect();
-            let source = format!("        <owl:annotatedSource>\n{inner}        </owl:annotatedSource>\n");
-            annotation_nodes(&a.ann, &source, "", ids, roots, prefixes);
+            annotation_nodes(&a.ann, &nested_source(&node), "", ids, roots, prefixes);
         } else {
             roots.push((id, node));
         }
@@ -7865,12 +7881,14 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     stated_nested.insert(node);
                     stated_nested.extend(n.sources.iter().copied());
                     let gid = format!("genid{node}");
-                    let roots: Vec<KeyedBlock> = annotation_roots(node, n, prefixes)
+                    let in_place = inline_anon().then(|| (node, b.clone())).into_iter().collect();
+                    let roots: Vec<KeyedBlock> = annotation_roots(node, n, &in_place, prefixes)
                         .into_iter()
                         .map(|(id, root)| (Some(id), 0, root))
                         .collect();
                     let roots = sorted_blocks(roots);
-                    let text = place_defs(&roots, Some(&vec![(gid.clone(), inject_nodeid(b, &gid))]));
+                    let def = in_place.is_empty().then(|| (gid.clone(), inject_nodeid(b, &gid)));
+                    let text = place_defs(&roots, Some(&def.into_iter().collect()));
                     write!(w, "{}", resolve_anon(&graph, &text))?;
                 }
                 None => write!(w, "{}", resolve_anon(&graph, b))?,
@@ -8222,9 +8240,13 @@ fn write_rules<W: Write>(
         match nested.get(id) {
             Some(n) => {
                 stated.insert(*id);
-                let gid = format!("genid{id}");
-                defs.push((gid.clone(), inject_nodeid(&b, &gid)));
-                blocks.extend(annotation_roots(*id, n, prefixes).into_iter().map(|(root_id, root)| (Some(root_id), i, root)));
+                let in_place: HashMap<u64, String> = inline_anon().then(|| (*id, b.clone())).into_iter().collect();
+                if in_place.is_empty() {
+                    let gid = format!("genid{id}");
+                    defs.push((gid.clone(), inject_nodeid(&b, &gid)));
+                }
+                let roots = annotation_roots(*id, n, &in_place, prefixes);
+                blocks.extend(roots.into_iter().map(|(root_id, root)| (Some(root_id), i, root)));
             }
             None => blocks.push((Some(*id), i, b)),
         }
