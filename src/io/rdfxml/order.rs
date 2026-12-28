@@ -56,11 +56,11 @@ use crate::owlapi_hash::{iri_split, java_hashset_capacity, java_string_hash, lit
 pub(crate) type Term = u32;
 pub(crate) type Lit = u32;
 
-const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
+pub(super) const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 const RDFS: &str = "http://www.w3.org/2000/01/rdf-schema#";
 const OWL: &str = "http://www.w3.org/2002/07/owl#";
 const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
-const SWRL: &str = "http://www.w3.org/2003/11/swrl#";
+pub(super) const SWRL: &str = "http://www.w3.org/2003/11/swrl#";
 const SWRLB: &str = "http://www.w3.org/2003/11/swrlb#";
 
 macro_rules! vocabulary {
@@ -540,6 +540,61 @@ pub(crate) enum HeaderCopy {
 /// A statement an expression is read by: its node, predicate, and object or literal.
 pub(crate) type Definition = (Term, Term, Result<Term, Lit>);
 
+/// A statement read as an assertion about its subject, with the annotations an
+/// `owl:Axiom` block gives it.
+#[derive(Clone)]
+pub(crate) struct Assertion {
+    pub subject: Term,
+    /// The property, and what it is there: an object, a data or an annotation property. For
+    /// a type, `rdf:type` and a class, which the value is.
+    pub property: Term,
+    pub kind: Kind,
+    pub value: Result<Term, Lit>,
+    pub annotations: Vec<Annotation>,
+}
+
+/// An annotation, with the annotations it has itself.
+#[derive(Clone)]
+pub(crate) struct Annotation {
+    pub property: Term,
+    pub value: Result<Term, Lit>,
+    pub annotations: Vec<Annotation>,
+}
+
+/// A SWRL rule: its node, and the atoms of its two sides as their lists give them.
+pub(crate) struct Rule {
+    pub node: Term,
+    pub head: Vec<Atom>,
+    pub body: Vec<Atom>,
+}
+
+/// An atom of a rule. A class, a data range and an object property are the node the
+/// document names, which may be an expression.
+#[derive(Clone)]
+pub(crate) enum Atom {
+    BuiltIn { builtin: Term, arguments: Vec<DataArgument> },
+    Class { class: Term, argument: Argument },
+    DataRange { range: Term, argument: DataArgument },
+    DataProperty { property: Term, arguments: (Argument, DataArgument) },
+    ObjectProperty { property: Term, arguments: (Argument, Argument) },
+    Same(Argument, Argument),
+    Different(Argument, Argument),
+}
+
+/// What an atom says something of, where it is not a literal.
+#[derive(Clone, Copy)]
+pub(crate) enum Argument {
+    Variable(Term),
+    Individual(Term),
+}
+
+/// What an atom says something of, where it is a variable or a literal.
+pub(crate) type DataArgument = Result<Term, Lit>;
+
+/// A facet of a restriction of a datatype: the statement that gives it, which is about the
+/// restriction's node or a member of its list.
+pub(crate) type Facet = (Term, Term, Lit);
+
 /// What reading a document made of its anonymous individuals and axiom nodes.
 pub(crate) struct Names {
     /// Each anonymous individual's blank node, with the number its name takes.
@@ -548,6 +603,12 @@ pub(crate) struct Names {
     pub axiom_nodes: Vec<String>,
     /// The `owl:Annotation` nodes, in the order the reader translated them.
     pub annotation_nodes: Vec<String>,
+    /// The parts of axiom nodes that the document states under a word of an older
+    /// vocabulary, as `rdf:subject`: the node and the word, with the word the reader knows.
+    pub parts: HashMap<(Term, Term), Term>,
+    /// The nodes typed `owl:Axiom` that annotate an annotation of another node, as one
+    /// typed `owl:Annotation` does.
+    pub nested_blocks: HashSet<Term>,
     /// The bare copies of its annotations the reader gives an ontology after
     /// those it reads, in order.
     pub header_copies: Vec<HeaderCopy>,
@@ -572,26 +633,39 @@ pub(crate) struct Names {
     /// annotation: those of [`Order::states_nothing`], and a literal under a property
     /// of [`Order::is_ordinary`].
     pub idle: HashSet<(Term, Term, Result<Term, Lit>)>,
-    /// The `owl:Axiom` nodes that annotate a statement of [`Order::states_nothing`].
+    /// The `owl:Axiom` nodes that annotate a statement of [`Order::states_nothing`], or
+    /// one of `assertions`.
     pub idle_blocks: HashSet<Term>,
+    /// The statements that say what a rule is ([`Order::is_of_a_rule`]) and that no rule is
+    /// read by. Each says of its subject what one under an ordinary property does.
+    pub assertions: Vec<Assertion>,
+    /// The rules of the document.
+    pub rules: Vec<Rule>,
+    /// The restrictions of a datatype that the document states another way than by a list
+    /// with a facet for each member: the node of each, and its facets.
+    pub datatype_restrictions: Vec<(Term, Vec<Facet>)>,
+    /// The nodes that restrict a datatype by no facet, each with the datatype, which is
+    /// what it is.
+    pub unrestricted: HashMap<Term, Term>,
+    /// The statements the rules and those restrictions are read by, which the reader states
+    /// in a form of its own.
+    pub restated: HashSet<(Term, Term, Result<Term, Lit>)>,
+    /// What is wrong with the first atom that cannot be read, where one cannot.
+    pub refused: Option<String>,
     /// The nodes that restrict an annotation property, which no class expression
     /// does.
     pub annotation_restrictions: HashSet<Term>,
-    /// The blank nodes that are an expression of another kind than the one wanted of
-    /// them: a restriction of an annotation property or a data range where a class is
-    /// wanted, and a restriction where a data range is. Each is read as a class or a
-    /// datatype of the reader's own making: its kind, and its number, from 0, among the
+    /// The blank nodes that stand where a class or a data range is wanted and are none: a
+    /// restriction that names no property or no filler, a node with nothing that says what
+    /// it is, an expression of another kind than the one wanted. Each is read as a class or
+    /// a datatype of the reader's own making: its kind, and its number, from 0, among the
     /// entities the reader made for this document.
     pub made_entities: HashMap<Term, (Kind, u64)>,
     /// How many entities the reader made for nodes it reads no class expression
     /// and no data range from.
     pub made: u64,
-    /// The cardinalities and the facets that annotate the node stating them. A
-    /// cardinality does on a node that restricts an annotation property, whether or
-    /// not an expression is read from the node by something else it states, and on
-    /// one that is no expression and names no property. A facet does where no
-    /// restriction of a datatype is read by it.
-    pub annotating: HashSet<(Term, Term, Lit)>,
+    /// The blank nodes that a cardinality or a facet of theirs annotates.
+    pub annotated: HashSet<Term>,
     /// What each `rdfs:domain` and `rdfs:range` statement is read as.
     pub sides: Vec<Side>,
     /// What each `rdfs:subPropertyOf` statement between two named properties is read as.
@@ -692,7 +766,17 @@ pub(crate) struct Order {
     remapped: HashMap<Term, Term>,
     translated_classes: HashSet<Term>,
     translated_properties: HashSet<Term>,
+    /// The blank nodes that are the inverse of a property, and each statement that takes a
+    /// blank node for a property, with the node. An inverse is the only property a blank
+    /// node is.
+    inverses: HashSet<Term>,
+    of_blank_properties: Vec<(Term, (Term, Term, Term))>,
     shared_lists: HashSet<Term>,
+    /// What each list named by `rdf:nodeID` that a rule has holds.
+    atom_lists: HashMap<Term, Vec<Atom>>,
+    argument_lists: HashMap<Term, Vec<DataArgument>>,
+    /// What each list named by `rdf:nodeID` that a restriction of a datatype has holds.
+    facet_lists: HashMap<Term, Vec<Facet>>,
     parsed_all: bool,
     inverse_axioms: bool,
 
@@ -700,18 +784,36 @@ pub(crate) struct Order {
     next: u64,
     named: HashMap<Term, u64>,
     axiom_nodes: Vec<Term>,
+    /// [`Names::parts`] and [`Names::nested_blocks`].
+    parts: HashMap<(Term, Term), Term>,
+    nested_blocks: HashSet<Term>,
     /// The ontologies whose annotations the reader has read.
     annotated_ontologies: HashSet<Term>,
     /// The `owl:Axiom` block whose statement the reader is handling.
     block: Option<Term>,
     header_copies: Vec<HeaderCopy>,
-    /// [`Names::idle_blocks`], [`Names::annotation_restrictions`],
-    /// [`Names::made_entities`], [`Names::made`] and [`Names::annotating`].
+    /// The annotations of the `owl:Axiom` block whose statement the reader is handling.
+    pending: Vec<Annotation>,
+    /// Whether a statement about a rule's IRI whose object is a node, below the one that
+    /// says it is a rule, is about the rule's node: in RDF/XML, and not in Turtle. One
+    /// whose object is a literal is in both.
+    pub(crate) rules_go_by_node: bool,
+    /// [`Names::idle_blocks`], [`Names::assertions`],
+    /// [`Names::annotation_restrictions`], [`Names::made_entities`], [`Names::made`]
+    /// and [`Names::annotated`].
     idle_blocks: HashSet<Term>,
+    assertions: Vec<Assertion>,
+    /// [`Names::rules`], [`Names::datatype_restrictions`], [`Names::unrestricted`],
+    /// [`Names::restated`] and [`Names::refused`].
+    rules: Vec<Rule>,
+    datatype_restrictions: Vec<(Term, Vec<Facet>)>,
+    unrestricted: HashMap<Term, Term>,
+    restated: HashSet<(Term, Term, Result<Term, Lit>)>,
+    refused: Option<String>,
     annotation_restrictions: HashSet<Term>,
     made_entities: HashMap<Term, (Kind, u64)>,
     made: u64,
-    annotating: HashSet<(Term, Term, Lit)>,
+    annotated_nodes: HashSet<Term>,
     /// The nodes read as an expression, and those of them that are one of an
     /// annotation property: by a filler or a value, which say what it is.
     expressions: HashSet<Term>,
@@ -778,20 +880,35 @@ impl Order {
             remapped: HashMap::default(),
             translated_classes: HashSet::default(),
             translated_properties: HashSet::default(),
+            inverses: HashSet::default(),
+            of_blank_properties: Vec::new(),
             shared_lists: HashSet::default(),
+            atom_lists: HashMap::default(),
+            argument_lists: HashMap::default(),
+            facet_lists: HashMap::default(),
             parsed_all: false,
             inverse_axioms: false,
             next: first_id,
             named: HashMap::default(),
             axiom_nodes: Vec::new(),
+            parts: HashMap::default(),
+            nested_blocks: HashSet::default(),
             annotated_ontologies: HashSet::default(),
             block: None,
             header_copies: Vec::new(),
+            pending: Vec::new(),
+            rules_go_by_node: false,
             idle_blocks: HashSet::default(),
+            assertions: Vec::new(),
+            rules: Vec::new(),
+            datatype_restrictions: Vec::new(),
+            unrestricted: HashMap::default(),
+            restated: HashSet::default(),
+            refused: None,
             annotation_restrictions: HashSet::default(),
             made_entities: HashMap::default(),
             made: 0,
-            annotating: HashSet::default(),
+            annotated_nodes: HashSet::default(),
             expressions: HashSet::default(),
             annotation_expressions: HashSet::default(),
             definitions: Vec::new(),
@@ -1114,8 +1231,20 @@ impl Order {
         self.synonyms.get(&t).copied().unwrap_or(t)
     }
 
-    fn remap_subject(&self, t: Term) -> Term {
+    /// What a statement the document makes about `t` is about, its object a node: the node
+    /// of the rule `t` names, where the rule goes by it ([`Self::rules_go_by_node`]).
+    pub(crate) fn subject(&self, t: Term) -> Term {
+        if self.rules_go_by_node { self.rule_node(t) } else { t }
+    }
+
+    /// The node of the rule `t` names, or `t` where it names none.
+    pub(crate) fn rule_node(&self, t: Term) -> Term {
         self.remapped.get(&t).copied().unwrap_or(t)
+    }
+
+    /// Whether the statement `p o` says that its subject is a rule.
+    pub(crate) fn is_a_rule(&self, p: Term, o: Term) -> bool {
+        p == self.v.rdf_type && o == self.v.swrl_imp
     }
 
     pub(crate) fn next_id(&mut self) -> u64 {
@@ -1143,7 +1272,7 @@ impl Order {
 
     /// File the statement `s p o`.
     pub(crate) fn resource(&mut self, s: Term, p: Term, o: Term) {
-        let (s, p, o) = (self.remap_subject(s), self.synonym(p), self.synonym(o));
+        let (s, p, o) = (self.subject(s), self.synonym(p), self.synonym(o));
         self.stream_resource(s, p, o);
     }
 
@@ -1157,7 +1286,7 @@ impl Order {
         lang: Option<&str>,
         datatype: Option<&str>,
     ) -> (Term, Term, Lit) {
-        let (s, p) = (self.remap_subject(s), self.synonym(p));
+        let (s, p) = (self.rule_node(s), self.synonym(p));
         let l = self.lit(value, lang, datatype);
         if p == self.v.rdf_first {
             self.first_lit.insert(s, l);
@@ -1720,7 +1849,7 @@ impl Order {
     /// is an individual there and no class expression.
     pub(crate) fn is_about_individuals(&self, p: Term) -> bool {
         let v = &self.v;
-        p != v.swrl_classpredicate
+        ![v.swrl_classpredicate, v.swrl_datarange].contains(&p)
             && (self.is_general(p) || self.is_cardinality(p) || [v.owl_sameas, v.owl_differentfrom].contains(&p))
     }
 
@@ -1758,6 +1887,50 @@ impl Order {
                 use PredKind::*;
                 !matches!(kind, SameAs | DifferentFrom | Imports | VersionIri | DeclaredAs | Annotated)
             })
+    }
+
+    /// Whether a statement under `p` relates its subject to its object as properties.
+    pub(crate) fn relates_properties(&self, p: Term) -> bool {
+        use PredKind::*;
+        matches!(self.predicates.get(&p), Some(InverseOf | EquivalentProperty | PropertyDisjointWith | SubPropertyOf))
+    }
+
+    /// Whether the statement `s p o`, which nothing is read from, says nothing to the reader
+    /// either and keeps it from the rest of what is said of a blank node: it is about one,
+    /// or relates a property to one. The parts of an axiom node are read, and so is a header.
+    pub(crate) fn is_in_the_way(&self, s: Term, p: Term, o: Result<Term, Lit>) -> bool {
+        let v = &self.v;
+        if !self.blank(s) {
+            return self.relates_properties(p) && o.is_ok_and(|o| self.blank(o));
+        }
+        let part = matches!(self.predicates.get(&p), Some(PredKind::Annotated))
+            || [
+                v.rdf_type,
+                v.owl_sourceindividual,
+                v.owl_assertionproperty,
+                v.owl_targetindividual,
+                v.owl_targetvalue,
+                v.owl_members,
+                v.owl_distinctmembers,
+            ]
+            .contains(&p);
+        !self.is_ontology(s) && !(self.is_a_block(s) && part)
+    }
+
+    /// Whether the statement `s p` names a part of an axiom node, and `s` is none.
+    pub(crate) fn is_a_part_of_no_block(&self, s: Term, p: Term) -> bool {
+        matches!(self.predicates.get(&p), Some(PredKind::Annotated)) && !self.is_a_block(s)
+    }
+
+    /// Whether the document types `t` as a node that states an axiom or an annotation, as
+    /// `owl:Axiom` is.
+    pub(crate) fn is_a_block(&self, t: Term) -> bool {
+        self.axioms.contains(&t) || self.annotations.contains(&t)
+    }
+
+    /// Whether the statement `p` of `o` says that its subject is an individual of `o`.
+    pub(crate) fn types_an_individual(&self, p: Term, o: Term) -> bool {
+        p == self.v.rdf_type && !self.builtin_types.contains_key(&o) && !self.axiom_types.contains_key(&o)
     }
 
     /// Whether the statement `p o` types its subject `owl:NamedIndividual`.
@@ -1857,6 +2030,12 @@ impl Order {
             } else if !self.axiom_types.contains_key(&o) {
                 self.individual(s);
                 self.translate_class(o);
+                // The reader knows no class by a word of OWL's vocabularies, as
+                // `rdf:Statement`.
+                let known = self.blank(o) || !self.reserved(o) || [self.v.owl_thing, self.v.owl_nothing].contains(&o);
+                if self.blank(s) && !known && !crate::io::run_options().strict {
+                    self.keep(s, p, Kind::Class, Ok(o));
+                }
                 self.consume(s, p, o);
             }
             return;
@@ -1884,12 +2063,12 @@ impl Order {
             self.translate_property(p);
             self.individual(s);
             self.individual(o);
+            self.assert(s, p, Kind::ObjectProperty, Ok(o));
         }
     }
 
     fn annotation_assertion_applies(&self, s: Term, p: Term) -> bool {
-        !self.axioms.contains(&s)
-            && !self.annotations.contains(&s)
+        !self.is_a_block(s)
             && (self.builtin_annotation_properties.contains(&p) || !self.reserved(p))
     }
 
@@ -1897,13 +2076,87 @@ impl Order {
         // The value is named before the subject.
         self.individual(o);
         self.individual(s);
+        if !self.ontologies.contains(&s) {
+            self.assert(s, p, Kind::AnnotationProperty, Ok(o));
+        }
         self.consume(s, p, o);
+    }
+
+    /// Keep the statement `s p` of `value`, read as an assertion about `s`, where it is one
+    /// of [`Names::assertions`].
+    fn assert(&mut self, s: Term, p: Term, kind: Kind, value: Result<Term, Lit>) {
+        if self.is_asserted(s, p) {
+            self.keep(s, p, kind, value);
+        }
+    }
+
+    fn keep(&mut self, s: Term, p: Term, kind: Kind, value: Result<Term, Lit>) {
+        // One that a block annotates stands for the bare one the statement itself makes.
+        let annotations = std::mem::take(&mut self.pending);
+        if !annotations.is_empty() {
+            self.assertions.retain(|a| {
+                !a.annotations.is_empty() || (a.subject, a.property, a.kind, a.value) != (s, p, kind, value)
+            });
+        }
+        self.idle_blocks.extend(self.block);
+        self.assertions.push(Assertion { subject: s, property: p, kind, value, annotations });
+    }
+
+    /// Whether a statement `s p` that is read as an assertion about `s` is one of
+    /// [`Names::assertions`]: one that says elsewhere what a node is. It is one an atom or a
+    /// side of a rule is read by, or is about an atom; it has one of OWL's own annotation
+    /// properties and is about a blank node; or it has another word that OWL gives a use, and
+    /// no expression is read from its subject. A cardinality of a node that restricts an
+    /// annotation property is one beside an expression, and so is a facet, which no
+    /// restriction of a datatype is read by.
+    fn is_asserted(&self, s: Term, p: Term) -> bool {
+        if self.builtin_annotation_properties.contains(&p) {
+            return self.is_atom(s) || self.blank(s) && self.name(p).starts_with(OWL);
+        }
+        if crate::io::run_options().strict {
+            return false;
+        }
+        if self.is_of_a_rule(s, p) {
+            return true;
+        }
+        if self.facets.contains(&p) {
+            return self.blank(s);
+        }
+        self.reserved(p)
+            && !self.is_ordinary(p)
+            && (!self.expressions.contains(&s) || self.is_cardinality(p) && self.annotation_expressions.contains(&s))
+    }
+
+    /// Whether a statement `s p` is one of those an atom or a side of a rule is read by, or
+    /// is about an atom.
+    fn is_of_a_rule(&self, s: Term, p: Term) -> bool {
+        self.name(p).starts_with(SWRL) || self.is_atom(s)
+    }
+
+    /// Whether the document types `t` as an atom of a rule.
+    fn is_atom(&self, t: Term) -> bool {
+        [
+            &self.swrl_builtin_atoms,
+            &self.swrl_class_atoms,
+            &self.swrl_data_range_atoms,
+            &self.swrl_data_valued_property_atoms,
+            &self.swrl_individual_property_atoms,
+            &self.swrl_same_as_atoms,
+            &self.swrl_different_from_atoms,
+        ]
+        .iter()
+        .any(|atoms| atoms.contains(&t))
+    }
+
+    fn data_assertion(&mut self, s: Term, p: Term, l: Lit) {
+        self.individual(s);
+        self.assert(s, p, Kind::DataProperty, Err(l));
+        self.consume_literal(s, p, l);
     }
 
     fn handle_literal(&mut self, s: Term, p: Term, l: Lit) {
         if self.data_assertion_applies(p) {
-            self.individual(s);
-            self.consume_literal(s, p, l);
+            self.data_assertion(s, p, l);
         } else if p == self.v.rdf_first {
             self.first_lit.insert(s, l);
             self.consume_literal(s, p, l);
@@ -1917,7 +2170,7 @@ impl Order {
     }
 
     fn annotation_literal_applies(&self, s: Term, p: Term) -> bool {
-        if self.axioms.contains(&s) || self.annotations.contains(&s) {
+        if self.is_a_block(s) {
             return false;
         }
         if self.is_annotation_property(p) {
@@ -1934,6 +2187,14 @@ impl Order {
 
     fn annotation_literal(&mut self, s: Term, p: Term, l: Lit) {
         self.individual(s);
+        let cardinality = self.blank(s) && self.is_cardinality(p);
+        if cardinality {
+            let on = self.resource_object(s, self.v.owl_onproperty, false);
+            if on.is_some_and(|property| self.annotation_property_only(property)) {
+                self.annotation_restrictions.insert(s);
+                self.annotation_expressions.insert(s);
+            }
+        }
         if self.ontologies.contains(&s) {
             let first = self.annotated_ontologies.insert(s);
             self.translate_annotations(s);
@@ -1944,17 +2205,11 @@ impl Order {
                 };
                 self.header_copies.push(copy);
             }
+        } else {
+            self.assert(s, p, Kind::AnnotationProperty, Err(l));
         }
-        if self.is_cardinality(p) && self.blank(s) {
-            let on = self.resource_object(s, self.v.owl_onproperty, false);
-            if on.is_some_and(|property| self.annotation_property_only(property)) {
-                self.annotation_restrictions.insert(s);
-                self.annotating.insert((s, p, l));
-            } else if self.annotation_expressions.contains(&s) || on.is_none() && !self.expressions.contains(&s) {
-                self.annotating.insert((s, p, l));
-            }
-        } else if self.blank(s) && self.facets.contains(&p) {
-            self.annotating.insert((s, p, l));
+        if (cardinality || self.facets.contains(&p)) && self.is_asserted(s, p) {
+            self.annotated_nodes.insert(s);
         }
         self.consume_literal(s, p, l);
     }
@@ -2035,13 +2290,13 @@ impl Order {
                     self.translate_class(o);
                     Kind::DataProperty
                 } else {
-                    if !self.is_annotation_property(s) && self.annotation_properties.insert(s) {
+                    if !self.is_annotation_property(s) && self.annotation_properties.insert(s) && !self.blank(s) {
                         self.property_kinds.push(PropertyKind { property: s, kind: Kind::AnnotationProperty, declared: false });
                     }
                     Kind::AnnotationProperty
                 };
                 self.sides.push(Side { property: s, range: false, object: o, kind });
-                self.consume(s, p, o);
+                self.of_a_property(s, p, o);
             }
             PredKind::Range => self.range(s, p, o),
             PredKind::SubClassOf => {
@@ -2088,7 +2343,7 @@ impl Order {
             PredKind::PropertyChainAxiom => {
                 self.translate_property(s);
                 self.translate_list(o, Item::ObjectProperty);
-                self.consume(s, p, o);
+                self.of_a_property(s, p, o);
             }
             PredKind::PropertyDisjointWith => {
                 if self.data_properties.contains(&s) && self.data_properties.contains(&o) {
@@ -2147,6 +2402,15 @@ impl Order {
             _ => {}
         }
         self.sides.push(Side { property: s, range: true, object: o, kind });
+        self.of_a_property(s, p, o);
+    }
+
+    /// Consume the statement `s p o`, which is about the property `s`.
+    fn of_a_property(&mut self, s: Term, p: Term, o: Term) {
+        let sup = (p == self.v.rdfs_subpropertyof).then_some(o);
+        if let Some(node) = [Some(s), sup].into_iter().flatten().find(|t| self.blank(*t)) {
+            self.of_blank_properties.push((node, (s, p, o)));
+        }
         self.consume(s, p, o);
     }
 
@@ -2194,7 +2458,7 @@ impl Order {
             if !self.blank(s) && !self.blank(o) {
                 self.sub_properties.push(SubProperty { sub: s, sup: o, kind });
             }
-            self.consume(s, p, o);
+            self.of_a_property(s, p, o);
         }
     }
 
@@ -2250,8 +2514,7 @@ impl Order {
         self.each_literal(|this, s, p, l| {
             if this.is_general(p) {
                 if this.data_assertion_applies(p) {
-                    this.individual(s);
-                    this.consume_literal(s, p, l);
+                    this.data_assertion(s, p, l);
                 } else if p == this.v.rdf_first {
                     this.first_lit.insert(s, l);
                     this.consume_literal(s, p, l);
@@ -2280,7 +2543,14 @@ impl Order {
                 this.pred_handle(PredKind::InverseOf, s, p, o);
             }
         });
-        let unread = self.unread();
+        let mut unread = self.unread();
+        let of_no_property = |(node, (s, p, o)): (Term, (Term, Term, Term))| {
+            let inverse = self.inverses.contains(&node) || self.has_predicate(node, inverse);
+            (!inverse).then_some((s, p, Ok(o)))
+        };
+        if !crate::io::run_options().strict {
+            unread.extend(self.of_blank_properties.iter().copied().filter_map(of_no_property));
+        }
         let idle = unread
             .iter()
             .filter(|(s, p, o)| match o {
@@ -2293,16 +2563,24 @@ impl Order {
             unread,
             idle,
             idle_blocks: std::mem::take(&mut self.idle_blocks),
+            assertions: std::mem::take(&mut self.assertions),
+            rules: std::mem::take(&mut self.rules),
+            datatype_restrictions: std::mem::take(&mut self.datatype_restrictions),
+            unrestricted: std::mem::take(&mut self.unrestricted),
+            restated: std::mem::take(&mut self.restated),
+            refused: self.refused.take(),
             annotation_restrictions: std::mem::take(&mut self.annotation_restrictions),
             made_entities: std::mem::take(&mut self.made_entities),
             made: self.made,
-            annotating: std::mem::take(&mut self.annotating),
+            annotated: std::mem::take(&mut self.annotated_nodes),
             property_kinds: std::mem::take(&mut self.property_kinds),
             sides: std::mem::take(&mut self.sides),
             sub_properties: std::mem::take(&mut self.sub_properties),
             individuals: std::mem::take(&mut self.named),
             axiom_nodes: self.axiom_nodes.iter().map(|t| self.name(*t).to_string()).collect(),
             annotation_nodes: self.annotation_order.iter().map(|t| self.name(*t).to_string()).collect(),
+            parts: std::mem::take(&mut self.parts),
+            nested_blocks: std::mem::take(&mut self.nested_blocks),
             header_copies: std::mem::take(&mut self.header_copies),
             definitions: std::mem::take(&mut self.definitions),
             data_ranges: std::mem::take(&mut self.data_range_expressions),
@@ -2370,29 +2648,30 @@ impl Order {
             AxiomKind::Axiom => {
                 let (asrc, aprop, atgt) = (v.owl_annotatedsource, v.owl_annotatedproperty, v.owl_annotatedtarget);
                 let (rsub, rpred, robj, chain) = (v.rdf_subject, v.rdf_predicate, v.rdf_object, v.owl_propertychain);
-                let source = self.resource_object(s, asrc, true).or_else(|| self.resource_object(s, rsub, true));
-                let property = self.resource_object(s, aprop, true).or_else(|| self.resource_object(s, rpred, true));
-                let target = self
-                    .resource_object(s, atgt, true)
-                    .or_else(|| self.resource_object(s, robj, true))
-                    .or_else(|| self.resource_object(s, chain, true));
+                let source = self.part(s, asrc, &[rsub]);
+                let property = self.part(s, aprop, &[rpred]);
+                let target = self.part(s, atgt, &[robj, chain]);
                 let target_literal = match target {
                     Some(_) => None,
-                    None => self.literal_object(s, atgt, true).or_else(|| self.literal_object(s, robj, true)),
+                    None => self.literal_part(s, atgt, robj),
                 };
                 if let (Some(source), Some(property)) = (source, property) {
                     self.axiom_nodes.push(s);
-                    self.translate_annotations(s);
+                    if self.is_a_block(source) {
+                        self.nested_blocks.insert(s);
+                    }
+                    self.pending = self.translate_annotations(s);
+                    self.block = Some(s);
                     if let Some(target) = target {
                         self.handle_resource(source, property, target);
                         if self.states_nothing(source, property, target) {
                             self.idle_blocks.insert(s);
                         }
                     } else if let Some(l) = target_literal {
-                        self.block = Some(s);
                         self.handle_literal(source, property, l);
-                        self.block = None;
                     }
+                    self.block = None;
+                    self.pending.clear();
                 }
                 self.consume(s, p, o);
             }
@@ -2440,8 +2719,8 @@ impl Order {
                 let (si, ap, ti, tv) =
                     (v.owl_sourceindividual, v.owl_assertionproperty, v.owl_targetindividual, v.owl_targetvalue);
                 let (rsub, rpred, robj) = (v.rdf_subject, v.rdf_predicate, v.rdf_object);
-                let source = self.resource_object(s, si, true).or_else(|| self.resource_object(s, rsub, true));
-                let property = self.resource_object(s, ap, true).or_else(|| self.resource_object(s, rpred, true));
+                let source = self.part(s, si, &[rsub]);
+                let property = self.part(s, ap, &[rpred]);
                 let target = self.resource_object(s, ti, true);
                 let target_literal = match target {
                     Some(_) => None,
@@ -2449,8 +2728,8 @@ impl Order {
                 };
                 let (target, target_literal) = match (target, target_literal) {
                     (None, None) => {
-                        let t = self.resource_object(s, robj, true);
-                        let l = if t.is_none() { self.literal_object(s, robj, true) } else { None };
+                        let t = self.part(s, ti, &[robj]);
+                        let l = if t.is_none() { self.literal_part(s, tv, robj) } else { None };
                         (t, l)
                     }
                     other => other,
@@ -2471,32 +2750,76 @@ impl Order {
         }
     }
 
+    /// The node that the axiom node `s` names under `p`, or under the first word of
+    /// `older` it has one under ([`Names::parts`]).
+    fn part(&mut self, s: Term, p: Term, older: &[Term]) -> Option<Term> {
+        self.resource_object(s, p, true).or_else(|| {
+            older.iter().find_map(|word| {
+                let object = self.resource_object(s, *word, true)?;
+                self.parts.insert((s, *word), p);
+                Some(object)
+            })
+        })
+    }
+
+    /// [`Self::part`], for a literal.
+    fn literal_part(&mut self, s: Term, p: Term, older: Term) -> Option<Lit> {
+        self.literal_object(s, p, true).or_else(|| {
+            let object = self.literal_object(s, older, true)?;
+            self.parts.insert((s, older), p);
+            Some(object)
+        })
+    }
+
     // -- translating ----------------------------------------------------------
 
     /// Translate the annotations on `node`: first those on the annotation
     /// nodes that annotate it, then its own, predicate by predicate in hash
-    /// order, node values before literal ones.
-    fn translate_annotations(&mut self, node: Term) {
+    /// order, node values before literal ones. Its own, each with those of the first
+    /// annotation node that names its property and its value.
+    fn translate_annotations(&mut self, node: Term) -> Vec<Annotation> {
+        let (property, target) = (self.v.owl_annotatedproperty, self.v.owl_annotatedtarget);
         let annotating = self.annotated.get(&node).map(|set| set.order(&self.terms.hashes)).unwrap_or_default();
+        let mut nested = Vec::with_capacity(annotating.len());
         for a in annotating {
             if self.annotation_seen.insert(a) {
                 self.annotation_order.push(a);
             }
-            self.translate_annotations(a);
+            nested.push((a, self.translate_annotations(a)));
         }
+        let mut own = Vec::new();
         for p in self.predicates_of(node) {
             let is_ap = self.is_annotation_property(p)
                 || (!self.object_properties.contains(&p) && !self.data_properties.contains(&p) && !self.reserved(p));
             if !is_ap {
                 continue;
             }
-            while let Some(value) = self.resource_object(node, p, true) {
-                self.individual(value);
-            }
-            while let Some(l) = self.literal_object(node, p, true) {
-                self.consume_literal(node, p, l);
+            loop {
+                let value = match self.resource_object(node, p, true) {
+                    Some(value) => {
+                        self.individual(value);
+                        Ok(value)
+                    }
+                    None => match self.literal_object(node, p, true) {
+                        Some(l) => {
+                            self.consume_literal(node, p, l);
+                            Err(l)
+                        }
+                        None => break,
+                    },
+                };
+                let names = |this: &mut Self, a: Term| {
+                    this.resource_object(a, property, false) == Some(p)
+                        && match value {
+                            Ok(value) => this.resource_object(a, target, false) == Some(value),
+                            Err(l) => this.literal_object(a, target, false) == Some(l),
+                        }
+                };
+                let annotations = nested.iter().find(|(a, _)| names(self, *a)).map(|(_, of)| of.clone());
+                own.push(Annotation { property: p, value, annotations: annotations.unwrap_or_default() });
             }
         }
+        own
     }
 
     fn translate_property(&mut self, t: Term) {
@@ -2505,6 +2828,7 @@ impl Order {
         }
         if self.blank(t) {
             if let Some(inverse) = self.resource_object(t, self.v.owl_inverseof, true) {
+                self.inverses.insert(t);
                 self.translate_property(inverse);
             }
             self.object_properties.insert(t);
@@ -2601,7 +2925,7 @@ impl Order {
                 return;
             }
         }
-        if self.literal_object(n, hasvalue, false).is_some() {
+        if on.is_some() && self.literal_object(n, hasvalue, false).is_some() {
             self.literal_definition(n, hasvalue);
             self.definition(n, onp);
             return;
@@ -2620,8 +2944,8 @@ impl Order {
         }
         if on.is_some_and(|p| self.annotation_property_only(p)) {
             self.annotation_restrictions.insert(n);
-            self.make_entity(n, Kind::Class);
-        } else if [self.v.owl_datatypecomplementof, self.v.owl_ondatatype].iter().any(|p| self.has_predicate(n, *p)) {
+        }
+        if !self.expressions.contains(&n) {
             self.make_entity(n, Kind::Class);
         }
         self.made += 1;
@@ -2666,24 +2990,84 @@ impl Order {
         }
         if let Some(dt) = self.data_range_definition(n, ondt) {
             if self.blank(dt) {
+                self.make_entity(n, Kind::Datatype);
                 return;
             }
             self.translate_data_range(dt);
-            if let Some(list) = self.data_range_definition(n, withr) {
-                self.translate_list(list, Item::Facet);
-            } else {
-                for facet in self.facets.clone() {
-                    while let Some(l) = self.literal_object(n, facet, true) {
-                        self.consume_literal(n, facet, l);
-                    }
-                }
-            }
+            self.translate_facets(n, ondt, dt, withr);
             return;
         }
-        if self.blank(n) && self.has_predicate(n, self.v.owl_onproperty) {
+        if self.blank(n) && !self.expressions.contains(&n) && !self.unrestricted.contains_key(&n) {
             self.make_entity(n, Kind::Datatype);
         }
         self.made += 1;
+    }
+
+    /// Read the facets of the restriction `n` of the datatype `dt`, which is under `ondt`:
+    /// those of its list, which is under `withr`, or where it has none its own. With no
+    /// facet at all it is the datatype.
+    fn translate_facets(&mut self, n: Term, ondt: Term, dt: Term, withr: Term) {
+        let list = self.data_range_definition(n, withr);
+        let known = list.and_then(|list| self.facet_lists.get(&list).cloned());
+        let (facets, whole) = match (list, known) {
+            (_, Some(facets)) => (facets, false),
+            (Some(list), None) => {
+                let members = self.list_of_facets(list);
+                let whole = !members.is_empty() && members.iter().all(Option::is_some);
+                let facets: Vec<Facet> = members.into_iter().flatten().collect();
+                if self.is_shared(list) {
+                    self.facet_lists.insert(list, facets.clone());
+                }
+                (facets, whole)
+            }
+            (None, None) => {
+                let mut facets = Vec::new();
+                for facet in self.facets.clone() {
+                    while let Some(l) = self.literal_object(n, facet, true) {
+                        self.consume_literal(n, facet, l);
+                        self.restated.insert((n, facet, Err(l)));
+                        facets.push((n, facet, l));
+                    }
+                }
+                (facets, false)
+            }
+        };
+        if whole || crate::io::run_options().strict {
+            return;
+        }
+        self.restated.extend(list.map(|list| (n, withr, Ok(list))));
+        if facets.is_empty() {
+            self.restated.insert((n, ondt, Ok(dt)));
+            self.unrestricted.insert(n, dt);
+            self.expressions.remove(&n);
+            self.data_range_expressions.remove(&n);
+            self.definitions.retain(|(node, ..)| *node != n);
+        } else {
+            self.datatype_restrictions.push((n, facets));
+        }
+    }
+
+    /// The first facet of each member of the list `list`, whose cells are read once.
+    fn list_of_facets(&mut self, list: Term) -> Vec<Option<Facet>> {
+        let mut members = Vec::new();
+        let mut current = Some(list);
+        while let Some(cell) = current {
+            let member = self.first_res.remove(&cell);
+            if member.is_some() || self.first_lit.contains_key(&cell) {
+                members.push(member.and_then(|member| {
+                    self.facets.clone().into_iter().find_map(|facet| {
+                        self.literal_object(member, facet, true).map(|l| (member, facet, l))
+                    })
+                }));
+            }
+            current = self.rest.remove(&cell);
+        }
+        members
+    }
+
+    /// Whether `node` has a label, by which more than one statement can name it.
+    fn is_shared(&self, node: Term) -> bool {
+        self.name(node).contains("_:genid-nodeid-")
     }
 
     fn translate_class_list(&mut self, list: Term) {
@@ -2697,8 +3081,7 @@ impl Order {
     /// Walk an RDF list from `list`, consuming its cells and translating each
     /// member. A list named by `rdf:nodeID` is walked once.
     fn translate_list(&mut self, list: Term, item: Item) {
-        let shared = self.name(list).contains("_:genid-nodeid-");
-        if shared && !self.shared_lists.insert(list) {
+        if self.is_shared(list) && !self.shared_lists.insert(list) {
             return;
         }
         let mut current = Some(list);
@@ -2715,14 +3098,6 @@ impl Order {
                         self.translate_property(first);
                     }
                     Item::DataRange => self.translate_data_range(first),
-                    Item::Facet => {
-                        for facet in self.facets.clone() {
-                            if self.literal_object(first, facet, true).is_some() {
-                                break;
-                            }
-                        }
-                    }
-                    Item::Atom => self.translate_atom(first),
                     Item::Key | Item::Ignore => {}
                 }
             }
@@ -2738,65 +3113,195 @@ impl Order {
             }
         }
         let (head, body) = (self.v.swrl_head, self.v.swrl_body);
-        if let Some(list) = self.resource_object(r, head, true) {
-            self.translate_list(list, Item::Atom);
-        }
-        if let Some(list) = self.resource_object(r, body, true) {
-            self.translate_list(list, Item::Atom);
-        }
+        let [head, body] = [head, body].map(|side| {
+            let list = self.rule_part(r, side);
+            list.map(|list| self.atoms(list)).unwrap_or_default()
+        });
+        self.rules.push(Rule { node: r, head, body });
     }
 
-    fn translate_atom(&mut self, a: Term) {
+    /// The node the statement `s p` of a rule has, which is read as a part of the rule.
+    fn rule_part(&mut self, s: Term, p: Term) -> Option<Term> {
+        let o = self.resource_object(s, p, true)?;
+        self.restated.insert((s, p, Ok(o)));
+        Some(o)
+    }
+
+    /// What `read` makes of each member of an RDF list that is a part of a rule, whose
+    /// cells are read once.
+    fn rule_list<T>(
+        &mut self,
+        list: Term,
+        mut read: impl FnMut(&mut Self, Result<Term, Lit>) -> Option<T>,
+    ) -> Vec<T> {
+        let (rdf_first, rdf_rest) = (self.v.rdf_first, self.v.rdf_rest);
+        let mut members = Vec::new();
+        let mut current = Some(list);
+        while let Some(cell) = current {
+            self.restated.insert((cell, self.v.rdf_type, Ok(self.v.rdf_list)));
+            let first = match self.first_res.remove(&cell) {
+                Some(first) => Some(Ok(first)),
+                None => self.first_lit.get(&cell).copied().map(Err),
+            };
+            if let Some(first) = first {
+                self.restated.insert((cell, rdf_first, first));
+                members.extend(read(self, first));
+            }
+            current = self.rest.remove(&cell);
+            self.restated.insert((cell, rdf_rest, Ok(current.unwrap_or(self.v.rdf_nil))));
+        }
+        members
+    }
+
+    /// The atoms of the list `list`. One named by `rdf:nodeID` that is a side of two rules
+    /// is both rules'.
+    fn atoms(&mut self, list: Term) -> Vec<Atom> {
+        if let Some(atoms) = self.atom_lists.get(&list) {
+            return atoms.clone();
+        }
+        let atoms = self.rule_list(list, Self::translate_atom);
+        if self.is_shared(list) {
+            self.atom_lists.insert(list, atoms.clone());
+        }
+        atoms
+    }
+
+    /// The arguments of a built-in atom. A node among them is a variable.
+    fn arguments(&mut self, list: Term) -> Vec<DataArgument> {
+        if let Some(arguments) = self.argument_lists.get(&list) {
+            return arguments.clone();
+        }
+        let arguments = self.rule_list(list, |_, argument| Some(argument));
+        if self.is_shared(list) {
+            self.argument_lists.insert(list, arguments.clone());
+        }
+        arguments
+    }
+
+    /// The atom the member `a` of a side of a rule is, or `None` where it is not one that
+    /// can be read, which refuses the document.
+    fn translate_atom(&mut self, a: Result<Term, Lit>) -> Option<Atom> {
+        let a = match a {
+            Ok(a) => a,
+            Err(l) => {
+                let (text, ..) = self.literal_parts(l);
+                return self.refuse_atom(format!("{text:?} is a literal"));
+            }
+        };
         let v = &self.v;
         let (arg1, arg2) = (v.swrl_argument1, v.swrl_argument2);
+        let (class, range, property) = (v.swrl_classpredicate, v.swrl_datarange, v.swrl_propertypredicate);
+        let (builtin, arguments) = (v.swrl_builtin, v.swrl_arguments);
         if self.swrl_builtin_atoms.contains(&a) {
-            let (b, args) = (v.swrl_builtin, v.swrl_arguments);
-            self.resource_object(a, b, true);
-            if let Some(list) = self.resource_object(a, args, true) {
-                self.translate_list(list, Item::Ignore);
-            }
+            let builtin = self.atom_part(a, builtin);
+            let arguments = self.atom_part(a, arguments)?;
+            let arguments = self.arguments(arguments);
+            Some(Atom::BuiltIn { builtin: builtin?, arguments })
         } else if self.swrl_class_atoms.contains(&a) {
-            let cp = v.swrl_classpredicate;
-            self.atom_individual(a, arg1);
-            if let Some(c) = self.resource_object(a, cp, true) {
-                self.translate_class(c);
-            }
+            let argument = self.atom_individual(a, arg1)?;
+            let class = self.atom_part(a, class)?;
+            self.translate_class(class);
+            Some(Atom::Class { class, argument })
         } else if self.swrl_data_range_atoms.contains(&a) {
-            let dr = v.swrl_datarange;
-            self.atom_data(a, arg1);
-            if let Some(d) = self.resource_object(a, dr, true) {
-                self.translate_data_range(d);
-            }
+            let argument = self.atom_data(a, arg1)?;
+            let range = self.atom_part(a, range)?;
+            self.translate_data_range(range);
+            Some(Atom::DataRange { range, argument })
         } else if self.swrl_data_valued_property_atoms.contains(&a) {
-            let pp = v.swrl_propertypredicate;
-            self.atom_individual(a, arg1);
-            self.atom_data(a, arg2);
-            self.resource_object(a, pp, true);
+            let arguments = (self.atom_individual(a, arg1)?, self.atom_data(a, arg2)?);
+            Some(Atom::DataProperty { property: self.atom_part(a, property)?, arguments })
         } else if self.swrl_individual_property_atoms.contains(&a) {
-            let pp = v.swrl_propertypredicate;
-            self.atom_individual(a, arg1);
-            self.atom_individual(a, arg2);
-            if let Some(prop) = self.resource_object(a, pp, true) {
-                self.translate_property(prop);
-            }
-        } else if self.swrl_same_as_atoms.contains(&a) || self.swrl_different_from_atoms.contains(&a) {
-            self.atom_individual(a, arg1);
-            self.atom_individual(a, arg2);
+            let arguments = (self.atom_individual(a, arg1)?, self.atom_individual(a, arg2)?);
+            let property = self.atom_part(a, property)?;
+            self.translate_property(property);
+            Some(Atom::ObjectProperty { property, arguments })
+        } else if self.swrl_same_as_atoms.contains(&a) {
+            Some(Atom::Same(self.atom_individual(a, arg1)?, self.atom_individual(a, arg2)?))
+        } else if self.swrl_different_from_atoms.contains(&a) {
+            Some(Atom::Different(self.atom_individual(a, arg1)?, self.atom_individual(a, arg2)?))
+        } else {
+            self.refuse_atom(self.called(a))
         }
     }
 
-    fn atom_individual(&mut self, a: Term, p: Term) {
-        if let Some(arg) = self.resource_object(a, p, true) {
-            if !self.swrl_variables.contains(&arg) {
-                self.individual(arg);
-            }
-        }
+    /// Refuse the document for an atom that cannot be read, `what` naming it. The first
+    /// is the one reported.
+    fn refuse_atom<T>(&mut self, what: String) -> Option<T> {
+        self.refused.get_or_insert_with(|| format!("Don't know how to translate SWRL Atom: {what}"));
+        None
     }
 
-    fn atom_data(&mut self, a: Term, p: Term) {
-        if self.resource_object(a, p, true).is_none() {
-            self.literal_object(a, p, true);
+    /// What a message calls the node `t`: its IRI, or the label the document gives it.
+    fn called(&self, t: Term) -> String {
+        let name = self.name(t);
+        let Some(blank) = name.strip_prefix("_:") else { return name.to_string() };
+        let label = blank.strip_prefix("genid-nodeid-").filter(|id| !id.starts_with("node1hf7uaq00x"));
+        // A label in Turtle is behind the document's own number.
+        let label = label.map(|id| match id.strip_prefix("genid-").and_then(|id| id.split_once('-')) {
+            Some((_, label)) => label,
+            None => id,
+        });
+        label.map_or_else(|| "an unnamed node".to_string(), |label| format!("_:{label}"))
+    }
+
+    /// The node the atom `a` has under `p`, without which it cannot be read.
+    fn atom_part(&mut self, a: Term, p: Term) -> Option<Term> {
+        self.rule_part(a, p).or_else(|| self.refuse_atom_without(a, p, ", or only a literal"))
+    }
+
+    /// Refuse the document for the atom `a`, which has nothing left to read under `p`: each
+    /// statement of an atom is read once, so one that two lists hold has nothing for the
+    /// second.
+    fn refuse_atom_without<T>(&mut self, a: Term, p: Term, literal: &str) -> Option<T> {
+        let what = if self.restated.iter().any(|(s, q, _)| (*s, *q) == (a, p)) {
+            format!("{} is a member of more than one list", self.called(a))
+        } else {
+            format!("{} has no {}{literal}", self.called(a), self.name(p).replace(SWRL, "swrl:"))
+        };
+        self.refuse_atom(what)
+    }
+
+    fn atom_individual(&mut self, a: Term, p: Term) -> Option<Argument> {
+        let argument = self.atom_part(a, p)?;
+        if self.swrl_variables.contains(&argument) {
+            return Some(Argument::Variable(argument));
         }
+        self.individual(argument);
+        Some(Argument::Individual(argument))
+    }
+
+    /// The variable or the literal the atom `a` has under `p`. A node is a variable,
+    /// whether or not the document says so.
+    fn atom_data(&mut self, a: Term, p: Term) -> Option<DataArgument> {
+        if let Some(variable) = self.rule_part(a, p) {
+            return Some(Ok(variable));
+        }
+        let Some(l) = self.literal_object(a, p, true) else {
+            return self.refuse_atom_without(a, p, "");
+        };
+        self.restated.insert((a, p, Err(l)));
+        Some(Err(l))
+    }
+
+    /// Whether the statement `s p o` says that an IRI is a restriction, which only a blank
+    /// node is: it says nothing of the IRI.
+    pub(crate) fn is_a_named_restriction(&self, s: Term, p: Term, o: Term) -> bool {
+        p == self.v.rdf_type && o == self.v.owl_restriction && !self.blank(s)
+    }
+
+    /// Whether the statement `p o` says that its subject is an atom, a list of atoms, a
+    /// variable or a built-in, which the reader takes from what a rule has of it.
+    pub(crate) fn is_a_rule_part(&self, p: Term, o: Term) -> bool {
+        use TypeKind::*;
+        p == self.v.rdf_type
+            && self.builtin_types.get(&o).is_some_and(|kind| {
+                matches!(
+                    kind,
+                    SwrlAtomList | SwrlBuiltin | SwrlBuiltinAtom | SwrlClassAtom | SwrlDataRangeAtom
+                        | SwrlDataValuedPropertyAtom | SwrlDifferentIndividualsAtom | SwrlIndividualPropertyAtom
+                        | SwrlSameIndividualAtom | SwrlVariable
+                )
+            })
     }
 }
 
@@ -2807,8 +3312,6 @@ enum Item {
     Individual,
     ObjectProperty,
     DataRange,
-    Facet,
-    Atom,
     Key,
     Ignore,
 }

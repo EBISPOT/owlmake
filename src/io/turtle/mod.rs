@@ -135,7 +135,7 @@ pub fn load_as<R: BufRead>(mut reader: R, fmt: RdfFormat) -> Result<Model> {
     let (statements, types_strings) = parse(parse::Iris::Checked)
         .or_else(|e| parse(parse::Iris::AsWritten).map_err(|_| e))
         .map_err(|e| anyhow!("parsing {syntax}: {e}"))?;
-    let read = statements.finish();
+    let read = statements.finish()?;
     let src_prefixes = read.prefixes.clone();
     let mut model = crate::io::model_from_statements(read, syntax)?;
     // The document's prefix declarations ARE the formal prefix map, which is

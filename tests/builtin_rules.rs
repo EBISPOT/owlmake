@@ -742,8 +742,8 @@ fn a_repository_planned_again_gives_the_plan_it_gave() {
 
 /// The pattern recipes of an ODK 1.5 repository test `PAT` themselves, and one starts a
 /// make that checks the tables a pattern names (`$(MAKE) validate-tsv TSV="$^"`). The plan
-/// says that `PAT` is tested there and what the recipe gives `TSV`, so the check runs from
-/// the plan alone.
+/// states what `validate-tsv` needs as the names a run gives `TSV`, so that make is given
+/// its tables from the plan alone, and so is a run that names one itself.
 #[test]
 fn the_pattern_recipes_of_odk_1_5_may_give_the_tables_to_check() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.5.4/spelled");
@@ -752,11 +752,20 @@ fn the_pattern_recipes_of_odk_1_5_may_give_the_tables_to_check() {
     let file = repo.plan_file(&repo.plan(&[]).expect("planning")).expect("the file");
     owlmake::spec::save(&file, &root.join("owlmake.yaml")).expect("writing the file");
     remove_build_files(&root);
-    let given = |plan: &owlmake::plan::Plan| {
-        plan.recipe_assignments.iter().flat_map(|a| a.keys().cloned()).collect::<Vec<String>>()
+    let repo = OdkRepo::load(&root).expect("loading from the file alone");
+    let needs_given = |value: &str| -> Vec<String> {
+        let given = |name: &str, parameter: &owlmake::plan::Parameter| match name {
+            "TSV" => value.to_string(),
+            _ => parameter.default.clone(),
+        };
+        let plan = repo.plan_for(&[], &given).expect("planning");
+        let mut targets = plan.artefacts.iter().chain(&plan.prerequisites);
+        targets.find(|t| t.target == "validate-tsv").expect("the target").needs.clone()
     };
-    let plan = OdkRepo::load(&root).expect("loading from the file alone").plan(&[]).expect("planning");
-    assert!(given(&plan).contains(&"TSV".to_string()), "{:?}", plan.recipe_assignments);
+    let tables = ["../patterns/data/default/location.tsv", "../patterns/data/default/part.tsv"];
+    assert_eq!(needs_given(""), ["tmp"]);
+    assert_eq!(needs_given(tables[1]), [tables[1], "tmp"]);
+    assert_eq!(needs_given(&tables.join(" ")), [tables[0], tables[1], "tmp"]);
     let _ = std::fs::remove_dir_all(&root);
 }
 
