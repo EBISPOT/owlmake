@@ -21,7 +21,8 @@ use std::collections::{HashMap, HashSet};
 
 use horned_owl::model::{ClassExpression as CE, Component, RcStr};
 
-use crate::cmd::explain_blackbox::{bucket, copy_capacity, presized_capacity};
+use crate::cmd::explain_blackbox::{bucket, presized_capacity};
+use crate::owlapi_hash::copy_capacity;
 use crate::io::natural_order::{iri_cmp, str_cmp};
 use crate::model::Model;
 use crate::owlapi_hash::class_hash;

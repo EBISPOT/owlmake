@@ -15,7 +15,7 @@
 use std::borrow::Cow;
 
 use horned_owl::model::{
-    AnnotatedComponent, Annotation, Build, ClassExpression, DataRange, Literal, MutableOntology, RcStr, IRI,
+    AnnotatedComponent, Annotation, Atom, Build, ClassExpression, DataRange, Literal, MutableOntology, RcStr, IRI,
 };
 use horned_owl::visitor::immutable::{Visit, Walk};
 use horned_owl::visitor::mutable::{VisitMut, WalkMut};
@@ -159,6 +159,85 @@ pub(crate) fn reorders(ac: &Axiom) -> bool {
     let mut walk = Walk::new(Reordered(false));
     walk.annotated_component(&untyped(ac));
     walk.into_visit().0
+}
+
+/// Puts a member of a set in the form it is compared in: the members of its own sets
+/// in the order their typing gives them, and then every string untyped.
+struct Form(NaturalOrder);
+
+impl VisitMut<RcStr> for Form {
+    fn visit_class_expression_vec(&mut self, members: &mut Vec<ClassExpression<RcStr>>) {
+        members.sort_by(|a, b| self.0.ce(a, b));
+    }
+    fn visit_data_range_vec(&mut self, members: &mut Vec<DataRange<RcStr>>) {
+        members.sort_by(|a, b| self.0.dr(a, b));
+    }
+    fn visit_literal_vec(&mut self, members: &mut Vec<Literal<RcStr>>) {
+        members.sort_by(|a, b| self.0.literal(a, b));
+    }
+    fn visit_literal(&mut self, l: &mut Literal<RcStr>) {
+        Untype.visit_literal(l);
+    }
+}
+
+/// Leaves the first of the members of each set that are one but for the typing of
+/// their strings.
+struct OneOfEach;
+
+impl OneOfEach {
+    fn keep<T: Clone + PartialEq>(members: &mut Vec<T>, walk: fn(&mut WalkMut<RcStr, Form>, &mut T)) {
+        if members.len() < 2 {
+            return;
+        }
+        let mut kept: Vec<T> = Vec::with_capacity(members.len());
+        members.retain(|member| {
+            let mut form = member.clone();
+            walk(&mut WalkMut::new(Form(NaturalOrder::new(false))), &mut form);
+            let new = !kept.contains(&form);
+            if new {
+                kept.push(form);
+            }
+            new
+        });
+    }
+}
+
+impl VisitMut<RcStr> for OneOfEach {
+    fn visit_annotation_vec(&mut self, members: &mut Vec<Annotation<RcStr>>) {
+        OneOfEach::keep(members, WalkMut::annotation);
+    }
+    fn visit_annotation(&mut self, a: &mut Annotation<RcStr>) {
+        let mut nested = std::mem::take(&mut a.ann).into_iter().collect();
+        OneOfEach::keep(&mut nested, WalkMut::annotation);
+        a.ann = nested.into_iter().collect();
+    }
+    fn visit_class_expression_vec(&mut self, members: &mut Vec<ClassExpression<RcStr>>) {
+        OneOfEach::keep(members, WalkMut::class_expression);
+    }
+    fn visit_data_range(&mut self, range: &mut DataRange<RcStr>) {
+        if let DataRange::DatatypeRestriction(_, facets) = range {
+            OneOfEach::keep(facets, WalkMut::facet_restriction);
+        }
+    }
+    fn visit_data_range_vec(&mut self, members: &mut Vec<DataRange<RcStr>>) {
+        OneOfEach::keep(members, WalkMut::data_range);
+    }
+    fn visit_literal_vec(&mut self, members: &mut Vec<Literal<RcStr>>) {
+        OneOfEach::keep(members, WalkMut::literal);
+    }
+    fn visit_atom_vec(&mut self, members: &mut Vec<Atom<RcStr>>) {
+        OneOfEach::keep(members, WalkMut::atom);
+    }
+}
+
+/// `ac` as an ontology holds it where a document states it: a set of it that a string
+/// is stated in both typed and untyped has it once. It is typed as the first of the
+/// two is, and is untyped in a set of annotations.
+pub(crate) fn one_of_each(mut ac: Axiom) -> Axiom {
+    if has_untyped(&ac) && any(&ac, states_string) {
+        WalkMut::new(OneOfEach).annotated_component(&mut ac);
+    }
+    ac
 }
 
 /// Whether `ac` has a string that does not state its datatype.

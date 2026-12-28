@@ -1,0 +1,8 @@
+format-version: 1.2
+import: http://example.org/part.owl
+ontology: http://example.org/edit.owl
+
+[Term]
+id: http://example.org/A
+is_a: http://example.org/B ! bee
+

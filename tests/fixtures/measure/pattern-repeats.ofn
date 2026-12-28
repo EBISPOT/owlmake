@@ -1,0 +1,13 @@
+Prefix(:=<http://example.org/>)
+Ontology(<http://example.org/pattern-repeats.owl>
+Declaration(Class(<http://example.org/item?id=1>))
+Declaration(Class(<http://example.org/itemid=1>))
+Declaration(Class(<http://example.org/B+>))
+Declaration(Class(<http://example.org/BB>))
+Declaration(Class(<http://example.org/a|b>))
+Declaration(Class(<http://example.org/été.x>))
+Declaration(Class(<http://example.org/été_x>))
+Declaration(ObjectProperty(<http://example.org/p*>))
+SubClassOf(<http://example.org/item?id=1> ObjectUnionOf(<http://example.org/itemid=1> <http://example.org/B+> <http://example.org/BB>))
+SubClassOf(<http://example.org/a|b> ObjectSomeValuesFrom(<http://example.org/p*> ObjectUnionOf(<http://example.org/BB> <http://example.org/a|b> <http://example.org/été.x> <http://example.org/été_x>)))
+)

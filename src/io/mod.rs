@@ -113,6 +113,8 @@ pub(crate) mod rdfxml;
 mod xml_entities;
 pub(crate) mod shared_key;
 pub mod turtle;
+pub(crate) mod graph_jsonld;
+pub(crate) mod graph_rdfxml;
 pub mod jena_ttl;
 
 /// A serialization format for OWL ontologies.
@@ -2140,10 +2142,12 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             let mut banner_labels = std::collections::HashMap::new();
             let mut imports_unread = false;
             let mut strings_typed = false;
+            let mut closure = Vec::new();
             if let Some(mk) = in_path().and_then(|p| ofncache::read(&p, text.as_bytes())) {
                 banner_labels = mk.labels;
                 imports_unread = mk.imports_unread;
                 strings_typed = mk.strings_typed;
+                closure = mk.closure;
                 syntax = mk.syntax;
                 prefixes_cleared = mk.prefixes_cleared;
                 rdf_prefixes = mk.rdf_prefixes;
@@ -2198,6 +2202,12 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             model.plain_literals_typed = strings_typed;
             if imports_unread {
                 model.leave_imports_unread();
+            }
+            // Which documents these are. What opens the ontology reads them
+            // (`crate::cmd::read_outliving_closure`).
+            if !closure.is_empty() {
+                model.imports_closure =
+                    Some(crate::model::ImportsClosure { documents: closure, outlives_imports: true, ..Default::default() });
             }
             model.idspaces = idspaces;
             // A document owlmake wrote carries its source's xmlns in `#rdfxmlns`.
@@ -2838,9 +2848,12 @@ fn write_to_with<W: Write>(
                 };
                 mk.anonshare = shared_anon.into_iter().collect();
                 mk.sharedowner = model.owl_shared_owners.clone().into_iter().collect();
-                // The labels of what the ontology imported are out of reach of the
-                // command once it imports nothing.
-                if model.banner_docs.len() > 1 && order.is_empty() {
+                if let Some(closure) = model.imports_closure.as_ref().filter(|closure| closure.outlives_imports) {
+                    mk.closure = closure.documents.clone();
+                }
+                // The labels of what the ontology imported, or was made from, are out of
+                // reach of the command once it imports nothing.
+                if model.banner_docs.len() > 1 && order.is_empty() || !model.banner_labels.is_empty() {
                     mk.labels = crate::cmd::closure_doc_labels(model);
                 }
                 PENDING_MARKERS.with(|c| *c.borrow_mut() = Some(mk));
@@ -2854,7 +2867,12 @@ fn write_to_with<W: Write>(
             let declare: Vec<(horned_owl::model::NamedOWLEntityKind, String)> =
                 undeclared.into_iter().map(|(kind, iri)| (kind.named(), iri)).collect();
             let spelled = model.owlapi_456.then(|| lexical_literals::stand_in(&model.ont, &prefixes));
-            let handed_on = if ofn_cache() { crate::strings::handed_on(&model.ont) } else { None };
+            let handed_on = if ofn_cache() {
+                let typed = crate::strings::handed_on(&model.ont);
+                lone_members_twice(typed.as_ref().unwrap_or(&model.ont)).or(typed)
+            } else {
+                None
+            };
             let cm: CmOnto = match (&spelled, handed_on) {
                 (Some((ont, _)), _) => ont.clone().into(),
                 (None, Some(ont)) => ont.into(),
@@ -2897,6 +2915,38 @@ fn write_to_with<W: Write>(
         Format::NTriples => turtle::save_ntriples(model, &mut writer)?,
     }
     Ok(())
+}
+
+/// `ont` with the member of each axiom about a set of one stated twice; `None` where
+/// it has no such axiom. A document leaves such an axiom out, such as the equivalence
+/// of classes that have all become one, and the ontology has it: a file one command
+/// of a build hands another states it so, and it is read as the axiom it was.
+fn lone_members_twice(ont: &crate::model::Onto) -> Option<crate::model::Onto> {
+    use horned_owl::model::{self as m, Component as C, MutableOntology};
+    fn twice<T: Clone, A>(members: &[T], axiom: fn(Vec<T>) -> A) -> Option<A> {
+        let [lone] = members else { return None };
+        Some(axiom(vec![lone.clone(), lone.clone()]))
+    }
+    let mut out = None;
+    for ac in ont.iter() {
+        let component = match &ac.component {
+            C::EquivalentClasses(ax) => twice(&ax.0, m::EquivalentClasses).map(C::from),
+            C::DisjointClasses(ax) => twice(&ax.0, m::DisjointClasses).map(C::from),
+            C::EquivalentObjectProperties(ax) => twice(&ax.0, m::EquivalentObjectProperties).map(C::from),
+            C::DisjointObjectProperties(ax) => twice(&ax.0, m::DisjointObjectProperties).map(C::from),
+            C::EquivalentDataProperties(ax) => twice(&ax.0, m::EquivalentDataProperties).map(C::from),
+            C::DisjointDataProperties(ax) => twice(&ax.0, m::DisjointDataProperties).map(C::from),
+            C::SameIndividual(ax) => twice(&ax.0, m::SameIndividual).map(C::from),
+            C::DifferentIndividuals(ax) => twice(&ax.0, m::DifferentIndividuals).map(C::from),
+            _ => None,
+        };
+        if let Some(component) = component {
+            let out = out.get_or_insert_with(|| ont.clone());
+            out.remove(ac);
+            out.insert(horned_owl::model::AnnotatedComponent { component, ann: ac.ann.clone() });
+        }
+    }
+    out
 }
 
 /// The `Prefix(p:=<ns>)` declarations a Functional document makes for itself, in

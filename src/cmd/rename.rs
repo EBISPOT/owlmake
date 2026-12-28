@@ -24,8 +24,10 @@ use horned_owl::visitor::immutable::{Visit, Walk};
 use horned_owl::visitor::mutable::{VisitMut, WalkMut};
 
 use crate::cmd::select;
-use crate::model::Model;
+use crate::model::{BannerDoc, DocLabel, DocLabels, Model};
 use crate::owlapi_hash::{hashset_order, iri_hash, java_hashset_capacity, java_string_hash};
+
+const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
 
 #[derive(ClapArgs)]
 pub struct Args {
@@ -221,7 +223,9 @@ fn read_table(path: &Path, allow_duplicates: bool) -> Result<Vec<Row>> {
         bail!("MISSING FILE ERROR mappings file '{name}' does not exist.");
     }
     let text = std::fs::read_to_string(path).with_context(|| format!("reading {name}"))?;
-    let mut records = crate::table::read_with_blank_lines(&text, delim).into_iter();
+    let mut records = crate::table::read_instructions(&text, delim)
+        .map_err(|e| anyhow::anyhow!("mappings file '{name}': {e}"))?
+        .into_iter();
     let header = records.next().unwrap_or_default();
     if !(2..=3).contains(&header.len()) {
         bail!("COLUMN COUNT ERROR file '{name}' must have 2 or 3 header values");
@@ -589,25 +593,89 @@ pub(crate) fn rename_entities_at_once(
     separate_rewritten(model, &map, &rewritten);
 }
 
+/// How many labels `components` give each entity `map` renames another to.
+pub(crate) fn labels_of<'a>(
+    components: impl Iterator<Item = &'a AnnotatedComponent<RcStr>>,
+    map: &HashMap<String, String>,
+) -> HashMap<String, usize> {
+    let mut labels: HashMap<String, usize> = map.values().map(|new| (new.clone(), 0)).collect();
+    for ac in components {
+        if let Some(count) = label_subject(ac).and_then(|subject| labels.get_mut(subject)) {
+            *count += 1;
+        }
+    }
+    labels
+}
+
+/// The entity `ac` gives a label.
+fn label_subject(ac: &AnnotatedComponent<RcStr>) -> Option<&str> {
+    match &ac.component {
+        Component::AnnotationAssertion(aa) if aa.ann.ap.0.as_ref() == RDFS_LABEL => match &aa.subject {
+            AnnotationSubject::IRI(subject) => Some(subject.as_ref()),
+            AnnotationSubject::AnonymousIndividual(_) => None,
+        },
+        _ => None,
+    }
+}
+
 /// Rename the entities `map` maps in what `model` holds of the ontologies it imports beside
 /// their axioms: the labels they give, the entities they name and the rules they lend, which
 /// decide how the ontology is written.
-pub(crate) fn rename_what_imports_say(model: &mut Model, map: &HashMap<String, String>) {
-    let labels_renamed = |doc: &mut crate::model::BannerDoc| {
-        if doc.root || !doc.labels.keys().any(|iri| map.contains_key(iri)) {
-            return;
-        }
-        let mut labels = (*doc.labels).clone();
-        let mut renamed: Vec<&String> = doc.labels.keys().filter(|iri| map.contains_key(*iri)).collect();
-        renamed.sort();
-        for old in renamed {
-            if let Some(label) = labels.remove(old) {
-                labels.entry(map[old].clone()).or_insert(label);
+///
+/// Which of several labels an ontology names an entity by depends on what the entity is
+/// called. Where the imports have come to give an entity more than one, as `labels` counts
+/// them, the labels of the ontology that named it are those it has read again, with what
+/// `changes` says was done to it.
+pub(crate) fn rename_what_imports_say(
+    model: &mut Model,
+    map: &HashMap<String, String>,
+    labels: &HashMap<String, usize>,
+    changes: &crate::model::ImportsChanged,
+) {
+    let renamed = |labels: &DocLabels| -> HashMap<String, DocLabel> {
+        let mut out = (**labels).clone();
+        let mut old: Vec<&String> = labels.keys().filter(|iri| map.contains_key(*iri)).collect();
+        old.sort();
+        for iri in old {
+            if let Some(label) = out.remove(iri) {
+                out.entry(map[iri].clone()).or_insert(label);
             }
         }
-        doc.labels = std::sync::Arc::new(labels);
+        out
     };
-    model.banner_docs.iter_mut().for_each(labels_renamed);
+    let touched = |doc: &BannerDoc| !doc.root && doc.labels.keys().any(|iri| map.contains_key(iri));
+    let several = |iri: &String| map.get(iri).is_some_and(|new| labels.get(new).is_some_and(|&n| n > 1));
+    let changes = std::rc::Rc::new(changes.clone());
+    let mut opened: Vec<&mut BannerDoc> = model.banner_docs.iter_mut().filter(|doc| touched(doc)).collect();
+    let closure = model.imports_closure.iter_mut();
+    for (source, doc) in closure.flat_map(|closure| closure.documents.iter().zip(&mut closure.labels)) {
+        if !touched(doc) {
+            continue;
+        }
+        let carried = renamed(&doc.labels);
+        let new = if doc.labels.keys().any(several) {
+            let (source, changes) = (source.clone(), changes.clone());
+            DocLabels::later(move || match source.read() {
+                Ok(mut ontology) => {
+                    changes.give(&source, &mut ontology);
+                    crate::cmd::doc_labels(&ontology)
+                }
+                Err(e) => {
+                    status!("warning: the labels of <{}> are those it had before a rename: {e:#}", source.iri);
+                    carried
+                }
+            })
+        } else {
+            carried.into()
+        };
+        for same in opened.extract_if(.., |opened| **opened == *doc) {
+            same.labels = new.clone();
+        }
+        doc.labels = new;
+    }
+    for doc in opened {
+        doc.labels = renamed(&doc.labels).into();
+    }
     let Some(mut closure) = model.imports_closure.take() else { return };
     // Each entity stands under its kind and its IRI.
     for entities in [&mut closure.signature, &mut closure.declared] {
@@ -619,7 +687,6 @@ pub(crate) fn rename_what_imports_say(model: &mut Model, map: &HashMap<String, S
             })
             .collect();
     }
-    closure.labels.iter_mut().for_each(labels_renamed);
     for (rule, of) in std::mem::take(&mut closure.rules) {
         let mut alone = Model::of_axioms([rule].into_iter().collect(), model);
         rename_entities_at_once(&mut alone, map, |_| false);
@@ -665,6 +732,8 @@ pub fn rename_model(mut model: Model, map: &HashMap<String, String>) -> Result<M
 /// had already. `renamed` are the IRIs renamed, whose classes keep no axiom as it
 /// was.
 ///
+/// A label a rename gives an entity is one of [`Model::labels_renamed`].
+///
 /// A class shares a node within itself while two axioms that were not rewritten
 /// hold it. With other classes it shares the node its section writes, which is
 /// that of the first of its axioms to hold the expression: it does so while that
@@ -674,6 +743,7 @@ fn separate_rewritten(
     renamed: &HashMap<String, String>,
     rewritten: &HashSet<AnnotatedComponent<RcStr>>,
 ) {
+    model.labels_renamed.extend(rewritten.iter().filter(|ac| label_subject(ac).is_some()).cloned());
     let none = model.owl_shared_owners.is_empty() && model.shared_anon.is_empty() && model.cross_shared.is_empty();
     if renamed.is_empty() || none {
         return;

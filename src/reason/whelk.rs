@@ -569,6 +569,8 @@ pub struct WhelkClassification {
     in_clique: HashSet<String>,
     /// Concept hashes, shared across the classes whose order gets reconstructed.
     hashes: RefCell<HashMap<ConceptId, i32>>,
+    /// The axioms `sub ⊑ sup` the reasoner was told.
+    told: Vec<(ConceptId, ConceptId)>,
     /// Whether an axiom the reasoner reads names `owl:Thing`: in a class
     /// expression, the filler of a restriction it reads as a class included;
     /// as a range or a reflexive property; or through what it applies to every
@@ -599,6 +601,7 @@ impl WhelkClassification {
                 translated.interner.concept_signature(ci.subclass).contains(&top)
                     || translated.interner.concept_signature(ci.superclass).contains(&top)
             });
+        let told = translated.concept_inclusions.iter().map(|ci| (ci.subclass, ci.superclass)).collect();
         let closed = super::whelk_individuals::close(model, saturate(&translated))?;
         let (state, property_values) = (closed.state, closed.property_values);
         let top_named = told_top || closed.names_top;
@@ -626,7 +629,7 @@ impl WhelkClassification {
         }
 
         let hashes = RefCell::new(restriction_hashes(model, &state));
-        Ok(WhelkClassification { subs, classes, state, in_clique, hashes, top_named, property_values })
+        Ok(WhelkClassification { subs, classes, state, in_clique, hashes, told, top_named, property_values })
     }
 
     /// The property values of the named individuals, `(subject, property,
@@ -957,6 +960,51 @@ impl WhelkClassification {
         }
         out.sort();
         out.dedup();
+        out
+    }
+
+    /// The classes equivalent to each of `classes`, itself left out, in the order
+    /// the reasoner hands them over.
+    ///
+    /// They are filtered out of a class's subsumers, itself and `owl:Thing` among
+    /// those. Five or more subsumers make a hash trie, and so do the classes taken
+    /// from it, whose order their own hashes decide. Four or fewer stand in the
+    /// order they were added in. Two equivalent classes among them leave room for
+    /// no other subsumer: the one the reasoner was told first is reached first, and
+    /// the other through it.
+    pub fn equivalents(&self, classes: &[&str]) -> Vec<Vec<String>> {
+        let interner = &self.state.interner;
+        let id = |c: &str| interner.find_concept(&ConceptData::AtomicConcept(c.to_string()));
+        let mut hashes = self.hashes.borrow_mut();
+        // The superclasses each class is told, in the order the reasoner takes them.
+        let mut told: Option<HashMap<ConceptId, Vec<ConceptId>>> = None;
+        let mut out = Vec::new();
+        for &c in classes {
+            let mut equivalents: Vec<String> =
+                self.subs.get(c).into_iter().flatten().filter(|d| *d != c && self.sub_of(d, c)).cloned().collect();
+            equivalents.sort();
+            let subsumers = id(c).and_then(|id| self.state.closure_subs_by_subclass.get(&id));
+            let count = subsumers.map_or(0, |s| s.len() + usize::from(!s.contains(&interner.top())));
+            if count > 4 {
+                let items: Vec<(String, i32)> =
+                    equivalents.into_iter().map(|d| (d.clone(), crate::owlapi_hash::class_hash(&d))).collect();
+                equivalents = crate::hash_trie::order(&items);
+            } else if equivalents.len() == 2 {
+                let told = told.get_or_insert_with(|| {
+                    let mut told: HashMap<ConceptId, Vec<ConceptId>> = HashMap::new();
+                    for (sub, sup) in whelk_order::told_order(interner, &self.told, &mut hashes) {
+                        told.entry(sub).or_default().push(sup);
+                    }
+                    told
+                });
+                let supers = id(c).and_then(|c| told.get(&c)).into_iter().flatten();
+                let first = supers.copied().find(|&sup| equivalents.iter().any(|d| id(d) == Some(sup)));
+                if first.is_some() && first == id(&equivalents[1]) {
+                    equivalents.swap(0, 1);
+                }
+            }
+            out.push(equivalents);
+        }
         out
     }
 

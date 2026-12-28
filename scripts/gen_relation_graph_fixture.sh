@@ -8,7 +8,7 @@
 # Ubergraph's own build (ic.dl) make of that graph: a line for each term, with its
 # reference count, its information content and that of its subclass links alone, to six
 # digits. tests/cli.rs holds the redundant graph and the information content of
-# `om ubergraph` to them.
+# `om ubergraph` to them. nothing.ofn has its graph recorded alone.
 #
 # Needs docker, for the ROBOT, the relation-graph and the souffle of the ODK image, and
 # the network, for ic.dl.
@@ -35,6 +35,7 @@ for file in *.ofn; do
     --output-file "/tmp/$name.nt" > /dev/null 2>&1
   sort -u "/tmp/$name.nt" > "$name.nt"
   echo "$name.nt: $(wc -l < "$name.nt") links, $(awk '$1 == $3' "$name.nt" | wc -l) of a class to itself"
+  [ "$name" = nothing ] && continue
   sed 's/ /\t/; s/ /\t/; s/ \.$//' "$name.nt" > /tmp/ic/rdf.facts
   souffle -L/tmp/ic -lfunctors -F /tmp/ic -D /tmp/ic /rules/ic.dl
   paste <(sort /tmp/ic/scRDF.csv) <(sort /tmp/ic/icRDF.csv) <(sort /tmp/ic/subClassOfICRDF.csv) |

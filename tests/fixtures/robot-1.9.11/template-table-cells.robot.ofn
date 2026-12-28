@@ -1,0 +1,76 @@
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://e.org/A>))
+Declaration(Class(<http://e.org/X1>))
+Declaration(Class(<http://e.org/X2>))
+Declaration(Class(<http://e.org/X3>))
+Declaration(Class(<http://e.org/X4>))
+Declaration(Class(<http://e.org/X5>))
+Declaration(Class(<http://e.org/X6>))
+Declaration(Class(<http://e.org/X7>))
+Declaration(Class(<http://e.org/X8>))
+Declaration(Class(<http://e.org/X9>))
+Declaration(ObjectProperty(<http://e.org/p>))
+Declaration(DataProperty(<http://e.org/d>))
+
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://e.org/X1> (<http://e.org/X1>)
+
+AnnotationAssertion(rdfs:comment <http://e.org/X1> "a \"b\" c")
+SubClassOf(<http://e.org/X1> ObjectSomeValuesFrom(<http://e.org/p> <http://e.org/A>))
+
+# Class: <http://e.org/X2> (<http://e.org/X2>)
+
+AnnotationAssertion(rdfs:comment <http://e.org/X2> "C:dirfile")
+SubClassOf(<http://e.org/X2> DataHasValue(<http://e.org/d> "x"))
+
+# Class: <http://e.org/X3> (<http://e.org/X3>)
+
+AnnotationAssertion(rdfs:comment <http://e.org/X3> "two
+lines\" and a tab	")
+SubClassOf(<http://e.org/X3> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:integer xsd:maxExclusive "5"^^xsd:integer)))
+
+# Class: <http://e.org/X4> (<http://e.org/X4>)
+
+AnnotationAssertion(rdfs:comment <http://e.org/X4> "a \"b")
+SubClassOf(<http://e.org/X4> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:integer xsd:maxInclusive "5"^^xsd:integer)))
+
+# Class: <http://e.org/X5> (<http://e.org/X5>)
+
+AnnotationAssertion(rdfs:comment <http://e.org/X5> "\"quoted\"")
+SubClassOf(<http://e.org/X5> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:integer xsd:maxExclusive "5"^^xsd:integer)))
+
+# Class: <http://e.org/X6> (<http://e.org/X6>)
+
+AnnotationAssertion(rdfs:comment <http://e.org/X6> "x  \"y\"  z")
+SubClassOf(<http://e.org/X6> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:integer xsd:minExclusive "3"^^xsd:integer xsd:maxInclusive "5"^^xsd:integer)))
+
+# Class: <http://e.org/X7> (<http://e.org/X7>)
+
+AnnotationAssertion(rdfs:comment <http://e.org/X7> "a \"b\" c")
+SubClassOf(<http://e.org/X7> ObjectIntersectionOf(<http://e.org/A> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:integer xsd:maxExclusive "5"^^xsd:integer))))
+
+# Class: <http://e.org/X8> (<http://e.org/X8>)
+
+AnnotationAssertion(rdfs:comment <http://e.org/X8> "a\"b")
+SubClassOf(<http://e.org/X8> DataSomeValuesFrom(<http://e.org/d> xsd:integer))
+
+# Class: <http://e.org/X9> (<http://e.org/X9>)
+
+AnnotationAssertion(rdfs:comment <http://e.org/X9> "x\" y")
+SubClassOf(<http://e.org/X9> DataSomeValuesFrom(<http://e.org/d> DatatypeRestriction(xsd:integer xsd:minInclusive "5"^^xsd:integer)))
+
+
+)

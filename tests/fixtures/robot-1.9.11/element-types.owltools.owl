@@ -1,0 +1,214 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/element-types#"
+     xml:base="http://example.org/element-types"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://example.org/element-types"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/A -->
+
+    <owl:Class rdf:about="http://example.org/A"/>
+    
+
+
+    <!-- http://www.w3.org/1999/02/22-rdf-syntax-ns#Statement -->
+
+    <owl:Class rdf:about="http://www.w3.org/1999/02/22-rdf-syntax-ns#Statement"/>
+    
+
+
+    <!-- http://www.w3.org/2000/01/rdf-schema#Container -->
+
+    <owl:Class rdf:about="http://www.w3.org/2000/01/rdf-schema#Container"/>
+    
+
+
+    <!-- http://www.w3.org/2000/01/rdf-schema#Datatype -->
+
+    <owl:Class rdf:about="http://www.w3.org/2000/01/rdf-schema#Datatype"/>
+    
+
+
+    <!-- http://www.w3.org/2000/01/rdf-schema#Resource -->
+
+    <owl:Class rdf:about="http://www.w3.org/2000/01/rdf-schema#Resource"/>
+    
+
+
+    <!-- http://www.w3.org/2001/XMLSchema#string -->
+
+    <owl:Class rdf:about="http://www.w3.org/2001/XMLSchema#string"/>
+    
+
+
+    <!-- http://www.w3.org/2002/07/owl#Axiom -->
+
+    <owl:Class rdf:about="http://www.w3.org/2002/07/owl#Axiom"/>
+    
+
+
+    <!-- http://www.w3.org/2002/07/owl#Class -->
+
+    <owl:Class rdf:about="http://www.w3.org/2002/07/owl#Class"/>
+    
+
+
+    <!-- http://www.w3.org/2002/07/owl#DeprecatedClass -->
+
+    <owl:Class rdf:about="http://www.w3.org/2002/07/owl#DeprecatedClass"/>
+    
+
+
+    <!-- http://www.w3.org/2002/07/owl#NamedIndividual -->
+
+    <owl:Class rdf:about="http://www.w3.org/2002/07/owl#NamedIndividual"/>
+    
+
+
+    <!-- http://www.w3.org/2002/07/owl#Restriction -->
+
+    <owl:Class rdf:about="http://www.w3.org/2002/07/owl#Restriction"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Individuals
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/container -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/container">
+        <rdf:type rdf:resource="http://www.w3.org/2000/01/rdf-schema#Container"/>
+        <rdfs:comment>container</rdfs:comment>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://example.org/datatype -->
+
+    <rdfs:Datatype rdf:about="http://example.org/datatype">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#NamedIndividual"/>
+        <rdf:type rdf:resource="http://www.w3.org/2000/01/rdf-schema#Resource"/>
+        <rdfs:comment>datatype</rdfs:comment>
+    </rdfs:Datatype>
+    
+
+
+    <!-- http://example.org/deprecated -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/deprecated">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#DeprecatedClass"/>
+        <rdfs:comment>deprecated</rdfs:comment>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://example.org/individual -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/individual">
+        <rdf:type rdf:resource="http://example.org/A"/>
+        <rdfs:comment>individual</rdfs:comment>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://example.org/nothing -->
+
+    <owl:Nothing rdf:about="http://example.org/nothing">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#NamedIndividual"/>
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/>
+        <rdfs:comment>nothing</rdfs:comment>
+    </owl:Nothing>
+    
+
+
+    <!-- http://example.org/resource -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/resource">
+        <rdf:type rdf:resource="http://example.org/A"/>
+        <rdf:type rdf:resource="http://www.w3.org/2000/01/rdf-schema#Resource"/>
+        <rdfs:comment>resource</rdfs:comment>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://example.org/restriction -->
+
+    <owl:Restriction rdf:about="http://example.org/restriction">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#NamedIndividual"/>
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Nothing"/>
+        <rdfs:comment>restriction</rdfs:comment>
+    </owl:Restriction>
+    
+
+
+    <!-- http://example.org/statement -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/statement">
+        <rdf:type rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#Statement"/>
+        <rdfs:comment>statement</rdfs:comment>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://example.org/string -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/string">
+        <rdf:type rdf:resource="http://www.w3.org/2001/XMLSchema#string"/>
+        <rdfs:comment>string</rdfs:comment>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://example.org/thing -->
+
+    <owl:Thing rdf:about="http://example.org/thing">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#NamedIndividual"/>
+        <rdf:type rdf:resource="http://example.org/A"/>
+        <rdf:type rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#Statement"/>
+        <rdfs:comment>thing</rdfs:comment>
+    </owl:Thing>
+    <rdf:Description>
+        <rdf:type rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#Statement"/>
+        <rdfs:comment>0</rdfs:comment>
+    </rdf:Description>
+    <owl:Class>
+        <rdfs:comment>1</rdfs:comment>
+    </owl:Class>
+    <rdfs:Datatype>
+        <rdf:type rdf:resource="http://example.org/A"/>
+        <rdfs:comment>2</rdfs:comment>
+    </rdfs:Datatype>
+    <owl:NamedIndividual>
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Axiom"/>
+        <rdfs:comment>3</rdfs:comment>
+    </owl:NamedIndividual>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.6) https://github.com/owlcs/owlapi -->
+

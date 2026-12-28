@@ -100,15 +100,15 @@ pub fn step(piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     let mut model = gather_sources(piped, args)?;
     status!("ubergraph: merged sources → {} components", model.ont.iter().count());
 
-    // 2. Preprocess: remove disjointness + owl:Nothing, unmerge patch axioms ----
-    let removed_disjoint = remove_disjoint(&mut model);
-    let removed_nothing = remove_owl_nothing(&mut model);
-    status!("ubergraph: removed {removed_disjoint} disjoint + {removed_nothing} owl:Nothing axiom(s)");
+    // 2. Preprocess: unmerge patch axioms, remove disjointness + owl:Nothing ----
     if let Some(path) = &args.unmerge {
         let patch = io::load(path).with_context(|| format!("loading unmerge {}", path.display()))?;
         let n = unmerge(&mut model, &patch);
         status!("ubergraph: unmerged {n} patch axiom(s)");
     }
+    let removed_disjoint = remove_disjoint(&mut model);
+    let of_nothing = remove_owl_nothing(&mut model);
+    status!("ubergraph: removed {removed_disjoint} disjoint + {} owl:Nothing axiom(s)", of_nothing.len());
 
     // 3. Reason with the EL reasoner --------------------------------------------
     // The merged ontology states what follows without the reading of unions the
@@ -150,7 +150,13 @@ pub fn step(piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     // 4. Redundant + non-redundant property graphs ------------------------------
     drop(reasoner);
     status!("ubergraph: materializing redundant relation graph …");
-    let redundant = edges::redundant_graph(&merged, &edges::classify(&merged), &props);
+    // The merged ontology has no axiom that names owl:Nothing, and the graph has the links
+    // that follow from the rest of what one says.
+    merged.ont.extend(of_nothing.iter().cloned());
+    let redundant = edges::redundant_graph(&merged, &edges::classify(&merged, false), &props);
+    for ac in &of_nothing {
+        merged.ont.remove(ac);
+    }
     status!("ubergraph: redundant graph has {} edge(s)", redundant.len());
     let nonredundant = prune::nonredundant(&redundant, &transitive, &subprop);
     status!("ubergraph: non-redundant graph has {} edge(s)", nonredundant.len());
@@ -470,18 +476,17 @@ fn remove_disjoint(model: &mut Model) -> usize {
     before - model.ont.iter().count()
 }
 
-/// Drop axioms mentioning `owl:Nothing` (as `remove --term owl:Nothing` does).
-fn remove_owl_nothing(model: &mut Model) -> usize {
+/// Drop axioms mentioning `owl:Nothing` (as `remove --term owl:Nothing` does), and give
+/// them.
+fn remove_owl_nothing(model: &mut Model) -> Vec<AnnotatedComponent<crate::model::Str>> {
     const NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
-    let before = model.ont.iter().count();
-    let keep: Vec<_> = model
+    let (of_nothing, keep): (Vec<_>, Vec<_>) = model
         .ont
         .iter()
-        .filter(|ac| !sig::signature(&ac.component).iter().any(|s| s == NOTHING))
         .cloned()
-        .collect();
+        .partition(|ac| sig::signature(&ac.component).iter().any(|s| s == NOTHING));
     rebuild(model, keep);
-    before - model.ont.iter().count()
+    of_nothing
 }
 
 /// Remove every component of `patch` from `model` (as `unmerge` does).

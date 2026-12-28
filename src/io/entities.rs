@@ -54,15 +54,17 @@ impl HeldLabel<'_> {
 /// carries both "database_cross_reference" and "has cross-reference", and the
 /// order decides which one names it in every artefact.
 ///
-/// Two labels in one bucket at both levels stand in the order the document
-/// added them, which it does not record; the lexically smaller is taken first,
-/// so the pick is the same from one run to the next.
+/// Of two labels in one bucket of the entity's set, one a rename gave it
+/// ([`Model::labels_renamed`]) stands behind one it had. Any others in one bucket
+/// at both levels stand in the order the document added them, which it does not
+/// record; the lexically smaller is taken first, so the pick is the same from one
+/// run to the next.
 pub(crate) fn held_labels(model: &Model) -> HashMap<&str, HeldLabel<'_>> {
     use horned_owl::model::{AnnotationSubject, AnnotationValue, Component};
     const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
     let mut assertions = 0usize;
     let mut per_subject: HashMap<&str, usize> = HashMap::new();
-    let mut candidates: HashMap<&str, Vec<(i32, &AnnotationValue<RcStr>)>> = HashMap::new();
+    let mut candidates: HashMap<&str, Vec<(i32, &AnnotationValue<RcStr>, bool)>> = HashMap::new();
     for ac in model.ont.iter() {
         if let Component::AnnotationAssertion(aa) = &ac.component {
             assertions += 1;
@@ -78,6 +80,7 @@ pub(crate) fn held_labels(model: &Model) -> HashMap<&str, HeldLabel<'_>> {
                             model.natural_order(),
                         ),
                         &aa.ann.av,
+                        model.labels_renamed.contains(ac),
                     ));
                 }
             }
@@ -97,7 +100,7 @@ pub(crate) fn held_labels(model: &Model) -> HashMap<&str, HeldLabel<'_>> {
             vec![0]
         } else {
             let hashes: Vec<i32> = cands.iter().map(|c| c.0).collect();
-            crate::owlapi_hash::subject_assertion_order(&hashes, per_subject[subject], assertions)
+            crate::owlapi_hash::grown_assertion_order(&hashes, |i| cands[i].2, per_subject[subject], assertions)
         };
         let mut found: Option<HeldLabel> = None;
         for i in ordered {
@@ -135,6 +138,20 @@ pub enum Kind {
     NamedIndividual,
     AnnotationProperty,
     Datatype,
+}
+
+impl From<super::rdf_graph::Kind> for Kind {
+    fn from(kind: super::rdf_graph::Kind) -> Kind {
+        use super::rdf_graph::Kind as Of;
+        match kind {
+            Of::Class => Kind::Class,
+            Of::ObjectProperty => Kind::ObjectProperty,
+            Of::DataProperty => Kind::DataProperty,
+            Of::NamedIndividual => Kind::NamedIndividual,
+            Of::Datatype => Kind::Datatype,
+            Of::AnnotationProperty => Kind::AnnotationProperty,
+        }
+    }
 }
 
 impl Kind {
@@ -315,6 +332,53 @@ pub(crate) fn axiom_signature(model: &Model, ax: &horned_owl::model::AnnotatedCo
         _ => walk.annotated_component(ax),
     }
     walk.into_visit().out
+}
+
+/// The kinds of entity `ax` names `iri` as, and then those its annotations do where
+/// `annotations` says to read them, each once, in the order they name it. What a
+/// literal's datatype names is not one of them.
+pub(crate) fn kinds_named(
+    ax: &horned_owl::model::AnnotatedComponent<RcStr>,
+    annotations: bool,
+    iri: &str,
+) -> Vec<Kind> {
+    struct Named<'a> {
+        iri: &'a str,
+        kinds: Vec<Kind>,
+    }
+    impl Named<'_> {
+        fn note(&mut self, kind: Kind, iri: &str) {
+            if iri == self.iri && !self.kinds.contains(&kind) {
+                self.kinds.push(kind);
+            }
+        }
+    }
+    impl Visit<RcStr> for Named<'_> {
+        fn visit_class(&mut self, e: &Class<RcStr>) {
+            self.note(Kind::Class, e.0.as_ref());
+        }
+        fn visit_object_property(&mut self, e: &ObjectProperty<RcStr>) {
+            self.note(Kind::ObjectProperty, e.0.as_ref());
+        }
+        fn visit_data_property(&mut self, e: &DataProperty<RcStr>) {
+            self.note(Kind::DataProperty, e.0.as_ref());
+        }
+        fn visit_named_individual(&mut self, e: &NamedIndividual<RcStr>) {
+            self.note(Kind::NamedIndividual, e.0.as_ref());
+        }
+        fn visit_annotation_property(&mut self, e: &AnnotationProperty<RcStr>) {
+            self.note(Kind::AnnotationProperty, e.0.as_ref());
+        }
+        fn visit_datatype(&mut self, e: &Datatype<RcStr>) {
+            self.note(Kind::Datatype, e.0.as_ref());
+        }
+    }
+    let mut walk = Walk::new(Named { iri, kinds: Vec::new() });
+    walk.component(&ax.component);
+    if annotations {
+        walk.annotation_set(&ax.ann);
+    }
+    walk.into_visit().kinds
 }
 
 fn signature_of<'a>(

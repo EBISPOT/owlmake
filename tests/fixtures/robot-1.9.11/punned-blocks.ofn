@@ -1,0 +1,33 @@
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Ontology(<http://example.org/o>
+
+# A declaration of one of two kinds is annotated, or of both.
+Declaration(ObjectProperty(ex:declared1))
+Declaration(Annotation(rdfs:comment "the individual") NamedIndividual(ex:declared1))
+Declaration(Annotation(rdfs:comment "the class") Class(ex:declared2))
+Declaration(Annotation(rdfs:comment "the datatype") Datatype(ex:declared2))
+Declaration(Annotation(rdfs:comment "the annotation property") AnnotationProperty(ex:declared3))
+Declaration(Annotation(rdfs:comment "the data property") DataProperty(ex:declared3))
+
+# One characteristic of two kinds of property.
+FunctionalObjectProperty(Annotation(rdfs:comment "object") ex:functional)
+FunctionalDataProperty(Annotation(rdfs:comment "data") ex:functional)
+
+# An individual that is a property or a class too, and the same as another.
+SameIndividual(ex:same1 ex:same2)
+DataPropertyAssertion(ex:same1 ex:a "1")
+SameIndividual(Annotation(rdfs:comment "same") ex:same3 ex:same4)
+ClassAssertion(ex:same3 ex:a)
+
+# An annotated axiom of one kind, beside an axiom of the other.
+ClassAssertion(Annotation(rdfs:comment "type") ex:C ex:typed)
+ObjectPropertyDomain(ex:typed ex:C)
+SubObjectPropertyOf(Annotation(rdfs:comment "object") ex:sub ex:super)
+SubDataPropertyOf(ex:sub ex:dataSuper)
+SubAnnotationPropertyOf(Annotation(rdfs:comment "annotation") ex:sub ex:annotationSuper)
+SubObjectPropertyOf(Annotation(rdfs:comment "inverse") ObjectInverseOf(ex:inverse) ex:super)
+SubDataPropertyOf(ex:inverse ex:dataSuper)
+)

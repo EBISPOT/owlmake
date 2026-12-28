@@ -1,0 +1,5 @@
+Ontology(<http://example.org/pattern-refused.owl>
+Declaration(Class(<http://example.org/a(b>))
+Declaration(Class(<http://example.org/c>))
+SubClassOf(<http://example.org/a(b> <http://example.org/c>)
+)

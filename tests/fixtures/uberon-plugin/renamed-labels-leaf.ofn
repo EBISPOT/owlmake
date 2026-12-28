@@ -1,0 +1,10 @@
+Prefix(:=<http://purl.obolibrary.org/obo/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/renamed-labels-leaf.ofn>
+Declaration(Class(:ZFA_427))
+Declaration(Class(:MA_563))
+Declaration(Class(:MA_8509834))
+AnnotationAssertion(rdfs:label :MA_563 "ma_563 4")
+AnnotationAssertion(rdfs:label :MA_8509834 "ma_8509834 4")
+EquivalentClasses(:ZFA_427 :MA_563 :MA_8509834)
+)

@@ -1,0 +1,92 @@
+Prefix: ex: <http://example.org/>
+Prefix: owl: <http://www.w3.org/2002/07/owl#>
+Prefix: rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+Prefix: xml: <http://www.w3.org/XML/1998/namespace>
+Prefix: xsd: <http://www.w3.org/2001/XMLSchema#>
+Prefix: : <http://example.org/twice-typed>
+
+
+
+Ontology: <http://example.org/twice-typed>
+
+
+AnnotationProperty: rdfs:comment
+
+    
+AnnotationProperty: rdfs:label
+
+    
+Datatype: rdf:PlainLiteral
+
+    
+Datatype: xsd:integer
+
+    
+Datatype: xsd:string
+
+    
+DataProperty: ex:d
+
+    Range: 
+        {"a" , 1}
+    
+    
+DataProperty: ex:e
+
+    Range: 
+        {1 , "a"}
+    
+    
+DataProperty: ex:f
+
+    Range: 
+        ({"a" , "b"} or {"b" , "a"})
+    
+    
+DataProperty: ex:g
+
+    Range: 
+        xsd:string[pattern "a"]
+    
+    
+Class: ex:A
+
+    SubClassOf: 
+        
+            Annotations: rdfs:comment "a"
+        ex:B
+    
+    
+Class: ex:B
+
+    SubClassOf: 
+        
+            Annotations: 
+                         Annotations: rdfs:label "n"
+                                     
+                                     rdfs:comment "a"
+        ex:C
+    
+    
+Class: ex:C
+
+    SubClassOf: 
+        (ex:d value "a")
+    
+    
+Class: ex:D
+
+    EquivalentTo: 
+        ex:d value "a"
+    
+    
+Class: ex:E
+
+    DisjointUnionOf: 
+        ex:A, ex:d value "a"
+    
+    
+Rule: 
+    ex:d(?x, "a") -> ex:A(?x)
+

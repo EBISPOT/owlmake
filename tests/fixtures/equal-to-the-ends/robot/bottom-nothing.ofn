@@ -1,0 +1,32 @@
+Prefix(:=<http://example.org/bottom.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/bottom.owl>
+
+Declaration(Class(<http://example.org/P>))
+Declaration(Class(<http://example.org/Q>))
+Declaration(Class(owl:Nothing))
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/P> (<http://example.org/P>)
+
+SubClassOf(<http://example.org/P> <http://example.org/Q>)
+
+# Class: <http://example.org/Q> (<http://example.org/Q>)
+
+SubClassOf(<http://example.org/Q> owl:Thing)
+
+# Class: owl:Nothing (owl:Nothing)
+
+SubClassOf(owl:Nothing <http://example.org/P>)
+SubClassOf(owl:Nothing <http://example.org/Q>)
+
+
+)

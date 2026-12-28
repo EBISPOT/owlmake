@@ -1,0 +1,9 @@
+Prefix(:=<http://example.org/>)
+Ontology(<http://example.org/m2.owl>
+Declaration(Class(<http://example.org/part(d)>))
+Declaration(Class(:whole))
+Declaration(Class(:thing))
+Declaration(ObjectProperty(:in))
+SubClassOf(<http://example.org/part(d)> ObjectSomeValuesFrom(:in <http://example.org/part(d)>))
+SubClassOf(:whole :thing)
+)

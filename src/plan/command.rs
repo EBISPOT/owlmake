@@ -48,7 +48,6 @@ pub(crate) struct Recipe<'a, 'b> {
 pub(crate) fn writes_at_the_end(a: &ArtefactPlan, steps: &[Step], names_target: &dyn Fn(&str) -> bool) -> bool {
     let hands_on = |s: &Step| matches!(s, Step::Op(op) if !matches!(op, Op::Prefixes { .. } | Op::Write { .. }));
     !a.side_effect_only
-        && crate::io::Format::from_path(std::path::Path::new(&a.target)).is_ok()
         && steps.iter().any(hands_on)
         && closing_write_follows(steps, names_target)
 }

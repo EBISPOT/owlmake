@@ -161,6 +161,8 @@ hermit-rs = { git = "https://github.com/EBISPOT/hermit-rs", rev = "49faccd24a19e
 # redirected by the root `[patch.crates-io]` so the object model is identical
 # across the boundary.
 whelk = { git = "https://github.com/EBISPOT/whelk-rs", rev = "7b28364c533e830ae5c6a434e3d39d01c0ce1068" }
+# The search for a byte that ends a line, of an OBO document and in `grep` and `sed`.
+memchr = "=2.8.1"
 
 # HTTP client. `native-certs` makes HTTPS trust the system CA store (works behind
 # a TLS-intercepting proxy, like git does), not just bundled roots. It is enabled
@@ -221,10 +223,8 @@ rayon = "=1.12.0"
 # the wasm reasoning core.
 uu_comm = "=0.9.0"
 uucore = "=0.9.0"
-# The regex engine's own parts, for how far a match of `sed` and `grep -o` goes, and the search
-# for a byte that ends a line.
+# The regex engine's own parts, for how far a match of `sed` and `grep -o` goes.
 regex-automata = "=0.4.14"
-memchr = "=2.8.1"
 
 [target.'cfg(unix)'.dependencies]
 # `touch` dates a file with the time the system dates the files it writes with
@@ -325,7 +325,7 @@ spargebra = { path = "deps/spargebra" }
 # not a total order. `GROUP_CONCAT` (`GroupConcatAccumulator`, there too), which
 # joins the text of an IRI or of any literal. And the spelling of a literal,
 # which whatever hands a term on unchanged keeps (`build_term_evaluator` in
-# deps/spareval/src/expression.rs). And the numbers a query computes: decimals of
+# deps/spareval/src/expression.rs). And the numbers a query computes: integers and decimals of
 # any size, how each number is written, and the casts between numbers and text
 # (deps/spareval/src/number.rs).
 spareval = { path = "deps/spareval" }
