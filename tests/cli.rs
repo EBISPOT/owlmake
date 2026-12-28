@@ -1903,7 +1903,13 @@ fn species_and_equivalent_set_merges_keep_axiom_annotations() {
 /// class kept has every label and definition of the one member they are taken
 /// from, and without a priority for them those of every member. A value that is a
 /// merged class is renamed in an assertion about a merged class, and in no other.
-/// The document keeps the prefixes it declares. Recorded by `scripts/gen_uberon_plugin_fixture.sh`.
+/// The document keeps the prefixes it declares.
+///
+/// Priorities without a score rank as they are given, a score is any number, and
+/// of several prefixes an IRI has, the first in a hash table's order scores it.
+/// `whelk` leaves one member of each set out. The classes of an import are merged
+/// where the ontology names one, and the import stays one: what it holds is
+/// renamed for the next command and not written. Recorded by `scripts/gen_uberon_plugin_fixture.sh`.
 #[test]
 fn equivalent_sets_are_merged_as_uberons_plugin_merges_them() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/uberon-plugin");
@@ -1912,7 +1918,29 @@ fn equivalent_sets_are_merged_as_uberons_plugin_merges_them() {
     let cases = [
         ("equivalent-sets.ofn", "equivalent-sets.scored", [&["-s", "UBERON=10", "-s", "CL=9", "-s", "CARO=5"][..], &scored].concat()),
         ("equivalent-sets.ofn", "equivalent-sets.leader-only", vec!["-s", "CL=9"]),
+        (
+            "equivalent-sets.ofn",
+            "equivalent-sets.in-order",
+            "-s UBERON -s CL -s ZFA -l UBERON -l CL -d CL -d ZFA -c ZFA -c MA".split(' ').collect(),
+        ),
+        (
+            "equivalent-sets.ofn",
+            "equivalent-sets.overlapping",
+            "-s C=5 -s CL=9.5 -s U=7 -s UBERON=-3 -s Z=4 -s ZFA=1.1e1 -s http://purl.obolibrary.org/obo/M=8"
+                .split(' ')
+                .collect(),
+        ),
+        ("equivalent-sets.ofn", "equivalent-sets.whelk", vec!["-s", "CL=9", "-r", "whelk"]),
         ("prefixes.owl", "prefixes", vec!["-s", "CL=9", "-l", "CL=9"]),
+        ("imports.ofn", "imports", vec!["-s", "UBERON=10", "-s", "CL=9", "-l", "UBERON=10", "-l", "CL=9"]),
+        ("imports.ofn", "imports.merged", vec!["-s", "UBERON=10", "-s", "CL=9", "merge"]),
+        (
+            "imports.ofn",
+            "imports.climbed",
+            "-s UBERON=10 -s CL=9 extract -m MIREOT --lower-term http://purl.obolibrary.org/obo/UBERON_3"
+                .split(' ')
+                .collect(),
+        ),
     ];
     for (input, name, args) in cases {
         let run = bin()
@@ -1926,6 +1954,32 @@ fn equivalent_sets_are_merged_as_uberons_plugin_merges_them() {
         assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
         let expected = std::fs::read_to_string(fixtures.join(format!("{name}.robot.owl"))).unwrap();
         assert_eq!(std::fs::read_to_string(&out).unwrap(), expected, "{name}");
+    }
+}
+
+/// A priority whose score is no number, two classes of a preserved prefix that
+/// would be merged, and a reasoner there is not are errors, and nothing is written.
+#[test]
+fn merging_equivalent_sets_refuses_what_it_cannot_do() {
+    let input = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/uberon-plugin/equivalent-sets.ofn");
+    let out = tmp("equivalent-sets.refused.owl");
+    for (args, why) in [
+        (&["-s", "CL=x"][..], "Invalid score value for prefix CL: x"),
+        (&["-s", "CL=9", "-l", "UBERON="], "Invalid score value for prefix UBERON: "),
+        (
+            &["-s", "UBERON=2", "-p", "ZFA", "-p", "MA"],
+            "Some preserved classes would be merged: http://purl.obolibrary.org/obo/ZFA_3737843 \
+             http://purl.obolibrary.org/obo/MA_0422351 ",
+        ),
+        (&["-r", "emr"], "INVALID REASONER ERROR unknown reasoner: emr"),
+    ] {
+        let _ = std::fs::remove_file(&out);
+        let run =
+            bin().args(["uberon:merge-equivalent-sets", "-i"]).arg(&input).args(args).arg("-o").arg(&out).output().unwrap();
+        let said = String::from_utf8_lossy(&run.stderr);
+        assert_eq!(run.status.code(), Some(1), "{args:?}: {said}");
+        assert!(said.contains(why), "{args:?}: {said}");
+        assert!(!out.exists(), "{args:?}");
     }
 }
 
@@ -12639,7 +12693,7 @@ fn owltools_merges_sets_of_equivalent_classes() {
     let ran = run("-s AA 10 -P http://purl.obolibrary.org/obo/", path);
     assert!(!ran.status.success());
     let said = String::from_utf8_lossy(&ran.stderr).into_owned();
-    assert!(said.contains("obo/BB_0000001 into http://purl.obolibrary.org/obo/AA_0000001"), "{said}");
+    assert!(said.contains("preserved classes would be merged: http://purl.obolibrary.org/obo/BB_0000001"), "{said}");
     assert!(!out.exists());
 }
 
@@ -15182,6 +15236,57 @@ fn extract_trims_intermediates_as_robot_does() {
             .unwrap();
         assert!(run.status.success(), "{robot}: {}", String::from_utf8_lossy(&run.stderr));
         assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text(robot), "{robot}");
+    }
+    let _ = std::fs::remove_file(&out);
+}
+
+/// `--intermediates minimal` goes over a module once, as ROBOT 1.9.11 does: `Two`
+/// has one subclass once `Between` is out, and stays. `collapse` goes on until no
+/// class qualifies, and takes it out.
+#[test]
+fn minimal_intermediates_are_taken_out_in_one_pass() {
+    let out = tmp("collapse-once.ofn");
+    for (name, args) in [
+        ("climbed", "extract -m MIREOT --lower-term #Leaf --intermediates minimal"),
+        ("descended", "extract -m MIREOT --branch-from-term #Two --intermediates minimal"),
+        ("module", "extract -m BOT --term #Leaf --intermediates minimal"),
+        ("collapsed", "collapse --precious #Leaf"),
+    ] {
+        let run = bin()
+            .args(args.replace('#', "http://example.org/collapse-once#").split(' '))
+            .arg("-i")
+            .arg(robot_fixture("collapse-once.ofn"))
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        let robot = fixture_text(&format!("collapse-once.{name}.robot.ofn"));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), robot, "{name}");
+    }
+    let _ = std::fs::remove_file(&out);
+}
+
+/// `--intermediates minimal` and `none` take out of a module the classes an import
+/// states as they do the ontology's own, as ROBOT 1.9.11 does: `A`, a subclass of
+/// `B` here, is one of `E`, the import's topmost class, once those between are out.
+#[test]
+fn intermediates_an_import_states_are_taken_out() {
+    let out = tmp("intermediates-import.ofn");
+    for mode in ["minimal", "none"] {
+        let run = bin()
+            .args(["extract", "-m", "BOT", "--term", "http://example.org/intermediates#A", "--intermediates", mode])
+            .arg("--catalog")
+            .arg(robot_fixture("intermediates-catalog.xml"))
+            .arg("-i")
+            .arg(robot_fixture("intermediates.ofn"))
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{mode}: {}", String::from_utf8_lossy(&run.stderr));
+        let robot = fixture_text(&format!("intermediates.{mode}.robot.ofn"));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), robot, "{mode}");
     }
     let _ = std::fs::remove_file(&out);
 }
