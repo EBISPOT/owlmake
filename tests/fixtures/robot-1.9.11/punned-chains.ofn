@@ -1,0 +1,12 @@
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Ontology(<http://example.org/o>
+EquivalentClasses(Annotation(rdfs:comment "classes") ex:a1 ex:a2 ex:a3)
+ClassAssertion(ex:C ex:a1)
+EquivalentObjectProperties(Annotation(rdfs:comment "object") ex:b1 ex:b2 ex:b3)
+EquivalentDataProperties(ex:b1 ex:b4 ex:b5)
+SameIndividual(Annotation(rdfs:comment "same") ex:c1 ex:c2 ex:c3)
+SubClassOf(ex:c1 ex:C)
+)

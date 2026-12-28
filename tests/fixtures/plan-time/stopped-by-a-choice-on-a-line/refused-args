@@ -1,0 +1,3 @@
+WHERE=here ; TASK=t :: WHO is unset
+WHO=ann ; TASK=t :: WHERE is given no value
+WHO=ann ; WHERE=here :: nothing to do: TASK is unset

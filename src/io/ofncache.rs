@@ -27,7 +27,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use crate::model::DocLabel;
+use crate::model::{DocLabel, ImportSource};
 
 /// The state a companion carries.
 #[derive(Default, Debug, Clone)]
@@ -52,6 +52,10 @@ pub struct Markers {
     /// entity IRI → its label among the ontology and those it once imported, where
     /// it imports none of them any more.
     pub labels: HashMap<String, DocLabel>,
+    /// The documents of the ontology's imports closure, where that outlives its
+    /// imports ([`crate::model::ImportsClosure::outlives_imports`]) and no import
+    /// says what it is of.
+    pub closure: Vec<ImportSource>,
 }
 
 impl Markers {
@@ -66,6 +70,7 @@ impl Markers {
             && self.anonshare.is_empty()
             && self.sharedowner.is_empty()
             && self.labels.is_empty()
+            && self.closure.is_empty()
     }
 }
 
@@ -183,6 +188,11 @@ pub fn write(doc_path: &Path, doc: &[u8], m: &Markers) {
         };
         out.push_str(&format!("#label {iri} {label}\n"));
     }
+    // Whatever reads this runs in a folder of its own.
+    for source in &m.closure {
+        let path = source.path.as_deref().map(|path| std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()));
+        out.push_str(&format!("#closure {}\n", serde_json::json!([source.iri, path])));
+    }
     if let Some(dir) = p.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
@@ -232,6 +242,9 @@ pub fn read(doc_path: &Path, doc: &[u8]) -> Option<Markers> {
                 Err(_) => DocLabel::Iri(label.to_string()),
             };
             m.labels.insert(iri.to_string(), label);
+        } else if let Some(r) = l.strip_prefix("#closure ") {
+            let (iri, path) = serde_json::from_str(r).ok()?;
+            m.closure.push(ImportSource { iri, path, direct: false });
         } else if let Some(r) = l.strip_prefix("#sharedowner ") {
             let mut it = r.split_whitespace();
             if let Some(owner) = it.next() {
@@ -263,6 +276,10 @@ mod tests {
         m.sharedowner.insert("http://x/B".into(), ["k1\u{1}k2".to_string()].into_iter().collect());
         m.labels.insert("http://x/C".into(), DocLabel::Literal("a \"label\"\nof two lines".into()));
         m.labels.insert("http://x/D".into(), DocLabel::Iri("http://x/name".into()));
+        m.closure = vec![
+            ImportSource { iri: "http://x/part.owl".into(), path: Some("/a folder/part.ofn".into()), direct: false },
+            ImportSource { iri: "http://x/web.owl".into(), path: None, direct: false },
+        ];
         m
     }
 
@@ -280,6 +297,7 @@ mod tests {
         assert_eq!(back.anonshare["http://x/A"].len(), 2);
         assert_eq!(back.sharedowner["http://x/B"].iter().next().unwrap(), "k1\u{1}k2");
         assert_eq!(back.labels, sample().labels);
+        assert_eq!(back.closure, sample().closure);
     }
 
     /// The guard that makes a companion honest: another step rewrites the

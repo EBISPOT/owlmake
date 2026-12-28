@@ -1,0 +1,4 @@
+Prefix(:=<http://example.org/>)
+Ontology(<http://example.org/deep.owl>
+Declaration(Class(:D))
+)

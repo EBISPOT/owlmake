@@ -1197,6 +1197,45 @@ fn a_file_states_the_version_a_repository_has_under_a_switch() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A repository whose own rules hold a line that is a command alone has that command in its
+/// file, with the switch the line stands under, and the file alone gives the plan its rules do.
+#[test]
+fn a_file_states_the_commands_that_lines_of_a_repositorys_rules_are() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/artefacts-all");
+    let config = std::fs::read_to_string(fixture.join("config.yaml")).unwrap();
+    let id = config.lines().find_map(|line| line.strip_prefix("id:")).unwrap().trim();
+    let root = repository_for(&fixture, "own-lines-alone");
+    let own = "$(shell mkdir -p tmp/own)\nifeq ($(IMP),false)\n$(shell mkdir -p tmp/kept)\nendif\n";
+    std::fs::write(root.join("src/ontology").join(format!("{id}.Makefile")), own).unwrap();
+    let (_, differences) = file_alone_differences(&root, "own-lines-alone", true);
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
+    let file = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    let stated = "captures:\n\
+                  - name: line\n  command: mkdir -p tmp/own\n  prints_nothing: true\n\
+                  - name: line.2\n  command: mkdir -p tmp/kept\n  prints_nothing: true\n  under: {IMP: \"false\"}\n";
+    assert!(file.contains(stated), "{file}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A repository's own rules may name files with a colon or a dollar in their names. Its file
+/// has them under those names, and gives the plan its rules do.
+#[test]
+fn a_file_states_targets_with_a_colon_or_a_dollar_in_their_names() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/artefacts-all");
+    let config = std::fs::read_to_string(fixture.join("config.yaml")).unwrap();
+    let id = config.lines().find_map(|line| line.strip_prefix("id:")).unwrap().trim();
+    let root = repository_for(&fixture, "own-names");
+    let own = "test: a\\:b.txt b$$x.txt\na\\:b.txt: b$$x.txt\n\tcp '$<' '$@'\nb$$x.txt:\n\techo b > '$@'\n";
+    std::fs::write(root.join("src/ontology").join(format!("{id}.Makefile")), own).unwrap();
+    let (_, differences) = file_alone_differences(&root, "own-names", true);
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
+    let file = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    for stated in ["target: a:b.txt\n", "target: src/ontology/b$x.txt\n"] {
+        assert!(file.contains(stated), "no `{stated}`:\n{file}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// The day of a release is what the environment of the run gives, where its command line
 /// names none; the version of the standard build is that day, and is its own assignment.
 #[test]
@@ -1411,9 +1450,14 @@ fn targets_of_make(dir: &Path, given: &[&str]) -> BTreeSet<String> {
                 }
             }
             _ => {
-                let (Some(pattern), None, Some((name, needs))) = (patterns, &rule, line.split_once(':')) else {
+                // A name may hold a colon, and is printed as it is: the one that ends it has a
+                // blank, another colon or nothing after it.
+                let ends = |at: &usize| matches!(line.as_bytes().get(at + 1), None | Some(b' ' | b':'));
+                let end = line.match_indices(':').map(|(at, _)| at).find(ends);
+                let (Some(pattern), None, Some(end)) = (patterns, &rule, end) else {
                     continue;
                 };
+                let (name, needs) = (&line[..end], &line[end + 1..]);
                 // `.PHONY`, `.PRECIOUS` and the like say something of other names.
                 let special =
                     name.strip_prefix('.').is_some_and(|n| n.chars().all(|c| c.is_ascii_uppercase() || c == '_'));

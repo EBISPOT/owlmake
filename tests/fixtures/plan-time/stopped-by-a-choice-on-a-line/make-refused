@@ -1,0 +1,3 @@
+WHERE=here ; TASK=t :: exit 2 :: Makefile:2: *** WHO is unset.  Stop.
+WHO=ann ; TASK=t :: exit 2 :: Makefile:5: *** WHERE is given no value.  Stop.
+WHO=ann ; WHERE=here :: exit 2 :: Makefile:7: *** nothing to do: TASK is unset.  Stop.

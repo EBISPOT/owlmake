@@ -1,0 +1,105 @@
+Prefix(:=<http://example.org/nothing.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/nothing.owl>
+
+Declaration(Class(<http://example.org/animal>))
+Declaration(Class(<http://example.org/barren>))
+Declaration(Class(<http://example.org/beach>))
+Declaration(Class(<http://example.org/cave>))
+Declaration(Class(<http://example.org/dragon>))
+Declaration(Class(<http://example.org/empty>))
+Declaration(Class(<http://example.org/fairy>))
+Declaration(Class(<http://example.org/guest>))
+Declaration(Class(<http://example.org/hermit>))
+Declaration(Class(<http://example.org/island>))
+Declaration(Class(<http://example.org/lonely>))
+Declaration(Class(<http://example.org/myth>))
+Declaration(Class(<http://example.org/place>))
+Declaration(Class(<http://example.org/sand>))
+Declaration(Class(<http://example.org/unicorn>))
+Declaration(Class(<http://example.org/water>))
+Declaration(Class(<http://example.org/wing>))
+Declaration(ObjectProperty(<http://example.org/has_guest>))
+Declaration(ObjectProperty(<http://example.org/has_part>))
+Declaration(ObjectProperty(<http://example.org/near>))
+Declaration(ObjectProperty(<http://example.org/part_of>))
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/animal> (<http://example.org/animal>)
+
+SubClassOf(<http://example.org/animal> ObjectSomeValuesFrom(<http://example.org/has_part> <http://example.org/water>))
+
+# Class: <http://example.org/barren> (<http://example.org/barren>)
+
+SubClassOf(<http://example.org/barren> <http://example.org/empty>)
+
+# Class: <http://example.org/beach> (<http://example.org/beach>)
+
+SubClassOf(<http://example.org/beach> <http://example.org/myth>)
+SubClassOf(<http://example.org/beach> <http://example.org/sand>)
+SubClassOf(<http://example.org/beach> ObjectSomeValuesFrom(<http://example.org/near> <http://example.org/cave>))
+SubClassOf(<http://example.org/beach> ObjectSomeValuesFrom(<http://example.org/near> <http://example.org/dragon>))
+
+# Class: <http://example.org/cave> (<http://example.org/cave>)
+
+SubClassOf(<http://example.org/cave> <http://example.org/myth>)
+SubClassOf(<http://example.org/cave> <http://example.org/sand>)
+SubClassOf(<http://example.org/cave> ObjectSomeValuesFrom(<http://example.org/near> <http://example.org/dragon>))
+
+# Class: <http://example.org/dragon> (<http://example.org/dragon>)
+
+SubClassOf(<http://example.org/dragon> <http://example.org/myth>)
+SubClassOf(<http://example.org/dragon> <http://example.org/sand>)
+
+# Class: <http://example.org/fairy> (<http://example.org/fairy>)
+
+SubClassOf(<http://example.org/fairy> <http://example.org/myth>)
+SubClassOf(<http://example.org/fairy> <http://example.org/sand>)
+
+# Class: <http://example.org/hermit> (<http://example.org/hermit>)
+
+SubClassOf(<http://example.org/hermit> <http://example.org/lonely>)
+SubClassOf(<http://example.org/hermit> ObjectSomeValuesFrom(<http://example.org/has_guest> <http://example.org/barren>))
+SubClassOf(<http://example.org/hermit> ObjectSomeValuesFrom(<http://example.org/has_guest> <http://example.org/beach>))
+SubClassOf(<http://example.org/hermit> ObjectSomeValuesFrom(<http://example.org/has_guest> <http://example.org/cave>))
+SubClassOf(<http://example.org/hermit> ObjectSomeValuesFrom(<http://example.org/has_guest> <http://example.org/dragon>))
+SubClassOf(<http://example.org/hermit> ObjectSomeValuesFrom(<http://example.org/has_guest> <http://example.org/fairy>))
+SubClassOf(<http://example.org/hermit> ObjectSomeValuesFrom(<http://example.org/has_guest> <http://example.org/guest>))
+SubClassOf(<http://example.org/hermit> ObjectSomeValuesFrom(<http://example.org/has_guest> <http://example.org/hermit>))
+SubClassOf(<http://example.org/hermit> ObjectSomeValuesFrom(<http://example.org/has_guest> <http://example.org/place>))
+SubClassOf(<http://example.org/hermit> ObjectSomeValuesFrom(<http://example.org/has_guest> <http://example.org/unicorn>))
+SubClassOf(<http://example.org/hermit> ObjectSomeValuesFrom(<http://example.org/has_guest> <http://example.org/water>))
+SubClassOf(<http://example.org/hermit> ObjectSomeValuesFrom(<http://example.org/has_guest> <http://example.org/wing>))
+
+# Class: <http://example.org/island> (<http://example.org/island>)
+
+SubClassOf(<http://example.org/island> <http://example.org/myth>)
+SubClassOf(<http://example.org/island> <http://example.org/sand>)
+SubClassOf(<http://example.org/island> ObjectSomeValuesFrom(<http://example.org/part_of> <http://example.org/dragon>))
+SubClassOf(<http://example.org/island> ObjectSomeValuesFrom(<http://example.org/part_of> <http://example.org/place>))
+
+# Class: <http://example.org/unicorn> (<http://example.org/unicorn>)
+
+SubClassOf(<http://example.org/unicorn> <http://example.org/animal>)
+SubClassOf(<http://example.org/unicorn> <http://example.org/myth>)
+SubClassOf(<http://example.org/unicorn> <http://example.org/sand>)
+
+# Class: <http://example.org/wing> (<http://example.org/wing>)
+
+SubClassOf(<http://example.org/wing> <http://example.org/myth>)
+SubClassOf(<http://example.org/wing> <http://example.org/sand>)
+SubClassOf(<http://example.org/wing> ObjectSomeValuesFrom(<http://example.org/part_of> <http://example.org/dragon>))
+SubClassOf(<http://example.org/wing> ObjectSomeValuesFrom(<http://example.org/part_of> <http://example.org/unicorn>))
+
+
+SubClassOf(ObjectSomeValuesFrom(<http://example.org/has_guest> <http://example.org/guest>) <http://example.org/island>)
+)

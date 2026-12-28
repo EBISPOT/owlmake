@@ -1,0 +1,5 @@
+first
+inner
+no mirrors
+neither
+last

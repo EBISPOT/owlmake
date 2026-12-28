@@ -245,6 +245,13 @@ from the environment of a run as well, and is off where nothing gives it one; th
 plan states it under `parameters` too (`switch: true`). In any other build it is a
 variable like any the configuration leaves to its caller.
 
+A variable the configuration gives only a default, or never assigns, is a switch like
+that in any build where every conditional on it stands inside the block of another
+switch and compares it with a boolean word: `ifeq ($(DEEP),true)` inside
+`ifeq ($(FAST),true)`, with `DEEP ?= false`. Its default stands above those
+conditionals, in the same half of a block, and a build that no plan can state with it
+as a switch holds it to its default.
+
 A run may give any switch either value, and several of them at once. Ingest reads
 the configuration under the other value of each switch, and under those of two or
 more together where they have a part in one thing: two variables of one
@@ -283,6 +290,19 @@ both have or is refused by name.
 
 `NAME += VALUE` where nothing has assigned `NAME` adds to what the environment gives
 it, so such a variable is both as well.
+
+The release version and the day decide which rules exist as such a variable does, and the
+plan is written under the ones the configuration gives. Where a conditional compares either
+alone with a text, a run may give any value that the text tells as it tells the
+configuration's: under `ifdef VERSION` that is every one but an empty one. The plan states
+the texts under `switch_words` as it does a switch's, and `defined` where the version is
+made of something else (`VERSION = $(TODAY)`), since what `ifdef` asks for is the text.
+
+A line of the configuration may stop a build itself: `$(error …)` inside `ifndef WHO`, or
+`$(if $(WHO),,$(error WHO is unset))`. Which runs it stops is a case of the parameters it
+asks about. The plan is then the build of a run it does not stop, and `stops` states each
+case it does stop with the text it says. A build one stops for every value of its parameters
+is refused when the plan is written, and so is one that a switch stops beside a parameter.
 
 One the configuration marks `override` has the assigned value whatever a run gives it,
 below the line that does; a run may name it with any value, and no process a step starts
@@ -328,9 +348,11 @@ the plan **runs**. A declared file that is missing is an **error**, not a filter
 The plan stands in for the Makefile, so a build from it runs each command when
 `make` would: a `$(shell …)` on a recipe line when the recipe is about to run,
 before its first step; backticks when their line runs; an immediate (`:=`)
-assignment once, when the build starts. The plan records the COMMAND — a
-`capture` step of the target, or the plan's `captures` — and never what it
-printed on the day the plan was written.
+assignment once, when the build starts. So does a line that is a command alone
+(`$(shell mkdir -p tmp)`), which is to print nothing (`prints_nothing`) and runs
+under the values of the switches whose conditionals it stands in (`under`). The
+plan records the COMMAND — a `capture` step of the target, or the plan's
+`captures` — and never what it printed on the day the plan was written.
 
 There is no exception: ingest starts no process, and it does not read which
 files a pattern names either. Where the plan's SHAPE depends on which files
@@ -641,8 +663,11 @@ back. That is what makes the guard evidence rather than decoration.
 
 ### Running them
 
-The whole suite is slow to run locally, and CI runs all of it (`cargo test`) on
-every pull request and every push to dev. Run only what bears on your change:
+The whole suite is slow to run locally, and CI runs all of it
+(`cargo test --profile ci`) on every pull request and every push to dev. The `ci`
+profile is the debug build with optimisation, its debug assertions and overflow
+checks on: the tests run several times faster in it, and it takes minutes to
+build, so it is for CI. Run only what bears on your change:
 
 - **While you work**, run the tests for the code you touched, by name:
   `cargo test --lib odk::makefile::` or

@@ -64,10 +64,11 @@ fn run(args: &[String]) -> Result<()> {
     let mut data: Vec<String> = Vec::new();
     let mut query_file: Option<String> = None;
     let mut query_text: Option<String> = None;
+    let mut results_format: Option<String> = None;
     let mut i = 0usize;
     while i < args.len() {
         let a = args[i].as_str();
-        let mut take_next = |i: &mut usize| -> Result<String> {
+        let take_next = |i: &mut usize| -> Result<String> {
             *i += 1;
             args.get(*i).cloned().ok_or_else(|| anyhow!("{a} expects a value"))
         };
@@ -83,8 +84,11 @@ fn run(args: &[String]) -> Result<()> {
                 println!("owlmake arq (Apache Jena arq-compatible)");
                 return Ok(());
             }
-            // Result-format and verbosity flags recipes never vary from the default.
-            "--results" | "--out" | "--syntax" | "--time" | "--quiet" | "-v" => {}
+            _ if a.starts_with("--results=") => results_format = Some(a["--results=".len()..].to_string()),
+            "--results" | "--out" => results_format = Some(take_next(&mut i)?),
+            "--syntax" => {
+                take_next(&mut i)?;
+            }
             _ if a.starts_with('-') => {}
             // A bare argument is the query file when none was named.
             _ if query_file.is_none() && query_text.is_none() => {
@@ -136,24 +140,25 @@ fn run(args: &[String]) -> Result<()> {
                 w.write_all(&buf)?;
             }
             QueryResults::Boolean(b) => {
+                // As a table, an ASK's answer is the one cell of a column.
+                if results_format.as_deref().is_some_and(|f| f.eq_ignore_ascii_case("tsv")) {
+                    writeln!(w, "?_askResult")?;
+                }
                 writeln!(w, "{b}")?;
             }
             QueryResults::Solutions(solutions) => {
                 // Tab-separated, the shape recipes consume when they pipe a SELECT:
-                // a cell for each variable, empty where the row leaves it unbound.
-                let mut printed_header = false;
+                // the variables, whether or not there is a row, then a cell for each
+                // in every row, empty where the row leaves it unbound.
+                let names: Vec<String> =
+                    solutions.variables().iter().map(|v| format!("?{}", v.as_str())).collect();
+                writeln!(w, "{}", names.join("\t"))?;
                 for s in solutions {
                     let s = s.map_err(|e| anyhow!("solution: {e}"))?;
-                    if !printed_header {
-                        let cols: Vec<String> =
-                            s.variables().iter().map(|v| format!("?{}", v.as_str())).collect();
-                        writeln!(w, "{}", cols.join("\t"))?;
-                        printed_header = true;
-                    }
                     let vals: Vec<String> = s
                         .values()
                         .iter()
-                        .map(|term| term.as_ref().map(|t| t.to_string()).unwrap_or_default())
+                        .map(|term| term.as_ref().map(crate::sparql::term_to_tsv).unwrap_or_default())
                         .collect();
                     writeln!(w, "{}", vals.join("\t"))?;
                 }

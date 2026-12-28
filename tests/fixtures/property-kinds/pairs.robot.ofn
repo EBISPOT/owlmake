@@ -1,0 +1,65 @@
+Prefix(:=<http://example.org/pairs#>)
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/pairs>
+
+Declaration(ObjectProperty(ex:b1))
+Declaration(ObjectProperty(ex:b2))
+Declaration(ObjectProperty(ex:b3))
+Declaration(ObjectProperty(ex:b4))
+Declaration(ObjectProperty(ex:b5))
+Declaration(ObjectProperty(ex:b6))
+Declaration(ObjectProperty(ex:o1))
+Declaration(DataProperty(ex:b1))
+Declaration(DataProperty(ex:b2))
+Declaration(DataProperty(ex:b3))
+Declaration(DataProperty(ex:b4))
+Declaration(DataProperty(ex:b5))
+Declaration(DataProperty(ex:b6))
+Declaration(DataProperty(ex:d1))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: ex:b1 (ex:b1)
+
+EquivalentObjectProperties(ex:b1 ex:b2)
+DisjointObjectProperties(ex:b1 ex:o1)
+
+# Object Property: ex:b3 (ex:b3)
+
+DisjointObjectProperties(ex:b3 ex:b4)
+
+# Object Property: ex:b5 (ex:b5)
+
+EquivalentObjectProperties(Annotation(rdfs:comment "both") ex:b5 ex:b6)
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: ex:b1 (ex:b1)
+
+EquivalentDataProperties(ex:b1 ex:b2)
+EquivalentDataProperties(ex:b1 ex:d1)
+
+# Data Property: ex:b3 (ex:b3)
+
+DisjointDataProperties(ex:b3 ex:b4)
+
+# Data Property: ex:b5 (ex:b5)
+
+EquivalentDataProperties(Annotation(rdfs:comment "both") ex:b5 ex:b6)
+DisjointDataProperties(Annotation(rdfs:comment "data") ex:b5 ex:b6)
+
+
+
+)

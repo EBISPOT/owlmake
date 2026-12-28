@@ -1,0 +1,26 @@
+{
+  "@graph" : [ {
+    "@id" : "http://example.org/A",
+    "@type" : [ "U", "T", "owl:Class" ],
+    "q" : "http://example.org/B"
+  }, {
+    "@id" : "http://example.org/B",
+    "@type" : "owl:Class",
+    "subClassOf" : "http://example.org/A"
+  } ],
+  "@context" : {
+    "subClassOf" : {
+      "@id" : "http://www.w3.org/2000/01/rdf-schema#subClassOf",
+      "@type" : "@id"
+    },
+    "q" : {
+      "@id" : "http://example.org/q",
+      "@type" : "@id"
+    },
+    "@vocab" : "http://example.org/",
+    "rdf" : "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+    "owl" : "http://www.w3.org/2002/07/owl#",
+    "xsd" : "http://www.w3.org/2001/XMLSchema#",
+    "rdfs" : "http://www.w3.org/2000/01/rdf-schema#"
+  }
+}

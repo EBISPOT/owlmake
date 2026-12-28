@@ -132,6 +132,14 @@ pub struct ArtefactPlan {
     /// there, or are spelled out by the build, and never for one that another
     /// pattern target would have to make one of them for.
     pub terminal: bool,
+    /// Of a pattern target: the others the recipe that makes it makes with it, which are
+    /// the targets of one rule (`%.g %.h: %.a`), each with `{stem}` where the names differ.
+    pub made_with: Vec<String>,
+    /// Of a pattern target: the one name of its shape it is for. It says how the rule of
+    /// the pattern target of the same name after it makes that name, where that is not
+    /// how the rule makes the others: a line gives the name a variable of its own, or a
+    /// rule of its own more to need, or no plan can state how the rule makes the name.
+    pub only_for: Option<String>,
     /// The variables the target's steps are written under a value of its own for,
     /// which other targets do not have (`x: V = 1`, or an `$(eval V := 1)` of its recipe
     /// where another recipe reads `V`), each with that value, or
@@ -225,12 +233,6 @@ pub struct OwnRule {
     /// Which of `needs` are order-only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub order_only: Vec<String>,
-    /// Another pattern target the name fits would not make the target as it makes
-    /// other names, with these among what it needs: its steps name everything its
-    /// target needs. The target is made by the one it is stated by, or by none,
-    /// and a run whose files call for another is refused.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub first_only: bool,
 }
 
 /// What selects a [`Branch`].
@@ -479,6 +481,16 @@ pub struct GoalCase {
     /// What a run gives that selects these targets.
     pub of: BranchOf,
     pub targets: Vec<String>,
+}
+
+/// A run that the build configuration stops itself (`$(error X is unset)` below `ifndef X`):
+/// no target of it is built.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StopCase {
+    /// The cases of the parameters of such a run.
+    pub of: BranchOf,
+    /// What it stops with. It may refer to what the run gives (`{param:NAME}`).
+    pub text: String,
 }
 
 impl ExportCase {
@@ -822,6 +834,7 @@ pub struct Branch {
     pub by_pattern: Option<bool>,
     pub always: bool,
     pub terminal: bool,
+    pub made_with: Vec<String>,
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
     /// What this branch of a pattern target computes from the text of the name.
     pub stem_values: Vec<stem_values::StemValue>,
@@ -846,6 +859,7 @@ impl Branch {
             by_pattern: plan.by_pattern,
             always: plan.always,
             terminal: plan.terminal,
+            made_with: plan.made_with.clone(),
             own_variables: plan.own_variables.clone(),
             stem_values: plan.stem_values.clone(),
             recipe_variables: plan.recipe_variables.clone(),
@@ -876,9 +890,7 @@ impl OwnRule {
         let alike = |a: &[String], b: &[String]| {
             a.len() == b.len() && a.iter().zip(b).all(|(a, b)| listing::same_prerequisite(a, b))
         };
-        alike(&self.needs, &other.needs)
-            && alike(&self.order_only, &other.order_only)
-            && self.first_only == other.first_only
+        alike(&self.needs, &other.needs) && alike(&self.order_only, &other.order_only)
     }
 }
 
@@ -955,6 +967,12 @@ impl ArtefactPlan {
         Some(rules)
     }
 
+    /// The name a line of the build configuration calls this by: the one name an entry
+    /// is for ([`ArtefactPlan::only_for`]), and otherwise the target's.
+    pub fn name(&self) -> &str {
+        self.only_for.as_deref().unwrap_or(&self.target)
+    }
+
     /// This target, as a pattern target makes it, with what `own`, the rule of
     /// its own, gives it to need after what it needs already. A name both give
     /// stands once, and is order-only only where each says so.
@@ -992,6 +1010,7 @@ impl ArtefactPlan {
         self.intermediate = branch.intermediate;
         self.always = branch.always;
         self.terminal = branch.terminal;
+        self.made_with = branch.made_with;
         self.own_variables = branch.own_variables;
         self.stem_values = branch.stem_values;
         self.recipe_variables = branch.recipe_variables;
@@ -1424,6 +1443,11 @@ pub struct Parameter {
     /// another is refused.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fixed: bool,
+    /// It is `VERSION` or `TODAY`, and the build asks whether it is defined (`ifdef VERSION`),
+    /// which what gives it its value says, whatever that comes to. A run may name any value
+    /// but an empty one, under which it is not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub defined: bool,
     /// A step takes the value where a shell would read it inside one unquoted
     /// word: a value holding a blank or a character a shell reads as more than
     /// text fails the step.
@@ -1767,8 +1791,21 @@ pub fn same_value(stated: &str, given: &str) -> bool {
 /// The variable whose value is the target a build given none makes.
 pub const DEFAULT_GOAL: &str = ".DEFAULT_GOAL";
 
-/// Whether `name` can be a parameter: a name a command line can assign.
+/// Whether `name` can be a parameter: a name a command line can assign, and the environment
+/// can give a value. It opens with a letter, a digit or `_`, and holds these and `.`, `/`, `-`,
+/// `+`, `@` and `~` (`a/b`). A number is the name of an argument of a `$(call …)`, and a `+` at
+/// the end is part of an operator (`NAME+=VALUE`).
 pub fn is_parameter_name(name: &str) -> bool {
+    let is_plain = |c: char| c.is_alphanumeric() || c == '_';
+    name.starts_with(is_plain)
+        && !name.ends_with('+')
+        && !name.chars().all(|c| c.is_ascii_digit())
+        && name.chars().all(|c| is_plain(c) || "./-+@~".contains(c))
+}
+
+/// Whether a shell can read the variable `name` from its environment: a letter or `_`, and
+/// then letters, digits and `_`.
+pub fn is_shell_name(name: &str) -> bool {
     name.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
@@ -2011,6 +2048,9 @@ pub struct Plan {
     /// a run of that value or of exactly those cases builds its targets in
     /// place of `default_targets`.
     pub default_target_cases: Vec<GoalCase>,
+    /// The runs the build configuration stops itself, whatever they build. The plan of one
+    /// run holds what that one stops with, or nothing.
+    pub stops: Vec<StopCase>,
     /// The edit ontology, relative to the ontology directory. The plan names it
     /// or there is none: execution never probes `<id>-edit.{obo,owl,ofn,ttl}` in
     /// extension order, because that is a filename CONVENTION and a convention is
@@ -2095,7 +2135,9 @@ pub struct Plan {
     /// could not tell an unhonourable switch from a typo.
     pub gating_flags: std::collections::BTreeMap<String, String>,
     /// How the build tells the values of a switch of `gating_flags` apart, where it is
-    /// not by comparing it with `true` alone.
+    /// not by comparing it with `true` alone. Those of `VERSION` and `TODAY` are stated where
+    /// the texts the build compares them with are all that decides which rules exist: a run
+    /// may name any value of the same case as the one stated.
     pub switch_words: std::collections::BTreeMap<String, SwitchWords>,
     /// The variables the build configuration assigns and the build reads,
     /// each with the value this plan is written under.
@@ -2158,9 +2200,10 @@ pub struct Plan {
     /// [`assigned`](Self::assigned): it gives a variable the value stated for its
     /// switches, or is refused.
     pub switch_variables: Vec<SwitchVariables>,
-    /// Targets declared `.PHONY` by the repo: they name no file and are always
-    /// out of date. Carried so execution can apply the up-to-date rule to real
-    /// file targets without ever treating a phony aggregate as satisfied.
+    /// Targets declared `.PHONY` by the repo: they are always out of date, whether
+    /// or not their recipes write files of their names. Carried so execution can
+    /// apply the up-to-date rule to the other targets without ever treating one of
+    /// these as satisfied.
     pub phony: Vec<String>,
     /// Paths the build writes on its way to something else and does not keep.
     ///
@@ -2296,10 +2339,12 @@ impl Plan {
     }
 
     /// The switches a run may give either value, by their variables: each that
-    /// covers a group of targets, and each the plan states a case for.
+    /// covers a group of targets, each the plan states a case for, and each that a command
+    /// it runs as it starts runs under.
     pub fn switches(&self) -> std::collections::BTreeSet<&str> {
         let groups = self.refresh_groups.iter().map(|group| group.flag.as_str()).filter(|flag| !flag.is_empty());
-        groups.chain(self.switch_cases().map(|(flag, _)| flag.as_str())).collect()
+        let under = self.captures.iter().flat_map(|(_, capture)| capture.under.keys().map(String::as_str));
+        groups.chain(under).chain(self.switch_cases().map(|(flag, _)| flag.as_str())).collect()
     }
 
     /// Call each switch a case names by the variable of the configuration it is.
@@ -2354,9 +2399,10 @@ impl Plan {
     /// the build configuration bothered to be.
     ///
     /// This answers only whether a MISSING file is worth a word. It is deliberately
-    /// not the test for whether to WRITE one: a bare name can still be a real file
-    /// target whose recipe ends `-o $@`, and skipping that write destroys output.
-    /// See the declared-phony-only check in `run_artefact`.
+    /// not the test for whether to WRITE one: a bare name or a declared phony one can
+    /// still be a file whose recipe ends `-o $@`, and skipping that write destroys
+    /// output. What the recipe writes says that
+    /// ([`side_effect_only`](ArtefactPlan::side_effect_only)).
     pub fn names_a_file(&self, target: &str) -> bool {
         if self.is_phony(target) {
             return false;
@@ -2375,10 +2421,11 @@ impl Plan {
 
     /// Whether `target` is declared `.PHONY`.
     ///
-    /// A phony target names no file. It is always out of date however old a file
-    /// sharing its name happens to be, and nothing may write a file under it —
-    /// its recipe puts its output wherever the recipe says, which for a name like
-    /// `component-download-hra_subset.owl` is a staging copy under `tmp/`.
+    /// A phony target is always out of date, however new a file of its name is, and
+    /// that is all it says. Its recipe writes what it says it writes: a component
+    /// marked phony to have it made on every run (`-o $@`) is a file, and
+    /// `component-download-hra_subset.owl`, whose recipe writes a staging copy under
+    /// `tmp/`, is none.
     pub fn is_phony(&self, target: &str) -> bool {
         self.phony.iter().any(|p| p == target)
     }

@@ -1,0 +1,24 @@
+{
+  "@id" : "http://example.org/A",
+  "v1.2-b" : "x",
+  "b" : "http://example.org/C",
+  "urn:x:y" : 5,
+  "@context" : {
+    "y" : {
+      "@id" : "urn:x:y",
+      "@type" : "http://www.w3.org/2001/XMLSchema#integer"
+    },
+    "b" : {
+      "@id" : "http://third.org/a/b",
+      "@type" : "@id"
+    },
+    "v1.2-b" : {
+      "@id" : "http://other.org/ns#v1.2-b"
+    },
+    "@vocab" : "http://example.org/",
+    "rdf" : "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+    "owl" : "http://www.w3.org/2002/07/owl#",
+    "xsd" : "http://www.w3.org/2001/XMLSchema#",
+    "rdfs" : "http://www.w3.org/2000/01/rdf-schema#"
+  }
+}

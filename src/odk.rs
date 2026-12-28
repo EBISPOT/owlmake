@@ -273,6 +273,40 @@ fn parse_configuration_under(
     Ok(make)
 }
 
+/// The configuration `read` gives under the cases of its parameters named to it, and those
+/// under which no line of it stops the build (`$(error …)`): none where it goes on with
+/// every parameter at its default. With `ifndef X` around such a line, what a plan states is
+/// the build of a run that gives `X`; what the others stop with is stated beside it
+/// ([`crate::plan::Plan::stops`]).
+///
+/// One that stops under every case tried is given as it is read under the defaults, and is
+/// refused where it is planned.
+#[allow(clippy::type_complexity)]
+fn past_what_stops_it(
+    read: &dyn Fn(&[(String, crate::plan::Case)]) -> Result<makefile::MakeModel>,
+) -> Result<(makefile::MakeModel, Vec<(String, crate::plan::Case)>)> {
+    const MOST_READ: usize = 32;
+    let first = read(&[])?;
+    if first.stops().is_none() {
+        return Ok((first, Vec::new()));
+    }
+    let mut left = first.ways_past_the_stop(&[]);
+    let mut tried: Vec<Vec<(String, crate::plan::Case)>> = Vec::new();
+    while let Some(mut cases) = left.pop().filter(|_| tried.len() < MOST_READ) {
+        cases.sort();
+        if tried.contains(&cases) {
+            continue;
+        }
+        let make = read(&cases)?;
+        if make.stops().is_none() {
+            return Ok((make, cases));
+        }
+        left.extend(make.ways_past_the_stop(&cases));
+        tried.push(cases);
+    }
+    Ok((first, Vec::new()))
+}
+
 /// Resolve a repository's build configuration from the rules owlmake supplies:
 /// the standard build its configuration implies — or nothing, for a repository
 /// whose build is all its own — then the rules the repository wrote itself,
@@ -377,7 +411,7 @@ fn configuration_under(
             // rule in a repository's own Makefile does; any other replaces those for
             // its pattern, and stands in the place of the first of them, unless it
             // says its rule is defined again. The file may state one pattern more
-            // than once, each with needs of its own.
+            // than once.
             let pattern = |text: &String| text.replacen(crate::plan::stems::STEM, "%", 1);
             let replaces = |t: &&crate::spec::ArtefactSpec| crate::plan::stems::holds_stem(&t.target) && !t.extends;
             let replaced: std::collections::BTreeSet<String> =
@@ -390,7 +424,7 @@ fn configuration_under(
                 Some(p) => !again.contains(p) && placed.insert(p.clone()),
                 None => true,
             });
-            for t in &spec.targets {
+            for (at, t) in spec.targets.iter().enumerate() {
                 // A target that exists only under a group's switch makes the
                 // switch one of the build's, as the conditional around its rule
                 // did.
@@ -422,6 +456,7 @@ fn configuration_under(
                         recipe: Vec::new(),
                         guards,
                         double_colon: t.terminal,
+                        stated: Some(makefile::Stated { at, has_a_rule: !t.missing_rule, only_for: t.only_for.clone() }),
                         ..Default::default()
                     };
                     match has_a_place {
@@ -453,6 +488,7 @@ fn configuration_under(
                 } else {
                     // The whole of how the target is built, prerequisites and all.
                     make.stated.insert(t.target.clone());
+                    make.read_dollars_in(rule.prereqs.iter().chain(&rule.order_only));
                     make.rules.insert(t.target.clone(), rule);
                 }
             }
@@ -514,7 +550,10 @@ impl OdkRepo {
         let config = builtin::Config::parse_odk(&text)
             .with_context(|| format!("reading {}", yaml_path.display()))?
             .emulating(generated_by(&dir));
-        let make = configuration(Some(&config), &dir, &[], makefile::Under::default(), OwnRules::File(&changed))?;
+        let (make, assumed) = past_what_stops_it(&|cases| {
+            let under = makefile::Under { cases, ..Default::default() };
+            configuration(Some(&config), &dir, &[], under, OwnRules::File(&changed))
+        })?;
         let mut yaml = parse_odk_yaml(&text, &yaml_path)?;
         if yaml.release_artefacts.is_empty() {
             yaml.release_artefacts = vec!["base".to_string(), "full".to_string()];
@@ -533,7 +572,7 @@ impl OdkRepo {
             edit_file: None,
             seeded: false,
             seeded_vars: Vec::new(),
-            assumed: Vec::new(),
+            assumed,
             spec: None,
             builtin: Some(config),
             changed_in_generated: changed,
@@ -672,7 +711,7 @@ impl OdkRepo {
             }
             Ok(make)
         };
-        let make = read(makefile::Under::default())?;
+        let (make, assumed) = past_what_stops_it(&|cases| read(makefile::Under { cases, ..Default::default() }))?;
 
         // The ODK `<id>-odk.yaml` is the preferred config, but many repos (GO,
         // MONDO, …) commit only the generated Makefile. The ODK Makefile encodes
@@ -718,14 +757,14 @@ impl OdkRepo {
             edit_file: None,
             seeded: false,
             seeded_vars: Vec::new(),
-            assumed: Vec::new(),
+            assumed,
             spec: None,
             builtin: None,
             changed_in_generated: Vec::new(),
         };
         // A switch left to the run is one of the engines' where the build has any.
         if repo.make.tests_a_switch_of_the_run() && planner::makes_with_an_engine(&repo) {
-            repo.make = read(makefile::Under { engines: true, ..Default::default() })?;
+            repo.make = read(makefile::Under { engines: true, cases: &repo.assumed, ..Default::default() })?;
         }
         Ok(repo)
     }
@@ -876,26 +915,20 @@ impl OdkRepo {
     }
 
     /// The pattern target its file states that `rule` stands for: the rule
-    /// [`configuration`] made of it, whose target is the stated name with `%`
-    /// where [`crate::plan::stems::STEM`] stands. A rule the configuration
-    /// gives a recipe is its own.
+    /// [`configuration`] made of it.
     pub(crate) fn own_pattern_target(&self, rule: &makefile::Rule) -> Option<&crate::spec::ArtefactSpec> {
-        use crate::plan::stems::{holds_stem, STEM};
-        if !rule.recipe.is_empty() {
-            return None;
-        }
-        let stated = |pattern: &String| crate::plan::percent_replaced(pattern, STEM);
-        let needs: Vec<String> = rule.prereqs.iter().map(stated).collect();
-        self.own_targets().iter().find(|t| {
-            holds_stem(&t.target)
-                && rule.targets.iter().any(|p| stated(p) == t.target)
-                && t.needs.iter().filter(|n| !t.order_only.contains(n)).eq(&needs)
-        })
+        self.own_targets().get(rule.stated.as_ref()?.at)
     }
 
     /// The imports its file states, each taken as written.
     pub(crate) fn own_imports(&self) -> &[crate::spec::ImportSpec] {
         self.spec.as_ref().map(|s| s.imports.as_slice()).unwrap_or(&[])
+    }
+
+    /// Whether its file says which targets the switch `flag` builds again.
+    pub(crate) fn has_its_own_group(&self, flag: &str) -> bool {
+        let mut groups = self.spec.iter().flat_map(|spec| spec.refresh_groups.iter().flatten());
+        groups.any(|group| group.flag == flag)
     }
 
     /// The pattern products its file states.
@@ -1214,6 +1247,7 @@ impl OdkRepo {
             recipe_only: Some(&recipe_only),
             first: Some(&self.make),
             engines: self.make.has_engines(),
+            switches: Some(self.make.switches_of_the_run()),
             without_blanks: Some(&self.make.without_blanks),
             release_as_read: self.make.release_as_read,
             lists: makefile::Lists::Of(self.make.lists_left()),
@@ -1246,11 +1280,21 @@ impl OdkRepo {
         Some(again)
     }
 
+    /// This repository with its configuration read again, the variables `switches`, whose
+    /// value it leaves to the run, taken for switches
+    /// ([`makefile::MakeModel::may_be_switches_of_the_run`]). `None` as for
+    /// [`OdkRepo::configuration_under`].
+    pub(crate) fn with_switches_of_the_run(&self, switches: &std::collections::BTreeSet<String>) -> Option<OdkRepo> {
+        let mut again = self.read_with(&self.make.recipe_only(), &self.make.without_blanks, switches)?;
+        again.make.ending_blanks = self.make.ending_blanks.clone();
+        Some(again)
+    }
+
     /// This repository with its configuration read again, the variables `without_blanks`
     /// without the blank their value ends with ([`makefile::Under::without_blanks`]).
     /// `None` as for [`OdkRepo::configuration_under`].
     pub(crate) fn read_again(&self, without_blanks: &std::collections::BTreeSet<String>) -> Option<OdkRepo> {
-        self.read_with(&self.make.recipe_only(), without_blanks)
+        self.read_with(&self.make.recipe_only(), without_blanks, self.make.switches_of_the_run())
     }
 
     /// This repository with no list of its rules left for a run to fill
@@ -1258,7 +1302,8 @@ impl OdkRepo {
     /// empty, and a run that names a value for one is refused. `None` as for
     /// [`OdkRepo::configuration_under`].
     fn leaving_no_list(&self) -> Option<OdkRepo> {
-        self.read_with(&self.make.recipe_only_but_for_lists(), &self.make.without_blanks)
+        let make = &self.make;
+        self.read_with(&make.recipe_only_but_for_lists(), &make.without_blanks, make.switches_of_the_run())
     }
 
     /// This repository with the variables `names`, which only recipes read, what the
@@ -1266,7 +1311,7 @@ impl OdkRepo {
     /// for [`OdkRepo::configuration_under`].
     pub(crate) fn holding_to_the_configuration(&self, names: &std::collections::BTreeSet<String>) -> Option<OdkRepo> {
         let recipe_only: Vec<String> = self.make.recipe_only().into_iter().filter(|name| !names.contains(name)).collect();
-        let mut again = self.read_with(&recipe_only, &self.make.without_blanks)?;
+        let mut again = self.read_with(&recipe_only, &self.make.without_blanks, self.make.switches_of_the_run())?;
         again.make.handed = self.make.handed.clone();
         again.make.ending_blanks = self.make.ending_blanks.clone();
         Some(again)
@@ -1276,11 +1321,13 @@ impl OdkRepo {
         &self,
         recipe_only: &[String],
         without_blanks: &std::collections::BTreeSet<String>,
+        switches: &std::collections::BTreeSet<String>,
     ) -> Option<OdkRepo> {
         let under = makefile::Under {
             cases: &self.assumed,
             recipe_only: Some(recipe_only),
             engines: self.make.has_engines(),
+            switches: Some(switches),
             without_blanks: Some(without_blanks),
             release_as_read: self.make.release_as_read,
             ..Default::default()
@@ -1318,8 +1365,14 @@ impl OdkRepo {
         let recipe_only = self.make.recipe_only();
         let engines = self.make.has_engines();
         let without_blanks = Some(&self.make.without_blanks);
-        let under =
-            makefile::Under { cases: &self.assumed, recipe_only: Some(&recipe_only), engines, without_blanks, ..Default::default() };
+        let under = makefile::Under {
+            cases: &self.assumed,
+            recipe_only: Some(&recipe_only),
+            engines,
+            switches: Some(self.make.switches_of_the_run()),
+            without_blanks,
+            ..Default::default()
+        };
         let mut make = self.resolved_with(&seeded_vars, under)?;
         // One the configuration assigns under these values alone, and leaves to the run
         // under its own, is the run's to give here too: the value is its default.

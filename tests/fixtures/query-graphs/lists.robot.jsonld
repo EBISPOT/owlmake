@@ -1,0 +1,39 @@
+{
+  "@id" : "http://example.org/A",
+  "http://example.org/empty" : {
+    "@list" : [ ]
+  },
+  "list" : {
+    "@list" : [ "http://example.org/B", "http://example.org/C", "http://example.org/D" ]
+  },
+  "one" : {
+    "@list" : [ "http://example.org/B" ]
+  },
+  "@context" : {
+    "rest" : {
+      "@id" : "http://www.w3.org/1999/02/22-rdf-syntax-ns#rest",
+      "@type" : "@id"
+    },
+    "first" : {
+      "@id" : "http://www.w3.org/1999/02/22-rdf-syntax-ns#first",
+      "@type" : "@id"
+    },
+    "empty" : {
+      "@id" : "http://example.org/empty",
+      "@type" : "@id"
+    },
+    "one" : {
+      "@id" : "http://example.org/one",
+      "@type" : "@id"
+    },
+    "list" : {
+      "@id" : "http://example.org/list",
+      "@type" : "@id"
+    },
+    "@vocab" : "http://example.org/",
+    "rdf" : "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+    "owl" : "http://www.w3.org/2002/07/owl#",
+    "xsd" : "http://www.w3.org/2001/XMLSchema#",
+    "rdfs" : "http://www.w3.org/2000/01/rdf-schema#"
+  }
+}

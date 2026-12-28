@@ -117,6 +117,15 @@ impl Structural {
         self.is_a_name
     }
 
+    /// The output is what the line `line` of the configuration says, which may be a rule.
+    pub(crate) fn line_of_a_rule(line: &str) -> Structural {
+        Structural {
+            decides: format!("the line `{}` says what it is, which may be a rule", line.trim()),
+            tests: true,
+            is_a_name: false,
+        }
+    }
+
     /// The output is, or is part of, the name of the variable the line `line` is about.
     pub(crate) fn variable_of(line: &str) -> Structural {
         Structural {

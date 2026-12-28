@@ -23,7 +23,7 @@ use crate::eval::{EvalNodeWithStats, SimpleEvaluator, Timer};
 use crate::expression::{
     CustomFunctionRegistry, ExpressionEvaluatorContext, build_expression_evaluator,
 };
-pub use crate::number::{Decimal, double_to_string, float_to_string};
+pub use crate::number::{Decimal, Integer, double_to_string, float_to_string, plain_number};
 pub use crate::model::{QueryResults, QuerySolution, QuerySolutionIter, QueryTripleIter};
 use crate::service::ServiceHandlerRegistry;
 pub use crate::service::{DefaultServiceHandler, ServiceHandler};

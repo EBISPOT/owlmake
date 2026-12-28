@@ -400,8 +400,7 @@ pub fn bottom_node_order(queue: &[IRI<RcStr>], unsat: &[String]) -> Vec<String> 
         grown *= 2;
     }
     class_set_pass(&mut items, grown);
-    let sized = ((m as f32 / 0.75) as usize + 1).max(16).next_power_of_two();
-    class_set_pass(&mut items, sized);
+    class_set_pass(&mut items, crate::owlapi_hash::copy_capacity(m));
     items.into_iter().map(|(_, k)| members[k].clone()).filter(|s| s != OWL_NOTHING).collect()
 }
 

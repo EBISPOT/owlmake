@@ -272,8 +272,15 @@ pub struct OwlmakeSpec {
     /// each parameter the answer depends on, as a target's `branches` do.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub default_target_cases: Vec<GoalCaseSpec>,
-    /// Targets that name no file — always out of date, never satisfied by a
-    /// same-named file. Joined to the standard build's phony names.
+    /// The runs that build nothing, whatever they name: the build needs a value they do not
+    /// give, or give wrongly. `given` names the cases of the parameters of such a run, and
+    /// `text` is what it says as it stops, which may refer to what the run gives
+    /// (`{param:NAME}`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stops: Vec<StopSpec>,
+    /// Targets that are always out of date, never satisfied by a file of their
+    /// name. Most name no file; one whose recipe writes its target is that file,
+    /// made again on every run. Joined to the standard build's phony names.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub phony: Vec<String>,
     /// Paths the build writes on its way to something else and does not keep — a
@@ -355,7 +362,9 @@ pub struct OwlmakeSpec {
     /// `compared_with: ['false']`: `false` turns `KEEP` off, and any other value leaves
     /// it on. `held` are the values the build is stated under whose text a step holds:
     /// a run gives that value and no other like it. Joined to the standard build's, the
-    /// stated words winning.
+    /// stated words winning. `VERSION` and `TODAY` are stated here too where a run may name
+    /// one with another value than that of `gating_flags`: with `compared_with: ['']`, any
+    /// that is not empty (`ifdef VERSION`).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub switch_words: std::collections::BTreeMap<String, crate::plan::SwitchWords>,
     /// The variables this repository's build configuration assigns and its
@@ -680,6 +689,11 @@ pub struct ArtefactSpec {
     /// an ontology only when a later step of the rule works on the model — so a
     /// `.json` data product is not parsed as OBO Graphs JSON.
     pub target: String,
+    /// Of a pattern target (`{stem}`): the one name of its shape this entry is for. It
+    /// says how that name is made by the rule the next entry with the same `target`
+    /// states for all the others, where it is not made as they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub only_for: Option<String>,
     /// Of a pattern target (`{stem}`): what its rule computes from the text its
     /// name holds, numbered from 1 in the order they stand here. The rest of the
     /// entry holds `{stem:1}` where the first of them goes, and an element of a list
@@ -754,6 +768,11 @@ pub struct ArtefactSpec {
     /// make one of them.
     #[serde(default, skip_serializing_if = "is_false")]
     pub terminal: bool,
+    /// Of a pattern target (`{stem}`): the others that its recipe makes with it, where one
+    /// rule is for several (`%.g %.h: %.a`). A run that makes one of them on the way to
+    /// another target has made them all, and keeps those it does not ask for first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub made_with: Vec<String>,
     /// The variables this target's steps are written under a value of its own for,
     /// each with that value, or `null` for one no command line spells. A run whose
     /// command line gives one another value is refused where it would make the
@@ -888,6 +907,8 @@ impl ArtefactSpec {
             by_pattern: None,
             always: false,
             terminal: false,
+            made_with: Vec::new(),
+            only_for: None,
             own_variables: Default::default(),
             stem_values: Vec::new(),
             recipe_variables: Default::default(),
@@ -977,6 +998,8 @@ impl ArtefactSpec {
             by_pattern: self.by_pattern,
             always: self.always,
             terminal: self.terminal,
+            made_with: self.made_with,
+            only_for: self.only_for,
             own_variables: self.own_variables,
             stem_values: self.stem_values,
             recipe_variables: self.recipe_variables,
@@ -1000,6 +1023,8 @@ impl ArtefactSpec {
             by_pattern: a.by_pattern,
             always: a.always,
             terminal: a.terminal,
+            made_with: a.made_with.clone(),
+            only_for: a.only_for.clone(),
             own_variables: a.own_variables.clone(),
             stem_values: a.stem_values.clone(),
             recipe_variables: a.recipe_variables.clone(),
@@ -1112,6 +1137,7 @@ impl BranchSpec {
             by_pattern: self.by_pattern,
             always: self.always,
             terminal: self.terminal,
+            made_with: self.made_with,
             own_variables: self.own_variables,
             stem_values: self.stem_values,
             recipe_variables: self.recipe_variables,
@@ -1138,6 +1164,7 @@ impl BranchSpec {
             by_pattern: b.by_pattern,
             always: b.always,
             terminal: b.terminal,
+            made_with: b.made_with.clone(),
             own_variables: b.own_variables.clone(),
             stem_values: b.stem_values.clone(),
             recipe_variables: b.recipe_variables.clone(),
@@ -1195,14 +1222,16 @@ pub struct BranchSpec {
     pub own_rule: Option<crate::plan::OwnRule>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub intermediate: bool,
-    /// As the entry's own `by_pattern`, `always`, `terminal`, `own_variables` and
-    /// `recipe_variables`.
+    /// As the entry's own `by_pattern`, `always`, `terminal`, `made_with`, `own_variables`
+    /// and `recipe_variables`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by_pattern: Option<bool>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub always: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub terminal: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub made_with: Vec<String>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
     #[serde(default, skip_serializing_if = "crate::plan::RecipeVariables::is_empty")]
@@ -1246,6 +1275,25 @@ impl GoalCaseSpec {
     fn into_case(self) -> crate::plan::GoalCase {
         let Self { group, value, groups, assigned, given, targets } = self;
         crate::plan::GoalCase { of: Selects { group, value, groups, assigned, given }.into_branch_of(), targets }
+    }
+}
+
+/// A run that builds nothing and says why. See [`crate::plan::StopCase`].
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StopSpec {
+    /// The case of each parameter that decides it.
+    pub given: Vec<GivenSpec>,
+    pub text: String,
+}
+
+impl StopSpec {
+    fn from_case(case: &crate::plan::StopCase) -> StopSpec {
+        StopSpec { given: Selects::of(&case.of).given, text: case.text.clone() }
+    }
+
+    fn into_case(self) -> crate::plan::StopCase {
+        crate::plan::StopCase { of: crate::plan::BranchOf::Parameters(GivenSpec::cases(self.given)), text: self.text }
     }
 }
 
@@ -1700,8 +1748,9 @@ pub enum StepSpec {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         constructs: Vec<QueryResult>,
         /// Query files whose results go to `output_dir`, each in a file named
-        /// after its query with the extension the query's form gives: `csv` for
-        /// a SELECT, `txt` for an ASK, `ttl` for a CONSTRUCT or a DESCRIBE.
+        /// after its query with `format` as its extension, or else the one the
+        /// query's form gives: `csv` for a SELECT, `txt` for an ASK, `ttl` for a
+        /// CONSTRUCT or a DESCRIBE.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         queries: Vec<String>,
         /// The folder the results of `queries` go to. Without one it is the
@@ -2300,6 +2349,7 @@ impl OwlmakeSpec {
             use_builtin_rules: false,
             default_targets: Some(plan.default_targets.clone()),
             default_target_cases: plan.default_target_cases.iter().map(GoalCaseSpec::from_case).collect(),
+            stops: plan.stops.iter().map(StopSpec::from_case).collect(),
             phony: plan.phony.clone(),
             transient_targets: plan.transient_targets.clone(),
             delete_on_error: plan.delete_on_error,
@@ -2438,6 +2488,7 @@ impl OwlmakeSpec {
         let mut plan = Plan {
             default_targets: self.default_targets.unwrap_or_default(),
             default_target_cases: self.default_target_cases.into_iter().map(GoalCaseSpec::into_case).collect(),
+            stops: self.stops.into_iter().map(StopSpec::into_case).collect(),
             phony: self.phony,
             transient_targets: self.transient_targets,
             delete_on_error: self.delete_on_error,
@@ -2518,6 +2569,9 @@ impl OwlmakeSpec {
         if !self.default_target_cases.is_empty() {
             plan.default_target_cases =
                 self.default_target_cases.iter().cloned().map(GoalCaseSpec::into_case).collect();
+        }
+        if !self.stops.is_empty() {
+            plan.stops = self.stops.iter().cloned().map(StopSpec::into_case).collect();
         }
         if let Some(groups) = &self.refresh_groups {
             plan.refresh_groups = groups.clone();
@@ -2997,6 +3051,9 @@ pub fn bind_parameters(mut bound: Plan, values: &[(String, String)], dir: &Path)
     };
     bound.exported.values_mut().try_for_each(exported)?;
     bound.exported_cases.iter_mut().flat_map(|case| case.exported.values_mut().flatten()).try_for_each(exported)?;
+    for stop in &mut bound.stops {
+        stop.text = line(&stop.text)?;
+    }
     // A reference anywhere else has nothing to give it a value.
     let rest = serde_json::to_value(OwlmakeSpec::from_plan(&bound))
         .context("internal: a plan did not serialize while binding its parameters")?;
@@ -3202,6 +3259,8 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
     }
     // What is exported under the value this run gives a switch.
     plan.take_exports_of_switches(&on);
+    // And what runs as the build starts.
+    plan.captures.retain(|(_, capture)| capture.under.iter().all(|(flag, value)| on(flag) == crate::plan::is_on(value)));
     // What a bare build makes under the value this run gives a switch.
     let (of_switches, of_cases): (Vec<_>, Vec<_>) =
         std::mem::take(&mut plan.default_target_cases).into_iter().partition(|g| g.switches().is_some());
@@ -3218,7 +3277,8 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
 ///
 /// A target that is built differently by the case of a parameter carries each
 /// way; this swaps in the one whose cases are exactly the run's, and a target
-/// with none for them is built as the plan's own entry says.
+/// with none for them is built as the plan's own entry says. What is left of the runs that
+/// stop is this one, where it does.
 pub fn bind_cases(
     mut plan: Plan,
     values: &[(String, String)],
@@ -3249,6 +3309,9 @@ pub fn bind_cases(
     let (of_cases, of_switches): (Vec<_>, Vec<_>) =
         std::mem::take(&mut plan.default_target_cases).into_iter().partition(|g| g.cases().is_some());
     plan.default_target_cases = of_switches;
+    plan.stops.retain(|stop| {
+        stop.of.cases().is_some_and(|cases| cases.iter().all(|(name, case)| run.get(name.as_str()) == Some(case)))
+    });
     let goal = of_cases.into_iter().find(|g| {
         g.cases().is_some_and(|cases| cases.iter().all(|(name, case)| run.get(name.as_str()) == Some(case)))
     });
@@ -3454,7 +3517,7 @@ const DATA_FIELDS: [&str; 14] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 110] = [
+const STATED_FIELDS: [&str; 111] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -3561,6 +3624,7 @@ const STATED_FIELDS: [&str; 110] = [
     "terms",
     "threshold",
     "trim",
+    "under",
     "updates",
     "upper_term_files",
     "upper_terms",
@@ -5079,7 +5143,7 @@ fn relocate_document(value: &mut serde_json::Value, from: &Path, to: &Path) {
         // starts reads in the directory the build runs in.
         if matches!(
             key.as_str(),
-            "assigned" | "recipe_assignments" | "exported" | "exported_cases" | "switch_variables"
+            "assigned" | "recipe_assignments" | "exported" | "exported_cases" | "switch_variables" | "stops"
         ) {
             continue;
         }
@@ -5443,6 +5507,27 @@ impl OwlmakeSpec {
                     crate::plan::stems::STEM
                 );
             }
+            let with = t.made_with.iter().chain(t.branches.iter().flat_map(|b| &b.made_with));
+            for name in with.chain((!t.made_with.is_empty()).then_some(&t.target)) {
+                if !crate::plan::stems::holds_stem(name) {
+                    bail!(
+                        "target `{}` has `{name}` for one of the pattern targets a recipe makes together \
+                         (`made_with`), and it is a target of one name: no `{}` stands in it",
+                        t.target,
+                        crate::plan::stems::STEM
+                    );
+                }
+            }
+            if let Some(name) = &t.only_for {
+                use crate::plan::stems::{Stem, STEM};
+                if Stem::of(&t.target, STEM, name).is_none() {
+                    bail!(
+                        "target `{}` is `only_for` `{name}`, which is no name of its shape: the key says which one of \
+                         the names of a pattern (`{STEM}`) an entry is for",
+                        t.target
+                    );
+                }
+            }
             t.stem_values_are_stated()?;
             let of_branches = t.branches.iter().map(|b| (&b.own_rule, &b.needs));
             for (own_rule, needs) in std::iter::once((&t.own_rule, &t.needs)).chain(of_branches) {
@@ -5638,7 +5723,6 @@ impl OwlmakeSpec {
                     let additions = crate::plan::OwnRule {
                         needs: added(&own.needs, &theirs.needs),
                         order_only: added(&own.order_only, &theirs.order_only),
-                        first_only: own.own_rule.as_ref().is_some_and(|own| own.first_only),
                     };
                     // Prerequisites added to a target a pattern target makes are
                     // a rule of the target's own.
@@ -5648,11 +5732,8 @@ impl OwlmakeSpec {
                         // They are all there is of the target under a switch that
                         // takes the pattern target away.
                         let alone = |b: &BranchSpec| {
-                            let states = crate::plan::OwnRule {
-                                needs: b.needs.clone(),
-                                order_only: b.order_only.clone(),
-                                first_only: additions.first_only,
-                            };
+                            let states =
+                                crate::plan::OwnRule { needs: b.needs.clone(), order_only: b.order_only.clone() };
                             b.steps.is_empty() && states.says_what(&additions)
                         };
                         grown.branches.extend(own.branches.iter().filter(|b| alone(b)).cloned());
@@ -5830,6 +5911,9 @@ impl OwlmakeSpec {
         if mine.recipe_assignments != derived.recipe_assignments {
             self.recipe_assignments = mine.recipe_assignments.iter().map(recipe_values_spec).collect();
         }
+        if mine.stops != derived.stops {
+            self.stops = mine.stops.iter().map(StopSpec::from_case).collect();
+        }
         if mine.default_target_cases != derived.default_target_cases {
             self.default_target_cases = mine.default_target_cases.iter().map(GoalCaseSpec::from_case).collect();
         }
@@ -5860,6 +5944,12 @@ impl OwlmakeSpec {
         for (name, value) in &mine.assigned {
             if derived.assigned.get(name) != Some(value) {
                 self.assigned.insert(name.clone(), value.clone());
+            }
+        }
+        // So it is of a parameter that only the steps of such targets refer to.
+        for (name, parameter) in &mine.parameters {
+            if derived.parameters.get(name) != Some(parameter) {
+                self.parameters.insert(name.clone(), parameter.clone());
             }
         }
         if (&mine.version, &mine.version_file) != (&derived.version, &derived.version_file) {
@@ -6026,6 +6116,8 @@ mod tests {
             by_pattern: None,
             always: false,
             terminal: false,
+            made_with: Vec::new(),
+            only_for: None,
             own_variables: Default::default(),
             stem_values: Vec::new(),
             recipe_variables: Default::default(),
@@ -6132,6 +6224,8 @@ mod tests {
             strip: false,
             word: false,
             single_quoted: false,
+            prints_nothing: false,
+            under: Default::default(),
         };
         plan.captures = vec![("REL".into(), capture("cat version.txt")), ("ID".into(), capture("cat id.txt"))];
         let line = "echo {capture:1} {capture:2} {capture:3} {capture:REL} {capture:ID} `cat version.txt` '`cat version.txt`'";
@@ -6614,6 +6708,8 @@ imports:
             by_pattern: None,
             always: false,
             terminal: false,
+            made_with: Vec::new(),
+            only_for: None,
             own_variables: Default::default(),
             stem_values: Vec::new(),
             recipe_variables: Default::default(),
@@ -6642,6 +6738,8 @@ imports:
             by_pattern: None,
             always: false,
             terminal: false,
+            made_with: Vec::new(),
+            only_for: None,
             own_variables: Default::default(),
             stem_values: Vec::new(),
             recipe_variables: Default::default(),
@@ -6670,6 +6768,7 @@ imports:
             artefacts: vec![artefact],
             default_targets: vec!["build/tiny.owl".into(), "release".into()],
             default_target_cases: vec![],
+            stops: vec![],
             phony: vec!["release".into()],
             transient_targets: vec![],
             delete_on_error: true,
@@ -7664,12 +7763,32 @@ mod format_floor_tests {
         // the floor stays, and the release that ships the names is the version to
         // raise it to.
         //
+        // A pattern target may be for one name of its shape (`only_for`), which says how a
+        // target with variables or needs of its own is made by each rule that may make it,
+        // and an `own_rule` no longer says that only the first of them can. An older build
+        // refuses the first key, and this one refuses the second, so the floor stays.
+        //
+        // A pattern target may name the others its recipe makes with it (`made_with`). An
+        // older build refuses the key, so the floor stays.
+        //
+        // A capture says that it runs for what it does and is to print nothing
+        // (`prints_nothing`), and the values of the switches it runs under (`under`).
+        // An older build passes over both, and runs the command under every value. As for
+        // `netrc`, the floor stays, and the release that ships them is the version to
+        // raise it to.
+        //
         // A parameter may say what its default is under values a recipe of the build gives
         // other variables (`defaults_given`). A parameter takes no key an older build does not
         // know, so that build refuses the file. Its default may refer to other parameters
         // (`{param:NAME}`): an older build puts that text into the steps, finds a reference
         // it gives no value, and stops by its name. So the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "1eae8b74f4677ecf";
+        //
+        // A file may state the runs the build stops itself (`stops`), and a parameter that
+        // the release version or the day has to be some text (`defined`). An older build
+        // knows neither key and refuses the file. The texts it compares those two with may
+        // stand among `switch_words`: an older build reads them of a switch alone, and
+        // refuses each value but the one stated. So the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "d9284d12f1100369";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -7744,11 +7863,12 @@ mod round_trip_tests {
                 own_rule: Some(crate::plan::OwnRule {
                     needs: vec!["extra.txt".into(), "tmp".into()],
                     order_only: vec!["tmp".into()],
-                    first_only: true,
                 }),
                 by_pattern: None,
                 always: true,
                 terminal: false,
+                made_with: Vec::new(),
+                only_for: None,
                 own_variables: [("V".to_string(), Some("one".to_string())), ("W".to_string(), None)].into_iter().collect(),
                 stem_values: vec![],
                 recipe_variables: crate::plan::RecipeVariables {
@@ -7793,6 +7913,8 @@ mod round_trip_tests {
                 by_pattern: Some(true),
                 always: false,
                 terminal: false,
+                made_with: Vec::new(),
+                only_for: None,
                 own_variables: Default::default(),
                 stem_values: Vec::new(),
                 recipe_variables: Default::default(),
@@ -7836,7 +7958,13 @@ mod round_trip_tests {
                 ],
             }],
             pattern_targets: vec![ArtefactPlan {
+                target: "out/{stem}.obo".into(),
+                only_for: Some("out/a.obo".into()),
+                needs: vec!["in/a.owl".into()],
+                ..ArtefactSpec::named("out/{stem}.obo").into_plan()
+            }, ArtefactPlan {
                 target: "diffr-{stem}".into(),
+                made_with: vec!["diffl-{stem}".into()],
                 needs: vec!["tmp/left-{stem}".into()],
                 steps: vec![Step::Shell { command: "diff tmp/left-{stem} {stem:1} > diff_{stem}.txt".into(), requires: vec![] }],
                 stem_values: vec![crate::plan::stem_values::StemValue::LookUp {
@@ -7847,6 +7975,10 @@ mod round_trip_tests {
                 ..ArtefactSpec::named("diffr-{stem}").into_plan()
             }],
             default_targets: vec!["tiny.owl".into(), "qc".into()],
+            stops: vec![crate::plan::StopCase {
+                of: crate::plan::BranchOf::Parameters(vec![("QUICK".into(), crate::plan::Case::Is(String::new()))]),
+                text: "QUICK is not set, and FAST is {param:FAST}".into(),
+            }],
             default_target_cases: vec![
                 crate::plan::GoalCase {
                     of: crate::plan::BranchOf::switch("BRI", "false"),
@@ -7937,6 +8069,8 @@ mod round_trip_tests {
                             strip: false,
                             word: false,
                             single_quoted: true,
+                            prints_nothing: true,
+                            under: [("MIR".to_string(), "false".to_string())].into(),
                         }],
                         overrides: true,
                         replaces: false,
@@ -8093,6 +8227,7 @@ mod round_trip_tests {
             assert_eq!(was.needs, is.needs, "what a branch needs changed");
         }
         assert_eq!(back.default_target_cases, plan.default_target_cases, "default_target_cases was dropped");
+        assert_eq!(back.stops, plan.stops, "stops was dropped: a run the build stops would build");
         assert_eq!(
             back.gating_flags, plan.gating_flags,
             "gating_flags was dropped — a switch the plan cannot vary would then \
@@ -8378,6 +8513,7 @@ mod round_trip_tests {
             artefacts: vec![],
             default_targets: vec![],
             default_target_cases: vec![],
+            stops: vec![],
             phony: vec![],
             transient_targets: vec![],
             delete_on_error: true,

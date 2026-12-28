@@ -1,0 +1,6 @@
+exit 0
+echo 'h of one' > one.h
+sed 's/^/c of /' one.h > one.c
+sed 's/^/d of /' one.h > one.d
+cp one.d out.txt
+rm one.h

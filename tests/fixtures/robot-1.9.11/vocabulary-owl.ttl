@@ -1,0 +1,15 @@
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+owl: a owl:Ontology ; rdfs:comment "the ontology" .
+ex:p a owl:ObjectProperty ; rdfs:domain ex:A ; rdfs:range ex:B ; rdfs:label "p" .
+ex:A a owl:Class ; rdfs:subClassOf ex:B , [ a owl:Restriction ; owl:onProperty ex:p ; owl:someValuesFrom ex:B ] .
+ex:B a owl:Class ; rdfs:comment "b"@en ; owl:disjointWith ex:A .
+ex:d a owl:DatatypeProperty ; rdfs:range [ a rdfs:Datatype ; owl:oneOf ( "a" "b" ) ] .
+ex:i a ex:A , owl:NamedIndividual ; ex:d "x" ; ex:p ex:j ; skos:note "n" .
+ex:j a ex:B , owl:NamedIndividual .
+[] a owl:Axiom ; owl:annotatedSource ex:A ; owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget ex:B ; rdfs:comment "why" .
+[] a owl:AllDifferent ; owl:distinctMembers ( ex:i ex:j ) .
