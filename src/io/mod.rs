@@ -1833,6 +1833,10 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
         empty_rule_sides(&mut ont);
     }
     several.restate(&b, &mut ont);
+    for assertion in read.assertions {
+        use horned_owl::model::MutableOntology;
+        ont.insert(assertion);
+    }
     set_anon_counter(read.next);
     set_made_entities(read.made);
     for (kind, entity) in &read.made_entities {

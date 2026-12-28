@@ -540,6 +540,26 @@ pub(crate) enum HeaderCopy {
 /// A statement an expression is read by: its node, predicate, and object or literal.
 pub(crate) type Definition = (Term, Term, Result<Term, Lit>);
 
+/// A statement read as an assertion about its subject, with the annotations an
+/// `owl:Axiom` block gives it.
+#[derive(Clone)]
+pub(crate) struct Assertion {
+    pub subject: Term,
+    /// The property, and what it is there: an object, a data or an annotation property.
+    pub property: Term,
+    pub kind: Kind,
+    pub value: Result<Term, Lit>,
+    pub annotations: Vec<Annotation>,
+}
+
+/// An annotation, with the annotations it has itself.
+#[derive(Clone)]
+pub(crate) struct Annotation {
+    pub property: Term,
+    pub value: Result<Term, Lit>,
+    pub annotations: Vec<Annotation>,
+}
+
 /// What reading a document made of its anonymous individuals and axiom nodes.
 pub(crate) struct Names {
     /// Each anonymous individual's blank node, with the number its name takes.
@@ -572,8 +592,12 @@ pub(crate) struct Names {
     /// annotation: those of [`Order::states_nothing`], and a literal under a property
     /// of [`Order::is_ordinary`].
     pub idle: HashSet<(Term, Term, Result<Term, Lit>)>,
-    /// The `owl:Axiom` nodes that annotate a statement of [`Order::states_nothing`].
+    /// The `owl:Axiom` nodes that annotate a statement of [`Order::states_nothing`], or
+    /// one of `assertions`.
     pub idle_blocks: HashSet<Term>,
+    /// The statements that say what a rule is ([`Order::is_of_a_rule`]) and that no rule is
+    /// read by. Each says of its subject what one under an ordinary property does.
+    pub assertions: Vec<Assertion>,
     /// The nodes that restrict an annotation property, which no class expression
     /// does.
     pub annotation_restrictions: HashSet<Term>,
@@ -705,9 +729,17 @@ pub(crate) struct Order {
     /// The `owl:Axiom` block whose statement the reader is handling.
     block: Option<Term>,
     header_copies: Vec<HeaderCopy>,
-    /// [`Names::idle_blocks`], [`Names::annotation_restrictions`],
-    /// [`Names::made_entities`], [`Names::made`] and [`Names::annotating`].
+    /// The annotations of the `owl:Axiom` block whose statement the reader is handling.
+    pending: Vec<Annotation>,
+    /// Whether a statement about a rule's IRI whose object is a node, below the one that
+    /// says it is a rule, is about the rule's node: in RDF/XML, and not in Turtle. One
+    /// whose object is a literal is in both.
+    pub(crate) rules_go_by_node: bool,
+    /// [`Names::idle_blocks`], [`Names::assertions`],
+    /// [`Names::annotation_restrictions`], [`Names::made_entities`], [`Names::made`]
+    /// and [`Names::annotating`].
     idle_blocks: HashSet<Term>,
+    assertions: Vec<Assertion>,
     annotation_restrictions: HashSet<Term>,
     made_entities: HashMap<Term, (Kind, u64)>,
     made: u64,
@@ -787,7 +819,10 @@ impl Order {
             annotated_ontologies: HashSet::default(),
             block: None,
             header_copies: Vec::new(),
+            pending: Vec::new(),
+            rules_go_by_node: false,
             idle_blocks: HashSet::default(),
+            assertions: Vec::new(),
             annotation_restrictions: HashSet::default(),
             made_entities: HashMap::default(),
             made: 0,
@@ -1114,8 +1149,20 @@ impl Order {
         self.synonyms.get(&t).copied().unwrap_or(t)
     }
 
-    fn remap_subject(&self, t: Term) -> Term {
+    /// What a statement the document makes about `t` is about, its object a node: the node
+    /// of the rule `t` names, where the rule goes by it ([`Self::rules_go_by_node`]).
+    pub(crate) fn subject(&self, t: Term) -> Term {
+        if self.rules_go_by_node { self.rule_node(t) } else { t }
+    }
+
+    /// The node of the rule `t` names, or `t` where it names none.
+    pub(crate) fn rule_node(&self, t: Term) -> Term {
         self.remapped.get(&t).copied().unwrap_or(t)
+    }
+
+    /// Whether the statement `p o` says that its subject is a rule.
+    pub(crate) fn is_a_rule(&self, p: Term, o: Term) -> bool {
+        p == self.v.rdf_type && o == self.v.swrl_imp
     }
 
     pub(crate) fn next_id(&mut self) -> u64 {
@@ -1143,7 +1190,7 @@ impl Order {
 
     /// File the statement `s p o`.
     pub(crate) fn resource(&mut self, s: Term, p: Term, o: Term) {
-        let (s, p, o) = (self.remap_subject(s), self.synonym(p), self.synonym(o));
+        let (s, p, o) = (self.subject(s), self.synonym(p), self.synonym(o));
         self.stream_resource(s, p, o);
     }
 
@@ -1157,7 +1204,7 @@ impl Order {
         lang: Option<&str>,
         datatype: Option<&str>,
     ) -> (Term, Term, Lit) {
-        let (s, p) = (self.remap_subject(s), self.synonym(p));
+        let (s, p) = (self.rule_node(s), self.synonym(p));
         let l = self.lit(value, lang, datatype);
         if p == self.v.rdf_first {
             self.first_lit.insert(s, l);
@@ -1884,6 +1931,7 @@ impl Order {
             self.translate_property(p);
             self.individual(s);
             self.individual(o);
+            self.assert(s, p, Kind::ObjectProperty, Ok(o));
         }
     }
 
@@ -1897,13 +1945,59 @@ impl Order {
         // The value is named before the subject.
         self.individual(o);
         self.individual(s);
+        if !self.ontologies.contains(&s) {
+            self.assert(s, p, Kind::AnnotationProperty, Ok(o));
+        }
         self.consume(s, p, o);
+    }
+
+    /// Keep the statement `s p` of `value`, read as an assertion about `s`, where it is one
+    /// of [`Names::assertions`].
+    fn assert(&mut self, s: Term, p: Term, kind: Kind, value: Result<Term, Lit>) {
+        if !self.is_of_a_rule(s, p) || crate::io::run_options().strict {
+            return;
+        }
+        // One that a block annotates stands for the bare one the statement itself makes.
+        let annotations = std::mem::take(&mut self.pending);
+        if !annotations.is_empty() {
+            self.assertions.retain(|a| {
+                !a.annotations.is_empty() || (a.subject, a.property, a.kind, a.value) != (s, p, kind, value)
+            });
+        }
+        self.idle_blocks.extend(self.block);
+        self.assertions.push(Assertion { subject: s, property: p, kind, value, annotations });
+    }
+
+    /// Whether a statement `s p` is one of those an atom or a side of a rule is read by, or
+    /// is about an atom.
+    fn is_of_a_rule(&self, s: Term, p: Term) -> bool {
+        self.name(p).starts_with(SWRL) || self.is_atom(s)
+    }
+
+    /// Whether the document types `t` as an atom of a rule.
+    fn is_atom(&self, t: Term) -> bool {
+        [
+            &self.swrl_builtin_atoms,
+            &self.swrl_class_atoms,
+            &self.swrl_data_range_atoms,
+            &self.swrl_data_valued_property_atoms,
+            &self.swrl_individual_property_atoms,
+            &self.swrl_same_as_atoms,
+            &self.swrl_different_from_atoms,
+        ]
+        .iter()
+        .any(|atoms| atoms.contains(&t))
+    }
+
+    fn data_assertion(&mut self, s: Term, p: Term, l: Lit) {
+        self.individual(s);
+        self.assert(s, p, Kind::DataProperty, Err(l));
+        self.consume_literal(s, p, l);
     }
 
     fn handle_literal(&mut self, s: Term, p: Term, l: Lit) {
         if self.data_assertion_applies(p) {
-            self.individual(s);
-            self.consume_literal(s, p, l);
+            self.data_assertion(s, p, l);
         } else if p == self.v.rdf_first {
             self.first_lit.insert(s, l);
             self.consume_literal(s, p, l);
@@ -1944,6 +2038,8 @@ impl Order {
                 };
                 self.header_copies.push(copy);
             }
+        } else {
+            self.assert(s, p, Kind::AnnotationProperty, Err(l));
         }
         if self.is_cardinality(p) && self.blank(s) {
             let on = self.resource_object(s, self.v.owl_onproperty, false);
@@ -2250,8 +2346,7 @@ impl Order {
         self.each_literal(|this, s, p, l| {
             if this.is_general(p) {
                 if this.data_assertion_applies(p) {
-                    this.individual(s);
-                    this.consume_literal(s, p, l);
+                    this.data_assertion(s, p, l);
                 } else if p == this.v.rdf_first {
                     this.first_lit.insert(s, l);
                     this.consume_literal(s, p, l);
@@ -2293,6 +2388,7 @@ impl Order {
             unread,
             idle,
             idle_blocks: std::mem::take(&mut self.idle_blocks),
+            assertions: std::mem::take(&mut self.assertions),
             annotation_restrictions: std::mem::take(&mut self.annotation_restrictions),
             made_entities: std::mem::take(&mut self.made_entities),
             made: self.made,
@@ -2382,17 +2478,18 @@ impl Order {
                 };
                 if let (Some(source), Some(property)) = (source, property) {
                     self.axiom_nodes.push(s);
-                    self.translate_annotations(s);
+                    self.pending = self.translate_annotations(s);
+                    self.block = Some(s);
                     if let Some(target) = target {
                         self.handle_resource(source, property, target);
                         if self.states_nothing(source, property, target) {
                             self.idle_blocks.insert(s);
                         }
                     } else if let Some(l) = target_literal {
-                        self.block = Some(s);
                         self.handle_literal(source, property, l);
-                        self.block = None;
                     }
+                    self.block = None;
+                    self.pending.clear();
                 }
                 self.consume(s, p, o);
             }
@@ -2475,28 +2572,51 @@ impl Order {
 
     /// Translate the annotations on `node`: first those on the annotation
     /// nodes that annotate it, then its own, predicate by predicate in hash
-    /// order, node values before literal ones.
-    fn translate_annotations(&mut self, node: Term) {
+    /// order, node values before literal ones. Its own, each with those of the first
+    /// annotation node that names its property and its value.
+    fn translate_annotations(&mut self, node: Term) -> Vec<Annotation> {
+        let (property, target) = (self.v.owl_annotatedproperty, self.v.owl_annotatedtarget);
         let annotating = self.annotated.get(&node).map(|set| set.order(&self.terms.hashes)).unwrap_or_default();
+        let mut nested = Vec::with_capacity(annotating.len());
         for a in annotating {
             if self.annotation_seen.insert(a) {
                 self.annotation_order.push(a);
             }
-            self.translate_annotations(a);
+            nested.push((a, self.translate_annotations(a)));
         }
+        let mut own = Vec::new();
         for p in self.predicates_of(node) {
             let is_ap = self.is_annotation_property(p)
                 || (!self.object_properties.contains(&p) && !self.data_properties.contains(&p) && !self.reserved(p));
             if !is_ap {
                 continue;
             }
-            while let Some(value) = self.resource_object(node, p, true) {
-                self.individual(value);
-            }
-            while let Some(l) = self.literal_object(node, p, true) {
-                self.consume_literal(node, p, l);
+            loop {
+                let value = match self.resource_object(node, p, true) {
+                    Some(value) => {
+                        self.individual(value);
+                        Ok(value)
+                    }
+                    None => match self.literal_object(node, p, true) {
+                        Some(l) => {
+                            self.consume_literal(node, p, l);
+                            Err(l)
+                        }
+                        None => break,
+                    },
+                };
+                let names = |this: &mut Self, a: Term| {
+                    this.resource_object(a, property, false) == Some(p)
+                        && match value {
+                            Ok(value) => this.resource_object(a, target, false) == Some(value),
+                            Err(l) => this.literal_object(a, target, false) == Some(l),
+                        }
+                };
+                let annotations = nested.iter().find(|(a, _)| names(self, *a)).map(|(_, of)| of.clone());
+                own.push(Annotation { property: p, value, annotations: annotations.unwrap_or_default() });
             }
         }
+        own
     }
 
     fn translate_property(&mut self, t: Term) {

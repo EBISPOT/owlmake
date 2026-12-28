@@ -4732,6 +4732,21 @@ fn a_rule_with_nothing_on_one_side_is_kept() {
     assert_eq!(read_back.matches("DLSafeRule(").count(), 5, "{read_back}");
 }
 
+/// A SWRL rule may have an IRI. In RDF/XML what follows the statement that says it is a
+/// rule is read as the rule, its body and head among it, and what stands above is said of
+/// the IRI. In Turtle the rule has nothing on either side, and its body, its head and its
+/// atoms are annotations of what states them. What is said of an atom that no rule says of
+/// it is an annotation too. The expected files are ROBOT 1.9.11's.
+#[test]
+fn a_rule_with_an_iri_is_read() {
+    for (src, name) in [("swrl-named-rule.ttl", "swrl-named-rule"), ("swrl-named-rule-xml.owl", "swrl-named-rule-xml")] {
+        for ext in ["ofn", "owl"] {
+            let expected = fixture_text(&format!("{name}.robot.{ext}"));
+            assert_eq!(convert_fixture(src, &format!("{name}.made.{ext}"), &[]), expected, "{src} to {ext}");
+        }
+    }
+}
+
 /// A qualifier in an OBO document whose key is a name the document gives a
 /// relation, by a `[Typedef]` or in a `property_value:`, is that relation:
 /// `{seeAlso="…"}` is `obo:own#seeAlso` where `seeAlso` is a typedef of ontology

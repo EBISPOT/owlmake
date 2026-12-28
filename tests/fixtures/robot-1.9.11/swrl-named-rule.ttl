@@ -1,0 +1,29 @@
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix swrl: <http://www.w3.org/2003/11/swrl#> .
+ex:o a owl:Ontology .
+ex:A a owl:Class .
+ex:B a owl:Class .
+ex:p a owl:ObjectProperty .
+<urn:x> a swrl:Variable .
+<urn:y> a swrl:Variable .
+ex:named a swrl:Imp ; rdfs:label "a rule with a name" ; rdfs:seeAlso ex:A ;
+    swrl:body [ a swrl:AtomList ;
+        rdf:first [ a swrl:ClassAtom ; swrl:classPredicate ex:A ; swrl:argument1 <urn:x> ; rdfs:comment "said of an atom" ] ;
+        rdf:rest [ a swrl:AtomList ;
+            rdf:first [ a swrl:IndividualPropertyAtom ; swrl:propertyPredicate ex:p ;
+                swrl:argument1 <urn:x> ; swrl:argument2 <urn:y> ] ;
+            rdf:rest () ] ] ;
+    swrl:head [ a swrl:AtomList ;
+        rdf:first [ a swrl:ClassAtom ; swrl:classPredicate ex:B ; swrl:argument1 <urn:y> ] ;
+        rdf:rest () ] .
+[] a owl:Axiom ; owl:annotatedSource ex:named ; owl:annotatedProperty rdfs:seeAlso ; owl:annotatedTarget ex:A ;
+    rdfs:comment "why" .
+[] a swrl:Imp ; swrl:body [ a swrl:AtomList ;
+        rdf:first [ a swrl:ClassAtom ; swrl:classPredicate ex:B ; swrl:argument1 <urn:x> ] ;
+        rdf:rest () ] ;
+    swrl:head [ a swrl:AtomList ;
+        rdf:first [ a swrl:ClassAtom ; swrl:classPredicate ex:A ; swrl:argument1 <urn:x> ] ;
+        rdf:rest () ] .

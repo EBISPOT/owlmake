@@ -101,6 +101,9 @@ pub(crate) struct Read {
     pub definitions: Vec<order::Definition>,
     /// The blank nodes a cardinality or a facet annotates ([`order::Names::annotating`]).
     pub annotated_by_cardinality: Vec<Term>,
+    /// What the reader makes of the statements it reads as assertions itself, which
+    /// `statements` leave out ([`order::Names::assertions`]).
+    pub assertions: Vec<horned_owl::model::AnnotatedComponent<horned_owl::model::RcStr>>,
 }
 
 /// A statement of the document the reader reads nothing from: its nodes by name,
@@ -806,6 +809,8 @@ impl Statements {
         // twice is one statement.
         let mut seen = FxHashSet::with_capacity_and_hasher(self.statements.len(), Default::default());
         let mut kept = vec![false; self.statements.len()];
+        let asserted: FxHashSet<(Term, Term, Result<Term, Lit>)> =
+            names.assertions.iter().map(|a| (a.subject, a.property, a.value)).collect();
         // What annotates an anonymous individual by a property that says what a
         // node is elsewhere. The header of an ontology with no IRI is a blank node
         // that is no individual: what it states annotates the ontology.
@@ -827,7 +832,10 @@ impl Statements {
                 Object::Node(o) => Ok(*o),
                 Object::Literal(l, _) => Err(*l),
             };
-            if names.idle_blocks.contains(s) || names.idle.contains(&(*s, *p, filed)) {
+            if names.idle_blocks.contains(s)
+                || names.idle.contains(&(*s, *p, filed))
+                || asserted.contains(&(*s, *p, filed))
+            {
                 continue;
             }
             // Nor does what makes a node a restriction, on an annotation property.
@@ -854,6 +862,7 @@ impl Statements {
             kept[i] = true;
         }
         drop(seen);
+        let assertions = self.assertions(&names);
         let stand_ins = self.stand_in(&annotates, &names);
         // Where each literal statement a header copy repeats is, among those
         // kept. The header comes first, so there is little before it to count.
@@ -939,7 +948,97 @@ impl Statements {
             made: before + names.made,
             definitions: names.definitions,
             annotated_by_cardinality: names.annotating.iter().map(|(node, _, _)| *node).collect(),
+            assertions,
         }
+    }
+
+    /// The axioms of [`order::Names::assertions`], each of its literals spelled as the
+    /// document spells the statement that has it.
+    fn assertions(
+        &self,
+        names: &order::Names,
+    ) -> Vec<horned_owl::model::AnnotatedComponent<horned_owl::model::RcStr>> {
+        use horned_owl::model::{
+            AnnotatedComponent, Annotation, AnnotationAssertion, AnnotationValue, Build, Component,
+            DataPropertyAssertion, Individual, Literal, ObjectPropertyAssertion, RcStr,
+        };
+        if names.assertions.is_empty() {
+            return Vec::new();
+        }
+        let b: Build<RcStr> = Build::new_rc();
+        let anon = |t: Term| names.individuals.get(&t).map(|n| b.anon(individual_label(*n)));
+        let individual = |t: Term| -> Individual<RcStr> {
+            anon(t).map_or_else(|| b.named_individual(self.order.name(t)).into(), Into::into)
+        };
+        let typed: FxHashSet<Lit> = self
+            .statements
+            .iter()
+            .filter(|(_, _, o)| self.is_typed_string(*o))
+            .filter_map(|(_, _, o)| match o {
+                Object::Literal(l, _) => Some(*l),
+                Object::Node(_) => None,
+            })
+            .collect();
+        let literal = |l: Lit| -> Literal<RcStr> {
+            let (text, lang, datatype) = self.order.literal_parts(l);
+            let literal = text.to_string();
+            if !lang.is_empty() {
+                Literal::Language { literal, lang: lang.to_string() }
+            } else if datatype == XSD_STRING && !typed.contains(&l) {
+                Literal::Simple { literal }
+            } else {
+                Literal::Datatype { literal, datatype_iri: b.iri(datatype) }
+            }
+        };
+        let value = |v: Result<Term, Lit>| -> AnnotationValue<RcStr> {
+            match v {
+                Ok(t) => anon(t).map_or_else(|| b.iri(self.order.name(t)).into(), Into::into),
+                Err(l) => literal(l).into(),
+            }
+        };
+        fn annotations(
+            of: &[order::Annotation],
+            made: &impl Fn(&order::Annotation) -> (horned_owl::model::AnnotationProperty<RcStr>, AnnotationValue<RcStr>),
+        ) -> std::collections::BTreeSet<Annotation<RcStr>> {
+            of.iter()
+                .map(|a| {
+                    let (ap, av) = made(a);
+                    Annotation { ap, av, ann: annotations(&a.annotations, made) }
+                })
+                .collect()
+        }
+        let made = |a: &order::Annotation| (b.annotation_property(self.order.name(a.property)), value(a.value));
+        let component = |a: &order::Assertion| -> Component<RcStr> {
+            let property = self.order.name(a.property);
+            match (a.kind, a.value) {
+                (Kind::ObjectProperty, Ok(to)) => ObjectPropertyAssertion {
+                    ope: b.object_property(property).into(),
+                    from: individual(a.subject),
+                    to: individual(to),
+                }
+                .into(),
+                (Kind::DataProperty, Err(l)) => DataPropertyAssertion {
+                    dp: b.data_property(property),
+                    from: individual(a.subject),
+                    to: literal(l),
+                }
+                .into(),
+                _ => AnnotationAssertion {
+                    subject: anon(a.subject).map_or_else(|| b.iri(self.order.name(a.subject)).into(), Into::into),
+                    ann: Annotation {
+                        ap: b.annotation_property(property),
+                        av: value(a.value),
+                        ann: Default::default(),
+                    },
+                }
+                .into(),
+            }
+        };
+        names
+            .assertions
+            .iter()
+            .map(|a| AnnotatedComponent { component: component(a), ann: annotations(&a.annotations, &made) })
+            .collect()
     }
 
     /// Have the statements at `annotates`, and the axiom nodes that annotate such a
@@ -1316,6 +1415,7 @@ impl parse::Sink for Statements {
             eprintln!("T {s} {p} {o}");
         }
         let (st, pt, ot) = (self.order.term(s), self.order.term(p), self.order.term(o));
+        let st = self.order.subject(st);
         // A deprecated class or property is annotated `owl:deprecated true`, and
         // its type says no more of it. An `rdfs:Class` is a class.
         let statement = if p == RDF_TYPE && DEPRECATED_TYPES.contains(&o) && !s.starts_with("_:") {
@@ -1333,6 +1433,11 @@ impl parse::Sink for Statements {
         }
         self.statements.push(statement);
         self.order.resource(st, pt, ot);
+        if self.order.is_a_rule(statement.1, ot) {
+            if let Some((rule, ..)) = self.statements.last_mut() {
+                *rule = self.order.rule_node(st);
+            }
+        }
         // An imported document is numbered where its importer names it.
         if names_import(p, o) {
             let next = self.order.next();
@@ -1351,6 +1456,7 @@ impl parse::Sink for Statements {
             eprintln!("{}", literal_line(s, p, v, lang, dt));
         }
         let (st, named) = (self.order.term(s), self.order.term(p));
+        let st = self.order.rule_node(st);
         let pt = self.order.synonym(named);
         let datatype = dt.map(|d| self.order.term(d));
         let tag = lang.filter(|l| !l.is_empty()).map(str::to_ascii_lowercase);
@@ -1416,6 +1522,7 @@ pub(crate) fn imports(bytes: &[u8], base: Option<String>) -> Result<Vec<String>>
 /// [`Statements::new`] describes.
 pub(crate) fn read(bytes: &[u8], first_id: u64, trace: bool, base: Option<String>) -> Result<Read> {
     let mut statements = Statements::new(first_id, trace);
+    statements.order.rules_go_by_node = true;
     parse::Parser::new(&mut statements, base).parse(bytes)?;
     Ok(statements.finish())
 }
