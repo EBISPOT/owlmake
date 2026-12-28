@@ -6957,8 +6957,7 @@ fn step_writes_target(steps: &[Step], target: &str) -> bool {
 /// Whether `steps`, a recipe's, end with the ontology in hand written to `target`: it
 /// makes one, and none of its steps puts the file there.
 pub(crate) fn writes_its_model(steps: &[Step], target: &str) -> bool {
-    crate::io::Format::from_path(Path::new(target)).is_ok()
-        && threads_a_model(steps)
+    threads_a_model(steps)
         && !step_writes_target(steps, target)
         && crate::plan::made::closing_write_follows(steps, &|path| same_path(path, target))
 }
@@ -7165,7 +7164,7 @@ fn run_read_steps(
     //    `mkdir -p tmp && wget <the last release> -O $@`;
     //  * a non-ontology input — MONDO's `reports/mondo_release_diff_changed_terms.tsv`
     //    hands `reports/mondo_base_last_release-report.tsv` to a python script;
-    //  * a non-ontology target — `query -f tsv --query … $@`, where the query step
+    //  * a target that is no ontology — `query -f tsv --query … $@`, where the query step
     //    writes the file itself (the input, if it is OWL, is still loaded for it);
     //  * no step that threads a model, whatever the two file types say. MONDO's
     //    `skos.ttl: filtered.obo` is `../utils/mk-skos.pl $< > $@`: OBO in, Turtle
@@ -7300,7 +7299,6 @@ fn run_read_steps(
     } else {
         a
     };
-    let target_is_ontology = crate::io::Format::from_path(Path::new(&a.target)).is_ok();
     // Whether this rule has an ontology of its own to serialize at the end.
     //
     // Only an ontology command makes one. A file operation, a `cp` or `mv` of the
@@ -7316,6 +7314,15 @@ fn run_read_steps(
     // and leaves the counter wherever its last parse did.
     crate::io::reset_anon_counter();
     let threads_model = threads_a_model(&a.steps);
+    // The target is an ontology where its name is one's, and where the closing write of
+    // the recipe makes it, whatever its name: `convert -f ofn -o o.txt` writes functional
+    // syntax to `o.txt`. A closing write that neither the name nor the recipe gives a
+    // format fails, as the command it stands for does.
+    let target_is_ontology = crate::io::Format::from_path(Path::new(&a.target)).is_ok()
+        || (threads_model
+            && !a.side_effect_only
+            && !repo.plan.is_phony(&a.target)
+            && crate::plan::made::closing_write_follows(&a.steps, &|path| names_one_file(repo, path, &a.target)));
     // A recipe none of whose steps works on an ontology — file operations, shell
     // lines, `jq` — opens none and builds none, so no write stands in for
     // anything. Its files are data to its commands, whatever their names say they

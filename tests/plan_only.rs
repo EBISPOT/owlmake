@@ -11160,6 +11160,60 @@ fn a_recipe_writes_prefixes_among_other_ontology_commands() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A recipe whose ontology command writes the target writes it whatever the target is
+/// called, in the format the line names. Where neither the line nor the target's name
+/// gives a format the target fails, as the command does by hand. Which lines write the
+/// file is as ROBOT 1.9.11 has it, with the Makefile and from the plan alone.
+#[test]
+fn a_recipe_writes_its_ontology_to_a_target_of_any_name() {
+    let root = scratch("target-of-any-name");
+    let cases = [
+        ("o.txt", &["convert -i a.ofn -f ofn -o o.txt"][..], true),
+        ("o.tmp", &["convert -i a.ofn -f obo -o o.tmp"], true),
+        ("o", &["convert -i a.ofn -f ttl -o o"], true),
+        ("o.v1", &["merge -i a.ofn annotate --ontology-iri http://example.org/n convert -f owl -o o.v1"], true),
+        ("o.txt", &["convert -i a.ofn -f ofn -o o.txt", "annotate -i o.txt -V http://example.org/v convert -f ofn -o o.txt"], true),
+        ("o.txt", &["convert -i a.ofn -o o.txt"], false),
+        ("o.txt", &["merge -i a.ofn -o o.txt"], false),
+        ("o", &["reason -i a.ofn -o o"], false),
+    ];
+    for (goal, lines, writes) in cases {
+        let _ = std::fs::remove_dir_all(&root);
+        write(
+            &root.join("a.ofn"),
+            "Prefix(:=<http://example.org/>)\nOntology(<http://example.org/a>\n\
+             Declaration(Class(:A))\nDeclaration(Class(:B))\nSubClassOf(:A :B)\n)\n",
+        );
+        let recipe: String = lines.iter().map(|line| format!("\trobot {line}\n")).collect();
+        write(&root.join("Makefile"), &format!("b.ofn: {goal}\n\trobot convert -i $< -o $@\n{goal}: a.ofn\n{recipe}"));
+        let by_hand = lines.iter().all(|line| bin().args(line.split(' ')).current_dir(&root).output().unwrap().status.success());
+        assert_eq!(by_hand, writes, "{lines:?}");
+        let expected = std::fs::read(root.join(goal)).ok();
+        for how in ["with the Makefile", "from the plan alone", "from the plan alone, with -i"] {
+            for made in [goal, "b.ofn"] {
+                let _ = std::fs::remove_file(root.join(made));
+            }
+            if how == "from the plan alone" {
+                let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&root).output().unwrap();
+                assert!(out.status.success(), "{lines:?}:\n{}", String::from_utf8_lossy(&out.stderr));
+                std::fs::remove_file(root.join("Makefile")).unwrap();
+            }
+            if writes {
+                let said = bin().args(["make", "-n", goal, "-C"]).arg(&root).output().unwrap();
+                let said = String::from_utf8_lossy(&said.stdout).into_owned();
+                assert!(said.lines().last().is_some_and(|line| line.ends_with(&format!(" --output {goal}"))), "{lines:?}, {how}:\n{said}");
+            }
+            let goes_on = how.ends_with("-i");
+            let out = bin().args(["make", "b.ofn"]).args(goes_on.then_some("-i")).arg("-C").arg(&root).output().unwrap();
+            let said = String::from_utf8_lossy(&out.stderr);
+            assert_eq!(out.status.success(), writes || goes_on, "{lines:?}, {how}:\n{said}");
+            assert_eq!(std::fs::read(root.join(goal)).ok(), expected, "{lines:?}, {how}:\n{said}");
+            assert_eq!(root.join("b.ofn").exists(), writes, "{lines:?}, {how}:\n{said}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// The left side of a `diff` is the ontology the command before it hands on, whatever
 /// the line says of one: `--left`, `--left-iri` and `--left-catalog` are not read, so
 /// that what they name need not be there. A `diff` that opens the line reads them. What
