@@ -24,7 +24,8 @@
 //! Only an `odkfull`/`odklite` image maps to a ROBOT. EFO's workflows also carry
 //! `obolibrary/odkfull:` containers, and neither provides the `robot` that
 //! repo's `$(ROBOT)` resolves to — which is why the image is consulted only for
-//! a repo whose Makefile the ODK generated.
+//! a repo whose Makefile the ODK generated, and for one whose recipes run plain
+//! `robot` and whose workflows install none (`planner::declared_releases`).
 
 use std::path::Path;
 

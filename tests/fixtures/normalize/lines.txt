@@ -1,0 +1,13 @@
+none	odk:normalize -i edit.ofn
+off	odk:normalize -i edit.ofn --add-source false --subset-decls false
+source	odk:normalize -i edit.ofn --add-source true
+subsets	odk:normalize -i edit.ofn --subset-decls true
+synonyms	odk:normalize -i edit.ofn --synonym-decls true
+base	odk:normalize -i edit.ofn --subset-decls true --base-iri http://example.org/
+axioms	odk:normalize -i edit.ofn --merge-axioms true
+each	odk:normalize -i edit.ofn --merge-axioms true --subset-decls true --synonym-decls true --add-source true
+all	odk:normalize -i edit.ofn -a
+all-but-subsets	odk:normalize -i edit.ofn --all --subset-decls false
+source-and-all-but-axioms	odk:normalize -i edit.ofn --all --add-source true --merge-axioms false
+of-an-importing-ontology	odk:normalize -i importing.ofn --all
+in-a-chain	annotate --input edit.ofn --remove-annotations odk:normalize --add-source true annotate --version-iri http://example.org/2/edit.owl odk:normalize -a convert -f ofn
