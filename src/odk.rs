@@ -503,11 +503,13 @@ impl OdkRepo {
         let dir = resolve_ontology_dir(path)?;
         let yaml_path = find_odk_yaml(&dir)?;
         let text = std::fs::read_to_string(&yaml_path)?;
-        let config = builtin::Config::parse_odk(&text)
+        let release = generated_by(&dir);
+        let standard = builtin::StandardBuild::of_release(release);
+        let config = builtin::Config::parse_odk(&text, standard)
             .with_context(|| format!("reading {}", yaml_path.display()))?
-            .emulating(generated_by(&dir));
+            .emulating(release);
         let make = configuration(Some(&config), &dir, &[], makefile::Under::default(), OwnRules::File(&changed))?;
-        let mut yaml = parse_odk_yaml(&text, &yaml_path)?;
+        let mut yaml = parse_odk_yaml(&text, &yaml_path, standard)?;
         if yaml.release_artefacts.is_empty() {
             yaml.release_artefacts = vec!["base".to_string(), "full".to_string()];
         }
@@ -665,6 +667,7 @@ impl OdkRepo {
             Ok(make)
         };
         let make = read(makefile::Under::default())?;
+        let standard = builtin::StandardBuild::of_release(generated_by(&dir));
 
         // The ODK `<id>-odk.yaml` is the preferred config, but many repos (GO,
         // MONDO, …) commit only the generated Makefile. The ODK Makefile encodes
@@ -672,7 +675,7 @@ impl OdkRepo {
         // `$(COMPONENTS)`, `$(MAIN_PRODUCTS)`, `$(REASONER)` — so synthesize the
         // config from it when no yaml is present.
         let mut yaml: OdkYaml = match find_odk_yaml(&dir) {
-            Ok(yaml_path) => match odk_options(&std::fs::read_to_string(&yaml_path)?) {
+            Ok(yaml_path) => match odk_options(&std::fs::read_to_string(&yaml_path)?, standard) {
                 Ok(y) => y,
                 // An `<id>-odk.yaml` that cannot be read doesn't block the build: the
                 // generated Makefile encodes the same information, so the config is
@@ -745,7 +748,7 @@ impl OdkRepo {
         spec.check()?;
         let config = spec
             .use_builtin_rules
-            .then(|| builtin::Config::from_options(spec.options()))
+            .then(|| builtin::Config::from_options(spec.options(), spec.standard_build.unwrap_or_default()))
             .transpose()?
             .map(|config| config.emulating(spec.emulated_odk_release()));
         if let Some(line) = config.as_ref().and_then(|c| makefile::including_line(&c.custom_makefile_header)) {
@@ -779,8 +782,7 @@ impl OdkRepo {
         // The same options, as the parts of the planner that read the
         // configuration directly hold them.
         let mut yaml: OdkYaml = match &config {
-            Some(_) => serde_json::from_value(spec.options())
-                .context("reading the standard build's options")?,
+            Some(config) => OdkYaml::of_options(spec.options(), config.standard)?,
             // A build of the repository's own lists every import itself; the
             // products enumerate them for the planner, which takes each import
             // as stated.
@@ -936,6 +938,11 @@ impl OdkRepo {
             }
         };
         let mut spec = OwlmakeSpec::for_options(options, standard.is_some())?;
+        // The one a file has that names none goes without saying.
+        spec.standard_build = standard
+            .as_ref()
+            .map(|_| builtin::StandardBuild::of_release(generated_by(&self.dir)))
+            .filter(|build| *build != builtin::StandardBuild::default());
         // The release whose conventions the outputs follow is the file's to
         // state, and the standard build reads it: stated before the standard
         // build is resolved, so that nothing it implies is stated a second time.
@@ -980,11 +987,34 @@ impl OdkRepo {
         spec.state_build(mine, &base, &defined_again);
         let derived = resolve(&spec)?;
         spec.state_rest(mine, &derived);
+        let mut whole = resolve(&spec)?;
+        if spec.state_what_came_out_otherwise(mine, &whole) {
+            whole = resolve(&spec)?;
+        }
+        // A variable the file holds to its value is held to it in the standard
+        // targets too. One that is another target than the file's base gives in
+        // that alone follows from the file, which does not state it.
+        if !spec.assigned.is_empty() {
+            let (stated, base) = (builtin::comparable(&whole), builtin::comparable(&base));
+            let named = |t: &crate::spec::ArtefactSpec| format!("target {}", t.target);
+            let mut short = spec.clone();
+            short.targets.retain(|t| t.extends || !base.contains_key(&named(t)));
+            if short.targets.len() < spec.targets.len() {
+                let implied = builtin::comparable(&resolve(&short)?);
+                let is_implied = |t: &crate::spec::ArtefactSpec| {
+                    let name = named(t);
+                    base.contains_key(&name) && implied.get(&name) == stated.get(&name)
+                };
+                short.targets = spec.targets.iter().filter(|t| t.extends || !is_implied(t)).cloned().collect();
+                if short.targets.len() < spec.targets.len() && builtin::comparable(&resolve(&short)?) == stated {
+                    spec = short;
+                }
+            }
+        }
         // Of the switches a target is said to exist under, and of the variables,
         // those the file implies without saying them are left out: a module is
         // of the `imports` group because it is an import's, whatever switch the
         // repository has.
-        let whole = resolve(&spec)?;
         let mut short = spec.clone();
         short.targets.iter_mut().for_each(|t| t.when.clear());
         short.variables.clear();
@@ -1078,7 +1108,7 @@ impl OdkRepo {
         };
         // The options under owlmake's names: what configures a tool owlmake does
         // not run is left out here, with a note.
-        let stated = builtin::from_odk_options(raw, true);
+        let stated = builtin::from_odk_options(raw, builtin::StandardBuild::of_release(generated_by(&self.dir)), true);
         let mut options = serde_json::Map::new();
         for (key, value) in stated.as_object().into_iter().flatten() {
             // A key that is not an option never had any effect.
@@ -2016,7 +2046,8 @@ fn edit_id(edit: &str) -> String {
 /// build is named after the id, so there is no build to plan without one.
 fn read_odk_yaml(path: &Path) -> Result<OdkYaml> {
     let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    parse_odk_yaml(&text, path)
+    let standard = builtin::StandardBuild::of_release(path.parent().and_then(generated_by));
+    parse_odk_yaml(&text, path, standard)
 }
 
 /// The one YAML document of an `<id>-odk.yaml`, as ODK reads it: a key given
@@ -2027,14 +2058,28 @@ pub(crate) fn odk_document(text: &str) -> Result<serde_yaml::Value> {
     yaml::document(text)
 }
 
-/// The options this module reads from the text of an `<id>-odk.yaml`.
-fn odk_options(text: &str) -> Result<OdkYaml> {
-    crate::dosdp::decode(odk_document(text)?)
+/// The options this module reads from the text of an `<id>-odk.yaml`, as the ODK
+/// release of `standard` reads it.
+fn odk_options(text: &str, standard: builtin::StandardBuild) -> Result<OdkYaml> {
+    let document = odk_document(text)?;
+    if standard == builtin::StandardBuild::Odk1_6 {
+        return crate::dosdp::decode(document);
+    }
+    let options = builtin::from_odk_options(serde_json::to_value(document)?, standard, false);
+    OdkYaml::of_options(options, standard)
+}
+
+impl OdkYaml {
+    /// The options this module reads of those of the `standard` build, under
+    /// owlmake's names.
+    fn of_options(options: serde_json::Value, standard: builtin::StandardBuild) -> Result<OdkYaml> {
+        serde_json::from_value(builtin::as_planned(options, standard)).context("reading the standard build's options")
+    }
 }
 
 /// [`read_odk_yaml`] over the text already read from `path`.
-fn parse_odk_yaml(text: &str, path: &Path) -> Result<OdkYaml> {
-    let yaml = odk_options(text)
+fn parse_odk_yaml(text: &str, path: &Path, standard: builtin::StandardBuild) -> Result<OdkYaml> {
+    let yaml = odk_options(text, standard)
         .with_context(|| format!("{} is not a readable ODK configuration", path.display()))?;
     if yaml.id.trim().is_empty() {
         bail!("{} names no `id`", path.display());
@@ -2043,20 +2088,26 @@ fn parse_odk_yaml(text: &str, path: &Path) -> Result<OdkYaml> {
 }
 
 /// The ODK release that generated the build file in `dir`, as the file names
-/// it (`ODK_VERSION_MAKEFILE = v1.6`), when there is one and it does.
-fn generated_by(dir: &Path) -> Option<workflows::Version> {
+/// it, when there is one and it does: in a variable (`ODK_VERSION_MAKEFILE =
+/// v1.6`), or in the line of its heading that says so (`# ODK Version: v1.7`),
+/// where it has no such variable.
+pub(crate) fn generated_by(dir: &Path) -> Option<workflows::Version> {
     let text = std::fs::read_to_string(dir.join("Makefile")).ok()?;
-    text.lines().find_map(|line| {
-        let (name, value) = line.split_once('=')?;
-        if name.trim_end_matches([':', '?']).trim() != "ODK_VERSION_MAKEFILE" {
-            return None;
-        }
+    let version = |value: &str| {
         let mut parts = value.trim().trim_start_matches('v').split('.').map(str::parse::<u32>);
         let major = parts.next()?.ok()?;
         let minor = parts.next()?.ok()?;
         let patch = parts.next().and_then(Result::ok).unwrap_or(0);
         Some((major, minor, patch))
-    })
+    };
+    let assigned = |line: &str| {
+        let (name, value) = line.split_once('=')?;
+        (name.trim_end_matches([':', '?']).trim() == "ODK_VERSION_MAKEFILE").then(|| version(value))?
+    };
+    let heading = || text.lines().take_while(|line| line.starts_with('#') || line.trim().is_empty());
+    text.lines()
+        .find_map(assigned)
+        .or_else(|| heading().find_map(|line| version(line.strip_prefix("# ODK Version:")?)))
 }
 
 fn find_odk_yaml(dir: &Path) -> Result<PathBuf> {

@@ -1,0 +1,13 @@
+id: cmp
+title: "Each format compressed as it says"
+release_artefacts: [base, full, custom-extra]
+release_date: true
+ensure_valid_rdfxml: false
+use_context: true
+export_formats:
+  - format: json
+    compressions: [none, gz]
+  - format: owl
+    compressions: [gz, none]
+  - format: db
+  - format: obo

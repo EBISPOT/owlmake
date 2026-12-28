@@ -1,0 +1,55 @@
+id: evr
+title: "Every variable, as a rule of the repository's own reads it"
+github_org: example
+repo: evr
+public_release: github
+use_context: true
+use_dosdps: true
+use_mappings: true
+use_translations: true
+use_custom_import_module: true
+remove_owl_nothing: true
+release_date: true
+release_artefacts: [simple, basic, custom-extra, base]
+primary_release: base
+export_formats: [owl, json, db]
+import_group:
+  export_obo: true
+  release_imports: true
+  use_base_merging: true
+  products:
+    - id: ro
+      use_variant: base
+    - id: go
+      exclude_from_merge: true
+components:
+  products:
+    - filename: one.owl
+    - filename: two.owl
+      use_template: true
+subset_group:
+  ids: [slim_a, slim_b]
+pattern_pipelines_group:
+  products:
+    - id: manual
+sssom_mappingset_group:
+  products:
+    - id: held
+      release_mappings: true
+    - id: kept
+bridge_group:
+  products:
+    - id: held
+babelon_translation_group:
+  release_merged_translations: true
+  products:
+    - id: evr-fr
+      language: fr
+      include_robot_template_synonyms: true
+    - id: evr-de
+      language: de
+robot:
+  report:
+    custom_profile: true
+    release_reports: true
+    upper_ontology: http://purl.obolibrary.org/obo/bfo.owl

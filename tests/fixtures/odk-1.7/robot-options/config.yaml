@@ -1,0 +1,28 @@
+id: rop
+title: "The options that stand under robot"
+report_fail_on: WARN
+obo_format_options: "--add-prefix 'X: http://example.org/X_'"
+robot_relax_options: "--not-read true"
+use_edit_file_imports: false
+edit_format: obo
+use_dosdps: false
+documentation:
+  documentation_system: mkdocs
+subset_group:
+  ids: [slim]
+robot:
+  reasoner: WHELK
+  obo_format_options: "--not-read"
+  relax_options: "--include-subclass-of false"
+  reduce_options: "--include-subproperties false"
+  plugins:
+    - name: flybase
+      mirror_from: http://example.org/flybase.jar
+  report:
+    fail_on: ERROR
+    release_reports: true
+    report_on: [rop-base.owl]
+    sparql_test_on: [edit, rop.owl]
+    ensure_owl2dl_profile: false
+    upper_ontology: http://purl.obolibrary.org/obo/bfo.owl
+    custom_sparql_exports: []

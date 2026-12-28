@@ -3666,7 +3666,7 @@ fn declared_components(repo: &OdkRepo) -> Vec<String> {
 /// The ODK release the repo itself declares, if it declares one.
 ///
 /// A repo built by the image states its release — in the Makefile's
-/// `ODK_VERSION_MAKEFILE`, in the wrapper script beside it, or as the `container:` of its
+/// `ODK_VERSION_MAKEFILE` or in its heading, in the wrapper script beside it, or as the `container:` of its
 /// workflows. A repo with a hand-written Makefile that launches its own tool
 /// states no release at all, and `None` is the honest answer: what it emulates is
 /// a tool version, recorded separately.
@@ -3682,7 +3682,7 @@ fn odk_declared_version(repo: &OdkRepo, make: &super::makefile::MakeModel) -> Op
     match parts.as_slice() {
         [maj, min, patch, ..] => Some((*maj, *min, *patch)),
         [maj, min] => Some((*maj, *min, 0)),
-        _ => odk_image_version(&repo.root, &repo.dir),
+        _ => super::generated_by(&repo.dir).or_else(|| odk_image_version(&repo.root, &repo.dir)),
     }
 }
 
@@ -6561,9 +6561,8 @@ fn mirror_inputs(repo: &OdkRepo, id: &str) -> Vec<String> {
             if p.starts_with("mirror-") && !is_a_target_of_its_own(&repo.make, &p) {
                 continue;
             }
-            let rule = repo.make.rule_for(&p).map(|(rule, _)| rule);
-            let made = rule.is_some_and(|rule| p.contains('/') || !rule.recipe.is_empty());
-            let held = rule.is_none();
+            let held = repo.make.rule_for(&p).is_none();
+            let made = p.contains('/') || has_a_recipe(repo, &p);
             if (made || held) && !out.contains(&p) {
                 out.push(p);
             }
@@ -6607,10 +6606,17 @@ fn mirror_intermediate(repo: &OdkRepo, id: &str) -> bool {
         && expanded_prereqs_opt(repo, rule, stem.as_ref(), &mirror, false).iter().any(|need| repo.make.phony.contains(need))
 }
 
+/// Whether making `name` does anything: its rule has a recipe, or the
+/// repository's file states steps for it.
+fn has_a_recipe(repo: &OdkRepo, name: &str) -> bool {
+    repo.make.rule_for(name).is_some_and(|(rule, _)| !rule.recipe.is_empty())
+        || repo.own_targets().iter().any(|t| t.target == name && !t.steps.is_empty())
+}
+
 /// Whether `name` is a phony target with a recipe: one that writes a file, if
 /// it writes any, under another name.
 fn makes_no_file(repo: &OdkRepo, name: &str) -> bool {
-    repo.make.phony.contains(name) && repo.make.rule_for(name).is_some_and(|(rule, _)| !rule.recipe.is_empty())
+    repo.make.phony.contains(name) && has_a_recipe(repo, name)
 }
 
 /// Whether a mirror's download is the recipe of a target other than the

@@ -1,0 +1,6 @@
+id: ocp
+title: "A pattern rule of the repository's own for its components"
+components:
+  products:
+    - filename: one.owl
+    - filename: two.owl
