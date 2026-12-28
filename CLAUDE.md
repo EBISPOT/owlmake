@@ -646,11 +646,12 @@ back. That is what makes the guard evidence rather than decoration.
 
 ### Running them
 
-The whole suite is slow to run locally, and CI runs all of it
-(`cargo test --profile ci`) on every pull request and every push to dev. The `ci`
-profile is the debug build with optimisation, its debug assertions and overflow
-checks on: the tests run several times faster in it, and it takes minutes to
-build, so it is for CI. Run only what bears on your change:
+The whole suite is slow to run locally, and CI runs all of it on every pull
+request and every push to dev: the library's own tests in the debug build, and
+the files under `tests/` with `--profile ci`. That profile is the debug build with
+optimisation, its debug assertions and overflow checks on: the tests run several
+times faster in it, and it takes minutes to build, so it is for CI. Run only what
+bears on your change:
 
 - **While you work**, run the tests for the code you touched, by name:
   `cargo test --lib odk::makefile::` or
