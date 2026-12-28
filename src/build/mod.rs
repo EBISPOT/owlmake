@@ -8892,12 +8892,10 @@ fn run_op(
                 ..Default::default()
             };
             let reason = |model| cmd::reason::reason_with(model, reasoner, &ropts);
-            let mut reasoned = match closure {
+            match closure {
                 None => reason(model)?,
                 Some(c) => over_closure(model, c, reason)?,
-            };
-            reasoned.mark_root_changed();
-            reasoned
+            }
         }
         Op::Relax { include_subclass_of } => cmd::relax::relax_with(
             model,
