@@ -724,7 +724,7 @@ fn pinned_by(repo: &Repo, target: &str) -> Option<Pin> {
         && is_mirror_target(repo, target)
         && (repo.mirrors_pinned || repo.target(target).is_none())
     {
-        return Some(Pin { flag: "MIR".into(), group: "mirrors".into(), explicit: repo.mirrors_pinned });
+        return Some(Pin::of(repo.plan, "mirrors", repo.mirrors_pinned));
     }
     // Kept by default, the imports are the modules and what else is made from a
     // mirror: an ordinary build fetches no mirror to cut them from again. Any
@@ -737,7 +737,7 @@ fn pinned_by(repo: &Repo, target: &str) -> Option<Pin> {
             || repo.plan.imports.iter().any(|i| names_one_file(repo, &i.output, target))
     };
     if !repo.refresh_imports && is_import_target(repo, target) && (repo.imports_off || made_from_a_mirror()) {
-        return Some(Pin { flag: "IMP".into(), group: "imports".into(), explicit: repo.imports_pinned });
+        return Some(Pin::of(repo.plan, "imports", repo.imports_pinned));
     }
     // A group of a repository's own invention is a plain list of targets, so
     // membership is the whole test. A member is matched by its path, as an
@@ -782,6 +782,8 @@ pub fn ruleless(
 /// Why a target is pinned: the switch that turned its rules off, and the group
 /// name that turns them back on.
 struct Pin {
+    /// The variable that switches the group; empty where none does, and only
+    /// `--keep` pins it.
     flag: String,
     group: String,
     /// Stated by the caller for THIS run, as against the group's default.
@@ -790,20 +792,36 @@ struct Pin {
 
 impl std::fmt::Display for Pin {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}=false", self.flag)
+        match self.flag.as_str() {
+            "" => write!(f, "--keep {}", self.group),
+            flag => write!(f, "{flag}=false"),
+        }
     }
 }
 
 impl Pin {
+    /// The pin of the plan's group `group`, by the switch the plan gives it.
+    fn of(plan: &Plan, group: &str, explicit: bool) -> Pin {
+        let flag = plan.refresh_groups.iter().find(|g| g.name == group).map(|g| g.flag.clone());
+        Pin { flag: flag.unwrap_or_default(), group: group.to_string(), explicit }
+    }
+
+    /// What a run says to have the group rebuilt.
+    fn undone_by(&self) -> String {
+        match self.flag.as_str() {
+            "" => format!("`--rebuild {}`", self.group),
+            flag => format!("{flag}=true (or `--rebuild {}`)", self.group),
+        }
+    }
+
     /// The error of a run that needs `target`, which this pin keeps, where
     /// there is no such file to keep.
     fn absent(&self, target: &str) -> anyhow::Error {
         anyhow::anyhow!(
             "`{target}` is pinned by {self} but is not present. \
              Under {self} the rules that build it do not exist, so there is nothing to \
-             build it from — re-run with {}=true (or `--rebuild {}`) to rebuild it",
-            self.flag,
-            self.group,
+             build it from — re-run with {} to rebuild it",
+            self.undone_by(),
         )
     }
 
@@ -1035,7 +1053,9 @@ fn is_past_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
 ///
 /// With them come the missing intermediates among what the rule itself needs.
 /// They are asked about again once the others are made, and are made themselves
-/// only where the target is.
+/// only where the target is. They wait for the others also where the target is not
+/// there, and so has to be made: with `a.out: a.mid check` a failing `check` leaves no
+/// `a.mid`.
 ///
 /// Nothing is looked at behind an intermediate the run has no rule for: one its
 /// caller pinned, or one made from a mirror this run cannot make.
@@ -1044,11 +1064,20 @@ fn looked_at_before<'r>(repo: &Repo<'r>, target: &str, needs: &'r [String]) -> (
     let mut unmade: Vec<&'r String> = Vec::new();
     let mut behind: std::collections::HashSet<&'r str> = Default::default();
     let mut waiting: Vec<(&'r String, bool)> = needs.iter().rev().map(|need| (need, true)).collect();
+    // Of a target that is made whatever its prerequisites are, each missing
+    // intermediate waits for the rest.
+    let is_made = repo.made_at(target).is_none() || made_again_anyway(repo, target);
+    let waits = |need: &str| {
+        is_made
+            && !repo.there(&repo.dir.join(need))
+            && repo.target(need).is_some_and(|rule| repo.is_intermediate(rule) && !repo.plan.phony.contains(&rule.target))
+    };
     while let Some((need, own)) = waiting.pop() {
-        let is_past = match own {
-            true => skip_missing_intermediate(repo, target, need),
-            false => is_past_intermediate(repo, target, need),
-        };
+        let is_past = waits(need)
+            || match own {
+                true => skip_missing_intermediate(repo, target, need),
+                false => is_past_intermediate(repo, target, need),
+            };
         if !is_past {
             if own || !first.contains(&need) {
                 first.push(need);
@@ -1490,7 +1519,7 @@ pub fn build_import_module(repo: &OdkRepo, plan: &Plan, id: &str, opts: &ExecOpt
         bail!("`{id}` is a mirror and is made into no module: `om make mirror/{id}.owl` builds it");
     }
     if opts.imports_pinned {
-        status!("make: `{}` pinned (IMP=false)", imp.output);
+        status!("make: `{}` {}", imp.output, Pin::of(plan, "imports", true).kept());
         return Ok(());
     }
     r.refresh_imports = true;
@@ -3034,7 +3063,7 @@ fn ensure_import_module(
         return Ok(false);
     }
     if present && !repo.refresh_imports {
-        status!("make: `{name}` is kept by default (IMP) but older than what it is made from — rebuilding it");
+        status!("make: `{name}` is kept by default (imports) but older than what it is made from — rebuilding it");
     }
     // A module on disk is rebuilt when an input of its pipeline — its mirror,
     // a seed — is newer than it, as any target is; only `-B` and `--rebuild
@@ -3047,13 +3076,15 @@ fn ensure_import_module(
         return Ok(false);
     }
     if !present && repo.imports_pinned {
+        let pin = Pin::of(repo.plan, "imports", true);
         bail!(
-            "`{name}` is an import module pinned by IMP=false but is not present. \
-             Under IMP=false nothing builds it — re-run with IMP=true (or `--rebuild imports`)"
+            "`{name}` is an import module pinned by {pin} but is not present. \
+             Under {pin} nothing builds it — re-run with {}",
+            pin.undone_by()
         );
     }
     if !present && !repo.refresh_imports {
-        status!("make: `{name}` is kept by default (IMP) but absent — building it from its pipeline this once");
+        status!("make: `{name}` is kept by default (imports) but absent — building it from its pipeline this once");
     }
     make_module(repo, imp)?;
     held.succeed();
@@ -3596,7 +3627,7 @@ fn ensure_merged_import(repo: &Repo, plan: &Plan, refresh_mirrors: bool) -> Resu
     let merged = merged_import_of(plan);
     let new = assumed_new(repo, merged);
     if repo.imports_pinned && !plan.imports.is_empty() {
-        let pin = Pin { flag: "IMP".into(), group: "imports".into(), explicit: true };
+        let pin = Pin::of(repo.plan, "imports", true);
         if !new && !repo.there(&repo.dir.join(merged)) {
             return Err(pin.absent(merged));
         }
@@ -6027,7 +6058,10 @@ fn mirror_as_made(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> 
     };
     if repo.there(&dest) && (!refresh || held.is_none()) && outdated.is_none() {
         if !refresh && !crate::progress::stage_active() {
-            let why = if repo.mirrors_pinned { "pinned (MIR=false)" } else { "is up to date" };
+            let why = match repo.mirrors_pinned {
+                true => Pin::of(repo.plan, "mirrors", true).kept(),
+                false => "is up to date".to_string(),
+            };
             status!("mirror: {} {why}, reusing {}", imp.id, dest.display());
         }
         return Ok(dest);
@@ -6040,12 +6074,14 @@ fn mirror_as_made(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> 
     // get a different one (P5).
     if !refresh {
         if repo.mirrors_pinned {
+            let pin = Pin::of(repo.plan, "mirrors", true);
             bail!(
-                "mirror `{}` is pinned by MIR=false but {} is not present. \
-                 Under MIR=false the mirror rules do not exist, so there is nothing to fetch it \
-                 with — re-run with MIR=true (or `--rebuild mirrors`) to download it",
+                "mirror `{}` is pinned by {pin} but {} is not present. \
+                 Under {pin} the mirror rules do not exist, so there is nothing to fetch it \
+                 with — re-run with {} to download it",
                 imp.id,
-                dest.display()
+                dest.display(),
+                pin.undone_by(),
             );
         }
         // Kept by the group's default and absent: there is no pinned copy to
