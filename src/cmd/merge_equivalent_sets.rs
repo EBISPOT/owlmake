@@ -168,7 +168,8 @@ fn has_prefix(iri: &str, prefix: &str) -> bool {
 pub fn merge_equivalent_sets(mut model: Model, options: &Options) -> Result<Model> {
     // 1. Classify and take the inferred equivalence cliques. An unsatisfiable
     //    class means the merge would conflate everything below it — refuse.
-    let (equiv_pairs, unsat) = crate::cmd::reason::equivalences(&model, options.reasoner)?;
+    let crate::cmd::reason::Equivalences { pairs, unsat, whelk } =
+        crate::cmd::reason::equivalences(&model, options.reasoner)?;
     if !unsat.is_empty() {
         anyhow::bail!(
             "merge-equivalent-sets: ontology contains {} unsatisfiable class(es), e.g. {}",
@@ -177,7 +178,7 @@ pub fn merge_equivalent_sets(mut model: Model, options: &Options) -> Result<Mode
         );
     }
     let mut uf = UnionFind::default();
-    for (a, b) in &equiv_pairs {
+    for (a, b) in &pairs {
         uf.union(a, b);
     }
     // What follows is about the ontology's own axioms.
@@ -192,12 +193,16 @@ pub fn merge_equivalent_sets(mut model: Model, options: &Options) -> Result<Mode
         cliques.entry(uf.find(&m)).or_default().push(m);
     }
     cliques.retain(|_, members| members.iter().any(|m| named.contains(m)));
-    if options.reasoner == ReasonerKind::Whelk {
-        leave_one_out(&mut cliques, &named);
+    if let Some(whelk) = &whelk {
+        leave_one_out(&mut cliques, &named, whelk);
     }
     for members in cliques.values_mut() {
-        members.sort();
-        let order = crate::owlapi_hash::class_node_order(members);
+        let order = if whelk.is_some() {
+            crate::owlapi_hash::class_node_order_of(members)
+        } else {
+            members.sort();
+            crate::owlapi_hash::class_node_order(members)
+        };
         let reordered: Vec<String> = order.into_iter().map(|i| members[i].clone()).collect();
         *members = reordered;
     }
@@ -278,7 +283,7 @@ pub fn merge_equivalent_sets(mut model: Model, options: &Options) -> Result<Mode
     // An assertion about anything else whose VALUE is a merged class does not name the
     // class as an entity, and keeps pointing at the old IRI.
     crate::cmd::rename::rename_entities_at_once(&mut model, &rename, |_| false);
-    rename_in_imports(&mut model, &rename);
+    rename_in_imports(&mut model, &rename)?;
 
     // 5. Drop reflexive axioms produced by the merge.
     let mut ont = SetOntology::new();
@@ -351,12 +356,17 @@ pub fn merge_equivalent_sets(mut model: Model, options: &Options) -> Result<Mode
     Ok(model)
 }
 
-/// Take out of each clique the member it is reached by. Under `whelk` a class's
-/// node is the other classes equivalent to it, so a clique is merged but for that
-/// one, and a pair is not merged at all. The nodes of `named`, the classes the
-/// ontology names, are taken in the order of a hash set of them; one that shares a
-/// member with a node before it is passed over.
-fn leave_one_out(cliques: &mut HashMap<String, Vec<String>>, named: &HashSet<String>) {
+/// Take out of each clique the member it is reached by, and leave the others in the
+/// order `whelk` hands them over. Under it a class's node is the other classes
+/// equivalent to it, so a clique is merged but for that one, and a pair is not
+/// merged at all. The nodes of `named`, the classes the ontology names, are taken
+/// in the order of a hash set of them; one that shares a member with a node before
+/// it is passed over.
+fn leave_one_out(
+    cliques: &mut HashMap<String, Vec<String>>,
+    named: &HashSet<String>,
+    whelk: &crate::reason::WhelkClassification,
+) {
     use crate::owlapi_hash::{class_hash, hashset_order};
     let mut classes: Vec<&String> = named.iter().collect();
     classes.sort();
@@ -377,16 +387,15 @@ fn leave_one_out(cliques: &mut HashMap<String, Vec<String>>, named: &HashSet<Str
     for i in hashset_order(&hashes) {
         reached.entry(&nodes[i].1).or_insert(&nodes[i].2);
     }
-    cliques.retain(|root, members| {
-        let Some(by) = reached.get(root) else { return false };
-        members.retain(|m| m != *by);
-        true
-    });
+    let (roots, by): (Vec<String>, Vec<&str>) =
+        reached.into_iter().map(|(root, by)| (root.clone(), by.as_str())).unzip();
+    *cliques = roots.into_iter().zip(whelk.equivalents(&by)).collect();
 }
 
 /// Rename the merged classes in what `model` holds of its imports: their axioms, for the
 /// next command that works on them, and what they say of an entity.
-fn rename_in_imports(model: &mut Model, rename: &HashMap<String, String>) {
+fn rename_in_imports(model: &mut Model, rename: &HashMap<String, String>) -> Result<()> {
+    let mut labels = HashMap::new();
     if let Some(mut apart) = model.imports_apart.take() {
         let mut content = SetOntology::new();
         for ac in std::mem::take(&mut apart.components) {
@@ -394,11 +403,13 @@ fn rename_in_imports(model: &mut Model, rename: &HashMap<String, String>) {
         }
         let mut content = Model::of_axioms(content, model);
         crate::cmd::rename::rename_entities_at_once(&mut content, rename, |_| false);
+        labels = crate::cmd::rename::labels_of(content.ont.iter(), rename);
         apart.components = content.ont.iter().cloned().collect();
         model.imports_changed.rename(apart.sources.clone(), rename);
         model.imports_apart = Some(apart);
     }
-    crate::cmd::rename::rename_what_imports_say(model, rename);
+    let changed = model.imports_changed.clone();
+    crate::cmd::rename::rename_what_imports_say(model, rename, &labels, &changed)
 }
 
 fn ann_assert(

@@ -54,15 +54,17 @@ impl HeldLabel<'_> {
 /// carries both "database_cross_reference" and "has cross-reference", and the
 /// order decides which one names it in every artefact.
 ///
-/// Two labels in one bucket at both levels stand in the order the document
-/// added them, which it does not record; the lexically smaller is taken first,
-/// so the pick is the same from one run to the next.
+/// Of two labels in one bucket of the entity's set, one a rename gave it
+/// ([`Model::labels_renamed`]) stands behind one it had. Any others in one bucket
+/// at both levels stand in the order the document added them, which it does not
+/// record; the lexically smaller is taken first, so the pick is the same from one
+/// run to the next.
 pub(crate) fn held_labels(model: &Model) -> HashMap<&str, HeldLabel<'_>> {
     use horned_owl::model::{AnnotationSubject, AnnotationValue, Component};
     const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
     let mut assertions = 0usize;
     let mut per_subject: HashMap<&str, usize> = HashMap::new();
-    let mut candidates: HashMap<&str, Vec<(i32, &AnnotationValue<RcStr>)>> = HashMap::new();
+    let mut candidates: HashMap<&str, Vec<(i32, &AnnotationValue<RcStr>, bool)>> = HashMap::new();
     for ac in model.ont.iter() {
         if let Component::AnnotationAssertion(aa) = &ac.component {
             assertions += 1;
@@ -78,6 +80,7 @@ pub(crate) fn held_labels(model: &Model) -> HashMap<&str, HeldLabel<'_>> {
                             model.natural_order(),
                         ),
                         &aa.ann.av,
+                        model.labels_renamed.contains(ac),
                     ));
                 }
             }
@@ -97,7 +100,7 @@ pub(crate) fn held_labels(model: &Model) -> HashMap<&str, HeldLabel<'_>> {
             vec![0]
         } else {
             let hashes: Vec<i32> = cands.iter().map(|c| c.0).collect();
-            crate::owlapi_hash::subject_assertion_order(&hashes, per_subject[subject], assertions)
+            crate::owlapi_hash::grown_assertion_order(&hashes, |i| cands[i].2, per_subject[subject], assertions)
         };
         let mut found: Option<HeldLabel> = None;
         for i in ordered {

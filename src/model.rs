@@ -83,6 +83,14 @@ impl ImportSource {
         ImportSource { iri: String::new(), path: Some(path.to_path_buf()), direct: false }
     }
 
+    /// The ontology the document holds.
+    pub(crate) fn read(&self) -> anyhow::Result<Model> {
+        match &self.path {
+            Some(path) => crate::io::load_import(path),
+            None => crate::io::load_import_iri(&self.iri),
+        }
+    }
+
     /// Whether this is the document of `other`, however the two spell its path.
     pub(crate) fn is_of(&self, other: &ImportSource) -> bool {
         self.origin().is_some_and(|origin| other.origin() == Some(origin))
@@ -152,13 +160,15 @@ impl ImportsChanged {
 
     /// Make to `closure`, which holds all the model imports, every change after the first
     /// `known`.
-    pub(crate) fn give_closure(&self, known: usize, closure: &mut Model) {
+    pub(crate) fn give_closure(&self, known: usize, closure: &mut Model) -> anyhow::Result<()> {
         for (_, change) in self.0.iter().skip(known) {
             change.make(closure);
             if let ImportChange::Renamed(map) = change {
-                crate::cmd::rename::rename_what_imports_say(closure, map);
+                let labels = crate::cmd::rename::labels_of(closure.ont.iter(), map);
+                crate::cmd::rename::rename_what_imports_say(closure, map, &labels, self)?;
             }
         }
+        Ok(())
     }
 
     /// The documents whose ontologies have changed, each once.
@@ -398,6 +408,10 @@ pub struct Model {
     pub imports_apart: Option<ImportsApart>,
     /// What the commands before have done to the ontologies this one imports.
     pub imports_changed: ImportsChanged,
+    /// The assertions of a label that a rename has given an entity. The entity's set
+    /// of assertions has them behind those it held before
+    /// ([`crate::io::entities::held_labels`]).
+    pub labels_renamed: std::collections::HashSet<AnnotatedComponent<RcStr>>,
     /// Where the imports of this document are found, for a command that works on
     /// the closure of a document read without it.
     pub imports_from: Option<ImportsFrom>,
@@ -664,6 +678,7 @@ impl Model {
             also_imported: Default::default(),
             imports_apart: None,
             imports_changed: Default::default(),
+            labels_renamed: Default::default(),
             imports_from: None,
             imports_unread: false,
             owl_shared_owners: std::collections::HashMap::new(),
@@ -729,6 +744,7 @@ impl Model {
             also_imported: Default::default(),
             imports_apart: None,
             imports_changed: Default::default(),
+            labels_renamed: Default::default(),
             imports_from: None,
             imports_unread: false,
             owl_shared_owners: std::collections::HashMap::new(),
@@ -780,6 +796,7 @@ impl Model {
         self.also_imported = other.also_imported.clone();
         self.imports_apart = other.imports_apart.clone();
         self.imports_changed = other.imports_changed.clone();
+        self.labels_renamed = other.labels_renamed.clone();
         self.imports_from = other.imports_from.clone();
         self.imports_unread = other.imports_unread;
         self.owl_shared_owners = other.owl_shared_owners.clone();

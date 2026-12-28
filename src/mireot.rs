@@ -275,7 +275,7 @@ impl Properties {
 
     /// The nodes directly above `p`'s: the node of each told parent of its
     /// members outside it, or the top node when they are told none. The top
-    /// node has none above it.
+    /// node has none above it, and nor has a property told only itself.
     fn super_nodes(&self, p: &str) -> Vec<Rc<Vec<String>>> {
         let start = self.node(p);
         if start.iter().any(|m| self.top.contains(m)) {
@@ -293,7 +293,8 @@ impl Properties {
                 }
             }
         }
-        if out.is_empty() {
+        let told_itself = start.len() == 1 && self.parents.get(&start[0]).is_some_and(|told| !told.is_empty());
+        if out.is_empty() && !told_itself {
             out.push(self.top.clone());
         }
         out
