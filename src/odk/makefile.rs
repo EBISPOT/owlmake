@@ -9405,14 +9405,26 @@ impl MakeModel {
     /// configuration reads it, and nothing where the run gives none. It does not where a
     /// line gives it a text below the rule, or, with none above, assigns it at all, which
     /// the run's environment does not replace; where a conditional tests it or decides what
-    /// it is; and where another part of the plan is decided under it.
+    /// it is; and where another part of the plan is decided under it. Nor does one that a
+    /// line assigns and another names by a text it works out (`$(LIST_$*)`): a pattern
+    /// target states what the configuration gives each variable its name may look up.
     fn is_a_list_everywhere(&self, name: &str) -> bool {
         let value = self.vars.get(name);
         value.is_none_or(|var| var.value.trim().is_empty() && !self.lists_unassigned.contains(name))
+            && (value.is_none() || !self.is_looked_up(name))
             && !Self::names_it(&self.assigned_in_conditionals, name)
             && !self.cond_vars.contains_key(name)
             && !self.tests.borrow().contains_key(name)
             && !self.holds_to_its_default(name)
+    }
+
+    /// Whether a line may name the variable `name` by a text it works out: the value of
+    /// another variable, or what the `%` of a pattern rule stands for.
+    fn is_looked_up(&self, name: &str) -> bool {
+        let needs = self.pattern_rules.iter().flat_map(|rule| rule.prereqs.iter().chain(&rule.order_only));
+        let named: std::collections::BTreeSet<String> =
+            self.read_by_lines.iter().cloned().chain(needs.flat_map(|need| read_in(need))).filter(|read| read.ends_with('*')).collect();
+        Self::names_it(&named, name)
     }
 
     /// Whether an assignment inside a conditional on a switch may give `name` a value

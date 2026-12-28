@@ -1,0 +1,5 @@
+exit 0
+echo "checked " > checked.txt
+echo "a has " > a.said
+echo "b has " > b.said
+echo "a:b from " > a_b.up
