@@ -4835,6 +4835,18 @@ fn an_individuals_element_is_the_last_of_its_types_that_names_one() {
     assert_eq!(owltools_fixture("element-types.ofn", "element-types.owl"), fixture_text("element-types.owltools.owl"));
 }
 
+/// The block of an entity types every entity its axioms name that the document declares
+/// nowhere, and where one of those has the entity's own IRI, the block is of that type
+/// too: a property that is asserted of itself is an `owl:DatatypeProperty` with
+/// `owl:NamedIndividual` inside, and one that annotates itself an
+/// `owl:AnnotationProperty`. The expected files are ROBOT 1.9.11's and that of OWLTools,
+/// which gives no type to a property an axiom is annotated with.
+#[test]
+fn a_property_that_describes_itself_is_typed_as_one_where_it_does() {
+    assert_eq!(convert_fixture("self-described.ofn", "self-described.owl", &[]), fixture_text("self-described.robot.owl"));
+    assert_eq!(owltools_fixture("self-described.ofn", "self-described.owl"), fixture_text("self-described.owltools.owl"));
+}
+
 /// A SWRL rule may have nothing in its body, which says its head always holds, or
 /// nothing in its head, which says its body never does: a side that is the empty list,
 /// and one the document leaves out. Each is read, and an RDF format writes such a side

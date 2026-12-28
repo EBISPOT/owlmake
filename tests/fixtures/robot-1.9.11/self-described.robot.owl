@@ -1,0 +1,342 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/self-described#"
+     xml:base="http://example.org/self-described"
+     xmlns:ex="http://example.org/"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://example.org/self-described"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Annotation properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/desc -->
+
+    <owl:AnnotationProperty rdf:about="http://example.org/desc"/>
+    
+
+
+    <!-- http://example.org/label -->
+
+    <owl:AnnotationProperty rdf:about="http://example.org/label"/>
+    
+
+
+    <!-- http://example.org/note -->
+
+    <owl:AnnotationProperty rdf:about="http://example.org/note"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Datatypes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/format -->
+
+    <rdfs:Datatype rdf:about="http://example.org/format"/>
+    
+
+
+    <!-- http://example.org/range -->
+
+    <rdfs:Datatype rdf:about="http://example.org/range"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Object Properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/domain -->
+
+    <owl:Class rdf:about="http://example.org/domain">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#ObjectProperty"/>
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+        <rdfs:domain rdf:resource="http://example.org/domain"/>
+    </owl:Class>
+    
+
+
+    <!-- http://example.org/not -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/not"/>
+    
+
+
+    <!-- http://example.org/part -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/part"/>
+    
+
+
+    <!-- http://example.org/rel -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/rel"/>
+    
+
+
+    <!-- http://example.org/some -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/some"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Data properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/declared -->
+
+    <owl:DatatypeProperty rdf:about="http://example.org/declared"/>
+    
+
+
+    <!-- http://example.org/issued -->
+
+    <owl:DatatypeProperty rdf:about="http://example.org/issued"/>
+    
+
+
+    <!-- http://example.org/range -->
+
+    <rdfs:Datatype rdf:about="http://example.org/range">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#DatatypeProperty"/>
+        <rdfs:range rdf:resource="http://example.org/range"/>
+    </rdfs:Datatype>
+    
+
+
+    <!-- http://example.org/type -->
+
+    <owl:DatatypeProperty rdf:about="http://example.org/type"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/C -->
+
+    <owl:Class rdf:about="http://example.org/C"/>
+    
+
+
+    <!-- http://example.org/desc -->
+
+    <owl:Class rdf:about="http://example.org/desc"/>
+    
+
+
+    <!-- http://example.org/domain -->
+
+    <owl:Class rdf:about="http://example.org/domain"/>
+    
+
+
+    <!-- http://example.org/label -->
+
+    <owl:Class rdf:about="http://example.org/label"/>
+    
+
+
+    <!-- http://example.org/note -->
+
+    <owl:AnnotationProperty rdf:about="http://example.org/note">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/>
+        <rdfs:subClassOf rdf:resource="http://example.org/C"/>
+    </owl:AnnotationProperty>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/note"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/C"/>
+        <ex:note>of the axiom</ex:note>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/part -->
+
+    <owl:Class rdf:about="http://example.org/part"/>
+    
+
+
+    <!-- http://example.org/some -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/some">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/some"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/C"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://example.org/type -->
+
+    <owl:Class rdf:about="http://example.org/type"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Individuals
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/declared -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/declared">
+        <ex:declared>a declared property of itself</ex:declared>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://example.org/format -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/format">
+        <ex:issued rdf:datatype="http://example.org/format">a literal of its own datatype</ex:issued>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://example.org/issued -->
+
+    <owl:DatatypeProperty rdf:about="http://example.org/issued">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#NamedIndividual"/>
+        <rdf:type rdf:resource="http://example.org/C"/>
+        <ex:issued>2008</ex:issued>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://example.org/not -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/not">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#NamedIndividual"/>
+    </owl:ObjectProperty>
+    <rdf:Description>
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#NegativePropertyAssertion"/>
+        <owl:sourceIndividual rdf:resource="http://example.org/not"/>
+        <owl:assertionProperty rdf:resource="http://example.org/not"/>
+        <owl:targetIndividual rdf:resource="http://example.org/other"/>
+    </rdf:Description>
+    
+
+
+    <!-- http://example.org/other -->
+
+    <owl:NamedIndividual rdf:about="http://example.org/other"/>
+    
+
+
+    <!-- http://example.org/part -->
+
+    <owl:Class rdf:about="http://example.org/part">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#NamedIndividual"/>
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#ObjectProperty"/>
+        <rdf:type>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/part"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/part"/>
+            </owl:Restriction>
+        </rdf:type>
+    </owl:Class>
+    
+
+
+    <!-- http://example.org/rel -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/rel">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#NamedIndividual"/>
+        <ex:rel rdf:resource="http://example.org/other"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://example.org/type -->
+
+    <owl:DatatypeProperty rdf:about="http://example.org/type">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#NamedIndividual"/>
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/>
+        <rdf:type rdf:resource="http://example.org/type"/>
+        <ex:type>three kinds</ex:type>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Annotations
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    <owl:AnnotationProperty rdf:about="http://example.org/desc">
+        <ex:desc>text</ex:desc>
+    </owl:AnnotationProperty>
+    <owl:AnnotationProperty rdf:about="http://example.org/label">
+        <rdfs:label>label</rdfs:label>
+    </owl:AnnotationProperty>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/label"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#label"/>
+        <owl:annotatedTarget>label</owl:annotatedTarget>
+        <ex:label>of the assertion</ex:label>
+    </owl:Axiom>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+

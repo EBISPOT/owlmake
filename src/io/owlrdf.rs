@@ -2164,6 +2164,18 @@ fn element_of(mut types: Vec<String>, prefixes: &[(String, String)]) -> (String,
     (elem, lines)
 }
 
+/// The type a document states of an entity that is a `kind`.
+fn type_iri(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Class => "http://www.w3.org/2002/07/owl#Class",
+        Kind::ObjectProperty => "http://www.w3.org/2002/07/owl#ObjectProperty",
+        Kind::DataProperty => "http://www.w3.org/2002/07/owl#DatatypeProperty",
+        Kind::NamedIndividual => OWL_NAMED_INDIVIDUAL,
+        Kind::AnnotationProperty => "http://www.w3.org/2002/07/owl#AnnotationProperty",
+        Kind::Datatype => "http://www.w3.org/2000/01/rdf-schema#Datatype",
+    }
+}
+
 /// The element of a block that states an entity's type as `kind`.
 fn type_element(kind: Kind) -> &'static str {
     match kind {
@@ -6262,21 +6274,6 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         .map(|(m, k, _)| (*k, m.clone()))
         .collect();
     let missing_type = |k: Kind, iri: &str| typed_roots.contains(&(k, iri.to_string()));
-    // The element of an entity's block names its kind where the ontology declares
-    // it or has to state its type itself (an individual's may name a built-in
-    // class it is an instance of instead). A block of an entity that is built in,
-    // or that an ontology it imports has, says nothing of the kind and is an
-    // `rdf:Description`: EFO's edit file holds axioms about classes of CHEBI, GO
-    // and MONDO that its imports declare, and RO's the axioms of properties that
-    // its components do.
-    let entity_element = |kind: Kind, iri: &str| {
-        let declared = declared_entities.contains(&(kind, iri.to_string()));
-        if declared || states_type(kind, iri) {
-            type_element(kind)
-        } else {
-            "rdf:Description"
-        }
-    };
     // A PUNNED IRI's annotation assertions never attach to a typed block: they are
     // picked up in the trailing `Annotations` section instead — the same place an
     // IRI that is no entity at all is rendered. GSSO puns `GSSO_000699` as both a
@@ -6294,6 +6291,54 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         }
     }
     let punned = &punned;
+    // The other kinds an entity's block types it as. The block types every entity its
+    // axioms name whose type the document has to state, and one of those may have the
+    // block's own IRI: a property that is asserted of itself, as in
+    // `ex:issued ex:issued "2008"`, is an individual and a property in the
+    // individual's block. By the type of the block's kind (none for the block of an
+    // IRI's annotations) and its IRI, in the order the block's axioms name them. The
+    // OWL API 4.5.6 profile types no property for annotating an axiom.
+    let block_type = |ac: &AnnotatedComponent<RcStr>| crate::io::genid::owner_kind(&ac.component).map(|k| k.type_iri());
+    let mut also_typed: HashMap<(Option<&str>, &str), Vec<&str>> = HashMap::new();
+    if !punned.is_empty() {
+        let mut naming: Vec<(&str, &AnnotatedComponent<RcStr>, Vec<&str>)> = Vec::new();
+        for ac in model.ont.iter() {
+            let Some(iri) = crate::io::genid::owner_iri(&ac.component).and_then(|iri| punned.get(&iri)) else { continue };
+            let types: Vec<&str> = crate::io::entities::kinds_named(ac, !model.owlapi_456, iri)
+                .into_iter()
+                .filter(|kind| states_type(*kind, iri))
+                .map(type_iri)
+                .filter(|t| Some(*t) != block_type(ac))
+                .collect();
+            if !types.is_empty() {
+                naming.push((iri, ac, types));
+            }
+        }
+        naming.sort_by(|a, b| crate::io::genid::cmp_annotated_axiom(a.1, b.1));
+        for (iri, ac, types) in naming {
+            let block = also_typed.entry((block_type(ac), iri)).or_default();
+            for t in types {
+                if !block.contains(&t) {
+                    block.push(t);
+                }
+            }
+        }
+    }
+    let also_typed = |kind: Option<Kind>, iri: &str| -> Vec<String> {
+        also_typed.get(&(kind.map(type_iri), iri)).into_iter().flatten().map(|t| t.to_string()).collect()
+    };
+    // The types an entity's block states: its kind where the ontology declares it or
+    // has to state its type itself, then the other kinds it types it as. An entity that
+    // is built in, or that an ontology it imports has, has no type of its own there:
+    // EFO's edit file holds axioms about classes of CHEBI, GO and MONDO that its
+    // imports declare, and RO's the axioms of properties that its components do.
+    let own_type = |kind: Kind, iri: &str| {
+        let stated = declared_entities.contains(&(kind, iri.to_string())) || states_type(kind, iri);
+        stated.then(|| type_iri(kind).to_string())
+    };
+    let entity_element = |kind: Kind, iri: &str| {
+        element_of(own_type(kind, iri).into_iter().chain(also_typed(Some(kind), iri)).collect(), &prefixes)
+    };
     {
         let sig = crate::cmd::select::signature_entities(model);
         // A BUILT-IN entity never gets a stub either: an ontology using
@@ -6518,8 +6563,8 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             prefixes,
         );
         let after = place_defs(&roots, Some(&defs));
-        let elem = entity_element(Kind::AnnotationProperty, iri);
-        write_entity(w, iri, elem, iri, &body, &after)?;
+        let (elem, types) = entity_element(Kind::AnnotationProperty, iri);
+        write_entity(w, iri, &elem, iri, &format!("{types}{body}"), &after)?;
         write_root_blocks(w, iri, &root_blocks, &roots, &missing_type)?;
     }
 
@@ -6562,7 +6607,8 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             prefixes,
         );
         let after = place_defs(&format!("{defs_after}{roots}"), Some(&defs));
-        write_entity(w, iri, entity_element(Kind::Datatype, iri), iri, &body, &after)?;
+        let (elem, types) = entity_element(Kind::Datatype, iri);
+        write_entity(w, iri, &elem, iri, &format!("{types}{body}"), &after)?;
         write_root_blocks(w, iri, &root_blocks, &roots, &missing_type)?;
     }
     // A datatype's block uses the `rdfs:Datatype` element, not an `owl:` one; it
@@ -6741,7 +6787,8 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         root_defs.extend(chain_defs.get(iri).into_iter().flatten().cloned());
         root_defs.extend(inv_defs.get(iri).into_iter().flatten().cloned());
         let after = place_defs(&format!("{defs}{anon_roots}"), Some(&root_defs));
-        write_entity(w, iri, entity_element(Kind::ObjectProperty, iri), iri, &body, &after)?;
+        let (elem, types) = entity_element(Kind::ObjectProperty, iri);
+        write_entity(w, iri, &elem, iri, &format!("{types}{body}"), &after)?;
         write_root_blocks(w, iri, &root_blocks, &anon_roots, &missing_type)?;
     }
 
@@ -6821,7 +6868,8 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 prefixes,
             );
             let after = place_defs(&format!("{dr_defs}{anon_roots}"), Some(&root_defs));
-            write_entity(w, iri, entity_element(Kind::DataProperty, iri), iri, &body, &after)?;
+            let (elem, types) = entity_element(Kind::DataProperty, iri);
+            write_entity(w, iri, &elem, iri, &format!("{types}{body}"), &after)?;
             write_root_blocks(w, iri, &root_blocks, &anon_roots, &missing_type)?;
         }
     }
@@ -7286,8 +7334,8 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         root_defs.extend(chain_defs.get(iri).into_iter().flatten().cloned());
         let after = place_defs_after(&anon_defs, &format!("{list_defs}{reifs}"), Some(&root_defs));
         let anon_roots = reifs;
-        let elem = entity_element(Kind::Class, iri);
-        write_entity(w, iri, elem, iri, &body, &after)?;
+        let (elem, types) = entity_element(Kind::Class, iri);
+        write_entity(w, iri, &elem, iri, &format!("{types}{body}"), &after)?;
         write_root_blocks(w, iri, &root_blocks, &anon_roots, &missing_type)?;
     }
     // owl:Thing is a built-in class, and an UNDECLARED entity carrying only
@@ -7313,15 +7361,21 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             let (abody, ann_after) = annotation_body(iri, entity_anns(iri), None, prefixes);
             let mut body = String::new();
             // Its declared type first, where the document states it, then every
-            // class it is asserted to be of; the last that may names the element
-            // ([`names_an_element`]). OBI does both: one obsolete role typed
+            // class it is asserted to be of and every other kind its axioms name it
+            // as; the last that may names the element ([`names_an_element`]). OBI does both: one obsolete role typed
             // `owl:Thing` is an `owl:Thing` with `owl:NamedIndividual` inside, and
             // the rest, typed by OBI's classes, are `owl:NamedIndividual`s.
-            let mut types = sorted_res(&ind_types, iri);
-            if entity_element(Kind::NamedIndividual, iri) == type_element(Kind::NamedIndividual) {
-                types.retain(|t| t != OWL_NAMED_INDIVIDUAL);
-                types.insert(0, OWL_NAMED_INDIVIDUAL.to_string());
+            let mut types: Vec<String> = own_type(Kind::NamedIndividual, iri).into_iter().collect();
+            let also = also_typed(Some(Kind::NamedIndividual), iri);
+            for t in sorted_res(&ind_types, iri) {
+                if t == *iri && also.iter().any(|t| t == type_iri(Kind::Class)) {
+                    types.push(type_iri(Kind::Class).to_string());
+                }
+                types.push(t);
             }
+            types.extend(also);
+            let mut stated = HashSet::new();
+            types.retain(|t| stated.insert(t.clone()));
             let (elem, types) = element_of(types, prefixes);
             body.push_str(&types);
             // A named type is a bare `rdf:resource` and sorts ahead of every
@@ -7521,8 +7575,8 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
 
     // Annotations: annotation assertions whose subject IRI no typed block carried
     // — the IRI is punned, or it is in no entity signature at all. So both an IRI
-    // that is no entity AND one that is two entities land here, under an
-    // `rdf:Description` (no leading `<!-- IRI -->` comment).
+    // that is no entity AND one that is two entities land here (no leading
+    // `<!-- IRI -->` comment).
     let typed: std::collections::HashSet<&String> = ann_props
         .iter()
         .chain(datatypes.iter())
@@ -7561,11 +7615,14 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             let (after, root_defs) =
                 order_roots(iri, &after, reif_genids.get(*iri), &genid_pass.nested, &mut stated_nested, prefixes);
             let after = place_defs(&after, Some(&root_defs));
-            // rdf:Description block, no per-entity comment or separators.
+            // An `rdf:Description` unless the IRI is a property that annotates itself,
+            // with no per-entity comment or separators.
+            let (elem, types) = element_of(also_typed(None, iri), prefixes);
+            let body = format!("{types}{body}");
             let about = esc_attr(iri);
             let block = match body.as_str() {
-                "" => format!("    <rdf:Description rdf:about=\"{about}\"/>\n"),
-                _ => format!("    <rdf:Description rdf:about=\"{about}\">\n{body}    </rdf:Description>\n"),
+                "" => format!("    <{elem} rdf:about=\"{about}\"/>\n"),
+                _ => format!("    <{elem} rdf:about=\"{about}\">\n{body}    </{elem}>\n"),
             };
             write!(w, "{}", resolve_anon(iri, &format!("{block}{after}")))?;
             end_object(w)?;

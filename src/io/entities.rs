@@ -317,6 +317,53 @@ pub(crate) fn axiom_signature(model: &Model, ax: &horned_owl::model::AnnotatedCo
     walk.into_visit().out
 }
 
+/// The kinds of entity `ax` names `iri` as, and then those its annotations do where
+/// `annotations` says to read them, each once, in the order they name it. What a
+/// literal's datatype names is not one of them.
+pub(crate) fn kinds_named(
+    ax: &horned_owl::model::AnnotatedComponent<RcStr>,
+    annotations: bool,
+    iri: &str,
+) -> Vec<Kind> {
+    struct Named<'a> {
+        iri: &'a str,
+        kinds: Vec<Kind>,
+    }
+    impl Named<'_> {
+        fn note(&mut self, kind: Kind, iri: &str) {
+            if iri == self.iri && !self.kinds.contains(&kind) {
+                self.kinds.push(kind);
+            }
+        }
+    }
+    impl Visit<RcStr> for Named<'_> {
+        fn visit_class(&mut self, e: &Class<RcStr>) {
+            self.note(Kind::Class, e.0.as_ref());
+        }
+        fn visit_object_property(&mut self, e: &ObjectProperty<RcStr>) {
+            self.note(Kind::ObjectProperty, e.0.as_ref());
+        }
+        fn visit_data_property(&mut self, e: &DataProperty<RcStr>) {
+            self.note(Kind::DataProperty, e.0.as_ref());
+        }
+        fn visit_named_individual(&mut self, e: &NamedIndividual<RcStr>) {
+            self.note(Kind::NamedIndividual, e.0.as_ref());
+        }
+        fn visit_annotation_property(&mut self, e: &AnnotationProperty<RcStr>) {
+            self.note(Kind::AnnotationProperty, e.0.as_ref());
+        }
+        fn visit_datatype(&mut self, e: &Datatype<RcStr>) {
+            self.note(Kind::Datatype, e.0.as_ref());
+        }
+    }
+    let mut walk = Walk::new(Named { iri, kinds: Vec::new() });
+    walk.component(&ax.component);
+    if annotations {
+        walk.annotation_set(&ax.ann);
+    }
+    walk.into_visit().kinds
+}
+
 fn signature_of<'a>(
     model: &Model,
     components: impl Iterator<Item = &'a horned_owl::model::AnnotatedComponent<RcStr>>,

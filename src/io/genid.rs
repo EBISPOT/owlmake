@@ -3936,7 +3936,7 @@ pub(crate) fn ordered_opes(members: &[OPE<RcStr>]) -> Vec<&OPE<RcStr>> {
 }
 
 /// Owning entity IRI for an axiom: the entity whose block it renders inside.
-fn owner_iri(c: &Component<RcStr>) -> Option<String> {
+pub(crate) fn owner_iri(c: &Component<RcStr>) -> Option<String> {
     match c {
         Component::SubClassOf(ax) => match &ax.sub {
             CE::Class(s) => Some(s.0.as_ref().to_string()),
@@ -4031,7 +4031,7 @@ fn owner_iri(c: &Component<RcStr>) -> Option<String> {
 
 /// The kind of entity whose graph states an axiom ([`owner_iri`]). None for an
 /// annotation assertion, which is about an IRI.
-fn owner_kind(c: &Component<RcStr>) -> Option<Kind> {
+pub(crate) fn owner_kind(c: &Component<RcStr>) -> Option<Kind> {
     Some(match c {
         Component::SubClassOf(_)
         | Component::EquivalentClasses(_)
