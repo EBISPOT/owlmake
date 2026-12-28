@@ -133,20 +133,15 @@ fn repository_for(fixture: &Path, test: &str) -> std::path::PathBuf {
 #[test]
 fn builtin_rules_resolve_to_what_odk_generates() {
     let names: Vec<_> = fixtures_of("odk-1.6.1").into_iter().chain(fixtures_of("odk-1.6")).collect();
-    let mut failed = Vec::new();
-    for fixture in &names {
+    let failed = spread::over(&names, |fixture| {
         let root = repository_for(fixture, "oracle");
         let problems = compare(&root);
         let _ = std::fs::remove_dir_all(&root);
         let name = fixture.file_name().unwrap().to_string_lossy().to_string();
-        eprintln!("== fixture {name}: {} difference(s)", problems.len());
-        for p in &problems {
-            eprintln!("{p}\n");
-        }
-        if !problems.is_empty() {
-            failed.push(name);
-        }
-    }
+        eprintln!("== fixture {name}: {} difference(s)\n{}", problems.len(), problems.join("\n\n"));
+        (!problems.is_empty()).then_some(name)
+    });
+    let failed: Vec<String> = failed.into_iter().flatten().collect();
     assert!(failed.is_empty(), "fixtures whose plans differ: {failed:?}");
 }
 
@@ -383,23 +378,18 @@ use owlmake::odk::builtin::differences;
 /// the one whose file does state them all.
 #[test]
 fn a_standard_file_alone_resolves_to_the_same_plan() {
-    let mut failed = Vec::new();
-    for fixture in &fixtures_of("odk-1.6.1").into_iter().chain(fixtures_of("odk-1.6")).collect::<Vec<_>>() {
-        if fixture.ends_with(HEADER_INCLUDED) {
-            continue;
-        }
+    let mut names: Vec<_> = fixtures_of("odk-1.6.1").into_iter().chain(fixtures_of("odk-1.6")).collect();
+    names.retain(|fixture| !fixture.ends_with(HEADER_INCLUDED));
+    let failed = spread::over(&names, |fixture| {
         let name = fixture.file_name().unwrap().to_string_lossy().to_string();
         let root = repository_for(fixture, "standard");
         let (lines, problems) = file_alone_differences(&root, &name, true);
-        eprintln!("== standard file {name}: {lines} lines, {} difference(s)", problems.len());
-        for p in &problems {
-            eprintln!("{p}\n");
-        }
-        if !problems.is_empty() {
-            failed.push(name);
-        }
+        let differ = problems.len();
+        eprintln!("== standard file {name}: {lines} lines, {differ} difference(s)\n{}", problems.join("\n\n"));
         let _ = std::fs::remove_dir_all(&root);
-    }
+        (!problems.is_empty()).then_some(name)
+    });
+    let failed: Vec<String> = failed.into_iter().flatten().collect();
     assert!(failed.is_empty(), "fixtures whose plan changed: {failed:?}");
 }
 

@@ -5,10 +5,11 @@ name: CI
 # drives the freshly built owlmake binary against the fixtures in tests/ — so it
 # needs no network services and no language runtime beyond the binary itself.
 #
-# Four independent jobs run in parallel, so a run takes as long as its slowest
-# one rather than all of them end to end:
+# These jobs run in parallel, so a run takes as long as its slowest one rather
+# than all of them end to end:
 #
-#   * test    the suites under tests/, which drive the `om` binary
+#   * test    the suites under tests/, which drive the `om` binary, over two
+#             runners: `builtin_rules`, and every other
 #   * unit    the tests inside the library, and clippy
 #   * wasm    the WebAssembly package, smoke-tested under Node
 #   * python  the native extension wheel, smoke-tested under CPython
@@ -28,9 +29,14 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/dev' }}
 
 jobs:
+  # `builtin_rules` takes about as long as the others together.
   test:
-    name: test
+    name: test (${{ matrix.suites }})
     runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        suites: [builtin_rules, others]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
@@ -42,17 +48,30 @@ jobs:
       - name: Cache cargo build
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2
 
+      # What cargo itself lists, so that a file added under tests/ is run.
+      - name: Name the suites
+        run: |
+          if [ "${{ matrix.suites }}" = builtin_rules ]; then
+            suites="--test builtin_rules"
+          else
+            suites="--bins $(cargo metadata --locked --no-deps --format-version 1 | jq -r '
+              [.packages[] | select(.name == "owlmake") | .targets[]
+               | select(.kind == ["test"] and .name != "builtin_rules") | "--test \(.name)"] | join(" ")')"
+          fi
+          echo "$suites"
+          echo "SUITES=$suites" >> "$GITHUB_ENV"
+
       # The `ci` profile (Cargo.toml) is `dev` with optimisation: debug
-      # assertions and overflow checks are on. `--test '*'` is every file under
-      # tests/. The library's own tests are the `unit` job's, since they need the
-      # library compiled a second time.
+      # assertions and overflow checks are on. The library's own tests are the
+      # `unit` job's, since they need the library compiled a second time.
       - name: Build (tests)
-        run: cargo test --locked --profile ci --bins --test '*' --no-run
+        run: cargo test --locked --profile ci $SUITES --no-run
 
       - name: Test
-        run: cargo test --locked --profile ci --bins --test '*' -- --nocapture
+        run: cargo test --locked --profile ci $SUITES -- --nocapture
 
       - name: Test (documentation)
+        if: matrix.suites == 'others'
         run: cargo test --locked --profile ci --doc
 
   # Not optimised: these tests take seconds either way, and the library compiles
