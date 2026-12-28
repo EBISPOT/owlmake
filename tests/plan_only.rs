@@ -1366,7 +1366,8 @@ fn the_imports_are_refreshed_without_their_mirrors() {
 /// `refresh-imports` fetches the mirrors and makes the modules whatever the run
 /// says of `MIR` and `IMP`: its recipe is a make that is given `IMP=true MIR=true`,
 /// and the command line of a make outranks what the one that started it was
-/// given. So does the first goal it names, `clean`.
+/// given. So does the first goal it names, `clean`, and so does everything the
+/// modules are made from: a component the edit file imports is fetched for the seed.
 #[test]
 fn a_refresh_target_is_under_the_switches_its_recipe_gives() {
     let root = scratch("refresh_switches");
@@ -1382,7 +1383,9 @@ fn a_refresh_target_is_under_the_switches_its_recipe_gives() {
              release_artefacts:\n- full\n\
              export_formats:\n- owl\n\
              import_group:\n  products:\n  - id: up\n\
-             \x20   mirror_from: http://127.0.0.1:{port}/up.owl\n"
+             \x20   mirror_from: http://127.0.0.1:{port}/up.owl\n\
+             components:\n  products:\n  - filename: part.owl\n\
+             \x20   source: http://127.0.0.1:{port}/part.owl\n"
         ),
     );
     write(
@@ -1398,6 +1401,7 @@ fn a_refresh_target_is_under_the_switches_its_recipe_gives() {
     write(&ont.join("imports/up_terms.txt"), "http://example.org/up/UP_0000001\n");
     let (mirror, module, left) =
         (ont.join("mirror/up.owl"), ont.join("imports/up_import.owl"), ont.join("tmp/left.txt"));
+    let part = ont.join("components/part.owl");
     for (target, given) in [
         ("refresh-imports", &[][..]),
         ("refresh-imports", &["MIR=false"]),
@@ -1407,16 +1411,17 @@ fn a_refresh_target_is_under_the_switches_its_recipe_gives() {
     ] {
         write(&mirror, "Ontology(<http://example.org/on_disk.owl>)\n");
         write(&module, "Ontology(<http://example.org/stale.owl>)\n");
+        write(&part, "Ontology(<http://example.org/stale.owl>)\n");
         write(&left, "an earlier build's\n");
         asked.lock().unwrap().clear();
         let out = bin().args(["make", target]).args(given).arg("-C").arg(&root).output().unwrap();
         let said = String::from_utf8_lossy(&out.stderr).to_string();
         assert!(out.status.success(), "`om make {target}` {given:?} failed:\n{said}");
-        assert_eq!(*asked.lock().unwrap(), ["/up.owl"], "what `om make {target}` {given:?} fetched:\n{said}");
-        for made in [&mirror, &module] {
+        assert_eq!(*asked.lock().unwrap(), ["/up.owl", "/part.owl"], "what `om make {target}` {given:?} fetched:\n{said}");
+        for (made, from) in [(&mirror, "/up.owl"), (&module, "/up.owl"), (&part, "/part.owl")] {
             let text = std::fs::read_to_string(made).unwrap_or_default();
             assert!(
-                text.contains("fetched from /up.owl"),
+                text.contains(&format!("fetched from {from}")),
                 "`om make {target}` {given:?} left {} as it was:\n{text}\n{said}",
                 made.display()
             );
@@ -1424,6 +1429,72 @@ fn a_refresh_target_is_under_the_switches_its_recipe_gives() {
         assert!(!left.exists(), "`om make {target}` {given:?} did not clean first:\n{said}");
     }
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// While `IMP_LARGE` is off no rule fetches the mirror of an import marked `is_large`: a
+/// module is cut from the mirror there is, and where there is none the run fails, as
+/// GNU Make 4.3 and ROBOT fail on the generated Makefile. The other mirrors are fetched
+/// all the same, and `mirror-<id>` is a name with nothing to be done for it.
+#[test]
+fn the_mirror_of_a_large_import_stands_while_its_switch_is_off() {
+    let (port, asked) = serve_mirrors();
+    for merging in [false, true] {
+        let root = scratch(&format!("large_import_{merging}"));
+        let ont = root.join("src/ontology");
+        write(
+            &root.join("owlmake.yaml"),
+            &format!(
+                "emulate_odk_version: 1.6.1\n\
+                 id: tiny\n\
+                 uribase: http://example.org\n\
+                 edit_format: ofn\n\
+                 import_group:\n  use_base_merging: {merging}\n  products:\n\
+                 \x20 - id: up\n    mirror_from: http://127.0.0.1:{port}/up.owl\n\
+                 \x20 - id: big\n    is_large: true\n    mirror_from: http://127.0.0.1:{port}/big.owl\n"
+            ),
+        );
+        write(&ont.join("tiny-edit.ofn"), "Ontology(<http://example.org/tiny.owl>)\n");
+        write(
+            &root.join("src/sparql/terms.sparql"),
+            "SELECT DISTINCT ?term WHERE { { ?s ?p ?term . } UNION { ?term ?p2 ?o . } FILTER(isIRI(?term)) }\n",
+        );
+        write(&ont.join("imports/up_terms.txt"), "http://example.org/up/UP_0000001\n");
+        write(&ont.join("imports/big_terms.txt"), "http://example.org/big/BIG_0000001\n");
+        let run = |args: &[&str]| {
+            asked.lock().unwrap().clear();
+            let out = bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+            let fetched = asked.lock().unwrap().clone();
+            (out.status.success(), fetched, String::from_utf8_lossy(&out.stderr).to_string())
+        };
+        let mirror = ont.join("mirror/big.owl");
+        let module = ont.join(if merging { "imports/merged_import.owl" } else { "imports/big_import.owl" });
+
+        // Also of a module that is there, which make has a rule for all the same.
+        write(&module, "Ontology(<http://example.org/stale.owl>)\n");
+        age(&module, 60);
+        let (ok, fetched, said) = run(&["all_imports", "IMP_LARGE=false"]);
+        assert!(!ok && said.contains("`big` is pinned by IMP_LARGE=false"), "a mirror nothing fetches was made up for:\n{said}");
+        assert_eq!(fetched, ["/up.owl"], "merging {merging}:\n{said}");
+
+        let kept = "Ontology(<http://example.org/big.owl>\n\
+                    Declaration(Class(<http://example.org/big/BIG_0000001>))\n\
+                    AnnotationAssertion(<http://www.w3.org/2000/01/rdf-schema#label> <http://example.org/big/BIG_0000001> \"on disk\")\n)\n";
+        write(&mirror, kept);
+        let (ok, fetched, said) = run(&["mirror-big", "IMP_LARGE=false"]);
+        assert!(ok && fetched.is_empty(), "`mirror-big` has no rule under IMP_LARGE=false, and fetched {fetched:?}:\n{said}");
+        let (ok, fetched, said) = run(&["all_imports", "IMP_LARGE=false"]);
+        assert!(ok, "merging {merging}:\n{said}");
+        assert_eq!(fetched, ["/up.owl"], "merging {merging}:\n{said}");
+        assert_eq!(std::fs::read_to_string(&mirror).unwrap(), kept, "the mirror was written:\n{said}");
+        let made = std::fs::read_to_string(&module).unwrap();
+        assert!(made.contains("on disk"), "the module is not cut from the mirror there is:\n{made}");
+
+        // With the switch on, as the build has it, both are fetched.
+        let (ok, fetched, said) = run(&["all_imports"]);
+        assert!(ok, "merging {merging}:\n{said}");
+        assert_eq!(fetched, ["/up.owl", "/big.owl"], "merging {merging}:\n{said}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
 
 /// An import module holds what its recipe asks for, and nothing the edit file

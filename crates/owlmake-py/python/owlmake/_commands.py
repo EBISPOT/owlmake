@@ -4375,7 +4375,7 @@ def refresh_imports(*, directory: Optional[StrOrPath] = None, exclude_large: boo
 
     Flags:
     directory: (--directory / --repo / -C)
-    exclude_large: (--exclude-large) Skip imports flagged `is_large_import` (`refresh-imports-excluding-large`)
+    exclude_large: (--exclude-large) Leave the mirrors of imports marked `is_large` as they are (`refresh-imports-excluding-large`)
     assignments: `VAR=value` assignments, as `om make` takes them (`MIR=false`)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
@@ -4414,7 +4414,7 @@ def _chain_refresh_imports(self, *, directory: Optional[StrOrPath] = None, exclu
 
     Flags:
     directory: (--directory / --repo / -C)
-    exclude_large: (--exclude-large) Skip imports flagged `is_large_import` (`refresh-imports-excluding-large`)
+    exclude_large: (--exclude-large) Leave the mirrors of imports marked `is_large` as they are (`refresh-imports-excluding-large`)
     assignments: `VAR=value` assignments, as `om make` takes them (`MIR=false`)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format

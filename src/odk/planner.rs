@@ -4100,6 +4100,30 @@ fn refresh_groups(
     })
     .collect();
     join_switch_groups(make, artefacts, prerequisites, guarded_there, &mut groups);
+    // The rule that fetches one mirror may stand under a switch of its own inside those of
+    // `MIR`: `mirror-chebi`, of an import marked `is_large`, under `IMP_LARGE`. While that is
+    // off the mirror there is stands. A file of the repository says it by the mark.
+    for import in imports.iter().filter(|i| !i.has_no_mirror_rule()) {
+        let name = format!("mirror-{}", import.id);
+        let is_large = import.product.as_ref().is_some_and(|p| p.is_large);
+        let switches = match make.rule_for(&name) {
+            Some((rule, _)) => rule.guards.clone(),
+            None if is_large => vec!["IMP_LARGE".to_string()],
+            None => Vec::new(),
+        };
+        for flag in switches.into_iter().filter(|s| !IMPORT_SWITCHES.contains(&s.as_str())) {
+            match groups.iter_mut().find(|g| g.flag == flag) {
+                Some(group) if group.targets.contains(&name) => {}
+                Some(group) => group.targets.push(name.clone()),
+                None => groups.push(RefreshGroup {
+                    name: crate::plan::switch_group_name(&flag),
+                    targets: vec![name.clone()],
+                    default: if make.has_on(&flag) { Freshness::Rebuild } else { Freshness::Keep },
+                    flag,
+                }),
+            }
+        }
+    }
     // The pattern engine's own switch, where the recipes of the pattern
     // products test it and no conditional does: it covers what the engine makes.
     if let (Some(value), Some(dir)) = (engine_switches.get("PAT"), pattern_pipeline_dir(make)) {
