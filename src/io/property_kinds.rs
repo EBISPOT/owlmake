@@ -162,6 +162,58 @@ pub(crate) struct Several {
     /// The kind of each `rdfs:subPropertyOf` statement between two named properties, by
     /// the sub-property and the super-property.
     sub_properties: HashMap<(String, String), Kind>,
+    /// The kinds of properties each statement that relates several is about.
+    related: HashMap<Relation, KindSet>,
+}
+
+/// What relates several properties: whether it states them disjoint and not
+/// equivalent, and the properties as it lists them.
+type Relation = (bool, Vec<String>);
+
+/// The relation `component` states of named properties, if it states one.
+fn relation(component: &Component<RcStr>) -> Option<Relation> {
+    let objects = |of: &[m::ObjectPropertyExpression<RcStr>]| {
+        let name = |ope: &m::ObjectPropertyExpression<RcStr>| match ope {
+            m::ObjectPropertyExpression::ObjectProperty(p) => Some(p.0.to_string()),
+            _ => None,
+        };
+        of.iter().map(name).collect::<Option<Vec<_>>>()
+    };
+    let data = |of: &[m::DataProperty<RcStr>]| of.iter().map(|p| p.0.to_string()).collect::<Vec<_>>();
+    Some(match component {
+        Component::EquivalentObjectProperties(ax) => (false, objects(&ax.0)?),
+        Component::EquivalentDataProperties(ax) => (false, data(&ax.0)),
+        Component::DisjointObjectProperties(ax) => (true, objects(&ax.0)?),
+        Component::DisjointDataProperties(ax) => (true, data(&ax.0)),
+        _ => return None,
+    })
+}
+
+/// The axioms of `relation`, one for each kind of `of`. One that is annotated and says
+/// that properties of both kinds are disjoint is of data properties alone.
+fn relating<'a>(
+    b: &'a m::Build<RcStr>,
+    (disjoint, properties): &'a Relation,
+    of: KindSet,
+    annotated: bool,
+) -> impl Iterator<Item = Component<RcStr>> + 'a {
+    let data = of.has(Kind::DataProperty);
+    let object = of.has(Kind::ObjectProperty) && !(*disjoint && data && annotated);
+    let object = object.then(|| {
+        let of = properties.iter().map(|p| b.object_property(p.as_str()).into()).collect();
+        match disjoint {
+            true => m::DisjointObjectProperties(of).into(),
+            false => m::EquivalentObjectProperties(of).into(),
+        }
+    });
+    let data = data.then(|| {
+        let of = properties.iter().map(|p| b.data_property(p.as_str())).collect();
+        match disjoint {
+            true => m::DisjointDataProperties(of).into(),
+            false => m::EquivalentDataProperties(of).into(),
+        }
+    });
+    object.into_iter().chain(data)
 }
 
 /// A domain or a range (`true`) of a property: the property, and the class or the
@@ -197,6 +249,15 @@ impl Several {
                 ((name(side.property), side.range, filler), side.kind)
             })
             .collect();
+        let mut related: HashMap<_, KindSet> = HashMap::new();
+        for r in &read.related {
+            let of = related.entry((r.disjoint, r.properties.iter().map(|t| name(*t)).collect())).or_default();
+            for (is, kind) in [(r.object, Kind::ObjectProperty), (r.data, Kind::DataProperty)] {
+                if is {
+                    of.add(kind);
+                }
+            }
+        }
         Several {
             object_and_data: both.iter().map(|t| name(*t)).collect(),
             declared_data,
@@ -204,6 +265,7 @@ impl Several {
             both,
             sides,
             sub_properties: read.sub_properties.iter().map(|s| ((name(s.sub), name(s.sup)), s.kind)).collect(),
+            related,
         }
     }
 
@@ -230,13 +292,15 @@ impl Several {
             && self.data_and_annotation.is_empty()
             && self.sides.is_empty()
             && self.sub_properties.is_empty()
+            && self.related.is_empty()
         {
             return;
         }
         // An annotated declaration is an axiom node's, which the translation has.
         let mut undeclared: HashSet<&str> = self.declared_data.iter().map(String::as_str).collect();
         let mut functional = Vec::new();
-        let mut restated = Vec::new();
+        let (mut stated, mut restated) = (Vec::new(), Vec::new());
+        let mut unread: HashSet<_> = self.related.keys().collect();
         for ac in ont.iter() {
             if let Component::DeclareDataProperty(p) = &ac.component {
                 undeclared.remove(p.0 .0.as_ref());
@@ -247,12 +311,19 @@ impl Several {
                 if ac.ann.is_empty() && self.object_and_data.contains(p.0.as_ref()) {
                     functional.push(m::FunctionalDataProperty(b.data_property(p.0.as_ref())));
                 }
+            } else if let Some((relation, of)) = relation(&ac.component).and_then(|r| self.related.get_key_value(&r)) {
+                unread.remove(relation);
+                stated.push(ac.clone());
+                for component in relating(b, relation, *of, !ac.ann.is_empty()) {
+                    restated.push(AnnotatedComponent { component, ann: ac.ann.clone() });
+                }
             } else if let Some(component) = self
                 .literal(b, &ac.component)
                 .or_else(|| self.side(b, &ac.component))
                 .or_else(|| self.sub_property(b, &ac.component))
             {
-                restated.push((ac.clone(), AnnotatedComponent { component, ann: ac.ann.clone() }));
+                stated.push(ac.clone());
+                restated.push(AnnotatedComponent { component, ann: ac.ann.clone() });
             }
         }
         for iri in undeclared {
@@ -261,8 +332,13 @@ impl Several {
         for property in functional {
             ont.insert(property);
         }
-        for (stated, ac) in restated {
-            ont.remove(&stated);
+        for relation in unread {
+            restated.extend(relating(b, relation, self.related[relation], false).map(AnnotatedComponent::from));
+        }
+        for ac in &stated {
+            ont.remove(ac);
+        }
+        for ac in restated {
             ont.insert(ac);
         }
     }

@@ -3223,6 +3223,8 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
     }
     // What is exported under the value this run gives a switch.
     plan.take_exports_of_switches(&on);
+    // And what runs as the build starts.
+    plan.captures.retain(|(_, capture)| capture.under.iter().all(|(flag, value)| on(flag) == crate::plan::is_on(value)));
     // What a bare build makes under the value this run gives a switch.
     let (of_switches, of_cases): (Vec<_>, Vec<_>) =
         std::mem::take(&mut plan.default_target_cases).into_iter().partition(|g| g.switches().is_some());
@@ -3475,7 +3477,7 @@ const DATA_FIELDS: [&str; 14] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 110] = [
+const STATED_FIELDS: [&str; 111] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -3582,6 +3584,7 @@ const STATED_FIELDS: [&str; 110] = [
     "terms",
     "threshold",
     "trim",
+    "under",
     "updates",
     "upper_term_files",
     "upper_terms",
@@ -6172,6 +6175,8 @@ mod tests {
             strip: false,
             word: false,
             single_quoted: false,
+            prints_nothing: false,
+            under: Default::default(),
         };
         plan.captures = vec![("REL".into(), capture("cat version.txt")), ("ID".into(), capture("cat id.txt"))];
         let line = "echo {capture:1} {capture:2} {capture:3} {capture:REL} {capture:ID} `cat version.txt` '`cat version.txt`'";
@@ -7715,7 +7720,13 @@ mod format_floor_tests {
         //
         // A pattern target may name the others its recipe makes with it (`made_with`). An
         // older build refuses the key, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "d6eeeb1c9569e932";
+        //
+        // A capture says that it runs for what it does and is to print nothing
+        // (`prints_nothing`), and the values of the switches it runs under (`under`).
+        // An older build passes over both, and runs the command under every value. As for
+        // `netrc`, the floor stays, and the release that ships them is the version to
+        // raise it to.
+        const PLAN_SCHEMA_DIGEST: &str = "0b65e1aaeaec0ee8";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -7983,6 +7994,8 @@ mod round_trip_tests {
                             strip: false,
                             word: false,
                             single_quoted: true,
+                            prints_nothing: true,
+                            under: [("MIR".to_string(), "false".to_string())].into(),
                         }],
                         overrides: true,
                         replaces: false,

@@ -233,8 +233,9 @@ impl Rule {
     /// The rule a static pattern rule with the target pattern `pattern` gives each
     /// of its targets: the text the `%` stands for in the target's name stands for
     /// it in each prerequisite. A target the pattern does not fit is made by the
-    /// recipe from nothing, and its whole name is what the recipe's `$*` gives.
-    fn for_each_target(self, pattern: &str) -> Vec<Rule> {
+    /// recipe from nothing, and its whole name is what the recipe's `$*` gives. What a
+    /// prerequisite with a `$` gives is read by a second expansion where `expands_again`.
+    fn for_each_target(self, pattern: &str, expands_again: bool) -> Vec<Rule> {
         let rule = |target: &String| {
             let Some(text) = match_pattern(pattern, target) else {
                 status!("make: target `{target}` does not fit the target pattern `{pattern}`");
@@ -248,7 +249,7 @@ impl Rule {
             };
             // The text stands for the first `%` of a name, and for each in what a
             // second expansion reads.
-            let one = |name: &String| match name.contains('$') {
+            let one = |name: &String| match expands_again && name.contains('$') {
                 true => name.replace('%', &text),
                 false => percent_replaced(name, &text),
             };
@@ -622,6 +623,21 @@ pub struct MakeModel {
     /// The commands immediate assignments made, each under its name, in the
     /// order they were made ([`MakeModel::name_held`]).
     named: std::cell::RefCell<Vec<NamedCommand>>,
+    /// How many of those had been made when the last line ran that is a command alone
+    /// ([`MakeModel::run_for_what_it_does`]): what one of them prints may be another thing
+    /// below it.
+    named_before: std::cell::Cell<usize>,
+    /// Where the line being read stands: its number in the text it is part of, below that
+    /// of the line which includes that text, and so on up to which of the texts the
+    /// configuration is made of it is. It is the same whatever half of a conditional is taken.
+    reading_at: Vec<usize>,
+    /// How many texts the configuration is made of so far.
+    texts_read: usize,
+    /// Whether the rules being read stand below `.SECONDEXPANSION`.
+    expands_again: bool,
+    /// The prerequisites with a `$` in them, each with whether it is the name of a file that
+    /// has one ([`MakeModel::read_dollars_in`]).
+    with_a_dollar: std::collections::BTreeMap<String, bool>,
     /// The named commands a step takes where a shell would read one unquoted
     /// word.
     bare_named: std::cell::RefCell<std::collections::BTreeSet<String>>,
@@ -1592,6 +1608,8 @@ impl MakeModel {
     }
 
     fn ingest(&mut self, text: &str) -> Result<()> {
+        self.texts_read += 1;
+        self.reading_at = vec![self.texts_read];
         if !self.ingest_within(text, None)? {
             self.refuse("a conditional that no `endif` closes".to_string());
         }
@@ -1614,7 +1632,10 @@ impl MakeModel {
         let mut cond: Vec<CondFrame> = within.into_iter().collect();
         let outer = cond.len();
         let mut i = 0;
+        let depth = self.reading_at.len();
         while i < logical.len() {
+            self.reading_at.truncate(depth);
+            self.reading_at.push(i);
             if self.leaves_a_rule_open(&logical, &mut i, &mut cond)? {
                 continue;
             }
@@ -1764,7 +1785,7 @@ impl MakeModel {
                     false => self
                         .expand_words_for(&targets_s, &|| super::gate::Structural::target_names(&targets_s))
                         .split_whitespace()
-                        .map(|name| crate::plan::plain_name(name).to_string())
+                        .map(name_written)
                         .collect(),
                 };
                 self.take_the_goal_from(&targets);
@@ -1810,14 +1831,11 @@ impl MakeModel {
                     pattern
                 });
                 // A name with a `%` or a reference in it is no file's yet.
-                let of_the_files = |name: &str| match is_pattern(name) || name.contains('$') {
-                    true => name.to_string(),
-                    false => self.files_named(name, &targets.join(" ")),
+                let of_the_files = |name: String| match is_pattern(&name) || name.contains('$') {
+                    true => name,
+                    false => self.files_named(&name, &targets.join(" ")),
                 };
-                let all: Vec<String> = prerequisite_words(&needs)
-                    .into_iter()
-                    .map(|name| of_the_files(crate::plan::plain_name(name)))
-                    .collect();
+                let all: Vec<String> = prerequisite_words(&needs).into_iter().map(name_written).map(of_the_files).collect();
                 let bar = all.iter().position(|t| t == "|");
                 let (prereqs, order_only) = match bar {
                     Some(i) => (all[..i].to_vec(), all[i + 1..].to_vec()),
@@ -1834,11 +1852,12 @@ impl MakeModel {
                     ..Rule::default()
                 };
                 match pattern {
-                    Some(pattern) => rule.for_each_target(&pattern).into_iter().for_each(|rule| self.add_rule(rule)),
+                    Some(pattern) => rule.for_each_target(&pattern, self.expands_again).into_iter().for_each(|rule| self.add_rule(rule)),
                     None => self.add_rule(rule),
                 }
             }
         }
+        self.reading_at.truncate(depth);
         Ok(cond.len() == outer)
     }
 
@@ -1846,8 +1865,10 @@ impl MakeModel {
     /// variable: `$(RULE)` where `RULE` is `out.txt: in.txt`, as text that reads as that rule.
     /// `line` is the line without its comment and the blanks around it.
     ///
-    /// `None` where it comes to nothing, as one that only prints does (`$(info …)`), and where
-    /// it comes to any other text, which refuses the plan: such a line says nothing of a build.
+    /// `None` where it comes to nothing, as one that only prints does (`$(info …)`) and one
+    /// that is a command alone (`$(shell mkdir -p tmp)`), which a build runs as it starts. And
+    /// where it comes to any other text, which refuses the plan: such a line says nothing of a
+    /// build.
     fn rule_a_line_comes_to(&self, raw: &str, line: &str) -> Option<String> {
         // Where files are looked for is no line of a rule's.
         if line.split_whitespace().next() == Some("vpath") {
@@ -1878,6 +1899,7 @@ impl MakeModel {
         };
         let said = said.trim();
         if said.is_empty() && recipe.is_none() {
+            self.run_for_what_it_does(&read);
             return None;
         }
         let (names, its_own) = match unquoted_semicolon(said) {
@@ -1967,6 +1989,8 @@ impl MakeModel {
         if rule.targets.iter().any(|t| t == ".PHONY") {
             self.phony.extend(rule.prereqs.iter().cloned());
         }
+        self.expands_again |= rule.targets.iter().any(|t| t == ".SECONDEXPANSION");
+        self.read_dollars_in(rule.prereqs.iter().chain(&rule.order_only));
         // Under `.POSIX` a line stops at the first of its commands that fails, unless
         // the configuration says itself what its shell is given.
         if rule.targets.iter().any(|t| t == ".POSIX") {
@@ -3263,7 +3287,7 @@ impl MakeModel {
                 for need in rule.prereqs.iter().chain(&rule.order_only) {
                     // What a second expansion gives a pattern rule is known for one of its
                     // targets, and not for the rule.
-                    let need = match need.contains('$') {
+                    let need = match need.contains('$') && !self.is_a_name_with_a_dollar(need) {
                         true if of_a_pattern => continue,
                         true => self.expand_prerequisites(need, &autos, target),
                         false => need.clone(),
@@ -6032,13 +6056,38 @@ fn after_the_colon(line: &str, colon: usize) -> &str {
     rest.strip_prefix(':').unwrap_or(rest)
 }
 
-/// Index of the rule-separating ':' (not part of `:=`), outside every reference.
+/// Whether a backslash makes the character of `text` at `at` a part of the text: one that is
+/// no part itself of a pair before it.
+fn is_escaped(text: &str, at: usize) -> bool {
+    text[..at].bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1
+}
+
+/// The name that `word`, a word of a rule's line, gives: `a:b.txt` where it is `a\:b.txt`. A
+/// backslash before anything but a colon is part of the name.
+fn name_written(word: &str) -> String {
+    let mut name = String::with_capacity(word.len());
+    for part in word.split_inclusive(':') {
+        let text = part.strip_suffix(':').unwrap_or(part);
+        if text.len() == part.len() || !is_escaped(part, text.len()) {
+            name.push_str(part);
+            continue;
+        }
+        let backslashes = text.len() - text.trim_end_matches('\\').len();
+        name.push_str(&text[..text.len() - backslashes / 2 - 1]);
+        name.push(':');
+    }
+    crate::plan::plain_name(&name).to_string()
+}
+
+/// Index of the rule-separating ':' (not part of `:=`), outside every reference. One with a
+/// backslash before it is part of a name.
 fn rule_colon(line: &str) -> Option<usize> {
     let bytes = line.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
         match bytes[i] {
             b'$' if matches!(bytes.get(i + 1), Some(b'(' | b'{')) => i = read_balanced(line, i + 1).1,
+            b':' if is_escaped(line, i) => i += 1,
             b':' => {
                 let assigns = bytes[i + 1..].starts_with(b"=") || bytes[i + 1..].starts_with(b":=");
                 return (!assigns).then_some(i);
@@ -6136,10 +6185,13 @@ fn unquoted_semicolon(text: &str) -> Option<usize> {
 /// The target pattern of a static pattern rule, whose colon `needs` holds, and
 /// what follows it: `%.out` and `%.in` for `b.out: %.out: %.in`.
 fn static_pattern(needs: &str) -> Option<(String, String)> {
-    let colon = outside_dates(needs, ':')?;
+    let mut colon = outside_dates(needs, ':')?;
+    while is_escaped(needs, colon) {
+        colon += 1 + outside_dates(&needs[colon + 1..], ':')?;
+    }
     let (pattern, rest) = (needs[..colon].trim(), &needs[colon + 1..]);
     let one = is_pattern(pattern) && !pattern.contains(char::is_whitespace);
-    one.then(|| (crate::plan::plain_name(pattern).to_string(), rest.to_string()))
+    one.then(|| (name_written(pattern), rest.to_string()))
 }
 
 /// The pattern every name fits.
@@ -6363,6 +6415,9 @@ pub(crate) fn match_pattern(pat: &str, word: &str) -> Option<String> {
 /// [`MakeModel::settle`] answers the ones a plan's shape depends on.
 const HELD_SEP: char = '\u{4}';
 
+/// What a command is called that a line of the configuration is alone.
+pub(super) const COMMAND_ALONE: &str = "line";
+
 /// What a value read for no target holds where it names the one being built.
 const NO_TARGET: char = '\u{f8ff}';
 
@@ -6461,10 +6516,25 @@ fn hold(kind: HeldKind, key: &str, command: &str) -> String {
     format!("{HELD_OPEN}{kind}{key}{HELD_SEP}{command}{HELD_CLOSE}")
 }
 
-/// A command an immediate assignment made ([`HeldKind::Named`]).
+/// A command that a build runs once, when it starts, as a plan states it.
+#[derive(Clone, PartialEq, Debug)]
+pub(super) struct MadeCapture {
+    pub name: String,
+    /// Where the configuration has it ([`NamedCommand::at`]).
+    pub at: (Vec<usize>, usize),
+    /// A line that is a command alone has it run, and no assignment.
+    pub alone: bool,
+    pub capture: crate::plan::step::Capture,
+}
+
+/// A command an immediate assignment made ([`HeldKind::Named`]), or a line that is a
+/// command alone ([`MakeModel::run_for_what_it_does`]).
 #[derive(Clone, PartialEq, Eq, Debug)]
 struct NamedCommand {
     name: String,
+    /// The line it is made on ([`MakeModel::reading_at`]), and which of the commands of that
+    /// line it is.
+    at: (Vec<usize>, usize),
     command: String,
     /// The shell the configuration named where the assignment stands.
     shell: crate::plan::RecipeShell,
@@ -6476,6 +6546,10 @@ struct NamedCommand {
     on_demand: bool,
     /// What it prints is expanded where it is read ([`MakeModel::printed_variable`]).
     expanded: bool,
+    /// It runs for what it does ([`crate::plan::step::Capture::prints_nothing`]).
+    prints_nothing: bool,
+    /// It is made by a line that is a command alone.
+    alone: bool,
 }
 
 /// A piece of expanded text: plain text, or a held command.
@@ -7329,7 +7403,7 @@ impl MakeModel {
         let same = |n: &&mut NamedCommand| {
             n.command == command && n.strip == strip && n.chooses == chooses && n.expanded == expanded
         };
-        if let Some(there) = named.iter_mut().find(same) {
+        if let Some(there) = named.iter_mut().skip(self.named_before.get()).find(same) {
             there.on_demand &= on_demand;
             return there.name.clone();
         }
@@ -7340,8 +7414,36 @@ impl MakeModel {
             name = format!("{variable}.{n}");
         }
         let shell = self.shell_so_far();
-        named.push(NamedCommand { name: name.clone(), command, shell, strip, chooses, on_demand, expanded });
+        let at = (self.reading_at.clone(), named.iter().filter(|there| there.at.0 == self.reading_at).count());
+        let (prints_nothing, alone) = (false, false);
+        named.push(NamedCommand {
+            name: name.clone(), at, command, shell, strip, chooses, on_demand, expanded, prints_nothing, alone,
+        });
         name
+    }
+
+    /// Have a build run, as it starts, each command `read` holds, which is all that a line
+    /// of the configuration comes to. It runs for what it does: the line says what it prints,
+    /// so it is to print nothing. It runs once for each such line, whatever ran above it.
+    fn run_for_what_it_does(&self, read: &str) {
+        for piece in pieces(read) {
+            let Piece::Held(held) = piece else { continue };
+            let before = self.named.borrow().len();
+            self.named_before.set(before);
+            let name = match held.kind {
+                HeldKind::Named => held.key,
+                _ => {
+                    let named = self.name_held(COMMAND_ALONE, &hold(held.kind, &held.key, &held.command));
+                    let mut named = pieces(&named).into_iter();
+                    let Some(Piece::Held(Held { kind: HeldKind::Named, key, .. })) = named.next() else { continue };
+                    key
+                }
+            };
+            let mut made = self.named.borrow_mut();
+            made.iter_mut().filter(|n| n.name == name).for_each(|n| n.prints_nothing = true);
+            made.iter_mut().skip(before).for_each(|n| n.alone = true);
+            self.named_before.set(made.len());
+        }
     }
 
     /// Whether `h` is what the build gives once for a choice ([`NamedCommand::chooses`]).
@@ -7358,11 +7460,22 @@ impl MakeModel {
     /// The commands a build of this configuration runs once, when it starts,
     /// each under its name, in the order the configuration made them.
     pub fn plan_captures(&self) -> Vec<(String, crate::plan::step::Capture)> {
-        let mut out = self.stated_captures.clone();
-        for NamedCommand { name, command, strip, chooses, on_demand, expanded, .. } in self.named.borrow().iter() {
-            if out.iter().any(|(n, _)| n == name) {
-                continue;
-            }
+        self.with_stated_captures(self.captures_made())
+    }
+
+    /// The captures the plan file states, and then those of `made` it states none in the
+    /// place of.
+    pub(super) fn with_stated_captures(&self, made: Vec<MadeCapture>) -> Vec<(String, crate::plan::step::Capture)> {
+        let stated = &self.stated_captures;
+        let made = made.into_iter().filter(|made| !stated.iter().any(|(name, _)| *name == made.name));
+        stated.iter().cloned().chain(made.map(|made| (made.name, made.capture))).collect()
+    }
+
+    /// The commands the lines of the configuration have a build run once, when it starts,
+    /// in the order of the lines.
+    pub(super) fn captures_made(&self) -> Vec<MadeCapture> {
+        let mut out: Vec<MadeCapture> = Vec::new();
+        for NamedCommand { name, at, command, strip, chooses, on_demand, expanded, prints_nothing, alone, .. } in self.named.borrow().iter() {
             let mut capture = match chooses {
                 true => {
                     let h = Held { kind: HeldKind::Chosen, key: name.clone(), command: command.clone() };
@@ -7381,13 +7494,16 @@ impl MakeModel {
                         strip: *strip,
                         word: false,
                         single_quoted: false,
+                        prints_nothing: false,
+                        under: Default::default(),
                     }
                 }
             };
             capture.on_demand = *on_demand;
             capture.expanded = *expanded;
+            capture.prints_nothing = *prints_nothing;
             capture.word = self.bare_named.borrow().contains(name);
-            out.push((name.clone(), capture));
+            out.push(MadeCapture { name: name.clone(), at: at.clone(), alone: *alone, capture });
         }
         out
     }
@@ -7474,6 +7590,8 @@ impl MakeModel {
                             strip: h.kind == HeldKind::Stripped,
                             word: false,
                             single_quoted: quoting == Quoting::Single,
+                            prints_nothing: false,
+                            under: Default::default(),
                         }
                     }
                 };
@@ -7530,6 +7648,8 @@ impl MakeModel {
             strip: false,
             word: false,
             single_quoted: false,
+            prints_nothing: false,
+            under: Default::default(),
         }
     }
 
@@ -7632,6 +7752,36 @@ impl MakeModel {
         })
     }
 
+    /// Take each of `names`, what a rule needs, that holds a `$` for what it is where the rule
+    /// stands: below `.SECONDEXPANSION` text to expand again, and above it the name of a file
+    /// with a `$` in it, which the rule writes `$$`.
+    pub(super) fn read_dollars_in<'a>(&mut self, names: impl Iterator<Item = &'a String>) {
+        for name in names.filter(|name| name.contains('$')) {
+            let of_a_file = !self.expands_again;
+            if *self.with_a_dollar.entry(name.clone()).or_insert(of_a_file) != of_a_file {
+                self.refuse(format!(
+                    "a prerequisite `{name}` above `.SECONDEXPANSION`, where it is the name of a file, and the same \
+                     text below it, where it is expanded again"
+                ));
+            }
+        }
+    }
+
+    /// Whether `need`, a prerequisite as its rule has it, is the name of a file with a `$` in
+    /// it, which nothing expands.
+    pub(super) fn is_a_name_with_a_dollar(&self, need: &str) -> bool {
+        self.with_a_dollar.get(need) == Some(&true)
+    }
+
+    /// The names that `need`, a prerequisite as its rule has it, gives for any target.
+    pub(super) fn names_in(&self, need: &str) -> Vec<String> {
+        let names = |text: &str| text.split_whitespace().map(str::to_string).collect();
+        match self.is_a_name_with_a_dollar(need) {
+            true => names(need),
+            false => names(&self.expand(need)),
+        }
+    }
+
     /// What a prerequisite list of `rule` expands to with the automatic
     /// variables bound, as its second expansion is: it names the targets the
     /// rule needs, so a command it holds is answered now.
@@ -7680,6 +7830,17 @@ impl MakeModel {
     /// names them (`.IGNORE: TARGET…`).
     pub(super) fn ignored_names(&self) -> impl Iterator<Item = &String> {
         self.rules.get(".IGNORE").into_iter().flat_map(|ignored| &ignored.prereqs)
+    }
+
+    /// The files the configuration says the build keeps, by name (`.SECONDARY: FILE…`),
+    /// that no rule is for by name. One known only when the build runs is left out.
+    pub(super) fn kept_names(&self) -> Vec<String> {
+        let said = [".PRECIOUS", ".SECONDARY", ".NOTINTERMEDIATE"].into_iter().filter_map(|said| self.rules.get(said));
+        let names = said.flat_map(|rule| &rule.prereqs).flat_map(|text| self.names_in(text));
+        let is_plain = |name: &String| {
+            !is_pattern(name) && !holds_command(name) && !crate::plan::listing::holds_stand_in(name)
+        };
+        names.filter(|name| is_plain(name) && !self.rules.contains_key(name)).collect()
     }
 
     /// Refuse a `.IGNORE` that names some of the targets one recipe makes and not
@@ -9223,7 +9384,7 @@ impl MakeModel {
     fn give_targets_a_variable(&mut self, targets: &str, rest: &str) -> bool {
         let Some((mut how, name, op, value)) = parse_target_variable(rest) else { return false };
         let targets = self.expand_for(targets, &|| super::gate::Structural::target_names(targets));
-        for of in targets.split_whitespace().map(|name| crate::plan::plain_name(name).to_string()).collect::<Vec<_>>() {
+        for of in targets.split_whitespace().map(name_written).collect::<Vec<_>>() {
             // What is read now is read with what the lines before gave this target
             // by name: those for a pattern, and one's own, are the recipe's.
             let so_far = match is_pattern(&of) {

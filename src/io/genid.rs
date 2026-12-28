@@ -544,6 +544,8 @@ pub struct Genids {
     /// For each axiom in `anon_axioms` (by `axiom_identity`), the graph it is
     /// numbered in: the graph that first reaches its individual.
     pub anon_home: HashMap<u64, String>,
+    /// The kind of thing each of those graphs is about, where it is an entity's.
+    pub anon_home_kind: HashMap<u64, Kind>,
     /// The axioms of `anon_home`, in the order they were numbered.
     pub anon_order: Vec<u64>,
     /// The node of each anonymous individual.
@@ -561,6 +563,8 @@ pub struct Genids {
     /// [`ANON_GRAPH`] and an individual, [`GENERAL_GRAPH`] and an axiom's
     /// identity, or [`RULES_GRAPH`].
     pub cur_graph: String,
+    /// The kind the entity of that graph is, which an IRI that is only annotated has not.
+    cur_kind: Option<Kind>,
     /// The graphs, in the order they are numbered and written.
     pub graphs: Vec<String>,
     /// For each graph and anonymous individual, how many of the graph's
@@ -620,6 +624,7 @@ impl Genids {
     fn begin_graph(&mut self, key: String) {
         self.graphs.push(key.clone());
         self.cur_graph = key;
+        self.cur_kind = None;
         self.twins.clear();
         if self.nodes_of_one_graph {
             self.subtree_nodes.clear();
@@ -2083,6 +2088,7 @@ fn walk_in(
                 }
                 g.cur_owner = iri.clone();
                 g.begin_graph(iri.clone());
+                g.cur_kind = Some(kind);
                 g.intern.clear();
                 g.graph_seq += 1;
                 g.sub_sigs.clear();
@@ -2556,6 +2562,7 @@ impl Genids {
                 return;
             }
             self.anon_home.insert(key, self.cur_graph.clone());
+            self.anon_home_kind.extend(self.cur_kind.map(|kind| (key, kind)));
             self.anon_order.push(key);
         }
         // An axiom reached from an annotation is numbered inside the axiom
@@ -4026,6 +4033,42 @@ pub(crate) fn owner_iri(c: &Component<RcStr>) -> Option<String> {
         Component::SameIndividual(ax) => first_individual(&ax.0),
         Component::DifferentIndividuals(ax) if ax.0.len() == 2 => first_individual(&ax.0),
         _ => None,
+    }
+}
+
+/// Whether an axiom is a statement of the entity whose graph it is in ([`owner_iri`]),
+/// other than of its type. It is not where it is a node of its own, as a negative
+/// assertion and an axiom about an inverse property are.
+pub(crate) fn states_an_edge(c: &Component<RcStr>) -> bool {
+    let named = |p: &OPE<RcStr>| matches!(p, OPE::ObjectProperty(_));
+    let of_first = |members: &[OPE<RcStr>]| ordered_opes(members).first().is_some_and(|p| named(p));
+    match c {
+        Component::DeclareClass(_)
+        | Component::DeclareObjectProperty(_)
+        | Component::DeclareDataProperty(_)
+        | Component::DeclareAnnotationProperty(_)
+        | Component::DeclareNamedIndividual(_)
+        | Component::DeclareDatatype(_)
+        | Component::NegativeObjectPropertyAssertion(_)
+        | Component::NegativeDataPropertyAssertion(_) => false,
+        Component::ObjectPropertyRange(ax) => named(&ax.ope),
+        Component::ObjectPropertyDomain(ax) => named(&ax.ope),
+        Component::SubObjectPropertyOf(ax) => match &ax.sub {
+            SOPE::ObjectPropertyExpression(sub) => named(sub),
+            SOPE::ObjectPropertyChain(_) => named(&ax.sup),
+        },
+        Component::TransitiveObjectProperty(ax) => named(&ax.0),
+        Component::FunctionalObjectProperty(ax) => named(&ax.0),
+        Component::InverseFunctionalObjectProperty(ax) => named(&ax.0),
+        Component::SymmetricObjectProperty(ax) => named(&ax.0),
+        Component::AsymmetricObjectProperty(ax) => named(&ax.0),
+        Component::ReflexiveObjectProperty(ax) => named(&ax.0),
+        Component::IrreflexiveObjectProperty(ax) => named(&ax.0),
+        Component::InverseObjectProperties(ax) => of_first(&[ax.0.clone(), ax.1.clone()]),
+        Component::EquivalentObjectProperties(ax) => of_first(&ax.0),
+        Component::DisjointObjectProperties(ax) => ax.0.len() == 2 && of_first(&ax.0),
+        Component::DisjointDataProperties(ax) => ax.0.len() == 2,
+        _ => true,
     }
 }
 

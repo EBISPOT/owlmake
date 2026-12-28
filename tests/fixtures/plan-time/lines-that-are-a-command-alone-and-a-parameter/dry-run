@@ -1,0 +1,2 @@
+exit 0
+echo 'first first-again' | cat - other/log.txt > out.txt

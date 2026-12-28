@@ -1,0 +1,5 @@
+a:b.txt own
+c:d.txt all
+f:one.txt one one.txt
+f:two.txt two two.txt
+o:o$.txt all

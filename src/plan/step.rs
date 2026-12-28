@@ -642,6 +642,14 @@ pub struct Capture {
     /// quotes: every character is text there but the `'` that would close them.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub single_quoted: bool,
+    /// The command runs for what it does (`mkdir -p tmp`) and nothing is given what it
+    /// prints: output that is more than blanks fails the build.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub prints_nothing: bool,
+    /// Values of rebuild switches, by the name of each (`MIR: 'false'`): the command runs
+    /// in a run under every one of them, and in no other. Of a plan's own captures alone.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub under: std::collections::BTreeMap<String, String>,
 }
 
 /// What a command prints, read as the text of a variable assignment: a `\#` is a `#`, a
@@ -819,6 +827,13 @@ impl Capture {
     /// What a step is given of `printed`, the output of the command as the one
     /// line a command substitution makes of it.
     pub fn given(&self, printed: String) -> anyhow::Result<String> {
+        anyhow::ensure!(
+            !self.prints_nothing || printed.trim().is_empty(),
+            "`{}` printed `{}`: a build runs this command as it starts for what it does, and has no use for what it \
+             prints, which would be a line of the build configuration",
+            self.shown(),
+            printed.trim()
+        );
         if self.expanded {
             let parts: Vec<&str> = printed.split("$$").collect();
             anyhow::ensure!(

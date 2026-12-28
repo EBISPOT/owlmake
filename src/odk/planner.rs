@@ -21,6 +21,7 @@ use super::workflows::Version;
 use super::OdkRepo;
 
 mod blanks;
+mod lines_alone;
 mod patterns;
 
 pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
@@ -1700,6 +1701,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     }
     let precious = precious_targets(make, &under_other_values, &artefacts, &prerequisites, &imports);
     let exported_cases = switch_exports(&under_other_values, (&exported, &shell))?;
+    let captures = lines_alone::run_as_a_build_starts(make, &under_other_values);
     let switch_variables = switch_variables(make, &under_other_values);
     // The targets whose rule stands under a switch in its other half, with the
     // switch.
@@ -1908,7 +1910,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             .map(|t| crate::plan::stems::spelled(t))
             .collect(),
         pattern_targets: stated_patterns,
-        captures: make.plan_captures(),
+        captures,
         parameters: make.parameters(),
         edit_file,
         catalog_file,
@@ -2463,6 +2465,7 @@ fn pattern_targets_of(
                     // What it needs says which names it is the rule of.
                     needs: of_the_name(planned.needs),
                     order_only: of_the_name(planned.order_only),
+                    made_with: planned.made_with,
                     ..crate::spec::ArtefactSpec::named(&target).into_plan()
                 };
             }
@@ -4348,6 +4351,7 @@ fn attach_joint_branches(
     let reach = Reach::of_each(make, &halves, &named);
     let another_goal: Vec<bool> =
         halves.iter().map(|half| goal.under(half, &[], goal.targets, artefacts, prerequisites).is_some()).collect();
+    let runs_another: Vec<bool> = halves.iter().map(|half| lines_alone::differ(make, &half.repo.make)).collect();
     let comes_to = |a: usize, b: usize| comes_to_test(&halves[a].repo.make, halves[b], &make.comes_to_test);
     let one_inside_the_other = |a: usize, b: usize| b < first_held && (comes_to(a, b) || comes_to(b, a));
     let mut sets: Vec<Vec<usize>> = (0..halves.len())
@@ -4355,7 +4359,9 @@ fn attach_joint_branches(
         .filter(|(a, b)| match *b >= first_held {
             true => *a < first_held && undone(*a, *b),
             false => {
-                (another_goal[*a] && another_goal[*b]) || reach[*a].may_meet(&reach[*b]) || one_inside_the_other(*a, *b)
+                (another_goal[*a] && another_goal[*b])
+                    || (runs_another[*a] && runs_another[*b])
+                    || reach[*a].may_meet(&reach[*b]) || one_inside_the_other(*a, *b)
             }
         })
         .map(|(a, b)| vec![a, b])
@@ -4372,9 +4378,11 @@ fn attach_joint_branches(
             let values: SwitchValues = of.iter().flat_map(|half| half.values.clone()).collect();
             let Some(there) = repo.under(&values) else { continue };
             let mut half = OtherHalf::of(make, values, there);
-            // Each switch a conditional comes to be on under these values together.
+            // Each switch a conditional comes to be on under these values together, and each
+            // that has a part in the commands a build runs as it starts, where these have.
+            let of_the_start = |more: usize| set.iter().chain([&more]).all(|at| *at < first_held && runs_another[*at]);
             for more in (0..halves.len()).filter(|more| !set.contains(more)) {
-                if comes_to_test(&half.repo.make, halves[more], &tested) {
+                if comes_to_test(&half.repo.make, halves[more], &tested) || of_the_start(more) {
                     let mut set = set.clone();
                     set.push(more);
                     set.sort_unstable();
@@ -4406,7 +4414,9 @@ fn attach_joint_branches(
             let exports_meet =
                 set.iter().any(|a| set.iter().any(|b| !reach[*a].exports.is_disjoint(&reach[*b].changes) && a != b));
             let named: Vec<String> = artefacts.iter().chain(prerequisites.iter()).map(|a| a.target.clone()).collect();
-            if !goals_meet && !exports_meet && !meeting.anywhere(make, &named) {
+            // Nor is what a build runs as it starts what one of them alone says.
+            let runs_meet = of.iter().copied().chain([&half]).any(|one| lines_alone::differ(make, &one.repo.make));
+            if !goals_meet && !exports_meet && !runs_meet && !meeting.anywhere(make, &named) {
                 continue;
             }
             let patterns_meet = held
@@ -4487,7 +4497,7 @@ fn attach_joint_branches(
             }
             // One in which every target, the goal and every variable is as the cases of
             // fewer switches say has nothing to be stated.
-            let states_more = found || goals_meet || exports_meet || !meeting.variables.is_empty();
+            let states_more = found || goals_meet || exports_meet || runs_meet || !meeting.variables.is_empty();
             if states_more || half.repo.make.default_goal() != make.default_goal() {
                 drop(meeting);
                 joint.push(half);
@@ -6118,7 +6128,7 @@ fn plan_prerequisites(
         // only way to NAME a target now, and one that is not written down cannot
         // be asked for: without the entry `om qc` fails with "no rule to make
         // target" while the four targets it groups are all present.
-        let by = stem.is_some().then(|| (rule, stem));
+        let by = stem.is_some().then(|| (rule, stem.clone()));
         let planned_ok = plan_rule_by(repo, make, robot_prefix, target, false, by);
         if std::env::var("OM_PLAN_DEBUG").is_ok() {
             eprintln!(
@@ -6139,6 +6149,16 @@ fn plan_prerequisites(
             makes_of(&p.steps, None, &mut makes);
             let refused = |goal: &String| refused_by_a_pattern(repo, make, patterned, goal, &[], &mut HashSet::new());
             named.extend(makes.iter().flat_map(|args| make_goals(args)).filter(|goal| written_out(goal) && refused(goal)));
+            // And each other file its recipe makes, where the pattern target of that file
+            // refuses to run: a run that needs one has this target to make it.
+            if let (Some(pattern), Some(stem)) = (pattern, &stem) {
+                let refuses = |of: &&String| {
+                    let of = crate::plan::percent_replaced(of, crate::plan::stems::MARK);
+                    patterned.iter().any(|p| p.refused && p.target.target == of)
+                };
+                let beside = pattern.targets.iter().filter(refuses).map(|of| stem.names(of, "%"));
+                named.extend(beside.filter(|name| name != target));
+            }
             for name in named {
                 visit(repo, make, robot_prefix, &name, depth - 1, is_artefact, native, planned, out, budget, files, &[], patterned);
             }
@@ -6201,6 +6221,7 @@ fn plan_prerequisites(
     // are not targets themselves, and recording one would produce a plan entry
     // whose "prerequisites" were the phony list. A path that begins with a dot
     // is a target: a rule for `../sparql/terms.sparql` is planned as any other.
+    let kept = make.kept_names();
     let mut others: Vec<&String> = make
         .rules
         .keys()
@@ -6208,6 +6229,8 @@ fn plan_prerequisites(
         .chain(make.given_variables().filter(|t| !make.rules.contains_key(*t)))
         // Or that `.IGNORE` names.
         .chain(make.ignored_names().filter(|t| !make.rules.contains_key(*t)))
+        // Or that it says the build keeps.
+        .chain(&kept)
         .filter(|t| !super::makefile::declares_about_targets(t))
         .collect();
     others.sort();
@@ -7423,7 +7446,7 @@ fn is_named_by(make: &MakeModel, special: &str, path: &str) -> bool {
     use crate::plan::listing::of_any_reading;
     let path = of_any_reading(path);
     make.rules.get(special).is_some_and(|r| {
-        r.prereqs.iter().any(|p| make.expand(p).split_whitespace().any(|name| crate::build::same_path(&of_any_reading(name), &path)))
+        r.prereqs.iter().any(|p| make.names_in(p).iter().any(|name| crate::build::same_path(&of_any_reading(name), &path)))
     })
 }
 
@@ -7464,7 +7487,7 @@ fn kept_after_build(make: &MakeModel, path: &str) -> bool {
     let covers = |special: &str| {
         make.rules.get(special).is_some_and(|r| {
             r.prereqs.iter().any(|p| {
-                make.expand(p).split_whitespace().any(|t| {
+                make.names_in(p).iter().any(|t| {
                     super::makefile::match_pattern(t, path).is_some()
                         || path
                             .rsplit_once('/')
@@ -7488,7 +7511,7 @@ fn kept_after_build(make: &MakeModel, path: &str) -> bool {
         return true;
     }
     let names = |list: &[String]| {
-        list.iter().any(|p| make.expand(p).split_whitespace().any(same))
+        list.iter().any(|p| make.names_in(p).iter().any(|name| same(name)))
     };
     make.rules.values().any(|r| names(&r.prereqs) || names(&r.order_only))
 }
@@ -7958,17 +7981,25 @@ fn named_prereqs(
             // rule's `%` completes is read here, any other with its rule.
             let of_a_pattern = stem.filter(|_| crate::plan::is_pattern(p));
             let completed = p.contains('$') || of_a_pattern.is_some();
+            let is_a_name = repo.make.is_a_name_with_a_dollar(p);
             // The folder a pattern is matched without stands in front of each
             // name a prerequisite with a `%` gives, once it is expanded.
             let (p, folder) = match of_a_pattern.and_then(|s| Some((s, crate::plan::around_the_percent(p)?))) {
-                Some((s, (opens, closes))) => (format!("{opens}{}{closes}", s.text), s.folder.as_str()),
+                Some((s, (opens, closes))) => {
+                    // What the name holds of a `$` is no reference.
+                    let text = if is_a_name { s.text.clone() } else { s.text.replace('$', "$$") };
+                    (format!("{opens}{text}{closes}"), s.folder.as_str())
+                }
                 None => (p.clone(), ""),
             };
             // Re-expand: a no-op for ordinary prerequisites (already fully expanded
             // at ingest, no `$` left), and the deferred second expansion for
             // `.SECONDEXPANSION` ones.
-            repo.make
-                .expand_prerequisites(&p, &autos, target)
+            let names = match is_a_name {
+                true => p,
+                false => repo.make.expand_prerequisites(&p, &autos, target),
+            };
+            names
                 .split_whitespace()
                 .map(|word| format!("{folder}{}", crate::plan::plain_name(word)))
                 .map(|word| if completed { repo.make.files_named(&word, target) } else { word })

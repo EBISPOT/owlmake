@@ -753,6 +753,25 @@ fn a_command_on_a_line_that_an_override_outranks_is_run() {
     }
 }
 
+/// A line that is a command alone is run for what it does. One whose command prints text
+/// would be a line of the build configuration, which GNU Make 4.3 stops at too, and no build
+/// goes on with it: from the Makefile and from the plan alone.
+#[test]
+fn a_line_that_is_a_command_which_prints_text_fails_the_build() {
+    for (command, builds) in [("echo ran >> log.txt", true), ("echo ran >> log.txt; echo said", false)] {
+        for alone in [false, true] {
+            let dir = workdir("line-that-prints");
+            let makefile = format!("$(shell {command})\nout.txt:\n\tcp log.txt $@\n");
+            let (ok, said) = make_from(&dir, &makefile, alone, &["out.txt"]);
+            assert_eq!(ok, builds, "`{command}`, alone: {alone}\n{said}");
+            assert_eq!(said.contains("printed `said`"), !builds, "`{command}`, alone: {alone}\n{said}");
+            let made = std::fs::read_to_string(dir.join("out.txt")).ok();
+            assert_eq!(made.as_deref(), builds.then_some("ran\n"), "`{command}`, alone: {alone}\n{said}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+}
+
 /// A command that copies, moves, makes or removes files and is given too few
 /// names to do it is run, and fails its target: `cp $(SRCFILE) $@` where
 /// `SRCFILE` is empty. As GNU Make 4.3 runs each recipe, from the Makefile and

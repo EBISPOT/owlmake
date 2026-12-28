@@ -454,6 +454,7 @@ fn configuration_under(
                 } else {
                     // The whole of how the target is built, prerequisites and all.
                     make.stated.insert(t.target.clone());
+                    make.read_dollars_in(rule.prereqs.iter().chain(&rule.order_only));
                     make.rules.insert(t.target.clone(), rule);
                 }
             }

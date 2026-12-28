@@ -1106,3 +1106,82 @@ fn a_lone_carriage_return_ends_a_line() {
     assert!(format!("{error:#}").contains("OBO line 7: expected a tag"), "{error:#}");
     assert!(read_lines("\n[Term]\nid: X:1\nname: one\rcomment: two\n").is_ok());
 }
+
+/// A `property_value:` with no datatype has an id for its value, quoted or not, and
+/// one with a datatype, quoted or not, has a text. ROBOT 1.9.11 reads each of these
+/// so.
+#[test]
+fn a_property_value_without_a_datatype_is_an_id() {
+    let functional = |lines: &str| {
+        let mut model = read_lines(lines).unwrap_or_else(|e| panic!("{lines:?}: {e:#}"));
+        let mut written = Vec::new();
+        io::write_to(&mut model, &mut written, Format::Functional).unwrap();
+        String::from_utf8(written).unwrap()
+    };
+    let obo = "http://purl.obolibrary.org/obo/";
+    for (clause, value) in [
+        ("X:p \"closed\"", format!("<{obo}x#closed>")),
+        ("X:p closed", format!("<{obo}x#closed>")),
+        ("\"X:p\" \"closed\" ! a comment", format!("<{obo}x#closed>")),
+        ("X:p \"closed\" {comment=\"why\"}", format!("<{obo}x#closed>")),
+        ("X:p \"closed", format!("<{obo}x#closed>")),
+        ("X:p \"X:2\"", format!("<{obo}X_2>")),
+        ("X:p \"http://e.org/a\"", "<http://e.org/a>".to_string()),
+        ("X:p \"a\\\"b\"", format!("<{obo}x#a%22b>")),
+        ("X:p \"\"", format!("<{obo}x#>")),
+        ("X:p \"rel\"", format!("<{obo}BFO_0000050>")),
+        ("X:p \"two words\" xsd:string", "\"two words\"".to_string()),
+        ("X:p \"closed\" \"xsd:string\"", "\"closed\"".to_string()),
+        ("X:p \"5\" \"xsd:integer\" {comment=\"why\"}", "\"5\"^^xsd:integer".to_string()),
+        ("X:p 5 xsd:integer", "\"5\"^^xsd:integer".to_string()),
+    ] {
+        let written = functional(&format!(
+            "\n[Term]\nid: X:1\nproperty_value: {clause}\n\n[Typedef]\nid: rel\nxref: BFO:0000050\n"
+        ));
+        let stated = format!("<{obo}X_p> <{obo}X_1> {value})");
+        assert!(written.contains(&stated), "{clause}: expected {stated} in {written}");
+        let written = functional(&format!("property_value: {clause}\n\n[Typedef]\nid: rel\nxref: BFO:0000050\n"));
+        let stated = format!("<{obo}X_p> {value})");
+        assert!(written.contains(&stated), "header {clause}: expected {stated} in {written}");
+    }
+    // A name that is such a value first is in the id space of the document as a tag
+    // too, and one that is a tag first is in the oboInOwl namespace as a value too.
+    // X:2 comes before X:1 in the order the frames are taken in.
+    let oio = "http://www.geneontology.org/formats/oboInOwl#";
+    for (value, tag, namespace) in [("X:2", "X:1", format!("{obo}x#")), ("X:1", "X:2", oio.to_string())] {
+        let written = functional(&format!(
+            "\n[Term]\nid: {value}\nproperty_value: X:p \"foo\"\n\n[Term]\nid: {tag}\nfoo: bar\n"
+        ));
+        for stated in [
+            format!("<{obo}{}> <{namespace}foo>)", value.replace(':', "_")),
+            format!("(<{namespace}foo> <{obo}{}> \"bar\")", tag.replace(':', "_")),
+        ] {
+            assert!(written.contains(&stated), "expected {stated} in {written}");
+        }
+    }
+}
+
+/// No id has a space in it, wherever a frame or the header names one and however it
+/// is written. ROBOT 1.9.11 refuses each of these.
+#[test]
+fn an_id_with_a_space_is_refused() {
+    let term = "\n[Term]\nid: X:1\n";
+    for lines in [
+        format!("{term}property_value: X:p \"two words\"\n"),
+        format!("{term}property_value: X:p \"two words\n"),
+        format!("{term}property_value: X:p \" closed\"\n"),
+        format!("{term}property_value: X:p \"http://e.org/a b\"\n"),
+        format!("{term}property_value: X:p a\\ b\n"),
+        format!("{term}property_value: \"p q\" \"closed\" xsd:string\n"),
+        format!("{term}property_value: X:p \"v\" \"a b\"\n"),
+        format!("{term}is_a: a\\ b\n"),
+        format!("{term}relationship: p\\ q X:2\n"),
+        format!("{term}alt_id: a\\ b\n"),
+        format!("{term}\n[Typedef]\nid: r\nproperty_value: X:p \"two words\"\n"),
+        "property_value: X:p \"two words\"\n".to_string(),
+        "\n[Term]\nid: a\\ b\n".to_string(),
+    ] {
+        let error = format!("{:#}", read_lines(&lines).err().unwrap_or_else(|| panic!("read {lines:?}")));
+        assert!(error.contains("spaces not allowed: '"), "{lines:?}: {error}");
+    }
+}
