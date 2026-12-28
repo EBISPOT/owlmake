@@ -1732,10 +1732,15 @@ fn document_prefixes(model: &Model) -> DocumentPrefixes {
     let mut bound: BTreeMap<String, String> =
         STRUCTURAL.iter().map(|(p, ns)| (ns.to_string(), p.to_string())).collect();
     for (p, ns) in format_prefixes(model) {
-        // XML reserves `xml` for the namespace it has here, which no other prefix
-        // may name, and `xmlns` for none (XML Names §3). EFO's
-        // `components/gwas_import.owl` has `Prefix(xml:=<https://www.w3.org/TR/xml#>)`.
-        if !p.is_empty() && p != "xml" && p != "xmlns" && ns != XML_NS {
+        // `xml` is the namespace the source gives it, as any other prefix is, also
+        // where that is not the one XML reserves it for: EFO's `preserve_hp_axioms.sparql`
+        // has `PREFIX xml: <https://www.w3.org/TR/xml#>`, and what it constructs is
+        // written with that. No XML parser reads such a document, this one included
+        // (`rdfxml::parse`).
+        if p == "xml" && ns != XML_NS && bound.get(XML_NS).is_some_and(|name| name == "xml") {
+            bound.remove(XML_NS);
+        }
+        if !p.is_empty() {
             bound.insert(ns, p);
         }
     }
@@ -2898,9 +2903,46 @@ fn render_ce(ce: &CE<RcStr>, indent: usize, g: &Genids) -> String {
 }
 
 /// Structural signature of a class expression: its map-independent rendering,
-/// used to recognise a shared anonymous expression across axioms.
+/// used to recognise a shared anonymous expression across axioms. A restriction of an
+/// object property and one of a data property can be written alike and are two
+/// expressions, so one that restricts a data property anywhere says of each of its
+/// restrictions which it is.
 fn ce_sig(ce: &CE<RcStr>) -> String {
-    render_ce(ce, 0, &Genids::new())
+    /// `o` for each restriction of an object property and `d` for each of a data
+    /// property, in the order they are written.
+    fn restrictions(ce: &CE<RcStr>, out: &mut String) {
+        match ce {
+            CE::Class(_) | CE::ObjectOneOf(_) => {}
+            CE::ObjectComplementOf(of) => restrictions(of, out),
+            CE::ObjectIntersectionOf(of) | CE::ObjectUnionOf(of) => {
+                let mut of: Vec<&CE<RcStr>> = of.iter().collect();
+                of.sort_by(|a, b| cmp_ce(a, b));
+                of.into_iter().for_each(|ce| restrictions(ce, out));
+            }
+            CE::ObjectSomeValuesFrom { bce, .. }
+            | CE::ObjectAllValuesFrom { bce, .. }
+            | CE::ObjectMinCardinality { bce, .. }
+            | CE::ObjectMaxCardinality { bce, .. }
+            | CE::ObjectExactCardinality { bce, .. } => {
+                out.push('o');
+                restrictions(bce, out);
+            }
+            CE::ObjectHasValue { .. } | CE::ObjectHasSelf(_) => out.push('o'),
+            CE::DataSomeValuesFrom { .. }
+            | CE::DataAllValuesFrom { .. }
+            | CE::DataHasValue { .. }
+            | CE::DataMinCardinality { .. }
+            | CE::DataMaxCardinality { .. }
+            | CE::DataExactCardinality { .. } => out.push('d'),
+        }
+    }
+    let mut kinds = String::new();
+    restrictions(ce, &mut kinds);
+    let mut sig = render_ce(ce, 0, &Genids::new());
+    if kinds.contains('d') {
+        sig.push_str(&kinds);
+    }
+    sig
 }
 
 /// The underlying named-property IRI of a chain link (named or inverse).

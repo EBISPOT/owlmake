@@ -128,7 +128,7 @@ pub fn repair_with(mut model: Model, opts: &RepairOptions) -> Model {
 
 /// Merge the ontology's own axioms that differ only in their annotations into
 /// one carrying all of them.
-fn merge_axiom_annotations(model: &mut Model) {
+pub(crate) fn merge_axiom_annotations(model: &mut Model) {
     let mut groups: BTreeMap<Component<RcStr>, Vec<AnnotatedComponent<RcStr>>> = BTreeMap::new();
     for ac in model.ont.iter() {
         if !model.imported_components.contains(ac) {

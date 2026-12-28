@@ -2053,8 +2053,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     };
     // What the repo itself states. A repo running the image's own tool names
     // its ODK release and nothing else; one shipping its own names the tool.
-    let emulate_odk_version = odk_declared_version(repo, make);
-    let emulate_robot_version = emulate_robot_version(repo, make);
+    let (emulate_odk_version, emulate_robot_version) = declared_releases(repo, make);
     // The global `--strict` / `-x` flags, as the repo's own `$(ROBOT)` launcher
     // declares them: they change which axioms survive a parse and the bytes
     // of every RDF/XML artefact, so they are recorded rather than left to
@@ -4073,74 +4072,52 @@ fn declared_components(repo: &OdkRepo) -> Vec<String> {
     products.map(|p| format!("components/{}", p.filename)).collect()
 }
 
-/// The ODK release the repo itself declares, if it declares one.
+/// The releases this repo's outputs follow, as the repo itself declares them: the ODK's,
+/// and the ontology command's.
 ///
-/// A repo built by the image states its release — in the Makefile's
-/// `ODK_VERSION_MAKEFILE`, in the wrapper script beside it, or as the `container:` of its
-/// workflows. A repo with a hand-written Makefile that launches its own tool
-/// states no release at all, and `None` is the honest answer: what it emulates is
-/// a tool version, recorded separately.
-fn odk_declared_version(repo: &OdkRepo, make: &super::makefile::MakeModel) -> Option<Version> {
-    use super::workflows::odk_image_version;
-    let var = |name: &str| make.expand(&format!("$({name})")).trim().to_string();
-    if var("ANNOTATE_ONTOLOGY_VERSION").is_empty() {
-        return None;
-    }
-    let declared = var("ODK_VERSION_MAKEFILE");
-    let declared = declared.trim().trim_start_matches('v');
-    let parts: Vec<u32> = declared.split('.').filter_map(|p| p.parse().ok()).collect();
-    match parts.as_slice() {
-        [maj, min, patch, ..] => Some((*maj, *min, *patch)),
-        [maj, min] => Some((*maj, *min, 0)),
-        _ => odk_image_version(&repo.root, &repo.dir),
-    }
-}
-
-/// The artefact-format generation this repo's own build resolves to, as the repo
-/// itself declares it — in its generated Makefile, in `run.sh`, or in the
-/// workflow that installs its toolchain.
+/// The second decides artefact BYTES in more than one place, and 1.9.9 is the boundary in
+/// each: at or above it, OBO Graphs JSON carries per-element nested axiom-annotation `meta`,
+/// and `query --update` keeps the document's prefixes (an `xmlns:` line per unused prefix in
+/// every artefact downstream of one). Whether a release is stated at all decides how named
+/// individuals are written. A repo's committed releases carry the shape of the generation it
+/// pins, so the question is asked once here and every behaviour reads the answer off the plan.
 ///
-/// The pin decides artefact BYTES in more than one place, and 1.9.9 is the
-/// boundary in each: at or above it, OBO Graphs JSON carries per-element nested
-/// axiom-annotation `meta`, and `query --update` keeps the document's prefixes
-/// (an `xmlns:` line per unused prefix in every artefact downstream of one). A
-/// repo's committed releases carry the shape of the generation it pins, so the
-/// question is asked once here and both behaviours read the answer off the plan.
+/// A repo answers it in one of three ways.
 ///
-/// A repo answers it in one of two ways.
+/// One whose Makefile the ODK generated takes both from the image. Usually the Makefile says
+/// which in `ODK_VERSION_MAKEFILE`; MONDO's does not, and instead names `odkfull:v1.6` in
+/// `src/ontology/run.sh` and as the `container:` of all thirteen of its workflows. That is
+/// the same statement, made somewhere else, and `odk_image_version` reads it.
 ///
-/// An ODK repo takes it from the image. Usually its generated Makefile says
-/// which in `ODK_VERSION_MAKEFILE`; MONDO's does not, and instead names
-/// `odkfull:v1.6` in `src/ontology/run.sh` and as the `container:` of all
-/// thirteen of its workflows — the same statement, made somewhere else, so
-/// `odk_image_version` reads it rather than falling through to a default that
-/// happens to agree.
+/// One with a hand-written Makefile may install a release of its own, and says so in
+/// `.github/workflows/`. EFO installs v1.9.7 there, the generation its
+/// `ROBOT = ../../bin/robot` launcher points at, so `efo.json` carries no nested `meta`.
 ///
-/// A repo with a hand-written Makefile names its own, and where it names it is
-/// `.github/workflows/`. EFO installs v1.9.7 there — the same generation its
-/// `ROBOT = ../../bin/robot` launcher points at — so `efo.json` carries no
-/// nested `meta`.
+/// Or its recipes run plain `robot` and nothing installs one, as in the ChEBI and PRO slims.
+/// Then it is the one of the image the repo is built in, and the image is what the repo names.
 ///
-/// A repo that says neither has none, and its outputs follow owlmake's own
-/// conventions.
-fn emulate_robot_version(repo: &OdkRepo, make: &super::makefile::MakeModel) -> Option<Version> {
+/// A repo that says none of these has neither, and its outputs follow owlmake's own
+/// conventions. So has one that launches a program of its own (`java -jar ../robot.jar`) and
+/// does not say which release it is: an image named beside it does not provide that program.
+fn declared_releases(repo: &OdkRepo, make: &super::makefile::MakeModel) -> (Option<Version>, Option<Version>) {
     use super::workflows::{ci_robot_version, odk_image_version, odk_robot_version};
     let var = |name: &str| make.expand(&format!("$({name})")).trim().to_string();
     if var("ANNOTATE_ONTOLOGY_VERSION").is_empty() {
-        // Not ODK-generated: the repo's CI is the statement of which version runs.
-        return ci_robot_version(&repo.root);
+        if let Some(installed) = ci_robot_version(&repo.root) {
+            return (None, Some(installed));
+        }
+        if !matches!(var("ROBOT").split_whitespace().next(), None | Some("robot")) {
+            return (None, None);
+        }
     }
     let declared = var("ODK_VERSION_MAKEFILE");
-    let declared = declared.trim().trim_start_matches('v');
-    let parts: Vec<u32> = declared.split('.').filter_map(|p| p.parse().ok()).collect();
+    let parts: Vec<u32> = declared.trim_start_matches('v').split('.').filter_map(|p| p.parse().ok()).collect();
     let odk = match parts.as_slice() {
         [maj, min, patch, ..] => Some((*maj, *min, *patch)),
         [maj, min] => Some((*maj, *min, 0)),
-        // The Makefile does not say. The repo still may, in `run.sh` and in the
-        // `container:` its workflows name.
         _ => odk_image_version(&repo.root, &repo.dir),
     };
-    odk.map(odk_robot_version)
+    (odk, odk.map(odk_robot_version))
 }
 
 /// Whether the repo's `$(ROBOT)` launcher carries one of the given global flags.
@@ -4328,6 +4305,15 @@ fn refresh_groups(
         Freshness::Keep
     };
 
+    // The variable that switches a group, where the configuration tests it: in a
+    // conditional, or in the recipe of what owlmake makes with an engine of its own.
+    // EFO's names neither `IMP` nor `MIR`, so its modules and its mirror are made as
+    // any file is whatever a run gives the two; `--rebuild imports` still names the
+    // modules.
+    let switched_by = |flag: &str| {
+        let tested = make.switch_vars.contains(flag) || engine_switches.contains_key(flag);
+        if tested { flag.to_string() } else { String::new() }
+    };
     let mut groups: Vec<RefreshGroup> = [
         ("mirrors", "MIR", mirrors, mirrors_default),
         ("imports", "IMP", import_targets, imports_default),
@@ -4336,7 +4322,7 @@ fn refresh_groups(
     .filter(|(_, _, t, _)| !t.is_empty())
     .map(|(name, flag, targets, default)| RefreshGroup {
         name: name.to_string(),
-        flag: flag.to_string(),
+        flag: switched_by(flag),
         targets,
         default,
     })

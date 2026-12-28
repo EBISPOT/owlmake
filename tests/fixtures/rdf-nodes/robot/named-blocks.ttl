@@ -1,0 +1,214 @@
+@prefix : <http://example.org/named-blocks#> .
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xml: <http://www.w3.org/XML/1998/namespace> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@base <http://example.org/named-blocks> .
+
+<http://example.org/named-blocks> rdf:type owl:Ontology ;
+                                   rdfs:label "named blocks" .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource <http://example.org/named-blocks> ;
+   owl:annotatedProperty rdfs:label ;
+   owl:annotatedTarget "named blocks" ;
+   rdfs:comment "of the ontology"
+ ] .
+
+#################################################################
+#    Object Properties
+#################################################################
+
+###  http://example.org/p
+ex:p rdf:type owl:ObjectProperty .
+
+
+###  http://example.org/q
+ex:q rdf:type owl:ObjectProperty .
+
+
+###  http://example.org/r
+ex:r rdf:type owl:ObjectProperty .
+
+
+#################################################################
+#    Data properties
+#################################################################
+
+###  http://example.org/d
+ex:d rdf:type owl:DatatypeProperty ;
+     owl:propertyDisjointWith ex:e .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:d ;
+   owl:annotatedProperty owl:propertyDisjointWith ;
+   owl:annotatedTarget ex:e ;
+   owl:versionInfo "1"
+ ] .
+
+
+###  http://example.org/e
+ex:e rdf:type owl:DatatypeProperty .
+
+
+#################################################################
+#    Classes
+#################################################################
+
+###  http://example.org/A
+ex:A rdf:type owl:Class ;
+     rdfs:subClassOf ex:B ;
+     owl:disjointWith ex:C .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:A ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget ex:B ;
+   rdfs:comment "another"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:A ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget ex:B ;
+   rdfs:comment "one"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:A ;
+   owl:annotatedProperty owl:disjointWith ;
+   owl:annotatedTarget ex:C ;
+   rdfs:comment "a blank node"
+ ] .
+
+
+###  http://example.org/B
+ex:B rdf:type owl:Class ;
+     rdfs:subClassOf ex:C ;
+     owl:disjointWith ex:C .
+
+[ rdf:type owl:Annotation ;
+   owl:annotatedSource _:genid6 ;
+   owl:annotatedProperty rdfs:comment ;
+   owl:annotatedTarget "outer" ;
+   rdfs:label "inner"
+ ] .
+
+_:genid6 rdf:type owl:Axiom ;
+          owl:annotatedSource ex:B ;
+          owl:annotatedProperty rdfs:subClassOf ;
+          owl:annotatedTarget ex:C ;
+          rdfs:comment "outer" .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:B ;
+   owl:annotatedProperty owl:disjointWith ;
+   owl:annotatedTarget ex:C ;
+   rdfs:comment "of the axiom"
+ ] .
+
+
+###  http://example.org/C
+ex:C rdf:type owl:Class .
+
+
+###  http://example.org/n14
+ex:n14 rdf:type owl:Class .
+
+
+#################################################################
+#    Individuals
+#################################################################
+
+###  http://example.org/i
+ex:i rdf:type owl:NamedIndividual ;
+     owl:differentFrom ex:j .
+
+[ rdf:type owl:NegativePropertyAssertion ;
+   owl:sourceIndividual ex:i ;
+   owl:assertionProperty ex:p ;
+   owl:targetIndividual ex:j
+ ] .
+
+[ rdf:type owl:NegativePropertyAssertion ;
+   owl:sourceIndividual ex:i ;
+   owl:assertionProperty ex:q ;
+   owl:targetIndividual ex:k
+ ] .
+
+[ rdf:type owl:NegativePropertyAssertion ;
+   owl:sourceIndividual ex:i ;
+   owl:assertionProperty ex:d ;
+   owl:targetValue "v" ;
+   rdfs:comment "a value"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:i ;
+   owl:annotatedProperty owl:differentFrom ;
+   owl:annotatedTarget ex:j ;
+   rdfs:comment "members"
+ ] .
+
+
+###  http://example.org/j
+ex:j rdf:type owl:NamedIndividual .
+
+
+###  http://example.org/k
+ex:k rdf:type owl:NamedIndividual ;
+     ex:q ex:n14 .
+
+
+###  http://example.org/n14
+ex:n14 rdf:type owl:NamedIndividual ,
+                ex:C ;
+       ex:p ex:i ;
+       ex:d "of the individual" .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:n14 ;
+   owl:annotatedProperty rdf:type ;
+   owl:annotatedTarget ex:C ;
+   rdfs:label "of the type"
+ ] .
+
+
+[ ex:q ex:j
+] .
+
+#################################################################
+#    General axioms
+#################################################################
+
+[ rdf:type owl:AllDisjointClasses ;
+   owl:members ( ex:A
+                 ex:B
+                 [ rdf:type owl:Restriction ;
+                   owl:onProperty ex:p ;
+                   owl:someValuesFrom ex:C
+                 ]
+               )
+ ] .
+
+
+[ rdf:type owl:AllDifferent ;
+  owl:distinctMembers ( ex:i
+                        ex:j
+                        ex:k
+                      )
+] .
+
+
+[ rdfs:comment "object properties" ;
+  rdf:type owl:AllDisjointProperties ;
+  owl:members ( ex:p
+                ex:q
+                ex:r
+              )
+] .
+
+
+###  Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi

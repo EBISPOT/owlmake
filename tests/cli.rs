@@ -4720,6 +4720,58 @@ fn rdfxml_is_written_with_the_prefixes_of_its_source() {
     assert!(differ.is_empty(), "written otherwise than ROBOT writes them: {differ:?}");
 }
 
+/// What an ontology says of `owl:Thing` is in the graph a query reads, whether the
+/// document declares the class or not, and so is in what an update writes. The rows and
+/// the lines are ROBOT's.
+#[test]
+fn what_is_said_of_owl_thing_is_in_the_graph_a_query_reads() {
+    let dir = tmp("said-of-thing");
+    std::fs::create_dir_all(&dir).unwrap();
+    let query = "SELECT ?o WHERE { <http://www.w3.org/2002/07/owl#Thing> <http://e.org/p> ?o } ORDER BY ?o";
+    std::fs::write(dir.join("said.rq"), query).unwrap();
+    let update = "PREFIX owl: <http://www.w3.org/2002/07/owl#> INSERT { ?x a owl:Class } WHERE { ?x a owl:Class }";
+    std::fs::write(dir.join("nothing.ru"), update).unwrap();
+    for declared in ["", "Declaration(Class(owl:Thing))\n"] {
+        std::fs::write(
+            dir.join("o.ofn"),
+            format!(
+                "Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nOntology(<http://e.org/o>\n{declared}\
+                 Declaration(Class(<http://e.org/A>))\nDeclaration(AnnotationProperty(<http://e.org/p>))\n\
+                 AnnotationAssertion(<http://e.org/p> owl:Thing \"plain\")\n\
+                 AnnotationAssertion(Annotation(<http://e.org/p> \"of it\") <http://e.org/p> owl:Thing \"with\")\n)\n"
+            ),
+        )
+        .unwrap();
+        let ran = bin().current_dir(&dir).args(["query", "-i", "o.ofn", "-q", "said.rq", "said.csv"]).output().unwrap();
+        assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+        assert_eq!(std::fs::read_to_string(dir.join("said.csv")).unwrap().replace('\r', ""), "o\nplain\nwith\n");
+        let written = written_in(&dir, &["query", "-i", "o.ofn", "--update", "nothing.ru"], "said-of-thing.ofn").unwrap();
+        for line in [
+            "AnnotationAssertion(<http://e.org/p> owl:Thing \"plain\")",
+            "AnnotationAssertion(Annotation(<http://e.org/p> \"of it\") <http://e.org/p> owl:Thing \"with\")",
+        ] {
+            assert!(written.lines().any(|l| l == line), "no `{line}` in what the update writes:\n{written}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// An ontology may bind `xml` or `xmlns` to a namespace of its own, and RDF/XML is
+/// written with that binding. What is written is then no XML, so reading it back fails
+/// and names the declaration. ROBOT refuses the same three files.
+#[test]
+fn rdfxml_that_declares_what_xml_keeps_for_itself_is_refused() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/source-prefixes");
+    for (file, named) in [
+        ("own-xml-name.out.owl", "xmlns:xml=\"https://www.w3.org/TR/xml#\""),
+        ("own-xml-name-and-xml.out.owl", "xmlns:x=\"http://www.w3.org/XML/1998/namespace\""),
+        ("own-xmlns-name.out.owl", "xmlns:xmlns=\"http://ex.org/n#\""),
+    ] {
+        let said = written_in(&fixture, &["convert", "-i", file], "refused-names.ofn").unwrap_err();
+        assert!(said.contains(named), "{file}: the refusal does not name `{named}`: {said}");
+    }
+}
+
 /// The text of the document `args` have the command write, run in `dir`.
 fn written_in(dir: &std::path::Path, args: &[&str], name: &str) -> Result<String, String> {
     let out = tmp(name);
@@ -6796,6 +6848,128 @@ fn a_list_of_disjoint_properties_is_of_the_kind_of_its_first() {
     );
 }
 
+/// A document of `rdf-nodes` beside what ROBOT 1.9.11 converts it to in functional syntax,
+/// RDF/XML and Turtle (`scripts/gen_rdf_nodes_fixture.sh`).
+fn assert_rdf_nodes_as_robot(input: &str) {
+    let name = input.rsplit_once('.').unwrap().0;
+    let expected = ["ofn", "owl", "ttl"].map(|ext| format!("robot/{name}.{ext}"));
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/rdf-nodes");
+    let mut wrong = Vec::new();
+    for expected in &expected {
+        let out = tmp(&format!("rdf-nodes-{}", expected.replace('/', "-")));
+        let run = bin().args(["convert", "-i"]).arg(dir.join(input)).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{input}: {}", String::from_utf8_lossy(&run.stderr));
+        if std::fs::read_to_string(&out).unwrap() == std::fs::read_to_string(dir.join(expected)).unwrap() {
+            let _ = std::fs::remove_file(&out);
+        } else {
+            wrong.push(format!("compare {expected} and {}", out.display()));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A node that states an axiom, as one of type `owl:AllDisjointClasses` or `owl:Axiom`,
+/// states it where the node has an IRI as where it is blank, and its annotations are the
+/// axiom's. What else the document says of the IRI, as that it is an individual of a
+/// class, is about what else it names; so are the values a blank one has of object and
+/// data properties.
+#[test]
+fn an_axiom_node_with_an_iri_states_its_axiom() {
+    assert_rdf_nodes_as_robot("named-blocks.ttl");
+    assert_rdf_nodes_as_robot("named-blocks-xml.owl");
+}
+
+/// The cells of an RDF list may have IRIs, in each place a list stands.
+#[test]
+fn a_list_whose_cells_have_iris_is_read() {
+    assert_rdf_nodes_as_robot("named-lists.ttl");
+}
+
+/// Each thing that has a list has all of it, where the document gives several the same one
+/// or an equal one, and the axiom of each keeps its annotations. An axiom of an expression that only the `owl:Axiom` node annotating it states is read,
+/// and a node with a part stated twice is read by one of the two.
+#[test]
+fn a_list_of_several_things_and_an_axiom_its_annotation_states_are_read() {
+    assert_rdf_nodes_as_robot("shared-lists.ttl");
+    assert_rdf_nodes_as_robot("equal-lists.ttl");
+}
+
+/// Two uses of one list whose cells have IRIs have all of it, both of them.
+#[test]
+fn a_list_with_an_iri_is_that_of_each_thing_that_has_it() {
+    let (src, out) = (tmp("a-list-of-two.ttl"), tmp("a-list-of-two.ofn"));
+    std::fs::write(
+        &src,
+        "@prefix ex: <http://example.org/> .\n\
+         @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+         @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n\
+         ex:o a owl:Ontology .\n\
+         ex:A a owl:Class ; owl:unionOf ex:l .\n\
+         ex:B a owl:Class ; owl:unionOf ( ex:p ex:q ) .\n\
+         [] a owl:AllDisjointClasses ; owl:members ex:l .\n\
+         ex:l rdf:first ex:C ; rdf:rest ex:m . ex:m rdf:first ex:D ; rdf:rest rdf:nil .\n",
+    )
+    .unwrap();
+    let run = bin().args(["convert", "-i"]).arg(&src).arg("-o").arg(&out).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let made = std::fs::read_to_string(&out).unwrap();
+    for axiom in [
+        "EquivalentClasses(ex:A ObjectUnionOf(ex:C ex:D))",
+        "EquivalentClasses(ex:B ObjectUnionOf(ex:p ex:q))",
+        "DisjointClasses(ex:C ex:D)",
+    ] {
+        assert!(made.lines().any(|line| line == axiom), "{axiom} is not in\n{made}");
+    }
+    let _ = (std::fs::remove_file(&src), std::fs::remove_file(&out));
+}
+
+/// A name defined by a connective of its own, as `ex:N owl:unionOf ( … )`, is a class
+/// equivalent to the expression, whatever the document declares it, or if it does not.
+#[test]
+fn a_name_defined_by_a_connective_is_an_equivalent_class() {
+    assert_rdf_nodes_as_robot("named-definitions.ttl");
+}
+
+/// Where such a definition lists literals, or holds another thing that only a data range
+/// does, and the name is not a class alone, it defines a datatype: a class expression
+/// would have none of the literals.
+#[test]
+fn a_datatype_defined_by_its_literals_keeps_them() {
+    assert_fixture_writes("rdf-nodes", &[("convert", "literal-definitions.ttl", "literal-definitions.ofn")]);
+}
+
+/// The members of an `owl:AllDisjointProperties` list that holds the inverse of a property
+/// are object properties, data properties too: only an object property has an inverse.
+#[test]
+fn a_list_of_disjoint_properties_with_an_inverse_is_of_object_properties() {
+    assert_rdf_nodes_as_robot("lists-with-an-inverse.ttl");
+    // The first member decides the kind where there is no inverse.
+    let (src, out) = (tmp("a-data-property-first.ttl"), tmp("a-data-property-first.ofn"));
+    std::fs::write(
+        &src,
+        "@prefix ex: <http://example.org/> .\n\
+         @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+         @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+         ex:o a owl:Ontology .\n\
+         ex:p a owl:ObjectProperty . ex:d a owl:DatatypeProperty .\n\
+         [] a owl:AllDisjointProperties ; owl:members ( ex:d ex:p [ owl:inverseOf ex:p ] ) ; rdfs:comment \"c\" .\n",
+    )
+    .unwrap();
+    let run = bin().args(["convert", "-i"]).arg(&src).arg("-o").arg(&out).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let made = std::fs::read_to_string(&out).unwrap();
+    let axiom = "DisjointObjectProperties(Annotation(rdfs:comment \"c\") ex:d ex:p ObjectInverseOf(ex:p))";
+    assert!(made.lines().any(|line| line == axiom), "{made}");
+    let _ = (std::fs::remove_file(&src), std::fs::remove_file(&out));
+}
+
+/// Two axioms that differ only in whether they restrict an object or a data property are
+/// written alike in RDF, and each is written.
+#[test]
+fn restrictions_of_an_object_and_a_data_property_are_both_written() {
+    assert_rdf_nodes_as_robot("written-alike.ofn");
+}
+
 /// A property is an annotation property by its `rdfs:domain` where no other
 /// statement of an RDF document gives it a kind, and what is
 /// `owl:FunctionalProperty` alone has no kind and is not read. What is typed
@@ -8569,6 +8743,39 @@ fn diff_writes_each_report_as_robot_does() {
     between("diff-markdown.ofn", "diff-render-left.ofn", &html, "diff-markdown-removed.robot.html");
     run("annotated-terms.omn.ofn", &html, "annotated-terms.diff.robot.html");
     between("iri-labels.ofn", "iri-labels-right.ofn", &html, "iri-labels.diff.robot.html");
+}
+
+/// A plan that states a release before 1.9.8 has a Markdown diff list the changes of a
+/// frame by the type of their axioms, those of one type in the order a set of the
+/// changes iterates in, and end without its last newline. The reports are ROBOT 1.9.7's.
+#[test]
+fn a_markdown_diff_lists_changes_as_the_release_a_plan_states() {
+    for (left, right, expected) in [
+        ("diff-class-left.ofn", "diff-class.ofn", "diff-class.1.9.7.robot.md"),
+        ("diff-markdown-axioms.ofn", "diff-render-left.ofn", "diff-markdown-axioms-removed.1.9.7.robot.md"),
+        ("diff-render-left.ofn", "annotated-terms.omn.ofn", "annotated-terms.diff.1.9.7.robot.md"),
+        // Frames of three changes in a report of twelve, four changes in all of an
+        // ontology of five axioms, and an ontology of four.
+        ("diff-few-left.ofn", "diff-few.ofn", "diff-few.1.9.7.robot.md"),
+        ("diff-four-changes-left.ofn", "diff-four-changes.ofn", "diff-four-changes.1.9.7.robot.md"),
+        ("diff-four-axioms-left.ofn", "diff-four-axioms.ofn", "diff-four-axioms.1.9.7.robot.md"),
+    ] {
+        let out = tmp(&format!("{expected}.txt"));
+        let run = bin()
+            .args(["__emulate-robot-version=1.9.7", "diff", "--left"])
+            .arg(robot_fixture(left))
+            .arg("--right")
+            .arg(robot_fixture(right))
+            .args(["-f", "markdown", "-o"])
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{expected}: {}", String::from_utf8_lossy(&run.stderr));
+        let comparable =
+            |text: String| -> String { text.split_inclusive('\n').filter(|l| !l.starts_with("- Loaded from: ")).collect() };
+        assert_eq!(comparable(std::fs::read_to_string(&out).unwrap()), comparable(fixture_text(expected)), "{expected}");
+        let _ = std::fs::remove_file(&out);
+    }
 }
 
 /// A rule with an empty head has no subject, so the markdown report has no

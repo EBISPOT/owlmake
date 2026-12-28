@@ -522,10 +522,11 @@ impl<'a> Lines<'a, '_> {
                 o.one("--threshold", threshold);
                 ("collapse", &[])
             }
-            Op::Normalize { base_iris, subset_decls, synonym_decls, add_source } => {
+            Op::Normalize { base_iris, merge_axioms, subset_decls, synonym_decls, add_source } => {
                 o.all("--base-iri", base_iris);
-                o.switch("--subset-decls", Some(*subset_decls));
-                o.switch("--synonym-decls", Some(*synonym_decls));
+                o.on("--merge-axioms", *merge_axioms);
+                o.on("--subset-decls", *subset_decls);
+                o.on("--synonym-decls", *synonym_decls);
                 o.on("--add-source", *add_source);
                 ("odk:normalize", &[])
             }
@@ -1044,8 +1045,9 @@ mod tests {
             "robot extract -i a.owl -m MIREOT --branch-from-term A:1 --branch-from-terms b.txt --lower-term A:2 \
              --lower-terms l.txt --upper-term A:3 --upper-terms u.txt --intermediates none -o c.owl",
             "robot expand -i a.owl -t RO:1 -T e.txt -n RO:2 -N n.txt -o c.owl",
-            "robot odk:normalize -i a.owl --base-iri http://example.org/ --subset-decls true --synonym-decls false \
+            "robot odk:normalize -i a.owl --base-iri http://example.org/ --subset-decls true --merge-axioms true \
              --add-source true -o c.owl",
+            "robot odk:normalize -i a.owl --synonym-decls true -o c.owl",
             "robot odk:subset -i a.owl --subset mini -r WHELK -a true --fill-gaps false -q 'A:1 some A:2' -t A:3 \
              -T t.txt -o c.owl",
             "robot uberon:merge-equivalent-sets -i a.owl -s A=1 -l B=2 -c D -d C=3 -p E -r whelk -o c.owl",

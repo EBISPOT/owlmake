@@ -1,0 +1,127 @@
+Prefix(:=<http://example.org/named-definitions#>)
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/named-definitions>
+
+Declaration(Class(ex:A))
+Declaration(Class(ex:B))
+Declaration(Class(ex:Class))
+Declaration(Class(ex:Listed))
+Declaration(Class(ex:Not))
+Declaration(Class(ex:Restricted))
+Declaration(Class(ex:Undeclared))
+Declaration(Class(ex:k))
+Declaration(Class(xsd:date))
+Declaration(Class(xsd:int))
+Declaration(Class(xsd:integer))
+Declaration(Class(xsd:long))
+Declaration(Class(xsd:short))
+Declaration(Class(xsd:time))
+Declaration(ObjectProperty(ex:p))
+Declaration(DataProperty(ex:d))
+Declaration(NamedIndividual(ex:i))
+Declaration(NamedIndividual(ex:j))
+Declaration(NamedIndividual(ex:k))
+Declaration(Datatype(ex:Complement))
+Declaration(Datatype(ex:Enumeration))
+Declaration(Datatype(ex:Intersection))
+Declaration(Datatype(ex:None))
+Declaration(Datatype(ex:One))
+Declaration(Datatype(ex:Range))
+Declaration(Datatype(ex:Several))
+Declaration(Datatype(ex:Union))
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: ex:d (ex:d)
+
+DataPropertyRange(ex:d ex:Union)
+
+
+############################
+#   Datatypes
+############################
+
+# Datatype: ex:Union (ex:Union)
+
+AnnotationAssertion(rdfs:comment ex:Union "of two datatypes")
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:Class (ex:Class)
+
+EquivalentClasses(ex:Class ObjectOneOf())
+
+# Class: ex:Complement (ex:Complement)
+
+EquivalentClasses(ex:Complement ObjectComplementOf(xsd:integer))
+
+# Class: ex:Enumeration (ex:Enumeration)
+
+EquivalentClasses(ex:Enumeration ObjectOneOf(ex:i ex:j))
+
+# Class: ex:Intersection (ex:Intersection)
+
+EquivalentClasses(ex:Intersection ObjectIntersectionOf(ex:Union xsd:integer))
+
+# Class: ex:Listed (ex:Listed)
+
+EquivalentClasses(ex:Listed ObjectOneOf(ex:i ex:j))
+
+# Class: ex:None (ex:None)
+
+EquivalentClasses(ex:None ObjectUnionOf())
+
+# Class: ex:Not (ex:Not)
+
+EquivalentClasses(ex:Not ObjectComplementOf(ex:Undeclared))
+
+# Class: ex:One (ex:One)
+
+EquivalentClasses(ex:One xsd:date)
+
+# Class: ex:Range (ex:Range)
+
+EquivalentClasses(ex:Range ObjectUnionOf(xsd:integer xsd:string))
+
+# Class: ex:Restricted (ex:Restricted)
+
+EquivalentClasses(ex:Restricted ObjectIntersectionOf(ex:A ObjectSomeValuesFrom(ex:p ex:B)))
+
+# Class: ex:Several (ex:Several)
+
+EquivalentClasses(ex:Several ObjectIntersectionOf(xsd:date xsd:time))
+EquivalentClasses(ex:Several xsd:date)
+EquivalentClasses(ex:Several ObjectUnionOf(xsd:int xsd:long))
+
+# Class: ex:Undeclared (ex:Undeclared)
+
+EquivalentClasses(ex:Undeclared ObjectUnionOf(ex:A ex:B))
+
+# Class: ex:Union (ex:Union)
+
+EquivalentClasses(ex:Union ObjectUnionOf(xsd:integer xsd:string))
+
+# Class: ex:k (ex:k)
+
+EquivalentClasses(ex:k ObjectUnionOf(ex:A ex:B))
+
+# Class: xsd:short (xsd:short)
+
+EquivalentClasses(xsd:short ObjectUnionOf(xsd:int xsd:long))
+
+
+
+)
