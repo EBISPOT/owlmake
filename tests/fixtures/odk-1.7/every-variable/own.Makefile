@@ -1,7 +1,8 @@
 # Every variable the generated file assigns, as a rule of the repository's own
 # reads it: the vocabulary such rules are written in, one target for each. The
 # digest of the configuration is not among them, and neither are the two that
-# only a run with `ODK_DEBUG=yes` assigns.
+# only a run with `ODK_DEBUG=yes` assigns, nor the switches: a step that holds
+# the text of one would hold that of the value a run gives it.
 
 variable_obobase:
 	@echo 'OBOBASE is $(OBOBASE)'
@@ -131,21 +132,6 @@ variable_annotate_ontology_version:
 
 variable_annotate_convert_file:
 	@echo 'ANNOTATE_CONVERT_FILE is $(ANNOTATE_CONVERT_FILE)'
-
-variable_mir:
-	@echo 'MIR is $(MIR)'
-
-variable_imp:
-	@echo 'IMP is $(IMP)'
-
-variable_imp_large:
-	@echo 'IMP_LARGE is $(IMP_LARGE)'
-
-variable_comp:
-	@echo 'COMP is $(COMP)'
-
-variable_pat:
-	@echo 'PAT is $(PAT)'
 
 variable_robot_plugins_directory:
 	@echo 'ROBOT_PLUGINS_DIRECTORY is $(ROBOT_PLUGINS_DIRECTORY)'
@@ -317,9 +303,6 @@ variable_current_release:
 
 variable_all_mirrors:
 	@echo 'ALL_MIRRORS is $(ALL_MIRRORS)'
-
-variable_merge_mirrors:
-	@echo 'MERGE_MIRRORS is $(MERGE_MIRRORS)'
 
 variable_annotation_properties:
 	@echo 'ANNOTATION_PROPERTIES is $(ANNOTATION_PROPERTIES)'
