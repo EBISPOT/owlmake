@@ -413,7 +413,8 @@ fn change_the_tree(fixture: &Path, change: &str, dir: &Path) {
 /// never the names. So a file added where a pattern looks (`grown/`), or
 /// taken away from there (`gone`), is no change to the plan: the plan file
 /// written over the changed tree is the one written before, byte for byte,
-/// and it names none of the files that came or went.
+/// and it names none of the files that came or went. Nor is one that gives a
+/// pattern rule something to make a file of the repository from.
 #[test]
 fn a_plan_does_not_change_when_files_come_and_go() {
     let mut seen = 0;
@@ -434,7 +435,8 @@ fn a_plan_does_not_change_when_files_come_and_go() {
             };
             let (before, after) = (plan(&format!("{change}-before"), false), plan(&format!("{change}-after"), true));
             assert_eq!(before, after, "{label}: the plan changed with the files there are");
-            assert!(!stated_patterns(&before).is_empty(), "{label}: the plan states no pattern\n{before}");
+            let lists = !lines(fixture, "plan-lists").is_empty();
+            assert_eq!(lists, !stated_patterns(&before).is_empty(), "{label}: whether the plan states a pattern\n{before}");
             for file in changed_files(fixture, change) {
                 assert!(!before.contains(&file), "{label}: the plan names `{file}`\n{before}");
             }

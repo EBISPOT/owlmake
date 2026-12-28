@@ -2132,6 +2132,22 @@ fn a_file_is_refused_for_what_its_base_cannot_honour() {
     }
 }
 
+/// The variables a plan records are those a build reads off it, each of one value for
+/// every target. One made of the target being built has none to record: each step states
+/// what it comes to there.
+#[test]
+fn a_plan_records_only_the_variables_a_build_reads() {
+    for fixture in fixtures_of("odk-1.6.1").iter().take(4) {
+        let root = repository_for(fixture, "variables");
+        let plan = OdkRepo::load(&root).expect("loading").plan(&[]).expect("planning");
+        let _ = std::fs::remove_dir_all(&root);
+        let read = ["SRC", "OTHER_SRC", "ROBOT", "OBOBASE", "MIRRORDIR"];
+        let unread: Vec<_> = plan.variables.iter().filter(|(name, _)| !read.contains(&name.as_str())).collect();
+        assert!(unread.is_empty(), "{}: {unread:?}", fixture.display());
+        assert!(plan.variables.contains_key("OBOBASE"), "{}: {:?}", fixture.display(), plan.variables);
+    }
+}
+
 /// A plan lists its targets by name, whichever way it was resolved: where a
 /// target stands decides nothing a build does, so the order follows from the
 /// targets alone and no two resolutions of one build can list them
