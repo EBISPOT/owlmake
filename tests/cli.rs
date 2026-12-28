@@ -1944,7 +1944,8 @@ fn species_and_equivalent_set_merges_keep_axiom_annotations() {
 ///
 /// Priorities without a score rank as they are given, a score is any number, and
 /// of several prefixes an IRI has, the first in a hash table's order scores it.
-/// `whelk` leaves one member of each set out. The classes of an import are merged
+/// `whelk` leaves one member of each set out, and of two members with one priority
+/// keeps the one it hands over first. The classes of an import are merged
 /// where the ontology names one, and the import stays one: what it holds is
 /// renamed for the next command and not written. Recorded by `scripts/gen_uberon_plugin_fixture.sh`.
 #[test]
@@ -1968,6 +1969,7 @@ fn equivalent_sets_are_merged_as_uberons_plugin_merges_them() {
                 .collect(),
         ),
         ("equivalent-sets.ofn", "equivalent-sets.whelk", vec!["-s", "CL=9", "-r", "whelk"]),
+        ("whelk-ties.ofn", "whelk-ties", vec!["-s", "UBERON=2", "-s", "CL=1", "-r", "whelk"]),
         ("prefixes.owl", "prefixes", vec!["-s", "CL=9", "-l", "CL=9"]),
         ("imports.ofn", "imports", vec!["-s", "UBERON=10", "-s", "CL=9", "-l", "UBERON=10", "-l", "CL=9"]),
         ("imports.ofn", "imports.merged", vec!["-s", "UBERON=10", "-s", "CL=9", "merge"]),
@@ -1991,6 +1993,33 @@ fn equivalent_sets_are_merged_as_uberons_plugin_merges_them() {
         assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
         let expected = std::fs::read_to_string(fixtures.join(format!("{name}.robot.owl"))).unwrap();
         assert_eq!(std::fs::read_to_string(&out).unwrap(), expected, "{name}");
+    }
+}
+
+/// The comment over a merged class, and beside its id in OBO, names the label its set
+/// of assertions holds first under its new name. One it had stands before one the
+/// merge gave it, and those an import gives are the import's to order. As UBERON's
+/// plugin for ROBOT has it (`scripts/gen_uberon_plugin_fixture.sh`).
+#[test]
+fn a_comment_names_a_merged_class_as_robot_does() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/uberon-plugin");
+    for (input, args, name) in [
+        ("imports.ofn", "-s UBERON=10 -s CL=9", "imports.comments.robot.ofn"),
+        ("renamed-labels.ofn", "-s ZFA=2 convert -f obo", "renamed-labels.robot.obo"),
+    ] {
+        let out = tmp(name);
+        let run = bin()
+            .args(["uberon:merge-equivalent-sets", "-i"])
+            .arg(fixtures.join(input))
+            .args(args.split(' '))
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        let expected = std::fs::read_to_string(fixtures.join(name)).unwrap();
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), expected, "{name}");
+        let _ = std::fs::remove_file(&out);
     }
 }
 
@@ -6818,6 +6847,128 @@ fn a_list_of_disjoint_properties_is_of_the_kind_of_its_first() {
         "property-kinds",
         &[("convert", "lists.ttl", "lists.robot.ofn"), ("convert", "list-loop.ttl", "list-loop.robot.ofn")],
     );
+}
+
+/// A document of `rdf-nodes` beside what ROBOT 1.9.11 converts it to in functional syntax,
+/// RDF/XML and Turtle (`scripts/gen_rdf_nodes_fixture.sh`).
+fn assert_rdf_nodes_as_robot(input: &str) {
+    let name = input.rsplit_once('.').unwrap().0;
+    let expected = ["ofn", "owl", "ttl"].map(|ext| format!("robot/{name}.{ext}"));
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/rdf-nodes");
+    let mut wrong = Vec::new();
+    for expected in &expected {
+        let out = tmp(&format!("rdf-nodes-{}", expected.replace('/', "-")));
+        let run = bin().args(["convert", "-i"]).arg(dir.join(input)).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{input}: {}", String::from_utf8_lossy(&run.stderr));
+        if std::fs::read_to_string(&out).unwrap() == std::fs::read_to_string(dir.join(expected)).unwrap() {
+            let _ = std::fs::remove_file(&out);
+        } else {
+            wrong.push(format!("compare {expected} and {}", out.display()));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A node that states an axiom, as one of type `owl:AllDisjointClasses` or `owl:Axiom`,
+/// states it where the node has an IRI as where it is blank, and its annotations are the
+/// axiom's. What else the document says of the IRI, as that it is an individual of a
+/// class, is about what else it names; so are the values a blank one has of object and
+/// data properties.
+#[test]
+fn an_axiom_node_with_an_iri_states_its_axiom() {
+    assert_rdf_nodes_as_robot("named-blocks.ttl");
+    assert_rdf_nodes_as_robot("named-blocks-xml.owl");
+}
+
+/// The cells of an RDF list may have IRIs, in each place a list stands.
+#[test]
+fn a_list_whose_cells_have_iris_is_read() {
+    assert_rdf_nodes_as_robot("named-lists.ttl");
+}
+
+/// Each thing that has a list has all of it, where the document gives several the same one
+/// or an equal one, and the axiom of each keeps its annotations. An axiom of an expression that only the `owl:Axiom` node annotating it states is read,
+/// and a node with a part stated twice is read by one of the two.
+#[test]
+fn a_list_of_several_things_and_an_axiom_its_annotation_states_are_read() {
+    assert_rdf_nodes_as_robot("shared-lists.ttl");
+    assert_rdf_nodes_as_robot("equal-lists.ttl");
+}
+
+/// Two uses of one list whose cells have IRIs have all of it, both of them.
+#[test]
+fn a_list_with_an_iri_is_that_of_each_thing_that_has_it() {
+    let (src, out) = (tmp("a-list-of-two.ttl"), tmp("a-list-of-two.ofn"));
+    std::fs::write(
+        &src,
+        "@prefix ex: <http://example.org/> .\n\
+         @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+         @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n\
+         ex:o a owl:Ontology .\n\
+         ex:A a owl:Class ; owl:unionOf ex:l .\n\
+         ex:B a owl:Class ; owl:unionOf ( ex:p ex:q ) .\n\
+         [] a owl:AllDisjointClasses ; owl:members ex:l .\n\
+         ex:l rdf:first ex:C ; rdf:rest ex:m . ex:m rdf:first ex:D ; rdf:rest rdf:nil .\n",
+    )
+    .unwrap();
+    let run = bin().args(["convert", "-i"]).arg(&src).arg("-o").arg(&out).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let made = std::fs::read_to_string(&out).unwrap();
+    for axiom in [
+        "EquivalentClasses(ex:A ObjectUnionOf(ex:C ex:D))",
+        "EquivalentClasses(ex:B ObjectUnionOf(ex:p ex:q))",
+        "DisjointClasses(ex:C ex:D)",
+    ] {
+        assert!(made.lines().any(|line| line == axiom), "{axiom} is not in\n{made}");
+    }
+    let _ = (std::fs::remove_file(&src), std::fs::remove_file(&out));
+}
+
+/// A name defined by a connective of its own, as `ex:N owl:unionOf ( … )`, is a class
+/// equivalent to the expression, whatever the document declares it, or if it does not.
+#[test]
+fn a_name_defined_by_a_connective_is_an_equivalent_class() {
+    assert_rdf_nodes_as_robot("named-definitions.ttl");
+}
+
+/// Where such a definition lists literals, or holds another thing that only a data range
+/// does, and the name is not a class alone, it defines a datatype: a class expression
+/// would have none of the literals.
+#[test]
+fn a_datatype_defined_by_its_literals_keeps_them() {
+    assert_fixture_writes("rdf-nodes", &[("convert", "literal-definitions.ttl", "literal-definitions.ofn")]);
+}
+
+/// The members of an `owl:AllDisjointProperties` list that holds the inverse of a property
+/// are object properties, data properties too: only an object property has an inverse.
+#[test]
+fn a_list_of_disjoint_properties_with_an_inverse_is_of_object_properties() {
+    assert_rdf_nodes_as_robot("lists-with-an-inverse.ttl");
+    // The first member decides the kind where there is no inverse.
+    let (src, out) = (tmp("a-data-property-first.ttl"), tmp("a-data-property-first.ofn"));
+    std::fs::write(
+        &src,
+        "@prefix ex: <http://example.org/> .\n\
+         @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+         @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+         ex:o a owl:Ontology .\n\
+         ex:p a owl:ObjectProperty . ex:d a owl:DatatypeProperty .\n\
+         [] a owl:AllDisjointProperties ; owl:members ( ex:d ex:p [ owl:inverseOf ex:p ] ) ; rdfs:comment \"c\" .\n",
+    )
+    .unwrap();
+    let run = bin().args(["convert", "-i"]).arg(&src).arg("-o").arg(&out).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let made = std::fs::read_to_string(&out).unwrap();
+    let axiom = "DisjointObjectProperties(Annotation(rdfs:comment \"c\") ex:d ex:p ObjectInverseOf(ex:p))";
+    assert!(made.lines().any(|line| line == axiom), "{made}");
+    let _ = (std::fs::remove_file(&src), std::fs::remove_file(&out));
+}
+
+/// Two axioms that differ only in whether they restrict an object or a data property are
+/// written alike in RDF, and each is written.
+#[test]
+fn restrictions_of_an_object_and_a_data_property_are_both_written() {
+    assert_rdf_nodes_as_robot("written-alike.ofn");
 }
 
 /// A property is an annotation property by its `rdfs:domain` where no other
@@ -16241,6 +16392,57 @@ fn minimal_intermediates_are_taken_out_in_one_pass() {
         let robot = fixture_text(&format!("collapse-once.{name}.robot.ofn"));
         assert_eq!(std::fs::read_to_string(&out).unwrap(), robot, "{name}");
     }
+    let _ = std::fs::remove_file(&out);
+}
+
+/// A class told only that it is its own subclass has no class above it, `owl:Thing`
+/// neither, and no more has a property: an extracted module, the structural reasoner
+/// and what is under such a class have it so. What the structural reasoner has
+/// asserted it is told, and none of it is redundant. As ROBOT 1.9.11 has it.
+#[test]
+fn a_class_told_only_itself_has_nothing_above_it() {
+    let out = tmp("told-itself.ofn");
+    for (name, args) in [
+        ("module", "extract -m MIREOT --lower-term #Below --lower-term #Loop --lower-term #part --lower-term #size"),
+        ("reasoned", "reason -r structural --equivalent-classes-allowed all"),
+        ("indirect", "reason -r structural --equivalent-classes-allowed all --include-indirect true"),
+        (
+            "types",
+            "reason -r structural --equivalent-classes-allowed all --include-indirect true \
+             --axiom-generators ClassAssertion",
+        ),
+        ("reduced", "reduce -r structural"),
+    ] {
+        let run = bin()
+            .args(args.replace('#', "http://example.org/told-itself#").split(' '))
+            .arg("-i")
+            .arg(robot_fixture("told-itself.ofn"))
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        let robot = fixture_text(&format!("told-itself.{name}.robot.ofn"));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), robot, "{name}");
+    }
+    let _ = std::fs::remove_file(&out);
+}
+
+/// Classes linked to one expression of a class `collapse` takes out hold one node,
+/// whichever pass links them: `Early` is linked to that of `Mid` in the first, `Under`
+/// and `Low` in the second, once `Late` is out. As ROBOT 1.9.11 numbers them.
+#[test]
+fn classes_linked_to_one_expression_in_two_passes_share_its_node() {
+    let out = tmp("collapse-late.owl");
+    let run = bin()
+        .args(["collapse", "--threshold", "3", "-i"])
+        .arg(robot_fixture("collapse-late.ofn"))
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text("collapse-late.robot.owl"));
     let _ = std::fs::remove_file(&out);
 }
 

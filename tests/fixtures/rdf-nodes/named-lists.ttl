@@ -1,0 +1,35 @@
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+# Lists whose cells have IRIs.
+<http://example.org/named-lists> a owl:Ontology .
+ex:A a owl:Class . ex:B a owl:Class . ex:C a owl:Class .
+ex:p a owl:ObjectProperty . ex:q a owl:ObjectProperty . ex:r a owl:ObjectProperty .
+ex:d a owl:DatatypeProperty . ex:e a owl:DatatypeProperty . ex:f a owl:DatatypeProperty .
+
+[] a owl:AllDisjointClasses ; owl:members ex:c1 .
+ex:c1 rdf:first ex:A ; rdf:rest ex:c2 . ex:c2 a rdf:List ; rdf:first ex:B ; rdf:rest ( ex:C ) .
+[] a owl:AllDisjointProperties ; owl:members ex:c3 .
+ex:c3 rdf:first ex:p ; rdf:rest ex:c4 . ex:c4 rdf:first ex:q ; rdf:rest rdf:nil .
+[] a owl:AllDifferent ; owl:distinctMembers ex:c5 .
+ex:c5 rdf:first ex:i ; rdf:rest ex:c6 . ex:c6 rdf:first ex:j ; rdf:rest rdf:nil .
+ex:A owl:equivalentClass [ a owl:Class ; owl:unionOf ex:c7 ] .
+ex:c7 rdf:first ex:B ; rdf:rest ex:c8 . ex:c8 rdf:first ex:C ; rdf:rest rdf:nil .
+ex:B owl:disjointUnionOf ex:c9 .
+ex:c9 rdf:first ex:D ; rdf:rest ex:c10 . ex:c10 rdf:first ex:E ; rdf:rest rdf:nil .
+ex:C owl:hasKey ex:c11 .
+ex:c11 rdf:first ex:p ; rdf:rest rdf:nil .
+ex:p owl:propertyChainAxiom ex:c12 .
+ex:c12 rdf:first ex:q ; rdf:rest ex:c13 . ex:c13 rdf:first ex:r ; rdf:rest rdf:nil .
+[] a owl:Axiom ; owl:annotatedSource ex:p ; owl:annotatedProperty owl:propertyChainAxiom ; owl:annotatedTarget ex:c12 ; rdfs:comment "a chain" .
+ex:d rdfs:range [ a rdfs:Datatype ; owl:oneOf ex:c14 ] .
+ex:c14 rdf:first "a" ; rdf:rest ex:c15 . ex:c15 rdf:first "b" ; rdf:rest rdf:nil .
+ex:e rdfs:range [ a rdfs:Datatype ; owl:onDatatype xsd:integer ; owl:withRestrictions ex:c16 ] .
+ex:c16 rdf:first [ xsd:minInclusive 1 ] ; rdf:rest ex:c17 . ex:c17 rdf:first [ xsd:maxInclusive 5 ] ; rdf:rest rdf:nil .
+# A cell that is an individual as well.
+ex:C rdfs:subClassOf [ a owl:Class ; owl:unionOf ex:c18 ] .
+ex:c18 rdf:first ex:D ; rdf:rest ( ex:E ) ; a ex:A ; rdfs:label "a list" .
+ex:i ex:q ex:c18 .

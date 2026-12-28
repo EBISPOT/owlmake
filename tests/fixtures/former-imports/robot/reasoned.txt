@@ -1,0 +1,7 @@
+4 axioms in left ontology but not in right ontology:
+- SubClassOf(<http://example.org/M> <http://example.org/P>)
+- SubClassOf(<http://example.org/N> owl:Thing)
+- SubClassOf(<http://example.org/P> <http://example.org/Q>)
+- SubClassOf(<http://example.org/Q> owl:Thing)
+
+0 axioms in right ontology but not in left ontology:
