@@ -6704,6 +6704,32 @@ fn an_object_property_that_is_a_data_property_too_is_read_as_each() {
     );
 }
 
+/// Two properties that are both object and data properties are equivalent or disjoint as
+/// each, whichever kind the document gives first, and as the one kind they share where
+/// one of them is a single kind. An annotation is of both equivalences, and of a
+/// disjointness it makes one of data properties alone. As ROBOT 1.9.11 converts
+/// `pairs.ttl`.
+#[test]
+fn two_properties_of_both_kinds_are_related_as_each() {
+    assert_fixture_writes(
+        "property-kinds",
+        &[("convert", "pairs.ttl", "pairs.robot.ofn"), ("convert", "pairs.ttl", "pairs.robot.owl")],
+    );
+}
+
+/// The properties of an `owl:AllDisjointProperties` list are object properties where the
+/// first of them is one, and data properties otherwise, annotation properties too: what
+/// else the document says of those is of data properties, but for the values they have.
+/// A list that comes back to a cell of its own ends there. As ROBOT 1.9.11 converts
+/// `lists.ttl` and `list-loop.ttl`.
+#[test]
+fn a_list_of_disjoint_properties_is_of_the_kind_of_its_first() {
+    assert_fixture_writes(
+        "property-kinds",
+        &[("convert", "lists.ttl", "lists.robot.ofn"), ("convert", "list-loop.ttl", "list-loop.robot.ofn")],
+    );
+}
+
 /// A property is an annotation property by its `rdfs:domain` where no other
 /// statement of an RDF document gives it a kind, and what is
 /// `owl:FunctionalProperty` alone has no kind and is not read. What is typed
