@@ -8340,7 +8340,7 @@ fn a_plan_only_repo_remakes_a_mirror_input_from_its_edited_source() {
     for (args, reports) in [
         (&["mirror/x.owl"][..], "mirror: x is up to date"),
         (&["MIR=false", "mirror/x.owl"][..], "mirror: x is up to date"),
-        (&["--keep", "mirrors", "mirror/x.owl"][..], "mirror: x pinned (MIR=false)"),
+        (&["--keep", "mirrors", "mirror/x.owl"][..], "mirror: x pinned (--keep mirrors)"),
     ] {
         let said = ok(args);
         assert!(said.contains(reports), "`om make {}` does not say `{reports}`:\n{said}", args.join(" "));
