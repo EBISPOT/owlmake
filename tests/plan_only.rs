@@ -11253,6 +11253,29 @@ fn a_recipes_query_writes_into_a_folder_whose_name_is_empty() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A recipe's `query` writes the ontology to its `-o` after an update, and where it only
+/// asks queries writes their results alone: the target it names there is not made. As
+/// under GNU Make with ROBOT 1.9.11.
+#[test]
+fn a_recipes_query_writes_the_ontology_only_after_an_update() {
+    let root = scratch("query-output");
+    let ask = "robot query -i $< --query some.rq s.csv -o";
+    let cases = [
+        ("x.ofn", format!("{ask} $@"), &["s.csv"][..]),
+        ("s.csv", format!("{ask} x.ofn"), &["s.csv"]),
+        ("x.ofn", format!("{ask} y.ofn convert -o $@"), &["s.csv", "x.ofn"]),
+        ("x.ofn", "robot merge -i $< query --query some.rq s.csv -o $@".to_string(), &["s.csv"]),
+        ("x.ofn", "robot query -i $< --queries some.rq -o $@".to_string(), &["some.csv"]),
+        ("x.ofn", "robot query -i $< --update add.ru -o $@".to_string(), &["x.ofn"]),
+        ("s.csv", "robot query -i $< --update add.ru -o x.ofn query --query some.rq $@ -o y.ofn".to_string(), &["s.csv", "x.ofn"]),
+    ];
+    for (goal, recipe, left) in cases {
+        let made = left_by_a_query(&root, goal, &recipe, &["s.csv", "some.csv", "x.ofn", "y.ofn"]);
+        assert_eq!(made, [left; 2], "{recipe}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A target is there as its ontology command wrote it when a later command of the recipe
 /// fails, on the same line or on another, to see what failed. With `.DELETE_ON_ERROR` it
 /// is not. As GNU Make 4.4.1 has it with ROBOT 1.9.11, with the Makefile and from the

@@ -1723,6 +1723,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
             steps.push(Step::UnsupportedOptions { command: name.clone(), options: unread });
         }
         let generated = merged_after.is_some().then(|| step.clone());
+        let at = steps.len();
         steps.push(step);
         steps.extend(subtractions);
         let unread_value = |keys: &[&str]| -> Option<String> {
@@ -1741,8 +1742,10 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
         }
         // Each `-o` writes a file where the command stands, and the chain goes on
         // with the model. (The rule's final `-o $@` is dropped by the caller —
-        // the pipeline's closing write already is that write.)
-        if !models_own_output {
+        // the pipeline's closing write already is that write.) A `query` that updates
+        // nothing writes its results alone.
+        let writes_results_alone = matches!(&steps[at], Step::Op(Op::Query { updates, .. }) if updates.is_empty());
+        if !models_own_output && !writes_results_alone {
             for (_, values) in opts.iter().filter(|(option, _)| option == "--output" || option == "-o") {
                 steps.extend(values.first().map(|path| Step::Op(Op::Write { path: path.clone() })));
             }

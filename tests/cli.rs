@@ -12369,6 +12369,40 @@ fn query_writes_into_the_current_folder_where_the_folder_has_an_empty_name() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `query` writes the ontology to its `-o` after an update, and where it only asks
+/// queries, each with a file of its own, writes their results alone. As ROBOT 1.9.11
+/// does.
+#[test]
+fn query_writes_the_ontology_only_after_an_update() {
+    let dir = tmp("query-output");
+    let cases: [(&[&str], &[&str]); 6] = [
+        (&["--query", "some.rq", "s.csv"], &["s.csv"]),
+        (&["--select", "some.rq", "s.csv", "--query", "some.rq", "t.csv"], &["s.csv", "t.csv"]),
+        (&["--construct", "graph.rq", "g.ttl"], &["g.ttl"]),
+        (&["--queries", "some.rq"], &["some.csv"]),
+        (&["--update", "add.ru"], &["x.ofn"]),
+        (&["--query", "some.rq", "s.csv", "convert", "-o", "y.ofn"], &["s.csv", "y.ofn"]),
+    ];
+    for (args, written) in cases {
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, text) in [
+            ("a.ofn", "Ontology(<http://e.org/a>\nDeclaration(Class(<http://e.org/A>))\n)\n"),
+            ("some.rq", "SELECT ?s WHERE { ?s ?p ?o }"),
+            ("graph.rq", "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }"),
+            ("add.ru", "INSERT DATA { <http://e.org/B> a <http://www.w3.org/2002/07/owl#Class> }"),
+        ] {
+            std::fs::write(dir.join(name), text).unwrap();
+        }
+        let run = bin().args(["query", "-i", "a.ofn", "-o", "x.ofn"]).args(args).current_dir(&dir).output().unwrap();
+        assert!(run.status.success(), "{args:?}: {}", String::from_utf8_lossy(&run.stderr));
+        for file in ["s.csv", "t.csv", "g.ttl", "some.csv", "x.ofn", "y.ofn"] {
+            assert_eq!(dir.join(file).exists(), written.contains(&file), "{args:?}: {file}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `query --queries` writes each result into the folder it is given, and fails
 /// where the folder is not there, as ROBOT 1.9.10 does.
 #[test]
