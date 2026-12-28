@@ -30,6 +30,7 @@ pub(crate) const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 const XML: &str = "http://www.w3.org/XML/1998/namespace";
 const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 const XML_LITERAL: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#XMLLiteral";
+const XMLNS: &str = "http://www.w3.org/2000/xmlns/";
 
 /// Where the parse sends what it reads.
 pub(crate) trait Sink {
@@ -43,6 +44,23 @@ pub(crate) trait Sink {
     /// namespace declaration (the default namespace's name is empty), in the
     /// order the document makes them.
     fn prefix(&mut self, _name: &str, _namespace: &str) {}
+}
+
+/// Fail where a document declares a name or a namespace that XML keeps for itself
+/// (XML Names §3): `xml` names its own namespace and that one has no other name, and
+/// `xmlns` and its namespace are declared by nothing. An ontology may bind them all the
+/// same, and one that is written out with such a binding is a file no XML parser reads.
+fn may_be_declared(prefix: &str, namespace: &str) -> Result<()> {
+    let refused = match prefix {
+        "xmlns" => true,
+        "xml" => namespace != XML,
+        _ => [XML, XMLNS].contains(&namespace),
+    };
+    if refused {
+        let colon = if prefix.is_empty() { "" } else { ":" };
+        bail!("RDF/XML: xmlns{colon}{prefix}=\"{namespace}\" is not allowed: XML keeps `xml`, `xmlns` and their namespaces for itself");
+    }
+    Ok(())
 }
 
 /// The node `rdf:nodeID="value"` names.
@@ -254,6 +272,7 @@ impl<'a, S: Sink> Parser<'a, S> {
             }
         }
         for (prefix, namespace) in &declared {
+            may_be_declared(prefix, namespace)?;
             self.sink.prefix(prefix, namespace);
         }
         self.scopes.push(declared);

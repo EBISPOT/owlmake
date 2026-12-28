@@ -1,0 +1,8 @@
+Prefix(:=<http://example.org/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/four>
+Declaration(Class(:c0))
+Declaration(Class(:c20))
+Declaration(Class(:c21))
+Declaration(Class(:c27))
+)
