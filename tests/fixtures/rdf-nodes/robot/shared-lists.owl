@@ -1,0 +1,179 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/shared-lists#"
+     xml:base="http://example.org/shared-lists"
+     xmlns:ex="http://example.org/"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://example.org/shared-lists"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Object Properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/p -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/p"/>
+    
+
+
+    <!-- http://example.org/q -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/q"/>
+    <owl:Axiom>
+        <owl:annotatedSource>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/q"/>
+                <rdfs:subPropertyOf rdf:resource="http://example.org/p"/>
+            </rdf:Description>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subPropertyOf"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/p"/>
+        <rdfs:comment>an inverse</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/A -->
+
+    <owl:Class rdf:about="http://example.org/A">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/D"/>
+                    <rdf:Description rdf:about="http://example.org/E"/>
+                </owl:unionOf>
+            </owl:Class>
+        </owl:equivalentClass>
+    </owl:Class>
+    
+
+
+    <!-- http://example.org/B -->
+
+    <owl:Class rdf:about="http://example.org/B">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:intersectionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/D"/>
+                    <rdf:Description rdf:about="http://example.org/E"/>
+                </owl:intersectionOf>
+            </owl:Class>
+        </owl:equivalentClass>
+        <rdfs:subClassOf rdf:resource="http://example.org/E"/>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/B"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/E"/>
+        <rdfs:comment>two sources</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/C -->
+
+    <owl:Class rdf:about="http://example.org/C">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/D"/>
+                    <rdf:Description rdf:about="http://example.org/E"/>
+                </owl:unionOf>
+            </owl:Class>
+        </owl:equivalentClass>
+        <owl:equivalentClass rdf:nodeID="genid13"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid13">
+        <owl:onProperty rdf:resource="http://example.org/p"/>
+        <owl:someValuesFrom rdf:resource="http://example.org/B"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/C"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:nodeID="genid13"/>
+        <rdfs:comment>equivalent</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/D -->
+
+    <owl:Class rdf:about="http://example.org/D">
+        <rdfs:subClassOf rdf:resource="http://example.org/B"/>
+        <owl:disjointWith rdf:resource="http://example.org/E"/>
+        <owl:disjointWith rdf:nodeID="genid16"/>
+    </owl:Class>
+    <owl:Restriction rdf:nodeID="genid16">
+        <owl:onProperty rdf:resource="http://example.org/p"/>
+        <owl:someValuesFrom rdf:resource="http://example.org/C"/>
+    </owl:Restriction>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/D"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/B"/>
+        <rdfs:comment>two targets</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/D"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#disjointWith"/>
+        <owl:annotatedTarget rdf:nodeID="genid16"/>
+        <rdfs:comment>disjoint</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/E -->
+
+    <owl:Class rdf:about="http://example.org/E"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // General axioms
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    <owl:Axiom>
+        <owl:annotatedSource>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/p"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/A"/>
+                <rdfs:subClassOf rdf:resource="http://example.org/B"/>
+            </owl:Restriction>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/B"/>
+        <rdfs:comment>below</rdfs:comment>
+    </owl:Axiom>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+

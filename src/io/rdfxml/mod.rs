@@ -72,8 +72,9 @@ pub(crate) struct Read {
     /// axiom node annotates its header.
     pub ontologies_apart: bool,
     /// Whether a datatype goes by another IRI ([`stood_for_iri`]) where `statements`
-    /// say that it is equivalent to a class.
-    pub datatypes_apart: bool,
+    /// say that it is equivalent to a class, or a data property where they list it with
+    /// object properties.
+    pub entities_apart: bool,
     /// The properties of the OWL, RDF, RDFS and XSD vocabularies that `statements` use
     /// as they do the document's own. A triple names a stand-in for each as it is read
     /// ([`Ordinary::named`]).
@@ -134,11 +135,15 @@ const ONTOLOGY_STAND_IN: &str = "urn:owlmake:names-an-ontology:";
 /// datatype's where it is a class, starts with, before the other's.
 const CLASS_STAND_IN: &str = "urn:owlmake:names-a-class:";
 
+/// What an IRI that stands for a data property's where it is an object property starts
+/// with, before the other's.
+const OBJECT_PROPERTY_STAND_IN: &str = "urn:owlmake:names-an-object-property:";
+
 /// The IRI that `iri` stands for in statements with [`Read::ontologies_apart`] or
-/// [`Read::datatypes_apart`], or where [`Triples::declare_properties_last`] named a
+/// [`Read::entities_apart`], or where [`Triples::declare_properties_last`] named a
 /// class.
 pub(crate) fn stood_for_iri(iri: &str) -> Option<&str> {
-    iri.strip_prefix(ONTOLOGY_STAND_IN).or_else(|| iri.strip_prefix(CLASS_STAND_IN))
+    [ONTOLOGY_STAND_IN, CLASS_STAND_IN, OBJECT_PROPERTY_STAND_IN].iter().find_map(|stand_in| iri.strip_prefix(stand_in))
 }
 
 /// What the variable of an atom that stands for one of a rule's starts with, before the
@@ -230,6 +235,21 @@ pub(crate) enum Object {
     /// A literal as it is filed, and how the document spells it: a number
     /// among the document's spellings.
     Literal(Lit, u32),
+}
+
+impl Object {
+    /// The node it is, where it is no literal.
+    fn node(self) -> Option<Term> {
+        self.filed().ok()
+    }
+
+    /// It as the reader files it.
+    fn filed(self) -> Result<Term, Lit> {
+        match self {
+            Object::Node(t) => Ok(t),
+            Object::Literal(l, _) => Err(l),
+        }
+    }
 }
 
 /// What the reader files a literal statement under: a subject, a predicate and
@@ -585,6 +605,28 @@ impl Statements {
         hashset_order(&hashes).into_iter().filter_map(|at| found[at].take()).collect()
     }
 
+    /// The statements of `unread` that give an axiom node a part it has another of: the
+    /// axiom is read by the other.
+    fn parts_left(&self, unread: &[(Term, Term, Result<Term, Lit>)]) -> Vec<(Term, Term, Result<Term, Lit>)> {
+        let left: FxHashSet<(Term, Term, Result<Term, Lit>)> = unread
+            .iter()
+            .filter(|(s, p, o)| {
+                self.order.is_a_block(*s) && self.order.states_an_axiom(*p, o.ok()) && self.order.name(*p) != RDF_TYPE
+            })
+            .copied()
+            .collect();
+        if left.is_empty() {
+            return Vec::new();
+        }
+        let read: FxHashSet<(Term, Term)> = self
+            .statements
+            .iter()
+            .filter(|(s, p, o)| !left.contains(&(*s, *p, o.filed())))
+            .map(|(s, p, _)| (*s, *p))
+            .collect();
+        left.into_iter().filter(|(s, p, _)| read.contains(&(*s, *p))).collect()
+    }
+
     /// Have each axiom node that annotates that something is an `rdfs:Class`
     /// annotate that it is a class, as the statement itself says.
     fn annotate_classes(&mut self) {
@@ -693,6 +735,179 @@ impl Statements {
         true
     }
 
+    /// State each of `definitions` that the reader would take nothing from, since the
+    /// document does not declare the name a class or the definition lists literals, as an
+    /// equivalence: of the name and a node that is the expression. The name goes by one of
+    /// its own there ([`stood_for_iri`]), since the document may declare it something else
+    /// than what it defines. Whether any does.
+    fn state_definitions(&mut self, definitions: &[order::NamedDefinition]) -> bool {
+        if definitions.is_empty() {
+            return false;
+        }
+        let [rdf_type, class, datatype, equivalent] =
+            [RDF_TYPE, OWL_CLASS, RDFS_DATATYPE, OWL_EQUIVALENT_CLASS].map(|name| self.order.term(name));
+        let property = self.order.term(OWL_ANNOTATED_PROPERTY);
+        let [source, target] = OWL_AXIOM_PARTS.map(|part| self.order.term(part));
+        let declared: FxHashSet<Term> =
+            self.statements.iter().filter(|(_, p, o)| *p == rdf_type && *o == Object::Node(class)).map(|(s, ..)| *s).collect();
+        // Each statement to restate, with the name and the node to state it of.
+        let mut restated: FxHashMap<Statement, (Term, Term)> = FxHashMap::default();
+        // The axiom nodes that annotate one, with the statement each annotates.
+        let mut blocks: FxHashMap<Term, Statement> = FxHashMap::default();
+        let mut stated: Vec<Statement> = Vec::new();
+        for of in definitions.iter().filter(|of| of.data || of.literals || !declared.contains(&of.name)) {
+            let statement = (of.name, of.connective, Object::Node(of.object));
+            blocks.extend(of.block.map(|block| (block, statement)));
+            if restated.contains_key(&statement) {
+                continue;
+            }
+            let name = self.order.term(&format!("{CLASS_STAND_IN}{}", self.order.name(of.name)));
+            let node = self.order.term(&format!("_:owlmake-stand-in-definition-{}", restated.len()));
+            restated.insert(statement, (name, node));
+            stated.push((node, rdf_type, Object::Node(if of.data { datatype } else { class })));
+            stated.push((node, of.connective, Object::Node(of.object)));
+        }
+        for statement in &mut self.statements {
+            if let Some((name, node)) = restated.get(statement) {
+                *statement = (*name, equivalent, Object::Node(*node));
+            } else if let Some((name, node)) = blocks.get(&statement.0).map(|of| restated[of]) {
+                match statement.1 {
+                    p if p == source => statement.2 = Object::Node(name),
+                    p if p == property => statement.2 = Object::Node(equivalent),
+                    p if p == target => statement.2 = Object::Node(node),
+                    _ => {}
+                }
+            }
+        }
+        self.statements.extend(stated);
+        !restated.is_empty()
+    }
+
+    /// Have each data property of `members`, which a list has in the cell it is given with,
+    /// go by a name of its own there ([`stood_for_iri`]): the list is of object properties,
+    /// and the reader takes one with a data property for a list of those. Whether any does.
+    fn name_object_members(&mut self, members: &FxHashSet<(Term, Term)>) -> bool {
+        if members.is_empty() {
+            return false;
+        }
+        let first = self.order.term(&format!("{RDF}first"));
+        for (s, p, o) in &mut self.statements {
+            if let Object::Node(member) = o {
+                if *p == first && members.contains(&(*s, *member)) {
+                    *member = self.order.term(&format!("{OBJECT_PROPERTY_STAND_IN}{}", self.order.name(*member)));
+                }
+            }
+        }
+        true
+    }
+
+    /// Have each cell of a list that has an IRI go by a label where it is that: the reader
+    /// takes a blank node for a cell and no other. What else the document says of the IRI is
+    /// about what else it names.
+    fn name_cells_apart(&mut self, cells: &FxHashSet<Term>) {
+        if cells.is_empty() {
+            return;
+        }
+        let labels = self.labels(cells.iter().copied());
+        let (property, target) = (self.order.term(OWL_ANNOTATED_PROPERTY), self.order.term(OWL_AXIOM_PARTS[1]));
+        // The axiom nodes that annotate a statement whose object is a list.
+        let of_lists: FxHashSet<Term> = self
+            .statements
+            .iter()
+            .filter(|(_, p, o)| *p == property && matches!(o, Object::Node(of) if self.order.has_a_list(*of)))
+            .map(|(s, ..)| *s)
+            .collect();
+        for (s, p, o) in &mut self.statements {
+            if let Object::Node(cell) = o {
+                if self.order.has_a_list(*p) || *p == target && of_lists.contains(s) {
+                    *cell = labels.get(cell).copied().unwrap_or(*cell);
+                }
+            }
+            if self.order.describes_a_cell(*p, o.node()) {
+                *s = labels.get(s).copied().unwrap_or(*s);
+            }
+        }
+    }
+
+    /// Have each thing that has a list hold cells of its own, where the document gives two
+    /// the same, or lists that end in the same cells: the reader takes the cells of a list
+    /// for the first thing that has it.
+    fn copy_shared_lists(&mut self, names: &mut order::Names) {
+        let [first, rest, nil] = ["first", "rest", "nil"].map(|name| self.order.term(&format!("{RDF}{name}")));
+        let mut held: FxHashSet<Term> = FxHashSet::default();
+        let list_of = |order: &Order, (_, p, o): Statement| o.node().filter(|o| *o != nil && order.has_a_list(p));
+        if self.statements.iter().filter_map(|statement| list_of(&self.order, *statement)).all(|list| held.insert(list)) {
+            return;
+        }
+        let mut rests: FxHashMap<Term, Term> = FxHashMap::default();
+        let mut firsts: FxHashMap<Term, Vec<Object>> = FxHashMap::default();
+        for &(s, p, o) in &self.statements {
+            if p == first {
+                firsts.entry(s).or_default().push(o);
+            } else if let (true, Object::Node(o)) = (p == rest && o != Object::Node(nil), o) {
+                rests.insert(s, o);
+            }
+        }
+        let mut taken: FxHashSet<Term> = FxHashSet::default();
+        let mut copied: FxHashMap<Statement, Term> = FxHashMap::default();
+        let mut copies: Vec<Statement> = Vec::new();
+        for &statement in &self.statements {
+            let Some(list) = list_of(&self.order, statement).filter(|_| statement.1 != rest) else { continue };
+            // The statement whose object the cell is, the thing's own or the one of the cell
+            // ahead: that of a cell another thing took names a copy.
+            let (mut holds, mut cell) = (statement, Some(list));
+            let mut seen: FxHashSet<Term> = FxHashSet::default();
+            while let Some(at) = cell.filter(|cell| seen.insert(*cell) && taken.insert(*cell)) {
+                cell = rests.get(&at).copied();
+                holds = (at, rest, Object::Node(cell.unwrap_or(nil)));
+            }
+            seen.clear();
+            let mut before = None;
+            while let Some(at) = cell.filter(|cell| seen.insert(*cell)) {
+                let copy = self.order.term(&format!("_:owlmake-stand-in-copy-{}-{}", copied.len(), copies.len()));
+                match before {
+                    None => copied.insert(holds, copy).map_or((), drop),
+                    Some(before) => copies.push((before, rest, Object::Node(copy))),
+                }
+                copies.extend(firsts.get(&at).into_iter().flatten().map(|member| (copy, first, *member)));
+                before = Some(copy);
+                cell = rests.get(&at).copied();
+            }
+            copies.extend(before.map(|last| (last, rest, Object::Node(nil))));
+        }
+        for statement in &mut self.statements {
+            if let Some(copy) = copied.get(statement) {
+                statement.2 = Object::Node(*copy);
+            }
+        }
+        for (node, p, o) in &mut names.definitions {
+            if let Some(copy) = o.ok().and_then(|o| copied.get(&(*node, *p, Object::Node(o)))) {
+                *o = Ok(*copy);
+            }
+        }
+        self.statements.extend(copies);
+    }
+
+    /// State each of `annotated`, which an axiom node annotates, where the document has it
+    /// in the node alone: the reader takes an axiom of an expression from its statement.
+    fn state_annotated(&mut self, annotated: &[(Term, Term, Term)]) {
+        let mut unstated: Vec<Statement> = annotated.iter().map(|(s, p, o)| (*s, *p, Object::Node(*o))).collect();
+        if unstated.is_empty() {
+            return;
+        }
+        unstated.sort_unstable_by_key(|(s, p, o)| (*s, *p, o.node()));
+        unstated.dedup();
+        let wanted: FxHashSet<Statement> = unstated.iter().copied().collect();
+        let stated: FxHashSet<Statement> = self.statements.iter().filter(|s| wanted.contains(*s)).copied().collect();
+        self.statements.extend(unstated.into_iter().filter(|statement| !stated.contains(statement)));
+    }
+
+    /// The label each of `iris` goes by where it is a node that the reader takes only a
+    /// blank one for.
+    fn labels(&mut self, iris: impl Iterator<Item = Term>) -> FxHashMap<Term, Term> {
+        iris.map(|iri| (iri, self.order.term(&format!("_:{}", self.order.name(iri))))).collect()
+    }
+
     /// The document read: its statements, each once where the document first
     /// makes it, each anonymous individual labelled with the name it takes.
     pub(crate) fn finish(mut self) -> Result<Read> {
@@ -718,6 +933,7 @@ impl Statements {
             .iter()
             .filter(|(s, p, o)| !crate::io::run_options().strict && self.order.is_in_the_way(*s, *p, *o))
             .copied()
+            .chain(self.parts_left(&names.unread))
             .collect();
         let unread = self.unread(std::mem::take(&mut names.unread));
         // Under `--strict` a restriction on an annotation property is an error, so
@@ -816,7 +1032,12 @@ impl Statements {
         drop(keep);
         self.state_rules(&names.rules);
         self.state_facets(&mut names, &facets);
-        let datatypes_apart = self.name_equivalent_apart(&names.equivalent_as_classes);
+        self.state_annotated(&names.annotated_expressions);
+        let mut entities_apart = self.name_equivalent_apart(&names.equivalent_as_classes);
+        entities_apart |= self.state_definitions(&names.named_definitions);
+        entities_apart |= self.name_object_members(&names.object_members);
+        self.name_cells_apart(&names.named_cells);
+        self.copy_shared_lists(&mut names);
         self.name_made_entities(&entity_of);
         let ontologies_apart = self.name_ontologies_apart();
         self.name_expressions_apart(&mut names);
@@ -875,7 +1096,7 @@ impl Statements {
             next: names.next,
             prefixes: self.prefixes,
             ontologies_apart,
-            datatypes_apart,
+            entities_apart,
             ordinary,
             lent,
             property_kinds: names.property_kinds,
@@ -1310,37 +1531,70 @@ impl Statements {
             .collect();
     }
 
-    /// Where an axiom node is an individual of a class too, have it go by a label of its
-    /// own as the axiom node. What types it is all that is said of the individual.
+    /// Have an axiom node that has an IRI, or that is an individual too, go by a label of
+    /// its own as the axiom node: in what says which axiom it states, and in the
+    /// annotations of the axiom. The reader takes a blank node for one and no other. What
+    /// else the document says is about what the node is beside: of an IRI, anything, and of
+    /// a blank node the classes it is an individual of and the values it has.
     fn name_blocks_apart(&mut self, names: &mut order::Names) {
-        let types = |order: &Order, p: Term, o: Object| matches!(o, Object::Node(o) if order.types_an_individual(p, o));
-        let blocks: FxHashSet<Term> = self
+        let types = |order: &Order, p: Term, o: Object| o.node().is_some_and(|o| order.types_an_individual(p, o));
+        let mut labels = self.labels(names.named_blocks.iter().copied());
+        let individuals: FxHashSet<Term> = self
             .statements
             .iter()
-            .filter(|(s, p, o)| {
-                types(&self.order, *p, *o) && self.order.is_a_block(*s) && self.order.name(*s).starts_with("_:")
-            })
+            .filter(|(s, p, o)| types(&self.order, *p, *o) && self.order.is_a_block(*s) && self.order.blank(*s))
             .map(|(s, ..)| *s)
+            .chain(names.block_assertions.iter().map(|(s, ..)| *s))
             .collect();
-        if blocks.is_empty() {
+        for node in individuals {
+            labels.insert(node, self.order.term(&format!("{}{STOOD_IN}", self.order.name(node))));
+        }
+        if labels.is_empty() {
             return;
         }
-        let source = self.order.term(OWL_AXIOM_PARTS[0]);
-        let apart = |order: &mut Order, node: Term| order.term(&format!("{}{STOOD_IN}", order.name(node)));
-        for (s, p, o) in &mut self.statements {
-            if blocks.contains(s) && !types(&self.order, *p, *o) {
-                *s = apart(&mut self.order, *s);
-            }
-            if let Object::Node(o) = o {
-                if *p == source && blocks.contains(o) {
-                    *o = apart(&mut self.order, *o);
+        let of_the_block = |order: &Order, (s, p, o): Statement| match order.blank(s) {
+            true => !types(order, p, o) && !names.block_assertions.contains(&(s, p, o.filed())),
+            false => order.states_an_axiom(p, o.node()) || names.block_annotations.contains(&(s, p, o.filed())),
+        };
+        let [source, target] = OWL_AXIOM_PARTS.map(|part| self.order.term(part));
+        let property = self.order.term(OWL_ANNOTATED_PROPERTY);
+        // What each axiom node that annotates a statement about one annotates: its property
+        // and its target.
+        let mut annotated: FxHashMap<Term, (Option<Term>, Option<Object>)> = self
+            .statements
+            .iter()
+            .filter(|(_, p, o)| *p == source && o.node().is_some_and(|o| labels.contains_key(&o)))
+            .map(|(s, ..)| (*s, (None, None)))
+            .collect();
+        if !annotated.is_empty() {
+            for (s, p, o) in &self.statements {
+                let Some((of, to)) = annotated.get_mut(s) else { continue };
+                if *p == property {
+                    *of = o.node();
+                } else if *p == target {
+                    *to = Some(*o);
                 }
             }
         }
-        let blocks: FxHashSet<&str> = blocks.iter().map(|node| self.order.name(*node)).collect();
+        for statement in &mut self.statements {
+            let (s, p, o) = *statement;
+            if let Some(label) = labels.get(&s).filter(|_| of_the_block(&self.order, (s, p, o))) {
+                statement.0 = *label;
+            }
+            if p != source {
+                continue;
+            }
+            if let (Object::Node(of), Some((Some(p), Some(o)))) = (o, annotated.get(&s)) {
+                if let Some(label) = labels.get(&of).filter(|_| of_the_block(&self.order, (of, *p, *o))) {
+                    statement.2 = Object::Node(*label);
+                }
+            }
+        }
+        let labels: FxHashMap<&str, &str> =
+            labels.iter().map(|(node, label)| (self.order.name(*node), self.order.name(*label))).collect();
         for node in names.axiom_nodes.iter_mut().chain(&mut names.annotation_nodes) {
-            if blocks.contains(node.as_str()) {
-                node.push(STOOD_IN);
+            if let Some(label) = labels.get(node.as_str()) {
+                *node = label.to_string();
             }
         }
     }

@@ -1,0 +1,26 @@
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+# Names a connective defines, declared datatypes, individuals or nothing.
+<http://example.org/named-definitions> a owl:Ontology .
+ex:d a owl:DatatypeProperty ; rdfs:range ex:Union .
+ex:p a owl:ObjectProperty .
+ex:Union a rdfs:Datatype ; owl:unionOf ( xsd:integer xsd:string ) ; rdfs:comment "of two datatypes" .
+ex:Intersection a rdfs:Datatype ; owl:intersectionOf ( xsd:integer ex:Union ) .
+ex:Complement a rdfs:Datatype ; owl:complementOf xsd:integer .
+ex:One a rdfs:Datatype ; owl:unionOf ( xsd:date ) .
+ex:None a rdfs:Datatype ; owl:unionOf () .
+ex:Several a rdfs:Datatype ; owl:unionOf ( xsd:int xsd:long ) , ( xsd:date ) ; owl:intersectionOf ( xsd:date xsd:time ) .
+ex:Enumeration a rdfs:Datatype ; owl:oneOf ( ex:i ex:j ) .
+ex:Range a owl:DataRange ; owl:unionOf ( xsd:integer xsd:string ) .
+xsd:short owl:unionOf ( xsd:int xsd:long ) .
+ex:Undeclared owl:unionOf ( ex:A ex:B ) .
+ex:Restricted owl:intersectionOf ( ex:A [ a owl:Restriction ; owl:onProperty ex:p ; owl:someValuesFrom ex:B ] ) .
+ex:Not owl:complementOf ex:Undeclared .
+ex:Listed owl:oneOf ( ex:i ex:j ) .
+ex:k a owl:NamedIndividual ; owl:unionOf ( ex:A ex:B ) .
+# The literals of a class are lost: a class expression holds none.
+ex:Class a owl:Class ; owl:oneOf ( "a" "b" ) .
