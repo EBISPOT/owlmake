@@ -589,7 +589,7 @@ fn is_usable(prefix: &str) -> bool {
 /// Where an IRI divides into a namespace and a name an XML element can have; its
 /// length where it ends in no such name. A `%` escape is not divided, and neither
 /// is `mailto:` from all that follows it.
-fn split(iri: &str) -> usize {
+pub(crate) fn split(iri: &str) -> usize {
     let chars: Vec<(usize, char)> = iri.char_indices().collect();
     let Some(last) = chars.len().checked_sub(1) else { return 0 };
     let is_name = |c: char| is_ncname_char(c) && c <= '\u{FFFF}';

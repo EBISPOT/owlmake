@@ -4,7 +4,6 @@ use crate::algebra::*;
 use crate::query::*;
 use crate::term::*;
 use crate::update::*;
-use oxilangtag::LanguageTag;
 use oxiri::{Iri, IriParseError};
 use oxrdf::vocab::{rdf, xsd};
 use peg::parser;
@@ -35,6 +34,8 @@ pub struct SparqlParser {
     base_iri: Option<Iri<String>>,
     prefixes: HashMap<String, String>,
     custom_aggregate_functions: HashSet<NamedNode>,
+    /// owlmake: what a language tag is read as. As it is written where there is none.
+    language_tags: Option<fn(&str) -> String>,
 }
 
 impl SparqlParser {
@@ -104,6 +105,13 @@ impl SparqlParser {
         self
     }
 
+    /// owlmake: read each language tag as `spell` spells it.
+    #[inline]
+    pub fn with_language_tags(mut self, spell: fn(&str) -> String) -> Self {
+        self.language_tags = Some(spell);
+        self
+    }
+
     /// Parse the given query string using the already set options.
     ///
     /// ```
@@ -124,6 +132,7 @@ impl SparqlParser {
             self.prefixes,
             self.custom_aggregate_functions,
         );
+        state.language_tags = self.language_tags;
         #[cfg(feature = "standard-unicode-escaping")]
         let query = unescape_unicode_codepoints(query);
         Ok(parser::QueryUnit(&query, &mut state).map_err(SparqlSyntaxErrorKind::Syntax)?)
@@ -1017,6 +1026,7 @@ pub struct ParserState {
     prefixes: HashMap<String, String>,
     /// The prefixes in the order they are declared.
     declared: Vec<(String, String)>,
+    language_tags: Option<fn(&str) -> String>,
     custom_aggregate_functions: HashSet<NamedNode>,
     used_bnodes: HashSet<BlankNode>,
     currently_used_bnodes: HashSet<BlankNode>,
@@ -1035,6 +1045,7 @@ impl ParserState {
             base_iri,
             prefixes,
             declared: Vec::new(),
+            language_tags: None,
             custom_aggregate_functions,
             used_bnodes: HashSet::new(),
             currently_used_bnodes: HashSet::new(),
@@ -2445,13 +2456,13 @@ parser! {
                 let (language, direction) = language_and_direction;
                 #[cfg(feature = "sparql-12")]
                 if let Some(is_ltr) = direction {
-                    return Ok(Literal::new_directional_language_tagged_literal_unchecked(value, language.into_inner(), if is_ltr { oxrdf::BaseDirection::Ltr } else { oxrdf::BaseDirection::Rtl }))
+                    return Ok(Literal::new_directional_language_tagged_literal_unchecked(value, language, if is_ltr { oxrdf::BaseDirection::Ltr } else { oxrdf::BaseDirection::Rtl }))
                 }
                 #[cfg(not(feature = "sparql-12"))]
                 if direction.is_some() {
                     return Err("Literal base directions are only supported in SPARQL 1.2")
                 }
-                Ok(Literal::new_language_tagged_literal_unchecked(value, language.into_inner()))
+                Ok(Literal::new_language_tagged_literal_unchecked(value, language))
             } /
             value:String() { Literal::new_simple_literal(value) }
 
@@ -2529,10 +2540,11 @@ parser! {
 
         rule VAR2() -> &'input str = "$" v:$(VARNAME()) { v }
 
-        rule LANGDIR() -> (LanguageTag<String>, Option<bool>) = "@" l:$(['a' ..= 'z' | 'A' ..= 'Z']+ ("-" ['a' ..= 'z' | 'A' ..= 'Z' | '0' ..= '9']+)*) d:$("--" ['a' ..= 'z' | 'A' ..= 'Z']+)? {?
+        rule LANGDIR() -> (String, Option<bool>) = "@" l:$(['a' ..= 'z' | 'A' ..= 'Z']+ ("-" ['a' ..= 'z' | 'A' ..= 'Z' | '0' ..= '9']+)*) d:$("--" ['a' ..= 'z' | 'A' ..= 'Z']+)? {?
             Ok((
-                // owlmake: a tag keeps the letters the query has.
-                LanguageTag::parse(l.to_owned()).map_err(|_| "language tag parsing failed")?,
+                // owlmake: a tag keeps the letters the query has, and need not be one
+                // that is registered.
+                state.language_tags.map_or_else(|| l.to_owned(), |spell| spell(l)),
                 d.map(|d| match d {
                     "--ltr" => Ok(true),
                     "--rtl" => Ok(false),

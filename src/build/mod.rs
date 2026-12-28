@@ -5201,6 +5201,8 @@ pub(crate) fn is_terminal_command(name: &str, args: &[String]) -> bool {
         "check-rdfxml",
         "validate-id-ranges",
         "validate-patterns",
+        // The queries of a dataset in a folder. Every other `query` is an op.
+        "query",
         // A sub-make runs targets for their side effects; it threads no model
         // and takes no `--input`/`--output` of its own.
         "make",
@@ -7056,7 +7058,11 @@ pub(crate) fn step_built_paths(steps: &[Step]) -> Vec<String> {
             }
             Step::Op(Op::Babelon { output: Some(o), .. })
             | Step::Partial { op: Op::Babelon { output: Some(o), .. }, .. } => out.push(o.clone()),
-            Step::OwlmakeCli { args, .. } => {
+            Step::OwlmakeCli { name, args, .. } => {
+                if name == "query" {
+                    let pairs = args.windows(3).filter(|w| matches!(w[0].as_str(), "--query" | "--select" | "--construct"));
+                    out.extend(pairs.map(|w| w[2].clone()));
+                }
                 for w in args.windows(2) {
                     if matches!(
                         w[0].as_str(),

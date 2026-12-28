@@ -49,10 +49,11 @@ pub struct Args {
     /// always evaluates the report in memory.
     #[arg(short = 't', long = "tdb", num_args = 1, default_missing_value = "true", value_parser = crate::cmd::BoolParser)]
     pub tdb: Option<bool>,
-    /// TDB directory. No-op (no TDB).
+    /// The folder `--keep-tdb-mappings` leaves a dataset in (`.tdb` without it).
     #[arg(short = 'd', long = "tdb-directory")]
     pub tdb_directory: Option<PathBuf>,
-    /// Keep the TDB directory (`true` or `yes` in any case). No-op (no TDB).
+    /// With `--tdb`, leave the ontology in a folder for a later `query --tdb-directory`
+    /// (`true` or `yes` in any case).
     #[arg(short = 'k', long = "keep-tdb-mappings", num_args = 1, default_missing_value = "true", value_parser = crate::cmd::parse_option_true)]
     pub keep_tdb_mappings: Option<bool>,
     /// Wrap HTML output in a complete document (`true` or `yes` in any case;
@@ -152,13 +153,12 @@ pub fn step(
         crate::cmd::take_or_load_no_imports(piped, args.input.as_deref(), &args.common)?;
     args.common.apply(&mut model)?;
 
-    // --tdb: materialize a real on-disk dataset (kept with --keep-tdb-mappings);
-    // the report itself is still evaluated in memory.
-    let tdb = if args.tdb.unwrap_or(false) {
-        crate::cmd::materialize_tdb(&model, args.tdb_directory.as_deref(), false)?
-    } else {
-        None
-    };
+    // The report is evaluated in memory. The on-disk dataset `--tdb` asks for is what
+    // `--keep-tdb-mappings` leaves behind.
+    if args.tdb.unwrap_or(false) && args.keep_tdb_mappings.unwrap_or(false) {
+        let dir = args.tdb_directory.as_deref().unwrap_or(std::path::Path::new(crate::cmd::TDB_DIRECTORY));
+        crate::cmd::create_tdb(&model, args.input.as_deref(), dir)?;
+    }
 
     // The effective rule set. A `--profile` file REPLACES the default profile
     // rather than layering over it: the default is read only when no path was
@@ -244,9 +244,6 @@ pub fn step(
     } else if args.print > 0 {
         print_n_violations(&rows, args.print, sep);
     }
-
-    // Remove the on-disk TDB dataset unless --keep-tdb-mappings was given.
-    crate::cmd::cleanup_tdb(tdb, args.keep_tdb_mappings.unwrap_or(false));
 
     if let FailOn::At(threshold) = fail_on {
         let n = result.count_at_least(threshold);

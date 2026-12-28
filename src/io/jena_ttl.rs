@@ -122,10 +122,10 @@ fn is_pn_chars_base(c: char) -> bool {
         | '\u{2070}'..='\u{218F}' | '\u{2C00}'..='\u{2FEF}' | '\u{3001}'..='\u{D7FF}'
         | '\u{F900}'..='\u{FDCF}' | '\u{FDF0}'..='\u{FFFD}' | '\u{10000}'..='\u{EFFFF}')
 }
-fn is_pn_chars_u(c: char) -> bool {
+pub(crate) fn is_pn_chars_u(c: char) -> bool {
     is_pn_chars_base(c) || c == '_'
 }
-fn is_pn_chars(c: char) -> bool {
+pub(crate) fn is_pn_chars(c: char) -> bool {
     is_pn_chars_u(c)
         || c == '-'
         || c.is_ascii_digit()

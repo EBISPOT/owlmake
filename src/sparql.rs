@@ -993,9 +993,15 @@ pub(crate) fn tsv_escape(v: &str) -> String {
             '\n' => "\\n".to_string(),
             '\r' => "\\r".to_string(),
             '\t' => "\\t".to_string(),
+            '\u{c}' => "\\f".to_string(),
             c => c.to_string(),
         })
         .collect()
+}
+
+/// A table of `rows`, a term for each of `columns` a row binds.
+pub(crate) fn table_of(columns: Vec<String>, rows: Vec<Vec<Option<Term>>>) -> QueryTable {
+    Ordered { columns, rows }.table()
 }
 
 /// A term as a SPARQL-TSV cell writes it.
@@ -1370,9 +1376,22 @@ impl PreparedQuery {
         })
     }
 
+    /// The query with each of its language tags read as `spell` spells it.
+    pub(crate) fn parse_with_tags(sparql: &str, spell: fn(&str) -> String) -> Result<PreparedQuery> {
+        PreparedQuery::parse_by(SparqlParser::new().with_language_tags(spell), sparql, |pattern| pattern)
+    }
+
     /// The query with `rewrite` applied to its pattern.
     fn parse_as(sparql: &str, rewrite: impl FnOnce(GraphPattern) -> GraphPattern) -> Result<PreparedQuery> {
-        let mut query = SparqlParser::new()
+        PreparedQuery::parse_by(SparqlParser::new(), sparql, rewrite)
+    }
+
+    fn parse_by(
+        parser: SparqlParser,
+        sparql: &str,
+        rewrite: impl FnOnce(GraphPattern) -> GraphPattern,
+    ) -> Result<PreparedQuery> {
+        let mut query = parser
             .parse_query(&coerce_having_aliases(sparql))
             .map_err(|e| anyhow!("SPARQL parse error: {e}"))?;
         let (Query::Select { pattern, dataset, .. }
@@ -2279,6 +2298,7 @@ mod tsv_literal_tests {
     /// `report-obsoletioncandidates-withcomment.tsv` keeps `^^<…#anyURI>`.
     #[test]
     fn everything_else_keeps_its_form() {
+        assert_eq!(tsv("a\u{c}\t\u{8}", "http://www.w3.org/2001/XMLSchema#string"), "\"a\\f\\t\u{8}\"");
         assert_eq!(
             tsv("https://x/1", "http://www.w3.org/2001/XMLSchema#anyURI"),
             "\"https://x/1\"^^<http://www.w3.org/2001/XMLSchema#anyURI>"
