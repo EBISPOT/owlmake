@@ -1,3 +1,7 @@
 a mirror
 base
+b upstream
 made tmp/all.txt
+b as committed
+made mirror/b.txt
+made imports/local-b.txt
