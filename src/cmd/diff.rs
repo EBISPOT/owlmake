@@ -619,11 +619,20 @@ fn frames<'a>(d: &'a diff::Diff, names: &Renderer) -> anyhow::Result<Vec<Frame<'
         .collect();
     rest.sort_by(|a, b| a.1.cmp(&b.1));
     let ordered = [&Grouping::Imports, &Grouping::Annotations].into_iter().chain(rest.into_iter().map(|(g, _)| g));
+    let by_type = LISTS_BY_TYPE.load(std::sync::atomic::Ordering::Relaxed);
+    let whole = by_type.then(|| ChangeSet::of(d, order));
     Ok(ordered
         .map(|g| {
             let (mut removed, mut added) = groups.remove(g).unwrap_or_default();
-            for items in [&mut removed, &mut added] {
-                items.sort_by_cached_key(|ac| Utf16Order(sort_key(ac)));
+            match &whole {
+                Some(whole) if !matches!(g, Grouping::Imports | Grouping::Annotations) => {
+                    (removed, added) = whole.listed_by_type(&removed, &added);
+                }
+                _ => {
+                    for items in [&mut removed, &mut added] {
+                        items.sort_by_cached_key(|ac| Utf16Order(sort_key(ac)));
+                    }
+                }
             }
             let iri = match g {
                 Grouping::Iri(iri) => Some(iri.clone()),
@@ -632,6 +641,165 @@ fn frames<'a>(d: &'a diff::Diff, names: &Renderer) -> anyhow::Result<Vec<Frame<'
             Frame { header: header(g), iri, removed, added }
         })
         .collect())
+}
+
+/// Whether the changes of a frame are listed by the type of their axioms alone
+/// ([`ChangeSet`]), as the releases before 1.9.8 list them, and not by the axioms as
+/// they are written ([`sort_key`]). A Markdown report of those releases ends without
+/// the last of its newlines.
+static LISTS_BY_TYPE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Set whether a frame's changes are listed by type alone. Decided by the plan's
+/// `emulate_robot_version`.
+pub fn set_lists_by_type(on: bool) {
+    LISTS_BY_TYPE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Every change of a report in the order a set of them iterates in, for the frames
+/// that list their changes by the type of the axiom alone: those of one type stay in
+/// the order of the set.
+///
+/// A set of more than four is a hash trie of the changes; one of up to four keeps the
+/// order they were put in, which is that of the two sides' axioms, each side a set of
+/// its own. The changes of one frame are a set again, filled in the order of the whole.
+///
+/// An axiom that restricts a datatype has no place of its own: the hash of a facet is
+/// one the runtime of the program gives it, and moves with the runtime.
+struct ChangeSet<'a> {
+    /// Each change by its axiom's place in memory, with its rank in the whole set and
+    /// its hash there.
+    ranks: std::collections::HashMap<*const AnnotatedComponent<RcStr>, (usize, i32)>,
+    of: std::marker::PhantomData<&'a ()>,
+}
+
+impl<'a> ChangeSet<'a> {
+    /// The most a set holds without hashing.
+    const SMALL: usize = 4;
+
+    fn of(d: &'a diff::Diff, order: crate::io::natural_order::NaturalOrder) -> Self {
+        let own = |ac: &AnnotatedComponent<RcStr>| change_hash(ac, order);
+        let as_a_set = |side: &'a [AnnotatedComponent<RcStr>]| -> Vec<&'a AnnotatedComponent<RcStr>> {
+            let hashes: Vec<i32> = side.iter().map(|ac| own(ac).1).collect();
+            hash_map_order(&hashes).into_iter().map(|i| &side[i]).collect()
+        };
+        let sides = [(as_a_set(&d.only_left), false), (as_a_set(&d.only_right), true)];
+        let changes = sides.into_iter().flat_map(|(side, added)| side.into_iter().map(move |ac| (ac, added)));
+        let changes: Vec<(&AnnotatedComponent<RcStr>, i32)> = changes
+            .map(|(ac, added)| {
+                let (kind, hash) = own(ac);
+                let mut h = scala_mix(0xcafe_babe_u32 as i32, crate::owlapi_hash::java_string_hash(kind));
+                h = scala_mix(h, hash);
+                h = scala_mix(h, if added { 1231 } else { 1237 });
+                (ac, scala_finalize(h, 2))
+            })
+            .collect();
+        let hashes: Vec<i32> = changes.iter().map(|(_, h)| *h).collect();
+        let ranks = Self::iterated(&hashes)
+            .into_iter()
+            .enumerate()
+            .map(|(rank, i)| (std::ptr::from_ref(changes[i].0), (rank, changes[i].1)))
+            .collect();
+        ChangeSet { ranks, of: std::marker::PhantomData }
+    }
+
+    /// The order a set iterates in whose elements, put in in the order given, have
+    /// these hashes.
+    fn iterated(hashes: &[i32]) -> Vec<usize> {
+        match hashes.len() <= Self::SMALL {
+            true => (0..hashes.len()).collect(),
+            false => hash_map_order(hashes),
+        }
+    }
+
+    /// What one frame lists as `removed` and as `added`.
+    #[allow(clippy::type_complexity)]
+    fn listed_by_type(
+        &self,
+        removed: &[&'a AnnotatedComponent<RcStr>],
+        added: &[&'a AnnotatedComponent<RcStr>],
+    ) -> (Vec<&'a AnnotatedComponent<RcStr>>, Vec<&'a AnnotatedComponent<RcStr>>) {
+        let rank = |ac: &AnnotatedComponent<RcStr>| self.ranks[&std::ptr::from_ref(ac)];
+        let hashed = removed.len() + added.len() > Self::SMALL;
+        let list = |items: &[&'a AnnotatedComponent<RcStr>]| {
+            let mut items = items.to_vec();
+            items.sort_by_key(|ac| rank(ac).0);
+            if hashed {
+                let hashes: Vec<i32> = items.iter().map(|ac| rank(ac).1).collect();
+                items = hash_map_order(&hashes).into_iter().map(|i| items[i]).collect();
+            }
+            items.sort_by_key(|ac| axiom_type(&ac.component));
+            items
+        };
+        (list(removed), list(added))
+    }
+}
+
+/// What kind of change `ac` is, by the name its hash is made with, and the hash of the
+/// axiom, import or annotation itself.
+fn change_hash(ac: &AnnotatedComponent<RcStr>, order: crate::io::natural_order::NaturalOrder) -> (&'static str, i32) {
+    use crate::owlapi_hash::{annotation_assertion_of_hash, annotation_hash, axiom_hash, iri_hash};
+    match &ac.component {
+        Component::Import(import) => ("ModifiedImport", iri_hash(import.0.as_ref())),
+        Component::OntologyAnnotation(a) => ("ModifiedAnnotation", annotation_hash(&a.0)),
+        Component::AnnotationAssertion(aa) => ("ModifiedAxiom", annotation_assertion_of_hash(aa, &ac.ann, order)),
+        c => ("ModifiedAxiom", axiom_hash(c, &ac.ann, order).unwrap_or(0)),
+    }
+}
+
+/// The name of an axiom's type, by which the changes of a frame are listed
+/// ([`ChangeSet`]). An irreflexive property's is spelled as OWL API spells it.
+fn axiom_type(c: &Component<RcStr>) -> &'static str {
+    use Component as C;
+    match c {
+        C::DeclareClass(_)
+        | C::DeclareObjectProperty(_)
+        | C::DeclareDataProperty(_)
+        | C::DeclareAnnotationProperty(_)
+        | C::DeclareNamedIndividual(_)
+        | C::DeclareDatatype(_) => "Declaration",
+        C::SubClassOf(_) => "SubClassOf",
+        C::EquivalentClasses(_) => "EquivalentClasses",
+        C::DisjointClasses(_) => "DisjointClasses",
+        C::DisjointUnion(_) => "DisjointUnion",
+        C::SubObjectPropertyOf(p) => match p.sub {
+            horned_owl::model::SubObjectPropertyExpression::ObjectPropertyChain(_) => "SubPropertyChainOf",
+            _ => "SubObjectPropertyOf",
+        },
+        C::EquivalentObjectProperties(_) => "EquivalentObjectProperties",
+        C::DisjointObjectProperties(_) => "DisjointObjectProperties",
+        C::InverseObjectProperties(_) => "InverseObjectProperties",
+        C::ObjectPropertyDomain(_) => "ObjectPropertyDomain",
+        C::ObjectPropertyRange(_) => "ObjectPropertyRange",
+        C::FunctionalObjectProperty(_) => "FunctionalObjectProperty",
+        C::InverseFunctionalObjectProperty(_) => "InverseFunctionalObjectProperty",
+        C::ReflexiveObjectProperty(_) => "ReflexiveObjectProperty",
+        C::IrreflexiveObjectProperty(_) => "IrrefexiveObjectProperty",
+        C::SymmetricObjectProperty(_) => "SymmetricObjectProperty",
+        C::AsymmetricObjectProperty(_) => "AsymmetricObjectProperty",
+        C::TransitiveObjectProperty(_) => "TransitiveObjectProperty",
+        C::SubDataPropertyOf(_) => "SubDataPropertyOf",
+        C::EquivalentDataProperties(_) => "EquivalentDataProperties",
+        C::DisjointDataProperties(_) => "DisjointDataProperties",
+        C::DataPropertyDomain(_) => "DataPropertyDomain",
+        C::DataPropertyRange(_) => "DataPropertyRange",
+        C::FunctionalDataProperty(_) => "FunctionalDataProperty",
+        C::DatatypeDefinition(_) => "DatatypeDefinition",
+        C::HasKey(_) => "HasKey",
+        C::SameIndividual(_) => "SameIndividual",
+        C::DifferentIndividuals(_) => "DifferentIndividuals",
+        C::ClassAssertion(_) => "ClassAssertion",
+        C::ObjectPropertyAssertion(_) => "ObjectPropertyAssertion",
+        C::NegativeObjectPropertyAssertion(_) => "NegativeObjectPropertyAssertion",
+        C::DataPropertyAssertion(_) => "DataPropertyAssertion",
+        C::NegativeDataPropertyAssertion(_) => "NegativeDataPropertyAssertion",
+        C::AnnotationAssertion(_) => "AnnotationAssertion",
+        C::SubAnnotationPropertyOf(_) => "SubAnnotationPropertyOf",
+        C::AnnotationPropertyDomain(_) => "AnnotationPropertyDomain",
+        C::AnnotationPropertyRange(_) => "AnnotationPropertyRangeOf",
+        C::Rule(_) => "Rule",
+        // Nothing else is an axiom.
+        C::OntologyID(_) | C::DocIRI(_) | C::OntologyAnnotation(_) | C::Import(_) => "",
+    }
 }
 
 /// Render the whole document: a header block for each side, then one frame per
@@ -686,6 +854,9 @@ fn render_markdown(args: &Args, left: &Side, right: &Side, d: &diff::Diff) -> an
             list("Removed", &frame.removed),
             list("Added", &frame.added)
         ));
+    }
+    if LISTS_BY_TYPE.load(std::sync::atomic::Ordering::Relaxed) {
+        out.pop();
     }
     Ok(out)
 }

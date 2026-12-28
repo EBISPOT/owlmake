@@ -1543,6 +1543,10 @@ pub fn run_target_recipe(
 /// starts inheriting the document's prefixes.
 const ROBOT_1_9_9: (u32, u32, u32) = (1, 9, 9);
 
+/// The release from which a Markdown or HTML diff lists the changes of a frame by the
+/// axioms as they are written, and not by their types alone.
+const ROBOT_1_9_8: (u32, u32, u32) = (1, 9, 8);
+
 /// The artefact-format generation of a build whose plan states no version: the
 /// newest whose version-dependent behaviours are owlmake's own conventions.
 const CURRENT_ROBOT: (u32, u32, u32) = (1, 9, 10);
@@ -1621,6 +1625,7 @@ pub fn set_emulation(emulation: Option<Emulation>) {
     let own_conventions = !emulation.is_some_and(|e| e.is_stated());
     crate::io::obograph::set_nest_axiom_anns(post_1_9_9.unwrap_or(true));
     crate::cmd::query::set_update_keeps_prefixes(post_1_9_9.unwrap_or(true));
+    crate::cmd::diff::set_lists_by_type(robot.is_some_and(|v| v < ROBOT_1_9_8));
     crate::sssom::converter::set_obo_epm(post_1_9_9.unwrap_or(true));
     crate::report::set_obo_context(robot);
     crate::io::obo::set_instance_frames(own_conventions);

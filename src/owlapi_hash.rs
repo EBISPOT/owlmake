@@ -344,6 +344,29 @@ pub fn annotation_assertion_hash(
     )
 }
 
+/// [`annotation_assertion_hash`] of an assertion as it stands, whose subject may be an
+/// anonymous individual.
+pub fn annotation_assertion_of_hash(
+    aa: &horned_owl::model::AnnotationAssertion<RcStr>,
+    anns: &std::collections::BTreeSet<Annotation<RcStr>>,
+    order: NaturalOrder,
+) -> i32 {
+    use horned_owl::model::AnnotationSubject;
+    let subject = match &aa.subject {
+        AnnotationSubject::IRI(iri) => iri_hash(iri.as_ref()),
+        AnnotationSubject::AnonymousIndividual(a) => java_string_hash(&crate::io::entities::node_id(a.0.as_ref())),
+    };
+    tag(
+        P_ANNOTATION_ASSERTION,
+        &[
+            subject,
+            tag(P_ANNOTATION_PROPERTY_ENTITY, &[iri_hash(aa.ann.ap.0.as_ref())]),
+            annotation_value_hash(&aa.ann.av),
+            axiom_annotations_hash(anns, order),
+        ],
+    )
+}
+
 pub fn annotation_hash(a: &Annotation<RcStr>) -> i32 {
     tag(
         P_ANNOTATION,

@@ -8095,6 +8095,34 @@ fn diff_writes_each_report_as_robot_does() {
     between("iri-labels.ofn", "iri-labels-right.ofn", &html, "iri-labels.diff.robot.html");
 }
 
+/// A plan that states a release before 1.9.8 has a Markdown diff list the changes of a
+/// frame by the type of their axioms, those of one type in the order a set of the
+/// changes iterates in, and end without its last newline. The reports are ROBOT 1.9.7's.
+#[test]
+fn a_markdown_diff_lists_changes_as_the_release_a_plan_states() {
+    for (left, right, expected) in [
+        ("diff-class-left.ofn", "diff-class.ofn", "diff-class.1.9.7.robot.md"),
+        ("diff-markdown-axioms.ofn", "diff-render-left.ofn", "diff-markdown-axioms-removed.1.9.7.robot.md"),
+        ("diff-render-left.ofn", "annotated-terms.omn.ofn", "annotated-terms.diff.1.9.7.robot.md"),
+    ] {
+        let out = tmp(&format!("{expected}.txt"));
+        let run = bin()
+            .args(["__emulate-robot-version=1.9.7", "diff", "--left"])
+            .arg(robot_fixture(left))
+            .arg("--right")
+            .arg(robot_fixture(right))
+            .args(["-f", "markdown", "-o"])
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{expected}: {}", String::from_utf8_lossy(&run.stderr));
+        let comparable =
+            |text: String| -> String { text.split_inclusive('\n').filter(|l| !l.starts_with("- Loaded from: ")).collect() };
+        assert_eq!(comparable(std::fs::read_to_string(&out).unwrap()), comparable(fixture_text(expected)), "{expected}");
+        let _ = std::fs::remove_file(&out);
+    }
+}
+
 /// A rule with an empty head has no subject, so the markdown report has no
 /// frame to list it in: the command fails and writes no report.
 #[test]
