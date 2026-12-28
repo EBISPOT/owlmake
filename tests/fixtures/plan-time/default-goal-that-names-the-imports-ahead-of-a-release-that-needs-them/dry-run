@@ -1,0 +1,15 @@
+exit 2
+make
+cat mirror/b.owl > imports/b_import.owl
+echo made imports/b_import.owl >> runs.txt
+echo "# the mirror of a is there" >> runs.txt
+cp upstream/a.ofn mirror/a.owl
+touch broken
+make -k
+cat mirror/b.owl > imports/b_import.owl
+echo made imports/b_import.owl >> runs.txt
+echo "# it can be cut" >> runs.txt
+rm broken
+make
+cat mirror/b.owl > imports/b_import.owl
+echo made imports/b_import.owl >> runs.txt
