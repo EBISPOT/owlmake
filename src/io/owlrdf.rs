@@ -1224,7 +1224,7 @@ fn build_anon_doc<'m>(
                 let x = a.0.as_ref();
                 // The target of an annotated assertion is named by id.
                 let target = match &ax.ce {
-                    CE::Class(c) if matches!(c.0.as_ref(), "http://www.w3.org/2002/07/owl#Thing" | "http://www.w3.org/2002/07/owl#Nothing") => {
+                    CE::Class(c) if names_an_element(c.0.as_ref()) => {
                         doc.edge(graph, x, AnonEdge::Element(qname(c.0.as_ref(), prefixes)), annotated);
                         format!("        <owl:annotatedTarget rdf:resource=\"{}\"/>\n", esc_attr(c.0.as_ref()))
                     }
@@ -2111,15 +2111,6 @@ fn write_banner<W: Write>(w: &mut W, name: &str) -> Result<()> {
     Ok(())
 }
 
-/// Is `iri` in one of the four vocabularies the languages define (XSD, RDF,
-/// RDFS, OWL)? An individual typed by such a class takes it as its element.
-fn builtin_ns(iri: &str) -> bool {
-    iri.starts_with("http://www.w3.org/2001/XMLSchema#")
-        || iri.starts_with("http://www.w3.org/1999/02/22-rdf-syntax-ns#")
-        || iri.starts_with("http://www.w3.org/2000/01/rdf-schema#")
-        || iri.starts_with("http://www.w3.org/2002/07/owl#")
-}
-
 /// An entity-banner comment's text: the IRI is XML-escaped, then every `--` is
 /// turned into `&#45;&#45;`, because an XML comment may not contain one. So a
 /// source IRI with a query string or a doubled hyphen — GSSO cites Google Books
@@ -2137,6 +2128,41 @@ fn esc_comment(iri: &str) -> String {
 /// anonymous member first; the member's kind, and the statements of the graph
 /// it is the subject of.
 type RootBlocks = BTreeMap<String, Vec<(String, Kind, String)>>;
+
+/// Whether the element of a node may be named after its type `iri`. Of a node's types
+/// that may, the last names it, and every other type is an `rdf:type` in it: an
+/// individual's own type comes first, then the classes it is asserted to be of, by
+/// IRI. A node with none is an `rdf:Description`.
+fn names_an_element(iri: &str) -> bool {
+    if let Some(local) = iri.strip_prefix(OWL_NS) {
+        return matches!(
+            local,
+            "Class"
+                | "ObjectProperty"
+                | "DatatypeProperty"
+                | "AnnotationProperty"
+                | "Restriction"
+                | "Thing"
+                | "Nothing"
+                | "Ontology"
+                | "NamedIndividual"
+                | "Axiom"
+                | "Annotation"
+        );
+    }
+    iri.strip_prefix(RDFS_NS) == Some("Datatype")
+}
+
+/// The element of a node of `types`, which stand in the order the node's graph states
+/// them, and the `rdf:type` lines of those that do not name it ([`names_an_element`]).
+fn element_of(mut types: Vec<String>, prefixes: &[(String, String)]) -> (String, String) {
+    let elem = match types.iter().rposition(|t| names_an_element(t)) {
+        Some(i) => qname(&types.remove(i), prefixes),
+        None => "rdf:Description".to_string(),
+    };
+    let lines = types.iter().map(|t| format!("        <rdf:type rdf:resource=\"{}\"/>\n", esc_attr(t))).collect();
+    (elem, lines)
+}
 
 /// The element of a block that states an entity's type as `kind`.
 fn type_element(kind: Kind) -> &'static str {
@@ -7286,31 +7312,18 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         for iri in &individuals {
             let (abody, ann_after) = annotation_body(iri, entity_anns(iri), None, prefixes);
             let mut body = String::new();
-            // The element names the individual's type where the LANGUAGE supplies
-            // one — `owl:Thing` — and `owl:NamedIndividual` drops back to being an
-            // `rdf:type` child. An individual typed only by the ontology's own
-            // classes keeps `owl:NamedIndividual` as its element and lists those
-            // classes as children: OBI does both, one obsolete role typed
-            // `owl:Thing` against the rest typed by OBI classes.
-            // The declared type comes first, ahead of every asserted class.
-            let element = entity_element(Kind::NamedIndividual, iri);
+            // Its declared type first, where the document states it, then every
+            // class it is asserted to be of; the last that may names the element
+            // ([`names_an_element`]). OBI does both: one obsolete role typed
+            // `owl:Thing` is an `owl:Thing` with `owl:NamedIndividual` inside, and
+            // the rest, typed by OBI's classes, are `owl:NamedIndividual`s.
             let mut types = sorted_res(&ind_types, iri);
-            let elem = match types.iter().position(|t| builtin_ns(t) && t != OWL_NAMED_INDIVIDUAL) {
-                Some(i) => {
-                    let t = types.remove(i);
-                    if element == type_element(Kind::NamedIndividual) {
-                        types.insert(0, OWL_NAMED_INDIVIDUAL.to_string());
-                    }
-                    qname(&t, prefixes)
-                }
-                None => element.to_string(),
-            };
-            for t in types {
-                body.push_str(&format!(
-                    "        <rdf:type rdf:resource=\"{}\"/>\n",
-                    esc_attr(&t)
-                ));
+            if entity_element(Kind::NamedIndividual, iri) == type_element(Kind::NamedIndividual) {
+                types.retain(|t| t != OWL_NAMED_INDIVIDUAL);
+                types.insert(0, OWL_NAMED_INDIVIDUAL.to_string());
             }
+            let (elem, types) = element_of(types, prefixes);
+            body.push_str(&types);
             // A named type is a bare `rdf:resource` and sorts ahead of every
             // expression; the expressions follow, in class-expression order. An annotated
             // one is a node of its own, as an annotated domain is.
@@ -7489,23 +7502,20 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         // which are numbers taken in document order.
         let ids: std::collections::BTreeSet<&String> = anon_ind.keys().chain(anon_ind_types.keys()).collect();
         for id in ids {
-            let mut body = String::new();
             // The type first, as it is for a named individual. It is also what
             // makes the block readable: without it a bare `<rdf:Description>`
             // carrying only annotations says nothing that distinguishes an
             // individual from leftover structure.
-            for c in anon_ind_types.get(id).into_iter().flatten() {
-                body.push_str(&format!(
-                    "        <rdf:type rdf:resource=\"{}\"/>\n",
-                    esc_attr(c)
-                ));
-            }
+            let (elem, mut body) = element_of(sorted_res(&anon_ind_types, id), prefixes);
             let mut anns = anon_ind.get(id).cloned().unwrap_or_default();
             anns.sort_by(|a, b| ann_key(&a.0, &a.1).cmp(&ann_key(&b.0, &b.1)));
             for (p, av, _) in &anns {
                 body.push_str(&render_ann(p, av, prefixes));
             }
-            write!(w, "    <rdf:Description>\n{body}    </rdf:Description>\n")?;
+            match body.as_str() {
+                "" => write!(w, "    <{elem}/>\n")?,
+                _ => write!(w, "    <{elem}>\n{body}    </{elem}>\n")?,
+            }
         }
     }
 

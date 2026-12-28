@@ -4811,8 +4811,28 @@ fn convert_fixture(src: &str, out: &str, args: &[&str]) -> String {
     text
 }
 
+/// `om owltools` over a fixture, writing a file named `out`; the text written.
+fn owltools_fixture(src: &str, out: &str) -> String {
+    let path = tmp(&format!("owltools-{out}"));
+    let run = bin().arg("owltools").arg(robot_fixture(src)).arg("-o").arg(&path).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let text = std::fs::read_to_string(&path).unwrap();
+    let _ = std::fs::remove_file(&path);
+    text
+}
+
 fn fixture_text(name: &str) -> String {
     std::fs::read_to_string(robot_fixture(name)).unwrap()
+}
+
+/// In RDF/XML the element of an individual, named or anonymous, is named after the last
+/// of its types that may name one: a class of OWL's own such as `owl:Thing`, or
+/// `rdfs:Datatype`, and not `rdf:Statement`, `rdfs:Resource` or `xsd:string`. The
+/// expected files are ROBOT 1.9.11's and that of OWLTools (OWL API 4.5.6).
+#[test]
+fn an_individuals_element_is_the_last_of_its_types_that_names_one() {
+    assert_eq!(convert_fixture("element-types.ofn", "element-types.owl", &[]), fixture_text("element-types.robot.owl"));
+    assert_eq!(owltools_fixture("element-types.ofn", "element-types.owl"), fixture_text("element-types.owltools.owl"));
 }
 
 /// A SWRL rule may have nothing in its body, which says its head always holds, or
