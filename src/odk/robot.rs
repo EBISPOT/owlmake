@@ -1523,6 +1523,11 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
                     return (steps, of_a_process);
                 }
                 opts.retain(|(option, _)| option != "--input-iri");
+                // The ontology a `diff` is handed is its left side, and what the line
+                // names for one is not read.
+                if name == "diff" {
+                    opts.retain(|(option, _)| !matches!(option.as_str(), "--left" | "--left-iri" | "--left-catalog"));
+                }
             }
             handed_on |= options.long("input").is_some();
             let next = parsed.next.clone().or_else(|| toks.get(i).cloned());

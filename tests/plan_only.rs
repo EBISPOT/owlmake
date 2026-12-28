@@ -10887,3 +10887,59 @@ fn a_recipe_writes_prefixes_among_other_ontology_commands() {
     }
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// The left side of a `diff` is the ontology the command before it hands on, whatever
+/// the line says of one: `--left`, `--left-iri` and `--left-catalog` are not read, so
+/// that what they name need not be there. A `diff` that opens the line reads them. What
+/// each line reports is what ROBOT 1.9.11 does, by hand, in a recipe and from the plan
+/// alone.
+#[test]
+fn a_diff_compares_the_ontology_it_is_handed() {
+    let root = scratch("diff-in-a-chain");
+    let over_a = "2 axioms in left ontology but not in right ontology:\n\
+                  - Declaration(Class(<http://example.org/A>))\n\
+                  - OntologyID(OntologyIRI(<http://example.org/a>) VersionIRI(<null>))\n\n\
+                  2 axioms in right ontology but not in left ontology:\n\
+                  + Declaration(Class(<http://example.org/B>))\n\
+                  + OntologyID(OntologyIRI(<http://example.org/b>) VersionIRI(<null>))\n";
+    let same = "Ontologies are identical\n";
+    let cases = [
+        ("merge -i a.ofn diff --left b.ofn --right b.ofn -o o.txt", over_a),
+        ("merge -i a.ofn diff --left b.ofn --right a.ofn -o o.txt", same),
+        ("merge -i a.ofn diff --right b.ofn -o o.txt", over_a),
+        ("merge -i a.ofn diff --left none.ofn --left-catalog none.xml --right b.ofn -o o.txt", over_a),
+        ("merge -i a.ofn diff --left-iri http://none.invalid/a.ofn --right a.ofn -o o.txt", same),
+        ("merge -i a.ofn diff --left b.ofn --right a.ofn -o d.txt diff --left b.ofn --right b.ofn -o o.txt", over_a),
+        ("diff --left a.ofn --right b.ofn -o o.txt", over_a),
+        ("export-prefixes -o p.json diff --left b.ofn --right b.ofn -o o.txt", same),
+    ];
+    for (line, report) in cases {
+        let _ = std::fs::remove_dir_all(&root);
+        for (file, class) in [("a", "A"), ("b", "B")] {
+            write(
+                &root.join(format!("{file}.ofn")),
+                &format!("Ontology(<http://example.org/{file}>\nDeclaration(Class(<http://example.org/{class}>))\n)\n"),
+            );
+        }
+        write(&root.join("Makefile"), &format!("o.txt: a.ofn b.ofn\n\trobot {}\n", line.replace("o.txt", "$@")));
+        for how in ["by hand", "with the Makefile", "from the plan alone"] {
+            let _ = std::fs::remove_file(root.join("o.txt"));
+            if how == "from the plan alone" {
+                let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&root).output().unwrap();
+                assert!(out.status.success(), "{line}:\n{}", String::from_utf8_lossy(&out.stderr));
+                std::fs::remove_file(root.join("Makefile")).unwrap();
+            }
+            let args: Vec<&str> = if how == "by hand" { line.split(' ').collect() } else { vec!["make", "o.txt"] };
+            let out = bin().args(args).current_dir(&root).output().unwrap();
+            assert!(out.status.success(), "{line}, {how}:\n{}", String::from_utf8_lossy(&out.stderr));
+            assert_eq!(std::fs::read_to_string(root.join("o.txt")).unwrap(), report, "{line}, {how}");
+        }
+    }
+    // A report that says where each side was read from does not say `--left`.
+    let args = "merge -i a.ofn diff --left b.ofn --right b.ofn -f markdown -o o.txt";
+    let out = bin().args(args.split(' ')).current_dir(&root).output().unwrap();
+    assert!(out.status.success(), "{args}:\n{}", String::from_utf8_lossy(&out.stderr));
+    let report = std::fs::read_to_string(root.join("o.txt")).unwrap();
+    assert_eq!(report.matches("b.ofn").count(), 1, "{args}:\n{report}");
+    let _ = std::fs::remove_dir_all(&root);
+}
