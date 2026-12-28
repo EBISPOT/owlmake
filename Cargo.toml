@@ -276,7 +276,7 @@ incremental = true
 [profile.ci]
 inherits = "dev"
 opt-level = 1
-debug = "line-tables-only"
+debug = false
 
 # Profiling build: identical codegen to release, plus line tables so
 # `perf record` resolves symbols in the saturation hot loop. Build with
