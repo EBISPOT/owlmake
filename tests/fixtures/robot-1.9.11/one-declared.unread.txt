@@ -1,7 +1,0 @@
-Input ontology contains 5 triple(s) that could not be parsed:
- - <http://example.org/o1> <http://www.w3.org/2002/07/owl#equivalentProperty> <http://example.org/u1>.
- - <http://example.org/o1> <http://www.w3.org/2002/07/owl#propertyDisjointWith> <http://example.org/d1>.
- - <http://example.org/d1> <http://www.w3.org/2002/07/owl#equivalentProperty> <http://example.org/u3>.
- - <http://example.org/u4> <http://www.w3.org/2002/07/owl#equivalentProperty> <http://example.org/u5>.
- - <http://example.org/u2> <http://www.w3.org/2002/07/owl#propertyDisjointWith> <http://example.org/o1>.
-
