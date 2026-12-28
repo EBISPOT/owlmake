@@ -680,6 +680,11 @@ pub struct ArtefactSpec {
     /// an ontology only when a later step of the rule works on the model — so a
     /// `.json` data product is not parsed as OBO Graphs JSON.
     pub target: String,
+    /// Of a pattern target (`{stem}`): the one name of its shape this entry is for. It
+    /// says how that name is made by the rule the next entry with the same `target`
+    /// states for all the others, where it is not made as they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub only_for: Option<String>,
     /// The pipeline input: the file the first step reads. It is made first, and
     /// its age compared with the target's, where it is among `needs`; any other
     /// is read as it stands, and is an error where it is not there.
@@ -880,6 +885,7 @@ impl ArtefactSpec {
             by_pattern: None,
             always: false,
             terminal: false,
+            only_for: None,
             own_variables: Default::default(),
             recipe_variables: Default::default(),
             branches: Vec::new(),
@@ -906,6 +912,7 @@ impl ArtefactSpec {
             by_pattern: self.by_pattern,
             always: self.always,
             terminal: self.terminal,
+            only_for: self.only_for,
             own_variables: self.own_variables,
             recipe_variables: self.recipe_variables,
             intermediate: self.intermediate,
@@ -928,6 +935,7 @@ impl ArtefactSpec {
             by_pattern: a.by_pattern,
             always: a.always,
             terminal: a.terminal,
+            only_for: a.only_for.clone(),
             own_variables: a.own_variables.clone(),
             recipe_variables: a.recipe_variables.clone(),
             intermediate: a.intermediate,
@@ -5349,6 +5357,16 @@ impl OwlmakeSpec {
                     crate::plan::stems::STEM
                 );
             }
+            if let Some(name) = &t.only_for {
+                use crate::plan::stems::{Stem, STEM};
+                if Stem::of(&t.target, STEM, name).is_none() {
+                    bail!(
+                        "target `{}` is `only_for` `{name}`, which is no name of its shape: the key says which one of \
+                         the names of a pattern (`{STEM}`) an entry is for",
+                        t.target
+                    );
+                }
+            }
             let of_branches = t.branches.iter().map(|b| (&b.own_rule, &b.needs));
             for (own_rule, needs) in std::iter::once((&t.own_rule, &t.needs)).chain(of_branches) {
                 let own = own_rule.iter().flat_map(|own| own.needs.iter().chain(&own.order_only));
@@ -5543,7 +5561,6 @@ impl OwlmakeSpec {
                     let additions = crate::plan::OwnRule {
                         needs: added(&own.needs, &theirs.needs),
                         order_only: added(&own.order_only, &theirs.order_only),
-                        first_only: own.own_rule.as_ref().is_some_and(|own| own.first_only),
                     };
                     // Prerequisites added to a target a pattern target makes are
                     // a rule of the target's own.
@@ -5553,11 +5570,8 @@ impl OwlmakeSpec {
                         // They are all there is of the target under a switch that
                         // takes the pattern target away.
                         let alone = |b: &BranchSpec| {
-                            let states = crate::plan::OwnRule {
-                                needs: b.needs.clone(),
-                                order_only: b.order_only.clone(),
-                                first_only: additions.first_only,
-                            };
+                            let states =
+                                crate::plan::OwnRule { needs: b.needs.clone(), order_only: b.order_only.clone() };
                             b.steps.is_empty() && states.says_what(&additions)
                         };
                         grown.branches.extend(own.branches.iter().filter(|b| alone(b)).cloned());
@@ -5931,6 +5945,7 @@ mod tests {
             by_pattern: None,
             always: false,
             terminal: false,
+            only_for: None,
             own_variables: Default::default(),
             recipe_variables: Default::default(),
             intermediate: false,
@@ -6470,6 +6485,7 @@ imports:
             by_pattern: None,
             always: false,
             terminal: false,
+            only_for: None,
             own_variables: Default::default(),
             recipe_variables: Default::default(),
             intermediate: false,
@@ -6497,6 +6513,7 @@ imports:
             by_pattern: None,
             always: false,
             terminal: false,
+            only_for: None,
             own_variables: Default::default(),
             recipe_variables: Default::default(),
             intermediate: false,
@@ -7501,7 +7518,12 @@ mod format_floor_tests {
         //
         // A parameter may say what lines add to the value a run's environment gives it
         // (`added`). An older build refuses the key, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "12bbe4d54aa29c6e";
+        //
+        // A pattern target may be for one name of its shape (`only_for`), which says how a
+        // target with variables or needs of its own is made by each rule that may make it,
+        // and an `own_rule` no longer says that only the first of them can. An older build
+        // refuses the first key, and this one refuses the second, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "286251c0a1e5eb9b";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -7576,11 +7598,11 @@ mod round_trip_tests {
                 own_rule: Some(crate::plan::OwnRule {
                     needs: vec!["extra.txt".into(), "tmp".into()],
                     order_only: vec!["tmp".into()],
-                    first_only: true,
                 }),
                 by_pattern: None,
                 always: true,
                 terminal: false,
+                only_for: None,
                 own_variables: [("V".to_string(), Some("one".to_string())), ("W".to_string(), None)].into_iter().collect(),
                 recipe_variables: crate::plan::RecipeVariables {
                     gives: [("L".to_string(), Some("{given:L }more".to_string())), ("M".to_string(), None)].into_iter().collect(),
@@ -7624,6 +7646,7 @@ mod round_trip_tests {
                 by_pattern: Some(true),
                 always: false,
                 terminal: false,
+                only_for: None,
                 own_variables: Default::default(),
                 recipe_variables: Default::default(),
                 intermediate: false,
@@ -7666,6 +7689,11 @@ mod round_trip_tests {
                 ],
             }],
             pattern_targets: vec![ArtefactPlan {
+                target: "out/{stem}.obo".into(),
+                only_for: Some("out/a.obo".into()),
+                needs: vec!["in/a.owl".into()],
+                ..ArtefactSpec::named("out/{stem}.obo").into_plan()
+            }, ArtefactPlan {
                 target: "diffr-{stem}".into(),
                 needs: vec!["tmp/left-{stem}".into()],
                 steps: vec![Step::Shell { command: "diff tmp/left-{stem} {stem} > diff_{stem}.txt".into(), requires: vec![] }],

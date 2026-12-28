@@ -204,6 +204,8 @@ pub struct Stated {
     pub at: usize,
     /// It has a rule, whatever value a run gives a switch.
     pub has_a_rule: bool,
+    /// The one name it is for ([`crate::plan::ArtefactPlan::only_for`]).
+    pub only_for: Option<String>,
 }
 
 impl Rule {
@@ -2854,6 +2856,9 @@ impl MakeModel {
             .iter()
             .flat_map(|rule| rule.targets.iter().filter_map(move |t| Some((rule, t, Stem::of(t, "%", name)?))))
             .collect();
+        // One a plan file states for one name makes no other.
+        let of_another = |rule: &Rule| rule.stated.as_ref().and_then(|stated| stated.only_for.as_ref()).is_some_and(|one| one != name);
+        fits.retain(|(rule, _, _)| !of_another(rule));
         // One a plan file has no rule in as it is written makes no name another does.
         let has_a_rule = |rule: &Rule| rule.stated.as_ref().is_none_or(|stated| stated.has_a_rule);
         if fits.iter().any(|(rule, _, _)| has_a_rule(rule)) {
