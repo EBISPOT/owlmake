@@ -3757,6 +3757,65 @@ fn a_plan_states_the_robot_version_the_workflows_install() {
     }
 }
 
+/// A hand-written Makefile whose recipes run plain `robot` runs the one of the image the
+/// repository is built in, which its wrapper script or its workflow names, so the plan states
+/// that image's release and a build from the plan alone writes as it does: the OBO of
+/// `named-individuals.robot.obo` is what ROBOT 1.9.10 of `odkfull:v1.6.1` wrote for the
+/// recipe here, without an `[Instance]` frame. The image provides no program a recipe names
+/// another way, and none where a workflow installs one.
+#[test]
+fn a_plan_states_the_release_of_the_image_whose_robot_its_recipes_run() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/robot-1.9.11");
+    let recorded = |name: &str| std::fs::read_to_string(fixtures.join(name)).unwrap();
+    let wrapper = "docker run -v $PWD/:/work -w /work --rm -ti obolibrary/odkfull:v1.6.1 \"$@\"\n";
+    let in_image = "jobs:\n  build:\n    container: obolibrary/odklite:v1.6\n    steps:\n    - run: make all\n";
+    let installs = "jobs:\n  build:\n    container: obolibrary/odkfull:v1.6.1\n    steps:\n    \
+                    - run: curl -L https://github.com/ontodev/robot/releases/download/v1.9.7/robot.jar -o robot.jar\n";
+    let command = "$(ROBOT) convert --check false -i $< -f obo -o $@";
+    let cases = [
+        ("ROBOT = robot\n", command, Some(wrapper), None, "emulate_odk_version: 1.6.1"),
+        ("ROBOT = robot --catalog catalog-v001.xml\n", command, None, Some(in_image), "emulate_odk_version: 1.6.0"),
+        ("", "robot convert --check false -i $< -f obo -o $@", Some(wrapper), Some(in_image), "emulate_odk_version: 1.6.1"),
+        ("ROBOT = robot\n", command, Some(wrapper), Some(installs), "emulate_robot_version: 1.9.7"),
+        ("ROBOT = ../bin/robot\n", command, Some(wrapper), None, ""),
+        ("ROBOT = java -jar ../robot.jar\n", command, Some(wrapper), None, ""),
+    ];
+    for (robot, recipe, script, workflow, stated) in cases {
+        let root = workdir("image-robot");
+        let write = |file: &str, text: &str| {
+            std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+            std::fs::write(root.join(file), text).unwrap();
+        };
+        write("Makefile", &format!("{robot}x.obo: x.ofn\n\t{recipe}\n"));
+        write("x.ofn", &recorded("named-individuals.ofn"));
+        if let Some(text) = script {
+            write("odk.sh", text);
+        }
+        if let Some(text) = workflow {
+            write(".github/workflows/build.yaml", text);
+        }
+        let om = |args: &[&str]| {
+            let out = std::process::Command::new(BIN).arg("make").args(args).current_dir(&root).output().unwrap();
+            assert!(out.status.success(), "{robot}{args:?}:\n{}", String::from_utf8_lossy(&out.stderr));
+        };
+        om(&["--plan-only", "--regenerate"]);
+        let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+        let says: Vec<&str> = plan.lines().filter(|l| l.starts_with("emulate_")).collect();
+        assert_eq!(says.join("\n"), stated, "{robot}{script:?} {workflow:?}:\n{plan}");
+        std::fs::remove_file(root.join("Makefile")).unwrap();
+        let _ = std::fs::remove_file(root.join("odk.sh"));
+        let _ = std::fs::remove_dir_all(root.join(".github"));
+        om(&["x.obo"]);
+        let made = std::fs::read_to_string(root.join("x.obo")).unwrap();
+        if stated.is_empty() {
+            assert!(made.contains("[Instance]"), "{robot}:\n{made}");
+        } else {
+            assert_eq!(made, recorded("named-individuals.robot.obo"), "{robot}{script:?} {workflow:?}");
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 /// A plan of the repository's own (`use_builtin_rules: false`) with `targets`,
 /// written at `root` beside `source.ofn` and built there with `om make <goals>`;
 /// whether the build succeeded, and what it reported.
