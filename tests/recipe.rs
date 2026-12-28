@@ -531,6 +531,45 @@ fn a_phony_target_is_the_file_its_recipe_writes() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A `cp` or `mv` onto the target whose source is not there fails, and the target with it:
+/// the ontology of the command before it is not the target, which stays as it was. A
+/// source that a command of the recipe wrote is there, whatever its name.
+#[test]
+fn a_copy_onto_the_target_of_a_file_that_is_not_there_fails_the_target() {
+    let merge = "robot merge -i a.ofn -o side.ofn";
+    // Whether the target is made, and what it then holds: `old` where it stays as it was.
+    let cases: &[(&str, String, bool, &str)] = &[
+        ("cp", format!("{merge}\n\tcp sied.ofn $@"), false, "old"),
+        ("mv", format!("{merge} && mv sied.ofn $@"), false, "old"),
+        ("cp-f", format!("{merge}\n\tcp -f sied.ofn $@"), false, "old"),
+        ("branch", format!("{merge}\n\tif [ -f side.ofn ]; then cp sied.ofn $@; fi"), false, "old"),
+        ("let-fail", format!("{merge}\n\t-cp sied.ofn $@"), true, "old"),
+        ("answered", format!("{merge}\n\tcp sied.ofn $@ || cp side.ofn $@"), true, "\"a\""),
+        ("there", format!("{merge}\n\tmv side.ofn $@"), true, "\"a\""),
+        (
+            "of-its-name",
+            "mkdir -p tmp\n\trobot convert -i a.ofn -f omn -o tmp/o.ofn && mv tmp/o.ofn $@".to_string(),
+            true,
+            "Ontology: ",
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (name, recipe, made, holds) in cases {
+        for (from, alone) in [("makefile", false), ("plan", true)] {
+            let dir = workdir(&format!("copied-{name}-{from}"));
+            std::fs::write(dir.join("o.ofn"), "old\n").unwrap();
+            std::fs::write(dir.join("a.ofn"), labelled("a")).unwrap();
+            let (ok, err) = make_from(&dir, &format!("o.ofn: a.ofn\n\t{recipe}\n"), alone, &["-B", "o.ofn"]);
+            let held = std::fs::read_to_string(dir.join("o.ofn")).unwrap_or_default();
+            if ok != *made || !held.contains(holds) || (!made && !err.contains("sied.ofn")) {
+                wrong.push(format!("{name}, from the {from}: success {ok}, holding {held}\n{err}"));
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// A recipe reads the file a check it lets fail leaves in the folder it runs in: from a
 /// line of its own, a chain and a script, with the Makefile and from the plan alone. The
 /// check that fails the target leaves its file too.

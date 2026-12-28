@@ -5708,9 +5708,8 @@ fn run_steps(
     work: &Path,
     target: Option<&str>,
     // Whether the caller serializes the returned model to the target afterwards,
-    // where these steps leave the target to it. When it does, a closing `mv
-    // $@.tmp $@` really is the output bookkeeping that write stands in for; when
-    // it does not, nothing else will put the file there.
+    // where these steps leave the target to it. When it does, a command's closing
+    // `-o $@` is that write; when it does not, the step writes the file itself.
     writes_model_after: bool,
     // Whether steps that follow these go on from the model they return. A target
     // a step works on is read back as an ontology only for such a reader (see
@@ -5887,10 +5886,6 @@ fn run_steps(
             // each `… > $@.tmp && mv $@.tmp $@`, and only then an op pipeline
             // reading `$@`, which works on what the two moves left there.
             Step::File(op) => {
-                if writes_model_after && before.is_left_to_the_end() && left_to_closing_write(repo, op, target) {
-                    *made = Made::InModel;
-                    continue;
-                }
                 model = run_file_step_in_pipeline(
                     repo,
                     step,
@@ -7389,7 +7384,7 @@ fn run_read_steps(
             .and_then(|t| repo.target_file(t));
         // Whether this rule ends by serialising its own model over the target —
         // decided before the steps run, because it is what tells `run_steps` that a
-        // closing `mv $@.tmp $@` is the output bookkeeping that write stands in for.
+        // command's closing `-o $@` is that write.
         //
         // Usually the steps wrote `$@` themselves. But a rule can reach here for
         // want of an INPUT while still building a model of its own: a target whose
@@ -7611,10 +7606,6 @@ fn run_read_steps(
             // `mv` onto the target puts the file there that is the target: the
             // steps after it work on that file, and no closing write goes over it.
             Step::File(op) => {
-                if model_written && made.is_left_to_the_end() && left_to_closing_write(repo, op, Some(&a.target)) {
-                    made = Made::InModel;
-                    continue;
-                }
                 model = run_file_step_in_pipeline(
                     repo,
                     step,
@@ -8273,23 +8264,6 @@ fn copied_onto<'a>(repo: &Repo, op: &'a recipe::FileOp, target: &str) -> Option<
         }
         _ => None,
     }
-}
-
-/// Whether a `cp` or `mv` onto the target is left to the pipeline's closing
-/// write: its source is a staging file no step leaves on disk
-/// ([`write_step_output`]), whose bytes that write puts straight on the target.
-/// Asked only where a closing write follows; where none does, a copy with no
-/// source fails, as any does.
-///
-/// A source owlmake serves from its own bytes counts as present. It exists at
-/// the reference image's path rather than this machine's, and the copy
-/// materialises it when it runs.
-fn left_to_closing_write(repo: &Repo, op: &recipe::FileOp, target: Option<&str>) -> bool {
-    let (recipe::FileOp::Copy { src, .. } | recipe::FileOp::Move { src, .. }) = op else {
-        return false;
-    };
-    target.is_some_and(|t| copied_onto(repo, op, t).is_some())
-        && !src.iter().all(|s| repo.target_file(s).is_some() || recipe::is_served_image_asset(s))
 }
 
 /// The format the recipe states for the file it is building, which WINS over the
