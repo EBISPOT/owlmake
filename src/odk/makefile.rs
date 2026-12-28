@@ -1147,6 +1147,7 @@ impl MakeModel {
             .map(|(name, text)| (name, Variable::simple(text)))
             .collect();
         self.added_to_inputs.extend(added);
+        let of_the_run = Self::RELEASE_VERSION_VARS.map(|name| (name, the_runs(name, &self.value_of_input_as_it_is(name))));
         let day = self.stated_input("TODAY", "the day", crate::plan::VERSION_CLOCK);
         let version = self.stated_input("VERSION", "the release version", crate::plan::VERSION_TODAY);
         // Every line is read: what one is made of the other is no reading above a line.
@@ -1177,9 +1178,9 @@ impl MakeModel {
                 }
             }
         }
-        for (name, reference) in [("VERSION", crate::plan::VERSION_REF), ("TODAY", crate::plan::VERSION_TODAY)] {
+        for (name, refers) in of_the_run {
             if self.vars.contains_key(name) {
-                self.vars.insert(name.to_string(), Variable::recursive(reference));
+                self.vars.insert(name.to_string(), refers);
                 self.command_line_vars.insert(name.to_string());
             }
         }
@@ -4075,12 +4076,13 @@ impl MakeModel {
     /// name or a prerequisite: the run's, which the plan refers to, or the value it has
     /// there, which the plan is held to ([`Under::release_as_read`]). One that is nothing
     /// there is what a variable the configuration does not assign is.
-    fn read_of_the_run(&self, name: &str, var: Option<&Variable>) -> String {
+    fn read_of_the_run(&self, name: &str, var: Option<&Variable>, autos: &Autos, depth: usize) -> String {
         self.takes_the_release.set(true);
         if var.is_none() {
             self.inputs_read_above.borrow_mut().insert(name.to_string());
         }
-        let value = var.map_or_else(String::new, |var| self.read_whole(|| self.value_anywhere(var)).trim().to_string());
+        let whole = var.map_or_else(String::new, |var| self.read_whole(|| self.value_anywhere(var)));
+        let value = whole.trim().to_string();
         if !self.comparing.borrow().iter().any(|(compared, _)| compared == name) {
             self.inputs_read.borrow_mut().entry(name.to_string()).or_default().insert(shown(&value));
         }
@@ -4090,8 +4092,10 @@ impl MakeModel {
         }
         match value.is_empty() {
             true => self.unassigned(name),
-            false if name == "TODAY" => crate::plan::VERSION_TODAY.to_string(),
-            false => crate::plan::VERSION_REF.to_string(),
+            false => {
+                let refers = the_runs(name, &whole);
+                self.with_its_blanks(name, || self.value_of(&refers, autos, depth + 1))
+            }
         }
     }
 
@@ -4102,8 +4106,8 @@ impl MakeModel {
         let mut text = text;
         for (name, reference) in [("VERSION", crate::plan::VERSION_REF), ("TODAY", crate::plan::VERSION_TODAY)] {
             if text.contains(reference) {
-                let value = self.value_of_input_as_it_is(name);
-                self.hold_to(name, value.trim());
+                let value = self.value_of_input(name);
+                self.hold_to(name, &value);
                 text = text.replace(reference, &value);
             }
         }
@@ -4145,7 +4149,7 @@ impl MakeModel {
         self.read.borrow_mut().insert(name.to_string());
         self.looked_up.borrow_mut().insert(name.to_string());
         match self.vars.get(name) {
-            var if Self::is_run_input(name) && !self.release_is_bound => self.read_of_the_run(name, var),
+            var if Self::is_run_input(name) && !self.release_is_bound => self.read_of_the_run(name, var, autos, depth),
             Some(var) => {
                 if !self.reads.borrow().contains(name) {
                     self.reads.borrow_mut().insert(name.to_string());
@@ -4195,7 +4199,8 @@ impl MakeModel {
     /// value was written with and that may show ([`MakeModel::ending_blanks`]), and without
     /// each where this resolution reads the variable so ([`Under::without_blanks`]).
     fn with_its_blanks(&self, name: &str, read: impl Fn() -> String) -> String {
-        let stands = self.command_line_vars.contains(name) || self.overriding.contains(name);
+        let is_given = self.command_line_vars.contains(name) && !Self::is_run_input(name);
+        let stands = is_given || self.overriding.contains(name);
         if self.bare.get() || (!stands && self.without_blanks.contains(name)) {
             return self.read_bare(read);
         }
@@ -8724,6 +8729,14 @@ const MAKES_OWN: [&str; 42] = [
     "F77", "PC", "CO", "GET", "LEX", "YACC", "LINT", "M2C", "MAKEINFO", "TEX", "TEXI2DVI", "WEAVE",
     "CWEAVE", "TANGLE", "CTANGLE", "RM", "LD", "OBJC", "COFLAGS",
 ];
+
+/// The variable `name`, the release version or the day, as a plan refers to it: the run's, and
+/// after it the blank that `value`, what the configuration gives it, ends with
+/// (`VERSION = 2026-01-01 # the release`).
+fn the_runs(name: &str, value: &str) -> Variable {
+    let refers = if name == "TODAY" { crate::plan::VERSION_TODAY } else { crate::plan::VERSION_REF };
+    Variable::recursive(format!("{refers}{}", &value[value.trim_end_matches([' ', '\t']).len()..]))
+}
 
 /// What stands for the output of a command in a text that is read before the command runs
 /// ([`MakeModel::run_options`]).
