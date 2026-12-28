@@ -1,0 +1,58 @@
+exit 0
+make modules
+if [ true = true ] && [ true = true ]; then cat upstream/a.ofn terms/a.txt > mirror/a.owl; fi
+echo made mirror/a.owl >> runs.txt
+cat mirror/a.owl > imports/a_import.owl
+echo made imports/a_import.owl >> runs.txt
+cat upstream/b.ofn > tmp/mirror-b.owl
+echo fetched b >> runs.txt
+if [ -f tmp/mirror-b.owl ]; then if cmp -s tmp/mirror-b.owl mirror/b.owl ; then echo "Mirror identical, ignoring."; else echo "Mirrors different, updating." &&\
+	cp tmp/mirror-b.owl mirror/b.owl; fi; fi
+cat mirror/b.owl > imports/b_import.owl
+echo made imports/b_import.owl >> runs.txt
+echo fetched c >> runs.txt
+robot convert -i upstream/c.ofn -o tmp/mirror-c.owl
+if [ -f tmp/mirror-c.owl ]; then if cmp -s tmp/mirror-c.owl mirror/c.owl ; then echo "Mirror identical, ignoring."; else echo "Mirrors different, updating." &&\
+	cp tmp/mirror-c.owl mirror/c.owl; fi; fi
+cat mirror/c.owl > imports/c_import.owl
+echo made imports/c_import.owl >> runs.txt
+rm mirror/c.owl mirror/b.owl
+echo again >> runs.txt
+make modules
+if [ true = true ] && [ true = true ]; then cat upstream/a.ofn terms/a.txt > mirror/a.owl; fi
+echo made mirror/a.owl >> runs.txt
+cat mirror/a.owl > imports/a_import.owl
+echo made imports/a_import.owl >> runs.txt
+cat upstream/b.ofn > tmp/mirror-b.owl
+echo fetched b >> runs.txt
+if [ -f tmp/mirror-b.owl ]; then if cmp -s tmp/mirror-b.owl mirror/b.owl ; then echo "Mirror identical, ignoring."; else echo "Mirrors different, updating." &&\
+	cp tmp/mirror-b.owl mirror/b.owl; fi; fi
+cat mirror/b.owl > imports/b_import.owl
+echo made imports/b_import.owl >> runs.txt
+echo fetched c >> runs.txt
+robot convert -i upstream/c.ofn -o tmp/mirror-c.owl
+if [ -f tmp/mirror-c.owl ]; then if cmp -s tmp/mirror-c.owl mirror/c.owl ; then echo "Mirror identical, ignoring."; else echo "Mirrors different, updating." &&\
+	cp tmp/mirror-c.owl mirror/c.owl; fi; fi
+cat mirror/c.owl > imports/c_import.owl
+echo made imports/c_import.owl >> runs.txt
+rm mirror/c.owl mirror/b.owl
+echo '# a new term' >> terms/a.txt
+make MIR=true modules
+if [ true = true ] && [ true = true ]; then cat upstream/a.ofn terms/a.txt > mirror/a.owl; fi
+echo made mirror/a.owl >> runs.txt
+cat mirror/a.owl > imports/a_import.owl
+echo made imports/a_import.owl >> runs.txt
+cat upstream/b.ofn > tmp/mirror-b.owl
+echo fetched b >> runs.txt
+if [ -f tmp/mirror-b.owl ]; then if cmp -s tmp/mirror-b.owl mirror/b.owl ; then echo "Mirror identical, ignoring."; else echo "Mirrors different, updating." &&\
+	cp tmp/mirror-b.owl mirror/b.owl; fi; fi
+cat mirror/b.owl > imports/b_import.owl
+echo made imports/b_import.owl >> runs.txt
+echo fetched c >> runs.txt
+robot convert -i upstream/c.ofn -o tmp/mirror-c.owl
+if [ -f tmp/mirror-c.owl ]; then if cmp -s tmp/mirror-c.owl mirror/c.owl ; then echo "Mirror identical, ignoring."; else echo "Mirrors different, updating." &&\
+	cp tmp/mirror-c.owl mirror/c.owl; fi; fi
+cat mirror/c.owl > imports/c_import.owl
+echo made imports/c_import.owl >> runs.txt
+rm mirror/c.owl mirror/b.owl
+cat runs.txt imports/a_import.owl imports/b_import.owl imports/c_import.owl > out.txt

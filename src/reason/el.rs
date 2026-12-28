@@ -2394,17 +2394,28 @@ fn vmrss_mb() -> usize {
         .unwrap_or(0)
 }
 
-/// Linux `MemAvailable` in MiB (the kernel's estimate of allocatable memory
-/// without swapping), or `None` off Linux / on parse failure.
-fn mem_available_mib() -> Option<u64> {
+/// A line of `/proc/meminfo` in MiB, or `None` off Linux / on parse failure.
+fn meminfo_mib(field: &str) -> Option<u64> {
     let s = std::fs::read_to_string("/proc/meminfo").ok()?;
-    for line in s.lines() {
-        if let Some(rest) = line.strip_prefix("MemAvailable:") {
-            let kb: u64 = rest.split_whitespace().next()?.parse().ok()?;
-            return Some(kb / 1024);
-        }
-    }
-    None
+    let rest = s.lines().find_map(|l| l.strip_prefix(field)?.strip_prefix(':'))?;
+    let kb: u64 = rest.split_whitespace().next()?.parse().ok()?;
+    Some(kb / 1024)
+}
+
+/// Linux `MemAvailable` in MiB: the kernel's estimate of allocatable memory
+/// without swapping.
+fn mem_available_mib() -> Option<u64> {
+    meminfo_mib("MemAvailable")
+}
+
+/// The free memory, in MiB, below which a classification stops, for a machine of
+/// `total_mib`: an eighth of what the machine has, and never more than 6 GiB.
+///
+/// The floor is a share of the machine because a fixed one refuses the smaller
+/// machines outright: a runner of 8 GiB has less than 6 GiB free before anything
+/// is read, and classifies an ontology that takes 3 GiB as it should.
+fn default_mem_floor_mib(total_mib: u64) -> u64 {
+    (total_mib / 8).min(6 * 1024)
 }
 
 /// Linux `MemAvailable` in GiB, or `None` off Linux / on parse failure.
@@ -2425,9 +2436,9 @@ fn mem_available_gib() -> Option<usize> {
 /// in-progress run, but that is strictly better than the OOM-killer reaping the
 /// rest of the machine.
 ///
-/// Tunables (env): `OWLMAKE_MEM_FLOOR_GIB` sets the floor in GiB (default 6, a
-/// desktop-safe margin that keeps an editor/UI responsive rather than swapping
-/// right up to the abort; `0` disables the guard entirely). Off Linux (no
+/// Tunables (env): `OWLMAKE_MEM_FLOOR_GIB` sets the floor in GiB (by default
+/// [`default_mem_floor_mib`], a margin that keeps an editor/UI responsive rather
+/// than swapping right up to the abort; `0` disables the guard entirely). Off Linux (no
 /// `MemAvailable`) the guard is a no-op.
 /// Number of classifications in flight. The watchdog thread lives for the
 /// process, but it only aborts while this is non-zero: EFO's CI showed a
@@ -2449,18 +2460,15 @@ fn spawn_mem_watchdog() -> MemGuard {
     MEM_GUARD_ACTIVE.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
-        let floor_gib: u64 = std::env::var("OWLMAKE_MEM_FLOOR_GIB")
-            .ok()
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(6);
-        if floor_gib == 0 {
-            return;
-        }
         // Bail out if we can't even read memory (non-Linux): nothing to guard on.
-        if mem_available_mib().is_none() {
+        let (Some(total), Some(_)) = (meminfo_mib("MemTotal"), mem_available_mib()) else { return };
+        let floor_mib = std::env::var("OWLMAKE_MEM_FLOOR_GIB")
+            .ok()
+            .and_then(|s| s.parse::<u64>().ok())
+            .map_or_else(|| default_mem_floor_mib(total), |gib| gib * 1024);
+        if floor_mib == 0 {
             return;
         }
-        let floor_mib = floor_gib * 1024;
         std::thread::spawn(move || loop {
             // Poll often: the saturator can allocate gigabytes per second, so a
             // long interval could overshoot the floor between checks.
@@ -2472,11 +2480,12 @@ fn spawn_mem_watchdog() -> MemGuard {
                 if avail < floor_mib {
                     status!(
                         "\nowlmake: ABORTING — system free memory fell to {:.1} GiB, below the \
-                         {floor_gib} GiB safety floor.\n  The EL reasoner was about to exhaust RAM; \
+                         {:.1} GiB safety floor.\n  The EL reasoner was about to exhaust RAM; \
                          it is aborting now to protect the rest of the machine from the OOM-killer.\n  \
                          Re-run with fewer workers (OWLMAKE_WORKERS=N), free memory, or use a larger \
                          machine. Adjust/disable this guard with OWLMAKE_MEM_FLOOR_GIB (0 disables).",
                         avail as f64 / 1024.0,
+                        floor_mib as f64 / 1024.0,
                     );
                     // Flush is implicit for stderr; exit immediately so no further
                     // allocation happens. 137 = 128 + SIGKILL, the conventional
@@ -3581,6 +3590,16 @@ fn tbox_component_poison(comp: &Component<RcStr>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A classification may use what the machine has. A runner of 7 or 8 GiB
+    /// never has 6 GiB free, so a floor of 6 GiB would stop every one there.
+    #[test]
+    fn the_memory_floor_is_a_share_of_the_machine() {
+        let gib = |g: u64| g * 1024;
+        assert_eq!(default_mem_floor_mib(gib(8)), gib(1));
+        assert_eq!(default_mem_floor_mib(gib(16)), gib(2));
+        assert_eq!(default_mem_floor_mib(gib(64)), gib(6));
+    }
 
     /// A role's links are one set however many there are: past the size at
     /// which they are held as bits, and for a context numbered past those there

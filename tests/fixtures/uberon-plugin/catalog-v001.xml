@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <catalog prefer="public" xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
     <uri name="http://example.org/imports-leaf.ofn" uri="imports-leaf.ofn"/>
+    <uri name="http://example.org/renamed-labels-leaf.ofn" uri="renamed-labels-leaf.ofn"/>
 </catalog>

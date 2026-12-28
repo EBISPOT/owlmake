@@ -12,7 +12,7 @@ mirror/a.txt: upstream.txt
 	cp $< $@
 endif
 
-# Made from a mirror, so of the imports `IMP` covers whatever it guards.
+# Made from a mirror by a rule that `IMP` does not guard, so made whatever `IMP` is.
 imports/local-a.txt: mirror/a.txt
 	mkdir -p imports
 	cp $< $@

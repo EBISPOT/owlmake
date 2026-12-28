@@ -182,6 +182,23 @@ pub fn visit_order(
     crate::hash_trie::order(&items)
 }
 
+/// The order the reasoner holds the axioms `sub ⊑ sup` it was told in, a hash
+/// trie's.
+pub fn told_order(
+    interner: &Interner,
+    told: &[(ConceptId, ConceptId)],
+    memo: &mut HashMap<ConceptId, i32>,
+) -> Vec<(ConceptId, ConceptId)> {
+    let items: Vec<((ConceptId, ConceptId), i32)> = told
+        .iter()
+        .map(|&(sub, sup)| {
+            let fields = [concept_hash(interner, sub, memo), concept_hash(interner, sup, memo)];
+            ((sub, sup), product_hash("ConceptInclusion", &fields))
+        })
+        .collect();
+    crate::hash_trie::order(&items)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

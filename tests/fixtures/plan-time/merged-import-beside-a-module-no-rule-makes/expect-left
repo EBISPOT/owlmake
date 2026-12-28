@@ -1,0 +1,16 @@
+Makefile
+imports/a_import.owl
+imports/a_terms.txt
+imports/b_terms.txt
+imports/merged_import.owl
+mirror/.gitkeep
+mirror/a.owl
+mirror/b.owl
+mirror/merged.owl
+out.txt
+runs.txt
+tmp/.gitkeep
+tmp/mirror-a.owl
+tmp/mirror-b.owl
+upstream/a.ofn
+upstream/b.ofn
