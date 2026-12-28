@@ -6931,7 +6931,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "The ontology to diff as the LEFT side when `--left`/`--left-iri` is absent. `diff` is chainable \u2014 `om merge -i a.owl diff --right b.owl` compares the merged ontology against `b.owl` \u2014 so the piped or `--input` ontology stands in for the left. Accepted and unused when `--left` is given, which is how a release diff invokes it"
+          "help": "The ontology to diff as the LEFT side when `--left`/`--left-iri` is absent. Accepted and unused when either is given, which is how a release diff invokes it. `diff` is chainable \u2014 `om merge -i a.owl diff --right b.owl` compares the merged ontology against `b.owl` \u2014 and an ontology handed on by the command before it is the left side whatever these options say"
         },
         {
           "id": "labels",

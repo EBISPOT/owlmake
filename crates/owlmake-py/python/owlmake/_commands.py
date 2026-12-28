@@ -1626,7 +1626,7 @@ def diff(*, left: Optional[StrOrPath] = None, right: Optional[StrOrPath] = None,
     output: (--output / -o) Output file for the diff report (defaults to stdout)
     format: (--format / -f) Diff output format: plain (default), pretty, markdown or html
     label_langs_priority: (--label-langs-priority) Comma-separated language tags, in priority order, for choosing the label a `pretty` report names an entity by (e.g. `en-GB,en,none`); `none` stands for a label with no language tag and `*` for any
-    input: (--input / -i) The ontology to diff as the LEFT side when `--left`/`--left-iri` is absent. `diff` is chainable — `om merge -i a.owl diff --right b.owl` compares the merged ontology against `b.owl` — so the piped or `--input` ontology stands in for the left. Accepted and unused when `--left` is given, which is how a release diff invokes it
+    input: (--input / -i) The ontology to diff as the LEFT side when `--left`/`--left-iri` is absent. Accepted and unused when either is given, which is how a release diff invokes it. `diff` is chainable — `om merge -i a.owl diff --right b.owl` compares the merged ontology against `b.owl` — and an ontology handed on by the command before it is the left side whatever these options say
     labels: (--labels) Write the report in the `pretty` format, which names entities by their labels, where the `plain` format would be written (`true` or `yes` in any case)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
@@ -1679,7 +1679,7 @@ def _chain_diff(self, *, left: Optional[StrOrPath] = None, right: Optional[StrOr
     output: (--output / -o) Output file for the diff report (defaults to stdout)
     format: (--format / -f) Diff output format: plain (default), pretty, markdown or html
     label_langs_priority: (--label-langs-priority) Comma-separated language tags, in priority order, for choosing the label a `pretty` report names an entity by (e.g. `en-GB,en,none`); `none` stands for a label with no language tag and `*` for any
-    input: (--input / -i) The ontology to diff as the LEFT side when `--left`/`--left-iri` is absent. `diff` is chainable — `om merge -i a.owl diff --right b.owl` compares the merged ontology against `b.owl` — so the piped or `--input` ontology stands in for the left. Accepted and unused when `--left` is given, which is how a release diff invokes it
+    input: (--input / -i) The ontology to diff as the LEFT side when `--left`/`--left-iri` is absent. Accepted and unused when either is given, which is how a release diff invokes it. `diff` is chainable — `om merge -i a.owl diff --right b.owl` compares the merged ontology against `b.owl` — and an ontology handed on by the command before it is the left side whatever these options say
     labels: (--labels) Write the report in the `pretty` format, which names entities by their labels, where the `plain` format would be written (`true` or `yes` in any case)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
