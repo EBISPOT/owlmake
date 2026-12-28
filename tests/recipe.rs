@@ -433,6 +433,46 @@ fn make_from(dir: &Path, makefile: &str, alone: bool, goals: &[&str]) -> (bool, 
     (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
 }
 
+/// A recipe merges the equivalent classes of an ontology that imports another as
+/// the command does: over what it imports, writing its own axioms and the import,
+/// and leaving the classes renamed in the import for the commands after it. As
+/// UBERON's plugin for ROBOT does (`scripts/gen_uberon_plugin_fixture.sh`).
+#[test]
+fn a_recipe_merges_equivalent_sets_across_an_import() {
+    let dir = workdir("equivalent-sets-import");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/uberon-plugin");
+    for file in ["imports.ofn", "imports-leaf.ofn", "catalog-v001.xml"] {
+        std::fs::copy(fixtures.join(file), dir.join(file)).unwrap();
+    }
+    let recipes = [
+        ("imports", "-s UBERON=10 -s CL=9 -l UBERON=10 -l CL=9"),
+        ("imports.merged", "-s UBERON=10 -s CL=9 merge"),
+        ("imports.reasoned", "-s UBERON=10 -s CL=9 -l UBERON=10 reason -r ELK reduce relax"),
+        ("imports.module", "-s UBERON=10 -s CL=9 extract -m BOT --term http://purl.obolibrary.org/obo/UBERON_1"),
+        (
+            "imports.climbed",
+            "-s UBERON=10 -s CL=9 extract -m MIREOT --lower-term http://purl.obolibrary.org/obo/UBERON_3",
+        ),
+        (
+            "imports.options",
+            "--iri-priority UBERON --iri-priority CL --comment-priority CL --preserve ZFA --reasoner hermit",
+        ),
+    ];
+    let makefile: String = recipes
+        .iter()
+        .map(|(name, options)| {
+            format!("{name}.owl: imports.ofn\n\trobot uberon:merge-equivalent-sets -i $< {options} -o $@\n\n")
+        })
+        .collect();
+    let goals: Vec<String> = recipes.iter().map(|(name, _)| format!("{name}.owl")).collect();
+    let (built, said) = make_from_makefile(&dir, &makefile, &goals.iter().map(String::as_str).collect::<Vec<_>>());
+    assert!(built, "{said}");
+    for (name, _) in recipes {
+        let expected = std::fs::read_to_string(fixtures.join(format!("{name}.robot.owl"))).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join(format!("{name}.owl"))).unwrap(), expected, "{name}");
+    }
+}
+
 /// make's options for how it reports and when it starts a job change nothing of a build,
 /// and a line that has one builds what it builds without it. What a recipe starts is told
 /// of them in `MAKEFLAGS`. As GNU Make 4.3 has it for each line; the number of jobs, which

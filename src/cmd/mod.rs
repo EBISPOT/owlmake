@@ -348,7 +348,7 @@ pub(crate) fn take_or_load_documents(
     let (map, base) = import_resolution(from.catalog.as_deref(), from.input.as_deref())?;
     let mut read = Vec::new();
     for_each_import(imports_of(&root), &command_import_rule(&map, &base), |source, mut doc, _| {
-        root.imports_gained.give(&source, &mut doc);
+        root.imports_changed.give(&source, &mut doc);
         read.push((source, doc));
         Ok(())
     })?;
@@ -766,7 +766,7 @@ pub(crate) fn resolve_import_closure(model: &mut Model, resolve: &ImportRule) ->
     let mut held = crate::identity::Held::of(model.ont.iter());
     for_each_import(queue, resolve, |source, mut imported, from| {
         let iri = source.iri.clone();
-        model.imports_gained.give(&source, &mut imported);
+        model.imports_changed.give(&source, &mut imported);
         lend_import(model, &mut held, source, &imported);
         merged_any = true;
         if crate::progress::verbosity() >= 1 {
@@ -899,14 +899,14 @@ pub(crate) fn closure_documents(model: &Model) -> Result<(Model, Vec<(crate::mod
 }
 
 /// Each ontology of the imports closure lent to `model`, read again from where the
-/// closure was read from, with what the commands before have added to it.
+/// closure was read from, with what the commands before have done to it.
 pub(crate) fn imported_documents(model: &Model) -> Result<Vec<(crate::model::ImportSource, Model)>> {
     let read = |source: &crate::model::ImportSource| -> Result<_> {
         let mut imported = match &source.path {
             Some(path) => crate::io::load_import(path)?,
             None => crate::io::load_iri(&source.iri, None)?,
         };
-        model.imports_gained.give(source, &mut imported);
+        model.imports_changed.give(source, &mut imported);
         Ok((source.clone(), imported))
     };
     model.import_sources.iter().map(read).collect()
