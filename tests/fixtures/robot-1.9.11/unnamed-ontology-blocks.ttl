@@ -1,0 +1,11 @@
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+_:o a owl:Ontology ; rdfs:comment "1" , "2" , "3" ; owl:versionInfo "v" ; ex:n ex:A .
+ex:A a owl:Class ; ex:n _:o .
+ex:n a owl:AnnotationProperty .
+_:s a owl:Axiom ; owl:annotatedSource _:o ; owl:annotatedProperty rdfs:comment ; owl:annotatedTarget "1" ; rdfs:label "why" .
+[] a owl:Annotation ; owl:annotatedSource _:s ; owl:annotatedProperty rdfs:label ; owl:annotatedTarget "why" ; rdfs:comment "deep" .
+[] a owl:Axiom ; owl:annotatedSource _:o ; owl:annotatedProperty rdfs:comment ; owl:annotatedTarget "2" ; rdfs:label "and why" .
+[] a owl:Axiom ; owl:annotatedSource _:o ; owl:annotatedProperty owl:versionInfo ; owl:annotatedTarget "v" ; rdfs:label "which" .
+[] a owl:Axiom ; owl:annotatedSource _:o ; owl:annotatedProperty rdfs:comment ; owl:annotatedTarget "unsaid" ; rdfs:label "lost" .

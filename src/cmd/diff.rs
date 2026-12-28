@@ -50,10 +50,10 @@ pub struct Args {
     #[arg(long = "label-langs-priority")]
     pub label_langs_priority: Option<String>,
     /// The ontology to diff as the LEFT side when `--left`/`--left-iri` is absent.
-    /// `diff` is chainable — `om merge -i a.owl diff --right b.owl` compares the
-    /// merged ontology against `b.owl` — so the piped or `--input` ontology stands
-    /// in for the left. Accepted and unused when `--left` is given, which is how a
-    /// release diff invokes it.
+    /// Accepted and unused when either is given, which is how a release diff
+    /// invokes it. `diff` is chainable — `om merge -i a.owl diff --right b.owl`
+    /// compares the merged ontology against `b.owl` — and an ontology handed on by
+    /// the command before it is the left side whatever these options say.
     #[arg(short = 'i', long)]
     pub input: Option<PathBuf>,
     /// Write the report in the `pretty` format, which names entities by their
@@ -188,7 +188,17 @@ fn load_side(
     Ok(Side { model, imports, source })
 }
 
-/// The document IRI reported as `Loaded from:`. For a file it is `file:` plus
+/// The document IRI reported as `Loaded from:` for `side`, which `path` or `iri`
+/// names on the command line. One the pipeline hands the command was read from
+/// neither, and has none.
+fn loaded_from(side: &Side, path: Option<&Path>, iri: Option<&str>) -> String {
+    match side.source {
+        Source::Piped => String::new(),
+        Source::File(_) | Source::Iri(_) => document_iri(path, iri),
+    }
+}
+
+/// The IRI of the document at `path` or `iri`. For a file it is `file:` plus
 /// the ABSOLUTE path with a single slash, not three (`` `file:/work/src/ontology/cl.owl` ``),
 /// which is the spelling committed diff reports carry; a side loaded from an IRI
 /// reports that IRI unchanged.
@@ -366,26 +376,24 @@ pub fn step(
     // diff loads directly (not via take_or_load), so activate the shared
     // `--strict`/`-v` options before parsing.
     args.common.activate();
-    // A chained `diff` takes its LEFT side from the pipeline, then `--input`, then
-    // `--left`/`--left-iri`.
-    let left = if args.left.is_none() && args.left_iri.is_none() {
+    // The left side is the ontology the command before this one hands on, whatever
+    // `--left` says: neither it, `--left-iri` nor `--left-catalog` is read then. With
+    // none handed on, it is `--left` or `--left-iri`, and then `--input`.
+    let named = args.left.is_some() || args.left_iri.is_some();
+    let left = match (&piped, &args.input) {
         // Cloned, not taken: `diff` leaves the chained ontology in place for
         // whatever follows it, and `step` returns `piped` unchanged below.
-        match (&piped, &args.input) {
-            (Some(m), _) => Side { model: m.clone(), imports: None, source: Source::Piped },
-            (None, Some(p)) => {
-                load_side(Some(p), None, "left", args.left_catalog.as_deref(), &args.common)?
-            }
-            (None, None) => load_side(None, None, "left", None, &args.common)?,
+        (Some(m), _) => Side { model: m.clone(), imports: None, source: Source::Piped },
+        (None, Some(p)) if !named => {
+            load_side(Some(p), None, "left", args.left_catalog.as_deref(), &args.common)?
         }
-    } else {
-        load_side(
+        (None, _) => load_side(
             args.left.as_deref(),
             args.left_iri.as_deref(),
             "left",
             args.left_catalog.as_deref(),
             &args.common,
-        )?
+        )?,
     };
     let right = load_side(
         args.right.as_deref(),
@@ -826,14 +834,14 @@ fn render_markdown(args: &Args, left: &Side, right: &Side, d: &diff::Diff) -> an
     out.push_str(&format!("- Version IRI: {}\n", optional_iri(lver.as_deref())));
     out.push_str(&format!(
         "- Loaded from: `{}`\n\n",
-        document_iri(args.left.as_deref(), args.left_iri.as_deref())
+        loaded_from(left, args.left.as_deref(), args.left_iri.as_deref())
     ));
     out.push_str("## Right\n");
     out.push_str(&format!("- Ontology IRI: {}\n", optional_iri(riri.as_deref())));
     out.push_str(&format!("- Version IRI: {}\n", optional_iri(rver.as_deref())));
     out.push_str(&format!(
         "- Loaded from: `{}`\n",
-        document_iri(args.right.as_deref(), args.right_iri.as_deref())
+        loaded_from(right, args.right.as_deref(), args.right_iri.as_deref())
     ));
 
     let list = |name: &str, items: &[&AnnotatedComponent<RcStr>]| -> String {
@@ -912,7 +920,7 @@ fn render_html(args: &Args, left: &Side, right: &Side, d: &diff::Diff) -> anyhow
              <li>Loaded from: {}</li>\n  </ul>\n",
             quoted(ontology.as_deref()),
             quoted(version.as_deref()),
-            quoted(Some(&document_iri(path.as_deref(), iri.as_deref()))),
+            quoted(Some(&loaded_from(side, path.as_deref(), iri.as_deref()))),
         ));
     }
     out.push_str("  \n");
@@ -1330,8 +1338,8 @@ mod tests {
             labels: None,
             common: Default::default(),
         };
-        let side = |model| Side { model, imports: None, source: Source::Piped };
-        let (left, right) = (side(left), side(right));
+        let side = |model, iri: &str| Side { model, imports: None, source: Source::Iri(iri.to_string()) };
+        let (left, right) = (side(left, "http://x/left.owl"), side(right, "http://x/right.owl"));
         let out = render_markdown(&args, &left, &right, &d).unwrap();
         assert_eq!(
             out,

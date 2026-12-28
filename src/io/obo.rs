@@ -554,6 +554,10 @@ const TYPEDEF_TAGS: &[&str] = &[
     "expand_assertion_to", "expand_expression_to",
 ];
 
+/// The frames of a document, each opened by its name in brackets on a line of its
+/// own. A document with any other is not read.
+const FRAMES: [&str; 3] = ["Term", "Typedef", "Instance"];
+
 /// The header tags read by a rule of their own; every other header tag is an
 /// unquoted string.
 const HEADER_TAGS: &[&str] = &["synonymtypedef", "subsetdef", "date", "property_value", "import", "idspace"];
@@ -942,6 +946,11 @@ fn check_own(kind: Option<&str>, tag: &str, text: &str) -> Result<()> {
 }
 
 /// Load an ontology from OBO format.
+///
+/// Every line of the document is one of the format's: blank, a `!` comment, a
+/// `tag: value`, or the `[Term]`, `[Typedef]` or `[Instance]` that opens a frame,
+/// whose next line is the frame's `id:`. A document with any other line is refused,
+/// so that a file in another syntax is not read as an ontology that holds none of it.
 pub fn load<R: BufRead>(reader: R) -> Result<Model> {
     let b = Build::new();
     let mut ont: SetOntology<RcStr> = SetOntology::new();
@@ -957,16 +966,26 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
             String::from_utf8_lossy(e.as_bytes()).into_owned()
         });
         let line = line.strip_suffix('\r').map_or(line.as_str(), |l| l);
-        let line = strip_comment(line);
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
+        let line = if n == 0 { line.strip_prefix('\u{feff}').unwrap_or(line) } else { line };
+        let refuse = |why: &str| anyhow::anyhow!("OBO line {}: {why}: {line}", n + 1);
+        // The line after the one that opens a frame is the frame's `id:`, and stands
+        // at the start of its line; anywhere else a blank line and a comment are
+        // nothing, and the spaces before a tag or a `[` are none of it. A tab is no
+        // space: it is part of the tag it stands before.
+        let opens_frame = current.as_ref().is_some_and(|(_, frame)| frame.tags.is_empty());
+        let rest = if opens_frame { line } else { line.trim_start_matches(' ') };
+        if !opens_frame && (rest.is_empty() || rest.starts_with('!')) {
             continue;
         }
-        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+        if !opens_frame && rest.starts_with('[') {
+            let Some((kind, after)) =
+                FRAMES.iter().find_map(|kind| Some((*kind, rest[1..].strip_prefix(kind)?.strip_prefix(']')?)))
+            else {
+                return Err(refuse("expected a [Term], a [Typedef] or an [Instance] frame"));
+            };
             if let Some(s) = current.take() {
                 stanzas.push(s);
             }
-            let kind = trimmed[1..trimmed.len() - 1].to_string();
             if kind == "Instance" && !instance_frames() {
                 eprintln!(
                     "error: `[Instance]` frames are not read by a build that emulates a tool \
@@ -975,56 +994,67 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
                 );
                 break;
             }
-            current = Some((kind, Stanza::default()));
+            if !after.trim_start_matches(' ').is_empty() {
+                return Err(refuse("expected the end of the line after the frame's name"));
+            }
+            current = Some((kind.to_string(), Stanza::default()));
             continue;
         }
-        // `text` is what follows the tag's `:`, as the line has it but for its
-        // `!` comment.
-        if let Some((key, text)) = line.trim_start().split_once(':') {
-            let kind = current.as_ref().map(|(kind, _)| kind.as_str());
-            let mut tag = current_tag(key.trim()).to_string();
-            if kind == Some("Typedef") && tag == "is_metadata" {
-                tag = "is_metadata_tag".to_string();
+        if opens_frame && !line.starts_with("id:") {
+            return Err(refuse("expected the frame's `id:`, which is its first line"));
+        }
+        // `raw` is what follows the tag's `:`, and `text` the same without its `!`
+        // comment.
+        let Some((key, raw)) = rest.split_once(':') else {
+            return Err(refuse("expected a tag and the `:` after it"));
+        };
+        let text = strip_comment(raw);
+        let value = text.trim_matches(' ');
+        let kind = current.as_ref().map(|(kind, _)| kind.as_str());
+        let mut tag = current_tag(key).to_string();
+        if kind == Some("Typedef") && tag == "is_metadata" {
+            tag = "is_metadata_tag".to_string();
+        }
+        let refuse = |e: anyhow::Error| refuse(&e.to_string());
+        let deprecated_synonym = deprecated_synonym_scope(&tag).filter(|_| kind.is_some());
+        let clause = match (deprecated_synonym, value_grammar(kind, &tag)) {
+            // A deprecated `exact_synonym: "…" […]` is a synonym of that scope;
+            // its `[…]` list is required.
+            (Some(scope), _) if value.starts_with('"') => {
+                let Some((_, rest)) = parse_quoted(value) else {
+                    return Err(refuse(anyhow::anyhow!("the synonym's quoted text does not end")));
+                };
+                if !rest.trim_start_matches(' ').starts_with('[') {
+                    return Err(refuse(anyhow::anyhow!("expected an xref list, or at least an empty list '[]'")));
+                }
+                let value = format!("{} {scope}{rest}", &value[..value.len() - rest.len()]);
+                check_own(kind, "synonym", &value).map_err(refuse)?;
+                Clause { tag: "synonym".to_string(), value, quals: Vec::new() }
             }
-            let value = text.trim_matches(' ');
-            let refuse = |e: anyhow::Error| anyhow::anyhow!("OBO line {}: {e}: {line}", n + 1);
-            let deprecated_synonym = deprecated_synonym_scope(&tag).filter(|_| kind.is_some());
-            let clause = match (deprecated_synonym, value_grammar(kind, &tag)) {
-                // A deprecated `exact_synonym: "…" […]` is a synonym of that scope;
-                // its `[…]` list is required.
-                (Some(scope), _) if text.trim_start_matches(' ').starts_with('"') => {
-                    let Some((_, rest)) = parse_quoted(value) else {
-                        return Err(refuse(anyhow::anyhow!("the synonym's quoted text does not end")));
-                    };
-                    if !rest.trim_start_matches(' ').starts_with('[') {
-                        return Err(refuse(anyhow::anyhow!("expected an xref list, or at least an empty list '[]'")));
-                    }
-                    let value = format!("{} {scope}{rest}", &value[..value.len() - rest.len()]);
-                    check_own(kind, "synonym", &value).map_err(refuse)?;
-                    Clause { tag: "synonym".to_string(), value, quals: Vec::new() }
-                }
-                // Unquoted, it is a synonym all the same: an unquoted string with no
-                // scope, which reads as RELATED.
-                (Some(_), _) => {
-                    let (text, quals) = read_value(text, ValueGrammar::Unquoted, true).map_err(refuse)?;
-                    Clause { tag: "synonym".to_string(), value: format!("\"{}\" RELATED", escape(&text)), quals }
-                }
-                (None, ValueGrammar::Own) => {
-                    check_own(kind, &tag, value).map_err(refuse)?;
-                    Clause { tag, value: value.to_string(), quals: Vec::new() }
-                }
-                (None, grammar) => {
-                    let (value, quals) = read_value(text, grammar, kind.is_some()).map_err(refuse)?;
-                    Clause { tag, value, quals }
-                }
-            };
-            match &mut current {
-                Some((_, s)) => s.tags.push(clause),
-                None => header.tags.push(clause),
+            // Unquoted, it is a synonym all the same: an unquoted string with no
+            // scope, which reads as RELATED.
+            (Some(_), _) => {
+                let (text, quals) = read_value(raw, ValueGrammar::Unquoted, true).map_err(refuse)?;
+                Clause { tag: "synonym".to_string(), value: format!("\"{}\" RELATED", escape(&text)), quals }
             }
+            (None, ValueGrammar::Own) => {
+                check_own(kind, &tag, value).map_err(refuse)?;
+                Clause { tag, value: value.to_string(), quals: Vec::new() }
+            }
+            (None, grammar) => {
+                let (value, quals) = read_value(raw, grammar, kind.is_some()).map_err(refuse)?;
+                Clause { tag, value, quals }
+            }
+        };
+        match &mut current {
+            Some((_, s)) => s.tags.push(clause),
+            None => header.tags.push(clause),
         }
     }
     if let Some(s) = current.take() {
+        if s.1.tags.is_empty() {
+            anyhow::bail!("could not read the OBO document: it ends where the `id:` of its last [{}] frame is expected", s.0);
+        }
         stanzas.push(s);
     }
     if garbled > 0 {

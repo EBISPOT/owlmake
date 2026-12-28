@@ -12,7 +12,7 @@ use std::path::Path;
 
 const SUBCOMMANDS: &[&str] = &[
     "merge", "reason", "relax", "reduce", "materialize", "remove", "filter", "annotate", "convert",
-    "query", "verify", "report", "template", "export", "measure", "extract", "mirror", "repair",
+    "query", "verify", "report", "template", "export", "export-prefixes", "measure", "extract", "mirror", "repair",
     "rename", "expand", "collapse", "unmerge", "diff", "explain", "validate-profile", "reduce",
     "mireot", "rdfxml-to-json", "python",
     // owlmake's own names for the commands a recipe may also spell `odk:<name>`.
@@ -1523,6 +1523,11 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
                     return (steps, of_a_process);
                 }
                 opts.retain(|(option, _)| option != "--input-iri");
+                // The ontology a `diff` is handed is its left side, and what the line
+                // names for one is not read.
+                if name == "diff" {
+                    opts.retain(|(option, _)| !matches!(option.as_str(), "--left" | "--left-iri" | "--left-catalog"));
+                }
             }
             handed_on |= options.long("input").is_some();
             let next = parsed.next.clone().or_else(|| toks.get(i).cloned());

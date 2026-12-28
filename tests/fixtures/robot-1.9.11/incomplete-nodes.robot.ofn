@@ -1,0 +1,101 @@
+Prefix(:=<http://ex.org/o#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(swrl:=<http://www.w3.org/2003/11/swrl#>)
+
+
+Ontology(<http://ex.org/o>
+
+Declaration(Class(<http://ex.org/#A>))
+Declaration(Class(<http://ex.org/#B>))
+Declaration(Class(<http://ex.org/#C>))
+Declaration(Class(<http://ex.org/#D>))
+Declaration(Class(<http://org.semanticweb.owlapi/error#Error10>))
+Declaration(Class(<http://org.semanticweb.owlapi/error#Error2>))
+Declaration(Class(<http://org.semanticweb.owlapi/error#Error4>))
+Declaration(Class(<http://org.semanticweb.owlapi/error#Error5>))
+Declaration(Class(<http://org.semanticweb.owlapi/error#Error6>))
+Declaration(Class(<http://org.semanticweb.owlapi/error#Error7>))
+Declaration(Class(<http://org.semanticweb.owlapi/error#Error9>))
+Declaration(ObjectProperty(<http://ex.org/#p>))
+Declaration(DataProperty(<http://ex.org/#d>))
+Declaration(DataProperty(<http://ex.org/#e>))
+Declaration(DataProperty(<http://ex.org/#f>))
+Declaration(NamedIndividual(<http://ex.org/#i>))
+Declaration(AnnotationProperty(owl:cardinality))
+Declaration(AnnotationProperty(owl:hasValue))
+Declaration(AnnotationProperty(owl:maxCardinality))
+Declaration(AnnotationProperty(owl:minCardinality))
+Declaration(Datatype(<http://org.semanticweb.owlapi/error#Error1>))
+Declaration(Datatype(<http://org.semanticweb.owlapi/error#Error3>))
+Declaration(Datatype(<http://org.semanticweb.owlapi/error#Error8>))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://ex.org/#p> (<http://ex.org/#p>)
+
+ObjectPropertyDomain(<http://ex.org/#p> <http://org.semanticweb.owlapi/error#Error6>)
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: <http://ex.org/#d> (<http://ex.org/#d>)
+
+DataPropertyRange(<http://ex.org/#d> <http://org.semanticweb.owlapi/error#Error3>)
+
+# Data Property: <http://ex.org/#e> (<http://ex.org/#e>)
+
+DataPropertyRange(<http://ex.org/#e> DatatypeRestriction(xsd:integer xsd:minInclusive "3"^^xsd:integer xsd:maxInclusive "5"^^xsd:integer))
+
+# Data Property: <http://ex.org/#f> (<http://ex.org/#f>)
+
+DataPropertyRange(<http://ex.org/#f> DatatypeRestriction(xsd:integer xsd:minInclusive "3"^^xsd:integer))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://ex.org/#A> (<http://ex.org/#A>)
+
+SubClassOf(<http://ex.org/#A> <http://org.semanticweb.owlapi/error#Error9>)
+SubClassOf(<http://ex.org/#A> DataSomeValuesFrom(<http://ex.org/#d> <http://org.semanticweb.owlapi/error#Error8>))
+
+# Class: <http://ex.org/#B> (<http://ex.org/#B>)
+
+EquivalentClasses(<http://ex.org/#B> <http://org.semanticweb.owlapi/error#Error7>)
+
+# Class: <http://ex.org/#C> (<http://ex.org/#C>)
+
+SubClassOf(<http://ex.org/#C> ObjectSomeValuesFrom(<http://ex.org/#p> <http://org.semanticweb.owlapi/error#Error10>))
+
+# Class: <http://ex.org/#D> (<http://ex.org/#D>)
+
+SubClassOf(Annotation(rdfs:comment "why") <http://ex.org/#D> <http://org.semanticweb.owlapi/error#Error4>)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://ex.org/#i> (<http://ex.org/#i>)
+
+ClassAssertion(<http://org.semanticweb.owlapi/error#Error5> <http://ex.org/#i>)
+
+
+DLSafeRule(Body(ClassAtom(<http://org.semanticweb.owlapi/error#Error2> Variable(<urn:x>)))Head(DataRangeAtom(<http://org.semanticweb.owlapi/error#Error1> Variable(<urn:x>))))
+AnnotationAssertion(owl:cardinality <http://ex.org/#r> "1"^^xsd:integer)
+AnnotationAssertion(rdfs:label _:genid2147483648 "a class")
+AnnotationAssertion(owl:maxCardinality _:genid2147483649 "3"^^xsd:integer)
+AnnotationAssertion(owl:minCardinality _:genid2147483650 "1"^^xsd:nonNegativeInteger)
+AnnotationAssertion(owl:hasValue _:genid2147483651 "seven")
+AnnotationAssertion(owl:minCardinality _:genid2147483652 "2"^^xsd:integer)
+)

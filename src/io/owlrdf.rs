@@ -7712,22 +7712,22 @@ fn swrl_darg_slot(tag: &str, arg: &horned_owl::model::DArgument<RcStr>, indent: 
 
 /// A built-in atom's `swrl:arguments`: a plain `rdf:List`, not an
 /// `swrl:AtomList`, one cell per argument.
-fn swrl_darg_list(args: &[horned_owl::model::DArgument<RcStr>], indent: usize) -> String {
+fn swrl_darg_list(
+    first: &horned_owl::model::DArgument<RcStr>,
+    rest: &[horned_owl::model::DArgument<RcStr>],
+    indent: usize,
+) -> String {
     let pad = " ".repeat(indent);
     let inner = " ".repeat(indent + 4);
     let mut s = format!("{pad}<rdf:Description>\n");
     s.push_str(&format!("{inner}<rdf:type rdf:resource=\"{RDF_LIST}\"/>\n"));
-    match args.split_first() {
+    s.push_str(&swrl_darg_slot("rdf:first", first, indent + 4));
+    match rest.split_first() {
         None => s.push_str(&format!("{inner}<rdf:rest rdf:resource=\"{RDF_NIL}\"/>\n")),
-        Some((first, rest)) => {
-            s.push_str(&swrl_darg_slot("rdf:first", first, indent + 4));
-            if rest.is_empty() {
-                s.push_str(&format!("{inner}<rdf:rest rdf:resource=\"{RDF_NIL}\"/>\n"));
-            } else {
-                s.push_str(&format!("{inner}<rdf:rest>\n"));
-                s.push_str(&swrl_darg_list(rest, indent + 8));
-                s.push_str(&format!("{inner}</rdf:rest>\n"));
-            }
+        Some((next, rest)) => {
+            s.push_str(&format!("{inner}<rdf:rest>\n"));
+            s.push_str(&swrl_darg_list(next, rest, indent + 8));
+            s.push_str(&format!("{inner}</rdf:rest>\n"));
         }
     }
     s.push_str(&format!("{pad}</rdf:Description>\n"));
@@ -7810,12 +7810,13 @@ fn swrl_atom(atom: &horned_owl::model::Atom<RcStr>, indent: usize) -> String {
             ty("DifferentIndividualsAtom", &body, &mut s);
         }
         Atom::BuiltInAtom { pred, args } => {
-            let body = format!(
-                "{inner}<swrl:builtin rdf:resource=\"{}\"/>\n\
-                 {inner}<swrl:arguments>\n{}{inner}</swrl:arguments>\n",
-                esc_attr(pred.as_ref()),
-                swrl_darg_list(args, indent + 8)
-            );
+            let arguments = match args.split_first() {
+                Some((first, rest)) => {
+                    format!("{inner}<swrl:arguments>\n{}{inner}</swrl:arguments>\n", swrl_darg_list(first, rest, indent + 8))
+                }
+                None => format!("{inner}<swrl:arguments rdf:resource=\"{RDF_NIL}\"/>\n"),
+            };
+            let body = format!("{inner}<swrl:builtin rdf:resource=\"{}\"/>\n{arguments}", esc_attr(pred.as_ref()));
             ty("BuiltinAtom", &body, &mut s);
         }
         Atom::DataRangeAtom { pred, arg } => {
