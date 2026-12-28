@@ -269,6 +269,15 @@ lto = false
 codegen-units = 256
 incremental = true
 
+# What CI builds and runs the tests with: as strict as `dev`, with its debug
+# assertions and overflow checks, and optimised, since the tests plan and build
+# hundreds of repositories. A profile of its own keeps `cargo build` and a test
+# run by name quick to rebuild.
+[profile.ci]
+inherits = "dev"
+opt-level = 1
+debug = "line-tables-only"
+
 # Profiling build: identical codegen to release, plus line tables so
 # `perf record` resolves symbols in the saturation hot loop. Build with
 # `cargo build --profile profiling`.
