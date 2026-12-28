@@ -9417,11 +9417,15 @@ fn run_op(
             write_part_way(repo, &mut model, path, None)?;
             model
         }
-        // Format is applied by the final write. `--clean-obo` transforms the
+        // Format is applied by the write, here or at the end; a name that is none
+        // fails the step where it stands. `--clean-obo` transforms the
         // model up-front (drop GCI axioms, merge comments) when
         // the artefact is written as OBO — CL's cl.obo uses
         // `--clean-obo 'simple merge-comments'`.
         Op::Convert { clean_obo, format, check, .. } => {
+            if let Some(name) = format {
+                crate::io::Format::from_name(name)?;
+            }
             let mut model = model;
             // `--check false` writes the OBO document however its frames repeat
             // a single-valued tag; by default such a document is refused.

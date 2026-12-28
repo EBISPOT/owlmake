@@ -570,6 +570,45 @@ fn a_copy_onto_the_target_of_a_file_that_is_not_there_fails_the_target() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// A `convert` whose `--format` names no format fails where it stands and writes nothing,
+/// whatever its `-o` names: the target, which stays as it was, or a file beside it. What
+/// answers for it in the recipe answers for this. A format that exists is written under
+/// any name.
+#[test]
+fn a_format_that_does_not_exist_fails_the_convert() {
+    let convert = |rest: &str| format!("robot convert -i a.ofn {rest}");
+    // Whether the target is made, what it then holds, and the file beside it that there is not.
+    let cases: &[(&str, String, bool, &str, &str)] = &[
+        ("target", convert("-f nosuch -o $@"), false, "old", ""),
+        ("empty", convert("-f \"\" -o $@"), false, "old", ""),
+        ("beside", convert("-f nosuch -o side.ofn\n\trobot merge -i a.ofn -o $@"), false, "old", "side.ofn"),
+        ("goes-on", convert("-f nosuch -o $@ convert -f owl -o side.owl"), false, "old", "side.owl"),
+        ("then-next", convert("-f nosuch -o $@\n\ttouch side.txt"), false, "old", "side.txt"),
+        ("branch", format!("if [ -f a.ofn ]; then {}; fi", convert("-f nosuch -o $@")), false, "old", ""),
+        ("moved", "robot merge -i a.ofn -o $@.tmp && mv $@.tmp $@".to_string(), false, "old", "o.ofn.tmp"),
+        ("let-fail", convert("-f nosuch -o $@ || true"), true, "old", ""),
+        ("let-fail-beside", convert("-f nosuch -o side.ofn || true\n\trobot merge -i a.ofn -o $@"), true, "\"a\"", "side.ofn"),
+        ("answered", convert("-f nosuch -o $@ || robot merge -i a.ofn -o $@"), true, "\"a\"", ""),
+        ("exists", convert("-f OMN -o $@.tmp && mv $@.tmp $@"), true, "Ontology: ", "o.ofn.tmp"),
+    ];
+    let mut wrong = Vec::new();
+    for (name, recipe, made, holds, absent) in cases {
+        for (from, alone) in [("makefile", false), ("plan", true)] {
+            let dir = workdir(&format!("format-{name}-{from}"));
+            std::fs::write(dir.join("o.ofn"), "old\n").unwrap();
+            std::fs::write(dir.join("a.ofn"), labelled("a")).unwrap();
+            let (ok, err) = make_from(&dir, &format!("o.ofn: a.ofn\n\t{recipe}\n"), alone, &["-B", "o.ofn"]);
+            let held = std::fs::read_to_string(dir.join("o.ofn")).unwrap_or_default();
+            let left = !absent.is_empty() && dir.join(absent).exists();
+            if ok != *made || !held.contains(holds) || left || (!made && !err.contains("unknown format")) {
+                wrong.push(format!("{name}, from the {from}: success {ok}, {absent} there {left}, holding {held}\n{err}"));
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// A recipe reads the file a check it lets fail leaves in the folder it runs in: from a
 /// line of its own, a chain and a script, with the Makefile and from the plan alone. The
 /// check that fails the target leaves its file too.
