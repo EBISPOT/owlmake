@@ -4847,6 +4847,22 @@ fn a_property_that_describes_itself_is_typed_as_one_where_it_does() {
     assert_eq!(owltools_fixture("self-described.ofn", "self-described.owl"), fixture_text("self-described.owltools.owl"));
 }
 
+/// Of an address that is two kinds of thing, each has a block, and what follows a block
+/// is what is stated of that kind: the annotations of its declaration and of its other
+/// axioms, and the blocks of the entities it is equivalent to or the same as. The
+/// expected files are ROBOT 1.9.11's and that of OWLTools.
+#[test]
+fn what_follows_a_block_is_stated_of_the_kind_the_block_is_for() {
+    for name in ["punned-blocks", "punned-chains"] {
+        let source = format!("{name}.ofn");
+        for extension in ["owl", "ttl"] {
+            let written = convert_fixture(&source, &format!("{name}.{extension}"), &[]);
+            assert_eq!(written, fixture_text(&format!("{name}.robot.{extension}")), "{name}.{extension}");
+        }
+    }
+    assert_eq!(owltools_fixture("punned-blocks.ofn", "punned-blocks.owl"), fixture_text("punned-blocks.owltools.owl"));
+}
+
 /// An element in the document's default namespace is written with no prefix. In the RDFS
 /// and the OWL vocabularies, whose own IRI gives that namespace, those are the names the
 /// layout itself is made of, `<domain>` and `<Class>`. Either reads back as the ontology
