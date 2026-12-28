@@ -3850,7 +3850,7 @@ impl MakeModel {
                 if c == b'(' || c == b'{' {
                     let (inner, end) = read_balanced(s, i + 1);
                     let as_words = as_words && stands_as_words(&out, &s[end..]);
-                    out.push_str(&self.read_as(as_words, || self.eval_ref(&inner, autos, depth)));
+                    out.push_str(&self.read_as(as_words, || self.eval_ref(&inner, c, autos, depth)));
                     i = end;
                     continue;
                 } else if c == b'$' {
@@ -3879,14 +3879,14 @@ impl MakeModel {
         out
     }
 
-    /// Evaluate the contents of a `$(...)`: a variable reference, automatic
-    /// variable, or function call.
-    fn eval_ref(&self, inner: &str, autos: &Autos, depth: usize) -> String {
+    /// Evaluate the contents of a `$(...)`, or of what the other bracket `open` opens: a
+    /// variable reference, automatic variable, or function call.
+    fn eval_ref(&self, inner: &str, open: u8, autos: &Autos, depth: usize) -> String {
         // Detect a function call on the RAW text — do *not* pre-expand, because
         // `foreach` binds a loop variable that its body references.
         if let Some((name, args)) = inner.split_once(char::is_whitespace) {
             if is_make_function(name) {
-                return self.eval_function(name, args, autos, depth);
+                return self.eval_function(name, args, open, autos, depth);
             }
             if looks_like_function_call(name) {
                 self.unknown_functions.borrow_mut().insert(name.to_string());
@@ -4325,8 +4325,8 @@ impl MakeModel {
     /// ([`HeldKind::Computed`]): it stands for names the directory gives when
     /// the plan is resolved, and where it comes to stand in a recipe line
     /// decides how a plan says so.
-    fn eval_function(&self, name: &str, args: &str, autos: &Autos, depth: usize) -> String {
-        let value = self.function_value(name, args, autos, depth);
+    fn eval_function(&self, name: &str, args: &str, open: u8, autos: &Autos, depth: usize) -> String {
+        let value = self.function_value(name, args, open, autos, depth);
         // What `foreach`, `call` and a choice give is made of what their bodies gave,
         // each held as it is; a listing is held as itself.
         if matches!(name, "shell" | "wildcard" | "foreach" | "call" | "eval" | "if" | "or" | "and") || value.is_empty() {
@@ -4453,7 +4453,9 @@ impl MakeModel {
         }
     }
 
-    fn function_value(&self, name: &str, args: &str, autos: &Autos, depth: usize) -> String {
+    /// What the function `name` gives for `args`, the text of its arguments, in a call that
+    /// the bracket `open` opens.
+    fn function_value(&self, name: &str, args: &str, open: u8, autos: &Autos, depth: usize) -> String {
         // `eval TEXT` gives nothing: what it does is assign.
         if name == "eval" {
             self.assign_in_a_recipe(args.trim_start(), autos, depth);
@@ -4462,7 +4464,7 @@ impl MakeModel {
         // `foreach VAR,LIST,BODY`: expand LIST now, BODY once per item with VAR
         // bound (BODY must NOT be pre-expanded).
         if name == "foreach" {
-            let a = arguments(name, args);
+            let a = arguments(name, args, open);
             if a.len() == 3 {
                 let var = self.read_as(false, || self.expand_inner(a[0], autos, depth + 1)).trim().to_string();
                 let list = self.read_as(true, || self.expand_inner(a[1], autos, depth + 1));
@@ -4503,17 +4505,18 @@ impl MakeModel {
         // the `merge … reason -r $(1) … $(3) annotate … -o $(2)` command line, and
         // the ELK and the HermiT builds each a `$(call reason_release,…)` of it.
         if name == "call" {
-            let a = split_top_commas(args);
+            let a = split_top_commas(args, open);
             // Which one is called is part of what the plan states.
             let var = self.read_as(false, || self.expand_inner(a[0], autos, depth + 1));
             let var = self.settle(&var, &|| super::gate::Structural::variable_name(&format!("call {args}"))).trim().to_string();
-            // A built-in function called by name runs as that function, on the
-            // arguments as written (it expands its own).
             if matches!(var.as_str(), "if" | "or" | "and") {
                 return self.chosen(&var, &a[1..], autos, depth + 1);
             }
+            // A built-in function called by name runs as that function, on the
+            // arguments as written (it expands its own), and reads none after the last it takes.
             if var != "call" && is_make_function(&var) {
-                return self.function_value(&var, &a[1..].join(","), autos, depth + 1);
+                let given = &a[1..a.len().min(most_arguments(&var).saturating_add(1))];
+                return self.function_value(&var, &given.join(","), open, autos, depth + 1);
             }
             if self.is_kept_from(&var, autos) && !self.own.borrow().contains_key(&var) {
                 return String::new();
@@ -4558,10 +4561,10 @@ impl MakeModel {
         }
         // These expand the arguments they come to, and no other.
         if matches!(name, "if" | "or" | "and") {
-            return self.chosen(name, &arguments(name, args), autos, depth);
+            return self.chosen(name, &arguments(name, args, open), autos, depth);
         }
         // All other functions: expand each argument first.
-        let given = arguments(name, args);
+        let given = arguments(name, args, open);
         if !self.has_its_arguments(name, given.len()) {
             return String::new();
         }
@@ -5572,24 +5575,19 @@ fn after_the_colon(line: &str, colon: usize) -> &str {
     rest.strip_prefix(':').unwrap_or(rest)
 }
 
-/// Index of the rule-separating ':' (not part of `:=` and not a Windows drive).
+/// Index of the rule-separating ':' (not part of `:=`), outside every reference.
 fn rule_colon(line: &str) -> Option<usize> {
     let bytes = line.as_bytes();
-    let mut depth = 0i32;
     let mut i = 0;
     while i < bytes.len() {
         match bytes[i] {
-            b'(' | b'{' => depth += 1,
-            b')' | b'}' => depth -= 1,
-            b':' if depth == 0 => {
-                if bytes[i + 1..].starts_with(b"=") || bytes[i + 1..].starts_with(b":=") {
-                    return None; // := or ::= assignment
-                }
-                return Some(i);
+            b'$' if matches!(bytes.get(i + 1), Some(b'(' | b'{')) => i = read_balanced(line, i + 1).1,
+            b':' => {
+                let assigns = bytes[i + 1..].starts_with(b"=") || bytes[i + 1..].starts_with(b":=");
+                return (!assigns).then_some(i);
             }
-            _ => {}
+            _ => i += 1,
         }
-        i += 1;
     }
     None
 }
@@ -5716,7 +5714,7 @@ fn prerequisite_words(needs: &str) -> Vec<&str> {
 /// Returns (inner, index just past the close bracket).
 fn read_balanced(s: &str, open: usize) -> (String, usize) {
     let bytes = s.as_bytes();
-    let (oc, cc) = if bytes[open] == b'(' { (b'(', b')') } else { (b'{', b'}') };
+    let (oc, cc) = (bytes[open], closing(bytes[open]));
     let mut depth = 0i32;
     let mut i = open;
     while i < bytes.len() {
@@ -5733,20 +5731,15 @@ fn read_balanced(s: &str, open: usize) -> (String, usize) {
     (s[open + 1..].to_string(), bytes.len())
 }
 
-/// The arguments `args` gives the function `name`, as they are written: each is
-/// expanded by itself, so a comma or a blank that a reference in one gives parts
-/// nothing. The blanks after the function's name belong to no argument, and every
-/// other blank to the one it is written in: `$(subst +, ,a+b)` puts a blank in. The
-/// last argument a function takes holds each comma after it.
-fn arguments<'a>(name: &str, args: &'a str) -> Vec<&'a str> {
-    let takes = match name {
-        "subst" | "patsubst" | "foreach" | "wordlist" | "if" => 3,
-        "filter" | "filter-out" | "addprefix" | "addsuffix" | "word" | "join" | "findstring" => 2,
-        "or" | "and" => usize::MAX,
-        _ => 1,
-    };
+/// The arguments `args` gives the function `name`, as they are written, in a call that the
+/// bracket `open` opens: each is expanded by itself, so a comma or a blank that a reference
+/// in one gives parts nothing. The blanks after the function's name belong to no argument,
+/// and every other blank to the one it is written in: `$(subst +, ,a+b)` puts a blank in.
+/// The last argument a function takes holds each comma after it.
+fn arguments<'a>(name: &str, args: &'a str, open: u8) -> Vec<&'a str> {
+    let takes = most_arguments(name);
     let args = args.trim_start();
-    let mut out = split_top_commas(args);
+    let mut out = split_top_commas(args, open);
     if out.len() > takes {
         out.truncate(takes);
         let before: usize = out[..takes - 1].iter().map(|a| a.len() + 1).sum();
@@ -5755,27 +5748,41 @@ fn arguments<'a>(name: &str, args: &'a str) -> Vec<&'a str> {
     out
 }
 
-/// Split on top-level commas (commas not inside nested `$(...)`).
-fn split_top_commas(s: &str) -> Vec<&str> {
-    let bytes = s.as_bytes();
+/// How many arguments the function `name` takes at most.
+fn most_arguments(name: &str) -> usize {
+    match name {
+        "subst" | "patsubst" | "foreach" | "wordlist" | "if" => 3,
+        "filter" | "filter-out" | "addprefix" | "addsuffix" | "word" | "join" | "findstring" => 2,
+        "or" | "and" | "call" => usize::MAX,
+        _ => 1,
+    }
+}
+
+/// Split on the commas that part the arguments of a call the bracket `open` opens. One
+/// between two brackets of that kind is part of an argument, and one between two of the
+/// other kind parts them: `$(subst a,{b,c},x)` has four.
+fn split_top_commas(s: &str, open: u8) -> Vec<&str> {
+    let close = closing(open);
     let mut parts = Vec::new();
     let mut depth = 0i32;
     let mut start = 0;
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'(' | b'{' => depth += 1,
-            b')' | b'}' => depth -= 1,
-            b',' if depth == 0 => {
-                parts.push(&s[start..i]);
-                start = i + 1;
-            }
-            _ => {}
+    for (i, b) in s.bytes().enumerate() {
+        if b == open {
+            depth += 1;
+        } else if b == close {
+            depth -= 1;
+        } else if b == b',' && depth == 0 {
+            parts.push(&s[start..i]);
+            start = i + 1;
         }
-        i += 1;
     }
     parts.push(&s[start..]);
     parts
+}
+
+/// The bracket that closes what the bracket `open` opens.
+fn closing(open: u8) -> u8 {
+    if open == b'(' { b')' } else { b'}' }
 }
 
 /// How a `%` pattern stands to a word.
