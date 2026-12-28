@@ -28,6 +28,18 @@ pub mod time {
     pub use std::time::{Instant, SystemTime, UNIX_EPOCH};
 }
 
+/// Give the memory this process has freed back to the system, for the process it
+/// starts next. The allocator keeps most of what an ontology took, to use again.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn give_memory_back() {
+    // SAFETY: it takes no pointer, and may be called whichever allocator is in use.
+    unsafe { libmimalloc_sys::mi_collect(true) }
+}
+
+/// Nothing: this platform starts no processes.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn give_memory_back() {}
+
 /// `a` and `b`, run on two threads, `b` on this one.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn side_by_side<A: Send, B>(a: impl FnOnce() -> A + Send, b: impl FnOnce() -> B) -> (A, B) {
