@@ -1341,6 +1341,27 @@ fn jfact_reads_the_top_data_property_keys_and_numbers_in_its_own_way() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// `diff` compares what the ontology handed to it states itself, not what its imports
+/// do. After `reason --create-new-ontology true`, which takes its imports out, `measure`
+/// still counts what they state, but for the metrics of logical axioms alone. As ROBOT
+/// 1.9.11 writes them (`scripts/gen_former_imports_fixture.sh`).
+#[test]
+fn a_command_is_handed_an_ontology_with_the_imports_robot_gives_it() {
+    let reasoned = "reason -i edit.ofn --reasoner ELK";
+    let new = format!("{reasoned} --create-new-ontology true");
+    let commands = [
+        (format!("{new} diff --right edit.ofn"), "new.txt"),
+        (format!("{new} diff --right edit.ofn --labels true"), "new-labels.txt"),
+        (format!("{reasoned} diff --right edit.ofn"), "reasoned.txt"),
+        ("merge -i edit.ofn --collapse-import-closure false diff --right edit.ofn".to_string(), "merged.txt"),
+        (format!("{new} measure --metrics all"), "new.tsv"),
+        (format!("{reasoned} measure --metrics all"), "reasoned.tsv"),
+    ];
+    let commands = commands.map(|(command, name)| (command, name.to_string(), name.to_string()));
+    let dir = written_as_robot_writes("former-imports", &commands);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// An ontology `reason` or `materialize` asserts nothing in is written as it was read, with
 /// a declaration of each entity only an import names. One the command changes is written
 /// without them, and so is one that `elk` or `whelk` probes an object property of. A
