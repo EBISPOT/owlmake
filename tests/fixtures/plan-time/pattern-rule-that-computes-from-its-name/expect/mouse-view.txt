@@ -1,0 +1,1 @@
+taxon 'NCBITaxon:10090', number '10090', mouse-view.txt

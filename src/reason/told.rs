@@ -20,9 +20,12 @@ pub(crate) struct Told {
     cycle: HashMap<String, Rc<Vec<String>>>,
     pub(crate) top: Rc<Vec<String>>,
     bottom: Rc<Vec<String>>,
-    /// The classes directly below the top node: those told no parent but
-    /// `owl:Thing`'s node, and each cycle told none outside itself.
+    /// The classes directly below the top node: those told no parent or told
+    /// `owl:Thing`, and each cycle told none outside itself but the top node. A
+    /// class told only itself is not one, and has no class above it.
     below_top: HashSet<String>,
+    /// The classes below the top node, directly or not.
+    under_top: HashSet<String>,
     /// The classes directly above the bottom node: those told no child but
     /// `owl:Nothing`'s node, and each cycle told none outside itself.
     above_bottom: HashSet<String>,
@@ -105,6 +108,15 @@ impl Told {
             }
         }
         below_top.retain(|c| !top.contains(c));
+        let mut under_top = below_top.clone();
+        let mut pending: Vec<&String> = below_top.iter().collect();
+        while let Some(c) = pending.pop() {
+            for child in children.get(c).into_iter().flatten() {
+                if !top.contains(child) && under_top.insert(child.clone()) {
+                    pending.push(child);
+                }
+            }
+        }
         above_bottom.retain(|c| !bottom.contains(c));
         Told {
             parents,
@@ -113,6 +125,7 @@ impl Told {
             top,
             bottom,
             below_top,
+            under_top,
             above_bottom,
             signature,
             ancestors: RefCell::new(HashMap::new()),
@@ -123,9 +136,20 @@ impl Told {
         self.cycle.get(c).cloned().unwrap_or_else(|| Rc::new(vec![c.to_string()]))
     }
 
+    /// The classes the top node is above: directly, or under `indirect` at any
+    /// distance.
+    pub(crate) fn below_top(&self, indirect: bool) -> &HashSet<String> {
+        if indirect {
+            &self.under_top
+        } else {
+            &self.below_top
+        }
+    }
+
     /// The nodes directly above `c`'s: the node of each class its classes are
-    /// told a subclass of outside it, none of them reduced away, or the top
-    /// node when they are told none. The top node has none above it.
+    /// told a subclass of outside it, none of them reduced away, and the top
+    /// node where one of them is directly below it. The top node has none above
+    /// it.
     pub(crate) fn super_nodes(&self, c: &str) -> Vec<Rc<Vec<String>>> {
         let start = self.node(c);
         if start.iter().any(|m| self.top.contains(m)) {
@@ -143,7 +167,7 @@ impl Told {
                 }
             }
         }
-        if out.is_empty() {
+        if start.iter().any(|m| self.below_top.contains(m)) && !out.contains(&self.top) {
             out.push(self.top.clone());
         }
         out
@@ -151,14 +175,14 @@ impl Told {
 
     /// The types the structural reasoner gives an individual told it is an
     /// instance of `asserted`: the node of each class, and under `!direct`
-    /// every class above it, the top node's included.
+    /// every class above it, the top node's among them.
     pub(crate) fn types(&self, asserted: &[String], direct: bool) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
         for c in asserted {
             out.extend(self.node(c).iter().cloned());
             if !direct {
                 out.extend(self.ancestors_of(c).iter().cloned());
-                if !self.top.contains(c) {
+                if self.under_top.contains(c) {
                     out.extend(self.top.iter().cloned());
                 }
             }
@@ -210,8 +234,8 @@ impl Told {
     }
 
     /// Whether `x` lies strictly above `y`: every node lies above the bottom
-    /// node, the top node above every other, and otherwise `x` is among the
-    /// classes `y`'s told parents reach.
+    /// node, and otherwise `x` is among the classes `y`'s told parents reach, or
+    /// is in the top node and `y` below it.
     pub(crate) fn above(&self, y: &str, x: &str) -> bool {
         if y == x {
             return false;
@@ -221,7 +245,7 @@ impl Told {
         }
         let in_top = |c: &str| self.top.iter().any(|t| t == c);
         if in_top(x) {
-            return !in_top(y);
+            return self.under_top.contains(y);
         }
         self.ancestors_of(y).contains(x)
     }

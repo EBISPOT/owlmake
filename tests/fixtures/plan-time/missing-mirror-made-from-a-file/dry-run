@@ -1,0 +1,40 @@
+exit 0
+make imports/a_import.owl
+echo named mirror-a >> runs.txt
+cat upstream/a.ofn > mirror/a.owl
+echo made mirror/a.owl >> runs.txt
+cat mirror/a.owl > imports/a_import.owl
+echo made imports/a_import.owl >> runs.txt
+rm mirror/a.owl
+echo "# up to date" >> runs.txt
+make imports/a_import.owl
+echo named mirror-a >> runs.txt
+cat upstream/a.ofn > mirror/a.owl
+echo made mirror/a.owl >> runs.txt
+cat mirror/a.owl > imports/a_import.owl
+echo made imports/a_import.owl >> runs.txt
+rm mirror/a.owl
+make kept.txt
+echo named mirror-a >> runs.txt
+cat upstream/a.ofn > mirror/a.owl
+echo made mirror/a.owl >> runs.txt
+cat mirror/a.owl > imports/a_import.owl
+echo made imports/a_import.owl >> runs.txt
+cat imports/a_import.owl > kept.txt
+echo made kept.txt >> runs.txt
+rm mirror/a.owl
+make -W imports/a_import.owl imports/a_import.owl
+echo named mirror-a >> runs.txt
+echo "# newer upstream" >> runs.txt
+touch -d '1 minute ago' imports/a_import.owl kept.txt
+make kept.txt
+echo named mirror-a >> runs.txt
+cat upstream/a.ofn > mirror/a.owl
+echo made mirror/a.owl >> runs.txt
+cat mirror/a.owl > imports/a_import.owl
+echo made imports/a_import.owl >> runs.txt
+cat imports/a_import.owl > kept.txt
+echo made kept.txt >> runs.txt
+rm mirror/a.owl
+ls mirror imports > out.txt
+cat runs.txt >> out.txt

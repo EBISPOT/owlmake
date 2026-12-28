@@ -725,7 +725,7 @@ pub enum CaptureWord {
     /// names.
     Each {
         /// A path from the build directory whose last part may hold `*`, `?`
-        /// and `[…]`.
+        /// and `[…]`, or a parameter (`{param:TSV}`) whose value is the names.
         each: String,
         /// Texts a name must not hold; a `.` stands for any one character.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1627,8 +1627,10 @@ impl Condition {
             // What is read when the recipe runs is not decided before it: the
             // names of a listing, and whatever a reference stands for — a
             // file's contents, what a command prints, a value the run gives,
-            // a variable of the shell.
-            if t.contains(['$', '`', '{']) || crate::plan::listing::holds_stand_in(t) {
+            // a variable of the shell, the text of a pattern target's name and
+            // what the target computes from it.
+            let of_a_name = crate::plan::stem_values::holds_mark(t);
+            if of_a_name || t.contains(['$', '`', '{']) || crate::plan::listing::holds_stand_in(t) {
                 return None;
             }
             let inner = t

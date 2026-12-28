@@ -1,0 +1,6 @@
+run for x.owl
+# the second file, and what is made of it
+made copy.txt
+# the source is newer
+run for x.owl
+made copy.txt

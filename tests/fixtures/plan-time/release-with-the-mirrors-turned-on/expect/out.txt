@@ -1,0 +1,4 @@
+made mirror/a.owl
+made imports/a_import.owl
+Ontology(<http://e.org/x>)
+Ontology(<http://e.org/a>)

@@ -1,0 +1,10 @@
+Makefile
+imports/.gitkeep
+imports/a_import.owl
+mirror/.gitkeep
+mirror/a.owl
+out.txt
+runs.txt
+upstream/a.ofn
+x-edit.ofn
+x.owl

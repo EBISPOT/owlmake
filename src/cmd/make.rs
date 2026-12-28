@@ -546,6 +546,8 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     let plan_format = spec::PlanFormat::parse(&args.plan_format)?;
     let plan_write = if args.regenerate { PlanWrite::Regenerate } else { PlanWrite::Check };
     let goals: Vec<String> = targets.iter().chain(args.artefacts.iter()).cloned().collect();
+    let run = make_vars.all.clone();
+    let given = move |name: &str, parameter: &crate::plan::Parameter| run_value(name, parameter, &run).0;
     let (repo, full_plan) =
         obtain_plan(OdkRepo::load(&args.repo)?, plan_format, plan_write, &make_vars, &goals)?;
     refuse_another_build(&args.build_files, &args.repo, &repo.dir)?;
@@ -809,13 +811,9 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // they are not the target's to make or to bring up to date: EFO's
     // `allocate-definitive-ids`, which needs the edit file and nothing else,
     // rewrites it without fetching a mirror, and where a module is not on disk
-    // the step that opens the edit file fails for want of it.
+    // the step that opens the edit file fails for want of it. That is so of a run
+    // asked to rebuild the imports too: it rebuilds what its goals need of them.
     //
-    // Asked for by the group's name, the imports are rebuilt wherever a target of
-    // the run reads them; `IMP=true` and `MIR=true` only make the groups' rules
-    // exist, and a target that names no module rebuilds none under them.
-    let rebuild_what_is_read = args.rebuild.iter().any(|g| g == "imports" || g == "mirrors")
-        || matches!(flag_imports, Some(ImportsMode::Fresh));
     // `IMP=false` / `--keep imports` is the caller pinning the imports group for
     // THIS run, and a switch the configuration leaves off pins its group in every
     // run that does not turn it on. It has to travel with the other run inputs,
@@ -855,9 +853,6 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         // A run asked for nothing is asked for what the plan names.
         let asked_for = if goals.is_empty() { plan.default_targets.clone() } else { goals.clone() };
         crate::plan::stems::choose_for_the_files(&mut plan, &repo.dir, ruleless, &asked_for)?;
-        if rebuild_what_is_read {
-            crate::odk::planner::closure_module_needs(&repo.dir, &mut plan);
-        }
         build::assume_new(&mut plan, &assume_new, &repo.dir, &repo.root);
         Ok(plan)
     };
@@ -881,6 +876,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             // A pattern target is a target for every name of its shape, and so
             // is no one file.
             .chain(full_plan.pattern_targets.iter().filter(|_| !args.list_files).map(|p| p.target.clone()))
+            .filter(|name| !args.list_files || full_plan.names_a_file(name))
             .collect();
         names.sort();
         names.dedup();
@@ -995,7 +991,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         let plan = if selection.is_empty() || (artefacts.is_empty() && !kinds.is_empty()) {
             full_plan
         } else {
-            as_this_run_builds(bind_run_inputs(&repo, repo.plan(&artefacts)?, &make_vars)?)?
+            as_this_run_builds(bind_run_inputs(&repo, repo.plan_for(&artefacts, &given)?, &make_vars)?)?
         };
         println!("{plan}");
         for (t, kind) in &kinds {
@@ -1017,13 +1013,20 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // spawn.
     // `--rebuild`/`--keep` name groups the PLAN declares. Asking to rebuild a
     // group the plan does not have is a hard error — it is a request the plan
-    // cannot satisfy. Asking to KEEP one is a no-op with a note: preserving
-    // something the plan cannot rebuild is trivially satisfied, and refusing it
-    // would break `MIR=false` on a repo that declares no such group at all.
-    // Membership says what CAN be re-fetched, the default says whether an
-    // ordinary build DOES.
+    // cannot satisfy — unless it is one of the standard build's, which a
+    // repository with nothing in it has all the same: `--rebuild imports` is
+    // `IMP=true` where nothing is imported. That is a no-op with a note, and so is
+    // asking to KEEP any group: preserving something the plan cannot rebuild is
+    // trivially satisfied, and refusing it would break `MIR=false` on a repo that
+    // declares no such group at all. Membership says what CAN be re-fetched, the
+    // default says whether an ordinary build DOES.
     for g in &args.rebuild {
-        if !full_plan.refresh_groups.iter().any(|r| &r.name == g) {
+        if full_plan.refresh_groups.iter().any(|r| &r.name == g) {
+            continue;
+        }
+        if crate::plan::STANDARD_SWITCHES.iter().any(|flag| crate::plan::switch_group_name(flag) == *g) {
+            status!("make: nothing named `{g}` in this plan to rebuild");
+        } else {
             bail!(
                 "this plan declares no `{g}` group to rebuild\navailable groups: {}",
                 if full_plan.refresh_groups.is_empty() {
@@ -1254,7 +1257,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         let r = if whole_release {
             build_plan(&repo, &full_plan, &batch_opts, publish)
         } else {
-            let mut plan = as_this_run_builds(bind_run_inputs(&repo, repo.plan(&batch)?, &make_vars)?)?;
+            let mut plan = as_this_run_builds(bind_run_inputs(&repo, repo.plan_for(&batch, &given)?, &make_vars)?)?;
             crate::plan::lines::settle(&mut plan, ignore_errors && !dry_run);
             build_plan(&repo, &plan, &batch_opts, publish)
         };
@@ -1385,36 +1388,6 @@ pub fn test(a: &RepoArgs) -> Result<()> {
 
 // --- helpers --------------------------------------------------------------
 
-/// Whether the plan's `ODK_VERSION_MAKEFILE` variable — the generator version a
-/// generated build configuration stamps into itself, which ingest copies into
-/// `plan.variables` — reads as at least v1.6.1, the point from which OBO Graphs
-/// output nests axiom-annotation `meta`. MONDO records no version at all and OBA
-/// records `v1.6`; ECTO records `v1.6.1`.
-fn odk_at_least_1_6_1(plan: &Plan) -> bool {
-    // A repo whose build configuration was not generated declares no
-    // `ANNOTATE_ONTOLOGY_VERSION`, so nothing here pins it to the older un-nested
-    // shape and it falls through to the current behaviour: nested.
-    //
-    // That fallback is coarser than the answer the build actually uses, and nothing
-    // in the tree calls this: the nesting switch is set from `plan.emulate_robot_version`,
-    // which ingest resolves from the repo's CI when the build configuration is
-    // hand-written. EFO pins v1.9.7 there, so `efo.json` carries no nested `meta`
-    // even though the rule below would answer "nested" for it. MONDO's configuration
-    // is generated but records no version, so it stays un-nested either way.
-    let var = |name: &str| plan.variables.get(name).map(String::as_str).unwrap_or("").trim();
-    if var("ANNOTATE_ONTOLOGY_VERSION").is_empty() {
-        return true;
-    }
-    let v = var("ODK_VERSION_MAKEFILE");
-    let v = v.trim().trim_start_matches('v');
-    let parts: Vec<u32> = v.split('.').filter_map(|p| p.parse().ok()).collect();
-    match parts.as_slice() {
-        [maj, min, patch, ..] => (*maj, *min, *patch) >= (1, 6, 1),
-        [maj, min] => (*maj, *min) > (1, 6),
-        _ => false,
-    }
-}
-
 /// What to do about the plan file when the repo has a build configuration the
 /// plan is generated from.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1449,6 +1422,7 @@ fn obtain_plan(
     run: &MakeVars,
     goals: &[String],
 ) -> Result<(OdkRepo, Plan)> {
+    let given = |name: &str, parameter: &crate::plan::Parameter| run_value(name, parameter, &run.all).0;
     let (repo, mut plan) = if repo.built_from_file() {
         if write == PlanWrite::Regenerate {
             bail!(
@@ -1457,23 +1431,26 @@ fn obtain_plan(
                 repo.root.display()
             );
         }
-        let plan = repo.plan(&[])?;
+        let plan = repo.plan_for(&[], &given)?;
         (repo, plan)
     } else {
         match regen_plan(&repo, format, write)? {
-            Kept::None(plan) => (repo, plan),
+            Kept::None(rules) => {
+                let plan = repo.plan_from(&rules, &given)?;
+                (repo, plan)
+            }
             Kept::File(path) => {
                 status!(
                     "make: building from the plan file {}, which the build configuration generates",
                     path.display()
                 );
                 let repo = OdkRepo::from_plan_file(&path)?;
-                let plan = repo.plan(&[])?;
+                let plan = repo.plan_for(&[], &given)?;
                 (repo, plan)
             }
         }
     };
-    crate::plan::stems::take_switched(&mut plan, &|plan, flag| run.turns_on(plan, flag));
+    pattern_targets_of_the_run(&mut plan, run);
     add_pattern_goals(&repo, &mut plan, goals)?;
     let plan = bind_run_inputs(&repo, plan, run)?;
     Ok((repo, plan))
@@ -1481,8 +1458,8 @@ fn obtain_plan(
 
 /// Which plan a repository with a build configuration is built from.
 enum Kept {
-    /// No plan file is kept: the plan the configuration generates.
-    None(Plan),
+    /// No plan file is kept: the plan is the one these rules of the configuration give.
+    None(crate::odk::WorkedOut),
     /// The plan file at this path, which describes the configuration's build:
     /// it was checked against what the configuration generates, or written
     /// from it.
@@ -1508,6 +1485,33 @@ fn add_pattern_goals(repo: &OdkRepo, plan: &mut Plan, goals: &[String]) -> Resul
     Ok(())
 }
 
+/// Make the pattern targets of `plan` what they are in this run, before a name is made
+/// from any: each has the rule there is under the run's switches
+/// ([`crate::plan::stems::take_switched`]), and what one looks up for a text the plan
+/// has nothing for is what the run gives the variable named after that text, on its
+/// command line or in its environment, as a make would read it there.
+fn pattern_targets_of_the_run(plan: &mut Plan, run: &MakeVars) {
+    use crate::plan::stem_values::{named_after, StemValue};
+    crate::plan::stems::take_switched(plan, &|plan, flag| run.turns_on(plan, flag));
+    let ways = plan.pattern_targets.iter_mut().flat_map(|target| {
+        std::iter::once(&mut target.stem_values).chain(target.branches.iter_mut().map(|b| &mut b.stem_values))
+    });
+    let looked_up = ways.flatten().filter_map(|value| match value {
+        StemValue::LookUp { values, variable, .. } => Some((values, variable)),
+        _ => None,
+    });
+    for (values, variable) in looked_up {
+        // What the command line gives stands over what the environment does.
+        let given = variables_named_like(variable).into_iter().chain(run.all.iter().cloned());
+        let of_a_text = given.filter_map(|(name, value)| {
+            let text = named_after(variable, &name).filter(|text| !text.is_empty())?;
+            (!values.contains_key(text)).then(|| (text.to_string(), value))
+        });
+        let new: Vec<(String, String)> = of_a_text.collect();
+        values.extend(new);
+    }
+}
+
 /// `plan` as this run builds it: each target is built as the cases of the
 /// run's parameters call for, each parameter the plan declares has the value
 /// the run gives it, in every step that refers to it, and the release version and
@@ -1522,7 +1526,7 @@ fn add_pattern_goals(repo: &OdkRepo, plan: &mut Plan, goals: &[String]) -> Resul
 fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
     let mut plan = spec::bind_blanks(&plan, &|name| value_given(&plan, run, name), &repo.dir)?.unwrap_or(plan);
     refuse_values_not_stated(&plan, run)?;
-    crate::plan::stems::take_switched(&mut plan, &|plan, flag| run.turns_on(plan, flag));
+    pattern_targets_of_the_run(&mut plan, run);
     // A variable is what the configuration makes it under this run's switches.
     let on: std::collections::BTreeMap<String, bool> =
         plan.switches().into_iter().map(|flag| (flag.to_string(), run.turns_on(&plan, flag))).collect();
@@ -1653,7 +1657,10 @@ fn bind_run_version(
         // The plan's own version may be the day (`{today}`), which is this run's.
         (None, None) => Some(plan.version.clone()),
     };
-    spec::bind_version(plan, version.as_deref(), today, clock, &repo.dir)
+    let bound = spec::bind_version(plan, version.as_deref(), today, clock, &repo.dir)?;
+    // A version the run names is read from no file.
+    let version_file = bound.version_file.clone().filter(|_| requested.is_none());
+    Ok(Plan { version_file, ..bound })
 }
 
 /// Generate the plan from the repo's build configuration, and settle which plan
@@ -1668,7 +1675,8 @@ fn bind_run_version(
 /// that passes is the build, as the file `--regenerate` writes is.
 fn regen_plan(repo: &OdkRepo, format: spec::PlanFormat, write: PlanWrite) -> Result<Kept> {
     let plan_path = repo.root.join(format.file_name());
-    let full = repo.plan(&[])?;
+    let rules = repo.worked_out()?;
+    let full = repo.plan_from(&rules, &|_, parameter| parameter.default.clone())?;
     let spec = repo.plan_file(&full)?;
     if write == PlanWrite::Check {
         // Both spellings are checked; where both are kept they describe one
@@ -1684,7 +1692,7 @@ fn regen_plan(repo: &OdkRepo, format: spec::PlanFormat, write: PlanWrite) -> Res
         }
         return Ok(match kept {
             Some(path) => Kept::File(path),
-            None => Kept::None(full),
+            None => Kept::None(rules),
         });
     }
     spec::save(&spec, &plan_path)?;
@@ -2053,6 +2061,25 @@ fn bind_assigned(plan: Plan, given: &[(String, String)]) -> Result<Plan> {
     )
 }
 
+/// The value a run whose assignments are `assigned` gives the parameter `name`, and
+/// where it names one: on its command line, else in its environment. One it names
+/// nowhere has its default.
+fn run_value(
+    name: &str,
+    parameter: &crate::plan::Parameter,
+    assigned: &[(String, String)],
+) -> (String, Option<Named>) {
+    let named = assigned.iter().rev().find(|(n, _)| n == name && !parameter.overrides);
+    if let Some((_, value)) = named {
+        return (value.clone(), Some(Named::OnTheCommandLine));
+    }
+    let environment = !parameter.command_line_only && !parameter.overrides;
+    match environment.then(|| parameter_in_environment(name)).flatten() {
+        Some(value) => (parameter.with_what_is_added(value), Some(Named::InTheEnvironment)),
+        None => (parameter.default.clone(), None),
+    }
+}
+
 /// The refusal of a run whose `value` for the parameter `name` is none the plan
 /// describes the build under.
 fn decided_under_another(name: &str, value: &str, from: &str, parameter: &crate::plan::Parameter) -> anyhow::Error {
@@ -2087,20 +2114,15 @@ fn run_parameters(
     let mut values = Vec::with_capacity(plan.parameters.len());
     let mut given = std::collections::BTreeMap::new();
     for (name, parameter) in &plan.parameters {
-        let named = assigned.iter().rev().find(|(n, _)| n == name && !parameter.overrides);
-        let named = named.map(|(_, v)| (v.clone(), "the command line"));
-        let in_environment = || match parameter.command_line_only || parameter.overrides {
-            true => None,
-            false => parameter_in_environment(name).map(|v| (parameter.with_what_is_added(v), "the environment")),
+        let (value, by) = run_value(name, parameter, assigned);
+        let from = match by {
+            Some(Named::OnTheCommandLine) => "the command line",
+            Some(Named::InTheEnvironment) => "the environment",
+            None => "the plan",
         };
-        let on_the_command_line = named.is_some();
-        let named = named.or_else(in_environment);
-        if on_the_command_line {
-            given.insert(name.clone(), Named::OnTheCommandLine);
-        } else if named.is_some() {
-            given.insert(name.clone(), Named::InTheEnvironment);
+        if let Some(by) = by {
+            given.insert(name.clone(), by);
         }
-        let (value, from) = named.unwrap_or_else(|| (parameter.default.clone(), "the plan"));
         // What a command line gives a variable the build also assigns is held to
         // both of its values, and one a recipe gives too to the values recipes
         // give, where the plan is bound to them ([`bind_assigned`]).
@@ -2151,6 +2173,16 @@ fn run_parameters(
         }
     }
     Ok((values, given))
+}
+
+/// The variables of this run's environment that are among those `variable` names, by which
+/// a pattern target of the plan looks one up.
+fn variables_named_like(variable: &str) -> Vec<(String, String)> {
+    let named = |name: &str| crate::plan::stem_values::named_after(variable, name).is_some();
+    std::env::vars_os()
+        .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
+        .filter(|(name, _)| named(name))
+        .collect()
 }
 
 /// What the environment of this run holds for the parameter `name` the plan

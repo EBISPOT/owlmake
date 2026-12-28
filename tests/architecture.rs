@@ -188,7 +188,8 @@ fn every_reader_of_a_recipe_line_goes_through_the_one_decision() {
 /// where the build is given each file there is of it; the plan the executor
 /// holds has each such element repeated for the files there are, and no
 /// pattern left in it. That is done in one place, `odk::resolve`, which every
-/// plan handed out of ingest passes (`OdkRepo::plan`). Which files a pattern
+/// plan handed out of ingest passes (`OdkRepo::plan`, and `OdkRepo::plan_for` and
+/// `OdkRepo::plan_from` a run, whose values fill the lists left to it). Which files a pattern
 /// names is read there and where a recipe that lists files runs
 /// (`Capture::listed`), and nowhere else: nothing of ingest reads it, so a
 /// plan is written the same whatever files there are, and nothing of the
@@ -244,8 +245,10 @@ fn a_patterns_files_are_read_where_a_plan_is_resolved_and_where_a_recipe_lists_t
         &rest[..[rest.find("\n    }\n"), rest.find("\n}\n")].into_iter().flatten().min().unwrap_or(rest.len())]
     };
     assert!(
-        body("    pub fn plan(&self").contains("resolve(&self.symbolic_plan("),
-        "`OdkRepo::plan` resolves the plan the rules give"
+        body("    pub fn plan(&self").contains("self.plan_for(")
+            && body("    pub fn plan_for(\n").contains("resolve(&self.symbolic_plan(")
+            && body("    pub fn plan_from(\n").contains("resolve(&rules.0,"),
+        "`OdkRepo::plan`, `OdkRepo::plan_for` and `OdkRepo::plan_from` resolve the plan the rules give"
     );
     let resolve = body("\nfn resolve(");
     let (expands, checks) = (resolve.find("listing::expand("), resolve.find("listing::holds_none("));
@@ -339,14 +342,9 @@ fn no_new_environment_variables_decide_output() {
         "OWLMAKE_TIMESTAMPS",
         "OWLMAKE_STACK_GIB",
         "COLUMNS",
-        // span/axiom tracing in remove/filter
-        "OM_SPAN_LOG",
         // Traces which classes each subset closure round pulls in, and the
         // axiom that pulled them, to stderr. The closure itself is unchanged.
         "OM_DEBUG_SUBSET",
-        // Prints which import modules an edit-file consumer is given as
-        // prerequisites, and why one is left out; changes nothing.
-        "OM_CLOSURE_DEBUG",
         // Prints each shared-occurrence node event of the blank-node numbering
         // pass (first allocation, reuse) to stderr; the numbering is unchanged.
         "OM_SUBTREE_DEBUG",
@@ -908,12 +906,11 @@ fn ingest_reads_of_the_tree_are_counted() {
         ("odk.rs", 21),
         // The configuration file's digest.
         ("odk/gate.rs", 1),
-        // The Makefile; whether a pattern rule's prerequisite is there to build
-        // from.
-        ("odk/makefile.rs", 3),
+        // The Makefile.
+        ("odk/makefile.rs", 1),
         // The files it includes, and whether one named under `$(wildcard …)` is there.
         ("odk/makefile/included.rs", 2),
-        ("odk/planner.rs", 10),
+        ("odk/planner.rs", 4),
         // `update_repo`, which writes the repository's files, reads them first.
         ("odk/update.rs", 6),
         // The workflows and the wrapper that name the releases a build runs.
@@ -1070,6 +1067,27 @@ fn a_process_a_step_starts_is_given_what_the_plan_exports() {
     }
     assert!(offenders.is_empty(), "started with the run's assignments alone; use `Repo::environment`:\n{}", offenders.join("\n"));
     assert_eq!(captures, 2, "the captures of the plan and of a target are the two places that take them");
+}
+
+/// **A file the build dates "now" is dated by `date_now`.** The clock a program reads is
+/// finer than the one the system dates files with and runs ahead of it, so a file given the
+/// program's time can be newer than one written after it, and what is made from it at once
+/// is made again by the next build.
+#[test]
+fn a_file_is_dated_now_in_one_place() {
+    let mut files = Vec::new();
+    rust_files(&src_root().join("build"), &mut files);
+    let mut dated = Vec::new();
+    for file in files {
+        let name = file.file_name().unwrap().to_string_lossy().into_owned();
+        for (n, line) in std::fs::read_to_string(&file).unwrap().lines().enumerate() {
+            let code = line.split("//").next().unwrap_or("");
+            if (code.contains("set_modified(") || code.contains("set_times(")) && name != "recipe.rs" {
+                dated.push(format!("{name}:{}: {}", n + 1, line.trim()));
+            }
+        }
+    }
+    assert!(dated.is_empty(), "call `recipe::date_now`, or `set_file_mtime` for a time that is given:\n{}", dated.join("\n"));
 }
 
 /// **A dry run is the build's own walk.** `om make -n` prints a recipe where a build
