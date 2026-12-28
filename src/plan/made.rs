@@ -326,13 +326,13 @@ impl Made {
 }
 
 /// Whether `later`, the steps after one that writes the target, go on past that
-/// write: one of them works on the target's file or may, or on an ontology. The
-/// write is then made where it stands. Otherwise nothing tells it from the closing
-/// one.
+/// write: one of them works on the target's file or may, or on an ontology, or can
+/// fail, which leaves the target as the write made it. The write is then made where it
+/// stands. Otherwise nothing tells it from the closing one.
 pub fn goes_on_past(later: &[Step], is_target: &dyn Fn(&str) -> bool) -> bool {
     later.iter().any(|s| {
         let used = FileUse::of(s, is_target);
-        crate::build::works_on_model(s) || used.needs || used.writes || used.looks
+        !super::lines::cannot_fail(s) || crate::build::works_on_model(s) || used.needs || used.writes || used.looks
     })
 }
 
@@ -506,7 +506,7 @@ mod tests {
         for in_the_model in [
             &["robot merge -i a.ofn"] as &[&str],
             &["robot convert -i a.ofn -o t.ofn"],
-            &["robot convert -i a.ofn -o t.ofn", "rm -f x.tmp"],
+            &["robot convert -i a.ofn -o t.ofn", "echo made"],
             &["robot merge -i a.ofn -o x.ofn", "robot reason -i x.ofn"],
             &["rm -f t.ofn", "robot merge -i a.ofn"],
             &["./gen.sh t.ofn", "robot merge -i t.ofn"],
@@ -523,6 +523,8 @@ mod tests {
             &["./gen.sh t.ofn", "robot merge -i a.ofn -i b.ofn -o x.ofn"],
             // A script may work on it.
             &["robot merge -i a.ofn -o t.ofn", "./count.sh"],
+            // What follows works on no ontology and may fail, with the target there.
+            &["robot convert -i a.ofn -o t.ofn", "rm x.tmp"],
             // The target is read and nothing is made of it.
             &["robot merge -i a.ofn -o t.ofn", "robot query -i t.ofn --query q.rq q.csv"],
             // A file put there is changed only by a write that says so.
@@ -533,9 +535,10 @@ mod tests {
         // The `convert` that states it is one every run comes to, with nothing after it that
         // goes on past the target.
         let stated = |lines: &[&str]| states_its_closing_write(&steps(lines), &|f| f == "t.ofn");
-        assert!(stated(&["robot convert -i a.ofn -o t.ofn", "rm -f x.tmp"]));
+        assert!(stated(&["robot convert -i a.ofn -o t.ofn", "echo made"]));
         for not_closing in [
             &["robot convert -i a.ofn -o t.ofn", "robot merge -i a.ofn -o x.ofn"] as &[&str],
+            &["robot convert -i a.ofn -o t.ofn", "rm x.tmp"],
             &["robot merge -i a.ofn -o x.ofn", "if [ -f x ]; then robot convert -i a.ofn -o t.ofn; fi"],
             &["robot merge -i a.ofn -o x.ofn", "robot convert -i a.ofn -o t.ofn || true"],
         ] {

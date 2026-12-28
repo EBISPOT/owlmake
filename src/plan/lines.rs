@@ -116,7 +116,7 @@ fn write_at_the_end(line: &mut Vec<Step>, target: &str) {
 /// Whether nothing a run finds makes `step` fail.
 pub fn cannot_fail(step: &Step) -> bool {
     match step {
-        Step::Inert(_) | Step::MayFail(_) | Step::File(FileOp::Print { dst: None, .. }) => true,
+        Step::Inert(_) | Step::NextLine | Step::MayFail(_) | Step::File(FileOp::Print { dst: None, .. }) => true,
         _ => false,
     }
 }
