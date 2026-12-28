@@ -908,9 +908,8 @@ fn ingest_reads_of_the_tree_are_counted() {
         ("odk.rs", 21),
         // The configuration file's digest.
         ("odk/gate.rs", 1),
-        // The Makefile; whether a pattern rule's prerequisite is there to build
-        // from.
-        ("odk/makefile.rs", 3),
+        // The Makefile.
+        ("odk/makefile.rs", 1),
         // The files it includes, and whether one named under `$(wildcard …)` is there.
         ("odk/makefile/included.rs", 2),
         ("odk/planner.rs", 10),
