@@ -609,9 +609,17 @@ pub(crate) fn render_component_named(ac: &AnnotatedComponent<RcStr>, names: &dyn
 }
 
 fn render_component_styled(ac: &AnnotatedComponent<RcStr>, style: horned_owl::io::ofn::writer::Style<'_>) -> String {
-    use horned_owl::io::ofn::writer::AsFunctional;
     let component = crate::io::canonical_component(&ac.component).unwrap_or_else(|| ac.component.clone());
-    let ac = AnnotatedComponent { component, ann: ac.ann.clone() };
+    render_styled(&AnnotatedComponent { component, ann: ac.ann.clone() }, style)
+}
+
+/// [`render_component_simple`], with the operands in the order `ac` has them in.
+pub(crate) fn render_component_simple_in_order(ac: &AnnotatedComponent<RcStr>) -> String {
+    render_styled(ac, horned_owl::io::ofn::writer::Style::Simple)
+}
+
+fn render_styled(ac: &AnnotatedComponent<RcStr>, style: horned_owl::io::ofn::writer::Style<'_>) -> String {
+    use horned_owl::io::ofn::writer::AsFunctional;
     ac.as_functional_styled(&crate::io::ofn_prefix_block(&Default::default(), None), style).to_string()
 }
 

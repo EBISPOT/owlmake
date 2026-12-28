@@ -18538,6 +18538,52 @@ fn an_obo_file_names_what_only_its_imports_label() {
     assert_eq!(convert_fixture("closure-names.ofn", "closure-names.obo", &args), fixture_text("closure-names.robot.obo"));
 }
 
+/// `owltools --ontology-to-markdown` writes a page for each class and property of the
+/// ontology and an index, in one folder, in one for each ID space, or in folders below
+/// those, which is where a run that names no level puts them. RO's own `markdown` target
+/// runs it. `tests/fixtures/owltools-markdown` holds what the `owltools` of the ODK 1.6
+/// image writes of an axiom of every kind (`scripts/gen_owltools_markdown_fixture.sh`).
+#[test]
+fn owltools_writes_an_ontology_as_markdown() {
+    fn pages(dir: &std::path::Path, below: &std::path::Path, out: &mut std::collections::BTreeMap<String, String>) {
+        for entry in std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())) {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                pages(&path, below, out);
+            } else {
+                let name = path.strip_prefix(below).unwrap().to_string_lossy().replace('\\', "/");
+                out.insert(name, std::fs::read_to_string(&path).unwrap());
+            }
+        }
+    }
+    let read = |dir: &std::path::Path| {
+        let mut out = Default::default();
+        pages(dir, dir, &mut out);
+        out
+    };
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-markdown");
+    for (level, options) in [("level-0", &["-l", "0"][..]), ("level-1", &["--level", "1"]), ("level-2", &[])] {
+        let out = tmp(&format!("markdown-{level}"));
+        let _ = std::fs::remove_dir_all(&out);
+        let ran = bin()
+            .arg("owltools")
+            .arg(fixture.join("every.ofn"))
+            .arg("--ontology-to-markdown")
+            .args(options)
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(ran.status.success(), "{level}: {}", String::from_utf8_lossy(&ran.stderr));
+        let (wrote, wanted) = (read(&out), read(&fixture.join(level)));
+        assert_eq!(wrote.keys().collect::<Vec<_>>(), wanted.keys().collect::<Vec<_>>(), "{level}");
+        assert_eq!(wrote.len(), 35, "{level}");
+        for (name, text) in &wanted {
+            assert_eq!(&wrote[name], text, "{level}/{name}");
+        }
+        let _ = std::fs::remove_dir_all(&out);
+    }
+}
+
 /// `owltools --extract-properties` makes an ontology of the properties it is
 /// given and every property they are described with, and `--set-ontology-id`
 /// names it. `tests/fixtures/owltools-extract-properties` holds what the

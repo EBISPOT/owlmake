@@ -1541,6 +1541,7 @@ pub mod mirror;
 pub mod make;
 pub mod make_options;
 pub mod oort;
+mod owltools_markdown;
 pub mod owltools_ops;
 pub mod query;
 pub mod reason;
