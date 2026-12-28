@@ -1107,17 +1107,7 @@ impl ImportPlan {
     /// arguments of its first `extract`/`filter` step. Used for the human stage
     /// description ("…terms listed in <file>…") and the merged-import seed union.
     pub fn seed_term_files(&self) -> Vec<String> {
-        for step in &self.steps {
-            let tf: Vec<String> = match step {
-                Step::Op(robot::Op::Extract { term_files, .. }) => term_files.clone(),
-                Step::Op(robot::Op::Filter(spec)) => spec.term_files.clone(),
-                _ => continue,
-            };
-            if !tf.is_empty() {
-                return tf;
-            }
-        }
-        Vec::new()
+        seed_term_files(&self.steps)
     }
 
     /// The module-reduction strategy name for display (`BOT`/`STAR`/`TOP`/`MIREOT`),
@@ -1132,6 +1122,16 @@ impl ImportPlan {
         }
         "copy"
     }
+}
+
+/// The `--term-file` arguments of the first `extract`/`filter` step of `steps`.
+fn seed_term_files(steps: &[Step]) -> Vec<String> {
+    let of_step = |step: &Step| match step {
+        Step::Op(robot::Op::Extract { term_files, .. }) => term_files.clone(),
+        Step::Op(robot::Op::Filter(spec)) => spec.term_files.clone(),
+        _ => Vec::new(),
+    };
+    steps.iter().map(of_step).find(|files| !files.is_empty()).unwrap_or_default()
 }
 
 /// How fresh a target group's outputs must be for this run.
@@ -2824,6 +2824,12 @@ impl fmt::Display for Plan {
         }
         if let Some(m) = &self.merged_import {
             writeln!(f, "║   → merged into {m}")?;
+            // Where a rule of the plan makes it, that rule says which term lists seed it.
+            let rule = self.prerequisites.iter().find(|a| &a.target == m);
+            let seeds = rule.map(|a| seed_term_files(&a.steps)).unwrap_or_default();
+            if !seeds.is_empty() {
+                writeln!(f, "║       seed: {}", seeds.join(", "))?;
+            }
         }
         if !self.exclude_iri_patterns.is_empty() {
             writeln!(f, "║   exclusions  : {} IRI pattern(s)", self.exclude_iri_patterns.len())?;
