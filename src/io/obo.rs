@@ -227,6 +227,9 @@ fn tag_prop(prop: &str) -> &str {
 /// `https://w3id.org/sssom/mapping_justification`, not
 /// `…/obo/sssom_mapping_justification`.
 fn expand_curie(id: &str) -> String {
+    if id.contains(' ') {
+        refuse_document(|| format!("spaces not allowed: '{id}'"));
+    }
     let id = id.trim();
     if ["http:", "https:", "ftp:", "urn:"].iter().any(|scheme| id.starts_with(scheme)) {
         return id.to_string();
@@ -1240,7 +1243,7 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
     // primary ontology's header survives a merge.
     let mut stated: Vec<(&str, Annotation<RcStr>)> = Vec::new();
     for pv in header.all("property_value") {
-        if let Some((mut ann, quals)) = property_value_annotation(&b, pv, true) {
+        if let Some((mut ann, quals)) = property_value_annotation(&b, pv) {
             ann.ann = quals.into_iter().collect();
             stated.push(("property_value", ann));
         }
@@ -1380,19 +1383,20 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
 /// a hash set of its tag names iterates them, and a clause its qualifiers and then
 /// its property.
 fn first_uses(header: &Stanza, stanzas: &[(String, Stanza)]) -> HashMap<String, NameUse> {
-    // The property a clause names by an id, when it names one by a bare name.
-    fn property_of(c: &Clause) -> Option<String> {
-        if c.tag == "property_value" {
-            return property_of_value(&c.value).map(|(id, _)| id).filter(|id| !id.contains(':'));
-        }
+    // The properties a clause names by an id, where the id is a bare name. An id
+    // that is the value of a `property_value:` is expanded as a property's is.
+    fn properties_of(c: &Clause) -> Vec<String> {
         let mut words = clause_ids(&c.value);
-        let first = words.next()?;
-        let names_one = match c.tag.as_str() {
-            "relationship" | "subsetdef" | "synonymtypedef" => true,
-            "intersection_of" => words.next().is_some(),
-            _ => false,
+        let mut named = match c.tag.as_str() {
+            "property_value" => {
+                [property_of_value(&c.value).map(|(id, _)| id), id_value(&c.value)].into_iter().flatten().collect()
+            }
+            "relationship" | "subsetdef" | "synonymtypedef" => words.next().into_iter().collect(),
+            "intersection_of" => words.next().filter(|_| words.next().is_some()).into_iter().collect(),
+            _ => Vec::new(),
         };
-        (names_one && !first.contains(':')).then_some(first)
+        named.retain(|id| !id.contains(':'));
+        named
     }
     // Names as a hash map of them iterates.
     fn in_map_order<'a, T>(named: impl Iterator<Item = (&'a str, T)>) -> Vec<T> {
@@ -1407,7 +1411,7 @@ fn first_uses(header: &Stanza, stanzas: &[(String, Stanza)]) -> HashMap<String, 
         undecided.extend(typedef_id(kind, st).filter(|id| !id.contains(':')));
     }
     for st in std::iter::once(header).chain(stanzas.iter().map(|(_, st)| st)) {
-        undecided.extend(st.tags.iter().filter_map(property_of));
+        undecided.extend(st.tags.iter().flat_map(properties_of));
     }
     // A name an xref renames is that xref's IRI however it is used, and a tag of
     // the OBO vocabulary the property the vocabulary gives it.
@@ -1446,7 +1450,7 @@ fn first_uses(header: &Stanza, stanzas: &[(String, Stanza)]) -> HashMap<String, 
                     here.push((&c.tag, name.clone(), NameUse::Tag));
                 }
             }
-            if let Some(name) = property_of(c).and_then(|name| undecided.get(&name)) {
+            for name in properties_of(c).iter().filter_map(|name| undecided.get(name)) {
                 here.push((&c.tag, name.clone(), NameUse::Id));
             }
         }
@@ -2197,64 +2201,53 @@ fn assert_ann_typed(
     }));
 }
 
-/// The id of the property a `property_value:` states, which may be quoted, and
-/// the text after it.
+/// The id of the property a `property_value:` states and the text after it.
 fn property_of_value(v: &str) -> Option<(String, &str)> {
-    if let Some((id, rest)) = parse_quoted(v) {
-        return Some((id, rest.trim_start()));
-    }
-    let (id, rest) = split_id(v);
-    let value = rest.trim_start();
-    (!id.is_empty() && !value.is_empty()).then_some((id, value))
+    let (id, rest) = value_part(v)?;
+    (!rest.is_empty()).then_some((id, rest))
 }
 
-/// Emit an OBO `property_value:` tag as an annotation assertion. Forms:
-///   `property_value: REL "literal" DATATYPE`  → datatyped literal
-///   `property_value: REL literal DATATYPE`    → datatyped literal (unquoted)
-///   `property_value: REL "literal"`           → plain literal
-///   `property_value: REL TARGET_ID`           → IRI value
+/// The first of the parts a `property_value:` is made of, which are a property, a
+/// value and a datatype, and the text after it. Each may be quoted, and a quoted
+/// one may be empty. `None` where the text has no more parts.
+fn value_part(text: &str) -> Option<(String, &str)> {
+    let (part, rest) = match parse_quoted(text) {
+        Some(quoted) => quoted,
+        None => Some(split_id(text)).filter(|(id, _)| !id.is_empty())?,
+    };
+    Some((part, rest.trim_start()))
+}
+
+/// The id a `property_value:` with no datatype has for its value.
+fn id_value(v: &str) -> Option<String> {
+    let (_, rest) = property_of_value(v)?;
+    let (value, rest) = value_part(rest)?;
+    value_part(rest).is_none().then_some(value)
+}
+
+/// What an OBO `property_value:` states. A value is a literal where a datatype
+/// follows it and an id where none does, quoted or not:
+///   `property_value: REL "literal" DATATYPE`
+///   `property_value: REL literal DATATYPE`
+///   `property_value: REL "TARGET_ID"`
+///   `property_value: REL TARGET_ID`
 /// Parse an OBO `property_value` body into its `Annotation` plus any trailing
 /// `{…}` qualifier annotations. Used both for term/typedef assertions and for
 /// the ontology header (where it becomes an `OntologyAnnotation`).
 fn property_value_annotation(
     b: &Build<RcStr>,
     value: &str,
-    nl_to_space: bool,
 ) -> Option<(Annotation<RcStr>, Vec<Annotation<RcStr>>)> {
     let (rel, rest) = property_of_value(value)?;
     let prop = property_iri(&rel);
     let anns = qualifier_anns(b, value);
-    // `nl_to_space` is the stanza-level flag the callers thread in (a Term and the
-    // header pass `true`; a Typedef passes whether the value has a space-adjacent
-    // `\n`). An OBO `\n` unescapes to a literal newline in every case — see
-    // `parse_quoted_nl` — so it does not change the value built here.
-    let av = if let Some((lit, after)) = parse_quoted_nl(rest, nl_to_space) {
-        let dt = after.trim().split_whitespace().next().unwrap_or("");
-        if dt.is_empty() || dt == "xsd:string" || dt.starts_with('{') {
-            // Explicitly `xsd:string`, for the reason spelled out on `ann`.
-            AnnotationValue::Literal(Literal::Datatype {
-                literal: lit,
-                datatype_iri: b.iri(XSD_STRING_IRI),
-            })
-        } else {
-            AnnotationValue::Literal(Literal::Datatype {
-                literal: lit,
-                datatype_iri: b.iri(expand_datatype(dt)),
-            })
-        }
-    } else {
-        let mut ids = clause_ids(rest);
-        let target = ids.next().unwrap_or_default();
-        match ids.next() {
-            // `REL value DATATYPE` with the value unquoted is a literal of that
-            // datatype (`dc:date 2026-07-22T15:36:48Z xsd:dateTime`). Only a
-            // bare value, alone or before `{…}` qualifiers, is an IRI.
-            Some(dt) => AnnotationValue::Literal(Literal::Datatype {
-                literal: target,
-                datatype_iri: b.iri(expand_datatype(&dt)),
-            }),
-            None => AnnotationValue::IRI(b.iri(property_iri(&target))),
-        }
+    let (value, rest) = value_part(rest)?;
+    let av = match value_part(rest) {
+        Some((datatype, _)) => AnnotationValue::Literal(Literal::Datatype {
+            literal: value,
+            datatype_iri: b.iri(expand_datatype(&datatype)),
+        }),
+        None => AnnotationValue::IRI(b.iri(property_iri(&value))),
     };
     Some((Annotation { ann: Default::default(), ap: b.annotation_property(prop.as_str()), av }, anns))
 }
@@ -2264,9 +2257,8 @@ fn assert_property_value(
     ont: &mut SetOntology<RcStr>,
     subj: &str,
     value: &str,
-    nl_to_space: bool,
 ) {
-    if let Some((ann, anns)) = property_value_annotation(b, value, nl_to_space) {
+    if let Some((ann, anns)) = property_value_annotation(b, value) {
         insert_annotated(
             ont,
             Component::AnnotationAssertion(AnnotationAssertion {
@@ -2330,13 +2322,6 @@ fn unescape_obo(s: &str) -> String {
 /// is not closed runs to the end of the line: its brackets, its `{` and its `!` are
 /// text, and nothing remains after it.
 fn parse_quoted(s: &str) -> Option<(String, &str)> {
-    parse_quoted_nl(s, true)
-}
-
-/// Like [`parse_quoted`], but taking the `nl_to_space` flag callers thread through
-/// for the Term/Typedef distinction. An OBO `\n` escape becomes a literal newline
-/// in either stanza kind, so the flag does not change what this parses.
-fn parse_quoted_nl(s: &str, nl_to_space: bool) -> Option<(String, &str)> {
     let mut chars = s.char_indices();
     if chars.next().map(|(_, c)| c) != Some('"') {
         return None;
@@ -2346,9 +2331,6 @@ fn parse_quoted_nl(s: &str, nl_to_space: bool) -> Option<(String, &str)> {
     for (idx, c) in chars {
         if escaped {
             out.push(match c {
-                // Always a literal newline — see the note in `unescape_obo`; `\n`
-                // is kept in Term AND Typedef quoted values alike, so `nl_to_space`
-                // does not select between them.
                 'n' => '\n',
                 't' => '\t',
                 other => other,
@@ -2404,9 +2386,7 @@ fn frame_annotations_to_owl(
     assert_clauses(b, ont, iri, st, "created_by", &format!("{OIO}created_by"));
     assert_clauses(b, ont, iri, st, "creation_date", &format!("{OIO}creation_date"));
     for pv in st.all("property_value") {
-        // A [Term] or [Instance] property_value. The stanza flag is `true` here, but
-        // a `\n` in the value unescapes to a literal newline either way.
-        assert_property_value(b, ont, iri, pv, true);
+        assert_property_value(b, ont, iri, pv);
     }
     definitions_to_owl(b, ont, iri, st);
     // Every `comment:` line, not just the first — CL has 28 terms carrying two
@@ -2756,13 +2736,7 @@ fn typedef_to_owl(
     assert_clauses(b, ont, &iri, st, "created_by", &format!("{OIO}created_by"));
     assert_clauses(b, ont, &iri, st, "creation_date", &format!("{OIO}creation_date"));
     for pv in st.all("property_value") {
-        // Typedef (object-property) property_value: an OBO `\n` stays a literal
-        // newline (e.g. BFO_0000050/51's parthood comment). `space_adjacent_nl`
-        // marks a value whose newline sits next to a space (` \n` / `\n `, as in
-        // RO_0002410's bulleted causal-relations comment); it reaches
-        // `parse_quoted_nl` as the stanza flag, which keeps the newline regardless.
-        let space_adjacent_nl = pv.contains(" \\n") || pv.contains("\\n ");
-        assert_property_value(b, ont, &iri, pv, space_adjacent_nl);
+        assert_property_value(b, ont, &iri, pv);
     }
     // Obsolescence on a typedef behaves exactly as on a term: `owl:deprecated true`
     // plus the obsolescence pointers (`replaced_by` → IAO_0100001, `consider` →

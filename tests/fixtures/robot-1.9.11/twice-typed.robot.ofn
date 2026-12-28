@@ -1,0 +1,70 @@
+Prefix(:=<http://example.org/twice-typed#>)
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/twice-typed>
+
+Declaration(Class(ex:A))
+Declaration(Class(ex:B))
+Declaration(Class(ex:C))
+Declaration(Class(ex:D))
+Declaration(Class(ex:E))
+Declaration(DataProperty(ex:d))
+Declaration(DataProperty(ex:e))
+Declaration(DataProperty(ex:f))
+Declaration(DataProperty(ex:g))
+
+############################
+#   Data Properties
+############################
+
+# Data Property: ex:d (ex:d)
+
+DataPropertyRange(ex:d DataOneOf("a" "1"^^xsd:integer))
+
+# Data Property: ex:e (ex:e)
+
+DataPropertyRange(ex:e DataOneOf("1"^^xsd:integer "a"))
+
+# Data Property: ex:f (ex:f)
+
+DataPropertyRange(ex:f DataUnionOf(DataOneOf("a" "b") DataOneOf("b" "a")))
+
+# Data Property: ex:g (ex:g)
+
+DataPropertyRange(ex:g DatatypeRestriction(xsd:string xsd:pattern "a"))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:A (ex:A)
+
+SubClassOf(Annotation(rdfs:comment "a") ex:A ex:B)
+
+# Class: ex:B (ex:B)
+
+SubClassOf(Annotation(Annotation(rdfs:label "n") rdfs:comment "a") ex:B ex:C)
+
+# Class: ex:C (ex:C)
+
+SubClassOf(ex:C DataHasValue(ex:d "a"))
+
+# Class: ex:D (ex:D)
+
+EquivalentClasses(ex:D DataHasValue(ex:d "a"))
+
+# Class: ex:E (ex:E)
+
+DisjointUnion(ex:E ex:A DataHasValue(ex:d "a"))
+
+
+DLSafeRule(Body(DataPropertyAtom(ex:d Variable(<urn:swrl:var#x>) "a"))Head(ClassAtom(ex:A Variable(<urn:swrl:var#x>))))
+)

@@ -4847,6 +4847,46 @@ fn a_property_that_describes_itself_is_typed_as_one_where_it_does() {
     assert_eq!(owltools_fixture("self-described.ofn", "self-described.owl"), fixture_text("self-described.owltools.owl"));
 }
 
+/// Of an address that is two kinds of thing, each has a block, and what follows a block
+/// is what is stated of that kind: the annotations of its declaration and of its other
+/// axioms, and the blocks of the entities it is equivalent to or the same as. The
+/// expected files are ROBOT 1.9.11's and that of OWLTools.
+#[test]
+fn what_follows_a_block_is_stated_of_the_kind_the_block_is_for() {
+    for name in ["punned-blocks", "punned-chains"] {
+        let source = format!("{name}.ofn");
+        for extension in ["owl", "ttl"] {
+            let written = convert_fixture(&source, &format!("{name}.{extension}"), &[]);
+            assert_eq!(written, fixture_text(&format!("{name}.robot.{extension}")), "{name}.{extension}");
+        }
+    }
+    assert_eq!(owltools_fixture("punned-blocks.ofn", "punned-blocks.owl"), fixture_text("punned-blocks.owltools.owl"));
+}
+
+/// The type of an entity that an axiom of its own address names, as in
+/// `SubClassOf(Annotation(ex:p "a") ex:p ex:D)`, stands in the block where that axiom is:
+/// ahead of its statement, or after it where only the axiom's annotations name the
+/// entity. The expected files are ROBOT 1.9.11's and that of OWLTools.
+#[test]
+fn a_blocks_other_types_stand_where_its_axioms_name_them() {
+    for extension in ["owl", "ttl"] {
+        let written = convert_fixture("punned-types.ofn", &format!("punned-types.{extension}"), &[]);
+        assert_eq!(written, fixture_text(&format!("punned-types.robot.{extension}")), "{extension}");
+    }
+    assert_eq!(owltools_fixture("punned-types.ofn", "punned-types.owl"), fixture_text("punned-types.owltools.owl"));
+}
+
+/// A string stated both untyped and as an `xsd:string` in one set is one string: one
+/// value of a list, one operand, one facet, one atom, one annotation. It is typed as
+/// the first of the two is, which puts it before or after a number.
+#[test]
+fn a_string_stated_typed_and_untyped_in_one_set_is_written_once() {
+    for extension in ["ofn", "owl", "omn", "ttl"] {
+        let written = convert_fixture("twice-typed.ofn", &format!("twice-typed.{extension}"), &[]);
+        assert_eq!(written, fixture_text(&format!("twice-typed.robot.{extension}")), "{extension}");
+    }
+}
+
 /// An element in the document's default namespace is written with no prefix. In the RDFS
 /// and the OWL vocabularies, whose own IRI gives that namespace, those are the names the
 /// layout itself is made of, `<domain>` and `<Class>`. Either reads back as the ontology
@@ -6661,6 +6701,32 @@ fn an_object_property_that_is_a_data_property_too_is_read_as_each() {
             ("convert", "object-and-data.ttl", "object-and-data.robot.ofn"),
             ("convert", "object-and-data.ttl", "object-and-data.robot.owl"),
         ],
+    );
+}
+
+/// Two properties that are both object and data properties are equivalent or disjoint as
+/// each, whichever kind the document gives first, and as the one kind they share where
+/// one of them is a single kind. An annotation is of both equivalences, and of a
+/// disjointness it makes one of data properties alone. As ROBOT 1.9.11 converts
+/// `pairs.ttl`.
+#[test]
+fn two_properties_of_both_kinds_are_related_as_each() {
+    assert_fixture_writes(
+        "property-kinds",
+        &[("convert", "pairs.ttl", "pairs.robot.ofn"), ("convert", "pairs.ttl", "pairs.robot.owl")],
+    );
+}
+
+/// The properties of an `owl:AllDisjointProperties` list are object properties where the
+/// first of them is one, and data properties otherwise, annotation properties too: what
+/// else the document says of those is of data properties, but for the values they have.
+/// A list that comes back to a cell of its own ends there. As ROBOT 1.9.11 converts
+/// `lists.ttl` and `list-loop.ttl`.
+#[test]
+fn a_list_of_disjoint_properties_is_of_the_kind_of_its_first() {
+    assert_fixture_writes(
+        "property-kinds",
+        &[("convert", "lists.ttl", "lists.robot.ofn"), ("convert", "list-loop.ttl", "list-loop.robot.ofn")],
     );
 }
 

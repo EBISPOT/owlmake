@@ -137,6 +137,20 @@ pub enum Kind {
     Datatype,
 }
 
+impl From<super::rdf_graph::Kind> for Kind {
+    fn from(kind: super::rdf_graph::Kind) -> Kind {
+        use super::rdf_graph::Kind as Of;
+        match kind {
+            Of::Class => Kind::Class,
+            Of::ObjectProperty => Kind::ObjectProperty,
+            Of::DataProperty => Kind::DataProperty,
+            Of::NamedIndividual => Kind::NamedIndividual,
+            Of::Datatype => Kind::Datatype,
+            Of::AnnotationProperty => Kind::AnnotationProperty,
+        }
+    }
+}
+
 impl Kind {
     /// The kind's index in the natural order of OWL objects.
     pub fn index(self) -> i32 {

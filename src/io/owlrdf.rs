@@ -13,6 +13,7 @@
 //! (`write_to_ref`: a rename's round trip serializes to a buffer it parses
 //! straight back, where byte fidelity buys nothing and costs time).
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::Write;
 
@@ -2128,12 +2129,16 @@ fn esc_comment(iri: &str) -> String {
 /// Emit one entity block: leading `    \n\n\n`, `<!-- IRI -->`, then the element
 /// (self-closing when the body is empty), then any `<owl:Axiom>` reifications
 /// (`after`) that follow for that entity's annotated annotations.
+/// An entity: one IRI as one kind of thing. Of an IRI that is two, each has a block
+/// of its own, holding what is stated of it as that kind.
+type Entity = (Kind, String);
+
 /// The root blocks of each host's graph: per host, each named member but
 /// itself of its n-ary `SameIndividual` and equivalences, and of a sameness or a
 /// difference of more than two that its graph states because it reaches an
-/// anonymous member first; the member's kind, and the statements of the graph
-/// it is the subject of.
-type RootBlocks = BTreeMap<String, Vec<(String, Kind, String)>>;
+/// anonymous member first; and the statements of the graph the member is the subject
+/// of. Such an individual is not of its host's kind.
+type RootBlocks = HashMap<Entity, Vec<(Entity, String)>>;
 
 /// Whether the element of a node may be named after its type `iri`. Of a node's types
 /// that may, the last names it, and every other type is an `rdf:type` in it: an
@@ -2166,8 +2171,66 @@ fn element_of(mut types: Vec<String>, prefixes: &[(String, String)]) -> (String,
         Some(i) => qname(&types.remove(i), prefixes),
         None => "rdf:Description".to_string(),
     };
-    let lines = types.iter().map(|t| format!("        <rdf:type rdf:resource=\"{}\"/>\n", esc_attr(t))).collect();
+    let lines = types.iter().map(|t| type_line(t)).collect();
     (elem, lines)
+}
+
+/// The element and the lines of an entity's block. The graph has `own`, the type of
+/// the block's kind, first; then the classes an individual is `asserted` to be of;
+/// then the statements in `body`; and each of `also` after as many of those classes and
+/// statements as the number with it. Every type is written where the graph has it, but
+/// the one that names the element ([`names_an_element`]). Where `also` holds any, a
+/// block for Turtle, which has to show the place of each, names no element.
+fn typed_block(
+    own: Option<String>,
+    asserted: Vec<String>,
+    also: Vec<(String, usize)>,
+    body: &str,
+    prefixes: &[(String, String)],
+) -> (String, String) {
+    let mut types: Vec<String> = own.into_iter().collect();
+    let first = types.len();
+    types.extend(asserted);
+    let mut stated = HashSet::new();
+    types.retain(|t| stated.insert(t.clone()));
+    if also.is_empty() {
+        let (elem, types) = element_of(types, prefixes);
+        return (elem, format!("{types}{body}"));
+    }
+    let mut lines: Vec<(Option<String>, Cow<str>)> =
+        types.into_iter().map(|t| (Some(t.clone()), type_line(&t).into())).collect();
+    lines.extend(statements(body).into_iter().map(|statement| (None, statement.into())));
+    let also = also.into_iter().filter(|(t, _)| !stated.contains(t));
+    for (placed, (t, after)) in also.enumerate() {
+        let line = type_line(&t).into();
+        lines.insert((first + after + placed).min(lines.len()), (Some(t), line));
+    }
+    let names_it = |(t, _): &(Option<String>, Cow<str>)| t.as_deref().is_some_and(names_an_element);
+    let elem = match lines.iter().rposition(names_it).filter(|_| !OBJECT_ENDS.with(|c| c.get())) {
+        Some(i) => lines.remove(i).0.map(|t| qname(&t, prefixes)),
+        None => None,
+    };
+    (elem.unwrap_or_else(|| "rdf:Description".to_string()), lines.into_iter().map(|(_, line)| line).collect())
+}
+
+/// The statements of a block, each with the lines of what it nests.
+fn statements(body: &str) -> Vec<&str> {
+    const PAD: &str = "        ";
+    let mut starts: Vec<usize> = Vec::new();
+    let mut at = 0;
+    for line in body.split_inclusive('\n') {
+        if line.strip_prefix(PAD).is_some_and(|l| !l.starts_with(' ') && !l.starts_with("</")) {
+            starts.push(at);
+        }
+        at += line.len();
+    }
+    let ends = starts.iter().skip(1).copied().chain([body.len()]);
+    starts.iter().zip(ends).map(|(start, end)| &body[*start..end]).collect()
+}
+
+/// An `rdf:type` line of a block.
+fn type_line(iri: &str) -> String {
+    format!("        <rdf:type rdf:resource=\"{}\"/>\n", esc_attr(iri))
 }
 
 /// The type a document states of an entity that is a `kind`.
@@ -2205,27 +2268,28 @@ fn type_element(kind: Kind) -> &'static str {
 /// edges name by id).
 fn write_root_blocks<W: Write>(
     w: &mut W,
-    host: &str,
+    host: &Entity,
     roots: &RootBlocks,
     anon_roots: &str,
     missing_type: &dyn Fn(Kind, &str) -> bool,
 ) -> Result<()> {
+    let (_, host_iri) = host;
     // One block per member, holding every statement of the host's graph it is
     // the subject of.
     let mut blocks: Vec<(&str, Kind, String)> = Vec::new();
-    for (member, kind, body) in roots.get(host).into_iter().flatten() {
-        if member == host {
+    for ((kind, member), body) in roots.get(host).into_iter().flatten() {
+        if member == host_iri {
             continue;
         }
-        match blocks.iter_mut().find(|(m, _, _)| *m == member.as_str()) {
-            Some((_, _, b)) => b.push_str(body),
+        match blocks.iter_mut().find(|(m, ..)| *m == member.as_str()) {
+            Some((.., b)) => b.push_str(body),
             None => blocks.push((member, *kind, body.clone())),
         }
     }
     blocks.sort_by(|a, b| a.1.index().cmp(&b.1.index()).then_with(|| iri_key(a.0).cmp(&iri_key(b.0))));
     for (member, kind, body) in blocks {
         let elem = if missing_type(kind, member) { type_element(kind) } else { "rdf:Description" };
-        write_entity(w, host, elem, member, &body, anon_roots)?;
+        write_entity(w, host_iri, elem, member, &body, anon_roots)?;
     }
     Ok(())
 }
@@ -2966,13 +3030,14 @@ impl Chain<'_> {
         first: usize,
         prefixes: &[(String, String)],
         root_blocks: &mut RootBlocks,
-        roots: &mut BTreeMap<String, String>,
-        defs: &mut BTreeMap<String, Vec<(String, String)>>,
+        roots: &mut HashMap<Entity, String>,
+        defs: &mut HashMap<Entity, Vec<(String, String)>>,
     ) {
+        let graph = || (self.kind, host.to_string());
         for (i, m) in self.members.iter().enumerate() {
             if let ChainMember::Named(iri) = m {
                 if iri != host {
-                    root_blocks.entry(host.to_string()).or_default().push((iri.clone(), self.kind, self.edge(i, 8)));
+                    root_blocks.entry(graph()).or_default().push(((self.kind, iri.clone()), self.edge(i, 8)));
                 }
             }
         }
@@ -2981,7 +3046,7 @@ impl Chain<'_> {
         }
         for i in first + 1..self.members.len() {
             if let Some(d) = self.def(i) {
-                defs.entry(host.to_string()).or_default().push(d);
+                defs.entry(graph()).or_default().push(d);
             }
         }
     }
@@ -2989,9 +3054,9 @@ impl Chain<'_> {
     /// The reification of every pair from the one member `first` is the
     /// subject of: all an axiom places whose pairs, and their nodes, an axiom
     /// differing from it only in its annotations has placed.
-    fn place_reifs(&self, host: &str, first: usize, prefixes: &[(String, String)], roots: &mut BTreeMap<String, String>) {
+    fn place_reifs(&self, host: &str, first: usize, prefixes: &[(String, String)], roots: &mut HashMap<Entity, String>) {
         for i in first..self.members.len() - 1 {
-            roots.entry(host.to_string()).or_default().push_str(&self.reif(i, prefixes));
+            roots.entry((self.kind, host.to_string())).or_default().push_str(&self.reif(i, prefixes));
         }
     }
 }
@@ -4781,7 +4846,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     // it names by id, and with its axiom's annotations in the order they rank
     // it by.
     type Reified = (Vec<(String, AnnotationValue<RcStr>)>, String);
-    let mut inv_roots: BTreeMap<String, Vec<Reified>> = BTreeMap::new();
+    let mut inv_roots: HashMap<Entity, Vec<Reified>> = HashMap::new();
     // The nodes those graphs name by id that no block brings with it, by the
     // property whose graph holds them: each follows the first block naming it.
     let mut inv_defs: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
@@ -4847,15 +4912,15 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     // its own entity section.
     //
     // host -> (member, the member's lines in the host's graph), in member order.
-    let mut root_blocks: RootBlocks = BTreeMap::new();
+    let mut root_blocks: RootBlocks = HashMap::new();
     // What the host's own block of such a chain (see `Chain`) does not hold:
     // the reifications of its later pairs, more anonymous roots of the host's
     // graph; the definitions of its members defined by id, each placed after the
     // first block to name it; the member of the host's own pair, nested with the
     // pair that member is the subject of, by host and member; and the edge the
     // definition of that member holds, by its id.
-    let mut chain_roots: BTreeMap<String, String> = BTreeMap::new();
-    let mut chain_defs: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+    let mut chain_roots: HashMap<Entity, String> = HashMap::new();
+    let mut chain_defs: HashMap<Entity, Vec<(String, String)>> = HashMap::new();
     let mut chain_nested: HashMap<(String, String), String> = HashMap::new();
     let mut chain_tail: HashMap<String, String> = HashMap::new();
     // The axiom nodes whose annotations' annotations have been stated.
@@ -4868,20 +4933,20 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     /// property characteristic. It reifies like any other annotated axiom, with
     /// `rdf:type` as the annotated property and the OWL type as the target.
     type TypeReif = (&'static str, Vec<(String, AnnotationValue<RcStr>)>);
-    let mut type_reif: BTreeMap<String, Vec<TypeReif>> = BTreeMap::new();
+    let mut type_reif: HashMap<Entity, Vec<TypeReif>> = HashMap::new();
     // An annotated axiom whose base triple joins two named terms: one
     // `owl:Axiom` block after its subject's, naming the predicate, the subject and
     // the target.
     type EdgeReif = (&'static str, String, String, Vec<(String, AnnotationValue<RcStr>)>);
-    let mut edge_reifs: BTreeMap<String, Vec<EdgeReif>> = BTreeMap::new();
+    let mut edge_reifs: HashMap<Entity, Vec<EdgeReif>> = HashMap::new();
     // Those of the pairs of named classes a class's frame has a block of: each
     // disjointness, and each equivalence that is stated of the other class.
-    let mut class_pair_reifs: BTreeMap<String, Vec<EdgeReif>> = BTreeMap::new();
+    let mut class_pair_reifs: HashMap<Entity, Vec<EdgeReif>> = HashMap::new();
     // An annotated axiom about the pair `a` and `b`, stated of `a`. An inline-anon
     // document writes its block in the frame of each.
-    let pair_reif = |reifs: &mut BTreeMap<String, Vec<EdgeReif>>, pred, a: &String, b: &String, ac| {
+    let pair_reif = |reifs: &mut HashMap<Entity, Vec<EdgeReif>>, kind: Kind, pred, a: &String, b: &String, ac| {
         for frame in [a, b].into_iter().take(if inline_anon() && a != b { 2 } else { 1 }) {
-            reifs.entry(frame.clone()).or_default().push((pred, a.clone(), b.clone(), ax_anns(ac)));
+            reifs.entry((kind, frame.clone())).or_default().push((pred, a.clone(), b.clone(), ax_anns(ac)));
         }
     };
     // A binary property axiom is stated of its first member in order.
@@ -4917,7 +4982,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     // individual makes, by the position the numbering pass reached the axiom
     // at: a block holds its statements in the order its graph makes them.
     let reached_at: HashMap<u64, usize> = genid_pass.anon_order.iter().enumerate().map(|(i, k)| (*k, i)).collect();
-    let mut reached_roots: Vec<(usize, String, String, String)> = Vec::new();
+    let mut reached_roots: Vec<(usize, u64, String, String, String)> = Vec::new();
     if anon_model {
         // The placeholders the statements are built with need the nodes first.
         let ids = AnonDoc { ids: genid_pass.anon_ids.clone(), ..Default::default() };
@@ -4966,7 +5031,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                                     let def = inverse_node_def(&gid, &b);
                                     let target = format!("        <owl:annotatedTarget rdf:nodeID=\"{gid}\"/>\n");
                                     let reif = edge_reif(&a, pred, &target, &ax_anns(ac), &prefixes);
-                                    inv_roots.entry(owner.clone()).or_default().push((ann_order(&ax_anns(ac)), reif));
+                                    inv_roots.entry((Kind::ObjectProperty, owner.clone())).or_default().push((ann_order(&ax_anns(ac)), reif));
                                     // The definition follows the first block to name the
                                     // node: the subject's own, or the reification when
                                     // that comes first.
@@ -5047,7 +5112,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                             match parts {
                                 Some((triple, target)) => {
                                     let reif = inverse_source_reif(&p, &triple, pred, &target, &ax_anns(ac), &prefixes);
-                                    inv_roots.entry(p).or_default().push((ann_order(&ax_anns(ac)), reif));
+                                    inv_roots.entry((Kind::ObjectProperty, p)).or_default().push((ann_order(&ax_anns(ac)), reif));
                                 }
                                 None => left_out.push(ac),
                             }
@@ -5060,42 +5125,42 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             Component::DeclareAnnotationProperty(d) => {
                 let iri = d.0 .0.as_ref().to_string();
                 if !ac.ann.is_empty() {
-                    type_reif.entry(iri.clone()).or_default().push(("http://www.w3.org/2002/07/owl#AnnotationProperty", ax_anns(ac)));
+                    type_reif.entry((Kind::AnnotationProperty, iri.clone())).or_default().push(("http://www.w3.org/2002/07/owl#AnnotationProperty", ax_anns(ac)));
                 }
                 ann_props.push(iri);
             }
             Component::DeclareDatatype(d) => {
                 let iri = d.0 .0.as_ref().to_string();
                 if !ac.ann.is_empty() {
-                    type_reif.entry(iri.clone()).or_default().push(("http://www.w3.org/2000/01/rdf-schema#Datatype", ax_anns(ac)));
+                    type_reif.entry((Kind::Datatype, iri.clone())).or_default().push(("http://www.w3.org/2000/01/rdf-schema#Datatype", ax_anns(ac)));
                 }
                 datatypes.push(iri);
             }
             Component::DeclareObjectProperty(d) => {
                 let iri = d.0 .0.as_ref().to_string();
                 if !ac.ann.is_empty() {
-                    type_reif.entry(iri.clone()).or_default().push(("http://www.w3.org/2002/07/owl#ObjectProperty", ax_anns(ac)));
+                    type_reif.entry((Kind::ObjectProperty, iri.clone())).or_default().push(("http://www.w3.org/2002/07/owl#ObjectProperty", ax_anns(ac)));
                 }
                 obj_props.push(iri);
             }
             Component::DeclareDataProperty(d) => {
                 let iri = d.0 .0.as_ref().to_string();
                 if !ac.ann.is_empty() {
-                    type_reif.entry(iri.clone()).or_default().push(("http://www.w3.org/2002/07/owl#DatatypeProperty", ax_anns(ac)));
+                    type_reif.entry((Kind::DataProperty, iri.clone())).or_default().push(("http://www.w3.org/2002/07/owl#DatatypeProperty", ax_anns(ac)));
                 }
                 data_props.push(iri);
             }
             Component::DeclareClass(d) => {
                 let iri = d.0 .0.as_ref().to_string();
                 if !ac.ann.is_empty() {
-                    type_reif.entry(iri.clone()).or_default().push(("http://www.w3.org/2002/07/owl#Class", ax_anns(ac)));
+                    type_reif.entry((Kind::Class, iri.clone())).or_default().push(("http://www.w3.org/2002/07/owl#Class", ax_anns(ac)));
                 }
                 classes.push(iri);
             }
             Component::DeclareNamedIndividual(d) => {
                 let iri = d.0 .0.as_ref().to_string();
                 if !ac.ann.is_empty() {
-                    type_reif.entry(iri.clone()).or_default().push(("http://www.w3.org/2002/07/owl#NamedIndividual", ax_anns(ac)));
+                    type_reif.entry((Kind::NamedIndividual, iri.clone())).or_default().push(("http://www.w3.org/2002/07/owl#NamedIndividual", ax_anns(ac)));
                 }
                 individuals.push(iri);
             }
@@ -5133,7 +5198,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                                 .or_default()
                                 .push(dc.0[1].clone());
                             if annotated(ac) {
-                                pair_reif(&mut class_pair_reifs, P_DISJOINT_WITH, &a.0.to_string(), &b.0.to_string(), ac);
+                                pair_reif(&mut class_pair_reifs, Kind::Class, P_DISJOINT_WITH, &a.0.to_string(), &b.0.to_string(), ac);
                             }
                         }
                         // C disjointWith (anonymous) → rendered under the named class,
@@ -5235,7 +5300,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     (2, Some(Some(subject))) => {
                         if annotated(ac) && !slot(&members[1]) {
                             match &members[1] {
-                                Some(object) => edge_reifs.entry(subject.clone()).or_default().push((
+                                Some(object) => edge_reifs.entry((Kind::NamedIndividual, subject.clone())).or_default().push((
                                     "http://www.w3.org/2002/07/owl#differentFrom",
                                     subject.clone(),
                                     object.clone(),
@@ -5249,7 +5314,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                             Some(home) if individual_roots.contains(&(home.clone(), subject.clone())) => {
                                 let at = reached_at.get(&identity).copied().unwrap_or(usize::MAX);
                                 let body = members[1].as_ref().map(|o| identity_edge("owl:differentFrom", o));
-                                reached_roots.push((at, home.clone(), subject.clone(), body.unwrap_or_default()));
+                                reached_roots.push((at, identity, home.clone(), subject.clone(), body.unwrap_or_default()));
                             }
                             Some(_) if annotated(ac) => {}
                             _ => ind_identity
@@ -5275,7 +5340,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                         if let Some(host) = home.filter(|g| crate::io::genid::is_entity_graph(g)) {
                             let at = reached_at.get(&identity).copied().unwrap_or(usize::MAX);
                             for m in named.iter().filter(|m| !m.starts_with(ANON_SLOT) && *m != host) {
-                                reached_roots.push((at, host.clone(), m.clone(), String::new()));
+                                reached_roots.push((at, identity, host.clone(), m.clone(), String::new()));
                             }
                         }
                     }
@@ -5303,9 +5368,10 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     let members = slot_members(&si.0);
                     let named = |m: &Option<String>| m.clone().filter(|m| !m.starts_with(ANON_SLOT));
                     let Some(first) = members.first().and_then(named) else { continue };
-                    let home = genid_pass.anon_home.get(&crate::io::genid::axiom_identity(ac)).cloned().unwrap_or(first);
+                    let identity = crate::io::genid::axiom_identity(ac);
+                    let home = genid_pass.anon_home.get(&identity).cloned().unwrap_or(first);
                     let entity_graph = crate::io::genid::is_entity_graph(&home);
-                    let at = reached_at.get(&crate::io::genid::axiom_identity(ac)).copied().unwrap_or(usize::MAX);
+                    let at = reached_at.get(&identity).copied().unwrap_or(usize::MAX);
                     for (i, m) in members.iter().enumerate() {
                         let Some(m) = named(m) else { continue };
                         let next = members.get(i + 1).cloned().flatten();
@@ -5313,7 +5379,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                             ind_identity.entry(m).or_default().push(("owl:sameAs", next));
                         } else if entity_graph {
                             let body = next.map(|n| identity_edge("owl:sameAs", &n)).unwrap_or_default();
-                            reached_roots.push((at, home.clone(), m, body));
+                            reached_roots.push((at, identity, home.clone(), m, body));
                         }
                     }
                     continue;
@@ -5330,7 +5396,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 } else {
                     if annotated(ac) && named_pair {
                         if let (Some(subject), Some(object)) = (&members[0], &members[1]) {
-                            edge_reifs.entry(subject.clone()).or_default().push((
+                            edge_reifs.entry((Kind::NamedIndividual, subject.clone())).or_default().push((
                                 "http://www.w3.org/2002/07/owl#sameAs",
                                 subject.clone(),
                                 object.clone(),
@@ -5356,7 +5422,10 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                                 ),
                                 None => String::new(),
                             };
-                            root_blocks.entry(subject.clone()).or_default().push((m.clone(), Kind::NamedIndividual, body));
+                            root_blocks
+                                .entry((Kind::NamedIndividual, subject.clone()))
+                                .or_default()
+                                .push(((Kind::NamedIndividual, m.clone()), body));
                         }
                     }
                 }
@@ -5375,7 +5444,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                         // The block of `a` is written with its edge.
                         match &eq.0[1] {
                             CE::Class(b) if inline_anon() && annotated(ac) && a != b => {
-                                class_pair_reifs.entry(b.0.to_string()).or_default().push((
+                                class_pair_reifs.entry((Kind::Class, b.0.to_string())).or_default().push((
                                     P_EQUIV_CLASS,
                                     a.0.to_string(),
                                     b.0.to_string(),
@@ -5408,7 +5477,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             Component::SubAnnotationPropertyOf(s) => {
                 let (sub, sup) = (s.sub.0.as_ref().to_string(), s.sup.0.as_ref().to_string());
                 if annotated(ac) {
-                    edge_reifs.entry(sub.clone()).or_default().push((P_SUB_PROPERTY, sub.clone(), sup.clone(), ax_anns(ac)));
+                    edge_reifs.entry((Kind::AnnotationProperty, sub.clone())).or_default().push((P_SUB_PROPERTY, sub.clone(), sup.clone(), ax_anns(ac)));
                 }
                 sub_ann_prop.entry(sub).or_default().push(sup);
             }
@@ -5416,7 +5485,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 horned_owl::model::SubObjectPropertyExpression::ObjectPropertyExpression(sub) => {
                     if let (Some(sub), Some(sup)) = (op_name(sub), op_name(&s.sup)) {
                         if annotated(ac) {
-                            edge_reifs.entry(sub.clone()).or_default().push((P_SUB_PROPERTY, sub.clone(), sup.clone(), ax_anns(ac)));
+                            edge_reifs.entry((Kind::ObjectProperty, sub.clone())).or_default().push((P_SUB_PROPERTY, sub.clone(), sup.clone(), ax_anns(ac)));
                         }
                         sub_obj_prop.entry(sub).or_default().push(sup)
                     }
@@ -5449,7 +5518,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                             let (edge, target) = list_slots("owl:propertyChainAxiom", &items, gid.as_deref(), &mut def);
                             let triple: String = edge.split_inclusive('\n').map(|line| format!("        {line}")).collect();
                             let reif = inverse_source_reif(&owner, &triple, pred, &target, &ax_anns(ac), &prefixes);
-                            inv_roots.entry(owner).or_default().push((ann_order(&ax_anns(ac)), format!("{reif}{def}")));
+                            inv_roots.entry((Kind::ObjectProperty, owner)).or_default().push((ann_order(&ax_anns(ac)), format!("{reif}{def}")));
                         } else {
                             let links: String = chain.iter().map(render_chain_link).collect();
                             op_inv.entry(owner).or_default().push((
@@ -5466,7 +5535,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 if let (Some(a), Some(b)) = (op_name(&iop.0), op_name(&iop.1)) {
                     let (a, b) = ordered(a, b);
                     if annotated(ac) {
-                        pair_reif(&mut edge_reifs, P_INVERSE_OF, &a, &b, ac);
+                        pair_reif(&mut edge_reifs, Kind::ObjectProperty, P_INVERSE_OF, &a, &b, ac);
                     }
                     inverse_of.entry(a).or_default().push(b);
                 }
@@ -5483,7 +5552,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     (Individual::Named(i), CE::Class(c)) => {
                         let (i, c) = (i.0.as_ref().to_string(), c.0.as_ref().to_string());
                         if annotated(ac) {
-                            edge_reifs.entry(i.clone()).or_default().push((P_RDF_TYPE, i.clone(), c.clone(), ax_anns(ac)));
+                            edge_reifs.entry((Kind::NamedIndividual, i.clone())).or_default().push((P_RDF_TYPE, i.clone(), c.clone(), ax_anns(ac)));
                         }
                         ind_types.entry(i).or_default().push(c)
                     }
@@ -5526,7 +5595,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                         Some(home) => {
                             let at = reached_at.get(&identity).copied().unwrap_or(usize::MAX);
                             let edge = identity_edge(&qname(p.0.as_ref(), &prefixes), &format!("{ANON_SLOT}{}", o.0.as_ref()));
-                            reached_roots.push((at, home.clone(), s.0.as_ref().to_string(), edge));
+                            reached_roots.push((at, identity, home.clone(), s.0.as_ref().to_string(), edge));
                         }
                         None => ind_props.entry(s.0.as_ref().to_string()).or_default().push((
                             p.0.as_ref().to_string(),
@@ -5593,7 +5662,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             Component::SubDataPropertyOf(sp) => {
                 let (sub, sup) = (sp.sub.0.as_ref().to_string(), sp.sup.0.as_ref().to_string());
                 if annotated(ac) {
-                    edge_reifs.entry(sub.clone()).or_default().push((P_SUB_PROPERTY, sub.clone(), sup.clone(), ax_anns(ac)));
+                    edge_reifs.entry((Kind::DataProperty, sub.clone())).or_default().push((P_SUB_PROPERTY, sub.clone(), sup.clone(), ax_anns(ac)));
                 }
                 sub_data_prop.entry(sub).or_default().push(sup);
             }
@@ -5688,7 +5757,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     if let (Some(a), Some(b)) = (op_name(x), op_name(y)) {
                         let (a, b) = ordered(a, b);
                         if annotated(ac) {
-                            pair_reif(&mut edge_reifs, P_EQUIV_PROPERTY, &a, &b, ac);
+                            pair_reif(&mut edge_reifs, Kind::ObjectProperty, P_EQUIV_PROPERTY, &a, &b, ac);
                         }
                         op_equiv.entry(a).or_default().push(b);
                     }
@@ -5704,7 +5773,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 } else if members.len() == 2 {
                     let (a, b) = (members[0].clone(), members[1].clone());
                     if annotated(ac) {
-                        pair_reif(&mut edge_reifs, P_EQUIV_PROPERTY, &a, &b, ac);
+                        pair_reif(&mut edge_reifs, Kind::DataProperty, P_EQUIV_PROPERTY, &a, &b, ac);
                     }
                     dp_equiv.entry(a).or_default().push(b);
                 }
@@ -5713,7 +5782,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 if d.0.len() == 2 {
                     let (a, b) = ordered(d.0[0].0.as_ref().to_string(), d.0[1].0.as_ref().to_string());
                     if annotated(ac) {
-                        pair_reif(&mut edge_reifs, P_PROPERTY_DISJOINT, &a, &b, ac);
+                        pair_reif(&mut edge_reifs, Kind::DataProperty, P_PROPERTY_DISJOINT, &a, &b, ac);
                     }
                     dp_disjoint.entry(a).or_default().push(b);
                 } else if let [only] = d.0.as_slice() {
@@ -5723,7 +5792,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     let block = render_all_disjoint_properties(&[(None, only.clone())], &node_annotations(ac, &prefixes));
                     match genid_pass.all_disjoint_node.get(&crate::io::genid::axiom_identity(ac)) {
                         Some(node) => inv_roots
-                            .entry(only)
+                            .entry((Kind::DataProperty, only))
                             .or_default()
                             .push((ann_order(&ax_anns(ac)), format!("{ROOT_KEY}{node}\n{block}"))),
                         None => left_out.push(ac),
@@ -5737,7 +5806,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             Component::FunctionalDataProperty(p) => {
                 let d = p.0 .0.as_ref().to_string();
                 if annotated(ac) {
-                    type_reif.entry(d.clone()).or_default().push((OWL_FUNCTIONAL_PROPERTY, ax_anns(ac)));
+                    type_reif.entry((Kind::DataProperty, d.clone())).or_default().push((OWL_FUNCTIONAL_PROPERTY, ax_anns(ac)));
                 }
                 dp_char.entry(d).or_default().push(OWL_FUNCTIONAL_PROPERTY);
             }
@@ -5790,7 +5859,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     if let (Some(a), Some(b)) = (op_name(&d.0[0]), op_name(&d.0[1])) {
                         let (a, b) = ordered(a, b);
                         if annotated(ac) {
-                            pair_reif(&mut edge_reifs, P_PROPERTY_DISJOINT, &a, &b, ac);
+                            pair_reif(&mut edge_reifs, Kind::ObjectProperty, P_PROPERTY_DISJOINT, &a, &b, ac);
                         }
                         op_disjoint.entry(a).or_default().push(b);
                     }
@@ -5811,7 +5880,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                             let identity = crate::io::genid::axiom_identity(ac);
                             match genid_pass.all_disjoint_node.get(&identity) {
                                 Some(node) => inv_roots
-                                    .entry(owner)
+                                    .entry((Kind::ObjectProperty, owner))
                                     .or_default()
                                     .push((ann_order(&ax_anns(ac)), format!("{ROOT_KEY}{node}\n{block}"))),
                                 None => left_out.push(ac),
@@ -5825,7 +5894,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 if let Some(n) = op_name(&p.0) {
                     op_char.entry(n.clone()).or_default().push("http://www.w3.org/2002/07/owl#FunctionalProperty");
                     if !ac.ann.is_empty() {
-                        type_reif.entry(n).or_default().push((
+                        type_reif.entry((Kind::ObjectProperty, n)).or_default().push((
                             "http://www.w3.org/2002/07/owl#FunctionalProperty",
                             ax_anns(ac),
                         ));
@@ -5836,7 +5905,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 if let Some(n) = op_name(&p.0) {
                     op_char.entry(n.clone()).or_default().push("http://www.w3.org/2002/07/owl#InverseFunctionalProperty");
                     if !ac.ann.is_empty() {
-                        type_reif.entry(n).or_default().push((
+                        type_reif.entry((Kind::ObjectProperty, n)).or_default().push((
                             "http://www.w3.org/2002/07/owl#InverseFunctionalProperty",
                             ax_anns(ac),
                         ));
@@ -5847,7 +5916,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 if let Some(n) = op_name(&p.0) {
                     op_char.entry(n.clone()).or_default().push("http://www.w3.org/2002/07/owl#TransitiveProperty");
                     if !ac.ann.is_empty() {
-                        type_reif.entry(n).or_default().push((
+                        type_reif.entry((Kind::ObjectProperty, n)).or_default().push((
                             "http://www.w3.org/2002/07/owl#TransitiveProperty",
                             ax_anns(ac),
                         ));
@@ -5858,7 +5927,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 if let Some(n) = op_name(&p.0) {
                     op_char.entry(n.clone()).or_default().push("http://www.w3.org/2002/07/owl#SymmetricProperty");
                     if !ac.ann.is_empty() {
-                        type_reif.entry(n).or_default().push((
+                        type_reif.entry((Kind::ObjectProperty, n)).or_default().push((
                             "http://www.w3.org/2002/07/owl#SymmetricProperty",
                             ax_anns(ac),
                         ));
@@ -5869,7 +5938,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 if let Some(n) = op_name(&p.0) {
                     op_char.entry(n.clone()).or_default().push("http://www.w3.org/2002/07/owl#AsymmetricProperty");
                     if !ac.ann.is_empty() {
-                        type_reif.entry(n).or_default().push((
+                        type_reif.entry((Kind::ObjectProperty, n)).or_default().push((
                             "http://www.w3.org/2002/07/owl#AsymmetricProperty",
                             ax_anns(ac),
                         ));
@@ -5880,7 +5949,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 if let Some(n) = op_name(&p.0) {
                     op_char.entry(n.clone()).or_default().push("http://www.w3.org/2002/07/owl#ReflexiveProperty");
                     if !ac.ann.is_empty() {
-                        type_reif.entry(n).or_default().push((
+                        type_reif.entry((Kind::ObjectProperty, n)).or_default().push((
                             "http://www.w3.org/2002/07/owl#ReflexiveProperty",
                             ax_anns(ac),
                         ));
@@ -5891,7 +5960,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 if let Some(n) = op_name(&p.0) {
                     op_char.entry(n.clone()).or_default().push("http://www.w3.org/2002/07/owl#IrreflexiveProperty");
                     if !ac.ann.is_empty() {
-                        type_reif.entry(n).or_default().push((
+                        type_reif.entry((Kind::ObjectProperty, n)).or_default().push((
                             "http://www.w3.org/2002/07/owl#IrreflexiveProperty",
                             ax_anns(ac),
                         ));
@@ -5949,7 +6018,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         let more: String = rest.iter().map(target).chain(sources.iter().map(source)).collect();
         block.insert_str(block.len() - "    </owl:Axiom>\n".len(), &more);
         for frame in &members {
-            chain_roots.entry(frame.clone()).or_default().push_str(&block);
+            chain_roots.entry((Kind::NamedIndividual, frame.clone())).or_default().push_str(&block);
         }
     }
     // The equivalences of three or more members, in the order their axioms
@@ -6101,7 +6170,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     // The host's own pair is an edge of its block.
                     (ChainMember::Named(first), ChainMember::Named(second)) if *first == host => {
                         if !anns.is_empty() {
-                            edge_reifs.entry(host.clone()).or_default().push((P_EQUIV_PROPERTY, host.clone(), second.clone(), anns.clone()));
+                            edge_reifs.entry((Kind::ObjectProperty, host.clone())).or_default().push((P_EQUIV_PROPERTY, host.clone(), second.clone(), anns.clone()));
                         }
                         op_equiv.entry(host.clone()).or_default().push(second.clone());
                         match stated {
@@ -6113,7 +6182,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                         let node = chain.def(1);
                         match node {
                             Some(_) if !anns.is_empty() => {
-                                chain_roots.entry(host.clone()).or_default().push_str(&chain.reif(0, &prefixes))
+                                chain_roots.entry((Kind::ObjectProperty, host.clone())).or_default().push_str(&chain.reif(0, &prefixes))
                             }
                             Some(_) => {}
                             None => {
@@ -6142,7 +6211,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 let named: Vec<String> = sorted_members(&si.0).into_iter().flatten().collect();
                 let host = named[0].clone();
                 if annotated(ac) {
-                    edge_reifs.entry(host.clone()).or_default().push((
+                    edge_reifs.entry((Kind::NamedIndividual, host.clone())).or_default().push((
                         "http://www.w3.org/2002/07/owl#sameAs",
                         host.clone(),
                         named[1].clone(),
@@ -6172,7 +6241,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 let anns = ax_anns(ac);
                 let host = members[0].clone();
                 if !anns.is_empty() {
-                    edge_reifs.entry(host.clone()).or_default().push((P_EQUIV_PROPERTY, host.clone(), members[1].clone(), anns.clone()));
+                    edge_reifs.entry((Kind::DataProperty, host.clone())).or_default().push((P_EQUIV_PROPERTY, host.clone(), members[1].clone(), anns.clone()));
                 }
                 let chain = Chain {
                     tag: "owl:equivalentProperty",
@@ -6194,8 +6263,9 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         }
     }
     reached_roots.sort_by_key(|(at, ..)| *at);
-    for (_, host, member, body) in reached_roots {
-        root_blocks.entry(host).or_default().push((member, Kind::NamedIndividual, body));
+    for (_, identity, host, member, body) in reached_roots {
+        let kind = genid_pass.anon_home_kind.get(&identity).map_or(Kind::NamedIndividual, |kind| (*kind).into());
+        root_blocks.entry((kind, host)).or_default().push(((Kind::NamedIndividual, member), body));
     }
     if !left_out.is_empty() {
         let mut seen: HashSet<*const AnnotatedComponent<RcStr>> = HashSet::new();
@@ -6275,11 +6345,11 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         crate::io::entities::missing_type(model, &declared_entities, kind, iri)
             && !header_only.contains(&crate::io::entities::closure_key(kind, iri))
     };
-    let typed_roots: HashSet<(Kind, String)> = root_blocks
+    let typed_roots: HashSet<Entity> = root_blocks
         .values()
         .flatten()
-        .filter(|(m, k, _)| states_type(*k, m))
-        .map(|(m, k, _)| (*k, m.clone()))
+        .filter(|((kind, m), _)| states_type(*kind, m))
+        .map(|(member, _)| member.clone())
         .collect();
     let missing_type = |k: Kind, iri: &str| typed_roots.contains(&(k, iri.to_string()));
     // A PUNNED IRI's annotation assertions never attach to a typed block: they are
@@ -6304,36 +6374,47 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     // block's own IRI: a property that is asserted of itself, as in
     // `ex:issued ex:issued "2008"`, is an individual and a property in the
     // individual's block. By the type of the block's kind (none for the block of an
-    // IRI's annotations) and its IRI, in the order the block's axioms name them. The
-    // OWL API 4.5.6 profile types no property for annotating an axiom.
+    // IRI's annotations) and its IRI, in the order the block's axioms name them, each
+    // with the number of the block's statements that stand ahead of it: those of the
+    // axioms before the one that names it, and that one's own where only its
+    // annotations do. The OWL API 4.5.6 profile types no property for annotating an
+    // axiom.
     let block_type = |ac: &AnnotatedComponent<RcStr>| crate::io::genid::owner_kind(&ac.component).map(|k| k.type_iri());
-    let mut also_typed: HashMap<(Option<&str>, &str), Vec<&str>> = HashMap::new();
+    let mut also_typed: HashMap<(Option<&str>, &str), Vec<(&str, usize)>> = HashMap::new();
     if !punned.is_empty() {
-        let mut naming: Vec<(&str, &AnnotatedComponent<RcStr>, Vec<&str>)> = Vec::new();
-        for ac in model.ont.iter() {
-            let Some(iri) = crate::io::genid::owner_iri(&ac.component).and_then(|iri| punned.get(&iri)) else { continue };
-            let types: Vec<&str> = crate::io::entities::kinds_named(ac, !model.owlapi_456, iri)
-                .into_iter()
-                .filter(|kind| states_type(*kind, iri))
-                .map(type_iri)
-                .filter(|t| Some(*t) != block_type(ac))
-                .collect();
-            if !types.is_empty() {
-                naming.push((iri, ac, types));
+        let mut stating: Vec<(&str, &AnnotatedComponent<RcStr>)> = model
+            .ont
+            .iter()
+            .filter_map(|ac| Some((punned.get(&crate::io::genid::owner_iri(&ac.component)?)?.as_str(), ac)))
+            .collect();
+        stating.sort_by(|a, b| crate::io::genid::cmp_annotated_axiom(a.1, b.1));
+        // How many statements each block has so far, and the axiom of the last of
+        // them: axioms that differ only in their annotations make one.
+        let mut stated: HashMap<(Option<&str>, &str), (usize, Option<&Component<RcStr>>)> = HashMap::new();
+        for (iri, ac) in stating {
+            let block = (block_type(ac), iri);
+            let (count, last) = stated.entry(block).or_default();
+            let again = last.is_some_and(|c| *c == ac.component);
+            let ahead = *count - usize::from(again);
+            if !again && crate::io::genid::states_an_edge(&ac.component) {
+                *count += 1;
+                *last = Some(&ac.component);
             }
-        }
-        naming.sort_by(|a, b| crate::io::genid::cmp_annotated_axiom(a.1, b.1));
-        for (iri, ac, types) in naming {
-            let block = also_typed.entry((block_type(ac), iri)).or_default();
-            for t in types {
-                if !block.contains(&t) {
-                    block.push(t);
+            let named = crate::io::entities::kinds_named(ac, false, iri).len();
+            for (i, kind) in crate::io::entities::kinds_named(ac, !model.owlapi_456, iri).into_iter().enumerate() {
+                let t = type_iri(kind);
+                if Some(t) == block.0 || !states_type(kind, iri) {
+                    continue;
+                }
+                let types = also_typed.entry(block).or_default();
+                if !types.iter().any(|(other, _)| *other == t) {
+                    types.push((t, if i < named { ahead } else { *count }));
                 }
             }
         }
     }
-    let also_typed = |kind: Option<Kind>, iri: &str| -> Vec<String> {
-        also_typed.get(&(kind.map(type_iri), iri)).into_iter().flatten().map(|t| t.to_string()).collect()
+    let also_typed = |kind: Option<Kind>, iri: &str| -> Vec<(String, usize)> {
+        also_typed.get(&(kind.map(type_iri), iri)).into_iter().flatten().map(|(t, at)| (t.to_string(), *at)).collect()
     };
     // The types an entity's block states: its kind where the ontology declares it or
     // has to state its type itself, then the other kinds it types it as. An entity that
@@ -6344,8 +6425,8 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         let stated = declared_entities.contains(&(kind, iri.to_string())) || states_type(kind, iri);
         stated.then(|| type_iri(kind).to_string())
     };
-    let entity_element = |kind: Kind, iri: &str| {
-        element_of(own_type(kind, iri).into_iter().chain(also_typed(Some(kind), iri)).collect(), &prefixes)
+    let entity_block = |kind: Kind, iri: &str, body: &str| {
+        typed_block(own_type(kind, iri), Vec::new(), also_typed(Some(kind), iri), body, &prefixes)
     };
     {
         let sig = crate::cmd::select::signature_entities(model);
@@ -6387,7 +6468,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                             || equiv_class.contains_key(i)
                             || disjoint_class.contains_key(i)
                             || disjoint_anon.contains_key(i)
-                            || class_pair_reifs.contains_key(i)
+                            || class_pair_reifs.contains_key(&(kind, i.to_string()))
                             || disjoint_union.contains_key(i)
                             || has_key.contains_key(i)
                     }
@@ -6395,7 +6476,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                         sub_obj_prop.contains_key(i)
                             || op_edge_inv.contains_key(i)
                             || op_inv.contains_key(i)
-                            || inv_roots.contains_key(i)
+                            || inv_roots.contains_key(&(kind, i.to_string()))
                             || inverse_of.contains_key(i)
                             || op_equiv.contains_key(i)
                             || op_disjoint.contains_key(i)
@@ -6481,10 +6562,11 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     // The `owl:Axiom` blocks for this entity's annotated `rdf:type` axioms — its
     // `Declaration`, and each property characteristic it carries. They reify like
     // any other annotated axiom and sit with the rest of the entity's blocks.
-    let type_reifs = |iri: &str| -> String {
+    let type_reifs = |entity: &Entity| -> String {
+        let iri = &entity.1;
         let mut s = String::new();
         // Two axioms that differ only in their annotations are ordered by them.
-        let reifs: Vec<&TypeReif> = type_reif.get(iri).into_iter().flatten().collect();
+        let reifs: Vec<&TypeReif> = type_reif.get(entity).into_iter().flatten().collect();
         let first = |t: &str| reifs.iter().position(|r| r.0 == t).unwrap_or(0);
         let mut reifs = reifs.clone();
         reifs.sort_by(|a, b| first(a.0).cmp(&first(b.0)).then_with(|| cmp_twin_anns(&a.1, &b.1)));
@@ -6498,10 +6580,10 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         s
     };
     // The `owl:Axiom` blocks for this entity's annotated edges (see `edge_reifs`).
-    let edge_reif_blocks = |iri: &str| -> String {
+    let edge_reif_blocks = |entity: &Entity| -> String {
         let mut s = String::new();
         // Two axioms that differ only in their annotations are ordered by them.
-        let reifs: Vec<&EdgeReif> = edge_reifs.get(iri).into_iter().flatten().collect();
+        let reifs: Vec<&EdgeReif> = edge_reifs.get(entity).into_iter().flatten().collect();
         let first = |p: &str, t: &str| reifs.iter().position(|r| r.0 == p && r.2 == t).unwrap_or(0);
         let mut reifs = reifs.clone();
         reifs.sort_by(|a, b| {
@@ -6540,6 +6622,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         write_banner(w, "Annotation properties")?;
     }
     for iri in &ann_props {
+        let entity = (Kind::AnnotationProperty, iri.clone());
         let (mut body, after) = annotation_body(iri, entity_anns(iri), None, prefixes);
         // For an annotation property, SubAnnotationPropertyOf renders after the
         // annotation assertions (unlike a class's SubClassOf, which comes first).
@@ -6564,16 +6647,16 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         }
         let (roots, defs) = order_roots(
             iri,
-            &format!("{ap_reif}{after}{}{}", type_reifs(iri), edge_reif_blocks(iri)),
+            &format!("{ap_reif}{after}{}{}", type_reifs(&entity), edge_reif_blocks(&entity)),
             reif_genids.get(iri),
             &genid_pass.nested,
             &mut stated_nested,
             prefixes,
         );
         let after = place_defs(&roots, Some(&defs));
-        let (elem, types) = entity_element(Kind::AnnotationProperty, iri);
-        write_entity(w, iri, &elem, iri, &format!("{types}{body}"), &after)?;
-        write_root_blocks(w, iri, &root_blocks, &roots, &missing_type)?;
+        let (elem, body) = entity_block(Kind::AnnotationProperty, iri, &body);
+        write_entity(w, iri, &elem, iri, &body, &after)?;
+        write_root_blocks(w, &entity, &root_blocks, &roots, &missing_type)?;
     }
 
     // Datatypes.
@@ -6583,6 +6666,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         write_banner(w, "Datatypes")?;
     }
     for iri in &datatypes {
+        let entity = (Kind::Datatype, iri.clone());
         let (abody, ann_after) = annotation_body(iri, entity_anns(iri), None, prefixes);
         let mut body = String::new();
         let mut defs_after = String::new();
@@ -6608,16 +6692,16 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         }
         let (roots, defs) = order_roots(
             iri,
-            &format!("{def_reif}{ann_after}{}", type_reifs(iri)),
+            &format!("{def_reif}{ann_after}{}", type_reifs(&entity)),
             reif_genids.get(iri),
             &genid_pass.nested,
             &mut stated_nested,
             prefixes,
         );
         let after = place_defs(&format!("{defs_after}{roots}"), Some(&defs));
-        let (elem, types) = entity_element(Kind::Datatype, iri);
-        write_entity(w, iri, &elem, iri, &format!("{types}{body}"), &after)?;
-        write_root_blocks(w, iri, &root_blocks, &roots, &missing_type)?;
+        let (elem, body) = entity_block(Kind::Datatype, iri, &body);
+        write_entity(w, iri, &elem, iri, &body, &after)?;
+        write_root_blocks(w, &entity, &root_blocks, &roots, &missing_type)?;
     }
     // A datatype's block uses the `rdfs:Datatype` element, not an `owl:` one; it
     // is passed to `write_entity` as the element name, like every other section's.
@@ -6633,6 +6717,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         write_banner(w, "Object Properties")?;
     }
     for iri in &obj_props {
+        let entity = (Kind::ObjectProperty, iri.clone());
         let mut body = String::new();
         // The definitions of the nodes this block names by id, in the order it
         // first names them; they follow the block.
@@ -6776,28 +6861,28 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         }
         // Two axioms that differ only in their annotations reify one statement,
         // in the order their annotations rank them.
-        let mut reified: Vec<&Reified> = inv_roots.get(iri).into_iter().flatten().collect();
+        let mut reified: Vec<&Reified> = inv_roots.get(&entity).into_iter().flatten().collect();
         reified.sort_by(|a, b| cmp_ann_list(&a.0, &b.0).then_with(|| a.1.cmp(&b.1)));
         let inverse_roots: String = reified.iter().map(|(_, block)| block.as_str()).collect();
         let (anon_roots, mut root_defs) = order_roots(
             iri,
             &format!(
                 "{dr_reif}{chain_reif}{ann_after}{}{}{inverse_blocks}{inverse_roots}{}",
-                type_reifs(iri),
-                edge_reif_blocks(iri),
-                chain_roots.get(iri).map_or("", String::as_str)
+                type_reifs(&entity),
+                edge_reif_blocks(&entity),
+                chain_roots.get(&entity).map_or("", String::as_str)
             ),
             reif_genids.get(iri),
             &genid_pass.nested,
             &mut stated_nested,
             prefixes,
         );
-        root_defs.extend(chain_defs.get(iri).into_iter().flatten().cloned());
+        root_defs.extend(chain_defs.get(&entity).into_iter().flatten().cloned());
         root_defs.extend(inv_defs.get(iri).into_iter().flatten().cloned());
         let after = place_defs(&format!("{defs}{anon_roots}"), Some(&root_defs));
-        let (elem, types) = entity_element(Kind::ObjectProperty, iri);
-        write_entity(w, iri, &elem, iri, &format!("{types}{body}"), &after)?;
-        write_root_blocks(w, iri, &root_blocks, &anon_roots, &missing_type)?;
+        let (elem, body) = entity_block(Kind::ObjectProperty, iri, &body);
+        write_entity(w, iri, &elem, iri, &body, &after)?;
+        write_root_blocks(w, &entity, &root_blocks, &anon_roots, &missing_type)?;
     }
 
     // Data properties.
@@ -6806,6 +6891,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     if !data_props.is_empty() {
         write_banner(w, "Data properties")?;
         for iri in &data_props {
+            let entity = (Kind::DataProperty, iri.clone());
             let mut body = String::new();
             // Logical axioms first, in the order a property block takes them:
             // equivalentProperty, subPropertyOf, the `rdf:type` characteristics,
@@ -6859,16 +6945,16 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             }
             let (abody, ann_after) = annotation_body(iri, entity_anns(iri), None, prefixes);
             body.push_str(&abody);
-            let mut reified: Vec<&Reified> = inv_roots.get(iri).into_iter().flatten().collect();
+            let mut reified: Vec<&Reified> = inv_roots.get(&entity).into_iter().flatten().collect();
             reified.sort_by(|a, b| cmp_ann_list(&a.0, &b.0).then_with(|| a.1.cmp(&b.1)));
             let frame_roots: String = reified.iter().map(|(_, block)| block.as_str()).collect();
             let (anon_roots, root_defs) = order_roots(
                 iri,
                 &format!(
                     "{dr_reif}{ann_after}{}{}{frame_roots}{}",
-                    type_reifs(iri),
-                    edge_reif_blocks(iri),
-                    chain_roots.get(iri).map_or("", String::as_str)
+                    type_reifs(&entity),
+                    edge_reif_blocks(&entity),
+                    chain_roots.get(&entity).map_or("", String::as_str)
                 ),
                 reif_genids.get(iri),
                 &genid_pass.nested,
@@ -6876,9 +6962,9 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 prefixes,
             );
             let after = place_defs(&format!("{dr_defs}{anon_roots}"), Some(&root_defs));
-            let (elem, types) = entity_element(Kind::DataProperty, iri);
-            write_entity(w, iri, &elem, iri, &format!("{types}{body}"), &after)?;
-            write_root_blocks(w, iri, &root_blocks, &anon_roots, &missing_type)?;
+            let (elem, body) = entity_block(Kind::DataProperty, iri, &body);
+            write_entity(w, iri, &elem, iri, &body, &after)?;
+            write_root_blocks(w, &entity, &root_blocks, &anon_roots, &missing_type)?;
         }
     }
 
@@ -6892,6 +6978,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     let no_sub: Vec<SubSup> = Vec::new();
     let no_genids: Vec<String> = Vec::new();
     for iri in &classes {
+        let entity = (Kind::Class, iri.clone());
         let mut body = String::new();
         let mut anon_defs = String::new();
         let mut equiv_reif = String::new();
@@ -7289,7 +7376,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         body.push_str(&abody);
         // Reifications of the annotated pairs of named classes this one is in.
         let mut dj_reif = String::new();
-        let mut pairs: Vec<&EdgeReif> = class_pair_reifs.get(iri).into_iter().flatten().collect();
+        let mut pairs: Vec<&EdgeReif> = class_pair_reifs.get(&entity).into_iter().flatten().collect();
         pairs.sort_by(|a, b| {
             iri_key(&a.2)
                 .cmp(&iri_key(&b.2))
@@ -7331,20 +7418,20 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             iri,
             &format!(
                 "{equiv_reif}{sub_reif}{dj_anon_reif}{dj_reif}{union_reif}{key_reif}{ann_reif}{}{}",
-                type_reifs(iri),
-                chain_roots.get(iri).map_or("", String::as_str)
+                type_reifs(&entity),
+                chain_roots.get(&entity).map_or("", String::as_str)
             ),
             reif_genids.get(iri),
             &genid_pass.nested,
             &mut stated_nested,
             prefixes,
         );
-        root_defs.extend(chain_defs.get(iri).into_iter().flatten().cloned());
+        root_defs.extend(chain_defs.get(&entity).into_iter().flatten().cloned());
         let after = place_defs_after(&anon_defs, &format!("{list_defs}{reifs}"), Some(&root_defs));
         let anon_roots = reifs;
-        let (elem, types) = entity_element(Kind::Class, iri);
-        write_entity(w, iri, &elem, iri, &format!("{types}{body}"), &after)?;
-        write_root_blocks(w, iri, &root_blocks, &anon_roots, &missing_type)?;
+        let (elem, body) = entity_block(Kind::Class, iri, &body);
+        write_entity(w, iri, &elem, iri, &body, &after)?;
+        write_root_blocks(w, &entity, &root_blocks, &anon_roots, &missing_type)?;
     }
     // owl:Thing is a built-in class, and an UNDECLARED entity carrying only
     // annotations belongs in the trailing catch-all like any other: a bare
@@ -7366,26 +7453,9 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     if !individuals.is_empty() {
         write_banner(w, "Individuals")?;
         for iri in &individuals {
+            let entity = (Kind::NamedIndividual, iri.clone());
             let (abody, ann_after) = annotation_body(iri, entity_anns(iri), None, prefixes);
             let mut body = String::new();
-            // Its declared type first, where the document states it, then every
-            // class it is asserted to be of and every other kind its axioms name it
-            // as; the last that may names the element ([`names_an_element`]). OBI does both: one obsolete role typed
-            // `owl:Thing` is an `owl:Thing` with `owl:NamedIndividual` inside, and
-            // the rest, typed by OBI's classes, are `owl:NamedIndividual`s.
-            let mut types: Vec<String> = own_type(Kind::NamedIndividual, iri).into_iter().collect();
-            let also = also_typed(Some(Kind::NamedIndividual), iri);
-            for t in sorted_res(&ind_types, iri) {
-                if t == *iri && also.iter().any(|t| t == type_iri(Kind::Class)) {
-                    types.push(type_iri(Kind::Class).to_string());
-                }
-                types.push(t);
-            }
-            types.extend(also);
-            let mut stated = HashSet::new();
-            types.retain(|t| stated.insert(t.clone()));
-            let (elem, types) = element_of(types, prefixes);
-            body.push_str(&types);
             // A named type is a bare `rdf:resource` and sorts ahead of every
             // expression; the expressions follow, in class-expression order. An annotated
             // one is a node of its own, as an annotated domain is.
@@ -7533,9 +7603,9 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 iri,
                 &format!(
                     "{ce_type_reif}{ann_after}{}{prop_reifs}{}{negs}{}",
-                    type_reifs(iri),
-                    edge_reif_blocks(iri),
-                    chain_roots.get(iri).map_or("", String::as_str)
+                    type_reifs(&entity),
+                    edge_reif_blocks(&entity),
+                    chain_roots.get(&entity).map_or("", String::as_str)
                 ),
                 reif_genids.get(iri),
                 &genid_pass.nested,
@@ -7543,8 +7613,20 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 prefixes,
             );
             let after = place_defs(&format!("{type_defs}{anon_roots}"), Some(&root_defs));
+            // Its declared type first, where the document states it, then every
+            // class it is asserted to be of; the last of its types that may name the
+            // element does ([`names_an_element`]). OBI has both: one obsolete role
+            // typed `owl:Thing` is an `owl:Thing` with `owl:NamedIndividual` inside, and
+            // the rest, typed by OBI's classes, are `owl:NamedIndividual`s.
+            let (elem, body) = typed_block(
+                own_type(Kind::NamedIndividual, iri),
+                sorted_res(&ind_types, iri),
+                also_typed(Some(Kind::NamedIndividual), iri),
+                &body,
+                prefixes,
+            );
             write_entity(w, iri, &elem, iri, &body, &after)?;
-            write_root_blocks(w, iri, &root_blocks, &anon_roots, &missing_type)?;
+            write_root_blocks(w, &entity, &root_blocks, &anon_roots, &missing_type)?;
         }
     }
     // Anonymous individuals are their own pass, OUTSIDE the banner gate above:
@@ -7625,8 +7707,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             let after = place_defs(&after, Some(&root_defs));
             // An `rdf:Description` unless the IRI is a property that annotates itself,
             // with no per-entity comment or separators.
-            let (elem, types) = element_of(also_typed(None, iri), prefixes);
-            let body = format!("{types}{body}");
+            let (elem, body) = typed_block(None, Vec::new(), also_typed(None, iri), &body, prefixes);
             let about = esc_attr(iri);
             let block = match body.as_str() {
                 "" => format!("    <{elem} rdf:about=\"{about}\"/>\n"),
