@@ -8906,12 +8906,8 @@ fn run_op(
         }
         Op::Materialize { reasoner, create_new_ontology, properties, term_files } => {
             let kind = cmd::reason::ReasonerKind::parse_without_emr(reasoner.as_deref().unwrap_or("elk"))?;
-            let mut raw = properties.clone();
-            for tf in term_files {
-                raw.extend(read_terms(&repo.dir.join(tf))?);
-            }
-            let props: std::collections::HashSet<String> =
-                raw.iter().map(|t| cmd::select::expand(&model, t)).collect();
+            let files: Vec<PathBuf> = term_files.iter().map(|file| repo.dir.join(file)).collect();
+            let props = cmd::materialize::properties(&model, properties, &files)?;
             let materialize =
                 |model| cmd::materialize::materialize_with(model, &props, kind, create_new_ontology.unwrap_or(false));
             match closure {
@@ -10096,11 +10092,6 @@ fn extract_echo_iris(line: &str) -> Vec<String> {
         }
     }
     out
-}
-
-fn read_terms(path: &Path) -> Result<Vec<String>> {
-    let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    Ok(text.lines().filter_map(crate::cmd::select::term_line).map(str::to_string).collect())
 }
 
 /// The `owl:imports` resolution map for this build.
