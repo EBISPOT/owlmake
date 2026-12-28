@@ -1,0 +1,5 @@
+exit 0
+make IMP=false MIR=false tmp/all.txt
+cat mirror/a.owl base.txt > tmp/all.txt
+echo made tmp/all.txt >> runs.txt
+cat tmp/all.txt runs.txt > out.txt

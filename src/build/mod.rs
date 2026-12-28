@@ -5947,6 +5947,16 @@ fn ensure_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> R
 
 /// The mirror of `imp`, made where this run is to make it.
 fn mirror_as_made(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> Result<PathBuf> {
+    // A run that fetches the mirrors makes one of a plain rule as it makes any file:
+    // where it is absent, or older than a file the rule is made from. OBA's
+    // `mirror/obi.owl: tmp/obi_mireot_terms.txt` is such a rule, and a build that finds
+    // the mirror up to date leaves it. `--rebuild mirrors` asks for each to be made, and
+    // one a phony rule fetches and stages is made whenever a run looks at it.
+    let by_its_age = !imp.mirror_steps.is_empty()
+        && !stages_its_mirror(repo, imp)
+        && !imp.mirror_inputs.iter().any(|input| repo.leaves_no_file(&mirror_input_path(input)))
+        && !made_again_anyway(repo, &mirror_file(repo.plan, imp));
+    let refresh = refresh && !by_its_age;
     let mirror_dir = mirror_dir(repo);
     let dest = mirror_dir.join(format!("{}.owl", imp.id));
     // A mirror nothing in the build makes is a file the repository holds, read as
@@ -6053,11 +6063,8 @@ fn mirror_as_made(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> 
         // The explicit `MIR=false` above still refuses — that pin was stated
         // about this run (P5) — and the fetch announces itself.
         match &outdated {
-            Some(input) => status!(
-                "make: mirror `{}` is kept by default but older than {input} — making it again",
-                imp.id
-            ),
-            None => status!("make: mirror `{}` is kept by default but absent — fetching it this once", imp.id),
+            Some(input) => status!("make: mirror `{}` is older than {input} — making it again", imp.id),
+            None => status!("make: mirror `{}` is absent — making it", imp.id),
         }
     }
     let Some(mut held) = held else {

@@ -1,0 +1,3 @@
+a mirror
+base
+made tmp/all.txt

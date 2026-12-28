@@ -1,0 +1,15 @@
+made mirror/a.owl
+made imports/a_import.owl
+fetched b
+made imports/b_import.owl
+again
+fetched b
+made imports/b_import.owl
+made mirror/a.owl
+made imports/a_import.owl
+fetched b
+made imports/b_import.owl
+Ontology(<http://example.org/a>)
+# a term
+# a new term
+Ontology(<http://example.org/b>)
