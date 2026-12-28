@@ -1,8 +1,9 @@
 //! The headings of a functional-syntax document.
 //!
 //! The comment above an entity's axioms names it by a prefix where one applies. An
-//! entity whose IRI is all that a prefix stands for is `ex:` there, though no axiom can
-//! name it so: `ex:` is no name in the syntax, and the axioms have the IRI in full.
+//! entity whose IRI is all that a prefix stands for, and has no local name of its own, as
+//! `http://example.org/`, is `ex:` there, though no axiom can name it so: `ex:` is no name
+//! in the syntax, and the axioms have the IRI in full.
 
 use std::collections::HashMap;
 
@@ -12,8 +13,8 @@ use horned_owl::model::NamedOWLEntityKind;
 use super::entities;
 use crate::model::Onto;
 
-/// The prefix of each IRI that is all a prefix of `prefixes` stands for, among those
-/// `ont` declares and those of `declared`.
+/// The prefix of each IRI with no local name that is all a prefix of `prefixes` stands
+/// for, among those `ont` declares and those of `declared`.
 pub(crate) fn bare(
     ont: &Onto,
     declared: &[(NamedOWLEntityKind, String)],
@@ -24,6 +25,7 @@ pub(crate) fn bare(
     let stated = ont.iter().filter_map(|ac| entities::declaration(&ac.component).map(|(_, iri)| iri));
     stated
         .chain(declared.iter().map(|(_, iri)| iri.as_str()))
+        .filter(|iri| crate::owlapi_hash::iri_split(iri).1.is_empty())
         .filter_map(|iri| Some((iri.to_string(), namespaces.get(iri)?.to_string())))
         .collect()
 }
