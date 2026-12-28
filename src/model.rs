@@ -396,7 +396,7 @@ pub struct Model {
     /// a command that works on the root alone, and a save, leave it here for the
     /// next command that works on the closure.
     pub imports_apart: Option<ImportsApart>,
-    /// What the commands before have added to the ontologies this one imports.
+    /// What the commands before have done to the ontologies this one imports.
     pub imports_changed: ImportsChanged,
     /// Where the imports of this document are found, for a command that works on
     /// the closure of a document read without it.

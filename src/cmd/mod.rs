@@ -899,7 +899,7 @@ pub(crate) fn closure_documents(model: &Model) -> Result<(Model, Vec<(crate::mod
 }
 
 /// Each ontology of the imports closure lent to `model`, read again from where the
-/// closure was read from, with what the commands before have added to it.
+/// closure was read from, with what the commands before have done to it.
 pub(crate) fn imported_documents(model: &Model) -> Result<Vec<(crate::model::ImportSource, Model)>> {
     let read = |source: &crate::model::ImportSource| -> Result<_> {
         let mut imported = match &source.path {

@@ -15251,6 +15251,30 @@ fn minimal_intermediates_are_taken_out_in_one_pass() {
     let _ = std::fs::remove_file(&out);
 }
 
+/// `--intermediates minimal` and `none` take out of a module the classes an import
+/// states as they do the ontology's own, as ROBOT 1.9.11 does: `A`, a subclass of
+/// `B` here, is one of `E`, the import's topmost class, once those between are out.
+#[test]
+fn intermediates_an_import_states_are_taken_out() {
+    let out = tmp("intermediates-import.ofn");
+    for mode in ["minimal", "none"] {
+        let run = bin()
+            .args(["extract", "-m", "BOT", "--term", "http://example.org/intermediates#A", "--intermediates", mode])
+            .arg("--catalog")
+            .arg(robot_fixture("intermediates-catalog.xml"))
+            .arg("-i")
+            .arg(robot_fixture("intermediates.ofn"))
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{mode}: {}", String::from_utf8_lossy(&run.stderr));
+        let robot = fixture_text(&format!("intermediates.{mode}.robot.ofn"));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), robot, "{mode}");
+    }
+    let _ = std::fs::remove_file(&out);
+}
+
 /// `template --ancestors` as ROBOT 1.9.11 writes it over `mireot.ofn`: each
 /// term of the generated axioms the input names comes with the ancestors the
 /// input gives it and their labels, before any merge. A value after the switch
