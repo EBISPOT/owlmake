@@ -1,6 +1,7 @@
 a mirror
 base
 b upstream
+b upstream again
 made tmp/all.txt
 b as committed
 made mirror/b.txt

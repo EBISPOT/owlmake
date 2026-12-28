@@ -9,6 +9,7 @@ IMPORTS = a
 out.txt:
 	$(MAKE) IMP=false MIR=false tmp/all.txt imports/local-b.txt
 	cat imports/local-b.txt >> runs.txt
+	echo b upstream again >> upstream/b.txt
 	$(MAKE) IMP=false imports/local-b.txt
 	cat tmp/all.txt imports/local-b.txt runs.txt > $@
 
