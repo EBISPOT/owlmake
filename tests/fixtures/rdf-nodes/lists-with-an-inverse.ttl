@@ -1,0 +1,14 @@
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+# Lists of disjoint properties that hold the inverse of one, which only an object property has.
+<http://example.org/lists-with-an-inverse> a owl:Ontology .
+ex:p a owl:ObjectProperty . ex:q a owl:ObjectProperty . ex:both a owl:ObjectProperty , owl:DatatypeProperty .
+ex:d a owl:DatatypeProperty . ex:e a owl:DatatypeProperty . ex:a a owl:AnnotationProperty .
+[] a owl:AllDisjointProperties ; owl:members ( ex:p [ owl:inverseOf ex:p ] ex:d ) .
+[] a owl:AllDisjointProperties ; owl:members ( [ owl:inverseOf ex:p ] ex:e ) ; rdfs:comment "an inverse first" .
+[] a owl:AllDisjointProperties ; owl:members ( ex:q ex:both ex:d [ owl:inverseOf ex:q ] ) .
+ex:n a owl:AllDisjointProperties ; owl:members ( ex:q ex:a [ owl:inverseOf ex:p ] ex:e ) ; rdfs:comment "a named node" .

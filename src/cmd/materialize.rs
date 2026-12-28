@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use clap::Args as ClapArgs;
 use horned_owl::model::{
     AnnotatedComponent, ClassExpression as CE, Component, MutableOntology, ObjectPropertyExpression as OPE, SubClassOf,
@@ -69,16 +69,25 @@ pub fn step(
     let mut model = crate::cmd::take_or_load(piped, args.input.as_deref(), &args.common)?;
     args.common.apply(&mut model)?;
 
-    // Gather properties from --term and any --term-file inputs.
-    let mut raw: Vec<String> = args.term.clone();
-    for path in &args.term_file {
-        raw.extend(read_terms(path)?);
-    }
-    let props: HashSet<String> = raw.iter().map(|t| select::expand(&model, t)).collect();
+    let props = properties(&model, &args.term, &args.term_file)?;
 
     let mut model = materialize_with(model, &props, kind, args.create_new_ontology.unwrap_or(false))?;
     crate::cmd::maybe_save(&mut model, args.output.as_deref(), args.format.as_deref())?;
     Ok(Some(model))
+}
+
+/// The properties `--term` and `--term-file` ask for ([`select::collect_terms`]). None
+/// asks for every object property, and so do terms none of which names an IRI.
+pub(crate) fn properties(
+    model: &crate::model::Model,
+    terms: &[String],
+    term_files: &[PathBuf],
+) -> Result<HashSet<String>> {
+    let named = select::collect_terms(model, terms, term_files)?;
+    if named.is_empty() && !terms.is_empty() {
+        status!("materialize: no --term names an IRI, so every object property is materialized");
+    }
+    Ok(named)
 }
 
 /// Check `model` with `kind`, then, unless `create_new_ontology`, assert the
@@ -167,14 +176,6 @@ fn materialize_imports(
         model.imports_changed.add(source, gained);
     }
     Ok(())
-}
-
-/// Read property terms from a file: one IRI/CURIE per line, read the same way
-/// every other `--term-file` is (see [`crate::cmd::select::term_line`]).
-fn read_terms(path: &std::path::Path) -> Result<Vec<String>> {
-    let text = std::fs::read_to_string(path)
-        .with_context(|| format!("reading term file {}", path.display()))?;
-    Ok(text.lines().filter_map(crate::cmd::select::term_line).map(str::to_string).collect())
 }
 
 /// Assert inferred existential restrictions over `props` (all when empty),

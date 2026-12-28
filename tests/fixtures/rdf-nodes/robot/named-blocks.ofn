@@ -1,0 +1,90 @@
+Prefix(:=<http://example.org/named-blocks#>)
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/named-blocks>
+Annotation(Annotation(rdfs:comment "of the ontology") rdfs:label "named blocks")
+
+Declaration(Class(ex:A))
+Declaration(Class(ex:B))
+Declaration(Class(ex:C))
+Declaration(Class(ex:n14))
+Declaration(ObjectProperty(ex:p))
+Declaration(ObjectProperty(ex:q))
+Declaration(ObjectProperty(ex:r))
+Declaration(DataProperty(ex:d))
+Declaration(DataProperty(ex:e))
+Declaration(NamedIndividual(ex:i))
+Declaration(NamedIndividual(ex:j))
+Declaration(NamedIndividual(ex:k))
+Declaration(NamedIndividual(ex:n14))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: ex:p (ex:p)
+
+DisjointObjectProperties(Annotation(rdfs:comment "object properties") ex:p ex:q ex:r)
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: ex:d (ex:d)
+
+DisjointDataProperties(Annotation(owl:versionInfo "1") ex:d ex:e)
+
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:A (ex:A)
+
+SubClassOf(Annotation(rdfs:comment "another") ex:A ex:B)
+SubClassOf(Annotation(rdfs:comment "one") ex:A ex:B)
+DisjointClasses(Annotation(rdfs:comment "a blank node") ex:A ex:C)
+
+# Class: ex:B (ex:B)
+
+SubClassOf(Annotation(Annotation(rdfs:label "inner") rdfs:comment "outer") ex:B ex:C)
+DisjointClasses(Annotation(rdfs:comment "of the axiom") ex:B ex:C)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: ex:i (ex:i)
+
+NegativeObjectPropertyAssertion(ex:p ex:i ex:j)
+NegativeObjectPropertyAssertion(ex:q ex:i ex:k)
+NegativeDataPropertyAssertion(Annotation(rdfs:comment "a value") ex:d ex:i "v")
+
+# Individual: ex:j (ex:j)
+
+
+# Individual: ex:k (ex:k)
+
+ObjectPropertyAssertion(ex:q ex:k ex:n14)
+
+# Individual: ex:n14 (ex:n14)
+
+ClassAssertion(Annotation(rdfs:label "of the type") ex:C ex:n14)
+ObjectPropertyAssertion(ex:p ex:n14 ex:i)
+DataPropertyAssertion(ex:d ex:n14 "of the individual")
+
+
+DisjointClasses(ex:A ex:B ObjectSomeValuesFrom(ex:p ex:C))
+DifferentIndividuals(Annotation(rdfs:comment "members") ex:i ex:j)
+DifferentIndividuals(ex:i ex:j ex:k)
+ObjectPropertyAssertion(ex:q _:genid2147483648 ex:j)
+)

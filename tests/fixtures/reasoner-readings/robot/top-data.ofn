@@ -1,0 +1,86 @@
+Prefix(:=<http://example.org/top-data.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/top-data.owl>
+
+Declaration(Class(<http://example.org/Above>))
+Declaration(Class(<http://example.org/Domain>))
+Declaration(Class(<http://example.org/Every>))
+Declaration(Class(<http://example.org/Keyed>))
+Declaration(Class(<http://example.org/Never>))
+Declaration(DataProperty(<http://example.org/above>))
+Declaration(DataProperty(<http://example.org/code>))
+Declaration(NamedIndividual(<http://example.org/a>))
+Declaration(NamedIndividual(<http://example.org/b>))
+############################
+#   Data Properties
+############################
+
+# Data Property: owl:topDataProperty (owl:topDataProperty)
+
+SubDataPropertyOf(owl:topDataProperty <http://example.org/above>)
+DataPropertyDomain(owl:topDataProperty <http://example.org/Domain>)
+DataPropertyRange(owl:topDataProperty xsd:integer)
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/Above> (<http://example.org/Above>)
+
+SubClassOf(<http://example.org/Above> <http://example.org/Domain>)
+SubClassOf(<http://example.org/Above> <http://example.org/Every>)
+SubClassOf(<http://example.org/Above> owl:Thing)
+
+# Class: <http://example.org/Domain> (<http://example.org/Domain>)
+
+EquivalentClasses(<http://example.org/Domain> <http://example.org/Every> owl:Thing)
+
+# Class: <http://example.org/Keyed> (<http://example.org/Keyed>)
+
+SubClassOf(<http://example.org/Keyed> <http://example.org/Domain>)
+SubClassOf(<http://example.org/Keyed> <http://example.org/Every>)
+SubClassOf(<http://example.org/Keyed> owl:Thing)
+
+# Class: <http://example.org/Never> (<http://example.org/Never>)
+
+SubClassOf(<http://example.org/Never> <http://example.org/Domain>)
+SubClassOf(<http://example.org/Never> <http://example.org/Every>)
+SubClassOf(<http://example.org/Never> owl:Thing)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://example.org/a> (<http://example.org/a>)
+
+ClassAssertion(<http://example.org/Domain> <http://example.org/a>)
+ClassAssertion(<http://example.org/Every> <http://example.org/a>)
+ClassAssertion(<http://example.org/Keyed> <http://example.org/a>)
+ClassAssertion(owl:Thing <http://example.org/a>)
+DataPropertyAssertion(<http://example.org/code> <http://example.org/a> "1")
+
+# Individual: <http://example.org/b> (<http://example.org/b>)
+
+ClassAssertion(<http://example.org/Domain> <http://example.org/b>)
+ClassAssertion(<http://example.org/Every> <http://example.org/b>)
+ClassAssertion(<http://example.org/Keyed> <http://example.org/b>)
+ClassAssertion(owl:Thing <http://example.org/b>)
+DataPropertyAssertion(<http://example.org/code> <http://example.org/b> "1")
+DataPropertyAssertion(owl:topDataProperty <http://example.org/b> "any")
+
+
+SubClassOf(DataAllValuesFrom(owl:topDataProperty xsd:string) <http://example.org/Never>)
+SubClassOf(DataMinCardinality(2 owl:topDataProperty xsd:string) <http://example.org/Every>)
+SubClassOf(DataMaxCardinality(1 owl:topDataProperty) <http://example.org/Never>)
+DifferentIndividuals(<http://example.org/a> <http://example.org/b>)
+HasKey(<http://example.org/Keyed> () (<http://example.org/code>))
+)
