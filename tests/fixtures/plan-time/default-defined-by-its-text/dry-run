@@ -1,0 +1,4 @@
+exit 0
+echo defined > defined.txt
+cat defined.txt > out.txt
+echo "[]" >> out.txt

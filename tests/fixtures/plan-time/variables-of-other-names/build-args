@@ -1,0 +1,4 @@
+a/b=2
+env a.b=3
+env c-d=4
+env speed@home=fast

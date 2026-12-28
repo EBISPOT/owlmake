@@ -1,0 +1,1 @@
+EXTRA=out.txt: third.txt :: `EXTRA=out.txt: third.txt`, from the command line

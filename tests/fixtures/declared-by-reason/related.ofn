@@ -1,0 +1,7 @@
+Prefix(:=<http://example.org/>)
+Ontology(<http://example.org/related.owl>
+Declaration(Class(:P))
+SubClassOf(:P :Q)
+ClassAssertion(:P :lone)
+SubClassOf(:P ObjectSomeValuesFrom(:r :S))
+)

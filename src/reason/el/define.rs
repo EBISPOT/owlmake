@@ -40,7 +40,7 @@ impl Definable {
         let _mem_guard = spawn_mem_watchdog();
         let t0 = crate::time::Instant::now();
         let timing = std::env::var_os("OWLMAKE_TIMING").is_some();
-        let mut builder = Reasoner::normalize(model, &[], false, t0, timing);
+        let mut builder = Reasoner::normalize(model, &[], None, t0, timing);
         builder.inline_passthrough_conjunctions(timing);
         let roles: Vec<RId> =
             roles.into_iter().filter_map(|r| builder.role_to_rid.get(r).copied()).collect();

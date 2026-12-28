@@ -15,6 +15,9 @@ use crate::cmd::reason::ReasonerKind;
 use crate::cmd::select;
 use crate::reason::Reasoner;
 
+const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
+const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
+
 #[derive(ClapArgs)]
 pub struct Args {
     #[arg(short, long)]
@@ -102,6 +105,9 @@ pub fn materialize_with(
     // outlives its imports.
     crate::cmd::end_outliving_closure(&mut model);
     materialize_imports(&mut model, props, kind, create_new_ontology)?;
+    if crate::cmd::reason::changed_to_classify(&model, kind.property_check(true), true) {
+        model.mark_root_changed();
+    }
     if let Some(superclasses) = superclasses(&model, props, kind, create_new_ontology)? {
         let (existential, named) = (superclasses.relations.len(), superclasses.named.len());
         assert_superclasses(&mut model, superclasses);
@@ -220,6 +226,24 @@ fn assert_superclasses(
     asserted
 }
 
+/// Fail where one of `defined`, the classes the ontology's own axioms define, is told
+/// equal to `owl:Nothing`. That is all the structural reasoner knows of an unsatisfiable
+/// class: one told only that it is below `owl:Nothing` passes. It knows it only where no
+/// property is materialized: the classes that stand for restrictions leave `owl:Nothing`
+/// alone in its node ([`Told::with_ends_apart`](crate::reason::told::Told::with_ends_apart)).
+fn validate_told(model: &crate::model::Model, defined: &HashSet<String>) -> Result<()> {
+    let told = crate::reason::told::Told::of(model);
+    let unsat: Vec<String> =
+        told.bottom.iter().filter(|c| c.as_str() != OWL_NOTHING && defined.contains(*c)).cloned().collect();
+    crate::cmd::reason::validate(&crate::cmd::reason::Validation {
+        consistent: true,
+        unsatisfiable: &crate::cmd::reason::unsatisfiable_in_node_order(ReasonerKind::Structural, &unsat, Vec::new),
+        unsatisfiable_properties: &[],
+        dump: None,
+        allow_incoherent: None,
+    })
+}
+
 /// Check `model` with `kind`, then, unless `only_check`, find the direct superclass
 /// expressions `kind` infers over `props` (all the ontology's object properties when
 /// empty) that neither the ontology nor its imports state. Under an EL reasoner the
@@ -234,9 +258,6 @@ fn superclasses(
     if only_check || !matches!(kind, ReasonerKind::Elk | ReasonerKind::Owlmake) {
         crate::cmd::reason::validate_model(model, kind, true)?;
     }
-    if only_check {
-        return Ok(None);
-    }
     // Directness is a question the CLASS HIERARCHY answers, so it is computed
     // in a synthetic space: one named class per (property, filler) pair,
     // equivalent to the restriction it stands for, classified together with the
@@ -250,8 +271,6 @@ fn superclasses(
     // class gains superclasses only where the ontology's own axioms define it:
     // a `SubClassOf` it is the subclass of, or an equivalence, disjointness or
     // disjoint union it is a member of.
-    const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
-    const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
     let mut classes: std::collections::BTreeSet<String> = Default::default();
     let mut all_props: std::collections::BTreeSet<String> = Default::default();
     let mut defined: HashSet<String> = HashSet::new();
@@ -283,6 +302,12 @@ fn superclasses(
         v.sort();
         v
     };
+    if kind == ReasonerKind::Structural && prop_list.is_empty() {
+        validate_told(model, &defined)?;
+    }
+    if only_check {
+        return Ok(None);
+    }
     let Existentials { mut relations, mut named_subs, unsat, consistent } =
         existential_relations(model, &prop_list, &classes, kind)?;
     relations.retain(|(c, _, _)| defined.contains(c));
@@ -421,8 +446,6 @@ pub(crate) fn expression_superclasses(
     direct: bool,
     with_nothing: bool,
 ) -> ExpressionSuperclasses {
-    const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
-    const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
     let mut classes = std::collections::BTreeSet::new();
     let mut properties = std::collections::BTreeSet::new();
     for ac in model.ont.iter().filter(|ac| !model.imported_components.contains(*ac)) {
@@ -545,7 +568,8 @@ pub(crate) fn existential_relations(
         let (aux, aux_map) =
             with_restriction_classes(model, prop_list.iter().flat_map(|p| classes.iter().map(move |c| (p, c))));
         if !kind.is_builtin_el() {
-            let direct = crate::cmd::reason::direct_superclass_nodes(&aux, kind, kind.datatypes(true))?;
+            let direct =
+                crate::cmd::reason::direct_superclass_nodes(&aux, kind, kind.datatypes(true), !aux_map.is_empty())?;
             let mut relations: Vec<(String, String, String)> = Vec::new();
             let mut named_subs: Vec<(String, String)> = Vec::new();
             for (sub, sup) in direct {

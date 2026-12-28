@@ -1,0 +1,9 @@
+exit 0
+echo "any q mine" > q.t
+echo "in r all and r.t r.in" > r.t
+echo "in s all s.in extra" > s.t
+echo "in w later w.in" > w.t
+echo "in h hers" > h.u
+echo "in p $TWO other" > p.v
+echo "first n" > n.m
+cp n.m n.out

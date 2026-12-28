@@ -1,0 +1,1 @@
+a line that is no rule, no variable and no directive (`echo 2 >> $@`): a line of a recipe starts with a tab, and this one with a blank

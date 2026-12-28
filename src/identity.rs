@@ -199,7 +199,7 @@ impl Ontology<RcStr> for Stated {
 
 impl MutableOntology<RcStr> for Stated {
     fn insert<AA: Into<Axiom>>(&mut self, ac: AA) -> bool {
-        self.held.insert(&mut self.ont, ac.into())
+        self.held.insert(&mut self.ont, strings::one_of_each(ac.into()))
     }
 
     fn take(&mut self, ac: &Axiom) -> Option<Axiom> {

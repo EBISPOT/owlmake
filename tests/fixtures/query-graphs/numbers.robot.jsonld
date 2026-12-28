@@ -1,0 +1,60 @@
+{
+  "@id" : "http://example.org/A",
+  "http://example.org/d" : 1.0,
+  "http://example.org/e" : "1.5e400",
+  "http://example.org/f" : 1.0E-5,
+  "g" : "INF",
+  "h" : "1",
+  "http://example.org/i" : "3000000000",
+  "http://example.org/j" : "05",
+  "http://example.org/k" : "-0",
+  "http://example.org/l" : "+7",
+  "http://example.org/m" : 2147483647,
+  "@context" : {
+    "m" : {
+      "@id" : "http://example.org/m",
+      "@type" : "http://www.w3.org/2001/XMLSchema#integer"
+    },
+    "h" : {
+      "@id" : "http://example.org/h",
+      "@type" : "http://www.w3.org/2001/XMLSchema#boolean"
+    },
+    "l" : {
+      "@id" : "http://example.org/l",
+      "@type" : "http://www.w3.org/2001/XMLSchema#integer"
+    },
+    "d" : {
+      "@id" : "http://example.org/d",
+      "@type" : "http://www.w3.org/2001/XMLSchema#double"
+    },
+    "f" : {
+      "@id" : "http://example.org/f",
+      "@type" : "http://www.w3.org/2001/XMLSchema#double"
+    },
+    "e" : {
+      "@id" : "http://example.org/e",
+      "@type" : "http://www.w3.org/2001/XMLSchema#double"
+    },
+    "i" : {
+      "@id" : "http://example.org/i",
+      "@type" : "http://www.w3.org/2001/XMLSchema#integer"
+    },
+    "k" : {
+      "@id" : "http://example.org/k",
+      "@type" : "http://www.w3.org/2001/XMLSchema#integer"
+    },
+    "j" : {
+      "@id" : "http://example.org/j",
+      "@type" : "http://www.w3.org/2001/XMLSchema#integer"
+    },
+    "g" : {
+      "@id" : "http://example.org/g",
+      "@type" : "http://www.w3.org/2001/XMLSchema#double"
+    },
+    "@vocab" : "http://example.org/",
+    "rdf" : "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+    "owl" : "http://www.w3.org/2002/07/owl#",
+    "xsd" : "http://www.w3.org/2001/XMLSchema#",
+    "rdfs" : "http://www.w3.org/2000/01/rdf-schema#"
+  }
+}

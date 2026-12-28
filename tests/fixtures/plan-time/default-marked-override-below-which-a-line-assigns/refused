@@ -1,0 +1,1 @@
+`MODE = fast` below `override MODE ?= …`, which changes `MODE` only where the environment of a run gives it a value

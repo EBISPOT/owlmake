@@ -1,0 +1,4 @@
+exit 0
+echo undefined > undefined.txt
+cat undefined.txt > out.txt
+echo "[]" >> out.txt

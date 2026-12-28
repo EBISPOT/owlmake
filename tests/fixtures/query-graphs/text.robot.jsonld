@@ -1,0 +1,18 @@
+{
+  "@id" : "http://example.org/A",
+  "x" : "tab\tnew\nline\rquote\"apos' <&>",
+  "y" : "é ü 😀 \\ /",
+  "@context" : {
+    "y" : {
+      "@id" : "http://example.org/y"
+    },
+    "x" : {
+      "@id" : "http://example.org/x"
+    },
+    "@vocab" : "http://example.org/",
+    "rdf" : "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+    "owl" : "http://www.w3.org/2002/07/owl#",
+    "xsd" : "http://www.w3.org/2001/XMLSchema#",
+    "rdfs" : "http://www.w3.org/2000/01/rdf-schema#"
+  }
+}

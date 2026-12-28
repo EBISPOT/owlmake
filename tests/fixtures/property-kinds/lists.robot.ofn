@@ -1,0 +1,67 @@
+Prefix(:=<http://example.org/lists#>)
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/lists>
+
+Declaration(Class(ex:X))
+Declaration(ObjectProperty(ex:b1))
+Declaration(ObjectProperty(ex:b3))
+Declaration(ObjectProperty(ex:o1))
+Declaration(DataProperty(ex:b1))
+Declaration(DataProperty(ex:b3))
+Declaration(DataProperty(ex:d1))
+Declaration(DataProperty(ex:d2))
+Declaration(AnnotationProperty(ex:a1))
+Declaration(AnnotationProperty(ex:a2))
+Declaration(AnnotationProperty(ex:a3))
+Declaration(AnnotationProperty(ex:a4))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: ex:a4 (ex:a4)
+
+DisjointObjectProperties(Annotation(rdfs:comment "object") ex:a4 ex:d1 ex:o1)
+
+# Object Property: ex:b1 (ex:b1)
+
+DisjointObjectProperties(ex:b1 ex:d1 ex:d2)
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: ex:a1 (ex:a1)
+
+EquivalentDataProperties(ex:a1 ex:a2)
+DataPropertyDomain(ex:a1 ex:X)
+DisjointDataProperties(ex:a1 ex:a2 ex:a3)
+
+# Data Property: ex:a2 (ex:a2)
+
+SubDataPropertyOf(ex:a2 ex:a3)
+
+# Data Property: ex:a4 (ex:a4)
+
+DisjointDataProperties(ex:a4 ex:b3 ex:o1)
+
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:X (ex:X)
+
+AnnotationAssertion(ex:a1 ex:X "a value")
+
+
+)

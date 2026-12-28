@@ -1,0 +1,14 @@
+exit 0
+echo 'a:b.txt own' >> log.txt
+echo 'b$x.txt all' > 'b$x.txt'
+echo 'c:d.txt all' >> log.txt
+echo 'one.txt all' > 'one.txt'
+echo 'f:one.txt one one.txt' >> log.txt
+echo 'two.txt all' > 'two.txt'
+echo 'f:two.txt two two.txt' >> log.txt
+echo 's$one.txt one one.txt' > 's$one.txt'
+echo 'p$q.up p$q p$q.low' > 'p$q.up'
+echo 'o:o$.txt all' >> log.txt
+echo 'a:b.txt b$x.txt c:d.txt f:one.txt f:two.txt s$one.txt p$q.up and o:o$.txt' > out.txt
+cat 'b$x.txt' 's$one.txt' 'p$q.up' log.txt >> out.txt
+echo 'one.txt two.txt b$x.txt' > again.txt

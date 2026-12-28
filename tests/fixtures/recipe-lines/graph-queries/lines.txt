@@ -1,0 +1,7 @@
+t1.ofn	query -i edit.ofn --use-graphs true --query classes.rq t1.csv convert -o t1.ofn
+t2.owl	query -i edit.ofn --use-graphs true --query classes.rq t2.csv annotate -V http://example.org/v -o t2.owl
+t3.obo	query -i edit.ofn --use-graphs true --query classes.rq t3.csv convert --check false -o t3.obo
+t4.ofn	query -i edit.ofn --use-graphs true --construct graph.rq t4.ttl convert -o t4.ofn
+t5.ofn	query -i edit.ofn --use-graphs true --query classes.rq t5.csv query --query classes.rq t5.own.csv convert -o t5.ofn
+t6.ofn	merge -i edit.ofn --collapse-import-closure false query --use-graphs true --query classes.rq t6.csv reason -o t6.ofn
+t7.ofn	query -i edit.ofn --use-graphs true --query classes.rq t7.csv merge -o t7.ofn

@@ -1,0 +1,47 @@
+Prefix(:=<http://example.org/edit.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/edit.owl>
+
+Declaration(Class(<http://example.org/A>))
+Declaration(Class(<http://example.org/D>))
+Declaration(Class(<http://example.org/E>))
+Declaration(Class(<http://example.org/X>))
+Declaration(Class(<http://example.org/Y>))
+Declaration(Class(<http://example.org/Z>))
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/A> (<http://example.org/A>)
+
+SubClassOf(<http://example.org/A> <http://example.org/X>)
+
+# Class: <http://example.org/D> (<http://example.org/D>)
+
+SubClassOf(<http://example.org/D> owl:Thing)
+
+# Class: <http://example.org/E> (<http://example.org/E>)
+
+SubClassOf(<http://example.org/E> owl:Thing)
+
+# Class: <http://example.org/X> (x term)
+
+SubClassOf(<http://example.org/X> <http://example.org/Y>)
+SubClassOf(<http://example.org/X> <http://example.org/Z>)
+
+# Class: <http://example.org/Y> (<http://example.org/Y>)
+
+SubClassOf(<http://example.org/Y> <http://example.org/D>)
+
+# Class: <http://example.org/Z> (<http://example.org/Z>)
+
+SubClassOf(<http://example.org/Z> <http://example.org/E>)
+
+
+)

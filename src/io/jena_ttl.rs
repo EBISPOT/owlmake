@@ -83,13 +83,19 @@ impl JenaGraph {
     pub fn is_empty(&self) -> bool {
         self.subjects.is_empty()
     }
+
+    /// Each subject with its triples, in the order a query's graph is read back in.
+    pub(crate) fn read_back(&self) -> Vec<(&JNode, Vec<&(String, JNode)>)> {
+        subject_order(self, Dialect::Query)
+            .into_iter()
+            .map(|subject| (subject, bunch_iter(self, subject, Dialect::Query)))
+            .collect()
+    }
 }
 
 /// The prefix declarations in the order the writer's own prefix map yields
-/// them: a sixteen-bucket table that doubles past three quarters full, each key
-/// in the bucket its spread hash selects, buckets read in ascending order and
-/// each bucket in insertion order.
-fn prefix_map_order(pairs: &[(String, String)]) -> Vec<(String, String)> {
+/// them, which is that of [`jo::map_order`].
+pub(crate) fn prefix_map_order(pairs: &[(String, String)]) -> Vec<(String, String)> {
     use jo::java_string_hash;
     // Re-declaring a prefix keeps its position and takes the last namespace.
     let mut keys: Vec<String> = Vec::new();
@@ -99,21 +105,8 @@ fn prefix_map_order(pairs: &[(String, String)]) -> Vec<(String, String)> {
             keys.push(k.clone());
         }
     }
-    let mut cap = 16usize;
-    while keys.len() > cap * 3 / 4 {
-        cap *= 2;
-    }
-    let mut buckets: Vec<Vec<&String>> = vec![Vec::new(); cap];
-    for k in &keys {
-        let h = java_string_hash(k);
-        let spread = h ^ ((h as u32) >> 16) as i32;
-        buckets[(spread as usize) & (cap - 1)].push(k);
-    }
-    buckets
-        .into_iter()
-        .flatten()
-        .map(|k| (k.clone(), vals[k].clone()))
-        .collect()
+    let hashes: Vec<i32> = keys.iter().map(|k| java_string_hash(k)).collect();
+    jo::map_order(&hashes).into_iter().map(|i| (keys[i].clone(), vals[&keys[i]].clone())).collect()
 }
 
 /// Character classes of a prefixed name.
@@ -382,6 +375,8 @@ fn bunch_iter<'g>(graph: &'g JenaGraph, subject: &JNode, dialect: Dialect) -> Ve
     if dialect == Dialect::Arq {
         order.reverse();
     }
+    // A value that has no hash has no slot, and comes after those that have one.
+    order.extend((0..th.len()).filter(|&i| th[i].is_none()));
     order.into_iter().map(|i| &cluster[i]).collect()
 }
 
