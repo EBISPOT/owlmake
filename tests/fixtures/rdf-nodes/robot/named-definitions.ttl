@@ -1,0 +1,258 @@
+@prefix : <http://example.org/named-definitions#> .
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xml: <http://www.w3.org/XML/1998/namespace> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@base <http://example.org/named-definitions> .
+
+<http://example.org/named-definitions> rdf:type owl:Ontology .
+
+#################################################################
+#    Datatypes
+#################################################################
+
+###  http://example.org/Complement
+ex:Complement rdf:type rdfs:Datatype .
+
+
+###  http://example.org/Enumeration
+ex:Enumeration rdf:type rdfs:Datatype .
+
+
+###  http://example.org/Intersection
+ex:Intersection rdf:type rdfs:Datatype .
+
+
+###  http://example.org/None
+ex:None rdf:type rdfs:Datatype .
+
+
+###  http://example.org/One
+ex:One rdf:type rdfs:Datatype .
+
+
+###  http://example.org/Range
+ex:Range rdf:type rdfs:Datatype .
+
+
+###  http://example.org/Several
+ex:Several rdf:type rdfs:Datatype .
+
+
+###  http://example.org/Union
+ex:Union rdf:type rdfs:Datatype .
+
+
+#################################################################
+#    Object Properties
+#################################################################
+
+###  http://example.org/p
+ex:p rdf:type owl:ObjectProperty .
+
+
+#################################################################
+#    Data properties
+#################################################################
+
+###  http://example.org/d
+ex:d rdf:type owl:DatatypeProperty ;
+     rdfs:range ex:Union .
+
+
+#################################################################
+#    Classes
+#################################################################
+
+###  http://example.org/A
+ex:A rdf:type owl:Class .
+
+
+###  http://example.org/B
+ex:B rdf:type owl:Class .
+
+
+###  http://example.org/Class
+ex:Class rdf:type owl:Class ;
+         owl:equivalentClass [ rdf:type owl:Class ;
+                               owl:oneOf rdf:nil
+                             ] .
+
+
+###  http://example.org/Complement
+ex:Complement rdf:type owl:Class ;
+              owl:equivalentClass [ rdf:type owl:Class ;
+                                    owl:complementOf xsd:integer
+                                  ] .
+
+
+###  http://example.org/Enumeration
+ex:Enumeration rdf:type owl:Class ;
+               owl:equivalentClass [ rdf:type owl:Class ;
+                                     owl:oneOf ( ex:i
+                                                 ex:j
+                                               )
+                                   ] .
+
+
+###  http://example.org/Intersection
+ex:Intersection rdf:type owl:Class ;
+                owl:equivalentClass [ owl:intersectionOf ( ex:Union
+                                                           xsd:integer
+                                                         ) ;
+                                      rdf:type owl:Class
+                                    ] .
+
+
+###  http://example.org/Listed
+ex:Listed rdf:type owl:Class ;
+          owl:equivalentClass [ rdf:type owl:Class ;
+                                owl:oneOf ( ex:i
+                                            ex:j
+                                          )
+                              ] .
+
+
+###  http://example.org/None
+ex:None rdf:type owl:Class ;
+        owl:equivalentClass [ rdf:type owl:Class ;
+                              owl:unionOf rdf:nil
+                            ] .
+
+
+###  http://example.org/Not
+ex:Not rdf:type owl:Class ;
+       owl:equivalentClass [ rdf:type owl:Class ;
+                             owl:complementOf ex:Undeclared
+                           ] .
+
+
+###  http://example.org/One
+ex:One rdf:type owl:Class ;
+       owl:equivalentClass [ rdf:type owl:Class ;
+                             owl:unionOf ( xsd:date
+                                         )
+                           ] .
+
+
+###  http://example.org/Range
+ex:Range rdf:type owl:Class ;
+         owl:equivalentClass [ rdf:type owl:Class ;
+                               owl:unionOf ( xsd:integer
+                                             xsd:string
+                                           )
+                             ] .
+
+
+###  http://example.org/Restricted
+ex:Restricted rdf:type owl:Class ;
+              owl:equivalentClass [ owl:intersectionOf ( ex:A
+                                                         [ rdf:type owl:Restriction ;
+                                                           owl:onProperty ex:p ;
+                                                           owl:someValuesFrom ex:B
+                                                         ]
+                                                       ) ;
+                                    rdf:type owl:Class
+                                  ] .
+
+
+###  http://example.org/Several
+ex:Several rdf:type owl:Class ;
+           owl:equivalentClass [ owl:intersectionOf ( xsd:date
+                                                      xsd:time
+                                                    ) ;
+                                 rdf:type owl:Class
+                               ] ,
+                               [ rdf:type owl:Class ;
+                                 owl:unionOf ( xsd:date
+                                             )
+                               ] ,
+                               [ rdf:type owl:Class ;
+                                 owl:unionOf ( xsd:int
+                                               xsd:long
+                                             )
+                               ] .
+
+
+###  http://example.org/Undeclared
+ex:Undeclared rdf:type owl:Class ;
+              owl:equivalentClass [ rdf:type owl:Class ;
+                                    owl:unionOf ( ex:A
+                                                  ex:B
+                                                )
+                                  ] .
+
+
+###  http://example.org/Union
+ex:Union rdf:type owl:Class ;
+         owl:equivalentClass [ rdf:type owl:Class ;
+                               owl:unionOf ( xsd:integer
+                                             xsd:string
+                                           )
+                             ] .
+
+
+###  http://example.org/k
+ex:k rdf:type owl:Class ;
+     owl:equivalentClass [ rdf:type owl:Class ;
+                           owl:unionOf ( ex:A
+                                         ex:B
+                                       )
+                         ] .
+
+
+###  http://www.w3.org/2001/XMLSchema#date
+xsd:date rdf:type owl:Class .
+
+
+###  http://www.w3.org/2001/XMLSchema#int
+xsd:int rdf:type owl:Class .
+
+
+###  http://www.w3.org/2001/XMLSchema#integer
+xsd:integer rdf:type owl:Class .
+
+
+###  http://www.w3.org/2001/XMLSchema#long
+xsd:long rdf:type owl:Class .
+
+
+###  http://www.w3.org/2001/XMLSchema#short
+xsd:short rdf:type owl:Class ;
+          owl:equivalentClass [ rdf:type owl:Class ;
+                                owl:unionOf ( xsd:int
+                                              xsd:long
+                                            )
+                              ] .
+
+
+###  http://www.w3.org/2001/XMLSchema#time
+xsd:time rdf:type owl:Class .
+
+
+#################################################################
+#    Individuals
+#################################################################
+
+###  http://example.org/i
+ex:i rdf:type owl:NamedIndividual .
+
+
+###  http://example.org/j
+ex:j rdf:type owl:NamedIndividual .
+
+
+###  http://example.org/k
+ex:k rdf:type owl:NamedIndividual .
+
+
+#################################################################
+#    Annotations
+#################################################################
+
+ex:Union rdfs:comment "of two datatypes" .
+
+
+###  Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi

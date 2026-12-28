@@ -1,0 +1,35 @@
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+# Axiom nodes that have IRIs.
+<http://example.org/named-blocks> a owl:Ontology ; rdfs:label "named blocks" .
+ex:A a owl:Class . ex:B a owl:Class . ex:C a owl:Class .
+ex:p a owl:ObjectProperty . ex:q a owl:ObjectProperty . ex:r a owl:ObjectProperty .
+ex:d a owl:DatatypeProperty . ex:e a owl:DatatypeProperty .
+ex:i a owl:NamedIndividual . ex:j a owl:NamedIndividual . ex:k a owl:NamedIndividual .
+
+ex:n01 a owl:AllDisjointClasses ; owl:members ( ex:A ex:B [ a owl:Restriction ; owl:onProperty ex:p ; owl:someValuesFrom ex:C ] ) .
+ex:n02 a owl:AllDisjointProperties ; owl:members ( ex:p ex:q ex:r ) ; rdfs:comment "object properties" .
+ex:n03 a owl:AllDisjointProperties ; owl:members ( ex:d ex:e ) ; owl:versionInfo "1" .
+ex:n04 a owl:AllDifferent ; owl:members ( ex:i ex:j ) ; rdfs:comment "members" .
+ex:n05 a owl:AllDifferent ; owl:distinctMembers ( ex:i ex:j ex:k ) .
+ex:n06 a owl:NegativePropertyAssertion ; owl:sourceIndividual ex:i ; owl:assertionProperty ex:p ; owl:targetIndividual ex:j .
+ex:n07 a owl:NegativePropertyAssertion ; owl:sourceIndividual ex:i ; owl:assertionProperty ex:d ; owl:targetValue "v" ; rdfs:comment "a value" .
+ex:n08 a owl:NegativePropertyAssertion ; rdf:subject ex:i ; rdf:predicate ex:q ; rdf:object ex:k .
+ex:A rdfs:subClassOf ex:B .
+ex:n09 a owl:Axiom ; owl:annotatedSource ex:A ; owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget ex:B ; rdfs:comment "one" .
+ex:n10 a owl:Axiom ; rdf:subject ex:A ; rdf:predicate rdfs:subClassOf ; rdf:object ex:B ; rdfs:comment "another" .
+ex:n11 a owl:Axiom ; owl:annotatedSource <http://example.org/named-blocks> ; owl:annotatedProperty rdfs:label ; owl:annotatedTarget "named blocks" ; rdfs:comment "of the ontology" .
+# An annotation of the annotation of one, itself with an IRI.
+ex:B rdfs:subClassOf ex:C .
+ex:n12 a owl:Axiom ; owl:annotatedSource ex:B ; owl:annotatedProperty rdfs:subClassOf ; owl:annotatedTarget ex:C ; rdfs:comment "outer" .
+ex:n13 a owl:Annotation ; owl:annotatedSource ex:n12 ; owl:annotatedProperty rdfs:comment ; owl:annotatedTarget "outer" ; rdfs:label "inner" .
+# One that is an individual and a class as well, and is named elsewhere.
+ex:n14 a owl:AllDisjointClasses , ex:C , owl:Class ; owl:members ( ex:B ex:C ) ; ex:p ex:i ; ex:d "of the individual" ; rdfs:comment "of the axiom" .
+ex:n15 a owl:Axiom ; owl:annotatedSource ex:n14 ; owl:annotatedProperty rdf:type ; owl:annotatedTarget ex:C ; rdfs:label "of the type" .
+ex:k ex:q ex:n14 .
+# A blank one that has values as an individual.
+[] a owl:AllDisjointClasses ; owl:members ( ex:A ex:C ) ; ex:q ex:j ; rdfs:comment "a blank node" .

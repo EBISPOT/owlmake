@@ -1,0 +1,53 @@
+Prefix(:=<http://example.org/shared-lists#>)
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/shared-lists>
+
+Declaration(Class(ex:A))
+Declaration(Class(ex:B))
+Declaration(Class(ex:C))
+Declaration(Class(ex:D))
+Declaration(Class(ex:E))
+Declaration(ObjectProperty(ex:p))
+Declaration(ObjectProperty(ex:q))
+Declaration(ObjectProperty(ex:r))
+Declaration(ObjectProperty(ex:s))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:A (ex:A)
+
+EquivalentClasses(ex:A ObjectUnionOf(ex:D ex:E))
+
+# Class: ex:B (ex:B)
+
+EquivalentClasses(ex:B ObjectIntersectionOf(ex:D ex:E))
+SubClassOf(Annotation(rdfs:comment "two sources") ex:B ex:E)
+
+# Class: ex:C (ex:C)
+
+EquivalentClasses(ex:C ObjectUnionOf(ex:D ex:E))
+EquivalentClasses(Annotation(rdfs:comment "equivalent") ex:C ObjectSomeValuesFrom(ex:p ex:B))
+
+# Class: ex:D (ex:D)
+
+SubClassOf(Annotation(rdfs:comment "two targets") ex:D ex:B)
+DisjointClasses(ex:D ex:E)
+DisjointClasses(Annotation(rdfs:comment "disjoint") ex:D ObjectSomeValuesFrom(ex:p ex:C))
+
+
+SubClassOf(Annotation(rdfs:comment "below") ObjectSomeValuesFrom(ex:p ex:A) ex:B)
+SubObjectPropertyOf(Annotation(rdfs:comment "an inverse") ObjectInverseOf(ex:q) ex:p)
+SubObjectPropertyOf(Annotation(rdfs:comment "r") ObjectPropertyChain(ex:p ex:q) ex:r)
+SubObjectPropertyOf(Annotation(rdfs:comment "s") ObjectPropertyChain(ex:p ex:q) ex:s)
+)
