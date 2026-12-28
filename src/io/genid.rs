@@ -2033,7 +2033,7 @@ fn walk_in(
     }
     let punned = |iri: &str| kinds_of.get(iri).is_some_and(|n| *n > 1);
     let illegal = match &g.recording {
-        Some(_) => crate::io::entities::illegal_punnings(&crate::io::entities::signature(model)),
+        Some(_) => crate::io::entities::undeclarable(model),
         None => Default::default(),
     };
 

@@ -466,6 +466,29 @@ pub fn illegal_punnings(signature: &BTreeSet<(Kind, String)>) -> HashSet<String>
         .collect()
 }
 
+/// The IRIs `model` may not declare the kinds of: those that the ontology's signature,
+/// with that of the ontologies it imports, has as two that go together in no document
+/// ([`illegal_punnings`]).
+pub(crate) fn undeclarable(model: &Model) -> HashSet<String> {
+    let mut sig = signature(model);
+    sig.extend(imported_signature(model));
+    illegal_punnings(&sig)
+}
+
+/// The signature of the ontologies `model` imports, or outlives the imports of, where a
+/// document written from it counts it: until a command changes the ontology
+/// ([`Model::root_changed`]).
+fn imported_signature(model: &Model) -> Vec<(Kind, String)> {
+    use horned_owl::model::Component;
+    let imports = || model.ont.iter().any(|ac| matches!(ac.component, Component::Import(_)));
+    match &model.imports_closure {
+        Some(closure) if (closure.outlives_imports || imports()) && !model.root_changed() => {
+            closure.signature.iter().filter_map(|k| key_entity(k)).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
 /// The `kind\0IRI` key of an entity in `Model::imports_closure`.
 pub(crate) fn closure_key(kind: Kind, iri: &str) -> String {
     format!("{}\0{iri}", key_name(kind))
@@ -529,9 +552,7 @@ pub fn missing_declarations(model: &Model) -> Vec<(Kind, String)> {
     let imports = model.ont.iter().any(|ac| matches!(ac.component, Component::Import(_)));
     match &model.imports_closure {
         Some(closure) if imports || closure.outlives_imports => {
-            if !model.root_changed() {
-                sig.extend(closure.signature.iter().filter_map(|k| key_entity(k)));
-            }
+            sig.extend(imported_signature(model));
             declared.extend(closure.declared.iter().filter_map(|k| key_entity(k)));
         }
         None if imports => return Vec::new(),

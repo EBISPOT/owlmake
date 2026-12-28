@@ -6556,11 +6556,12 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 }
         };
         // …and an IRI the signature puns illegally — as two of object, data and
-        // annotation property, or as a class and a datatype — gets no stub under
-        // any kind: a document cannot declare it as both. A restriction read as an
+        // annotation property, or as a class and a datatype, one of which may be what an
+        // ontology it imports has it as — gets no stub under any kind: a document cannot
+        // declare it as both. A restriction read as an
         // object restriction over a declared data property leaves that property
         // declared once, as a data property.
-        let illegal = crate::io::entities::illegal_punnings(&signature);
+        let illegal = crate::io::entities::undeclarable(model);
         let stub = |kind: &str, i: &String| undeclared(kind, i) && !illegal.contains(i);
         // A built-in never gets a STUB, but one that carries a body still gets a
         // section: the sections are driven off the signature. `rdfs:seeAlso` is in
