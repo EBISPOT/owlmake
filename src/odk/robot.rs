@@ -2056,15 +2056,14 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
         // `odk:subset -i $< -r whelk -a true --query "BFO:0000050 some UBERON:…"
         // --query UBERON:… -o $@` — and recording only `--subset` left them with
         // an empty selector, so each built from nothing and reported success.
-        // Note `-a` is `--ancestors`, not `--fill-gaps`.
         "subset" => Step::Op(Op::Subset {
-            subset: val("--subset").unwrap_or_default(),
+            subset: val2("--subset", "-s").unwrap_or_default(),
             queries: all2("--query", "-q"),
             terms: all2("--term", "-t"),
             term_files: all2("--term-file", "-T"),
             reasoner: val2("--reasoner", "-r"),
             ancestors: val2("--ancestors", "-a").map(|s| s == "true"),
-            fill_gaps: boolv("--fill-gaps"),
+            fill_gaps: val2("--fill-gaps", "-f").map(|s| s == "true"),
         }),
         // `-I/--input-iri` is an input like any other, so it belongs in the same
         // list — the plan then NAMES the IRI the build reads. Dropping it left

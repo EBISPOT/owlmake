@@ -3204,16 +3204,16 @@ def query(*, input: Optional[StrOrPath] = None, query: Optional[Sequence[Sequenc
     select: (--select / -s) Run a SPARQL SELECT query (REPEATABLE), writing each result table to its OUTPUT (or, with a lone trailing FILE, to --output / stdout). Equivalent to --query for a SELECT. EFO's `all_reports` and CL's `custom_reports` pass seven and five pairs
     query_pair: (--query-pair) Run one or more SPARQL queries `<FILE> <OUTPUT>` (repeatable). Each pair runs the query in FILE and writes its result table to OUTPUT in the chosen --format
     queries: (--queries / -Q) Run one or more SPARQL query files (repeatable). Each result goes to a file in --output-dir, or in the working directory, named for the query and its format
-    update: (--update / -u) Apply one or more SPARQL UPDATE files to the model before output (repeatable). The updated model is what gets passed along the chain and saved by --output
-    output: (--output / -o) Output file for a single query (defaults to stdout), or for the ontology an --update leaves. With queries that each name their own OUTPUT, and with --queries, nothing is written to it
+    update: (--update / -u) Apply one or more SPARQL UPDATE files to the model before output (repeatable). The updated model is what gets passed along the chain and saved by --output. No query is run beside an update
+    output: (--output / -o) Output file for a single query (defaults to stdout), or for the ontology an --update leaves. With queries that each name their own OUTPUT, with --queries and with --create-tdb, nothing is written to it
     output_dir: (--output-dir / -O) Directory for query outputs. Used by --queries. Without it, or with an empty name, they are written in the current one
     format: (--format / -f) Result format: csv, tsv or sxml for a SELECT, and ttl, nt, nq, xml or jsonld for a CONSTRUCT or a DESCRIBE; an ASK writes `true` or `false` whatever it is. Any other name is csv for a SELECT and ttl for the triples of the others. The default is EMPTY, meaning "not given": an absent `--format` means "derive it", from the OUTPUT file's extension and then from the query form (see [`format_name`]). A hard `tsv` default would silently write TSV into every `.csv` output. `allow_hyphen_values`, because the next token is taken whatever it looks like, and OBA's build writes `--format --csv` — a typo whose `tmp/pre_seed.txt` is expected to come out as CSV
     use_graphs: (--use-graphs / -g) Load imports as named graphs and set the DEFAULT graph to the union of them all, so the query sees the root ontology plus its whole import closure; without the flag it sees only the root's own axioms. CL, UBERON and OBA all use `query -f tsv --use-graphs true` for their SPARQL exports
-    tdb: (--tdb / -t) Load RDF onto disk via TDB. Accepted for compatibility; owlmake always evaluates in memory
-    keep_tdb_mappings: (--keep-tdb-mappings / -k) Keep the TDB directory. No-op (no TDB)
-    tdb_directory: (--tdb-directory / -d) TDB directory. No-op (no TDB)
-    create_tdb: (--create-tdb / -C) Create a TDB directory without querying. Accepted for compatibility; owlmake always evaluates in memory and never creates a TDB store, so this is a no-op
-    temporary_file: (--temporary-file / -y) Store intermediate --update results in a temporary file to reduce heap usage. TDB-only; accepted for compatibility and a no-op in the in- memory engine
+    tdb: (--tdb / -t) Give the rows of a SELECT with no ORDER BY in the order the --input file first has their terms. The query is evaluated in memory either way
+    keep_tdb_mappings: (--keep-tdb-mappings / -k) With --tdb or --tdb-directory, leave the ontology in the folder when the queries are done, for a later --tdb-directory to read
+    tdb_directory: (--tdb-directory / -d) A folder --create-tdb or --keep-tdb-mappings left an ontology in, which is queried where no --input is given. What it holds is removed when the queries are done, unless --keep-tdb-mappings is given. For those two, the folder to make
+    create_tdb: (--create-tdb / -C) Leave the ontology in the folder --tdb-directory names (.tdb without it), and run no query
+    temporary_file: (--temporary-file / -y) Accepted for compatibility: an --update is applied in memory
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -3269,16 +3269,16 @@ def _chain_query(self, *, input: Optional[StrOrPath] = None, query: Optional[Seq
     select: (--select / -s) Run a SPARQL SELECT query (REPEATABLE), writing each result table to its OUTPUT (or, with a lone trailing FILE, to --output / stdout). Equivalent to --query for a SELECT. EFO's `all_reports` and CL's `custom_reports` pass seven and five pairs
     query_pair: (--query-pair) Run one or more SPARQL queries `<FILE> <OUTPUT>` (repeatable). Each pair runs the query in FILE and writes its result table to OUTPUT in the chosen --format
     queries: (--queries / -Q) Run one or more SPARQL query files (repeatable). Each result goes to a file in --output-dir, or in the working directory, named for the query and its format
-    update: (--update / -u) Apply one or more SPARQL UPDATE files to the model before output (repeatable). The updated model is what gets passed along the chain and saved by --output
-    output: (--output / -o) Output file for a single query (defaults to stdout), or for the ontology an --update leaves. With queries that each name their own OUTPUT, and with --queries, nothing is written to it
+    update: (--update / -u) Apply one or more SPARQL UPDATE files to the model before output (repeatable). The updated model is what gets passed along the chain and saved by --output. No query is run beside an update
+    output: (--output / -o) Output file for a single query (defaults to stdout), or for the ontology an --update leaves. With queries that each name their own OUTPUT, with --queries and with --create-tdb, nothing is written to it
     output_dir: (--output-dir / -O) Directory for query outputs. Used by --queries. Without it, or with an empty name, they are written in the current one
     format: (--format / -f) Result format: csv, tsv or sxml for a SELECT, and ttl, nt, nq, xml or jsonld for a CONSTRUCT or a DESCRIBE; an ASK writes `true` or `false` whatever it is. Any other name is csv for a SELECT and ttl for the triples of the others. The default is EMPTY, meaning "not given": an absent `--format` means "derive it", from the OUTPUT file's extension and then from the query form (see [`format_name`]). A hard `tsv` default would silently write TSV into every `.csv` output. `allow_hyphen_values`, because the next token is taken whatever it looks like, and OBA's build writes `--format --csv` — a typo whose `tmp/pre_seed.txt` is expected to come out as CSV
     use_graphs: (--use-graphs / -g) Load imports as named graphs and set the DEFAULT graph to the union of them all, so the query sees the root ontology plus its whole import closure; without the flag it sees only the root's own axioms. CL, UBERON and OBA all use `query -f tsv --use-graphs true` for their SPARQL exports
-    tdb: (--tdb / -t) Load RDF onto disk via TDB. Accepted for compatibility; owlmake always evaluates in memory
-    keep_tdb_mappings: (--keep-tdb-mappings / -k) Keep the TDB directory. No-op (no TDB)
-    tdb_directory: (--tdb-directory / -d) TDB directory. No-op (no TDB)
-    create_tdb: (--create-tdb / -C) Create a TDB directory without querying. Accepted for compatibility; owlmake always evaluates in memory and never creates a TDB store, so this is a no-op
-    temporary_file: (--temporary-file / -y) Store intermediate --update results in a temporary file to reduce heap usage. TDB-only; accepted for compatibility and a no-op in the in- memory engine
+    tdb: (--tdb / -t) Give the rows of a SELECT with no ORDER BY in the order the --input file first has their terms. The query is evaluated in memory either way
+    keep_tdb_mappings: (--keep-tdb-mappings / -k) With --tdb or --tdb-directory, leave the ontology in the folder when the queries are done, for a later --tdb-directory to read
+    tdb_directory: (--tdb-directory / -d) A folder --create-tdb or --keep-tdb-mappings left an ontology in, which is queried where no --input is given. What it holds is removed when the queries are done, unless --keep-tdb-mappings is given. For those two, the folder to make
+    create_tdb: (--create-tdb / -C) Leave the ontology in the folder --tdb-directory names (.tdb without it), and run no query
+    temporary_file: (--temporary-file / -y) Accepted for compatibility: an --update is applied in memory
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -3421,8 +3421,8 @@ def report(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = N
     base_iri: (--base-iri) Base namespace for filtering. REPEATABLE — OBA passes two (`…/OBA_` and `…/oba`), and a violation is kept if its subject is under ANY of them
     limit: (--limit / -L) Limit the number of violations reported PER RULE
     tdb: (--tdb / -t) Load RDF onto disk via TDB. Accepted for compatibility; owlmake always evaluates the report in memory
-    tdb_directory: (--tdb-directory / -d) TDB directory. No-op (no TDB)
-    keep_tdb_mappings: (--keep-tdb-mappings / -k) Keep the TDB directory (`true` or `yes` in any case). No-op (no TDB)
+    tdb_directory: (--tdb-directory / -d) The folder `--keep-tdb-mappings` leaves a dataset in (`.tdb` without it)
+    keep_tdb_mappings: (--keep-tdb-mappings / -k) With `--tdb`, leave the ontology in a folder for a later `query --tdb-directory` (`true` or `yes` in any case)
     standalone: (--standalone) Wrap HTML output in a complete document (`true` or `yes` in any case; default true). Only affects `--format html`
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
@@ -3478,8 +3478,8 @@ def _chain_report(self, *, input: Optional[StrOrPath] = None, output: Optional[S
     base_iri: (--base-iri) Base namespace for filtering. REPEATABLE — OBA passes two (`…/OBA_` and `…/oba`), and a violation is kept if its subject is under ANY of them
     limit: (--limit / -L) Limit the number of violations reported PER RULE
     tdb: (--tdb / -t) Load RDF onto disk via TDB. Accepted for compatibility; owlmake always evaluates the report in memory
-    tdb_directory: (--tdb-directory / -d) TDB directory. No-op (no TDB)
-    keep_tdb_mappings: (--keep-tdb-mappings / -k) Keep the TDB directory (`true` or `yes` in any case). No-op (no TDB)
+    tdb_directory: (--tdb-directory / -d) The folder `--keep-tdb-mappings` leaves a dataset in (`.tdb` without it)
+    keep_tdb_mappings: (--keep-tdb-mappings / -k) With `--tdb`, leave the ontology in a folder for a later `query --tdb-directory` (`true` or `yes` in any case)
     standalone: (--standalone) Wrap HTML output in a complete document (`true` or `yes` in any case; default true). Only affects `--format html`
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
@@ -5147,7 +5147,7 @@ def subset(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = N
     reasoner: (--reasoner / -r) Reasoner for `--query`; owlmake answers it with its EL engine
     term: (--term / -t) Seed term(s) added to the subset directly (CURIE/IRI, repeatable)
     term_file: (--term-file / -T) File(s) of seed terms (repeatable)
-    fill_gaps: (--fill-gaps) Bridge the hierarchy across dropped classes (`<bool>`). Defaults to true in inSubset mode, false in query mode
+    fill_gaps: (--fill-gaps / -f) Add the classes the subset refers to, directly or not (`<bool>`, false by default)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -5198,7 +5198,7 @@ def _chain_subset(self, *, input: Optional[StrOrPath] = None, output: Optional[S
     reasoner: (--reasoner / -r) Reasoner for `--query`; owlmake answers it with its EL engine
     term: (--term / -t) Seed term(s) added to the subset directly (CURIE/IRI, repeatable)
     term_file: (--term-file / -T) File(s) of seed terms (repeatable)
-    fill_gaps: (--fill-gaps) Bridge the hierarchy across dropped classes (`<bool>`). Defaults to true in inSubset mode, false in query mode
+    fill_gaps: (--fill-gaps / -f) Add the classes the subset refers to, directly or not (`<bool>`, false by default)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs

@@ -18792,3 +18792,81 @@ fn measure_refuses_an_iri_that_is_no_pattern() {
     assert!(!out.status.success() && said.contains("<http://example.org/a(b>"), "{said}");
     assert!(measure("extended").status.success());
 }
+
+/// `sssom:inject` reads the axioms of a ruleset as the Manchester syntax has them:
+/// every kind of axiom, whatever letters its keywords are in, of the entities the
+/// ontology has, the ruleset declares and a mapping relates, with the annotations and
+/// the text the rule gives. tests/fixtures/plugin-axioms is what the plugins of ODK's
+/// ROBOT 1.9.11 write (`scripts/gen_plugin_axioms_fixture.sh`).
+#[test]
+fn a_ruleset_creates_every_kind_of_axiom() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plugin-axioms");
+    let (rules, written) = (fixture.join("axioms.rules"), tmp("plugin-axioms.ofn"));
+    let inject = |rules: &std::path::Path| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_om"))
+            .args(["sssom:inject", "-i"])
+            .arg(fixture.join("terms.ofn"))
+            .arg("--sssom")
+            .arg(fixture.join("terms.sssom.tsv"))
+            .arg("--ruleset")
+            .arg(rules)
+            .arg("-o")
+            .arg(&written)
+            .output()
+            .unwrap()
+    };
+    let out = inject(&rules);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let expected = std::fs::read_to_string(fixture.join("axioms.out.ofn")).unwrap();
+    assert_eq!(std::fs::read_to_string(&written).unwrap(), expected);
+
+    // One it cannot read is refused by the text of the axiom, never left out.
+    let prefixes: String =
+        std::fs::read_to_string(&rules).unwrap().lines().filter(|l| l.starts_with("prefix")).map(|l| format!("{l}\n")).collect();
+    let mut refused = std::fs::read_to_string(fixture.join("refused.txt")).unwrap();
+    refused.push_str("EX:part_of SubPropertyOf: EX:q EX:q\n");
+    for axiom in refused.lines() {
+        let rules = tmp("plugin-axioms-refused.rules");
+        std::fs::write(&rules, format!("{prefixes}predicate==* -> create_axiom(\"{axiom}\");\n")).unwrap();
+        let out = inject(&rules);
+        let said = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(!out.status.success() && said.contains("Error: axiom `"), "{axiom}: {said}");
+    }
+    let rules = tmp("plugin-axioms-argument.rules");
+    std::fs::write(&rules, format!("{prefixes}predicate==* -> create_axiom(\"EX:1 SubClassOf: EX:2\", \"EX:3\");\n")).unwrap();
+    let said = inject(&rules);
+    assert!(!said.status.success() && String::from_utf8_lossy(&said.stderr).contains("unsupported SSSOM/T action"));
+}
+
+/// `subset --query` names an entity by its label, in quotes of either kind or in none,
+/// or by a CURIE; a query that is a class has that class in its result; and a subset
+/// holds what its classes refer to only under `--fill-gaps true`. The answers are those
+/// of `odk:subset` in ODK's ROBOT 1.9.11, which refuses the three lines that have none
+/// (`scripts/gen_plugin_axioms_fixture.sh`).
+#[test]
+fn subset_answers_a_query_by_the_names_it_has() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plugin-axioms");
+    let options = std::fs::read_to_string(fixture.join("subsets.txt")).unwrap();
+    let mut answered = 0;
+    for (line, options) in options.lines().enumerate().map(|(i, l)| (i + 1, l)) {
+        let written = tmp(&format!("plugin-subset-{line}.ofn"));
+        let command = format!("\"$OM\" odk:subset -i terms.ofn {options} -o \"$OUT\"");
+        let out = std::process::Command::new("bash")
+            .args(["-c", &command])
+            .env("OM", env!("CARGO_BIN_EXE_om"))
+            .env("OUT", &written)
+            .current_dir(&fixture)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stderr).into_owned();
+        match std::fs::read_to_string(fixture.join(format!("subsets/{line}.ofn"))) {
+            Ok(expected) => {
+                assert!(out.status.success(), "{options}: {said}");
+                assert_eq!(std::fs::read_to_string(&written).unwrap(), expected, "{options}");
+                answered += 1;
+            }
+            Err(_) => assert!(!out.status.success() && said.contains("Error: subset --query"), "{options}: {said}"),
+        }
+    }
+    assert_eq!(answered, 12);
+}
