@@ -1,0 +1,12 @@
+ID	S	C
+ID	SC %	A rdfs:comment
+e:X1	'part of' some alpha	a "b" c
+e:X2	('dee' value "x")	C:\dir\file
+e:X3	'dee' some xsd:integer[< 5]	"two
+lines" and a tab"	"
+e:X4	'dee' some xsd:integer[<= 5]	a "b"
+e:X5	'dee' some xsd:integer[<5 ]	"""quoted"""
+e:X6	'dee' some xsd:integer[>3, <=5 ]	x  "y"  z
+e:X7	(('dee' some xsd:integer[<5] ) and alpha)	"a \"b\" c"
+e:X8	'dee' some abc<http://www.w3.org/2001/XMLSchema#integer>	a""b
+e:X9	'dee' some xsd:integer[>=5]	  "x" y

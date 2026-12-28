@@ -425,7 +425,9 @@ fn read_sources(model: &crate::model::Model, path: &std::path::Path) -> anyhow::
         _ => anyhow::bail!("INVALID SOURCE MAP ERROR --sources input must be .tsv or .csv"),
     };
     let mut sources = HashMap::new();
-    for row in crate::table::read(&std::fs::read_to_string(path)?, separator).into_iter().skip(1) {
+    let rows = crate::table::read_instructions(&std::fs::read_to_string(path)?, separator)
+        .map_err(|e| anyhow::anyhow!("--sources {shown}: {e}"))?;
+    for row in rows.into_iter().skip(1) {
         let [entity, source, ..] = row.as_slice() else {
             anyhow::bail!("--sources {shown}: a line gives an entity and its source");
         };

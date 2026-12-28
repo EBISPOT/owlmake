@@ -485,6 +485,43 @@ fn template_reads_quotes_inside_names_as_robot_does() {
     }
 }
 
+/// The table of a command — a template, the mappings of `rename`, the `--sources` of
+/// `extract` — is read with its quotes and backslashes as
+/// `table::read_instructions` has them, and a cell with a `<` right before a number
+/// that no white space follows is refused. The documents are what ROBOT 1.9.11 writes
+/// over `table-cells.ofn`, and it refuses the same cells.
+#[test]
+fn the_cells_of_a_table_are_read_as_robot_reads_them() {
+    let run = |args: &[&str]| {
+        let dir = robot_fixture("");
+        let args: Vec<&str> = ["--prefix", "e: http://e.org/"].iter().chain(args).copied().collect();
+        written_in(&dir, &args, &format!("table-cells-{}.ofn", args[2]))
+    };
+    let mappings = ["rename", "-i", "table-cells.ofn", "--mappings", "rename-table-cells.mappings.csv"];
+    assert_eq!(run(&mappings).unwrap(), fixture_text("rename-table-cells.robot.ofn"));
+    let sources = [
+        "extract", "-i", "table-cells.ofn", "--method", "BOT", "--term", "e:A", "--term", "e:B",
+        "--annotate-with-source", "true", "--sources", "extract-table-cells.sources.tsv",
+    ];
+    assert_eq!(run(&sources).unwrap(), fixture_text("extract-table-cells.robot.ofn"));
+    let template = ["template", "-i", "table-cells.ofn", "-t", "template-table-cells.tsv"];
+    assert_eq!(run(&template).unwrap(), fixture_text("template-table-cells.robot.ofn"));
+
+    for cell in [
+        "'dee' value \"x\"",
+        "'dee' some xsd:integer[<5]",
+        "'dee' some xsd:integer[<=5]",
+        "'dee' some xsd:integer[>3,<5]",
+        "\"alpha",
+    ] {
+        let table = tmp("table-cells-refused.tsv");
+        std::fs::write(&table, format!("ID\tS\nID\tSC %\ne:X\t{cell}\n")).unwrap();
+        let refused = run(&["template", "-i", "table-cells.ofn", "-t", table.to_str().unwrap()]);
+        assert!(refused.is_err(), "{cell}: {refused:?}");
+        let _ = std::fs::remove_file(&table);
+    }
+}
+
 #[test]
 fn explain_finds_justification() {
     // The canonical EL inference; explain must return a non-empty justification.
