@@ -1,0 +1,23 @@
+{
+  "@graph" : [ {
+    "@id" : "http://example.org/A",
+    "@type" : "owl:Class",
+    "label" : "a & <b> \"q\" 'x'"
+  }, {
+    "@id" : "http://example.org/B",
+    "@type" : "owl:Class",
+    "label" : [ "b\ntwo\ttab", {
+      "@language" : "fr",
+      "@value" : "le b"
+    } ]
+  } ],
+  "@context" : {
+    "label" : {
+      "@id" : "http://www.w3.org/2000/01/rdf-schema#label"
+    },
+    "@vocab" : "http://example.org/",
+    "owl" : "http://www.w3.org/2002/07/owl#",
+    "xsd" : "http://www.w3.org/2001/XMLSchema#",
+    "rdfs" : "http://www.w3.org/2000/01/rdf-schema#"
+  }
+}

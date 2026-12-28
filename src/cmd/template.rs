@@ -218,10 +218,9 @@ pub fn step(
         } else {
             '\t'
         };
-        // Quoted fields are part of the grammar, not an escape a splitter can
-        // ignore: a cell reading `"""Ghost teeth"""` holds `"Ghost teeth"`.
-        let rows: Vec<Vec<String>> = crate::table::read(&text, delim);
-        tables.push(Table::parse(&path.display().to_string(), rows, &names)?);
+        let name = path.display().to_string();
+        let rows = crate::table::read_instructions(&text, delim).map_err(|e| anyhow::anyhow!("template {name}: {e}"))?;
+        tables.push(Table::parse(&name, rows, &names)?);
     }
     for table in &tables {
         for (_, cells) in &table.rows {
@@ -362,9 +361,7 @@ pub fn template_from_str(mut model: Model, table: &str, csv: bool) -> anyhow::Re
     let b = Build::new();
     let names = Names::new(&model);
     let delim = if csv { ',' } else { '\t' };
-    // Quoted fields are part of the grammar, not an escape a splitter can ignore:
-    // a cell reading `"""Ghost teeth"""` holds `"Ghost teeth"`.
-    let rows: Vec<Vec<String>> = crate::table::read(table, delim);
+    let rows = crate::table::read_instructions(table, delim).map_err(|e| anyhow::anyhow!("template: {e}"))?;
     let table = Table::parse("template", rows, &names)?;
     for (_, cells) in &table.rows {
         names.add_row(&table, cells);

@@ -742,8 +742,8 @@ fn a_repository_planned_again_gives_the_plan_it_gave() {
 
 /// The pattern recipes of an ODK 1.5 repository test `PAT` themselves, and one starts a
 /// make that checks the tables a pattern names (`$(MAKE) validate-tsv TSV="$^"`). The plan
-/// says that `PAT` is tested there and what the recipe gives `TSV`, so the check runs from
-/// the plan alone.
+/// states what `validate-tsv` needs as the names a run gives `TSV`, so that make is given
+/// its tables from the plan alone, and so is a run that names one itself.
 #[test]
 fn the_pattern_recipes_of_odk_1_5_may_give_the_tables_to_check() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.5.4/spelled");
@@ -752,11 +752,20 @@ fn the_pattern_recipes_of_odk_1_5_may_give_the_tables_to_check() {
     let file = repo.plan_file(&repo.plan(&[]).expect("planning")).expect("the file");
     owlmake::spec::save(&file, &root.join("owlmake.yaml")).expect("writing the file");
     remove_build_files(&root);
-    let given = |plan: &owlmake::plan::Plan| {
-        plan.recipe_assignments.iter().flat_map(|a| a.keys().cloned()).collect::<Vec<String>>()
+    let repo = OdkRepo::load(&root).expect("loading from the file alone");
+    let needs_given = |value: &str| -> Vec<String> {
+        let given = |name: &str, parameter: &owlmake::plan::Parameter| match name {
+            "TSV" => value.to_string(),
+            _ => parameter.default.clone(),
+        };
+        let plan = repo.plan_for(&[], &given).expect("planning");
+        let mut targets = plan.artefacts.iter().chain(&plan.prerequisites);
+        targets.find(|t| t.target == "validate-tsv").expect("the target").needs.clone()
     };
-    let plan = OdkRepo::load(&root).expect("loading from the file alone").plan(&[]).expect("planning");
-    assert!(given(&plan).contains(&"TSV".to_string()), "{:?}", plan.recipe_assignments);
+    let tables = ["../patterns/data/default/location.tsv", "../patterns/data/default/part.tsv"];
+    assert_eq!(needs_given(""), ["tmp"]);
+    assert_eq!(needs_given(tables[1]), [tables[1], "tmp"]);
+    assert_eq!(needs_given(&tables.join(" ")), [tables[0], tables[1], "tmp"]);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -1188,6 +1197,45 @@ fn a_file_states_the_version_a_repository_has_under_a_switch() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A repository whose own rules hold a line that is a command alone has that command in its
+/// file, with the switch the line stands under, and the file alone gives the plan its rules do.
+#[test]
+fn a_file_states_the_commands_that_lines_of_a_repositorys_rules_are() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/artefacts-all");
+    let config = std::fs::read_to_string(fixture.join("config.yaml")).unwrap();
+    let id = config.lines().find_map(|line| line.strip_prefix("id:")).unwrap().trim();
+    let root = repository_for(&fixture, "own-lines-alone");
+    let own = "$(shell mkdir -p tmp/own)\nifeq ($(IMP),false)\n$(shell mkdir -p tmp/kept)\nendif\n";
+    std::fs::write(root.join("src/ontology").join(format!("{id}.Makefile")), own).unwrap();
+    let (_, differences) = file_alone_differences(&root, "own-lines-alone", true);
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
+    let file = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    let stated = "captures:\n\
+                  - name: line\n  command: mkdir -p tmp/own\n  prints_nothing: true\n\
+                  - name: line.2\n  command: mkdir -p tmp/kept\n  prints_nothing: true\n  under: {IMP: \"false\"}\n";
+    assert!(file.contains(stated), "{file}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A repository's own rules may name files with a colon or a dollar in their names. Its file
+/// has them under those names, and gives the plan its rules do.
+#[test]
+fn a_file_states_targets_with_a_colon_or_a_dollar_in_their_names() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/artefacts-all");
+    let config = std::fs::read_to_string(fixture.join("config.yaml")).unwrap();
+    let id = config.lines().find_map(|line| line.strip_prefix("id:")).unwrap().trim();
+    let root = repository_for(&fixture, "own-names");
+    let own = "test: a\\:b.txt b$$x.txt\na\\:b.txt: b$$x.txt\n\tcp '$<' '$@'\nb$$x.txt:\n\techo b > '$@'\n";
+    std::fs::write(root.join("src/ontology").join(format!("{id}.Makefile")), own).unwrap();
+    let (_, differences) = file_alone_differences(&root, "own-names", true);
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
+    let file = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    for stated in ["target: a:b.txt\n", "target: src/ontology/b$x.txt\n"] {
+        assert!(file.contains(stated), "no `{stated}`:\n{file}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// The day of a release is what the environment of the run gives, where its command line
 /// names none; the version of the standard build is that day, and is its own assignment.
 #[test]
@@ -1402,9 +1450,14 @@ fn targets_of_make(dir: &Path, given: &[&str]) -> BTreeSet<String> {
                 }
             }
             _ => {
-                let (Some(pattern), None, Some((name, needs))) = (patterns, &rule, line.split_once(':')) else {
+                // A name may hold a colon, and is printed as it is: the one that ends it has a
+                // blank, another colon or nothing after it.
+                let ends = |at: &usize| matches!(line.as_bytes().get(at + 1), None | Some(b' ' | b':'));
+                let end = line.match_indices(':').map(|(at, _)| at).find(ends);
+                let (Some(pattern), None, Some(end)) = (patterns, &rule, end) else {
                     continue;
                 };
+                let (name, needs) = (&line[..end], &line[end + 1..]);
                 // `.PHONY`, `.PRECIOUS` and the like say something of other names.
                 let special =
                     name.strip_prefix('.').is_some_and(|n| n.chars().all(|c| c.is_ascii_uppercase() || c == '_'));

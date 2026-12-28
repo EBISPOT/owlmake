@@ -1,0 +1,29 @@
+<rdf:RDF
+    xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+    xmlns="http://example.org/"
+    xmlns:owl="http://www.w3.org/2002/07/owl#"
+    xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+    xmlns:xsd="http://www.w3.org/2001/XMLSchema#">
+  <rdf:Description rdf:about="http://example.org/A">
+    <m rdf:datatype="http://www.w3.org/2001/XMLSchema#integer"
+    >2147483647</m>
+    <h rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean"
+    >1</h>
+    <l rdf:datatype="http://www.w3.org/2001/XMLSchema#integer"
+    >+7</l>
+    <d rdf:datatype="http://www.w3.org/2001/XMLSchema#double"
+    >1e0</d>
+    <f rdf:datatype="http://www.w3.org/2001/XMLSchema#double"
+    >0.00001e0</f>
+    <e rdf:datatype="http://www.w3.org/2001/XMLSchema#double"
+    >1.5e400</e>
+    <i rdf:datatype="http://www.w3.org/2001/XMLSchema#integer"
+    >3000000000</i>
+    <k rdf:datatype="http://www.w3.org/2001/XMLSchema#integer"
+    >-0</k>
+    <j rdf:datatype="http://www.w3.org/2001/XMLSchema#integer"
+    >05</j>
+    <g rdf:datatype="http://www.w3.org/2001/XMLSchema#double"
+    >INF</g>
+  </rdf:Description>
+</rdf:RDF>

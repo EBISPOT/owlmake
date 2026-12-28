@@ -1,0 +1,13 @@
+{
+  "@id" : "http://r.org/a",
+  "@type" : "x:T",
+  "about" : "x",
+  "@context" : {
+    "about" : {
+      "@id" : "http://x.org/about"
+    },
+    "@vocab" : "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+    "xmlq" : "http://xq.org/",
+    "x" : "http://x.org/"
+  }
+}

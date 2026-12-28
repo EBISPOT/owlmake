@@ -1,0 +1,2 @@
+PREFIX : <http://www.w3.org/1999/02/22-rdf-syntax-ns#> PREFIX x: <http://x.org/> PREFIX xmlq: <http://xq.org/>
+CONSTRUCT { <http://r.org/a> a x:T ; x:about "x" } WHERE { }

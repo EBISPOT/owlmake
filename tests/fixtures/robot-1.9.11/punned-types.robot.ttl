@@ -1,0 +1,391 @@
+@prefix : <http://example.org/o#> .
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xml: <http://www.w3.org/XML/1998/namespace> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@base <http://example.org/o> .
+
+<http://example.org/o> rdf:type owl:Ontology .
+
+#################################################################
+#    Annotation properties
+#################################################################
+
+###  http://example.org/aa2_p
+ex:aa2_p rdf:type owl:AnnotationProperty .
+
+
+###  http://example.org/aa2_z
+ex:aa2_z rdf:type owl:AnnotationProperty .
+
+
+###  http://example.org/aa_p
+ex:aa_p rdf:type owl:AnnotationProperty .
+
+
+###  http://example.org/ap2_p
+ex:ap2_p rdf:type owl:AnnotationProperty ;
+         rdfs:subPropertyOf ex:ap2_q ;
+         rdfs:range ex:ap2_p ;
+         rdfs:domain ex:ap2_p .
+
+
+###  http://example.org/ap2_q
+ex:ap2_q rdf:type owl:AnnotationProperty .
+
+
+###  http://example.org/base_p
+ex:base_p rdf:type owl:AnnotationProperty .
+
+
+###  http://example.org/decla_p
+ex:decla_p rdf:type owl:AnnotationProperty .
+
+
+###  http://example.org/two_p
+ex:two_p rdf:type owl:AnnotationProperty .
+
+
+#################################################################
+#    Object Properties
+#################################################################
+
+###  http://example.org/cls2_k
+ex:cls2_k rdf:type owl:ObjectProperty .
+
+
+###  http://example.org/cls2_r
+ex:cls2_r rdf:type owl:ObjectProperty .
+
+
+###  http://example.org/ind3_b
+ex:ind3_b rdf:type owl:ObjectProperty .
+
+
+###  http://example.org/ind3_r
+ex:ind3_r rdf:type owl:ObjectProperty .
+
+
+###  http://example.org/ind3_z
+ex:ind3_z rdf:type owl:ObjectProperty .
+
+
+###  http://example.org/op3_p
+ex:op3_p rdf:type owl:ObjectProperty ,
+                  owl:FunctionalProperty ,
+                  owl:AnnotationProperty ,
+                  owl:Class ;
+         rdfs:range ex:op3_p .
+
+[ owl:inverseOf ex:op3_p ;
+   rdfs:subPropertyOf ex:op3_r
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource [ owl:inverseOf ex:op3_p ;
+                         rdfs:domain ex:op3_C
+                       ] ;
+   owl:annotatedProperty rdfs:domain ;
+   owl:annotatedTarget ex:op3_C ;
+   ex:op3_p "a"
+ ] .
+
+
+###  http://example.org/op3_r
+ex:op3_r rdf:type owl:ObjectProperty .
+
+
+###  http://example.org/op4_p
+ex:op4_p rdf:type owl:ObjectProperty ;
+         rdfs:subPropertyOf [ owl:inverseOf ex:op4_r
+                            ] ;
+         owl:inverseOf ex:op4_p ;
+         rdf:type owl:Class ;
+         rdfs:domain [ rdf:type owl:Class ;
+                       owl:unionOf ( ex:op4_p
+                                     ex:op4_q
+                                   )
+                     ] ;
+         owl:propertyDisjointWith ex:op4_q ;
+         rdf:type owl:AnnotationProperty .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:op4_p ;
+   owl:annotatedProperty owl:propertyDisjointWith ;
+   owl:annotatedTarget ex:op4_q ;
+   ex:op4_p "a"
+ ] .
+
+
+###  http://example.org/op4_q
+ex:op4_q rdf:type owl:ObjectProperty .
+
+
+###  http://example.org/op4_r
+ex:op4_r rdf:type owl:ObjectProperty .
+
+
+###  http://example.org/self
+ex:self rdf:type owl:ObjectProperty .
+
+
+#################################################################
+#    Data properties
+#################################################################
+
+###  http://example.org/dp2_p
+ex:dp2_p rdf:type owl:DatatypeProperty ;
+         owl:equivalentProperty ex:dp2_q ;
+         rdfs:subPropertyOf ex:dp2_r ;
+         rdf:type owl:FunctionalProperty ,
+                  owl:Class ;
+         rdfs:domain ex:dp2_p ;
+         rdf:type rdfs:Datatype ;
+         rdfs:range ex:dp2_p ;
+         rdf:type owl:AnnotationProperty ;
+         owl:propertyDisjointWith ex:dp2_q .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:dp2_p ;
+   owl:annotatedProperty rdfs:range ;
+   owl:annotatedTarget ex:dp2_p ;
+   ex:dp2_p "a"
+ ] .
+
+
+###  http://example.org/dp2_q
+ex:dp2_q rdf:type owl:DatatypeProperty .
+
+
+###  http://example.org/dp2_r
+ex:dp2_r rdf:type owl:DatatypeProperty .
+
+
+#################################################################
+#    Classes
+#################################################################
+
+###  http://example.org/aa2_p
+ex:aa2_p rdf:type owl:Class .
+
+
+###  http://example.org/aa_p
+ex:aa_p rdf:type owl:Class .
+
+
+###  http://example.org/ap2_D
+ex:ap2_D rdf:type owl:Class .
+
+
+###  http://example.org/ap2_p
+ex:ap2_p rdf:type owl:Class ;
+         rdfs:subClassOf ex:ap2_D .
+
+
+###  http://example.org/base_D
+ex:base_D rdf:type owl:Class .
+
+
+###  http://example.org/base_p
+ex:base_p rdf:type owl:Class ;
+          rdfs:subClassOf ex:base_D ;
+          rdf:type owl:AnnotationProperty .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:base_p ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget ex:base_D ;
+   ex:base_p "a"
+ ] .
+
+
+###  http://example.org/cls2_B
+ex:cls2_B rdf:type owl:Class .
+
+
+###  http://example.org/cls2_C
+ex:cls2_C rdf:type owl:Class .
+
+
+###  http://example.org/cls2_Z
+ex:cls2_Z rdf:type owl:Class ;
+          owl:disjointWith ex:cls2_p .
+
+
+###  http://example.org/cls2_p
+ex:cls2_p rdf:type owl:Class ;
+          owl:equivalentClass [ rdf:type owl:Restriction ;
+                                owl:onProperty ex:cls2_r ;
+                                owl:someValuesFrom ex:cls2_C
+                              ] ;
+          rdfs:subClassOf ex:cls2_B ,
+                          ex:cls2_C ;
+          rdf:type owl:AnnotationProperty ,
+                   owl:ObjectProperty ;
+          rdfs:subClassOf [ rdf:type owl:Restriction ;
+                            owl:onProperty ex:cls2_p ;
+                            owl:someValuesFrom ex:cls2_C
+                          ] ;
+          owl:hasKey ( ex:cls2_k
+                     ) .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:cls2_p ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget ex:cls2_C ;
+   ex:cls2_p "a"
+ ] .
+
+
+###  http://example.org/decla_p
+ex:decla_p rdf:type owl:Class ,
+                    owl:AnnotationProperty .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:decla_p ;
+   owl:annotatedProperty rdf:type ;
+   owl:annotatedTarget owl:Class ;
+   ex:decla_p "a"
+ ] .
+
+
+###  http://example.org/ind3_B
+ex:ind3_B rdf:type owl:Class .
+
+
+###  http://example.org/ind3_E
+ex:ind3_E rdf:type owl:Class .
+
+
+###  http://example.org/op3_C
+ex:op3_C rdf:type owl:Class .
+
+
+###  http://example.org/op4_q
+ex:op4_q rdf:type owl:Class .
+
+
+###  http://example.org/two_D
+ex:two_D rdf:type owl:Class .
+
+
+###  http://example.org/two_E
+ex:two_E rdf:type owl:Class .
+
+
+###  http://example.org/two_p
+ex:two_p rdf:type owl:Class ;
+         rdfs:subClassOf ex:two_D ;
+         rdf:type owl:AnnotationProperty ;
+         rdfs:subClassOf ex:two_E .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:two_p ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget ex:two_D ;
+   ex:two_p "a"
+ ] .
+
+
+#################################################################
+#    Individuals
+#################################################################
+
+###  http://example.org/aa2_x
+ex:aa2_x rdf:type owl:NamedIndividual ,
+                  ex:aa2_p .
+
+
+###  http://example.org/ind3_p
+ex:ind3_p rdf:type owl:NamedIndividual ,
+                   ex:ind3_B ,
+                   _:genid17 ,
+                   owl:AnnotationProperty ;
+          owl:sameAs ex:ind3_q ;
+          owl:differentFrom ex:ind3_z ;
+          ex:ind3_b ex:ind3_q ;
+          rdf:type owl:ObjectProperty ;
+          ex:ind3_p ex:ind3_q ;
+          ex:ind3_z ex:ind3_q .
+
+_:genid17 rdf:type owl:Restriction ;
+           owl:onProperty ex:ind3_r ;
+           owl:someValuesFrom ex:ind3_E .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:ind3_p ;
+   owl:annotatedProperty rdf:type ;
+   owl:annotatedTarget _:genid17 ;
+   ex:ind3_p "a"
+ ] .
+
+
+###  http://example.org/ind3_q
+ex:ind3_q rdf:type owl:NamedIndividual .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:ind3_p ;
+   owl:annotatedProperty rdf:type ;
+   owl:annotatedTarget _:genid17 ;
+   ex:ind3_p "a"
+ ] .
+
+
+###  http://example.org/ind3_q
+ex:ind3_q rdf:type owl:NamedIndividual .
+
+
+###  http://example.org/ind3_z
+ex:ind3_z rdf:type owl:NamedIndividual .
+
+
+###  http://example.org/other
+ex:other rdf:type owl:NamedIndividual ;
+         owl:sameAs ex:self .
+
+
+###  http://example.org/self
+ex:self rdf:type owl:NamedIndividual .
+
+
+###  http://example.org/self
+ex:self rdf:type owl:NamedIndividual ,
+                 owl:ObjectProperty ;
+        ex:self ex:other .
+
+
+#################################################################
+#    Annotations
+#################################################################
+
+ex:aa2_p rdf:type owl:AnnotationProperty ;
+         ex:aa2_p "l" ;
+         ex:aa2_z "l" ;
+         rdfs:comment "c" ;
+         rdfs:label "l" .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:aa2_p ;
+   owl:annotatedProperty rdfs:label ;
+   owl:annotatedTarget "l" ;
+   ex:aa2_p "n"
+ ] .
+
+
+ex:aa_p rdfs:label "l" ;
+        rdf:type owl:AnnotationProperty .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:aa_p ;
+   owl:annotatedProperty rdfs:label ;
+   owl:annotatedTarget "l" ;
+   ex:aa_p "a"
+ ] .
+
+
+ex:two_p rdfs:label "l" .
+
+
+###  Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi

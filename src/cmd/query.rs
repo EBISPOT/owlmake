@@ -10,6 +10,7 @@
 use std::path::PathBuf;
 
 use anyhow::{anyhow, bail, Context};
+use clap::builder::{OsStringValueParser, TypedValueParser};
 use clap::Args as ClapArgs;
 use oxigraph::io::RdfFormat;
 
@@ -75,11 +76,14 @@ pub struct Args {
     /// saved by --output.
     #[arg(short = 'u', long = "update", num_args = 1..)]
     pub update: Vec<PathBuf>,
-    /// Output file for a single query (defaults to stdout).
+    /// Output file for a single query (defaults to stdout), or for the ontology an
+    /// --update leaves. With queries that each name their own OUTPUT, and with
+    /// --queries, nothing is written to it.
     #[arg(short, long)]
     pub output: Option<PathBuf>,
-    /// Directory for query outputs. Used by --queries.
-    #[arg(short = 'O', long = "output-dir")]
+    /// Directory for query outputs. Used by --queries. Without it, or with an empty
+    /// name, they are written in the current one.
+    #[arg(short = 'O', long = "output-dir", value_parser = OsStringValueParser::new().map(PathBuf::from))]
     pub output_dir: Option<PathBuf>,
     /// Result format: csv, tsv or sxml for a SELECT, and ttl, nt, nq, xml or jsonld
     /// for a CONSTRUCT or a DESCRIBE; an ASK writes `true` or `false` whatever it
@@ -124,14 +128,6 @@ pub struct Args {
 pub fn run(args: Args) -> anyhow::Result<()> {
     step(None, &args)?;
     Ok(())
-}
-
-/// Reorder both representations of a table by a row permutation.
-fn reorder_rows(table: &mut QueryTable, idx: &[usize]) {
-    table.rows = idx.iter().map(|&i| table.rows[i].clone()).collect();
-    if table.tsv_rows.len() == idx.len() {
-        table.tsv_rows = idx.iter().map(|&i| table.tsv_rows[i].clone()).collect();
-    }
 }
 
 /// Order of first appearance of every absolute IRI in `path`, which is the order
@@ -313,8 +309,16 @@ fn answer(
                 }
                 (Syntax::Turtle, None) => (None, RdfFormat::Turtle),
                 (Syntax::NTriples | Syntax::NQuads, None) => (None, RdfFormat::NTriples),
-                (Syntax::RdfXml, _) => (None, RdfFormat::RdfXml),
-                (Syntax::JsonLd, _) => {
+                (Syntax::RdfXml, Some(graph)) => (
+                    Some(crate::io::graph_rdfxml::write(graph, &query_prefixes(sparql))?),
+                    RdfFormat::RdfXml,
+                ),
+                (Syntax::JsonLd, Some(graph)) => (
+                    Some(crate::io::graph_jsonld::write(graph, &query_prefixes(sparql))),
+                    RdfFormat::JsonLd { profile: oxigraph::io::JsonLdProfileSet::empty() },
+                ),
+                (Syntax::RdfXml, None) => (None, RdfFormat::RdfXml),
+                (Syntax::JsonLd, None) => {
                     (None, RdfFormat::JsonLd { profile: oxigraph::io::JsonLdProfileSet::empty() })
                 }
                 (Syntax::Csv, _) => bail!("No output format for Lang:CSV"),
@@ -401,60 +405,32 @@ pub(crate) fn ordered_table(
     sparql: &str,
     tdb_order: Option<&std::collections::HashMap<String, usize>>,
 ) -> anyhow::Result<QueryTable> {
-    let mut table = q.query_table(sparql)?;
-    if table.select && !table.rows.is_empty() {
-        order_rows(&mut table, q, sparql, tdb_order);
-    }
-    Ok(table)
-}
-
-fn order_rows(
-    table: &mut QueryTable,
-    q: &Queryable,
-    sparql: &str,
-    tdb_order: Option<&std::collections::HashMap<String, usize>>,
-) {
     // The clauses that settle the order are read from the parsed query; what
     // reads the text for its patterns below reads it without its comments.
     let modifiers = crate::sparql::solution_modifiers(sparql);
-    let sparql = &crate::sparql::without_comments(sparql);
-    // A GROUP BY decides the row order on its own: the groups are accumulated in a
-    // hash table keyed by the group binding, and the result is read back out of it
-    // in slot order. That happens above the graph, so it stands whether or not the
-    // rows came from `--tdb`.
-    //
-    // What a group puts together follows the order of its solutions, which the
-    // graph decides.
-    let in_order = if modifiers.accumulates && tdb_order.is_none() {
-        crate::sparql::grouped(q, sparql).ok().flatten()
-    } else {
-        None
+    let plain = &crate::sparql::without_comments(sparql);
+    // A GROUP BY decides the row order on its own, above the graph, so it stands
+    // whether or not the rows came from `--tdb`.
+    let groups = if modifiers.groups { crate::sparql::groups(q, plain, tdb_order.is_none())? } else { None };
+    let (mut table, in_order) = match groups {
+        Some(answer) => answer,
+        None => (q.query_table(sparql)?, false),
     };
-    if let Some(answer) = in_order.as_ref().and_then(|g| q.grouped_table(sparql, g).ok()) {
-        *table = answer;
+    if !table.select || table.rows.len() < 2 || in_order || modifiers.sorts_anywhere {
+        return Ok(table);
     }
-    if table.rows.len() < 2 {
-        return;
-    }
-    let grouped = !modifiers.sorts
-        && apply_jena_group_order(table, q, sparql, &modifiers, in_order.as_ref());
     match tdb_order {
-        Some(o) => {
-            if !modifiers.sorts_anywhere && !grouped {
-                apply_tdb_order(table, o);
-            }
-        }
+        Some(o) => apply_tdb_order(&mut table, o),
+        // A plain SELECT has no order of its own: the rows come out in the order
+        // the graph answers the pattern in.
         None => {
-            // A plain SELECT has no order of its own: the rows come out in the
-            // order the graph answers the pattern in.
-            if !grouped && !modifiers.sorts_anywhere {
-                let ordered = crate::sparql::rows_in_order(q, sparql).ok().flatten();
-                if let Some(ordered) = ordered.filter(|t| t.rows.len() == table.rows.len()) {
-                    *table = ordered;
-                }
+            let ordered = crate::sparql::rows_in_order(q, plain).ok().flatten();
+            if let Some(ordered) = ordered.filter(|t| modifiers.cut_inside || t.rows.len() == table.rows.len()) {
+                table = ordered;
             }
         }
     }
+    Ok(table)
 }
 
 /// Name every blank node the result mentions for the position it first appears at.
@@ -477,103 +453,6 @@ pub(crate) fn renumber_blank_nodes(table: &mut QueryTable) {
             cell.clone_from(name);
         }
     }
-}
-
-/// The hash of a solution cell's node, from its solution-table form: an IRI's or
-/// a blank node's by its name, and a literal's by its value
-/// ([`crate::sparql::literal_value_hash`]).
-fn cell_hash(cell: &str) -> Option<i32> {
-    let iri = cell.strip_prefix('<').and_then(|c| c.strip_suffix('>'));
-    if let Some(name) = iri.or_else(|| cell.strip_prefix("_:")) {
-        return Some(crate::sparql::jena_order::node_hash(name));
-    }
-    let (value, language, datatype) = literal_parts(cell);
-    crate::sparql::literal_value_hash(&value, &datatype, language.is_some())
-}
-
-/// Put the rows of a `GROUP BY` query into the order the grouping hash table hands
-/// its groups back in: ascending slot, and within a slot the order the groups were
-/// first reached in. The query's `DISTINCT`, `OFFSET` and `LIMIT` are of the rows
-/// in that order. (A slot more than eight groups share is kept as a tree, whose
-/// order this does not reproduce.)
-///
-/// Returns whether the order was applied. It is not when the query does not group,
-/// or when a key has no reproducible hash: an expression without a name, whose
-/// variable is made up on each run, or a value [`cell_hash`] has none for.
-fn apply_jena_group_order(
-    table: &mut QueryTable,
-    q: &Queryable,
-    sparql: &str,
-    modifiers: &crate::sparql::SolutionModifiers,
-    in_order: Option<&crate::sparql::Grouped>,
-) -> bool {
-    use crate::sparql::jena_order as jo;
-    let keys = &modifiers.group_by;
-    if keys.is_empty() || table.tsv_rows.len() != table.rows.len() {
-        return false;
-    }
-    // The rows are placed among every group's, by the keys. Where the query shows
-    // neither, they are read again with both.
-    let cut = modifiers.offset > 0 || modifiers.limit.is_some();
-    let hidden = keys.iter().any(|k| !table.columns.contains(k));
-    if hidden && modifiers.reduced {
-        return false;
-    }
-    let every_row = if cut || hidden {
-        match q.grouped_rows(sparql, in_order) {
-            Ok(rows) => Some(rows),
-            Err(_) => return false,
-        }
-    } else {
-        None
-    };
-    let rows = every_row.as_ref().unwrap_or(table);
-    let mut cols: Vec<usize> = Vec::with_capacity(keys.len());
-    for key in keys {
-        let Some(col) = rows.columns.iter().position(|c| c == key) else { return false };
-        cols.push(col);
-    }
-    let mut hashes: Vec<i32> = Vec::with_capacity(rows.rows.len());
-    for row in &rows.tsv_rows {
-        let mut entries: Vec<(&str, i32)> = Vec::with_capacity(keys.len());
-        // An unbound value is not in the key at all.
-        for (key, cell) in keys.iter().zip(cols.iter().map(|&c| &row[c])).filter(|(_, cell)| !cell.is_empty()) {
-            let Some(hash) = cell_hash(cell) else { return false };
-            entries.push((key, hash));
-        }
-        hashes.push(jo::binding_hash(&entries));
-    }
-    // The table holds every group, those a `HAVING` leaves out among them.
-    let groups = if modifiers.filters_groups { q.group_count(sparql).ok() } else { None };
-    let capacity = jo::group_table_capacity(groups.unwrap_or(rows.rows.len()));
-    let slots: Vec<usize> = hashes.iter().map(|h| jo::group_slot(*h, capacity)).collect();
-    // The extra scan is only worth its cost when a slot really is shared.
-    let shared = {
-        let mut seen = std::collections::HashSet::new();
-        slots.iter().any(|s| !seen.insert(*s))
-    };
-    let scanned = if shared && in_order.is_none() { crate::sparql::grouped(q, sparql).ok().flatten() } else { None };
-    let ranks = in_order.or(scanned.as_ref()).map(|g| &g.first_reached);
-    let rank_of = |i: usize| -> usize {
-        let key: Vec<String> = cols.iter().map(|&c| rows.tsv_rows[i][c].clone()).collect();
-        ranks.and_then(|r| r.get(&key)).copied().unwrap_or(usize::MAX)
-    };
-    let mut idx: Vec<usize> = (0..rows.rows.len()).collect();
-    idx.sort_by_cached_key(|&i| (slots[i], rank_of(i), i));
-    let Some(rows) = every_row else {
-        reorder_rows(table, &idx);
-        return true;
-    };
-    // Back to the query's own columns, and to the rows it keeps.
-    let own = table.columns.len();
-    if modifiers.distinct {
-        let mut seen = std::collections::HashSet::new();
-        idx.retain(|&i| seen.insert(&rows.tsv_rows[i][..own]));
-    }
-    let kept = idx.iter().skip(modifiers.offset).take(modifiers.limit.unwrap_or(usize::MAX));
-    (table.rows, table.tsv_rows) =
-        kept.map(|&i| (rows.rows[i][..own].to_vec(), rows.tsv_rows[i][..own].to_vec())).unzip();
-    true
 }
 
 /// A literal cell split into (lexical form, language, datatype IRI). A bare
@@ -840,14 +719,14 @@ pub fn step(
         bail!("query requires --query/--query-string, --construct, --select, --query-pair, --queries, or --update");
     }
 
-    // If only updates ran (no query wrote to --output), save the updated model.
-    // Only a *single*-form query (no dedicated OUTPUT) consumes --output — which,
-    // since `--select`/`--construct` chunk in twos, is an ODD-length list.
+    // An update's ontology is what `--output` is for, unless a query wrote its result
+    // there. Only a *single*-form query (no dedicated OUTPUT) does — which, since
+    // `--select`/`--construct` chunk in twos, is an ODD-length list.
     let wrote_output = args.query.len() == 1
         || args.query_string.is_some()
         || args.construct.len() % 2 == 1
         || args.select.len() % 2 == 1;
-    if !wrote_output {
+    if !args.update.is_empty() && !wrote_output {
         crate::cmd::maybe_save(&mut model, args.output.as_deref(), None)?;
     }
 
@@ -1044,7 +923,8 @@ fn described_graph(q: &Queryable, sparql: &str) -> anyhow::Result<crate::io::jen
 
 /// The graph a CONSTRUCT gives, built solution by solution in the order the query
 /// gives them: its own where it sorts them, and otherwise the one the graph finds
-/// them in. The template's blank nodes are new ones in each solution.
+/// them in. The template's blank nodes are new ones in each solution, named by the
+/// solution and by where the template first has them.
 fn constructed_graph(q: &Queryable, sparql: &str) -> anyhow::Result<Option<crate::io::jena_ttl::JenaGraph>> {
     use crate::io::jena_ttl::{JNode, JenaGraph};
     use oxigraph::model::Term;
@@ -1060,6 +940,13 @@ fn constructed_graph(q: &Queryable, sparql: &str) -> anyhow::Result<Option<crate
         Some(found) => (found.columns, found.rows),
         None => q.raw_solutions(&select)?,
     };
+    let mut blank_nodes: std::collections::HashMap<&str, usize> = Default::default();
+    for term in template.iter().flat_map(|t| [&t.subject, &t.object]) {
+        if let TermPattern::BlankNode(b) = term {
+            let next = blank_nodes.len();
+            blank_nodes.entry(b.as_str()).or_insert(next);
+        }
+    }
     let mut graph = JenaGraph::default();
     for (r, row) in rows.iter().enumerate() {
         let bound = |v: &str| -> Option<JNode> {
@@ -1071,7 +958,7 @@ fn constructed_graph(q: &Queryable, sparql: &str) -> anyhow::Result<Option<crate
                 TermPattern::Variable(v) => bound(v.as_str()),
                 TermPattern::NamedNode(n) => crate::sparql::jena_node(&Term::NamedNode(n.clone())),
                 TermPattern::Literal(l) => crate::sparql::jena_node(&Term::Literal(l.clone())),
-                TermPattern::BlankNode(b) => Some(JNode::Bnode(format!("r{r}{}", b.as_str()))),
+                TermPattern::BlankNode(b) => Some(JNode::Bnode(format!("r{r}b{}", blank_nodes[b.as_str()]))),
                 #[allow(unreachable_patterns)]
                 _ => return Err(()),
             })

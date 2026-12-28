@@ -108,7 +108,10 @@ pub fn step(
     let mut model = crate::cmd::take_or_load(piped, args.input.as_deref(), &args.common)?;
     args.common.apply(&mut model)?;
     if args.output.is_some() {
-        crate::cmd::maybe_save(&mut model.clone(), args.output.as_deref(), args.format.as_deref())?;
+        // No closure that outlives its imports is saved with it: the document declares
+        // what it names and does not declare itself.
+        let mut given = alone(&model).unwrap_or_else(|| model.clone());
+        crate::cmd::maybe_save(&mut given, args.output.as_deref(), args.format.as_deref())?;
     }
 
     // `--reasoner` is validated up front, exactly as `reason` validates it: a
@@ -130,6 +133,11 @@ pub fn step(
     let mut listed: Option<Vec<String>> = None;
     let mode = args.mode.to_ascii_lowercase();
     let inconsistency = mode == "inconsistency";
+    // `emr` reads what the ontology states and imports, so no closure that outlives
+    // its imports.
+    if kind == ReasonerKind::Emr && mode != "entailment" {
+        crate::cmd::end_outliving_closure(&mut model);
+    }
     let targets: Vec<(String, String)> = match mode.as_str() {
         // Explain why the ontology is inconsistent, i.e. owl:Thing ⊑ owl:Nothing,
         // when the reasoner finds it so.
@@ -168,9 +176,15 @@ pub fn step(
                 Unsatisfiable::None => Vec::new(),
                 Unsatisfiable::All => unsat,
                 Unsatisfiable::Root => {
+                    // The roots of an ontology whose closure outlives its imports are
+                    // looked for, and explained, in that ontology alone: the search for
+                    // them ends the closure. Which classes are unsatisfiable is asked of
+                    // the closure.
+                    let whole = alone(&model).map(|alone| std::mem::replace(&mut model, alone));
+                    let whole = whole.as_ref().unwrap_or(&model);
                     let mut failed = None;
                     let roots = crate::cmd::explain_unsat::roots(&model, &unsat, &mut |ce| {
-                        satisfiable(&model, kind, ce).unwrap_or_else(|e| {
+                        satisfiable(whole, kind, ce).unwrap_or_else(|e| {
                             failed.get_or_insert(e);
                             true
                         })
@@ -210,7 +224,8 @@ pub fn step(
             }
             if let Some(axiom) = &args.axiom {
                 // An axiom the ontology does not entail has no explanation.
-                let (sub, sup) = crate::cmd::explain_axiom::subsumption(&model, axiom)?;
+                let alone = alone(&model);
+                let (sub, sup) = crate::cmd::explain_axiom::subsumption(alone.as_ref().unwrap_or(&model), axiom)?;
                 if stated_subsumption(&model, &sub, &sup).is_some()
                     || backend.decide(&model, kind, &args.reasoner, &sub, &sup)?
                 {
@@ -259,9 +274,10 @@ pub fn step(
     // multi-hundred-megabyte input that is most of the resident memory.
     let seed: HashSet<String> = targets.iter().flat_map(|(a, b)| [a.clone(), b.clone()]).collect();
     // The examined ontology's label assertions, by subject: the ontology of the
-    // justifications carries the labels of every term they name.
+    // justifications carries the labels of every term they name. What an import calls a
+    // term is in the comments that name it alone.
     let mut labels: std::collections::HashMap<String, Vec<AnnotatedComponent<RcStr>>> = Default::default();
-    for ac in model.ont.iter() {
+    for ac in model.ont.iter().filter(|ac| !model.imported_components.contains(*ac)) {
         if let Component::AnnotationAssertion(aa) = &ac.component {
             if aa.ann.ap.0.as_ref() == "http://www.w3.org/2000/01/rdf-schema#label" {
                 if let horned_owl::model::AnnotationSubject::IRI(iri) = &aa.subject {
@@ -270,9 +286,21 @@ pub fn step(
             }
         }
     }
+    let shown = match model.banner_docs.is_empty() && model.banner_labels.is_empty() {
+        true => crate::cmd::doc_labels(&model),
+        false => crate::cmd::closure_doc_labels(&model),
+    };
     // What the markdown report needs of the examined ontology: the label each
     // entity is shown with, and which ontology each axiom comes from.
-    let md_labels = if args.explanation.is_some() { crate::cmd::rdfs_labels(&model) } else { Default::default() };
+    let mut md_labels = Default::default();
+    if args.explanation.is_some() {
+        md_labels = crate::cmd::rdfs_labels(&model);
+        for (iri, label) in &shown {
+            if !md_labels.contains_key(iri) {
+                md_labels.insert(iri.clone(), label.short_form());
+            }
+        }
+    }
     let order = model.natural_order();
     // The root ontology's own logical axioms, which an inconsistency search's
     // set of axioms is made with room for.
@@ -281,11 +309,7 @@ pub fn step(
         .iter()
         .filter(|ac| select::is_logical(&ac.component) && !model.imported_components.contains(*ac))
         .count();
-    let provenance = crate::cmd::explain_markdown::Provenance {
-        root: crate::build::model_ontology_id(&model).0,
-        import: Some(model.imports()).filter(|imports| imports.len() == 1).and_then(|mut one| one.pop()),
-        imported: std::mem::take(&mut model.imported_components),
-    };
+    let closure = Closure::of(&mut model);
     // The subsumption each target states as the ontology does, unannotated:
     // its own first justification, whether or not its module holds it.
     let stated: Vec<Option<AnnotatedComponent<RcStr>>> = targets
@@ -310,7 +334,7 @@ pub fn step(
     for (n, (sub, sup)) in targets.iter().enumerate() {
         status!("explain: [{}/{}] {sub} ⊑ {sup}", n + 1, targets.len());
         let goal =
-            if inconsistency { Goal::Inconsistency(root_logical, &provenance.imported) } else { Goal::Subsumption(sub, sup) };
+            if inconsistency { Goal::Inconsistency(root_logical, &closure.imported) } else { Goal::Subsumption(sub, sup) };
         let (text, axioms, justifications) = explain_one(&module, backend, goal, stated[n].as_ref(), max);
         report.push_str(&text);
         justification_axioms.extend(axioms);
@@ -336,7 +360,8 @@ pub fn step(
     } else {
         // `--explanation` carries the markdown report.
         if let Some(p) = &args.explanation {
-            std::fs::write(p, crate::cmd::explain_markdown::report(&explained, &md_labels, &provenance, order))?;
+            let sources = closure.sources(&explained)?;
+            std::fs::write(p, crate::cmd::explain_markdown::report(&explained, &md_labels, &sources, order))?;
         }
         if args.output.is_none() && args.explanation.is_none() {
             print!("{report}");
@@ -363,8 +388,73 @@ pub fn step(
     }
     let mut out = Model::from_parts(just, horned_owl::curie::PrefixMapping::default());
     out.plain_literals_typed = plain_literals_typed;
-    out.banner_labels = crate::cmd::doc_labels(&out);
+    out.banner_labels = shown;
     Ok(Some(out))
+}
+
+/// The ontology without a closure that outlives its imports ([`Model::outlives_imports`]),
+/// or none where it has no such closure. Nothing the closure states is found in it: not an
+/// axiom, nor the name of a class.
+fn alone(model: &Model) -> Option<Model> {
+    model.outlives_imports().then(|| {
+        let mut alone = model.clone();
+        crate::cmd::end_outliving_closure(&mut alone);
+        alone
+    })
+}
+
+/// What tells which ontologies state the axioms of an explanation: the examined ontology
+/// and those of its imports closure.
+struct Closure {
+    /// The identity of the examined ontology.
+    root: (Option<String>, Option<String>),
+    /// The axioms that only its imports state.
+    imported: HashSet<AnnotatedComponent<RcStr>>,
+    /// The ontology with none of its axioms, to read its imports by again. None for one
+    /// whose closure outlives its imports ([`Model::outlives_imports`]): no import is
+    /// found for it any more.
+    imports: Option<Model>,
+}
+
+impl Closure {
+    /// Of `model`, which is left without the record of what its imports lent it.
+    fn of(model: &mut Model) -> Closure {
+        let imports = (!model.outlives_imports()).then(|| {
+            let mut imports = Model::from_parts(SetOntology::new(), Default::default());
+            imports.import_sources = model.import_sources.clone();
+            imports.imports_changed = model.imports_changed.clone();
+            imports.plain_literals_typed = model.plain_literals_typed;
+            imports
+        });
+        let root = crate::build::model_ontology_id(model);
+        Closure { root, imported: std::mem::take(&mut model.imported_components), imports }
+    }
+
+    /// Each ontology with the axioms of `explained` it states.
+    fn sources(
+        mut self,
+        explained: &[crate::cmd::explain_markdown::Explained],
+    ) -> anyhow::Result<Vec<crate::cmd::explain_markdown::Source>> {
+        use crate::cmd::explain_markdown::Source;
+        let axioms: HashSet<AnnotatedComponent<RcStr>> = explained.iter().flat_map(|e| &e.axioms).cloned().collect();
+        let own = axioms.difference(&self.imported).cloned().collect();
+        let mut sources = vec![Source { iri: self.root.0, version: self.root.1, states: own }];
+        if axioms.is_empty() {
+            return Ok(sources);
+        }
+        let Some(imports) = &mut self.imports else { return Ok(sources) };
+        let held = crate::identity::Held::of(&axioms);
+        for (_, import) in crate::cmd::imported_documents(imports)? {
+            let state = crate::strings::agree(imports, &import);
+            let logical = import.ont.iter().filter(|ac| select::is_logical(&ac.component));
+            let states = logical
+                .filter_map(|ac| held.find(&state(ac), |c| axioms.contains(c)).map(std::borrow::Cow::into_owned))
+                .collect();
+            let (iri, version) = crate::build::model_ontology_id(&import);
+            sources.push(Source { iri, version, states });
+        }
+        Ok(sources)
+    }
 }
 
 /// The reasoner that answers every question this command asks: which classes are

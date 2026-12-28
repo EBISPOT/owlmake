@@ -89,6 +89,9 @@ pub(crate) struct Read {
     pub sides: Vec<order::Side>,
     /// What each `rdfs:subPropertyOf` statement between two named properties is read as.
     pub sub_properties: Vec<order::SubProperty>,
+    /// What each statement that properties are equivalent or disjoint is read as, where
+    /// it names them all.
+    pub related: Vec<order::Related>,
     /// The statements nothing is read from.
     pub unread: Vec<Unread>,
     /// The classes and the datatypes the reader made, in the order it made them: each
@@ -878,6 +881,7 @@ impl Statements {
             property_kinds: names.property_kinds,
             sides: names.sides,
             sub_properties: names.sub_properties,
+            related: names.related,
             unread,
             made_entities,
             made: before + names.made,

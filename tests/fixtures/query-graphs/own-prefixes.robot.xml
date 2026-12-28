@@ -1,0 +1,10 @@
+<rdf:RDF
+    xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+    xmlns:o="http://www.w3.org/2002/07/owl#"
+    xmlns:r="http://r.org/"
+    xmlns:owl="http://own.org/">
+  <owl:Thing rdf:about="http://r.org/s">
+    <owl:q>y</owl:q>
+    <r:p>x</r:p>
+  </owl:Thing>
+</rdf:RDF>
