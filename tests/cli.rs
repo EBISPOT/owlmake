@@ -4947,6 +4947,63 @@ fn an_unnamed_ontology_whose_node_is_an_entity_too_keeps_its_header() {
     let _ = std::fs::remove_file(&src);
 }
 
+/// A statement whose property is a word that OWL uses for something else says what it can
+/// of an unnamed individual, a text under it being an annotation, and takes nothing else
+/// that is said of the individual with it. One that says nothing is named. The expected
+/// files are ROBOT 1.9.11's.
+#[test]
+fn a_word_of_owls_leaves_the_rest_of_what_is_said_of_an_individual() {
+    for ext in ["ofn", "owl"] {
+        let out = tmp(&format!("reserved-words.{ext}"));
+        let run = bin().args(["convert", "-i"]).arg(robot_fixture("reserved-words.ttl")).arg("-o").arg(&out).output().unwrap();
+        let said = String::from_utf8_lossy(&run.stdout);
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        let expected = fixture_text(&format!("reserved-words.robot.{ext}"));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), expected, "{ext}");
+        assert_eq!(said.lines().filter(|line| line.starts_with(" - ")).count(), 10, "{said}");
+        let _ = std::fs::remove_file(&out);
+    }
+}
+
+/// A blank node is a property as the inverse of one alone. What a document says of any
+/// other as a property is named in a message, and what else it says is read.
+#[test]
+fn a_blank_node_that_is_no_property_keeps_what_else_is_said_of_it() {
+    let src = tmp("no-property.ttl");
+    for (said, word) in [
+        ("[] rdfs:label \"l\" ; rdfs:domain ex:A .", "domain"),
+        ("[] rdfs:label \"l\" ; rdfs:range ex:A .", "range"),
+        ("[] rdfs:label \"l\" ; rdfs:subPropertyOf ex:p .", "subPropertyOf"),
+        ("ex:p rdfs:subPropertyOf [ rdfs:label \"l\" ] .", "subPropertyOf"),
+        ("[] rdfs:label \"l\" ; owl:propertyChainAxiom ( ex:p ex:p ) .", "propertyChainAxiom"),
+        ("[] rdfs:label \"l\" ; owl:equivalentProperty ex:p .", "equivalentProperty"),
+        ("ex:p owl:equivalentProperty [ rdfs:label \"l\" ] .", "equivalentProperty"),
+        ("[] rdfs:label \"l\" ; owl:propertyDisjointWith ex:p .", "propertyDisjointWith"),
+    ] {
+        std::fs::write(
+            &src,
+            format!(
+                "@prefix ex: <http://example.org/> .\n\
+                 @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+                 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+                 ex:o a owl:Ontology . ex:A a owl:Class . ex:p a owl:ObjectProperty .\n{said}\n"
+            ),
+        )
+        .unwrap();
+        let out = tmp("no-property.ofn");
+        let run = bin().args(["convert", "-i"]).arg(&src).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{said}: {}", String::from_utf8_lossy(&run.stderr));
+        let text = std::fs::read_to_string(&out).unwrap();
+        assert!(text.contains("AnnotationAssertion(rdfs:label _:genid2147483648 \"l\")"), "{said}: {text}");
+        assert!(!text.contains("<_:"), "{said}: {text}");
+        let message = String::from_utf8_lossy(&run.stdout);
+        let named = message.lines().filter(|line| line.starts_with(" - ")).collect::<Vec<_>>();
+        assert!(named.len() == 1 && named[0].contains(word), "{said}: {message}");
+        let _ = std::fs::remove_file(&out);
+    }
+    let _ = std::fs::remove_file(&src);
+}
+
 /// A qualifier in an OBO document whose key is a name the document gives a
 /// relation, by a `[Typedef]` or in a `property_value:`, is that relation:
 /// `{seeAlso="…"}` is `obo:own#seeAlso` where `seeAlso` is a typedef of ontology

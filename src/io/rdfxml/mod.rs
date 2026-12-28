@@ -709,8 +709,13 @@ impl Statements {
             })
             .map(|(s, _, _)| *s)
             .collect();
-        let unread_of_made: FxHashSet<(Term, Term, Result<Term, Lit>)> =
-            names.unread.iter().filter(|(s, _, _)| names.made_entities.contains_key(s)).copied().collect();
+        // A strict reading has the reader report what nothing is read from.
+        let in_the_way: FxHashSet<(Term, Term, Result<Term, Lit>)> = names
+            .unread
+            .iter()
+            .filter(|(s, p, o)| !crate::io::run_options().strict && self.order.is_in_the_way(*s, *p, *o))
+            .copied()
+            .collect();
         let unread = self.unread(std::mem::take(&mut names.unread));
         // Under `--strict` a restriction on an annotation property is an error, so
         // none is taken for anything else.
@@ -753,7 +758,7 @@ impl Statements {
                 continue;
             }
             // Neither what has the form of an axiom or an annotation and is none, nor
-            // what annotates it, states anything.
+            // what annotates it, states anything, and nor does what nothing is read from.
             let filed = match o {
                 Object::Node(o) => Ok(*o),
                 Object::Literal(l, _) => Err(*l),
@@ -765,6 +770,7 @@ impl Statements {
                     || self.order.is_a_named_restriction(*s, *p, *o))
                 || self.order.is_a_part_of_no_block(*s, *p)
                 || asserted.contains(&(*s, *p, filed))
+                || in_the_way.contains(&(*s, *p, filed))
             {
                 continue;
             }
@@ -778,9 +784,8 @@ impl Statements {
             // it is an ontology's.
             if entity_of.contains_key(s)
                 && !self.order.is_ontology(*s)
-                && (unread_of_made.contains(&(*s, *p, filed))
-                    || matches!(o, Object::Node(o) if self.order.is_builtin_type(*p, *o)
-                        && !self.order.is_a_rule(*p, *o)))
+                && matches!(o, Object::Node(o) if self.order.is_builtin_type(*p, *o)
+                    && !self.order.is_a_rule(*p, *o))
             {
                 continue;
             }
@@ -1337,9 +1342,9 @@ impl Statements {
     }
 
     /// Name the entity of each node of `entity_of` where a statement wants a class or a
-    /// datatype of the node. Where one is about individuals the node stays the
-    /// individual it is there, and so does the source or the target of an axiom node
-    /// that annotates such a statement.
+    /// datatype of the node. Where one is about individuals or properties the node stays
+    /// the individual or the property it is there. So does the source or the target of an
+    /// axiom node that annotates a statement about individuals.
     fn name_made_entities(&mut self, entity_of: &FxHashMap<Term, Term>) {
         if entity_of.is_empty() {
             return;
@@ -1355,7 +1360,10 @@ impl Statements {
             .collect();
         for (s, p, o) in &mut self.statements {
             let part = OWL_AXIOM_PARTS.contains(&self.order.name(*p));
-            if self.order.is_about_individuals(*p) || part && about_individuals.contains(s) {
+            if self.order.is_about_individuals(*p)
+                || self.order.relates_properties(*p)
+                || part && about_individuals.contains(s)
+            {
                 continue;
             }
             // A type a node still has here is a class it is an individual of.

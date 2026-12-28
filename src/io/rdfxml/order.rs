@@ -766,6 +766,11 @@ pub(crate) struct Order {
     remapped: HashMap<Term, Term>,
     translated_classes: HashSet<Term>,
     translated_properties: HashSet<Term>,
+    /// The blank nodes that are the inverse of a property, and each statement that takes a
+    /// blank node for a property, with the node. An inverse is the only property a blank
+    /// node is.
+    inverses: HashSet<Term>,
+    of_blank_properties: Vec<(Term, (Term, Term, Term))>,
     shared_lists: HashSet<Term>,
     /// What each list named by `rdf:nodeID` that a rule has holds.
     atom_lists: HashMap<Term, Vec<Atom>>,
@@ -875,6 +880,8 @@ impl Order {
             remapped: HashMap::default(),
             translated_classes: HashSet::default(),
             translated_properties: HashSet::default(),
+            inverses: HashSet::default(),
+            of_blank_properties: Vec::new(),
             shared_lists: HashSet::default(),
             atom_lists: HashMap::default(),
             argument_lists: HashMap::default(),
@@ -1882,6 +1889,34 @@ impl Order {
             })
     }
 
+    /// Whether a statement under `p` relates its subject to its object as properties.
+    pub(crate) fn relates_properties(&self, p: Term) -> bool {
+        use PredKind::*;
+        matches!(self.predicates.get(&p), Some(InverseOf | EquivalentProperty | PropertyDisjointWith | SubPropertyOf))
+    }
+
+    /// Whether the statement `s p o`, which nothing is read from, says nothing to the reader
+    /// either and keeps it from the rest of what is said of a blank node: it is about one,
+    /// or relates a property to one. The parts of an axiom node are read, and so is a header.
+    pub(crate) fn is_in_the_way(&self, s: Term, p: Term, o: Result<Term, Lit>) -> bool {
+        let v = &self.v;
+        if !self.blank(s) {
+            return self.relates_properties(p) && o.is_ok_and(|o| self.blank(o));
+        }
+        let part = matches!(self.predicates.get(&p), Some(PredKind::Annotated))
+            || [
+                v.rdf_type,
+                v.owl_sourceindividual,
+                v.owl_assertionproperty,
+                v.owl_targetindividual,
+                v.owl_targetvalue,
+                v.owl_members,
+                v.owl_distinctmembers,
+            ]
+            .contains(&p);
+        !self.is_ontology(s) && !(self.is_a_block(s) && part)
+    }
+
     /// Whether the statement `s p` names a part of an axiom node, and `s` is none.
     pub(crate) fn is_a_part_of_no_block(&self, s: Term, p: Term) -> bool {
         matches!(self.predicates.get(&p), Some(PredKind::Annotated)) && !self.is_a_block(s)
@@ -2255,13 +2290,13 @@ impl Order {
                     self.translate_class(o);
                     Kind::DataProperty
                 } else {
-                    if !self.is_annotation_property(s) && self.annotation_properties.insert(s) {
+                    if !self.is_annotation_property(s) && self.annotation_properties.insert(s) && !self.blank(s) {
                         self.property_kinds.push(PropertyKind { property: s, kind: Kind::AnnotationProperty, declared: false });
                     }
                     Kind::AnnotationProperty
                 };
                 self.sides.push(Side { property: s, range: false, object: o, kind });
-                self.consume(s, p, o);
+                self.of_a_property(s, p, o);
             }
             PredKind::Range => self.range(s, p, o),
             PredKind::SubClassOf => {
@@ -2308,7 +2343,7 @@ impl Order {
             PredKind::PropertyChainAxiom => {
                 self.translate_property(s);
                 self.translate_list(o, Item::ObjectProperty);
-                self.consume(s, p, o);
+                self.of_a_property(s, p, o);
             }
             PredKind::PropertyDisjointWith => {
                 if self.data_properties.contains(&s) && self.data_properties.contains(&o) {
@@ -2367,6 +2402,15 @@ impl Order {
             _ => {}
         }
         self.sides.push(Side { property: s, range: true, object: o, kind });
+        self.of_a_property(s, p, o);
+    }
+
+    /// Consume the statement `s p o`, which is about the property `s`.
+    fn of_a_property(&mut self, s: Term, p: Term, o: Term) {
+        let sup = (p == self.v.rdfs_subpropertyof).then_some(o);
+        if let Some(node) = [Some(s), sup].into_iter().flatten().find(|t| self.blank(*t)) {
+            self.of_blank_properties.push((node, (s, p, o)));
+        }
         self.consume(s, p, o);
     }
 
@@ -2414,7 +2458,7 @@ impl Order {
             if !self.blank(s) && !self.blank(o) {
                 self.sub_properties.push(SubProperty { sub: s, sup: o, kind });
             }
-            self.consume(s, p, o);
+            self.of_a_property(s, p, o);
         }
     }
 
@@ -2499,7 +2543,14 @@ impl Order {
                 this.pred_handle(PredKind::InverseOf, s, p, o);
             }
         });
-        let unread = self.unread();
+        let mut unread = self.unread();
+        let of_no_property = |(node, (s, p, o)): (Term, (Term, Term, Term))| {
+            let inverse = self.inverses.contains(&node) || self.has_predicate(node, inverse);
+            (!inverse).then_some((s, p, Ok(o)))
+        };
+        if !crate::io::run_options().strict {
+            unread.extend(self.of_blank_properties.iter().copied().filter_map(of_no_property));
+        }
         let idle = unread
             .iter()
             .filter(|(s, p, o)| match o {
@@ -2777,6 +2828,7 @@ impl Order {
         }
         if self.blank(t) {
             if let Some(inverse) = self.resource_object(t, self.v.owl_inverseof, true) {
+                self.inverses.insert(t);
                 self.translate_property(inverse);
             }
             self.object_properties.insert(t);
