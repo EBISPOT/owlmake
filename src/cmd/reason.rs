@@ -14,7 +14,7 @@ use anyhow::{bail, Result};
 use clap::Args as ClapArgs;
 use horned_owl::model::{
     Annotation, AnnotatedComponent, AnnotationValue, ClassAssertion, ClassExpression as CE,
-    Component, EquivalentClasses, Individual, Literal, MutableOntology, ObjectPropertyAssertion,
+    Component, DataPropertyAssertion, EquivalentClasses, Individual, Literal, MutableOntology, ObjectPropertyAssertion,
     ObjectPropertyExpression as OPE, SubClassOf,
 };
 
@@ -62,9 +62,10 @@ pub struct Args {
     #[arg(short = 'A', long, value_delimiter = ',')]
     pub axiom_generators: Vec<String>,
 
-    /// The object properties whose inferred assertions the `PropertyAssertion`
-    /// generator asserts, as IRIs or CURIEs. Repeatable / comma-separated.
-    /// Default: every named object property in the signature.
+    /// The properties whose inferred assertions the `PropertyAssertion` generator
+    /// asserts, as IRIs or CURIEs. Repeatable / comma-separated. Default: every named
+    /// property in the signature. `elk` and `emr` infer no assertion of a property;
+    /// `owlmake`, `whelk`, `hermit` and `jfact` do.
     #[arg(long, value_delimiter = ',')]
     pub properties: Vec<String>,
 
@@ -285,6 +286,12 @@ impl ReasonerKind {
     /// ownership of the model and free it before saturating.
     pub(crate) fn is_builtin_el(self) -> bool {
         matches!(self, ReasonerKind::Elk | ReasonerKind::Owlmake | ReasonerKind::Emr)
+    }
+
+    /// Whether the reasoner infers how the ontology's individuals are related and what
+    /// values they have, which the `PropertyAssertion` generator asks it for.
+    fn relates_individuals(self) -> bool {
+        !matches!(self, ReasonerKind::Elk | ReasonerKind::Emr)
     }
 
     /// Whether asking this reasoner for the unsatisfiable classes of an
@@ -523,8 +530,8 @@ pub struct ReasonOptions {
     pub annotate_inferred_axioms: bool,
     pub allow_incoherent: bool,
     pub axiom_generators: Vec<String>,
-    /// The object properties the `PropertyAssertion` generator is restricted to
-    /// (IRIs or CURIEs); empty means every named object property.
+    /// The properties the `PropertyAssertion` generator is restricted to (IRIs or
+    /// CURIEs); empty means every named property.
     pub properties: Vec<String>,
     pub include_indirect: bool,
     pub equivalent_classes_allowed: String,
@@ -686,9 +693,20 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
     if want_class_assertion || want_property_assertion {
         signature_individuals = in_signature(&model, crate::sig::kind::NAMED_INDIVIDUAL);
     }
+    let mut signature_data_properties = HashSet::new();
     if want_property_assertion {
         signature_properties = in_signature(&model, crate::sig::kind::OBJECT_PROPERTY);
+        signature_data_properties = in_signature(&model, crate::sig::kind::DATA_PROPERTY);
     }
+    let names_a_property = !signature_properties.is_empty() || !signature_data_properties.is_empty();
+    if want_property_assertion && !kind.relates_individuals() && !signature_individuals.is_empty() && names_a_property {
+        status!(
+            "warning: the reasoner '{}' infers no property assertion, so none is asserted; \
+             'owlmake', 'whelk', 'hermit' and 'jfact' infer them",
+            reasoner.trim()
+        );
+    }
+    let want_property_assertion = want_property_assertion && kind.relates_individuals();
     // whelk reads no declaration: an `owl:Nothing` only a declaration names is
     // a class it does not hold.
     let nothing_only_declared = kind == ReasonerKind::Whelk
@@ -802,6 +820,7 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
             } else {
                 Vec::new()
             },
+            data_property_assertions: Vec::new(),
             unsat_properties,
             holds_thing: true,
         }
@@ -827,6 +846,7 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
         class_assertions,
         top,
         mut property_assertions,
+        mut data_property_assertions,
         unsat_properties,
         holds_thing,
     } = cls;
@@ -834,6 +854,7 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
     class_assertions.extend(unmet.class_assertions(&unsat, types));
     if !assertion_properties.is_empty() {
         property_assertions.retain(|(_, p, _)| assertion_properties.contains(p));
+        data_property_assertions.retain(|(_, p, _)| assertion_properties.contains(p));
     }
 
     let listed = unsatisfiable_in_node_order(kind, &unsat, || match released_queue {
@@ -1173,19 +1194,32 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
     }
 
     if want_property_assertion {
-        let existing_pa = existing_object_property_assertions(&target);
-        let named = |from: &String, prop: &String| signature_individuals.contains(from) && signature_properties.contains(prop);
-        for (from, prop, to) in property_assertions.iter().filter(|(from, prop, _)| named(from, prop)) {
-            if opts.exclude_duplicate_axioms
-                && existing_pa.contains(&(from.clone(), prop.clone(), to.clone()))
-            {
-                continue;
+        let mut inferred: Vec<Component<crate::model::Str>> = Vec::new();
+        for (from, prop, to) in &property_assertions {
+            if signature_individuals.contains(from) && signature_properties.contains(prop) {
+                inferred.push(Component::ObjectPropertyAssertion(ObjectPropertyAssertion {
+                    ope: OPE::ObjectProperty(target.build.object_property(prop.clone())),
+                    from: Individual::Named(target.build.named_individual(from.clone())),
+                    to: Individual::Named(target.build.named_individual(to.clone())),
+                }));
             }
-            let ax = Component::ObjectPropertyAssertion(ObjectPropertyAssertion {
-                ope: OPE::ObjectProperty(target.build.object_property(prop.clone())),
-                from: Individual::Named(target.build.named_individual(from.clone())),
-                to: Individual::Named(target.build.named_individual(to.clone())),
-            });
+        }
+        for (from, prop, to) in data_property_assertions {
+            if signature_individuals.contains(&from) && signature_data_properties.contains(&prop) {
+                inferred.push(Component::DataPropertyAssertion(DataPropertyAssertion {
+                    dp: target.build.data_property(prop),
+                    from: Individual::Named(target.build.named_individual(from)),
+                    to,
+                }));
+            }
+        }
+        if opts.exclude_duplicate_axioms {
+            let stated: HashSet<&Component<crate::model::Str>> = asserted(&target, false)
+                .filter(|c| matches!(c, Component::ObjectPropertyAssertion(_) | Component::DataPropertyAssertion(_)))
+                .collect();
+            inferred.retain(|ax| !stated.contains(ax));
+        }
+        for ax in inferred {
             if taut_checker.as_ref().is_some_and(|t| t.is_tautology(&ax)) {
                 continue;
             }
@@ -1322,6 +1356,9 @@ struct Classification {
     /// Inferred object property assertions (subject, property, object) between
     /// named individuals; only the `property-assertion` generator populates this.
     property_assertions: Vec<(String, String, String)>,
+    /// The values the reasoner gives individuals by data properties (subject,
+    /// property, value); only the structural reasoner gives any.
+    data_property_assertions: Vec<(String, String, Literal<crate::model::Str>)>,
     /// The unsatisfiable object properties, sorted; asked only of an ontology
     /// that is consistent and has no unsatisfiable class.
     unsat_properties: Vec<String>,
@@ -1379,6 +1416,7 @@ fn classify(
                 } else {
                     Vec::new()
                 },
+                data_property_assertions: Vec::new(),
                 unsat_properties,
                 holds_thing: true,
             }
@@ -1425,12 +1463,20 @@ fn classify(
                 } else {
                     Vec::new()
                 },
+                data_property_assertions: Vec::new(),
                 unsat_properties,
                 holds_thing: r.holds_thing(),
             }
         }
         // `structural`: the TOLD hierarchy, no reasoning at all.
-        ReasonerKind::Structural => classify_structural(model, need_all, need_equiv, types),
+        ReasonerKind::Structural => {
+            let mut told = classify_structural(model, need_all, need_equiv, types);
+            if need_property_assertions {
+                told.property_assertions = told_object_property_assertions(model);
+                told.data_property_assertions = told_data_property_assertions(model);
+            }
+            told
+        }
         ReasonerKind::Elk | ReasonerKind::Owlmake | ReasonerKind::Emr => {
             let union_elim = kind == ReasonerKind::Owlmake;
             if union_elim {
@@ -1463,6 +1509,7 @@ fn classify(
                 } else {
                     Vec::new()
                 },
+                data_property_assertions: Vec::new(),
                 unsat_properties,
                 holds_thing: true,
             }
@@ -1670,6 +1717,65 @@ fn told_class_assertions(model: &Model, types: Types) -> Vec<(String, String)> {
     out
 }
 
+/// The object property assertions the structural reasoner makes: those the ontology
+/// and its imports state of a named property between named individuals.
+fn told_object_property_assertions(model: &Model) -> Vec<(String, String, String)> {
+    let mut out = Vec::new();
+    for ac in model.ont.iter() {
+        if let Component::ObjectPropertyAssertion(ObjectPropertyAssertion {
+            ope: OPE::ObjectProperty(p),
+            from: Individual::Named(from),
+            to: Individual::Named(to),
+        }) = &ac.component
+        {
+            out.push((from.0.to_string(), p.0.to_string(), to.0.to_string()));
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// The data property assertions the structural reasoner makes. It gives an individual
+/// the values it is told of a property as values of that property and of every property
+/// told to be below it, directly or not; each property is below
+/// `owl:topDataProperty`, and `owl:bottomDataProperty` below each. A told equivalence
+/// puts no property below another.
+fn told_data_property_assertions(model: &Model) -> Vec<(String, String, Literal<crate::model::Str>)> {
+    const TOP: &str = "http://www.w3.org/2002/07/owl#topDataProperty";
+    const BOTTOM: &str = "http://www.w3.org/2002/07/owl#bottomDataProperty";
+    let mut subs: HashMap<&str, Vec<&str>> = HashMap::new();
+    let mut told = Vec::new();
+    for ac in model.ont.iter() {
+        match &ac.component {
+            Component::SubDataPropertyOf(ax) => subs.entry(ax.sup.0.as_ref()).or_default().push(ax.sub.0.as_ref()),
+            Component::DataPropertyAssertion(DataPropertyAssertion { dp, from: Individual::Named(from), to }) => {
+                told.push((from.0.as_ref(), dp.0.as_ref(), to))
+            }
+            _ => {}
+        }
+    }
+    let properties = match told.iter().any(|(_, p, _)| *p == TOP) {
+        true => in_signature(model, crate::sig::kind::DATA_PROPERTY),
+        false => HashSet::new(),
+    };
+    let mut out = BTreeSet::new();
+    for (from, property, value) in told {
+        let mut below: HashSet<&str> = HashSet::from([BOTTOM]);
+        let mut stack = vec![property];
+        if property == TOP {
+            stack.extend(properties.iter().map(String::as_str));
+        }
+        while let Some(p) = stack.pop() {
+            if below.insert(p) {
+                stack.extend(subs.get(p).into_iter().flatten().copied());
+            }
+        }
+        out.extend(below.into_iter().map(|p| (from.to_string(), p.to_string(), value.clone())));
+    }
+    out.into_iter().collect()
+}
+
 /// The class assertions the `ClassAssertion` generator makes, from what the
 /// reasoner reported ([`Classification::class_assertions`]): each named
 /// individual of the signature with its types. The EL and DL reasoners give
@@ -1849,6 +1955,7 @@ fn classify_structural<'a>(model: &'a Model, need_all: bool, need_equiv: bool, t
         class_assertions: told_class_assertions(model, types),
         top,
         property_assertions: Vec::new(),
+        data_property_assertions: Vec::new(),
         unsat_properties: Vec::new(),
         holds_thing: true,
     }
@@ -2100,6 +2207,7 @@ fn insert_axiom(
             Component::EquivalentClasses(_) => "OWLEquivalentClassesAxiomImpl",
             Component::ClassAssertion(_) => "OWLClassAssertionAxiomImpl",
             Component::ObjectPropertyAssertion(_) => "OWLObjectPropertyAssertionAxiomImpl",
+            Component::DataPropertyAssertion(_) => "OWLDataPropertyAssertionAxiomImpl",
             other => unreachable!("reason asserts no {:?}", horned_owl::model::Kinded::kind(other)),
         };
         bail!("AXIOM TYPE ERROR cannot annotate axioms of type: class uk.ac.manchester.cs.owl.owlapi.{class}");
@@ -2332,26 +2440,6 @@ fn existing_class_assertions(model: &Model) -> std::collections::HashSet<(String
         if let Component::ClassAssertion(ca) = component {
             if let (CE::Class(c), Individual::Named(i)) = (&ca.ce, &ca.i) {
                 out.insert((i.0.as_ref().to_string(), c.0.as_ref().to_string()));
-            }
-        }
-    }
-    out
-}
-
-/// The asserted `(subject, property, object)` assertions between named
-/// individuals on named properties, for `--exclude-duplicate-axioms`.
-fn existing_object_property_assertions(model: &Model) -> HashSet<(String, String, String)> {
-    let mut out = HashSet::new();
-    for component in asserted(model, false) {
-        if let Component::ObjectPropertyAssertion(pa) = component {
-            if let (OPE::ObjectProperty(p), Individual::Named(f), Individual::Named(t)) =
-                (&pa.ope, &pa.from, &pa.to)
-            {
-                out.insert((
-                    f.0.as_ref().to_string(),
-                    p.0.as_ref().to_string(),
-                    t.0.as_ref().to_string(),
-                ));
             }
         }
     }

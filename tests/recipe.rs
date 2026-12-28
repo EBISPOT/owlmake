@@ -727,6 +727,29 @@ fn a_repaired_axiom_is_the_ontologys_own_beside_an_import_that_states_it() {
     let _ = std::fs::remove_dir_all(written_as_robot_writes("repair-with-imports", &commands));
 }
 
+/// `reason --axiom-generators PropertyAssertion` asserts what the named reasoner infers of
+/// properties. `elk` and `emr` infer nothing of them, so nothing is asserted. The
+/// structural reasoner gives the relations the ontology and its imports state, and gives
+/// the values they state to each data property below the one stated. As ROBOT 1.9.11
+/// writes them (`scripts/gen_property_assertions_fixture.sh`).
+#[test]
+fn a_reasoner_asserts_the_property_assertions_it_infers() {
+    let mut commands = Vec::new();
+    let mut reason = |input: &str, reasoner: &str, name: &str, options: &str| {
+        let command = format!("reason -i {input} --reasoner {reasoner} --axiom-generators PropertyAssertion{options}");
+        commands.push((command, format!("{name}.ofn"), format!("{name}.ofn")));
+    };
+    for reasoner in ["elk", "emr", "structural"] {
+        reason("values.ofn", reasoner, reasoner, "");
+        reason("values.ofn", reasoner, &format!("{reasoner}-new"), " --create-new-ontology true");
+    }
+    reason("edit.ofn", "elk", "elk-imports", "");
+    reason("values.ofn", "elk", "elk-annotated", " --annotate-inferred-axioms true");
+    reason("edit.ofn", "structural", "structural-imports", "");
+    reason("edit.ofn", "structural", "structural-unstated", " --exclude-duplicate-axioms true");
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("property-assertions", &commands));
+}
+
 /// An imported document imports what its import statements name, in whatever syntax it is
 /// and however the statement spells the address, and nothing that a comment or a quoted
 /// text of it holds. As ROBOT 1.9.11 writes them
