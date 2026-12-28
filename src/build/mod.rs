@@ -10301,6 +10301,7 @@ mod aggregate_tests {
             always: false,
             terminal: false,
             own_variables: Default::default(),
+            stem_values: Vec::new(),
             recipe_variables: Default::default(),
             intermediate: false,
             branches: vec![],
@@ -10408,6 +10409,7 @@ mod sequence_tests {
             always: false,
             terminal: false,
             own_variables: Default::default(),
+            stem_values: Vec::new(),
             recipe_variables: Default::default(),
             branches: Vec::new(),
         }
