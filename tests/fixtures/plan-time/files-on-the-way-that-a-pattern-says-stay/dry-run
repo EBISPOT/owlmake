@@ -1,0 +1,8 @@
+exit 0
+cp one.a one.g
+cp one.a one.h
+cat one.g one.h > one.d
+cp two.a two.g
+cp two.a two.h
+cat two.g two.h > two.d
+rm one.h two.h

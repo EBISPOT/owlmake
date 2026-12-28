@@ -1,0 +1,10 @@
+exit 0
+echo made > list.txt
+cp f.a two
+cat list.txt > one
+cat one two > out.txt
+echo other > other.txt
+cp f.a three
+cat other.txt > f.c
+cat f.c three > f.d
+rm one f.c

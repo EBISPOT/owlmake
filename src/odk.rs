@@ -270,6 +270,7 @@ fn parse_configuration_under(
     make.join_pattern_rules();
     make.state_additions(under.first);
     make.bind_release_version();
+    make.hold_what_defaults_say();
     Ok(make)
 }
 
@@ -313,9 +314,10 @@ fn configuration_under(
             // The rules the repository changed in its generated build file, as
             // that file states them under this resolution's switches. Where it
             // has no rule for a target here, the target has none either.
+            let own = standard.map(|config| format!("{}.Makefile", config.id)).unwrap_or_default();
+            let generated = || makefile::MakeModel::parse_without(&dir.join("Makefile"), &own, seeded, under);
             if !changed.is_empty() {
-                let own = standard.map(|config| format!("{}.Makefile", config.id)).unwrap_or_default();
-                let generated = makefile::MakeModel::parse_without(&dir.join("Makefile"), &own, seeded, under)?;
+                let generated = generated()?;
                 for target in changed {
                     match generated.rules.get(target) {
                         Some(rule) => make.rules.insert(target.clone(), rule.clone()),
@@ -323,11 +325,14 @@ fn configuration_under(
                     };
                 }
             }
-            if let Some(config) = standard {
-                let own_rules = dir.join(format!("{}.Makefile", config.id));
+            if standard.is_some() {
+                let own_rules = dir.join(&own);
                 make.defined_again.clear();
                 if own_rules.exists() {
                     make.overlay_file(&own_rules)?;
+                }
+                if make.has_its_own_about_the_file() && dir.join("Makefile").exists() {
+                    make.complete_from(&generated()?);
                 }
             }
         }
@@ -335,6 +340,7 @@ fn configuration_under(
         // recorded — but the graph still has to know the target and what it needs.
         OwnRules::Stated(spec) => {
             make.phony.extend(spec.phony.iter().cloned());
+            spec.targets.iter().for_each(|t| make.states_its_own(&t.target));
             // The repository's own switches take the values it gives them, as its
             // own assignments did; what the run bound still wins.
             for (name, value) in &spec.gating_flags {
@@ -469,6 +475,7 @@ fn configuration_under(
     make.join_pattern_rules();
     make.state_additions(under.first);
     make.bind_release_version();
+    make.hold_what_defaults_say();
     Ok(make)
 }
 

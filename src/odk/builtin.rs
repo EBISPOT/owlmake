@@ -1242,6 +1242,7 @@ pub fn model(
 ) -> Result<MakeModel> {
     let mut m = MakeModel::with_flags(dir, overrides, under);
     m.starts_a_make = true;
+    m.reads_a_build_file("Makefile");
     let mut b = Build { m: &mut m };
     // What the repository wants said before anything else.
     if !config.custom_makefile_header.trim().is_empty() {
@@ -1254,6 +1255,8 @@ pub fn model(
     // of date, which is how a repository's own rules fetch something again on
     // every build.
     b.m.phony.insert(".FORCE".to_string());
+    // Phony whichever of them the repository has a rule of its own for.
+    b.m.phony.extend(["odkversion", "config_check", "update_repo", "help"].map(str::to_string));
     b.phony("all", "all_odk", "", &[], &[]);
     b.phony(
         "all_odk",

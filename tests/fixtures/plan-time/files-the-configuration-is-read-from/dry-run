@@ -1,0 +1,5 @@
+exit 0
+echo one.txt > one.txt
+echo "Makefile reads 2: Makefile parts/one.mk (one)" > read.txt
+echo "<Makefile> <one.mk>" >> read.txt
+cat {tree}/a.txt {tree}/parts/b.txt one.txt read.txt > out.txt

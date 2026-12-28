@@ -16,6 +16,7 @@ pub mod shell;
 pub mod stem_values;
 pub mod stems;
 pub mod step;
+pub mod together;
 
 use std::fmt;
 
@@ -132,8 +133,11 @@ pub struct ArtefactPlan {
     /// there, or are spelled out by the build, and never for one that another
     /// pattern target would have to make one of them for.
     pub terminal: bool,
-    /// Of a pattern target: the others the recipe that makes it makes with it, which are
-    /// the targets of one rule (`%.g %.h: %.a`), each with `{stem}` where the names differ.
+    /// The others the recipe that makes it makes with it, where its steps read which of them
+    /// it is. Of a pattern target those are the targets of one rule (`%.g %.h: %.a`), each
+    /// with `{stem}` where the names differ; of any other, those of a rule that makes
+    /// several files with one run (`a.txt b.txt &: c.txt`), and a run takes the steps of the
+    /// one it comes to first ([`together`]).
     pub made_with: Vec<String>,
     /// Of a pattern target: the one name of its shape it is for. It says how the rule of
     /// the pattern target of the same name after it makes that name, where that is not
@@ -380,6 +384,9 @@ pub enum Exported {
     /// `false`: no process a step starts has the variable in its environment, though
     /// the run's own environment has it or its command line gives it (`unexport`).
     Withheld(#[schemars(with = "bool")] Withheld),
+    /// No process a step starts has the variable in its environment but where the run's
+    /// command line gives it: the run's own environment gives it to none.
+    Given { command_line_only: bool },
     /// A text with more to say of it.
     Made {
         value: String,
@@ -427,7 +434,7 @@ impl Exported {
     pub fn value(&self) -> &str {
         match self {
             Exported::Text(value) | Exported::Made { value, .. } => value,
-            Exported::Withheld(_) => "",
+            Exported::Withheld(_) | Exported::Given { .. } => "",
         }
     }
 
@@ -439,6 +446,11 @@ impl Exported {
     /// Whether no process a step starts has the variable, whatever the run gives it.
     pub fn is_withheld(&self) -> bool {
         matches!(self, Exported::Withheld(_))
+    }
+
+    /// Whether only a value of the run's command line is in the environment of a process.
+    pub fn is_the_command_lines(&self) -> bool {
+        matches!(self, Exported::Given { .. })
     }
 
     /// Whether the value stands over one a run's command line gives.
@@ -481,6 +493,31 @@ pub struct GoalCase {
     /// What a run gives that selects these targets.
     pub of: BranchOf,
     pub targets: Vec<String>,
+}
+
+/// What a run under other values of the switches does otherwise with the files it makes on
+/// its way to something else ([`Plan::transient_target_cases`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TransientCase {
+    /// The values of the switches.
+    pub of: BranchOf,
+    /// Those it does not keep.
+    pub targets: Vec<String>,
+    /// Those it keeps.
+    pub kept: Vec<String>,
+}
+
+/// Have `transient`, the files a build does not keep, be those a run does not keep that
+/// turns the switches on that `on` says. Each of `cases` that answers to the run says of
+/// the files it names, and one of more switches says over one of fewer.
+pub fn take_transient_cases(transient: &mut Vec<String>, cases: &[TransientCase], on: &dyn Fn(&str) -> bool) {
+    let mut of_the_run: Vec<&TransientCase> = cases.iter().filter(|case| case.of.answers(on)).collect();
+    of_the_run.sort_by_key(|case| case.of.switches().map_or(0, |switches| switches.len()));
+    for case in of_the_run {
+        transient.retain(|target| !case.kept.contains(target));
+        let more = case.targets.iter().filter(|target| !transient.contains(target)).cloned().collect::<Vec<_>>();
+        transient.extend(more);
+    }
 }
 
 impl ExportCase {
@@ -1433,6 +1470,12 @@ pub struct Parameter {
     /// another is refused.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fixed: bool,
+    /// A line of the build configuration gives the variable to targets as a default, and
+    /// what a recipe finds of a value the environment of a run gives depends on what the
+    /// run made before it: a run whose environment gives it one is refused. One a command
+    /// line gives is taken as any parameter's is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub held_in_environment: bool,
     /// A step takes the value where a shell would read it inside one unquoted
     /// word: a value holding a blank or a character a shell reads as more than
     /// text fails the step.
@@ -2135,6 +2178,9 @@ pub struct Plan {
     /// unless it is said to go (`.INTERMEDIATE: mid.txt`).
     /// EFO's imports leave eleven ⊥-modules in the tree where a release keeps two.
     pub transient_targets: Vec<String>,
+    /// Which paths those are otherwise under other values of the switches
+    /// (`.SECONDARY: mid.txt` inside a conditional on one).
+    pub transient_target_cases: Vec<TransientCase>,
     /// Whether a recipe that fails takes the file it was making with it
     /// (`.DELETE_ON_ERROR`), so that no later run finds it newer than what it is made
     /// from and takes it for made. Otherwise such a file stays as the recipe left it.
@@ -2190,6 +2236,7 @@ impl Plan {
             .flat_map(|a| a.branches.iter().map(|branch| &branch.of))
             .chain(self.default_target_cases.iter().map(|case| &case.of))
             .chain(self.exported_cases.iter().map(|case| &case.of))
+            .chain(self.transient_target_cases.iter().map(|case| &case.of))
             .chain(self.switch_variables.iter().map(|case| &case.of))
             .filter_map(BranchOf::switches)
             .flatten()
@@ -2272,6 +2319,7 @@ impl Plan {
             .flat_map(|a| a.branches.iter_mut().map(|branch| &mut branch.of))
             .chain(self.default_target_cases.iter_mut().map(|case| &mut case.of))
             .chain(self.exported_cases.iter_mut().map(|case| &mut case.of))
+            .chain(self.transient_target_cases.iter_mut().map(|case| &mut case.of))
             .chain(self.switch_variables.iter_mut().map(|case| &mut case.of));
         for case in cases {
             let BranchOf::Switches(values) = case else { continue };

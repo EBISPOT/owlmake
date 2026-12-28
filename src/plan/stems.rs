@@ -486,6 +486,10 @@ pub fn take_switched(plan: &mut Plan, on: &dyn Fn(&Plan, &str) -> bool) {
         plan.refresh_groups.iter_mut().filter(|g| g.flag == flag).for_each(|g| g.targets.retain(|t| *t != target));
     }
     plan.pattern_targets = targets;
+    // A target made from one of them is kept where it is.
+    let mut transient = std::mem::take(&mut plan.transient_targets);
+    super::take_transient_cases(&mut transient, &plan.transient_target_cases, &|flag| on(plan, flag));
+    plan.transient_targets = transient;
 }
 
 /// Add `target`, which the pattern target at `from` made.

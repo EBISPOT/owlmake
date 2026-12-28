@@ -1,7 +1,7 @@
 //! The commands a build runs once, as it starts, and the switches each runs under.
 //!
-//! A line of the configuration that is a command alone (`$(shell mkdir -p tmp)`) runs where
-//! a run reads that line, so one inside a conditional on a switch runs under one value of the
+//! A line of the configuration that is a command alone (`$(shell mkdir -p tmp)`), or that
+//! prints what one says (`$(info $(shell date))`), runs where a run reads that line, so one inside a conditional on a switch runs under one value of the
 //! switch. What an immediate assignment has run is held to no switch: nothing but the steps
 //! that refer to it depends on it.
 
@@ -58,7 +58,7 @@ pub(super) fn differ(make: &MakeModel, there: &MakeModel) -> bool {
 pub(super) fn run_as_a_build_starts(make: &MakeModel, halves: &[OtherHalf]) -> Vec<(String, Capture)> {
     let mut all = make.captures_made();
     let mut others: Vec<There> = halves.iter().filter(|half| half.described).map(|half| read_there(make, half, &all)).collect();
-    if !all.iter().chain(others.iter().flat_map(|there| &there.made)).any(|made| made.capture.prints_nothing) {
+    if !all.iter().chain(others.iter().flat_map(|there| &there.made)).any(|made| made.alone || made.capture.prints_nothing) {
         return make.plan_captures();
     }
     others.sort_by_key(|there| there.differs.len());
