@@ -1,0 +1,7 @@
+Prefix(:=<http://example.org/>)
+Ontology(<http://example.org/edit.owl>
+Import(<http://example.org/values.owl>)
+Declaration(NamedIndividual(:i))
+ObjectPropertyAssertion(:r :i :j)
+DataPropertyAssertion(:d :i "own")
+)

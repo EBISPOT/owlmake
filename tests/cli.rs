@@ -4294,6 +4294,49 @@ fn reason_property_assertions_restricted_to_named_properties() {
     );
 }
 
+/// Where the `PropertyAssertion` generator has nothing to ask, because the reasoner infers
+/// no assertion of a property, `reason` says so and names the reasoners that do. The
+/// structural reasoner's assertions are of object and of data properties, `--properties`
+/// chooses among both, and neither kind can be annotated as inferred.
+#[test]
+fn reason_says_which_reasoners_infer_property_assertions() {
+    let values = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/property-assertions/values.ofn");
+    let out = tmp("pa-reasoners-out.ofn");
+    let reason = |reasoner: &str, args: &[&str]| {
+        let _ = std::fs::remove_file(&out);
+        bin()
+            .args(["reason", "--reasoner", reasoner, "--axiom-generators", "PropertyAssertion", "-i"])
+            .arg(&values)
+            .args(args)
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap()
+    };
+    let warning = "infers no property assertion";
+    for (reasoner, infers) in [("elk", false), ("emr", false), ("structural", true), ("whelk", true)] {
+        let run = reason(reasoner, &[]);
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(run.status.success(), "{reasoner}: {stderr}");
+        assert_eq!(stderr.contains(warning), !infers, "{reasoner}: {stderr}");
+    }
+
+    let new = ["--create-new-ontology", "true", "--properties"];
+    for (property, only) in [("below", "DataPropertyAssertion("), ("r", "ObjectPropertyAssertion(")] {
+        let run = reason("structural", &[&new[..], &[&format!("http://example.org/{property}")]].concat());
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        let text = std::fs::read_to_string(&out).unwrap();
+        let assertions: Vec<&str> = text.lines().filter(|l| l.contains("PropertyAssertion(")).collect();
+        let of_it = format!("{only}<http://example.org/{property}> ");
+        assert!(!assertions.is_empty() && assertions.iter().all(|l| l.starts_with(&of_it)), "{property}: {text}");
+    }
+
+    let run = reason("structural", &["--annotate-inferred-axioms", "true"]);
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(!run.status.success() && stderr.contains("AXIOM TYPE ERROR"), "{stderr}");
+    assert!(!out.exists());
+}
+
 /// `owltools … --list-cycles -f`: the asserted graph's cycles are listed and
 /// counted, and a count above zero fails the command. `A ⊑ B ⊑ part_of some A`
 /// puts A, B and the restriction in one cycle — three for each of A and B.

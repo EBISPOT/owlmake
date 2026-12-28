@@ -3057,7 +3057,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "The object properties whose inferred assertions the `PropertyAssertion` generator asserts, as IRIs or CURIEs. Repeatable / comma-separated. Default: every named object property in the signature"
+          "help": "The properties whose inferred assertions the `PropertyAssertion` generator asserts, as IRIs or CURIEs. Repeatable / comma-separated. Default: every named property in the signature. `elk` and `emr` infer no assertion of a property; `owlmake`, `whelk`, `hermit` and `jfact` do"
         },
         {
           "id": "include_indirect",
