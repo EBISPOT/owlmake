@@ -699,17 +699,7 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
                     .iter()
                     .any(|(k, iri)| *k == crate::sig::kind::CLASS && iri == OWL_NOTHING)
         });
-    // The structural reasoner's direct superclasses are its told parents,
-    // `owl:Thing` among them.
-    let told_thing: HashSet<String> = if kind == ReasonerKind::Structural {
-        told_parents(&model)
-            .into_iter()
-            .filter(|(_, parents)| parents.contains(&OWL_THING))
-            .map(|(c, _)| c.to_string())
-            .collect()
-    } else {
-        HashSet::new()
-    };
+    let told = (kind == ReasonerKind::Structural).then(|| crate::reason::told::Told::of(&model));
     // The classes the output declares, for `--exclude-external-entities`.
     let own_declared = if fresh { HashSet::new() } else { own_declared_classes(&model) };
     let mut individuals = if want_class_assertion { individuals_in_signature(&model) } else { Vec::new() };
@@ -922,7 +912,11 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
         if c == OWL_THING || c == OWL_NOTHING || top_node.contains(c.as_str()) {
             continue;
         }
-        if opts.include_indirect || top_is_direct(c) || told_thing.contains(c.as_str()) {
+        let below_top = match &told {
+            Some(told) => told.below_top(opts.include_indirect).contains(c),
+            None => opts.include_indirect || top_is_direct(c),
+        };
+        if below_top {
             base.push((c.clone(), OWL_THING.to_string()));
             if kind != ReasonerKind::Whelk {
                 base.extend(top_node.iter().map(|t| (c.clone(), t.to_string())));
@@ -1234,14 +1228,17 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
                             if c == OWL_THING || c == OWL_NOTHING || x == OWL_NOTHING {
                                 return false;
                             }
+                            // The structural reasoner's direct superclasses are
+                            // the told parents, those this run has asserted among
+                            // them: only one of the class's own node is redundant.
+                            if let Some(told) = &told {
+                                return told.node(c).iter().any(|e| e == x);
+                            }
                             // The top node holds the direct superclasses of a
                             // class with no parent outside it, but under whelk
-                            // only `owl:Thing` of it is one. The structural
-                            // reasoner's direct superclasses are its told
-                            // parents, so an asserted one is never redundant.
+                            // only `owl:Thing` of it is one.
                             if x == OWL_THING || top_node.contains(x) {
                                 return match kind {
-                                    ReasonerKind::Structural => false,
                                     ReasonerKind::Whelk if x != OWL_THING => true,
                                     _ => !top_is_direct(c),
                                 };
@@ -1907,17 +1904,33 @@ pub(crate) fn told_parents(model: &Model) -> HashMap<&str, Vec<&str>> {
     told
 }
 
-/// The classes `kind` infers to be equivalent, in pairs, and the unsatisfiable
-/// ones.
-pub(crate) fn equivalences(model: &Model, kind: ReasonerKind) -> Result<(Vec<(String, String)>, Vec<String>)> {
+/// The equivalent classes a reasoner infers.
+pub(crate) struct Equivalences {
+    /// The classes, in pairs.
+    pub pairs: Vec<(String, String)>,
+    /// The unsatisfiable classes.
+    pub unsat: Vec<String>,
+    /// The classification of `whelk`, whose classes are each equivalent to a set in
+    /// an order of its own ([`WhelkClassification::equivalents`](crate::reason::WhelkClassification::equivalents)).
+    pub whelk: Option<crate::reason::WhelkClassification>,
+}
+
+/// The classes `kind` infers to be equivalent.
+pub(crate) fn equivalences(model: &Model, kind: ReasonerKind) -> Result<Equivalences> {
     if matches!(kind, ReasonerKind::Elk | ReasonerKind::Owlmake) {
         let _unions = crate::reason::el::eliminate_unions(kind == ReasonerKind::Owlmake);
         let classified = Reasoner::classify(model);
-        return Ok((classified.equivalent_class_pairs(), classified.unsatisfiable()));
+        let (pairs, unsat) = (classified.equivalent_class_pairs(), classified.unsatisfiable());
+        return Ok(Equivalences { pairs, unsat, whelk: None });
+    }
+    if kind == ReasonerKind::Whelk {
+        let classified = crate::reason::WhelkClassification::classify(model)?;
+        let (pairs, unsat) = (classified.equivalent_class_pairs(), classified.unsatisfiable());
+        return Ok(Equivalences { pairs, unsat, whelk: Some(classified) });
     }
     let (none, datatypes) = (HashSet::new(), kind.datatypes(false));
     let found = classify(model, kind, false, true, Types::None, false, &none, PropertyCheck::None, datatypes)?;
-    Ok((found.equiv, found.unsat))
+    Ok(Equivalences { pairs: found.equiv, unsat: found.unsat, whelk: None })
 }
 
 /// Each class's direct superclasses as `kind` gives them: every class of each
