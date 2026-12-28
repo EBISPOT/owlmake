@@ -1066,7 +1066,7 @@ fn a_line_that_is_not_obo_refuses_the_document() {
 }
 
 /// Blank lines, comments, spaces ahead of a tag or a frame and after a frame's name,
-/// CRLF line ends and a byte order mark say nothing. ROBOT 1.9.11 reads each of these.
+/// CRLF and lone CR line ends and a byte order mark say nothing. ROBOT 1.9.11 reads each of these.
 #[test]
 fn blank_lines_comments_and_spaces_say_nothing_in_obo() {
     let functional = |mut model| {
@@ -1081,9 +1081,28 @@ fn blank_lines_comments_and_spaces_say_nothing_in_obo() {
         "! remark\n  ! more\n   \n[Term]\nid: X:1\nname: one\nxref: A:1\n",
         "\n  [Term]   \nid: X:1\n\n! c\nname: one\n   \n   xref: A:1\n  ! d\n",
         "\r\n[Term]\r\nid: X:1\r\nname: one\r\nxref: A:1\r\n",
+        "\r[Term]\rid: X:1\rname: one\rxref: A:1\r",
+        "\r\n\r[Term]\rid: X:1\r\nname: one\nxref: A:1",
     ] {
         assert_eq!(functional(read_lines(lines).unwrap()), expected, "{lines:?}");
     }
     let marked = format!("\u{feff}format-version: 1.2\nontology: x\n{plain}");
     assert_eq!(functional(load_obo(&marked)), expected);
+    let returns = marked.replace('\n', "\r");
+    assert_eq!(functional(load_obo(&returns)), expected);
+    // Read a byte at a time, so that a CR and its LF never arrive together.
+    let bytes = std::io::Cursor::new(marked.replace('\n', "\r\n").into_bytes());
+    let mut model = io::load_from(std::io::BufReader::with_capacity(1, bytes), Format::Obo).unwrap();
+    let mut written = Vec::new();
+    io::write_to(&mut model, &mut written, Format::Functional).unwrap();
+    assert_eq!(String::from_utf8(written).unwrap(), expected);
+}
+
+/// A lone CR ends a line in the middle of a document of LF lines too, so what comes
+/// after it is a line of its own, which the error names. ROBOT 1.9.11 refuses it.
+#[test]
+fn a_lone_carriage_return_ends_a_line() {
+    let error = read_lines("\n[Term]\nid: X:1\nname: one\rtwo\n").err().expect("read `two` as a line");
+    assert!(format!("{error:#}").contains("OBO line 7: expected a tag"), "{error:#}");
+    assert!(read_lines("\n[Term]\nid: X:1\nname: one\rcomment: two\n").is_ok());
 }

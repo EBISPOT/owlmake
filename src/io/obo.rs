@@ -945,6 +945,54 @@ fn check_own(kind: Option<&str>, tag: &str, text: &str) -> Result<()> {
     c.end()
 }
 
+/// The lines of an OBO document, each without its end: a line feed, a carriage
+/// return, or a carriage return and the line feed after it.
+struct Lines<R> {
+    reader: R,
+    /// Whether the last line ended in a carriage return, which a line feed next in
+    /// the document belongs to.
+    after_return: bool,
+}
+
+impl<R: BufRead> Lines<R> {
+    fn of(reader: R) -> Self {
+        Lines { reader, after_return: false }
+    }
+}
+
+impl<R: BufRead> Iterator for Lines<R> {
+    type Item = std::io::Result<Vec<u8>>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let mut line = Vec::new();
+        // Whether the document has a line here, which an empty one is too.
+        let mut started = false;
+        loop {
+            let read = match self.reader.fill_buf() {
+                Ok(read) => read,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => return Some(Err(e)),
+            };
+            if read.is_empty() {
+                return started.then_some(Ok(line));
+            }
+            if std::mem::take(&mut self.after_return) && read[0] == b'\n' {
+                self.reader.consume(1);
+                continue;
+            }
+            started = true;
+            let end = memchr::memchr2(b'\n', b'\r', read);
+            line.extend_from_slice(&read[..end.unwrap_or(read.len())]);
+            self.after_return = end.is_some_and(|i| read[i] == b'\r');
+            let taken = end.map_or(read.len(), |i| i + 1);
+            self.reader.consume(taken);
+            if end.is_some() {
+                return Some(Ok(line));
+            }
+        }
+    }
+}
+
 /// Load an ontology from OBO format.
 ///
 /// Every line of the document is one of the format's: blank, a `!` comment, a
@@ -960,12 +1008,12 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
     let mut current: Option<(String, Stanza)> = None;
 
     let mut garbled = 0usize;
-    for (n, line) in reader.split(b'\n').enumerate() {
+    for (n, line) in Lines::of(reader).enumerate() {
         let line = String::from_utf8(line?).unwrap_or_else(|e| {
             garbled += 1;
             String::from_utf8_lossy(e.as_bytes()).into_owned()
         });
-        let line = line.strip_suffix('\r').map_or(line.as_str(), |l| l);
+        let line = line.as_str();
         let line = if n == 0 { line.strip_prefix('\u{feff}').unwrap_or(line) } else { line };
         let refuse = |why: &str| anyhow::anyhow!("OBO line {}: {why}: {line}", n + 1);
         // The line after the one that opens a frame is the frame's `id:`, and stands
@@ -1518,8 +1566,9 @@ fn declare_tag_properties(b: &Build<RcStr>, ont: &mut SetOntology<RcStr>) {
 /// The IRIs the `import:` lines of an OBO document's header name, in document order.
 pub(crate) fn imports(text: &str) -> Vec<String> {
     let mut named = Vec::new();
-    for line in text.lines() {
-        let line = split_comment(line).0.trim();
+    for line in Lines::of(text.as_bytes()).map_while(std::io::Result::ok) {
+        let line = String::from_utf8_lossy(&line);
+        let line = split_comment(&line).0.trim();
         if line.starts_with('[') && line.ends_with(']') {
             break;
         }
