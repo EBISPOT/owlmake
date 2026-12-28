@@ -81,6 +81,13 @@ struct Side {
     source: Source,
 }
 
+impl Side {
+    /// How many axioms the ontology compared has, its imports' not among them.
+    fn axioms(&self) -> usize {
+        self.model.ont.iter().filter(|ac| crate::cmd::merge::is_axiom(&ac.component)).count()
+    }
+}
+
 /// Where a side's ontology was read from.
 enum Source {
     File(PathBuf),
@@ -595,8 +602,9 @@ struct Frame<'a> {
 /// subject and its changes in the order they are listed. Imports first, then
 /// ontology annotations, whether or not either changed, then every other frame
 /// sorted by its header; frames with the same header keep the order a hash map
-/// keyed by their groupings iterates ([`hash_map_order`]).
-fn frames<'a>(d: &'a diff::Diff, names: &Renderer) -> anyhow::Result<Vec<Frame<'a>>> {
+/// keyed by their groupings iterates ([`hash_map_order`]). `stated` is how many axioms
+/// each of the two ontologies has ([`ChangeSet::of`]).
+fn frames<'a>(d: &'a diff::Diff, stated: [usize; 2], names: &Renderer) -> anyhow::Result<Vec<Frame<'a>>> {
     // A rule with an empty head has no subject, and so no frame to list it in.
     let headless = |ac: &&AnnotatedComponent<RcStr>| matches!(&ac.component, Component::Rule(r) if r.head.is_empty());
     if d.only_left.iter().chain(&d.only_right).any(|ac| headless(&ac)) {
@@ -653,11 +661,20 @@ fn frames<'a>(d: &'a diff::Diff, names: &Renderer) -> anyhow::Result<Vec<Frame<'
         .collect();
     rest.sort_by(|a, b| a.1.cmp(&b.1));
     let ordered = [&Grouping::Imports, &Grouping::Annotations].into_iter().chain(rest.into_iter().map(|(g, _)| g));
+    let by_type = LISTS_BY_TYPE.load(std::sync::atomic::Ordering::Relaxed);
+    let whole = by_type.then(|| ChangeSet::of(d, stated, order));
     Ok(ordered
         .map(|g| {
             let (mut removed, mut added) = groups.remove(g).unwrap_or_default();
-            for items in [&mut removed, &mut added] {
-                items.sort_by_cached_key(|ac| Utf16Order(sort_key(ac)));
+            match &whole {
+                Some(whole) if !matches!(g, Grouping::Imports | Grouping::Annotations) => {
+                    (removed, added) = whole.listed_by_type(&removed, &added);
+                }
+                _ => {
+                    for items in [&mut removed, &mut added] {
+                        items.sort_by_cached_key(|ac| Utf16Order(sort_key(ac)));
+                    }
+                }
             }
             let iri = match g {
                 Grouping::Iri(iri) => Some(iri.clone()),
@@ -666,6 +683,168 @@ fn frames<'a>(d: &'a diff::Diff, names: &Renderer) -> anyhow::Result<Vec<Frame<'
             Frame { header: header(g), iri, removed, added }
         })
         .collect())
+}
+
+/// Whether the changes of a frame are listed by the type of their axioms alone
+/// ([`ChangeSet`]), as the releases before 1.9.8 list them, and not by the axioms as
+/// they are written ([`sort_key`]). A Markdown report of those releases ends without
+/// the last of its newlines.
+static LISTS_BY_TYPE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Set whether a frame's changes are listed by type alone. Decided by the plan's
+/// `emulate_robot_version`.
+pub fn set_lists_by_type(on: bool) {
+    LISTS_BY_TYPE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Every change of a report in the order a set of them iterates in, for the frames
+/// that list their changes by the type of the axiom alone: those of one type stay in
+/// the order of the set.
+///
+/// The set is a hash trie of the changes, and one of up to four that was put together
+/// from single changes keeps them in the order they were put in. A side's changes are
+/// part of the set of its axioms, so they are a trie where the ontology has more than
+/// four, however few of them changed. The two sides together are one where the left
+/// side is or where they come to more than four, and the changes of one frame are what
+/// the whole is.
+///
+/// An axiom that restricts a datatype has no place of its own: the hash of a facet is
+/// one the runtime of the program gives it, and moves with the runtime. Nor have two
+/// of an ontology of up to four axioms that fall in one bucket of the table they are
+/// read from.
+struct ChangeSet<'a> {
+    /// Each change by its axiom's place in memory, with its rank in the whole set and
+    /// its hash there.
+    ranks: std::collections::HashMap<*const AnnotatedComponent<RcStr>, (usize, i32)>,
+    /// Whether the set is a hash trie.
+    hashed: bool,
+    of: std::marker::PhantomData<&'a ()>,
+}
+
+impl<'a> ChangeSet<'a> {
+    /// The most a set holds without hashing.
+    const SMALL: usize = 4;
+
+    /// The changes `d` of two ontologies that state so many axioms (`stated`, the left
+    /// one's first).
+    fn of(d: &'a diff::Diff, stated: [usize; 2], order: crate::io::natural_order::NaturalOrder) -> Self {
+        let mut changes: Vec<(&AnnotatedComponent<RcStr>, i32)> = Vec::new();
+        for ((side, added), stated) in [(&d.only_left, false), (&d.only_right, true)].into_iter().zip(stated) {
+            let hashes: Vec<(i32, i32)> = side.iter().map(|ac| change_hash(ac, added, order)).collect();
+            let places = match stated > Self::SMALL {
+                true => hash_map_order(&hashes.iter().map(|(_, change)| *change).collect::<Vec<i32>>()),
+                false => {
+                    let mut places: Vec<usize> = (0..side.len()).collect();
+                    places.sort_by_key(|&i| crate::cmd::explain_blackbox::bucket(hashes[i].0, 16));
+                    places
+                }
+            };
+            changes.extend(places.into_iter().map(|i| (&side[i], hashes[i].1)));
+        }
+        let hashed = stated[0] > Self::SMALL || changes.len() > Self::SMALL;
+        let places = match hashed {
+            true => hash_map_order(&changes.iter().map(|(_, h)| *h).collect::<Vec<i32>>()),
+            false => (0..changes.len()).collect(),
+        };
+        let ranks = places
+            .into_iter()
+            .enumerate()
+            .map(|(rank, i)| (std::ptr::from_ref(changes[i].0), (rank, changes[i].1)))
+            .collect();
+        ChangeSet { ranks, hashed, of: std::marker::PhantomData }
+    }
+
+    /// What one frame lists as `removed` and as `added`.
+    #[allow(clippy::type_complexity)]
+    fn listed_by_type(
+        &self,
+        removed: &[&'a AnnotatedComponent<RcStr>],
+        added: &[&'a AnnotatedComponent<RcStr>],
+    ) -> (Vec<&'a AnnotatedComponent<RcStr>>, Vec<&'a AnnotatedComponent<RcStr>>) {
+        let rank = |ac: &AnnotatedComponent<RcStr>| self.ranks[&std::ptr::from_ref(ac)];
+        let list = |items: &[&'a AnnotatedComponent<RcStr>]| {
+            let mut items = items.to_vec();
+            items.sort_by_key(|ac| rank(ac).0);
+            if self.hashed {
+                let hashes: Vec<i32> = items.iter().map(|ac| rank(ac).1).collect();
+                items = hash_map_order(&hashes).into_iter().map(|i| items[i]).collect();
+            }
+            items.sort_by_key(|ac| axiom_type(&ac.component));
+            items
+        };
+        (list(removed), list(added))
+    }
+}
+
+/// The hash of the axiom, import or annotation that `ac` is, and that of the change that
+/// it was `added` or removed.
+fn change_hash(ac: &AnnotatedComponent<RcStr>, added: bool, order: crate::io::natural_order::NaturalOrder) -> (i32, i32) {
+    use crate::owlapi_hash::{annotation_assertion_of_hash, annotation_hash, axiom_hash, iri_hash, java_string_hash};
+    let (kind, own) = match &ac.component {
+        Component::Import(import) => ("ModifiedImport", iri_hash(import.0.as_ref())),
+        Component::OntologyAnnotation(a) => ("ModifiedAnnotation", annotation_hash(&a.0)),
+        Component::AnnotationAssertion(aa) => ("ModifiedAxiom", annotation_assertion_of_hash(aa, &ac.ann, order)),
+        c => ("ModifiedAxiom", axiom_hash(c, &ac.ann, order).unwrap_or(0)),
+    };
+    let h = scala_mix(0xcafe_babe_u32 as i32, java_string_hash(kind));
+    let h = scala_mix(scala_mix(h, own), if added { 1231 } else { 1237 });
+    (own, scala_finalize(h, 2))
+}
+
+/// The name of an axiom's type, by which the changes of a frame are listed
+/// ([`ChangeSet`]). An irreflexive property's is spelled as OWL API spells it.
+fn axiom_type(c: &Component<RcStr>) -> &'static str {
+    use Component as C;
+    match c {
+        C::DeclareClass(_)
+        | C::DeclareObjectProperty(_)
+        | C::DeclareDataProperty(_)
+        | C::DeclareAnnotationProperty(_)
+        | C::DeclareNamedIndividual(_)
+        | C::DeclareDatatype(_) => "Declaration",
+        C::SubClassOf(_) => "SubClassOf",
+        C::EquivalentClasses(_) => "EquivalentClasses",
+        C::DisjointClasses(_) => "DisjointClasses",
+        C::DisjointUnion(_) => "DisjointUnion",
+        C::SubObjectPropertyOf(p) => match p.sub {
+            horned_owl::model::SubObjectPropertyExpression::ObjectPropertyChain(_) => "SubPropertyChainOf",
+            _ => "SubObjectPropertyOf",
+        },
+        C::EquivalentObjectProperties(_) => "EquivalentObjectProperties",
+        C::DisjointObjectProperties(_) => "DisjointObjectProperties",
+        C::InverseObjectProperties(_) => "InverseObjectProperties",
+        C::ObjectPropertyDomain(_) => "ObjectPropertyDomain",
+        C::ObjectPropertyRange(_) => "ObjectPropertyRange",
+        C::FunctionalObjectProperty(_) => "FunctionalObjectProperty",
+        C::InverseFunctionalObjectProperty(_) => "InverseFunctionalObjectProperty",
+        C::ReflexiveObjectProperty(_) => "ReflexiveObjectProperty",
+        C::IrreflexiveObjectProperty(_) => "IrrefexiveObjectProperty",
+        C::SymmetricObjectProperty(_) => "SymmetricObjectProperty",
+        C::AsymmetricObjectProperty(_) => "AsymmetricObjectProperty",
+        C::TransitiveObjectProperty(_) => "TransitiveObjectProperty",
+        C::SubDataPropertyOf(_) => "SubDataPropertyOf",
+        C::EquivalentDataProperties(_) => "EquivalentDataProperties",
+        C::DisjointDataProperties(_) => "DisjointDataProperties",
+        C::DataPropertyDomain(_) => "DataPropertyDomain",
+        C::DataPropertyRange(_) => "DataPropertyRange",
+        C::FunctionalDataProperty(_) => "FunctionalDataProperty",
+        C::DatatypeDefinition(_) => "DatatypeDefinition",
+        C::HasKey(_) => "HasKey",
+        C::SameIndividual(_) => "SameIndividual",
+        C::DifferentIndividuals(_) => "DifferentIndividuals",
+        C::ClassAssertion(_) => "ClassAssertion",
+        C::ObjectPropertyAssertion(_) => "ObjectPropertyAssertion",
+        C::NegativeObjectPropertyAssertion(_) => "NegativeObjectPropertyAssertion",
+        C::DataPropertyAssertion(_) => "DataPropertyAssertion",
+        C::NegativeDataPropertyAssertion(_) => "NegativeDataPropertyAssertion",
+        C::AnnotationAssertion(_) => "AnnotationAssertion",
+        C::SubAnnotationPropertyOf(_) => "SubAnnotationPropertyOf",
+        C::AnnotationPropertyDomain(_) => "AnnotationPropertyDomain",
+        C::AnnotationPropertyRange(_) => "AnnotationPropertyRangeOf",
+        C::Rule(_) => "Rule",
+        // Nothing else is an axiom.
+        C::OntologyID(_) | C::DocIRI(_) | C::OntologyAnnotation(_) | C::Import(_) => "",
+    }
 }
 
 /// Render the whole document: a header block for each side, then one frame per
@@ -709,7 +888,7 @@ fn render_markdown(left: &Side, right: &Side, d: &diff::Diff) -> anyhow::Result<
         let rendered: Vec<String> = items.iter().map(|ac| markdown_item(&links, ac)).collect();
         format!("#### {name}\n{}", rendered.join("\n"))
     };
-    for frame in frames(d, &names)? {
+    for frame in frames(d, [left.axioms(), right.axioms()], &names)? {
         let iri = frame.iri.map(|iri| format!("`{iri}`")).unwrap_or_default();
         // A blank line, then the frame itself: a `### <header> <iri>` line, the
         // removed list and the added list.
@@ -720,6 +899,9 @@ fn render_markdown(left: &Side, right: &Side, d: &diff::Diff) -> anyhow::Result<
             list("Removed", &frame.removed),
             list("Added", &frame.added)
         ));
+    }
+    if LISTS_BY_TYPE.load(std::sync::atomic::Ordering::Relaxed) {
+        out.pop();
     }
     Ok(out)
 }
@@ -788,7 +970,7 @@ fn render_html(left: &Side, right: &Side, d: &diff::Diff) -> anyhow::Result<Stri
             rendered.join("\n")
         )
     };
-    for frame in frames(d, &names)? {
+    for frame in frames(d, [left.axioms(), right.axioms()], &names)? {
         let iri = frame.iri.map(|iri| format!("- {iri}")).unwrap_or_default();
         out.push_str(&format!(
             "\n<div class=\"frame\">\n        <h3>{}\n          <span class=\"frame-iri\">{iri}</span>\n        \

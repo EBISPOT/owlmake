@@ -1,0 +1,60 @@
+exit 0
+make absent-a.txt
+echo first.txt >> order.log
+cp src.txt first.txt
+echo second.txt >> order.log
+cp src.txt second.txt
+echo a.raw >> order.log
+cp src.txt a.raw
+echo a.mid >> order.log
+cp a.raw a.mid
+echo absent-a.txt >> order.log
+cat a.mid first.txt second.txt > absent-a.txt
+rm a.raw
+make there-a.txt
+echo first.txt >> order.log
+cp src.txt first.txt
+echo second.txt >> order.log
+cp src.txt second.txt
+echo a.raw >> order.log
+cp src.txt a.raw
+echo a.mid >> order.log
+cp a.raw a.mid
+echo there-a.txt >> order.log
+cat a.mid first.txt second.txt > there-a.txt
+rm a.raw
+make fails-a.txt
+echo first.txt >> order.log
+cp src.txt first.txt
+test -f nowhere
+echo a.raw >> order.log
+cp src.txt a.raw
+echo a.other >> order.log
+cp a.raw a.other
+cat a.other first.txt no.txt > fails-a.txt
+rm a.raw
+make two-steps-a.txt
+echo first.txt >> order.log
+cp src.txt first.txt
+echo a.raw >> order.log
+cp src.txt a.raw
+echo a.nearly >> order.log
+cp a.raw a.nearly
+echo a.last >> order.log
+cp a.nearly a.last
+echo two-steps-a.txt >> order.log
+cat a.last first.txt a.raw > two-steps-a.txt
+rm a.raw a.nearly
+make -B absent-a.txt
+echo first.txt >> order.log
+cp src.txt first.txt
+echo second.txt >> order.log
+cp src.txt second.txt
+echo a.raw >> order.log
+cp src.txt a.raw
+echo a.mid >> order.log
+cp a.raw a.mid
+echo absent-a.txt >> order.log
+cat a.mid first.txt second.txt > absent-a.txt
+rm a.raw
+cp src.txt out.txt

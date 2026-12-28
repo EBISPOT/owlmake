@@ -1146,9 +1146,9 @@ pub struct RefreshGroup {
     /// lets a repository with no build configuration left still answer to the
     /// spelling its own CI and its own recipes use.
     ///
-    /// Empty for a hand-authored group that no configuration variable switches:
-    /// `--rebuild <name>` / `--keep <name>` still reach it, and no assignment
-    /// does.
+    /// Empty for a group that no variable switches, as where the configuration
+    /// tests none: `--rebuild <name>` / `--keep <name>` still reach it, and no
+    /// assignment does.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub flag: String,
     /// The plan targets this group covers, in the plan's own spelling. Names, not

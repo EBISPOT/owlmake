@@ -739,7 +739,7 @@ pub(crate) fn insert_axioms(merged: &mut Model, held: &mut Held, other: &Model) 
 }
 
 /// Whether a component is an axiom, and not what an ontology says of itself.
-fn is_axiom(c: &Component<RcStr>) -> bool {
+pub(crate) fn is_axiom(c: &Component<RcStr>) -> bool {
     !matches!(
         c,
         Component::OntologyID(_) | Component::DocIRI(_) | Component::OntologyAnnotation(_) | Component::Import(_)
