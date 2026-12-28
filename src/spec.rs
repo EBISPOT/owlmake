@@ -2367,9 +2367,8 @@ impl OwlmakeSpec {
     /// information is no longer there. The parameter is a `&Path` so that cannot
     /// happen.
     ///
-    /// Every target needs what this spec says it needs and no more: what the
-    /// edit file's import closure adds is a fact about the checkout, for the run
-    /// to add (`odk::planner::closure_module_needs`).
+    /// Every target needs what this spec says it needs and no more: a module only
+    /// the edit file's imports name is read as it stands.
     pub fn into_plan(self, dir: &Path) -> Plan {
         let merged_cached =
             self.use_base_merging && dir.join("imports/merged_import.owl").exists();
@@ -7532,9 +7531,9 @@ mod format_floor_tests {
         // An older build reads the entry and refuses, by name, a run that gives the
         // parameter a value, as it does without the entry, so the floor stays.
         //
-        // An import may say that its mirror is an intermediate a phony target makes
-        // (`mirror_intermediate`). An import takes no key an older build does not know,
-        // so that build refuses the file, and the floor stays.
+        // An import may say that its mirror is an intermediate (`mirror_intermediate`).
+        // An import takes no key an older build does not know, so that build refuses the
+        // file, and the floor stays.
         //
         // An extraction's `method` may say, besides its name, that the module leaves
         // out what the ontology imports and which ontology defines each entity, and
