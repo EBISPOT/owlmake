@@ -1,0 +1,25 @@
+{
+  "@id" : "http://example.org/A",
+  "http://example.org/list" : {
+    "@list" : [ 1, 2, 3 ]
+  },
+  "@context" : {
+    "rest" : {
+      "@id" : "http://www.w3.org/1999/02/22-rdf-syntax-ns#rest",
+      "@type" : "@id"
+    },
+    "first" : {
+      "@id" : "http://www.w3.org/1999/02/22-rdf-syntax-ns#first",
+      "@type" : "http://www.w3.org/2001/XMLSchema#integer"
+    },
+    "list" : {
+      "@id" : "http://example.org/list",
+      "@type" : "@id"
+    },
+    "@vocab" : "http://example.org/",
+    "rdf" : "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+    "owl" : "http://www.w3.org/2002/07/owl#",
+    "xsd" : "http://www.w3.org/2001/XMLSchema#",
+    "rdfs" : "http://www.w3.org/2000/01/rdf-schema#"
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "@id" : "http://example.org/A",
+  "http://example.org/a" : 3,
+  "ab" : "http://example.org/label",
+  "http://example.org/label" : "x",
+  "http://example.org/type" : 5,
+  "label" : [ {
+    "@language" : "en",
+    "@value" : "z"
+  }, "y" ],
+  "@context" : {
+    "a" : {
+      "@id" : "http://example.org/a",
+      "@type" : "http://www.w3.org/2001/XMLSchema#integer"
+    },
+    "ab" : {
+      "@id" : "http://example.org/ab",
+      "@type" : "@id"
+    },
+    "type" : {
+      "@id" : "http://example.org/type",
+      "@type" : "http://www.w3.org/2001/XMLSchema#integer"
+    },
+    "label" : {
+      "@id" : "http://www.w3.org/2000/01/rdf-schema#label"
+    },
+    "@vocab" : "http://example.org/",
+    "rdf" : "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+    "owl" : "http://www.w3.org/2002/07/owl#",
+    "xsd" : "http://www.w3.org/2001/XMLSchema#",
+    "rdfs" : "http://www.w3.org/2000/01/rdf-schema#"
+  }
+}
