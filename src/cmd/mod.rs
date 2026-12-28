@@ -988,7 +988,7 @@ pub(crate) fn lend_import(
     closure.add(source, imported);
     closure.labels.push(labels.clone());
     model.banner_docs.push(labels);
-    crate::cmd::merge::add_axioms(model, held, imported);
+    crate::cmd::merge::insert_axioms(model, held, imported);
     crate::cmd::merge::carry_shared_anon(model, imported);
     for c in borrowed {
         if model.ont.i().contains(&c) {

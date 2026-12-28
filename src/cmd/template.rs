@@ -333,6 +333,7 @@ pub fn step(
         .iter()
         .filter(|ac| model.ont.insert((*ac).clone()) && crate::io::entities::label_subject(ac).is_some())
         .collect();
+    model.is_given_axioms(Some(crate::cmd::merge::axioms_among(&[&out])));
     model.has_come_to_have(labels.into_iter());
     // The input counts as changed whatever the merge added to it.
     model.mark_root_changed();

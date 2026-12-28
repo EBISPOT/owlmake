@@ -1805,7 +1805,7 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     let mut lent: Vec<(entities::Kind, String)> =
         lent.into_iter().map(|(kind, t)| (kind, read.statements.name(t).to_string())).collect();
     let classes_apart = read.statements.declare_properties_last();
-    let iris_stood_for = read.ontologies_apart || read.datatypes_apart || !classes_apart.is_empty();
+    let iris_stood_for = read.ontologies_apart || read.entities_apart || !classes_apart.is_empty();
     lent.extend(classes_apart);
     let ordinary = read.ordinary;
     let statements = read.statements.into_iter().filter(|t| several.states(t)).map(|t| ordinary.named(t));

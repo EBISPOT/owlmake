@@ -1,0 +1,64 @@
+Prefix(:=<http://example.org/edit.owl#>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/edit.owl>
+<http://example.org/2/edit.owl>
+Annotation(<http://purl.org/dc/elements/1.1/source> <http://example.org/1/edit.owl>)
+
+Declaration(Class(<http://example.org/A>))
+Declaration(Class(<http://example.org/B>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/five>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/syn>))
+Declaration(AnnotationProperty(<http://purl.org/dc/elements/1.1/source>))
+Declaration(AnnotationProperty(<http://w3id/org/biolink/two>))
+Declaration(AnnotationProperty(<http://www.ebi.ac.uk/efo/three>))
+Declaration(AnnotationProperty(oio:SubsetProperty))
+Declaration(AnnotationProperty(oio:SynonymTypeProperty))
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(oio:hasExactSynonym))
+Declaration(AnnotationProperty(oio:hasSynonymType))
+Declaration(AnnotationProperty(oio:inSubset))
+############################
+#   Annotation Properties
+############################
+
+# Annotation Property: <http://purl.obolibrary.org/obo/five> (<http://purl.obolibrary.org/obo/five>)
+
+SubAnnotationPropertyOf(<http://purl.obolibrary.org/obo/five> oio:SubsetProperty)
+
+# Annotation Property: <http://purl.obolibrary.org/obo/syn> (<http://purl.obolibrary.org/obo/syn>)
+
+SubAnnotationPropertyOf(<http://purl.obolibrary.org/obo/syn> oio:SynonymTypeProperty)
+
+# Annotation Property: <http://w3id/org/biolink/two> (<http://w3id/org/biolink/two>)
+
+SubAnnotationPropertyOf(<http://w3id/org/biolink/two> oio:SubsetProperty)
+
+# Annotation Property: <http://www.ebi.ac.uk/efo/three> (<http://www.ebi.ac.uk/efo/three>)
+
+SubAnnotationPropertyOf(<http://www.ebi.ac.uk/efo/three> oio:SubsetProperty)
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/A> (<http://example.org/A>)
+
+AnnotationAssertion(Annotation(oio:hasDbXref "x:1") Annotation(oio:hasDbXref "x:2") Annotation(oio:hasSynonymType <http://purl.obolibrary.org/obo/syn>) oio:hasExactSynonym <http://example.org/A> "a")
+AnnotationAssertion(oio:inSubset <http://example.org/A> <http://example.org/four>)
+AnnotationAssertion(oio:inSubset <http://example.org/A> <http://purl.obolibrary.org/obo/five>)
+AnnotationAssertion(oio:inSubset <http://example.org/A> <http://w3id.org/biolink/one>)
+AnnotationAssertion(oio:inSubset <http://example.org/A> <http://w3id/org/biolink/two>)
+AnnotationAssertion(oio:inSubset <http://example.org/A> <http://www.ebi.ac.uk/efo/three>)
+SubClassOf(Annotation(oio:hasDbXref "x:3") <http://example.org/A> <http://example.org/B>)
+
+
+)

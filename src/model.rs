@@ -306,6 +306,22 @@ impl Lent {
         self.axioms.keys()
     }
 
+    /// The axioms of each ontology, in the order of their identities, and then those that
+    /// are no copy of one an ontology states.
+    pub(crate) fn of_each(&self) -> impl Iterator<Item = Vec<&AnnotatedComponent<RcStr>>> {
+        let mut order: Vec<usize> = (0..self.ontologies.len()).collect();
+        order.sort_by_key(|&ontology| &self.ontologies[ontology]);
+        let mut place = vec![0; order.len()];
+        for (at, ontology) in order.into_iter().enumerate() {
+            place[ontology] = at;
+        }
+        let mut each = vec![Vec::new(); place.len() + 1];
+        for (ac, of) in &self.axioms {
+            each[place.get(*of as usize).copied().unwrap_or(place.len())].push(ac);
+        }
+        each.into_iter()
+    }
+
     /// Have `ac` lent as an axiom that is no copy of one an ontology states.
     pub fn insert(&mut self, ac: AnnotatedComponent<RcStr>) {
         self.axioms.entry(ac).or_insert(Self::NO_COPY);
@@ -776,17 +792,34 @@ pub enum ReadFrom {
 /// The labels an ontology has come to have, each with when.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LabelsSince {
-    /// How many times it has come to have some.
-    times: u32,
-    /// Each assertion of a label, by the last of those times.
-    came: std::collections::HashMap<AnnotatedComponent<RcStr>, u32>,
+    /// The number of axioms in each set it has been given, where that is known.
+    given: Vec<Option<usize>>,
+    /// How many ontologies those sets were of.
+    of: usize,
+    /// Each assertion of a label, by how many sets, and ontologies, there had been when it
+    /// came.
+    came: std::collections::HashMap<AnnotatedComponent<RcStr>, (usize, usize)>,
 }
 
 impl LabelsSince {
-    /// When `label` came; 0 for one that was there before the others.
-    pub(crate) fn came(&self, label: &AnnotatedComponent<RcStr>) -> u32 {
-        self.came.get(label).copied().unwrap_or(0)
+    /// When `label` came.
+    pub(crate) fn came(&self, label: &AnnotatedComponent<RcStr>) -> Came {
+        let (time, of) = self.came.get(label).copied().unwrap_or_default();
+        Came { time, among: time.checked_sub(1).and_then(|set| self.given[set]), of }
     }
+}
+
+/// When an ontology came to have an assertion. Those of one set of axioms come in the
+/// order the set holds them, and of those it holds in one place the ones of the ontology
+/// put into it first are ahead.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Came {
+    /// 0 for one it had from the first, and then 1 for each set of axioms it was given.
+    pub time: usize,
+    /// The number of axioms in the set it came in, where that is known.
+    pub among: Option<usize>,
+    /// Which ontology of those the sets are of it is from.
+    pub of: usize,
 }
 
 /// How an ontology came to be open, as a comparison says of the ontology the command
@@ -1084,12 +1117,19 @@ impl Model {
         self.imports_closure = Some(ImportsClosure::default());
     }
 
-    /// The ontology has come to have `axioms`, some of which may be labels.
+    /// The ontology is given a set of axioms, of `among` where their number is known, and
+    /// what it [comes to have](Model::has_come_to_have) from here on is of that set.
+    pub(crate) fn is_given_axioms(&mut self, among: Option<usize>) {
+        self.labels_since.given.push(among);
+    }
+
+    /// The ontology has come to have `axioms`, some of which may be labels, from one
+    /// ontology whose axioms are in the set it was given last.
     pub(crate) fn has_come_to_have<'a>(&mut self, axioms: impl Iterator<Item = &'a AnnotatedComponent<RcStr>>) {
         let since = &mut self.labels_since;
-        since.times += 1;
+        since.of += 1;
         let labels = axioms.filter(|ac| crate::io::entities::label_subject(ac).is_some());
-        since.came.extend(labels.map(|ac| (ac.clone(), since.times)));
+        since.came.extend(labels.map(|ac| (ac.clone(), (since.given.len(), since.of))));
     }
 
     /// This ontology was read from `from`, unless it is one that a step of a build hands

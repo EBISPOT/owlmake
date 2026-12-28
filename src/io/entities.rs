@@ -75,7 +75,7 @@ pub(crate) fn held_labels(model: &Model) -> HashMap<&str, HeldLabel<'_>> {
     use horned_owl::model::{AnnotationSubject, AnnotationValue, Component};
     let mut assertions = 0usize;
     let mut per_subject: HashMap<&str, usize> = HashMap::new();
-    let mut candidates: HashMap<&str, Vec<(i32, &AnnotationValue<RcStr>, u32)>> = HashMap::new();
+    let mut candidates: HashMap<&str, Vec<(i32, &AnnotationValue<RcStr>, crate::model::Came)>> = HashMap::new();
     for ac in model.ont.iter() {
         if let Component::AnnotationAssertion(aa) = &ac.component {
             assertions += 1;

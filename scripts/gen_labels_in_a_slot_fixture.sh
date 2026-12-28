@@ -5,7 +5,8 @@
 #   scripts/gen_labels_in_a_slot_fixture.sh
 #
 # It writes robot/ in tests/fixtures/labels-in-a-slot, over first.ofn, second.ofn,
-# importing.ofn, which imports second.ofn, and template.tsv, and first.owl, which is
+# importing.ofn, which imports second.ofn, and template.tsv, and over base.ofn, both.ofn and
+# root.ofn, which both import left.ofn and right.ofn. It writes first.owl too, which is
 # first.ofn in RDF/XML. Every command is one ROBOT answers alike each time, and is run twice
 # to show it. Needs docker, for the ROBOT 1.9.11 of the ODK image.
 #
@@ -33,4 +34,6 @@ record reasoned.ofn reason -i first.ofn merge -i second.ofn
 record renamed.ofn rename -i first.ofn --mapping http://example.org/t#C60 http://example.org/t#D60 merge -i second.ofn
 record template.ofn template -i first.owl --merge-before --template template.tsv
 record imported.ofn convert -i importing.ofn -o /tmp/importing.ofn merge
+record both.ofn convert -i base.ofn -o /tmp/base.ofn merge -i both.ofn
+record root.ofn reason -i root.ofn merge
 IN_IMAGE

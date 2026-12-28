@@ -1778,15 +1778,19 @@ pub enum StepSpec {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         id_ranges: Vec<String>,
     },
-    /// Inject subset / synonym-type subproperty declarations.
+    /// Merge the axioms that are the same but for their annotations, inject subset
+    /// and synonym-type subproperty declarations, and annotate the ontology with
+    /// where it came from: each where the step says so.
     Normalize {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         base_iris: Vec<String>,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        merge_axioms: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         subset_decls: bool,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         synonym_decls: bool,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         add_source: bool,
     },
     /// The prefix options in force from here: the commands that follow read their
@@ -4067,8 +4071,9 @@ impl StepSpec {
                 prefix: prefix.clone(),
                 add_prefix: add_prefix.clone(),
             },
-            Op::Normalize { base_iris, subset_decls, synonym_decls, add_source } => StepSpec::Normalize {
+            Op::Normalize { base_iris, merge_axioms, subset_decls, synonym_decls, add_source } => StepSpec::Normalize {
                 base_iris: base_iris.clone(),
+                merge_axioms: *merge_axioms,
                 subset_decls: *subset_decls,
                 synonym_decls: *synonym_decls,
                 add_source: *add_source,
@@ -4327,8 +4332,8 @@ impl StepSpec {
             StepSpec::Prefixes { prefixes, noprefixes, add_prefixes, prefix, add_prefix } => {
                 Step::Op(Op::Prefixes { prefixes, noprefixes, add_prefixes, prefix, add_prefix })
             }
-            StepSpec::Normalize { base_iris, subset_decls, synonym_decls, add_source } => {
-                Step::Op(Op::Normalize { base_iris, subset_decls, synonym_decls, add_source })
+            StepSpec::Normalize { base_iris, merge_axioms, subset_decls, synonym_decls, add_source } => {
+                Step::Op(Op::Normalize { base_iris, merge_axioms, subset_decls, synonym_decls, add_source })
             }
             StepSpec::Template { templates, merge, collapse_import_closure, ancestors, force } => {
                 Step::Op(Op::Template { templates, merge, collapse_import_closure, ancestors, force })
@@ -7725,7 +7730,14 @@ mod format_floor_tests {
         // An older build passes over both, and runs the command under every value. As for
         // `netrc`, the floor stays, and the release that ships them is the version to
         // raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "0df54474a51d3f7c";
+        //
+        // A `normalize` step may merge axioms that are the same but for their annotations
+        // (`merge_axioms`), and leaves out what it does not do. An older build reads a key
+        // that is not there as `false`, as this one does. A step's unknown keys are ignored,
+        // so 0.5.0 leaves the axioms apart. As for `netrc`, no released build reads the
+        // field, so the floor stays, and the release that ships it is the version to raise
+        // it to.
+        const PLAN_SCHEMA_DIGEST: &str = "a32787df3a5f7d3e";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

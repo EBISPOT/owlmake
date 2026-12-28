@@ -407,7 +407,8 @@ pub fn step(
     let named = args.left.is_some() || args.left_iri.is_some();
     let left = match (&piped, &args.input) {
         // Cloned, not taken: `diff` leaves the chained ontology in place for
-        // whatever follows it, and `step` returns `piped` unchanged below.
+        // whatever follows it, and `step` returns `piped` unchanged below. What its
+        // imports lent it is no part of either side.
         (Some(m), _) => Side::piped(m.clone()),
         (None, Some(p)) if !named => {
             load_side(Some(p), None, "left", args.left_catalog.as_deref(), &args.common)?

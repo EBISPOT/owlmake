@@ -6798,6 +6798,128 @@ fn a_list_of_disjoint_properties_is_of_the_kind_of_its_first() {
     );
 }
 
+/// A document of `rdf-nodes` beside what ROBOT 1.9.11 converts it to in functional syntax,
+/// RDF/XML and Turtle (`scripts/gen_rdf_nodes_fixture.sh`).
+fn assert_rdf_nodes_as_robot(input: &str) {
+    let name = input.rsplit_once('.').unwrap().0;
+    let expected = ["ofn", "owl", "ttl"].map(|ext| format!("robot/{name}.{ext}"));
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/rdf-nodes");
+    let mut wrong = Vec::new();
+    for expected in &expected {
+        let out = tmp(&format!("rdf-nodes-{}", expected.replace('/', "-")));
+        let run = bin().args(["convert", "-i"]).arg(dir.join(input)).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{input}: {}", String::from_utf8_lossy(&run.stderr));
+        if std::fs::read_to_string(&out).unwrap() == std::fs::read_to_string(dir.join(expected)).unwrap() {
+            let _ = std::fs::remove_file(&out);
+        } else {
+            wrong.push(format!("compare {expected} and {}", out.display()));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A node that states an axiom, as one of type `owl:AllDisjointClasses` or `owl:Axiom`,
+/// states it where the node has an IRI as where it is blank, and its annotations are the
+/// axiom's. What else the document says of the IRI, as that it is an individual of a
+/// class, is about what else it names; so are the values a blank one has of object and
+/// data properties.
+#[test]
+fn an_axiom_node_with_an_iri_states_its_axiom() {
+    assert_rdf_nodes_as_robot("named-blocks.ttl");
+    assert_rdf_nodes_as_robot("named-blocks-xml.owl");
+}
+
+/// The cells of an RDF list may have IRIs, in each place a list stands.
+#[test]
+fn a_list_whose_cells_have_iris_is_read() {
+    assert_rdf_nodes_as_robot("named-lists.ttl");
+}
+
+/// Each thing that has a list has all of it, where the document gives several the same one
+/// or an equal one, and the axiom of each keeps its annotations. An axiom of an expression that only the `owl:Axiom` node annotating it states is read,
+/// and a node with a part stated twice is read by one of the two.
+#[test]
+fn a_list_of_several_things_and_an_axiom_its_annotation_states_are_read() {
+    assert_rdf_nodes_as_robot("shared-lists.ttl");
+    assert_rdf_nodes_as_robot("equal-lists.ttl");
+}
+
+/// Two uses of one list whose cells have IRIs have all of it, both of them.
+#[test]
+fn a_list_with_an_iri_is_that_of_each_thing_that_has_it() {
+    let (src, out) = (tmp("a-list-of-two.ttl"), tmp("a-list-of-two.ofn"));
+    std::fs::write(
+        &src,
+        "@prefix ex: <http://example.org/> .\n\
+         @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+         @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n\
+         ex:o a owl:Ontology .\n\
+         ex:A a owl:Class ; owl:unionOf ex:l .\n\
+         ex:B a owl:Class ; owl:unionOf ( ex:p ex:q ) .\n\
+         [] a owl:AllDisjointClasses ; owl:members ex:l .\n\
+         ex:l rdf:first ex:C ; rdf:rest ex:m . ex:m rdf:first ex:D ; rdf:rest rdf:nil .\n",
+    )
+    .unwrap();
+    let run = bin().args(["convert", "-i"]).arg(&src).arg("-o").arg(&out).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let made = std::fs::read_to_string(&out).unwrap();
+    for axiom in [
+        "EquivalentClasses(ex:A ObjectUnionOf(ex:C ex:D))",
+        "EquivalentClasses(ex:B ObjectUnionOf(ex:p ex:q))",
+        "DisjointClasses(ex:C ex:D)",
+    ] {
+        assert!(made.lines().any(|line| line == axiom), "{axiom} is not in\n{made}");
+    }
+    let _ = (std::fs::remove_file(&src), std::fs::remove_file(&out));
+}
+
+/// A name defined by a connective of its own, as `ex:N owl:unionOf ( … )`, is a class
+/// equivalent to the expression, whatever the document declares it, or if it does not.
+#[test]
+fn a_name_defined_by_a_connective_is_an_equivalent_class() {
+    assert_rdf_nodes_as_robot("named-definitions.ttl");
+}
+
+/// Where such a definition lists literals, or holds another thing that only a data range
+/// does, and the name is not a class alone, it defines a datatype: a class expression
+/// would have none of the literals.
+#[test]
+fn a_datatype_defined_by_its_literals_keeps_them() {
+    assert_fixture_writes("rdf-nodes", &[("convert", "literal-definitions.ttl", "literal-definitions.ofn")]);
+}
+
+/// The members of an `owl:AllDisjointProperties` list that holds the inverse of a property
+/// are object properties, data properties too: only an object property has an inverse.
+#[test]
+fn a_list_of_disjoint_properties_with_an_inverse_is_of_object_properties() {
+    assert_rdf_nodes_as_robot("lists-with-an-inverse.ttl");
+    // The first member decides the kind where there is no inverse.
+    let (src, out) = (tmp("a-data-property-first.ttl"), tmp("a-data-property-first.ofn"));
+    std::fs::write(
+        &src,
+        "@prefix ex: <http://example.org/> .\n\
+         @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+         @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+         ex:o a owl:Ontology .\n\
+         ex:p a owl:ObjectProperty . ex:d a owl:DatatypeProperty .\n\
+         [] a owl:AllDisjointProperties ; owl:members ( ex:d ex:p [ owl:inverseOf ex:p ] ) ; rdfs:comment \"c\" .\n",
+    )
+    .unwrap();
+    let run = bin().args(["convert", "-i"]).arg(&src).arg("-o").arg(&out).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let made = std::fs::read_to_string(&out).unwrap();
+    let axiom = "DisjointObjectProperties(Annotation(rdfs:comment \"c\") ex:d ex:p ObjectInverseOf(ex:p))";
+    assert!(made.lines().any(|line| line == axiom), "{made}");
+    let _ = (std::fs::remove_file(&src), std::fs::remove_file(&out));
+}
+
+/// Two axioms that differ only in whether they restrict an object or a data property are
+/// written alike in RDF, and each is written.
+#[test]
+fn restrictions_of_an_object_and_a_data_property_are_both_written() {
+    assert_rdf_nodes_as_robot("written-alike.ofn");
+}
+
 /// A property is an annotation property by its `rdfs:domain` where no other
 /// statement of an RDF document gives it a kind, and what is
 /// `owl:FunctionalProperty` alone has no kind and is not read. What is typed

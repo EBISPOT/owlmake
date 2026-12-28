@@ -33,6 +33,7 @@ use horned_owl::model::{
 };
 
 use crate::io::natural_order::NaturalOrder;
+use crate::model::Came;
 
 const MULT: i32 = 31;
 
@@ -758,15 +759,16 @@ pub fn hashset_order(hashes: &[i32]) -> Vec<usize> {
 /// them: `subject_total` sizes the subject's set, `ontology_total` the
 /// ontology's. Returns indices into `hashes`.
 pub fn subject_assertion_order(hashes: &[i32], subject_total: usize, ontology_total: usize) -> Vec<usize> {
-    grown_assertion_order(hashes, |_| 0, subject_total, ontology_total)
+    grown_assertion_order(hashes, |_| Came::default(), subject_total, ontology_total)
 }
 
 /// [`subject_assertion_order`] where the subject has not had all its members from the
 /// first: `came` says when each came, and it stands behind those of its bucket that were
-/// there before it.
+/// there before it. Of several that came at once, those in one bucket stand in the order
+/// the set they came in holds them.
 pub fn grown_assertion_order(
     hashes: &[i32],
-    came: impl Fn(usize) -> u32,
+    came: impl Fn(usize) -> Came,
     subject_total: usize,
     ontology_total: usize,
 ) -> Vec<usize> {
@@ -777,7 +779,11 @@ pub fn grown_assertion_order(
         (h ^ (h >> 16)) & (cap - 1)
     };
     let mut idx: Vec<usize> = (0..hashes.len()).collect();
-    idx.sort_by_key(|&i| (bucket(hashes[i], sub_cap), came(i), bucket(hashes[i], all_cap)));
+    idx.sort_by_key(|&i| {
+        let Came { time, among, of } = came(i);
+        let set_cap = among.map_or(all_cap, |axioms| java_hashset_capacity(axioms) as u32);
+        (bucket(hashes[i], sub_cap), time, bucket(hashes[i], set_cap), of)
+    });
     idx
 }
 

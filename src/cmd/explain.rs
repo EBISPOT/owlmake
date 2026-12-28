@@ -503,9 +503,9 @@ impl Backend {
     /// Is `sub ⊑ sup` entailed?
     fn is_subsumed(self, model: &Model, sub: &str, sup: &str) -> bool {
         match self {
-            Backend::El => Reasoner::classify(model).is_subsumed(sub, sup),
+            Backend::El => Reasoner::classify(model).entails_subsumption(sub, sup),
             Backend::Dl(kind) => kind.dl_reasoner(model).is_subsumed(sub, sup),
-            Backend::Whelk => WhelkClassification::classify(model).expect(WHOLE_FIRST).subsumes(sub, sup),
+            Backend::Whelk => WhelkClassification::classify(model).expect(WHOLE_FIRST).entails_subsumption(sub, sup),
         }
     }
 
@@ -533,7 +533,7 @@ impl Backend {
                 }
                 let reasoner = Reasoner::classify(model);
                 consistent(reasoner.is_consistent())?;
-                return Ok(reasoner.is_subsumed(sub, sup));
+                return Ok(reasoner.entails_subsumption(sub, sup));
             }
             Backend::Dl(_) => {
                 let reasoner = kind.dl_reasoner(model);

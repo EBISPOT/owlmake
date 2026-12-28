@@ -726,6 +726,7 @@ fn separate_rewritten(
     renamed: &HashMap<String, String>,
     rewritten: &HashSet<AnnotatedComponent<RcStr>>,
 ) {
+    model.is_given_axioms(None);
     model.has_come_to_have(rewritten.iter());
     let none = model.owl_shared_owners.is_empty() && model.shared_anon.is_empty() && model.cross_shared.is_empty();
     if renamed.is_empty() || none {
