@@ -281,6 +281,8 @@ impl MakeModel {
             strip: false,
             word: false,
             single_quoted: false,
+            prints_nothing: false,
+            under: Default::default(),
         }
     }
 

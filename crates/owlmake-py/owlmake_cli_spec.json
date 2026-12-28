@@ -3057,7 +3057,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "The object properties whose inferred assertions the `PropertyAssertion` generator asserts, as IRIs or CURIEs. Repeatable / comma-separated. Default: every named object property in the signature"
+          "help": "The properties whose inferred assertions the `PropertyAssertion` generator asserts, as IRIs or CURIEs. Repeatable / comma-separated. Default: every named property in the signature. `elk` and `emr` infer no assertion of a property; `owlmake`, `whelk`, `hermit` and `jfact` do"
         },
         {
           "id": "include_indirect",
@@ -4845,7 +4845,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "IRI namespace(s) whose properties get declarations (repeatable). Each one is ADDED to the built-in OBO / EFO / Biolink namespaces rather than replacing them, so naming one namespace does not stop the others being declared"
+          "help": "A namespace whose properties get declarations (repeatable), as an IRI or a CURIE. Each one is ADDED to the built-in OBO and EFO namespaces rather than replacing them, so naming one namespace does not stop the others being declared"
         },
         {
           "id": "subset_decls",
@@ -4867,7 +4867,7 @@
           ],
           "defaults": [],
           "hidden": false,
-          "help": "Inject `SubAnnotationPropertyOf(.., oboInOwl:SubsetProperty)` for subset properties (`<bool>`, default true)"
+          "help": "Inject `SubAnnotationPropertyOf(.., oboInOwl:SubsetProperty)` for subset properties (`<bool>`, default false)"
         },
         {
           "id": "synonym_decls",
@@ -4889,7 +4889,29 @@
           ],
           "defaults": [],
           "hidden": false,
-          "help": "Inject `SubAnnotationPropertyOf(.., oboInOwl:SynonymTypeProperty)` for synonym-type properties (`<bool>`, default true)"
+          "help": "Inject `SubAnnotationPropertyOf(.., oboInOwl:SynonymTypeProperty)` for synonym-type properties (`<bool>`, default false)"
+        },
+        {
+          "id": "merge_axioms",
+          "longs": [
+            "merge-axioms"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "MERGE_AXIOMS"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Merge the axioms that are the same but for their annotations (`<bool>`, default false)"
         },
         {
           "id": "add_source",
@@ -4912,6 +4934,30 @@
           "defaults": [],
           "hidden": false,
           "help": "Annotate the ontology with `dc:source <its version IRI>` (`<bool>`, default false). A no-op when the ontology has no version IRI"
+        },
+        {
+          "id": "all",
+          "longs": [
+            "all"
+          ],
+          "shorts": [
+            "a"
+          ],
+          "action": "set_true",
+          "value_names": [
+            "ALL"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Merge axioms and inject both kinds of declarations, but for any of these that is given `false`"
         },
         {
           "id": "input_iri",
@@ -6931,7 +6977,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "The ontology to diff as the LEFT side when `--left`/`--left-iri` is absent. `diff` is chainable \u2014 `om merge -i a.owl diff --right b.owl` compares the merged ontology against `b.owl` \u2014 so the piped or `--input` ontology stands in for the left. Accepted and unused when `--left` is given, which is how a release diff invokes it"
+          "help": "The ontology to diff as the LEFT side when `--left`/`--left-iri` is absent. Accepted and unused when either is given, which is how a release diff invokes it. `diff` is chainable \u2014 `om merge -i a.owl diff --right b.owl` compares the merged ontology against `b.owl` \u2014 and an ontology handed on by the command before it is the left side whatever these options say"
         },
         {
           "id": "labels",
@@ -13019,7 +13065,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Output file for a single query (defaults to stdout)"
+          "help": "Output file for a single query (defaults to stdout), or for the ontology an --update leaves. With queries that each name their own OUTPUT, and with --queries, nothing is written to it"
         },
         {
           "id": "output_dir",
@@ -13040,7 +13086,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Directory for query outputs. Used by --queries"
+          "help": "Directory for query outputs. Used by --queries. Without it, or with an empty name, they are written in the current one"
         },
         {
           "id": "format",
@@ -13501,7 +13547,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Directory to write per-query violation reports"
+          "help": "Directory to write per-query violation reports. Without it, or with an empty name, they are written in the current one"
         },
         {
           "id": "format",

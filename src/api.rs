@@ -367,7 +367,7 @@ pub fn diff(left: &Model, right: &Model) -> String {
 /// read again from where it was found.
 pub fn measure(model: &Model) -> Result<String> {
     let (root, imports) = crate::cmd::closure_documents(model)?;
-    let found = crate::metrics::measure(&root, &imports, crate::metrics::Set::Essential);
+    let found = crate::metrics::measure(&root, &imports, crate::metrics::Set::Essential)?;
     Ok(crate::cmd::measure::Format::Tsv.write(&found))
 }
 

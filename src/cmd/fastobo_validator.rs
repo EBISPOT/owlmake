@@ -5,13 +5,11 @@
 //! hp.obo` is what HPO's `test` target runs — so owlmake answers to it directly
 //! rather than leaving the check to fail as a missing command.
 //!
-//! It deliberately does NOT reuse [`crate::io::obo::load`]. That reader is lenient
-//! by design — it recovers from anything it can so a slightly-off file still yields
-//! a model — and so accepts documents this must reject: a missing `id`, an unknown
-//! stanza type, a line with no colon, an empty `relationship:`, a duplicate `name:`,
-//! a one-argument `relationship:`. A validator built on it would pass everything,
-//! which is worse than no validator: the check would look green while guarding
-//! nothing.
+//! It deliberately does NOT reuse [`crate::io::obo::load`]. That reader takes a
+//! document whose lines are the format's, and so accepts documents this must
+//! reject, such as one with a second `name:` in a frame. A validator built on it
+//! would pass them, which is worse than no validator: the check would look green
+//! while guarding nothing.
 //!
 //! So this walks the document itself and applies the structural rules OBO 1.4
 //! states. The three progress lines keep the shape build logs already carry — a

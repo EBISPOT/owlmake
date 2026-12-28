@@ -14,11 +14,12 @@ use anyhow::{bail, Result};
 use clap::Args as ClapArgs;
 use horned_owl::model::{
     Annotation, AnnotatedComponent, AnnotationValue, ClassAssertion, ClassExpression as CE,
-    Component, EquivalentClasses, Individual, Literal, MutableOntology, ObjectPropertyAssertion,
+    Component, DataPropertyAssertion, EquivalentClasses, Individual, Literal, MutableOntology, ObjectPropertyAssertion,
     ObjectPropertyExpression as OPE, SubClassOf,
 };
 
 use crate::model::Model;
+use crate::reason::told::Told;
 use crate::reason::{Datatypes, Reading, Reasoner};
 
 const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
@@ -62,9 +63,10 @@ pub struct Args {
     #[arg(short = 'A', long, value_delimiter = ',')]
     pub axiom_generators: Vec<String>,
 
-    /// The object properties whose inferred assertions the `PropertyAssertion`
-    /// generator asserts, as IRIs or CURIEs. Repeatable / comma-separated.
-    /// Default: every named object property in the signature.
+    /// The properties whose inferred assertions the `PropertyAssertion` generator
+    /// asserts, as IRIs or CURIEs. Repeatable / comma-separated. Default: every named
+    /// property in the signature. `elk` and `emr` infer no assertion of a property;
+    /// `owlmake`, `whelk`, `hermit` and `jfact` do.
     #[arg(long, value_delimiter = ',')]
     pub properties: Vec<String>,
 
@@ -285,6 +287,12 @@ impl ReasonerKind {
     /// ownership of the model and free it before saturating.
     pub(crate) fn is_builtin_el(self) -> bool {
         matches!(self, ReasonerKind::Elk | ReasonerKind::Owlmake | ReasonerKind::Emr)
+    }
+
+    /// Whether the reasoner infers how the ontology's individuals are related and what
+    /// values they have, which the `PropertyAssertion` generator asks it for.
+    fn relates_individuals(self) -> bool {
+        !matches!(self, ReasonerKind::Elk | ReasonerKind::Emr)
     }
 
     /// Whether asking this reasoner for the unsatisfiable classes of an
@@ -523,8 +531,8 @@ pub struct ReasonOptions {
     pub annotate_inferred_axioms: bool,
     pub allow_incoherent: bool,
     pub axiom_generators: Vec<String>,
-    /// The object properties the `PropertyAssertion` generator is restricted to
-    /// (IRIs or CURIEs); empty means every named object property.
+    /// The properties the `PropertyAssertion` generator is restricted to (IRIs or
+    /// CURIEs); empty means every named property.
     pub properties: Vec<String>,
     pub include_indirect: bool,
     pub equivalent_classes_allowed: String,
@@ -686,9 +694,20 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
     if want_class_assertion || want_property_assertion {
         signature_individuals = in_signature(&model, crate::sig::kind::NAMED_INDIVIDUAL);
     }
+    let mut signature_data_properties = HashSet::new();
     if want_property_assertion {
         signature_properties = in_signature(&model, crate::sig::kind::OBJECT_PROPERTY);
+        signature_data_properties = in_signature(&model, crate::sig::kind::DATA_PROPERTY);
     }
+    let names_a_property = !signature_properties.is_empty() || !signature_data_properties.is_empty();
+    if want_property_assertion && !kind.relates_individuals() && !signature_individuals.is_empty() && names_a_property {
+        status!(
+            "warning: the reasoner '{}' infers no property assertion, so none is asserted; \
+             'owlmake', 'whelk', 'hermit' and 'jfact' infer them",
+            reasoner.trim()
+        );
+    }
+    let want_property_assertion = want_property_assertion && kind.relates_individuals();
     // whelk reads no declaration: an `owl:Nothing` only a declaration names is
     // a class it does not hold.
     let nothing_only_declared = kind == ReasonerKind::Whelk
@@ -699,17 +718,6 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
                     .iter()
                     .any(|(k, iri)| *k == crate::sig::kind::CLASS && iri == OWL_NOTHING)
         });
-    // The structural reasoner's direct superclasses are its told parents,
-    // `owl:Thing` among them.
-    let told_thing: HashSet<String> = if kind == ReasonerKind::Structural {
-        told_parents(&model)
-            .into_iter()
-            .filter(|(_, parents)| parents.contains(&OWL_THING))
-            .map(|(c, _)| c.to_string())
-            .collect()
-    } else {
-        HashSet::new()
-    };
     // The classes the output declares, for `--exclude-external-entities`.
     let own_declared = if fresh { HashSet::new() } else { own_declared_classes(&model) };
     let mut individuals = if want_class_assertion { individuals_in_signature(&model) } else { Vec::new() };
@@ -769,6 +777,7 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
         None
     };
     let check = kind.property_check(false);
+    let changed_to_classify = changed_to_classify(&model, check, kind == ReasonerKind::Emr);
     let mut model = Some(model);
     let cls = if free_model {
         let union_elim = kind == ReasonerKind::Owlmake;
@@ -802,6 +811,7 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
             } else {
                 Vec::new()
             },
+            data_property_assertions: Vec::new(),
             unsat_properties,
             holds_thing: true,
         }
@@ -827,6 +837,7 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
         class_assertions,
         top,
         mut property_assertions,
+        mut data_property_assertions,
         unsat_properties,
         holds_thing,
     } = cls;
@@ -834,6 +845,7 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
     class_assertions.extend(unmet.class_assertions(&unsat, types));
     if !assertion_properties.is_empty() {
         property_assertions.retain(|(_, p, _)| assertion_properties.contains(p));
+        data_property_assertions.retain(|(_, p, _)| assertion_properties.contains(p));
     }
 
     let listed = unsatisfiable_in_node_order(kind, &unsat, || match released_queue {
@@ -902,12 +914,16 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
         .collect();
     // Whether the top node holds `c`'s direct superclasses.
     let top_is_direct = |c: &str| !top_node.contains(c) && !has_named_super.contains(c);
-    let mut base: Vec<(String, String)> = if opts.include_indirect {
-        // The members of a class's own node are no superclass of it.
-        let pairs: HashSet<(&str, &str)> = all.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
-        all.iter().filter(|(a, b)| !pairs.contains(&(b.as_str(), a.as_str()))).cloned().collect()
+    // The structural reasoner gives the superclasses of every class itself, the top
+    // node's among them.
+    let structural = kind == ReasonerKind::Structural;
+    let superclasses = if opts.include_indirect { &all } else { &direct };
+    let mut base: Vec<(String, String)> = if structural {
+        superclasses.clone()
     } else {
-        direct.clone()
+        // The members of a class's own node are no superclass of it.
+        let pairs: HashSet<(&str, &str)> = superclasses.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        superclasses.iter().filter(|(a, b)| !pairs.contains(&(b.as_str(), a.as_str()))).cloned().collect()
     };
     base.retain(|(sub, sup)| {
         signature_classes.contains(sub)
@@ -919,10 +935,10 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
     // superclass is still asserted — under a bare `reason` that is the trivial
     // `⊑ owl:Thing` root edge.
     for c in &signature_classes {
-        if c == OWL_THING || c == OWL_NOTHING || top_node.contains(c.as_str()) {
+        if structural || c == OWL_THING || c == OWL_NOTHING || top_node.contains(c.as_str()) {
             continue;
         }
-        if opts.include_indirect || top_is_direct(c) || told_thing.contains(c.as_str()) {
+        if opts.include_indirect || top_is_direct(c) {
             base.push((c.clone(), OWL_THING.to_string()));
             if kind != ReasonerKind::Whelk {
                 base.extend(top_node.iter().map(|t| (c.clone(), t.to_string())));
@@ -980,6 +996,9 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
         // The model itself is the output (free_model is false).
         None => std::mem::take(model.as_mut().expect("model retained for merge output")),
     };
+    if changed_to_classify {
+        target.mark_root_changed();
+    }
 
     let infer_prop = target
         .build
@@ -1037,7 +1056,7 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
             if sup == OWL_THING && exclude_thing {
                 continue;
             }
-            if sub == OWL_THING || sub == OWL_NOTHING || sup == OWL_NOTHING {
+            if sub == OWL_THING || sub == OWL_NOTHING || (sup == OWL_NOTHING && !structural) {
                 continue;
             }
             if opts.exclude_external_entities && !own_declared.contains(sub) && !own_declared.contains(sup) {
@@ -1115,6 +1134,9 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
             };
             if restrictions.assert(&mut target, &c, &r, &d, ann) || imported {
                 added += 1;
+                target.mark_root_changed();
+            } else if opts.annotate_inferred_axioms {
+                target.mark_root_changed();
             }
         }
     }
@@ -1173,19 +1195,32 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
     }
 
     if want_property_assertion {
-        let existing_pa = existing_object_property_assertions(&target);
-        let named = |from: &String, prop: &String| signature_individuals.contains(from) && signature_properties.contains(prop);
-        for (from, prop, to) in property_assertions.iter().filter(|(from, prop, _)| named(from, prop)) {
-            if opts.exclude_duplicate_axioms
-                && existing_pa.contains(&(from.clone(), prop.clone(), to.clone()))
-            {
-                continue;
+        let mut inferred: Vec<Component<crate::model::Str>> = Vec::new();
+        for (from, prop, to) in &property_assertions {
+            if signature_individuals.contains(from) && signature_properties.contains(prop) {
+                inferred.push(Component::ObjectPropertyAssertion(ObjectPropertyAssertion {
+                    ope: OPE::ObjectProperty(target.build.object_property(prop.clone())),
+                    from: Individual::Named(target.build.named_individual(from.clone())),
+                    to: Individual::Named(target.build.named_individual(to.clone())),
+                }));
             }
-            let ax = Component::ObjectPropertyAssertion(ObjectPropertyAssertion {
-                ope: OPE::ObjectProperty(target.build.object_property(prop.clone())),
-                from: Individual::Named(target.build.named_individual(from.clone())),
-                to: Individual::Named(target.build.named_individual(to.clone())),
-            });
+        }
+        for (from, prop, to) in data_property_assertions {
+            if signature_individuals.contains(&from) && signature_data_properties.contains(&prop) {
+                inferred.push(Component::DataPropertyAssertion(DataPropertyAssertion {
+                    dp: target.build.data_property(prop),
+                    from: Individual::Named(target.build.named_individual(from)),
+                    to,
+                }));
+            }
+        }
+        if opts.exclude_duplicate_axioms {
+            let stated: HashSet<&Component<crate::model::Str>> = asserted(&target, false)
+                .filter(|c| matches!(c, Component::ObjectPropertyAssertion(_) | Component::DataPropertyAssertion(_)))
+                .collect();
+            inferred.retain(|ax| !stated.contains(ax));
+        }
+        for ax in inferred {
             if taut_checker.as_ref().is_some_and(|t| t.is_tautology(&ax)) {
                 continue;
             }
@@ -1208,6 +1243,7 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
     // no reasoning. What an import states stays the import's, redundant or not.
     // Under `emr` no subclass axiom is redundant.
     if opts.remove_redundant_subclass_axioms && kind != ReasonerKind::Emr {
+        let equivalent: HashSet<(&str, &str)> = equiv_pairs.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
         let to_remove: Vec<AnnotatedComponent<crate::model::Str>> = target
             .ont
             .iter()
@@ -1229,19 +1265,27 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
                         (CE::Class(c), CE::Class(x)) => {
                             let (c, x) = (c.0.as_ref(), x.0.as_ref());
                             // A superclass of `owl:Thing` or `owl:Nothing` is
-                            // never redundant, nor is `owl:Nothing` as a
-                            // superclass.
-                            if c == OWL_THING || c == OWL_NOTHING || x == OWL_NOTHING {
+                            // never redundant.
+                            if c == OWL_THING || c == OWL_NOTHING {
+                                return false;
+                            }
+                            // The structural reasoner is told every axiom there is
+                            // by now, those just asserted included, and a told
+                            // parent is a direct superclass. So a superclass is
+                            // redundant only in the class's own node, and in the
+                            // top node, which has no superclass, each one is.
+                            if structural {
+                                return c == x || top_node.contains(c) || equivalent.contains(&(c.min(x), c.max(x)));
+                            }
+                            // Nor is `owl:Nothing` as a superclass.
+                            if x == OWL_NOTHING {
                                 return false;
                             }
                             // The top node holds the direct superclasses of a
                             // class with no parent outside it, but under whelk
-                            // only `owl:Thing` of it is one. The structural
-                            // reasoner's direct superclasses are its told
-                            // parents, so an asserted one is never redundant.
+                            // only `owl:Thing` of it is one.
                             if x == OWL_THING || top_node.contains(x) {
                                 return match kind {
-                                    ReasonerKind::Structural => false,
                                     ReasonerKind::Whelk if x != OWL_THING => true,
                                     _ => !top_is_direct(c),
                                 };
@@ -1277,14 +1321,18 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
             .collect();
         for ac in to_remove {
             target.ont.remove(&ac);
+            target.mark_root_changed();
         }
     }
 
     // The axioms the imports lent are still theirs, but for those an inference
-    // asserted in the root ([`insert_axiom`]).
+    // asserted in the root ([`insert_axiom`]). The root is as it was read unless an
+    // axiom was asserted in it or removed from it.
     let imported = std::mem::take(&mut target.imported_components);
     let asserted_as_well = std::mem::take(&mut target.also_imported);
+    let root_as_read = target.root_as_read;
     target.carry_meta_from(&meta_src);
+    target.root_as_read = root_as_read;
     target.imported_components = imported;
     target.also_imported.extend(asserted_as_well);
     if target.outlives_imports() {
@@ -1296,7 +1344,6 @@ pub fn reason_with(mut model: Model, reasoner: &str, opts: &ReasonOptions) -> Re
             closure.outlives_imports = true;
         }
     }
-    target.mark_root_changed();
     Ok(target)
 }
 
@@ -1322,6 +1369,9 @@ struct Classification {
     /// Inferred object property assertions (subject, property, object) between
     /// named individuals; only the `property-assertion` generator populates this.
     property_assertions: Vec<(String, String, String)>,
+    /// The values the reasoner gives individuals by data properties (subject,
+    /// property, value); only the structural reasoner gives any.
+    data_property_assertions: Vec<(String, String, Literal<crate::model::Str>)>,
     /// The unsatisfiable object properties, sorted; asked only of an ontology
     /// that is consistent and has no unsatisfiable class.
     unsat_properties: Vec<String>,
@@ -1379,6 +1429,12 @@ fn classify(
                 } else {
                     Vec::new()
                 },
+                // jfact gives an individual no value of a data property.
+                data_property_assertions: if need_property_assertions && consistent && kind == ReasonerKind::Hermit {
+                    r.data_property_assertions(model, assertion_properties)
+                } else {
+                    Vec::new()
+                },
                 unsat_properties,
                 holds_thing: true,
             }
@@ -1425,12 +1481,20 @@ fn classify(
                 } else {
                     Vec::new()
                 },
+                data_property_assertions: Vec::new(),
                 unsat_properties,
                 holds_thing: r.holds_thing(),
             }
         }
         // `structural`: the TOLD hierarchy, no reasoning at all.
-        ReasonerKind::Structural => classify_structural(model, need_all, need_equiv, types),
+        ReasonerKind::Structural => {
+            let mut told = classify_structural(model, need_all, types);
+            if need_property_assertions {
+                told.property_assertions = told_object_property_assertions(model);
+                told.data_property_assertions = told_data_property_assertions(model);
+            }
+            told
+        }
         ReasonerKind::Elk | ReasonerKind::Owlmake | ReasonerKind::Emr => {
             let union_elim = kind == ReasonerKind::Owlmake;
             if union_elim {
@@ -1463,6 +1527,7 @@ fn classify(
                 } else {
                     Vec::new()
                 },
+                data_property_assertions: Vec::new(),
                 unsat_properties,
                 holds_thing: true,
             }
@@ -1485,6 +1550,22 @@ fn el_unsatisfiable_properties(
         PropertyCheck::Told => told,
         PropertyCheck::BottomNode | PropertyCheck::None => Vec::new(),
     }
+}
+
+/// Whether classifying the ontology changes it for as long as that takes, which counts
+/// as a change of its content ([`Model::mark_root_changed`]). Probing states a probe of
+/// each object property the ontology or one it imports names ([`PropertyCheck::Probe`]).
+/// A reasoner that materializes expressions works on an ontology that imports this one:
+/// a probe is stated in that, and this one is given an IRI to import it by where it has
+/// none.
+pub(crate) fn changed_to_classify(model: &Model, check: PropertyCheck, materializing: bool) -> bool {
+    if materializing {
+        return crate::build::model_ontology_id(model).0.is_none();
+    }
+    let names_object_property = |ac: &AnnotatedComponent<crate::model::Str>| {
+        crate::sig::typed_signature(&ac.component).iter().any(|(k, _)| *k == crate::sig::kind::OBJECT_PROPERTY)
+    };
+    check == PropertyCheck::Probe && model.ont.iter().any(names_object_property)
 }
 
 /// The object properties in the ontology's signature, sorted: one probe each.
@@ -1631,7 +1712,7 @@ impl Unmet {
 /// The axioms that name the terms `reason` gives inferences to: those of `model` and
 /// its imports, or `model`'s own where the closure outlives its imports
 /// ([`Model::outlives_imports`]), which is reasoned over all the same.
-fn naming_axioms(model: &Model) -> impl Iterator<Item = &AnnotatedComponent<crate::model::Str>> {
+pub(crate) fn naming_axioms(model: &Model) -> impl Iterator<Item = &AnnotatedComponent<crate::model::Str>> {
     let own = model.outlives_imports();
     model.ont.iter().filter(move |ac| !own || !model.imported_components.contains(*ac))
 }
@@ -1645,14 +1726,14 @@ fn individuals_in_signature(model: &Model) -> Vec<String> {
 }
 
 /// The class assertions the structural reasoner makes: each named individual
-/// with the types [`Told::types`](crate::reason::told::Told::types) gives it
-/// from the named classes it is told it is an instance of.
-fn told_class_assertions(model: &Model, types: Types) -> Vec<(String, String)> {
+/// with the types [`Told::types`] gives it from the named classes it is told
+/// ([`naming_axioms`]) it is an instance of.
+fn told_class_assertions(model: &Model, told: &Told, types: Types) -> Vec<(String, String)> {
     if types == Types::None {
         return Vec::new();
     }
     let mut asserted: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
-    for ac in model.ont.iter() {
+    for ac in naming_axioms(model) {
         if let Component::ClassAssertion(ClassAssertion { ce: CE::Class(c), i: Individual::Named(i) }) = &ac.component {
             asserted.entry(i.0.to_string()).or_default().push(c.0.to_string());
         }
@@ -1660,7 +1741,6 @@ fn told_class_assertions(model: &Model, types: Types) -> Vec<(String, String)> {
     if asserted.is_empty() {
         return Vec::new();
     }
-    let told = crate::reason::told::Told::of(model);
     let mut out = Vec::new();
     for (i, classes) in asserted {
         for c in told.types(&classes, types == Types::Direct) {
@@ -1668,6 +1748,65 @@ fn told_class_assertions(model: &Model, types: Types) -> Vec<(String, String)> {
         }
     }
     out
+}
+
+/// The object property assertions the structural reasoner makes: those it is told
+/// ([`naming_axioms`]) of a named property between named individuals.
+fn told_object_property_assertions(model: &Model) -> Vec<(String, String, String)> {
+    let mut out = Vec::new();
+    for ac in naming_axioms(model) {
+        if let Component::ObjectPropertyAssertion(ObjectPropertyAssertion {
+            ope: OPE::ObjectProperty(p),
+            from: Individual::Named(from),
+            to: Individual::Named(to),
+        }) = &ac.component
+        {
+            out.push((from.0.to_string(), p.0.to_string(), to.0.to_string()));
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// The data property assertions the structural reasoner makes. It gives an individual
+/// the values it is told of a property as values of that property and of every property
+/// told to be below it, directly or not; each property is below
+/// `owl:topDataProperty`, and `owl:bottomDataProperty` below each. A told equivalence
+/// puts no property below another.
+fn told_data_property_assertions(model: &Model) -> Vec<(String, String, Literal<crate::model::Str>)> {
+    const TOP: &str = "http://www.w3.org/2002/07/owl#topDataProperty";
+    const BOTTOM: &str = "http://www.w3.org/2002/07/owl#bottomDataProperty";
+    let mut subs: HashMap<&str, Vec<&str>> = HashMap::new();
+    let mut told = Vec::new();
+    for ac in naming_axioms(model) {
+        match &ac.component {
+            Component::SubDataPropertyOf(ax) => subs.entry(ax.sup.0.as_ref()).or_default().push(ax.sub.0.as_ref()),
+            Component::DataPropertyAssertion(DataPropertyAssertion { dp, from: Individual::Named(from), to }) => {
+                told.push((from.0.as_ref(), dp.0.as_ref(), to))
+            }
+            _ => {}
+        }
+    }
+    let properties = match told.iter().any(|(_, p, _)| *p == TOP) {
+        true => in_signature(model, crate::sig::kind::DATA_PROPERTY),
+        false => HashSet::new(),
+    };
+    let mut out = BTreeSet::new();
+    for (from, property, value) in told {
+        let mut below: HashSet<&str> = HashSet::from([BOTTOM]);
+        let mut stack = vec![property];
+        if property == TOP {
+            stack.extend(properties.iter().map(String::as_str));
+        }
+        while let Some(p) = stack.pop() {
+            if below.insert(p) {
+                stack.extend(subs.get(p).into_iter().flatten().copied());
+            }
+        }
+        out.extend(below.into_iter().map(|p| (from.to_string(), p.to_string(), value.clone())));
+    }
+    out.into_iter().collect()
 }
 
 /// The class assertions the `ClassAssertion` generator makes, from what the
@@ -1730,114 +1869,41 @@ fn class_assertion_types(
 
 /// `--reasoner structural` — the told class hierarchy.
 ///
-/// This is a *told* hierarchy, not a reasoner: it is the transitive closure of
-/// the told parents [`told_parents`] reads, with no normalisation, no ∃-role
-/// reasoning and no satisfiability testing at all: no
-/// class is ever reported unsatisfiable — `owl:Nothing` included — and the
-/// ontology is always consistent. It is a legal `--reasoner` value, and a repo
-/// may well be configured with it, so it has to stay this weak rather than
-/// quietly running the full EL engine — which would report inferences a told
-/// hierarchy does not make, and unsatisfiable classes it can never find.
-fn classify_structural<'a>(model: &'a Model, need_all: bool, need_equiv: bool, types: Types) -> Classification {
+/// This is a *told* hierarchy ([`Told`]), not a reasoner: it is the transitive
+/// closure of the told parents, with no normalisation, no ∃-role reasoning and no
+/// satisfiability testing at all: no class is ever reported unsatisfiable —
+/// `owl:Nothing` included — and the ontology is always consistent. It is a legal
+/// `--reasoner` value, and a repo may well be configured with it, so it has to stay
+/// this weak rather than quietly running the full EL engine — which would report
+/// inferences a told hierarchy does not make, and unsatisfiable classes it can
+/// never find.
+fn classify_structural(model: &Model, need_all: bool, types: Types) -> Classification {
     status!("reason: using the structural reasoner (told class hierarchy)");
-    let told = told_parents(model);
-
-    // Transitive closure, one BFS per class over the told graph. No reduction
-    // shortcuts: the told graph is walked exactly as asserted, cycles and all.
-    let mut closure: HashMap<&str, HashSet<&str>> = HashMap::new();
-    for &start in told.keys() {
-        let mut seen: HashSet<&str> = HashSet::new();
-        let mut stack: Vec<&str> = told.get(start).cloned().unwrap_or_default();
-        while let Some(c) = stack.pop() {
-            if c == start || c == OWL_THING || c == OWL_NOTHING || !seen.insert(c) {
-                continue;
-            }
-            if let Some(next) = told.get(c) {
-                stack.extend(next.iter().copied());
-            }
-        }
-        closure.insert(start, seen);
-    }
-    let sub_of = |a: &str, b: &str| closure.get(a).is_some_and(|s| s.contains(b));
-    // The hierarchy holds the classes the ontology and its imports name, each with
-    // those equivalent to it. A closure that outlives the imports adds none that is
-    // equivalent to no class of these.
-    let named = model.outlives_imports().then(|| signature_classes(model));
-    let held = |d: &str| {
-        named.as_ref().is_none_or(|named| {
-            named.contains(d) || closure.get(d).into_iter().flatten().any(|&e| named.contains(e) && sub_of(e, d))
-        })
-    };
-
+    let told = Told::to_infer(model);
     let mut all: Vec<(String, String)> = Vec::new();
     let mut equiv: Vec<(String, String)> = Vec::new();
     let mut direct: Vec<(String, String)> = Vec::new();
-    for (&c, sups) in &closure {
-        if c == OWL_THING || c == OWL_NOTHING {
+    for c in signature_classes(model) {
+        let node = told.node(&c);
+        if !told.top.contains(&c) {
+            equiv.extend(node.iter().filter(|d| **d != c).map(|d| (c.clone().min(d.clone()), c.clone().max(d.clone()))));
+        }
+        // A class of the bottom node is below `owl:Nothing`, and nothing is said of what
+        // else it is below.
+        if node.iter().any(|d| d == OWL_NOTHING) {
+            direct.push((c.clone(), OWL_NOTHING.to_string()));
+            all.push((c, OWL_NOTHING.to_string()));
             continue;
         }
-        for &d in sups.iter().filter(|&&d| held(d)) {
-            if need_all {
-                all.push((c.to_string(), d.to_string()));
-            }
-            if need_equiv && c < d && sub_of(d, c) {
-                equiv.push((c.to_string(), d.to_string()));
-            }
+        direct.extend(told.super_nodes(&c).iter().flat_map(|n| n.iter()).map(|d| (c.clone(), d.clone())));
+        if need_all {
+            all.extend(told.ancestors_of(&c).iter().map(|d| (c.clone(), d.clone())));
         }
     }
-    // A class's direct parents are the told parents of its node, each with every
-    // class of its own node: a told parent is direct whatever else lies between.
-    // The class's own node (the classes a told cycle makes equivalent to it) is
-    // no parent of it.
-    let node_of = |c: &'a str| -> HashSet<&'a str> {
-        let mut node: HashSet<&str> = HashSet::from([c]);
-        if let Some(sups) = closure.get(c) {
-            node.extend(sups.iter().copied().filter(|&d| sub_of(d, c)));
-        }
-        node
-    };
-    for &c in told.keys() {
-        if c == OWL_THING || c == OWL_NOTHING {
-            continue;
-        }
-        let node = node_of(c);
-        for &e in &node {
-            for &p in told.get(e).into_iter().flatten() {
-                if node.contains(p) || p == OWL_THING || p == OWL_NOTHING || !held(p) {
-                    continue;
-                }
-                for m in node_of(p) {
-                    if !node.contains(m) {
-                        direct.push((c.to_string(), m.to_string()));
-                    }
-                }
-            }
-        }
+    for pairs in [&mut all, &mut equiv, &mut direct] {
+        pairs.sort();
+        pairs.dedup();
     }
-    all.sort();
-    all.dedup();
-    equiv.sort();
-    equiv.dedup();
-    direct.sort();
-    direct.dedup();
-    // The top node: `owl:Thing` and the classes a told cycle makes equivalent
-    // to it.
-    let told_ancestors = |start: &'a str| -> HashSet<&'a str> {
-        let mut seen: HashSet<&str> = HashSet::new();
-        let mut stack: Vec<&str> = told.get(start).cloned().unwrap_or_default();
-        while let Some(c) = stack.pop() {
-            if seen.insert(c) {
-                stack.extend(told.get(c).into_iter().flatten().copied());
-            }
-        }
-        seen
-    };
-    let mut top: Vec<String> = told_ancestors(OWL_THING)
-        .into_iter()
-        .filter(|&c| c != OWL_THING && c != OWL_NOTHING && told_ancestors(c).contains(OWL_THING))
-        .map(str::to_string)
-        .collect();
-    top.sort();
     Classification {
         // A told hierarchy has no satisfiability test: it never reports an
         // inconsistency, an unsatisfiable class or an unsatisfiable property.
@@ -1846,21 +1912,24 @@ fn classify_structural<'a>(model: &'a Model, need_all: bool, need_equiv: bool, t
         direct,
         all,
         equiv,
-        class_assertions: told_class_assertions(model, types),
-        top,
+        class_assertions: told_class_assertions(model, &told, types),
+        top: told.top.iter().filter(|c| *c != OWL_THING).cloned().collect(),
         property_assertions: Vec::new(),
+        data_property_assertions: Vec::new(),
         unsat_properties: Vec::new(),
         holds_thing: true,
     }
 }
 
-/// The told parents of each named class: the named superclass of a
+/// The parents `axioms` tell of each named class: the named superclass of a
 /// `SubClassOf` it is the subclass of, or the named conjuncts of an
 /// intersection there; and in an `EquivalentClasses` it is a member of, every
 /// other named member and the named conjuncts of every other intersection.
 /// Nothing else is told: a restriction, a union or a complement names no
 /// parent.
-pub(crate) fn told_parents(model: &Model) -> HashMap<&str, Vec<&str>> {
+pub(crate) fn told_parents<'a>(
+    axioms: impl Iterator<Item = &'a AnnotatedComponent<crate::model::Str>>,
+) -> HashMap<&'a str, Vec<&'a str>> {
     // A named class, or the named conjuncts of an intersection, nested
     // intersections included.
     fn named_conjuncts<'a>(ce: &'a CE<horned_owl::model::RcStr>, out: &mut Vec<&'a str>) {
@@ -1879,11 +1948,8 @@ pub(crate) fn told_parents(model: &Model) -> HashMap<&str, Vec<&str>> {
         }
     }
     let mut told: HashMap<&str, Vec<&str>> = HashMap::new();
-    let outlives = model.outlives_imports();
-    for ac in model.ont.iter() {
+    for ac in axioms {
         match &ac.component {
-            // Of a closure that outlives the imports, the equivalences alone tell.
-            Component::SubClassOf(_) if outlives && model.imported_components.contains(ac) => {}
             Component::SubClassOf(sc) => {
                 if let CE::Class(sub) = &sc.sub {
                     let mut parents = Vec::new();
@@ -1907,17 +1973,33 @@ pub(crate) fn told_parents(model: &Model) -> HashMap<&str, Vec<&str>> {
     told
 }
 
-/// The classes `kind` infers to be equivalent, in pairs, and the unsatisfiable
-/// ones.
-pub(crate) fn equivalences(model: &Model, kind: ReasonerKind) -> Result<(Vec<(String, String)>, Vec<String>)> {
+/// The equivalent classes a reasoner infers.
+pub(crate) struct Equivalences {
+    /// The classes, in pairs.
+    pub pairs: Vec<(String, String)>,
+    /// The unsatisfiable classes.
+    pub unsat: Vec<String>,
+    /// The classification of `whelk`, whose classes are each equivalent to a set in
+    /// an order of its own ([`WhelkClassification::equivalents`](crate::reason::WhelkClassification::equivalents)).
+    pub whelk: Option<crate::reason::WhelkClassification>,
+}
+
+/// The classes `kind` infers to be equivalent.
+pub(crate) fn equivalences(model: &Model, kind: ReasonerKind) -> Result<Equivalences> {
     if matches!(kind, ReasonerKind::Elk | ReasonerKind::Owlmake) {
         let _unions = crate::reason::el::eliminate_unions(kind == ReasonerKind::Owlmake);
         let classified = Reasoner::classify(model);
-        return Ok((classified.equivalent_class_pairs(), classified.unsatisfiable()));
+        let (pairs, unsat) = (classified.equivalent_class_pairs(), classified.unsatisfiable());
+        return Ok(Equivalences { pairs, unsat, whelk: None });
+    }
+    if kind == ReasonerKind::Whelk {
+        let classified = crate::reason::WhelkClassification::classify(model)?;
+        let (pairs, unsat) = (classified.equivalent_class_pairs(), classified.unsatisfiable());
+        return Ok(Equivalences { pairs, unsat, whelk: Some(classified) });
     }
     let (none, datatypes) = (HashSet::new(), kind.datatypes(false));
     let found = classify(model, kind, false, true, Types::None, false, &none, PropertyCheck::None, datatypes)?;
-    Ok((found.equiv, found.unsat))
+    Ok(Equivalences { pairs: found.equiv, unsat: found.unsat, whelk: None })
 }
 
 /// Each class's direct superclasses as `kind` gives them: every class of each
@@ -1925,15 +2007,31 @@ pub(crate) fn equivalences(model: &Model, kind: ReasonerKind) -> Result<(Vec<(St
 /// parents; under any other reasoner the superclasses with none of the class's
 /// other superclasses strictly below them. `whelk` takes one class of each
 /// such node, the first its walk over the class's subsumers reaches.
-/// `owl:Thing` and `owl:Nothing` are no superclass. `datatypes` is what the
-/// reasoner does with a datatype outside the OWL 2 datatype map.
+/// `owl:Thing` is no superclass, and `owl:Nothing` is one under `structural`
+/// alone, of a class told it is below it. `datatypes` is what the
+/// reasoner does with a datatype outside the OWL 2 datatype map. `restrictions`
+/// says that `model` has classes that stand for restrictions, which leaves the
+/// told hierarchy with its ends apart ([`Told::with_ends_apart`]).
 pub(crate) fn direct_superclass_nodes(
     model: &Model,
     kind: ReasonerKind,
     datatypes: Datatypes,
+    restrictions: bool,
 ) -> Result<Vec<(String, String)>> {
     match kind {
-        ReasonerKind::Structural => return Ok(classify_structural(model, false, false, Types::None).direct),
+        ReasonerKind::Structural => {
+            let told = Told::of(model);
+            let told = if restrictions { told.with_ends_apart() } else { told };
+            let mut direct: Vec<(String, String)> = Vec::new();
+            for c in signature_classes(model).into_iter().filter(|c| c != OWL_NOTHING) {
+                let above = told.super_nodes(&c);
+                direct.extend(
+                    above.iter().flat_map(|n| n.iter()).filter(|d| *d != OWL_THING).map(|d| (c.clone(), d.clone())),
+                );
+            }
+            direct.sort();
+            return Ok(direct);
+        }
         ReasonerKind::Whelk => {
             return Ok(crate::reason::WhelkClassification::classify(model)?.direct_subsumptions())
         }
@@ -2095,6 +2193,9 @@ fn log_unsatisfiable(listed: &[String]) {
 /// Annotated with `is_inferred true`, it takes the place of the same axiom
 /// asserted without annotations, which is then the inferred one. Only a
 /// `SubClassOf` can be annotated: any other inferred axiom is refused.
+///
+/// The root counts as changed ([`Model::mark_root_changed`]) but where it states
+/// the axiom already and none is annotated.
 fn insert_axiom(
     model: &mut Model,
     component: Component<crate::model::Str>,
@@ -2104,7 +2205,11 @@ fn insert_axiom(
     let plain = AnnotatedComponent { component, ann: Default::default() };
     if !annotate {
         // An inference the root's imports assert is asserted in the root as well.
-        return Ok(model.assert_own(plain));
+        let added = model.assert_own(plain);
+        if added {
+            model.mark_root_changed();
+        }
+        return Ok(added);
     }
     let component = plain.component;
     if !matches!(component, Component::SubClassOf(_)) {
@@ -2113,6 +2218,7 @@ fn insert_axiom(
             Component::EquivalentClasses(_) => "OWLEquivalentClassesAxiomImpl",
             Component::ClassAssertion(_) => "OWLClassAssertionAxiomImpl",
             Component::ObjectPropertyAssertion(_) => "OWLObjectPropertyAssertionAxiomImpl",
+            Component::DataPropertyAssertion(_) => "OWLDataPropertyAssertionAxiomImpl",
             other => unreachable!("reason asserts no {:?}", horned_owl::model::Kinded::kind(other)),
         };
         bail!("AXIOM TYPE ERROR cannot annotate axioms of type: class uk.ac.manchester.cs.owl.owlapi.{class}");
@@ -2122,6 +2228,7 @@ fn insert_axiom(
     if !model.imported_components.contains(&plain) {
         model.ont.remove(&plain);
     }
+    model.mark_root_changed();
     Ok(model.ont.insert(AnnotatedComponent { component, ann: inferred(infer_prop) }))
 }
 
@@ -2201,6 +2308,9 @@ fn asserted_equivalent_pairs(model: &Model) -> HashSet<(String, String)> {
 /// against the premise; with an empty premise, "entailed" means "true in every
 /// interpretation", i.e. a tautology. Every inferred axiom that passes the test
 /// is dropped from the output.
+///
+/// The empty ontology says nothing of any individual, so one is in a class only
+/// where everything is: `ClassAssertion(ObjectOneOf(:i :k) :i)` is no tautology.
 pub(crate) struct TautologyChecker {
     empty: Model,
 }
@@ -2211,8 +2321,15 @@ impl TautologyChecker {
     }
 
     pub(crate) fn is_tautology(&self, component: &Component<crate::model::Str>) -> bool {
+        let component = match component {
+            Component::ClassAssertion(ax) if matches!(ax.i, horned_owl::model::Individual::Named(_)) => {
+                let thing = horned_owl::model::Build::new_rc().class("http://www.w3.org/2002/07/owl#Thing");
+                Component::SubClassOf(horned_owl::model::SubClassOf { sub: thing.into(), sup: ax.ce.clone() })
+            }
+            _ => component.clone(),
+        };
         let mut ont = horned_owl::ontology::set::SetOntology::new();
-        ont.insert(component.clone());
+        ont.insert(component);
         let conclusion =
             Model::from_parts(ont, crate::model::clone_prefixes(&self.empty.prefixes));
         crate::reason::entails(&self.empty, &conclusion)
@@ -2345,26 +2462,6 @@ fn existing_class_assertions(model: &Model) -> std::collections::HashSet<(String
         if let Component::ClassAssertion(ca) = component {
             if let (CE::Class(c), Individual::Named(i)) = (&ca.ce, &ca.i) {
                 out.insert((i.0.as_ref().to_string(), c.0.as_ref().to_string()));
-            }
-        }
-    }
-    out
-}
-
-/// The asserted `(subject, property, object)` assertions between named
-/// individuals on named properties, for `--exclude-duplicate-axioms`.
-fn existing_object_property_assertions(model: &Model) -> HashSet<(String, String, String)> {
-    let mut out = HashSet::new();
-    for component in asserted(model, false) {
-        if let Component::ObjectPropertyAssertion(pa) = component {
-            if let (OPE::ObjectProperty(p), Individual::Named(f), Individual::Named(t)) =
-                (&pa.ope, &pa.from, &pa.to)
-            {
-                out.insert((
-                    f.0.as_ref().to_string(),
-                    p.0.as_ref().to_string(),
-                    t.0.as_ref().to_string(),
-                ));
             }
         }
     }
@@ -2618,7 +2715,7 @@ mod tests {
             Component::SubClassOf(SubClassOf { sub: cls(&b, "A"), sup: some.clone() }),
             Component::SubClassOf(SubClassOf { sub: some, sup: cls(&b, "D") }),
         ]);
-        let c = classify_structural(&m, true, true, Types::None);
+        let c = classify_structural(&m, true, Types::None);
         let has = |sub: &str, sup: &str| {
             c.all.contains(&(format!("{NS}{sub}"), format!("{NS}{sup}")))
         };
@@ -2636,7 +2733,7 @@ mod tests {
     fn structural_reasoner_sees_asserted_equivalences() {
         let b = Build::new_rc();
         let m = model_of(vec![decl(&b, "A"), decl(&b, "B"), equiv(&b, "A", "B")]);
-        let c = classify_structural(&m, false, true, Types::None);
+        let c = classify_structural(&m, false, Types::None);
         assert_eq!(c.equiv, vec![(format!("{NS}A"), format!("{NS}B"))]);
     }
 
@@ -2671,6 +2768,26 @@ mod tests {
             sub: cls(&b, "A"),
             sup: cls(&b, "B"),
         })));
+    }
+
+    /// An individual is in a class of an ontology that says nothing only where
+    /// everything is, whatever the class says of that individual by name. An
+    /// unnamed one is only said to be somewhere, which one of a list makes true.
+    #[test]
+    fn a_class_assertion_is_a_tautology_where_everything_is_in_the_class() {
+        let b = Build::new_rc();
+        let t = TautologyChecker::new();
+        let named = |name: &str| Individual::Named(b.named_individual(format!("http://e.org/{name}")));
+        let listed = CE::ObjectOneOf(vec![named("i"), named("k")]);
+        let says = |ce: &CE<crate::model::Str>, i: Individual<crate::model::Str>| {
+            t.is_tautology(&Component::ClassAssertion(ClassAssertion { ce: ce.clone(), i }))
+        };
+        assert!(!says(&listed, named("i")));
+        assert!(!says(&CE::ObjectUnionOf(vec![cls(&b, "A"), listed.clone()]), named("i")));
+        assert!(says(&CE::ObjectUnionOf(vec![listed.clone(), CE::ObjectComplementOf(Box::new(listed.clone()))]), named("i")));
+        assert!(says(&CE::ObjectUnionOf(vec![cls(&b, "A"), CE::ObjectComplementOf(Box::new(cls(&b, "A")))]), named("i")));
+        assert!(!says(&cls(&b, "A"), named("i")));
+        assert!(says(&listed, Individual::Anonymous(b.anon("_:a"))));
     }
 
     // --- -D writes an extracted module -------------------------------------

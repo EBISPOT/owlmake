@@ -1,0 +1,253 @@
+@prefix : <http://example.org/o#> .
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xml: <http://www.w3.org/XML/1998/namespace> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@base <http://example.org/o> .
+
+<http://example.org/o> rdf:type owl:Ontology .
+
+#################################################################
+#    Annotation properties
+#################################################################
+
+###  http://example.org/annotationSuper
+ex:annotationSuper rdf:type owl:AnnotationProperty .
+
+
+###  http://example.org/declared3
+ex:declared3 rdf:type owl:AnnotationProperty .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:declared3 ;
+   owl:annotatedProperty rdf:type ;
+   owl:annotatedTarget owl:AnnotationProperty ;
+   rdfs:comment "the annotation property"
+ ] .
+
+
+###  http://example.org/sub
+ex:sub rdf:type owl:AnnotationProperty ;
+       rdfs:subPropertyOf ex:annotationSuper .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:sub ;
+   owl:annotatedProperty rdfs:subPropertyOf ;
+   owl:annotatedTarget ex:annotationSuper ;
+   rdfs:comment "annotation"
+ ] .
+
+
+#################################################################
+#    Datatypes
+#################################################################
+
+###  http://example.org/declared2
+ex:declared2 rdf:type rdfs:Datatype .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:declared2 ;
+   owl:annotatedProperty rdf:type ;
+   owl:annotatedTarget rdfs:Datatype ;
+   rdfs:comment "the datatype"
+ ] .
+
+
+#################################################################
+#    Object Properties
+#################################################################
+
+###  http://example.org/declared1
+ex:declared1 rdf:type owl:ObjectProperty .
+
+
+###  http://example.org/functional
+ex:functional rdf:type owl:ObjectProperty ,
+                       owl:FunctionalProperty .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:functional ;
+   owl:annotatedProperty rdf:type ;
+   owl:annotatedTarget owl:FunctionalProperty ;
+   rdfs:comment "object"
+ ] .
+
+
+###  http://example.org/inverse
+ex:inverse rdf:type owl:ObjectProperty .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource [ owl:inverseOf ex:inverse ;
+                         rdfs:subPropertyOf ex:super
+                       ] ;
+   owl:annotatedProperty rdfs:subPropertyOf ;
+   owl:annotatedTarget ex:super ;
+   rdfs:comment "inverse"
+ ] .
+
+
+###  http://example.org/sub
+ex:sub rdf:type owl:ObjectProperty ;
+       rdfs:subPropertyOf ex:super .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:sub ;
+   owl:annotatedProperty rdfs:subPropertyOf ;
+   owl:annotatedTarget ex:super ;
+   rdfs:comment "object"
+ ] .
+
+
+###  http://example.org/super
+ex:super rdf:type owl:ObjectProperty .
+
+
+###  http://example.org/typed
+ex:typed rdf:type owl:ObjectProperty ;
+         rdfs:domain ex:C .
+
+
+#################################################################
+#    Data properties
+#################################################################
+
+###  http://example.org/dataSuper
+ex:dataSuper rdf:type owl:DatatypeProperty .
+
+
+###  http://example.org/declared3
+ex:declared3 rdf:type owl:DatatypeProperty .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:declared3 ;
+   owl:annotatedProperty rdf:type ;
+   owl:annotatedTarget owl:DatatypeProperty ;
+   rdfs:comment "the data property"
+ ] .
+
+
+###  http://example.org/functional
+ex:functional rdf:type owl:DatatypeProperty ,
+                       owl:FunctionalProperty .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:functional ;
+   owl:annotatedProperty rdf:type ;
+   owl:annotatedTarget owl:FunctionalProperty ;
+   rdfs:comment "data"
+ ] .
+
+
+###  http://example.org/inverse
+ex:inverse rdf:type owl:DatatypeProperty ;
+           rdfs:subPropertyOf ex:dataSuper .
+
+
+###  http://example.org/same1
+ex:same1 rdf:type owl:DatatypeProperty .
+
+
+###  http://example.org/sub
+ex:sub rdf:type owl:DatatypeProperty ;
+       rdfs:subPropertyOf ex:dataSuper .
+
+
+#################################################################
+#    Classes
+#################################################################
+
+###  http://example.org/C
+ex:C rdf:type owl:Class .
+
+
+###  http://example.org/declared2
+ex:declared2 rdf:type owl:Class .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:declared2 ;
+   owl:annotatedProperty rdf:type ;
+   owl:annotatedTarget owl:Class ;
+   rdfs:comment "the class"
+ ] .
+
+
+###  http://example.org/same3
+ex:same3 rdf:type owl:Class .
+
+
+#################################################################
+#    Individuals
+#################################################################
+
+###  http://example.org/a
+ex:a rdf:type owl:NamedIndividual ,
+              ex:same3 ;
+     ex:same1 "1" .
+
+
+###  http://example.org/declared1
+ex:declared1 rdf:type owl:NamedIndividual .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:declared1 ;
+   owl:annotatedProperty rdf:type ;
+   owl:annotatedTarget owl:NamedIndividual ;
+   rdfs:comment "the individual"
+ ] .
+
+
+###  http://example.org/same1
+ex:same1 rdf:type owl:NamedIndividual ;
+         owl:sameAs ex:same2 .
+
+
+###  http://example.org/same2
+ex:same2 rdf:type owl:NamedIndividual .
+
+
+###  http://example.org/same2
+ex:same2 rdf:type owl:NamedIndividual .
+
+
+###  http://example.org/same3
+ex:same3 rdf:type owl:NamedIndividual ;
+         owl:sameAs ex:same4 .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:same3 ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget ex:same4 ;
+   rdfs:comment "same"
+ ] .
+
+
+###  http://example.org/same4
+ex:same4 rdf:type owl:NamedIndividual .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:same3 ;
+   owl:annotatedProperty owl:sameAs ;
+   owl:annotatedTarget ex:same4 ;
+   rdfs:comment "same"
+ ] .
+
+
+###  http://example.org/same4
+ex:same4 rdf:type owl:NamedIndividual .
+
+
+###  http://example.org/typed
+ex:typed rdf:type owl:NamedIndividual ,
+                  ex:C .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource ex:typed ;
+   owl:annotatedProperty rdf:type ;
+   owl:annotatedTarget ex:C ;
+   rdfs:comment "type"
+ ] .
+
+
+###  Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi

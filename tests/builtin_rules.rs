@@ -29,6 +29,7 @@
 //!   holding `src/ontology`), for the shapes only a working repository has.
 
 mod scratch;
+mod spread;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -99,7 +100,9 @@ fn repository_for(fixture: &Path, test: &str) -> std::path::PathBuf {
     let config = std::fs::read_to_string(fixture.join("config.yaml")).expect("config.yaml");
     // Its own line, since a configuration may repeat a key, which a YAML reader refuses.
     let id = config.lines().find_map(|line| line.strip_prefix("id:")).expect("a configuration names its id").trim();
-    let root = scratch::dir().join(format!("{test}_{}", fixture.file_name().unwrap().to_string_lossy()));
+    // Fixtures of two releases may have one name.
+    let part = |path: Option<&Path>| path.and_then(Path::file_name).unwrap().to_string_lossy().to_string();
+    let root = scratch::dir().join(format!("{test}_{}_{}", part(fixture.parent()), part(Some(fixture))));
     let _ = std::fs::remove_dir_all(&root);
     let ont = root.join("src/ontology");
     std::fs::create_dir_all(&ont).unwrap();
@@ -135,23 +138,13 @@ fn fixtures_without_differences(
     fixtures: Vec<std::path::PathBuf>,
     differences: impl Fn(&Path, &str) -> (String, Vec<String>) + Sync,
 ) {
-    let (next, failed) = (std::sync::Mutex::new(fixtures.iter()), std::sync::Mutex::new(Vec::new()));
-    let workers = std::thread::available_parallelism().map_or(1, |n| n.get());
-    std::thread::scope(|scope| {
-        for _ in 0..workers {
-            scope.spawn(|| loop {
-                let Some(fixture) = next.lock().unwrap().next() else { return };
-                let name = fixture.file_name().unwrap().to_string_lossy().to_string();
-                let (of, problems) = differences(fixture, &name);
-                let shown: String = problems.iter().map(|p| format!("{p}\n\n")).collect();
-                eprintln!("== {of} {name}: {} difference(s)\n{shown}", problems.len());
-                if !problems.is_empty() {
-                    failed.lock().unwrap().push(name);
-                }
-            });
-        }
+    let failed = spread::over(&fixtures, |fixture| {
+        let name = fixture.file_name().unwrap().to_string_lossy().to_string();
+        let (of, problems) = differences(fixture, &name);
+        eprintln!("== {of} {name}: {} difference(s)\n{}", problems.len(), problems.join("\n\n"));
+        (!problems.is_empty()).then_some(name)
     });
-    let failed = failed.into_inner().unwrap();
+    let failed: Vec<String> = failed.into_iter().flatten().collect();
     assert!(failed.is_empty(), "fixtures whose plans differ: {failed:?}");
 }
 
@@ -224,9 +217,8 @@ fn a_fixtures_plan_does_not_change_when_its_files_do() {
         }
     }
     let names: Vec<_> = ["odk-1.6.1", "odk-1.7"].into_iter().flat_map(fixtures_of).collect();
-    let mut failed = Vec::new();
-    let mut changed = 0;
-    for fixture in &names {
+    let of_fixtures = spread::over(&names, |fixture| {
+        let (mut failed, mut changed) = (Vec::new(), 0);
         let name = fixture.file_name().unwrap().to_string_lossy().to_string();
         let root = repository_for(fixture, "data");
         let before = resolved(&OdkRepo::load(&root).expect("loading"));
@@ -239,9 +231,11 @@ fn a_fixtures_plan_does_not_change_when_its_files_do() {
                 failed.push(format!("{name}: {key}"));
             }
         }
-    }
-    assert!(changed > 0, "no fixture holds a file to change");
-    failed.dedup();
+        failed.dedup();
+        (failed, changed)
+    });
+    assert!(of_fixtures.iter().any(|(_, changed)| *changed > 0), "no fixture holds a file to change");
+    let failed: Vec<String> = of_fixtures.into_iter().flat_map(|(failed, _)| failed).collect();
     assert!(failed.is_empty(), "plans that changed with the contents of a file: {failed:?}");
 }
 
@@ -407,7 +401,7 @@ fn a_standard_file_alone_resolves_to_the_same_plan() {
     let standard = fixtures.filter(|fixture| !fixture.ends_with(HEADER_INCLUDED)).collect();
     fixtures_without_differences(standard, |fixture, name| {
         let release = fixture.parent().and_then(|p| p.file_name()).unwrap().to_string_lossy().to_string();
-        let root = repository_for(fixture, &format!("standard-{release}"));
+        let root = repository_for(fixture, "standard");
         let (lines, problems) = file_alone_differences(&root, &format!("{release}-{name}"), true);
         let _ = std::fs::remove_dir_all(&root);
         (format!("standard file of {lines} lines, {release}"), problems)
@@ -431,7 +425,7 @@ fn a_file_that_states_every_target_alone_resolves_to_the_same_plan() {
     let header_included = header_included.filter(|fixture| fixture.ends_with(HEADER_INCLUDED));
     fixtures_without_differences(fixtures_of("odk-1.5.4").into_iter().chain(header_included).collect(), |fixture, name| {
         let release = fixture.parent().and_then(|p| p.file_name()).unwrap().to_string_lossy().to_string();
-        let root = repository_for(fixture, &format!("own-{release}"));
+        let root = repository_for(fixture, "own");
         let (lines, problems) = file_alone_differences(&root, &format!("{release}-{name}"), false);
         let _ = std::fs::remove_dir_all(&root);
         (format!("own file of {lines} lines, {release}"), problems)
@@ -801,30 +795,28 @@ fn a_file_states_a_listing_added_to_a_standard_target_as_what_it_adds() {
 /// whichever part of the plan the recipe is read for.
 #[test]
 fn a_repository_planned_again_gives_the_plan_it_gave() {
-    let mut differing = Vec::new();
-    for release in ["odk-1.5.4", "odk-1.6", "odk-1.6.1", "odk-1.7"] {
-        for fixture in fixtures_of(release) {
-            let root = repository_for(&fixture, "again");
-            let repo = OdkRepo::load(&root).expect("loading");
-            let plan = || {
-                let spec = owlmake::spec::OwlmakeSpec::from_plan(&repo.plan(&[]).expect("planning"));
-                serde_json::to_value(spec).unwrap().as_object().unwrap().clone()
-            };
-            let (first, second) = (plan(), plan());
-            let keys: std::collections::BTreeSet<&String> = first.keys().chain(second.keys()).collect();
-            for key in keys.into_iter().filter(|key| first.get(*key) != second.get(*key)) {
-                differing.push(format!("{}: {key}", fixture.display()));
-            }
-            let _ = std::fs::remove_dir_all(&root);
-        }
-    }
+    let fixtures: Vec<_> = ["odk-1.5.4", "odk-1.6", "odk-1.6.1", "odk-1.7"].into_iter().flat_map(fixtures_of).collect();
+    let differing = spread::over(&fixtures, |fixture| {
+        let root = repository_for(fixture, "again");
+        let repo = OdkRepo::load(&root).expect("loading");
+        let plan = || {
+            let spec = owlmake::spec::OwlmakeSpec::from_plan(&repo.plan(&[]).expect("planning"));
+            serde_json::to_value(spec).unwrap().as_object().unwrap().clone()
+        };
+        let (first, second) = (plan(), plan());
+        let _ = std::fs::remove_dir_all(&root);
+        let keys: std::collections::BTreeSet<&String> = first.keys().chain(second.keys()).collect();
+        let differ = keys.into_iter().filter(|key| first.get(*key) != second.get(*key));
+        differ.map(|key| format!("{}: {key}", fixture.display())).collect::<Vec<_>>()
+    });
+    let differing: Vec<String> = differing.into_iter().flatten().collect();
     assert!(differing.is_empty(), "{}", differing.join("\n"));
 }
 
 /// The pattern recipes of an ODK 1.5 repository test `PAT` themselves, and one starts a
 /// make that checks the tables a pattern names (`$(MAKE) validate-tsv TSV="$^"`). The plan
-/// says that `PAT` is tested there and what the recipe gives `TSV`, so the check runs from
-/// the plan alone.
+/// states what `validate-tsv` needs as the names a run gives `TSV`, so that make is given
+/// its tables from the plan alone, and so is a run that names one itself.
 #[test]
 fn the_pattern_recipes_of_odk_1_5_may_give_the_tables_to_check() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.5.4/spelled");
@@ -833,11 +825,20 @@ fn the_pattern_recipes_of_odk_1_5_may_give_the_tables_to_check() {
     let file = repo.plan_file(&repo.plan(&[]).expect("planning")).expect("the file");
     owlmake::spec::save(&file, &root.join("owlmake.yaml")).expect("writing the file");
     remove_build_files(&root);
-    let given = |plan: &owlmake::plan::Plan| {
-        plan.recipe_assignments.iter().flat_map(|a| a.keys().cloned()).collect::<Vec<String>>()
+    let repo = OdkRepo::load(&root).expect("loading from the file alone");
+    let needs_given = |value: &str| -> Vec<String> {
+        let given = |name: &str, parameter: &owlmake::plan::Parameter| match name {
+            "TSV" => value.to_string(),
+            _ => parameter.default.clone(),
+        };
+        let plan = repo.plan_for(&[], &given).expect("planning");
+        let mut targets = plan.artefacts.iter().chain(&plan.prerequisites);
+        targets.find(|t| t.target == "validate-tsv").expect("the target").needs.clone()
     };
-    let plan = OdkRepo::load(&root).expect("loading from the file alone").plan(&[]).expect("planning");
-    assert!(given(&plan).contains(&"TSV".to_string()), "{:?}", plan.recipe_assignments);
+    let tables = ["../patterns/data/default/location.tsv", "../patterns/data/default/part.tsv"];
+    assert_eq!(needs_given(""), ["tmp"]);
+    assert_eq!(needs_given(tables[1]), [tables[1], "tmp"]);
+    assert_eq!(needs_given(&tables.join(" ")), [tables[0], tables[1], "tmp"]);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -1269,6 +1270,45 @@ fn a_file_states_the_version_a_repository_has_under_a_switch() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A repository whose own rules hold a line that is a command alone has that command in its
+/// file, with the switch the line stands under, and the file alone gives the plan its rules do.
+#[test]
+fn a_file_states_the_commands_that_lines_of_a_repositorys_rules_are() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/artefacts-all");
+    let config = std::fs::read_to_string(fixture.join("config.yaml")).unwrap();
+    let id = config.lines().find_map(|line| line.strip_prefix("id:")).unwrap().trim();
+    let root = repository_for(&fixture, "own-lines-alone");
+    let own = "$(shell mkdir -p tmp/own)\nifeq ($(IMP),false)\n$(shell mkdir -p tmp/kept)\nendif\n";
+    std::fs::write(root.join("src/ontology").join(format!("{id}.Makefile")), own).unwrap();
+    let (_, differences) = file_alone_differences(&root, "own-lines-alone", true);
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
+    let file = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    let stated = "captures:\n\
+                  - name: line\n  command: mkdir -p tmp/own\n  prints_nothing: true\n\
+                  - name: line.2\n  command: mkdir -p tmp/kept\n  prints_nothing: true\n  under: {IMP: \"false\"}\n";
+    assert!(file.contains(stated), "{file}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A repository's own rules may name files with a colon or a dollar in their names. Its file
+/// has them under those names, and gives the plan its rules do.
+#[test]
+fn a_file_states_targets_with_a_colon_or_a_dollar_in_their_names() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/artefacts-all");
+    let config = std::fs::read_to_string(fixture.join("config.yaml")).unwrap();
+    let id = config.lines().find_map(|line| line.strip_prefix("id:")).unwrap().trim();
+    let root = repository_for(&fixture, "own-names");
+    let own = "test: a\\:b.txt b$$x.txt\na\\:b.txt: b$$x.txt\n\tcp '$<' '$@'\nb$$x.txt:\n\techo b > '$@'\n";
+    std::fs::write(root.join("src/ontology").join(format!("{id}.Makefile")), own).unwrap();
+    let (_, differences) = file_alone_differences(&root, "own-names", true);
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
+    let file = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    for stated in ["target: a:b.txt\n", "target: src/ontology/b$x.txt\n"] {
+        assert!(file.contains(stated), "no `{stated}`:\n{file}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// The day of a release is what the environment of the run gives, where its command line
 /// names none; the version of the standard build is that day, and is its own assignment.
 #[test]
@@ -1383,31 +1423,28 @@ fn unstated_needs(plan: &owlmake::plan::Plan, dir: &Path) -> Vec<String> {
 /// repository `OM_ORACLE_REPOS` names.
 #[test]
 fn a_plan_states_each_name_a_pattern_rule_makes_for_its_targets() {
-    let mut failed = Vec::new();
-    let mut compared = 0;
-    let mut check = |name: String, root: &Path| {
-        let Ok(repo) = OdkRepo::load(root) else { return };
-        let Ok(plan) = repo.plan(&[]) else { return };
-        compared += 1;
-        let unstated = unstated_needs(&plan, &repo.dir);
-        if !unstated.is_empty() {
-            failed.push(format!("{name}: {}", unstated.join("; ")));
-        }
+    // What the plan lacks, or nothing where the repository has no plan.
+    let check = |name: String, root: &Path| -> Option<Vec<String>> {
+        let repo = OdkRepo::load(root).ok()?;
+        let unstated = unstated_needs(&repo.plan(&[]).ok()?, &repo.dir);
+        Some(if unstated.is_empty() { Vec::new() } else { vec![format!("{name}: {}", unstated.join("; "))] })
     };
-    for release in ["odk-1.5.4", "odk-1.6", "odk-1.6.1", "odk-1.7"] {
-        for fixture in fixtures_of(release) {
-            let root = repository_for(&fixture, "stated");
-            check(fixture.file_name().unwrap().to_string_lossy().into_owned(), &root);
-            let _ = std::fs::remove_dir_all(&root);
-        }
-    }
+    let name = |fixture: &Path| fixture.file_name().unwrap().to_string_lossy().into_owned();
+    let fixtures: Vec<_> = ["odk-1.5.4", "odk-1.6", "odk-1.6.1", "odk-1.7"].into_iter().flat_map(fixtures_of).collect();
+    let mut looked_at = spread::over(&fixtures, |fixture| {
+        let root = repository_for(fixture, "stated");
+        let lacks = check(name(fixture), &root);
+        let _ = std::fs::remove_dir_all(&root);
+        lacks
+    });
     let plan_time = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plan-time");
-    for fixture in std::fs::read_dir(plan_time).unwrap().flatten() {
-        check(fixture.file_name().to_string_lossy().into_owned(), &fixture.path().join("tree"));
-    }
+    let plan_time: Vec<_> = std::fs::read_dir(plan_time).unwrap().flatten().map(|entry| entry.path()).collect();
+    looked_at.extend(spread::over(&plan_time, |fixture| check(name(fixture), &fixture.join("tree"))));
     for root in std::env::var("OM_ORACLE_REPOS").unwrap_or_default().split(':').filter(|r| !r.is_empty()) {
-        check(root.to_string(), Path::new(root));
+        looked_at.push(check(root.to_string(), Path::new(root)));
     }
+    let compared = looked_at.iter().flatten().count();
+    let failed: Vec<String> = looked_at.into_iter().flatten().flatten().collect();
     assert!(compared > 100, "only {compared} plans were looked at");
     assert!(failed.is_empty(), "plans that lack a target:\n{}", failed.join("\n"));
 }
@@ -1483,9 +1520,14 @@ fn targets_of_make(dir: &Path, given: &[&str]) -> BTreeSet<String> {
                 }
             }
             _ => {
-                let (Some(pattern), None, Some((name, needs))) = (patterns, &rule, line.split_once(':')) else {
+                // A name may hold a colon, and is printed as it is: the one that ends it has a
+                // blank, another colon or nothing after it.
+                let ends = |at: &usize| matches!(line.as_bytes().get(at + 1), None | Some(b' ' | b':'));
+                let end = line.match_indices(':').map(|(at, _)| at).find(ends);
+                let (Some(pattern), None, Some(end)) = (patterns, &rule, end) else {
                     continue;
                 };
+                let (name, needs) = (&line[..end], &line[end + 1..]);
                 // `.PHONY`, `.PRECIOUS` and the like say something of other names.
                 let special =
                     name.strip_prefix('.').is_some_and(|n| n.chars().all(|c| c.is_ascii_uppercase() || c == '_'));
@@ -1582,34 +1624,28 @@ fn a_plan_has_the_targets_gnu_make_has() {
         .collect();
     all.extend(entries(&plan_time).into_iter().filter(|f| !f.join("refused").is_file()));
     all.extend(repositories.split(':').filter(|r| !r.is_empty()).map(std::path::PathBuf::from));
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let failed = std::sync::Mutex::new(Vec::new());
-    std::thread::scope(|scope| {
-        for _ in 0..std::thread::available_parallelism().map_or(1, |n| n.get()) {
-            scope.spawn(|| {
-                while let Some(at) = all.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
-                    let (root, dir) = if at.join("config.yaml").exists() {
-                        // Fixtures of two releases may have one name.
-                        let root = repository_for(at, &format!("make-{}", named(at.parent().unwrap())));
-                        (root.clone(), root.join("src/ontology"))
-                    } else {
-                        let root = scratch::dir().join(format!("make_{}", named(at)));
-                        let (tree, dir) = match at.join("tree").is_dir() {
-                            true => (at.join("tree"), root.clone()),
-                            false => (at.clone(), root.join("src/ontology")),
-                        };
-                        copy_without_history(&tree, &root);
-                        (root, dir)
-                    };
-                    let refused = std::fs::read_to_string(at.join("refused-args")).unwrap_or_default();
-                    let found = compare(&named(at), &dir, &refused);
-                    let _ = std::fs::remove_dir_all(&root);
-                    failed.lock().unwrap().extend(found);
-                }
-            });
-        }
-    });
-    let mut failed = failed.into_inner().unwrap();
+    let mut failed: Vec<String> = spread::over(&all, |at| {
+        let (root, dir) = if at.join("config.yaml").exists() {
+            // Fixtures of two releases may have one name.
+            let root = repository_for(at, &format!("make-{}", named(at.parent().unwrap())));
+            (root.clone(), root.join("src/ontology"))
+        } else {
+            let root = scratch::dir().join(format!("make_{}", named(at)));
+            let (tree, dir) = match at.join("tree").is_dir() {
+                true => (at.join("tree"), root.clone()),
+                false => (at.clone(), root.join("src/ontology")),
+            };
+            copy_without_history(&tree, &root);
+            (root, dir)
+        };
+        let refused = std::fs::read_to_string(at.join("refused-args")).unwrap_or_default();
+        let found = compare(&named(at), &dir, &refused);
+        let _ = std::fs::remove_dir_all(&root);
+        found
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     failed.sort();
     assert!(all.len() > 150, "only {} plans were compared", all.len());
     assert!(failed.is_empty(), "{} difference(s) from GNU Make:\n{}", failed.len(), failed.join("\n"));
@@ -2188,6 +2224,22 @@ fn a_file_is_refused_for_what_its_base_cannot_honour() {
     }
 }
 
+/// The variables a plan records are those a build reads off it, each of one value for
+/// every target. One made of the target being built has none to record: each step states
+/// what it comes to there.
+#[test]
+fn a_plan_records_only_the_variables_a_build_reads() {
+    for fixture in fixtures_of("odk-1.6.1").iter().take(4) {
+        let root = repository_for(fixture, "variables");
+        let plan = OdkRepo::load(&root).expect("loading").plan(&[]).expect("planning");
+        let _ = std::fs::remove_dir_all(&root);
+        let read = ["SRC", "OTHER_SRC", "ROBOT", "OBOBASE", "MIRRORDIR"];
+        let unread: Vec<_> = plan.variables.iter().filter(|(name, _)| !read.contains(&name.as_str())).collect();
+        assert!(unread.is_empty(), "{}: {unread:?}", fixture.display());
+        assert!(plan.variables.contains_key("OBOBASE"), "{}: {:?}", fixture.display(), plan.variables);
+    }
+}
+
 /// A plan lists its targets by name, whichever way it was resolved: where a
 /// target stands decides nothing a build does, so the order follows from the
 /// targets alone and no two resolutions of one build can list them
@@ -2196,8 +2248,8 @@ fn a_file_is_refused_for_what_its_base_cannot_honour() {
 #[test]
 fn a_plan_lists_its_targets_by_name() {
     let names: Vec<_> = ["odk-1.7", "odk-1.6.1", "odk-1.6", "odk-1.5.4"].into_iter().flat_map(fixtures_of).collect();
-    let mut unordered = Vec::new();
-    let mut check = |fixture: &str, route: &str, repo: OdkRepo| {
+    let check = |fixture: &str, route: &str, repo: OdkRepo| -> Vec<String> {
+        let mut unordered = Vec::new();
         let plan = repo.plan(&[]).expect("planning");
         for (kind, list) in [("artefacts", &plan.artefacts), ("other targets", &plan.prerequisites)] {
             let listed: Vec<&str> = list.iter().map(|a| a.target.as_str()).collect();
@@ -2207,12 +2259,13 @@ fn a_plan_lists_its_targets_by_name() {
                 unordered.push(format!("{fixture}, {route}: {kind}"));
             }
         }
+        unordered
     };
-    for fixture in &names {
+    let unordered = spread::over(&names, |fixture| {
         let name = fixture.file_name().unwrap().to_string_lossy().to_string();
         let root = repository_for(fixture, "by-name");
-        check(&name, "the generated Makefile", OdkRepo::load(&root).expect("loading"));
-        check(&name, "the built-in rules", OdkRepo::load_with_builtin_rules(&root).expect("loading"));
+        let mut unordered = check(&name, "the generated Makefile", OdkRepo::load(&root).expect("loading"));
+        unordered.extend(check(&name, "the built-in rules", OdkRepo::load_with_builtin_rules(&root).expect("loading")));
         let spec = OdkRepo::spec_for(&root).expect("writing the file");
         owlmake::spec::save(&spec, &root.join("owlmake.yaml")).expect("saving owlmake.yaml");
         for entry in std::fs::read_dir(root.join("src/ontology")).unwrap().flatten() {
@@ -2221,9 +2274,12 @@ fn a_plan_lists_its_targets_by_name() {
                 std::fs::remove_file(entry.path()).unwrap();
             }
         }
-        check(&name, "owlmake.yaml alone", OdkRepo::load(&root).expect("loading from owlmake.yaml alone"));
+        let alone = OdkRepo::load(&root).expect("loading from owlmake.yaml alone");
+        unordered.extend(check(&name, "owlmake.yaml alone", alone));
         let _ = std::fs::remove_dir_all(&root);
-    }
+        unordered
+    });
+    let unordered: Vec<String> = unordered.into_iter().flatten().collect();
     assert!(unordered.is_empty(), "plans whose targets are not listed by name: {unordered:?}");
 }
 
@@ -2808,8 +2864,8 @@ fn first_difference(one: &str, other: &str) -> String {
 /// `OM_ORACLE_REPOS` over working repositories.
 #[test]
 fn a_plan_builds_under_each_switch_what_the_configuration_does() {
-    let mut failed = Vec::new();
-    let mut hold = |name: String, root: &Path| {
+    let hold = |name: String, root: &Path| -> Vec<String> {
+        let mut failed = Vec::new();
         let repo = OdkRepo::load(root).unwrap();
         let plan = repo.plan(&[]).unwrap();
         let switches: Vec<(String, String)> = plan
@@ -2835,20 +2891,25 @@ fn a_plan_builds_under_each_switch_what_the_configuration_does() {
             }
         }
         eprintln!("== {name}: {} switches", switches.len());
+        failed
     };
+    let mut failed = Vec::new();
     if let Ok(repos) = std::env::var("OM_ORACLE_REPOS") {
         for root in repos.split(':').filter(|r| !r.is_empty()).map(Path::new) {
-            hold(root.file_name().unwrap().to_string_lossy().into_owned(), root);
+            failed.extend(hold(root.file_name().unwrap().to_string_lossy().into_owned(), root));
         }
     }
     // A bare build of `bridges` makes the same targets under `COMP=false`, in the order
     // of the plan and not of the configuration: a mapping set it releases is one its
     // component reads, and there no rule makes the component.
     let of_1_7 = fixtures_of("odk-1.7").into_iter().filter(|fixture| !fixture.ends_with("bridges"));
-    for fixture in fixtures_of("odk-1.6.1").into_iter().chain(of_1_7) {
-        let root = repository_for(&fixture, "under_switches");
-        hold(fixture.file_name().unwrap().to_string_lossy().into_owned(), &root);
+    let fixtures: Vec<_> = fixtures_of("odk-1.6.1").into_iter().chain(of_1_7).collect();
+    let of_fixtures = spread::over(&fixtures, |fixture| {
+        let root = repository_for(fixture, "under_switches");
+        let failed = hold(fixture.file_name().unwrap().to_string_lossy().into_owned(), &root);
         let _ = std::fs::remove_dir_all(&root);
-    }
+        failed
+    });
+    failed.extend(of_fixtures.into_iter().flatten());
     assert!(failed.is_empty(), "{} difference(s):\n{}", failed.len(), failed.join("\n"));
 }

@@ -1,0 +1,8 @@
+exit 0
+echo "the plain half" > half.txt
+echo "[kept too] [alone] [kept] [kept]" > own.txt
+echo "a" > a.part
+echo "[kept] [kept] [kept] [kept] [kept] [kept]" > out.txt
+echo "[first kept too] [kept] [kept] [$EXPORTED] [kept] [kept]" >> out.txt
+cat half.txt own.txt a.part >> out.txt
+echo "plain" >> out.txt

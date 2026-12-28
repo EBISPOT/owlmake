@@ -1,0 +1,10 @@
+exit 0
+echo in.txt > in.txt
+echo 'c},x{bx (a }a as one' > out.txt
+echo '{ab {ac c),x(bx' >> out.txt
+echo 'x(b,c)x x{b,c}x' >> out.txt
+echo '{b (b {' >> out.txt
+echo 'b},{a-' >> out.txt
+echo '<{a|b}|c> <(a|b)|c> <(a,b)|c|>' >> out.txt
+echo 'xb' >> out.txt
+echo '{"a": 1, "b": 1}' >> out.txt

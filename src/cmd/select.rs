@@ -58,13 +58,20 @@ pub(crate) fn term_line(line: &str) -> Option<&str> {
 }
 
 /// Gather the seed term set from `--term` values and `--term-file` files, each
-/// read as [`iri`] reads it. A term that names no IRI is no term at all.
+/// read as [`iri`] reads it. A term that names no IRI is no term at all, and is
+/// named on stderr.
 pub fn collect_terms(
     model: &Model,
     terms: &[String],
     term_files: &[PathBuf],
 ) -> Result<HashSet<String>> {
-    gather(terms, term_files, |t| iri(model, t))
+    gather(terms, term_files, |t| {
+        let named = iri(model, t);
+        if named.is_none() {
+            status!("term `{t}` is left out: it names no IRI, so its prefix may not be declared");
+        }
+        named
+    })
 }
 
 /// [`collect_terms`] for a command that reads its terms as the document reads

@@ -409,3 +409,68 @@ fn a_pattern_or_flag_from_the_data_and_refused_is_that_rows_error() {
         assert!(failed.contains("REGEX") && failed.contains(names), "{expr}: {failed}");
     }
 }
+
+/// A whole number of any size is a number: it is computed with, compared, summed and
+/// found by its value however it is written. One its datatype has no room for is none.
+/// The cells are ROBOT 1.9.11's.
+#[test]
+fn an_integer_past_64_bits_is_a_number() {
+    let ofn = r#"Prefix(:=<http://example.org/>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Ontology(<http://example.org/numbers>
+AnnotationAssertion(:n :A "123456789012345678901234567890"^^xsd:integer)
+AnnotationAssertion(:n :B "9223372036854775807"^^xsd:integer)
+AnnotationAssertion(:n :C "9223372036854775808"^^xsd:integer)
+AnnotationAssertion(:n :D "5"^^xsd:integer)
+AnnotationAssertion(:n :D "18446744073709551615"^^xsd:unsignedLong)
+AnnotationAssertion(:n :D "123456789012345678901234567890.5"^^xsd:decimal)
+)"#;
+    let model =
+        owlmake::io::load_from(std::io::Cursor::new(ofn), owlmake::io::Format::Functional).unwrap();
+    let q = Queryable::from_model(&model).unwrap();
+    let cells = |query: &str| -> String {
+        let table = q
+            .query_table(&format!(
+                "PREFIX : <http://example.org/> PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> {query}"
+            ))
+            .unwrap();
+        let rows: Vec<String> = table.tsv_rows.iter().map(|row| row.join(" ")).collect();
+        rows.join(" | ").replace("http://example.org/", ":")
+    };
+    for (expression, value) in [
+        ("9223372036854775807 + 1", "9223372036854775808"),
+        ("-9223372036854775808 - 1", "-9223372036854775809"),
+        ("99999999999999999999 * 99999999999999999999", "9999999999999999999800000000000000000001"),
+        // Back within 64 bits.
+        ("99999999999999999999 - 99999999999999999998", "1"),
+        ("99999999999999999999 / 3", "33333333333333333333.0"),
+        ("99999999999999999999 + 1.5", "100000000000000000000.5"),
+        ("99999999999999999999 + 1e0", "1.0E20"),
+        ("ABS(-9223372036854775808)", "9223372036854775808"),
+        ("- 99999999999999999999", "-99999999999999999999"),
+        ("99999999999999999999 > 1", "true"),
+        ("-99999999999999999999 < 1", "true"),
+        ("99999999999999999999 = 1e20", "true"),
+        ("isNumeric(99999999999999999999)", "true"),
+        ("IF(99999999999999999999, 1, 2)", "1"),
+        ("\"127\"^^xsd:byte + 1", "128"),
+        ("\"128\"^^xsd:byte + 1", ""),
+        ("\"9223372036854775808\"^^xsd:long + 1", ""),
+        ("\"-1\"^^xsd:unsignedInt + 1", ""),
+        ("isNumeric(\"5\"^^xsd:negativeInteger)", "false"),
+    ] {
+        assert_eq!(cells(&format!("SELECT ({expression} AS ?y) WHERE {{}}")), value, "{expression}");
+    }
+    for (query, rows) in [
+        ("SELECT (SUM(?x) AS ?y) (MAX(?x) AS ?z) WHERE { ?s :n ?x }",
+         "246913578061584845949888239015.5 123456789012345678901234567890.5"),
+        ("SELECT ?s WHERE { ?s :n ?x FILTER(?x > 10) } ORDER BY ?x", "<:B> | <:C> | <:D> | <:A> | <:D>"),
+        ("SELECT ?s WHERE { ?s :n 0123456789012345678901234567890 }", "<:A>"),
+        ("SELECT ?s WHERE { ?s :n 9223372036854775808.0 }", "<:C>"),
+        ("SELECT ?s WHERE { ?s :n 18446744073709551615 }", "<:D>"),
+        ("SELECT ?s WHERE { ?s :n 123456789012345678901234567890.50 }", "<:D>"),
+        ("SELECT ?s WHERE { ?s :n \"9223372036854775808\"^^xsd:long }", ""),
+    ] {
+        assert_eq!(cells(query), rows, "{query}");
+    }
+}

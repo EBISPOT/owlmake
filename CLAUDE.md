@@ -145,6 +145,20 @@ value here and another there, as another variable's value or the line it is read
 on decides. The plan then says so (`computed`), the steps hold what makes it, and
 each target that reads it says how it is built in a run that names a value.
 
+One list is a run's to fill. Where all the prerequisites of a target are one
+variable that the configuration assigns no text to, or never assigns — ODK's
+`TSV =` and `validate-tsv: $(TSV)`, documented as `make TSV=my.tsv validate-tsv`
+— the plan states them as the names a run gives (`each: '{param:TSV}'`). They are
+read when the plan is resolved, as a pattern's names are, and a pattern among them
+(`TSV=data/*.tsv`) is the files there are of it then; `$<` and `$^` in the recipe
+are the first of them and all of them. The environment gives them only to a
+variable that is never assigned, as for any parameter. It is so only where the
+plan can state what the recipe makes of the names, as it does for a pattern's.
+Elsewhere a run that gives a value is refused by name, and the plan is written
+with the list empty: beside another prerequisite, in an ontology command, for a
+variable a conditional tests or decides, and for one given a default (`?=`) or
+assigned below the rule.
+
 A command line belongs to the repository: its workflows keep the lines they
 have, with `om make` where `make` stood, so every `NAME=value` on one is taken
 as make takes it. A variable the build configuration assigns and the build
@@ -221,6 +235,13 @@ from the environment of a run as well, and is off where nothing gives it one; th
 plan states it under `parameters` too (`switch: true`). In any other build it is a
 variable like any the configuration leaves to its caller.
 
+A variable the configuration gives only a default, or never assigns, is a switch like
+that in any build where every conditional on it stands inside the block of another
+switch and compares it with a boolean word: `ifeq ($(DEEP),true)` inside
+`ifeq ($(FAST),true)`, with `DEEP ?= false`. Its default stands above those
+conditionals, in the same half of a block, and a build that no plan can state with it
+as a switch holds it to its default.
+
 A run may give any switch either value, and several of them at once. Ingest reads
 the configuration under the other value of each switch, and under those of two or
 more together where they have a part in one thing: two variables of one
@@ -287,9 +308,9 @@ other value: ingest resolves the configuration under each set of values its
 recipes give (with what the make running the recipe was given), the plan lists
 each set (`recipe_assignments`), and a target that comes out differently carries
 the set as a branch. The make the step starts builds under that set. A value made
-of the files a pattern names — ODK's `$(MAKE) validate-tsv TSV="$^"` — is stated
-as the pattern (`each:`), and its names are read when the plan is resolved, as
-any listing's are. A value no recipe gives is still refused by name.
+of the files a pattern names (`$(MAKE) check FILES="$^"`) is stated as the
+pattern (`each:`), and its names are read when the plan is resolved, as any
+listing's are. A value no recipe gives is still refused by name.
 
 **P4 — Determinism.** Same plan plus same run inputs ⇒ same bytes. Anything else
 that changes output is a bug.
@@ -301,9 +322,11 @@ the plan **runs**. A declared file that is missing is an **error**, not a filter
 The plan stands in for the Makefile, so a build from it runs each command when
 `make` would: a `$(shell …)` on a recipe line when the recipe is about to run,
 before its first step; backticks when their line runs; an immediate (`:=`)
-assignment once, when the build starts. The plan records the COMMAND — a
-`capture` step of the target, or the plan's `captures` — and never what it
-printed on the day the plan was written.
+assignment once, when the build starts. So does a line that is a command alone
+(`$(shell mkdir -p tmp)`), which is to print nothing (`prints_nothing`) and runs
+under the values of the switches whose conditionals it stands in (`under`). The
+plan records the COMMAND — a `capture` step of the target, or the plan's
+`captures` — and never what it printed on the day the plan was written.
 
 There is no exception: ingest starts no process, and it does not read which
 files a pattern names either. Where the plan's SHAPE depends on which files
@@ -628,8 +651,12 @@ back. That is what makes the guard evidence rather than decoration.
 
 ### Running them
 
-The whole suite is slow to run locally, and CI runs all of it (`cargo test`) on
-every pull request and every push to dev. Run only what bears on your change:
+The whole suite is slow to run locally, and CI runs all of it on every pull
+request and every push to dev: the library's own tests in the debug build, and
+the files under `tests/` with `--profile ci`. That profile is the debug build with
+optimisation, its debug assertions and overflow checks on: the tests run several
+times faster in it, and it takes minutes to build, so it is for CI. Run only what
+bears on your change:
 
 - **While you work**, run the tests for the code you touched, by name:
   `cargo test --lib odk::makefile::` or

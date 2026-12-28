@@ -24,7 +24,8 @@
 //! Only an `odkfull`/`odklite` image maps to a ROBOT. EFO's workflows also carry
 //! `obolibrary/odkfull:` containers, and neither provides the `robot` that
 //! repo's `$(ROBOT)` resolves to — which is why the image is consulted only for
-//! a repo whose Makefile the ODK generated.
+//! a repo whose Makefile the ODK generated, and for one whose recipes run plain
+//! `robot` and whose workflows install none (`planner::declared_releases`).
 
 use std::path::Path;
 
@@ -130,16 +131,16 @@ fn shell_default<'a>(text: &'a str, name: &str) -> Option<&'a str> {
 
 /// The ROBOT an ODK image ships.
 ///
-/// Only the boundaries that change artefact BYTES are modelled: `odkfull:v1.6`
-/// ships ROBOT 1.9.8, `odkfull:v1.6.1` ships 1.9.10 and `odkfull:v1.7` ships
-/// 1.9.11. Everything older than v1.6.1 is older than 1.9.9 too, and anything
-/// newer than v1.7 is read as the newest ROBOT owlmake models — the point of
-/// this map is which side of 1.9.9 and of 1.9.11 a repo sits on, not a full
-/// release table.
+/// Only the boundaries that change artefact BYTES are modelled, 1.9.9 and 1.9.11:
+/// `odkfull:v1.6` ships ROBOT 1.9.8, `odkfull:v1.6.1` ships 1.9.10 and
+/// `odkfull:v1.7` ships 1.9.11. Everything older than v1.6.1 is older than 1.9.9
+/// too, and anything newer than it is read as the newest ROBOT owlmake models —
+/// the point of this map is which side of each boundary a repo sits on, not a
+/// full release table.
 pub fn odk_robot_version(odk: Version) -> Version {
-    if odk >= (1, 7, 0) {
+    if odk > (1, 6, 1) {
         (1, 9, 11)
-    } else if odk >= (1, 6, 1) {
+    } else if odk == (1, 6, 1) {
         (1, 9, 10)
     } else {
         (1, 9, 8)
@@ -219,7 +220,7 @@ mod tests {
     }
 
     #[test]
-    fn the_odk_image_decides_which_robot_a_repo_is_on() {
+    fn the_odk_image_decides_which_robot_a_repo_writes_as() {
         assert_eq!(odk_robot_version((1, 6, 0)), (1, 9, 8));
         assert_eq!(odk_robot_version((1, 6, 1)), (1, 9, 10));
         assert_eq!(odk_robot_version((1, 7, 0)), (1, 9, 11));

@@ -283,8 +283,9 @@ pub struct OwlmakeSpec {
     /// each parameter the answer depends on, as a target's `branches` do.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub default_target_cases: Vec<GoalCaseSpec>,
-    /// Targets that name no file — always out of date, never satisfied by a
-    /// same-named file. Joined to the standard build's phony names.
+    /// Targets that are always out of date, never satisfied by a file of their
+    /// name. Most name no file; one whose recipe writes its target is that file,
+    /// made again on every run. Joined to the standard build's phony names.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub phony: Vec<String>,
     /// Paths the build writes on its way to something else and does not keep — a
@@ -421,10 +422,9 @@ pub struct OwlmakeSpec {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub switch_variables: Vec<SwitchVariablesSpec>,
     /// Build variables the executor reads at build time rather than at plan time
-    /// — `SRC`, `OTHER_SRC`, `ROBOT`, `OBOBASE`, `ODK_VERSION_MAKEFILE`. They are
+    /// — `SRC`, `OTHER_SRC`, `ROBOT`, `OBOBASE`, `MIRRORDIR`. They are
     /// recorded so a plan-only repo builds exactly what the plan was generated
-    /// from: without `ODK_VERSION_MAKEFILE` the OBO Graphs writer silently stops
-    /// nesting axiom-annotation `meta`, and without `OTHER_SRC` the merged-import
+    /// from: without `OTHER_SRC` the merged-import
     /// seed loses whole component branches. A stated variable is bound before the
     /// standard build's rules are built, so they read it too.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -691,6 +691,11 @@ pub struct ArtefactSpec {
     /// an ontology only when a later step of the rule works on the model — so a
     /// `.json` data product is not parsed as OBO Graphs JSON.
     pub target: String,
+    /// Of a pattern target (`{stem}`): the one name of its shape this entry is for. It
+    /// says how that name is made by the rule the next entry with the same `target`
+    /// states for all the others, where it is not made as they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub only_for: Option<String>,
     /// Of a pattern target (`{stem}`): what its rule computes from the text its
     /// name holds, numbered from 1 in the order they stand here. The rest of the
     /// entry holds `{stem:1}` where the first of them goes, and an element of a list
@@ -765,6 +770,11 @@ pub struct ArtefactSpec {
     /// make one of them.
     #[serde(default, skip_serializing_if = "is_false")]
     pub terminal: bool,
+    /// Of a pattern target (`{stem}`): the others that its recipe makes with it, where one
+    /// rule is for several (`%.g %.h: %.a`). A run that makes one of them on the way to
+    /// another target has made them all, and keeps those it does not ask for first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub made_with: Vec<String>,
     /// The variables this target's steps are written under a value of its own for,
     /// each with that value, or `null` for one no command line spells. A run whose
     /// command line gives one another value is refused where it would make the
@@ -899,6 +909,8 @@ impl ArtefactSpec {
             by_pattern: None,
             always: false,
             terminal: false,
+            made_with: Vec::new(),
+            only_for: None,
             own_variables: Default::default(),
             stem_values: Vec::new(),
             recipe_variables: Default::default(),
@@ -988,6 +1000,8 @@ impl ArtefactSpec {
             by_pattern: self.by_pattern,
             always: self.always,
             terminal: self.terminal,
+            made_with: self.made_with,
+            only_for: self.only_for,
             own_variables: self.own_variables,
             stem_values: self.stem_values,
             recipe_variables: self.recipe_variables,
@@ -1011,6 +1025,8 @@ impl ArtefactSpec {
             by_pattern: a.by_pattern,
             always: a.always,
             terminal: a.terminal,
+            made_with: a.made_with.clone(),
+            only_for: a.only_for.clone(),
             own_variables: a.own_variables.clone(),
             stem_values: a.stem_values.clone(),
             recipe_variables: a.recipe_variables.clone(),
@@ -1123,6 +1139,7 @@ impl BranchSpec {
             by_pattern: self.by_pattern,
             always: self.always,
             terminal: self.terminal,
+            made_with: self.made_with,
             own_variables: self.own_variables,
             stem_values: self.stem_values,
             recipe_variables: self.recipe_variables,
@@ -1149,6 +1166,7 @@ impl BranchSpec {
             by_pattern: b.by_pattern,
             always: b.always,
             terminal: b.terminal,
+            made_with: b.made_with.clone(),
             own_variables: b.own_variables.clone(),
             stem_values: b.stem_values.clone(),
             recipe_variables: b.recipe_variables.clone(),
@@ -1206,14 +1224,16 @@ pub struct BranchSpec {
     pub own_rule: Option<crate::plan::OwnRule>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub intermediate: bool,
-    /// As the entry's own `by_pattern`, `always`, `terminal`, `own_variables` and
-    /// `recipe_variables`.
+    /// As the entry's own `by_pattern`, `always`, `terminal`, `made_with`, `own_variables`
+    /// and `recipe_variables`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by_pattern: Option<bool>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub always: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub terminal: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub made_with: Vec<String>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
     #[serde(default, skip_serializing_if = "crate::plan::RecipeVariables::is_empty")]
@@ -1711,8 +1731,9 @@ pub enum StepSpec {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         constructs: Vec<QueryResult>,
         /// Query files whose results go to `output_dir`, each in a file named
-        /// after its query with the extension the query's form gives: `csv` for
-        /// a SELECT, `txt` for an ASK, `ttl` for a CONSTRUCT or a DESCRIBE.
+        /// after its query with `format` as its extension, or else the one the
+        /// query's form gives: `csv` for a SELECT, `txt` for an ASK, `ttl` for a
+        /// CONSTRUCT or a DESCRIBE.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         queries: Vec<String>,
         /// The folder the results of `queries` go to. Without one it is the
@@ -1768,15 +1789,19 @@ pub enum StepSpec {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         id_ranges: Vec<String>,
     },
-    /// Inject subset / synonym-type subproperty declarations.
+    /// Merge the axioms that are the same but for their annotations, inject subset
+    /// and synonym-type subproperty declarations, and annotate the ontology with
+    /// where it came from: each where the step says so.
     Normalize {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         base_iris: Vec<String>,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        merge_axioms: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         subset_decls: bool,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         synonym_decls: bool,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         add_source: bool,
     },
     /// The prefix options in force from here: the commands that follow read their
@@ -2648,8 +2673,7 @@ fn implied_robot_version(odk: Option<(u32, u32, u32)>) -> Option<(u32, u32, u32)
 ///
 /// The plan states the version once, in its `version` field, and refers to it as
 /// [`crate::plan::VERSION_REF`] everywhere else — in ontology and version IRIs,
-/// in the `owl:versionInfo` literal an annotate step stamps, in the recorded
-/// `ANNOTATE_ONTOLOGY_VERSION` a recipe expands as it runs. This replaces every
+/// in the `owl:versionInfo` literal an annotate step stamps. This replaces every
 /// reference with the version this run stamps and records it as the plan's own,
 /// so everything downstream reads an ordinary string.
 ///
@@ -3223,6 +3247,8 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
     }
     // What is exported under the value this run gives a switch.
     plan.take_exports_of_switches(&on);
+    // And what runs as the build starts.
+    plan.captures.retain(|(_, capture)| capture.under.iter().all(|(flag, value)| on(flag) == crate::plan::is_on(value)));
     // What a bare build makes under the value this run gives a switch.
     let (of_switches, of_cases): (Vec<_>, Vec<_>) =
         std::mem::take(&mut plan.default_target_cases).into_iter().partition(|g| g.switches().is_some());
@@ -3475,7 +3501,7 @@ const DATA_FIELDS: [&str; 14] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 110] = [
+const STATED_FIELDS: [&str; 111] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -3582,6 +3608,7 @@ const STATED_FIELDS: [&str; 110] = [
     "terms",
     "threshold",
     "trim",
+    "under",
     "updates",
     "upper_term_files",
     "upper_terms",
@@ -4065,8 +4092,9 @@ impl StepSpec {
                 prefix: prefix.clone(),
                 add_prefix: add_prefix.clone(),
             },
-            Op::Normalize { base_iris, subset_decls, synonym_decls, add_source } => StepSpec::Normalize {
+            Op::Normalize { base_iris, merge_axioms, subset_decls, synonym_decls, add_source } => StepSpec::Normalize {
                 base_iris: base_iris.clone(),
+                merge_axioms: *merge_axioms,
                 subset_decls: *subset_decls,
                 synonym_decls: *synonym_decls,
                 add_source: *add_source,
@@ -4325,8 +4353,8 @@ impl StepSpec {
             StepSpec::Prefixes { prefixes, noprefixes, add_prefixes, prefix, add_prefix } => {
                 Step::Op(Op::Prefixes { prefixes, noprefixes, add_prefixes, prefix, add_prefix })
             }
-            StepSpec::Normalize { base_iris, subset_decls, synonym_decls, add_source } => {
-                Step::Op(Op::Normalize { base_iris, subset_decls, synonym_decls, add_source })
+            StepSpec::Normalize { base_iris, merge_axioms, subset_decls, synonym_decls, add_source } => {
+                Step::Op(Op::Normalize { base_iris, merge_axioms, subset_decls, synonym_decls, add_source })
             }
             StepSpec::Template { templates, merge, collapse_import_closure, ancestors, force } => {
                 Step::Op(Op::Template { templates, merge, collapse_import_closure, ancestors, force })
@@ -5032,9 +5060,11 @@ const HELD_FILE: &str = "\u{E010}";
 const HELD_STEM: &str = "\u{E011}";
 
 /// Rebase a pattern, or a name a pattern leaves out: the directory it is
-/// written in is a path, and its last part is kept as it is written.
+/// written in is a path, and its last part is kept as it is written. The names a run
+/// gives (`{param:TSV}`) are from the build directory, wherever the file that takes them
+/// is.
 fn rebase_pattern(pattern: &str, from: &Path, to: &Path) -> String {
-    if pattern.starts_with('/') {
+    if pattern.starts_with('/') || crate::plan::Each::of(pattern, &[]).parameter().is_some() {
         return pattern.to_string();
     }
     let (within, last) = match pattern.rfind('/') {
@@ -5469,6 +5499,27 @@ impl OwlmakeSpec {
                     crate::plan::stems::STEM
                 );
             }
+            let with = t.made_with.iter().chain(t.branches.iter().flat_map(|b| &b.made_with));
+            for name in with.chain((!t.made_with.is_empty()).then_some(&t.target)) {
+                if !crate::plan::stems::holds_stem(name) {
+                    bail!(
+                        "target `{}` has `{name}` for one of the pattern targets a recipe makes together \
+                         (`made_with`), and it is a target of one name: no `{}` stands in it",
+                        t.target,
+                        crate::plan::stems::STEM
+                    );
+                }
+            }
+            if let Some(name) = &t.only_for {
+                use crate::plan::stems::{Stem, STEM};
+                if Stem::of(&t.target, STEM, name).is_none() {
+                    bail!(
+                        "target `{}` is `only_for` `{name}`, which is no name of its shape: the key says which one of \
+                         the names of a pattern (`{STEM}`) an entry is for",
+                        t.target
+                    );
+                }
+            }
             t.stem_values_are_stated()?;
             let of_branches = t.branches.iter().map(|b| (&b.own_rule, &b.needs));
             for (own_rule, needs) in std::iter::once((&t.own_rule, &t.needs)).chain(of_branches) {
@@ -5658,7 +5709,6 @@ impl OwlmakeSpec {
                     let additions = crate::plan::OwnRule {
                         needs: added(&own.needs, &theirs.needs),
                         order_only: added(&own.order_only, &theirs.order_only),
-                        first_only: own.own_rule.as_ref().is_some_and(|own| own.first_only),
                     };
                     // Prerequisites added to a target a pattern target makes are
                     // a rule of the target's own.
@@ -5668,11 +5718,8 @@ impl OwlmakeSpec {
                         // They are all there is of the target under a switch that
                         // takes the pattern target away.
                         let alone = |b: &BranchSpec| {
-                            let states = crate::plan::OwnRule {
-                                needs: b.needs.clone(),
-                                order_only: b.order_only.clone(),
-                                first_only: additions.first_only,
-                            };
+                            let states =
+                                crate::plan::OwnRule { needs: b.needs.clone(), order_only: b.order_only.clone() };
                             b.steps.is_empty() && states.says_what(&additions)
                         };
                         grown.branches.extend(own.branches.iter().filter(|b| alone(b)).cloned());
@@ -6068,6 +6115,8 @@ mod tests {
             by_pattern: None,
             always: false,
             terminal: false,
+            made_with: Vec::new(),
+            only_for: None,
             own_variables: Default::default(),
             stem_values: Vec::new(),
             recipe_variables: Default::default(),
@@ -6174,6 +6223,8 @@ mod tests {
             strip: false,
             word: false,
             single_quoted: false,
+            prints_nothing: false,
+            under: Default::default(),
         };
         plan.captures = vec![("REL".into(), capture("cat version.txt")), ("ID".into(), capture("cat id.txt"))];
         let line = "echo {capture:1} {capture:2} {capture:3} {capture:REL} {capture:ID} `cat version.txt` '`cat version.txt`'";
@@ -6581,6 +6632,7 @@ imports:
                 { "each": "../patterns/data/default/*.tsv", "except": ["../patterns/data/default/skip.tsv"], "as": "{each:path}" },
                 { "each": "../patterns/data/default/*.tsv", "as": "../patterns/dosdp-patterns/{each:stem}.yaml" },
                 { "each": "*.md", "excluding": ["draft"], "as": ["-i", "tmp/{each:file}"] },
+                { "each": "{param:TSV}", "as": "{each:path}" },
             ],
             "input": { "each": "../../docs/*.md", "first": true, "as": "{each:path}" },
         });
@@ -6589,6 +6641,7 @@ imports:
                 { "each": "src/patterns/data/default/*.tsv", "except": ["src/patterns/data/default/skip.tsv"], "as": "{each:path}" },
                 { "each": "src/patterns/data/default/*.tsv", "as": "src/patterns/dosdp-patterns/{each:stem}.yaml" },
                 { "each": "src/ontology/*.md", "excluding": ["draft"], "as": ["-i", "src/ontology/tmp/{each:file}"] },
+                { "each": "{param:TSV}", "as": "{each:path}" },
             ],
             "input": { "each": "docs/*.md", "first": true, "as": "{each:path}" },
         });
@@ -6654,6 +6707,8 @@ imports:
             by_pattern: None,
             always: false,
             terminal: false,
+            made_with: Vec::new(),
+            only_for: None,
             own_variables: Default::default(),
             stem_values: Vec::new(),
             recipe_variables: Default::default(),
@@ -6682,6 +6737,8 @@ imports:
             by_pattern: None,
             always: false,
             terminal: false,
+            made_with: Vec::new(),
+            only_for: None,
             own_variables: Default::default(),
             stem_values: Vec::new(),
             recipe_variables: Default::default(),
@@ -7523,6 +7580,10 @@ mod format_floor_tests {
         // Its fields are as they were, and an older build stops at the step too, so
         // the floor stays.
         //
+        // What an `each` names may be a parameter (`{param:TSV}`): the names a run
+        // gives it. An older build says that it cannot be left to a run and
+        // refuses the file, so the floor stays.
+        //
         // `emulate_robot_version` says that a stated version, whichever it is,
         // writes no OBO `[Instance]` frames, and a file states it also where it is
         // the generation a build that states none follows. The field is as it was.
@@ -7703,7 +7764,28 @@ mod format_floor_tests {
         // floor above this build's own version would refuse the plans it writes, so
         // the floor stays, and the release that ships the names is the version to
         // raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "3e107abcc87b519c";
+        //
+        // A pattern target may be for one name of its shape (`only_for`), which says how a
+        // target with variables or needs of its own is made by each rule that may make it,
+        // and an `own_rule` no longer says that only the first of them can. An older build
+        // refuses the first key, and this one refuses the second, so the floor stays.
+        //
+        // A pattern target may name the others its recipe makes with it (`made_with`). An
+        // older build refuses the key, so the floor stays.
+        //
+        // A capture says that it runs for what it does and is to print nothing
+        // (`prints_nothing`), and the values of the switches it runs under (`under`).
+        // An older build passes over both, and runs the command under every value. As for
+        // `netrc`, the floor stays, and the release that ships them is the version to
+        // raise it to.
+        //
+        // A `normalize` step may merge axioms that are the same but for their annotations
+        // (`merge_axioms`), and leaves out what it does not do. An older build reads a key
+        // that is not there as `false`, as this one does. A step's unknown keys are ignored,
+        // so 0.5.0 leaves the axioms apart. As for `netrc`, no released build reads the
+        // field, so the floor stays, and the release that ships it is the version to raise
+        // it to.
+        const PLAN_SCHEMA_DIGEST: &str = "8bfa21a2e8601803";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -7778,11 +7860,12 @@ mod round_trip_tests {
                 own_rule: Some(crate::plan::OwnRule {
                     needs: vec!["extra.txt".into(), "tmp".into()],
                     order_only: vec!["tmp".into()],
-                    first_only: true,
                 }),
                 by_pattern: None,
                 always: true,
                 terminal: false,
+                made_with: Vec::new(),
+                only_for: None,
                 own_variables: [("V".to_string(), Some("one".to_string())), ("W".to_string(), None)].into_iter().collect(),
                 stem_values: vec![],
                 recipe_variables: crate::plan::RecipeVariables {
@@ -7827,6 +7910,8 @@ mod round_trip_tests {
                 by_pattern: Some(true),
                 always: false,
                 terminal: false,
+                made_with: Vec::new(),
+                only_for: None,
                 own_variables: Default::default(),
                 stem_values: Vec::new(),
                 recipe_variables: Default::default(),
@@ -7870,7 +7955,13 @@ mod round_trip_tests {
                 ],
             }],
             pattern_targets: vec![ArtefactPlan {
+                target: "out/{stem}.obo".into(),
+                only_for: Some("out/a.obo".into()),
+                needs: vec!["in/a.owl".into()],
+                ..ArtefactSpec::named("out/{stem}.obo").into_plan()
+            }, ArtefactPlan {
                 target: "diffr-{stem}".into(),
+                made_with: vec!["diffl-{stem}".into()],
                 needs: vec!["tmp/left-{stem}".into()],
                 steps: vec![Step::Shell { command: "diff tmp/left-{stem} {stem:1} > diff_{stem}.txt".into(), requires: vec![] }],
                 stem_values: vec![crate::plan::stem_values::StemValue::LookUp {
@@ -7962,6 +8053,8 @@ mod round_trip_tests {
                             strip: false,
                             word: false,
                             single_quoted: true,
+                            prints_nothing: true,
+                            under: [("MIR".to_string(), "false".to_string())].into(),
                         }],
                         overrides: true,
                         replaces: false,

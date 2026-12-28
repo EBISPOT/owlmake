@@ -1,0 +1,2 @@
+PREFIX r: <http://r.org/> PREFIX o: <http://www.w3.org/2002/07/owl#> PREFIX owl: <http://own.org/> PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+CONSTRUCT { r:s rdf:type owl:Thing ; r:p "x" ; owl:q "y" } WHERE { }

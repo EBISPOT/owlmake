@@ -15,8 +15,9 @@
 #   unrelated    a target whose build must run nothing of the other recipes
 #   plan-lists   the patterns a plan of the tree states, one a line: the pattern, then
 #                ` without TEXT` for each text it leaves names out by
-#   grown/       files that a pattern the plan states would name: the plan stays as it
-#                was written, and a build from it is given them
+#   grown/       files that a pattern the plan states would name, or that a pattern rule
+#                would make a file of the tree from: the plan stays as it was written, and a
+#                build from it is given them
 #   gone         files of the tree that a pattern the plan states names, one a line:
 #                with them removed the plan stays as it was written, and a build from
 #                it is given the files that are left
@@ -50,6 +51,9 @@
 #   dry-run             what `make -n <targets>` says of tree + world: `exit STATUS`, then the
 #                       lines it prints but for its own (`make[1]: …`), `{tree}` where it names
 #                       the directory it runs in
+#   dry-run-writes      the files `make -n <targets>` writes, one a line, but for `runs.txt` and
+#                       `ran-in-*`: those a command writes that runs as the configuration is
+#                       read. A fixture where it writes none has no such file
 #   make-refused        for each line of `refused-args`, what GNU Make does given the same:
 #                       its exit status and what it says
 #   MAKE_VERSION        the Make that wrote them
@@ -123,6 +127,10 @@ for name in "${names[@]}"; do
     echo "exit $status"
     printf '%s\n' "$said" | sed -e "s|$work/dry|{tree}|g" -e '/^make\(\[[0-9]*\]\)\{0,1\}: /d'
   } > "$fixture/dry-run"
+  mkdir -p "$work/dry-expect"
+  written "$work/before" "$work/dry" "$work/dry-expect"
+  (cd "$work/dry-expect" && find . -type f | sed -e 's|^\./||' -e '/^ran-in-/d' -e '/^runs\.txt$/d' | LC_ALL=C sort) > "$work/dry-run-writes"
+  if [ -s "$work/dry-run-writes" ]; then cp "$work/dry-run-writes" "$fixture/dry-run-writes"; fi
   if [ -n "${DRY_RUN_ONLY:-}" ]; then
     echo "$name: recorded what \`make -n\` says"
     continue

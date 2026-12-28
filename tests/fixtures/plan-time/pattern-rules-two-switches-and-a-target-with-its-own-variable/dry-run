@@ -1,0 +1,4 @@
+exit 0
+echo "any q mine " > q.t
+echo "no h " > h.t
+echo "any s  extra" > s.t

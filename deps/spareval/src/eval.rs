@@ -18,8 +18,8 @@ use oxrdf::vocab::xsd;
 #[cfg(feature = "sparql-12")]
 use oxrdf::NamedOrBlankNode;
 use oxrdf::{BlankNode, GraphName, Literal, NamedNode, Term, Triple, Variable};
-use crate::number::Decimal;
-use oxsdatatypes::{DateTime, DayTimeDuration, Double, Float, Integer};
+use crate::number::{Decimal, Integer};
+use oxsdatatypes::{DateTime, DayTimeDuration, Double, Float};
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet, FxHasher};
 use spargebra::algebra::{AggregateFunction, PropertyPathExpression};
 #[cfg(feature = "sparql-12")]
@@ -2482,7 +2482,7 @@ struct SumAccumulator {
 impl Default for SumAccumulator {
     fn default() -> Self {
         Self {
-            sum: Some(ExpressionTerm::IntegerLiteral(Integer::default())),
+            sum: Some(ExpressionTerm::IntegerLiteral(Integer::Small(0))),
             only: None,
             is_empty: true,
         }
@@ -2504,7 +2504,7 @@ impl Accumulator for SumAccumulator {
                     Some(ExpressionTerm::DoubleLiteral(v1 + v2))
                 }
                 NumericBinaryOperands::Integer(v1, v2) => {
-                    v1.checked_add(v2).map(ExpressionTerm::IntegerLiteral)
+                    Some(ExpressionTerm::IntegerLiteral(v1.add(v2)))
                 }
                 NumericBinaryOperands::Decimal(v1, v2) => {
                     Some(ExpressionTerm::DecimalLiteral(v1.add(&v2)))
@@ -2545,10 +2545,10 @@ impl Accumulator for AvgAccumulator {
         Some(
             match sum {
                 ExpressionTerm::FloatLiteral(sum) => {
-                    ExpressionTerm::FloatLiteral(sum / Float::from(count))
+                    ExpressionTerm::FloatLiteral(sum / Float::from(&count))
                 }
                 ExpressionTerm::DoubleLiteral(sum) => {
-                    ExpressionTerm::DoubleLiteral(sum / Double::from(count))
+                    ExpressionTerm::DoubleLiteral(sum / Double::from(&count))
                 }
                 ExpressionTerm::IntegerLiteral(sum) => {
                     ExpressionTerm::DecimalLiteral(Decimal::from(sum).checked_div(&count.into())?)

@@ -557,13 +557,16 @@ pub fn run_argv_main(argv: Vec<String>) -> i32 {
 /// `max` is the maximum (`usize::MAX` for an unbounded variadic). `greedy` is
 /// set for variadic (`num_args = 1..`) and *ranged* (`num_args = 1..=2`, e.g.
 /// `--query <FILE> [OUTPUT]`) flags: they consume up to `max` following tokens
-/// but stop at the next flag or subcommand name. Strict fixed-N flags
-/// (`--annotation PROP VALUE`) are not greedy — they take exactly `max` tokens,
-/// even if a value happens to look like a flag.
+/// but stop at the next flag or, unless `commands` is set, subcommand name.
+/// Strict fixed-N flags (`--annotation PROP VALUE`) are not greedy — they take
+/// exactly `max` tokens, even if a value happens to look like a flag.
 #[derive(Clone, Copy)]
 struct FlagArity {
     max: usize,
     greedy: bool,
+    /// Whether a word that names a command is a value all the same: the files of
+    /// `--queries` are every word up to the next option.
+    commands: bool,
     /// The option the flag spells, by its place among its command's options:
     /// `-r` and `--reasoner` are one option.
     option: usize,
@@ -894,6 +897,13 @@ fn run_clap_chain(
         // Each `--output` after the first is one more write of what the command
         // made, before the next command goes on with it.
         let (seg, writes) = first_values(seg, &flags[&seg_name])?;
+        if let Some(word) = command_read_as_a_file(&seg, &flags[&seg_name], names) {
+            bail!(
+                "`--queries` takes every word up to the next option, so `{word}` is read as a query file, \
+                 and there is none of that name. To run the command `{word}` next, give another option of \
+                 `{seg_name}` between them, as in `--queries FILE --output-dir DIR {word}`"
+            );
+        }
         for write in writes.into_iter().rev() {
             segments.push_front(write);
         }
@@ -1056,14 +1066,15 @@ fn introspect() -> (HashMap<String, ()>, HashMap<String, CommandFlags>) {
             // `reason` takes its generators as one value, a list.
             let once = matches!(arg.get_action(), ArgAction::Set | ArgAction::SetTrue | ArgAction::SetFalse)
                 || (sub.get_name(), arg.get_long()) == ("reason", Some("axiom-generators"));
+            let commands = arg.get_long() == Some("queries");
             let arity: FlagArity = match arg.get_action() {
                 ArgAction::SetTrue | ArgAction::SetFalse | ArgAction::Count => {
-                    FlagArity { max: 0, greedy: false, option, once }
+                    FlagArity { max: 0, greedy: false, commands, option, once }
                 }
                 ArgAction::Help | ArgAction::HelpShort | ArgAction::HelpLong => {
-                    FlagArity { max: 0, greedy: false, option, once }
+                    FlagArity { max: 0, greedy: false, commands, option, once }
                 }
-                ArgAction::Version => FlagArity { max: 0, greedy: false, option, once },
+                ArgAction::Version => FlagArity { max: 0, greedy: false, commands, option, once },
                 _ => {
                     let (min, max) = arg
                         .get_num_args()
@@ -1072,7 +1083,7 @@ fn introspect() -> (HashMap<String, ()>, HashMap<String, CommandFlags>) {
                     let max = if max == 0 { 1 } else { max };
                     // Variadic (1..) and ranged (1..=2) flags stop at the next
                     // flag/subcommand; strict fixed-N take exactly N.
-                    FlagArity { max, greedy: min != max, option, once }
+                    FlagArity { max, greedy: min != max, commands, option, once }
                 }
             };
             if let Some(longs) = arg.get_long_and_visible_aliases() {
@@ -1237,13 +1248,34 @@ fn values_after(argv: &[String], cmd_flags: &CommandFlags, is_command: impl Fn(&
     if arity.greedy {
         // Variadic (1..) or ranged (1..=N, e.g. `--query <FILE> [OUTPUT]`):
         // take up to `max` following tokens, stopping at the next flag or a
-        // command name.
-        following.take_while(|t| !is_flag(t) && !is_command(t)).count()
+        // command name that is no value of this one.
+        following.take_while(|t| !is_flag(t) && (arity.commands || !is_command(t))).count()
     } else {
         // Strict fixed arity: take exactly that many (clap validates the
         // rest) — values may legitimately look like flags here.
         following.count()
     }
+}
+
+/// A command's name that `seg` gives as one of the files of an option
+/// ([`FlagArity::commands`]), where there is no such file.
+fn command_read_as_a_file<'a>(
+    seg: &'a [String],
+    cmd_flags: &CommandFlags,
+    names: &HashMap<String, ()>,
+) -> Option<&'a str> {
+    let mut i = 1;
+    while i < seg.len() {
+        let end = if is_flag(&seg[i]) { i + 1 + values_after(&seg[i..], cmd_flags, |_| false) } else { i + 1 };
+        if cmd_flags.get(&seg[i]).is_some_and(|f| f.commands) {
+            let word = seg[i + 1..end].iter().find(|w| names.contains_key(*w) && !std::path::Path::new(w).exists());
+            if let Some(word) = word {
+                return Some(word);
+            }
+        }
+        i = end;
+    }
+    None
 }
 
 /// The option `tok` gives: `--reasoner`, `--reasoner=ELK`, `-r` or `-rELK`.

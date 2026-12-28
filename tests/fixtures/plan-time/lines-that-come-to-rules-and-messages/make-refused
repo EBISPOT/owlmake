@@ -1,0 +1,1 @@
+EXTRA=out.txt: third.txt :: exit 2 :: Makefile:29: hello Makefile:30: building named.txt: first.txt with  Makefile:31: UNSET is unset Makefile:39: extraneous text after 'endif' directive Makefile:40: extraneous text after 'else' directive Makefile:42: extraneous text after 'endif' directive make: *** No rule to make target 'third.txt', needed by 'out.txt'.  Stop.

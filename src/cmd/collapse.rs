@@ -114,6 +114,7 @@ pub fn collapse(
     let original = model.clone();
     let mut model = model;
     let mut removed = 0usize;
+    let mut relinks = crate::cmd::remove::Relinks::default();
     loop {
         let classes = classes_to_remove(&model, threshold, precious);
         if classes.is_empty() {
@@ -121,15 +122,17 @@ pub fn collapse(
         }
         removed += classes.len();
         let surviving = remove_classes(&mut model, &classes)?;
-        let mut shared = HashMap::new();
-        let mut cross = HashMap::new();
-        for bridge in crate::cmd::remove::span_gaps(&original, &surviving, &mut shared, &mut cross) {
+        for bridge in crate::cmd::remove::span_gaps(&original, &surviving, &mut relinks) {
             model.ont.insert(bridge);
         }
-        merge_groups(&mut model, shared, cross);
         if passes == Passes::One {
             break;
         }
+    }
+    // Numbered above every group the model already holds.
+    let base = model.span_shared.values().chain(model.cross_shared.values()).copied().max().map_or(0, |m| m + 1);
+    for (relink, group) in relinks.shared() {
+        model.span_shared.entry(relink).or_insert(base + group);
     }
     Ok((model, removed))
 }
@@ -181,16 +184,4 @@ fn classes_to_remove(model: &Model, threshold: usize, precious: &HashSet<String>
         })
         .map(|(class, _)| class.to_string())
         .collect()
-}
-
-/// Add one pass's blank-node groups to the model's, numbered above every group
-/// the model already holds, so groups from different passes stay apart.
-fn merge_groups(model: &mut Model, shared: HashMap<String, u64>, cross: HashMap<String, u64>) {
-    let base = model.span_shared.values().chain(model.cross_shared.values()).copied().max().map_or(0, |m| m + 1);
-    for (key, group) in shared {
-        model.span_shared.entry(key).or_insert(base + group);
-    }
-    for (key, group) in cross {
-        model.cross_shared.entry(key).or_insert(base + group);
-    }
 }

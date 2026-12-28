@@ -1,0 +1,8 @@
+Prefix(:=<http://example.org/>)
+Ontology(<http://example.org/chain.owl>
+Declaration(Class(:P))
+Declaration(Class(:Q))
+Declaration(Class(:V))
+SubClassOf(:P :Q)
+SubClassOf(:Q :V)
+)

@@ -146,10 +146,11 @@ pub enum Op {
         selects: Vec<(String, String)>,
         /// `(query_file, output_file)` for `--construct`.
         constructs: Vec<(String, String)>,
-        /// `--queries` with no `--format`: the query files whose results go to
-        /// `output_dir`, each named after its query. A query's form gives the
-        /// name its extension ([`Op::side_outputs`]), so which file one writes
-        /// is known when the query is read, as the step runs.
+        /// `--queries` where the plan names no file for their results: the query
+        /// files whose results go to `output_dir`, each named after its query.
+        /// With no `format` a query's form gives the name its extension
+        /// ([`Op::side_outputs`]), so which file one writes is known when the
+        /// query is read, as the step runs.
         queries: Vec<String>,
         /// The folder the results of `queries` go to; without one it is the
         /// directory the build runs in.
@@ -214,6 +215,9 @@ pub enum Op {
     /// synonym-type subproperty declarations.
     Normalize {
         base_iris: Vec<String>,
+        /// `--merge-axioms`: first merge the axioms that are the same but for their
+        /// annotations.
+        merge_axioms: bool,
         subset_decls: bool,
         synonym_decls: bool,
         /// `--add-source`: annotate the ontology with `dc:source <version IRI>`.
@@ -443,21 +447,22 @@ impl Op {
 
     /// The files an op may write that are not the ontology it hands on. A `query`
     /// writes its results: to the files the plan names, and for each of its
-    /// `queries` to the file each form of query makes. A `reason` writes the module
+    /// `queries` to the file its `format` or each form of query makes. A `reason` writes the module
     /// of the unsatisfiable classes. What asks this asks whether the step may be what
     /// makes a file.
     pub fn side_outputs(&self) -> Vec<String> {
-        let Op::Query { selects, constructs, queries, output_dir, .. } = self else {
+        let Op::Query { selects, constructs, queries, output_dir, format, .. } = self else {
             return match self {
                 Op::Reason { dump_unsatisfiable, .. } => dump_unsatisfiable.iter().cloned().collect(),
                 _ => Vec::new(),
             };
         };
         let named = selects.iter().chain(constructs).map(|(_, out)| out.clone());
-        let by_form = queries.iter().flat_map(|query| {
-            ["csv", "txt", "ttl"].map(|format| query_result(query, output_dir.as_deref(), format))
-        });
-        named.chain(by_form).collect()
+        let formats = format.as_deref().map_or(vec!["csv", "txt", "ttl"], |format| vec![format]);
+        let listed = queries
+            .iter()
+            .flat_map(|query| formats.iter().map(|format| query_result(query, output_dir.as_deref(), format)));
+        named.chain(listed).collect()
     }
 }
 
@@ -642,6 +647,14 @@ pub struct Capture {
     /// quotes: every character is text there but the `'` that would close them.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub single_quoted: bool,
+    /// The command runs for what it does (`mkdir -p tmp`) and nothing is given what it
+    /// prints: output that is more than blanks fails the build.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub prints_nothing: bool,
+    /// Values of rebuild switches, by the name of each (`MIR: 'false'`): the command runs
+    /// in a run under every one of them, and in no other. Of a plan's own captures alone.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub under: std::collections::BTreeMap<String, String>,
 }
 
 /// What a command prints, read as the text of a variable assignment: a `\#` is a `#`, a
@@ -722,7 +735,7 @@ pub enum CaptureWord {
     /// names.
     Each {
         /// A path from the build directory whose last part may hold `*`, `?`
-        /// and `[…]`.
+        /// and `[…]`, or a parameter (`{param:TSV}`) whose value is the names.
         each: String,
         /// Texts a name must not hold; a `.` stands for any one character.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -819,6 +832,13 @@ impl Capture {
     /// What a step is given of `printed`, the output of the command as the one
     /// line a command substitution makes of it.
     pub fn given(&self, printed: String) -> anyhow::Result<String> {
+        anyhow::ensure!(
+            !self.prints_nothing || printed.trim().is_empty(),
+            "`{}` printed `{}`: a build runs this command as it starts for what it does, and has no use for what it \
+             prints, which would be a line of the build configuration",
+            self.shown(),
+            printed.trim()
+        );
         if self.expanded {
             let parts: Vec<&str> = printed.split("$$").collect();
             anyhow::ensure!(
@@ -1408,10 +1428,12 @@ fn op_label(op: &Op) -> String {
         Op::ExtractUphenoRelations { relations, roots, .. } => {
             format!("extract-upheno-relations[{} rel, {} roots]", relations.len(), roots.len())
         }
-        Op::Normalize { subset_decls, synonym_decls, .. } => {
+        Op::Normalize { merge_axioms, subset_decls, synonym_decls, add_source, .. } => {
             let mut bits = vec![];
+            if *merge_axioms { bits.push("merge-axioms"); }
             if *subset_decls { bits.push("subset-decls"); }
             if *synonym_decls { bits.push("synonym-decls"); }
+            if *add_source { bits.push("add-source"); }
             format!("normalize[{}]", bits.join(", "))
         }
         Op::Prefixes { prefixes, noprefixes, add_prefixes, prefix, add_prefix } => {

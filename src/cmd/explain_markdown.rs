@@ -27,7 +27,7 @@ use horned_owl::model::{
 
 use super::manchester_markdown::{Dialect, Entities, Renderer};
 use crate::io::natural_order::{sorted_set, NaturalOrder};
-use crate::owlapi_hash::axiom_hash;
+use crate::owlapi_hash::{axiom_hash, copy_capacity};
 use crate::sig::kind;
 
 type Ax = AnnotatedComponent<RcStr>;
@@ -42,12 +42,12 @@ pub(crate) struct Explained {
     pub axioms: Vec<Ax>,
 }
 
-/// Where the explained axioms come from: the root ontology's IRI, and the one
-/// import whose axioms are `imported`, when there is one.
-pub(crate) struct Provenance {
-    pub root: Option<String>,
-    pub import: Option<String>,
-    pub imported: HashSet<Ax>,
+/// An ontology the explained axioms come from: its IRI and version IRI, and which of
+/// those axioms it states.
+pub(crate) struct Source {
+    pub iri: Option<String>,
+    pub version: Option<String>,
+    pub states: HashSet<Ax>,
 }
 
 // ---------------------------------------------------------------------------
@@ -107,11 +107,6 @@ fn spread(h: i32) -> u32 {
 /// The capacity a `HashSet` built empty and filled one by one ends at.
 fn grown_capacity(n: usize) -> usize {
     crate::owlapi_hash::java_hashset_capacity(n)
-}
-
-/// The capacity of a `HashSet` copied from a collection of `n`.
-fn copied_capacity(n: usize) -> usize {
-    std::cmp::max((n as f64 / 0.75) as usize + 1, 16).next_power_of_two()
 }
 
 /// The order a `HashSet` of these hashes iterates in, given the order the
@@ -576,7 +571,7 @@ impl<'a> Orderer<'a> {
 /// into sets sized for it, from the order the search left them in.
 fn justification_order(axioms: &[Ax], order: NaturalOrder) -> Vec<usize> {
     let hashes: Vec<i32> = axioms.iter().map(|ac| ax_hash(ac, order)).collect();
-    hashset_order(&hashes, copied_capacity(axioms.len()))
+    hashset_order(&hashes, copy_capacity(axioms.len()))
 }
 
 fn render_tree(r: &Renderer, o: &Orderer, entailment: &str, node: usize, depth: usize, out: &mut String) {
@@ -650,7 +645,7 @@ fn render_explanation(r: &Renderer, ex: &Explained) -> String {
 pub(crate) fn report(
     explained: &[Explained],
     labels: &HashMap<String, String>,
-    prov: &Provenance,
+    sources: &[Source],
     order: NaturalOrder,
 ) -> String {
     let r = Renderer { labels, order, dialect: Dialect::Explain, entities: Entities::MarkdownLinks };
@@ -691,32 +686,53 @@ pub(crate) fn report(
     let mut levels: Vec<usize> = counts.iter().map(|(_, n)| *n).collect();
     levels.sort_unstable_by(|a, b| b.cmp(a));
     levels.dedup();
-    let ontology_of = |ac: &Ax| -> (String, String) {
-        let iri = if prov.imported.contains(ac) { prov.import.clone() } else { prov.root.clone() };
-        match iri {
-            Some(i) => (crate::owlapi_hash::iri_short_form(&i), i),
-            None => ("O1".to_string(), "unknown.iri".to_string()),
+    // Each ontology is called by the short form of its IRI, one without an IRI `O1`.
+    let mut sources: Vec<&Source> = sources.iter().collect();
+    sources.sort_by_key(|o| crate::model::identity_key(o.iri.as_deref(), o.version.as_deref()));
+    let called = |o: &Source| o.iri.as_deref().map_or_else(|| "O1".to_string(), crate::owlapi_hash::iri_short_form);
+    let id_hash = |o: &Source| crate::owlapi_hash::ontology_id_hash(o.iri.as_deref(), o.version.as_deref());
+    let stating = |ac: &Ax| -> Vec<&Source> {
+        let of: Vec<&Source> = sources.iter().copied().filter(|o| o.states.contains(ac)).collect();
+        let ids: Vec<i32> = of.iter().map(|o| id_hash(o)).collect();
+        hashset_order(&ids, grown_capacity(ids.len())).into_iter().map(|i| of[i]).collect()
+    };
+    let names = |ac: &Ax| -> String {
+        let mut names: Vec<String> = Vec::new();
+        for name in stating(ac).into_iter().map(called) {
+            if !names.contains(&name) {
+                names.push(name);
+            }
         }
+        let hashes: Vec<i32> = names.iter().map(|n| crate::owlapi_hash::java_string_hash(n)).collect();
+        let order = hashset_order(&hashes, grown_capacity(names.len()));
+        order.into_iter().map(|i| names[i].as_str()).collect::<Vec<_>>().join(",")
     };
     out.push_str("\n\n# Axiom Impact \n");
-    let mut used: Vec<(String, String)> = Vec::new();
     for level in levels {
         let mut group: Vec<&Ax> = counts.iter().filter(|(_, n)| *n == level).map(|(a, _)| a).collect();
         group.sort_by(|a, b| r.order.component(&a.component, &b.component));
         out.push_str(&format!("## Axioms used {level} times\n"));
         for ac in group {
-            let (abbrev, iri) = ontology_of(ac);
-            if !used.iter().any(|(_, i)| *i == iri) {
-                used.push((abbrev.clone(), iri));
-            }
-            out.push_str(&format!("- {} [{}]\n", r.axiom(&ac.component), abbrev));
+            out.push_str(&format!("- {} [{}]\n", r.axiom(&ac.component), names(ac)));
         }
         out.push('\n');
     }
     out.push_str("\n\n# Ontologies used: \n");
-    let ids: Vec<i32> = used.iter().map(|(_, i)| crate::owlapi_hash::ontology_id_hash(Some(i), None)).collect();
-    for k in crate::owlapi_hash::ontology_set_order(&ids) {
-        out.push_str(&format!("- {} ({})\n", used[k].0, used[k].1));
+    // They are listed as a hash map of their identities holds them, which is given
+    // them axiom by axiom, the axioms in the order a hash map holds those.
+    let hashes: Vec<i32> = counts.iter().map(|(ac, _)| ax_hash(ac, order)).collect();
+    let mut used: Vec<&Source> = Vec::new();
+    for i in hashset_order(&hashes, grown_capacity(counts.len())) {
+        for o in stating(&counts[i].0) {
+            if !used.iter().any(|u| std::ptr::eq(*u, o)) {
+                used.push(o);
+            }
+        }
+    }
+    let ids: Vec<i32> = used.iter().map(|o| id_hash(o)).collect();
+    for i in hashset_order(&ids, grown_capacity(ids.len())) {
+        let o = used[i];
+        out.push_str(&format!("- {} ({})\n", called(o), o.iri.as_deref().unwrap_or("unknown.iri")));
     }
     out
 }

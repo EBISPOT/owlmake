@@ -1,0 +1,519 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/whelk-ties.ofn#"
+     xml:base="http://example.org/whelk-ties.ofn"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+     xmlns:oboInOwl="http://www.geneontology.org/formats/oboInOwl#">
+    <owl:Ontology rdf:about="http://example.org/whelk-ties.ofn"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Annotation properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://www.geneontology.org/formats/oboInOwl#hasDbXref -->
+
+    <owl:AnnotationProperty rdf:about="http://www.geneontology.org/formats/oboInOwl#hasDbXref"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/CARO_0761379 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/CARO_0761379">
+        <owl:equivalentClass rdf:resource="http://purl.obolibrary.org/obo/FMA_507"/>
+        <oboInOwl:hasDbXref>CARO:9750336</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>GO:263</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>GO:9242964</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>MA:5176221</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>ZFA:272</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/CARO_105 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/CARO_105">
+        <owl:equivalentClass rdf:resource="http://purl.obolibrary.org/obo/CARO_7962383"/>
+        <oboInOwl:hasDbXref>CARO:698</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>FMA:3640568</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>GO:0274877</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>GO:494</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>GO:9503452</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/CARO_192 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/CARO_192">
+        <owl:equivalentClass rdf:resource="http://purl.obolibrary.org/obo/MA_5164500"/>
+        <oboInOwl:hasDbXref>CARO:319</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>MA:3341059</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/CARO_202 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/CARO_202">
+        <owl:equivalentClass rdf:resource="http://purl.obolibrary.org/obo/MA_507"/>
+        <oboInOwl:hasDbXref>MA:7328789</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>ZFA:476</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/CARO_233 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/CARO_233">
+        <owl:equivalentClass rdf:resource="http://purl.obolibrary.org/obo/MA_567"/>
+        <oboInOwl:hasDbXref>CARO:4997090</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/CARO_5606167 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/CARO_5606167">
+        <owl:equivalentClass rdf:resource="http://purl.obolibrary.org/obo/UBERON_1647182"/>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/CARO_6029108 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/CARO_6029108">
+        <owl:equivalentClass rdf:resource="http://purl.obolibrary.org/obo/FMA_024"/>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/CARO_7215436 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/CARO_7215436">
+        <owl:equivalentClass rdf:resource="http://purl.obolibrary.org/obo/FMA_4927551"/>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/CARO_773 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/CARO_773">
+        <owl:equivalentClass rdf:resource="http://purl.obolibrary.org/obo/MA_8175573"/>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/CARO_7962383 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/CARO_7962383"/>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/CARO_934 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/CARO_934">
+        <owl:equivalentClass rdf:resource="http://purl.obolibrary.org/obo/MA_512"/>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/CL_1363981 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/CL_1363981">
+        <owl:equivalentClass rdf:resource="http://purl.obolibrary.org/obo/CL_315"/>
+        <oboInOwl:hasDbXref>GO:2865855</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>MA:444</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>ZFA:240</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>ZFA:2441860</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>ZFA:2552244</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/CL_1747867 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/CL_1747867">
+        <owl:equivalentClass rdf:resource="http://purl.obolibrary.org/obo/ZFA_295"/>
+        <oboInOwl:hasDbXref>CARO:8795375</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>CL:1086118</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>GO:182</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>GO:2862930</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>GO:6219962</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>ZFA:009</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/CL_315 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/CL_315"/>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/CL_4273542 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/CL_4273542">
+        <owl:equivalentClass rdf:resource="http://purl.obolibrary.org/obo/MA_960"/>
+        <oboInOwl:hasDbXref>MA:314</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/CL_7584517 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/CL_7584517">
+        <owl:equivalentClass rdf:resource="http://purl.obolibrary.org/obo/GO_0977205"/>
+        <oboInOwl:hasDbXref>CARO:2406680</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/FMA_0040628 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/FMA_0040628">
+        <owl:equivalentClass rdf:resource="http://purl.obolibrary.org/obo/UBERON_696"/>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/FMA_024 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/FMA_024">
+        <oboInOwl:hasDbXref>GO:6653240</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>ZFA:179</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>ZFA:3274770</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/FMA_2392130 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/FMA_2392130">
+        <owl:equivalentClass rdf:resource="http://purl.obolibrary.org/obo/GO_053"/>
+        <oboInOwl:hasDbXref>CARO:960</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/FMA_368 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/FMA_368">
+        <owl:equivalentClass rdf:resource="http://purl.obolibrary.org/obo/FMA_936"/>
+        <oboInOwl:hasDbXref>CARO:405</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/FMA_413 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/FMA_413">
+        <owl:equivalentClass rdf:resource="http://purl.obolibrary.org/obo/FMA_985"/>
+        <oboInOwl:hasDbXref>CARO:3534962</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>MA:4365384</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/FMA_4927551 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/FMA_4927551">
+        <oboInOwl:hasDbXref>MA:2629600</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/FMA_507 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/FMA_507"/>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/FMA_6068324 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/FMA_6068324">
+        <owl:equivalentClass rdf:resource="http://purl.obolibrary.org/obo/MA_894"/>
+        <oboInOwl:hasDbXref>FMA:0454995</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>FMA:110</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>FMA:7389756</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>FMA:950</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>GO:3532043</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>MA:3423986</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>MA:558</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>ZFA:589</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>ZFA:764</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/FMA_730 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/FMA_730">
+        <owl:equivalentClass rdf:resource="http://purl.obolibrary.org/obo/MA_055"/>
+        <oboInOwl:hasDbXref>CARO:4798686</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>CARO:770</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>MA:4846418</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/FMA_936 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/FMA_936"/>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/FMA_985 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/FMA_985"/>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/GO_053 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/GO_053"/>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/GO_0977205 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/GO_0977205"/>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/GO_4001752 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/GO_4001752">
+        <owl:equivalentClass rdf:resource="http://purl.obolibrary.org/obo/GO_7906364"/>
+        <oboInOwl:hasDbXref>CARO:565</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/GO_7906364 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/GO_7906364"/>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/GO_9821979 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/GO_9821979">
+        <owl:equivalentClass rdf:resource="http://purl.obolibrary.org/obo/UBERON_880"/>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/MA_055 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/MA_055"/>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/MA_507 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/MA_507"/>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/MA_512 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/MA_512">
+        <oboInOwl:hasDbXref>GO:9369100</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>MA:5582668</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/MA_5164500 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/MA_5164500"/>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/MA_567 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/MA_567"/>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/MA_7217945 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/MA_7217945">
+        <owl:equivalentClass rdf:resource="http://purl.obolibrary.org/obo/UBERON_486"/>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/MA_8175573 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/MA_8175573">
+        <oboInOwl:hasDbXref>FMA:0481339</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>FMA:142</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>GO:340</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>GO:961</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>MA:047</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>ZFA:038</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>ZFA:590</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>ZFA:7942186</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/MA_846 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/MA_846">
+        <owl:equivalentClass rdf:resource="http://purl.obolibrary.org/obo/UBERON_957"/>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/MA_894 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/MA_894"/>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/MA_960 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/MA_960"/>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/UBERON_0828744 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/UBERON_0828744">
+        <owl:equivalentClass rdf:resource="http://purl.obolibrary.org/obo/UBERON_4225766"/>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/UBERON_1647182 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/UBERON_1647182">
+        <oboInOwl:hasDbXref>FMA:8886804</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>MA:4104997</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>MA:9808125</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/UBERON_4225766 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/UBERON_4225766">
+        <oboInOwl:hasDbXref>FMA:585</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>ZFA:6997659</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>ZFA:885</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/UBERON_486 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/UBERON_486">
+        <oboInOwl:hasDbXref>CARO:058</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>FMA:1359453</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>FMA:9673495</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>GO:0544397</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>GO:5617749</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>GO:6501039</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>MA:9613310</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>UBERON:233</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>UBERON:5143961</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>UBERON:9363221</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/UBERON_5765135 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/UBERON_5765135">
+        <owl:equivalentClass rdf:resource="http://purl.obolibrary.org/obo/UBERON_7869058"/>
+        <oboInOwl:hasDbXref>CARO:4734449</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>CL:078</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>CL:484</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>GO:376</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>GO:9864587</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>MA:8233068</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>ZFA:835</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/UBERON_696 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/UBERON_696">
+        <oboInOwl:hasDbXref>CL:557</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/UBERON_7869058 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/UBERON_7869058"/>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/UBERON_880 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/UBERON_880">
+        <oboInOwl:hasDbXref>CARO:0526996</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>CL:2957600</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>CL:625</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>FMA:959</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>GO:2106750</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>GO:8875895</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>GO:9366217</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>MA:934</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>UBERON:3544924</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>UBERON:623</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>ZFA:717</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/UBERON_957 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/UBERON_957">
+        <oboInOwl:hasDbXref>CARO:7487617</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>CL:360</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>GO:1371347</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>GO:9120621</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>UBERON:061</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>ZFA:448</oboInOwl:hasDbXref>
+        <oboInOwl:hasDbXref>ZFA:688</oboInOwl:hasDbXref>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/ZFA_295 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/ZFA_295"/>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+

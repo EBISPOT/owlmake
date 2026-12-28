@@ -418,6 +418,231 @@ fn make_from_makefile(dir: &Path, makefile: &str, goals: &[&str]) -> (bool, Stri
     (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
 }
 
+/// `om make <goals>` over `makefile`, written at `dir`, or where `alone` from the plan of it,
+/// with the Makefile taken out: as [`make_from_makefile`] says it.
+fn make_from(dir: &Path, makefile: &str, alone: bool, goals: &[&str]) -> (bool, String) {
+    if !alone {
+        return make_from_makefile(dir, makefile, goals);
+    }
+    let planned = make_from_makefile(dir, makefile, &["--plan-only", "--regenerate"]);
+    if !planned.0 {
+        return planned;
+    }
+    std::fs::remove_file(dir.join("Makefile")).unwrap();
+    let out = std::process::Command::new(BIN).arg("make").args(goals).current_dir(dir).output().unwrap();
+    (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+}
+
+/// One class labelled `label`, in an ontology of that name.
+fn labelled(label: &str) -> String {
+    format!(
+        "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\nOntology(<http://example.org/{label}.owl>\n\
+         Declaration(Class(<http://example.org/C>))\n\
+         AnnotationAssertion(rdfs:label <http://example.org/C> \"{label}\")\n)\n"
+    )
+}
+
+/// `.PHONY` says that a target is made on every run, and nothing of what its recipe writes:
+/// the file of its name where a command's `-o` names it, over an older one, for the target
+/// that needs it, and the files beside it and no other where none does. A dry run prints
+/// the write.
+#[test]
+fn a_phony_target_is_the_file_its_recipe_writes() {
+    let cases: &[(&str, &str, &[&str], &[(&str, &str)], &[&str])] = &[
+        ("convert", "o.ofn: a.ofn\n\trobot convert -i a.ofn -o o.ofn\n", &["o.ofn"], &[("o.ofn", "\"a\"")], &[]),
+        (
+            "annotate",
+            "o.owl: a.ofn\n\trobot annotate -i a.ofn --ontology-iri http://example.org/x -o $@\n",
+            &["o.owl"],
+            &[("o.owl", "<owl:Ontology rdf:about=\"http://example.org/x\"")],
+            &[],
+        ),
+        ("no-ending", "o: a.ofn\n\trobot convert -i a.ofn -f ofn -o o\n", &["o"], &[("o", "Ontology(")], &[]),
+        ("moved", "o.ofn: a.ofn\n\trobot merge -i a.ofn -o t.ofn && mv t.ofn $@\n", &["o.ofn"], &[("o.ofn", "\"a\"")], &["t.ofn"]),
+        (
+            "edited",
+            "o.ofn: a.ofn\n\trobot convert -i a.ofn -o $@\n\tsed -i 's/\"a\"/\"z\"/' $@\n",
+            &["o.ofn"],
+            &[("o.ofn", "\"z\"")],
+            &[],
+        ),
+        (
+            "needed",
+            "final.ofn: o.ofn b.ofn\n\trobot merge -i o.ofn -i b.ofn -o $@\no.ofn: a.ofn\n\trobot convert -i a.ofn -o o.ofn\n",
+            &["final.ofn"],
+            &[("o.ofn", "\"a\""), ("final.ofn", "\"b\"")],
+            &[],
+        ),
+        (
+            "past-a-failure",
+            "o.ofn: a.ofn\n\tfalse\n\trobot convert -i a.ofn -o $@\n\tfalse\n",
+            &["-i", "o.ofn"],
+            &[("o.ofn", "\"a\"")],
+            &[],
+        ),
+        ("beside", "o.owl: a.ofn\n\trobot convert -i a.ofn -o side.ofn\n", &["o.owl"], &[("side.ofn", "\"a\"")], &["o.owl"]),
+        ("nowhere", "o.owl: a.ofn\n\trobot reason -i a.ofn -r ELK\n", &["o.owl"], &[], &["o.owl"]),
+        // A file of the target's name in another folder is another file.
+        (
+            "in-a-folder",
+            "o.owl: a.ofn\n\tmkdir -p tmp\n\trobot convert -i a.ofn -f ofn -o tmp/o.owl\n",
+            &["o.owl"],
+            &[("tmp/o.owl", "Ontology(")],
+            &["o.owl"],
+        ),
+        (
+            "in-a-folder-too",
+            "o.owl: a.ofn\n\tmkdir -p tmp\n\trobot convert -i a.ofn -f ofn -o tmp/o.owl merge -i b.ofn -o o.owl\n",
+            &["o.owl"],
+            &[("tmp/o.owl", "Ontology("), ("o.owl", "<rdf:RDF")],
+            &[],
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (name, rules, goals, held, absent) in cases {
+        for (from, alone) in [("makefile", false), ("plan", true)] {
+            let dir = workdir(&format!("phony-{name}-{from}"));
+            for label in ["a", "b"] {
+                std::fs::write(dir.join(format!("{label}.ofn")), labelled(label)).unwrap();
+            }
+            if *name == "convert" {
+                std::fs::write(dir.join("o.ofn"), "old\n").unwrap();
+            }
+            let (ok, err) = make_from(&dir, &format!(".PHONY: o o.ofn o.owl\n{rules}"), alone, goals);
+            let read = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap_or_default();
+            let lacks = held.iter().filter(|(file, text)| !read(file).contains(text)).map(|(file, _)| *file);
+            let extra = absent.iter().filter(|file| dir.join(file).exists()).copied();
+            let files: Vec<&str> = lacks.chain(extra).collect();
+            if !ok || !files.is_empty() {
+                wrong.push(format!("{name}, from the {from}: success {ok}, wrong {files:?}\n{err}"));
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+
+    let dir = workdir("phony-dry-run");
+    std::fs::write(dir.join("a.ofn"), labelled("a")).unwrap();
+    std::fs::write(dir.join("Makefile"), ".PHONY: o.ofn\no.ofn: a.ofn\n\trobot convert -i a.ofn -o o.ofn\n").unwrap();
+    let out = std::process::Command::new(BIN).args(["make", "-n", "o.ofn"]).current_dir(&dir).output().unwrap();
+    let said = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(said.contains("convert --input a.ofn --output o.ofn"), "{said}");
+    assert!(!dir.join("o.ofn").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A `cp` or `mv` onto the target whose source is not there fails, and the target with it:
+/// the ontology of the command before it is not the target, which stays as it was. A
+/// source that a command of the recipe wrote is there, whatever its name.
+#[test]
+fn a_copy_onto_the_target_of_a_file_that_is_not_there_fails_the_target() {
+    let merge = "robot merge -i a.ofn -o side.ofn";
+    // Whether the target is made, and what it then holds: `old` where it stays as it was.
+    let cases: &[(&str, String, bool, &str)] = &[
+        ("cp", format!("{merge}\n\tcp sied.ofn $@"), false, "old"),
+        ("mv", format!("{merge} && mv sied.ofn $@"), false, "old"),
+        ("cp-f", format!("{merge}\n\tcp -f sied.ofn $@"), false, "old"),
+        ("branch", format!("{merge}\n\tif [ -f side.ofn ]; then cp sied.ofn $@; fi"), false, "old"),
+        ("let-fail", format!("{merge}\n\t-cp sied.ofn $@"), true, "old"),
+        ("answered", format!("{merge}\n\tcp sied.ofn $@ || cp side.ofn $@"), true, "\"a\""),
+        ("there", format!("{merge}\n\tmv side.ofn $@"), true, "\"a\""),
+        (
+            "of-its-name",
+            "mkdir -p tmp\n\trobot convert -i a.ofn -f omn -o tmp/o.ofn && mv tmp/o.ofn $@".to_string(),
+            true,
+            "Ontology: ",
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (name, recipe, made, holds) in cases {
+        for (from, alone) in [("makefile", false), ("plan", true)] {
+            let dir = workdir(&format!("copied-{name}-{from}"));
+            std::fs::write(dir.join("o.ofn"), "old\n").unwrap();
+            std::fs::write(dir.join("a.ofn"), labelled("a")).unwrap();
+            let (ok, err) = make_from(&dir, &format!("o.ofn: a.ofn\n\t{recipe}\n"), alone, &["-B", "o.ofn"]);
+            let held = std::fs::read_to_string(dir.join("o.ofn")).unwrap_or_default();
+            if ok != *made || !held.contains(holds) || (!made && !err.contains("sied.ofn")) {
+                wrong.push(format!("{name}, from the {from}: success {ok}, holding {held}\n{err}"));
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A `convert` whose `--format` names no format fails where it stands and writes nothing,
+/// whatever its `-o` names: the target, which stays as it was, or a file beside it. What
+/// answers for it in the recipe answers for this. A format that exists is written under
+/// any name.
+#[test]
+fn a_format_that_does_not_exist_fails_the_convert() {
+    let convert = |rest: &str| format!("robot convert -i a.ofn {rest}");
+    // Whether the target is made, what it then holds, and the file beside it that there is not.
+    let cases: &[(&str, String, bool, &str, &str)] = &[
+        ("target", convert("-f nosuch -o $@"), false, "old", ""),
+        ("empty", convert("-f \"\" -o $@"), false, "old", ""),
+        ("beside", convert("-f nosuch -o side.ofn\n\trobot merge -i a.ofn -o $@"), false, "old", "side.ofn"),
+        ("goes-on", convert("-f nosuch -o $@ convert -f owl -o side.owl"), false, "old", "side.owl"),
+        ("then-next", convert("-f nosuch -o $@\n\ttouch side.txt"), false, "old", "side.txt"),
+        ("branch", format!("if [ -f a.ofn ]; then {}; fi", convert("-f nosuch -o $@")), false, "old", ""),
+        ("moved", "robot merge -i a.ofn -o $@.tmp && mv $@.tmp $@".to_string(), false, "old", "o.ofn.tmp"),
+        ("let-fail", convert("-f nosuch -o $@ || true"), true, "old", ""),
+        ("let-fail-beside", convert("-f nosuch -o side.ofn || true\n\trobot merge -i a.ofn -o $@"), true, "\"a\"", "side.ofn"),
+        ("answered", convert("-f nosuch -o $@ || robot merge -i a.ofn -o $@"), true, "\"a\"", ""),
+        ("exists", convert("-f OMN -o $@.tmp && mv $@.tmp $@"), true, "Ontology: ", "o.ofn.tmp"),
+    ];
+    let mut wrong = Vec::new();
+    for (name, recipe, made, holds, absent) in cases {
+        for (from, alone) in [("makefile", false), ("plan", true)] {
+            let dir = workdir(&format!("format-{name}-{from}"));
+            std::fs::write(dir.join("o.ofn"), "old\n").unwrap();
+            std::fs::write(dir.join("a.ofn"), labelled("a")).unwrap();
+            let (ok, err) = make_from(&dir, &format!("o.ofn: a.ofn\n\t{recipe}\n"), alone, &["-B", "o.ofn"]);
+            let held = std::fs::read_to_string(dir.join("o.ofn")).unwrap_or_default();
+            let left = !absent.is_empty() && dir.join(absent).exists();
+            if ok != *made || !held.contains(holds) || left || (!made && !err.contains("unknown format")) {
+                wrong.push(format!("{name}, from the {from}: success {ok}, {absent} there {left}, holding {held}\n{err}"));
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A recipe reads the file a check it lets fail leaves in the folder it runs in: from a
+/// line of its own, a chain and a script, with the Makefile and from the plan alone. The
+/// check that fails the target leaves its file too.
+#[test]
+fn a_check_with_no_output_folder_leaves_its_file_to_the_recipe() {
+    const FOUND: &str = "s,o\r\nhttp://e.org/a,http://e.org/b\r\n";
+    let makefile = ".PHONY: fails\n\
+         line.txt: x.ofn\n\trobot verify -i $< --queries line.rq || true\n\tcp line.csv $@\n\
+         chain.ofn: x.ofn\n\trobot merge -i $< verify --queries sub/chain.rq --fail-on-violation false annotate --ontology-iri http://e.org/o -o $@\n\
+         script.txt: x.ofn\n\tsh check.sh\n\tcat script.csv > $@\n\
+         fails: x.ofn\n\trobot verify -i $< --queries fails.rq\n";
+    for alone in [false, true] {
+        let dir = workdir(&format!("found-{alone}"));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("x.ofn"), "Ontology(\nSubClassOf(<http://e.org/a> <http://e.org/b>)\n)\n").unwrap();
+        for name in ["line", "sub/chain", "script", "fails"] {
+            let query = "SELECT ?s ?o WHERE { ?s <http://www.w3.org/2000/01/rdf-schema#subClassOf> ?o }";
+            std::fs::write(dir.join(format!("{name}.rq")), query).unwrap();
+        }
+        std::fs::write(dir.join("check.sh"), "robot verify -i x.ofn --queries script.rq || true\n").unwrap();
+        let (ok, said) = make_from(&dir, makefile, alone, &["line.txt", "chain.ofn", "script.txt"]);
+        assert!(ok, "alone {alone}: {said}");
+        let fails = std::process::Command::new(BIN).args(["make", "fails"]).current_dir(&dir).output().unwrap();
+        assert!(!fails.status.success(), "alone {alone}");
+        assert_eq!(dir.join("Makefile").exists(), !alone);
+        for file in ["line.csv", "line.txt", "chain.csv", "script.csv", "script.txt", "fails.csv"] {
+            let found = std::fs::read_to_string(dir.join(file)).unwrap_or_else(|e| panic!("alone {alone}: {file}: {e}"));
+            assert_eq!(found, FOUND, "alone {alone}: {file}");
+        }
+        assert!(dir.join("chain.ofn").exists(), "alone {alone}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// A recipe merges the equivalent classes of an ontology that imports another as
 /// the command does: over what it imports, writing its own axioms and the import,
 /// and leaving the classes renamed in the import for the commands after it. As
@@ -456,6 +681,31 @@ fn a_recipe_merges_equivalent_sets_across_an_import() {
         let expected = std::fs::read_to_string(fixtures.join(format!("{name}.robot.owl"))).unwrap();
         assert_eq!(std::fs::read_to_string(dir.join(format!("{name}.owl"))).unwrap(), expected, "{name}");
     }
+}
+
+/// A command that reads an ontology's imports from files is given the axioms a merge
+/// left them, an equivalence of classes that have all become one among them: `measure`
+/// counts it, as it does in one command line and as ROBOT does with UBERON's plugin
+/// (`scripts/gen_uberon_plugin_fixture.sh`). The names it counts for the ontology alone
+/// are not compared: ROBOT counts those of the imports among them.
+#[test]
+fn a_recipe_measures_what_a_merge_left_of_an_import() {
+    let dir = workdir("equivalent-sets-measured");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/uberon-plugin");
+    for file in ["imports.ofn", "imports-leaf.ofn", "catalog-v001.xml"] {
+        std::fs::copy(fixtures.join(file), dir.join(file)).unwrap();
+    }
+    let makefile = "measured.csv: imports.ofn\n\trobot uberon:merge-equivalent-sets -i $< -s UBERON=10 -s CL=9 \
+                    measure --metrics extended -o $@\n";
+    let (built, said) = make_from_makefile(&dir, makefile, &["measured.csv"]);
+    assert!(built, "{said}");
+    let compared = |file: std::path::PathBuf| -> Vec<String> {
+        let names = |row: &str| row.starts_with("signature_entity_count,") || row.starts_with("namespace_entity_count,");
+        std::fs::read_to_string(file).unwrap().lines().filter(|row| !names(row)).map(str::to_string).collect()
+    };
+    let expected = compared(fixtures.join("imports.measured.robot.csv"));
+    assert!(expected.iter().any(|row| row.starts_with("axiom_count_incl,")));
+    assert_eq!(compared(dir.join("measured.csv")), expected);
 }
 
 /// make's options for how it reports and when it starts a job change nothing of a build,
@@ -508,6 +758,43 @@ fn a_line_with_an_option_for_how_make_reports_builds_as_without_it() {
         let _ = std::fs::remove_file(dir.join("good.txt"));
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A line that leaves a variable as an `override` above it has it changes nothing, and the
+/// command it runs is run all the same, once: from the Makefile and from the plan alone, as
+/// GNU Make 4.3 has it.
+#[test]
+fn a_command_on_a_line_that_an_override_outranks_is_run() {
+    for assigns in [":= $(shell echo ran >> log.txt; echo lost)", "!= echo ran >> log.txt; echo lost"] {
+        for alone in [false, true] {
+            let dir = workdir("command-below-an-override");
+            let makefile = format!("override KEPT = kept\nKEPT {assigns}\nout.txt:\n\techo \"$(KEPT)\" > $@\n");
+            let (ok, said) = make_from(&dir, &makefile, alone, &["out.txt"]);
+            assert!(ok, "`KEPT {assigns}`, alone: {alone}\n{said}");
+            let holds = ["out.txt", "log.txt"].map(|file| std::fs::read_to_string(dir.join(file)).unwrap_or_default());
+            assert_eq!(holds, ["kept\n", "ran\n"], "`KEPT {assigns}`, alone: {alone}\n{said}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+}
+
+/// A line that is a command alone is run for what it does. One whose command prints text
+/// would be a line of the build configuration, which GNU Make 4.3 stops at too, and no build
+/// goes on with it: from the Makefile and from the plan alone.
+#[test]
+fn a_line_that_is_a_command_which_prints_text_fails_the_build() {
+    for (command, builds) in [("echo ran >> log.txt", true), ("echo ran >> log.txt; echo said", false)] {
+        for alone in [false, true] {
+            let dir = workdir("line-that-prints");
+            let makefile = format!("$(shell {command})\nout.txt:\n\tcp log.txt $@\n");
+            let (ok, said) = make_from(&dir, &makefile, alone, &["out.txt"]);
+            assert_eq!(ok, builds, "`{command}`, alone: {alone}\n{said}");
+            assert_eq!(said.contains("printed `said`"), !builds, "`{command}`, alone: {alone}\n{said}");
+            let made = std::fs::read_to_string(dir.join("out.txt")).ok();
+            assert_eq!(made.as_deref(), builds.then_some("ran\n"), "`{command}`, alone: {alone}\n{said}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
 }
 
 /// A command that copies, moves, makes or removes files and is given too few
@@ -711,7 +998,8 @@ fn a_robot_line_opens_over_its_input_file_before_an_input_iri() {
 /// Hold what each of `commands` writes to a file of `fixture`'s `robot` folder, run as a
 /// command and as the recipe of a build from the plan alone. A command is given with the
 /// name of its output and that of the file it is held to; the fixture's other files are
-/// where it runs. Returns that directory.
+/// where it runs. What `explain` writes is its report, unless the command names a file for
+/// that itself. Returns that directory.
 fn written_as_robot_writes(fixture: &str, commands: &[(String, String, String)]) -> PathBuf {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(fixture);
     let dir = workdir(&format!("{fixture}-{}", commands[0].1));
@@ -730,16 +1018,20 @@ fn written_as_robot_writes(fixture: &str, commands: &[(String, String, String)])
         let out = std::process::Command::new(BIN).args(args).current_dir(&dir).output().unwrap();
         assert!(out.status.success(), "om {line}: {}", String::from_utf8_lossy(&out.stderr));
     };
+    let writing = |command: &str| match command.contains("explain ") && !command.contains("--explanation ") {
+        true => format!("{command} --explanation"),
+        false => format!("{command} -o"),
+    };
     std::fs::create_dir_all(dir.join("command")).unwrap();
     for (command, wrote, _) in commands {
-        om(&format!("{command} -o command/{wrote}"));
+        om(&format!("{} command/{wrote}", writing(command)));
     }
     same("command");
 
     let targets: Vec<String> = commands.iter().map(|(_, wrote, _)| format!("build/{wrote}")).collect();
     let mut makefile = format!("all: {}\n", targets.join(" "));
     for ((command, _, _), target) in commands.iter().zip(&targets) {
-        makefile += &format!("\n{target}:\n\tmkdir -p build && robot {command} -o $@\n");
+        makefile += &format!("\n{target}:\n\tmkdir -p build && robot {} $@\n", writing(command));
     }
     std::fs::write(dir.join("Makefile"), makefile).unwrap();
     om("make --plan-only --regenerate");
@@ -765,6 +1057,391 @@ fn a_repaired_axiom_is_the_ontologys_own_beside_an_import_that_states_it() {
     ];
     let commands = commands.map(|(command, name)| (command.to_string(), name.to_string(), name.to_string()));
     let _ = std::fs::remove_dir_all(written_as_robot_writes("repair-with-imports", &commands));
+}
+
+/// `explain` names every ontology that states an axiom: the examined one, where a `reason`
+/// before it asserted what an import states as well, and each import that does. After
+/// `reason --create-new-ontology true` the ontology has no import, so none is named; its
+/// classes are still unsatisfiable by what the imports stated, but the roots among them are
+/// looked for in the ontology alone, as every class is under `emr`. Whatever command follows
+/// such a `reason` has what the imports stated, with what a command before added to them;
+/// the ontology `explain` writes, and that of its explanations, hold nothing of it but the
+/// classes they name. An entity is named by the label a document read gave it, in a report
+/// and in a comment, though the ontology does not state it. As ROBOT 1.9.11 writes the
+/// reports (`scripts/gen_explained_by_imports_fixture.sh`).
+#[test]
+fn explain_names_every_ontology_that_states_an_axiom() {
+    let reasoned = "reason -i edit.ofn --reasoner structural";
+    let unsatisfiable = "--mode unsatisfiability --unsatisfiable";
+    let mut commands = vec![(format!("explain -i edit.ofn --reasoner hermit {unsatisfiable} all"), "read.md".to_string())];
+    let new = format!("{reasoned} --create-new-ontology true");
+    for reasoner in ["hermit", "elk"] {
+        let explain = |classes: &str| format!("explain --reasoner {reasoner} {unsatisfiable} {classes}");
+        commands.push((format!("{reasoned} {}", explain("root")), format!("{reasoner}-root.md")));
+        commands.push((format!("{reasoned} {}", explain("all")), format!("{reasoner}-all.md")));
+        commands.push((format!("{new} {}", explain("root")), format!("{reasoner}-new-root.md")));
+        commands.push((format!("{new} {}", explain("all")), format!("{reasoner}-new-all.md")));
+    }
+    let explain = |reasoner: &str| format!("explain --reasoner {reasoner} {unsatisfiable} all");
+    commands.push((format!("{new} {}", explain("emr")), "emr-new-all.md".to_string()));
+    let materialized = "materialize -i whole.ofn --reasoner elk reason --reasoner structural";
+    let materialized = format!("{materialized} --create-new-ontology true {}", explain("hermit"));
+    commands.push((materialized, "materialized-new-all.md".to_string()));
+    let explained = format!("{new} {} --explanation given.md", explain("hermit"));
+    commands.push((explained.clone(), "given.ofn".to_string()));
+    let explanations = format!("{explained} annotate --ontology-iri http://example.org/explanations.owl");
+    commands.push((explanations, "explanations.ofn".to_string()));
+    let unlabelled = format!("merge -i edit.ofn remove --axioms annotation {}", explain("hermit"));
+    commands.push((unlabelled, "unlabelled.md".to_string()));
+    let commands: Vec<_> = commands.into_iter().map(|(command, name)| (command, name.clone(), name)).collect();
+    let dir = written_as_robot_writes("explained-by-imports", &commands);
+
+    let robot = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/explained-by-imports/robot");
+    let om = |args: Vec<&str>| std::process::Command::new(BIN).args(args).current_dir(&dir).output().unwrap();
+    let axiom = ["--axiom", "A SubClassOf D", "--explanation", "axiom.md"];
+    for (command, name) in [
+        ("explain -i edit.ofn --reasoner hermit".to_string(), "read-entailed.md"),
+        (format!("{reasoned} explain --reasoner hermit"), "hermit-entailed.md"),
+        (format!("{reasoned} explain --reasoner elk"), "elk-entailed.md"),
+    ] {
+        let out = om(command.split(' ').chain(axiom).collect());
+        assert!(out.status.success(), "{command}: {}", String::from_utf8_lossy(&out.stderr));
+        let read = |path: PathBuf| std::fs::read_to_string(path).unwrap();
+        assert_eq!(read(dir.join("axiom.md")), read(robot.join(name)), "{command}");
+    }
+    // The ontology is not in the profile, which fails the command.
+    let validate = format!("{new} validate-profile --profile EL -o");
+    let recipe = format!("profile.txt:\n\trobot {validate} $@ || true\n");
+    let violations = std::fs::read_to_string(robot.join("profile.txt")).unwrap();
+    assert!(!om(validate.split(' ').chain(["profile.txt"]).collect()).status.success());
+    assert_eq!(std::fs::read_to_string(dir.join("profile.txt")).unwrap(), violations, "{validate}");
+    std::fs::remove_file(dir.join("owlmake.yaml")).unwrap();
+    std::fs::remove_file(dir.join("profile.txt")).unwrap();
+    let (made, said) = make_from(&dir, &recipe, true, &["profile.txt"]);
+    assert!(made, "{said}");
+    assert_eq!(std::fs::read_to_string(dir.join("profile.txt")).unwrap(), violations, "build: {validate}");
+    // Nothing is asserted here, so the new ontology names no class.
+    let command = format!("{reasoned} --axiom-generators EquivalentClass --create-new-ontology true explain --reasoner hermit");
+    let out = om(command.split(' ').chain(axiom).collect());
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && error.contains("A names no class"), "{command}: {error}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `reason --axiom-generators PropertyAssertion` asserts what the named reasoner infers of
+/// properties. `elk` and `emr` infer nothing of them, so nothing is asserted. The
+/// structural reasoner gives the relations the ontology and its imports state, and gives
+/// the values they state to each data property below the one stated. As ROBOT 1.9.11
+/// writes them (`scripts/gen_property_assertions_fixture.sh`).
+#[test]
+fn a_reasoner_asserts_the_property_assertions_it_infers() {
+    let mut commands = Vec::new();
+    let mut reason = |input: &str, reasoner: &str, name: &str, options: &str| {
+        let command = format!("reason -i {input} --reasoner {reasoner} --axiom-generators PropertyAssertion{options}");
+        commands.push((command, format!("{name}.ofn"), format!("{name}.ofn")));
+    };
+    for reasoner in ["elk", "emr", "structural"] {
+        reason("values.ofn", reasoner, reasoner, "");
+        reason("values.ofn", reasoner, &format!("{reasoner}-new"), " --create-new-ontology true");
+    }
+    reason("edit.ofn", "elk", "elk-imports", "");
+    reason("values.ofn", "elk", "elk-annotated", " --annotate-inferred-axioms true");
+    reason("edit.ofn", "structural", "structural-imports", "");
+    reason("edit.ofn", "structural", "structural-unstated", " --exclude-duplicate-axioms true");
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("property-assertions", &commands));
+}
+
+/// `hermit` gives an individual the values that it, or an individual that is the same, is
+/// stated to have of a data property or of one below it, and none for an equivalent
+/// property. A literal of a datatype it does not support is one of
+/// `internal:anonymous-constants`. `jfact` gives no value. As ROBOT 1.9.11 writes them
+/// (`scripts/gen_data_values_fixture.sh`).
+#[test]
+fn hermit_asserts_the_inferred_values_of_data_properties() {
+    let mut commands = Vec::new();
+    for (name, options) in [
+        ("hermit", ""),
+        ("hermit-new", " --create-new-ontology true"),
+        ("hermit-unstated", " --exclude-duplicate-axioms true"),
+        ("jfact", ""),
+    ] {
+        let reasoner = name.split('-').next().unwrap();
+        let command = format!("reason -i edit.ofn --reasoner {reasoner} --axiom-generators PropertyAssertion{options}");
+        commands.push((command, format!("{name}.ofn"), format!("{name}.ofn")));
+    }
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("data-values", &commands));
+}
+
+/// Of explanations that are equally short, `explain` gives the one ROBOT 1.9.11 most often
+/// gives, and `reason` with `elk` names eleven unsatisfiable classes in its order
+/// (`scripts/gen_equal_explanations_fixture.sh`).
+#[test]
+fn explain_gives_the_usual_one_of_equally_short_explanations() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/equal-explanations");
+    let recorded = |name: &str| std::fs::read_to_string(fixtures.join("robot").join(name)).unwrap();
+    let dir = workdir("equal-explanations");
+    let om = |args: &[&str]| {
+        let out = std::process::Command::new(BIN).args(args).current_dir(&fixtures).output().unwrap();
+        String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).into_owned()
+    };
+    for (name, sub, sup) in [("two", "C0", "C2"), ("routes", "S", "T")] {
+        let axiom = format!("http://example.org/{sub} SubClassOf http://example.org/{sup}");
+        let (input, wrote) = (format!("{name}.ofn"), dir.join(format!("{name}.md")));
+        let said = om(&[
+            "explain", "-i", &input, "--reasoner", "ELK", "--axiom", &axiom, "--explanation", wrote.to_str().unwrap(),
+        ]);
+        assert_eq!(std::fs::read_to_string(&wrote).expect(&said), recorded(&format!("{name}.md")), "{name}");
+    }
+    let output = dir.join("reasoned.ofn");
+    let said = om(&["reason", "-i", "unsatisfiable.ofn", "--reasoner", "ELK", "-o", output.to_str().unwrap()]);
+    let named: String =
+        said.lines().filter_map(|l| l.split_once("    unsatisfiable: ")).map(|(_, c)| format!("{c}\n")).collect();
+    assert_eq!(named, recorded("unsatisfiable.txt"), "{said}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The structural reasoner has a class told equal to `owl:Thing` or to `owl:Nothing` in
+/// its node. `reduce` keeps an axiom the hierarchy does not lead to, MIREOT extraction
+/// declares `owl:Thing` where a class equal to it brings it, and `materialize` refuses an
+/// ontology with a class equal to `owl:Nothing` unless it has an object property to
+/// materialize. As ROBOT 1.9.11 writes them (`scripts/gen_equal_to_the_ends_fixture.sh`).
+#[test]
+fn the_structural_reasoner_has_the_classes_equal_to_thing_and_nothing() {
+    let mireot = |from: &str, terms: &[&str]| {
+        let terms: String = terms.iter().map(|t| format!(" --lower-term {t}")).collect();
+        format!("extract -i {from} --method MIREOT{terms}")
+    };
+    let (thing, nothing) = ("http://www.w3.org/2002/07/owl#Thing", "http://www.w3.org/2002/07/owl#Nothing");
+    let commands = [
+        ("reduce -i top.ofn --reasoner structural".to_string(), "top-reduced.ofn"),
+        (mireot("top.ofn", &["http://example.org/P"]), "top-lower.ofn"),
+        (mireot("top.ofn", &[thing]), "top-thing.ofn"),
+        (mireot("top.ofn", &["http://example.org/R", thing]), "top-both.ofn"),
+        (mireot("bottom.ofn", &["http://example.org/P"]), "bottom-lower.ofn"),
+        (mireot("bottom.ofn", &[nothing]), "bottom-nothing.ofn"),
+        ("materialize -i restricted.ofn --reasoner structural".to_string(), "restricted.ofn"),
+    ];
+    let commands = commands.map(|(command, name)| (command, name.to_string(), name.to_string()));
+    let dir = written_as_robot_writes("equal-to-the-ends", &commands);
+    for (command, refusal) in [
+        ("materialize -i bottom.ofn --reasoner structural".to_string(), "unsatisfiable: http://example.org/X"),
+        (mireot("below-nothing.ofn", &["http://example.org/X"]), "so its ancestors never end"),
+    ] {
+        let args = format!("{command} -o refused.ofn");
+        let out = std::process::Command::new(BIN).args(args.split(' ')).current_dir(&dir).output().unwrap();
+        let said = String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).into_owned();
+        assert!(!out.status.success() && said.contains(refusal), "{command}: {said}");
+        assert!(!dir.join("refused.ofn").exists(), "{command}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Why a class that has no members is below another is why it has none, and why every
+/// class is below one that `owl:Thing` is below is why `owl:Thing` is. As ROBOT 1.9.11
+/// writes them (`scripts/gen_reasoner_readings_fixture.sh`).
+#[test]
+fn explain_gives_the_reason_a_class_has_no_members() {
+    let files = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/reasoner-readings");
+    let dir = workdir("reasons-for-no-members");
+    for name in ["unsatisfiable", "disjoint", "above-thing"] {
+        for reasoner in ["elk", "emr", "whelk"] {
+            let report = dir.join(format!("{name}.{reasoner}.md"));
+            let out = std::process::Command::new(BIN)
+                .args(["explain", "--reasoner", reasoner, "--axiom"])
+                .arg("http://example.org/C SubClassOf http://example.org/D")
+                .arg("-i")
+                .arg(files.join(format!("{name}.ofn")))
+                .arg("--explanation")
+                .arg(&report)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{name}, {reasoner}: {}", String::from_utf8_lossy(&out.stderr));
+            let read = |path: PathBuf| std::fs::read_to_string(path).unwrap();
+            let robot = files.join("robot").join(report.file_name().unwrap());
+            assert_eq!(read(report), read(robot), "{name}, {reasoner}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// `materialize` leaves out a term that names no IRI, and says which. With no term left it
+/// materializes every object property, and with one that is no property of the ontology
+/// none. As ROBOT 1.9.11 writes them (`scripts/gen_reasoner_readings_fixture.sh`).
+#[test]
+fn materialize_leaves_out_a_term_it_cannot_read() {
+    let commands = [
+        ("--term nope:x", "unread-term.ofn"),
+        ("--term-file unread-terms.txt", "unread-terms.ofn"),
+        ("--term nope:x --term http://example.org/r", "read-term.ofn"),
+        ("--term nope:x --term http://example.org/other", "other-term.ofn"),
+    ];
+    let commands = commands
+        .map(|(terms, name)| (format!("materialize -i properties.ofn --reasoner elk {terms}"), name.to_string(), name.to_string()));
+    let dir = written_as_robot_writes("reasoner-readings", &commands);
+    let args = format!("{} -o out.ofn", commands[0].0);
+    let out = std::process::Command::new(BIN).args(args.split(' ')).current_dir(&dir).output().unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(said.contains("term `nope:x` is left out"), "{said}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// jfact takes `owl:topDataProperty` in every axiom but a disjointness: every individual
+/// has a value of it and none has all its values in one range. It reads past a key, and it
+/// refuses an ontology that states a number too large for its datatype, naming the number.
+/// As ROBOT 1.9.11 writes and refuses them (`scripts/gen_reasoner_readings_fixture.sh`).
+#[test]
+fn jfact_reads_the_top_data_property_keys_and_numbers_in_its_own_way() {
+    let dir = workdir("jfact-readings");
+    let files = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/reasoner-readings");
+    let reason = |input: &Path, reasoner: &str| {
+        let output = dir.join("out.ofn");
+        let _ = std::fs::remove_file(&output);
+        let out = std::process::Command::new(BIN)
+            .args(["reason", "--reasoner", reasoner, "--include-indirect", "true"])
+            .args(["--equivalent-classes-allowed", "all"])
+            .args(["--axiom-generators", "SubClass EquivalentClass ClassAssertion PropertyAssertion"])
+            .arg("-i")
+            .arg(input)
+            .arg("-o")
+            .arg(&output)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stderr).into_owned();
+        std::fs::read_to_string(output).map_err(|_| said)
+    };
+    for name in ["top-data.ofn", "numbers.ofn"] {
+        let robot = std::fs::read_to_string(files.join("robot").join(name)).unwrap();
+        assert_eq!(reason(&files.join(name), "jfact").unwrap(), robot, "{name}");
+    }
+    let refused = reason(&files.join("top-data.ofn"), "hermit").unwrap_err();
+    assert!(refused.contains("owl:topDataProperty is only allowed to occur"), "{refused}");
+
+    let inconsistent = "ontology is inconsistent";
+    let below = "SubDataPropertyOf(owl:topDataProperty :g) SubDataPropertyOf(:g :h)";
+    for (axioms, refusal) in [
+        ("FunctionalDataProperty(owl:topDataProperty)".to_string(), inconsistent),
+        ("NegativeDataPropertyAssertion(owl:topDataProperty :a \"1\")".to_string(), inconsistent),
+        (format!("{below} FunctionalDataProperty(:h)"), inconsistent),
+        (format!("{below} NegativeDataPropertyAssertion(:h :a \"1\")"), inconsistent),
+        (format!("{below} SubDataPropertyOf(:h owl:bottomDataProperty)"), inconsistent),
+        ("EquivalentDataProperties(owl:topDataProperty :g) FunctionalDataProperty(:g)".to_string(), inconsistent),
+        ("SubClassOf(:C DataExactCardinality(0 owl:topDataProperty))".to_string(), "ontology is incoherent"),
+        ("DisjointDataProperties(:g owl:topDataProperty)".to_string(), "owl:topDataProperty is only allowed to occur"),
+        ("DataPropertyAssertion(:g :a \"70000\"^^xsd:short)".to_string(), "\"70000\" is no value of datatype"),
+        ("SubClassOf(:C DataHasValue(:g \"-1\"^^xsd:unsignedInt))".to_string(), "\"-1\" is no value of datatype"),
+        ("DataPropertyRange(:g DataOneOf(\"0\"^^xsd:positiveInteger))".to_string(), "\"0\" is no value of datatype"),
+    ] {
+        let input = dir.join("in.ofn");
+        let prefixes = "Prefix(:=<http://example.org/>)\nPrefix(owl:=<http://www.w3.org/2002/07/owl#>)\n\
+                        Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)\n";
+        std::fs::write(&input, format!("{prefixes}Ontology(<http://example.org/t.owl>\n{axioms}\n)\n")).unwrap();
+        let said = reason(&input, "jfact").expect_err(&axioms);
+        assert!(said.contains(refusal), "{axioms}: {said}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// `diff` compares what the ontology handed to it states itself, not what its imports
+/// do. After `reason --create-new-ontology true`, which takes its imports out, `measure`
+/// still counts what they state, but for the metrics of logical axioms alone. As ROBOT
+/// 1.9.11 writes them (`scripts/gen_former_imports_fixture.sh`).
+#[test]
+fn a_command_is_handed_an_ontology_with_the_imports_robot_gives_it() {
+    let reasoned = "reason -i edit.ofn --reasoner ELK";
+    let new = format!("{reasoned} --create-new-ontology true");
+    let commands = [
+        (format!("{new} diff --right edit.ofn"), "new.txt"),
+        (format!("{new} diff --right edit.ofn --labels true"), "new-labels.txt"),
+        (format!("{reasoned} diff --right edit.ofn"), "reasoned.txt"),
+        ("merge -i edit.ofn --collapse-import-closure false diff --right edit.ofn".to_string(), "merged.txt"),
+        (format!("{new} measure --metrics all"), "new.tsv"),
+        (format!("{reasoned} measure --metrics all"), "reasoned.tsv"),
+    ];
+    let commands = commands.map(|(command, name)| (command, name.to_string(), name.to_string()));
+    let dir = written_as_robot_writes("former-imports", &commands);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// An ontology `reason` or `materialize` asserts nothing in is written as it was read, with
+/// a declaration of each entity only an import names. One the command changes is written
+/// without them, and so is one that `elk` or `whelk` probes an object property of. A
+/// class is asserted below no class equivalent to it. As ROBOT 1.9.11 writes them
+/// (`scripts/gen_declared_by_reason_fixture.sh`).
+#[test]
+fn reason_leaves_an_ontology_it_asserts_nothing_in_as_it_was_read() {
+    let equivalent = "--axiom-generators EquivalentClass";
+    let unstated = "--exclude-duplicate-axioms true";
+    let mut commands = vec![
+        (format!("reason -i edit.ofn {unstated}"), "unstated.ofn".to_string()),
+        ("reason -i edit.ofn".into(), "asserted.ofn".into()),
+        (
+            format!("reason -i edit.ofn {equivalent} annotate --version-iri http://example.org/v1"),
+            "annotated.ofn".into(),
+        ),
+        (
+            "materialize -i edit-related.ofn --reasoner whelk --term http://example.org/none".into(),
+            "materialized.ofn".into(),
+        ),
+        (format!("reason -i mutual.ofn --reasoner hermit {unstated}"), "mutual.ofn".into()),
+        (
+            "reason -i mutual.ofn --reasoner hermit --annotate-inferred-axioms true".into(),
+            "mutual-annotated.ofn".into(),
+        ),
+    ];
+    for reasoner in ["elk", "emr", "whelk", "hermit"] {
+        commands.push((format!("reason -i edit.ofn --reasoner {reasoner} {equivalent}"), format!("{reasoner}.ofn")));
+        commands.push((
+            format!("reason -i edit-related.ofn --reasoner {reasoner} {equivalent}"),
+            format!("{reasoner}-related.ofn"),
+        ));
+    }
+    let commands: Vec<_> = commands.into_iter().map(|(command, name)| (command, name.clone(), name)).collect();
+    let dir = written_as_robot_writes("declared-by-reason", &commands);
+
+    // An ontology with no IRI is given one for as long as its expressions are
+    // materialized, so it is changed.
+    for (command, declared) in [
+        (format!("reason --reasoner elk {equivalent}"), true),
+        (format!("reason --reasoner emr {equivalent}"), false),
+        ("materialize".to_string(), false),
+    ] {
+        let line = format!("{command} -i anonymous.ofn -o anonymous-out.ofn");
+        let out = std::process::Command::new(BIN).args(line.split(' ')).current_dir(&dir).output().unwrap();
+        assert!(out.status.success(), "om {line}: {}", String::from_utf8_lossy(&out.stderr));
+        let written = std::fs::read_to_string(dir.join("anonymous-out.ofn")).unwrap();
+        assert_eq!(written.contains("Declaration(NamedIndividual(<http://example.org/lone>))"), declared, "{line}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The structural reasoner infers from what it is told, and is told what `reason` asserts:
+/// with `--include-indirect` the superclasses further up stay. Of an ontology that
+/// `--create-new-ontology` made over imports, the imports tell which classes are
+/// equivalent and which are below `owl:Thing`, and the ontology alone what else a class is
+/// below. As ROBOT 1.9.11 writes them (`scripts/gen_structural_hierarchy_fixture.sh`).
+#[test]
+fn the_structural_reasoner_infers_from_what_it_is_told() {
+    let structural = "reason --reasoner structural";
+    let indirect = "--include-indirect true";
+    let new = "--create-new-ontology true";
+    let term = "--term http://example.org";
+    let only = "--trim false --axioms subclass --preserve-structure false";
+    let commands = [
+        (format!("{structural} -i chain.ofn {indirect}"), "chain-indirect.ofn"),
+        (format!("{structural} -i cycles.ofn {new}"), "cycles.ofn"),
+        (format!("{structural} -i edit.ofn {indirect}"), "edit-indirect.ofn"),
+        (format!("reason -i edit.ofn {new} --exclude-owl-thing true remove {term}/D {structural}"), "untold-class.ofn"),
+        (
+            format!("reason -i edit.ofn {new} remove {term}/X {term}/Y {term}/E {only} {structural}"),
+            "untold-cycle.ofn",
+        ),
+        (
+            format!("reason -i edit.ofn {new} remove {term}/N {term}/N2 {term}/E {only} {structural} {indirect}"),
+            "untold-parts.ofn",
+        ),
+    ];
+    let commands = commands.map(|(command, name)| (command, name.to_string(), name.to_string()));
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("structural-hierarchy", &commands));
 }
 
 /// An imported document imports what its import statements name, in whatever syntax it is
@@ -878,6 +1555,45 @@ fn axioms_that_differ_in_the_order_of_a_set_are_one() {
     ];
     let commands = commands.map(|(command, name)| (command.to_string(), name.to_string(), name.to_string()));
     let _ = std::fs::remove_dir_all(written_as_robot_writes("set-order", &commands));
+}
+
+/// `odk:normalize` makes the normalizations its options ask for and no other: with
+/// `--add-source true` alone, as the ODK's import modules and the ChEBI slim open, it
+/// declares no subset and no synonym type. `--all` is every one but `--add-source`, less
+/// what a switch beside it turns off. What an import states is neither declared nor merged.
+/// As ROBOT 1.9.10 and the plugin of `odkfull:v1.6.1` write them
+/// (`scripts/gen_normalize_fixture.sh`).
+#[test]
+fn normalize_makes_the_normalizations_it_is_asked_for() {
+    let lines = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/normalize/lines.txt");
+    let lines = std::fs::read_to_string(lines).unwrap();
+    let commands: Vec<(String, String, String)> = lines
+        .lines()
+        .map(|line| {
+            let (name, command) = line.split_once('\t').unwrap();
+            (command.to_string(), format!("{name}.ofn"), format!("{name}.ofn"))
+        })
+        .collect();
+    assert_eq!(commands.len(), 13);
+    let dir = written_as_robot_writes("normalize", &commands);
+    let plan = std::fs::read_to_string(dir.join("owlmake.yaml")).unwrap();
+    for step in [
+        "- {op: normalize, add_source: true}",
+        "- {op: normalize, merge_axioms: true, synonym_decls: true}",
+    ] {
+        assert!(plan.contains(step), "the plan does not say `{step}`:\n{plan}");
+    }
+    for (options, said) in [
+        ("--subset-decls yes", "arg for subset-decls must be true or false"),
+        ("--subset-decls true --base-iri foo", "INVALID IRI ERROR base-iri \"foo\" is not a valid CURIE or IRI"),
+    ] {
+        let args = format!("odk:normalize -i edit.ofn {options} -o refused.ofn");
+        let out = std::process::Command::new(BIN).args(args.split(' ')).current_dir(&dir).output().unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && stderr.contains(said), "{options}: {stderr}");
+        assert!(!dir.join("refused.ofn").exists(), "{options}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// An ontology that is subtracted takes out what it imports states too, at any depth, and
@@ -1016,6 +1732,33 @@ fn a_merge_finds_the_closure_a_new_ontology_was_made_over() {
     let _ = std::fs::remove_dir_all(written_as_robot_writes("undeclared-in-imports", &commands));
 }
 
+/// The closure of the ontology `reason --create-new-ontology` makes gives a type to what it
+/// declares, and to no entity it only names, whether a command takes out the imports or not.
+/// A merge gives the ontology what the closure states and attributes none of it to an
+/// import. As ROBOT 1.9.11 writes them (`scripts/gen_undeclared_in_imports_fixture.sh`).
+#[test]
+fn the_closure_a_new_ontology_was_made_over_types_what_it_declares_and_defines_nothing() {
+    let mut commands = Vec::new();
+    for (name, option) in [("new", "--create-new-ontology"), ("annotated", "--create-new-ontology-with-annotations")] {
+        let both = "--annotate-derived-from true --annotate-defined-by true";
+        let mut then = vec![
+            ("merge --annotate-defined-by true".to_string(), "-defined.ofn".to_string()),
+            (format!("merge -i other.ofn {both}"), "-attributed.ofn".to_string()),
+            (format!("merge {both} --collapse-import-closure false merge"), "-kept.ofn".to_string()),
+        ];
+        for format in ["owl", "ttl", "ofn"] {
+            then.push((String::new(), format!(".{format}")));
+            then.push(("remove --select imports".to_string(), format!("-removed.{format}")));
+        }
+        for (then, wrote) in then {
+            let wrote = format!("{name}-names{wrote}");
+            let command = format!("reason -i named.ofn {option} true {then}").trim_end().to_string();
+            commands.push((command, wrote.clone(), wrote));
+        }
+    }
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("undeclared-in-imports", &commands));
+}
+
 /// A command changes the ontology and leaves its imports as they are, for the last command
 /// of a chain to find: an axiom of an import is still the import's where a reasoner finds
 /// it redundant, and where the ontology came to state it too and then lost it. As ROBOT
@@ -1040,9 +1783,9 @@ fn an_import_keeps_its_axioms_through_a_chain() {
 /// The ontology `reason --create-new-ontology` makes imports nothing, and states what a
 /// command asserts in it though the closure it was made over states the same. A reasoner
 /// still reads that closure, and infers of the classes, the individuals and the properties
-/// the ontology itself names: the structural one reads its equivalences alone, and `emr`
-/// and `materialize` none of it. As ROBOT 1.9.11 writes them
-/// (`scripts/gen_imports_in_a_chain_fixture.sh`).
+/// the ontology itself names: the structural one reads only which classes
+/// are equivalent and which are below `owl:Thing`, and `emr` and `materialize` none of
+/// it. As ROBOT 1.9.11 writes them (`scripts/gen_imports_in_a_chain_fixture.sh`).
 #[test]
 fn a_new_ontology_is_reasoned_over_with_the_closure_it_was_made_over() {
     let term = "--term http://example.org";
@@ -1129,11 +1872,12 @@ fn a_subset_module_takes_the_options_of_every_module() {
 /// another restriction leads to, and a class may be linked to itself. A disjoint union,
 /// and an axiom with a minimum or an exact cardinality or an inverse property in it,
 /// entails nothing, by none of its parts. An `only` or an at-most-one restriction is a
-/// class of its own, which every class stated with it is below. A term is left out that
-/// names two entities, as an individual with an entailed type does. An entity the language
-/// defines is written in the section of its kind where something is stated of it. As ROBOT
-/// 1.9.10 writes them
-/// (`scripts/gen_subset_module_fixture.sh`).
+/// class of its own, which every class stated with it is below. A union is followed to what
+/// a "not" denies as well, and nothing is written to be below a class that contradicts
+/// itself. A link to `owl:Nothing` is one to each class an axiom names. A term is left out
+/// that names two entities, as an individual with an entailed type does. An entity the
+/// language defines is written in the section of its kind where something is stated of it.
+/// As ROBOT 1.9.10 and 1.9.11 write them (`scripts/gen_subset_module_fixture.sh`).
 #[test]
 fn a_subset_module_and_the_built_in_entities_are_written_as_robot_writes_them() {
     let subset = |ontology: &str, terms: &str| format!("extract -i {ontology}.ofn --method subset --term-file {terms}.txt");
@@ -1142,7 +1886,7 @@ fn a_subset_module_and_the_built_in_entities_are_written_as_robot_writes_them() 
         (format!("{} --imports exclude", subset("root", "property")), "property-excluded.ofn".to_string()),
         (format!("{} --annotate-with-source true", subset("root", "root")), "sources.owl".to_string()),
     ];
-    commands.extend(["root", "individuals", "unions", "itself", "unread", "only", "nested"].map(|name| (subset(name, name), format!("{name}.ofn"))));
+    commands.extend(["root", "individuals", "unions", "itself", "unread", "only", "nested", "denied", "nothing"].map(|name| (subset(name, name), format!("{name}.ofn"))));
     commands.extend(["ttl", "owl"].map(|format| ("convert -i built-in.ofn".to_string(), format!("built-in.{format}"))));
     let commands: Vec<_> = commands.into_iter().map(|(command, name)| (command, name.clone(), name)).collect();
     let _ = std::fs::remove_dir_all(written_as_robot_writes("subset-module", &commands));
@@ -3830,6 +4574,65 @@ fn a_plan_states_the_robot_version_the_workflows_install() {
     }
 }
 
+/// A hand-written Makefile whose recipes run plain `robot` runs the one of the image the
+/// repository is built in, which its wrapper script or its workflow names, so the plan states
+/// that image's release and a build from the plan alone writes as it does: the OBO of
+/// `named-individuals.robot.obo` is what ROBOT 1.9.10 of `odkfull:v1.6.1` wrote for the
+/// recipe here, without an `[Instance]` frame. The image provides no program a recipe names
+/// another way, and none where a workflow installs one.
+#[test]
+fn a_plan_states_the_release_of_the_image_whose_robot_its_recipes_run() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/robot-1.9.11");
+    let recorded = |name: &str| std::fs::read_to_string(fixtures.join(name)).unwrap();
+    let wrapper = "docker run -v $PWD/:/work -w /work --rm -ti obolibrary/odkfull:v1.6.1 \"$@\"\n";
+    let in_image = "jobs:\n  build:\n    container: obolibrary/odklite:v1.6\n    steps:\n    - run: make all\n";
+    let installs = "jobs:\n  build:\n    container: obolibrary/odkfull:v1.6.1\n    steps:\n    \
+                    - run: curl -L https://github.com/ontodev/robot/releases/download/v1.9.7/robot.jar -o robot.jar\n";
+    let command = "$(ROBOT) convert --check false -i $< -f obo -o $@";
+    let cases = [
+        ("ROBOT = robot\n", command, Some(wrapper), None, "emulate_odk_version: 1.6.1"),
+        ("ROBOT = robot --catalog catalog-v001.xml\n", command, None, Some(in_image), "emulate_odk_version: 1.6.0"),
+        ("", "robot convert --check false -i $< -f obo -o $@", Some(wrapper), Some(in_image), "emulate_odk_version: 1.6.1"),
+        ("ROBOT = robot\n", command, Some(wrapper), Some(installs), "emulate_robot_version: 1.9.7"),
+        ("ROBOT = ../bin/robot\n", command, Some(wrapper), None, ""),
+        ("ROBOT = java -jar ../robot.jar\n", command, Some(wrapper), None, ""),
+    ];
+    for (robot, recipe, script, workflow, stated) in cases {
+        let root = workdir("image-robot");
+        let write = |file: &str, text: &str| {
+            std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+            std::fs::write(root.join(file), text).unwrap();
+        };
+        write("Makefile", &format!("{robot}x.obo: x.ofn\n\t{recipe}\n"));
+        write("x.ofn", &recorded("named-individuals.ofn"));
+        if let Some(text) = script {
+            write("odk.sh", text);
+        }
+        if let Some(text) = workflow {
+            write(".github/workflows/build.yaml", text);
+        }
+        let om = |args: &[&str]| {
+            let out = std::process::Command::new(BIN).arg("make").args(args).current_dir(&root).output().unwrap();
+            assert!(out.status.success(), "{robot}{args:?}:\n{}", String::from_utf8_lossy(&out.stderr));
+        };
+        om(&["--plan-only", "--regenerate"]);
+        let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+        let says: Vec<&str> = plan.lines().filter(|l| l.starts_with("emulate_")).collect();
+        assert_eq!(says.join("\n"), stated, "{robot}{script:?} {workflow:?}:\n{plan}");
+        std::fs::remove_file(root.join("Makefile")).unwrap();
+        let _ = std::fs::remove_file(root.join("odk.sh"));
+        let _ = std::fs::remove_dir_all(root.join(".github"));
+        om(&["x.obo"]);
+        let made = std::fs::read_to_string(root.join("x.obo")).unwrap();
+        if stated.is_empty() {
+            assert!(made.contains("[Instance]"), "{robot}:\n{made}");
+        } else {
+            assert_eq!(made, recorded("named-individuals.robot.obo"), "{robot}{script:?} {workflow:?}");
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 /// A plan of the repository's own (`use_builtin_rules: false`) with `targets`,
 /// written at `root` beside `source.ofn` and built there with `om make <goals>`;
 /// whether the build succeeded, and what it reported.
@@ -5699,7 +6502,11 @@ fn an_option_of_the_launcher_holds_for_every_command() {
 /// recipe: `extract` with its options over an ontology that imports, under the
 /// catalog beside it or the one the line names, `template` with the names its
 /// input's imports give, every command that reasons over an ontology with what
-/// that imports, whether the line writes an ontology or something else, and
+/// that imports, whether the line writes an ontology or something else,
+/// `query --use-graphs`, which finds nothing of the imports in the ontology
+/// `reason --create-new-ontology` makes and leaves them for a merge to find,
+/// `query --use-graphs` ahead of commands that go on with the ontology alone, its
+/// imports the query's to read and no more,
 /// `report --labels`, which names an entity by the label an import gives, and
 /// `measure`, alone and at the end of a chain, options given by a short name
 /// ahead of the first command, a command that names an input where the one
@@ -5744,6 +6551,7 @@ fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
         "given-prefixes",
         "one-command",
         "xml-entities",
+        "graph-queries",
     ] {
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recipe-lines").join(set);
         let (inputs, robot) = (files(&fixture), files(&fixture.join("robot")));

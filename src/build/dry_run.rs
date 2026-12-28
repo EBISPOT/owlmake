@@ -202,8 +202,7 @@ pub(super) fn say_recipe(repo: &Repo, a: &ArtefactPlan, out: &Path) -> Result<()
 
 /// The lines of the recipe of `a`, whose steps are `steps`.
 fn lines_of<'a>(repo: &Repo, a: &'a ArtefactPlan, steps: &'a [Step]) -> Vec<command::CommandLine<'a>> {
-    let writes_at_the_end = !repo.plan.is_phony(&a.target)
-        && command::writes_at_the_end(a, steps, &|path| names_one_file(repo, path, &a.target));
+    let writes_at_the_end = command::writes_at_the_end(a, steps, &|path| names_one_file(repo, path, &a.target));
     command::lines(&Recipe {
         target: &a.target,
         input: a.input.as_deref(),
@@ -450,7 +449,13 @@ pub(super) fn say_merged_import(
     ];
     steps.extend(excluded(plan));
     steps.extend([
-        Step::Op(Op::Normalize { base_iris: Vec::new(), subset_decls: true, synonym_decls: true, add_source: false }),
+        Step::Op(Op::Normalize {
+            base_iris: Vec::new(),
+            merge_axioms: false,
+            subset_decls: true,
+            synonym_decls: true,
+            add_source: false,
+        }),
         Step::Op(Op::Repair {
             invalid_references: false,
             merge_axiom_annotations: true,

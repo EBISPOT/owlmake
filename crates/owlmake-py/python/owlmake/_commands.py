@@ -735,7 +735,7 @@ def reason(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = N
     reasoner: (--reasoner / -r) Reasoner to use. `elk` uses the built-in EL reasoner, and is what CL, UBERON and MONDO classify their releases with. `emr` is that reasoner over superclass expressions too: with the `SubClass` axioms it asserts each class's inferred `p some C` superclasses. `owlmake` is it with sound union-elimination, which is more complete on disjunctions. `structural` takes the hierarchy as it is asserted. `whelk` uses the whelk-rs EL reasoner. `hermit`/`jfact` use the hermit-rs OWL 2 DL reasoner (full SROIQ(D), for non-EL inputs)
     annotate_inferred_axioms: (--annotate-inferred-axioms / -a) Annotate asserted inferred axioms with `is_inferred true` (`true` or `yes` in any case)
     axiom_generators: (--axiom-generators / -A) Inference types to assert: `SubClass`, `EquivalentClass`, `ClassAssertion`, `PropertyAssertion`, separated by spaces or commas. The first list given is the one read. Default: `SubClass`
-    properties: (--properties) The object properties whose inferred assertions the `PropertyAssertion` generator asserts, as IRIs or CURIEs. Repeatable / comma-separated. Default: every named object property in the signature
+    properties: (--properties) The properties whose inferred assertions the `PropertyAssertion` generator asserts, as IRIs or CURIEs. Repeatable / comma-separated. Default: every named property in the signature. `elk` and `emr` infer no assertion of a property; `owlmake`, `whelk`, `hermit` and `jfact` do
     include_indirect: (--include-indirect / -d) Assert all (indirect) subsumptions, not just the direct ones (`true` or `yes` in any case)
     equivalent_classes_allowed: (--equivalent-classes-allowed / -e) Equivalent-class policy: `all` (allow), `none` (error on any inferred equivalence) or `asserted-only` (error only on an inferred equivalence that is not already asserted). `true`/`false` alias `all`/`none`
     create_new_ontology: (--create-new-ontology / -n) Output a NEW ontology containing only the inferred axioms (`true` or `yes` in any case)
@@ -804,7 +804,7 @@ def _chain_reason(self, *, input: Optional[StrOrPath] = None, output: Optional[S
     reasoner: (--reasoner / -r) Reasoner to use. `elk` uses the built-in EL reasoner, and is what CL, UBERON and MONDO classify their releases with. `emr` is that reasoner over superclass expressions too: with the `SubClass` axioms it asserts each class's inferred `p some C` superclasses. `owlmake` is it with sound union-elimination, which is more complete on disjunctions. `structural` takes the hierarchy as it is asserted. `whelk` uses the whelk-rs EL reasoner. `hermit`/`jfact` use the hermit-rs OWL 2 DL reasoner (full SROIQ(D), for non-EL inputs)
     annotate_inferred_axioms: (--annotate-inferred-axioms / -a) Annotate asserted inferred axioms with `is_inferred true` (`true` or `yes` in any case)
     axiom_generators: (--axiom-generators / -A) Inference types to assert: `SubClass`, `EquivalentClass`, `ClassAssertion`, `PropertyAssertion`, separated by spaces or commas. The first list given is the one read. Default: `SubClass`
-    properties: (--properties) The object properties whose inferred assertions the `PropertyAssertion` generator asserts, as IRIs or CURIEs. Repeatable / comma-separated. Default: every named object property in the signature
+    properties: (--properties) The properties whose inferred assertions the `PropertyAssertion` generator asserts, as IRIs or CURIEs. Repeatable / comma-separated. Default: every named property in the signature. `elk` and `emr` infer no assertion of a property; `owlmake`, `whelk`, `hermit` and `jfact` do
     include_indirect: (--include-indirect / -d) Assert all (indirect) subsumptions, not just the direct ones (`true` or `yes` in any case)
     equivalent_classes_allowed: (--equivalent-classes-allowed / -e) Equivalent-class policy: `all` (allow), `none` (error on any inferred equivalence) or `asserted-only` (error only on an inferred equivalence that is not already asserted). `true`/`false` alias `all`/`none`
     create_new_ontology: (--create-new-ontology / -n) Output a NEW ontology containing only the inferred axioms (`true` or `yes` in any case)
@@ -1157,17 +1157,19 @@ def _chain_materialize(self, *, input: Optional[StrOrPath] = None, output: Optio
 Chain.materialize = _chain_materialize
 
 
-def normalize(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, base_iri: Optional[Sequence[StrOrPath]] = None, subset_decls: Optional[bool] = None, synonym_decls: Optional[bool] = None, add_source: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+def normalize(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, base_iri: Optional[Sequence[StrOrPath]] = None, subset_decls: Optional[bool] = None, synonym_decls: Optional[bool] = None, merge_axioms: Optional[bool] = None, add_source: Optional[bool] = None, all: bool = False, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Inject subset / synonym-type subproperty declarations (`odk:normalize`)
 
     Flags:
     input: (--input / -i)
     output: (--output / -o)
     format: (--format / -f)
-    base_iri: (--base-iri) IRI namespace(s) whose properties get declarations (repeatable). Each one is ADDED to the built-in OBO / EFO / Biolink namespaces rather than replacing them, so naming one namespace does not stop the others being declared
-    subset_decls: (--subset-decls) Inject `SubAnnotationPropertyOf(.., oboInOwl:SubsetProperty)` for subset properties (`<bool>`, default true)
-    synonym_decls: (--synonym-decls) Inject `SubAnnotationPropertyOf(.., oboInOwl:SynonymTypeProperty)` for synonym-type properties (`<bool>`, default true)
+    base_iri: (--base-iri) A namespace whose properties get declarations (repeatable), as an IRI or a CURIE. Each one is ADDED to the built-in OBO and EFO namespaces rather than replacing them, so naming one namespace does not stop the others being declared
+    subset_decls: (--subset-decls) Inject `SubAnnotationPropertyOf(.., oboInOwl:SubsetProperty)` for subset properties (`<bool>`, default false)
+    synonym_decls: (--synonym-decls) Inject `SubAnnotationPropertyOf(.., oboInOwl:SynonymTypeProperty)` for synonym-type properties (`<bool>`, default false)
+    merge_axioms: (--merge-axioms) Merge the axioms that are the same but for their annotations (`<bool>`, default false)
     add_source: (--add-source) Annotate the ontology with `dc:source <its version IRI>` (`<bool>`, default false). A no-op when the ontology has no version IRI
+    all: (--all / -a) Merge axioms and inject both kinds of declarations, but for any of these that is given `false`
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -1187,7 +1189,9 @@ def normalize(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] 
         "base_iri": base_iri,
         "subset_decls": subset_decls,
         "synonym_decls": synonym_decls,
+        "merge_axioms": merge_axioms,
         "add_source": add_source,
+        "all": all,
         "input_iri": input_iri,
         "input_format": input_format,
         "prefixes": prefixes,
@@ -1202,17 +1206,19 @@ def normalize(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] 
     }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
-def _chain_normalize(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, base_iri: Optional[Sequence[StrOrPath]] = None, subset_decls: Optional[bool] = None, synonym_decls: Optional[bool] = None, add_source: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+def _chain_normalize(self, *, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, base_iri: Optional[Sequence[StrOrPath]] = None, subset_decls: Optional[bool] = None, synonym_decls: Optional[bool] = None, merge_axioms: Optional[bool] = None, add_source: Optional[bool] = None, all: bool = False, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
     """Inject subset / synonym-type subproperty declarations (`odk:normalize`)
 
     Flags:
     input: (--input / -i)
     output: (--output / -o)
     format: (--format / -f)
-    base_iri: (--base-iri) IRI namespace(s) whose properties get declarations (repeatable). Each one is ADDED to the built-in OBO / EFO / Biolink namespaces rather than replacing them, so naming one namespace does not stop the others being declared
-    subset_decls: (--subset-decls) Inject `SubAnnotationPropertyOf(.., oboInOwl:SubsetProperty)` for subset properties (`<bool>`, default true)
-    synonym_decls: (--synonym-decls) Inject `SubAnnotationPropertyOf(.., oboInOwl:SynonymTypeProperty)` for synonym-type properties (`<bool>`, default true)
+    base_iri: (--base-iri) A namespace whose properties get declarations (repeatable), as an IRI or a CURIE. Each one is ADDED to the built-in OBO and EFO namespaces rather than replacing them, so naming one namespace does not stop the others being declared
+    subset_decls: (--subset-decls) Inject `SubAnnotationPropertyOf(.., oboInOwl:SubsetProperty)` for subset properties (`<bool>`, default false)
+    synonym_decls: (--synonym-decls) Inject `SubAnnotationPropertyOf(.., oboInOwl:SynonymTypeProperty)` for synonym-type properties (`<bool>`, default false)
+    merge_axioms: (--merge-axioms) Merge the axioms that are the same but for their annotations (`<bool>`, default false)
     add_source: (--add-source) Annotate the ontology with `dc:source <its version IRI>` (`<bool>`, default false). A no-op when the ontology has no version IRI
+    all: (--all / -a) Merge axioms and inject both kinds of declarations, but for any of these that is given `false`
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -1232,7 +1238,9 @@ def _chain_normalize(self, *, input: Optional[StrOrPath] = None, output: Optiona
         "base_iri": base_iri,
         "subset_decls": subset_decls,
         "synonym_decls": synonym_decls,
+        "merge_axioms": merge_axioms,
         "add_source": add_source,
+        "all": all,
         "input_iri": input_iri,
         "input_format": input_format,
         "prefixes": prefixes,
@@ -1626,7 +1634,7 @@ def diff(*, left: Optional[StrOrPath] = None, right: Optional[StrOrPath] = None,
     output: (--output / -o) Output file for the diff report (defaults to stdout)
     format: (--format / -f) Diff output format: plain (default), pretty, markdown or html
     label_langs_priority: (--label-langs-priority) Comma-separated language tags, in priority order, for choosing the label a `pretty` report names an entity by (e.g. `en-GB,en,none`); `none` stands for a label with no language tag and `*` for any
-    input: (--input / -i) The ontology to diff as the LEFT side when `--left`/`--left-iri` is absent. `diff` is chainable — `om merge -i a.owl diff --right b.owl` compares the merged ontology against `b.owl` — so the piped or `--input` ontology stands in for the left. Accepted and unused when `--left` is given, which is how a release diff invokes it
+    input: (--input / -i) The ontology to diff as the LEFT side when `--left`/`--left-iri` is absent. Accepted and unused when either is given, which is how a release diff invokes it. `diff` is chainable — `om merge -i a.owl diff --right b.owl` compares the merged ontology against `b.owl` — and an ontology handed on by the command before it is the left side whatever these options say
     labels: (--labels) Write the report in the `pretty` format, which names entities by their labels, where the `plain` format would be written (`true` or `yes` in any case)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
@@ -1679,7 +1687,7 @@ def _chain_diff(self, *, left: Optional[StrOrPath] = None, right: Optional[StrOr
     output: (--output / -o) Output file for the diff report (defaults to stdout)
     format: (--format / -f) Diff output format: plain (default), pretty, markdown or html
     label_langs_priority: (--label-langs-priority) Comma-separated language tags, in priority order, for choosing the label a `pretty` report names an entity by (e.g. `en-GB,en,none`); `none` stands for a label with no language tag and `*` for any
-    input: (--input / -i) The ontology to diff as the LEFT side when `--left`/`--left-iri` is absent. `diff` is chainable — `om merge -i a.owl diff --right b.owl` compares the merged ontology against `b.owl` — so the piped or `--input` ontology stands in for the left. Accepted and unused when `--left` is given, which is how a release diff invokes it
+    input: (--input / -i) The ontology to diff as the LEFT side when `--left`/`--left-iri` is absent. Accepted and unused when either is given, which is how a release diff invokes it. `diff` is chainable — `om merge -i a.owl diff --right b.owl` compares the merged ontology against `b.owl` — and an ontology handed on by the command before it is the left side whatever these options say
     labels: (--labels) Write the report in the `pretty` format, which names entities by their labels, where the `plain` format would be written (`true` or `yes` in any case)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
@@ -3205,8 +3213,8 @@ def query(*, input: Optional[StrOrPath] = None, query: Optional[Sequence[Sequenc
     query_pair: (--query-pair) Run one or more SPARQL queries `<FILE> <OUTPUT>` (repeatable). Each pair runs the query in FILE and writes its result table to OUTPUT in the chosen --format
     queries: (--queries / -Q) Run one or more SPARQL query files (repeatable). Each result goes to a file in --output-dir, or in the working directory, named for the query and its format
     update: (--update / -u) Apply one or more SPARQL UPDATE files to the model before output (repeatable). The updated model is what gets passed along the chain and saved by --output
-    output: (--output / -o) Output file for a single query (defaults to stdout)
-    output_dir: (--output-dir / -O) Directory for query outputs. Used by --queries
+    output: (--output / -o) Output file for a single query (defaults to stdout), or for the ontology an --update leaves. With queries that each name their own OUTPUT, and with --queries, nothing is written to it
+    output_dir: (--output-dir / -O) Directory for query outputs. Used by --queries. Without it, or with an empty name, they are written in the current one
     format: (--format / -f) Result format: csv, tsv or sxml for a SELECT, and ttl, nt, nq, xml or jsonld for a CONSTRUCT or a DESCRIBE; an ASK writes `true` or `false` whatever it is. Any other name is csv for a SELECT and ttl for the triples of the others. The default is EMPTY, meaning "not given": an absent `--format` means "derive it", from the OUTPUT file's extension and then from the query form (see [`format_name`]). A hard `tsv` default would silently write TSV into every `.csv` output. `allow_hyphen_values`, because the next token is taken whatever it looks like, and OBA's build writes `--format --csv` — a typo whose `tmp/pre_seed.txt` is expected to come out as CSV
     use_graphs: (--use-graphs / -g) Load imports as named graphs and set the DEFAULT graph to the union of them all, so the query sees the root ontology plus its whole import closure; without the flag it sees only the root's own axioms. CL, UBERON and OBA all use `query -f tsv --use-graphs true` for their SPARQL exports
     tdb: (--tdb / -t) Load RDF onto disk via TDB. Accepted for compatibility; owlmake always evaluates in memory
@@ -3270,8 +3278,8 @@ def _chain_query(self, *, input: Optional[StrOrPath] = None, query: Optional[Seq
     query_pair: (--query-pair) Run one or more SPARQL queries `<FILE> <OUTPUT>` (repeatable). Each pair runs the query in FILE and writes its result table to OUTPUT in the chosen --format
     queries: (--queries / -Q) Run one or more SPARQL query files (repeatable). Each result goes to a file in --output-dir, or in the working directory, named for the query and its format
     update: (--update / -u) Apply one or more SPARQL UPDATE files to the model before output (repeatable). The updated model is what gets passed along the chain and saved by --output
-    output: (--output / -o) Output file for a single query (defaults to stdout)
-    output_dir: (--output-dir / -O) Directory for query outputs. Used by --queries
+    output: (--output / -o) Output file for a single query (defaults to stdout), or for the ontology an --update leaves. With queries that each name their own OUTPUT, and with --queries, nothing is written to it
+    output_dir: (--output-dir / -O) Directory for query outputs. Used by --queries. Without it, or with an empty name, they are written in the current one
     format: (--format / -f) Result format: csv, tsv or sxml for a SELECT, and ttl, nt, nq, xml or jsonld for a CONSTRUCT or a DESCRIBE; an ASK writes `true` or `false` whatever it is. Any other name is csv for a SELECT and ttl for the triples of the others. The default is EMPTY, meaning "not given": an absent `--format` means "derive it", from the OUTPUT file's extension and then from the query form (see [`format_name`]). A hard `tsv` default would silently write TSV into every `.csv` output. `allow_hyphen_values`, because the next token is taken whatever it looks like, and OBA's build writes `--format --csv` — a typo whose `tmp/pre_seed.txt` is expected to come out as CSV
     use_graphs: (--use-graphs / -g) Load imports as named graphs and set the DEFAULT graph to the union of them all, so the query sees the root ontology plus its whole import closure; without the flag it sees only the root's own axioms. CL, UBERON and OBA all use `query -f tsv --use-graphs true` for their SPARQL exports
     tdb: (--tdb / -t) Load RDF onto disk via TDB. Accepted for compatibility; owlmake always evaluates in memory
@@ -3332,7 +3340,7 @@ def verify(*, input: Optional[StrOrPath] = None, queries: Optional[Sequence[StrO
     Flags:
     input: (--input / -i)
     queries: (--queries / -q) [required] SPARQL constraint query files. Each must return no rows to pass
-    output_dir: (--output-dir / -O) Directory to write per-query violation reports
+    output_dir: (--output-dir / -O) Directory to write per-query violation reports. Without it, or with an empty name, they are written in the current one
     fail_on_violation: (--fail-on-violation / -F) If false, report violations without failing the command (`<bool>`, default true)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
@@ -3371,7 +3379,7 @@ def _chain_verify(self, *, input: Optional[StrOrPath] = None, queries: Optional[
     Flags:
     input: (--input / -i)
     queries: (--queries / -q) [required] SPARQL constraint query files. Each must return no rows to pass
-    output_dir: (--output-dir / -O) Directory to write per-query violation reports
+    output_dir: (--output-dir / -O) Directory to write per-query violation reports. Without it, or with an empty name, they are written in the current one
     fail_on_violation: (--fail-on-violation / -F) If false, report violations without failing the command (`<bool>`, default true)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format

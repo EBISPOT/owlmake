@@ -1,0 +1,54 @@
+Prefix(:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Ontology(<http://example.org/nothing>
+Declaration(Class(:animal))
+Declaration(Class(:barren))
+Declaration(Class(:beach))
+Declaration(Class(:cave))
+Declaration(Class(:dragon))
+Declaration(Class(:empty))
+Declaration(Class(:fairy))
+Declaration(Class(:guest))
+Declaration(Class(:hermit))
+Declaration(Class(:island))
+Declaration(Class(:lonely))
+Declaration(Class(:myth))
+Declaration(Class(:place))
+Declaration(Class(:sand))
+Declaration(Class(:unicorn))
+Declaration(Class(:unused))
+Declaration(Class(:water))
+Declaration(Class(:wing))
+Declaration(ObjectProperty(:has_guest))
+Declaration(ObjectProperty(:has_part))
+Declaration(ObjectProperty(:near))
+Declaration(ObjectProperty(:part_of))
+
+# Defined as an animal and nothing: it is an animal, and has what an animal has.
+EquivalentClasses(:unicorn ObjectIntersectionOf(:animal owl:Nothing))
+SubClassOf(:animal ObjectSomeValuesFrom(:has_part :water))
+# Defined as nothing, or stated to be: there is no more to be said of it or below it.
+EquivalentClasses(:dragon owl:Nothing)
+SubClassOf(:fairy owl:Nothing)
+SubClassOf(owl:Nothing :myth)
+SubClassOf(:cave ObjectSomeValuesFrom(:near :dragon))
+
+# A link to nothing is one to each class an axiom names, and not to :unused.
+SubClassOf(:hermit ObjectSomeValuesFrom(:has_guest owl:Nothing))
+# What is stated of a link to a guest is not said of a hermit, and what is of a link to
+# nothing is.
+SubClassOf(ObjectSomeValuesFrom(:has_guest :guest) :island)
+SubClassOf(ObjectSomeValuesFrom(:has_guest owl:Nothing) :lonely)
+
+# "Sand or nothing" is sand, and in a range it is a union, which is not followed.
+SubClassOf(:beach ObjectUnionOf(:sand owl:Nothing))
+SubClassOf(:beach ObjectSomeValuesFrom(:near :cave))
+ObjectPropertyRange(:near ObjectUnionOf(:place owl:Nothing))
+# A range of nothing leaves a link as it is.
+SubClassOf(:island ObjectSomeValuesFrom(:part_of :place))
+ObjectPropertyRange(:part_of owl:Nothing)
+# "No part" is a class of its own.
+SubClassOf(:barren ObjectAllValuesFrom(:has_part owl:Nothing))
+SubClassOf(ObjectAllValuesFrom(:has_part owl:Nothing) :empty)
+SubClassOf(:wing ObjectSomeValuesFrom(:part_of :unicorn))
+)

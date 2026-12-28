@@ -31,7 +31,7 @@ pub type CmOnto = ComponentMappedOntology<RcStr, RcAnnotatedComponent>;
 pub struct BannerDoc {
     pub iri: Option<String>,
     pub version: Option<String>,
-    pub labels: std::sync::Arc<std::collections::HashMap<String, DocLabel>>,
+    pub labels: DocLabels,
     /// The IRIs it imports.
     pub imports: Vec<String>,
     /// The syntax it was read in ([`Model::syntax`]).
@@ -40,6 +40,53 @@ pub struct BannerDoc {
     /// carries when written.
     pub root: bool,
 }
+
+type Labels = std::collections::HashMap<String, DocLabel>;
+
+/// The label a document gives each entity. Where a rename has changed what they are,
+/// they are worked out when they are first asked for ([`DocLabels::later`]): most
+/// output names nothing by them.
+#[derive(Clone)]
+pub struct DocLabels(std::rc::Rc<std::cell::LazyCell<Labels, Box<dyn FnOnce() -> Labels>>>);
+
+impl DocLabels {
+    pub(crate) fn later(labels: impl FnOnce() -> Labels + 'static) -> DocLabels {
+        DocLabels(std::rc::Rc::new(std::cell::LazyCell::new(Box::new(labels))))
+    }
+}
+
+impl From<Labels> for DocLabels {
+    fn from(labels: Labels) -> DocLabels {
+        DocLabels::later(move || labels)
+    }
+}
+
+impl Default for DocLabels {
+    fn default() -> DocLabels {
+        Labels::new().into()
+    }
+}
+
+impl std::ops::Deref for DocLabels {
+    type Target = Labels;
+    fn deref(&self) -> &Labels {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for DocLabels {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        (**self).fmt(f)
+    }
+}
+
+impl PartialEq for DocLabels {
+    fn eq(&self, other: &DocLabels) -> bool {
+        std::rc::Rc::ptr_eq(&self.0, &other.0) || **self == **other
+    }
+}
+
+impl Eq for DocLabels {}
 
 /// The text two ontologies' identities compare by, that of an IRI and a version
 /// IRI: an ontology without an IRI is before every other.
@@ -81,6 +128,14 @@ impl ImportSource {
     /// The import read from the file `path`, whatever IRI names it.
     pub(crate) fn file(path: &std::path::Path) -> ImportSource {
         ImportSource { iri: String::new(), path: Some(path.to_path_buf()), direct: false }
+    }
+
+    /// The ontology the document holds.
+    pub(crate) fn read(&self) -> anyhow::Result<Model> {
+        match &self.path {
+            Some(path) => crate::io::load_import(path),
+            None => crate::io::load_import_iri(&self.iri),
+        }
     }
 
     /// Whether this is the document of `other`, however the two spell its path.
@@ -156,7 +211,8 @@ impl ImportsChanged {
         for (_, change) in self.0.iter().skip(known) {
             change.make(closure);
             if let ImportChange::Renamed(map) = change {
-                crate::cmd::rename::rename_what_imports_say(closure, map);
+                let labels = crate::cmd::rename::labels_of(closure.ont.iter(), map);
+                crate::cmd::rename::rename_what_imports_say(closure, map, &labels, self);
             }
         }
     }
@@ -184,7 +240,7 @@ impl ImportsChanged {
 ///
 /// - RDF/XML and Turtle state the type of an entity the document names and
 ///   nothing declares, unless an imported ontology has the entity in its
-///   signature and so declares it on the document's behalf;
+///   signature and so declares it on the document's behalf ([`Model::imports_have`]);
 /// - functional syntax and OWL/XML declare every entity of the document's
 ///   signature and the closure's that neither declares;
 /// - RDF/XML binds a namespace prefix for every annotation property of the
@@ -398,6 +454,10 @@ pub struct Model {
     pub imports_apart: Option<ImportsApart>,
     /// What the commands before have done to the ontologies this one imports.
     pub imports_changed: ImportsChanged,
+    /// The assertions of a label that a rename has given an entity. The entity's set
+    /// of assertions has them behind those it held before
+    /// ([`crate::io::entities::held_labels`]).
+    pub labels_renamed: std::collections::HashSet<AnnotatedComponent<RcStr>>,
     /// Where the imports of this document are found, for a command that works on
     /// the closure of a document read without it.
     pub imports_from: Option<ImportsFrom>,
@@ -664,6 +724,7 @@ impl Model {
             also_imported: Default::default(),
             imports_apart: None,
             imports_changed: Default::default(),
+            labels_renamed: Default::default(),
             imports_from: None,
             imports_unread: false,
             owl_shared_owners: std::collections::HashMap::new(),
@@ -729,6 +790,7 @@ impl Model {
             also_imported: Default::default(),
             imports_apart: None,
             imports_changed: Default::default(),
+            labels_renamed: Default::default(),
             imports_from: None,
             imports_unread: false,
             owl_shared_owners: std::collections::HashMap::new(),
@@ -780,6 +842,7 @@ impl Model {
         self.also_imported = other.also_imported.clone();
         self.imports_apart = other.imports_apart.clone();
         self.imports_changed = other.imports_changed.clone();
+        self.labels_renamed = other.labels_renamed.clone();
         self.imports_from = other.imports_from.clone();
         self.imports_unread = other.imports_unread;
         self.owl_shared_owners = other.owl_shared_owners.clone();
@@ -945,17 +1008,23 @@ impl Model {
         self.root_as_read = Some(self.root_digest());
     }
 
-    /// Count the ontology as changed whatever its content: `reason`, `merge` and
+    /// Count the ontology as changed whatever its content: `merge` and
     /// `repair --merge-axiom-annotations true` do, even where they leave it as
-    /// it was.
+    /// it was, and so does a command that changes it and changes it back, as
+    /// `reason` does where it removes an axiom it asserted.
     pub fn mark_root_changed(&mut self) {
         self.root_as_read = None;
     }
 
-    /// Whether an ontology this one imports has the entity keyed `key`
-    /// (`kind\0IRI`, see [`ImportsClosure`]) in its signature.
+    /// Whether the entity keyed `key` (`kind\0IRI`, see [`ImportsClosure`]) has its
+    /// type from the ontology's closure: an ontology this one imports has it in its
+    /// signature. A closure that outlives the imports gives a type to what it declares,
+    /// and to nothing it only names.
     pub fn imports_have(&self, key: &str) -> bool {
-        self.imports_closure.as_ref().is_some_and(|c| c.signature.contains(key))
+        self.imports_closure.as_ref().is_some_and(|closure| match closure.outlives_imports {
+            true => closure.declared.contains(key),
+            false => closure.signature.contains(key),
+        })
     }
 
     /// Number of components (axioms + metadata) in the ontology.

@@ -1,0 +1,8 @@
+exit 0
+echo first.txt > first.txt
+echo second.txt > second.txt
+cat first.txt second.txt > out.txt
+cat first.txt first.txt > named.txt
+cat second.txt second.txt > own.txt
+cat first.txt first.txt first.txt > kept.txt
+echo "own words" > told.txt

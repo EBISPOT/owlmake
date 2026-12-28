@@ -1,0 +1,4 @@
+no module of b
+fetched a
+fetched b
+made imports/merged_import.owl

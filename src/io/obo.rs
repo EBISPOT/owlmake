@@ -227,6 +227,9 @@ fn tag_prop(prop: &str) -> &str {
 /// `https://w3id.org/sssom/mapping_justification`, not
 /// `…/obo/sssom_mapping_justification`.
 fn expand_curie(id: &str) -> String {
+    if id.contains(' ') {
+        refuse_document(|| format!("spaces not allowed: '{id}'"));
+    }
     let id = id.trim();
     if ["http:", "https:", "ftp:", "urn:"].iter().any(|scheme| id.starts_with(scheme)) {
         return id.to_string();
@@ -553,6 +556,10 @@ const TYPEDEF_TAGS: &[&str] = &[
     "relationship", "creation_date", "holds_over_chain", "equivalent_to_chain",
     "expand_assertion_to", "expand_expression_to",
 ];
+
+/// The frames of a document, each opened by its name in brackets on a line of its
+/// own. A document with any other is not read.
+const FRAMES: [&str; 3] = ["Term", "Typedef", "Instance"];
 
 /// The header tags read by a rule of their own; every other header tag is an
 /// unquoted string.
@@ -941,7 +948,60 @@ fn check_own(kind: Option<&str>, tag: &str, text: &str) -> Result<()> {
     c.end()
 }
 
+/// The lines of an OBO document, each without its end: a line feed, a carriage
+/// return, or a carriage return and the line feed after it.
+struct Lines<R> {
+    reader: R,
+    /// Whether the last line ended in a carriage return, which a line feed next in
+    /// the document belongs to.
+    after_return: bool,
+}
+
+impl<R: BufRead> Lines<R> {
+    fn of(reader: R) -> Self {
+        Lines { reader, after_return: false }
+    }
+}
+
+impl<R: BufRead> Iterator for Lines<R> {
+    type Item = std::io::Result<Vec<u8>>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let mut line = Vec::new();
+        // Whether the document has a line here, which an empty one is too.
+        let mut started = false;
+        loop {
+            let read = match self.reader.fill_buf() {
+                Ok(read) => read,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => return Some(Err(e)),
+            };
+            if read.is_empty() {
+                return started.then_some(Ok(line));
+            }
+            if std::mem::take(&mut self.after_return) && read[0] == b'\n' {
+                self.reader.consume(1);
+                continue;
+            }
+            started = true;
+            let end = memchr::memchr2(b'\n', b'\r', read);
+            line.extend_from_slice(&read[..end.unwrap_or(read.len())]);
+            self.after_return = end.is_some_and(|i| read[i] == b'\r');
+            let taken = end.map_or(read.len(), |i| i + 1);
+            self.reader.consume(taken);
+            if end.is_some() {
+                return Some(Ok(line));
+            }
+        }
+    }
+}
+
 /// Load an ontology from OBO format.
+///
+/// Every line of the document is one of the format's: blank, a `!` comment, a
+/// `tag: value`, or the `[Term]`, `[Typedef]` or `[Instance]` that opens a frame,
+/// whose next line is the frame's `id:`. A document with any other line is refused,
+/// so that a file in another syntax is not read as an ontology that holds none of it.
 pub fn load<R: BufRead>(reader: R) -> Result<Model> {
     let b = Build::new();
     let mut ont: SetOntology<RcStr> = SetOntology::new();
@@ -951,22 +1011,32 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
     let mut current: Option<(String, Stanza)> = None;
 
     let mut garbled = 0usize;
-    for (n, line) in reader.split(b'\n').enumerate() {
+    for (n, line) in Lines::of(reader).enumerate() {
         let line = String::from_utf8(line?).unwrap_or_else(|e| {
             garbled += 1;
             String::from_utf8_lossy(e.as_bytes()).into_owned()
         });
-        let line = line.strip_suffix('\r').map_or(line.as_str(), |l| l);
-        let line = strip_comment(line);
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
+        let line = line.as_str();
+        let line = if n == 0 { line.strip_prefix('\u{feff}').unwrap_or(line) } else { line };
+        let refuse = |why: &str| anyhow::anyhow!("OBO line {}: {why}: {line}", n + 1);
+        // The line after the one that opens a frame is the frame's `id:`, and stands
+        // at the start of its line; anywhere else a blank line and a comment are
+        // nothing, and the spaces before a tag or a `[` are none of it. A tab is no
+        // space: it is part of the tag it stands before.
+        let opens_frame = current.as_ref().is_some_and(|(_, frame)| frame.tags.is_empty());
+        let rest = if opens_frame { line } else { line.trim_start_matches(' ') };
+        if !opens_frame && (rest.is_empty() || rest.starts_with('!')) {
             continue;
         }
-        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+        if !opens_frame && rest.starts_with('[') {
+            let Some((kind, after)) =
+                FRAMES.iter().find_map(|kind| Some((*kind, rest[1..].strip_prefix(kind)?.strip_prefix(']')?)))
+            else {
+                return Err(refuse("expected a [Term], a [Typedef] or an [Instance] frame"));
+            };
             if let Some(s) = current.take() {
                 stanzas.push(s);
             }
-            let kind = trimmed[1..trimmed.len() - 1].to_string();
             if kind == "Instance" && !instance_frames() {
                 eprintln!(
                     "error: `[Instance]` frames are not read by a build that emulates a tool \
@@ -975,56 +1045,64 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
                 );
                 break;
             }
-            current = Some((kind, Stanza::default()));
+            if !after.trim_start_matches(' ').is_empty() {
+                return Err(refuse("expected the end of the line after the frame's name"));
+            }
+            current = Some((kind.to_string(), Stanza::default()));
             continue;
         }
-        // `text` is what follows the tag's `:`, as the line has it but for its
-        // `!` comment.
-        if let Some((key, text)) = line.trim_start().split_once(':') {
-            let kind = current.as_ref().map(|(kind, _)| kind.as_str());
-            let mut tag = current_tag(key.trim()).to_string();
-            if kind == Some("Typedef") && tag == "is_metadata" {
-                tag = "is_metadata_tag".to_string();
+        if opens_frame && !line.starts_with("id:") {
+            return Err(refuse("expected the frame's `id:`, which is its first line"));
+        }
+        // `raw` is what follows the tag's `:`, and `value` the same without its `!`
+        // comment and the spaces around it.
+        let Some((key, raw)) = rest.split_once(':') else {
+            return Err(refuse("expected a tag and the `:` after it"));
+        };
+        let value = clause_text(raw);
+        let kind = current.as_ref().map(|(kind, _)| kind.as_str());
+        let mut tag = current_tag(key).to_string();
+        if kind == Some("Typedef") && tag == "is_metadata" {
+            tag = "is_metadata_tag".to_string();
+        }
+        let refuse = |e: anyhow::Error| refuse(&e.to_string());
+        let deprecated_synonym = deprecated_synonym_scope(&tag).filter(|_| kind.is_some());
+        let clause = match (deprecated_synonym, value_grammar(kind, &tag)) {
+            // A deprecated `exact_synonym: "…" […]` is a synonym of that scope;
+            // its `[…]` list is required.
+            (Some(scope), _) if value.starts_with('"') => {
+                let rest = parse_quoted(value).map_or("", |(_, rest)| rest);
+                if !rest.trim_start_matches(' ').starts_with('[') {
+                    return Err(refuse(anyhow::anyhow!("expected an xref list, or at least an empty list '[]'")));
+                }
+                let value = format!("{} {scope}{rest}", &value[..value.len() - rest.len()]);
+                check_own(kind, "synonym", &value).map_err(refuse)?;
+                Clause { tag: "synonym".to_string(), value, quals: Vec::new() }
             }
-            let value = text.trim_matches(' ');
-            let refuse = |e: anyhow::Error| anyhow::anyhow!("OBO line {}: {e}: {line}", n + 1);
-            let deprecated_synonym = deprecated_synonym_scope(&tag).filter(|_| kind.is_some());
-            let clause = match (deprecated_synonym, value_grammar(kind, &tag)) {
-                // A deprecated `exact_synonym: "…" […]` is a synonym of that scope;
-                // its `[…]` list is required.
-                (Some(scope), _) if text.trim_start_matches(' ').starts_with('"') => {
-                    let Some((_, rest)) = parse_quoted(value) else {
-                        return Err(refuse(anyhow::anyhow!("the synonym's quoted text does not end")));
-                    };
-                    if !rest.trim_start_matches(' ').starts_with('[') {
-                        return Err(refuse(anyhow::anyhow!("expected an xref list, or at least an empty list '[]'")));
-                    }
-                    let value = format!("{} {scope}{rest}", &value[..value.len() - rest.len()]);
-                    check_own(kind, "synonym", &value).map_err(refuse)?;
-                    Clause { tag: "synonym".to_string(), value, quals: Vec::new() }
-                }
-                // Unquoted, it is a synonym all the same: an unquoted string with no
-                // scope, which reads as RELATED.
-                (Some(_), _) => {
-                    let (text, quals) = read_value(text, ValueGrammar::Unquoted, true).map_err(refuse)?;
-                    Clause { tag: "synonym".to_string(), value: format!("\"{}\" RELATED", escape(&text)), quals }
-                }
-                (None, ValueGrammar::Own) => {
-                    check_own(kind, &tag, value).map_err(refuse)?;
-                    Clause { tag, value: value.to_string(), quals: Vec::new() }
-                }
-                (None, grammar) => {
-                    let (value, quals) = read_value(text, grammar, kind.is_some()).map_err(refuse)?;
-                    Clause { tag, value, quals }
-                }
-            };
-            match &mut current {
-                Some((_, s)) => s.tags.push(clause),
-                None => header.tags.push(clause),
+            // Unquoted, it is a synonym all the same: an unquoted string with no
+            // scope, which reads as RELATED.
+            (Some(_), _) => {
+                let (text, quals) = read_value(raw, ValueGrammar::Unquoted, true).map_err(refuse)?;
+                Clause { tag: "synonym".to_string(), value: format!("\"{}\" RELATED", escape(&text)), quals }
             }
+            (None, ValueGrammar::Own) => {
+                check_own(kind, &tag, value).map_err(refuse)?;
+                Clause { tag, value: value.to_string(), quals: Vec::new() }
+            }
+            (None, grammar) => {
+                let (value, quals) = read_value(raw, grammar, kind.is_some()).map_err(refuse)?;
+                Clause { tag, value, quals }
+            }
+        };
+        match &mut current {
+            Some((_, s)) => s.tags.push(clause),
+            None => header.tags.push(clause),
         }
     }
     if let Some(s) = current.take() {
+        if s.1.tags.is_empty() {
+            anyhow::bail!("could not read the OBO document: it ends where the `id:` of its last [{}] frame is expected", s.0);
+        }
         stanzas.push(s);
     }
     if garbled > 0 {
@@ -1121,7 +1199,7 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
                 }),
                 qualifier_anns(&b, s),
             );
-            if let Some((name, after)) = parse_quoted(rest.trim()) {
+            if let Some((name, after)) = parse_quoted(rest.trim_start_matches(' ')) {
                 assert_ann(&b, &mut ont, &iri, tag_prop(descr_prop), &name);
                 // A synonym type's scope is the synonym property its
                 // synonyms take.
@@ -1165,7 +1243,7 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
     // primary ontology's header survives a merge.
     let mut stated: Vec<(&str, Annotation<RcStr>)> = Vec::new();
     for pv in header.all("property_value") {
-        if let Some((mut ann, quals)) = property_value_annotation(&b, pv, true) {
+        if let Some((mut ann, quals)) = property_value_annotation(&b, pv) {
             ann.ann = quals.into_iter().collect();
             stated.push(("property_value", ann));
         }
@@ -1305,19 +1383,20 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
 /// a hash set of its tag names iterates them, and a clause its qualifiers and then
 /// its property.
 fn first_uses(header: &Stanza, stanzas: &[(String, Stanza)]) -> HashMap<String, NameUse> {
-    // The property a clause names by an id, when it names one by a bare name.
-    fn property_of(c: &Clause) -> Option<String> {
-        if c.tag == "property_value" {
-            return property_of_value(c.value.trim()).map(|(id, _)| id).filter(|id| !id.contains(':'));
-        }
+    // The properties a clause names by an id, where the id is a bare name. An id
+    // that is the value of a `property_value:` is expanded as a property's is.
+    fn properties_of(c: &Clause) -> Vec<String> {
         let mut words = clause_ids(&c.value);
-        let first = words.next()?;
-        let names_one = match c.tag.as_str() {
-            "relationship" | "subsetdef" | "synonymtypedef" => true,
-            "intersection_of" => words.next().is_some(),
-            _ => false,
+        let mut named = match c.tag.as_str() {
+            "property_value" => {
+                [property_of_value(&c.value).map(|(id, _)| id), id_value(&c.value)].into_iter().flatten().collect()
+            }
+            "relationship" | "subsetdef" | "synonymtypedef" => words.next().into_iter().collect(),
+            "intersection_of" => words.next().filter(|_| words.next().is_some()).into_iter().collect(),
+            _ => Vec::new(),
         };
-        (names_one && !first.contains(':')).then_some(first)
+        named.retain(|id| !id.contains(':'));
+        named
     }
     // Names as a hash map of them iterates.
     fn in_map_order<'a, T>(named: impl Iterator<Item = (&'a str, T)>) -> Vec<T> {
@@ -1332,7 +1411,7 @@ fn first_uses(header: &Stanza, stanzas: &[(String, Stanza)]) -> HashMap<String, 
         undecided.extend(typedef_id(kind, st).filter(|id| !id.contains(':')));
     }
     for st in std::iter::once(header).chain(stanzas.iter().map(|(_, st)| st)) {
-        undecided.extend(st.tags.iter().filter_map(property_of));
+        undecided.extend(st.tags.iter().flat_map(properties_of));
     }
     // A name an xref renames is that xref's IRI however it is used, and a tag of
     // the OBO vocabulary the property the vocabulary gives it.
@@ -1371,7 +1450,7 @@ fn first_uses(header: &Stanza, stanzas: &[(String, Stanza)]) -> HashMap<String, 
                     here.push((&c.tag, name.clone(), NameUse::Tag));
                 }
             }
-            if let Some(name) = property_of(c).and_then(|name| undecided.get(&name)) {
+            for name in properties_of(c).iter().filter_map(|name| undecided.get(name)) {
                 here.push((&c.tag, name.clone(), NameUse::Id));
             }
         }
@@ -1491,8 +1570,9 @@ fn declare_tag_properties(b: &Build<RcStr>, ont: &mut SetOntology<RcStr>) {
 /// The IRIs the `import:` lines of an OBO document's header name, in document order.
 pub(crate) fn imports(text: &str) -> Vec<String> {
     let mut named = Vec::new();
-    for line in text.lines().map(strip_comment) {
-        let line = line.trim();
+    for line in Lines::of(text.as_bytes()).map_while(std::io::Result::ok) {
+        let line = String::from_utf8_lossy(&line);
+        let line = split_comment(&line).0.trim();
         if line.starts_with('[') && line.ends_with(']') {
             break;
         }
@@ -1503,10 +1583,10 @@ pub(crate) fn imports(text: &str) -> Vec<String> {
     named
 }
 
-fn strip_comment(line: &str) -> String {
-    // OBO `!` comments apply only *outside* quoted strings and when not escaped
-    // (`\!`). A naive cut at " ! " would truncate literals like
-    // `"… UBERON:0000091 ! bilaminar disc"`, so track quoting and escaping.
+/// `line` without its `!` comment and the spaces before one, and whether it ends
+/// inside a quoted text. A `!` that a backslash escapes, or that stands in a quoted
+/// text, starts no comment.
+fn split_comment(line: &str) -> (&str, bool) {
     let bytes = line.as_bytes();
     let mut in_quote = false;
     let mut i = 0;
@@ -1517,15 +1597,21 @@ fn strip_comment(line: &str) -> String {
                 continue;
             }
             b'"' => in_quote = !in_quote,
-            b'!' if !in_quote => {
-                // A comment, and the spaces before it.
-                return line[..i].trim_end_matches(' ').to_string();
-            }
+            b'!' if !in_quote => return (line[..i].trim_end_matches(' '), false),
             _ => {}
         }
         i += 1;
     }
-    line.to_string()
+    (line, in_quote)
+}
+
+/// The text of a clause that follows its tag's `:`, without its `!` comment and the
+/// spaces around it. The spaces at the end of a quoted text that does not close are
+/// part of that text ([`parse_quoted`]).
+fn clause_text(raw: &str) -> &str {
+    let (text, open) = split_comment(raw);
+    let text = text.trim_start_matches(' ');
+    if open { text } else { text.trim_end_matches(' ') }
 }
 
 /// An OBO-native string annotation.
@@ -2115,65 +2201,53 @@ fn assert_ann_typed(
     }));
 }
 
-/// The id of the property a `property_value:` states, which may be quoted, and
-/// the text after it.
+/// The id of the property a `property_value:` states and the text after it.
 fn property_of_value(v: &str) -> Option<(String, &str)> {
-    if let Some((id, rest)) = parse_quoted(v) {
-        return Some((id, rest.trim()));
-    }
-    let (id, rest) = split_id(v);
-    let value = rest.trim();
-    (!id.is_empty() && !value.is_empty()).then_some((id, value))
+    let (id, rest) = value_part(v)?;
+    (!rest.is_empty()).then_some((id, rest))
 }
 
-/// Emit an OBO `property_value:` tag as an annotation assertion. Forms:
-///   `property_value: REL "literal" DATATYPE`  → datatyped literal
-///   `property_value: REL literal DATATYPE`    → datatyped literal (unquoted)
-///   `property_value: REL "literal"`           → plain literal
-///   `property_value: REL TARGET_ID`           → IRI value
+/// The first of the parts a `property_value:` is made of, which are a property, a
+/// value and a datatype, and the text after it. Each may be quoted, and a quoted
+/// one may be empty. `None` where the text has no more parts.
+fn value_part(text: &str) -> Option<(String, &str)> {
+    let (part, rest) = match parse_quoted(text) {
+        Some(quoted) => quoted,
+        None => Some(split_id(text)).filter(|(id, _)| !id.is_empty())?,
+    };
+    Some((part, rest.trim_start()))
+}
+
+/// The id a `property_value:` with no datatype has for its value.
+fn id_value(v: &str) -> Option<String> {
+    let (_, rest) = property_of_value(v)?;
+    let (value, rest) = value_part(rest)?;
+    value_part(rest).is_none().then_some(value)
+}
+
+/// What an OBO `property_value:` states. A value is a literal where a datatype
+/// follows it and an id where none does, quoted or not:
+///   `property_value: REL "literal" DATATYPE`
+///   `property_value: REL literal DATATYPE`
+///   `property_value: REL "TARGET_ID"`
+///   `property_value: REL TARGET_ID`
 /// Parse an OBO `property_value` body into its `Annotation` plus any trailing
 /// `{…}` qualifier annotations. Used both for term/typedef assertions and for
 /// the ontology header (where it becomes an `OntologyAnnotation`).
 fn property_value_annotation(
     b: &Build<RcStr>,
     value: &str,
-    nl_to_space: bool,
 ) -> Option<(Annotation<RcStr>, Vec<Annotation<RcStr>>)> {
-    let v = value.trim();
-    let (rel, rest) = property_of_value(v)?;
+    let (rel, rest) = property_of_value(value)?;
     let prop = property_iri(&rel);
     let anns = qualifier_anns(b, value);
-    // `nl_to_space` is the stanza-level flag the callers thread in (a Term and the
-    // header pass `true`; a Typedef passes whether the value has a space-adjacent
-    // `\n`). An OBO `\n` unescapes to a literal newline in every case — see
-    // `parse_quoted_nl` — so it does not change the value built here.
-    let av = if let Some((lit, after)) = parse_quoted_nl(rest, nl_to_space) {
-        let dt = after.trim().split_whitespace().next().unwrap_or("");
-        if dt.is_empty() || dt == "xsd:string" || dt.starts_with('{') {
-            // Explicitly `xsd:string`, for the reason spelled out on `ann`.
-            AnnotationValue::Literal(Literal::Datatype {
-                literal: lit,
-                datatype_iri: b.iri(XSD_STRING_IRI),
-            })
-        } else {
-            AnnotationValue::Literal(Literal::Datatype {
-                literal: lit,
-                datatype_iri: b.iri(expand_datatype(dt)),
-            })
-        }
-    } else {
-        let mut ids = clause_ids(rest);
-        let target = ids.next().unwrap_or_default();
-        match ids.next() {
-            // `REL value DATATYPE` with the value unquoted is a literal of that
-            // datatype (`dc:date 2026-07-22T15:36:48Z xsd:dateTime`). Only a
-            // bare value, alone or before `{…}` qualifiers, is an IRI.
-            Some(dt) => AnnotationValue::Literal(Literal::Datatype {
-                literal: target,
-                datatype_iri: b.iri(expand_datatype(&dt)),
-            }),
-            None => AnnotationValue::IRI(b.iri(property_iri(&target))),
-        }
+    let (value, rest) = value_part(rest)?;
+    let av = match value_part(rest) {
+        Some((datatype, _)) => AnnotationValue::Literal(Literal::Datatype {
+            literal: value,
+            datatype_iri: b.iri(expand_datatype(&datatype)),
+        }),
+        None => AnnotationValue::IRI(b.iri(property_iri(&value))),
     };
     Some((Annotation { ann: Default::default(), ap: b.annotation_property(prop.as_str()), av }, anns))
 }
@@ -2183,9 +2257,8 @@ fn assert_property_value(
     ont: &mut SetOntology<RcStr>,
     subj: &str,
     value: &str,
-    nl_to_space: bool,
 ) {
-    if let Some((ann, anns)) = property_value_annotation(b, value, nl_to_space) {
+    if let Some((ann, anns)) = property_value_annotation(b, value) {
         insert_annotated(
             ont,
             Component::AnnotationAssertion(AnnotationAssertion {
@@ -2209,9 +2282,6 @@ fn expand_datatype(dt: &str) -> String {
     }
 }
 
-/// Parse an OBO-quoted string at the start of `s` (which must begin with `"`),
-/// honoring `\"`/`\\`/`\n`/`\t` escapes and multi-byte characters. Returns the
-/// unescaped content and the remainder after the closing quote.
 /// Unescape an OBO string value (`\n`→newline, `\t`→tab, `\W`→space, and a
 /// backslash before any other char drops the backslash). Unquoted values such as
 /// `comment:` are unescaped too.
@@ -2246,14 +2316,12 @@ fn unescape_obo(s: &str) -> String {
     out
 }
 
+/// Parse an OBO-quoted string at the start of `s` (which must begin with `"`),
+/// honoring `\"`/`\\`/`\n`/`\t` escapes and multi-byte characters. Returns the
+/// unescaped content and the remainder after the closing quote. A text whose quote
+/// is not closed runs to the end of the line: its brackets, its `{` and its `!` are
+/// text, and nothing remains after it.
 fn parse_quoted(s: &str) -> Option<(String, &str)> {
-    parse_quoted_nl(s, true)
-}
-
-/// Like [`parse_quoted`], but taking the `nl_to_space` flag callers thread through
-/// for the Term/Typedef distinction. An OBO `\n` escape becomes a literal newline
-/// in either stanza kind, so the flag does not change what this parses.
-fn parse_quoted_nl(s: &str, nl_to_space: bool) -> Option<(String, &str)> {
     let mut chars = s.char_indices();
     if chars.next().map(|(_, c)| c) != Some('"') {
         return None;
@@ -2263,9 +2331,6 @@ fn parse_quoted_nl(s: &str, nl_to_space: bool) -> Option<(String, &str)> {
     for (idx, c) in chars {
         if escaped {
             out.push(match c {
-                // Always a literal newline — see the note in `unescape_obo`; `\n`
-                // is kept in Term AND Typedef quoted values alike, so `nl_to_space`
-                // does not select between them.
                 'n' => '\n',
                 't' => '\t',
                 other => other,
@@ -2279,7 +2344,7 @@ fn parse_quoted_nl(s: &str, nl_to_space: bool) -> Option<(String, &str)> {
             out.push(c);
         }
     }
-    None
+    Some((out, ""))
 }
 
 fn synonym_property(value: &str) -> &'static str {
@@ -2321,9 +2386,7 @@ fn frame_annotations_to_owl(
     assert_clauses(b, ont, iri, st, "created_by", &format!("{OIO}created_by"));
     assert_clauses(b, ont, iri, st, "creation_date", &format!("{OIO}creation_date"));
     for pv in st.all("property_value") {
-        // A [Term] or [Instance] property_value. The stanza flag is `true` here, but
-        // a `\n` in the value unescapes to a literal newline either way.
-        assert_property_value(b, ont, iri, pv, true);
+        assert_property_value(b, ont, iri, pv);
     }
     definitions_to_owl(b, ont, iri, st);
     // Every `comment:` line, not just the first — CL has 28 terms carrying two
@@ -2377,7 +2440,7 @@ fn frame_annotations_to_owl(
 /// and its qualifiers as axiom annotations.
 fn definitions_to_owl(b: &Build<RcStr>, ont: &mut SetOntology<RcStr>, iri: &str, st: &Stanza) {
     for raw in st.all("def") {
-        if let Some((def, rest)) = parse_quoted(raw.trim()) {
+        if let Some((def, rest)) = parse_quoted(raw) {
             let mut anns = dbxref_anns(b, rest);
             anns.extend(qualifier_anns(b, rest));
             assert_ann_with(b, ont, iri, IAO_DEF, &def, anns);
@@ -2673,13 +2736,7 @@ fn typedef_to_owl(
     assert_clauses(b, ont, &iri, st, "created_by", &format!("{OIO}created_by"));
     assert_clauses(b, ont, &iri, st, "creation_date", &format!("{OIO}creation_date"));
     for pv in st.all("property_value") {
-        // Typedef (object-property) property_value: an OBO `\n` stays a literal
-        // newline (e.g. BFO_0000050/51's parthood comment). `space_adjacent_nl`
-        // marks a value whose newline sits next to a space (` \n` / `\n `, as in
-        // RO_0002410's bulleted causal-relations comment); it reaches
-        // `parse_quoted_nl` as the stanza flag, which keeps the newline regardless.
-        let space_adjacent_nl = pv.contains(" \\n") || pv.contains("\\n ");
-        assert_property_value(b, ont, &iri, pv, space_adjacent_nl);
+        assert_property_value(b, ont, &iri, pv);
     }
     // Obsolescence on a typedef behaves exactly as on a term: `owl:deprecated true`
     // plus the obsolescence pointers (`replaced_by` → IAO_0100001, `consider` →
@@ -2701,7 +2758,7 @@ fn typedef_to_owl(
         ("expand_assertion_to", IAO_EXPAND_ASSERTION_TO),
     ] {
         for v in st.all(tag) {
-            if let Some((text, rest)) = parse_quoted(v.trim()) {
+            if let Some((text, rest)) = parse_quoted(v) {
                 assert_ann_with(b, ont, &iri, prop, &text, dbxref_anns(b, rest));
             }
         }

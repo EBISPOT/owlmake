@@ -1,0 +1,5 @@
+exit 0
+echo "a:b from data/b.tsv data/c.tsv" > a_b.up
+echo "a_b.up of a_b.up data/a.tsv" > checked.txt
+echo "parts: data/b.tsv data/c.tsv" > parts.txt
+echo "c:d from " > c_d.up

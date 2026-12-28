@@ -1,0 +1,12 @@
+http://example.org/desert
+http://example.org/ghost
+http://example.org/harbour
+http://example.org/lake
+http://example.org/next_to
+http://example.org/noisy
+http://example.org/poltergeist
+http://example.org/quay
+http://example.org/river
+http://example.org/serves
+http://example.org/shore
+http://example.org/water-body

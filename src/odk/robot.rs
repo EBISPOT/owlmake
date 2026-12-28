@@ -12,7 +12,7 @@ use std::path::Path;
 
 const SUBCOMMANDS: &[&str] = &[
     "merge", "reason", "relax", "reduce", "materialize", "remove", "filter", "annotate", "convert",
-    "query", "verify", "report", "template", "export", "measure", "extract", "mirror", "repair",
+    "query", "verify", "report", "template", "export", "export-prefixes", "measure", "extract", "mirror", "repair",
     "rename", "expand", "collapse", "unmerge", "diff", "explain", "validate-profile", "reduce",
     "mireot", "rdfxml-to-json", "python",
     // owlmake's own names for the commands a recipe may also spell `odk:<name>`.
@@ -1523,6 +1523,11 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
                     return (steps, of_a_process);
                 }
                 opts.retain(|(option, _)| option != "--input-iri");
+                // The ontology a `diff` is handed is its left side, and what the line
+                // names for one is not read.
+                if name == "diff" {
+                    opts.retain(|(option, _)| !matches!(option.as_str(), "--left" | "--left-iri" | "--left-catalog"));
+                }
             }
             handed_on |= options.long("input").is_some();
             let next = parsed.next.clone().or_else(|| toks.get(i).cloned());
@@ -1718,6 +1723,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
             steps.push(Step::UnsupportedOptions { command: name.clone(), options: unread });
         }
         let generated = merged_after.is_some().then(|| step.clone());
+        let at = steps.len();
         steps.push(step);
         steps.extend(subtractions);
         let unread_value = |keys: &[&str]| -> Option<String> {
@@ -1736,8 +1742,10 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
         }
         // Each `-o` writes a file where the command stands, and the chain goes on
         // with the model. (The rule's final `-o $@` is dropped by the caller —
-        // the pipeline's closing write already is that write.)
-        if !models_own_output {
+        // the pipeline's closing write already is that write.) A `query` that updates
+        // nothing writes its results alone.
+        let writes_results_alone = matches!(&steps[at], Step::Op(Op::Query { updates, .. }) if updates.is_empty());
+        if !models_own_output && !writes_results_alone {
             for (_, values) in opts.iter().filter(|(option, _)| option == "--output" || option == "-o") {
                 steps.extend(values.first().map(|path| Step::Op(Op::Write { path: path.clone() })));
             }
@@ -1945,12 +1953,17 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
     }
 
     let step = match name {
-        "normalize" => Step::Op(Op::Normalize {
-            base_iris: all("--base-iri"),
-            subset_decls: boolv("--subset-decls").unwrap_or(true),
-            synonym_decls: boolv("--synonym-decls").unwrap_or(true),
-            add_source: boolv("--add-source").unwrap_or(false),
-        }),
+        "normalize" => {
+            // `--all` asks for the three that a switch of its own does not turn off.
+            let every = has("--all") | has("-a");
+            Step::Op(Op::Normalize {
+                base_iris: all("--base-iri"),
+                merge_axioms: switch("--merge-axioms", true, false).unwrap_or(every),
+                subset_decls: switch("--subset-decls", true, false).unwrap_or(every),
+                synonym_decls: switch("--synonym-decls", true, false).unwrap_or(every),
+                add_source: switch("--add-source", true, false).unwrap_or(false),
+            })
+        }
         // It reads the ontology it is given and hands on another, which the commands
         // after it work on.
         "extract-orcids" => Step::OwlmakeCli { name: name.to_string(), args: argv(), environment: Vec::new() },
@@ -2205,16 +2218,17 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             // an ordinary (query, output) pair, which any form of query runs as.
             // With none, the form of the query gives it: that is what the query
             // file holds when the step runs, and the plan names the query and the
-            // folder.
+            // folder. So it does where the folder's whole name is known only when the
+            // step runs: an empty one is the current folder, and has no `/` after it.
             let format = val2("--format", "-f");
             let output_dir = val2("--output-dir", "-O");
             let listed: Vec<String> = take(&["--queries", "-Q"]).into_iter().flatten().cloned().collect();
             let (named, queries): (Vec<(String, String)>, Vec<String>) = match &format {
-                Some(format) => {
+                Some(format) if !output_dir.as_deref().is_some_and(super::makefile::may_be_empty) => {
                     let result = |q: &String| crate::plan::step::query_result(q, output_dir.as_deref(), format);
                     (listed.iter().map(|q| (q.clone(), result(q))).collect(), Vec::new())
                 }
-                None => (Vec::new(), listed),
+                _ => (Vec::new(), listed),
             };
             // The switches as the command reads them: with an update,
             // `--temporary-file` alone; otherwise `--create-tdb`, then unless
