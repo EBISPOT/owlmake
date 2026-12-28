@@ -16859,6 +16859,14 @@ fn ubergraph_follows_a_union_to_the_restrictions_the_ontology_asks_about() {
     ubergraph_matches_the_relation_graph_of("nested");
 }
 
+/// A class that contradicts itself has every link that follows from what is said of it, in
+/// the relation graph: it is below what the classes above it are below, and is linked to
+/// what they are linked to. So does a class below it or with a link to it.
+#[test]
+fn ubergraph_writes_every_link_of_a_class_that_contradicts_itself() {
+    ubergraph_matches_the_relation_graph_of("contradiction");
+}
+
 /// The reference count of a term is the number of classes that refer to it, itself among
 /// them, each once however many properties link it to the term: by a property and the
 /// ones above it, by two that have nothing to do with each other, or as a subclass too.

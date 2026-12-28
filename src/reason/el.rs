@@ -208,6 +208,18 @@ struct State {
     /// avoiding a fresh allocation per link. Held here so its capacity persists
     /// across rule firings; always `mem::take`-n out before use and put back.
     scratch: Vec<CId>,
+    /// Whether an unsatisfiable class goes on collecting what it is below
+    /// ([`Reasoner::classify_graph`]).
+    whole: bool,
+}
+
+impl State {
+    /// Whether `x`, being unsatisfiable, is to have no other subsumer than those it
+    /// has: every concept subsumes it, so they are irrelevant to the taxonomy. ⊥
+    /// itself is still added and still propagates to predecessors (CR5).
+    fn closed(&self, x: CId) -> bool {
+        !self.whole && self.s[x as usize].contains(&BOT)
+    }
 }
 
 enum Work {
@@ -289,7 +301,9 @@ impl Reasoner {
     /// members is ([`eliminate_unions`]), in the terms the ontology asks about alone: a
     /// class every member of which borders some water body borders one itself where
     /// "borders some water body" defines a class, is on the left of an axiom or is in a
-    /// union, and not where it only says what another restriction leads to.
+    /// union, and not where it only says what another restriction leads to. A class that
+    /// contradicts itself has every link that follows from what is said of it, as any
+    /// other has.
     pub fn classify_graph(model: &Model) -> Reasoner {
         let _mem_guard = spawn_mem_watchdog();
         let _unions = eliminate_unions(true);
@@ -343,17 +357,17 @@ impl Reasoner {
     /// Build the normalized [`Builder`] (interning + RBox/TBox normal forms) from
     /// a model. Shared by [`Reasoner::classify_probing`] and [`Reasoner::classify_consume_probing`];
     /// the returned `Builder` is fully owned and holds no reference to `model`.
-    /// `asked_only` is for [`Reasoner::classify_graph`]
+    /// `for_graph` is for [`Reasoner::classify_graph`]
     /// ([`Builder::recognize_what_is_asked`]).
     fn normalize(
         model: &Model,
         probes: &[String],
-        asked_only: bool,
+        for_graph: bool,
         t0: crate::time::Instant,
         timing: bool,
     ) -> Builder {
         let mut b = Builder::new();
-        b.asked_only = asked_only;
+        b.for_graph = for_graph;
         // Capture the elk-vs-owlmake mode once: it decides whether an axiom with
         // a non-EL sub-expression is dropped whole (elk) or has its EL part
         // salvaged (owlmake).
@@ -409,7 +423,7 @@ impl Reasoner {
             }
         }
         bar.finish(total);
-        if asked_only && !b.unions.is_empty() {
+        if for_graph && !b.unions.is_empty() {
             b.recognize_what_is_asked();
         }
         if b.whelk && !b.unions.is_empty() {
@@ -1194,11 +1208,12 @@ struct Builder {
     /// ([`SOME`]), 2 ⊓conj ([`CONJUNCTION`]), 3 ⊔union, 4 ¬compl ([`COMPLEMENT`]),
     /// 5 opaque(self/data).
     kind: Vec<u8>,
-    /// Whether a restriction or a conjunction is recognized only where an axiom asks
-    /// about it ([`Reasoner::classify_graph`]).
-    asked_only: bool,
+    /// Whether the classification is for a graph of links ([`Reasoner::classify_graph`]):
+    /// a restriction or a conjunction is recognized only where an axiom asks about it, and
+    /// an unsatisfiable class goes on collecting what it is below.
+    for_graph: bool,
     /// What an axiom asks about, itself: what it says something of, and the members of
-    /// a union. Empty unless `asked_only`.
+    /// a union. Empty unless `for_graph`.
     asked: HashSet<CId>,
     /// Whether the axioms being read are the ones that state ranges.
     in_ranges: bool,
@@ -1214,7 +1229,7 @@ impl Builder {
         Builder {
             class_iri: Vec::new(),
             kind: Vec::new(),
-            asked_only: false,
+            for_graph: false,
             asked: HashSet::default(),
             in_ranges: false,
             range_unions: HashSet::default(),
@@ -1585,7 +1600,7 @@ impl Builder {
 
     /// Note `c` as asked about ([`Builder::recognize_what_is_asked`]).
     fn ask(&mut self, c: CId) {
-        if self.asked_only {
+        if self.for_graph {
             self.asked.insert(c);
         }
     }
@@ -2064,7 +2079,7 @@ impl Builder {
         let whelk = WHELK_MODE.with(|m| m.get());
         let ax = self.index(if linked || whelk { Links::All } else { Links::Read(&[]) });
 
-        let mut state = State::default();
+        let mut state = State { whole: self.for_graph, ..State::default() };
 
         // Choose the saturation engine. The parallel engine reproduces the serial
         // result exactly (confluent Horn EL), so it is used for any large
@@ -3128,11 +3143,7 @@ thread_local! {
 
 /// Try to add d to S(x); enqueue if newly added.
 fn add_sub(st: &mut State, x: CId, d: CId) {
-    // Unsatisfiable-context short-circuit: once ⊥ ∈ S(x), x is unsatisfiable and
-    // every concept subsumes it, so its other subsumers are irrelevant to the
-    // taxonomy — stop accumulating them. ⊥ itself is still added and still
-    // propagates to predecessors (CR5).
-    if d != BOT && st.s[x as usize].contains(&BOT) {
+    if d != BOT && st.closed(x) {
         return;
     }
     if st.s[x as usize].insert(d) {
@@ -3143,7 +3154,7 @@ fn add_sub(st: &mut State, x: CId, d: CId) {
 /// Like [`add_sub`] but marks d as *composed* (added by the And rule), so its
 /// decomposition rules are not re-applied — conjuncts are already present.
 fn add_sub_composed(st: &mut State, x: CId, d: CId) {
-    if d != BOT && st.s[x as usize].contains(&BOT) {
+    if d != BOT && st.closed(x) {
         return;
     }
     if st.s[x as usize].insert(d) {
