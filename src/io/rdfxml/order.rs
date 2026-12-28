@@ -56,11 +56,11 @@ use crate::owlapi_hash::{iri_split, java_hashset_capacity, java_string_hash, lit
 pub(crate) type Term = u32;
 pub(crate) type Lit = u32;
 
-const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
+pub(super) const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 const RDFS: &str = "http://www.w3.org/2000/01/rdf-schema#";
 const OWL: &str = "http://www.w3.org/2002/07/owl#";
 const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
-const SWRL: &str = "http://www.w3.org/2003/11/swrl#";
+pub(super) const SWRL: &str = "http://www.w3.org/2003/11/swrl#";
 const SWRLB: &str = "http://www.w3.org/2003/11/swrlb#";
 
 macro_rules! vocabulary {
@@ -560,6 +560,36 @@ pub(crate) struct Annotation {
     pub annotations: Vec<Annotation>,
 }
 
+/// A SWRL rule: its node, and the atoms of its two sides as their lists give them.
+pub(crate) struct Rule {
+    pub node: Term,
+    pub head: Vec<Atom>,
+    pub body: Vec<Atom>,
+}
+
+/// An atom of a rule. A class, a data range and an object property are the node the
+/// document names, which may be an expression.
+#[derive(Clone)]
+pub(crate) enum Atom {
+    BuiltIn { builtin: Term, arguments: Vec<DataArgument> },
+    Class { class: Term, argument: Argument },
+    DataRange { range: Term, argument: DataArgument },
+    DataProperty { property: Term, arguments: (Argument, DataArgument) },
+    ObjectProperty { property: Term, arguments: (Argument, Argument) },
+    Same(Argument, Argument),
+    Different(Argument, Argument),
+}
+
+/// What an atom says something of, where it is not a literal.
+#[derive(Clone, Copy)]
+pub(crate) enum Argument {
+    Variable(Term),
+    Individual(Term),
+}
+
+/// What an atom says something of, where it is a variable or a literal.
+pub(crate) type DataArgument = Result<Term, Lit>;
+
 /// What reading a document made of its anonymous individuals and axiom nodes.
 pub(crate) struct Names {
     /// Each anonymous individual's blank node, with the number its name takes.
@@ -598,6 +628,11 @@ pub(crate) struct Names {
     /// The statements that say what a rule is ([`Order::is_of_a_rule`]) and that no rule is
     /// read by. Each says of its subject what one under an ordinary property does.
     pub assertions: Vec<Assertion>,
+    /// The rules of the document, the statements that give each its sides, and what is
+    /// wrong with the first atom that cannot be read, where one cannot.
+    pub rules: Vec<Rule>,
+    pub rule_parts: HashSet<(Term, Term, Result<Term, Lit>)>,
+    pub refused: Option<String>,
     /// The nodes that restrict an annotation property, which no class expression
     /// does.
     pub annotation_restrictions: HashSet<Term>,
@@ -717,6 +752,9 @@ pub(crate) struct Order {
     translated_classes: HashSet<Term>,
     translated_properties: HashSet<Term>,
     shared_lists: HashSet<Term>,
+    /// What each list named by `rdf:nodeID` that a rule has holds.
+    atom_lists: HashMap<Term, Vec<Atom>>,
+    argument_lists: HashMap<Term, Vec<DataArgument>>,
     parsed_all: bool,
     inverse_axioms: bool,
 
@@ -740,6 +778,10 @@ pub(crate) struct Order {
     /// and [`Names::annotating`].
     idle_blocks: HashSet<Term>,
     assertions: Vec<Assertion>,
+    /// [`Names::rules`], [`Names::rule_parts`] and [`Names::refused`].
+    rules: Vec<Rule>,
+    rule_parts: HashSet<(Term, Term, Result<Term, Lit>)>,
+    refused: Option<String>,
     annotation_restrictions: HashSet<Term>,
     made_entities: HashMap<Term, (Kind, u64)>,
     made: u64,
@@ -811,6 +853,8 @@ impl Order {
             translated_classes: HashSet::default(),
             translated_properties: HashSet::default(),
             shared_lists: HashSet::default(),
+            atom_lists: HashMap::default(),
+            argument_lists: HashMap::default(),
             parsed_all: false,
             inverse_axioms: false,
             next: first_id,
@@ -823,6 +867,9 @@ impl Order {
             rules_go_by_node: false,
             idle_blocks: HashSet::default(),
             assertions: Vec::new(),
+            rules: Vec::new(),
+            rule_parts: HashSet::default(),
+            refused: None,
             annotation_restrictions: HashSet::default(),
             made_entities: HashMap::default(),
             made: 0,
@@ -2389,6 +2436,9 @@ impl Order {
             idle,
             idle_blocks: std::mem::take(&mut self.idle_blocks),
             assertions: std::mem::take(&mut self.assertions),
+            rules: std::mem::take(&mut self.rules),
+            rule_parts: std::mem::take(&mut self.rule_parts),
+            refused: self.refused.take(),
             annotation_restrictions: std::mem::take(&mut self.annotation_restrictions),
             made_entities: std::mem::take(&mut self.made_entities),
             made: self.made,
@@ -2806,6 +2856,11 @@ impl Order {
         self.made += 1;
     }
 
+    /// Whether `node` has a label, by which more than one statement can name it.
+    fn is_shared(&self, node: Term) -> bool {
+        self.name(node).contains("_:genid-nodeid-")
+    }
+
     fn translate_class_list(&mut self, list: Term) {
         self.translate_list(list, Item::Class);
     }
@@ -2817,8 +2872,7 @@ impl Order {
     /// Walk an RDF list from `list`, consuming its cells and translating each
     /// member. A list named by `rdf:nodeID` is walked once.
     fn translate_list(&mut self, list: Term, item: Item) {
-        let shared = self.name(list).contains("_:genid-nodeid-");
-        if shared && !self.shared_lists.insert(list) {
+        if self.is_shared(list) && !self.shared_lists.insert(list) {
             return;
         }
         let mut current = Some(list);
@@ -2842,7 +2896,6 @@ impl Order {
                             }
                         }
                     }
-                    Item::Atom => self.translate_atom(first),
                     Item::Key | Item::Ignore => {}
                 }
             }
@@ -2858,65 +2911,189 @@ impl Order {
             }
         }
         let (head, body) = (self.v.swrl_head, self.v.swrl_body);
-        if let Some(list) = self.resource_object(r, head, true) {
-            self.translate_list(list, Item::Atom);
-        }
-        if let Some(list) = self.resource_object(r, body, true) {
-            self.translate_list(list, Item::Atom);
-        }
+        let [head, body] = [head, body].map(|side| {
+            let list = self.rule_part(r, side);
+            list.map(|list| self.atoms(list)).unwrap_or_default()
+        });
+        self.rules.push(Rule { node: r, head, body });
     }
 
-    fn translate_atom(&mut self, a: Term) {
+    /// The node the statement `s p` of a rule has, which is read as a part of the rule.
+    fn rule_part(&mut self, s: Term, p: Term) -> Option<Term> {
+        let o = self.resource_object(s, p, true)?;
+        self.rule_parts.insert((s, p, Ok(o)));
+        Some(o)
+    }
+
+    /// What `read` makes of each member of an RDF list that is a part of a rule, whose
+    /// cells are read once.
+    fn rule_list<T>(
+        &mut self,
+        list: Term,
+        mut read: impl FnMut(&mut Self, Result<Term, Lit>) -> Option<T>,
+    ) -> Vec<T> {
+        let (rdf_first, rdf_rest) = (self.v.rdf_first, self.v.rdf_rest);
+        let mut members = Vec::new();
+        let mut current = Some(list);
+        while let Some(cell) = current {
+            self.rule_parts.insert((cell, self.v.rdf_type, Ok(self.v.rdf_list)));
+            let first = match self.first_res.remove(&cell) {
+                Some(first) => Some(Ok(first)),
+                None => self.first_lit.get(&cell).copied().map(Err),
+            };
+            if let Some(first) = first {
+                self.rule_parts.insert((cell, rdf_first, first));
+                members.extend(read(self, first));
+            }
+            current = self.rest.remove(&cell);
+            self.rule_parts.insert((cell, rdf_rest, Ok(current.unwrap_or(self.v.rdf_nil))));
+        }
+        members
+    }
+
+    /// The atoms of the list `list`. One named by `rdf:nodeID` that is a side of two rules
+    /// is both rules'.
+    fn atoms(&mut self, list: Term) -> Vec<Atom> {
+        if let Some(atoms) = self.atom_lists.get(&list) {
+            return atoms.clone();
+        }
+        let atoms = self.rule_list(list, Self::translate_atom);
+        if self.is_shared(list) {
+            self.atom_lists.insert(list, atoms.clone());
+        }
+        atoms
+    }
+
+    /// The arguments of a built-in atom. A node among them is a variable.
+    fn arguments(&mut self, list: Term) -> Vec<DataArgument> {
+        if let Some(arguments) = self.argument_lists.get(&list) {
+            return arguments.clone();
+        }
+        let arguments = self.rule_list(list, |_, argument| Some(argument));
+        if self.is_shared(list) {
+            self.argument_lists.insert(list, arguments.clone());
+        }
+        arguments
+    }
+
+    /// The atom the member `a` of a side of a rule is, or `None` where it is not one that
+    /// can be read, which refuses the document.
+    fn translate_atom(&mut self, a: Result<Term, Lit>) -> Option<Atom> {
+        let a = match a {
+            Ok(a) => a,
+            Err(l) => {
+                let (text, ..) = self.literal_parts(l);
+                return self.refuse_atom(format!("{text:?} is a literal"));
+            }
+        };
         let v = &self.v;
         let (arg1, arg2) = (v.swrl_argument1, v.swrl_argument2);
+        let (class, range, property) = (v.swrl_classpredicate, v.swrl_datarange, v.swrl_propertypredicate);
+        let (builtin, arguments) = (v.swrl_builtin, v.swrl_arguments);
         if self.swrl_builtin_atoms.contains(&a) {
-            let (b, args) = (v.swrl_builtin, v.swrl_arguments);
-            self.resource_object(a, b, true);
-            if let Some(list) = self.resource_object(a, args, true) {
-                self.translate_list(list, Item::Ignore);
-            }
+            let builtin = self.atom_part(a, builtin);
+            let arguments = self.atom_part(a, arguments)?;
+            let arguments = self.arguments(arguments);
+            Some(Atom::BuiltIn { builtin: builtin?, arguments })
         } else if self.swrl_class_atoms.contains(&a) {
-            let cp = v.swrl_classpredicate;
-            self.atom_individual(a, arg1);
-            if let Some(c) = self.resource_object(a, cp, true) {
-                self.translate_class(c);
-            }
+            let argument = self.atom_individual(a, arg1)?;
+            let class = self.atom_part(a, class)?;
+            self.translate_class(class);
+            Some(Atom::Class { class, argument })
         } else if self.swrl_data_range_atoms.contains(&a) {
-            let dr = v.swrl_datarange;
-            self.atom_data(a, arg1);
-            if let Some(d) = self.resource_object(a, dr, true) {
-                self.translate_data_range(d);
-            }
+            let argument = self.atom_data(a, arg1)?;
+            let range = self.atom_part(a, range)?;
+            self.translate_data_range(range);
+            Some(Atom::DataRange { range, argument })
         } else if self.swrl_data_valued_property_atoms.contains(&a) {
-            let pp = v.swrl_propertypredicate;
-            self.atom_individual(a, arg1);
-            self.atom_data(a, arg2);
-            self.resource_object(a, pp, true);
+            let arguments = (self.atom_individual(a, arg1)?, self.atom_data(a, arg2)?);
+            Some(Atom::DataProperty { property: self.atom_part(a, property)?, arguments })
         } else if self.swrl_individual_property_atoms.contains(&a) {
-            let pp = v.swrl_propertypredicate;
-            self.atom_individual(a, arg1);
-            self.atom_individual(a, arg2);
-            if let Some(prop) = self.resource_object(a, pp, true) {
-                self.translate_property(prop);
-            }
-        } else if self.swrl_same_as_atoms.contains(&a) || self.swrl_different_from_atoms.contains(&a) {
-            self.atom_individual(a, arg1);
-            self.atom_individual(a, arg2);
+            let arguments = (self.atom_individual(a, arg1)?, self.atom_individual(a, arg2)?);
+            let property = self.atom_part(a, property)?;
+            self.translate_property(property);
+            Some(Atom::ObjectProperty { property, arguments })
+        } else if self.swrl_same_as_atoms.contains(&a) {
+            Some(Atom::Same(self.atom_individual(a, arg1)?, self.atom_individual(a, arg2)?))
+        } else if self.swrl_different_from_atoms.contains(&a) {
+            Some(Atom::Different(self.atom_individual(a, arg1)?, self.atom_individual(a, arg2)?))
+        } else {
+            self.refuse_atom(self.called(a))
         }
     }
 
-    fn atom_individual(&mut self, a: Term, p: Term) {
-        if let Some(arg) = self.resource_object(a, p, true) {
-            if !self.swrl_variables.contains(&arg) {
-                self.individual(arg);
-            }
-        }
+    /// Refuse the document for an atom that cannot be read, `what` naming it. The first
+    /// is the one reported.
+    fn refuse_atom<T>(&mut self, what: String) -> Option<T> {
+        self.refused.get_or_insert_with(|| format!("Don't know how to translate SWRL Atom: {what}"));
+        None
     }
 
-    fn atom_data(&mut self, a: Term, p: Term) {
-        if self.resource_object(a, p, true).is_none() {
-            self.literal_object(a, p, true);
+    /// What a message calls the node `t`: its IRI, or the label the document gives it.
+    fn called(&self, t: Term) -> String {
+        let name = self.name(t);
+        let Some(blank) = name.strip_prefix("_:") else { return name.to_string() };
+        let label = blank.strip_prefix("genid-nodeid-").filter(|id| !id.starts_with("node1hf7uaq00x"));
+        // A label in Turtle is behind the document's own number.
+        let label = label.map(|id| match id.strip_prefix("genid-").and_then(|id| id.split_once('-')) {
+            Some((_, label)) => label,
+            None => id,
+        });
+        label.map_or_else(|| "an unnamed node".to_string(), |label| format!("_:{label}"))
+    }
+
+    /// The node the atom `a` has under `p`, without which it cannot be read.
+    fn atom_part(&mut self, a: Term, p: Term) -> Option<Term> {
+        self.rule_part(a, p).or_else(|| self.refuse_atom_without(a, p, ", or only a literal"))
+    }
+
+    /// Refuse the document for the atom `a`, which has nothing left to read under `p`: each
+    /// statement of an atom is read once, so one that two lists hold has nothing for the
+    /// second.
+    fn refuse_atom_without<T>(&mut self, a: Term, p: Term, literal: &str) -> Option<T> {
+        let what = if self.rule_parts.iter().any(|(s, q, _)| (*s, *q) == (a, p)) {
+            format!("{} is a member of more than one list", self.called(a))
+        } else {
+            format!("{} has no {}{literal}", self.called(a), self.name(p).replace(SWRL, "swrl:"))
+        };
+        self.refuse_atom(what)
+    }
+
+    fn atom_individual(&mut self, a: Term, p: Term) -> Option<Argument> {
+        let argument = self.atom_part(a, p)?;
+        if self.swrl_variables.contains(&argument) {
+            return Some(Argument::Variable(argument));
         }
+        self.individual(argument);
+        Some(Argument::Individual(argument))
+    }
+
+    /// The variable or the literal the atom `a` has under `p`. A node is a variable,
+    /// whether or not the document says so.
+    fn atom_data(&mut self, a: Term, p: Term) -> Option<DataArgument> {
+        if let Some(variable) = self.rule_part(a, p) {
+            return Some(Ok(variable));
+        }
+        let Some(l) = self.literal_object(a, p, true) else {
+            return self.refuse_atom_without(a, p, "");
+        };
+        self.rule_parts.insert((a, p, Err(l)));
+        Some(Err(l))
+    }
+
+    /// Whether the statement `p o` says that its subject is an atom, a list of atoms, a
+    /// variable or a built-in, which the reader takes from what a rule has of it.
+    pub(crate) fn is_a_rule_part(&self, p: Term, o: Term) -> bool {
+        use TypeKind::*;
+        p == self.v.rdf_type
+            && self.builtin_types.get(&o).is_some_and(|kind| {
+                matches!(
+                    kind,
+                    SwrlAtomList | SwrlBuiltin | SwrlBuiltinAtom | SwrlClassAtom | SwrlDataRangeAtom
+                        | SwrlDataValuedPropertyAtom | SwrlDifferentIndividualsAtom | SwrlIndividualPropertyAtom
+                        | SwrlSameIndividualAtom | SwrlVariable
+                )
+            })
     }
 }
 
@@ -2928,7 +3105,6 @@ enum Item {
     ObjectProperty,
     DataRange,
     Facet,
-    Atom,
     Key,
     Ignore,
 }

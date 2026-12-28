@@ -1,0 +1,32 @@
+Prefix(:=<http://example.org/o#>)
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(swrl:=<http://www.w3.org/2003/11/swrl#>)
+Prefix(swrlb:=<http://www.w3.org/2003/11/swrlb#>)
+
+
+Ontology(<http://example.org/o>
+
+Declaration(Class(ex:A))
+Declaration(Class(ex:B))
+Declaration(Class(ex:C))
+Declaration(ObjectProperty(ex:p))
+Declaration(DataProperty(ex:d))
+Declaration(NamedIndividual(ex:i))
+
+
+
+
+
+
+DLSafeRule(Annotation(rdfs:label "named atom") Body(ClassAtom(ex:A Variable(<urn:x>)))Head(ClassAtom(ex:B Variable(<urn:x>))))
+DLSafeRule(Annotation(rdfs:label "shared list") Body(ObjectPropertyAtom(ObjectInverseOf(ex:p) Variable(<urn:x>) Variable(<urn:y>)) ClassAtom(ObjectSomeValuesFrom(ex:p ex:B) Variable(<urn:x>)))Head(ClassAtom(ex:B Variable(<urn:x>))))
+DLSafeRule(Annotation(rdfs:label "shared list again") Body(ObjectPropertyAtom(ObjectInverseOf(ex:p) Variable(<urn:x>) Variable(<urn:y>)) ClassAtom(ObjectSomeValuesFrom(ex:p ex:B) Variable(<urn:x>)))Head(ClassAtom(ex:C Variable(<urn:x>))))
+DLSafeRule(Annotation(rdfs:label "untyped variable") Body(DataRangeAtom(DataOneOf("1"^^xsd:integer "2"^^xsd:integer) Variable(<urn:z>)) DataPropertyAtom(ex:d ex:i Variable(<urn:z>)))Head(DifferentIndividualsAtom(Variable(<urn:x>) Variable(<urn:y>))))
+DLSafeRule(Annotation(rdfs:label "built-ins") Body(BuiltInAtom(swrlb:lessThan Variable(ex:v) "5"^^xsd:integer) BuiltInAtom(swrlb:add ))Head(SameIndividualAtom(Variable(<urn:x>) ex:i)))
+AnnotationAssertion(rdfs:label ex:atom "an atom")
+)

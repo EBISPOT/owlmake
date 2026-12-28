@@ -4730,6 +4730,9 @@ fn a_rule_with_nothing_on_one_side_is_kept() {
     }
     let read_back = convert_fixture("swrl-empty-side.robot.owl", "swrl-empty-side-again.ofn", &[]);
     assert_eq!(read_back.matches("DLSafeRule(").count(), 5, "{read_back}");
+    // Every statement of the rules is read, so `--strict` has none to refuse.
+    let strict = convert_fixture("swrl-empty-side.ttl", "swrl-empty-side-strict.ofn", &["--strict"]);
+    assert_eq!(strict.matches("DLSafeRule(").count(), 5, "{strict}");
 }
 
 /// A SWRL rule may have an IRI. In RDF/XML what follows the statement that says it is a
@@ -4744,6 +4747,58 @@ fn a_rule_with_an_iri_is_read() {
             let expected = fixture_text(&format!("{name}.robot.{ext}"));
             assert_eq!(convert_fixture(src, &format!("{name}.made.{ext}"), &[]), expected, "{src} to {ext}");
         }
+    }
+}
+
+/// An atom of a rule may have an IRI and be described more than a rule needs, a list of
+/// atoms may be a side of two rules or lack its end, a variable may lack a type, and a
+/// built-in may have no arguments. The expected files are ROBOT 1.9.11's.
+#[test]
+fn the_atoms_of_a_rule_are_read_however_the_document_states_them() {
+    for ext in ["ofn", "owl", "ttl"] {
+        let expected = fixture_text(&format!("swrl-atoms.robot.{ext}"));
+        assert_eq!(convert_fixture("swrl-atoms.ttl", &format!("swrl-atoms.made.{ext}"), &[]), expected, "{ext}");
+    }
+}
+
+/// A document with a rule whose head or body has a member that is no atom, or an atom
+/// that lacks a part, is refused by the member and what it lacks, and nothing is written.
+/// The head is read first.
+#[test]
+fn a_rule_with_a_member_that_is_no_atom_is_refused() {
+    let good = "[ a swrl:ClassAtom ; swrl:classPredicate ex:A ; swrl:argument1 <urn:x> ]";
+    let cases = [
+        ("ex:nothing", good, "http://example.org/nothing"),
+        ("ex:in-the-body", "ex:in-the-head", "http://example.org/in-the-head"),
+        ("\"text\"", good, "\"text\" is a literal"),
+        ("[ swrl:classPredicate ex:A ; swrl:argument1 <urn:x> ]", good, "an unnamed node"),
+        ("_:lost", good, "_:lost"),
+        ("[ a swrl:ClassAtom ; swrl:argument1 <urn:x> ]", good, "an unnamed node has no swrl:classPredicate, or only a literal"),
+        ("[ a swrl:DatavaluedPropertyAtom ; swrl:propertyPredicate ex:d ; swrl:argument1 <urn:x> ]", good, "an unnamed node has no swrl:argument2"),
+        ("[ a swrl:BuiltinAtom ; swrl:builtin ex:add ]", good, "an unnamed node has no swrl:arguments, or only a literal"),
+        ("_:atom", "_:atom", "_:atom is a member of more than one list"),
+    ];
+    for (i, (body, head, named)) in cases.iter().enumerate() {
+        let (src, out) = (tmp(&format!("no-atom-{i}.ttl")), tmp(&format!("no-atom-{i}.ofn")));
+        std::fs::write(
+            &src,
+            format!(
+                "@prefix ex: <http://example.org/> .\n\
+                 @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+                 @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n\
+                 @prefix swrl: <http://www.w3.org/2003/11/swrl#> .\n\
+                 ex:o a owl:Ontology . ex:A a owl:Class . <urn:x> a swrl:Variable .\n\
+                 _:atom a swrl:ClassAtom ; swrl:classPredicate ex:A ; swrl:argument1 <urn:x> .\n\
+                 [] a swrl:Imp ; swrl:body ( {body} ) ; swrl:head ( {head} ) .\n"
+            ),
+        )
+        .unwrap();
+        let run = bin().args(["convert", "-i"]).arg(&src).arg("-o").arg(&out).output().unwrap();
+        let said = String::from_utf8_lossy(&run.stderr);
+        assert!(!run.status.success(), "{body}: {said}");
+        assert!(said.contains(&format!("Don't know how to translate SWRL Atom: {named}\n")), "{body}: {said}");
+        assert!(!out.exists(), "{body}");
+        let _ = std::fs::remove_file(&src);
     }
 }
 
