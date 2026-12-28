@@ -1,0 +1,49 @@
+Prefix(:=<http://e.org/o#>)
+Prefix(e:=<http://e.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/o>
+
+Declaration(Class(e:M))
+Declaration(Class(e:N))
+Declaration(ObjectProperty(e:p))
+Declaration(DataProperty(e:d))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: e:p (part of)
+
+AnnotationAssertion(rdfs:label e:p "part of")
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: e:d (dee)
+
+AnnotationAssertion(rdfs:label e:d "dee")
+
+
+
+############################
+#   Classes
+############################
+
+# Class: e:M (new "name)
+
+AnnotationAssertion(rdfs:label e:M "new \"name")
+
+# Class: e:N (say "hi")
+
+AnnotationAssertion(rdfs:label e:N "say \"hi\"")
+
+
+)

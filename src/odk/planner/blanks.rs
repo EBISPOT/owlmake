@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
 
+use super::super::makefile::MakeModel;
 use super::OdkRepo;
 use crate::plan::{bind_params, blank_ref, param_ref, param_refs, read_blank_ref, BranchOf, Plan, PARAM_REF_OPEN};
 use crate::spec::OwlmakeSpec;
@@ -31,7 +32,8 @@ const MOST_DESCRIBED: usize = 3;
 /// values the plan describes ([`Plan::recipe_assignments`]). Where the plan cannot hold both
 /// builds, it holds that one for every run, but for a blank a conditional reads
 /// (`ifeq ($(MIR),true)` under `MIR = true # note`): which rules there are depends on that
-/// one, and a run that names the variable is refused.
+/// one, and a run that names the variable is refused. It holds that one for every run too
+/// where the blank is one of the release version or the day (`out-$(VERSION).owl`).
 pub(super) fn state_whose_each_is(repo: &OdkRepo, only: &[String], plan: Plan) -> Result<Plan> {
     let (mut plan, unsaid) = say(repo, only, plan)?;
     // A run may give a variable the value the plan is written under for it, and that has none
@@ -42,6 +44,12 @@ pub(super) fn state_whose_each_is(repo: &OdkRepo, only: &[String], plan: Plan) -
             let said = Blank { of: name }.taken_from_a_text(&parameter.default, &bare);
             parameter.default = said.unwrap_or_else(|| parameter.default.clone());
         }
+    }
+    // The release version and the day have another value in each run, so no set of values is
+    // the build of the runs that name one: that build is every run's.
+    let of_every_run: Vec<String> = unsaid.iter().filter(|name| MakeModel::is_run_input(name)).cloned().collect();
+    if !of_every_run.is_empty() {
+        return super::build(&read_without(repo, &of_every_run)?, only);
     }
     if unsaid.is_empty() || describe(repo, only, &mut plan, &unsaid)? {
         return Ok(plan);

@@ -1,0 +1,9 @@
+Prefix(:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/edit.owl>
+Import(<http://example.org/part.owl>)
+Import(<http://example.org/other.owl>)
+Declaration(Class(:A))
+SubClassOf(:A :X)
+)

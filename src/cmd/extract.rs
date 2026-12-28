@@ -251,7 +251,7 @@ fn subset_module(
         const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
         // The graph follows a union to what every member of it is below; the reduce,
         // which classifies as `elk` does, follows none.
-        let reasoner = crate::ubergraph::edges::classify(&model);
+        let reasoner = crate::ubergraph::edges::classify(&model, true);
         // A class that only a declaration names is no part of the graph, so a
         // reflexive property does not link it to itself.
         let mut links = reasoner.materialize_all(&relations);
@@ -272,7 +272,12 @@ fn subset_module(
                 },
             }));
         }
+        // Nothing is written to be below a class that contradicts itself.
+        let impossible: HashSet<String> = reasoner.unsatisfiable().into_iter().collect();
         for (sub, sup) in reasoner.all_subsumptions() {
+            if impossible.contains(&sup) {
+                continue;
+            }
             if sub == OWL_THING || sup == OWL_THING || sub == OWL_NOTHING || sup == OWL_NOTHING {
                 continue;
             }
@@ -425,7 +430,9 @@ fn read_sources(model: &crate::model::Model, path: &std::path::Path) -> anyhow::
         _ => anyhow::bail!("INVALID SOURCE MAP ERROR --sources input must be .tsv or .csv"),
     };
     let mut sources = HashMap::new();
-    for row in crate::table::read(&std::fs::read_to_string(path)?, separator).into_iter().skip(1) {
+    let rows = crate::table::read_instructions(&std::fs::read_to_string(path)?, separator)
+        .map_err(|e| anyhow::anyhow!("--sources {shown}: {e}"))?;
+    for row in rows.into_iter().skip(1) {
         let [entity, source, ..] = row.as_slice() else {
             anyhow::bail!("--sources {shown}: a line gives an entity and its source");
         };

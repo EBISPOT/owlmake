@@ -1,0 +1,17 @@
+exit 0
+echo g of f > f.g
+echo h of f > f.h
+echo i of f > f.i
+cat f.g f.h > f.c
+cp f.c x
+echo g of k > k.g
+echo h of k > k.h
+echo i of k > k.i
+cat k.i k.g k.h > k.d
+cp k.d y
+echo s > f.s
+echo u > f.u
+cat f.s f.u > f.j
+cp f.j v
+cp f.i f.e
+rm k.i f.u f.g

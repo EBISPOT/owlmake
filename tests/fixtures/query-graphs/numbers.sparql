@@ -1,0 +1,6 @@
+PREFIX : <http://example.org/>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX owl: <http://www.w3.org/2002/07/owl#>
+CONSTRUCT { :A :i 3000000000 ; :j 05 ; :k -0 ; :l +7 ; :m 2147483647 ; :d 1e0 ; :e 1.5e400 ; :f 0.00001e0 ; :g "INF"^^xsd:double ; :h "1"^^xsd:boolean } WHERE { }

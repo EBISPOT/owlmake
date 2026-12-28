@@ -18,10 +18,9 @@ use crate::build::recipe::FileOp;
 /// Take the ends of lines out of `plan`, for a run that goes on past a line that fails
 /// where `goes_on`, and stops there otherwise.
 pub fn settle(plan: &mut Plan, goes_on: bool) {
-    let phony: std::collections::HashSet<String> = plan.phony.iter().cloned().collect();
     let targets = plan.artefacts.iter_mut().chain(&mut plan.prerequisites).chain(&mut plan.pattern_targets);
     for a in targets {
-        let made = |side_effect_only: bool| (!side_effect_only && !phony.contains(&a.target)).then_some(a.target.as_str());
+        let made = |side_effect_only: bool| (!side_effect_only).then_some(a.target.as_str());
         settle_steps(&mut a.steps, a.input.as_deref(), made(a.side_effect_only), goes_on);
         for b in &mut a.branches {
             settle_steps(&mut b.steps, b.input.as_deref(), made(b.side_effect_only), goes_on);
@@ -116,7 +115,7 @@ fn write_at_the_end(line: &mut Vec<Step>, target: &str) {
 /// Whether nothing a run finds makes `step` fail.
 pub fn cannot_fail(step: &Step) -> bool {
     match step {
-        Step::Inert(_) | Step::MayFail(_) | Step::File(FileOp::Print { dst: None, .. }) => true,
+        Step::Inert(_) | Step::NextLine | Step::MayFail(_) | Step::File(FileOp::Print { dst: None, .. }) => true,
         _ => false,
     }
 }

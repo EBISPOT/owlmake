@@ -945,9 +945,10 @@ impl Model {
         self.root_as_read = Some(self.root_digest());
     }
 
-    /// Count the ontology as changed whatever its content: `reason`, `merge` and
+    /// Count the ontology as changed whatever its content: `merge` and
     /// `repair --merge-axiom-annotations true` do, even where they leave it as
-    /// it was.
+    /// it was, and so does a command that changes it and changes it back, as
+    /// `reason` does where it removes an axiom it asserted.
     pub fn mark_root_changed(&mut self) {
         self.root_as_read = None;
     }

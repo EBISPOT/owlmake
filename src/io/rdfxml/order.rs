@@ -670,6 +670,9 @@ pub(crate) struct Names {
     pub sides: Vec<Side>,
     /// What each `rdfs:subPropertyOf` statement between two named properties is read as.
     pub sub_properties: Vec<SubProperty>,
+    /// What each statement that properties are equivalent or disjoint is read as, where
+    /// it names them all.
+    pub related: Vec<Related>,
 }
 
 /// One of the kinds a property is.
@@ -689,6 +692,17 @@ pub(crate) struct SubProperty {
     pub sub: Term,
     pub sup: Term,
     pub kind: Kind,
+}
+
+/// A statement that two properties are equivalent or disjoint, or an
+/// `owl:AllDisjointProperties` node of any number, with the kinds of properties the
+/// axioms it is read as are about. Two properties that are both kinds have an axiom of
+/// each, and the properties of a node are of the kind its first is.
+pub(crate) struct Related {
+    pub disjoint: bool,
+    pub properties: Vec<Term>,
+    pub object: bool,
+    pub data: bool,
 }
 
 /// An `rdfs:domain` or an `rdfs:range` statement, with the kind of property the
@@ -744,6 +758,8 @@ pub(crate) struct Order {
     sides: Vec<Side>,
     /// [`Names::sub_properties`].
     sub_properties: Vec<SubProperty>,
+    /// [`Names::related`].
+    related: Vec<Related>,
     data_ranges: HashSet<Term>,
     individuals: HashSet<Term>,
     restrictions: HashSet<Term>,
@@ -859,6 +875,7 @@ impl Order {
             kind_by_use: HashSet::default(),
             sides: Vec::new(),
             sub_properties: Vec::new(),
+            related: Vec::new(),
             data_ranges: HashSet::default(),
             individuals: HashSet::default(),
             restrictions: HashSet::default(),
@@ -2272,6 +2289,7 @@ impl Order {
                 }
             }
             PredKind::EquivalentProperty => {
+                self.relate(false, s, o);
                 if self.object_properties.contains(&s) && self.object_properties.contains(&o) {
                     self.translate_property(s);
                     self.translate_property(o);
@@ -2346,6 +2364,7 @@ impl Order {
                 self.of_a_property(s, p, o);
             }
             PredKind::PropertyDisjointWith => {
+                self.relate(true, s, o);
                 if self.data_properties.contains(&s) && self.data_properties.contains(&o) {
                     self.consume(s, p, o);
                 }
@@ -2403,6 +2422,16 @@ impl Order {
         }
         self.sides.push(Side { property: s, range: true, object: o, kind });
         self.of_a_property(s, p, o);
+    }
+
+    /// Take down the kinds the properties of a statement `s p o` that they are
+    /// equivalent or disjoint have in common.
+    fn relate(&mut self, disjoint: bool, s: Term, o: Term) {
+        let both = |of: &HashSet<Term>| of.contains(&s) && of.contains(&o);
+        let (object, data) = (both(&self.object_properties), both(&self.data_properties));
+        if (object || data) && !self.blank(s) && !self.blank(o) {
+            self.related.push(Related { disjoint, properties: vec![s, o], object, data });
+        }
     }
 
     /// Consume the statement `s p o`, which is about the property `s`.
@@ -2576,6 +2605,7 @@ impl Order {
             property_kinds: std::mem::take(&mut self.property_kinds),
             sides: std::mem::take(&mut self.sides),
             sub_properties: std::mem::take(&mut self.sub_properties),
+            related: std::mem::take(&mut self.related),
             individuals: std::mem::take(&mut self.named),
             axiom_nodes: self.axiom_nodes.iter().map(|t| self.name(*t).to_string()).collect(),
             annotation_nodes: self.annotation_order.iter().map(|t| self.name(*t).to_string()).collect(),
@@ -2708,11 +2738,16 @@ impl Order {
                     let first = self.first_res.get(&list).copied();
                     let object = first.is_some_and(|f| self.object_properties.contains(&f));
                     self.translate_annotations(s);
-                    if object {
-                        self.translate_list(list, Item::ObjectProperty);
-                    } else {
-                        self.translate_list(list, Item::Ignore);
+                    let mut properties = Vec::new();
+                    let (mut cells, mut cell) = (HashSet::default(), Some(list));
+                    while let Some(at) = cell.filter(|cell| cells.insert(*cell)) {
+                        properties.extend(self.first_res.get(&at));
+                        cell = self.rest.get(&at).copied();
                     }
+                    if !properties.is_empty() && !properties.iter().any(|t| self.blank(*t)) {
+                        self.related.push(Related { disjoint: true, properties, object, data: !object });
+                    }
+                    self.translate_list(list, if object { Item::ObjectProperty } else { Item::DataProperty });
                 }
             }
             AxiomKind::NegativePropertyAssertion => {
@@ -3097,6 +3132,12 @@ impl Order {
                         self.object_properties.insert(first);
                         self.translate_property(first);
                     }
+                    Item::DataProperty => {
+                        if self.data_properties.insert(first) && self.is_annotation_property(first) {
+                            let kind = Kind::DataProperty;
+                            self.property_kinds.push(PropertyKind { property: first, kind, declared: false });
+                        }
+                    }
                     Item::DataRange => self.translate_data_range(first),
                     Item::Key | Item::Ignore => {}
                 }
@@ -3311,6 +3352,7 @@ enum Item {
     Class,
     Individual,
     ObjectProperty,
+    DataProperty,
     DataRange,
     Key,
     Ignore,

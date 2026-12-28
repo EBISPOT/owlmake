@@ -1,0 +1,4 @@
+PREFIX : <http://example.org/>
+PREFIX owl: <http://www.w3.org/2002/07/owl#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?n WHERE { { SELECT ?category (COUNT(?p) AS ?n) WHERE { { SELECT ?category ?p WHERE { ?c :category ?category ; rdfs:subClassOf ?p } GROUP BY ?category ?p ?c } } GROUP BY ?category } }

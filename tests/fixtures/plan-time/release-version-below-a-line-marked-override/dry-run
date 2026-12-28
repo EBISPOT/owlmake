@@ -1,0 +1,2 @@
+exit 0
+echo "2026-01-01" > out.txt

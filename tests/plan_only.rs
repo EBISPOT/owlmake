@@ -6251,6 +6251,73 @@ fn a_target_no_plan_can_state_is_refused_and_the_others_are_made() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// Where a line gives a target a variable that the recipe of something it needs reads, and
+/// another pattern rule before that one may make what it needs, the files there are say
+/// whether a plan can state it: it is made by the first, and refused by name where the one
+/// that reads the variable makes it. A file that says how a pattern target makes a name of
+/// another shape is refused as well. With the Makefile and from the file alone.
+#[test]
+fn a_need_made_by_a_later_pattern_rule_that_reads_a_targets_variable_is_refused() {
+    let root = scratch("handed_to_a_later_rule");
+    let makefile = "V = all\nx.out: V = one\nx.out: x.mid\n\tcp $< $@\n%.mid: %.a\n\techo first > $@\n\
+                    %.mid: %.b\n\techo second $(V) > $@\n";
+    let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    for how in ["with the Makefile", "from the file alone"] {
+        for (there, holds) in [("x.a", Some("first\n")), ("x.b", None)] {
+            let _ = std::fs::remove_dir_all(&root);
+            write(&root.join("Makefile"), makefile);
+            write(&root.join(there), "");
+            let out = om(&["--plan-only", "--regenerate"]);
+            assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+            if how == "from the file alone" {
+                std::fs::remove_file(root.join("Makefile")).unwrap();
+            }
+            let out = om(&["x.out"]);
+            let told = format!("{how}, {there}:\n{}", err(&out));
+            assert_eq!(std::fs::read_to_string(root.join("x.out")).ok().as_deref(), holds, "{told}");
+            assert_eq!(out.status.success(), holds.is_some(), "{told}");
+            let why = "the line `x.out: … V = …` gives `V` to all it needs as well, and the recipe of `x.mid` reads it";
+            assert!(holds.is_some() || err(&out).contains(why), "{told}");
+        }
+    }
+    let file = root.join("owlmake.yaml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("only_for: x.mid"), "{text}");
+    write(&file, &text.replace("only_for: x.mid", "only_for: x.out"));
+    let out = om(&["x.out"]);
+    let why = "is `only_for` `x.out`, which is no name of its shape";
+    assert!(!out.status.success() && err(&out).contains(why), "{}", err(&out));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// What the recipe of a pattern target makes with it is another pattern target: the file
+/// says so with `made_with`, and one that names a target of one name there, or says it of
+/// one, is refused by that name.
+#[test]
+fn what_a_pattern_target_is_made_with_is_a_pattern_target() {
+    let root = scratch("made_with");
+    write(&root.join("Makefile"), "x: f.g f.h\n\tcat $^ > $@\n%.g %.h: %.a\n\techo g > $*.g\n\techo h > $*.h\n");
+    write(&root.join("f.a"), "");
+    let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+    let file = root.join("owlmake.yaml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let said = "made_with: [\"{stem}.h\"]";
+    assert!(text.contains(said), "{text}");
+    write(&file, &text.replace(said, "made_with: [f.h]"));
+    let out = om(&["x"]);
+    let told = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(!out.status.success() && told.contains("target `{stem}.g` has `f.h` for one of the pattern targets"), "{told}");
+    write(&file, &text);
+    let out = om(&["x"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(std::fs::read_to_string(root.join("x")).unwrap(), "g\nh\n");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// What a run's command line gives a variable stands in the place of what a line
 /// gives one target, as it does in the place of what every other target has. What the
 /// run's environment gives does not, and nor does a command line where the line says
@@ -11140,6 +11207,171 @@ fn a_recipe_writes_prefixes_among_other_ontology_commands() {
                 let holds = |class: &str| made.contains(&format!("Declaration(Class(<http://example.org/{class}>))"));
                 assert_eq!((holds("A"), holds("B")), (true, false), "{recipe}, {how}:\n{made}");
             }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A recipe whose ontology command writes the target writes it whatever the target is
+/// called, in the format the line names. Where neither the line nor the target's name
+/// gives a format the target fails, as the command does by hand. Which lines write the
+/// file is as ROBOT 1.9.11 has it, with the Makefile and from the plan alone.
+#[test]
+fn a_recipe_writes_its_ontology_to_a_target_of_any_name() {
+    let root = scratch("target-of-any-name");
+    let cases = [
+        ("o.txt", &["convert -i a.ofn -f ofn -o o.txt"][..], true),
+        ("o.tmp", &["convert -i a.ofn -f obo -o o.tmp"], true),
+        ("o", &["convert -i a.ofn -f ttl -o o"], true),
+        ("o.v1", &["merge -i a.ofn annotate --ontology-iri http://example.org/n convert -f owl -o o.v1"], true),
+        ("o.txt", &["convert -i a.ofn -f ofn -o o.txt", "annotate -i o.txt -V http://example.org/v convert -f ofn -o o.txt"], true),
+        ("o.txt", &["convert -i a.ofn -o o.txt"], false),
+        ("o.txt", &["merge -i a.ofn -o o.txt"], false),
+        ("o", &["reason -i a.ofn -o o"], false),
+    ];
+    for (goal, lines, writes) in cases {
+        let _ = std::fs::remove_dir_all(&root);
+        write(
+            &root.join("a.ofn"),
+            "Prefix(:=<http://example.org/>)\nOntology(<http://example.org/a>\n\
+             Declaration(Class(:A))\nDeclaration(Class(:B))\nSubClassOf(:A :B)\n)\n",
+        );
+        let recipe: String = lines.iter().map(|line| format!("\trobot {line}\n")).collect();
+        write(&root.join("Makefile"), &format!("b.ofn: {goal}\n\trobot convert -i $< -o $@\n{goal}: a.ofn\n{recipe}"));
+        let by_hand = lines.iter().all(|line| bin().args(line.split(' ')).current_dir(&root).output().unwrap().status.success());
+        assert_eq!(by_hand, writes, "{lines:?}");
+        let expected = std::fs::read(root.join(goal)).ok();
+        for how in ["with the Makefile", "from the plan alone", "from the plan alone, with -i"] {
+            for made in [goal, "b.ofn"] {
+                let _ = std::fs::remove_file(root.join(made));
+            }
+            if how == "from the plan alone" {
+                let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&root).output().unwrap();
+                assert!(out.status.success(), "{lines:?}:\n{}", String::from_utf8_lossy(&out.stderr));
+                std::fs::remove_file(root.join("Makefile")).unwrap();
+            }
+            if writes {
+                let said = bin().args(["make", "-n", goal, "-C"]).arg(&root).output().unwrap();
+                let said = String::from_utf8_lossy(&said.stdout).into_owned();
+                assert!(said.lines().last().is_some_and(|line| line.ends_with(&format!(" --output {goal}"))), "{lines:?}, {how}:\n{said}");
+            }
+            let goes_on = how.ends_with("-i");
+            let out = bin().args(["make", "b.ofn"]).args(goes_on.then_some("-i")).arg("-C").arg(&root).output().unwrap();
+            let said = String::from_utf8_lossy(&out.stderr);
+            assert_eq!(out.status.success(), writes || goes_on, "{lines:?}, {how}:\n{said}");
+            assert_eq!(std::fs::read(root.join(goal)).ok(), expected, "{lines:?}, {how}:\n{said}");
+            assert_eq!(root.join("b.ofn").exists(), writes, "{lines:?}, {how}:\n{said}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// What `goal` of `recipe` leaves in `root` over `a.ofn`: the files of `names`, built with
+/// the Makefile and then from the plan alone.
+fn left_by_a_query(root: &Path, goal: &str, recipe: &str, names: &[&str]) -> [Vec<String>; 2] {
+    let _ = std::fs::remove_dir_all(root);
+    for (name, text) in [
+        ("a.ofn", "Ontology(<http://e.org/a>\nDeclaration(Class(<http://e.org/A>))\n)\n"),
+        ("some.rq", "SELECT ?s WHERE { ?s ?p ?o }\n"),
+        ("add.ru", "INSERT DATA { <http://e.org/B> a <http://www.w3.org/2002/07/owl#Class> }\n"),
+        ("Makefile", &format!("{goal}: a.ofn\n\t{recipe}\n")),
+    ] {
+        write(&root.join(name), text);
+    }
+    ["with the Makefile", "from the plan alone"].map(|how| {
+        if how == "from the plan alone" {
+            let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(root).output().unwrap();
+            assert!(out.status.success(), "{recipe}:\n{}", String::from_utf8_lossy(&out.stderr));
+            std::fs::remove_file(root.join("Makefile")).unwrap();
+        }
+        let out = bin().args(["make", goal, "-C"]).arg(root).output().unwrap();
+        assert!(out.status.success(), "{recipe}, {how}:\n{}", String::from_utf8_lossy(&out.stderr));
+        let left = names.iter().filter(|name| root.join(name).exists()).map(|name| name.to_string()).collect();
+        names.iter().for_each(|name| drop(std::fs::remove_file(root.join(name))));
+        left
+    })
+}
+
+/// A recipe's `query --queries` writes into the directory the build runs in where the
+/// folder it names is a variable that is empty, as it does under GNU Make with ROBOT
+/// 1.9.11.
+#[test]
+fn a_recipes_query_writes_into_a_folder_whose_name_is_empty() {
+    let root = scratch("query-folder-with-an-empty-name");
+    for given in ["--output-dir \"$(NONE)\"", "--output-dir ''", "--output-dir \"$(NONE)\" --format csv", "-O '' -f csv"] {
+        let recipe = format!("robot query -i $< --queries some.rq {given}");
+        assert_eq!(left_by_a_query(&root, "some.csv", &recipe, &["some.csv"]), [["some.csv"]; 2], "{recipe}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A recipe's `query` writes the ontology to its `-o` after an update, and where it only
+/// asks queries writes their results alone: the target it names there is not made. As
+/// under GNU Make with ROBOT 1.9.11.
+#[test]
+fn a_recipes_query_writes_the_ontology_only_after_an_update() {
+    let root = scratch("query-output");
+    let ask = "robot query -i $< --query some.rq s.csv -o";
+    let cases = [
+        ("x.ofn", format!("{ask} $@"), &["s.csv"][..]),
+        ("s.csv", format!("{ask} x.ofn"), &["s.csv"]),
+        ("x.ofn", format!("{ask} y.ofn convert -o $@"), &["s.csv", "x.ofn"]),
+        ("x.ofn", "robot merge -i $< query --query some.rq s.csv -o $@".to_string(), &["s.csv"]),
+        ("x.ofn", "robot query -i $< --queries some.rq -o $@".to_string(), &["some.csv"]),
+        ("x.ofn", "robot query -i $< --update add.ru -o $@".to_string(), &["x.ofn"]),
+        ("s.csv", "robot query -i $< --update add.ru -o x.ofn query --query some.rq $@ -o y.ofn".to_string(), &["s.csv", "x.ofn"]),
+    ];
+    for (goal, recipe, left) in cases {
+        let made = left_by_a_query(&root, goal, &recipe, &["s.csv", "some.csv", "x.ofn", "y.ofn"]);
+        assert_eq!(made, [left; 2], "{recipe}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A target is there as its ontology command wrote it when a later command of the recipe
+/// fails, on the same line or on another, to see what failed. With `.DELETE_ON_ERROR` it
+/// is not. As GNU Make 4.4.1 has it with ROBOT 1.9.11, with the Makefile and from the
+/// plan alone.
+#[test]
+fn a_target_written_before_a_command_fails_is_left_as_it_was_written() {
+    let root = scratch("written-before-a-failure");
+    let finds = "verify --queries some.rq --output-dir .";
+    let cases = [
+        ("o.ofn", format!("robot merge -i a.ofn -o o.ofn {finds}"), ""),
+        ("o.obo", format!("robot merge -i a.ofn -o o.obo {finds}"), ""),
+        ("o.txt", "robot convert -i a.ofn -f ofn -o o.txt\n\tfalse".to_string(), ""),
+        ("o.ofn", "robot merge -i a.ofn -o o.ofn report --fail-on INFO --output r.tsv".to_string(), ""),
+        ("o.ofn", "robot merge -i a.ofn -o o.ofn reason --reasoner NONE -o o.ofn".to_string(), ""),
+        ("o.ofn", "robot merge -i a.ofn -o o.ofn && test -f none".to_string(), ""),
+        ("o.ofn", "robot merge -i a.ofn -o o.ofn\n\tcp none.ofn o.ofn".to_string(), ""),
+        ("o.ofn", format!("robot merge -i a.ofn -o o.ofn {finds}"), ".DELETE_ON_ERROR:\n"),
+        ("o.ofn", format!("robot merge -i a.ofn {finds} annotate --ontology-iri http://example.org/n -o o.ofn"), ""),
+    ];
+    for (goal, recipe, says) in cases {
+        let _ = std::fs::remove_dir_all(&root);
+        write(
+            &root.join("a.ofn"),
+            "Prefix(:=<http://example.org/>)\nOntology(<http://example.org/a>\nDeclaration(Class(:A))\n)\n",
+        );
+        write(&root.join("some.rq"), "SELECT ?s WHERE { ?s ?p ?o }\n");
+        // What the first command writes, by hand.
+        let written = recipe.starts_with(&format!("robot merge -i a.ofn -o {goal}")) || recipe.contains("convert");
+        let format = goal.rsplit('.').next().unwrap().replace("txt", "ofn");
+        let by_hand = bin().args(["convert", "-i", "a.ofn", "-f", &format, "-o", "by.hand"]).current_dir(&root).output().unwrap();
+        assert!(by_hand.status.success(), "{}", String::from_utf8_lossy(&by_hand.stderr));
+        let expected = (written && says.is_empty()).then(|| std::fs::read(root.join("by.hand")).unwrap());
+        write(&root.join("Makefile"), &format!("{says}{goal}: a.ofn\n\t{recipe}\n"));
+        for how in ["with the Makefile", "from the plan alone"] {
+            if how == "from the plan alone" {
+                let _ = std::fs::remove_file(root.join(goal));
+                let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&root).output().unwrap();
+                assert!(out.status.success(), "{recipe}:\n{}", String::from_utf8_lossy(&out.stderr));
+                std::fs::remove_file(root.join("Makefile")).unwrap();
+            }
+            let out = bin().args(["make", goal, "-C"]).arg(&root).output().unwrap();
+            let said = String::from_utf8_lossy(&out.stderr);
+            assert!(!out.status.success(), "{says}{recipe}, {how}:\n{said}");
+            assert!(std::fs::read(root.join(goal)).ok() == expected, "{says}{recipe}, {how}:\n{said}");
         }
     }
     let _ = std::fs::remove_dir_all(&root);

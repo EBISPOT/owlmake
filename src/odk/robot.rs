@@ -1723,6 +1723,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
             steps.push(Step::UnsupportedOptions { command: name.clone(), options: unread });
         }
         let generated = merged_after.is_some().then(|| step.clone());
+        let at = steps.len();
         steps.push(step);
         steps.extend(subtractions);
         let unread_value = |keys: &[&str]| -> Option<String> {
@@ -1741,8 +1742,10 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
         }
         // Each `-o` writes a file where the command stands, and the chain goes on
         // with the model. (The rule's final `-o $@` is dropped by the caller —
-        // the pipeline's closing write already is that write.)
-        if !models_own_output {
+        // the pipeline's closing write already is that write.) A `query` that updates
+        // nothing writes its results alone.
+        let writes_results_alone = matches!(&steps[at], Step::Op(Op::Query { updates, .. }) if updates.is_empty());
+        if !models_own_output && !writes_results_alone {
             for (_, values) in opts.iter().filter(|(option, _)| option == "--output" || option == "-o") {
                 steps.extend(values.first().map(|path| Step::Op(Op::Write { path: path.clone() })));
             }
@@ -2207,16 +2210,17 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             // an ordinary (query, output) pair, which any form of query runs as.
             // With none, the form of the query gives it: that is what the query
             // file holds when the step runs, and the plan names the query and the
-            // folder.
+            // folder. So it does where the folder's whole name is known only when the
+            // step runs: an empty one is the current folder, and has no `/` after it.
             let format = val2("--format", "-f");
             let output_dir = val2("--output-dir", "-O");
             let listed: Vec<String> = take(&["--queries", "-Q"]).into_iter().flatten().cloned().collect();
             let (named, queries): (Vec<(String, String)>, Vec<String>) = match &format {
-                Some(format) => {
+                Some(format) if !output_dir.as_deref().is_some_and(super::makefile::may_be_empty) => {
                     let result = |q: &String| crate::plan::step::query_result(q, output_dir.as_deref(), format);
                     (listed.iter().map(|q| (q.clone(), result(q))).collect(), Vec::new())
                 }
-                None => (Vec::new(), listed),
+                _ => (Vec::new(), listed),
             };
             // The switches as the command reads them: with an update,
             // `--temporary-file` alone; otherwise `--create-tdb`, then unless

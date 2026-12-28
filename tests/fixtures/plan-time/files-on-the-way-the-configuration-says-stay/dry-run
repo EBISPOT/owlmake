@@ -1,0 +1,17 @@
+exit 0
+sed 's/^/h of /' one.a > one.h
+sed 's/^/g of /' one.h > one.g
+sed 's/^/d of /' one.g > one.d
+sed 's/^/h of /' two.a > two.h
+sed 's/^/g of /' two.h > two.g
+sed 's/^/d of /' two.g > two.d
+sed 's/^/h of /' three.a > three.h
+sed 's/^/g of /' three.h > three.g
+sed 's/^/d of /' three.g > three.d
+sed 's/^/h of /' four.a > four.h
+sed 's/^/g of /' four.h > four.g
+sed 's/^/d of /' four.g > four.d
+sed 's/^/h of /' deep.a > deep.h
+sed 's/^/g of /' deep.h > deep.g
+sed 's/^/d of /' deep.g > deep.d
+rm four.g four.h one.h two.h deep.g three.h
