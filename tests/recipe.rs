@@ -5653,7 +5653,9 @@ fn an_option_of_the_launcher_holds_for_every_command() {
 /// recipe: `extract` with its options over an ontology that imports, under the
 /// catalog beside it or the one the line names, `template` with the names its
 /// input's imports give, every command that reasons over an ontology with what
-/// that imports, whether the line writes an ontology or something else, and
+/// that imports, whether the line writes an ontology or something else,
+/// `query --use-graphs`, which finds nothing of the imports in the ontology
+/// `reason --create-new-ontology` makes and leaves them for a merge to find, and
 /// `report --labels`, which names an entity by the label an import gives, and
 /// `measure`, alone and at the end of a chain, options given by a short name
 /// ahead of the first command, a command that names an input where the one
