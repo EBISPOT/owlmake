@@ -1,0 +1,6 @@
+exit 0
+echo "data/b.tsv of data/b.tsv data/a.tsv" > checked.txt
+echo "there are 0" > counted.txt
+cat data/a.tsv   > beside.txt
+echo "the names " > cut.txt
+echo "each time " > twice.txt

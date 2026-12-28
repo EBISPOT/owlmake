@@ -1,0 +1,2 @@
+exit 0
+robot merge  -i base.ofn -o out.owl

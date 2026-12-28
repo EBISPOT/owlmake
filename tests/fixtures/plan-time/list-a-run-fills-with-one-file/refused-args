@@ -1,0 +1,2 @@
+TSV=data/none.tsv :: data/none.tsv
+TSV=data/a.tsv | data/b.tsv :: `|`

@@ -546,6 +546,8 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     let plan_format = spec::PlanFormat::parse(&args.plan_format)?;
     let plan_write = if args.regenerate { PlanWrite::Regenerate } else { PlanWrite::Check };
     let goals: Vec<String> = targets.iter().chain(args.artefacts.iter()).cloned().collect();
+    let run = make_vars.all.clone();
+    let given = move |name: &str, parameter: &crate::plan::Parameter| run_value(name, parameter, &run).0;
     let (repo, full_plan) =
         obtain_plan(OdkRepo::load(&args.repo)?, plan_format, plan_write, &make_vars, &goals)?;
     refuse_another_build(&args.build_files, &args.repo, &repo.dir)?;
@@ -995,7 +997,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         let plan = if selection.is_empty() || (artefacts.is_empty() && !kinds.is_empty()) {
             full_plan
         } else {
-            as_this_run_builds(bind_run_inputs(&repo, repo.plan(&artefacts)?, &make_vars)?)?
+            as_this_run_builds(bind_run_inputs(&repo, repo.plan_for(&artefacts, &given)?, &make_vars)?)?
         };
         println!("{plan}");
         for (t, kind) in &kinds {
@@ -1254,7 +1256,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         let r = if whole_release {
             build_plan(&repo, &full_plan, &batch_opts, publish)
         } else {
-            let mut plan = as_this_run_builds(bind_run_inputs(&repo, repo.plan(&batch)?, &make_vars)?)?;
+            let mut plan = as_this_run_builds(bind_run_inputs(&repo, repo.plan_for(&batch, &given)?, &make_vars)?)?;
             crate::plan::lines::settle(&mut plan, ignore_errors && !dry_run);
             build_plan(&repo, &plan, &batch_opts, publish)
         };
@@ -1449,6 +1451,7 @@ fn obtain_plan(
     run: &MakeVars,
     goals: &[String],
 ) -> Result<(OdkRepo, Plan)> {
+    let given = |name: &str, parameter: &crate::plan::Parameter| run_value(name, parameter, &run.all).0;
     let (repo, mut plan) = if repo.built_from_file() {
         if write == PlanWrite::Regenerate {
             bail!(
@@ -1457,18 +1460,21 @@ fn obtain_plan(
                 repo.root.display()
             );
         }
-        let plan = repo.plan(&[])?;
+        let plan = repo.plan_for(&[], &given)?;
         (repo, plan)
     } else {
         match regen_plan(&repo, format, write)? {
-            Kept::None(plan) => (repo, plan),
+            Kept::None(rules) => {
+                let plan = repo.plan_from(&rules, &given)?;
+                (repo, plan)
+            }
             Kept::File(path) => {
                 status!(
                     "make: building from the plan file {}, which the build configuration generates",
                     path.display()
                 );
                 let repo = OdkRepo::from_plan_file(&path)?;
-                let plan = repo.plan(&[])?;
+                let plan = repo.plan_for(&[], &given)?;
                 (repo, plan)
             }
         }
@@ -1481,8 +1487,8 @@ fn obtain_plan(
 
 /// Which plan a repository with a build configuration is built from.
 enum Kept {
-    /// No plan file is kept: the plan the configuration generates.
-    None(Plan),
+    /// No plan file is kept: the plan is the one these rules of the configuration give.
+    None(crate::odk::WorkedOut),
     /// The plan file at this path, which describes the configuration's build:
     /// it was checked against what the configuration generates, or written
     /// from it.
@@ -1668,7 +1674,8 @@ fn bind_run_version(
 /// that passes is the build, as the file `--regenerate` writes is.
 fn regen_plan(repo: &OdkRepo, format: spec::PlanFormat, write: PlanWrite) -> Result<Kept> {
     let plan_path = repo.root.join(format.file_name());
-    let full = repo.plan(&[])?;
+    let rules = repo.worked_out()?;
+    let full = repo.plan_from(&rules, &|_, parameter| parameter.default.clone())?;
     let spec = repo.plan_file(&full)?;
     if write == PlanWrite::Check {
         // Both spellings are checked; where both are kept they describe one
@@ -1684,7 +1691,7 @@ fn regen_plan(repo: &OdkRepo, format: spec::PlanFormat, write: PlanWrite) -> Res
         }
         return Ok(match kept {
             Some(path) => Kept::File(path),
-            None => Kept::None(full),
+            None => Kept::None(rules),
         });
     }
     spec::save(&spec, &plan_path)?;
@@ -2053,6 +2060,25 @@ fn bind_assigned(plan: Plan, given: &[(String, String)]) -> Result<Plan> {
     )
 }
 
+/// The value a run whose assignments are `assigned` gives the parameter `name`, and
+/// where it names one: on its command line, else in its environment. One it names
+/// nowhere has its default.
+fn run_value(
+    name: &str,
+    parameter: &crate::plan::Parameter,
+    assigned: &[(String, String)],
+) -> (String, Option<Named>) {
+    let named = assigned.iter().rev().find(|(n, _)| n == name && !parameter.overrides);
+    if let Some((_, value)) = named {
+        return (value.clone(), Some(Named::OnTheCommandLine));
+    }
+    let environment = !parameter.command_line_only && !parameter.overrides;
+    match environment.then(|| parameter_in_environment(name)).flatten() {
+        Some(value) => (parameter.with_what_is_added(value), Some(Named::InTheEnvironment)),
+        None => (parameter.default.clone(), None),
+    }
+}
+
 /// The refusal of a run whose `value` for the parameter `name` is none the plan
 /// describes the build under.
 fn decided_under_another(name: &str, value: &str, from: &str, parameter: &crate::plan::Parameter) -> anyhow::Error {
@@ -2087,20 +2113,15 @@ fn run_parameters(
     let mut values = Vec::with_capacity(plan.parameters.len());
     let mut given = std::collections::BTreeMap::new();
     for (name, parameter) in &plan.parameters {
-        let named = assigned.iter().rev().find(|(n, _)| n == name && !parameter.overrides);
-        let named = named.map(|(_, v)| (v.clone(), "the command line"));
-        let in_environment = || match parameter.command_line_only || parameter.overrides {
-            true => None,
-            false => parameter_in_environment(name).map(|v| (parameter.with_what_is_added(v), "the environment")),
+        let (value, by) = run_value(name, parameter, assigned);
+        let from = match by {
+            Some(Named::OnTheCommandLine) => "the command line",
+            Some(Named::InTheEnvironment) => "the environment",
+            None => "the plan",
         };
-        let on_the_command_line = named.is_some();
-        let named = named.or_else(in_environment);
-        if on_the_command_line {
-            given.insert(name.clone(), Named::OnTheCommandLine);
-        } else if named.is_some() {
-            given.insert(name.clone(), Named::InTheEnvironment);
+        if let Some(by) = by {
+            given.insert(name.clone(), by);
         }
-        let (value, from) = named.unwrap_or_else(|| (parameter.default.clone(), "the plan"));
         // What a command line gives a variable the build also assigns is held to
         // both of its values, and one a recipe gives too to the values recipes
         // give, where the plan is bound to them ([`bind_assigned`]).
