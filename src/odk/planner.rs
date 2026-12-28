@@ -3176,11 +3176,11 @@ fn given_to_what_it_needs(
 /// else knows what `all` meant. Members are pruned to the ones a default build
 /// should actually run on its own:
 ///
-///   * anything reachable from an artefact's `needs` is dropped, since the release
-///     pipeline makes it, and so are the ODK aggregate names. `all_imports` stays
-///     where it groups a module no artefact needs: EFO's fourteen, of which the
-///     release needs one. Each is brought up to date, or stands where nothing makes
-///     its mirror, before what comes after it in the goal reads it;
+///   * what an artefact needs is dropped where the goal names it after the release,
+///     which has made it by then, and so are the ODK aggregate names. `all_imports`
+///     stays there too where it groups a module no artefact needs: EFO's fourteen, of
+///     which the release needs one. Each is brought up to date, or stands where nothing
+///     makes its mirror, before what comes after it in the goal reads it;
 ///   * a member that has a rule but no entry in the plan is dropped with a note,
 ///     since a plan that advertises a default build it cannot perform is the
 ///     "nothing in a plan should be inert" failure.
@@ -3403,7 +3403,10 @@ fn default_targets(
         if AGGREGATES.contains(&norm.as_str()) {
             continue;
         }
-        if norm == "all_imports" && needs_of(&m).iter().all(|module| covered.contains(module.as_str())) {
+        // What the release makes on its way is made where the goal names it, ahead of the
+        // release: it fails there, and nothing after it is made.
+        let left_to_the_release = names_release && pushed_release;
+        if norm == "all_imports" && left_to_the_release && needs_of(&m).iter().all(|n| covered.contains(n.as_str())) {
             continue;
         }
         // The release member expands to the artefact set, once, in place.
@@ -3428,7 +3431,7 @@ fn default_targets(
             }
             continue;
         }
-        if names_release && covered.contains(m.as_str()) {
+        if left_to_the_release && covered.contains(m.as_str()) {
             continue;
         }
         if !nameable.contains(m.as_str()) {

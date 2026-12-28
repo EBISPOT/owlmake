@@ -3038,16 +3038,17 @@ fn ensure_import_module(
         let looked_at = repo.refresh_imports || follows_its_rule;
         let mirror = repo.dir.join(mirror_file(repo.plan, imp));
         let unmade = mirror_goes(repo, imp) && !repo.mirrors_pinned && !repo.there(&mirror);
-        if looked_at && unmade && mirror_always_made(repo, imp) {
-            make_module(repo, imp)?;
-            held.succeed();
-            return Ok(true);
-        }
         if looked_at {
             let mirror = match unmade {
                 true => update_mirror_inputs(repo, imp),
                 false => ensure_mirror(repo, imp, repo.refresh_mirrors).map(|_| ()),
             };
+            // Whether what it is made from leaves a file is known once that is made.
+            if mirror.is_ok() && unmade && mirror_always_made(repo, imp) {
+                make_module(repo, imp)?;
+                held.succeed();
+                return Ok(true);
+            }
             let mirror = mirror.with_context(|| format!("building what `{name}` is made from"));
             and_the_rest(repo, mirror, || import_rule_prerequisites(repo, imp, name, seen, false))?;
         }
