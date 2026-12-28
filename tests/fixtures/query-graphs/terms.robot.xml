@@ -1,0 +1,17 @@
+<rdf:RDF
+    xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+    xmlns="http://example.org/"
+    xmlns:owl="http://www.w3.org/2002/07/owl#"
+    xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+    xmlns:xsd="http://www.w3.org/2001/XMLSchema#">
+  <rdf:Description rdf:about="http://example.org/A">
+    <a rdf:datatype="http://www.w3.org/2001/XMLSchema#integer"
+    >3</a>
+    <ab rdf:resource="http://example.org/label"/>
+    <type rdf:datatype="http://www.w3.org/2001/XMLSchema#integer"
+    >5</type>
+    <rdfs:label xml:lang="en">z</rdfs:label>
+    <rdfs:label>y</rdfs:label>
+    <label>x</label>
+  </rdf:Description>
+</rdf:RDF>

@@ -1,0 +1,19 @@
+<rdf:RDF
+    xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+    xmlns="http://example.org/"
+    xmlns:owl="http://www.w3.org/2002/07/owl#"
+    xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+    xmlns:xsd="http://www.w3.org/2001/XMLSchema#">
+  <rdf:Description rdf:about="http://example.org/A">
+    <averyveryverylongpropertynamethatgoesonandonandonandon rdf:datatype=
+    "http://www.w3.org/2001/XMLSchema#int">3</averyveryverylongpropertynamethatgoesonandonandonandon>
+    <averyveryverylongpropertynamethatgoesonandonandonandon xml:lang="en"
+    >x</averyveryverylongpropertynamethatgoesonandonandonandon>
+    <averyveryverylongpropertynamethatgoesonandon rdf:resource="http://example.org/B"/>
+    <averyveryverylongpropertynamethatgoesonandon>short</averyveryverylongpropertynamethatgoesonandon>
+    <averyveryverylongpropertynamethatgoesonandon rdf:datatype=
+    "http://www.w3.org/2001/XMLSchema#date">2020-01-01</averyveryverylongpropertynamethatgoesonandon>
+    <averyveryverylongpropertynamethatgoesonandon xml:lang="en"
+    >x</averyveryverylongpropertynamethatgoesonandon>
+  </rdf:Description>
+</rdf:RDF>

@@ -8,7 +8,7 @@ use oxrdf::Term;
 use oxsdatatypes::Boolean;
 #[cfg(feature = "rdf-12")]
 use spareval::ExpressionTriple;
-use spareval::{ExpressionTerm, InternalQuad, QueryableDataset};
+use spareval::{ExpressionTerm, Integer, InternalQuad, QueryableDataset};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
@@ -123,7 +123,9 @@ impl<'a> QueryableDataset<'a> for DatasetView<'a> {
             EncodedTerm::BooleanLiteral(value) => ExpressionTerm::BooleanLiteral(value),
             EncodedTerm::FloatLiteral(value) => ExpressionTerm::FloatLiteral(value),
             EncodedTerm::DoubleLiteral(value) => ExpressionTerm::DoubleLiteral(value),
-            EncodedTerm::IntegerLiteral(value) => ExpressionTerm::IntegerLiteral(value),
+            EncodedTerm::IntegerLiteral(value) => {
+                ExpressionTerm::IntegerLiteral(i64::from(value).into())
+            }
             EncodedTerm::DecimalLiteral(value) => ExpressionTerm::DecimalLiteral(value.into()),
             EncodedTerm::DateTimeLiteral(value) => ExpressionTerm::DateTimeLiteral(value),
             EncodedTerm::TimeLiteral(value) => ExpressionTerm::TimeLiteral(value),
@@ -158,7 +160,9 @@ impl<'a> QueryableDataset<'a> for DatasetView<'a> {
     ) -> Result<EncodedTerm, StorageError> {
         Ok(match term {
             ExpressionTerm::BooleanLiteral(value) => EncodedTerm::BooleanLiteral(value),
-            ExpressionTerm::IntegerLiteral(value) => EncodedTerm::IntegerLiteral(value),
+            ExpressionTerm::IntegerLiteral(Integer::Small(value)) => {
+                EncodedTerm::IntegerLiteral(value.into())
+            }
             ExpressionTerm::DateTimeLiteral(value) => EncodedTerm::DateTimeLiteral(value),
             ExpressionTerm::TimeLiteral(value) => EncodedTerm::TimeLiteral(value),
             ExpressionTerm::DateLiteral(value) => EncodedTerm::DateLiteral(value),
