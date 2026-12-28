@@ -8067,9 +8067,8 @@ mod target_write_tests {
     }
 
     /// A command's `-o $@` is the closing write when nothing after it changes the
-    /// model, or when a later command writes the target again. Where the chain
-    /// goes on past it with a command that changes the model, it is kept: the
-    /// target holds the document as it stood there.
+    /// model or writes the target again. Where the chain goes on past it with a
+    /// command that does, it is kept: the target holds the document as it stood there.
     #[test]
     fn a_write_of_the_target_the_chain_goes_on_from_is_kept() {
         // MONDO's `$(ONT).owl`: the prefixes are added after the target is written.
@@ -8098,7 +8097,8 @@ mod target_write_tests {
                  convert --add-prefixes p.jsonld -f ofn -o tmp/x.owl.ofn",
                 "tmp/x.owl.ofn"
             ),
-            ["tmp/x.owl.ofn", "tmp/x.owl.ofn"]
+            ["tmp/x.owl.ofn"],
+            "the write of the first command, and the `convert` that writes the target itself"
         );
     }
 

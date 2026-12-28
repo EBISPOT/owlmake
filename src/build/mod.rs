@@ -5010,10 +5010,11 @@ impl Repo<'_> {
     }
 
     /// What a command whose output a build takes (`$(shell …)`, `!=`) runs under: the
-    /// environment the run itself was started with, and the shell of the recipes. Nothing the plan exports is in it, and nothing the run's command
-    /// line assigns, unless the run was started with that in its environment, as a make a
-    /// recipe starts is. A command between backticks is part of a recipe line, whose shell
-    /// runs it under [`Repo::environment`].
+    /// environment the run itself was started with, and the shell of the recipes. Nothing
+    /// the plan exports is in it, and nothing the run's command line assigns, unless the
+    /// run was started with that in its environment, as a make a recipe starts is. A
+    /// command between backticks is part of a recipe line, whose shell runs it under
+    /// [`Repo::environment`].
     fn environment_of_a_capture(&self) -> recipe::Environment {
         recipe::Environment { variables: Vec::new(), shell: self.shell.clone() }
     }
