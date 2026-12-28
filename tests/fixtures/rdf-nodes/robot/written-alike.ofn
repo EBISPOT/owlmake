@@ -1,0 +1,60 @@
+Prefix(:=<http://example.org/written-alike#>)
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/written-alike>
+
+Declaration(Class(ex:A))
+Declaration(Class(ex:B))
+Declaration(Class(ex:C))
+Declaration(NamedIndividual(ex:i))
+
+
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:A (ex:A)
+
+SubClassOf(ex:A ObjectIntersectionOf(ex:B ObjectAllValuesFrom(ex:p ex:c)))
+SubClassOf(ex:A ObjectIntersectionOf(ex:B DataAllValuesFrom(ex:p ex:c)))
+SubClassOf(ex:A ObjectIntersectionOf(ObjectSomeValuesFrom(ex:p ex:c) DataSomeValuesFrom(ex:q ex:c)))
+SubClassOf(ex:A ObjectIntersectionOf(ObjectSomeValuesFrom(ex:q ex:c) DataSomeValuesFrom(ex:p ex:c)))
+SubClassOf(ex:A ObjectSomeValuesFrom(ex:p ex:c))
+SubClassOf(ex:A ObjectMinCardinality(1 ex:p))
+SubClassOf(ex:A DataSomeValuesFrom(ex:p ex:c))
+SubClassOf(ex:A DataMinCardinality(1 ex:p))
+
+# Class: ex:B (ex:B)
+
+EquivalentClasses(ex:B ObjectExactCardinality(2 ex:p))
+EquivalentClasses(ex:B DataExactCardinality(2 ex:p))
+DisjointClasses(ex:B ObjectMaxCardinality(3 ex:p))
+DisjointClasses(ex:B DataMaxCardinality(3 ex:p))
+
+# Class: ex:C (ex:C)
+
+EquivalentClasses(Annotation(rdfs:comment "of the object property") ex:C ObjectSomeValuesFrom(ex:q ex:c))
+EquivalentClasses(ex:C DataSomeValuesFrom(ex:q ex:c))
+SubClassOf(ex:C ObjectSomeValuesFrom(ex:p ex:c))
+SubClassOf(Annotation(rdfs:comment "of the data property") ex:C DataSomeValuesFrom(ex:p ex:c))
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: ex:i (ex:i)
+
+ClassAssertion(ObjectSomeValuesFrom(ex:p ex:c) ex:i)
+ClassAssertion(DataSomeValuesFrom(ex:p ex:c) ex:i)
+
+
+)

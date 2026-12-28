@@ -661,6 +661,14 @@ impl Reasoner {
         }
     }
 
+    /// Whether the ontology entails `sub ⊑ sup`: `sub` is recorded below `sup`, or it
+    /// has no members, which puts it below every class. A class the ontology does not
+    /// name is below what `owl:Thing` is below.
+    pub fn entails_subsumption(&self, sub: &str, sup: &str) -> bool {
+        let above = &self.state.s[self.iri_to_cid.get(sub).copied().unwrap_or(TOP) as usize];
+        above.contains(&BOT) || self.iri_to_cid.get(sup).is_some_and(|d| above.contains(d) || self.state.s[TOP as usize].contains(d))
+    }
+
     /// The named classes equivalent to `owl:Thing`, sorted: those `owl:Thing`
     /// is subsumed by.
     pub fn top_equivalents(&self) -> Vec<String> {

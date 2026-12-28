@@ -3891,10 +3891,9 @@ fn make_imports_fresh(
         &crate::cmd::normalize::NormalizeOptions {
             subset_decls: true,
             synonym_decls: true,
-            add_source: false,
             ..Default::default()
         },
-    );
+    )?;
     // 3. `repair --merge-axiom-annotations true` — and nothing else: given the
     //    merge to make, repair migrates no reference.
     module = crate::cmd::repair::repair_with(
@@ -4715,7 +4714,32 @@ fn refuse_steps_without_a_version(repo: &Repo, target: &str, steps: &[Step]) -> 
         refers |= text.contains(crate::plan::VERSION_REF);
         Ok(None)
     })?;
-    if refers { refuse_without_a_version(repo, target) } else { Ok(()) }
+    if refers { refuse_without_a_version(repo, target) } else { refuse_a_version_made_since(repo, target, steps) }
+}
+
+/// Fail `target` where `steps` stamp the version this run started with and the file it is
+/// read from holds another now, which a pattern target of the plan has made: a recipe reads
+/// the file as it is about to run, and the run read it once, as it started.
+fn refuse_a_version_made_since(repo: &Repo, target: &str, steps: &[Step]) -> Result<()> {
+    let version = &repo.plan.version;
+    let Some(file) = repo.plan.version_file.as_ref().filter(|_| !version.is_empty()) else { return Ok(()) };
+    let made = !crate::plan::stems::fits(&repo.plan.pattern_targets, file).is_empty();
+    let holds = || std::fs::read_to_string(repo.dir.join(file)).map(|text| crate::plan::file_contents(&text)).ok();
+    if !made || holds().as_ref() == Some(version) {
+        return Ok(());
+    }
+    let mut stamps = false;
+    crate::spec::rewrite_step_strings(steps, &mut |_, _, text| {
+        stamps |= text.contains(version.as_str());
+        Ok(None)
+    })?;
+    if stamps {
+        bail!(
+            "target `{target}` uses the release version, which this run read from `{file}` as it started (`{version}`), \
+             and the run has made that file again since. Run it once more, or name the version with VERSION="
+        );
+    }
+    Ok(())
 }
 
 /// What the plan's own captures printed for this run, each by its name: run
@@ -9039,12 +9063,8 @@ fn run_op(
         }
         Op::Materialize { reasoner, create_new_ontology, properties, term_files } => {
             let kind = cmd::reason::ReasonerKind::parse_without_emr(reasoner.as_deref().unwrap_or("elk"))?;
-            let mut raw = properties.clone();
-            for tf in term_files {
-                raw.extend(read_terms(&repo.dir.join(tf))?);
-            }
-            let props: std::collections::HashSet<String> =
-                raw.iter().map(|t| cmd::select::expand(&model, t)).collect();
+            let files: Vec<PathBuf> = term_files.iter().map(|file| repo.dir.join(file)).collect();
+            let props = cmd::materialize::properties(&model, properties, &files)?;
             let materialize =
                 |model| cmd::materialize::materialize_with(model, &props, kind, create_new_ontology.unwrap_or(false));
             match closure {
@@ -9258,20 +9278,15 @@ fn run_op(
             .apply(&mut model)?;
             model
         }
-        Op::Normalize { base_iris, subset_decls, synonym_decls, add_source } => {
-            // A recorded `--base-iri` NARROWS nothing: the namespaces it names are
-            // declared IN ADDITION to the built-in OBO / EFO / Biolink ones.
+        Op::Normalize { base_iris, merge_axioms, subset_decls, synonym_decls, add_source } => {
             let opts = cmd::normalize::NormalizeOptions {
-                base_iris: cmd::normalize::NormalizeOptions::default()
-                    .base_iris
-                    .into_iter()
-                    .chain(base_iris.iter().cloned())
-                    .collect(),
+                base_iris: base_iris.clone(),
+                merge_axioms: *merge_axioms,
                 subset_decls: *subset_decls,
                 synonym_decls: *synonym_decls,
                 add_source: *add_source,
             };
-            cmd::normalize::normalize_with(model, &opts)
+            cmd::normalize::normalize_with(model, &opts)?
         }
         Op::Babelon { input, output, format } => {
             // Source op: read the translation TSV (relative to the ontology dir)
@@ -10229,11 +10244,6 @@ fn extract_echo_iris(line: &str) -> Vec<String> {
         }
     }
     out
-}
-
-fn read_terms(path: &Path) -> Result<Vec<String>> {
-    let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    Ok(text.lines().filter_map(crate::cmd::select::term_line).map(str::to_string).collect())
 }
 
 /// The `owl:imports` resolution map for this build.

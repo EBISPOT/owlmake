@@ -1829,8 +1829,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     };
     // What the repo itself states. A repo running the image's own tool names
     // its ODK release and nothing else; one shipping its own names the tool.
-    let emulate_odk_version = odk_declared_version(repo, make);
-    let emulate_robot_version = emulate_robot_version(repo, make);
+    let (emulate_odk_version, emulate_robot_version) = declared_releases(repo, make);
     // The global `--strict` / `-x` flags, as the repo's own `$(ROBOT)` launcher
     // declares them: they change which axioms survive a parse and the bytes
     // of every RDF/XML artefact, so they are recorded rather than left to
@@ -2409,9 +2408,12 @@ fn pattern_targets_of(
             let planned_so = || plan_rule_by(repo, make, robot_prefix, &target, false, Some((rule, Some(mark()))));
             // What the plan computes is all that reading the rule came to, whether a step
             // refers to it or not.
-            let otherwise = |planned: &ArtefactPlan| match make.stem_values.borrow().is_empty() || rule.recipe.is_empty() {
-                true => None,
-                false => otherwise_made(repo, make, robot_prefix, rule, pattern, planned),
+            let otherwise = |planned: &ArtefactPlan| {
+                let of_the_stem = crate::plan::stem_values::of_the_stem(&target).len();
+                let computes = make.stem_values.borrow().len() > of_the_stem || !planned.stem_values.is_empty();
+                (computes && !rule.recipe.is_empty())
+                    .then(|| otherwise_made(repo, make, robot_prefix, rule, pattern, planned))
+                    .flatten()
             };
             make.stem_uses.borrow_mut().clear();
             let mut planned = planned_so();
@@ -2455,7 +2457,11 @@ fn pattern_targets_of(
                 // changes: `%` in the pattern, and `$*` for the text it
                 // stands for.
                 use crate::plan::stem_values::{holds_value, spelled_values};
-                let why = spelled_values(&why.join("; ").replace(MARK, "$*"), &|_| "$(…)".to_string());
+                let of_the_stem = crate::plan::stem_values::of_the_stem(&target).len();
+                let why = spelled_values(&why.join("; ").replace(MARK, "$*"), &|n| match n <= of_the_stem {
+                    true => "$*".to_string(),
+                    false => "$(…)".to_string(),
+                });
                 let of_the_name = |names: Vec<String>| names.into_iter().filter(|name| !holds_value(name)).collect();
                 planned = ArtefactPlan {
                     steps: vec![Step::Refused {
@@ -2537,6 +2543,7 @@ fn otherwise_made(
         .rules
         .values()
         .flat_map(|named| named.prereqs.iter().chain(&named.order_only))
+        .filter(|name| Stem::of(pattern, "%", name).is_some())
         .filter(|name| make.rule_for(name).is_some_and(|(by, _)| std::ptr::eq(by, rule)))
         .filter(|name| !crate::plan::listing::holds_stand_in(name))
         .collect();
@@ -2576,17 +2583,20 @@ fn otherwise_made(
         });
         !there.zip(made).is_some_and(|(there, made)| said(&there) == said(&made))
     };
-    let found = make.leaving_no_trace(|| {
-        let mut runs = given.iter().flat_map(|given| names.iter().map(move |name| (name, *given)));
-        runs.find(|(name, given)| made_otherwise(name, given))
-    });
-    make.named_after_a_text.take();
-    found.map(|(name, given)| match given {
-        "" => format!("`{name}` is made otherwise than by what the plan would compute from its name"),
-        _ => format!(
-            "`{name}` is made otherwise than by what the plan would compute from its name in a run that gives the \
-             variable named after it a value (`{given}`)"
-        ),
+    let of = super::makefile::HeldTarget { rule: rule.clone(), names: names.clone(), target: said(planned), computes: computed };
+    make.held_once(of, || {
+        let found = make.leaving_no_trace(|| {
+            let mut runs = given.iter().flat_map(|given| names.iter().map(move |name| (name, *given)));
+            runs.find(|(name, given)| made_otherwise(name, given))
+        });
+        make.named_after_a_text.take();
+        found.map(|(name, given)| match given {
+            "" => format!("`{name}` is made otherwise than by what the plan would compute from its name"),
+            _ => format!(
+                "`{name}` is made otherwise than by what the plan would compute from its name in a run that gives the \
+                 variable named after it a value (`{given}`)"
+            ),
+        })
     })
 }
 
@@ -2712,7 +2722,7 @@ fn plan_rule_by(
 ) -> Option<ArtefactPlan> {
     let stated_once = target.contains(crate::plan::stems::MARK);
     if stated_once {
-        make.stem_values.take();
+        make.stem_values.replace(crate::plan::stem_values::of_the_stem(target));
     }
     let (planned, met) = make.met_by(|| plan_rule_read(repo, make, robot_prefix, target, by));
     let mut planned = planned?;
@@ -3837,74 +3847,52 @@ fn declared_components(repo: &OdkRepo) -> Vec<String> {
     products.map(|p| format!("components/{}", p.filename)).collect()
 }
 
-/// The ODK release the repo itself declares, if it declares one.
+/// The releases this repo's outputs follow, as the repo itself declares them: the ODK's,
+/// and the ontology command's.
 ///
-/// A repo built by the image states its release — in the Makefile's
-/// `ODK_VERSION_MAKEFILE`, in the wrapper script beside it, or as the `container:` of its
-/// workflows. A repo with a hand-written Makefile that launches its own tool
-/// states no release at all, and `None` is the honest answer: what it emulates is
-/// a tool version, recorded separately.
-fn odk_declared_version(repo: &OdkRepo, make: &super::makefile::MakeModel) -> Option<Version> {
-    use super::workflows::odk_image_version;
-    let var = |name: &str| make.expand(&format!("$({name})")).trim().to_string();
-    if var("ANNOTATE_ONTOLOGY_VERSION").is_empty() {
-        return None;
-    }
-    let declared = var("ODK_VERSION_MAKEFILE");
-    let declared = declared.trim().trim_start_matches('v');
-    let parts: Vec<u32> = declared.split('.').filter_map(|p| p.parse().ok()).collect();
-    match parts.as_slice() {
-        [maj, min, patch, ..] => Some((*maj, *min, *patch)),
-        [maj, min] => Some((*maj, *min, 0)),
-        _ => odk_image_version(&repo.root, &repo.dir),
-    }
-}
-
-/// The artefact-format generation this repo's own build resolves to, as the repo
-/// itself declares it — in its generated Makefile, in `run.sh`, or in the
-/// workflow that installs its toolchain.
+/// The second decides artefact BYTES in more than one place, and 1.9.9 is the boundary in
+/// each: at or above it, OBO Graphs JSON carries per-element nested axiom-annotation `meta`,
+/// and `query --update` keeps the document's prefixes (an `xmlns:` line per unused prefix in
+/// every artefact downstream of one). Whether a release is stated at all decides how named
+/// individuals are written. A repo's committed releases carry the shape of the generation it
+/// pins, so the question is asked once here and every behaviour reads the answer off the plan.
 ///
-/// The pin decides artefact BYTES in more than one place, and 1.9.9 is the
-/// boundary in each: at or above it, OBO Graphs JSON carries per-element nested
-/// axiom-annotation `meta`, and `query --update` keeps the document's prefixes
-/// (an `xmlns:` line per unused prefix in every artefact downstream of one). A
-/// repo's committed releases carry the shape of the generation it pins, so the
-/// question is asked once here and both behaviours read the answer off the plan.
+/// A repo answers it in one of three ways.
 ///
-/// A repo answers it in one of two ways.
+/// One whose Makefile the ODK generated takes both from the image. Usually the Makefile says
+/// which in `ODK_VERSION_MAKEFILE`; MONDO's does not, and instead names `odkfull:v1.6` in
+/// `src/ontology/run.sh` and as the `container:` of all thirteen of its workflows. That is
+/// the same statement, made somewhere else, and `odk_image_version` reads it.
 ///
-/// An ODK repo takes it from the image. Usually its generated Makefile says
-/// which in `ODK_VERSION_MAKEFILE`; MONDO's does not, and instead names
-/// `odkfull:v1.6` in `src/ontology/run.sh` and as the `container:` of all
-/// thirteen of its workflows — the same statement, made somewhere else, so
-/// `odk_image_version` reads it rather than falling through to a default that
-/// happens to agree.
+/// One with a hand-written Makefile may install a release of its own, and says so in
+/// `.github/workflows/`. EFO installs v1.9.7 there, the generation its
+/// `ROBOT = ../../bin/robot` launcher points at, so `efo.json` carries no nested `meta`.
 ///
-/// A repo with a hand-written Makefile names its own, and where it names it is
-/// `.github/workflows/`. EFO installs v1.9.7 there — the same generation its
-/// `ROBOT = ../../bin/robot` launcher points at — so `efo.json` carries no
-/// nested `meta`.
+/// Or its recipes run plain `robot` and nothing installs one, as in the ChEBI and PRO slims.
+/// Then it is the one of the image the repo is built in, and the image is what the repo names.
 ///
-/// A repo that says neither has none, and its outputs follow owlmake's own
-/// conventions.
-fn emulate_robot_version(repo: &OdkRepo, make: &super::makefile::MakeModel) -> Option<Version> {
+/// A repo that says none of these has neither, and its outputs follow owlmake's own
+/// conventions. So has one that launches a program of its own (`java -jar ../robot.jar`) and
+/// does not say which release it is: an image named beside it does not provide that program.
+fn declared_releases(repo: &OdkRepo, make: &super::makefile::MakeModel) -> (Option<Version>, Option<Version>) {
     use super::workflows::{ci_robot_version, odk_image_version, odk_robot_version};
     let var = |name: &str| make.expand(&format!("$({name})")).trim().to_string();
     if var("ANNOTATE_ONTOLOGY_VERSION").is_empty() {
-        // Not ODK-generated: the repo's CI is the statement of which version runs.
-        return ci_robot_version(&repo.root);
+        if let Some(installed) = ci_robot_version(&repo.root) {
+            return (None, Some(installed));
+        }
+        if !matches!(var("ROBOT").split_whitespace().next(), None | Some("robot")) {
+            return (None, None);
+        }
     }
     let declared = var("ODK_VERSION_MAKEFILE");
-    let declared = declared.trim().trim_start_matches('v');
-    let parts: Vec<u32> = declared.split('.').filter_map(|p| p.parse().ok()).collect();
+    let parts: Vec<u32> = declared.trim_start_matches('v').split('.').filter_map(|p| p.parse().ok()).collect();
     let odk = match parts.as_slice() {
         [maj, min, patch, ..] => Some((*maj, *min, *patch)),
         [maj, min] => Some((*maj, *min, 0)),
-        // The Makefile does not say. The repo still may, in `run.sh` and in the
-        // `container:` its workflows name.
         _ => odk_image_version(&repo.root, &repo.dir),
     };
-    odk.map(odk_robot_version)
+    (odk, odk.map(odk_robot_version))
 }
 
 /// Whether the repo's `$(ROBOT)` launcher carries one of the given global flags.
@@ -6500,17 +6488,13 @@ fn by_name(targets: &mut [ArtefactPlan]) {
 /// Makefile variables whose values are consumed at *execution* time and so must
 /// travel with the plan. Empty values are not recorded (they carry no more
 /// information than their absence).
-pub(crate) const EXEC_VARS: [&str; 7] = [
+pub(crate) const EXEC_VARS: [&str; 5] = [
     // `SRC` is recorded for recipes that still expand `$(SRC)`; the edit file the
     // BUILD reads is `Plan::edit_file`, resolved at ingest.
     "SRC",
     "OTHER_SRC",
     "ROBOT",
     "OBOBASE",
-    "ODK_VERSION_MAKEFILE",
-    // Read when deciding the obographs `meta` shape — a build-time question, so
-    // a plan-only repo has to carry the answer.
-    "ANNOTATE_ONTOLOGY_VERSION",
     // Where mirrors live. A hard-coded `mirror/` in the executor would write the
     // downloads of a repo that sets `$(MIRRORDIR)` somewhere its recipes do not
     // look — build configuration decided by a string constant instead of the plan.
@@ -7926,7 +7910,7 @@ fn named_prereqs(
     let mut autos = Autos::default();
     autos.set("@", target);
     if let Some(s) = stem.or(rule.stem.as_ref()) {
-        autos.set("*", &s.whole());
+        autos.set("*", &crate::plan::stem_values::given_by_the_stem(s, target));
     }
     // Order-only prerequisites are dependencies too — they just don't feed
     // `$^`/`$<`. Callers that build the graph need both; callers that expand the
@@ -8118,5 +8102,36 @@ mod target_write_tests {
         }
         // A copy of the target to somewhere else puts nothing there.
         assert!(after("cp y.owl tmp/y.owl").is_empty());
+    }
+}
+
+#[cfg(test)]
+mod pattern_target_tests {
+    use super::*;
+
+    /// A plan reads the configuration under each value of a switch, for each case of a
+    /// parameter, and without the blank a value ends with, and for each two of these. A
+    /// pattern target that every reading states alike is held to its rule in one of them.
+    #[test]
+    fn a_pattern_target_is_held_to_its_rule_once_however_often_the_configuration_is_read() {
+        let root = crate::scratch::dir().join("held_once");
+        let dir = root.join("src/ontology");
+        std::fs::create_dir_all(&dir).unwrap();
+        let text = "IMP = true\nMIR = true\nMODE ?= slow\nID_human = 9606\nID_mouse = 10090\n\
+                    FIRST = one # said first\nSECOND = two # said second\n\
+                    all: a.txt b.txt c.txt notes.txt human.id\n\
+                    ifeq ($(IMP),true)\na.txt:\n\techo a > $@\nendif\n\
+                    ifeq ($(MIR),true)\nb.txt:\n\techo b > $@\nendif\n\
+                    ifeq ($(MODE),fast)\nc.txt:\n\techo fast > $@\nelse\nc.txt:\n\techo slow > $@\nendif\n\
+                    notes.txt:\n\techo '$(FIRST)$(SECOND)' > $@\n\
+                    %.id:\n\techo $(ID_$*) > $@\n";
+        std::fs::write(dir.join("Makefile"), text).unwrap();
+        let repo = OdkRepo::load(&root).unwrap();
+        let plan = repo.plan(&[]).unwrap();
+        let stated: Vec<(&str, bool)> =
+            plan.pattern_targets.iter().map(|a| (a.target.as_str(), a.stem_values.is_empty())).collect();
+        assert_eq!(stated, [("{stem}.id", false)]);
+        assert_eq!(repo.make.holdings.borrow().len(), 1);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
