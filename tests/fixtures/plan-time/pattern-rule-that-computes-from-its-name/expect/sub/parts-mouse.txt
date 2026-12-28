@@ -1,0 +1,2 @@
+one
+src/one.txt | src/one.txt | one.txt
