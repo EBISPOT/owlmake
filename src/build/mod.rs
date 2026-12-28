@@ -5618,7 +5618,7 @@ impl Closure {
         match &mut self.read {
             None => self.read = Some(load_closure(repo, model, catalog)?),
             Some(None) => {}
-            Some(Some(closure)) => model.imports_changed.give_closure(self.changed, closure)?,
+            Some(Some(closure)) => model.imports_changed.give_closure(self.changed, closure),
         }
         self.changed = model.imports_changed.len();
         Ok(self.read.as_ref().and_then(Option::as_ref))

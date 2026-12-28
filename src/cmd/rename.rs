@@ -24,7 +24,7 @@ use horned_owl::visitor::immutable::{Visit, Walk};
 use horned_owl::visitor::mutable::{VisitMut, WalkMut};
 
 use crate::cmd::select;
-use crate::model::Model;
+use crate::model::{BannerDoc, DocLabel, DocLabels, Model};
 use crate::owlapi_hash::{hashset_order, iri_hash, java_hashset_capacity, java_string_hash};
 
 const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
@@ -622,44 +622,59 @@ fn label_subject(ac: &AnnotatedComponent<RcStr>) -> Option<&str> {
 ///
 /// Which of several labels an ontology names an entity by depends on what the entity is
 /// called. Where the imports have come to give an entity more than one, as `labels` counts
-/// them, the ontology that named it is read again, with what `changes` says was done to it.
+/// them, the labels of the ontology that named it are those it has read again, with what
+/// `changes` says was done to it.
 pub(crate) fn rename_what_imports_say(
     model: &mut Model,
     map: &HashMap<String, String>,
     labels: &HashMap<String, usize>,
     changes: &crate::model::ImportsChanged,
-) -> Result<()> {
-    if let Some(closure) = &mut model.imports_closure {
-        for (source, doc) in closure.documents.iter().zip(&mut closure.labels) {
-            let several = |iri: &String| map.get(iri).is_some_and(|new| labels.get(new).is_some_and(|&n| n > 1));
-            if !doc.labels.keys().any(several) {
-                continue;
-            }
-            let mut ontology = source.read()?;
-            changes.give(source, &mut ontology);
-            let named = crate::cmd::banner_doc_of(&ontology, false);
-            for opened in model.banner_docs.iter_mut().filter(|opened| !opened.root && **opened == *doc) {
-                opened.labels = named.labels.clone();
-            }
-            doc.labels = named.labels;
-        }
-    }
-    let labels_renamed = |doc: &mut crate::model::BannerDoc| {
-        if doc.root || !doc.labels.keys().any(|iri| map.contains_key(iri)) {
-            return;
-        }
-        let mut labels = (*doc.labels).clone();
-        let mut renamed: Vec<&String> = doc.labels.keys().filter(|iri| map.contains_key(*iri)).collect();
-        renamed.sort();
-        for old in renamed {
-            if let Some(label) = labels.remove(old) {
-                labels.entry(map[old].clone()).or_insert(label);
+) {
+    let renamed = |labels: &DocLabels| -> HashMap<String, DocLabel> {
+        let mut out = (**labels).clone();
+        let mut old: Vec<&String> = labels.keys().filter(|iri| map.contains_key(*iri)).collect();
+        old.sort();
+        for iri in old {
+            if let Some(label) = out.remove(iri) {
+                out.entry(map[iri].clone()).or_insert(label);
             }
         }
-        doc.labels = std::sync::Arc::new(labels);
+        out
     };
-    model.banner_docs.iter_mut().for_each(labels_renamed);
-    let Some(mut closure) = model.imports_closure.take() else { return Ok(()) };
+    let touched = |doc: &BannerDoc| !doc.root && doc.labels.keys().any(|iri| map.contains_key(iri));
+    let several = |iri: &String| map.get(iri).is_some_and(|new| labels.get(new).is_some_and(|&n| n > 1));
+    let changes = std::rc::Rc::new(changes.clone());
+    let mut opened: Vec<&mut BannerDoc> = model.banner_docs.iter_mut().filter(|doc| touched(doc)).collect();
+    let closure = model.imports_closure.iter_mut();
+    for (source, doc) in closure.flat_map(|closure| closure.documents.iter().zip(&mut closure.labels)) {
+        if !touched(doc) {
+            continue;
+        }
+        let carried = renamed(&doc.labels);
+        let new = if doc.labels.keys().any(several) {
+            let (source, changes) = (source.clone(), changes.clone());
+            DocLabels::later(move || match source.read() {
+                Ok(mut ontology) => {
+                    changes.give(&source, &mut ontology);
+                    crate::cmd::doc_labels(&ontology)
+                }
+                Err(e) => {
+                    status!("warning: the labels of <{}> are those it had before a rename: {e:#}", source.iri);
+                    carried
+                }
+            })
+        } else {
+            carried.into()
+        };
+        for same in opened.extract_if(.., |opened| **opened == *doc) {
+            same.labels = new.clone();
+        }
+        doc.labels = new;
+    }
+    for doc in opened {
+        doc.labels = renamed(&doc.labels).into();
+    }
+    let Some(mut closure) = model.imports_closure.take() else { return };
     // Each entity stands under its kind and its IRI.
     for entities in [&mut closure.signature, &mut closure.declared] {
         *entities = std::mem::take(entities)
@@ -670,14 +685,12 @@ pub(crate) fn rename_what_imports_say(
             })
             .collect();
     }
-    closure.labels.iter_mut().for_each(labels_renamed);
     for (rule, of) in std::mem::take(&mut closure.rules) {
         let mut alone = Model::of_axioms([rule].into_iter().collect(), model);
         rename_entities_at_once(&mut alone, map, |_| false);
         closure.rules.extend(alone.ont.iter().cloned().map(|rule| (rule, of.clone())));
     }
     model.imports_closure = Some(closure);
-    Ok(())
 }
 
 /// Replace every IRI `map` maps, wherever it occurs in the ontology's axioms and

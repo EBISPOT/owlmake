@@ -31,7 +31,7 @@ pub type CmOnto = ComponentMappedOntology<RcStr, RcAnnotatedComponent>;
 pub struct BannerDoc {
     pub iri: Option<String>,
     pub version: Option<String>,
-    pub labels: std::sync::Arc<std::collections::HashMap<String, DocLabel>>,
+    pub labels: DocLabels,
     /// The IRIs it imports.
     pub imports: Vec<String>,
     /// The syntax it was read in ([`Model::syntax`]).
@@ -40,6 +40,53 @@ pub struct BannerDoc {
     /// carries when written.
     pub root: bool,
 }
+
+type Labels = std::collections::HashMap<String, DocLabel>;
+
+/// The label a document gives each entity. Where a rename has changed what they are,
+/// they are worked out when they are first asked for ([`DocLabels::later`]): most
+/// output names nothing by them.
+#[derive(Clone)]
+pub struct DocLabels(std::rc::Rc<std::cell::LazyCell<Labels, Box<dyn FnOnce() -> Labels>>>);
+
+impl DocLabels {
+    pub(crate) fn later(labels: impl FnOnce() -> Labels + 'static) -> DocLabels {
+        DocLabels(std::rc::Rc::new(std::cell::LazyCell::new(Box::new(labels))))
+    }
+}
+
+impl From<Labels> for DocLabels {
+    fn from(labels: Labels) -> DocLabels {
+        DocLabels::later(move || labels)
+    }
+}
+
+impl Default for DocLabels {
+    fn default() -> DocLabels {
+        Labels::new().into()
+    }
+}
+
+impl std::ops::Deref for DocLabels {
+    type Target = Labels;
+    fn deref(&self) -> &Labels {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for DocLabels {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        (**self).fmt(f)
+    }
+}
+
+impl PartialEq for DocLabels {
+    fn eq(&self, other: &DocLabels) -> bool {
+        std::rc::Rc::ptr_eq(&self.0, &other.0) || **self == **other
+    }
+}
+
+impl Eq for DocLabels {}
 
 /// The text two ontologies' identities compare by, that of an IRI and a version
 /// IRI: an ontology without an IRI is before every other.
@@ -160,15 +207,14 @@ impl ImportsChanged {
 
     /// Make to `closure`, which holds all the model imports, every change after the first
     /// `known`.
-    pub(crate) fn give_closure(&self, known: usize, closure: &mut Model) -> anyhow::Result<()> {
+    pub(crate) fn give_closure(&self, known: usize, closure: &mut Model) {
         for (_, change) in self.0.iter().skip(known) {
             change.make(closure);
             if let ImportChange::Renamed(map) = change {
                 let labels = crate::cmd::rename::labels_of(closure.ont.iter(), map);
-                crate::cmd::rename::rename_what_imports_say(closure, map, &labels, self)?;
+                crate::cmd::rename::rename_what_imports_say(closure, map, &labels, self);
             }
         }
-        Ok(())
     }
 
     /// The documents whose ontologies have changed, each once.

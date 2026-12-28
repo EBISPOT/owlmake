@@ -283,7 +283,7 @@ pub fn merge_equivalent_sets(mut model: Model, options: &Options) -> Result<Mode
     // An assertion about anything else whose VALUE is a merged class does not name the
     // class as an entity, and keeps pointing at the old IRI.
     crate::cmd::rename::rename_entities_at_once(&mut model, &rename, |_| false);
-    rename_in_imports(&mut model, &rename)?;
+    rename_in_imports(&mut model, &rename);
 
     // 5. Drop reflexive axioms produced by the merge.
     let mut ont = SetOntology::new();
@@ -394,7 +394,7 @@ fn leave_one_out(
 
 /// Rename the merged classes in what `model` holds of its imports: their axioms, for the
 /// next command that works on them, and what they say of an entity.
-fn rename_in_imports(model: &mut Model, rename: &HashMap<String, String>) -> Result<()> {
+fn rename_in_imports(model: &mut Model, rename: &HashMap<String, String>) {
     let mut labels = HashMap::new();
     if let Some(mut apart) = model.imports_apart.take() {
         let mut content = SetOntology::new();
@@ -409,7 +409,7 @@ fn rename_in_imports(model: &mut Model, rename: &HashMap<String, String>) -> Res
         model.imports_apart = Some(apart);
     }
     let changed = model.imports_changed.clone();
-    crate::cmd::rename::rename_what_imports_say(model, rename, &labels, &changed)
+    crate::cmd::rename::rename_what_imports_say(model, rename, &labels, &changed);
 }
 
 fn ann_assert(
