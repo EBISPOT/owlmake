@@ -39,11 +39,14 @@ jobs:
       - name: Cache cargo build
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2
 
+      # The `ci` profile (Cargo.toml) is `dev` with optimisation: debug
+      # assertions and overflow checks are on. Every step here names it, so one
+      # target directory, target/ci, is what is built and cached.
       - name: Build (tests)
-        run: cargo test --locked --no-run
+        run: cargo test --locked --profile ci --no-run
 
       - name: Test
-        run: cargo test --locked -- --nocapture
+        run: cargo test --locked --profile ci -- --nocapture
 
       # Clippy's deny-by-default lints are the ones that catch real mistakes: a
       # match arm that can never fire, a loop whose condition cannot change. They
@@ -51,7 +54,7 @@ jobs:
       # adding it would gate on a large existing warning backlog that says
       # nothing about the change under review.
       - name: Clippy (deny-by-default lints)
-        run: cargo clippy --locked --all-targets
+        run: cargo clippy --locked --profile ci --all-targets
 
   # The two binding surfaces build from the same crate but share nothing else —
   # different toolchains, different targets, different runtimes — so they run as
