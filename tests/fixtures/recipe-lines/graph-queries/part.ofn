@@ -1,0 +1,8 @@
+Prefix(:=<http://example.org/>)
+Ontology(<http://example.org/part.owl>
+Import(<http://example.org/deep.owl>)
+Declaration(Class(:B))
+AnnotationAssertion(<http://www.w3.org/2000/01/rdf-schema#label> :B "bee")
+Declaration(Class(:C))
+SubClassOf(:B :C)
+)

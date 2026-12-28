@@ -9427,7 +9427,7 @@ fn run_op(
                     output: Some(rp(o)),
                     output_dir: None,
                     format: format.clone().unwrap_or_else(|| "ttl".into()),
-                    use_graphs: None,
+                    use_graphs: Some((*use_graphs).into()),
                     tdb: None,
                     keep_tdb_mappings: None,
                     tdb_directory: None,
@@ -9436,6 +9436,12 @@ fn run_op(
                     common: Default::default(),
                 };
                 m = cmd::query::step(Some(m), &qargs)?.unwrap_or_else(crate::model::Model::new);
+            }
+            // The imports were the query's to read. The ontology goes on without them,
+            // and the next step that needs them is given them anew.
+            if *use_graphs {
+                crate::cmd::set_imports_apart(&mut m);
+                m.imports_apart = None;
             }
             m
         }
