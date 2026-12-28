@@ -665,6 +665,10 @@ pub struct MakeModel {
     /// above it a value. One a run's environment gives a value is changed by a line below
     /// it, and one that has the default is not.
     kept_by_default: std::collections::HashSet<String>,
+    /// The variables an `ifdef` finds defined by the text a line assigns them, which comes to
+    /// nothing or to what only a build knows ([`MakeModel::is_defined_by_its_text`]). A plan
+    /// has no value of one to state: a command line that names it gives it another text.
+    defined_by_their_text: std::collections::BTreeSet<String>,
     /// The variables a line marks `private`: the lines of the configuration read the value
     /// each has, and what is read for a target, its recipe above all, finds none
     /// ([`MakeModel::is_kept_from`]).
@@ -1901,14 +1905,19 @@ impl MakeModel {
     }
 
     /// Read the conditional directive `dir`: what it consults, and which rules it leaves.
-    fn take_conditional(&mut self, dir: Directive, stack: &mut Vec<CondFrame>) {
-        if let Directive::If(k) | Directive::ElseIf(k) = &dir {
-            *self.comparing.borrow_mut() = Self::operands_alone(k);
-            let (own, around) = match (&dir, stack.split_last()) {
-                (Directive::ElseIf(_), Some((own, around))) => (Some(own), around),
+    fn take_conditional(&mut self, mut dir: Directive, stack: &mut Vec<CondFrame>) {
+        let continues = matches!(dir, Directive::ElseIf(_));
+        if let Directive::If(k) | Directive::ElseIf(k) = &mut dir {
+            let (own, around) = match stack.split_last() {
+                Some((own, around)) if continues => (Some(own), around),
                 _ => (None, &stack[..]),
             };
-            match around.iter().all(|frame| frame.active) && !own.is_some_and(|own| own.taken) {
+            let is_asked = around.iter().all(|frame| frame.active) && !own.is_some_and(|own| own.taken);
+            if is_asked {
+                self.name_what_is_tested(k);
+            }
+            *self.comparing.borrow_mut() = Self::operands_alone(k);
+            match is_asked {
                 true => self.comes_to_test.extend(Self::cond_var_names(k)),
                 false => self.tested_in_another_half(k),
             }
@@ -1918,6 +1927,18 @@ impl MakeModel {
         self.apply_conditional(dir, stack);
         self.testing.set(false);
         self.comparing.borrow_mut().clear();
+    }
+
+    /// Give `k`, where it is an `ifdef` or an `ifndef`, the name of the variable it asks
+    /// about, which may be made of other variables (`ifdef $(NAME)_FILES`).
+    fn name_what_is_tested(&self, k: &mut CondKind) {
+        let (CondKind::Def(asked) | CondKind::Ndef(asked)) = k else { return };
+        let why = || super::gate::Structural::conditional(asked);
+        let name = self.under_the_release(self.expand_for(asked, &why));
+        if name.split_whitespace().count() > 1 {
+            self.refuse(format!("a conditional that asks whether `{asked}` is defined, which is no one variable's name"));
+        }
+        *asked = name.trim().to_string();
     }
 
     /// Read the line of `logical` at `i` where it is one a rule's recipe goes on below: a
@@ -2067,7 +2088,17 @@ impl MakeModel {
         let names = Self::cond_var_names(k);
         names.iter().for_each(|name| self.take_for_a_switch(name));
         let is_switch = self.tests_a_boolean(k);
+        let asks_for_text = matches!(k, CondKind::Def(_) | CondKind::Ndef(_));
         for name in names {
+            if asks_for_text && self.is_defined_by_its_text(&name) {
+                self.take_for_defined(&name);
+            }
+            if self.defined_by_their_text.contains(&name) {
+                if is_switch || self.switch_vars.contains(&name) || self.run_switches.contains_key(&name) {
+                    self.refuse(format!("the switch `{name}`, which `ifdef` finds defined by a text that comes to nothing"));
+                }
+                continue;
+            }
             let tested = format!("$({name})");
             let of_the_run = sole_parameter(&self.expand_inner(&tested, &Autos::default(), 0)).is_some();
             let left = of_the_run || (self.computed(&name) && self.left_to_the_run(&name));
@@ -2107,17 +2138,62 @@ impl MakeModel {
         match k {
             CondKind::Eq(a, b) => self.compared(a, b),
             CondKind::Ne(a, b) => !self.compared(a, b),
-            // `ifdef` is true iff the variable has a non-empty value: a variable
-            // set to the empty string counts as "not defined" for this test, and one
-            // that holds a blank does not.
-            CondKind::Def(v) => !self.is_empty(v),
-            CondKind::Ndef(v) => self.is_empty(v),
+            CondKind::Def(name) => self.is_defined(name),
+            CondKind::Ndef(name) => !self.is_defined(name),
         }
     }
 
-    /// Whether the value of the variable `name` is no text at all, not one blank.
-    fn is_empty(&self, name: &str) -> bool {
-        self.compared(&Operand::from(format!("$({name})").as_str()), &Operand::from(""))
+    /// Whether `ifdef` finds the variable `name` defined: it was assigned some text, be that
+    /// one blank or a reference to a variable that is empty.
+    fn is_defined(&self, name: &str) -> bool {
+        use crate::plan::Case;
+        if !self.is_defined_by_its_text(name) {
+            return !self.compared(&Operand::from(format!("$({name})").as_str()), &Operand::from(""));
+        }
+        // The text is that of a default, which a run may give another value.
+        let is_a_default = self.left_to_the_run(name) && !Self::is_run_input(name);
+        match self.assumed.get(name).filter(|_| is_a_default) {
+            Some(Case::Is(value) | Case::Replaced(Some(value))) => !value.is_empty(),
+            _ => true,
+        }
+    }
+
+    /// Whether the text a line assigns the variable `name` alone says that it is defined: the
+    /// text refers to something (`X = $(E)`, `X = $(shell COMMAND)`), and what it comes to is
+    /// nothing, or is known only when a build runs. `ifdef` asks for neither. The text of a
+    /// default is such a one whatever it comes to, since a run may give the variable no text.
+    fn is_defined_by_its_text(&self, name: &str) -> bool {
+        let refers = |var: &&Variable| {
+            !var.simple && pieces(&var.value).iter().any(|piece| matches!(piece, Piece::Text(text) if text.contains('$')))
+        };
+        let Some(var) = self.vars.get(name).filter(refers) else { return false };
+        if self.left_to_the_run(name) && !Self::is_run_input(name) {
+            return true;
+        }
+        let value = self.read_whole(|| self.value_anywhere(var));
+        value.is_empty() || holds_command(&value) || crate::plan::listing::holds_stand_in(&value)
+    }
+
+    /// Record that a conditional finds the variable `name` defined by its text
+    /// ([`MakeModel::is_defined_by_its_text`]). A run that gives a default another value may
+    /// give it none, which is a case of the parameter; one that names a variable a line
+    /// assigns, or the release version or the day, is refused.
+    fn take_for_defined(&mut self, name: &str) {
+        if self.settled.contains(name) || self.command_line_vars.contains(name) {
+            return;
+        }
+        let is_an_input = Self::is_run_input(name);
+        if is_an_input || self.left_to_the_run(name) {
+            self.computed.borrow_mut().insert(name.to_string());
+            self.params.borrow_mut().entry(name.to_string()).or_default().fixed |= is_an_input;
+            if !is_an_input {
+                self.tests.borrow_mut().entry(name.to_string()).or_default().add(String::new(), false);
+            }
+            return;
+        }
+        self.cond_vars.remove(name);
+        self.looked_up.borrow_mut().insert(name.to_string());
+        self.defined_by_their_text.insert(name.to_string());
     }
 
     /// Whether the two operands of a conditional are the same text, the blanks around
@@ -2305,7 +2381,9 @@ impl MakeModel {
                 scan(&a.text);
                 scan(&b.text);
             }
-            CondKind::Def(v) | CondKind::Ndef(v) => out.push(v.trim().to_string()),
+            CondKind::Def(v) | CondKind::Ndef(v) if v.contains('$') => scan(v),
+            // A name made of variables that hold nothing is none.
+            CondKind::Def(v) | CondKind::Ndef(v) => out.extend(Some(v.clone()).filter(|name| !name.is_empty())),
         }
         out
     }
@@ -5180,11 +5258,8 @@ fn parse_cond_kind(s: &str) -> Option<CondKind> {
             if rest.is_empty() || s.as_bytes()[kw.len()] != b' ' && s.as_bytes()[kw.len()] != b'\t' {
                 return None;
             }
-            let name = rest.split_whitespace().next().unwrap_or("").to_string();
-            if name.is_empty() {
-                return None;
-            }
-            return Some(if def { CondKind::Def(name) } else { CondKind::Ndef(name) });
+            let asked = rest.to_string();
+            return Some(if def { CondKind::Def(asked) } else { CondKind::Ndef(asked) });
         }
     }
     None
@@ -9545,10 +9620,14 @@ impl MakeModel {
             }
             // One this resolution does not assign is read from the run here.
             let Some(var) = self.vars.get(&name) else { continue };
+            if self.defined_by_their_text.contains(&name) {
+                continue;
+            }
             // Of one no plan can say the value of, each recipe that reads it says so.
             let (value, met) = self.met_by(|| self.stated_value(&self.read_bare(|| self.value_of(var, &autos, 0))));
             out.insert(name, value.filter(|_| met.unstated.is_empty() && met.stops_with.is_none()));
         }
+        out.extend(self.defined_by_their_text.iter().filter(|name| wanted(name)).map(|name| (name.clone(), None)));
         // The goal is one where something reads it, with the value it has everywhere it
         // is read. One the configuration keeps from a command line is another.
         let goals = self.goals_read.borrow();

@@ -785,8 +785,11 @@ fn recipe_assignment_branches(
             // How the switches of the set are told apart, and what their groups cover, is
             // for the runs that give them another value.
             for key in ["gating_flags", "switch_words"] {
-                if let Some(of_each) = fields.get_mut(key).and_then(|v| v.as_object_mut()) {
-                    of_each.retain(|flag, _| given(flag).is_none());
+                let Some(of_each) = fields.get_mut(key).and_then(|v| v.as_object_mut()) else { continue };
+                of_each.retain(|flag, _| given(flag).is_none());
+                // A variable of the set may be one its conditionals alone test by its value.
+                if of_each.is_empty() {
+                    fields.remove(key);
                 }
             }
             let groups: Vec<_> = plan.refresh_groups.iter().filter(|group| given(&group.flag).is_none()).collect();
