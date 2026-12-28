@@ -915,7 +915,8 @@ fn a_robot_line_opens_over_its_input_file_before_an_input_iri() {
 /// Hold what each of `commands` writes to a file of `fixture`'s `robot` folder, run as a
 /// command and as the recipe of a build from the plan alone. A command is given with the
 /// name of its output and that of the file it is held to; the fixture's other files are
-/// where it runs. What `explain` writes is its report. Returns that directory.
+/// where it runs. What `explain` writes is its report, unless the command names a file for
+/// that itself. Returns that directory.
 fn written_as_robot_writes(fixture: &str, commands: &[(String, String, String)]) -> PathBuf {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(fixture);
     let dir = workdir(&format!("{fixture}-{}", commands[0].1));
@@ -934,7 +935,7 @@ fn written_as_robot_writes(fixture: &str, commands: &[(String, String, String)])
         let out = std::process::Command::new(BIN).args(args).current_dir(&dir).output().unwrap();
         assert!(out.status.success(), "om {line}: {}", String::from_utf8_lossy(&out.stderr));
     };
-    let writing = |command: &str| match command.contains("explain ") {
+    let writing = |command: &str| match command.contains("explain ") && !command.contains("--explanation ") {
         true => format!("{command} --explanation"),
         false => format!("{command} -o"),
     };
@@ -979,24 +980,36 @@ fn a_repaired_axiom_is_the_ontologys_own_beside_an_import_that_states_it() {
 /// before it asserted what an import states as well, and each import that does. After
 /// `reason --create-new-ontology true` the ontology has no import, so none is named; its
 /// classes are still unsatisfiable by what the imports stated, but the roots among them are
-/// looked for in the ontology alone, as every class is under `emr`. As ROBOT 1.9.11 writes
-/// the reports (`scripts/gen_explained_by_imports_fixture.sh`).
+/// looked for in the ontology alone, as every class is under `emr`. Whatever command follows
+/// such a `reason` has what the imports stated, with what a command before added to them;
+/// the ontology `explain` writes, and that of its explanations, hold nothing of it but the
+/// classes they name. An entity is named by the label a document read gave it, in a report
+/// and in a comment, though the ontology does not state it. As ROBOT 1.9.11 writes the
+/// reports (`scripts/gen_explained_by_imports_fixture.sh`).
 #[test]
 fn explain_names_every_ontology_that_states_an_axiom() {
     let reasoned = "reason -i edit.ofn --reasoner structural";
     let unsatisfiable = "--mode unsatisfiability --unsatisfiable";
     let mut commands = vec![(format!("explain -i edit.ofn --reasoner hermit {unsatisfiable} all"), "read.md".to_string())];
-    let mut after_new = Vec::new();
+    let new = format!("{reasoned} --create-new-ontology true");
     for reasoner in ["hermit", "elk"] {
         let explain = |classes: &str| format!("explain --reasoner {reasoner} {unsatisfiable} {classes}");
-        let new = format!("{reasoned} --create-new-ontology true");
         commands.push((format!("{reasoned} {}", explain("root")), format!("{reasoner}-root.md")));
         commands.push((format!("{reasoned} {}", explain("all")), format!("{reasoner}-all.md")));
         commands.push((format!("{new} {}", explain("root")), format!("{reasoner}-new-root.md")));
-        after_new.push((format!("{new} {}", explain("all")), format!("{reasoner}-new-all.md")));
+        commands.push((format!("{new} {}", explain("all")), format!("{reasoner}-new-all.md")));
     }
-    let emr = format!("{reasoned} --create-new-ontology true explain --reasoner emr {unsatisfiable} all");
-    commands.push((emr, "emr-new-all.md".to_string()));
+    let explain = |reasoner: &str| format!("explain --reasoner {reasoner} {unsatisfiable} all");
+    commands.push((format!("{new} {}", explain("emr")), "emr-new-all.md".to_string()));
+    let materialized = "materialize -i whole.ofn --reasoner elk reason --reasoner structural";
+    let materialized = format!("{materialized} --create-new-ontology true {}", explain("hermit"));
+    commands.push((materialized, "materialized-new-all.md".to_string()));
+    let explained = format!("{new} {} --explanation given.md", explain("hermit"));
+    commands.push((explained.clone(), "given.ofn".to_string()));
+    let explanations = format!("{explained} annotate --ontology-iri http://example.org/explanations.owl");
+    commands.push((explanations, "explanations.ofn".to_string()));
+    let unlabelled = format!("merge -i edit.ofn remove --axioms annotation {}", explain("hermit"));
+    commands.push((unlabelled, "unlabelled.md".to_string()));
     let commands: Vec<_> = commands.into_iter().map(|(command, name)| (command, name.clone(), name)).collect();
     let dir = written_as_robot_writes("explained-by-imports", &commands);
 
@@ -1013,12 +1026,17 @@ fn explain_names_every_ontology_that_states_an_axiom() {
         let read = |path: PathBuf| std::fs::read_to_string(path).unwrap();
         assert_eq!(read(dir.join("axiom.md")), read(robot.join(name)), "{command}");
     }
-    for (command, name) in &after_new {
-        let out = om(command.split(' ').chain(["--explanation", name]).collect());
-        assert!(out.status.success(), "{command}: {}", String::from_utf8_lossy(&out.stderr));
-        let read = |path: PathBuf| std::fs::read_to_string(path).unwrap();
-        assert_eq!(read(dir.join(name)), read(robot.join(name)), "{command}");
-    }
+    // The ontology is not in the profile, which fails the command.
+    let validate = format!("{new} validate-profile --profile EL -o");
+    let recipe = format!("profile.txt:\n\trobot {validate} $@ || true\n");
+    let violations = std::fs::read_to_string(robot.join("profile.txt")).unwrap();
+    assert!(!om(validate.split(' ').chain(["profile.txt"]).collect()).status.success());
+    assert_eq!(std::fs::read_to_string(dir.join("profile.txt")).unwrap(), violations, "{validate}");
+    std::fs::remove_file(dir.join("owlmake.yaml")).unwrap();
+    std::fs::remove_file(dir.join("profile.txt")).unwrap();
+    let (made, said) = make_from(&dir, &recipe, true, &["profile.txt"]);
+    assert!(made, "{said}");
+    assert_eq!(std::fs::read_to_string(dir.join("profile.txt")).unwrap(), violations, "build: {validate}");
     // Nothing is asserted here, so the new ontology names no class.
     let command = format!("{reasoned} --axiom-generators EquivalentClass --create-new-ontology true explain --reasoner hermit");
     let out = om(command.split(' ').chain(axiom).collect());

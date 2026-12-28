@@ -5243,7 +5243,6 @@ fn run_cli_robot_step(
 
     let unopened = model.unopened;
     let piped_in = StepFile::new(work, &format!("{name}-chain-in.ofn"));
-    crate::io::save_as(&mut model, &piped_in, crate::io::Format::Functional)?;
 
     // The chain files are named relative to OWLMAKE's working directory (`work`
     // is a directory of the run's under `output_dir` or `repo.dir`), but the command runs
@@ -5322,6 +5321,14 @@ fn run_cli_robot_step(
     // What the steps have added to an import is in no file of the repository, so the
     // command is given those imports, and the catalog that leads to them.
     let gained = ChangedImports::written(repo, &model, &argv, work)?;
+    // No import says what a closure that outlives the ontology's imports is of: the
+    // file of the ontology names its documents, those with what the steps added among
+    // them.
+    let named = gained.as_ref().and_then(|gained| gained.stand_in(&mut model));
+    crate::io::save_as(&mut model, &piped_in, crate::io::Format::Functional)?;
+    if let (Some(named), Some(closure)) = (named, &mut model.imports_closure) {
+        closure.documents = named;
+    }
     if let Some(gained) = &gained {
         match argv.iter().position(|a| a == "--catalog") {
             Some(named) if named + 1 < argv.len() => argv[named + 1] = arg_path(&gained.catalog),
@@ -5356,6 +5363,10 @@ fn run_cli_robot_step(
         return Ok(model);
     }
     let mut handed_on = crate::io::load(&piped_out)?;
+    crate::cmd::read_outliving_closure(&mut handed_on)?;
+    cmd::set_imports_apart(&mut handed_on);
+    // The next step that needs the closure is given it anew.
+    handed_on.imports_apart = None;
     handed_on.imports_changed = model.imports_changed;
     Ok(handed_on)
 }
@@ -5367,7 +5378,8 @@ struct ChangedImports {
     /// The catalog the command finds the imports by: these, and every other import where
     /// it was.
     catalog: StepFile,
-    _documents: Vec<StepFile>,
+    /// Each with the file that holds it.
+    documents: Vec<(crate::model::ImportSource, StepFile)>,
 }
 
 impl ChangedImports {
@@ -5399,11 +5411,25 @@ impl ChangedImports {
             for iri in iri.into_iter().chain(version).chain([source.iri.clone()]) {
                 catalog.insert(iri, file.to_path_buf());
             }
-            documents.push(file);
+            documents.push((source.clone(), file));
         }
         let file = StepFile::new(work, "catalog.xml");
         std::fs::write(&*file, crate::cmd::catalog_text(&catalog)?)?;
-        Ok(Some(ChangedImports { catalog: file, _documents: documents }))
+        Ok(Some(ChangedImports { catalog: file, documents }))
+    }
+
+    /// Have the closure of `model` that outlives its imports
+    /// ([`crate::model::ImportsClosure::outlives_imports`]) name these files for the
+    /// documents they hold, and give back what it named; `None` where it has none.
+    fn stand_in(&self, model: &mut crate::model::Model) -> Option<Vec<crate::model::ImportSource>> {
+        let closure = model.imports_closure.as_mut().filter(|closure| closure.outlives_imports)?;
+        let named = closure.documents.clone();
+        for document in &mut closure.documents {
+            if let Some((_, file)) = self.documents.iter().find(|(source, _)| source.is_of(document)) {
+                document.path = Some(file.to_path_buf());
+            }
+        }
+        Some(named)
     }
 }
 
@@ -9493,13 +9519,13 @@ fn stages_functional_syntax(steps: &[Step]) -> bool {
     })
 }
 
-/// Does a step of this recipe name entities by their labels: an `export`, or a
-/// `report --labels`?
+/// Does a step of this recipe name entities by their labels: an `export`, an `explain`, or
+/// a `report --labels`?
 fn names_by_labels(steps: &[Step]) -> bool {
     Step::flattened(steps).any(|step| match step {
         Step::Branch { then_steps, else_steps, .. } => names_by_labels(then_steps) || names_by_labels(else_steps),
         Step::OwlmakeCli { name, args, .. } => {
-            name == "export" || name == "report" && args.iter().any(|arg| ["-l", "--labels"].contains(&arg.as_str()))
+            name == "export" || name == "explain" || name == "report" && args.iter().any(|arg| ["-l", "--labels"].contains(&arg.as_str()))
         }
         _ => false,
     })
