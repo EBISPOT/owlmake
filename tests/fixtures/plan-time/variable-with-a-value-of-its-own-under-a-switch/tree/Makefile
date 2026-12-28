@@ -12,7 +12,7 @@ out.txt: $(NAME)-side.txt
 
 # Only the half the plan is not written under asks its caller for `EXTRA`.
 ifeq ($(X),true)
-ifeq ($(EXTRA),yes)
+ifeq ($(EXTRA),long)
 extra.txt:
 	echo with > $@
 else

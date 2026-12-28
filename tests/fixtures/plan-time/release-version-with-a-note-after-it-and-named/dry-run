@@ -1,0 +1,9 @@
+exit 0
+echo "[2027-02-03]" 2027-02-03b 2027-02-03 > out.txt
+echo 'http://example.org/2027-02-03/x.owl v2027-02-03. 2027/02/03|2027-02-03|' >> out.txt
+echo "<2027-02-03> [$RELEASED]" >> out.txt
+if [ "2027-02-03" = 2026-01-01 ]; then echo bare >> out.txt; else echo other >> out.txt; fi
+echo '|V|' | sed 's/V/2027-02-03/' >> out.txt
+make below.txt
+echo "[2027-02-03]" > below.txt
+cat below.txt >> out.txt

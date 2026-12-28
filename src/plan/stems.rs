@@ -30,7 +30,8 @@
 //! A target made only to build another from is an intermediate of that
 //! chain: it is built only when the target that needs it is out of date, and
 //! it is removed once the chain is done unless the pattern target it was made
-//! from is kept ([`Plan::transient_targets`]).
+//! from is kept ([`Plan::transient_targets`]). Of the files one recipe makes together,
+//! the first the run comes to is one and the others are kept.
 //!
 //! A plan also states, each as a target of its own, the targets its build asks for
 //! by name and a pattern target makes, as the first pattern target the name fits
@@ -254,7 +255,7 @@ fn made_one_way(pattern: &ArtefactPlan, stem: &Stem) -> Result<ArtefactPlan> {
     // Which names a pattern target is used for is no fact about one of them. The stem
     // [`MARK`] stands for them all.
     if stem.text != MARK {
-        made.terminal = false;
+        (made.terminal, made.only_for, made.made_with) = (false, None, Vec::new());
     }
     Ok(made)
 }
@@ -428,18 +429,24 @@ fn add_files_needed(plan: &mut Plan, names: &[String], goals: &[String], dir: &P
     Ok(added)
 }
 
-/// Give each pattern target of `plan` that has a rule under one value of a switch
-/// alone the rule it has in this run, where `on` says which switches the run
-/// turns on. A name is made from the pattern targets there are, so this comes
-/// before any name is looked for. Asked again of the same plan, it changes
-/// nothing.
+/// Give each pattern target of `plan` the rule it has in this run, or none, where `on`
+/// says which switches the run turns on. A name is made from the pattern targets there
+/// are, so this comes before any name is looked for. A switch whose value one of them says
+/// something of keeps none of the files of that name. Asked again of the same plan, it
+/// changes nothing.
 pub fn take_switched(plan: &mut Plan, on: &dyn Fn(&Plan, &str) -> bool) {
     let mut targets = std::mem::take(&mut plan.pattern_targets);
-    for target in targets.iter_mut().filter(|t| t.missing_rule) {
-        let chosen = super::chosen_by_switches(&target.branches, |b| &b.of, &|flag| on(plan, flag));
-        if let Some(branch) = chosen.filter(|b| !b.missing_rule).cloned() {
+    let mut said: Vec<(String, String)> = Vec::new();
+    for target in &mut targets {
+        let on = |flag: &str| on(plan, flag);
+        let stated = super::stated_under(&target.branches, &on).into_iter().filter(|_| target.only_for.is_none());
+        said.extend(stated.map(|flag| (flag.to_string(), target.target.clone())));
+        if let Some(branch) = super::chosen_by_switches(&target.branches, |b| &b.of, &on).cloned() {
             target.take(branch);
         }
+    }
+    for (flag, target) in said {
+        plan.refresh_groups.iter_mut().filter(|g| g.flag == flag).for_each(|g| g.targets.retain(|t| *t != target));
     }
     plan.pattern_targets = targets;
 }
@@ -447,7 +454,9 @@ pub fn take_switched(plan: &mut Plan, on: &dyn Fn(&Plan, &str) -> bool) {
 /// Add `target`, which the pattern target at `from` made.
 fn add(plan: &mut Plan, mut target: ArtefactPlan, from: usize, intermediate: bool) {
     let pattern = plan.pattern_targets[from].target.clone();
+    // Whichever of the pattern target's rules this run has made it.
     target.intermediate = intermediate;
+    target.branches.iter_mut().for_each(|branch| branch.intermediate = intermediate);
     if intermediate && plan.transient_targets.contains(&pattern) {
         plan.transient_targets.push(target.target.clone());
     }
@@ -479,16 +488,17 @@ pub fn choose_for_the_files(plan: &mut Plan, dir: &Path, ruleless: HashSet<Strin
     if plan.pattern_targets.is_empty() {
         return Ok(());
     }
+    let several = plan.pattern_targets.iter().any(|p| !p.made_with.is_empty());
+    let of_the_run = several.then(|| ruleless.clone());
     let known = PatternMade::of(plan, ruleless, goals)?;
     let mut changed: Vec<(String, usize, Vec<(ArtefactPlan, usize)>)> = Vec::new();
-    let mut alone: Vec<(String, usize, Option<usize>)> = Vec::new();
+    let mut alone: Vec<(String, usize)> = Vec::new();
     let search = Search { plan, dir, known: &known };
     for stated in plan.artefacts.iter().chain(&plan.prerequisites) {
         let Some(&(from, ref needs)) = known.made.get(&stated.target) else { continue };
         match search.choice_for(stated, from, needs)? {
             Choice::Made(made) => changed.push((stated.target.clone(), from, made)),
-            Choice::NoneFits if stated.own_rule.is_some() => alone.push((stated.target.clone(), from, None)),
-            Choice::Unstated(by) => alone.push((stated.target.clone(), from, Some(by))),
+            Choice::NoneFits if stated.own_rule.is_some() => alone.push((stated.target.clone(), from)),
             Choice::NoneFits | Choice::AsStated => {}
         }
     }
@@ -509,20 +519,10 @@ pub fn choose_for_the_files(plan: &mut Plan, dir: &Path, ruleless: HashSet<Strin
             replace(plan, target, &own, dir);
         }
     }
-    for (name, was, unstated) in alone {
+    for (name, was) in alone {
         regroup(plan, &name, was, None);
         let own = target_of(plan, &name).and_then(|a| a.own_rule.clone()).unwrap_or_default();
-        let mut target = crate::spec::ArtefactSpec::named(&name).into_plan().joined_to(&own);
-        if let Some(by) = unstated {
-            target.steps = vec![Step::Refused {
-                message: format!(
-                    "for the files there are, `{name}` is made by `{}`, whose steps the plan cannot state with \
-                     the prerequisites a rule for `{name}` itself adds: {}",
-                    plan.pattern_targets[by].target,
-                    own.needs.join(" ")
-                ),
-            }];
-        }
+        let target = crate::spec::ArtefactSpec::named(&name).into_plan().joined_to(&own);
         replace(plan, ArtefactPlan { own_rule: None, ..target }, &own, dir);
     }
     add_files_needed(plan, &settled, goals, dir)?;
@@ -541,6 +541,83 @@ pub fn choose_for_the_files(plan: &mut Plan, dir: &Path, ruleless: HashSet<Strin
     for need in unstated {
         add_targets_for(plan, &need, goals, dir)?;
     }
+    match of_the_run {
+        Some(ruleless) => keep_what_is_made_beside(plan, ruleless, goals),
+        None => Ok(()),
+    }
+}
+
+/// What a run comes to on its way from what it asks for ([`keep_what_is_made_beside`]).
+struct OnTheWay<'p> {
+    targets: HashMap<&'p str, &'p ArtefactPlan>,
+    patterns: &'p [ArtefactPlan],
+    known: &'p PatternMade,
+    transient: &'p [String],
+    /// The names it is told of: those a pattern target it uses needs or makes.
+    told: HashSet<String>,
+    /// Of these, the ones made with another before anything it had come to needed them.
+    beside: HashSet<String>,
+}
+
+impl OnTheWay<'_> {
+    /// Look at how `name` is made. Where a pattern target makes it, each intermediate it
+    /// needs is looked at in turn, before any of them is made, and then what is made with
+    /// `name`.
+    fn look_at(&mut self, name: &str) {
+        if self.known.maker(name).is_none() {
+            return;
+        }
+        let needs = self.targets.get(name).map(|a| a.needs.as_slice()).unwrap_or_default();
+        for need in needs {
+            if self.is_only_on_the_way(need) && self.told.insert(need.clone()) {
+                self.look_at(need);
+            }
+        }
+        for other in self.known.made_with(name, self.patterns) {
+            if self.told.insert(other.clone()) {
+                self.beside.insert(other);
+            }
+        }
+    }
+
+    /// Whether `name` is an intermediate the build does not name itself: one it is told to
+    /// keep is no transient target where the others of its pattern target are.
+    fn is_only_on_the_way(&self, name: &str) -> bool {
+        let is_transient = |name: &str| self.transient.iter().any(|transient| transient == name);
+        let is_kept_by_name =
+            || !is_transient(name) && self.known.maker(name).is_some_and(|at| is_transient(&self.patterns[at].target));
+        self.targets.get(name).is_some_and(|a| a.intermediate) && !is_kept_by_name()
+    }
+}
+
+/// Take for no intermediate each target of `plan` that the recipe of another makes with it,
+/// where the run comes to that one first on its way from `goals`: a build makes the first
+/// for what it asks for and has the others from then on, so they stay when it is done, and
+/// one that is missing in a later run is made again.
+fn keep_what_is_made_beside(plan: &mut Plan, ruleless: HashSet<String>, goals: &[String]) -> Result<()> {
+    let known = PatternMade::of(plan, ruleless, goals)?;
+    let mut way = OnTheWay {
+        targets: plan.artefacts.iter().chain(&plan.prerequisites).map(|a| (a.target.as_str(), a)).collect(),
+        patterns: &plan.pattern_targets,
+        known: &known,
+        transient: &plan.transient_targets,
+        told: HashSet::new(),
+        beside: HashSet::new(),
+    };
+    let mut come_to: HashSet<&str> = HashSet::new();
+    let mut waiting: Vec<&str> = goals.iter().rev().map(String::as_str).collect();
+    while let Some(name) = waiting.pop() {
+        if come_to.insert(name) {
+            way.look_at(name);
+            waiting.extend(way.targets.get(name).into_iter().flat_map(|a| a.needs.iter()).rev().map(String::as_str));
+        }
+    }
+    let beside = way.beside;
+    for a in plan.artefacts.iter_mut().chain(&mut plan.prerequisites).filter(|a| beside.contains(&a.target)) {
+        a.intermediate = false;
+        a.branches.iter_mut().for_each(|branch| branch.intermediate = false);
+    }
+    plan.transient_targets.retain(|name| !beside.contains(name));
     Ok(())
 }
 
@@ -589,6 +666,13 @@ pub(crate) fn is_refused(pattern: &ArtefactPlan) -> bool {
     matches!(&pattern.steps[..], [Step::Refused { .. }])
 }
 
+/// The pattern target of `patterns` that states for every name the rule the one at `at`
+/// states, which may be for one name alone ([`ArtefactPlan::only_for`]).
+fn for_every_name(patterns: &[ArtefactPlan], at: usize) -> usize {
+    let is_it = |p: &ArtefactPlan| p.only_for.is_none() && !p.missing_rule && p.target == patterns[at].target;
+    (at..patterns.len()).find(|i| is_it(&patterns[*i])).unwrap_or(at)
+}
+
 /// Which of the pattern targets `patterns` `name` fits, in the order they are
 /// tried: the shortest stem first, then the first the plan states.
 pub(crate) fn fits(patterns: &[ArtefactPlan], name: &str) -> Vec<(usize, Stem)> {
@@ -596,6 +680,7 @@ pub(crate) fn fits(patterns: &[ArtefactPlan], name: &str) -> Vec<(usize, Stem)> 
         .iter()
         .enumerate()
         .filter(|(_, p)| !p.missing_rule)
+        .filter(|(_, p)| p.only_for.as_ref().is_none_or(|one| one == name))
         .filter_map(|(i, p)| Stem::of(&p.target, STEM, name).map(|stem| (i, stem)))
         .collect();
     // One for every name is left for the names nothing more particular fits.
@@ -654,9 +739,6 @@ enum Choice {
     /// and the plan has no target for, then the target itself where another
     /// pattern target makes it.
     Made(Vec<(ArtefactPlan, usize)>),
-    /// By this one, which does not make the target as it makes other names
-    /// ([`OwnRule::first_only`]).
-    Unstated(usize),
     /// None of the pattern targets its name fits can be used.
     NoneFits,
 }
@@ -685,7 +767,7 @@ impl Search<'_> {
         if !chain.is_empty() {
             fits.retain(|(i, _)| !is_for_any_name(&self.plan.pattern_targets[*i]));
         }
-        fits.retain(|(i, _)| !chain.contains(i));
+        fits.retain(|(i, _)| !chain.contains(&for_every_name(&self.plan.pattern_targets, *i)));
         for (i, stem) in &fits {
             let target = made_for(&self.plan.pattern_targets[*i], stem)?;
             if target.needs.iter().all(|n| self.is_there(n, made)) {
@@ -710,9 +792,9 @@ impl Search<'_> {
         // One the plan cannot state is passed over, but not in silence where the
         // target might be taken for one that none makes.
         others.retain(|(i, _)| {
-            *i == from || stated.own_rule.is_some() || !is_refused(&self.plan.pattern_targets[*i])
+            let pattern = &self.plan.pattern_targets[*i];
+            *i == from || stated.own_rule.is_some() || pattern.only_for.is_some() || !is_refused(pattern)
         });
-        let first_only = stated.own_rule.as_ref().is_some_and(|own| own.first_only);
         let made_by = |i: usize, stem: &Stem| -> Result<ArtefactPlan> {
             let target = made_for(&self.plan.pattern_targets[i], stem)?;
             Ok(match &stated.own_rule {
@@ -730,7 +812,7 @@ impl Search<'_> {
             }
             let target = made_by(*i, stem)?;
             if target.needs.iter().all(|n| self.is_there(n, &made)) {
-                return Ok(if first_only { Choice::Unstated(*i) } else { Choice::Made(vec![(target, *i)]) });
+                return Ok(Choice::Made(vec![(target, *i)]));
             }
         }
         for (i, stem) in others.iter().filter(|(i, _)| !self.plan.pattern_targets[*i].terminal) {
@@ -743,7 +825,7 @@ impl Search<'_> {
             let target = made_by(*i, stem)?;
             if self.can_be_made(&target.needs, *i, &mut Vec::new(), &mut made)? {
                 made.push((target, *i));
-                return Ok(if first_only { Choice::Unstated(*i) } else { Choice::Made(made) });
+                return Ok(Choice::Made(made));
             }
         }
         Ok(Choice::NoneFits)
@@ -761,12 +843,13 @@ impl Search<'_> {
         made: &mut Vec<(ArtefactPlan, usize)>,
     ) -> Result<bool> {
         let before = made.len();
-        chain.push(by);
+        chain.push(for_every_name(&self.plan.pattern_targets, by));
         let mut all = true;
         for need in needs {
             let stated = || {
                 let written = self.known.provided.contains(need) || self.known.written.contains_key(need);
-                (written || (target_of(self.plan, need).is_some() && !self.known.ruleless.contains(need)))
+                let has_a_rule = target_of(self.plan, need).is_some_and(|target| !target.missing_rule);
+                (written || (has_a_rule && !self.known.ruleless.contains(need)))
                     && !self.known.made_for_any_name(need)
                     && self.known.missing_for(need, &|file| self.dir.join(file).exists()).is_none()
             };
@@ -796,7 +879,7 @@ impl Search<'_> {
     /// besides. An intermediate is on the way to another name.
     fn is_named(&self, name: &str) -> bool {
         match target_of(self.plan, name) {
-            Some(target) if !self.known.ruleless.contains(name) && !target.intermediate => true,
+            Some(target) if !self.known.ruleless.contains(name) && !target.intermediate && !target.missing_rule => true,
             _ => self.known.named.contains(name),
         }
     }
@@ -910,13 +993,15 @@ impl PatternMade {
                         found.named.insert(a.target.clone());
                         found.named.extend(own.needs.iter().cloned());
                     }
-                    for file in beside {
-                        found.written.entry(file).or_default().push(a.target.clone());
-                    }
                     if is_for_any_name(&plan.pattern_targets[needs.0]) {
                         found.for_any_name.insert(a.target.clone());
                     }
                     found.made.insert(a.target.clone(), needs);
+                    // One the rule is for as well has a pattern target of its own.
+                    let with_it = found.made_with(&a.target, &plan.pattern_targets);
+                    for file in beside.into_iter().filter(|file| !with_it.contains(file)) {
+                        found.written.entry(file).or_default().push(a.target.clone());
+                    }
                 }
                 None => {
                     found.provided.insert(a.target.clone());
@@ -941,18 +1026,11 @@ impl PatternMade {
     }
 
     /// The other targets the recipe that makes `target` makes, where a pattern target of
-    /// `patterns` does: those of the pattern targets that state the same steps from the
-    /// same needs, which are one rule's (`%.g %.h: …`).
+    /// `patterns` does ([`ArtefactPlan::made_with`]).
     pub fn made_with(&self, target: &str, patterns: &[ArtefactPlan]) -> Vec<String> {
-        let Some(maker) = self.maker(target).map(|at| &patterns[at]) else { return Vec::new() };
+        let Some(maker) = self.maker(target).map(|at| &patterns[for_every_name(patterns, at)]) else { return Vec::new() };
         let Some(stem) = Stem::of(&maker.target, STEM, target) else { return Vec::new() };
-        let steps = |a: &ArtefactPlan| {
-            let steps: Vec<_> = a.steps.iter().map(crate::spec::StepSpec::from_step).collect();
-            serde_json::to_string(&steps).unwrap_or_default()
-        };
-        let others = patterns.iter().filter(|p| p.target != maker.target && p.needs == maker.needs);
-        let of_the_rule = others.filter(|p| !p.steps.is_empty() && steps(p) == steps(maker));
-        of_the_rule.map(|p| stem.names(&p.target, STEM)).collect()
+        maker.made_with.iter().map(|other| stem.names(other, STEM)).collect()
     }
 
     /// Whether a pattern target that fits every name makes `target`, which is then
@@ -1400,7 +1478,6 @@ mod tests {
         let own = OwnRule {
             needs: vec!["extra".to_string(), "dir".to_string()],
             order_only: vec!["dir".to_string()],
-            first_only: false,
         };
         let patterns =
             vec![target("{stem}.res", &["{stem}.one"], "one {stem}"), target("{stem}.res", &["{stem}.two"], "two {stem}")];
@@ -1436,12 +1513,87 @@ mod tests {
             choose_for_the_files(&mut p, &dir, HashSet::new(), &[]).unwrap();
             assert_eq!(p.prerequisites[0].branches.len(), 1, "{files:?}");
         }
-        // One the plan cannot state for a target with needs of its own is refused.
-        let first_only = OwnRule { first_only: true, ..own.clone() };
-        let stated = ArtefactPlan { own_rule: Some(first_only), ..stated };
-        assert_eq!(chosen(&stated, &["a.one", "a.two", "extra", "dir"]), is("one a.one extra", "a.one extra dir", 0));
-        assert_eq!(chosen(&stated, &["a.two", "extra", "dir"]), is("refused", "extra dir", 0));
-        assert_eq!(chosen(&stated, &["extra", "dir"]), is("", "extra dir", 0));
+    }
+
+    /// A pattern target for one name makes that name and no other, by what it says of it, and
+    /// the next with the same target makes the others.
+    #[test]
+    fn a_pattern_target_for_one_name_makes_that_name_alone() {
+        let one = |name: &str, needs: &[&str], command: &str| ArtefactPlan {
+            only_for: Some(name.to_string()),
+            ..target("{stem}.res", needs, command)
+        };
+        let refused = |name: &str, needs: &[&str]| ArtefactPlan {
+            steps: vec![Step::Refused { message: "no".into() }],
+            ..one(name, needs, "")
+        };
+        let patterns = vec![
+            target("{stem}.res", &["{stem}.one"], "one {stem}"),
+            one("a.res", &["a.two"], "two a, its own way"),
+            refused("b.res", &["b.two"]),
+            target("{stem}.res", &["{stem}.two"], "two {stem}"),
+            target("{stem}.res", &[], "any {stem}"),
+        ];
+        let made = |name: &str, stated: Option<ArtefactPlan>, files: &[&str]| {
+            let dir = empty_dir("one-name");
+            files.iter().for_each(|f| std::fs::write(dir.join(f), "").unwrap());
+            let mut p = plan(patterns.clone(), stated.into_iter().collect());
+            match p.prerequisites.is_empty() {
+                true => drop(add_targets_for(&mut p, name, &[], &dir).unwrap()),
+                false => choose_for_the_files(&mut p, &dir, HashSet::new(), &[]).unwrap(),
+            }
+            let made = p.prerequisites.iter().find(|t| t.target == name).expect("the target is made");
+            assert_eq!(made.only_for, None);
+            match &made.steps[..] {
+                [Step::Shell { command, .. }] => command.clone(),
+                _ => "refused".to_string(),
+            }
+        };
+        let first = |text: &str| made_for(&patterns[0], &stem("", text)).unwrap();
+        for stated in [false, true] {
+            let made = |name: &str, files: &[&str]| made(&format!("{name}.res"), stated.then(|| first(name)), files);
+            assert_eq!(made("a", &["a.one", "a.two"]), "one a");
+            assert_eq!(made("a", &["a.two"]), "two a, its own way");
+            assert_eq!(made("c", &["c.two"]), "two c");
+            // One the plan cannot state is no reason to make the name by a later one, and
+            // is passed over where what it needs is not there.
+            assert_eq!(made("b", &["b.two"]), "refused");
+            assert_eq!(made("b", &[]), "any b");
+        }
+    }
+
+    /// Of the files one recipe makes, a run takes the one it comes to first for an
+    /// intermediate and no other, whichever way it comes to them.
+    #[test]
+    fn what_a_recipe_makes_beside_the_first_file_asked_for_is_no_intermediate() {
+        let of_one_rule = |name: &str, others: &[&str]| ArtefactPlan {
+            made_with: others.iter().map(|other| other.to_string()).collect(),
+            ..target(name, &["{stem}.src"], "make both of {stem}")
+        };
+        let kept = |goals: &[&str], first: [&str; 2]| {
+            let dir = empty_dir("beside-first");
+            std::fs::write(dir.join("a.src"), "").unwrap();
+            let on_the_way = |name: &str| ArtefactPlan {
+                intermediate: true,
+                ..target(name, &["a.src"], "make both of a")
+            };
+            let needs = first.map(|need| need.replace("a.", "{stem}."));
+            let joined = target("{stem}.out", &needs.each_ref().map(String::as_str), "join {stem}");
+            let mut p = plan(
+                vec![joined, of_one_rule("{stem}.one", &["{stem}.two"]), of_one_rule("{stem}.two", &["{stem}.one"])],
+                vec![target("a.out", &first, "join a"), on_the_way("a.one"), on_the_way("a.two")],
+            );
+            p.transient_targets = vec!["a.one".to_string(), "a.two".to_string()];
+            let goals: Vec<String> = goals.iter().map(|goal| goal.to_string()).collect();
+            choose_for_the_files(&mut p, &dir, HashSet::new(), &goals).unwrap();
+            let on_the_way = p.prerequisites.iter().filter(|a| a.intermediate).map(|a| a.target.clone()).collect::<Vec<_>>();
+            assert_eq!(on_the_way, p.transient_targets);
+            on_the_way.join(" ")
+        };
+        assert_eq!(kept(&["a.out"], ["a.one", "a.two"]), "a.one");
+        assert_eq!(kept(&["a.out"], ["a.two", "a.one"]), "a.two");
+        // A run that does not come to them leaves both as they are.
+        assert_eq!(kept(&["other"], ["a.one", "a.two"]), "a.one a.two");
     }
 
     #[test]

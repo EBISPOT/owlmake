@@ -418,6 +418,21 @@ fn make_from_makefile(dir: &Path, makefile: &str, goals: &[&str]) -> (bool, Stri
     (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
 }
 
+/// `om make <goals>` over `makefile`, written at `dir`, or where `alone` from the plan of it,
+/// with the Makefile taken out: as [`make_from_makefile`] says it.
+fn make_from(dir: &Path, makefile: &str, alone: bool, goals: &[&str]) -> (bool, String) {
+    if !alone {
+        return make_from_makefile(dir, makefile, goals);
+    }
+    let planned = make_from_makefile(dir, makefile, &["--plan-only", "--regenerate"]);
+    if !planned.0 {
+        return planned;
+    }
+    std::fs::remove_file(dir.join("Makefile")).unwrap();
+    let out = std::process::Command::new(BIN).arg("make").args(goals).current_dir(dir).output().unwrap();
+    (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+}
+
 /// A recipe merges the equivalent classes of an ontology that imports another as
 /// the command does: over what it imports, writing its own axioms and the import,
 /// and leaving the classes renamed in the import for the commands after it. As
@@ -508,6 +523,24 @@ fn a_line_with_an_option_for_how_make_reports_builds_as_without_it() {
         let _ = std::fs::remove_file(dir.join("good.txt"));
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A line that leaves a variable as an `override` above it has it changes nothing, and the
+/// command it runs is run all the same, once: from the Makefile and from the plan alone, as
+/// GNU Make 4.3 has it.
+#[test]
+fn a_command_on_a_line_that_an_override_outranks_is_run() {
+    for assigns in [":= $(shell echo ran >> log.txt; echo lost)", "!= echo ran >> log.txt; echo lost"] {
+        for alone in [false, true] {
+            let dir = workdir("command-below-an-override");
+            let makefile = format!("override KEPT = kept\nKEPT {assigns}\nout.txt:\n\techo \"$(KEPT)\" > $@\n");
+            let (ok, said) = make_from(&dir, &makefile, alone, &["out.txt"]);
+            assert!(ok, "`KEPT {assigns}`, alone: {alone}\n{said}");
+            let holds = ["out.txt", "log.txt"].map(|file| std::fs::read_to_string(dir.join(file)).unwrap_or_default());
+            assert_eq!(holds, ["kept\n", "ran\n"], "`KEPT {assigns}`, alone: {alone}\n{said}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
 }
 
 /// A command that copies, moves, makes or removes files and is given too few

@@ -1,0 +1,5 @@
+exit 0
+echo deep > out.txt
+echo late.txt of late.in > late.txt
+echo block.txt of other.in > block.txt
+echo true true > recipe.txt

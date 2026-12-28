@@ -1,0 +1,4 @@
+FAST=true
+DEEP=true
+env LATE=true
+BLOCK=no

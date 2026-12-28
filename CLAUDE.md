@@ -235,6 +235,13 @@ from the environment of a run as well, and is off where nothing gives it one; th
 plan states it under `parameters` too (`switch: true`). In any other build it is a
 variable like any the configuration leaves to its caller.
 
+A variable the configuration gives only a default, or never assigns, is a switch like
+that in any build where every conditional on it stands inside the block of another
+switch and compares it with a boolean word: `ifeq ($(DEEP),true)` inside
+`ifeq ($(FAST),true)`, with `DEEP ?= false`. Its default stands above those
+conditionals, in the same half of a block, and a build that no plan can state with it
+as a switch holds it to its default.
+
 A run may give any switch either value, and several of them at once. Ingest reads
 the configuration under the other value of each switch, and under those of two or
 more together where they have a part in one thing: two variables of one
