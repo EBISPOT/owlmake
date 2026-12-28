@@ -1400,9 +1400,10 @@ impl PrefixOptions {
 /// them, so a line that gives one runs as the line it is, in a process of its own.
 const OF_A_PROCESS: [&str; 3] = ["--strict", "--input-format", "--xml-entities"];
 
-/// The steps of the chain of commands `toks`, and whether it has an option
-/// [`OF_A_PROCESS`] that the plan does not state. `--strict` and `--xml-entities`
-/// in `$(ROBOT)` are the plan's own ([`crate::plan::Plan::strict`]).
+/// The steps of the chain of commands `toks`, and whether it runs as the line it is: it
+/// has an option [`OF_A_PROCESS`] that the plan does not state, or opens an IRI by no
+/// catalog. `--strict` and `--xml-entities` in `$(ROBOT)` are the plan's own
+/// ([`crate::plan::Plan::strict`]).
 fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
     // Skip the launcher prefix: drop tokens until the first subcommand…
     let mut i = launcher_len(toks, robot_prefix);
@@ -1569,6 +1570,11 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> (Vec<Step>, bool) {
         let is_op = matches!(step, Step::Op(_) | Step::Partial { .. });
         let opens_nothing = opens.is_none() && !opts.iter().any(|(k, _)| k == "--inputs");
         let own = named(["--catalog", "--catalog"]);
+        // An IRI is found by the catalog the line names, and where it names none it is
+        // fetched, and so is what its document imports: the plan's catalog and the one
+        // beside a file are for a line that names the first and an input that is a file.
+        // Such a line runs as it is written.
+        of_a_process |= ahead.is_none() && own.is_none() && named(["--input-iri", "-I"]).is_some();
         let own_document = opened_by(own.clone());
         if first_command {
             chain_catalog = own_document.clone();

@@ -6305,6 +6305,60 @@ fn serve_coded() -> (u16, Vec<u8>, std::sync::Arc<std::sync::Mutex<Vec<String>>>
     (port, gz, asked)
 }
 
+/// An IRI a command opens is found by the catalog its line names. A line that names none
+/// fetches it, in a build as by hand, though the repository's other lines name a catalog
+/// that has a file for it. As ROBOT 1.9.7, 1.9.10 and 1.9.11 read them.
+#[test]
+fn an_iri_opened_by_no_catalog_is_fetched() {
+    let (port, _, _) = serve_coded();
+    let dir = workdir("iri_without_a_catalog");
+    let url = format!("http://127.0.0.1:{port}/plain/up.owl");
+    let write = |name: &str, text: String| std::fs::write(dir.join(name), text).unwrap();
+    let ontology = |iri: &str, class: &str| {
+        format!("Ontology(<http://example.org/{iri}>\nDeclaration(Class(<http://example.org/{class}>))\n)\n")
+    };
+    write("found.ofn", ontology("found", "InTheCatalog"));
+    write("other.ofn", ontology("other", "InTheOther"));
+    write(
+        "catalog-v001.xml",
+        format!(
+            "<catalog prefer=\"public\" xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n\
+             <uri name=\"{url}\" uri=\"found.ofn\"/>\n</catalog>\n"
+        ),
+    );
+    let lines = [
+        ("opened", format!("robot convert -I {url}"), false),
+        ("merged", format!("robot merge -i other.ofn -I {url}"), false),
+        ("in-a-chain", format!("robot relax -i other.ofn merge -I {url}"), false),
+        ("ahead", format!("robot --catalog catalog-v001.xml convert -I {url}"), true),
+        ("its-own", format!("robot convert --catalog catalog-v001.xml -I {url}"), true),
+    ];
+    let mut makefile = String::from("ROBOT = robot --catalog catalog-v001.xml\n");
+    makefile += &format!("all: variable.ofn {}\n", lines.each_ref().map(|(name, ..)| format!("{name}.ofn")).join(" "));
+    makefile += &format!("variable.ofn:\n\t$(ROBOT) convert -I {url} -o $@\n");
+    for (name, line, _) in &lines {
+        makefile += &format!("{name}.ofn:\n\t{line} -o $@\n");
+    }
+    write("Makefile", makefile);
+    let found = |file: String| std::fs::read_to_string(dir.join(file)).unwrap().contains("InTheCatalog");
+    for (name, line, by_catalog) in &lines {
+        run(&format!("{line} -o by-hand-{name}.ofn"), &dir);
+        assert_eq!(found(format!("by-hand-{name}.ofn")), *by_catalog, "by hand: {line}");
+    }
+    let om = |args: &[&str]| {
+        let out = std::process::Command::new(BIN).args(args).current_dir(&dir).output().unwrap();
+        assert!(out.status.success(), "om {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    };
+    om(&["make", "--plan-only", "--regenerate"]);
+    std::fs::remove_file(dir.join("Makefile")).unwrap();
+    om(&["make", "all"]);
+    assert!(found("variable.ofn".to_string()));
+    for (name, line, by_catalog) in &lines {
+        assert_eq!(found(format!("{name}.ofn")), *by_catalog, "in a build: {line}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A fetch to a file keeps the bytes the server sent. A `.gz` served with
 /// `Content-Encoding: x-gzip`, as proconsortium.org serves PRO, is the gzip file
 /// on the wire, so the file a `curl` or `wget` writes is that gzip file and the
