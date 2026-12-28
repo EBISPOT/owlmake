@@ -1561,6 +1561,10 @@ fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
     let on: std::collections::BTreeMap<String, bool> =
         plan.switches().into_iter().map(|flag| (flag.to_string(), run.turns_on(&plan, flag))).collect();
     plan.take_variables(&|flag| on.get(flag) == Some(&true));
+    // Where a run gives what a recipe of the build does, a default is the one it has then.
+    let differing = differing_assignments(&plan, &run.all);
+    plan.parameters.values_mut().for_each(|parameter| parameter.take_default_given(&differing));
+    make_defaults(&mut plan, &run.all)?;
     let (values, named) = run_parameters(&plan, &run.all)?;
     // Which recipe a target has is settled by the case of each value before
     // the value itself is given to the steps of that recipe.
@@ -1585,6 +1589,26 @@ fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
     // The values a recipe gives may be made of the version, which is now the
     // run's.
     bind_assigned(plan, &given)
+}
+
+/// Make each default of `plan` that refers to other parameters (`{param:MAIN_FILES} tmp.owl`)
+/// of the values those have in a run whose assignments are `assigned`.
+fn make_defaults(plan: &mut Plan, assigned: &[(String, String)]) -> Result<()> {
+    type Parameters = std::collections::BTreeMap<String, crate::plan::Parameter>;
+    fn made(name: &str, parameters: &Parameters, assigned: &[(String, String)], within: usize) -> Result<String> {
+        let Some(parameter) = parameters.get(name).filter(|_| within <= parameters.len()) else {
+            bail!("the default of a parameter refers to `{name}`, which the plan declares no parameter of that has a value of its own");
+        };
+        match run_value(name, parameter, assigned) {
+            (value, Some(_)) => Ok(value),
+            (default, None) => crate::plan::bind_params(&default, &|of| made(of, parameters, assigned, within + 1)),
+        }
+    }
+    let declared = plan.parameters.clone();
+    for parameter in plan.parameters.values_mut() {
+        parameter.default = crate::plan::bind_params(&parameter.default, &|of| made(of, &declared, assigned, 1))?;
+    }
+    Ok(())
 }
 
 /// The value `run` gives the variable `name` of `plan`: on its command line, or in its
@@ -1938,7 +1962,14 @@ fn differing_assignments(plan: &Plan, given: &[(String, String)]) -> std::collec
         if plan.selects_the_other_half(name, value) {
             continue;
         }
-        let Some(planned) = plan.assigned.get(name).cloned().or_else(of_a_parameter) else { continue };
+        // One a conditional tests, where a recipe of the build gives it another value.
+        let of_a_conditional = || {
+            let given = plan.recipe_assignments.iter().any(|entry| entry.contains_key(name));
+            let tested = plan.tested_as_no_switch().find(|(tested, _)| given && *tested == name);
+            tested.map(|(_, value)| Some(value.to_string()))
+        };
+        let planned = plan.assigned.get(name).cloned().or_else(of_a_parameter).or_else(of_a_conditional);
+        let Some(planned) = planned else { continue };
         // Of a variable the configuration also assigns, the plan says so of a command line's
         // value by itself, or not at all.
         let of_a_command_line = |p: &crate::plan::Parameter| p.replaced_by_command_line || !plan.assigned.contains_key(name);
@@ -2055,7 +2086,7 @@ fn bind_assigned(plan: Plan, given: &[(String, String)]) -> Result<Plan> {
     let written = plan
         .assigned
         .get(name)
-        .and_then(|value| value.as_deref())
+        .map_or_else(|| plan.gating_flags.get(name).map(String::as_str), |value| value.as_deref())
         .map_or("a value it works out as it runs".to_string(), value_of);
     let others = given_by_recipes(name);
     let besides = match (others.is_empty(), others.contains(&value.to_string())) {

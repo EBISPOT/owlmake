@@ -144,7 +144,9 @@ fn describe(repo: &OdkRepo, only: &[String], plan: &mut Plan, names: &[String]) 
         let (without, _) = say(&read_so, only, without)?;
         let values: BTreeMap<String, String> = some.iter().map(|name| (name.clone(), repo.make.bare_default_of_assigned(name))).collect();
         let of = BranchOf::Assigned(values.clone());
-        let Some(branches) = super::recipe_assignment_branches(plan, &without, &of)? else { return Ok(false) };
+        let mut of_the_set = super::OfTheSet::default();
+        let branches = super::recipe_assignment_branches(plan, &without, &of, &mut of_the_set)?;
+        let Some(branches) = branches.filter(|_| of_the_set.defaults.is_empty()) else { return Ok(false) };
         described.push((values, branches));
     }
     for (values, (branches, goal, exported)) in described {

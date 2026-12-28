@@ -2757,8 +2757,8 @@ struct Bound<'a> {
     /// Whether a step takes the value where a shell would read it inside one unquoted
     /// word.
     word: &'a dyn Fn(&str) -> bool,
-    /// Whether that word may be the reference alone.
-    may_be_a_word: bool,
+    /// Whether that word may be the reference alone in the field named.
+    may_be_a_word: &'a dyn Fn(&str) -> bool,
     /// A text with each reference replaced by its value.
     line: &'a dyn Fn(&str) -> Result<String>,
 }
@@ -2816,7 +2816,7 @@ impl Bound<'_> {
                 }
                 let word = (self.word)(&name);
                 // A word of a command line that is the reference alone.
-                let is_the_word = word && self.may_be_a_word && (self.refs)(text).len() == 1 && (self.line)(text)? == given;
+                let is_the_word = word && (self.may_be_a_word)(field) && (self.refs)(text).len() == 1 && (self.line)(text)? == given;
                 if is_the_word && (given.is_empty() || given.starts_with('-')) {
                     bail!(
                         "target `{target}`: `{name}={given}` is no word of the command line where a step takes it as \
@@ -2892,7 +2892,7 @@ pub(crate) fn bind_given_variables(
         refs: &|text| given_refs(text).into_iter().map(str::to_string).collect(),
         value: &value,
         word: &|name| a.recipe_variables.takes.get(name.trim_end()).is_some_and(|taken| taken.word),
-        may_be_a_word: true,
+        may_be_a_word: &|_| true,
         line: &line,
     };
     let steps = run.steps(&a.target, &a.steps)?;
@@ -2957,7 +2957,7 @@ pub fn bind_parameters(mut bound: Plan, values: &[(String, String)], dir: &Path)
         refs: &|text| param_refs(text).into_iter().map(str::to_string).collect(),
         value: &value,
         word: &|name| parameters.get(name).is_some_and(|p| p.word),
-        may_be_a_word: false,
+        may_be_a_word: &|field| field == "args",
         line: &line,
     };
     let steps = |target: &str, steps: &[Step]| run.steps(target, steps);
@@ -7663,7 +7663,13 @@ mod format_floor_tests {
         // floor above this build's own version would refuse the plans it writes, so
         // the floor stays, and the release that ships the names is the version to
         // raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "fc6d2ff74d5c8fe3";
+        //
+        // A parameter may say what its default is under values a recipe of the build gives
+        // other variables (`defaults_given`). A parameter takes no key an older build does not
+        // know, so that build refuses the file. Its default may refer to other parameters
+        // (`{param:NAME}`): an older build puts that text into the steps, finds a reference
+        // it gives no value, and stops by its name. So the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "1eae8b74f4677ecf";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -7867,7 +7873,16 @@ mod round_trip_tests {
             captures: vec![],
             parameters: [(
                 "QUICK".to_string(),
-                crate::plan::Parameter { default: "false".into(), command_line_only: true, ..Default::default() },
+                crate::plan::Parameter {
+                    default: "false".into(),
+                    command_line_only: true,
+                    defaults_given: vec![crate::plan::DefaultGiven {
+                        assigned: [("TSV".to_string(), "data.tsv".to_string())].into(),
+                        default: "{param:SLOW} true".into(),
+                        command_line_only: true,
+                    }],
+                    ..Default::default()
+                },
             )]
             .into_iter()
             .collect(),

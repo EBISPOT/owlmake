@@ -198,6 +198,29 @@ pub(crate) fn needs_an_ontology(name: &str, options: &Options) -> bool {
     options.long("input").is_some() && !name.trim().eq_ignore_ascii_case("template")
 }
 
+/// Whether the word at `at` of `args`, the options of the command `name`, is all an option
+/// is given, and says how the command does its work: a level, a format, a limit. The value
+/// of an option that names a file or a folder is none.
+pub(crate) fn is_a_setting(name: &str, args: &[String], at: usize) -> bool {
+    const SETTINGS: &[(&str, &[&str])] = &[
+        ("diff", &["labels", "format", "label-langs-priority"]),
+        ("explain", &["reasoner", "axiom", "max", "unsatisfiable", "mode", "format"]),
+        ("export", &["header", "sort", "include", "format", "split", "entity-format", "entity-select", "standalone"]),
+        ("measure", &["reasoner", "format", "metrics"]),
+        ("report", &["base-iri", "format", "fail-on", "labels", "print", "tdb", "keep-tdb-mappings", "limit", "standalone"]),
+        ("validate-profile", &["profile"]),
+        ("verify", &["fail-on-violation", "tdb", "keep-tdb-mappings"]),
+    ];
+    let Some(option) = at.checked_sub(1).and_then(|before| args.get(before)).filter(|word| word.starts_with('-')) else {
+        return false;
+    };
+    let Some(options) = command(name) else { return false };
+    let Some(index) = options.get(option) else { return false };
+    let def = options.defs[index];
+    let settings = SETTINGS.iter().find(|(command, _)| *command == name).map_or(&[][..], |(_, settings)| settings);
+    def.arity == Arity::Values(1) && def.long.is_some_and(|long| settings.contains(&long))
+}
+
 /// What a command's tokens give: each option it names, by [`OptionDef::name`],
 /// with its values, and how many tokens they took. A token that is no option
 /// ends them; it names the next command, or, when only part of a token was

@@ -1466,9 +1466,67 @@ pub struct Parameter {
     /// variable the configuration assigns is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub assigned_given: Vec<Vec<Given>>,
+    /// What the default is instead under values a recipe of the build gives other
+    /// variables ([`Plan::recipe_assignments`]), where the configuration gives this one its
+    /// value by those: inside a conditional that tests one of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub defaults_given: Vec<DefaultGiven>,
+}
+
+/// The default of a parameter under one entry of [`Plan::recipe_assignments`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DefaultGiven {
+    /// The entry.
+    pub assigned: std::collections::BTreeMap<String, String>,
+    /// The default a run of that entry has, and no other.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub default: String,
+    /// What the parameter says of itself by that name, in such a run
+    /// ([`Parameter::command_line_only`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub command_line_only: bool,
 }
 
 impl Parameter {
+    /// How this parameter differs from `other`, the same one in the build of a run that gives
+    /// other variables the values `assigned`: in what a run that names no value for it has,
+    /// or not at all (`None`). `Err` where it differs in more.
+    #[allow(clippy::result_unit_err)]
+    pub fn default_given(
+        &self,
+        other: &Parameter,
+        assigned: &std::collections::BTreeMap<String, String>,
+    ) -> Result<Option<DefaultGiven>, ()> {
+        let with_other = Parameter {
+            default: other.default.clone(),
+            command_line_only: other.command_line_only,
+            defaults_given: other.defaults_given.clone(),
+            ..self.clone()
+        };
+        if with_other != *other {
+            return Err(());
+        }
+        let is_the_same = self.default == other.default && self.command_line_only == other.command_line_only;
+        if is_the_same {
+            return Ok(None);
+        }
+        // Part of the plan decided under a default, or by a case of it, is decided once.
+        if self.fixed || self.computed || self.switch || self.overrides || !(self.cases.is_empty() && self.stripped_cases.is_empty()) {
+            return Err(());
+        }
+        let (default, command_line_only) = (other.default.clone(), other.command_line_only);
+        Ok(Some(DefaultGiven { assigned: assigned.clone(), default, command_line_only }))
+    }
+
+    /// Take the default it has in a run that gives other variables the values `assigned`.
+    pub fn take_default_given(&mut self, assigned: &std::collections::BTreeMap<String, String>) {
+        let given = std::mem::take(&mut self.defaults_given);
+        if let Some(given) = given.into_iter().find(|given| given.assigned == *assigned) {
+            (self.default, self.command_line_only) = (given.default, given.command_line_only);
+        }
+    }
+
     /// `value`, which the environment of a run gives, with what the build configuration adds
     /// to it ([`added`](Parameter::added)): after a blank, where it is any.
     pub fn with_what_is_added(&self, value: String) -> String {
@@ -2180,6 +2238,15 @@ impl Plan {
     /// Whether the value `value` turns the switch `flag` on.
     pub fn turned_on(&self, flag: &str, value: &str) -> bool {
         self.words_of(flag).turned_on_by(value)
+    }
+
+    /// The variables a conditional tests that are no switch of the plan, each with the value
+    /// it was resolved under: which rules there are is decided under that one, and under
+    /// those a recipe of the build gives it ([`Plan::recipe_assignments`]).
+    pub fn tested_as_no_switch(&self) -> impl Iterator<Item = (&str, &str)> {
+        let switches = self.switches();
+        let is_none = move |name: &str| !switches.contains(name) && !matches!(name, "VERSION" | "TODAY");
+        self.gating_flags.iter().map(|(name, value)| (name.as_str(), value.as_str())).filter(move |(name, _)| is_none(name))
     }
 
     /// Whether the plan is written with the switch `flag` on; `None` where the

@@ -1261,6 +1261,17 @@ impl OdkRepo {
         self.read_with(&self.make.recipe_only_but_for_lists(), &self.make.without_blanks)
     }
 
+    /// This repository with the variables `names`, which only recipes read, what the
+    /// configuration makes them: a run that gives one another value is refused. `None` as
+    /// for [`OdkRepo::configuration_under`].
+    pub(crate) fn holding_to_the_configuration(&self, names: &std::collections::BTreeSet<String>) -> Option<OdkRepo> {
+        let recipe_only: Vec<String> = self.make.recipe_only().into_iter().filter(|name| !names.contains(name)).collect();
+        let mut again = self.read_with(&recipe_only, &self.make.without_blanks)?;
+        again.make.handed = self.make.handed.clone();
+        again.make.ending_blanks = self.make.ending_blanks.clone();
+        Some(again)
+    }
+
     fn read_with(
         &self,
         recipe_only: &[String],
@@ -1310,6 +1321,13 @@ impl OdkRepo {
         let under =
             makefile::Under { cases: &self.assumed, recipe_only: Some(&recipe_only), engines, without_blanks, ..Default::default() };
         let mut make = self.resolved_with(&seeded_vars, under)?;
+        // One the configuration assigns under these values alone, and leaves to the run
+        // under its own, is the run's to give here too: the value is its default.
+        let assigned_here = self.make.left_unassigned().filter(|name| make.assigns(name));
+        let recipe_only: Vec<String> = recipe_only.iter().cloned().chain(assigned_here).collect();
+        if recipe_only.len() > self.make.recipe_only().len() {
+            make = self.resolved_with(&seeded_vars, makefile::Under { recipe_only: Some(&recipe_only), ..under })?;
+        }
         make.share_recipe_variables(&self.make);
         make.hold_additions_to(&self.make);
         make.ending_blanks = self.make.ending_blanks.clone();
