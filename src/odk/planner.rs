@@ -5115,8 +5115,8 @@ impl OtherHalf {
 }
 
 /// Whether two resolutions of the configuration build a target from the same
-/// prerequisites by the same steps, as a plan writes both. A folder each lists
-/// is one listing, whatever number each gave its reading of it.
+/// prerequisites by the same steps over the same input, as a plan writes both. A folder
+/// each lists is one listing, whatever number each gave its reading of it.
 fn built_alike(a: &ArtefactPlan, b: &ArtefactPlan) -> bool {
     as_written(a) == as_written(b)
 }
@@ -5125,7 +5125,10 @@ fn built_alike(a: &ArtefactPlan, b: &ArtefactPlan) -> bool {
 /// [`built_alike`].
 fn as_written(a: &ArtefactPlan) -> serde_json::Value {
     let spec = crate::spec::ArtefactSpec::from_plan(a);
-    let mut said = serde_json::json!([a.needs, spec.steps, a.always, a.own_variables, a.recipe_variables, a.stem_values]);
+    let from = [&a.needs, &a.order_only];
+    let writes = (a.side_effect_only, &a.stdout_file);
+    let variables = (&a.own_variables, &a.recipe_variables, &a.stem_values);
+    let mut said = serde_json::json!([from, a.input, spec.steps, a.always, writes, variables]);
     crate::plan::listing::canonical(&mut said);
     said
 }
