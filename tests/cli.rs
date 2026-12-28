@@ -4802,6 +4802,56 @@ fn a_rule_with_a_member_that_is_no_atom_is_refused() {
     }
 }
 
+/// An axiom that uses a node which does not say what class or data range it is, such as a
+/// restriction of no property, is read with an entity of the reader's making in the node's
+/// place, and a message names the entity. What such a node, or a restriction no axiom
+/// uses, states by a literal annotates it. A restriction of a datatype has the facets
+/// stated of its own node, and those members of its list that are facets. The expected
+/// files are ROBOT 1.9.11's.
+#[test]
+fn an_axiom_that_uses_an_incomplete_node_is_kept() {
+    for ext in ["ofn", "owl"] {
+        let out = tmp(&format!("incomplete-nodes.{ext}"));
+        let run =
+            bin().args(["convert", "-i"]).arg(robot_fixture("incomplete-nodes.ttl")).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        let said = String::from_utf8_lossy(&run.stdout);
+        let expected = fixture_text(&format!("incomplete-nodes.robot.{ext}"));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), expected, "{ext}");
+        for n in 1..=10 {
+            let entity = format!("missing triples in input? http://org.semanticweb.owlapi/error#Error{n} for type");
+            assert!(said.contains(&entity), "{entity}: {said}");
+        }
+        let _ = std::fs::remove_file(&out);
+    }
+}
+
+/// A restriction of a datatype that has no facet is the datatype, wherever a statement
+/// names its node.
+#[test]
+fn a_datatype_restricted_by_no_facet_is_the_datatype() {
+    let src = tmp("no-facet.ttl");
+    for of in ["", "; owl:withRestrictions ()", "; owl:withRestrictions ( [] 3 [ :facet 3 ] )"] {
+        std::fs::write(
+            &src,
+            format!(
+                "@prefix : <http://ex.org/#> .\n\
+                 @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+                 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+                 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n\
+                 <http://ex.org/o> a owl:Ontology . :A a owl:Class . :d a owl:DatatypeProperty . :facet a owl:AnnotationProperty .\n\
+                 :d rdfs:range _:n . :A rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :d ; owl:someValuesFrom _:n ] .\n\
+                 _:n a rdfs:Datatype ; owl:onDatatype xsd:integer {of} .\n"
+            ),
+        )
+        .unwrap();
+        let made = convert_fixture(src.to_str().unwrap(), "no-facet.ofn", &[]);
+        assert!(made.contains("DataPropertyRange(<http://ex.org/#d> xsd:integer)"), "{of}: {made}");
+        assert!(made.contains("DataSomeValuesFrom(<http://ex.org/#d> xsd:integer)"), "{of}: {made}");
+    }
+    let _ = std::fs::remove_file(&src);
+}
+
 /// A qualifier in an OBO document whose key is a name the document gives a
 /// relation, by a `[Typedef]` or in a `property_value:`, is that relation:
 /// `{seeAlso="…"}` is `obo:own#seeAlso` where `seeAlso` is a typedef of ontology

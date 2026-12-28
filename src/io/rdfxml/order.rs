@@ -590,6 +590,10 @@ pub(crate) enum Argument {
 /// What an atom says something of, where it is a variable or a literal.
 pub(crate) type DataArgument = Result<Term, Lit>;
 
+/// A facet of a restriction of a datatype: the statement that gives it, which is about the
+/// restriction's node or a member of its list.
+pub(crate) type Facet = (Term, Term, Lit);
+
 /// What reading a document made of its anonymous individuals and axiom nodes.
 pub(crate) struct Names {
     /// Each anonymous individual's blank node, with the number its name takes.
@@ -628,29 +632,33 @@ pub(crate) struct Names {
     /// The statements that say what a rule is ([`Order::is_of_a_rule`]) and that no rule is
     /// read by. Each says of its subject what one under an ordinary property does.
     pub assertions: Vec<Assertion>,
-    /// The rules of the document, the statements that give each its sides, and what is
-    /// wrong with the first atom that cannot be read, where one cannot.
+    /// The rules of the document.
     pub rules: Vec<Rule>,
-    pub rule_parts: HashSet<(Term, Term, Result<Term, Lit>)>,
+    /// The restrictions of a datatype that the document states another way than by a list
+    /// with a facet for each member: the node of each, and its facets.
+    pub datatype_restrictions: Vec<(Term, Vec<Facet>)>,
+    /// The nodes that restrict a datatype by no facet, each with the datatype, which is
+    /// what it is.
+    pub unrestricted: HashMap<Term, Term>,
+    /// The statements the rules and those restrictions are read by, which the reader states
+    /// in a form of its own.
+    pub restated: HashSet<(Term, Term, Result<Term, Lit>)>,
+    /// What is wrong with the first atom that cannot be read, where one cannot.
     pub refused: Option<String>,
     /// The nodes that restrict an annotation property, which no class expression
     /// does.
     pub annotation_restrictions: HashSet<Term>,
-    /// The blank nodes that are an expression of another kind than the one wanted of
-    /// them: a restriction of an annotation property or a data range where a class is
-    /// wanted, and a restriction where a data range is. Each is read as a class or a
-    /// datatype of the reader's own making: its kind, and its number, from 0, among the
+    /// The blank nodes that stand where a class or a data range is wanted and are none: a
+    /// restriction that names no property or no filler, a node with nothing that says what
+    /// it is, an expression of another kind than the one wanted. Each is read as a class or
+    /// a datatype of the reader's own making: its kind, and its number, from 0, among the
     /// entities the reader made for this document.
     pub made_entities: HashMap<Term, (Kind, u64)>,
     /// How many entities the reader made for nodes it reads no class expression
     /// and no data range from.
     pub made: u64,
-    /// The cardinalities and the facets that annotate the node stating them. A
-    /// cardinality does on a node that restricts an annotation property, whether or
-    /// not an expression is read from the node by something else it states, and on
-    /// one that is no expression and names no property. A facet does where no
-    /// restriction of a datatype is read by it.
-    pub annotating: HashSet<(Term, Term, Lit)>,
+    /// The blank nodes that a cardinality or a facet of theirs annotates.
+    pub annotated: HashSet<Term>,
     /// What each `rdfs:domain` and `rdfs:range` statement is read as.
     pub sides: Vec<Side>,
     /// What each `rdfs:subPropertyOf` statement between two named properties is read as.
@@ -755,6 +763,8 @@ pub(crate) struct Order {
     /// What each list named by `rdf:nodeID` that a rule has holds.
     atom_lists: HashMap<Term, Vec<Atom>>,
     argument_lists: HashMap<Term, Vec<DataArgument>>,
+    /// What each list named by `rdf:nodeID` that a restriction of a datatype has holds.
+    facet_lists: HashMap<Term, Vec<Facet>>,
     parsed_all: bool,
     inverse_axioms: bool,
 
@@ -775,17 +785,20 @@ pub(crate) struct Order {
     pub(crate) rules_go_by_node: bool,
     /// [`Names::idle_blocks`], [`Names::assertions`],
     /// [`Names::annotation_restrictions`], [`Names::made_entities`], [`Names::made`]
-    /// and [`Names::annotating`].
+    /// and [`Names::annotated`].
     idle_blocks: HashSet<Term>,
     assertions: Vec<Assertion>,
-    /// [`Names::rules`], [`Names::rule_parts`] and [`Names::refused`].
+    /// [`Names::rules`], [`Names::datatype_restrictions`], [`Names::unrestricted`],
+    /// [`Names::restated`] and [`Names::refused`].
     rules: Vec<Rule>,
-    rule_parts: HashSet<(Term, Term, Result<Term, Lit>)>,
+    datatype_restrictions: Vec<(Term, Vec<Facet>)>,
+    unrestricted: HashMap<Term, Term>,
+    restated: HashSet<(Term, Term, Result<Term, Lit>)>,
     refused: Option<String>,
     annotation_restrictions: HashSet<Term>,
     made_entities: HashMap<Term, (Kind, u64)>,
     made: u64,
-    annotating: HashSet<(Term, Term, Lit)>,
+    annotated_nodes: HashSet<Term>,
     /// The nodes read as an expression, and those of them that are one of an
     /// annotation property: by a filler or a value, which say what it is.
     expressions: HashSet<Term>,
@@ -855,6 +868,7 @@ impl Order {
             shared_lists: HashSet::default(),
             atom_lists: HashMap::default(),
             argument_lists: HashMap::default(),
+            facet_lists: HashMap::default(),
             parsed_all: false,
             inverse_axioms: false,
             next: first_id,
@@ -868,12 +882,14 @@ impl Order {
             idle_blocks: HashSet::default(),
             assertions: Vec::new(),
             rules: Vec::new(),
-            rule_parts: HashSet::default(),
+            datatype_restrictions: Vec::new(),
+            unrestricted: HashMap::default(),
+            restated: HashSet::default(),
             refused: None,
             annotation_restrictions: HashSet::default(),
             made_entities: HashMap::default(),
             made: 0,
-            annotating: HashSet::default(),
+            annotated_nodes: HashSet::default(),
             expressions: HashSet::default(),
             annotation_expressions: HashSet::default(),
             definitions: Vec::new(),
@@ -1814,7 +1830,7 @@ impl Order {
     /// is an individual there and no class expression.
     pub(crate) fn is_about_individuals(&self, p: Term) -> bool {
         let v = &self.v;
-        p != v.swrl_classpredicate
+        ![v.swrl_classpredicate, v.swrl_datarange].contains(&p)
             && (self.is_general(p) || self.is_cardinality(p) || [v.owl_sameas, v.owl_differentfrom].contains(&p))
     }
 
@@ -2001,7 +2017,7 @@ impl Order {
     /// Keep the statement `s p` of `value`, read as an assertion about `s`, where it is one
     /// of [`Names::assertions`].
     fn assert(&mut self, s: Term, p: Term, kind: Kind, value: Result<Term, Lit>) {
-        if !self.is_of_a_rule(s, p) || crate::io::run_options().strict {
+        if !self.is_asserted(s, p) {
             return;
         }
         // One that a block annotates stands for the bare one the statement itself makes.
@@ -2013,6 +2029,31 @@ impl Order {
         }
         self.idle_blocks.extend(self.block);
         self.assertions.push(Assertion { subject: s, property: p, kind, value, annotations });
+    }
+
+    /// Whether a statement `s p` that is read as an assertion about `s` is one of
+    /// [`Names::assertions`]: one that says elsewhere what a node is. It is one an atom or a
+    /// side of a rule is read by, or is about an atom; it has one of OWL's own annotation
+    /// properties and is about a blank node; or it has another word that OWL gives a use, and
+    /// no expression is read from its subject. A cardinality of a node that restricts an
+    /// annotation property is one beside an expression, and so is a facet, which no
+    /// restriction of a datatype is read by.
+    fn is_asserted(&self, s: Term, p: Term) -> bool {
+        if self.builtin_annotation_properties.contains(&p) {
+            return self.is_atom(s) || self.blank(s) && self.name(p).starts_with(OWL);
+        }
+        if crate::io::run_options().strict {
+            return false;
+        }
+        if self.is_of_a_rule(s, p) {
+            return true;
+        }
+        if self.facets.contains(&p) {
+            return self.blank(s);
+        }
+        self.reserved(p)
+            && !self.is_ordinary(p)
+            && (!self.expressions.contains(&s) || self.is_cardinality(p) && self.annotation_expressions.contains(&s))
     }
 
     /// Whether a statement `s p` is one of those an atom or a side of a rule is read by, or
@@ -2075,6 +2116,14 @@ impl Order {
 
     fn annotation_literal(&mut self, s: Term, p: Term, l: Lit) {
         self.individual(s);
+        let cardinality = self.blank(s) && self.is_cardinality(p);
+        if cardinality {
+            let on = self.resource_object(s, self.v.owl_onproperty, false);
+            if on.is_some_and(|property| self.annotation_property_only(property)) {
+                self.annotation_restrictions.insert(s);
+                self.annotation_expressions.insert(s);
+            }
+        }
         if self.ontologies.contains(&s) {
             let first = self.annotated_ontologies.insert(s);
             self.translate_annotations(s);
@@ -2088,16 +2137,8 @@ impl Order {
         } else {
             self.assert(s, p, Kind::AnnotationProperty, Err(l));
         }
-        if self.is_cardinality(p) && self.blank(s) {
-            let on = self.resource_object(s, self.v.owl_onproperty, false);
-            if on.is_some_and(|property| self.annotation_property_only(property)) {
-                self.annotation_restrictions.insert(s);
-                self.annotating.insert((s, p, l));
-            } else if self.annotation_expressions.contains(&s) || on.is_none() && !self.expressions.contains(&s) {
-                self.annotating.insert((s, p, l));
-            }
-        } else if self.blank(s) && self.facets.contains(&p) {
-            self.annotating.insert((s, p, l));
+        if (cardinality || self.facets.contains(&p)) && self.is_asserted(s, p) {
+            self.annotated_nodes.insert(s);
         }
         self.consume_literal(s, p, l);
     }
@@ -2437,12 +2478,14 @@ impl Order {
             idle_blocks: std::mem::take(&mut self.idle_blocks),
             assertions: std::mem::take(&mut self.assertions),
             rules: std::mem::take(&mut self.rules),
-            rule_parts: std::mem::take(&mut self.rule_parts),
+            datatype_restrictions: std::mem::take(&mut self.datatype_restrictions),
+            unrestricted: std::mem::take(&mut self.unrestricted),
+            restated: std::mem::take(&mut self.restated),
             refused: self.refused.take(),
             annotation_restrictions: std::mem::take(&mut self.annotation_restrictions),
             made_entities: std::mem::take(&mut self.made_entities),
             made: self.made,
-            annotating: std::mem::take(&mut self.annotating),
+            annotated: std::mem::take(&mut self.annotated_nodes),
             property_kinds: std::mem::take(&mut self.property_kinds),
             sides: std::mem::take(&mut self.sides),
             sub_properties: std::mem::take(&mut self.sub_properties),
@@ -2771,7 +2814,7 @@ impl Order {
                 return;
             }
         }
-        if self.literal_object(n, hasvalue, false).is_some() {
+        if on.is_some() && self.literal_object(n, hasvalue, false).is_some() {
             self.literal_definition(n, hasvalue);
             self.definition(n, onp);
             return;
@@ -2790,8 +2833,8 @@ impl Order {
         }
         if on.is_some_and(|p| self.annotation_property_only(p)) {
             self.annotation_restrictions.insert(n);
-            self.make_entity(n, Kind::Class);
-        } else if [self.v.owl_datatypecomplementof, self.v.owl_ondatatype].iter().any(|p| self.has_predicate(n, *p)) {
+        }
+        if !self.expressions.contains(&n) {
             self.make_entity(n, Kind::Class);
         }
         self.made += 1;
@@ -2836,24 +2879,79 @@ impl Order {
         }
         if let Some(dt) = self.data_range_definition(n, ondt) {
             if self.blank(dt) {
+                self.make_entity(n, Kind::Datatype);
                 return;
             }
             self.translate_data_range(dt);
-            if let Some(list) = self.data_range_definition(n, withr) {
-                self.translate_list(list, Item::Facet);
-            } else {
-                for facet in self.facets.clone() {
-                    while let Some(l) = self.literal_object(n, facet, true) {
-                        self.consume_literal(n, facet, l);
-                    }
-                }
-            }
+            self.translate_facets(n, ondt, dt, withr);
             return;
         }
-        if self.blank(n) && self.has_predicate(n, self.v.owl_onproperty) {
+        if self.blank(n) && !self.expressions.contains(&n) && !self.unrestricted.contains_key(&n) {
             self.make_entity(n, Kind::Datatype);
         }
         self.made += 1;
+    }
+
+    /// Read the facets of the restriction `n` of the datatype `dt`, which is under `ondt`:
+    /// those of its list, which is under `withr`, or where it has none its own. With no
+    /// facet at all it is the datatype.
+    fn translate_facets(&mut self, n: Term, ondt: Term, dt: Term, withr: Term) {
+        let list = self.data_range_definition(n, withr);
+        let known = list.and_then(|list| self.facet_lists.get(&list).cloned());
+        let (facets, whole) = match (list, known) {
+            (_, Some(facets)) => (facets, false),
+            (Some(list), None) => {
+                let members = self.list_of_facets(list);
+                let whole = !members.is_empty() && members.iter().all(Option::is_some);
+                let facets: Vec<Facet> = members.into_iter().flatten().collect();
+                if self.is_shared(list) {
+                    self.facet_lists.insert(list, facets.clone());
+                }
+                (facets, whole)
+            }
+            (None, None) => {
+                let mut facets = Vec::new();
+                for facet in self.facets.clone() {
+                    while let Some(l) = self.literal_object(n, facet, true) {
+                        self.consume_literal(n, facet, l);
+                        self.restated.insert((n, facet, Err(l)));
+                        facets.push((n, facet, l));
+                    }
+                }
+                (facets, false)
+            }
+        };
+        if whole || crate::io::run_options().strict {
+            return;
+        }
+        self.restated.extend(list.map(|list| (n, withr, Ok(list))));
+        if facets.is_empty() {
+            self.restated.insert((n, ondt, Ok(dt)));
+            self.unrestricted.insert(n, dt);
+            self.expressions.remove(&n);
+            self.data_range_expressions.remove(&n);
+            self.definitions.retain(|(node, ..)| *node != n);
+        } else {
+            self.datatype_restrictions.push((n, facets));
+        }
+    }
+
+    /// The first facet of each member of the list `list`, whose cells are read once.
+    fn list_of_facets(&mut self, list: Term) -> Vec<Option<Facet>> {
+        let mut members = Vec::new();
+        let mut current = Some(list);
+        while let Some(cell) = current {
+            let member = self.first_res.remove(&cell);
+            if member.is_some() || self.first_lit.contains_key(&cell) {
+                members.push(member.and_then(|member| {
+                    self.facets.clone().into_iter().find_map(|facet| {
+                        self.literal_object(member, facet, true).map(|l| (member, facet, l))
+                    })
+                }));
+            }
+            current = self.rest.remove(&cell);
+        }
+        members
     }
 
     /// Whether `node` has a label, by which more than one statement can name it.
@@ -2889,13 +2987,6 @@ impl Order {
                         self.translate_property(first);
                     }
                     Item::DataRange => self.translate_data_range(first),
-                    Item::Facet => {
-                        for facet in self.facets.clone() {
-                            if self.literal_object(first, facet, true).is_some() {
-                                break;
-                            }
-                        }
-                    }
                     Item::Key | Item::Ignore => {}
                 }
             }
@@ -2921,7 +3012,7 @@ impl Order {
     /// The node the statement `s p` of a rule has, which is read as a part of the rule.
     fn rule_part(&mut self, s: Term, p: Term) -> Option<Term> {
         let o = self.resource_object(s, p, true)?;
-        self.rule_parts.insert((s, p, Ok(o)));
+        self.restated.insert((s, p, Ok(o)));
         Some(o)
     }
 
@@ -2936,17 +3027,17 @@ impl Order {
         let mut members = Vec::new();
         let mut current = Some(list);
         while let Some(cell) = current {
-            self.rule_parts.insert((cell, self.v.rdf_type, Ok(self.v.rdf_list)));
+            self.restated.insert((cell, self.v.rdf_type, Ok(self.v.rdf_list)));
             let first = match self.first_res.remove(&cell) {
                 Some(first) => Some(Ok(first)),
                 None => self.first_lit.get(&cell).copied().map(Err),
             };
             if let Some(first) = first {
-                self.rule_parts.insert((cell, rdf_first, first));
+                self.restated.insert((cell, rdf_first, first));
                 members.extend(read(self, first));
             }
             current = self.rest.remove(&cell);
-            self.rule_parts.insert((cell, rdf_rest, Ok(current.unwrap_or(self.v.rdf_nil))));
+            self.restated.insert((cell, rdf_rest, Ok(current.unwrap_or(self.v.rdf_nil))));
         }
         members
     }
@@ -3051,7 +3142,7 @@ impl Order {
     /// statement of an atom is read once, so one that two lists hold has nothing for the
     /// second.
     fn refuse_atom_without<T>(&mut self, a: Term, p: Term, literal: &str) -> Option<T> {
-        let what = if self.rule_parts.iter().any(|(s, q, _)| (*s, *q) == (a, p)) {
+        let what = if self.restated.iter().any(|(s, q, _)| (*s, *q) == (a, p)) {
             format!("{} is a member of more than one list", self.called(a))
         } else {
             format!("{} has no {}{literal}", self.called(a), self.name(p).replace(SWRL, "swrl:"))
@@ -3077,8 +3168,14 @@ impl Order {
         let Some(l) = self.literal_object(a, p, true) else {
             return self.refuse_atom_without(a, p, "");
         };
-        self.rule_parts.insert((a, p, Err(l)));
+        self.restated.insert((a, p, Err(l)));
         Some(Err(l))
+    }
+
+    /// Whether the statement `s p o` says that an IRI is a restriction, which only a blank
+    /// node is: it says nothing of the IRI.
+    pub(crate) fn is_a_named_restriction(&self, s: Term, p: Term, o: Term) -> bool {
+        p == self.v.rdf_type && o == self.v.owl_restriction && !self.blank(s)
     }
 
     /// Whether the statement `p o` says that its subject is an atom, a list of atoms, a
@@ -3104,7 +3201,6 @@ enum Item {
     Individual,
     ObjectProperty,
     DataRange,
-    Facet,
     Key,
     Ignore,
 }

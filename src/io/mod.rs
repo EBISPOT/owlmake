@@ -1791,10 +1791,9 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     // without declaring it, are stated for the translation and taken back out of
     // what it makes.
     let undeclared = read.property_kinds.iter().filter(|k| !k.declared).map(|k| (k.kind, k.property));
-    let stand_ins = read.stand_ins.iter().map(|&t| (entities::Kind::AnnotationProperty, t));
     let several = property_kinds::Several::of(&read);
     let lent: Vec<(entities::Kind, rdfxml::order::Term)> =
-        read.lent.iter().copied().chain(undeclared).chain(stand_ins).filter(|k| several.lends(*k)).collect();
+        read.lent.iter().copied().chain(undeclared).filter(|k| several.lends(*k)).collect();
     // Which expressions are one node is a property of the source that every later
     // step needs, and the expressions the statements translate to do not say it.
     let sharing = shared_key::sharing(&read.statements);
@@ -1821,9 +1820,6 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     for (kind, iri) in &lent {
         use horned_owl::model::MutableOntology;
         ont.remove(&entities::declaration_of(&b, *kind, iri).into());
-    }
-    if !read.stand_ins.is_empty() {
-        name_individuals_annotated(&b, &mut ont);
     }
     if iris_stood_for {
         name_iris(&mut ont, rdfxml::stood_for_iri);
@@ -1937,27 +1933,6 @@ fn name_atoms(ont: &mut Onto, atoms: &[horned_owl::model::Atom<horned_owl::model
                 *side = side.iter().filter_map(|atom| rdfxml::atom_stood_for(atom, atoms)).collect();
             }
         }
-        ont.insert(named);
-    }
-}
-
-/// Have each annotation assertion of `ont` under a stand-in
-/// ([`rdfxml::Read::stand_ins`]) name the property and the anonymous individual it
-/// stands for.
-fn name_individuals_annotated(b: &horned_owl::model::Build<horned_owl::model::RcStr>, ont: &mut Onto) {
-    use horned_owl::model::{AnnotatedComponent, AnnotationAssertion, AnnotationSubject, Component, MutableOntology};
-    let named = |ac: &AnnotatedComponent<horned_owl::model::RcStr>| {
-        let Component::AnnotationAssertion(AnnotationAssertion { subject, ann }) = &ac.component else { return None };
-        let AnnotationSubject::AnonymousIndividual(node) = subject else { return None };
-        let (property, individual) = rdfxml::stood_for(&ann.ap.0, &node.0)?;
-        let mut ann = ann.clone();
-        ann.ap = b.annotation_property(property);
-        let subject = b.anon(individual).into();
-        Some(AnnotatedComponent { component: AnnotationAssertion { subject, ann }.into(), ann: ac.ann.clone() })
-    };
-    let read: Vec<_> = ont.iter().filter_map(|ac| Some((ac.clone(), named(ac)?))).collect();
-    for (stand_in, named) in read {
-        ont.remove(&stand_in);
         ont.insert(named);
     }
 }
