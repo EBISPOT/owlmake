@@ -46,3 +46,10 @@ robot uberon:merge-equivalent-sets -i imports.ofn -s UBERON=10 -s CL=9 -o import
 robot uberon:merge-equivalent-sets -i renamed-labels.ofn -s ZFA=2 convert -f obo -o renamed-labels.robot.obo
 robot uberon:merge-equivalent-sets -i imports.ofn -s UBERON=10 -s CL=9 \
   measure --metrics extended -o imports.measured.robot.csv
+# The numbers of unnamed individuals after commands of the plugin: those of an ontology,
+# of what it imports, and of what a later command reads.
+subset="uberon:create-species-subset --taxon NCBITaxon:9606 --reasoner ELK --root http://example.org/Root"
+apart="--collapse-import-closure false"
+robot merge -i unnamed.ofn $apart $subset merge --input unnamed-more.ofn $apart convert -o unnamed.robot.ofn
+robot merge -i unnamed.ofn $apart $subset merge --input unnamed-more.ofn \
+  uberon:merge-equivalent-sets -s CL=9 merge --input unnamed-more.ofn convert -o unnamed.merged.robot.ofn

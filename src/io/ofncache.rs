@@ -56,6 +56,9 @@ pub struct Markers {
     /// imports ([`crate::model::ImportsClosure::outlives_imports`]) and no import
     /// says what it is of.
     pub closure: Vec<ImportSource>,
+    /// The counts of the run, where the document names its unnamed individuals by the
+    /// numbers they have in the run ([`crate::io::hand_on`]).
+    pub counts: Option<crate::io::Counts>,
 }
 
 impl Markers {
@@ -71,6 +74,7 @@ impl Markers {
             && self.sharedowner.is_empty()
             && self.labels.is_empty()
             && self.closure.is_empty()
+            && self.counts.is_none()
     }
 }
 
@@ -128,6 +132,9 @@ pub fn write(doc_path: &Path, doc: &[u8], m: &Markers) {
     out.push_str(&format!("#doc {}\n", fingerprint(doc)));
     if let Some(syntax) = m.syntax {
         out.push_str(&format!("#syntax {syntax}\n"));
+    }
+    if let Some(crate::io::Counts { nodes, unlabelled, made }) = m.counts {
+        out.push_str(&format!("#counts {nodes} {unlabelled} {made}\n"));
     }
     if m.prefixes_cleared {
         out.push_str("#prefixes-cleared\n");
@@ -222,6 +229,10 @@ pub fn read(doc_path: &Path, doc: &[u8]) -> Option<Markers> {
             m.strings_typed = true;
         } else if let Some(r) = l.strip_prefix("#syntax ") {
             m.syntax = crate::io::Format::from_name(r.trim()).ok();
+        } else if let Some(r) = l.strip_prefix("#counts ") {
+            let mut counts = r.split_whitespace().map(str::parse);
+            let mut count = || counts.next()?.ok();
+            m.counts = Some(crate::io::Counts { nodes: count()?, unlabelled: count()?, made: count()? });
         } else if let Some(r) = l.strip_prefix("#rdfxmlns ") {
             m.rdf_prefixes = dec(r);
         } else if let Some(r) = l.strip_prefix("#explicit-prefixes ") {

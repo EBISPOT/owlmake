@@ -5258,7 +5258,7 @@ fn run_cli_robot_step(
     // file of the ontology names its documents, those with what the steps added among
     // them.
     let named = gained.as_ref().and_then(|gained| gained.stand_in(&mut model));
-    crate::io::save_as(&mut model, &piped_in, crate::io::Format::Functional)?;
+    crate::io::hand_on(&mut model, &piped_in)?;
     if let (Some(named), Some(closure)) = (named, &mut model.imports_closure) {
         closure.documents = named;
     }
@@ -5295,7 +5295,7 @@ fn run_cli_robot_step(
     if terminal || !piped_out.exists() {
         return Ok(model);
     }
-    let mut handed_on = crate::io::load(&piped_out)?;
+    let mut handed_on = crate::io::take_back(&piped_out)?;
     crate::cmd::read_outliving_closure(&mut handed_on)?;
     cmd::set_imports_apart(&mut handed_on);
     // The next step that needs the closure is given it anew.

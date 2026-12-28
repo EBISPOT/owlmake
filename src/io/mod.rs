@@ -1404,6 +1404,63 @@ thread_local! {
     /// ([`rdfxml::Read::made_entities`]): they are numbered from 1 across every
     /// document the span reads.
     static MADE_ENTITIES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The number the next blank node of a document read once more takes
+    /// ([`numbered_aside`]), below every number the run gives.
+    static ASIDE_COUNTER: std::cell::Cell<u64> = const { std::cell::Cell::new(1 << 30) };
+    /// Whether the ontology at hand is one that a command of the run hands another, so
+    /// that a file it is handed on in keeps the run's numbers ([`hand_on`]).
+    static KEEPS_NUMBERS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// How far the counts of a run are: what the next blank node, the next unlabelled one of
+/// a Turtle document and the next made entity are numbered from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Counts {
+    pub(crate) nodes: u64,
+    pub(crate) unlabelled: u64,
+    pub(crate) made: u64,
+}
+
+impl Counts {
+    fn now() -> Counts {
+        Counts { nodes: anon_counter(), unlabelled: unlabelled_nodes(), made: made_entities() }
+    }
+
+    /// Go on from these, or from where the counts are if that is further.
+    fn carry_on(self) {
+        set_anon_counter(self.nodes.max(anon_counter()));
+        set_unlabelled_nodes(self.unlabelled.max(unlabelled_nodes()));
+        set_made_entities(self.made.max(made_entities()));
+    }
+}
+
+/// Write `model` to `path`, a file of the run's own, for a command that goes on with it in
+/// a process of its own. It is the same ontology there: its unnamed individuals keep their
+/// numbers, and what the command reads or makes is numbered on from the run's counts. The
+/// file the command leaves for [`take_back`] says how far those have come.
+pub(crate) fn hand_on(model: &mut Model, path: &Path) -> Result<()> {
+    KEEPS_NUMBERS.set(true);
+    let written = save_as(model, path, Format::Functional);
+    KEEPS_NUMBERS.set(false);
+    written
+}
+
+/// Read back the ontology that a command given one by [`hand_on`] has left at `path`.
+pub(crate) fn take_back(path: &Path) -> Result<Model> {
+    let read = load(path);
+    KEEPS_NUMBERS.set(false);
+    read
+}
+
+/// Do `read`, which reads documents the run has read and numbered before: the numbers
+/// they take now are none of the run's.
+pub(crate) fn numbered_aside<T>(read: impl FnOnce() -> T) -> T {
+    let run = anon_counter();
+    set_anon_counter(ASIDE_COUNTER.get());
+    let out = read();
+    ASIDE_COUNTER.set(anon_counter());
+    set_anon_counter(run);
+    out
 }
 
 /// Reserve `n` consecutive blank-node ids and return the first.
@@ -2143,11 +2200,13 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             let mut imports_unread = false;
             let mut strings_typed = false;
             let mut closure = Vec::new();
+            let mut counts = None;
             if let Some(mk) = in_path().and_then(|p| ofncache::read(&p, text.as_bytes())) {
                 banner_labels = mk.labels;
                 imports_unread = mk.imports_unread;
                 strings_typed = mk.strings_typed;
                 closure = mk.closure;
+                counts = mk.counts;
                 syntax = mk.syntax;
                 prefixes_cleared = mk.prefixes_cleared;
                 rdf_prefixes = mk.rdf_prefixes;
@@ -2185,13 +2244,30 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             // needs no second walk to agree with the labels this document is read
             // back under. The imports a document names stand ahead of all of
             // them, so what those import is numbered first.
-            imports::named_first(functional_imports(&original_text));
-            let text = remint_anon_labels(&text);
+            //
+            // An ontology a command of the run hands on is numbered already, and so is
+            // what it imports.
+            let imported = functional_imports(&original_text);
+            let (text, names_nodes) = match counts {
+                Some(counts) => {
+                    KEEPS_NUMBERS.set(true);
+                    counts.carry_on();
+                    imports::named_again(imported);
+                    let names_nodes = !anon_label_spans(&text).is_empty();
+                    (std::borrow::Cow::Borrowed(text.as_str()), names_nodes)
+                }
+                None => {
+                    imports::named_first(imported);
+                    let text = remint_anon_labels(&text);
+                    let names_nodes = matches!(text, std::borrow::Cow::Owned(_));
+                    (text, names_nodes)
+                }
+            };
             let (ont, prefixes): (Stated, PrefixMapping) =
                 horned_owl::io::ofn::reader::read(&mut text.as_bytes(), cfg)
                     .map_err(|e| anyhow::anyhow!("Functional Syntax parse error: {e}"))?;
             let mut ont = ont.into_ontology();
-            if matches!(text, std::borrow::Cow::Owned(_)) {
+            if names_nodes {
                 bare_labels(&mut ont);
             }
             if in_path().is_some_and(|p| crate::build::is_work_file(&p)) {
@@ -2834,6 +2910,7 @@ fn write_to_with<W: Write>(
                     prefixes_cleared: model.format_prefixes_cleared,
                     imports_unread: model.imports_unread,
                     strings_typed: model.plain_literals_typed,
+                    counts: KEEPS_NUMBERS.get().then(Counts::now),
                     rdf_prefixes: with_added_prefixes(&model.rdf_prefixes, &model.added_prefixes, |_| true),
                     explicit_prefixes: model.explicit_prefixes.clone(),
                     idspaces: with_added_prefixes(&model.idspaces, &model.added_prefixes, idspace_namespace),
