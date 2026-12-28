@@ -35,6 +35,9 @@ pub enum StemValue {
     WithoutExtension { of: String },
     /// The words of `of` from the `from`-th to the `to`-th, counted from 1.
     Words { of: String, from: usize, to: usize },
+    /// Each word of `of` once, where it stands first: the files a target needs, one of
+    /// which is among what is looked up for its name too.
+    Once { of: String },
     /// Each word of `of` that fits `pattern`, made into `to`, with what stands at the
     /// `%` of `pattern` where the first `%` of `to` is; any other word as it is. A
     /// `pattern` with no `%` is the one word it fits.
@@ -58,6 +61,13 @@ pub enum StemValue {
 /// What stands for the text looked up in the name of the variable a run gives its
 /// value by ([`StemValue::LookUp`]).
 pub const KEY: &str = "{of}";
+
+/// The text the variable `name` is named after, where it is one of those `variable`
+/// names ([`StemValue::LookUp`]).
+pub fn named_after<'n>(variable: &str, name: &'n str) -> Option<&'n str> {
+    let (before, after) = variable.split_once(KEY)?;
+    name.strip_prefix(before)?.strip_suffix(after)
+}
 
 /// What a plan writes where the `n`-th value of a pattern target stands, counted
 /// from 1.
@@ -176,6 +186,7 @@ impl StemValue {
             FileName { of } => FileName { of: read(of) },
             WithoutExtension { of } => WithoutExtension { of: read(of) },
             Words { of, from, to } => Words { of: read(of), from: *from, to: *to },
+            Once { of } => Once { of: read(of) },
             Rename { of, pattern, to } => Rename { of: read(of), pattern: read(pattern), to: read(to) },
             Keep { of, patterns } => Keep { of: read(of), patterns: each(patterns) },
             Drop { of, patterns } => Drop { of: read(of), patterns: each(patterns) },
@@ -205,7 +216,7 @@ impl StemValue {
         match self {
             // A text taken out whole may leave nothing.
             Replace { of, text, with } => word(of) && !text.is_empty() && word(with) && !with.is_empty(),
-            Folder { of } | FileName { of } | WithoutExtension { of } => word(of),
+            Folder { of } | FileName { of } | WithoutExtension { of } | Once { of } => word(of),
             Rename { of, to, .. } => word(of) && word(to) && !to.is_empty() && to != "%",
             Words { .. } | Keep { .. } | Drop { .. } | LookUp { .. } => false,
         }
@@ -232,6 +243,10 @@ impl StemValue {
                 let count = (to + 1).saturating_sub(*from);
                 of.split_whitespace().skip(from.saturating_sub(1)).take(count).collect::<Vec<_>>().join(" ")
             }
+            Once { of } => {
+                let seen = std::cell::RefCell::new(std::collections::HashSet::new());
+                words(of, &|w| seen.borrow_mut().insert(w.to_string()).then(|| w.to_string()))
+            }
             Rename { of, pattern, to } => words(of, &|w| {
                 let made = match fits(pattern, w) {
                     Some(text) if pattern.contains('%') => to.replacen('%', text, 1),
@@ -251,7 +266,7 @@ impl StemValue {
     pub fn telling_texts(&self) -> Vec<String> {
         use StemValue::*;
         match self {
-            Replace { text, .. } if !text.is_empty() && !text.contains(['{', '}']) && !text.contains(char::is_whitespace) => {
+            Replace { text, .. } if is_told(text) && !text.contains(char::is_whitespace) => {
                 vec![format!("a{text}b"), format!("{text}a{text}b"), format!("ab{text}")]
             }
             Folder { .. } | FileName { .. } => vec!["a/b".into(), "a/b/c".into()],
@@ -264,9 +279,14 @@ impl StemValue {
     }
 }
 
+/// Whether `text` is something that holds nothing of a name.
+fn is_told(text: &str) -> bool {
+    !text.is_empty() && !holds_mark(text) && !text.contains(['{', '}'])
+}
+
 /// A word that fits `pattern`, where it holds nothing of a name.
 fn named_by(pattern: &str) -> Option<String> {
-    (!pattern.contains(['{', '}']) && !pattern.is_empty()).then(|| pattern.replacen('%', "a", 1))
+    is_told(pattern).then(|| pattern.replacen('%', "a", 1))
 }
 
 /// What stands at the `%` of `pattern` in `word`, where the two fit; a pattern with
@@ -287,7 +307,7 @@ mod tests {
 
     /// What each value is of the texts given, as the function of GNU Make 4.3 that a
     /// Makefile writes for it gives: `subst`, `dir`, `notdir`, `basename`, `wordlist`,
-    /// `patsubst`, `filter` and `filter-out`.
+    /// `patsubst`, `filter` and `filter-out`, and as `$^` gives the names of a rule.
     #[test]
     fn each_value_is_worked_out_of_its_texts() {
         use StemValue::*;
@@ -301,6 +321,7 @@ mod tests {
             (WithoutExtension { of: s("tmp/a.b/x x.tar.gz .x a/.y") }, "tmp/a.b/x x.tar  a/"),
             (Words { of: s("a b c d"), from: 2, to: 3 }, "b c"),
             (Words { of: s("a b"), from: 3, to: 3 }, ""),
+            (Once { of: s("b a  b c a") }, "b a c"),
             (Rename { of: s("a.owl b.obo"), pattern: s("%.owl"), to: s("x/%.ofn") }, "x/a.ofn b.obo"),
             (Rename { of: s("a.c"), pattern: s("%.c"), to: s("%/%.o") }, "a/%.o"),
             (Rename { of: s("a b"), pattern: s("a"), to: s("c%") }, "c% b"),

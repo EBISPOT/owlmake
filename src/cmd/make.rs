@@ -1514,7 +1514,7 @@ fn add_pattern_goals(repo: &OdkRepo, plan: &mut Plan, goals: &[String]) -> Resul
 /// has nothing for is what the run gives the variable named after that text, on its
 /// command line or in its environment, as a make would read it there.
 fn pattern_targets_of_the_run(plan: &mut Plan, run: &MakeVars) {
-    use crate::plan::stem_values::{StemValue, KEY};
+    use crate::plan::stem_values::{named_after, StemValue};
     crate::plan::stems::take_switched(plan, &|plan, flag| run.turns_on(plan, flag));
     let ways = plan.pattern_targets.iter_mut().flat_map(|target| {
         std::iter::once(&mut target.stem_values).chain(target.branches.iter_mut().map(|b| &mut b.stem_values))
@@ -1524,11 +1524,10 @@ fn pattern_targets_of_the_run(plan: &mut Plan, run: &MakeVars) {
         _ => None,
     });
     for (values, variable) in looked_up {
-        let Some((before, after)) = variable.split_once(KEY) else { continue };
         // What the command line gives stands over what the environment does.
-        let given = variables_named_like(before, after).into_iter().chain(run.all.iter().cloned());
+        let given = variables_named_like(variable).into_iter().chain(run.all.iter().cloned());
         let of_a_text = given.filter_map(|(name, value)| {
-            let text = name.strip_prefix(before)?.strip_suffix(after).filter(|text| !text.is_empty())?;
+            let text = named_after(variable, &name).filter(|text| !text.is_empty())?;
             (!values.contains_key(text)).then(|| (text.to_string(), value))
         });
         let new: Vec<(String, String)> = of_a_text.collect();
@@ -2181,10 +2180,10 @@ fn run_parameters(
     Ok((values, given))
 }
 
-/// The variables of this run's environment whose names open with `before` and close with
-/// `after`, which a pattern target of the plan looks one up by.
-fn variables_named_like(before: &str, after: &str) -> Vec<(String, String)> {
-    let named = |name: &str| name.len() > before.len() + after.len() && name.starts_with(before) && name.ends_with(after);
+/// The variables of this run's environment that are among those `variable` names, by which
+/// a pattern target of the plan looks one up.
+fn variables_named_like(variable: &str) -> Vec<(String, String)> {
+    let named = |name: &str| crate::plan::stem_values::named_after(variable, name).is_some();
     std::env::vars_os()
         .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
         .filter(|(name, _)| named(name))

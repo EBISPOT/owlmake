@@ -594,9 +594,10 @@ pub struct MakeModel {
     /// place, depends on which word it is.
     word_told: std::cell::Cell<bool>,
     /// Set while a rule is read for names of its shape to hold them to the pattern
-    /// target stated for all of them: a variable named after a text the configuration
-    /// gives none for is nothing then, as it is to that target.
-    pub named_after_a_text: std::cell::RefCell<Vec<String>>,
+    /// target stated for all of them: how the variables named after a text are named
+    /// ([`crate::plan::stem_values::KEY`]), and what one is that the configuration gives
+    /// no value, which a run may.
+    pub named_after_a_text: std::cell::RefCell<Option<(Vec<String>, String)>>,
     /// How many times a pattern has been read so far: each reading is told
     /// from the others by its number ([`crate::plan::listing`]).
     readings: std::cell::Cell<usize>,
@@ -4263,6 +4264,25 @@ impl MakeModel {
         })
     }
 
+    /// The names `needed`, a target's prerequisites, each once: a file that is looked up for
+    /// the target's name may be one the target needs besides. Those that stand before what is
+    /// looked up are told already, and stand as they are.
+    fn each_needed_once(&self, needed: &str) -> String {
+        use crate::plan::stem_values::StemValue;
+        let names: Vec<&str> = needed.split_whitespace().collect();
+        let told = names.iter().take_while(|name| !self.holds_words_of_the_name(name)).count();
+        let (told, others) = names.split_at(told);
+        let others = match told {
+            [] => others.join(" "),
+            _ => self.stem_value(StemValue::Drop {
+                of: others.join(" "),
+                patterns: told.iter().map(|name| name.to_string()).collect(),
+            }),
+        };
+        let others = self.stem_value(StemValue::Once { of: others });
+        told.iter().copied().chain([others.as_str()]).collect::<Vec<_>>().join(" ")
+    }
+
     /// The first of `needs`, the prerequisites of a target, as `$<` gives it: the first
     /// word of them where a value computed from the name says what they are.
     pub(super) fn first_needed(&self, needs: &[String], target: &str) -> Option<String> {
@@ -4432,9 +4452,21 @@ impl MakeModel {
     /// names alone, and a list of prerequisites is held as what a function
     /// makes of a listing is.
     fn automatic(&self, name: &str, value: &str, autos: &Autos) -> String {
-        if self.lists_as_text.get() && matches!(name, "^" | "+" | "|") && self.holds_words_of_the_name(value) {
+        if matches!(name, "^" | "+" | "|") && self.holds_words_of_the_name(value) {
             use crate::plan::stem_values::StemValue;
-            return self.stem_value(StemValue::Keep { of: value.to_string(), patterns: vec!["%".into()] });
+            let once = || self.each_needed_once(value);
+            match (name, self.lists_as_text.get()) {
+                // The names of a listing are not there to be told from what is looked up.
+                ("^", _) if crate::plan::listing::holds_stand_in(value) => {
+                    self.stem_use("is among `$^`, beside the names of a listing".to_string());
+                }
+                ("^", false) => return once(),
+                (_, true) => {
+                    let of = if name == "^" { once() } else { value.to_string() };
+                    return self.stem_value(StemValue::Keep { of, patterns: vec!["%".into()] });
+                }
+                _ => {}
+            }
         }
         if !names_a_listing_for(value, autos.target().unwrap_or("")) {
             return value.to_string();
@@ -8875,12 +8907,11 @@ impl MakeModel {
             ));
             return String::new();
         }
-        let of_a_text = |named: &String| {
-            let (before, after) = named.split_once(crate::plan::stem_values::KEY).unwrap_or((named, ""));
-            name.starts_with(before) && name.ends_with(after)
-        };
-        if self.named_after_a_text.borrow().iter().any(of_a_text) {
-            return String::new();
+        if let Some((named, given)) = &*self.named_after_a_text.borrow() {
+            let texts = named.iter().filter_map(|named| crate::plan::stem_values::named_after(named, name));
+            if let Some(longest) = texts.map(str::len).max() {
+                return if longest == 0 { String::new() } else { given.clone() };
+            }
         }
         // A name no command line can assign is no parameter, and the run's
         // own inputs are bound where the configuration is resolved.

@@ -1,4 +1,5 @@
 TAXON_rat=NCBITaxon:10116
+PARTS_rat=src/two.txt src/one.txt src/two.txt
 env TAXON_rat=no
 env TAXON_human=no
 env PARTS_yeast=src/two.txt src/three.txt

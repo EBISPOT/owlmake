@@ -2456,9 +2456,7 @@ fn pattern_targets_of(
                 continue;
             };
             if why.is_empty() {
-                why.extend(wrong_for.map(|name| {
-                    format!("`{name}` is made otherwise than by what the plan would compute from its name")
-                }));
+                why.extend(wrong_for);
             }
             *make.uncarried.borrow_mut() = refused_before;
             *make.unknown_functions.borrow_mut() = unknown_before;
@@ -2522,9 +2520,10 @@ fn refused_by_a_pattern(
     })
 }
 
-/// The first name the pattern rule `rule` makes otherwise than `planned`, the pattern
-/// target stated for all the names of `pattern`: a name the configuration mentions, or
-/// one of the texts what it computes tells apart. `None` where it makes each as the
+/// Which name the pattern rule `rule` makes otherwise than `planned`, the pattern target
+/// stated for all the names of `pattern`, and in what run: a name the configuration
+/// mentions, or one of the texts what it computes tells apart, in a run that gives the
+/// variables it looks up for a name nothing or a value. `None` where it makes each as the
 /// plan will.
 fn otherwise_made(
     repo: &OdkRepo,
@@ -2537,7 +2536,7 @@ fn otherwise_made(
     use crate::plan::stem_values::StemValue;
     let stated = match crate::plan::stems::spelled_target(planned) {
         Ok(stated) => stated,
-        Err(_) => return Some(pattern.to_string()),
+        Err(e) => return Some(format!("{e:#}")),
     };
     let computed = make.stem_values.borrow().clone();
     let mut texts: Vec<String> = ["a", "a_b-c.d"].map(str::to_string).to_vec();
@@ -2555,11 +2554,18 @@ fn otherwise_made(
         .collect();
     names.extend(mentioned.into_iter().cloned());
     names.retain(|name| !make.rules.contains_key(name));
-    let looked_up = computed.iter().filter_map(|value| match value {
-        StemValue::LookUp { variable, .. } => Some(variable.clone()),
-        _ => None,
-    });
-    make.named_after_a_text.replace(looked_up.collect());
+    let looked_up: Vec<String> = computed
+        .iter()
+        .filter_map(|value| match value {
+            StemValue::LookUp { variable, .. } => Some(variable.clone()),
+            _ => None,
+        })
+        .collect();
+    // What the variables a run may give are: nothing, a word, a path, and several files, one
+    // of which the target needs besides.
+    let needed = planned.needs.iter().find(|name| !crate::plan::stem_values::holds_mark(name));
+    let several = format!("p/q.r s {} s", needed.map_or("t", String::as_str));
+    let given: &[&str] = if looked_up.is_empty() { &[""] } else { &["", "w", "p/q.r", &several] };
     let said = |a: &ArtefactPlan| {
         let spec = crate::spec::ArtefactSpec::from_plan(a);
         let mut said = serde_json::json!([
@@ -2569,20 +2575,31 @@ fn otherwise_made(
         crate::plan::listing::canonical(&mut said);
         said
     };
-    let made_otherwise = |name: &String| {
+    let made_otherwise = |name: &str, given: &str| {
         let Some(stem) = Stem::of(pattern, "%", name) else { return false };
+        make.named_after_a_text.replace(Some((looked_up.clone(), given.to_string())));
         let by = Some((rule, Some(stem.clone())));
         let there = plan_rule_by(repo, make, robot_prefix, name, false, by);
         // A test of what the name holds is decided for each name, and here for this one.
+        let stated = crate::plan::stems::given_for(&stated, &stem, given);
         let made = crate::plan::stems::made_for(&stated, &stem).ok().map(|made| ArtefactPlan {
             steps: fold_static_branches(made.steps.clone()),
             ..made
         });
         !there.zip(made).is_some_and(|(there, made)| said(&there) == said(&made))
     };
-    let found = make.leaving_no_trace(|| names.into_iter().find(made_otherwise));
+    let found = make.leaving_no_trace(|| {
+        let mut runs = given.iter().flat_map(|given| names.iter().map(move |name| (name, *given)));
+        runs.find(|(name, given)| made_otherwise(name, given))
+    });
     make.named_after_a_text.take();
-    found
+    found.map(|(name, given)| match given {
+        "" => format!("`{name}` is made otherwise than by what the plan would compute from its name"),
+        _ => format!(
+            "`{name}` is made otherwise than by what the plan would compute from its name in a run that gives the \
+             variable named after it a value (`{given}`)"
+        ),
+    })
 }
 
 /// A pattern target of the plan ([`pattern_targets_of`]).

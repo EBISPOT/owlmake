@@ -152,8 +152,8 @@ pub fn made_for(pattern: &ArtefactPlan, stem: &Stem) -> Result<ArtefactPlan> {
     Ok(made)
 }
 
-/// [`made_for`], of a pattern target that has no branches.
-fn made_one_way(pattern: &ArtefactPlan, stem: &Stem) -> Result<ArtefactPlan> {
+/// What a text of `pattern` is for the name of `stem`, but for the values it refers to.
+fn text_for<'p>(pattern: &'p ArtefactPlan, stem: &'p Stem) -> impl Fn(&str) -> String + 'p {
     let mut names: Vec<&str> = std::iter::once(&pattern.target)
         .chain(&pattern.needs)
         .map(String::as_str)
@@ -161,7 +161,7 @@ fn made_one_way(pattern: &ArtefactPlan, stem: &Stem) -> Result<ArtefactPlan> {
         .collect();
     // Where one name is part of another, the longer is the one that is meant.
     names.sort_by_key(|name| std::cmp::Reverse(name.len()));
-    let of_the_name = |text: &str| {
+    move |text: &str| {
         let mut out = String::with_capacity(text.len());
         let mut rest = text;
         while let Some(next) = rest.chars().next() {
@@ -174,7 +174,31 @@ fn made_one_way(pattern: &ArtefactPlan, stem: &Stem) -> Result<ArtefactPlan> {
             rest = &rest[read..];
         }
         out
-    };
+    }
+}
+
+/// `pattern`, a pattern target with no branches, in a run that gives each variable it looks
+/// up for the name of `stem`, and says nothing of, the value `given`.
+pub(crate) fn given_for(pattern: &ArtefactPlan, stem: &Stem, given: &str) -> ArtefactPlan {
+    let of_the_name = text_for(pattern, stem);
+    let mut stated = pattern.stem_values.clone();
+    let mut values: Vec<String> = Vec::new();
+    for value in &mut stated {
+        let mut here = value.read(&|text| stem_values::put_in(&of_the_name(text), &values));
+        if let (StemValue::LookUp { of, values: said, .. }, StemValue::LookUp { values: all, .. }) = (&mut here, &mut *value) {
+            if !of.is_empty() && !said.contains_key(of) {
+                said.insert(of.clone(), given.to_string());
+                all.insert(of.clone(), given.to_string());
+            }
+        }
+        values.push(here.worked_out());
+    }
+    ArtefactPlan { stem_values: stated, ..pattern.clone() }
+}
+
+/// [`made_for`], of a pattern target that has no branches.
+fn made_one_way(pattern: &ArtefactPlan, stem: &Stem) -> Result<ArtefactPlan> {
+    let of_the_name = text_for(pattern, stem);
     let mut values: Vec<String> = Vec::new();
     let mut stated: Vec<StemValue> = pattern.stem_values.clone();
     if stem.text != MARK {
@@ -183,11 +207,21 @@ fn made_one_way(pattern: &ArtefactPlan, stem: &Stem) -> Result<ArtefactPlan> {
         }
     }
     let read = |text: &str| stem_values::put_in(&of_the_name(text), &values);
-    let words = |text: &str| {
+    let words = |text: &str| -> Option<Vec<String>> {
         let value = values.get(stem_values::sole_reference(text)?.checked_sub(1)?)?;
         Some(value.split_whitespace().map(str::to_string).collect())
     };
     let mut made = retext(&ArtefactPlan { stem_values: stated, ..pattern.clone() }, &read, &words)?;
+    // A file a value names may be one the target needs besides: it needs it once, and as an
+    // order-only one where it is no other.
+    if !values.is_empty() {
+        let is_normal = |name: &&String| !pattern.order_only.contains(*name);
+        let names = pattern.needs.iter().filter(is_normal);
+        let mut normal: HashSet<String> = names.flat_map(|name| words(name).unwrap_or_else(|| vec![read(name)])).collect();
+        let mut seen = HashSet::new();
+        made.needs.retain(|name| seen.insert(name.clone()));
+        made.order_only.retain(|name| normal.insert(name.clone()));
+    }
     // What it is made from is computed for some names and nothing for others.
     made.input = made.input.filter(|input| !input.is_empty() && *input != made.target);
     if pattern.needs.contains(&made.target) && !is_refused(pattern) && names_in_steps(&pattern.steps, &made.target) {
