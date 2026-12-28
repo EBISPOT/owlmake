@@ -1,0 +1,4 @@
+exit 0
+echo "rat is [], from src/one.txt" > rat-said.txt
+echo "human is [NCBITaxon:9606], from src/one.txt" > human-said.txt
+echo "the last was [NCBITaxon:9606]" > last.txt

@@ -1,0 +1,4 @@
+one
+two, changed
+three
+src/one.txt src/two.txt src/three.txt | src/one.txt | one.txt two.txt three.txt

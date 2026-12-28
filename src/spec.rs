@@ -680,6 +680,14 @@ pub struct ArtefactSpec {
     /// an ontology only when a later step of the rule works on the model — so a
     /// `.json` data product is not parsed as OBO Graphs JSON.
     pub target: String,
+    /// Of a pattern target (`{stem}`): what its rule computes from the text its
+    /// name holds, numbered from 1 in the order they stand here. The rest of the
+    /// entry holds `{stem:1}` where the first of them goes, and an element of a list
+    /// that is one of these and nothing else is each word of it. Their texts are as
+    /// the build's commands write them: a path is one from the directory the build
+    /// runs in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stem_values: Vec<crate::plan::stem_values::StemValue>,
     /// The pipeline input: the file the first step reads. It is made first, and
     /// its age compared with the target's, where it is among `needs`; any other
     /// is read as it stands, and is an error where it is not there.
@@ -881,9 +889,72 @@ impl ArtefactSpec {
             always: false,
             terminal: false,
             own_variables: Default::default(),
+            stem_values: Vec::new(),
             recipe_variables: Default::default(),
             branches: Vec::new(),
         })
+    }
+
+    /// Refuse a target whose `stem_values` say nothing or say it of no name: each is of
+    /// a target whose name holds `{stem}`, is made of those stated before it, and is
+    /// one the target refers to; and each the target refers to is stated.
+    fn stem_values_are_stated(&self) -> Result<()> {
+        use crate::plan::stem_values::{reference, references, StemValue, KEY, MOST};
+        let texts = |value: serde_json::Result<serde_json::Value>| -> Result<Vec<usize>> {
+            fn refer(value: &serde_json::Value, found: &mut Vec<usize>) {
+                match value {
+                    serde_json::Value::String(text) => found.extend(references(text)),
+                    serde_json::Value::Array(items) => items.iter().for_each(|v| refer(v, found)),
+                    serde_json::Value::Object(fields) => fields.values().for_each(|v| refer(v, found)),
+                    _ => {}
+                }
+            }
+            let mut found = Vec::new();
+            refer(&value.context("internal: a target did not serialize")?, &mut found);
+            Ok(found)
+        };
+        let whole = ArtefactSpec { stem_values: Vec::new(), branches: Vec::new(), ..self.clone() };
+        let ways = std::iter::once((&self.stem_values, texts(serde_json::to_value(whole)))).chain(self.branches.iter().map(|b| {
+            let without = BranchSpec { stem_values: Vec::new(), ..b.clone() };
+            (&b.stem_values, texts(serde_json::to_value(without)))
+        }));
+        for (values, by_the_target) in ways {
+            let mut referred = by_the_target?;
+            let refuse = |what: String| -> Result<()> { bail!("target `{}`: {what}", self.target) };
+            if !values.is_empty() && !crate::plan::stems::holds_stem(&self.target) {
+                return refuse(format!(
+                    "it states `stem_values`, which say what is computed from the text `{}` stands for in a name, \
+                     and its name holds none",
+                    crate::plan::stems::STEM
+                ));
+            }
+            if values.len() > MOST {
+                return refuse(format!("it states {} `stem_values`, and a target has at most {MOST}", values.len()));
+            }
+            for (n, value) in (1..).zip(values) {
+                let made_of: Vec<usize> = value.texts().iter().flat_map(|text| references(text)).collect();
+                if let Some(later) = made_of.iter().find(|m| **m >= n) {
+                    return refuse(format!("`{}` is made of `{}`, which is not stated before it", reference(n), reference(*later)));
+                }
+                referred.extend(made_of);
+                if let StemValue::LookUp { variable, .. } = value {
+                    if variable.matches(KEY).count() != 1 || variable == KEY {
+                        return refuse(format!(
+                            "the `variable` of `{}` names one variable for each text looked up, with `{KEY}` where the \
+                             text stands in the name, and is `{variable}`",
+                            reference(n)
+                        ));
+                    }
+                }
+            }
+            if let Some(n) = referred.iter().find(|n| !(1..=values.len()).contains(n)) {
+                return refuse(format!("it refers to `{}`, and states {} of its `stem_values`", reference(*n), values.len()));
+            }
+            if let Some(n) = (1..=values.len()).find(|n| !referred.contains(n)) {
+                return refuse(format!("nothing refers to `{}` of its `stem_values`", reference(n)));
+            }
+        }
+        Ok(())
     }
 
     /// The target as the planner and executor hold it.
@@ -907,6 +978,7 @@ impl ArtefactSpec {
             always: self.always,
             terminal: self.terminal,
             own_variables: self.own_variables,
+            stem_values: self.stem_values,
             recipe_variables: self.recipe_variables,
             intermediate: self.intermediate,
             branches: self.branches.into_iter().map(BranchSpec::into_branch).collect(),
@@ -929,6 +1001,7 @@ impl ArtefactSpec {
             always: a.always,
             terminal: a.terminal,
             own_variables: a.own_variables.clone(),
+            stem_values: a.stem_values.clone(),
             recipe_variables: a.recipe_variables.clone(),
             intermediate: a.intermediate,
             branches: a.branches.iter().map(BranchSpec::from_branch).collect(),
@@ -1040,6 +1113,7 @@ impl BranchSpec {
             always: self.always,
             terminal: self.terminal,
             own_variables: self.own_variables,
+            stem_values: self.stem_values,
             recipe_variables: self.recipe_variables,
         }
     }
@@ -1065,6 +1139,7 @@ impl BranchSpec {
             always: b.always,
             terminal: b.terminal,
             own_variables: b.own_variables.clone(),
+            stem_values: b.stem_values.clone(),
             recipe_variables: b.recipe_variables.clone(),
         }
     }
@@ -1097,6 +1172,9 @@ pub struct BranchSpec {
     /// run whose values are of exactly these cases builds the target this way.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub given: Vec<GivenSpec>,
+    /// As the entry's own, for the texts of this branch.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stem_values: Vec<crate::plan::stem_values::StemValue>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1800,11 +1878,17 @@ pub enum StepSpec {
     /// Collapse equivalent-class cliques by IRI-prefix priority.
     MergeEquivalentSets {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        set_prefix: Vec<String>,
+        iri_priority: Vec<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        label_prefix: Vec<String>,
+        label_priority: Vec<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        definition_prefix: Vec<String>,
+        comment_priority: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        definition_priority: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        preserve: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reasoner: Option<String>,
     },
     /// Convert a Babelon translation TSV into OWL annotation axioms.
     Babelon {
@@ -3371,7 +3455,7 @@ const DATA_FIELDS: [&str; 14] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 108] = [
+const STATED_FIELDS: [&str; 110] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -3391,9 +3475,10 @@ const STATED_FIELDS: [&str; 108] = [
     "catalog",
     "clean_obo",
     "command",
+    "comment_priority",
     "condition",
     "datatype",
-    "definition_prefix",
+    "definition_priority",
     "dst",
     "dump_unsatisfiable",
     "each",
@@ -3420,8 +3505,9 @@ const STATED_FIELDS: [&str; 108] = [
     "input",
     "inputs",
     "intermediates",
+    "iri_priority",
     "items",
-    "label_prefix",
+    "label_priority",
     "lang",
     "language_code",
     "lower_term_files",
@@ -3449,6 +3535,7 @@ const STATED_FIELDS: [&str; 108] = [
     "precious_files",
     "prefix_mappings",
     "prefixes",
+    "preserve",
     "preserve_structure",
     "properties",
     "property",
@@ -3461,7 +3548,6 @@ const STATED_FIELDS: [&str; 108] = [
     "roots",
     "second_input",
     "selects",
-    "set_prefix",
     "signature",
     "sources",
     "src",
@@ -3983,11 +4069,14 @@ impl StepSpec {
                     annotation_properties_file: annotation_properties_file.clone(),
                 }
             }
-            Op::MergeEquivalentSets { set_prefix, label_prefix, definition_prefix } => {
+            Op::MergeEquivalentSets { iri_priority, label_priority, comment_priority, definition_priority, preserve, reasoner } => {
                 StepSpec::MergeEquivalentSets {
-                    set_prefix: set_prefix.clone(),
-                    label_prefix: label_prefix.clone(),
-                    definition_prefix: definition_prefix.clone(),
+                    iri_priority: iri_priority.clone(),
+                    label_priority: label_priority.clone(),
+                    comment_priority: comment_priority.clone(),
+                    definition_priority: definition_priority.clone(),
+                    preserve: preserve.clone(),
+                    reasoner: reasoner.clone(),
                 }
             }
             Op::Babelon { input, output, format } => {
@@ -4291,8 +4380,8 @@ impl StepSpec {
             StepSpec::MakeSubsetByProperties { properties } => {
                 Step::Op(Op::MakeSubsetByProperties { properties })
             }
-            StepSpec::MergeEquivalentSets { set_prefix, label_prefix, definition_prefix } => {
-                Step::Op(Op::MergeEquivalentSets { set_prefix, label_prefix, definition_prefix })
+            StepSpec::MergeEquivalentSets { iri_priority, label_priority, comment_priority, definition_priority, preserve, reasoner } => {
+                Step::Op(Op::MergeEquivalentSets { iri_priority, label_priority, comment_priority, definition_priority, preserve, reasoner })
             }
             StepSpec::Shell { command, requires } => Step::Shell { command, requires },
             StepSpec::OrElse { steps, command, requires } => {
@@ -4858,6 +4947,7 @@ fn is_literal_key(key: &str) -> bool {
             | "add_annotation"
             | "add_annotation_iri"
             | "drop_axiom_annotations"
+            | "stem_values"
     )
 }
 
@@ -4873,9 +4963,12 @@ fn relocate(value: &mut serde_json::Value, from: &Path, to: &Path) {
     use crate::plan::listing::{FILE, STEM};
     match value {
         serde_json::Value::String(s) => {
-            // The last part of a listed name stands in a path as a name does.
-            let held = s.replace(FILE, HELD_FILE).replace(STEM, HELD_STEM);
-            *s = rebase_in_string(&held, from, to).replace(HELD_FILE, FILE).replace(HELD_STEM, STEM);
+            use crate::plan::stem_values::{held, reference, spelled_values};
+            // The last part of a listed name stands in a path as a name does, and so
+            // does what a pattern target computes from its name.
+            let text = held(&s.replace(FILE, HELD_FILE).replace(STEM, HELD_STEM));
+            let rebased = rebase_in_string(&text, from, to).replace(HELD_FILE, FILE).replace(HELD_STEM, STEM);
+            *s = spelled_values(&rebased, &reference);
         }
         serde_json::Value::Array(a) => {
             for v in a {
@@ -5351,6 +5444,7 @@ impl OwlmakeSpec {
                     crate::plan::stems::STEM
                 );
             }
+            t.stem_values_are_stated()?;
             let of_branches = t.branches.iter().map(|b| (&b.own_rule, &b.needs));
             for (own_rule, needs) in std::iter::once((&t.own_rule, &t.needs)).chain(of_branches) {
                 let own = own_rule.iter().flat_map(|own| own.needs.iter().chain(&own.order_only));
@@ -5934,6 +6028,7 @@ mod tests {
             always: false,
             terminal: false,
             own_variables: Default::default(),
+            stem_values: Vec::new(),
             recipe_variables: Default::default(),
             intermediate: false,
             branches: vec![],
@@ -6331,6 +6426,52 @@ imports:
         assert!(err.contains("more than once"), "{err}");
     }
 
+    /// A file states each value a pattern target computes from its name before what
+    /// refers to it, and states none that nothing refers to.
+    #[test]
+    fn what_a_pattern_target_computes_is_stated_and_referred_to() {
+        let check = |target: &str, values: &str, command: &str| -> Result<()> {
+            let file = format!(
+                "id: tiny\ntargets:\n- target: '{target}'\n  stem_values: [{values}]\n  steps:\n  - {{op: shell, command: '{command}'}}\n"
+            );
+            serde_yaml::from_str::<OwlmakeSpec>(&file).unwrap().check()
+        };
+        let folder = "{op: folder, of: '{stem}'}";
+        let of_the_folder = "{op: file_name, of: '{stem:1}'}";
+        check("by-{stem}", &format!("{folder}, {of_the_folder}"), "echo {stem:2}").expect("each is referred to");
+        for (target, values, command, refused) in [
+            ("by-name", folder, "echo {stem:1}", "its name holds none"),
+            ("by-{stem}", folder, "echo {stem:2}", "it refers to `{stem:2}`, and states 1"),
+            ("by-{stem}", folder, "echo {stem}", "nothing refers to `{stem:1}`"),
+            ("by-{stem}", of_the_folder, "echo {stem:1}", "which is not stated before it"),
+            ("by-{stem}", "{op: look_up, of: '{stem}', values: {}, variable: TAXON}", "echo {stem:1}", "with `{of}` where"),
+        ] {
+            let err = check(target, values, command).unwrap_err().to_string();
+            assert!(err.contains(refused), "{values}: {err}");
+        }
+    }
+
+    /// A path a pattern target makes of a value is written from the file's directory as
+    /// any path is; a value that is the whole of one stands as it is, and so do the
+    /// texts it is computed from, which are the build's own.
+    #[test]
+    fn rebases_a_path_that_holds_a_computed_value() {
+        let (base, onto) = (Path::new("/repo"), Path::new("/repo/src/ontology"));
+        let held = serde_json::json!({
+            "stem_values": [{ "op": "file_name", "of": "tmp/{stem}.owl" }],
+            "needs": ["{stem:1}", "tmp/{stem:1}.owl", "tmp/{stem}.owl"],
+        });
+        let mut saved = held.clone();
+        relocate(&mut saved, onto, base);
+        let written = serde_json::json!({
+            "stem_values": [{ "op": "file_name", "of": "tmp/{stem}.owl" }],
+            "needs": ["{stem:1}", "src/ontology/tmp/{stem:1}.owl", "src/ontology/tmp/{stem}.owl"],
+        });
+        assert_eq!(saved, written);
+        relocate(&mut saved, base, onto);
+        assert_eq!(saved, held);
+    }
+
     /// The spelling a plan gives a path is the spelling the path has after it
     /// is written to a file and read back, and spelling it again changes
     /// nothing: so a plan, its file and the plan read from the file agree.
@@ -6475,6 +6616,7 @@ imports:
             always: false,
             terminal: false,
             own_variables: Default::default(),
+            stem_values: Vec::new(),
             recipe_variables: Default::default(),
             intermediate: false,
             branches: vec![],
@@ -6502,6 +6644,7 @@ imports:
             always: false,
             terminal: false,
             own_variables: Default::default(),
+            stem_values: Vec::new(),
             recipe_variables: Default::default(),
             intermediate: false,
             branches: vec![],
@@ -7333,6 +7476,10 @@ mod format_floor_tests {
         // branch accept no field they do not know, so an older build refuses a file
         // that states one, and the floor stays.
         //
+        // A pattern target and its branches may state what they compute from the text of
+        // the name (`stem_values`). Neither accepts a field it does not know, so an older
+        // build refuses a file that states one, and the floor stays.
+        //
         // The step of a release runner (`oort`) says of itself that it is refused.
         // Its fields are as they were, and an older build stops at the step too, so
         // the floor stays.
@@ -7509,7 +7656,15 @@ mod format_floor_tests {
         //
         // A parameter may say what lines add to the value a run's environment gives it
         // (`added`). An older build refuses the key, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "3b7183ceea7cd61c";
+        //
+        // `merge-equivalent-sets` states its options under the names the command
+        // has for them, `iri_priority` for `set_prefix` and the rest, with
+        // `comment_priority`, `preserve` and `reasoner` among them. 0.5.0 ignores
+        // the names it does not know and merges by no priority. As for `netrc`, a
+        // floor above this build's own version would refuse the plans it writes, so
+        // the floor stays, and the release that ships the names is the version to
+        // raise it to.
+        const PLAN_SCHEMA_DIGEST: &str = "fc6d2ff74d5c8fe3";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -7590,6 +7745,7 @@ mod round_trip_tests {
                 always: true,
                 terminal: false,
                 own_variables: [("V".to_string(), Some("one".to_string())), ("W".to_string(), None)].into_iter().collect(),
+                stem_values: vec![],
                 recipe_variables: crate::plan::RecipeVariables {
                     gives: [("L".to_string(), Some("{given:L }more".to_string())), ("M".to_string(), None)].into_iter().collect(),
                     overrides: ["L".to_string()].into_iter().collect(),
@@ -7633,6 +7789,7 @@ mod round_trip_tests {
                 always: false,
                 terminal: false,
                 own_variables: Default::default(),
+                stem_values: Vec::new(),
                 recipe_variables: Default::default(),
                 intermediate: false,
                 branches: vec![
@@ -7676,7 +7833,12 @@ mod round_trip_tests {
             pattern_targets: vec![ArtefactPlan {
                 target: "diffr-{stem}".into(),
                 needs: vec!["tmp/left-{stem}".into()],
-                steps: vec![Step::Shell { command: "diff tmp/left-{stem} {stem} > diff_{stem}.txt".into(), requires: vec![] }],
+                steps: vec![Step::Shell { command: "diff tmp/left-{stem} {stem:1} > diff_{stem}.txt".into(), requires: vec![] }],
+                stem_values: vec![crate::plan::stem_values::StemValue::LookUp {
+                    of: "{stem}".into(),
+                    values: [("human".to_string(), "NCBITaxon:9606".to_string())].into_iter().collect(),
+                    variable: "TAXON_{of}".into(),
+                }],
                 ..ArtefactSpec::named("diffr-{stem}").into_plan()
             }],
             default_targets: vec!["tiny.owl".into(), "qc".into()],
@@ -7876,6 +8038,10 @@ mod round_trip_tests {
             plan.pattern_targets.iter().map(ArtefactSpec::from_plan).map(|t| serde_json::to_value(t).unwrap()).collect::<Vec<_>>(),
             "a pattern target was dropped, or read back as a target of one name: a name of its shape \
              could then not be built once the plan is all there is"
+        );
+        assert_eq!(
+            back.pattern_targets[0].stem_values, plan.pattern_targets[0].stem_values,
+            "stem_values was dropped: a target made for a name would then hold `{{stem:1}}` as it is written"
         );
         assert_eq!(
             (&back.imports[0].mirror_inputs, &back.imports[0].mirror_order_only),

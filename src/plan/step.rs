@@ -320,11 +320,14 @@ pub enum Op {
         path: String,
     },
     /// `merge-equivalent-sets` — collapse equivalent-class cliques by IRI-prefix
-    /// priority. Raw `PREFIX=SCORE` argument strings.
+    /// priority. The priorities as given, `PREFIX=SCORE` or `PREFIX`.
     MergeEquivalentSets {
-        set_prefix: Vec<String>,
-        label_prefix: Vec<String>,
-        definition_prefix: Vec<String>,
+        iri_priority: Vec<String>,
+        label_priority: Vec<String>,
+        comment_priority: Vec<String>,
+        definition_priority: Vec<String>,
+        preserve: Vec<String>,
+        reasoner: Option<String>,
     },
     /// `babelon convert` — read a Babelon translation TSV (relative to the
     /// ontology dir) and emit OWL annotation axioms. A *source* op: it ignores
@@ -1465,8 +1468,8 @@ fn op_label(op: &Op) -> String {
             if bits.is_empty() { bits.push("nothing".into()); }
             format!("repair[{}]", bits.join(", "))
         }
-        Op::MergeEquivalentSets { set_prefix, .. } => {
-            format!("merge-equivalent-sets[{}]", set_prefix.join(","))
+        Op::MergeEquivalentSets { iri_priority, .. } => {
+            format!("merge-equivalent-sets[{}]", iri_priority.join(","))
         }
         Op::Babelon { input, .. } => format!("babelon[{input}]"),
         Op::Expand { .. } => "expand[macros]".into(),
@@ -1619,8 +1622,10 @@ impl Condition {
             // What is read when the recipe runs is not decided before it: the
             // names of a listing, and whatever a reference stands for — a
             // file's contents, what a command prints, a value the run gives,
-            // a variable of the shell.
-            if t.contains(['$', '`', '{']) || crate::plan::listing::holds_stand_in(t) {
+            // a variable of the shell, the text of a pattern target's name and
+            // what the target computes from it.
+            let of_a_name = crate::plan::stem_values::holds_mark(t);
+            if of_a_name || t.contains(['$', '`', '{']) || crate::plan::listing::holds_stand_in(t) {
                 return None;
             }
             let inner = t
