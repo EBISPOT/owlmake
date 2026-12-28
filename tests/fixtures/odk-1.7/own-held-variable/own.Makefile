@@ -6,3 +6,8 @@ $(MIRRORDIR)/foodon.owl: download-mirror-foodon
 	                        --base-iri $(OBOBASE)/FOODON --axioms external --trim false \
 	                 convert --format ofn --output $@ ; \
 	fi
+
+# The download of another mirror, from an address of the repository's own: the
+# mirror is still made from what it writes.
+download-mirror-go: | $(TMPDIR)
+	odk-helper download --output $(TMPDIR)/$@.owl --reference $(MIRRORDIR)/go.owl http://example.org/go.owl

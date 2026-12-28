@@ -682,21 +682,24 @@ fn a_file_names_the_standard_build_it_is_written_against() {
 /// A mirror of the repository's own reads `OBOBASE` in an ontology command, so the
 /// file holds the variable to its value (`assigned`). The downloads of the other
 /// mirrors hold that value too, and the file does not state them: they are the
-/// standard build's. And a pattern rule of its own for the components has the file
-/// state the components, each naming the stamp it needs: it states the stamps as
-/// well, which are intermediates only while no rule names them.
+/// standard build's, but for the one the repository gives an address of its own,
+/// whose mirror is made from what it writes all the same. And a pattern rule of
+/// its own for the components has the file state the components, each naming the
+/// stamp it needs: it states the stamps as well, which are intermediates only
+/// while no rule names them.
 #[test]
 fn a_file_states_no_standard_target_that_follows_from_the_rest_of_it() {
     let stated = |fixture: &str| {
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.7").join(fixture);
         let root = repository_for(&fixture, "stated");
         let spec = OdkRepo::spec_for(&root).expect("writing the file");
+        let (_, problems) = file_alone_differences(&root, "stated", true);
+        assert!(problems.is_empty(), "{}: {}", fixture.display(), problems.join("\n"));
         let _ = std::fs::remove_dir_all(&root);
-        assert!(spec.use_builtin_rules);
         let targets = spec.targets.iter().map(|t| t.target.clone()).collect::<Vec<_>>();
         (targets, spec.assigned.keys().cloned().collect::<Vec<_>>())
     };
-    assert_eq!(stated("own-held-variable"), (vec![], vec!["OBOBASE".to_string()]));
+    assert_eq!(stated("own-held-variable"), (vec!["download-mirror-go".to_string()], vec!["OBOBASE".to_string()]));
     let (targets, _) = stated("own-component-pattern");
     for stamp in ["tmp/stamp-component-one.owl", "tmp/stamp-component-two.owl"] {
         assert!(targets.iter().any(|t| t == stamp), "the file does not state `{stamp}`: {targets:?}");
