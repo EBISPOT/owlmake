@@ -649,10 +649,13 @@ pub fn step(
     // `-g,--use-graphs true` resolves the `owl:imports` closure and MERGES it into
     // the model before the store is loaded, so the single graph the query sees is
     // the root ontology unioned with everything it imports. Without the flag the
-    // root document is loaded on its own and only its own axioms are visible.
+    // root document is loaded on its own and only its own axioms are visible, and so
+    // they are for an ontology that imports nothing, though it has a closure that
+    // outlives its imports.
     // An on-disk dataset is made from its own `--input`, whatever the chain holds.
     let input = args.input.as_deref().filter(|_| piped.is_none() || !(on_disk || create_tdb));
-    let mut model = if use_graphs {
+    let imports_nothing = piped.as_ref().is_some_and(crate::model::Model::outlives_imports);
+    let mut model = if use_graphs && !imports_nothing {
         crate::cmd::take_or_load(piped, input, &args.common)?
     } else {
         crate::cmd::take_or_load_no_imports(piped, input, &args.common)?

@@ -1,0 +1,11 @@
+Prefix(:=<http://example.org/>)
+Prefix(note:=<http://example.org/notes/>)
+Ontology(<http://example.org/named.owl>
+<http://example.org/2024/named.owl>
+Import(<http://example.org/names.owl>)
+Declaration(Class(:A))
+SubClassOf(:A :B)
+SubClassOf(:E :D)
+AnnotationAssertion(note:own :A "x")
+AnnotationAssertion(note:term :B "x")
+)

@@ -1791,10 +1791,9 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     // without declaring it, are stated for the translation and taken back out of
     // what it makes.
     let undeclared = read.property_kinds.iter().filter(|k| !k.declared).map(|k| (k.kind, k.property));
-    let stand_ins = read.stand_ins.iter().map(|&t| (entities::Kind::AnnotationProperty, t));
     let several = property_kinds::Several::of(&read);
     let lent: Vec<(entities::Kind, rdfxml::order::Term)> =
-        read.lent.iter().copied().chain(undeclared).chain(stand_ins).filter(|k| several.lends(*k)).collect();
+        read.lent.iter().copied().chain(undeclared).filter(|k| several.lends(*k)).collect();
     // Which expressions are one node is a property of the source that every later
     // step needs, and the expressions the statements translate to do not say it.
     let sharing = shared_key::sharing(&read.statements);
@@ -1802,7 +1801,6 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     let mut lent: Vec<(entities::Kind, String)> =
         lent.into_iter().map(|(kind, t)| (kind, read.statements.name(t).to_string())).collect();
     let classes_apart = read.statements.declare_properties_last();
-    let rules_filled = read.statements.fill_rule_sides();
     let iris_stood_for = read.ontologies_apart || read.datatypes_apart || !classes_apart.is_empty();
     lent.extend(classes_apart);
     let ordinary = read.ordinary;
@@ -1823,16 +1821,16 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
         use horned_owl::model::MutableOntology;
         ont.remove(&entities::declaration_of(&b, *kind, iri).into());
     }
-    if !read.stand_ins.is_empty() {
-        name_individuals_annotated(&b, &mut ont);
-    }
     if iris_stood_for {
         name_iris(&mut ont, rdfxml::stood_for_iri);
-    }
-    if rules_filled {
-        empty_rule_sides(&mut ont);
+        name_no_node(&mut ont);
     }
     several.restate(&b, &mut ont);
+    name_atoms(&mut ont, &read.atoms);
+    for assertion in read.assertions {
+        use horned_owl::model::MutableOntology;
+        ont.insert(assertion);
+    }
     set_anon_counter(read.next);
     set_made_entities(read.made);
     for (kind, entity) in &read.made_entities {
@@ -1923,45 +1921,19 @@ fn one_target(statements: &rdfxml::Triples) -> std::collections::HashSet<(String
     edges.into_values().filter_map(|(source, property)| Some((source?, property?))).collect()
 }
 
-/// Take the atoms that stand for nothing ([`rdfxml::NO_ATOM`]) off the rules of `ont`.
-fn empty_rule_sides(ont: &mut Onto) {
-    use horned_owl::model::{Atom, ClassExpression, Component, MutableOntology, RcStr};
-    let stands_for_none = |atom: &Atom<RcStr>| {
-        matches!(atom, Atom::ClassAtom { pred: ClassExpression::Class(class), .. } if class.0.as_ref() == rdfxml::NO_ATOM)
-    };
-    let filled = |ac: &&horned_owl::model::AnnotatedComponent<RcStr>| match &ac.component {
-        Component::Rule(rule) => rule.body.iter().chain(&rule.head).any(stands_for_none),
-        _ => false,
-    };
-    let read: Vec<_> = ont.iter().filter(filled).cloned().collect();
+/// Have the rules of `ont` hold the atoms, of `atoms`, that theirs stand for
+/// ([`rdfxml::atom_stood_for`]).
+fn name_atoms(ont: &mut Onto, atoms: &[horned_owl::model::Atom<horned_owl::model::RcStr>]) {
+    use horned_owl::model::{Component, MutableOntology};
+    let read: Vec<_> = ont.iter().filter(|ac| matches!(ac.component, Component::Rule(_))).cloned().collect();
     for stand_in in read {
         ont.remove(&stand_in);
         let mut named = stand_in;
         if let Component::Rule(rule) = &mut named.component {
-            rule.body.retain(|atom| !stands_for_none(atom));
-            rule.head.retain(|atom| !stands_for_none(atom));
+            for side in [&mut rule.body, &mut rule.head] {
+                *side = side.iter().filter_map(|atom| rdfxml::atom_stood_for(atom, atoms)).collect();
+            }
         }
-        ont.insert(named);
-    }
-}
-
-/// Have each annotation assertion of `ont` under a stand-in
-/// ([`rdfxml::Read::stand_ins`]) name the property and the anonymous individual it
-/// stands for.
-fn name_individuals_annotated(b: &horned_owl::model::Build<horned_owl::model::RcStr>, ont: &mut Onto) {
-    use horned_owl::model::{AnnotatedComponent, AnnotationAssertion, AnnotationSubject, Component, MutableOntology};
-    let named = |ac: &AnnotatedComponent<horned_owl::model::RcStr>| {
-        let Component::AnnotationAssertion(AnnotationAssertion { subject, ann }) = &ac.component else { return None };
-        let AnnotationSubject::AnonymousIndividual(node) = subject else { return None };
-        let (property, individual) = rdfxml::stood_for(&ann.ap.0, &node.0)?;
-        let mut ann = ann.clone();
-        ann.ap = b.annotation_property(property);
-        let subject = b.anon(individual).into();
-        Some(AnnotatedComponent { component: AnnotationAssertion { subject, ann }.into(), ann: ac.ann.clone() })
-    };
-    let read: Vec<_> = ont.iter().filter_map(|ac| Some((ac.clone(), named(ac)?))).collect();
-    for (stand_in, named) in read {
-        ont.remove(&stand_in);
         ont.insert(named);
     }
 }
@@ -2009,6 +1981,19 @@ fn name_iris(ont: &mut Onto, stood_for: fn(&str) -> Option<&str>) {
     for (stand_in, named) in read {
         ont.remove(&stand_in);
         ont.insert(named);
+    }
+}
+
+/// Take the label of a blank node, which is no IRI, off the ontology of `ont` it names.
+fn name_no_node(ont: &mut Onto) {
+    use horned_owl::model::{Component, MutableOntology, OntologyID};
+    let named = ont.iter().find(|ac| match &ac.component {
+        Component::OntologyID(OntologyID { iri: Some(iri), .. }) => iri.starts_with("_:"),
+        _ => false,
+    });
+    if let Some(named) = named.cloned() {
+        ont.remove(&named);
+        ont.insert(OntologyID { iri: None, viri: None });
     }
 }
 

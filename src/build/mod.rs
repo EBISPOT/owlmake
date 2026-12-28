@@ -1565,10 +1565,6 @@ pub fn run_target_recipe(
 /// starts inheriting the document's prefixes.
 const ROBOT_1_9_9: (u32, u32, u32) = (1, 9, 9);
 
-/// The artefact-format generation of a build whose plan states no version: the
-/// newest whose version-dependent behaviours are owlmake's own conventions.
-const CURRENT_ROBOT: (u32, u32, u32) = (1, 9, 10);
-
 /// Apply the byte-level output conventions a repo's existing releases were made
 /// under, from the one plan field that records which side of the boundary it is
 /// on.
@@ -1635,10 +1631,11 @@ impl Emulation {
 static EMULATION: std::sync::Mutex<Option<Emulation>> = std::sync::Mutex::new(None);
 
 /// Put this process under `emulation`, setting every byte behaviour it decides
-/// (see [`set_robot_behaviours`]). `None` returns them to the conventions of a
-/// run no plan governs.
+/// (see [`set_robot_behaviours`]). `None`, a run no plan governs, and a plan that
+/// states no version both have owlmake's own conventions, so a step writes what
+/// its command writes when it is run by hand.
 pub fn set_emulation(emulation: Option<Emulation>) {
-    let robot = emulation.map(|e| e.robot.unwrap_or(CURRENT_ROBOT));
+    let robot = emulation.and_then(|e| e.robot);
     let post_1_9_9 = robot.map(|v| v >= ROBOT_1_9_9);
     let own_conventions = !emulation.is_some_and(|e| e.is_stated());
     crate::io::obograph::set_nest_axiom_anns(post_1_9_9.unwrap_or(true));
@@ -5252,11 +5249,15 @@ fn run_cli_robot_step(
     // anything else is a command line reading its OWN input, and must read it.
     pipeline_input: Option<&Path>,
 ) -> Result<crate::model::Model> {
-    // A make the recipe starts builds targets. It is given no ontology and leaves none, and
-    // `-i` says something else to it. What it is given are the names of targets, wherever
-    // their files are.
-    if is_sub_make(name) {
-        let argv: Vec<String> = std::iter::once(name.to_string()).chain(args.iter().cloned()).collect();
+    // A command that takes no ontology is given none and leaves none: to a make the recipe
+    // starts, `-i` says something else. What a make is given are the names of targets,
+    // wherever their files are.
+    if !takes_an_ontology(name) {
+        let mut argv = vec![name.to_string()];
+        argv.extend(match is_sub_make(name) {
+            true => args.to_vec(),
+            false => resolve_published_argv(repo, args),
+        });
         recipe::run_owlmake_args_printing_to(&argv, &repo.dir, &repo.environment_with(environment)?, console_file())
             .with_context(|| format!("step: {name}"))?;
         return Ok(model);
@@ -5471,7 +5472,7 @@ fn model_read_by(steps: &[Step]) -> bool {
         match step {
             Step::Boundary { .. } => return false,
             Step::Op(_) | Step::Partial { .. } => return true,
-            Step::OwlmakeCli { name, .. } if is_sub_make(name) => {}
+            Step::OwlmakeCli { name, .. } if !takes_an_ontology(name) => {}
             Step::OwlmakeCli { .. } => return true,
             Step::Branch { then_steps, else_steps, .. } => {
                 if model_read_by(then_steps) || model_read_by(else_steps) {
@@ -7004,7 +7005,7 @@ fn command_writes(cmd: &[Step], target: &str) -> bool {
 pub(crate) fn works_on_model(step: &Step) -> bool {
     match step {
         Step::Op(_) | Step::Partial { .. } | Step::Boundary { .. } => true,
-        Step::OwlmakeCli { name, .. } => !is_sub_make(name),
+        Step::OwlmakeCli { name, .. } => takes_an_ontology(name),
         Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter().any(works_on_model),
         Step::Branch { then_steps, else_steps, .. } => then_steps.iter().chain(else_steps).any(works_on_model),
         _ => false,
@@ -7017,7 +7018,7 @@ pub(crate) fn works_on_model(step: &Step) -> bool {
 fn threads_a_model(steps: &[Step]) -> bool {
     steps.iter().any(|s| match s {
         Step::Op(_) | Step::Partial { .. } => true,
-        Step::OwlmakeCli { name, .. } => !is_sub_make(name),
+        Step::OwlmakeCli { name, .. } => takes_an_ontology(name),
         _ => false,
     })
 }
@@ -7026,6 +7027,14 @@ fn threads_a_model(steps: &[Step]) -> bool {
 /// the ontology in memory nor leaves one.
 fn is_sub_make(name: &str) -> bool {
     name == "make"
+}
+
+/// Whether the command `name` works on an ontology: every one does but a sub-make
+/// and `export-prefixes`, which writes the prefixes of its own command line and has
+/// no option that names an ontology. The commands around it work on theirs as if it
+/// did not stand there.
+pub(crate) fn takes_an_ontology(name: &str) -> bool {
+    !is_sub_make(name) && name != "export-prefixes"
 }
 
 /// The paths this recipe's steps write by building something, as against by
@@ -8786,7 +8795,15 @@ fn run_op(
                         })
                         .collect()
                 };
-                let imports = read_closure(&model, catalog)?;
+                let imports = match model.outlives_imports() {
+                    true => Vec::new(),
+                    false => read_closure(&model, catalog)?,
+                };
+                // Nothing is attributed to the ontologies of a closure that outlives the
+                // model's imports: they are merged in as the axioms they lend.
+                if model.outlives_imports() && opts.collapse_import_closure {
+                    lend_closure(repo, &mut model, catalog)?;
+                }
                 let target = crate::cmd::merge::Input::new(model, imports, opened.is_some());
                 let mut rest = Vec::new();
                 let own = by_its_own();
