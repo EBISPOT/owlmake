@@ -130,13 +130,20 @@ fn shell_default<'a>(text: &'a str, name: &str) -> Option<&'a str> {
 
 /// The ROBOT an ODK image ships.
 ///
-/// Only the boundary that changes artefact BYTES is modelled: `odkfull:v1.6`
-/// ships ROBOT 1.9.8 and `odkfull:v1.6.1` ships 1.9.10. Everything
-/// older than v1.6.1 is older than 1.9.9 too, and anything newer is read as the
-/// newest ROBOT owlmake models — the point of this map is which side of 1.9.9 a
-/// repo sits on, not a full release table.
+/// Only the boundaries that change artefact BYTES are modelled, 1.9.9 and 1.9.11:
+/// `odkfull:v1.6` ships ROBOT 1.9.8, `odkfull:v1.6.1` ships 1.9.10 and
+/// `odkfull:v1.7` ships 1.9.11. Everything older than v1.6.1 is older than 1.9.9
+/// too, and anything newer than it is read as the newest ROBOT owlmake models —
+/// the point of this map is which side of each boundary a repo sits on, not a
+/// full release table.
 pub fn odk_robot_version(odk: Version) -> Version {
-    if odk >= (1, 6, 1) { (1, 9, 10) } else { (1, 9, 8) }
+    if odk > (1, 6, 1) {
+        (1, 9, 11)
+    } else if odk == (1, 6, 1) {
+        (1, 9, 10)
+    } else {
+        (1, 9, 8)
+    }
 }
 
 /// The dosdp-tools release an ODK release ships: 0.19.3 up to v1.6.1, and the
@@ -212,9 +219,10 @@ mod tests {
     }
 
     #[test]
-    fn the_odk_image_decides_which_side_of_robot_1_9_9_a_repo_is_on() {
+    fn the_odk_image_decides_which_robot_a_repo_writes_as() {
         assert_eq!(odk_robot_version((1, 6, 0)), (1, 9, 8));
         assert_eq!(odk_robot_version((1, 6, 1)), (1, 9, 10));
+        assert_eq!(odk_robot_version((1, 7, 0)), (1, 9, 11));
         assert!(odk_robot_version((1, 5, 4)) < (1, 9, 9));
     }
 }

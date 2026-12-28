@@ -59,3 +59,8 @@ t60.csv	merge -i bare.ofn export --header ID --include classes --export t60.csv
 t61.ofn	reason -i x.ofn --include-indirect true -o t61.ofn
 t62.csv	reason -i x.ofn --include-indirect true -r hermit query --query graph.rq t62.csv
 t63.csv	reason -i x.ofn --include-indirect true --axiom-generators ClassAssertion --exclude-owl-thing true export --header ID --export t63.csv
+t64.csv	reason -i x.ofn --create-new-ontology true query --use-graphs true --query graph.rq t64.csv
+t65.csv	reason -i x.ofn --create-new-ontology-with-annotations true query --use-graphs true --query graph.rq t65.csv
+t66.csv	reason -i x.ofn --create-new-ontology true reduce query --use-graphs true --query graph.rq t66.csv
+t67.ofn	reason -i x.ofn --create-new-ontology true query --use-graphs true --query graph.rq t67.csv merge -o t67.ofn
+t68.csv	reason -i x.ofn query --use-graphs true --query graph.rq t68.csv

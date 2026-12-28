@@ -13,6 +13,7 @@ pub mod listing;
 pub mod made;
 pub mod names;
 pub mod shell;
+pub mod stem_values;
 pub mod stems;
 pub mod step;
 
@@ -138,6 +139,9 @@ pub struct ArtefactPlan {
     /// value for every target, so a run that gives one of these another is refused
     /// where the target would be made.
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
+    /// Of a pattern target: what its rule computes from the text its name holds, in
+    /// the order the target's texts refer to them ([`stem_values`]).
+    pub stem_values: Vec<stem_values::StemValue>,
     /// What the target's recipe gives to the recipes run after it, and takes from
     /// those run before it.
     pub recipe_variables: RecipeVariables,
@@ -659,6 +663,10 @@ impl GoalCase {
     }
 }
 
+/// The switches of the standard build, which every repository has, whether or not it has
+/// anything under one.
+pub const STANDARD_SWITCHES: [&str; 5] = ["MIR", "IMP", "PAT", "COMP", "IMP_LARGE"];
+
 /// What a switch's group is CALLED. The abbreviations are the build
 /// configuration's; the group name is what a person types, so the three whose
 /// meaning is established are spelled out and anything else keeps its own name,
@@ -815,6 +823,8 @@ pub struct Branch {
     pub always: bool,
     pub terminal: bool,
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
+    /// What this branch of a pattern target computes from the text of the name.
+    pub stem_values: Vec<stem_values::StemValue>,
     /// As [`ArtefactPlan::recipe_variables`].
     pub recipe_variables: RecipeVariables,
 }
@@ -837,6 +847,7 @@ impl Branch {
             always: plan.always,
             terminal: plan.terminal,
             own_variables: plan.own_variables.clone(),
+            stem_values: plan.stem_values.clone(),
             recipe_variables: plan.recipe_variables.clone(),
         }
     }
@@ -876,6 +887,12 @@ impl ArtefactPlan {
     /// among them.
     pub fn has_a_recipe(&self) -> bool {
         !self.steps.is_empty() || !self.recipe_variables.gives.is_empty()
+    }
+
+    /// What dates the target: each thing it needs but the order-only ones, whose age says
+    /// nothing.
+    pub fn dating_needs(&self) -> impl Iterator<Item = &str> {
+        self.needs.iter().filter(|need| !self.order_only.contains(need)).map(String::as_str)
     }
 
     /// Whether the recipe writes a file of the target's name, where that is one: not
@@ -976,6 +993,7 @@ impl ArtefactPlan {
         self.always = branch.always;
         self.terminal = branch.terminal;
         self.own_variables = branch.own_variables;
+        self.stem_values = branch.stem_values;
         self.recipe_variables = branch.recipe_variables;
         self.own_rule = branch.own_rule;
         self.by_pattern = branch.by_pattern;
@@ -1030,9 +1048,10 @@ pub struct ImportPlan {
     /// makes it, and never what dates the mirror. The directory the mirrors are in is
     /// none of these where its rule only makes it, since the build does.
     pub mirror_order_only: Vec<String>,
-    /// The mirror's file is named by pattern rules alone and a phony target makes it
-    /// (`mirror/%.owl: mirror-%`): an intermediate that is out of date on every run.
-    /// While it is not there, the module is made again however new the module is.
+    /// The mirror's file is named by pattern rules alone (`mirror/%.owl: mirror-%`,
+    /// `mirror/%.owl: pin`): an intermediate. While it is not there, the module is made
+    /// again only where what the mirror is made from is newer than the module, as what a
+    /// phony target makes always is.
     pub mirror_intermediate: bool,
 }
 

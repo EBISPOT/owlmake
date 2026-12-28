@@ -1,0 +1,32 @@
+exit 2
+make kept.txt
+cat upstream/a.ofn > mirror/a.owl
+echo made mirror/a.owl >> runs.txt
+cat mirror/a.owl > imports/a_import.owl
+echo made imports/a_import.owl >> runs.txt
+cat imports/a_import.owl > kept.txt
+echo made kept.txt >> runs.txt
+echo "# up to date" >> runs.txt
+make kept.txt
+cat upstream/a.ofn > mirror/a.owl
+echo made mirror/a.owl >> runs.txt
+cat mirror/a.owl > imports/a_import.owl
+echo made imports/a_import.owl >> runs.txt
+cat imports/a_import.owl > kept.txt
+echo made kept.txt >> runs.txt
+echo "# -B" >> runs.txt
+make -B kept.txt
+cat upstream/a.ofn > mirror/a.owl
+echo made mirror/a.owl >> runs.txt
+cat mirror/a.owl > imports/a_import.owl
+echo made imports/a_import.owl >> runs.txt
+cat imports/a_import.owl > kept.txt
+echo made kept.txt >> runs.txt
+echo "# -B, the module" >> runs.txt
+make -B imports/a_import.owl
+cat upstream/a.ofn > mirror/a.owl
+echo made mirror/a.owl >> runs.txt
+cat mirror/a.owl > imports/a_import.owl
+echo made imports/a_import.owl >> runs.txt
+echo "# -B, the mirrors' rules off" >> runs.txt
+make -B MIR=false kept.txt

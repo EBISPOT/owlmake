@@ -342,9 +342,6 @@ fn no_new_environment_variables_decide_output() {
         // Traces which classes each subset closure round pulls in, and the
         // axiom that pulled them, to stderr. The closure itself is unchanged.
         "OM_DEBUG_SUBSET",
-        // Prints which import modules an edit-file consumer is given as
-        // prerequisites, and why one is left out; changes nothing.
-        "OM_CLOSURE_DEBUG",
         // Prints each shared-occurrence node event of the blank-node numbering
         // pass (first allocation, reuse) to stderr; the numbering is unchanged.
         "OM_SUBTREE_DEBUG",
@@ -911,7 +908,7 @@ fn ingest_reads_of_the_tree_are_counted() {
         ("odk/makefile.rs", 3),
         // The files it includes, and whether one named under `$(wildcard …)` is there.
         ("odk/makefile/included.rs", 2),
-        ("odk/planner.rs", 10),
+        ("odk/planner.rs", 4),
         // `update_repo`, which writes the repository's files, reads them first.
         ("odk/update.rs", 6),
         // The workflows and the wrapper that name the releases a build runs.
@@ -1068,6 +1065,27 @@ fn a_process_a_step_starts_is_given_what_the_plan_exports() {
     }
     assert!(offenders.is_empty(), "started with the run's assignments alone; use `Repo::environment`:\n{}", offenders.join("\n"));
     assert_eq!(captures, 2, "the captures of the plan and of a target are the two places that take them");
+}
+
+/// **A file the build dates "now" is dated by `date_now`.** The clock a program reads is
+/// finer than the one the system dates files with and runs ahead of it, so a file given the
+/// program's time can be newer than one written after it, and what is made from it at once
+/// is made again by the next build.
+#[test]
+fn a_file_is_dated_now_in_one_place() {
+    let mut files = Vec::new();
+    rust_files(&src_root().join("build"), &mut files);
+    let mut dated = Vec::new();
+    for file in files {
+        let name = file.file_name().unwrap().to_string_lossy().into_owned();
+        for (n, line) in std::fs::read_to_string(&file).unwrap().lines().enumerate() {
+            let code = line.split("//").next().unwrap_or("");
+            if (code.contains("set_modified(") || code.contains("set_times(")) && name != "recipe.rs" {
+                dated.push(format!("{name}:{}: {}", n + 1, line.trim()));
+            }
+        }
+    }
+    assert!(dated.is_empty(), "call `recipe::date_now`, or `set_file_mtime` for a time that is given:\n{}", dated.join("\n"));
 }
 
 /// **A dry run is the build's own walk.** `om make -n` prints a recipe where a build

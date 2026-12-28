@@ -1,0 +1,45 @@
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix swrl: <http://www.w3.org/2003/11/swrl#> .
+@prefix swrlb: <http://www.w3.org/2003/11/swrlb#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+ex:o a owl:Ontology .
+ex:A a owl:Class .
+ex:B a owl:Class .
+ex:C a owl:Class .
+ex:p a owl:ObjectProperty .
+ex:d a owl:DatatypeProperty .
+<urn:x> a swrl:Variable .
+<urn:y> a swrl:Variable .
+# An atom with an IRI, which has a label.
+ex:atom a swrl:ClassAtom ; rdfs:label "an atom" ; swrl:classPredicate ex:A ; swrl:argument1 <urn:x> .
+[] a swrl:Imp ; rdfs:label "named atom" ; swrl:body ( ex:atom ) ;
+    swrl:head ( [ a swrl:ClassAtom ; swrl:classPredicate ex:B ; swrl:argument1 <urn:x> ] ) .
+# One list that is a side of two rules, and has an expression.
+_:shared a swrl:AtomList ;
+    rdf:first [ a swrl:ClassAtom ; swrl:argument1 <urn:x> ;
+        swrl:classPredicate [ a owl:Restriction ; owl:onProperty ex:p ; owl:someValuesFrom ex:B ] ] ;
+    rdf:rest [ a swrl:AtomList ;
+        rdf:first [ a swrl:IndividualPropertyAtom ; swrl:propertyPredicate [ owl:inverseOf ex:p ] ;
+            swrl:argument1 <urn:x> ; swrl:argument2 <urn:y> ] ;
+        rdf:rest () ] .
+[] a swrl:Imp ; rdfs:label "shared list" ; swrl:body _:shared ;
+    swrl:head ( [ a swrl:ClassAtom ; swrl:classPredicate ex:B ; swrl:argument1 <urn:x> ] ) .
+[] a swrl:Imp ; rdfs:label "shared list again" ; swrl:body _:shared ;
+    swrl:head ( [ a swrl:ClassAtom ; swrl:classPredicate ex:C ; swrl:argument1 <urn:x> ] ) .
+# A variable nothing types, an individual, and a list that does not end.
+[] a swrl:Imp ; rdfs:label "untyped variable" ;
+    swrl:body [ a swrl:AtomList ;
+        rdf:first [ a swrl:DatavaluedPropertyAtom ; swrl:propertyPredicate ex:d ;
+            swrl:argument1 ex:i ; swrl:argument2 <urn:z> ] ;
+        rdf:rest [ a swrl:AtomList ;
+            rdf:first [ a swrl:DataRangeAtom ; swrl:argument1 <urn:z> ;
+                swrl:dataRange [ a rdfs:Datatype ; owl:oneOf ( 1 2 ) ] ] ] ] ;
+    swrl:head ( [ a swrl:DifferentIndividualsAtom ; swrl:argument1 <urn:x> ; swrl:argument2 <urn:y> ] ) .
+# Built-ins with no argument, and with one nothing types a variable.
+[] a swrl:Imp ; rdfs:label "built-ins" ;
+    swrl:body ( [ a swrl:BuiltinAtom ; swrl:builtin swrlb:add ; swrl:arguments () ]
+        [ a swrl:BuiltinAtom ; swrl:builtin swrlb:lessThan ; swrl:arguments ( ex:v "5"^^xsd:integer ) ] ) ;
+    swrl:head ( [ a swrl:SameIndividualAtom ; swrl:argument1 <urn:x> ; swrl:argument2 ex:i ] ) .

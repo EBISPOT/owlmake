@@ -1,0 +1,15 @@
+imports:
+a_import.owl
+
+mirror:
+made got.txt
+made mirror/a.owl
+made imports/a_import.owl
+made kept.txt
+# got.txt is gone and its source is newer
+made got.txt
+made kept.txt
+# the module is not taken as new
+made mirror/a.owl
+made imports/a_import.owl
+made kept.txt

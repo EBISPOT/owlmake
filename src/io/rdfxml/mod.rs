@@ -13,12 +13,15 @@ pub(crate) mod parse;
 use std::rc::Rc;
 
 use anyhow::Result;
+use horned_owl::model::{
+    AnnotatedComponent, AnnotationProperty, AnnotationValue, Atom, Build, DArgument, IArgument, RcStr, Variable,
+};
 use oxigraph::model::{BlankNode, Literal, NamedNode, NamedOrBlankNode, Triple};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::io::entities::Kind;
 use crate::io::imports::KindSet;
-use order::{Lit, Term};
+use order::{Lit, Order, Term, RDF, SWRL};
 
 const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
@@ -63,14 +66,10 @@ pub(crate) struct Read {
     /// entities of its internal subset, then its namespace declarations (the
     /// default namespace's name is empty).
     pub prefixes: Vec<(String, String)>,
-    /// The properties that stand in `statements` for the ones an anonymous
-    /// individual is annotated by and that say what a node is elsewhere: OWL's own
-    /// annotation properties ([`OWL_ANNOTATION_PROPERTIES`]), a cardinality and a facet.
-    /// A statement under one is about a node of its own ([`stood_for`]).
-    pub stand_ins: Vec<Term>,
     /// Whether an ontology goes by another IRI in what `statements` say of the
     /// ontology ([`stood_for_iri`]): the document says something else of its
-    /// own, as that it is an individual of a class.
+    /// own, as that it is an individual of a class, or the ontology has no IRI and an
+    /// axiom node annotates its header.
     pub ontologies_apart: bool,
     /// Whether a datatype goes by another IRI ([`stood_for_iri`]) where `statements`
     /// say that it is equivalent to a class.
@@ -99,8 +98,14 @@ pub(crate) struct Read {
     pub made: u64,
     /// The statements each blank node is read by as an expression.
     pub definitions: Vec<order::Definition>,
-    /// The blank nodes a cardinality or a facet annotates ([`order::Names::annotating`]).
+    /// The blank nodes a cardinality or a facet annotates ([`order::Names::annotated`]).
     pub annotated_by_cardinality: Vec<Term>,
+    /// What the reader makes of the statements it reads as assertions itself, which
+    /// `statements` leave out ([`order::Names::assertions`]).
+    pub assertions: Vec<AnnotatedComponent<RcStr>>,
+    /// The atoms of the rules, which `statements` have others stand for
+    /// ([`Statements::state_rules`]).
+    pub atoms: Vec<Atom<RcStr>>,
 }
 
 /// A statement of the document the reader reads nothing from: its nodes by name,
@@ -114,34 +119,12 @@ pub(crate) struct Unread {
     pub literal: bool,
 }
 
-/// The annotation properties OWL defines in its own namespace. A statement
-/// under one of them about an anonymous individual annotates the individual,
-/// as a statement under any other annotation property does: the obsoletion
-/// stub `_:x owl:deprecated true` beside `_:x obo:IAO_0100001 …` is one
-/// individual with two annotations.
-const OWL_ANNOTATION_PROPERTIES: [&str; 5] = [
-    "http://www.w3.org/2002/07/owl#deprecated",
-    "http://www.w3.org/2002/07/owl#versionInfo",
-    "http://www.w3.org/2002/07/owl#priorVersion",
-    "http://www.w3.org/2002/07/owl#backwardCompatibleWith",
-    "http://www.w3.org/2002/07/owl#incompatibleWith",
-];
-
-/// What the name of a property that stands for another starts with, before the
-/// other's.
-const STAND_IN: &str = "urn:owlmake:annotates-an-individual:";
-
 /// What the label of a node that stands for an anonymous individual ends with,
 /// after the individual's.
 const STOOD_IN: char = '~';
 
-/// The property and the anonymous individual that `property` and `node`, of an
-/// annotation assertion read from statements with [`Read::stand_ins`], stand for.
-pub(crate) fn stood_for<'a>(property: &'a str, node: &'a str) -> Option<(&'a str, &'a str)> {
-    Some((property.strip_prefix(STAND_IN)?, node.trim_end_matches(STOOD_IN)))
-}
-
-/// What an IRI that stands for an ontology's starts with, before the ontology's.
+/// What an IRI that stands for an ontology's starts with, before the ontology's, or
+/// before the label of its node where it has none.
 const ONTOLOGY_STAND_IN: &str = "urn:owlmake:names-an-ontology:";
 
 /// What an IRI that stands for a property's where it is a class or a datatype, or for a
@@ -155,9 +138,38 @@ pub(crate) fn stood_for_iri(iri: &str) -> Option<&str> {
     iri.strip_prefix(ONTOLOGY_STAND_IN).or_else(|| iri.strip_prefix(CLASS_STAND_IN))
 }
 
-/// The class of the atom that stands for a side of a rule with nothing on it
-/// ([`Triples::fill_rule_sides`]).
-pub(crate) const NO_ATOM: &str = "urn:owlmake:no-atom";
+/// What the variable of an atom that stands for one of a rule's starts with, before the
+/// atom's place in [`Read::atoms`]. The atom that stands for a side of a rule with nothing
+/// on it has no place.
+const ATOM_STAND_IN: &str = "urn:owlmake:atom:";
+
+/// The class of an atom that stands for one that no class expression is a part of.
+const NO_CLASS: &str = "urn:owlmake:no-class";
+
+/// The atom of a rule that `read`, of a rule read from the statements of
+/// [`Statements::state_rules`], stands for: the one of `atoms` its variable names, with
+/// the expression that `read` has. `None` where it stands for nothing.
+pub(crate) fn atom_stood_for(read: &Atom<RcStr>, atoms: &[Atom<RcStr>]) -> Option<Atom<RcStr>> {
+    use horned_owl::model::{Atom::*, ClassExpression, IArgument};
+    let (ClassAtom { arg: IArgument::Variable(at), .. }
+    | DataRangeAtom { arg: DArgument::Variable(at), .. }
+    | ObjectPropertyAtom { args: (IArgument::Variable(at), _), .. }) = read
+    else {
+        return None;
+    };
+    let mut atom = atoms.get(at.0.strip_prefix(ATOM_STAND_IN)?.parse::<usize>().ok()?)?.clone();
+    match (&mut atom, read) {
+        (ClassAtom { pred, .. }, ClassAtom { pred: read, .. })
+            if !matches!(read, ClassExpression::Class(none) if none.0.as_ref() == NO_CLASS) =>
+        {
+            *pred = read.clone()
+        }
+        (DataRangeAtom { pred, .. }, DataRangeAtom { pred: read, .. }) => *pred = read.clone(),
+        (ObjectPropertyAtom { pred, .. }, ObjectPropertyAtom { pred: read, .. }) => *pred = read.clone(),
+        _ => {}
+    }
+    Some(atom)
+}
 
 /// What an IRI that stands for a property's starts with, before the property's, where
 /// the property is one of [`Read::ordinary`].
@@ -307,89 +319,6 @@ impl Triples {
             let named = DECLARED.iter().find(|(_, k)| k == kind).and_then(|(name, _)| self.term(name));
             self.statements.extend(named.map(|named| (*t, rdf_type, Object::Node(named))));
         }
-    }
-
-    /// Give each side of a SWRL rule that has nothing on it one atom, of the class
-    /// [`NO_ATOM`], since the reader takes a rule by the atoms of both: a side whose list
-    /// is `rdf:nil`, and one the document does not state.
-    ///
-    /// Returns whether any was given one.
-    pub(crate) fn fill_rule_sides(&mut self) -> bool {
-        const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
-        const SWRL: &str = "http://www.w3.org/2003/11/swrl#";
-        let Some(imp) = self.term(&format!("{SWRL}Imp")) else { return false };
-        let [Some(rdf_type), Some(body), Some(head)] =
-            [RDF_TYPE.to_string(), format!("{SWRL}body"), format!("{SWRL}head")].map(|name| self.term(&name))
-        else {
-            return false;
-        };
-        let rules: Vec<Term> = self
-            .statements
-            .iter()
-            .filter(|(s, p, o)| *p == rdf_type && *o == Object::Node(imp) && self.is_blank(*s))
-            .map(|(s, _, _)| *s)
-            .collect();
-        if rules.is_empty() {
-            return false;
-        }
-        let nil = self.term_named(&format!("{RDF}nil"));
-        // The side each statement of a rule gives, by the rule and the property.
-        let mut sides: FxHashMap<(Term, Term), usize> = FxHashMap::default();
-        for (at, (s, p, _)) in self.statements.iter().enumerate() {
-            if *p == body || *p == head {
-                sides.entry((*s, *p)).or_insert(at);
-            }
-        }
-        let mut filled = false;
-        for rule in rules {
-            for side in [body, head] {
-                let stated = sides.get(&(rule, side)).copied();
-                if stated.is_some_and(|at| self.statements[at].2 != Object::Node(nil)) {
-                    continue;
-                }
-                filled = true;
-                let list = self.list_of_no_atom(rdf_type, nil);
-                match stated {
-                    Some(at) => self.statements[at].2 = list,
-                    None => self.statements.push((rule, side, list)),
-                }
-            }
-        }
-        filled
-    }
-
-    /// State a list whose one member is an atom of the class [`NO_ATOM`].
-    fn list_of_no_atom(&mut self, rdf_type: Term, nil: Term) -> Object {
-        const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
-        const SWRL: &str = "http://www.w3.org/2003/11/swrl#";
-        let [first, rest] = ["first", "rest"].map(|name| self.term_named(&format!("{RDF}{name}")));
-        let [class_atom, argument, predicate] =
-            ["ClassAtom", "argument1", "classPredicate"].map(|name| self.term_named(&format!("{SWRL}{name}")));
-        let none = Object::Node(self.term_named(NO_ATOM));
-        let (list, atom) = (self.stand_in_node(), self.stand_in_node());
-        self.statements.extend([
-            (list, first, Object::Node(atom)),
-            (list, rest, Object::Node(nil)),
-            (atom, rdf_type, Object::Node(class_atom)),
-            (atom, argument, none),
-            (atom, predicate, none),
-        ]);
-        Object::Node(list)
-    }
-
-    /// The number of the term named `name`, which is given one where it has none.
-    fn term_named(&mut self, name: &str) -> Term {
-        self.term(name).unwrap_or_else(|| {
-            self.names.push(Rc::from(name));
-            self.names.len() as Term - 1
-        })
-    }
-
-    /// A blank node of no statement of the document.
-    fn stand_in_node(&mut self) -> Term {
-        let n = self.names.len();
-        self.names.push(Rc::from(format!("_:owlmake-stand-in-{n}")));
-        n as Term
     }
 
     /// The kind a statement of `p` and `o` declares its subject.
@@ -763,10 +692,13 @@ impl Statements {
 
     /// The document read: its statements, each once where the document first
     /// makes it, each anonymous individual labelled with the name it takes.
-    pub(crate) fn finish(mut self) -> Read {
+    pub(crate) fn finish(mut self) -> Result<Read> {
         self.strings = Default::default();
         self.annotate_classes();
         let mut names = self.order.end();
+        if let Some(refused) = names.refused.take() {
+            anyhow::bail!(refused);
+        }
         // What is functional, and neither an object nor a data property, is no
         // functional property of either kind.
         let kindless: FxHashSet<Term> = names
@@ -777,8 +709,13 @@ impl Statements {
             })
             .map(|(s, _, _)| *s)
             .collect();
-        let unread_of_made: FxHashSet<(Term, Term, Result<Term, Lit>)> =
-            names.unread.iter().filter(|(s, _, _)| names.made_entities.contains_key(s)).copied().collect();
+        // A strict reading has the reader report what nothing is read from.
+        let in_the_way: FxHashSet<(Term, Term, Result<Term, Lit>)> = names
+            .unread
+            .iter()
+            .filter(|(s, p, o)| !crate::io::run_options().strict && self.order.is_in_the_way(*s, *p, *o))
+            .copied()
+            .collect();
         let unread = self.unread(std::mem::take(&mut names.unread));
         // Under `--strict` a restriction on an annotation property is an error, so
         // none is taken for anything else.
@@ -786,7 +723,7 @@ impl Statements {
         if strict {
             names.annotation_restrictions.clear();
             names.made_entities.clear();
-            names.annotating.clear();
+            names.annotated.clear();
             names.equivalent_as_classes.clear();
         } else {
             self.type_expressions(&mut names);
@@ -801,15 +738,14 @@ impl Statements {
             .iter()
             .zip(&made_entities)
             .map(|((_, _, node), (_, entity))| (*node, self.order.term(entity)))
+            .chain(names.unrestricted.iter().map(|(node, datatype)| (*node, *datatype)))
             .collect();
         // The reader holds a document's statements as a set: a statement made
         // twice is one statement.
         let mut seen = FxHashSet::with_capacity_and_hasher(self.statements.len(), Default::default());
         let mut kept = vec![false; self.statements.len()];
-        // What annotates an anonymous individual by a property that says what a
-        // node is elsewhere. The header of an ontology with no IRI is a blank node
-        // that is no individual: what it states annotates the ontology.
-        let mut annotates: Vec<usize> = Vec::new();
+        let asserted: FxHashSet<(Term, Term, Result<Term, Lit>)> =
+            names.assertions.iter().map(|a| (a.subject, a.property, a.value)).collect();
         for (i, statement) in self.statements.iter().enumerate() {
             if !seen.insert(*statement) {
                 continue;
@@ -822,12 +758,20 @@ impl Statements {
                 continue;
             }
             // Neither what has the form of an axiom or an annotation and is none, nor
-            // what annotates it, states anything.
+            // what annotates it, states anything, and nor does what nothing is read from.
             let filed = match o {
                 Object::Node(o) => Ok(*o),
                 Object::Literal(l, _) => Err(*l),
             };
-            if names.idle_blocks.contains(s) || names.idle.contains(&(*s, *p, filed)) {
+            if names.idle_blocks.contains(s)
+                || names.idle.contains(&(*s, *p, filed))
+                || names.restated.contains(&(*s, *p, filed))
+                || matches!(o, Object::Node(o) if self.order.is_a_rule_part(*p, *o)
+                    || self.order.is_a_named_restriction(*s, *p, *o))
+                || self.order.is_a_part_of_no_block(*s, *p)
+                || asserted.contains(&(*s, *p, filed))
+                || in_the_way.contains(&(*s, *p, filed))
+            {
                 continue;
             }
             // Nor does what makes a node a restriction, on an annotation property.
@@ -836,25 +780,20 @@ impl Statements {
             {
                 continue;
             }
-            // Nor does what a node says it is, where no expression is read from it.
+            // Nor does what a node says it is, where no expression is read from it, unless
+            // it is an ontology's.
             if entity_of.contains_key(s)
-                && (unread_of_made.contains(&(*s, *p, filed))
-                    || matches!(o, Object::Node(o) if self.order.is_builtin_type(*p, *o)))
+                && !self.order.is_ontology(*s)
+                && matches!(o, Object::Node(o) if self.order.is_builtin_type(*p, *o)
+                    && !self.order.is_a_rule(*p, *o))
             {
                 continue;
-            }
-            let annotating = matches!(o, Object::Literal(l, _) if names.annotating.contains(&(*s, *p, *l)));
-            if !names.individuals.is_empty()
-                && (annotating || OWL_ANNOTATION_PROPERTIES.contains(&self.order.name(*p)))
-                && names.individuals.contains_key(s)
-                && !self.order.is_ontology(*s)
-            {
-                annotates.push(i);
             }
             kept[i] = true;
         }
         drop(seen);
-        let stand_ins = self.stand_in(&annotates, &names);
+        self.state_blocks(&names, &mut kept);
+        let (assertions, atoms) = self.making(&names);
         // Where each literal statement a header copy repeats is, among those
         // kept. The header comes first, so there is little before it to count.
         let copied: FxHashMap<Filed, usize> = self
@@ -866,13 +805,19 @@ impl Statements {
             .filter(|(_, at)| kept[*at])
             .map(|(filed, at)| (filed, kept[..at].iter().filter(|&&keep| keep).count()))
             .collect();
+        let facets = names.datatype_restrictions.iter().flat_map(|(_, facets)| facets.iter().copied());
+        let facets: FxHashMap<Filed, Object> =
+            self.first_filed(facets).into_iter().map(|(facet, at)| (facet, self.statements[at].2)).collect();
         let mut keep = kept.into_iter();
         self.statements.retain(|_| keep.next().unwrap_or(true));
         drop(keep);
+        self.state_rules(&names.rules);
+        self.state_facets(&mut names, &facets);
         let datatypes_apart = self.name_equivalent_apart(&names.equivalent_as_classes);
         self.name_made_entities(&entity_of);
-        let ontologies_apart = self.name_ontologies_apart(&names.individuals);
+        let ontologies_apart = self.name_ontologies_apart();
         self.name_expressions_apart(&mut names);
+        self.name_blocks_apart(&mut names);
         let typed_strings = self
             .statements
             .iter()
@@ -921,12 +866,11 @@ impl Statements {
             spellings: self.spellings,
             individuals: names.individuals,
         };
-        Read {
+        Ok(Read {
             statements,
             order,
             next: names.next,
             prefixes: self.prefixes,
-            stand_ins,
             ontologies_apart,
             datatypes_apart,
             ordinary,
@@ -938,85 +882,270 @@ impl Statements {
             made_entities,
             made: before + names.made,
             definitions: names.definitions,
-            annotated_by_cardinality: names.annotating.iter().map(|(node, _, _)| *node).collect(),
+            annotated_by_cardinality: names.annotated.into_iter().collect(),
+            assertions,
+            atoms,
+        })
+    }
+
+    /// State the axiom nodes for the reader, which knows the parts of one by OWL 2's words
+    /// ([`order::Names::parts`]) and one that annotates an annotation by the type
+    /// `owl:Annotation`, which it states once ([`order::Names::nested_blocks`]).
+    fn state_blocks(&mut self, names: &order::Names, kept: &mut [bool]) {
+        if names.parts.is_empty() && names.nested_blocks.is_empty() {
+            return;
+        }
+        let rdf_type = self.order.term(RDF_TYPE);
+        let [axiom, annotation] =
+            ["Axiom", "Annotation"].map(|name| Object::Node(self.order.term(&format!("http://www.w3.org/2002/07/owl#{name}"))));
+        let typed: FxHashSet<Term> =
+            self.statements.iter().filter(|(_, p, o)| *p == rdf_type && *o == annotation).map(|(s, ..)| *s).collect();
+        for ((s, p, o), keep) in self.statements.iter_mut().zip(kept) {
+            if let Some(part) = names.parts.get(&(*s, *p)) {
+                *p = *part;
+            }
+            if *p == rdf_type && *o == axiom && names.nested_blocks.contains(s) {
+                *o = annotation;
+                *keep &= !typed.contains(s);
+            }
         }
     }
 
-    /// Have the statements at `annotates`, and the axiom nodes that annotate such a
-    /// statement, name a stand-in for the property and for the anonymous individual.
-    /// The stand-ins of the properties.
-    fn stand_in(&mut self, annotates: &[usize], names: &order::Names) -> Vec<Term> {
-        if names.individuals.is_empty() {
-            return Vec::new();
+    /// State each of `rules` for the reader, which takes a rule by the lists of its sides,
+    /// both with an atom, and each atom by the form it has: a list of the atoms that stand
+    /// for its own ([`ATOM_STAND_IN`]). An atom that has an expression is stood for by one
+    /// that has it too, since the reader makes the expression.
+    fn state_rules(&mut self, rules: &[order::Rule]) {
+        if rules.is_empty() {
+            return;
         }
-        let [source, target] = OWL_AXIOM_PARTS.map(|part| self.order.term(part));
-        let property = self.order.term(OWL_ANNOTATED_PROPERTY);
-        let own: FxHashSet<Term> = OWL_ANNOTATION_PROPERTIES.iter().map(|p| self.order.term(p)).collect();
-        let annotating: FxHashSet<Term> = names.annotating.iter().map(|(_, p, _)| *p).collect();
-        let mut nodes: FxHashMap<Term, (Term, Option<Term>, Option<Lit>)> = self
+        let [rdf_type, first, rest, nil] = ["type", "first", "rest", "nil"]
+            .map(|name| self.order.term(&format!("{RDF}{name}")));
+        let [variable, argument1, argument2] =
+            ["Variable", "argument1", "argument2"].map(|name| self.order.term(&format!("{SWRL}{name}")));
+        let forms = [
+            ("ClassAtom", "classPredicate"),
+            ("DataRangeAtom", "dataRange"),
+            ("IndividualPropertyAtom", "propertyPredicate"),
+        ];
+        let [class, range, property] =
+            forms.map(|names| [names.0, names.1].map(|name| self.order.term(&format!("{SWRL}{name}"))));
+        let no_class = self.order.term(NO_CLASS);
+        let none = self.order.term(&format!("{ATOM_STAND_IN}none"));
+        self.statements.push((none, rdf_type, Object::Node(variable)));
+        let mut nodes = 0;
+        let mut node = |order: &mut Order| {
+            nodes += 1;
+            order.term(&format!("_:owlmake-stand-in-{nodes}"))
+        };
+        let mut at = 0;
+        for rule in rules {
+            for (side, atoms) in [("head", &rule.head), ("body", &rule.body)] {
+                let side = self.order.term(&format!("{SWRL}{side}"));
+                let mut stated: Vec<(Term, [Term; 2], Term)> = Vec::with_capacity(atoms.len().max(1));
+                for atom in atoms {
+                    let blank = |t: Term| self.order.name(t).starts_with("_:");
+                    let (form, expression) = match atom {
+                        order::Atom::Class { class: node, .. } if blank(*node) => (class, *node),
+                        order::Atom::DataRange { range: node, .. } if blank(*node) => (range, *node),
+                        order::Atom::ObjectProperty { property: node, .. } if blank(*node) => (property, *node),
+                        _ => (class, no_class),
+                    };
+                    let place = self.order.term(&format!("{ATOM_STAND_IN}{at}"));
+                    self.statements.push((place, rdf_type, Object::Node(variable)));
+                    at += 1;
+                    stated.push((place, form, expression));
+                }
+                if stated.is_empty() {
+                    stated.push((none, class, no_class));
+                }
+                let mut before = (rule.node, side);
+                for (place, form, expression) in stated {
+                    let (cell, atom) = (node(&mut self.order), node(&mut self.order));
+                    self.statements.extend([
+                        (before.0, before.1, Object::Node(cell)),
+                        (cell, first, Object::Node(atom)),
+                        (atom, rdf_type, Object::Node(form[0])),
+                        (atom, argument1, Object::Node(place)),
+                        (atom, form[1], Object::Node(expression)),
+                    ]);
+                    if form == property {
+                        self.statements.push((atom, argument2, Object::Node(place)));
+                    }
+                    before = (cell, rest);
+                }
+                self.statements.push((before.0, before.1, Object::Node(nil)));
+            }
+        }
+    }
+
+    /// State the facets of each of [`order::Names::datatype_restrictions`] for the reader,
+    /// which takes a restriction by a list of facets, each its member's one statement.
+    /// `stated` are the literals of the facets, as the document spells them.
+    fn state_facets(&mut self, names: &mut order::Names, stated: &FxHashMap<Filed, Object>) {
+        if names.datatype_restrictions.is_empty() {
+            return;
+        }
+        let [first, rest, nil] = ["first", "rest", "nil"].map(|name| self.order.term(&format!("{RDF}{name}")));
+        let with_restrictions = self.order.term("http://www.w3.org/2002/07/owl#withRestrictions");
+        let mut nodes = 0;
+        for (restriction, facets) in &names.datatype_restrictions {
+            let mut before = (*restriction, with_restrictions);
+            for (facet, literal) in facets.iter().filter_map(|f| Some((f.1, *stated.get(f)?))) {
+                nodes += 1;
+                let [cell, member] =
+                    ["cell", "facet"].map(|what| self.order.term(&format!("_:owlmake-stand-in-{what}-{nodes}")));
+                self.statements.extend([
+                    (before.0, before.1, Object::Node(cell)),
+                    (cell, first, Object::Node(member)),
+                    (member, facet, literal),
+                ]);
+                if before.0 == *restriction {
+                    names.definitions.push((before.0, before.1, Ok(cell)));
+                }
+                before = (cell, rest);
+            }
+            self.statements.push((before.0, before.1, Object::Node(nil)));
+        }
+    }
+
+    /// The axioms of [`order::Names::assertions`] and the atoms of [`order::Names::rules`],
+    /// in the order [`Self::state_rules`] states them, each literal spelled as the document
+    /// spells the statement that has it. An atom's expression is the reader's to make.
+    fn making(&self, names: &order::Names) -> (Vec<AnnotatedComponent<RcStr>>, Vec<Atom<RcStr>>) {
+        if names.assertions.is_empty() && names.rules.is_empty() {
+            return Default::default();
+        }
+        use horned_owl::model::{
+            Annotation, AnnotationAssertion, ClassAssertion, Component, DataPropertyAssertion, Individual, Literal,
+            ObjectPropertyAssertion,
+        };
+        let b: Build<RcStr> = Build::new_rc();
+        let anon = |t: Term| names.individuals.get(&t).map(|n| b.anon(individual_label(*n)));
+        let individual = |t: Term| -> Individual<RcStr> {
+            anon(t).map_or_else(|| b.named_individual(self.order.name(t)).into(), Into::into)
+        };
+        let typed: FxHashSet<Lit> = self
             .statements
             .iter()
-            .filter_map(|(s, p, o)| match o {
-                Object::Node(o) if *p == property && (own.contains(o) || annotating.contains(o)) => {
-                    Some((*s, (*o, None, None)))
-                }
-                _ => None,
+            .filter(|(_, _, o)| self.is_typed_string(*o))
+            .filter_map(|(_, _, o)| match o {
+                Object::Literal(l, _) => Some(*l),
+                Object::Node(_) => None,
             })
             .collect();
-        if annotates.is_empty() && nodes.is_empty() {
-            return Vec::new();
-        }
-        for (s, p, o) in &self.statements {
-            let Some((_, from, to)) = nodes.get_mut(s) else { continue };
-            match o {
-                Object::Node(o) if *p == source => *from = Some(*o),
-                Object::Literal(l, _) if *p == target => *to = Some(*l),
-                _ => {}
+        let literal = |l: Lit| -> Literal<RcStr> {
+            let (text, lang, datatype) = self.order.literal_parts(l);
+            let literal = text.to_string();
+            if !lang.is_empty() {
+                Literal::Language { literal, lang: lang.to_string() }
+            } else if datatype == XSD_STRING && !typed.contains(&l) {
+                Literal::Simple { literal }
+            } else {
+                Literal::Datatype { literal, datatype_iri: b.iri(datatype) }
             }
-        }
-        nodes.retain(|_, (property, from, to)| {
-            from.is_some_and(|from| {
-                names.individuals.contains_key(&from)
-                    && !self.order.is_ontology(from)
-                    && (own.contains(property)
-                        || to.is_some_and(|to| names.annotating.contains(&(from, *property, to))))
-            })
-        });
-        let mut stand_ins: Vec<Term> = Vec::new();
-        let mut for_property = |order: &mut order::Order, p: Term| {
-            let stand_in = order.term(&format!("{STAND_IN}{}", order.name(p)));
-            if !stand_ins.contains(&stand_in) {
-                stand_ins.push(stand_in);
-            }
-            stand_in
         };
-        let for_node = |order: &mut order::Order, node: Term| match names.individuals.get(&node) {
-            Some(n) => order.term(&format!("_:{}{STOOD_IN}", individual_label(*n))),
-            None => node,
-        };
-        for &at in annotates {
-            let (s, p, _) = self.statements[at];
-            self.statements[at].0 = for_node(&mut self.order, s);
-            self.statements[at].1 = for_property(&mut self.order, p);
-        }
-        for (s, p, o) in self.statements.iter_mut().filter(|(s, _, _)| nodes.contains_key(s)) {
-            debug_assert!(!names.individuals.contains_key(s));
-            let Object::Node(o) = o else { continue };
-            if *p == source {
-                *o = for_node(&mut self.order, *o);
-            } else if *p == property {
-                *o = for_property(&mut self.order, *o);
+        let value = |v: Result<Term, Lit>| -> AnnotationValue<RcStr> {
+            match v {
+                Ok(t) => anon(t).map_or_else(|| b.iri(self.order.name(t)).into(), Into::into),
+                Err(l) => literal(l).into(),
             }
+        };
+        fn annotations(
+            of: &[order::Annotation],
+            made: &impl Fn(&order::Annotation) -> (AnnotationProperty<RcStr>, AnnotationValue<RcStr>),
+        ) -> std::collections::BTreeSet<Annotation<RcStr>> {
+            of.iter()
+                .map(|a| {
+                    let (ap, av) = made(a);
+                    Annotation { ap, av, ann: annotations(&a.annotations, made) }
+                })
+                .collect()
         }
-        stand_ins
+        let made = |a: &order::Annotation| (b.annotation_property(self.order.name(a.property)), value(a.value));
+        let component = |a: &order::Assertion| -> Component<RcStr> {
+            let property = self.order.name(a.property);
+            match (a.kind, a.value) {
+                (Kind::ObjectProperty, Ok(to)) => ObjectPropertyAssertion {
+                    ope: b.object_property(property).into(),
+                    from: individual(a.subject),
+                    to: individual(to),
+                }
+                .into(),
+                (Kind::DataProperty, Err(l)) => DataPropertyAssertion {
+                    dp: b.data_property(property),
+                    from: individual(a.subject),
+                    to: literal(l),
+                }
+                .into(),
+                (Kind::Class, Ok(class)) => {
+                    ClassAssertion { ce: b.class(self.order.name(class)).into(), i: individual(a.subject) }.into()
+                }
+                _ => AnnotationAssertion {
+                    subject: anon(a.subject).map_or_else(|| b.iri(self.order.name(a.subject)).into(), Into::into),
+                    ann: Annotation {
+                        ap: b.annotation_property(property),
+                        av: value(a.value),
+                        ann: Default::default(),
+                    },
+                }
+                .into(),
+            }
+        };
+        let assertions = names
+            .assertions
+            .iter()
+            .map(|a| AnnotatedComponent { component: component(a), ann: annotations(&a.annotations, &made) })
+            .collect();
+        let argument = |a: &order::Argument| -> IArgument<RcStr> {
+            match a {
+                order::Argument::Variable(t) => Variable(b.iri(self.order.name(*t))).into(),
+                order::Argument::Individual(t) => individual(*t).into(),
+            }
+        };
+        let data_argument = |a: &order::DataArgument| -> DArgument<RcStr> {
+            match a {
+                Ok(t) => DArgument::Variable(Variable(b.iri(self.order.name(*t)))),
+                Err(l) => DArgument::Literal(literal(*l)),
+            }
+        };
+        let atom = |a: &order::Atom| -> Atom<RcStr> {
+            use order::Atom::*;
+            match a {
+                BuiltIn { builtin, arguments } => Atom::BuiltInAtom {
+                    pred: b.iri(self.order.name(*builtin)),
+                    args: arguments.iter().map(data_argument).collect(),
+                },
+                Class { class, argument: a } => {
+                    Atom::ClassAtom { pred: b.class(self.order.name(*class)).into(), arg: argument(a) }
+                }
+                DataRange { range, argument: a } => {
+                    Atom::DataRangeAtom { pred: b.datatype(self.order.name(*range)).into(), arg: data_argument(a) }
+                }
+                DataProperty { property, arguments: (from, to) } => Atom::DataPropertyAtom {
+                    pred: b.data_property(self.order.name(*property)),
+                    args: (argument(from), data_argument(to)),
+                },
+                ObjectProperty { property, arguments: (from, to) } => Atom::ObjectPropertyAtom {
+                    pred: b.object_property(self.order.name(*property)).into(),
+                    args: (argument(from), argument(to)),
+                },
+                Same(one, other) => Atom::SameIndividualAtom(argument(one), argument(other)),
+                Different(one, other) => Atom::DifferentIndividualsAtom(argument(one), argument(other)),
+            }
+        };
+        let atoms = names.rules.iter().flat_map(|rule| rule.head.iter().chain(&rule.body)).map(atom).collect();
+        (assertions, atoms)
     }
 
     /// Where the document says of an ontology's IRI, or of its node, what is no
     /// annotation of the ontology, as that it is an individual of a class, a class
     /// below another or an individual with a value of an object property, have what it
     /// says of the ontology name a stand-in: the header's statements, and the axiom
-    /// nodes that annotate one of them. Whether it does.
-    fn name_ontologies_apart(&mut self, individuals: &FxHashMap<Term, u64>) -> bool {
+    /// nodes that annotate one of them. So does the header of an ontology with no IRI
+    /// that an axiom node annotates, since the reader reads such a node of an IRI. Whether
+    /// any does.
+    fn name_ontologies_apart(&mut self) -> bool {
         let [source, target] = OWL_AXIOM_PARTS.map(|part| self.order.term(part));
         let property = self.order.term(OWL_ANNOTATED_PROPERTY);
         let mut described: FxHashSet<Term> = FxHashSet::default();
@@ -1052,16 +1181,11 @@ impl Statements {
             }
             !of_an_entity
         });
+        let annotated = nodes.values().map(|(ontology, ..)| *ontology);
+        described.extend(annotated.filter(|ontology| self.order.blank(*ontology)));
         let stand_ins: FxHashMap<Term, Term> = described
             .into_iter()
-            .map(|t| {
-                let name = match (self.order.name(t), individuals.get(&t)) {
-                    (_, Some(n)) => format!("_:{}{STOOD_IN}", individual_label(*n)),
-                    (name, None) if name.starts_with("_:") => format!("{name}{STOOD_IN}"),
-                    (name, None) => format!("{ONTOLOGY_STAND_IN}{name}"),
-                };
-                (t, self.order.term(&name))
-            })
+            .map(|t| (t, self.order.term(&format!("{ONTOLOGY_STAND_IN}{}", self.order.name(t)))))
             .collect();
         if stand_ins.is_empty() {
             return false;
@@ -1070,7 +1194,9 @@ impl Statements {
             let object = node(*o);
             let of_an_ontology = self.order.is_ontology(*s) && !self.order.describes_an_entity(*p, object);
             if of_an_ontology || nodes.contains_key(s) && [source, target].contains(p) {
-                if let Some(stand_in) = object.and_then(|o| stand_ins.get(&o)) {
+                // A blank node that is a value is an individual there.
+                let named = object.filter(|o| *p == source || !self.order.blank(*o));
+                if let Some(stand_in) = named.and_then(|o| stand_ins.get(&o)) {
                     *o = Object::Node(*stand_in);
                 }
             }
@@ -1103,10 +1229,9 @@ impl Statements {
         if individuals.is_empty() {
             return;
         }
-        let annotating = &names.annotating;
-        let of_an_expression = |order: &order::Order, (s, p, o): Statement| match o {
+        let of_an_expression = |order: &order::Order, (_, p, o): Statement| match o {
             Object::Node(o) => order.describes_an_expression(p, Some(o)),
-            Object::Literal(l, _) => order.describes_an_expression(p, None) && !annotating.contains(&(s, p, l)),
+            Object::Literal(..) => order.describes_an_expression(p, None),
         };
         let nodes: FxHashSet<Term> = self
             .statements
@@ -1175,16 +1300,51 @@ impl Statements {
                 }
             }
         }
-        names.annotating = std::mem::take(&mut names.annotating)
+        names.annotated = std::mem::take(&mut names.annotated)
             .into_iter()
-            .map(|(node, p, l)| (expressions.get(&node).copied().unwrap_or(node), p, l))
+            .map(|node| expressions.get(&node).copied().unwrap_or(node))
             .collect();
     }
 
+    /// Where an axiom node is an individual of a class too, have it go by a label of its
+    /// own as the axiom node. What types it is all that is said of the individual.
+    fn name_blocks_apart(&mut self, names: &mut order::Names) {
+        let types = |order: &Order, p: Term, o: Object| matches!(o, Object::Node(o) if order.types_an_individual(p, o));
+        let blocks: FxHashSet<Term> = self
+            .statements
+            .iter()
+            .filter(|(s, p, o)| {
+                types(&self.order, *p, *o) && self.order.is_a_block(*s) && self.order.name(*s).starts_with("_:")
+            })
+            .map(|(s, ..)| *s)
+            .collect();
+        if blocks.is_empty() {
+            return;
+        }
+        let source = self.order.term(OWL_AXIOM_PARTS[0]);
+        let apart = |order: &mut Order, node: Term| order.term(&format!("{}{STOOD_IN}", order.name(node)));
+        for (s, p, o) in &mut self.statements {
+            if blocks.contains(s) && !types(&self.order, *p, *o) {
+                *s = apart(&mut self.order, *s);
+            }
+            if let Object::Node(o) = o {
+                if *p == source && blocks.contains(o) {
+                    *o = apart(&mut self.order, *o);
+                }
+            }
+        }
+        let blocks: FxHashSet<&str> = blocks.iter().map(|node| self.order.name(*node)).collect();
+        for node in names.axiom_nodes.iter_mut().chain(&mut names.annotation_nodes) {
+            if blocks.contains(node.as_str()) {
+                node.push(STOOD_IN);
+            }
+        }
+    }
+
     /// Name the entity of each node of `entity_of` where a statement wants a class or a
-    /// datatype of the node. Where one is about individuals the node stays the
-    /// individual it is there, and so does the source or the target of an axiom node
-    /// that annotates such a statement.
+    /// datatype of the node. Where one is about individuals or properties the node stays
+    /// the individual or the property it is there. So does the source or the target of an
+    /// axiom node that annotates a statement about individuals.
     fn name_made_entities(&mut self, entity_of: &FxHashMap<Term, Term>) {
         if entity_of.is_empty() {
             return;
@@ -1200,7 +1360,10 @@ impl Statements {
             .collect();
         for (s, p, o) in &mut self.statements {
             let part = OWL_AXIOM_PARTS.contains(&self.order.name(*p));
-            if self.order.is_about_individuals(*p) || part && about_individuals.contains(s) {
+            if self.order.is_about_individuals(*p)
+                || self.order.relates_properties(*p)
+                || part && about_individuals.contains(s)
+            {
                 continue;
             }
             // A type a node still has here is a class it is an individual of.
@@ -1316,6 +1479,7 @@ impl parse::Sink for Statements {
             eprintln!("T {s} {p} {o}");
         }
         let (st, pt, ot) = (self.order.term(s), self.order.term(p), self.order.term(o));
+        let st = self.order.subject(st);
         // A deprecated class or property is annotated `owl:deprecated true`, and
         // its type says no more of it. An `rdfs:Class` is a class.
         let statement = if p == RDF_TYPE && DEPRECATED_TYPES.contains(&o) && !s.starts_with("_:") {
@@ -1333,6 +1497,11 @@ impl parse::Sink for Statements {
         }
         self.statements.push(statement);
         self.order.resource(st, pt, ot);
+        if self.order.is_a_rule(statement.1, ot) {
+            if let Some((rule, ..)) = self.statements.last_mut() {
+                *rule = self.order.rule_node(st);
+            }
+        }
         // An imported document is numbered where its importer names it.
         if names_import(p, o) {
             let next = self.order.next();
@@ -1351,6 +1520,7 @@ impl parse::Sink for Statements {
             eprintln!("{}", literal_line(s, p, v, lang, dt));
         }
         let (st, named) = (self.order.term(s), self.order.term(p));
+        let st = self.order.rule_node(st);
         let pt = self.order.synonym(named);
         let datatype = dt.map(|d| self.order.term(d));
         let tag = lang.filter(|l| !l.is_empty()).map(str::to_ascii_lowercase);
@@ -1416,8 +1586,9 @@ pub(crate) fn imports(bytes: &[u8], base: Option<String>) -> Result<Vec<String>>
 /// [`Statements::new`] describes.
 pub(crate) fn read(bytes: &[u8], first_id: u64, trace: bool, base: Option<String>) -> Result<Read> {
     let mut statements = Statements::new(first_id, trace);
+    statements.order.rules_go_by_node = true;
     parse::Parser::new(&mut statements, base).parse(bytes)?;
-    Ok(statements.finish())
+    statements.finish()
 }
 
 fn literal_line(s: &str, p: &str, v: &str, lang: Option<&str>, dt: Option<&str>) -> String {
