@@ -28,6 +28,7 @@
 //!   holding `src/ontology`), for the shapes only a working repository has.
 
 mod scratch;
+mod spread;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -1554,34 +1555,28 @@ fn a_plan_has_the_targets_gnu_make_has() {
         .collect();
     all.extend(entries(&plan_time).into_iter().filter(|f| !f.join("refused").is_file()));
     all.extend(repositories.split(':').filter(|r| !r.is_empty()).map(std::path::PathBuf::from));
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let failed = std::sync::Mutex::new(Vec::new());
-    std::thread::scope(|scope| {
-        for _ in 0..std::thread::available_parallelism().map_or(1, |n| n.get()) {
-            scope.spawn(|| {
-                while let Some(at) = all.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
-                    let (root, dir) = if at.join("config.yaml").exists() {
-                        // Fixtures of two releases may have one name.
-                        let root = repository_for(at, &format!("make-{}", named(at.parent().unwrap())));
-                        (root.clone(), root.join("src/ontology"))
-                    } else {
-                        let root = scratch::dir().join(format!("make_{}", named(at)));
-                        let (tree, dir) = match at.join("tree").is_dir() {
-                            true => (at.join("tree"), root.clone()),
-                            false => (at.clone(), root.join("src/ontology")),
-                        };
-                        copy_without_history(&tree, &root);
-                        (root, dir)
-                    };
-                    let refused = std::fs::read_to_string(at.join("refused-args")).unwrap_or_default();
-                    let found = compare(&named(at), &dir, &refused);
-                    let _ = std::fs::remove_dir_all(&root);
-                    failed.lock().unwrap().extend(found);
-                }
-            });
-        }
-    });
-    let mut failed = failed.into_inner().unwrap();
+    let mut failed: Vec<String> = spread::over(&all, |at| {
+        let (root, dir) = if at.join("config.yaml").exists() {
+            // Fixtures of two releases may have one name.
+            let root = repository_for(at, &format!("make-{}", named(at.parent().unwrap())));
+            (root.clone(), root.join("src/ontology"))
+        } else {
+            let root = scratch::dir().join(format!("make_{}", named(at)));
+            let (tree, dir) = match at.join("tree").is_dir() {
+                true => (at.join("tree"), root.clone()),
+                false => (at.clone(), root.join("src/ontology")),
+            };
+            copy_without_history(&tree, &root);
+            (root, dir)
+        };
+        let refused = std::fs::read_to_string(at.join("refused-args")).unwrap_or_default();
+        let found = compare(&named(at), &dir, &refused);
+        let _ = std::fs::remove_dir_all(&root);
+        found
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     failed.sort();
     assert!(all.len() > 150, "only {} plans were compared", all.len());
     assert!(failed.is_empty(), "{} difference(s) from GNU Make:\n{}", failed.len(), failed.join("\n"));
@@ -2758,8 +2753,8 @@ fn first_difference(one: &str, other: &str) -> String {
 /// `OM_ORACLE_REPOS` over working repositories.
 #[test]
 fn a_plan_builds_under_each_switch_what_the_configuration_does() {
-    let mut failed = Vec::new();
-    let mut hold = |name: String, root: &Path| {
+    let hold = |name: String, root: &Path| -> Vec<String> {
+        let mut failed = Vec::new();
         let repo = OdkRepo::load(root).unwrap();
         let plan = repo.plan(&[]).unwrap();
         let switches: Vec<(String, String)> = plan
@@ -2785,16 +2780,20 @@ fn a_plan_builds_under_each_switch_what_the_configuration_does() {
             }
         }
         eprintln!("== {name}: {} switches", switches.len());
+        failed
     };
+    let mut failed = Vec::new();
     if let Ok(repos) = std::env::var("OM_ORACLE_REPOS") {
         for root in repos.split(':').filter(|r| !r.is_empty()).map(Path::new) {
-            hold(root.file_name().unwrap().to_string_lossy().into_owned(), root);
+            failed.extend(hold(root.file_name().unwrap().to_string_lossy().into_owned(), root));
         }
     }
-    for fixture in fixtures_of("odk-1.6.1") {
-        let root = repository_for(&fixture, "under_switches");
-        hold(fixture.file_name().unwrap().to_string_lossy().into_owned(), &root);
+    let of_fixtures = spread::over(&fixtures_of("odk-1.6.1"), |fixture| {
+        let root = repository_for(fixture, "under_switches");
+        let failed = hold(fixture.file_name().unwrap().to_string_lossy().into_owned(), &root);
         let _ = std::fs::remove_dir_all(&root);
-    }
+        failed
+    });
+    failed.extend(of_fixtures.into_iter().flatten());
     assert!(failed.is_empty(), "{} difference(s):\n{}", failed.len(), failed.join("\n"));
 }
