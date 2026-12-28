@@ -15,8 +15,9 @@
 #   unrelated    a target whose build must run nothing of the other recipes
 #   plan-lists   the patterns a plan of the tree states, one a line: the pattern, then
 #                ` without TEXT` for each text it leaves names out by
-#   grown/       files that a pattern the plan states would name: the plan stays as it
-#                was written, and a build from it is given them
+#   grown/       files that a pattern the plan states would name, or that a pattern rule
+#                would make a file of the tree from: the plan stays as it was written, and a
+#                build from it is given them
 #   gone         files of the tree that a pattern the plan states names, one a line:
 #                with them removed the plan stays as it was written, and a build from
 #                it is given the files that are left
