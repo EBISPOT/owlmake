@@ -9,7 +9,7 @@
 //! Where a metric looks at the axioms about a class, it is the ontology's own
 //! that are looked at, whichever of the two sets of classes it goes through.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{hash_map::Entry, BTreeMap, BTreeSet, HashMap, HashSet};
 
 use horned_owl::model::{
     AnnotatedComponent, ClassExpression as CE, Component, DataRange as DR,
@@ -139,7 +139,7 @@ impl Tally {
 }
 
 /// The metrics `set` asks for of `root`, whose imports closure `imports` is.
-pub fn measure(root: &Model, imports: &[(ImportSource, Model)], set: Set) -> Metrics {
+pub fn measure(root: &Model, imports: &[(ImportSource, Model)], set: Set) -> anyhow::Result<Metrics> {
     let mut out = Metrics::default();
     let docs: Vec<Doc> = std::iter::once(root).chain(imports.iter().map(|(_, m)| m)).map(Doc::of).collect();
     let scopes = [Scope::own(&docs), Scope::closure(&docs)];
@@ -148,9 +148,9 @@ pub fn measure(root: &Model, imports: &[(ImportSource, Model)], set: Set) -> Met
         extended(root, &docs, &scopes, &mut out);
     }
     if set >= Set::All {
-        all(&docs, &scopes, &mut out);
+        all(&docs, &scopes, &mut out)?;
     }
-    out
+    Ok(out)
 }
 
 /// One ontology of the closure.
@@ -976,7 +976,7 @@ fn is_thing(ce: &CE<Str>) -> bool {
 
 // --- The whole set ------------------------------------------------------------------
 
-fn all(docs: &[Doc], scopes: &[Scope], out: &mut Metrics) {
+fn all(docs: &[Doc], scopes: &[Scope], out: &mut Metrics) -> anyhow::Result<()> {
     let root = &docs[0];
     // How many of the ontology's axioms put something under a class, and how
     // many put an individual in one.
@@ -1000,6 +1000,7 @@ fn all(docs: &[Doc], scopes: &[Scope], out: &mut Metrics) {
     let shapes: Vec<Shape> = docs.iter().map(Shape::of).collect();
     let checker = crate::cmd::reason::TautologyChecker::new();
     let mut tautologies: HashMap<&Ax, bool> = HashMap::new();
+    let mut names = NamePatterns::default();
 
     for scope in scopes {
         let total = scope.classes().count() as f64;
@@ -1045,7 +1046,7 @@ fn all(docs: &[Doc], scopes: &[Scope], out: &mut Metrics) {
         for &held in &logical {
             let ax = held.ax;
             complex += usize::from(has_complex_side(&ax.component));
-            longest = longest.max(length(held));
+            longest = longest.max(length(held, &mut names)?);
             let nominal = nested(&ax.component)
                 .iter()
                 .any(|ce| matches!(ce, CE::ObjectOneOf(_) | CE::ObjectHasValue { .. }));
@@ -1063,7 +1064,7 @@ fn all(docs: &[Doc], scopes: &[Scope], out: &mut Metrics) {
         out.value(scope.name("tbox_nominals"), tbox_nominals);
         out.value(scope.name("abox_nominals"), abox_nominals);
         out.value(scope.name("tautology_count"), tautology_count);
-        out.value(scope.name("most_freq_concept"), most_frequent_concept(&logical));
+        out.value(scope.name("most_freq_concept"), most_frequent_concept(&logical, &mut names)?);
 
         out.value(
             scope.name("undecl_entity_count"),
@@ -1083,6 +1084,7 @@ fn all(docs: &[Doc], scopes: &[Scope], out: &mut Metrics) {
         out.list(scope.name("datatypes_builtin"), datatypes(scope, docs, true));
         out.list(scope.name("datatypes_not_built_in"), datatypes(scope, docs, false));
     }
+    Ok(())
 }
 
 /// What one ontology's axioms say of the classes they name.
@@ -1164,11 +1166,12 @@ fn has_complex_side(c: &Component<Str>) -> bool {
     }
 }
 
-/// How many entities the axiom is written with, each as often as it is written.
+/// How many entities the axiom is written with, each as often as it is written
+/// ([`NamePatterns`] says what counts as written).
 /// The number and truth datatypes are not counted for a literal of theirs, but
 /// where a data range names one, and neither is the range of a cardinality that
 /// states none.
-fn length(held: Held) -> usize {
+fn length(held: Held, names: &mut NamePatterns) -> anyhow::Result<usize> {
     const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
     let bare = AnnotatedComponent { component: held.ax.component.clone(), ann: Default::default() };
     let text = crate::io::owlfunc::render_component_simple(&bare);
@@ -1184,8 +1187,60 @@ fn length(held: Held) -> usize {
             };
             *kind != Kind::Datatype || !unnamed || ranges.get(iri).is_some_and(|n| *n > 0)
         })
-        .map(|(_, iri)| text.matches(profile::iri_text(iri).as_str()).count())
+        .map(|(_, iri)| names.count(iri, &text))
         .sum()
+}
+
+/// The names of entities, as patterns a text is searched for: a regular expression of
+/// `java.util.regex`, in which a `.` is any character, a bracket groups and `?`, `*` and
+/// `+` repeat what is before them. So `a.b` is found wherever `a_b` is, and `part(d)`
+/// nowhere.
+#[derive(Default)]
+struct NamePatterns(HashMap<String, crate::dosdp::java::Regex>);
+
+impl NamePatterns {
+    /// How often the name of `iri` is found in `text`. A name that is no pattern, as
+    /// one with a bracket that nothing closes, is an error.
+    fn count(&mut self, iri: &str, text: &str) -> anyhow::Result<usize> {
+        let name = profile::iri_text(iri);
+        if name.is_ascii() && text.is_ascii() && !name.contains(['\\', '^', '$', '|', '?', '*', '+', '(', ')', '[', '{']) {
+            return Ok(count_with_dots(&name, text));
+        }
+        let pattern = match self.0.entry(name) {
+            Entry::Occupied(held) => held.into_mut(),
+            Entry::Vacant(place) => {
+                let pattern = crate::dosdp::java::Regex::new(place.key())
+                    .map_err(|e| anyhow::anyhow!("the metrics search for each entity's IRI as a pattern, and {e}"))?;
+                place.insert(pattern)
+            }
+        };
+        Ok(pattern.find_all(text).map_err(anyhow::Error::msg)?.len())
+    }
+}
+
+/// How often `name` is found in `text`, both of them ASCII, where each `.` of it stands
+/// for any character but a line break. What is found does not overlap.
+fn count_with_dots(name: &str, text: &str) -> usize {
+    // The longest part of the name with no dot in it says where it can be.
+    let mut at = 0;
+    let parts = name.split('.').map(|part| {
+        at += part.len() + 1;
+        (at - part.len() - 1, part)
+    });
+    let (before, part) = parts.max_by_key(|(_, part)| part.len()).unwrap_or((0, name));
+    let is_there = |start: usize| {
+        text.as_bytes().get(start..start + name.len()).is_some_and(|there| {
+            name.bytes().zip(there).all(|(n, t)| if n == b'.' { !matches!(t, b'\n' | b'\r') } else { n == *t })
+        })
+    };
+    let (mut found, mut from) = (0, 0);
+    while let Some(next) = text.get(from + before..).and_then(|rest| rest.find(part)) {
+        let start = from + next;
+        let is_there = is_there(start);
+        found += usize::from(is_there);
+        from = if is_there { start + name.len() } else { start + 1 };
+    }
+    found
 }
 
 /// How often each datatype is named by a data range.
@@ -1213,18 +1268,18 @@ fn is_literal(dr: &DR<Str>) -> bool {
     matches!(dr, DR::Datatype(d) if d.0.as_ref() == RDFS_LITERAL)
 }
 
-/// The class a superclass names most often. A class counts as often as the last
-/// subclass axiom about it names it in its superclass: one that names it in its
+/// The class a superclass names most often ([`NamePatterns`]). A class counts as often as
+/// the last subclass axiom about it names it in its superclass: one that names it in its
 /// subclass alone sets it back to nothing, and no two axioms are added up. Of the
 /// classes that count the same, it is the first a hash table holds.
-fn most_frequent_concept(logical: &[Held]) -> String {
+fn most_frequent_concept(logical: &[Held], names: &mut NamePatterns) -> anyhow::Result<String> {
     let mut uses = Tally::default();
     for held in logical {
         let Component::SubClassOf(ax) = &held.ax.component else { continue };
         let superclass = profile::text(&ax.sup);
         for (kind, iri) in held.signature() {
             if kind == Kind::Class {
-                *uses.count(&iri) = superclass.matches(profile::iri_text(&iri).as_str()).count();
+                *uses.count(&iri) = names.count(&iri, &superclass)?;
             }
         }
     }
@@ -1234,7 +1289,7 @@ fn most_frequent_concept(logical: &[Held]) -> String {
             most = (class, named);
         }
     }
-    most.0
+    Ok(most.0)
 }
 
 /// Whether the axiom is seen to be no tautology without asking a reasoner: it is

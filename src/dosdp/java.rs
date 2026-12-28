@@ -1572,8 +1572,10 @@ fn ascii_upper(c: u32) -> u32 {
     }
 }
 
+/// `c` as the engine's pattern for that character alone. `<` and `>` stand as they are:
+/// behind a `\` they are the start and the end of a word.
 fn escape_char(c: char) -> String {
-    if c.is_ascii_punctuation() || c == ' ' {
+    if (c.is_ascii_punctuation() && !matches!(c, '<' | '>')) || c == ' ' {
         format!("\\{c}")
     } else if c.is_control() {
         format!(r"\x{{{:X}}}", c as u32)
@@ -2456,6 +2458,8 @@ mod tests {
         // Possessive quantifiers, lookaround and backreferences.
         assert!(Regex::new("a*+a").unwrap().find("aaa").unwrap().is_none());
         assert!(Regex::new(r"(?<=x)(a)\1").unwrap().find("xaa").unwrap().is_some());
+        assert_eq!(Regex::new("<ab+>").unwrap().find("ab <abb>").unwrap().map(|m| (m.start(), m.end())), Some((3, 8)));
+        assert!(Regex::new("[<>]a").unwrap().find("(a").unwrap().is_none());
         // ASCII-only case folding unless `u`.
         assert!(Regex::new("(?i)é").unwrap().find("É").unwrap().is_none());
         assert!(Regex::new("(?iu)é").unwrap().find("É").unwrap().is_some());

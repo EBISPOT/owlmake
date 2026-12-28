@@ -18267,13 +18267,14 @@ fn the_reasoners_normalize_bar_counts_axioms() {
 
 /// `measure --metrics all` gives the table ROBOT 1.9.11 gives: of an ontology with
 /// every kind of axiom; of one that imports, whose entities are counted with those of
-/// its imports; and of one where the class most superclasses name is not the one an
+/// its imports; of one where the class most superclasses name is not the one an
 /// axiom names last, and where an individual is said to be one of those listed, which
-/// is no tautology.
+/// is no tautology; and of three whose entities' IRIs have the characters of a
+/// pattern, by which an axiom's length and the most frequent class are counted.
 #[test]
 fn measure_gives_every_metric() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/measure");
-    for name in ["full", "x", "counts"] {
+    for name in ["full", "x", "counts", "pattern-dot", "pattern-brackets", "pattern-repeats"] {
         let out = bin()
             .args(["measure", "-i", &format!("{name}.ofn"), "--metrics", "all"])
             .current_dir(&dir)
@@ -18284,4 +18285,18 @@ fn measure_gives_every_metric() {
         let ours = String::from_utf8(out.stdout).unwrap();
         assert_eq!(ours.lines().collect::<Vec<_>>(), robot.lines().collect::<Vec<_>>(), "{name}");
     }
+}
+
+/// `measure --metrics all` refuses an ontology with an entity whose IRI is no pattern, as
+/// ROBOT 1.9.11 does; the metrics that count no names are given.
+#[test]
+fn measure_refuses_an_iri_that_is_no_pattern() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/measure");
+    let measure = |metrics: &str| {
+        bin().args(["measure", "-i", "pattern-refused.ofn", "--metrics", metrics]).current_dir(&dir).output().unwrap()
+    };
+    let out = measure("all");
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && said.contains("<http://example.org/a(b>"), "{said}");
+    assert!(measure("extended").status.success());
 }
