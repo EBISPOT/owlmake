@@ -13685,6 +13685,46 @@ fn query_writes_a_template_s_blank_nodes_with_the_same_bytes_on_every_run() {
     }
 }
 
+/// `om arq --results tsv` writes the variables whether or not there is a row, and
+/// a number or a boolean bare where Turtle has it so. The expected tables are Jena
+/// `arq` 6.2.0's.
+#[test]
+fn arq_writes_a_table_of_solutions() {
+    let data = tmp("arq-table.ttl");
+    std::fs::write(
+        &data,
+        "@prefix : <http://example.org/> .\n\
+         @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n\
+         :L :n 42 ; :d 1.50 ; :e 1e0 ; :b true ; :w \"2\"^^xsd:decimal ; :f \"1.5\"^^xsd:float ;\n\
+         :g \"3\"^^xsd:int ; :h \"1\"^^xsd:boolean ; :t \"tab\\there \" ; :c \"colour\"@en .\n",
+    )
+    .unwrap();
+    const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
+    let long = format!(
+        "?w\t?f\t?g\t?h\n\"2\"^^<{XSD}decimal>\t\"1.5\"^^<{XSD}float>\t\"3\"^^<{XSD}int>\t\"1\"^^<{XSD}boolean>\n"
+    );
+    for (name, query, expected) in [
+        ("bare", "SELECT ?n ?d ?e ?b WHERE { :L :n ?n ; :d ?d ; :e ?e ; :b ?b }", "?n\t?d\t?e\t?b\n42\t1.50\t1e0\ttrue\n"),
+        ("long", "SELECT ?w ?f ?g ?h WHERE { :L :w ?w ; :f ?f ; :g ?g ; :h ?h }", &long),
+        ("text", "SELECT ?t ?c ?u WHERE { :L :t ?t ; :c ?c }", "?t\t?c\t?u\n\"tab\\there \"\t\"colour\"@en\t\n"),
+        ("none", "SELECT ?c ?l WHERE { ?c :nosuch ?l }", "?c\t?l\n"),
+        ("ask", "ASK { :L :n 42 }", "?_askResult\ntrue\n"),
+    ] {
+        let file = tmp(&format!("arq-{name}.rq"));
+        std::fs::write(&file, format!("PREFIX : <http://example.org/>\n{query}\n")).unwrap();
+        let file = file.to_str().unwrap();
+        for results in [
+            &["--query", file, "--results", "tsv"][..],
+            &["--results=tsv", "--query", file],
+            &["--results", "tsv", file],
+        ] {
+            let run = bin().arg("arq").arg("--data").arg(&data).args(results).output().unwrap();
+            assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+            assert_eq!(String::from_utf8_lossy(&run.stdout), expected, "{name} {results:?}");
+        }
+    }
+}
+
 /// RDF/XML has no way to write a property whose IRI ends in no XML name, or a
 /// character XML does not have, so a graph with one is refused by name.
 #[test]
