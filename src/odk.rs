@@ -1451,7 +1451,21 @@ fn resolve(symbolic: &crate::plan::Plan, dir: &Path, root: &Path) -> Result<crat
     listing::expand(&mut document, Some(dir))?;
     listing::holds_none(&document)?;
     let spec: OwlmakeSpec = serde_json::from_value(document)?;
-    Ok(spec.into_plan(dir))
+    let mut plan = spec.into_plan(dir);
+    for targets in [&mut plan.artefacts, &mut plan.prerequisites] {
+        one_of_each(targets);
+        planner::by_name(targets);
+    }
+    Ok(plan)
+}
+
+/// Leave one of the targets that say the same: two patterns may name one file, as a
+/// table and the pattern it is filled in for each name the pattern's file.
+fn one_of_each(targets: &mut Vec<crate::plan::ArtefactPlan>) {
+    let mut said = std::collections::HashSet::new();
+    targets.retain(|target| {
+        serde_json::to_string(&crate::spec::ArtefactSpec::from_plan(target)).map_or(true, |text| said.insert(text))
+    });
 }
 
 /// Refuse a pattern that reads outside the repository: the plan would be made

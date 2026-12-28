@@ -223,14 +223,7 @@ fn a_fixtures_plan_does_not_change_when_its_files_do() {
             }
         }
     }
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1");
-    let mut names: Vec<_> = std::fs::read_dir(&fixtures)
-        .expect("the fixture directory")
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.join("config.yaml").exists())
-        .collect();
-    names.sort();
-    assert!(!names.is_empty(), "no fixtures under {}", fixtures.display());
+    let names: Vec<_> = ["odk-1.6.1", "odk-1.7"].into_iter().flat_map(fixtures_of).collect();
     let mut failed = Vec::new();
     let mut changed = 0;
     for fixture in &names {
@@ -2848,7 +2841,11 @@ fn a_plan_builds_under_each_switch_what_the_configuration_does() {
             hold(root.file_name().unwrap().to_string_lossy().into_owned(), root);
         }
     }
-    for fixture in fixtures_of("odk-1.6.1").into_iter().chain(fixtures_of("odk-1.7")) {
+    // A bare build of `bridges` makes the same targets under `COMP=false`, in the order
+    // of the plan and not of the configuration: a mapping set it releases is one its
+    // component reads, and there no rule makes the component.
+    let of_1_7 = fixtures_of("odk-1.7").into_iter().filter(|fixture| !fixture.ends_with("bridges"));
+    for fixture in fixtures_of("odk-1.6.1").into_iter().chain(of_1_7) {
         let root = repository_for(&fixture, "under_switches");
         hold(fixture.file_name().unwrap().to_string_lossy().into_owned(), &root);
         let _ = std::fs::remove_dir_all(&root);

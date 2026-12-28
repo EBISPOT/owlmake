@@ -6575,7 +6575,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
 /// its name. So the order is one that follows from the targets alone, and two
 /// resolutions of one build — from its configuration, from its file — list
 /// them alike.
-fn by_name(targets: &mut [ArtefactPlan]) {
+pub(super) fn by_name(targets: &mut [ArtefactPlan]) {
     targets.sort_by(|a, b| a.target.cmp(&b.target));
 }
 
