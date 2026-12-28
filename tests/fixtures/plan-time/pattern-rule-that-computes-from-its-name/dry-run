@@ -1,0 +1,26 @@
+exit 0
+echo "taxon 'NCBITaxon:9606', number '9606', human-view.txt" > human-view.txt
+cat src/one.txt src/two.txt src/three.txt > parts-mouse.txt
+echo "src/one.txt src/two.txt src/three.txt | src/one.txt | one.txt two.txt three.txt" >> parts-mouse.txt
+echo "taxon 'NCBITaxon:10090', number '10090', mouse-view.txt" > mouse-view.txt
+echo "taxon '', number '', rat-view.txt" > rat-view.txt
+echo "UBERON:0000475 UBERON_0000475 0000475" > by-UBERON_0000475.tsv
+echo "a:b:x a_b.y b" > by-a_b_x.tsv
+echo "cell cell " > by-cell.tsv
+cat src/one.txt src/two.txt > parts-human.txt
+echo "src/one.txt src/two.txt | src/one.txt | one.txt two.txt" >> parts-human.txt
+cat src/one.txt > parts-rat.txt
+echo "src/one.txt | src/one.txt | one.txt" >> parts-rat.txt
+cat src/two.txt src/three.txt src/one.txt > only-mouse.txt
+echo "src/two.txt" >> only-mouse.txt
+cat src/one.txt > only-rat.txt
+echo "src/one.txt" >> only-rat.txt
+printf '%s\n' -i src/one.txt -i src/two.txt -i src/three.txt src/two.txt.x src/three.txt.x > given-mouse.txt
+printf '%s\n' -i src/one.txt  > given-rat.txt
+mkdir -p in/a
+echo "in/a b.c.d b.c a/ in/a/b.c b/b.c [a/b.c]" > in/a/b.c.d
+mkdir -p in
+echo "in plain.d plain ./ in/plain plain []" > in/plain.d
+echo "taxon '', number '', sub/human-view.txt" > sub/human-view.txt
+cat src/one.txt > sub/parts-mouse.txt
+echo "src/one.txt | src/one.txt | one.txt" >> sub/parts-mouse.txt

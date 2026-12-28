@@ -13,6 +13,7 @@ pub mod listing;
 pub mod made;
 pub mod names;
 pub mod shell;
+pub mod stem_values;
 pub mod stems;
 pub mod step;
 
@@ -146,6 +147,9 @@ pub struct ArtefactPlan {
     /// value for every target, so a run that gives one of these another is refused
     /// where the target would be made.
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
+    /// Of a pattern target: what its rule computes from the text its name holds, in
+    /// the order the target's texts refer to them ([`stem_values`]).
+    pub stem_values: Vec<stem_values::StemValue>,
     /// What the target's recipe gives to the recipes run after it, and takes from
     /// those run before it.
     pub recipe_variables: RecipeVariables,
@@ -818,6 +822,8 @@ pub struct Branch {
     pub terminal: bool,
     pub made_with: Vec<String>,
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
+    /// What this branch of a pattern target computes from the text of the name.
+    pub stem_values: Vec<stem_values::StemValue>,
     /// As [`ArtefactPlan::recipe_variables`].
     pub recipe_variables: RecipeVariables,
 }
@@ -841,6 +847,7 @@ impl Branch {
             terminal: plan.terminal,
             made_with: plan.made_with.clone(),
             own_variables: plan.own_variables.clone(),
+            stem_values: plan.stem_values.clone(),
             recipe_variables: plan.recipe_variables.clone(),
         }
     }
@@ -985,6 +992,7 @@ impl ArtefactPlan {
         self.terminal = branch.terminal;
         self.made_with = branch.made_with;
         self.own_variables = branch.own_variables;
+        self.stem_values = branch.stem_values;
         self.recipe_variables = branch.recipe_variables;
         self.own_rule = branch.own_rule;
         self.by_pattern = branch.by_pattern;
