@@ -6,7 +6,7 @@ cp pat/a_import.owl y.txt
 mkdir mirror && cp a.ofn mirror/a.owl
 make MIR=false z.txt
 cp pat/a_import.owl z.txt
-make z.txt
+make -W a.ofn z.txt
 mkdir -p mirror && cp a.ofn mirror/a.owl
 if [ true = true ] && [ true = true ]; then cp mirror/a.owl pat/a_import.owl; fi
 cp pat/a_import.owl z.txt
