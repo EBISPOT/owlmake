@@ -1,0 +1,545 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/eq7#"
+     xml:base="http://example.org/eq7"
+     xmlns:obo="http://purl.obolibrary.org/obo/"
+     xmlns:oio="http://www.geneontology.org/formats/oboInOwl#"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://example.org/eq7"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Annotation properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/IAO_0000115 -->
+
+    <owl:AnnotationProperty rdf:about="http://purl.obolibrary.org/obo/IAO_0000115"/>
+    
+
+
+    <!-- http://www.geneontology.org/formats/oboInOwl#hasDbXref -->
+
+    <owl:AnnotationProperty rdf:about="http://www.geneontology.org/formats/oboInOwl#hasDbXref"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/CL_0236761 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/CL_0236761">
+        <obo:IAO_0000115>CL_0236761 def 0</obo:IAO_0000115>
+        <oio:hasDbXref>CL:1068183</oio:hasDbXref>
+        <oio:hasDbXref>CL:1607336</oio:hasDbXref>
+        <oio:hasDbXref>CL:2260709</oio:hasDbXref>
+        <oio:hasDbXref>CL:2427523</oio:hasDbXref>
+        <oio:hasDbXref>CL:2505058</oio:hasDbXref>
+        <oio:hasDbXref>CL:2661260</oio:hasDbXref>
+        <oio:hasDbXref>CL:4086733</oio:hasDbXref>
+        <oio:hasDbXref>CL:4525825</oio:hasDbXref>
+        <oio:hasDbXref>CL:6743651</oio:hasDbXref>
+        <oio:hasDbXref>CL:7564060</oio:hasDbXref>
+        <oio:hasDbXref>CL:7967531</oio:hasDbXref>
+        <rdfs:comment>CL_2427523 comment</rdfs:comment>
+        <rdfs:label>CL_0236761 label 0</rdfs:label>
+        <rdfs:label>CL_0236761 label 1</rdfs:label>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/CL_0236761"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#label"/>
+        <owl:annotatedTarget>CL_0236761 label 1</owl:annotatedTarget>
+        <oio:hasDbXref>x:1</oio:hasDbXref>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/CL_0396425 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/CL_0396425">
+        <obo:IAO_0000115>CL_0396425 def 0</obo:IAO_0000115>
+        <obo:IAO_0000115>CL_0396425 def 1</obo:IAO_0000115>
+        <oio:hasDbXref>CL:0869740</oio:hasDbXref>
+        <oio:hasDbXref>CL:0911983</oio:hasDbXref>
+        <oio:hasDbXref>CL:1008903</oio:hasDbXref>
+        <oio:hasDbXref>CL:2380873</oio:hasDbXref>
+        <oio:hasDbXref>CL:3088767</oio:hasDbXref>
+        <oio:hasDbXref>CL:3572693</oio:hasDbXref>
+        <oio:hasDbXref>CL:5271401</oio:hasDbXref>
+        <oio:hasDbXref>CL:6598844</oio:hasDbXref>
+        <oio:hasDbXref>CL:6601164</oio:hasDbXref>
+        <oio:hasDbXref>CL:6969003</oio:hasDbXref>
+        <oio:hasDbXref>CL:7543741</oio:hasDbXref>
+        <rdfs:comment>CL_6601164 comment</rdfs:comment>
+        <rdfs:label>CL_3572693 label 0</rdfs:label>
+        <rdfs:label>CL_3572693 label 1</rdfs:label>
+        <rdfs:label>CL_3572693 label 2</rdfs:label>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/CL_0396425"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#label"/>
+        <owl:annotatedTarget>CL_3572693 label 1</owl:annotatedTarget>
+        <oio:hasDbXref>x:1</oio:hasDbXref>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/CL_0522787 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/CL_0522787">
+        <oio:hasDbXref>CARO:3857766</oio:hasDbXref>
+        <rdfs:label>CARO_3857766 label 0</rdfs:label>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/CL_1180310 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/CL_1180310">
+        <obo:IAO_0000115>ZFA_8798588 def 0</obo:IAO_0000115>
+        <obo:IAO_0000115>ZFA_8798588 def 1</obo:IAO_0000115>
+        <oio:hasDbXref>CARO:3216222</oio:hasDbXref>
+        <oio:hasDbXref>CARO:7338867</oio:hasDbXref>
+        <oio:hasDbXref>EMAPA:1881275</oio:hasDbXref>
+        <oio:hasDbXref>EMAPA:4224402</oio:hasDbXref>
+        <oio:hasDbXref>ZFA:8798588</oio:hasDbXref>
+        <rdfs:label>ZFA_8798588 label 0</rdfs:label>
+        <rdfs:label>ZFA_8798588 label 1</rdfs:label>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/CL_1180310"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#label"/>
+        <owl:annotatedTarget>ZFA_8798588 label 0</owl:annotatedTarget>
+        <oio:hasDbXref>x:0</oio:hasDbXref>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/CL_1180310"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#label"/>
+        <owl:annotatedTarget>ZFA_8798588 label 1</owl:annotatedTarget>
+        <oio:hasDbXref>x:1</oio:hasDbXref>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/CL_1441956 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/CL_1441956">
+        <obo:IAO_0000115>CL_1441956 def 0</obo:IAO_0000115>
+        <obo:IAO_0000115>CL_1441956 def 1</obo:IAO_0000115>
+        <oio:hasDbXref>CARO:0973061</oio:hasDbXref>
+        <oio:hasDbXref>CARO:3602038</oio:hasDbXref>
+        <oio:hasDbXref>CL:6135242</oio:hasDbXref>
+        <oio:hasDbXref>CL:8990609</oio:hasDbXref>
+        <oio:hasDbXref>MA:0810112</oio:hasDbXref>
+        <rdfs:comment>CL_8990609 comment</rdfs:comment>
+        <rdfs:label>CL_1441956 label 0</rdfs:label>
+        <rdfs:label>CL_1441956 label 1</rdfs:label>
+        <rdfs:label>CL_1441956 label 2</rdfs:label>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/CL_2052691 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/CL_2052691">
+        <obo:IAO_0000115>CL_2052691 def 0</obo:IAO_0000115>
+        <obo:IAO_0000115>CL_2052691 def 1</obo:IAO_0000115>
+        <oio:hasDbXref>CL:3568343</oio:hasDbXref>
+        <oio:hasDbXref>CL:5079807</oio:hasDbXref>
+        <rdfs:label>CL_2052691 label 0</rdfs:label>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/CL_2052691"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#label"/>
+        <owl:annotatedTarget>CL_2052691 label 0</owl:annotatedTarget>
+        <oio:hasDbXref>x:0</oio:hasDbXref>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/CL_3982898 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/CL_3982898">
+        <obo:IAO_0000115>CL_6245604 def 0</obo:IAO_0000115>
+        <obo:IAO_0000115>CL_6245604 def 1</obo:IAO_0000115>
+        <oio:hasDbXref>CL:0617957</oio:hasDbXref>
+        <oio:hasDbXref>CL:3055071</oio:hasDbXref>
+        <oio:hasDbXref>CL:3337696</oio:hasDbXref>
+        <oio:hasDbXref>CL:5353233</oio:hasDbXref>
+        <oio:hasDbXref>CL:6245604</oio:hasDbXref>
+        <rdfs:comment>CL_3055071 comment</rdfs:comment>
+        <rdfs:label rdf:resource="http://purl.obolibrary.org/obo/CL_6245604"/>
+        <rdfs:label>CL_3982898 label 0</rdfs:label>
+        <rdfs:label>CL_3982898 label 1</rdfs:label>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/CL_3982898"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#label"/>
+        <owl:annotatedTarget>CL_3982898 label 0</owl:annotatedTarget>
+        <oio:hasDbXref>x:0</oio:hasDbXref>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/CL_4509259 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/CL_4509259">
+        <obo:IAO_0000115>CL_4509259 def 0</obo:IAO_0000115>
+        <oio:hasDbXref>CL:0209199</oio:hasDbXref>
+        <oio:hasDbXref>CL:1017723</oio:hasDbXref>
+        <oio:hasDbXref>CL:1299762</oio:hasDbXref>
+        <oio:hasDbXref>CL:1669653</oio:hasDbXref>
+        <oio:hasDbXref>CL:2238769</oio:hasDbXref>
+        <oio:hasDbXref>CL:2473383</oio:hasDbXref>
+        <oio:hasDbXref>CL:4260411</oio:hasDbXref>
+        <oio:hasDbXref>CL:5107273</oio:hasDbXref>
+        <oio:hasDbXref>CL:5566227</oio:hasDbXref>
+        <oio:hasDbXref>CL:8093677</oio:hasDbXref>
+        <oio:hasDbXref>CL:8150339</oio:hasDbXref>
+        <oio:hasDbXref>CL:9525461</oio:hasDbXref>
+        <rdfs:comment>CL_5566227 comment</rdfs:comment>
+        <rdfs:label>CL_4509259 label 0</rdfs:label>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/CL_6129260 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/CL_6129260">
+        <obo:IAO_0000115>CL_6129260 def 0</obo:IAO_0000115>
+        <obo:IAO_0000115>CL_6129260 def 1</obo:IAO_0000115>
+        <oio:hasDbXref>CL:1538692</oio:hasDbXref>
+        <oio:hasDbXref>CL:6015892</oio:hasDbXref>
+        <oio:hasDbXref>CL:7224253</oio:hasDbXref>
+        <rdfs:comment>CL_7224253 comment</rdfs:comment>
+        <rdfs:label>CL_6129260 label 0</rdfs:label>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/CL_6129260"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#label"/>
+        <owl:annotatedTarget>CL_6129260 label 0</owl:annotatedTarget>
+        <oio:hasDbXref>x:0</oio:hasDbXref>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/CL_6893524 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/CL_6893524">
+        <obo:IAO_0000115>CL_6893524 def 0</obo:IAO_0000115>
+        <oio:hasDbXref>EMAPA:4801779</oio:hasDbXref>
+        <oio:hasDbXref>MA:0821697</oio:hasDbXref>
+        <oio:hasDbXref>MA:2324862</oio:hasDbXref>
+        <rdfs:label>CL_6893524 label 0</rdfs:label>
+        <rdfs:label>CL_6893524 label 1</rdfs:label>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/CL_6893524"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#label"/>
+        <owl:annotatedTarget>CL_6893524 label 1</owl:annotatedTarget>
+        <oio:hasDbXref>x:1</oio:hasDbXref>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/CL_8357502 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/CL_8357502">
+        <obo:IAO_0000115>CL_1041186 def 0</obo:IAO_0000115>
+        <obo:IAO_0000115>CL_1041186 def 1</obo:IAO_0000115>
+        <oio:hasDbXref>CL:1041186</oio:hasDbXref>
+        <oio:hasDbXref>CL:2111812</oio:hasDbXref>
+        <oio:hasDbXref>CL:4655952</oio:hasDbXref>
+        <oio:hasDbXref>CL:6042235</oio:hasDbXref>
+        <oio:hasDbXref>CL:9634833</oio:hasDbXref>
+        <rdfs:comment>CL_6042235 comment</rdfs:comment>
+        <rdfs:label>CL_4655952 label 0</rdfs:label>
+        <rdfs:label>CL_4655952 label 1</rdfs:label>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/CL_8636620 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/CL_8636620">
+        <obo:IAO_0000115>CL_8636620 def 0</obo:IAO_0000115>
+        <obo:IAO_0000115>CL_8636620 def 1</obo:IAO_0000115>
+        <oio:hasDbXref>CL:1500927</oio:hasDbXref>
+        <oio:hasDbXref>CL:2173582</oio:hasDbXref>
+        <oio:hasDbXref>CL:2505979</oio:hasDbXref>
+        <oio:hasDbXref>CL:4338740</oio:hasDbXref>
+        <oio:hasDbXref>CL:4537333</oio:hasDbXref>
+        <oio:hasDbXref>CL:5486964</oio:hasDbXref>
+        <oio:hasDbXref>CL:6810675</oio:hasDbXref>
+        <oio:hasDbXref>CL:7084250</oio:hasDbXref>
+        <oio:hasDbXref>CL:8298214</oio:hasDbXref>
+        <oio:hasDbXref>CL:9002636</oio:hasDbXref>
+        <oio:hasDbXref>CL:9572995</oio:hasDbXref>
+        <rdfs:comment>CL_6810675 comment</rdfs:comment>
+        <rdfs:label>CL_8636620 label 0</rdfs:label>
+        <rdfs:label>CL_8636620 label 1</rdfs:label>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/CL_9024139 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/CL_9024139">
+        <obo:IAO_0000115>CL_9024139 def 0</obo:IAO_0000115>
+        <obo:IAO_0000115>CL_9024139 def 1</obo:IAO_0000115>
+        <oio:hasDbXref>CL:0807271</oio:hasDbXref>
+        <oio:hasDbXref>CL:1649193</oio:hasDbXref>
+        <oio:hasDbXref>CL:5818031</oio:hasDbXref>
+        <oio:hasDbXref>CL:7867536</oio:hasDbXref>
+        <oio:hasDbXref>CL:9497539</oio:hasDbXref>
+        <rdfs:comment>CL_1649193 comment</rdfs:comment>
+        <rdfs:label rdf:resource="http://purl.obolibrary.org/obo/CL_9024139"/>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/CL_9137151 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/CL_9137151">
+        <obo:IAO_0000115>CL_9137151 def 0</obo:IAO_0000115>
+        <obo:IAO_0000115>CL_9137151 def 1</obo:IAO_0000115>
+        <oio:hasDbXref>CL:1210729</oio:hasDbXref>
+        <oio:hasDbXref>CL:1765323</oio:hasDbXref>
+        <oio:hasDbXref>CL:2695971</oio:hasDbXref>
+        <oio:hasDbXref>CL:5465319</oio:hasDbXref>
+        <oio:hasDbXref>CL:7156394</oio:hasDbXref>
+        <rdfs:comment>CL_1765323 comment</rdfs:comment>
+        <rdfs:label>CL_9137151 label 0</rdfs:label>
+        <rdfs:label>CL_9137151 label 1</rdfs:label>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/MA_8694831 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/MA_8694831">
+        <obo:IAO_0000115>MA_8694831 def 0</obo:IAO_0000115>
+        <obo:IAO_0000115>MA_8694831 def 1</obo:IAO_0000115>
+        <oio:hasDbXref>EMAPA:3071272</oio:hasDbXref>
+        <rdfs:comment>EMAPA_3071272 comment</rdfs:comment>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/UBERON_0098593 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/UBERON_0098593">
+        <obo:IAO_0000115>CL_2746252 def 0</obo:IAO_0000115>
+        <oio:hasDbXref>CL:2746252</oio:hasDbXref>
+        <oio:hasDbXref>EMAPA:5160601</oio:hasDbXref>
+        <oio:hasDbXref>MA:0305567</oio:hasDbXref>
+        <oio:hasDbXref>MA:0861690</oio:hasDbXref>
+        <oio:hasDbXref>MA:4549426</oio:hasDbXref>
+        <oio:hasDbXref>MA:4753006</oio:hasDbXref>
+        <oio:hasDbXref>MA:6794327</oio:hasDbXref>
+        <oio:hasDbXref>UBERON:8958986</oio:hasDbXref>
+        <oio:hasDbXref>ZFA:3308494</oio:hasDbXref>
+        <oio:hasDbXref>ZFA:6947111</oio:hasDbXref>
+        <oio:hasDbXref>ZFA:9504630</oio:hasDbXref>
+        <rdfs:comment>ZFA_6947111 comment</rdfs:comment>
+        <rdfs:label>CL_2746252 label 0</rdfs:label>
+        <rdfs:label>CL_2746252 label 1</rdfs:label>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/UBERON_0098593"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#label"/>
+        <owl:annotatedTarget>CL_2746252 label 0</owl:annotatedTarget>
+        <oio:hasDbXref>x:0</oio:hasDbXref>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/UBERON_1373300 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/UBERON_1373300">
+        <obo:IAO_0000115>CARO_5037345 def 0</obo:IAO_0000115>
+        <obo:IAO_0000115>CARO_5037345 def 1</obo:IAO_0000115>
+        <oio:hasDbXref>CARO:5037345</oio:hasDbXref>
+        <oio:hasDbXref>CARO:8306675</oio:hasDbXref>
+        <rdfs:comment>UBERON_1373300 comment</rdfs:comment>
+        <rdfs:label>UBERON_1373300 label 0</rdfs:label>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/UBERON_2425901 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/UBERON_2425901">
+        <obo:IAO_0000115>CL_9482560 def 0</obo:IAO_0000115>
+        <oio:hasDbXref>CARO:2714743</oio:hasDbXref>
+        <oio:hasDbXref>CL:0451350</oio:hasDbXref>
+        <oio:hasDbXref>CL:1789767</oio:hasDbXref>
+        <oio:hasDbXref>CL:9482560</oio:hasDbXref>
+        <oio:hasDbXref>MA:9820247</oio:hasDbXref>
+        <rdfs:comment>CL_9482560 comment</rdfs:comment>
+        <rdfs:label>UBERON_2425901 label 0</rdfs:label>
+        <rdfs:label>UBERON_2425901 label 1</rdfs:label>
+        <rdfs:label>UBERON_2425901 label 2</rdfs:label>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/UBERON_2425901"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#label"/>
+        <owl:annotatedTarget>UBERON_2425901 label 1</owl:annotatedTarget>
+        <oio:hasDbXref>x:1</oio:hasDbXref>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/UBERON_2642965 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/UBERON_2642965">
+        <obo:IAO_0000115>ZFA_7479696 def 0</obo:IAO_0000115>
+        <obo:IAO_0000115>ZFA_7479696 def 1</obo:IAO_0000115>
+        <oio:hasDbXref>CL:4416486</oio:hasDbXref>
+        <oio:hasDbXref>CL:7708342</oio:hasDbXref>
+        <oio:hasDbXref>EMAPA:4916706</oio:hasDbXref>
+        <oio:hasDbXref>ZFA:5518466</oio:hasDbXref>
+        <oio:hasDbXref>ZFA:7479696</oio:hasDbXref>
+        <rdfs:comment>UBERON_2642965 comment</rdfs:comment>
+        <rdfs:label>UBERON_2642965 label 0</rdfs:label>
+        <rdfs:label>UBERON_2642965 label 1</rdfs:label>
+        <rdfs:label>UBERON_2642965 label 2</rdfs:label>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/UBERON_2642965"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#label"/>
+        <owl:annotatedTarget>UBERON_2642965 label 0</owl:annotatedTarget>
+        <oio:hasDbXref>x:0</oio:hasDbXref>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/UBERON_2642965"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#label"/>
+        <owl:annotatedTarget>UBERON_2642965 label 1</owl:annotatedTarget>
+        <oio:hasDbXref>x:1</oio:hasDbXref>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/UBERON_4822308 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/UBERON_4822308">
+        <obo:IAO_0000115>CL_5194350 def 0</obo:IAO_0000115>
+        <obo:IAO_0000115>CL_5194350 def 1</obo:IAO_0000115>
+        <oio:hasDbXref>CARO:1964542</oio:hasDbXref>
+        <oio:hasDbXref>CL:4528830</oio:hasDbXref>
+        <oio:hasDbXref>CL:5194350</oio:hasDbXref>
+        <oio:hasDbXref>CL:7745962</oio:hasDbXref>
+        <oio:hasDbXref>EMAPA:5821783</oio:hasDbXref>
+        <oio:hasDbXref>EMAPA:7476612</oio:hasDbXref>
+        <oio:hasDbXref>EMAPA:9696329</oio:hasDbXref>
+        <oio:hasDbXref>MA:0989092</oio:hasDbXref>
+        <oio:hasDbXref>MA:1090519</oio:hasDbXref>
+        <oio:hasDbXref>MA:1153651</oio:hasDbXref>
+        <oio:hasDbXref>ZFA:2819384</oio:hasDbXref>
+        <oio:hasDbXref>ZFA:6472507</oio:hasDbXref>
+        <rdfs:comment>ZFA_6472507 comment</rdfs:comment>
+        <rdfs:label>UBERON_4822308 label 0</rdfs:label>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/UBERON_5666295 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/UBERON_5666295">
+        <obo:IAO_0000115>MA_2995098 def 0</obo:IAO_0000115>
+        <obo:IAO_0000115>MA_2995098 def 1</obo:IAO_0000115>
+        <oio:hasDbXref>CARO:0032017</oio:hasDbXref>
+        <oio:hasDbXref>EMAPA:1422347</oio:hasDbXref>
+        <oio:hasDbXref>EMAPA:2011650</oio:hasDbXref>
+        <oio:hasDbXref>EMAPA:5863967</oio:hasDbXref>
+        <oio:hasDbXref>MA:2995098</oio:hasDbXref>
+        <oio:hasDbXref>MA:3344025</oio:hasDbXref>
+        <oio:hasDbXref>MA:5578713</oio:hasDbXref>
+        <oio:hasDbXref>MA:5771479</oio:hasDbXref>
+        <oio:hasDbXref>UBERON:1713913</oio:hasDbXref>
+        <oio:hasDbXref>UBERON:7886634</oio:hasDbXref>
+        <oio:hasDbXref>UBERON:8097579</oio:hasDbXref>
+        <oio:hasDbXref>ZFA:1351206</oio:hasDbXref>
+        <rdfs:comment>UBERON_1713913 comment</rdfs:comment>
+        <rdfs:label>UBERON_5666295 label 0</rdfs:label>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/UBERON_9784368 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/UBERON_9784368">
+        <obo:IAO_0000115>CL_0845424 def 0</obo:IAO_0000115>
+        <oio:hasDbXref>CL:0845424</oio:hasDbXref>
+        <oio:hasDbXref>ZFA:0677160</oio:hasDbXref>
+        <oio:hasDbXref>ZFA:3907291</oio:hasDbXref>
+        <rdfs:comment>ZFA_3907291 comment</rdfs:comment>
+        <rdfs:label>UBERON_9784368 label 0</rdfs:label>
+        <rdfs:label>UBERON_9784368 label 1</rdfs:label>
+        <rdfs:label>UBERON_9784368 label 2</rdfs:label>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/UBERON_9784368"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#label"/>
+        <owl:annotatedTarget>UBERON_9784368 label 1</owl:annotatedTarget>
+        <oio:hasDbXref>x:1</oio:hasDbXref>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/ZFA_3458066 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/ZFA_3458066">
+        <obo:IAO_0000115>ZFA_8753214 def 0</obo:IAO_0000115>
+        <oio:hasDbXref>CARO:2870662</oio:hasDbXref>
+        <oio:hasDbXref>CARO:9967149</oio:hasDbXref>
+        <oio:hasDbXref>EMAPA:0568482</oio:hasDbXref>
+        <oio:hasDbXref>EMAPA:1445742</oio:hasDbXref>
+        <oio:hasDbXref>MA:0422351</oio:hasDbXref>
+        <oio:hasDbXref>MA:2128702</oio:hasDbXref>
+        <oio:hasDbXref>MA:3918748</oio:hasDbXref>
+        <oio:hasDbXref>MA:9142526</oio:hasDbXref>
+        <oio:hasDbXref>ZFA:4415687</oio:hasDbXref>
+        <oio:hasDbXref>ZFA:8753214</oio:hasDbXref>
+        <oio:hasDbXref>ZFA:9757312</oio:hasDbXref>
+        <rdfs:comment>ZFA_3458066 comment</rdfs:comment>
+        <rdfs:label>MA_2128702 label 0</rdfs:label>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/ZFA_3737843 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/ZFA_3737843">
+        <obo:IAO_0000115>ZFA_2802501 def 0</obo:IAO_0000115>
+        <obo:IAO_0000115>ZFA_2802501 def 1</obo:IAO_0000115>
+        <oio:hasDbXref>ZFA:2802501</oio:hasDbXref>
+        <oio:hasDbXref>ZFA:8697257</oio:hasDbXref>
+        <rdfs:label>ZFA_8697257 label 0</rdfs:label>
+    </owl:Class>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+

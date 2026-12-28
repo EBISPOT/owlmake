@@ -1,0 +1,11 @@
+Prefix(:=<http://example.org/intermediates#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Ontology(<http://example.org/intermediates-import.ofn>
+Declaration(Class(:B))
+Declaration(Class(:C))
+Declaration(Class(:D))
+Declaration(Class(:E))
+SubClassOf(:B :C)
+SubClassOf(:C :D)
+SubClassOf(:D :E)
+)

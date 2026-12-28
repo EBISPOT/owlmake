@@ -589,6 +589,45 @@ pub(crate) fn rename_entities_at_once(
     separate_rewritten(model, &map, &rewritten);
 }
 
+/// Rename the entities `map` maps in what `model` holds of the ontologies it imports beside
+/// their axioms: the labels they give, the entities they name and the rules they lend, which
+/// decide how the ontology is written.
+pub(crate) fn rename_what_imports_say(model: &mut Model, map: &HashMap<String, String>) {
+    let labels_renamed = |doc: &mut crate::model::BannerDoc| {
+        if doc.root || !doc.labels.keys().any(|iri| map.contains_key(iri)) {
+            return;
+        }
+        let mut labels = (*doc.labels).clone();
+        let mut renamed: Vec<&String> = doc.labels.keys().filter(|iri| map.contains_key(*iri)).collect();
+        renamed.sort();
+        for old in renamed {
+            if let Some(label) = labels.remove(old) {
+                labels.entry(map[old].clone()).or_insert(label);
+            }
+        }
+        doc.labels = std::sync::Arc::new(labels);
+    };
+    model.banner_docs.iter_mut().for_each(labels_renamed);
+    let Some(mut closure) = model.imports_closure.take() else { return };
+    // Each entity stands under its kind and its IRI.
+    for entities in [&mut closure.signature, &mut closure.declared] {
+        *entities = std::mem::take(entities)
+            .into_iter()
+            .map(|entity| match entity.split_once('\u{0}') {
+                Some((kind, iri)) if map.contains_key(iri) => format!("{kind}\u{0}{}", map[iri]),
+                _ => entity,
+            })
+            .collect();
+    }
+    closure.labels.iter_mut().for_each(labels_renamed);
+    for (rule, of) in std::mem::take(&mut closure.rules) {
+        let mut alone = Model::of_axioms([rule].into_iter().collect(), model);
+        rename_entities_at_once(&mut alone, map, |_| false);
+        closure.rules.extend(alone.ont.iter().cloned().map(|rule| (rule, of.clone())));
+    }
+    model.imports_closure = Some(closure);
+}
+
 /// Replace every IRI `map` maps, wherever it occurs in the ontology's axioms and
 /// ontology annotations, all at once; the ontology's IRI, version IRI and
 /// imports are kept.
