@@ -305,8 +305,16 @@ fn answer(
                 }
                 (Syntax::Turtle, None) => (None, RdfFormat::Turtle),
                 (Syntax::NTriples | Syntax::NQuads, None) => (None, RdfFormat::NTriples),
-                (Syntax::RdfXml, _) => (None, RdfFormat::RdfXml),
-                (Syntax::JsonLd, _) => {
+                (Syntax::RdfXml, Some(graph)) => (
+                    Some(crate::io::graph_rdfxml::write(graph, &query_prefixes(sparql))?),
+                    RdfFormat::RdfXml,
+                ),
+                (Syntax::JsonLd, Some(graph)) => (
+                    Some(crate::io::graph_jsonld::write(graph, &query_prefixes(sparql))),
+                    RdfFormat::JsonLd { profile: oxigraph::io::JsonLdProfileSet::empty() },
+                ),
+                (Syntax::RdfXml, None) => (None, RdfFormat::RdfXml),
+                (Syntax::JsonLd, None) => {
                     (None, RdfFormat::JsonLd { profile: oxigraph::io::JsonLdProfileSet::empty() })
                 }
                 (Syntax::Csv, _) => bail!("No output format for Lang:CSV"),
@@ -911,7 +919,8 @@ fn described_graph(q: &Queryable, sparql: &str) -> anyhow::Result<crate::io::jen
 
 /// The graph a CONSTRUCT gives, built solution by solution in the order the query
 /// gives them: its own where it sorts them, and otherwise the one the graph finds
-/// them in. The template's blank nodes are new ones in each solution.
+/// them in. The template's blank nodes are new ones in each solution, named by the
+/// solution and by where the template first has them.
 fn constructed_graph(q: &Queryable, sparql: &str) -> anyhow::Result<Option<crate::io::jena_ttl::JenaGraph>> {
     use crate::io::jena_ttl::{JNode, JenaGraph};
     use oxigraph::model::Term;
@@ -927,6 +936,13 @@ fn constructed_graph(q: &Queryable, sparql: &str) -> anyhow::Result<Option<crate
         Some(found) => (found.columns, found.rows),
         None => q.raw_solutions(&select)?,
     };
+    let mut blank_nodes: std::collections::HashMap<&str, usize> = Default::default();
+    for term in template.iter().flat_map(|t| [&t.subject, &t.object]) {
+        if let TermPattern::BlankNode(b) = term {
+            let next = blank_nodes.len();
+            blank_nodes.entry(b.as_str()).or_insert(next);
+        }
+    }
     let mut graph = JenaGraph::default();
     for (r, row) in rows.iter().enumerate() {
         let bound = |v: &str| -> Option<JNode> {
@@ -938,7 +954,7 @@ fn constructed_graph(q: &Queryable, sparql: &str) -> anyhow::Result<Option<crate
                 TermPattern::Variable(v) => bound(v.as_str()),
                 TermPattern::NamedNode(n) => crate::sparql::jena_node(&Term::NamedNode(n.clone())),
                 TermPattern::Literal(l) => crate::sparql::jena_node(&Term::Literal(l.clone())),
-                TermPattern::BlankNode(b) => Some(JNode::Bnode(format!("r{r}{}", b.as_str()))),
+                TermPattern::BlankNode(b) => Some(JNode::Bnode(format!("r{r}b{}", blank_nodes[b.as_str()]))),
                 #[allow(unreachable_patterns)]
                 _ => return Err(()),
             })

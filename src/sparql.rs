@@ -1112,6 +1112,21 @@ pub mod jena_order {
         (s >> 1) ^ p ^ (o.wrapping_shl(1))
     }
 
+    /// The order a map or a set gives its keys back in, from their hashes in the
+    /// order they were added: a table of sixteen buckets that doubles past three
+    /// quarters full, each key in the bucket its spread hash selects, the buckets
+    /// in ascending order and each one in the order it was filled.
+    pub fn map_order(hashes: &[i32]) -> Vec<usize> {
+        let mut capacity = 16usize;
+        while hashes.len() > capacity * 3 / 4 {
+            capacity *= 2;
+        }
+        let bucket = |h: i32| (h ^ ((h as u32) >> 16) as i32) as usize & (capacity - 1);
+        let mut order: Vec<usize> = (0..hashes.len()).collect();
+        order.sort_by_key(|&i| bucket(hashes[i]));
+        order
+    }
+
     /// The first capacity in the prime table strictly greater than `at_least`.
     pub fn next_size(at_least: i32) -> i32 {
         const PRIMES: &[i32] = &[

@@ -13610,6 +13610,123 @@ fn query_writes_groups_in_the_order_the_grouping_table_holds_them() {
     }
 }
 
+/// A CONSTRUCT's graph as RDF/XML and as JSON-LD: which nodes are written inside
+/// others, which are announced and written on their own, in what order, under what
+/// prefixes and terms. The `.robot.*` files are ROBOT 1.9.11's, the same eight
+/// times over.
+#[test]
+fn query_lays_out_a_graph_as_rdf_xml_and_as_json_ld() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-graphs");
+    for name in [
+        "blank-node-loop",
+        "cycles",
+        "default-prefix",
+        "kinds",
+        "labels",
+        "list-of-numbers",
+        "lists",
+        "long-names",
+        "members",
+        "more-xml-literals",
+        "numbers",
+        "other-namespaces",
+        "own-prefixes",
+        "terms",
+        "text",
+        "typed-blank-node",
+        "types",
+        "xml-literals",
+    ] {
+        for format in ["xml", "jsonld"] {
+            let out = tmp(&format!("graphs-{name}.{format}"));
+            let run = bin()
+                .args(["query", "--format", format, "-i"])
+                .arg(fixtures.join("graph.ofn"))
+                .arg("--query")
+                .arg(fixtures.join(format!("{name}.sparql")))
+                .arg(&out)
+                .output()
+                .unwrap();
+            assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+            assert_eq!(
+                std::fs::read_to_string(&out).unwrap(),
+                std::fs::read_to_string(fixtures.join(format!("{name}.robot.{format}"))).unwrap(),
+                "{name} as {format}"
+            );
+        }
+    }
+}
+
+/// A graph is written with the same bytes on every run in each format, whatever
+/// blank nodes the template makes: the ones it does not name have no name of their
+/// own for the order to rest on.
+#[test]
+fn query_writes_a_template_s_blank_nodes_with_the_same_bytes_on_every_run() {
+    let graph = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-graphs/graph.ofn");
+    let query = tmp("template-nodes.sparql");
+    std::fs::write(
+        &query,
+        "PREFIX : <http://x.org/> PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> CONSTRUCT { \
+         ?s :q [ :r ?l ; :s [ :t ?s ] ] . [ :u ?l ] :v ( ?s ( ?l ) ) } WHERE { ?s rdfs:label ?l }",
+    )
+    .unwrap();
+    for format in ["ttl", "nt", "xml", "jsonld"] {
+        let out = tmp(&format!("template-nodes.{format}"));
+        let run = || {
+            let run =
+                bin().args(["query", "--format", format, "-i"]).arg(&graph).arg("--query").arg(&query).arg(&out).output();
+            assert!(run.unwrap().status.success());
+            std::fs::read_to_string(&out).unwrap()
+        };
+        let first = run();
+        for i in 1..6 {
+            assert_eq!(run(), first, "{format}, run {i}");
+        }
+    }
+}
+
+/// RDF/XML has no way to write a property whose IRI ends in no XML name, or a
+/// character XML does not have, so a graph with one is refused by name.
+#[test]
+fn query_refuses_a_graph_rdf_xml_cannot_hold() {
+    let graph = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-graphs/graph.ofn");
+    for (name, triple, message) in [
+        ("property", "<http://x.org/a> <http://x.org/123> 1", "<http://x.org/123> cannot be written in RDF/XML"),
+        ("character", "<http://x.org/a> <http://x.org/b> \"\\u0001\"", "the character U+0001 cannot be written in XML"),
+    ] {
+        let query = tmp(&format!("refused-{name}.sparql"));
+        std::fs::write(&query, format!("CONSTRUCT {{ {triple} }} WHERE {{ }}")).unwrap();
+        let out = tmp(&format!("refused-{name}.xml"));
+        let run =
+            bin().args(["query", "--format", "xml", "-i"]).arg(&graph).arg("--query").arg(&query).arg(&out).output();
+        let run = run.unwrap();
+        let said = String::from_utf8_lossy(&run.stderr);
+        assert!(!run.status.success() && said.contains(message), "{name}: {said}");
+    }
+}
+
+/// A subject's triples are all written however many it has, one whose value has no
+/// place of its own among them included.
+#[test]
+fn query_writes_every_triple_of_a_subject_that_has_many() {
+    let graph = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-graphs/graph.ofn");
+    let query = tmp("many-triples.sparql");
+    std::fs::write(
+        &query,
+        "PREFIX : <http://x.org/> PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> \
+         CONSTRUCT { :a :v 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, \"2020\"^^xsd:gYear, \"few\"^^xsd:integer } WHERE { }",
+    )
+    .unwrap();
+    for format in ["ttl", "nt", "xml", "jsonld"] {
+        let out = tmp(&format!("many-triples.{format}"));
+        let run =
+            bin().args(["query", "--format", format, "-i"]).arg(&graph).arg("--query").arg(&query).arg(&out).output();
+        assert!(run.unwrap().status.success());
+        let written = std::fs::read_to_string(&out).unwrap();
+        assert!(written.contains("2020") && written.contains("few"), "{format}:\n{written}");
+    }
+}
+
 /// A literal keeps the spelling and the datatype it has in the document, and two
 /// spellings of one number or time are two terms: two rows, two groups, two to
 /// `DISTINCT` and to `MINUS`, and in a `VALUES` or a subquery's join. An operator
