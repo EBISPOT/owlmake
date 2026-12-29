@@ -1917,9 +1917,10 @@ fn a_class_keeps_the_name_it_had_before_a_label_that_shares_its_slot_came() {
 
 /// `diff` after another command says where the ontology that command hands on was loaded
 /// from: the first document of the line, or, where a command made a new ontology, that
-/// one's IRI. One without an IRI has the name it was opened or made under. As ROBOT 1.9.11
-/// writes them (`scripts/gen_diff_in_a_chain_fixture.sh`), as commands and as the recipe of
-/// a build from the plan alone.
+/// one's IRI, or the one an option of the command gives for it. One without an IRI has the
+/// name it was opened or made under. As ROBOT 1.9.11 writes them
+/// (`scripts/gen_diff_in_a_chain_fixture.sh`), as commands and as the recipe of a build
+/// from the plan alone.
 #[test]
 fn a_diff_after_a_command_names_the_ontology_it_is_handed() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/diff-in-a-chain");
@@ -1929,7 +1930,12 @@ fn a_diff_after_a_command_names_the_ontology_it_is_handed() {
     }
     let a = "--term http://example.org/A";
     let module = format!("extract -i edit.ofn --method BOT {a}");
-    let mut reports = vec![
+    let mireot = "extract -i edit.ofn --method MIREOT";
+    let unnamed = "extract -i unnamed.ofn --method MIREOT";
+    let climb = "--lower-term http://example.org/A";
+    let descend = "--branch-from-term http://example.org";
+    let repaired = |option: &str| format!("repair -i edit.ofn {option} http://example.org/repaired.owl");
+    let reports = [
         ("merge.md", "merge -i edit.ofn".to_string()),
         ("merge-two.md", "merge -i right.ofn -i edit.ofn".to_string()),
         ("annotate.md", "annotate -i edit.ofn --ontology-iri http://example.org/new.owl".to_string()),
@@ -1938,13 +1944,25 @@ fn a_diff_after_a_command_names_the_ontology_it_is_handed() {
         ("extract.md", module.clone()),
         ("extract-named.md", format!("{module} --output-iri http://example.org/module.owl")),
         ("filter.md", format!("filter -i edit.ofn {a}")),
+        ("filter-named.md", format!("filter -i edit.ofn {a} --ontology-iri http://example.org/kept.owl")),
         ("repair.md", "repair -i edit.ofn".to_string()),
+        ("repair-named.md", repaired("--output-iri")),
+        ("repair-named-remove.md", format!("{} remove --term http://example.org/B", repaired("-O"))),
+        ("climb.md", format!("{mireot} {climb}")),
+        ("climb-named.md", format!("{mireot} {climb} -O http://example.org/module.owl")),
+        ("descend.md", format!("{mireot} {descend}/A")),
+        ("descend-named.md", format!("{mireot} {descend}/A -O module.owl")),
         ("update.md", "query -i edit.ofn --update update.ru".to_string()),
         ("merge.html", "merge -i edit.ofn".to_string()),
         ("unnamed-ofn.txt", "merge -i unnamed.ofn".to_string()),
         ("unnamed-omn.txt", "merge -i unnamed.omn".to_string()),
         ("unnamed-two.txt", "merge -i unnamed.ofn -i unnamed.omn".to_string()),
         ("unnamed-filter.txt", format!("filter -i unnamed.ofn {a}")),
+        ("descend.txt", format!("{mireot} {descend}/A")),
+        ("unnamed-climb.txt", format!("{unnamed} {climb}")),
+        ("unnamed-climb-filter.txt", format!("{unnamed} {climb} filter {a}")),
+        ("unnamed-both.txt", format!("{unnamed} {climb} {descend}/B")),
+        ("unnamed-both-filter.txt", format!("{unnamed} {climb} {descend}/B filter {a}")),
         ("unnamed-update.txt", "query -i unnamed.ofn --update update.ru".to_string()),
         ("unnamed-template.txt", "template --template terms.tsv".to_string()),
         ("unnamed-template-input.txt", "template -i unnamed.ofn --template terms.tsv".to_string()),
@@ -1979,8 +1997,6 @@ fn a_diff_after_a_command_names_the_ontology_it_is_handed() {
     }
     same("command", &reports);
 
-    // A plan states an extraction and the IRI its module is given as two steps.
-    reports.retain(|(name, _)| *name != "extract-named.md");
     let targets: Vec<String> = reports.iter().map(|(name, _)| format!("build/{name}")).collect();
     let mut makefile = format!("all: {}\n", targets.join(" "));
     for (name, command) in &reports {

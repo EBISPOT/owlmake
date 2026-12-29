@@ -87,7 +87,8 @@ pub struct Args {
     #[arg(short = 'f', long, num_args = 1, default_missing_value = "true", value_parser = crate::cmd::parse_option_true)]
     pub force: Option<bool>,
 
-    /// Set the module's ontology IRI.
+    /// The module's IRI. A MIREOT module keeps the ontology's, and `diff` says that it
+    /// was loaded from this one.
     #[arg(short = 'O', long, value_name = "IRI")]
     pub output_iri: Option<String>,
 
@@ -107,6 +108,8 @@ pub fn step(
     let mut model = crate::cmd::take_or_load(piped, args.input.as_deref(), &args.common)?;
     args.common.apply(&mut model)?;
 
+    // How a MIREOT's module came to be open, which is not as a new ontology does.
+    let mut opened = None;
     let mut result = if args.method.eq_ignore_ascii_case("MIREOT") {
         // MIREOT climbs from the lower terms to the upper ones and descends from
         // the branch terms. `--term` and `--term-file` seed nothing here, and
@@ -123,6 +126,8 @@ pub fn step(
         }
         let intermediates = Intermediates::parse(&args.intermediates)
             .ok_or_else(|| anyhow::anyhow!("unknown --intermediates value: {}", args.intermediates))?;
+        let from = args.output_iri.clone().or_else(|| crate::build::model_ontology_id(&model).0);
+        opened = Some(model.opened.module(!lower.is_empty(), !branch.is_empty(), from));
         extract::mireot(
             &model,
             &lower,
@@ -190,6 +195,9 @@ pub fn step(
     // that the module can be consumed WITHOUT that import.
     result.detach_import_closure();
     crate::cmd::stand_alone(&mut result);
+    if let Some(opened) = opened {
+        result.opened = opened;
+    }
 
     crate::cmd::maybe_save(&mut result, args.output.as_deref(), args.format.as_deref())?;
     Ok(Some(result))

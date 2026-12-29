@@ -466,6 +466,7 @@ impl<'a> Lines<'a, '_> {
             }
             Op::Filter(selection) => {
                 o.selection(selection);
+                o.one("--ontology-iri", &selection.ontology_iri);
                 ("filter", &[])
             }
             Op::Annotate(annotate) => {
@@ -499,11 +500,13 @@ impl<'a> Lines<'a, '_> {
                 merge_axiom_annotations,
                 annotation_properties,
                 annotation_properties_file,
+                output_iri,
             } => {
                 o.switch("--invalid-references", Some(*invalid_references));
                 o.switch("--merge-axiom-annotations", Some(*merge_axiom_annotations));
                 o.all("--annotation-property", annotation_properties);
                 o.one("--annotation-properties-file", annotation_properties_file);
+                o.one("--output-iri", output_iri);
                 ("repair", &[])
             }
             Op::ExtractUphenoRelations { relations, terms, term_files, roots, root_files } => {
@@ -573,6 +576,7 @@ impl<'a> Lines<'a, '_> {
                 exclude_imports,
                 annotate_with_source,
                 sources,
+                output_iri,
             } => {
                 o.option("--method", method);
                 o.all("--term", terms);
@@ -592,6 +596,7 @@ impl<'a> Lines<'a, '_> {
                 }
                 o.on("--annotate-with-source", *annotate_with_source);
                 o.one("--sources", sources);
+                o.one("--output-iri", output_iri);
                 ("extract", &[])
             }
             Op::MergeEquivalentSets { iri_priority, label_priority, comment_priority, definition_priority, preserve, reasoner } => {

@@ -3,12 +3,11 @@
 //!
 //! A generated configuration has targets about the tooling that generated it, not about
 //! the ontology: a banner naming the generator's version, a check that the file is in step
-//! with the configuration it was generated from, a notice about the report profile, the
-//! generator's help text, its own updater, and the provisioning of reasoner-tool plugins
-//! owlmake does not load (every command such a plugin supplies is one of owlmake's own).
-//! None of them builds, checks or groups anything, so the standard build has no such
-//! targets, and the reader keeps no rule of theirs: nothing such a rule names is read by
-//! the build.
+//! with the configuration it was generated from, the generator's help text, its own
+//! updater, and the provisioning of reasoner-tool plugins owlmake does not load (every
+//! command such a plugin supplies is one of owlmake's own). None of them builds, checks or
+//! groups anything, so the standard build has no such targets, and the reader keeps no
+//! rule of theirs: nothing such a rule names is read by the build.
 //!
 //! They are named, not inferred: a rule of any other name that only prints is the
 //! repository's decision, and stays. So is a rule under one of these names that the
@@ -19,7 +18,7 @@
 use super::*;
 
 /// The targets about the generated file itself. A repository may have its own of any.
-const ABOUT_THE_FILE: &[&str] = &["odkversion", "config_check", "check_for_robot_updates", "help", "update_repo"];
+const ABOUT_THE_FILE: &[&str] = &["odkversion", "config_check", "help", "update_repo"];
 
 /// The targets that provision plugins.
 const PLUGINS: &[&str] = &["all_robot_plugins", "custom_robot_plugins", "extra_robot_plugins"];
