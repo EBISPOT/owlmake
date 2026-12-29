@@ -3402,7 +3402,7 @@ fn plan_rule_read(
             steps.insert(0, Step::Export { exported });
         }
     }
-    captures.commands.iter().for_each(|capture| make.opens_no_build_file(&capture.command));
+    captures.commands.iter().for_each(|capture| make.note_an_opened_build_file(&capture.command));
     if !(steps.is_empty() && recipe_variables.gives.is_empty()) && !captures.commands.is_empty() {
         steps.insert(0, Step::Capture { commands: captures.commands });
     }

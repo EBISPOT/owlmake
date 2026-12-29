@@ -375,10 +375,12 @@ fn from_the_root(word: &str) -> Option<String> {
 /// is a file under the directory the build runs in: that directory's own path, which the
 /// run knows, holds neither the last `/` of the name nor what follows it.
 pub(super) fn part_of_a_name_here(name: &str, names: &str) -> Option<String> {
+    if !matches!(name, "dir" | "notdir") {
+        return None;
+    }
     let is_here = |piece: &Piece| matches!(piece, Piece::Held(h) if h.kind == HeldKind::Param && h.key == CURDIR);
     let read = pieces(names);
-    let parts = matches!(name, "dir" | "notdir") && read.iter().any(is_here);
-    if !parts || !read.iter().all(|piece| is_here(piece) || matches!(piece, Piece::Text(_))) {
+    if !read.iter().any(is_here) || !read.iter().all(|piece| is_here(piece) || matches!(piece, Piece::Text(_))) {
         return None;
     }
     let here = hold(HeldKind::Param, CURDIR, "");

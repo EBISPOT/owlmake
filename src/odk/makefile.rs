@@ -7488,7 +7488,7 @@ impl MakeModel {
     /// conditional takes no listing: it would decide which rules there are by
     /// the files there are.
     fn settle(&self, text: &str, why: &dyn Fn() -> super::gate::Structural) -> String {
-        if build_files::names_one(text) {
+        if self.names_its_files.get() && build_files::names_one(text) {
             return self.settle(&build_files::as_plain_names(text), why);
         }
         if !holds_command(text) {

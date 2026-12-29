@@ -57,7 +57,7 @@ impl MakeModel {
     /// `made`, what a function gives for `given`: where that names one of the files, so
     /// does each word that is the name of one.
     pub(super) fn still_naming(&self, given: &[String], made: String) -> String {
-        if !given.iter().any(|text| names_one(text)) {
+        if !self.names_its_files.get() || !given.iter().any(|text| names_one(text)) {
             return made;
         }
         let word = |word: &str| match self.build_files.iter().any(|name| name == word) {
@@ -69,7 +69,7 @@ impl MakeModel {
 
     /// Say of the recipe being read that no plan can state it where `text`, which it opens
     /// what it names of, holds the name of one of the files as a name of its own.
-    pub(in crate::odk) fn opens_no_build_file(&self, text: &str) {
+    pub(in crate::odk) fn note_an_opened_build_file(&self, text: &str) {
         let goes_on = |c: char| c.is_alphanumeric() || "._-+/".contains(c);
         let opens = text.split(MARK).skip(1).any(|named| {
             let own = |name: &String| name.rsplit('/').next().and_then(|own| named.strip_prefix(own));
@@ -83,11 +83,11 @@ impl MakeModel {
     }
 
     /// `steps`, those of the recipe being read, with the name of each of the files as it is
-    /// ([`MakeModel::opens_no_build_file`]). A message may name one.
+    /// ([`MakeModel::note_an_opened_build_file`]). A message may name one.
     pub(in crate::odk) fn with_plain_names(&self, steps: &[Step]) -> anyhow::Result<Vec<Step>> {
         crate::spec::rewrite_step_strings(steps, &mut |_, field, text| {
             if field != "message" {
-                self.opens_no_build_file(text);
+                self.note_an_opened_build_file(text);
             }
             Ok(names_one(text).then(|| as_plain_names(text)))
         })

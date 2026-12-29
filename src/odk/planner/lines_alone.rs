@@ -1,9 +1,10 @@
 //! The commands a build runs once, as it starts, and the switches each runs under.
 //!
 //! A line of the configuration that is a command alone (`$(shell mkdir -p tmp)`), or that
-//! prints what one says (`$(info $(shell date))`), runs where a run reads that line, so one inside a conditional on a switch runs under one value of the
-//! switch. What an immediate assignment has run is held to no switch: nothing but the steps
-//! that refer to it depends on it.
+//! prints what one says (`$(info $(shell date))`), runs where a run reads that line, so one
+//! inside a conditional on a switch runs under one value of the switch. What an immediate
+//! assignment has run is held to no switch: nothing but the steps that refer to it depends
+//! on it.
 
 use super::super::makefile::{MadeCapture, MakeModel, COMMAND_ALONE};
 use super::OtherHalf;
