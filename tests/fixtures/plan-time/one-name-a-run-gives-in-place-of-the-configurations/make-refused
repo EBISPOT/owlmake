@@ -1,0 +1,2 @@
+TABLE=data/none.tsv :: exit 2 :: make: *** No rule to make target 'data/none.tsv', needed by 'merge_template'.  Stop.
+env NOTHING=1 :: exit 2 :: make: *** No rule to make target 'NOFILE', needed by 'merge_template'.  Stop.

@@ -429,10 +429,12 @@ pub(crate) fn ordered_table(
         Some(answer) => answer,
         None => (q.query_table(sparql)?, false),
     };
-    if !table.select || table.rows.len() < 2 || in_order || modifiers.sorts_anywhere {
+    if !table.select || table.rows.len() < 2 || in_order || modifiers.sorts {
         return Ok(table);
     }
     match tdb_order {
+        // Rows that meet those of a subquery with an `ORDER BY` follow that.
+        Some(_) if modifiers.sorts_anywhere => {}
         Some(o) => apply_tdb_order(&mut table, o),
         // A plain SELECT has no order of its own: the rows come out in the order
         // the graph answers the pattern in.

@@ -947,6 +947,10 @@ pub fn capture_ref(name: &str) -> String {
 /// command prints. A reader of the line that asks what a word is finds the
 /// mark and leaves the answer to the run; no plan holds one.
 pub(crate) const HELD_OPEN: char = '\u{2}';
+
+/// What stands around the name of a variable the configuration assigns, in a line that is
+/// read to see whether a run's value can be handed to its steps. No recipe writes it.
+pub(crate) const MARKED: char = '\u{f8fe}';
 pub(crate) const HELD_CLOSE: char = '\u{3}';
 
 /// How a `{capture:NAME}` reference opens.
@@ -1088,7 +1092,12 @@ pub enum Step {
     ///
     /// `environment` is what the command is given in its environment beside what every
     /// step's is (`WHO=me $(MAKE) notes`), each a `NAME=value`.
-    OwlmakeCli { name: String, args: Vec<String>, environment: Vec<String> },
+    ///
+    /// `not_started_in_dry_run` is said of a make: a run that only says what it would do
+    /// (`om make -n`) prints its line and does not start it. A make is started there, to say
+    /// what it would do in its turn, where its line names it as `$(MAKE)` or opens with a
+    /// `+`, and not where it is plain `make` or stands in the value of another variable.
+    OwlmakeCli { name: String, args: Vec<String>, environment: Vec<String>, not_started_in_dry_run: bool },
     /// A recipe line with no observable effect: a comment, or a command that only
     /// prints (`pwd`, a bare `ls`). Internal to ingest: the executor skips these,
     /// so the planner drops them and they never reach a plan.
@@ -1187,6 +1196,19 @@ impl Step {
                 other => Box::new(std::iter::once(other)),
             }
         })
+    }
+
+    /// Say of each make the step starts that a run which only says what it would do does not
+    /// start it.
+    pub(crate) fn not_started_in_a_dry_run(&mut self) {
+        match self {
+            Step::OwlmakeCli { name, not_started_in_dry_run, .. } => *not_started_in_dry_run = name == "make",
+            Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter_mut().for_each(Step::not_started_in_a_dry_run),
+            Step::Branch { then_steps, else_steps, .. } => {
+                then_steps.iter_mut().chain(else_steps).for_each(Step::not_started_in_a_dry_run);
+            }
+            _ => {}
+        }
     }
 
     /// Whether the step opens the file `is_file` names as an ontology command's

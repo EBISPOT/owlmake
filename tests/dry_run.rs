@@ -1,7 +1,8 @@
 //! `om make -n`: what a build would do, printed and not done.
 //!
 //! What GNU Make says of the same build is what `tests/plan_time.rs` holds a dry run
-//! to, over every fixture there. Here is what owlmake makes by its own engines, which a
+//! to, over every fixture there: by what the lines do, however each is written. Here are the
+//! ones held to it word for word, and what owlmake makes by its own engines, which a
 //! recipe stands for and does not state, and what a dry run is to the runs around it.
 
 mod scratch;
@@ -379,4 +380,88 @@ fn a_dry_run_is_asked_for_as_make_is() {
     let refused = om(&dir, &["make", "-n", "--regenerate"]);
     assert!(!refused.status.success() && err(&refused).contains("--regenerate"), "{}", err(&refused));
     assert!(!dir.join("out.txt").exists() && !dir.join("more.txt").exists() && !dir.join("owlmake.yaml").exists());
+}
+
+/// A copy of what `tests/fixtures/plan-time/NAME` is a repository of, with its plan alone.
+fn plan_time_repository(name: &str) -> PathBuf {
+    let fixture = plan_time_fixture(name);
+    let dir = scratch(name);
+    write(&dir.join("Makefile"), &std::fs::read_to_string(fixture.join("tree/Makefile")).unwrap());
+    let planned = om(&dir, &["make", "--regenerate", "--plan-only"]);
+    assert!(planned.status.success(), "{name}: {}", err(&planned));
+    std::fs::remove_file(dir.join("Makefile")).unwrap();
+    dir
+}
+
+fn plan_time_fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plan-time").join(name)
+}
+
+/// A line is said as `make -n` says it, word for word where the plan holds the line as it is
+/// written: without the `@`, `-` or `+` it opens with, which a variable may give it, and with
+/// what a make would do in its turn behind the line of that make, where the line names it as
+/// `$(MAKE)` or opens with a `+`. A make named by the value of another variable, or by its
+/// name, is said and not gone into.
+#[test]
+fn a_line_is_said_as_make_says_it() {
+    for name in ["dry-run-of-marked-lines", "makes-a-dry-run-goes-into"] {
+        let recorded = std::fs::read_to_string(plan_time_fixture(name).join("dry-run")).unwrap();
+        let (status, make_says) = recorded.split_once('\n').unwrap();
+        assert_eq!(status, "exit 0", "{name}");
+        let dir = plan_time_repository(name);
+        let goal = std::fs::read_to_string(plan_time_fixture(name).join("targets")).unwrap_or("out.txt".into());
+        // A line that may fail is said with what lets it (`|| true`), where make says nothing
+        // of the `-` that does.
+        let said = dry_run(&dir, &[goal.trim()]).replace(" || true\n", "\n");
+        assert_eq!(said, make_says, "{name}");
+    }
+}
+
+/// A target whose recipe is nothing but makes that a dry run goes into is as those leave it:
+/// they say what they would make. One whose recipe is a make it does not go into is taken for
+/// made, as by any other line, so what needs it is said too.
+#[test]
+fn a_target_made_by_a_make_that_is_not_gone_into_is_taken_for_made() {
+    for make in ["$(MAKE)", "make", "$(FAST)"] {
+        let dir = scratch(&format!("not-gone-into-{}", make.trim_matches(['$', '(', ')'])));
+        let makefile = format!(
+            "FAST = $(MAKE) X=1\nout.txt: way.txt\n\tcp way.txt out.txt\nway.txt: in.txt\n\t{make} nothing\n\
+             nothing:\n\t@echo nothing\n.PHONY: nothing\n"
+        );
+        write(&dir.join("Makefile"), &makefile);
+        let start = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+        for (at, file) in ["way.txt", "out.txt", "in.txt"].iter().enumerate() {
+            write(&dir.join(file), file);
+            let when = start + std::time::Duration::from_secs(at as u64);
+            std::fs::File::options().write(true).open(dir.join(file)).unwrap().set_modified(when).unwrap();
+        }
+        let of_make = Command::new("make").args(["-n", "--no-print-directory", "out.txt"]).env_remove("MAKEFLAGS").current_dir(&dir).output();
+        let of_make = of_make.expect("running GNU Make, which this test compares a dry run with");
+        assert_eq!(dry_run(&dir, &["out.txt"]), out(&of_make), "{make}\n{}", err(&of_make));
+    }
+}
+
+/// A module whose own recipe removes the file it stages is said to remove it once.
+#[test]
+fn a_stage_file_a_recipe_removes_is_said_to_go_once() {
+    let steps = |last: &str| {
+        format!(
+            "- id: a\n  source: http://example.org/a.owl\n  output: src/ontology/imports/a_import.owl\n  steps:\n\
+             \x20 - {{op: extract, method: BOT, term_files: [src/ontology/terms/a.txt]}}\n\
+             \x20 - {{op: write, output: src/ontology/imports/a_import.owl.tmp.owl}}\n\
+             \x20 - {{op: annotate, ontology_iri: 'http://example.org/x/imports/a_import.owl'}}\n\
+             \x20 - {{op: write, output: src/ontology/imports/a_import.owl}}\n{last}"
+        )
+    };
+    let removes = "  - {op: remove-file, paths: [src/ontology/imports/a_import.owl.tmp.owl], force: true}\n";
+    for (last, says) in [(removes, "rm -f imports/a_import.owl.tmp.owl"), ("", "rm imports/a_import.owl.tmp.owl")] {
+        let ont = with_imports("stage-removed", false, &steps(last));
+        let plan = ont.parent().unwrap().parent().unwrap().join("owlmake.yaml");
+        let stated = std::fs::read_to_string(&plan).unwrap();
+        write(&plan, &format!("{stated}transient_targets: [src/ontology/imports/a_import.owl.tmp.owl]\n"));
+        write(&ont.join("mirror/a.owl"), EMPTY);
+        let said = dry_run(&ont, &["imports/a_import.owl"]);
+        let removed: Vec<&str> = said.lines().filter(|line| line.starts_with("rm ")).collect();
+        assert_eq!(removed, [says], "{said}");
+    }
 }

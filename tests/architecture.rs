@@ -121,6 +121,7 @@ fn every_reader_of_a_recipe_line_goes_through_the_one_decision() {
     for private in [
         "fn expand_with(",
         "fn park(",
+        "fn park_as(",
         "fn park_line(",
         "fn names_outside_lists(",
         "fn refuse_names_outside_lists(",
@@ -160,8 +161,13 @@ fn every_reader_of_a_recipe_line_goes_through_the_one_decision() {
     // that fixes a parameter standing as a word.
     assert_eq!(
         calling(" park("),
-        ["park_line", "line_words", "fixed_line_words", "engine_words", "engine_steps", "word_parameters_fixed"],
+        ["park_as", "line_words", "fixed_line_words", "engine_words", "engine_steps"],
         "the functions that park a recipe line"
+    );
+    assert_eq!(
+        calling("self.park_as("),
+        ["park_line", "word_parameters_fixed"],
+        "the functions that park a recipe line with which of its variables the configuration assigns"
     );
     assert_eq!(calling("self.park_line("), ["recipe_line"], "the steps of a target are read by `recipe_line`");
     // What was made of a listing becomes a command the build lists files with
@@ -1310,4 +1316,20 @@ fn the_repository_holds_no_stray_file() {
         "tracked, and in none of the repository's own entries: remove them, or name the entry in this test:\n  {}",
         stray.join("\n  ")
     );
+}
+
+/// **A plan is planned on a copy.** The planner notes what it finds in the resolution of the
+/// configuration it plans, and other resolutions of the same configuration read some of that.
+/// A repository is planned on a copy of what was read of it, so that nothing one planning notes
+/// is there for the next. A copy of a cell behind an `Rc` is the same cell, so what the
+/// resolutions have in common is a `Shared`, whose copy is a cell of its own.
+#[test]
+fn a_copy_of_a_configuration_shares_no_cell_with_it() {
+    let text = std::fs::read_to_string(src_root().join("odk/makefile.rs")).unwrap();
+    let (_, model) = text.split_once("pub struct MakeModel {").expect("the model of a configuration");
+    let fields = model.split("\n}\n").next().unwrap();
+    let code = || fields.lines().filter(|line| !line.trim_start().starts_with("//"));
+    let offenders: Vec<&str> = code().filter(|line| line.contains("Rc<") || line.contains("Arc<") || line.contains('&')).collect();
+    assert!(code().any(|line| line.contains(": Shared<")), "no field of `MakeModel` is a `Shared`");
+    assert!(offenders.is_empty(), "a copy of a `MakeModel` shares these with it (use `Shared`):\n{}", offenders.join("\n"));
 }
