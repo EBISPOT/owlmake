@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Record what ODK's SSSOM plugin for ROBOT makes of its commands and of the rules a
-# ruleset is written in, in tests/fixtures/sssom-commands:
+# ruleset is written in, in tests/fixtures/sssom-plugin:
 #
 #   rules.out         for each line of rules.txt, a ruleset, what `sssom:inject` adds to
 #                     terms.ofn by it: what the first ruleset, which makes nothing, does
@@ -14,7 +14,7 @@
 # Each answer follows a line `==> N <==`, and is `refused` where the command fails, or
 # where it logs that it cannot read the ruleset, whose rules it then leaves out.
 #
-#   scripts/gen_sssom_commands_fixture.sh
+#   scripts/gen_sssom_plugin_fixture.sh
 #
 # Needs docker, for the plugins of the ODK image. tests/sssom.rs holds owlmake to them.
 set -euo pipefail
@@ -22,7 +22,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 image="${ODK_IMAGE:-obolibrary/odkfull:v1.7}"
 
-docker run --rm -i -v "$here/tests/fixtures/sssom-commands:/files" -w /files "$image" bash -s <<'IN_IMAGE'
+docker run --rm -i -v "$here/tests/fixtures/sssom-plugin:/files" -w /files "$image" bash -s <<'IN_IMAGE'
 set -euo pipefail
 export ROBOT_PLUGINS_DIRECTORY=/odk/resources/robot/plugins ROBOT_JAVA_ARGS=-Xmx1G
 export made=/tmp/made

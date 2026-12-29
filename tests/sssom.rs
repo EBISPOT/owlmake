@@ -1167,7 +1167,7 @@ fn inject_keeps_template_text_that_is_not_ascii() {
     assert!(text.contains("\"stade de décès — xénope\""), "the template's own text changed:\n{text}");
 }
 
-/// The answers a file of `scripts/gen_sssom_commands_fixture.sh` holds, each after a line
+/// The answers a file of `scripts/gen_sssom_plugin_fixture.sh` holds, each after a line
 /// `==> N <==`.
 fn recorded(name: &str) -> Vec<String> {
     let text = std::fs::read_to_string(fixtures().join(name)).unwrap();
@@ -1181,7 +1181,7 @@ fn recorded(name: &str) -> Vec<String> {
 }
 
 fn fixtures() -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sssom-commands")
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sssom-plugin")
 }
 
 /// The words of a line of options, where text in double quotes is one.
