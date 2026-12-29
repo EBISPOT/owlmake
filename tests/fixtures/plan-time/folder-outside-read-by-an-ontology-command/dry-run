@@ -1,0 +1,6 @@
+exit 0
+robot convert -i data/2020-01-01/a.ofn -o one.owl
+grep -o 'example.org/.#[ab]' one.owl | sort -u > one-classes.txt
+robot merge -i b.ofn -i data/2020-01-01/a.ofn -o two.owl
+grep -o 'example.org/.#[ab]' two.owl | sort -u > two-classes.txt
+rm one.owl two.owl

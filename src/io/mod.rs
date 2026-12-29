@@ -113,6 +113,7 @@ pub mod owx;
 mod rdf_frames;
 pub mod rdf_graph;
 pub(crate) mod rdfxml;
+mod ofn_read;
 mod xml_entities;
 pub(crate) mod shared_key;
 pub mod turtle;
@@ -543,7 +544,7 @@ fn parse_bytes(bytes: Vec<u8>, fmt: Format, name: &str) -> Result<Model> {
             ));
         })
     };
-    let result = if fmt == Format::RdfXml {
+    let result = if matches!(fmt, Format::RdfXml | Format::Functional) {
         // Taken whole, not read through.
         count.store(total, Ordering::Relaxed);
         load_bytes(bytes, fmt)
@@ -1678,6 +1679,7 @@ pub fn load_from<R: BufRead>(reader: R, fmt: Format) -> Result<Model> {
 pub(crate) fn load_bytes(bytes: Vec<u8>, fmt: Format) -> Result<Model> {
     match fmt {
         Format::RdfXml => loaded(fmt, move || load_rdfxml(bytes)),
+        Format::Functional => loaded(fmt, move || load_functional(utf8(bytes)?)),
         _ => load_from(std::io::Cursor::new(bytes), fmt),
     }
 }
@@ -1689,6 +1691,41 @@ pub(crate) fn load_graph(turtle: Vec<u8>) -> Result<Model> {
     load_from(std::io::Cursor::new(turtle), Format::Turtle)
 }
 
+thread_local! {
+    static ATOMS_HASHED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// While this lives, the atoms of a rule read from functional syntax are in the order of
+/// a hash set of them, as `owltools` and `ontology-release-runner` read them. The axioms
+/// an OBO document holds in functional syntax are read as one; every other syntax keeps the
+/// order the document has them in.
+pub(crate) struct AtomsHashed(bool);
+
+pub(crate) fn hash_rule_atoms() -> AtomsHashed {
+    AtomsHashed(ATOMS_HASHED.replace(true))
+}
+
+impl Drop for AtomsHashed {
+    fn drop(&mut self) {
+        ATOMS_HASHED.set(self.0);
+    }
+}
+
+/// Put the atoms of each rule of `model` in the order [`hash_rule_atoms`] says.
+fn order_rule_atoms(model: &mut Model) {
+    use horned_owl::model::{Component, MutableOntology};
+    let order = model.natural_order();
+    let rules: Vec<_> = model.ont.iter().filter(|ac| matches!(ac.component, Component::Rule(_))).cloned().collect();
+    for mut ac in rules {
+        model.ont.remove(&ac);
+        if let Component::Rule(rule) = &mut ac.component {
+            crate::owlapi_hash::rehash_atoms(&mut rule.body, order);
+            crate::owlapi_hash::rehash_atoms(&mut rule.head, order);
+        }
+        model.ont.insert(ac);
+    }
+}
+
 /// The ontology `parse` gives, as a document of `fmt` that was read.
 fn loaded(fmt: Format, parse: impl FnOnce() -> Result<Model>) -> Result<Model> {
     UNREAD.with(|u| u.borrow_mut().clear());
@@ -1698,6 +1735,12 @@ fn loaded(fmt: Format, parse: impl FnOnce() -> Result<Model>) -> Result<Model> {
     ontology_id_as_made(&mut model)?;
     literals_as_made(&mut model.ont);
     crate::identity::one_of_each(&mut model.ont);
+    // A file one command of a build hands another is in functional syntax for want of
+    // what the command names.
+    let handed_on = || in_path().is_some_and(|path| crate::build::is_work_file(&path));
+    if ATOMS_HASHED.get() && matches!(fmt, Format::Functional | Format::Obo) && !handed_on() {
+        order_rule_atoms(&mut model);
+    }
     as_read(&mut model);
     // A file one command of a build hands another names the syntax of the document
     // the ontology was read from.
@@ -2077,6 +2120,201 @@ fn name_no_node(ont: &mut Onto) {
     }
 }
 
+/// Read a functional-syntax document.
+fn load_functional(text: String) -> Result<Model> {
+    // Recover the RDF/XML document prefixes carried by the `#rdfxmlns`
+    // comment (see the Functional writer), then strip that line so horned's
+    // parser never sees it.
+    let parse_prefix_comment = |tag: &str| -> Vec<(String, String)> {
+        text.lines()
+            .find(|l| l.starts_with(tag))
+            .map(|l| {
+                l[tag.len()..]
+                    .split_whitespace()
+                    .filter_map(|kv| {
+                        kv.split_once('=').map(|(a, b)| (a.to_string(), b.to_string()))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let shared_anon: std::collections::HashMap<String, std::collections::HashSet<u64>> =
+        text.lines()
+            .filter_map(|l| l.strip_prefix("#anonshare "))
+            .filter_map(|rest| {
+                let mut it = rest.split_whitespace();
+                let owner = it.next()?.to_string();
+                let set: std::collections::HashSet<u64> =
+                    it.filter_map(|h| u64::from_str_radix(h, 16).ok()).collect();
+                Some((owner, set))
+            })
+            .collect();
+    let owl_shared_owners: std::collections::HashMap<
+        String,
+        std::collections::HashSet<String>,
+    > = text
+        .lines()
+        .filter_map(|l| l.strip_prefix("#sharedowner "))
+        .filter_map(|rest| {
+            let mut it = rest.split_whitespace();
+            let owner = it.next()?.to_string();
+            let set: std::collections::HashSet<String> =
+                it.map(|k| k.replace('\u{2}', "\u{1}")).collect();
+            Some((owner, set))
+        })
+        .collect();
+    // `#prefixes-cleared`: this document's prefix map is the bare default
+    // set because the ontology it stands for came out of a `query --update`
+    // (see `Model::format_prefixes_cleared`). Without carrying the flag, a
+    // hand-over in OFN would look like an ordinary 6-prefix
+    // document and the RDF/XML writer would rebuild an xmlns block the
+    // artefact must not carry.
+    let mut prefixes_cleared = text.lines().any(|l| l.trim_end() == "#prefixes-cleared");
+    let mut rdf_prefixes = parse_prefix_comment("#rdfxmlns ");
+    let mut explicit_prefixes = parse_prefix_comment("#explicit-prefixes ");
+    let mut idspaces = parse_prefix_comment("#idspaces ");
+    let mut shared_anon = shared_anon;
+    let mut owl_shared_owners = owl_shared_owners;
+    let mut syntax = None;
+    // The companion, where this document has one that describes exactly
+    // these bytes. It supersedes the inline form, which is still read so
+    // that a `.ofn` written by an older binary — or by a build already in
+    // flight — keeps working.
+    let mut banner_labels = std::collections::HashMap::new();
+    let mut imports_unread = false;
+    let mut strings_typed = false;
+    let mut closure = Vec::new();
+    let mut counts = None;
+    let mut opened = Default::default();
+    if let Some(mk) = in_path().and_then(|p| ofncache::read(&p, text.as_bytes())) {
+        banner_labels = mk.labels;
+        imports_unread = mk.imports_unread;
+        strings_typed = mk.strings_typed;
+        closure = mk.closure;
+        counts = mk.counts;
+        opened = mk.opened;
+        syntax = mk.syntax;
+        prefixes_cleared = mk.prefixes_cleared;
+        rdf_prefixes = mk.rdf_prefixes;
+        explicit_prefixes = mk.explicit_prefixes;
+        idspaces = mk.idspaces;
+        shared_anon = mk.anonshare.into_iter().collect();
+        owl_shared_owners = mk.sharedowner.into_iter().collect();
+    }
+    let text: String =
+        if rdf_prefixes.is_empty()
+            && explicit_prefixes.is_empty()
+            && idspaces.is_empty()
+            && shared_anon.is_empty()
+            && !prefixes_cleared
+        {
+            text
+        } else {
+            text.lines()
+                .filter(|l| {
+                    !l.starts_with("#rdfxmlns ")
+                        && !l.starts_with("#explicit-prefixes ")
+                        && !l.starts_with("#idspaces ")
+                        && !l.starts_with("#anonshare ")
+                        && !l.starts_with("#sharedowner ")
+                        && l.trim_end() != "#prefixes-cleared"
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+    // The standard prefixes are predefined in functional syntax, but
+    // horned-owl does not seed them, so a document that uses
+    // `xsd:`/`rdf:`/`rdfs:`/`owl:` without declaring them fails to parse.
+    // The ones it leaves out are declared ahead of it.
+    let prelude = standard_prefix_prelude(&text);
+    let declared = document_ofn_prefixes(&text);
+    // Node ids are re-minted before the parse, not after: every position a
+    // label can occupy — an assertion's subject, an annotation's value, a
+    // `SameIndividual` operand — is rewritten at once, and the parsed model
+    // needs no second walk to agree with the labels this document is read
+    // back under. The imports a document names stand ahead of all of
+    // them, so what those import is numbered first.
+    //
+    // An ontology a command of the run hands on is numbered already, and so is
+    // what it imports.
+    let imported = functional_imports(&text);
+    let (text, names_nodes) = match counts {
+        Some(counts) => {
+            KEEPS_NUMBERS.set(true);
+            counts.carry_on();
+            imports::named_again(imported);
+            let names_nodes = !anon_label_spans(&text).is_empty();
+            (text, names_nodes)
+        }
+        None => {
+            imports::named_first(imported);
+            let reminted = match remint_anon_labels(&text) {
+                std::borrow::Cow::Borrowed(_) => None,
+                std::borrow::Cow::Owned(reminted) => Some(reminted),
+            };
+            let names_nodes = reminted.is_some();
+            (reminted.unwrap_or(text), names_nodes)
+        }
+    };
+    let (mut ont, prefixes) = ofn_read::read(&prelude, &text)?;
+    // Everything the text says is read.
+    drop(text);
+    if names_nodes {
+        bare_labels(&mut ont);
+    }
+    if in_path().is_some_and(|p| crate::build::is_work_file(&p)) {
+        crate::strings::taken_over(&mut ont);
+    }
+    let mut model = Model::from_parts(ont, prefixes);
+    model.banner_labels = banner_labels;
+    model.plain_literals_typed = strings_typed;
+    if imports_unread {
+        model.leave_imports_unread();
+    }
+    // Which documents these are. What opens the ontology reads them
+    // (`crate::cmd::read_outliving_closure`).
+    model.opened = opened;
+    if !closure.is_empty() {
+        model.imports_closure =
+            Some(crate::model::ImportsClosure { documents: closure, outlives_imports: true, ..Default::default() });
+    }
+    model.idspaces = idspaces;
+    // A document owlmake wrote carries its source's xmlns in `#rdfxmlns`.
+    // A GENUINE Functional document (HPO edits `hp-edit.owl` in OFN) has no
+    // such comment, and its own `Prefix(…)` lines ARE its format prefix map:
+    // the input format's prefixes carry onto the output format and become
+    // the xmlns block, with the writer generating the rest for namespaces
+    // actually used. Leaving them behind falls through to the full built-in
+    // CURIE map, declaring 43 prefixes where the document needs 22 —
+    // including ones HPO never mentions.
+    model.rdf_prefixes = if rdf_prefixes.is_empty() {
+        // Each declaration binds its name to the IRI the reader bound it to.
+        declared
+            .into_iter()
+            .map(|(name, iri)| {
+                let bound = model.prefixes.mappings().find(|(n, _)| **n == name).map(|(_, i)| i.clone());
+                (name, bound.unwrap_or(iri))
+            })
+            .collect()
+    } else {
+        rdf_prefixes
+    };
+    model.explicit_prefixes = explicit_prefixes;
+    model.shared_anon = shared_anon;
+    model.owl_shared_owners = owl_shared_owners;
+    model.format_prefixes_cleared = prefixes_cleared;
+    model.syntax = syntax;
+    Ok(model)
+}
+
+/// A document that is text, as text.
+fn utf8(bytes: Vec<u8>) -> Result<String> {
+    // Said as `Read::read_to_string` says it, which reads any other source of a document.
+    String::from_utf8(bytes).map_err(|_| {
+        std::io::Error::new(std::io::ErrorKind::InvalidData, "stream did not contain valid UTF-8").into()
+    })
+}
+
 /// Read an RDF/XML document.
 fn load_rdfxml(buf: Vec<u8>) -> Result<Model> {
     // Read unconditionally: these describe the SOURCE, and every RDF/XML file
@@ -2153,189 +2391,9 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             Ok(model)
         }
         Format::Functional => {
-            // The standard prefixes are predefined in functional syntax, but
-            // horned-owl does not seed them, so a document that uses
-            // `xsd:`/`rdf:`/`rdfs:`/`owl:` without declaring them fails to parse.
-            // Inject any that are missing.
             let mut text = String::new();
             reader.read_to_string(&mut text)?;
-            // Recover the RDF/XML document prefixes carried by the `#rdfxmlns`
-            // comment (see the Functional writer), then strip that line so horned's
-            // parser never sees it.
-            let parse_prefix_comment = |tag: &str| -> Vec<(String, String)> {
-                text.lines()
-                    .find(|l| l.starts_with(tag))
-                    .map(|l| {
-                        l[tag.len()..]
-                            .split_whitespace()
-                            .filter_map(|kv| {
-                                kv.split_once('=').map(|(a, b)| (a.to_string(), b.to_string()))
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_default()
-            };
-            let shared_anon: std::collections::HashMap<String, std::collections::HashSet<u64>> =
-                text.lines()
-                    .filter_map(|l| l.strip_prefix("#anonshare "))
-                    .filter_map(|rest| {
-                        let mut it = rest.split_whitespace();
-                        let owner = it.next()?.to_string();
-                        let set: std::collections::HashSet<u64> =
-                            it.filter_map(|h| u64::from_str_radix(h, 16).ok()).collect();
-                        Some((owner, set))
-                    })
-                    .collect();
-            let owl_shared_owners: std::collections::HashMap<
-                String,
-                std::collections::HashSet<String>,
-            > = text
-                .lines()
-                .filter_map(|l| l.strip_prefix("#sharedowner "))
-                .filter_map(|rest| {
-                    let mut it = rest.split_whitespace();
-                    let owner = it.next()?.to_string();
-                    let set: std::collections::HashSet<String> =
-                        it.map(|k| k.replace('\u{2}', "\u{1}")).collect();
-                    Some((owner, set))
-                })
-                .collect();
-            // `#prefixes-cleared`: this document's prefix map is the bare default
-            // set because the ontology it stands for came out of a `query --update`
-            // (see `Model::format_prefixes_cleared`). Without carrying the flag, a
-            // hand-over in OFN would look like an ordinary 6-prefix
-            // document and the RDF/XML writer would rebuild an xmlns block the
-            // artefact must not carry.
-            let mut prefixes_cleared = text.lines().any(|l| l.trim_end() == "#prefixes-cleared");
-            let mut rdf_prefixes = parse_prefix_comment("#rdfxmlns ");
-            let mut explicit_prefixes = parse_prefix_comment("#explicit-prefixes ");
-            let mut idspaces = parse_prefix_comment("#idspaces ");
-            let mut shared_anon = shared_anon;
-            let mut owl_shared_owners = owl_shared_owners;
-            let mut syntax = None;
-            // The companion, where this document has one that describes exactly
-            // these bytes. It supersedes the inline form, which is still read so
-            // that a `.ofn` written by an older binary — or by a build already in
-            // flight — keeps working.
-            let mut banner_labels = std::collections::HashMap::new();
-            let mut imports_unread = false;
-            let mut strings_typed = false;
-            let mut closure = Vec::new();
-            let mut counts = None;
-            let mut opened = Default::default();
-            if let Some(mk) = in_path().and_then(|p| ofncache::read(&p, text.as_bytes())) {
-                banner_labels = mk.labels;
-                imports_unread = mk.imports_unread;
-                strings_typed = mk.strings_typed;
-                closure = mk.closure;
-                counts = mk.counts;
-                opened = mk.opened;
-                syntax = mk.syntax;
-                prefixes_cleared = mk.prefixes_cleared;
-                rdf_prefixes = mk.rdf_prefixes;
-                explicit_prefixes = mk.explicit_prefixes;
-                idspaces = mk.idspaces;
-                shared_anon = mk.anonshare.into_iter().collect();
-                owl_shared_owners = mk.sharedowner.into_iter().collect();
-            }
-            let text: String =
-                if rdf_prefixes.is_empty()
-                    && explicit_prefixes.is_empty()
-                    && idspaces.is_empty()
-                    && shared_anon.is_empty()
-                    && !prefixes_cleared
-                {
-                    text
-                } else {
-                    text.lines()
-                        .filter(|l| {
-                            !l.starts_with("#rdfxmlns ")
-                                && !l.starts_with("#explicit-prefixes ")
-                                && !l.starts_with("#idspaces ")
-                                && !l.starts_with("#anonshare ")
-                                && !l.starts_with("#sharedowner ")
-                                && l.trim_end() != "#prefixes-cleared"
-                        })
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                };
-            let original_text = text.clone();
-            let text = format!("{}{}", standard_prefix_prelude(&text), text);
-            // Node ids are re-minted before the parse, not after: every position a
-            // label can occupy — an assertion's subject, an annotation's value, a
-            // `SameIndividual` operand — is rewritten at once, and the parsed model
-            // needs no second walk to agree with the labels this document is read
-            // back under. The imports a document names stand ahead of all of
-            // them, so what those import is numbered first.
-            //
-            // An ontology a command of the run hands on is numbered already, and so is
-            // what it imports.
-            let imported = functional_imports(&original_text);
-            let (text, names_nodes) = match counts {
-                Some(counts) => {
-                    KEEPS_NUMBERS.set(true);
-                    counts.carry_on();
-                    imports::named_again(imported);
-                    let names_nodes = !anon_label_spans(&text).is_empty();
-                    (std::borrow::Cow::Borrowed(text.as_str()), names_nodes)
-                }
-                None => {
-                    imports::named_first(imported);
-                    let text = remint_anon_labels(&text);
-                    let names_nodes = matches!(text, std::borrow::Cow::Owned(_));
-                    (text, names_nodes)
-                }
-            };
-            let (ont, prefixes): (Stated, PrefixMapping) =
-                horned_owl::io::ofn::reader::read(&mut text.as_bytes(), cfg)
-                    .map_err(|e| anyhow::anyhow!("Functional Syntax parse error: {e}"))?;
-            let mut ont = ont.into_ontology();
-            if names_nodes {
-                bare_labels(&mut ont);
-            }
-            if in_path().is_some_and(|p| crate::build::is_work_file(&p)) {
-                crate::strings::taken_over(&mut ont);
-            }
-            let mut model = Model::from_parts(ont, prefixes);
-            model.banner_labels = banner_labels;
-            model.plain_literals_typed = strings_typed;
-            if imports_unread {
-                model.leave_imports_unread();
-            }
-            // Which documents these are. What opens the ontology reads them
-            // (`crate::cmd::read_outliving_closure`).
-            model.opened = opened;
-            if !closure.is_empty() {
-                model.imports_closure =
-                    Some(crate::model::ImportsClosure { documents: closure, outlives_imports: true, ..Default::default() });
-            }
-            model.idspaces = idspaces;
-            // A document owlmake wrote carries its source's xmlns in `#rdfxmlns`.
-            // A GENUINE Functional document (HPO edits `hp-edit.owl` in OFN) has no
-            // such comment, and its own `Prefix(…)` lines ARE its format prefix map:
-            // the input format's prefixes carry onto the output format and become
-            // the xmlns block, with the writer generating the rest for namespaces
-            // actually used. Leaving them behind falls through to the full built-in
-            // CURIE map, declaring 43 prefixes where the document needs 22 —
-            // including ones HPO never mentions.
-            model.rdf_prefixes = if rdf_prefixes.is_empty() {
-                // Each declaration binds its name to the IRI the reader bound it to.
-                document_ofn_prefixes(&original_text)
-                    .into_iter()
-                    .map(|(name, iri)| {
-                        let bound = model.prefixes.mappings().find(|(n, _)| **n == name).map(|(_, i)| i.clone());
-                        (name, bound.unwrap_or(iri))
-                    })
-                    .collect()
-            } else {
-                rdf_prefixes
-            };
-            model.explicit_prefixes = explicit_prefixes;
-            model.shared_anon = shared_anon;
-            model.owl_shared_owners = owl_shared_owners;
-            model.format_prefixes_cleared = prefixes_cleared;
-            model.syntax = syntax;
-            Ok(model)
+            load_functional(text)
         }
         Format::Obo => obo::load(reader),
         Format::OboGraph => obograph::load(reader),

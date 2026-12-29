@@ -1250,11 +1250,14 @@ impl Statements {
 
     /// State the axiom nodes for the reader, which knows the parts of one by OWL 2's words
     /// ([`order::Names::parts`]) and one that annotates an annotation by the type
-    /// `owl:Annotation`, which it states once ([`order::Names::nested_blocks`]).
+    /// `owl:Annotation`, which it states once ([`order::Names::nested_blocks`]). It takes
+    /// such a node to annotate one annotation, so that is all it is told
+    /// ([`order::Names::annotating_again`]).
     fn state_blocks(&mut self, names: &order::Names, kept: &mut [bool]) {
-        if names.parts.is_empty() && names.nested_blocks.is_empty() {
+        if names.parts.is_empty() && names.nested_blocks.is_empty() && names.annotating_again.is_empty() {
             return;
         }
+        let source = self.order.term("http://www.w3.org/2002/07/owl#annotatedSource");
         let rdf_type = self.order.term(RDF_TYPE);
         let [axiom, annotation] =
             ["Axiom", "Annotation"].map(|name| Object::Node(self.order.term(&format!("http://www.w3.org/2002/07/owl#{name}"))));
@@ -1263,6 +1266,9 @@ impl Statements {
         for ((s, p, o), keep) in self.statements.iter_mut().zip(kept) {
             if let Some(part) = names.parts.get(&(*s, *p)) {
                 *p = *part;
+            }
+            if let (true, Object::Node(of)) = (*p == source, *o) {
+                *keep &= !names.annotating_again.contains(&(*s, of));
             }
             if *p == rdf_type && *o == axiom && names.nested_blocks.contains(s) {
                 *o = annotation;

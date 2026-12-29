@@ -11,10 +11,11 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
+use super::cliques::{self, Counts};
 use super::converter::SSSOM_BUILT_IN;
 use super::io;
 use super::release::Release;
-use super::table::Table;
+use super::table::{number_cell, Table};
 use super::{is_multivalued, value_to_cell, MappingSet, KEY_FEATURES, MAPPING_SET_SLOTS, SLOT_ORDER};
 
 /// Top-level entry point. Returns a process exit code.
@@ -77,9 +78,10 @@ fn run(args: &[String]) -> Result<i32> {
         "invert" => cmd_invert(rest),
         "reconcile-prefixes" => cmd_reconcile_prefixes(rest),
         "crosstab" => cmd_crosstab(rest),
-        "correlations" => cmd_crosstab(rest), // same tabulation engine
+        "correlations" => cmd_correlations(rest),
         "partition" => cmd_partition(rest),
         "cliquesummary" => cmd_cliquesummary(rest),
+        "ptable" => cmd_ptable(rest),
         "rewire" => cmd_rewire(rest),
         // The SSSOM/Transform rule engine, reachable both as
         // `owlmake sssom transform` and through the `sssom-cli` entry point;
@@ -91,7 +93,6 @@ fn run(args: &[String]) -> Result<i32> {
         }
         // Commands requiring machinery owlmake does not (yet) embed. They parse
         // their args (so `--help`/scripts don't choke) and report clearly.
-        "ptable" => unsupported("ptable", rest),
         "dosql" => cmd_dosql(rest),
         "sparql" => unsupported("sparql", rest),
         "serve-rdf" => unsupported("serve-rdf", rest),
@@ -842,92 +843,130 @@ fn cmd_reconcile_prefixes(rest: &[String]) -> Result<i32> {
         .val("reconcile_prefix_file")
         .context("sssom reconcile-prefixes: --reconcile-prefix-file is required")?;
     let text = std::fs::read_to_string(file).with_context(|| format!("reading {file}"))?;
-    let cfg: serde_yaml::Value = serde_yaml::from_str(&text).context("parsing reconcile file")?;
-    // The reconciliation file maps a canonical prefix -> namespace, plus a
-    // `prefix_synonyms` map of alias -> canonical. We rewrite CURIEs accordingly.
-    let mut synonyms: BTreeMap<String, String> = BTreeMap::new();
-    if let Some(syn) = cfg.get("prefix_synonyms").and_then(|v| v.as_mapping()) {
-        for (k, v) in syn {
-            if let (Some(k), Some(v)) = (k.as_str(), v.as_str()) {
-                synonyms.insert(k.to_string(), v.to_string());
-            }
-        }
-    }
-    let mut canonical: BTreeMap<String, String> = BTreeMap::new();
-    if let Some(pm) = cfg.get("prefixes").and_then(|v| v.as_mapping()) {
-        for (k, v) in pm {
-            if let (Some(k), Some(v)) = (k.as_str(), v.as_str()) {
-                canonical.insert(k.to_string(), v.to_string());
-            }
-        }
-    }
-    let rewrite = |val: &str| -> String {
-        match val.split_once(':') {
-            Some((pre, local)) => {
-                let canon = synonyms.get(pre).cloned().unwrap_or_else(|| pre.to_string());
-                format!("{canon}:{local}")
-            }
-            None => val.to_string(),
-        }
+    let stated: serde_yaml::Value = serde_yaml::from_str(&text).with_context(|| format!("parsing {file}"))?;
+    let pairs = |key: &str| -> Result<BTreeMap<String, String>> {
+        let pairs = stated.get(key).with_context(|| format!("{file} has no `{key}`"))?;
+        serde_yaml::from_value(pairs.clone()).with_context(|| format!("reading `{key}` of {file}"))
     };
-    for m in &mut ms.mappings {
-        for (k, v) in m.iter_mut() {
-            if super::is_entity_reference(k) {
-                *v = v.split('|').map(rewrite).collect::<Vec<_>>().join("|");
-            }
+    // A prefix is renamed unless another one that keeps its name has the new one.
+    let mut names = pairs("prefix_synonyms")?;
+    names.retain(|old, _| ms.curie_map.contains_key(old));
+    while let Some(taken) =
+        names.iter().find(|(old, new)| new != old && ms.curie_map.contains_key(*new) && !names.contains_key(*new)).map(|(old, _)| old.clone())
+    {
+        names.remove(&taken);
+    }
+    let renamed = |prefix: &str| names.get(prefix).cloned().unwrap_or_else(|| prefix.to_string());
+    let curie = |text: &str| match text.split_once(':') {
+        Some((prefix, local)) => format!("{}:{local}", renamed(prefix)),
+        None => text.to_string(),
+    };
+    for mapping in &mut ms.mappings {
+        for (_, cell) in mapping.iter_mut().filter(|(slot, _)| super::is_entity_reference(slot)) {
+            *cell = cell.split('|').map(curie).collect::<Vec<_>>().join("|");
         }
     }
-    // Update curie_map: replace synonym prefixes with canonical ones.
-    let mut new_map: BTreeMap<String, String> = BTreeMap::new();
-    for (pre, ns) in &ms.curie_map {
-        let canon = synonyms.get(pre).cloned().unwrap_or_else(|| pre.to_string());
-        let ns = canonical.get(&canon).cloned().unwrap_or_else(|| ns.clone());
-        new_map.insert(canon, ns);
+    for (_, value) in ms.metadata.iter_mut().filter(|(slot, _)| super::is_entity_reference(slot)) {
+        match value {
+            serde_yaml::Value::String(text) => *text = curie(text),
+            serde_yaml::Value::Sequence(items) => {
+                for item in items {
+                    if let serde_yaml::Value::String(text) = item {
+                        *text = curie(text);
+                    }
+                }
+            }
+            _ => {}
+        }
     }
-    ms.curie_map = new_map;
+    // Then a prefix, by its old name or the new one, has another namespace, unless that is one
+    // of another prefix.
+    let namespaces = pairs("prefix_expansion_reconciliation")?;
+    let taken: std::collections::BTreeSet<String> = ms.curie_map.values().cloned().collect();
+    ms.curie_map = std::mem::take(&mut ms.curie_map)
+        .into_iter()
+        .map(|(old, namespace)| {
+            let new = renamed(&old);
+            let other = namespaces.get(&new).or_else(|| namespaces.get(&old)).filter(|other| !taken.contains(*other));
+            (new, other.cloned().unwrap_or(namespace))
+        })
+        .collect();
     write_set(ms, p.val("output"))?;
     Ok(0)
 }
 
-fn cmd_crosstab(rest: &[String]) -> Result<i32> {
-    let p = parse(
-        rest,
-        &[output_opt(), Val("fields", 2, &["-f", "--fields"])],
-        &[Flag("transpose", true, &["-t", "--transpose"])],
-        false,
-    )?;
-    let input = require_input(&p, "crosstab")?;
-    let ms = read_set(&input, None, None, true)?;
+/// The set, the slots and the table of `crosstab` and `correlations`.
+fn counts(p: &Parsed, command: &str) -> Result<(Counts, String)> {
+    let ms = read_set(&require_input(p, command)?, None, None, true)?;
     let fields = p.multi("fields");
-    let (rowf, colf) = if fields.len() == 2 {
-        (fields[0].clone(), fields[1].clone())
-    } else {
-        ("subject_category".to_string(), "object_category".to_string())
+    let (by_row, by_column) = match &fields[..] {
+        [by_row, by_column] => (by_row.as_str(), by_column.as_str()),
+        _ => ("subject_category", "object_category"),
     };
-    let (rowf, colf) = if p.flag("transpose", false) { (colf, rowf) } else { (rowf, colf) };
+    let transpose = match p.val("transpose").map(str::to_lowercase).as_deref() {
+        None | Some("0" | "false" | "f" | "no" | "n" | "off") => false,
+        Some("1" | "true" | "t" | "yes" | "y" | "on") => true,
+        Some(other) => bail!("sssom {command}: '{other}' is not a boolean, for --transpose"),
+    };
+    let (by_row, by_column) = if transpose { (by_column, by_row) } else { (by_row, by_column) };
+    Ok((Counts::of(&ms.mappings, by_row, by_column)?, by_row.to_string()))
+}
 
-    // Build the contingency table.
-    let mut rows: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-    let mut cols: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-    let mut counts: BTreeMap<(String, String), usize> = BTreeMap::new();
-    for m in &ms.mappings {
-        let r = m.get(&rowf).cloned().unwrap_or_default();
-        let c = m.get(&colf).cloned().unwrap_or_default();
-        rows.insert(r.clone());
-        cols.insert(c.clone());
-        *counts.entry((r, c)).or_default() += 1;
+fn counts_options() -> [Val; 3] {
+    [output_opt(), Val("fields", 2, &["-f", "--fields"]), Val("transpose", 1, &["-t", "--transpose"])]
+}
+
+fn cmd_crosstab(rest: &[String]) -> Result<i32> {
+    let p = parse(rest, &counts_options(), &[], false)?;
+    let (counts, name) = counts(&p, "crosstab")?;
+    write!(writer(p.val("output"))?, "{}", counts.table(&name, |row, column| counts.count(row, column).to_string()))?;
+    Ok(0)
+}
+
+/// `correlations` — how many mappings there would be with each pair of values if the one slot
+/// said nothing of the other: as a table, and then on standard output pair by pair, the least
+/// first.
+fn cmd_correlations(rest: &[String]) -> Result<i32> {
+    let p = parse(rest, &counts_options(), &[], false)?;
+    let (counts, name) = counts(&p, "correlations")?;
+    if counts.rows.is_empty() {
+        bail!("No matched entities in this dataset!");
     }
     let mut w = writer(p.val("output"))?;
-    let mut header = vec![rowf.clone()];
-    header.extend(cols.iter().cloned());
-    writeln!(w, "{}", header.join("\t"))?;
-    for r in &rows {
-        let mut line = vec![r.clone()];
-        for c in &cols {
-            line.push(counts.get(&(r.clone(), c.clone())).copied().unwrap_or(0).to_string());
-        }
-        writeln!(w, "{}", line.join("\t"))?;
+    write!(w, "{}", counts.table(&name, |row, column| number_cell(counts.expected(row, column))))?;
+    drop(w);
+    let mut pairs: Vec<(f64, &str, &str)> = Vec::new();
+    for row in &counts.rows {
+        pairs.extend(counts.columns.iter().map(|column| (counts.expected(row, column), row.as_str(), column.as_str())));
     }
+    pairs.sort_by(|(a, ..), (b, ..)| a.total_cmp(b));
+    for (expected, row, column) in pairs {
+        println!("{}\t{row}\t{column}", number_cell(expected));
+    }
+    Ok(0)
+}
+
+fn cmd_ptable(rest: &[String]) -> Result<i32> {
+    let p = parse(
+        rest,
+        &[
+            output_opt(),
+            Val("inverse_factor", 1, &["-W", "--inverse-factor"]),
+            Val("default_confidence", 1, &["--default-confidence"]),
+        ],
+        &[],
+        false,
+    )?;
+    let number = |name: &str| -> Result<Option<f64>> {
+        p.val(name).map(|text| text.parse().with_context(|| format!("sssom ptable: '{text}' is no number"))).transpose()
+    };
+    let default = number("default_confidence")?;
+    if default.is_some_and(|confidence| !(0.0..=1.0).contains(&confidence)) {
+        bail!("sssom ptable: --default-confidence is from 0 to 1");
+    }
+    let ms = read_set(&require_input(&p, "ptable")?, None, None, true)?;
+    let rows = cliques::probabilities(&ms.mappings, number("inverse_factor")?.unwrap_or(0.5), default)?;
+    write!(writer(p.val("output"))?, "{rows}")?;
     Ok(0)
 }
 
@@ -983,65 +1022,27 @@ fn cmd_partition(rest: &[String]) -> Result<i32> {
     }
     let dir = p.val("output_directory").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
     std::fs::create_dir_all(&dir)?;
-    // Merge inputs, then partition mappings into connected components (cliques)
-    // over the subject/object identifier graph.
     let mut all = MappingSet::new();
     for input in &p.pos {
         let ms = read_set(Path::new(input), None, None, true)?;
-        for (pre, ns) in &ms.curie_map {
-            all.curie_map.entry(pre.clone()).or_insert_with(|| ns.clone());
+        for (prefix, namespace) in ms.curie_map {
+            all.curie_map.entry(prefix).or_insert(namespace);
         }
-        all.mappings.extend(ms.mappings.iter().cloned());
+        if let Some(license) = ms.metadata.get("license") {
+            all.metadata.entry("license".to_string()).or_insert_with(|| license.clone());
+        }
+        all.mappings.extend(ms.mappings);
     }
-    let comps = connected_components(&all.mappings);
-    for (i, idxs) in comps.iter().enumerate() {
-        let mut sub = MappingSet::new();
-        sub.curie_map = all.curie_map.clone();
-        for &j in idxs {
-            sub.mappings.push(all.mappings[j].clone());
-        }
-        Table::read(&sub).into_set(&mut sub);
-        let path = dir.join(format!("partition_{i}.sssom.tsv"));
-        std::fs::write(&path, io::write_table(&sub, '\t', true, false)?)?;
+    for (i, clique) in cliques::cliques(&all.mappings)?.iter().enumerate() {
+        let mut part = MappingSet { metadata: all.metadata.clone(), curie_map: all.curie_map.clone(), ..MappingSet::new() };
+        part.mappings = clique.iter().map(|&i| all.mappings[i].clone()).collect();
+        Table::read(&part).into_set(&mut part);
+        state_required_slots(&mut part);
+        let path = dir.join(format!("clique_{}.sssom.tsv", i + 1));
+        std::fs::write(&path, io::write_table(&part, '\t', true, false)?).with_context(|| format!("writing {}", path.display()))?;
         eprintln!("sssom partition: wrote {}", path.display());
     }
     Ok(0)
-}
-
-/// Union-find over subject/object identifiers to find mapping cliques.
-fn connected_components(maps: &[super::Mapping]) -> Vec<Vec<usize>> {
-    let mut parent: BTreeMap<String, String> = BTreeMap::new();
-    fn find(parent: &mut BTreeMap<String, String>, x: &str) -> String {
-        let mut cur = x.to_string();
-        loop {
-            let p = parent.get(&cur).cloned().unwrap_or_else(|| cur.clone());
-            if p == cur {
-                return cur;
-            }
-            cur = p;
-        }
-    }
-    fn union(parent: &mut BTreeMap<String, String>, a: &str, b: &str) {
-        let ra = find(parent, a);
-        let rb = find(parent, b);
-        if ra != rb {
-            parent.insert(ra, rb);
-        }
-    }
-    for m in maps {
-        let s = m.get("subject_id").cloned().unwrap_or_default();
-        let o = m.get("object_id").cloned().unwrap_or_default();
-        parent.entry(s.clone()).or_insert_with(|| s.clone());
-        parent.entry(o.clone()).or_insert_with(|| o.clone());
-        union(&mut parent, &s, &o);
-    }
-    let mut groups: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-    for (i, m) in maps.iter().enumerate() {
-        let s = m.get("subject_id").cloned().unwrap_or_default();
-        let root = find(&mut parent, &s);
-        groups.entry(root).or_default().push(i);
-    }
-    groups.into_values().collect()
 }
 
 fn cmd_cliquesummary(rest: &[String]) -> Result<i32> {
@@ -1052,21 +1053,11 @@ fn cmd_cliquesummary(rest: &[String]) -> Result<i32> {
         false,
     )?;
     let input = require_input(&p, "cliquesummary")?;
-    let ms = read_set(&input, None, None, true)?;
-    let comps = connected_components(&ms.mappings);
-    let mut w = writer(p.val("output"))?;
-    writeln!(w, "clique_id\tsize\tmembers")?;
-    for (i, idxs) in comps.iter().enumerate() {
-        let mut members: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-        for &j in idxs {
-            if let Some(s) = ms.mappings[j].get("subject_id") {
-                members.insert(s.clone());
-            }
-            if let Some(o) = ms.mappings[j].get("object_id") {
-                members.insert(o.clone());
-            }
-        }
-        writeln!(w, "{i}\t{}\t{}", members.len(), members.into_iter().collect::<Vec<_>>().join("|"))?;
+    let ms = read_set(&input, None, p.val("metadata").map(Path::new), true)?;
+    let summary = cliques::Summary::of(&ms.mappings)?;
+    write!(writer(p.val("output"))?, "{}", summary.text())?;
+    if let Some(file) = p.val("statsfile") {
+        std::fs::write(file, summary.statistics()).with_context(|| format!("writing {file}"))?;
     }
     Ok(0)
 }

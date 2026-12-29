@@ -250,7 +250,7 @@ def crosstab(input: Optional[StrOrPath] = None, *, output: Optional[StrOrPath] =
 
 
 def correlations(input: Optional[StrOrPath] = None, *, output: Optional[StrOrPath] = None, fields: Optional[Sequence[StrOrPath]] = None, transpose: Optional[bool] = None, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
-    """Alias of `crosstab` (same tabulation engine).
+    """Tabulate how many mappings there would be with each pair of values of two independent slots.
 
     Arguments:
     input: [required] Input mapping set.
@@ -267,7 +267,7 @@ def correlations(input: Optional[StrOrPath] = None, *, output: Optional[StrOrPat
 
 
 def partition(*inputs: StrOrPath, output_directory: Optional[StrOrPath] = None, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
-    """Partition merged mappings into connected-component cliques.
+    """Write each clique of the mappings of one or more sets as a set of its own.
 
     Arguments:
     inputs: [required] Input mapping sets.
@@ -280,7 +280,7 @@ def partition(*inputs: StrOrPath, output_directory: Optional[StrOrPath] = None, 
 
 
 def cliquesummary(input: Optional[StrOrPath] = None, *, output: Optional[StrOrPath] = None, metadata: Optional[StrOrPath] = None, statsfile: Optional[StrOrPath] = None, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
-    """Summarize mapping cliques (id, size, members).
+    """Tabulate the cliques of a mapping set.
 
     Arguments:
     input: [required] Input mapping set.
@@ -293,6 +293,23 @@ def cliquesummary(input: Optional[StrOrPath] = None, *, output: Optional[StrOrPa
         "output": output,
         "metadata": metadata,
         "statsfile": statsfile,
+    }, {}, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
+
+
+def ptable(input: Optional[StrOrPath] = None, *, output: Optional[StrOrPath] = None, inverse_factor: Optional[StrOrPath] = None, default_confidence: Optional[StrOrPath] = None, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+    """Tabulate the probability of each mapping being a subclass, a superclass, the same or neither.
+
+    Arguments:
+    input: [required] Input mapping set.
+    output: (--output / -o) Output path (default: stdout).
+    inverse_factor: (--inverse-factor / -W) How much of the rest the opposite of a mapping is given.
+    default_confidence: (--default-confidence) The confidence of a mapping that states none (0 to 1).
+    """
+    return _rt.run_sssom('ptable', {
+        "input": input,
+        "output": output,
+        "inverse_factor": inverse_factor,
+        "default_confidence": default_confidence,
     }, {}, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
@@ -335,19 +352,6 @@ def xref_extract(input: Optional[StrOrPath] = None, *, output: Optional[StrOrPat
         "map_prefix_to_predicate": map_prefix_to_predicate,
         "all_xrefs": all_xrefs,
         "drop_duplicates": drop_duplicates,
-    }, {}, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
-
-
-def ptable(*inputs: StrOrPath, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
-    """Recognized but not yet implemented in owlmake.
-
-    NOTE: the arguments are parsed and the call reports the gap; nothing is computed.
-
-    Arguments:
-    inputs: Inputs.
-    """
-    return _rt.run_sssom('ptable', {
-        "inputs": inputs,
     }, {}, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 

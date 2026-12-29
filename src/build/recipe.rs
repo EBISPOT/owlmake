@@ -301,12 +301,12 @@ pub(crate) fn form_body(form: &[FormField], dir: &Path) -> Result<Vec<u8>> {
 }
 
 /// A request header as a recipe writes it, `Name: value`, split in two; `None`
-/// for anything else.
+/// for anything else. The value may be nothing.
 pub(crate) fn header_parts(header: &str) -> Option<(&str, &str)> {
     let (name, value) = header.split_once(':')?;
     let (name, value) = (name.trim(), value.trim());
     let token = |c: char| c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c);
-    (!name.is_empty() && name.chars().all(token) && !value.is_empty()).then_some((name, value))
+    (!name.is_empty() && name.chars().all(token)).then_some((name, value))
 }
 
 impl FileOp {
@@ -665,8 +665,7 @@ impl FileOp {
                 self.finds_its_directory(dir)?;
                 let dest = p(dst);
                 let copied = src.iter().map(|s| -> Result<()> {
-                    // A `cp` whose source is an image asset reads owlmake's bytes.
-                    let from = materialise_served_asset(s, dir).unwrap_or_else(|| p(s));
+                    let from = super::image::served(s, dir).unwrap_or_else(|| p(s));
                     if *recursive && from.is_dir() {
                         let name = from.file_name().unwrap_or_default();
                         let shown = Path::new(dst).join(name);
@@ -1135,68 +1134,6 @@ impl Redirects {
     }
 }
 
-/// Serve a data asset the reference image carries out of owlmake's own bytes.
-///
-/// A recipe that wants one copies it — `cp /tools/obo.epm.json $@` — so there is
-/// no tool to reimplement and nothing to derive: owlmake ships the bytes or the
-/// target cannot be built at all, which is what "owlmake ships nothing" means
-/// when the thing shipped is data rather than code. The vendored copy for the
-/// version being emulated is materialised and the path rewritten, so the recipe
-/// itself runs unchanged.
-///
-/// The reference image's data assets, by the paths a recipe names them at: the extended
-/// prefix map, which ODK 1.7 has in `$(ODK_RESOURCES_DIR)`, by its default and in the
-/// image.
-pub const SERVED_IMAGE_ASSETS: [&str; 3] =
-    ["/tools/obo.epm.json", "/tools/resources/obo.epm.json", "/odk/resources/obo.epm.json"];
-
-/// Whether a path names an asset owlmake serves from its own bytes.
-///
-/// Such a path is never a missing input: it is the reference image's location,
-/// not this machine's, and the bytes are materialised when the recipe runs. The
-/// prerequisite check has to agree, because it runs FIRST — OBA reaches the
-/// asset as `$(EXTENDED_PREFIX_MAP): /tools/obo.epm.json`, so a gate that only
-/// asks the filesystem refuses the target before the recipe can serve it.
-pub fn is_served_image_asset(path: &str) -> bool {
-    // Ingest relativises an absolute prerequisite against the repo root, so the
-    // plan carries `../../../tools/obo.epm.json` where the recipe wrote
-    // `/tools/obo.epm.json`. Both name the same file inside the reference image,
-    // so the tail is what identifies it.
-    let norm = path.replace('\\', "/");
-    SERVED_IMAGE_ASSETS.iter().any(|a| {
-        let tail = a.trim_start_matches('/');
-        norm == *a || norm == tail || norm.ends_with(&format!("/{tail}"))
-    })
-}
-
-/// Materialise a served asset under `dir` and answer where it landed.
-///
-/// EVERY place that resolves a recipe's input has to come through here. A recipe
-/// names the asset either as a shell word or as the source of a `cp`, and those
-/// are resolved by different code — rewriting only the shell line leaves `cp
-/// /tools/obo.epm.json $@` reading a path that does not exist on this machine.
-pub fn materialise_served_asset(path: &str, dir: &Path) -> Option<std::path::PathBuf> {
-    if !is_served_image_asset(path) {
-        return None;
-    }
-    // A machine that really has the file (the reference image itself) uses it.
-    if Path::new(path).exists() || dir.join(path).exists() {
-        return None;
-    }
-    super::run_dirs::shared_file(dir, "obo.epm.json", |file| Ok(std::fs::write(file, crate::sssom::release::Release::current().image_prefix_map())?)).ok()
-}
-
-/// Rewrite every served-asset path a recipe line names to the materialised copy.
-fn serve_image_assets(line: &str, dir: &Path) -> String {
-    let mut out = line.to_string();
-    for tok in line.split_whitespace() {
-        if let Some(dest) = materialise_served_asset(tok, dir) {
-            out = out.replace(tok, &dest.to_string_lossy());
-        }
-    }
-    out
-}
-
 /// Whether `echo` may take `word`, ahead of its text, for an option: `-n`, `-e`, `-E`
 /// or several of them in one.
 pub(crate) fn is_echo_option(word: &str) -> bool {
@@ -1219,7 +1156,7 @@ pub fn run_line(
     robot_prefix: &str,
     env: &Environment,
 ) -> Result<()> {
-    let line = &serve_image_assets(robot::before_comment(line), dir);
+    let line = &super::image::serve_in(robot::before_comment(line), dir);
     // The per-line recipe prefixes `@` (silent) and `+` (always run) come off. A
     // line that may fail, which a recipe marks with a `-`, is a step that says so.
     let l = line.trim().trim_start_matches([' ', '\t', '@', '+']);

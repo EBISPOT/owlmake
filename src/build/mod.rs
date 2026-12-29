@@ -19,6 +19,7 @@ mod claims;
 mod dry_run;
 pub mod fetch;
 pub mod held_fetch;
+pub mod image;
 mod patterns;
 pub mod recipe;
 mod run_dirs;
@@ -619,9 +620,10 @@ impl std::fmt::Display for NoRule {
         if let Some(by) = &self.needed_by {
             write!(f, ", needed by `{by}`")?;
         }
-        match &self.missing {
-            Some(missing) => write!(f, ": it would be made from {}", wanting(missing, self.under.as_deref())),
-            None => Ok(()),
+        match (&self.missing, image::why_no_rule(&self.target)) {
+            (Some(missing), _) => write!(f, ": it would be made from {}", wanting(missing, self.under.as_deref())),
+            (None, Some(why)) => write!(f, ": {why}"),
+            (None, None) => Ok(()),
         }
     }
 }
@@ -3242,12 +3244,11 @@ fn import_rule_prerequisites(
 /// makes by its own engines and serves from its own bytes is made, a phony name
 /// needs no file, and one the run takes as given (`--assume-new`) counts as there.
 fn can_be_had(repo: &Repo, need: &str) -> bool {
-    need == "all_robot_plugins"
-        || need.ends_with(".jar")
+    image::is_left_out(need)
         || repo.there(&repo.dir.join(need))
         || repo.target(need).is_some()
         || repo.plan.is_phony(need)
-        || recipe::is_served_image_asset(need)
+        || image::is_served(need)
         || patterns::is_product(repo, need)
         || mirror_import_for(repo, need).is_some()
 }
@@ -3474,7 +3475,7 @@ fn make_by_a_rule(
         // `all_robot_plugins` provisions plugin JARs (kgcl, uberon, …) into a plugin
         // directory. owlmake implements every one of those commands itself (`kgcl:mint`,
         // `uberon:*`, …) and loads no JARs, so the target and its `*.jar` copies are left.
-        let is_a_plugin = |looked: &Looked| looked.need == "all_robot_plugins" || looked.need.ends_with(".jar");
+        let is_a_plugin = |looked: &Looked| image::is_left_out(looked.need);
         let to_build: Vec<Looked> = to_build.into_iter().filter(|looked| !is_a_plugin(looked)).collect();
         if repo.jobs > 1 && to_build.len() > 1 {
             let graph = schedule::Graph {
@@ -4973,9 +4974,9 @@ fn exported_by(steps: &[Step]) -> ExportedVariables {
     exported.flatten().collect()
 }
 
-/// The environment of one target's recipe, and which of the target's own values in
-/// it stand over what the run's command line gives.
-type TargetExports = (Vec<(String, Option<String>)>, Vec<String>);
+/// The environment of one target's recipe, and the variables the target exports itself, each
+/// with whether what it says of it stands over what the run's command line gives.
+type TargetExports = (Vec<(String, Option<String>)>, BTreeMap<String, bool>);
 
 /// Holds what is exported to one target's recipe for as long as it lives.
 struct ExportsHeld(Option<TargetExports>);
@@ -4994,10 +4995,14 @@ impl Repo<'_> {
     fn environment(&self) -> Result<recipe::Environment> {
         let (mut environment, own) = match EXPORTS.with(|held| held.borrow().clone()) {
             Some(made) => made,
-            None => (self.exports("", &Default::default())?, Vec::new()),
+            None => (self.exports("", &Default::default())?, Default::default()),
         };
+        // What the plan leaves out of every process is in those of a target that exports it.
         let stands = |name: &String| {
-            own.contains(name) || self.plan.exported.get(name).is_some_and(|e| e.overrides() || e.is_withheld())
+            let of_the_target = own.get(name);
+            let of_the_plan = self.plan.exported.get(name);
+            of_the_target == Some(&true)
+                || of_the_plan.is_some_and(|e| e.overrides() || (e.is_withheld() && of_the_target.is_none()))
         };
         let given = self.run_env.iter().filter(|(name, _)| !stands(name));
         environment.extend(given.map(|(name, value)| (name.clone(), Some(value.clone()))));
@@ -5076,8 +5081,8 @@ impl Repo<'_> {
         }
         let made = self.exports(target, own)?;
         let stands = |exported: &crate::plan::Exported| exported.overrides() || exported.is_withheld();
-        let overriding = own.iter().filter(|(_, exported)| stands(exported)).map(|(name, _)| name.clone());
-        let held = ExportsHeld(EXPORTS.with(|held| held.borrow_mut().replace((made, overriding.collect()))));
+        let own = own.iter().map(|(name, exported)| (name.clone(), stands(exported))).collect();
+        let held = ExportsHeld(EXPORTS.with(|held| held.borrow_mut().replace((made, own))));
         crate::io::net::set_run_assignments(&self.environment()?.variables);
         Ok(Some(held))
     }
@@ -8262,13 +8267,13 @@ fn build_prerequisite(
     // nor has a rule fails the target BEFORE its recipe runs, so a doomed
     // recipe's redirect and staging files are never created.
     for pre in &p.needs {
-        if pre == "all_robot_plugins" || pre.ends_with(".jar") {
+        if image::is_left_out(pre) {
             continue;
         }
         if repo.there(&repo.dir.join(pre))
             || repo.target(pre).is_some()
             || repo.plan.is_phony(pre)
-            || recipe::is_served_image_asset(pre)
+            || image::is_served(pre)
             || patterns::is_product(repo, pre)
             || mirror_import_for(repo, pre).is_some()
         {

@@ -2987,6 +2987,22 @@ struct Bound<'a> {
 }
 
 impl Bound<'_> {
+    /// `path`, a path the plan states for `target`, a file of a folder a run names
+    /// ([`crate::plan::in_a_folder`]), with that folder in place of the reference. The
+    /// folder is part of a name there, so one that holds what make or a shell reads as more
+    /// is refused by its name.
+    fn path(&self, target: &str, path: &str) -> Result<String> {
+        let Some((name, rest)) = crate::plan::in_a_folder(path) else { return Ok(path.to_string()) };
+        let given = (self.value)(name)?;
+        if !given.is_empty() && !crate::plan::is_plain_folder(&given) {
+            bail!(
+                "target `{target}`: `{name}={given}` names the folder of `{path}`, and a folder there is one path in \
+                 plain text"
+            );
+        }
+        Ok(crate::plan::plain_name(&format!("{given}{rest}")).to_string())
+    }
+
     /// The steps of `target` with each reference replaced by its value.
     ///
     /// A command line a shell reads takes the value as part of the line, to read as it
@@ -3028,6 +3044,9 @@ impl Bound<'_> {
             // The tools a command line needs are read off the line, and follow it.
             if position == StepText::ShellLine || field == "requires" {
                 return (self.line)(text).map(Some);
+            }
+            if position == StepText::Other && crate::plan::in_a_folder(text).is_some() {
+                return self.path(target, text).map(Some);
             }
             for name in (self.refs)(text) {
                 let given = (self.value)(&name)?;
@@ -3190,10 +3209,99 @@ fn modules_that_test_their_switch(plan: &mut Plan, values: &[(String, String)]) 
     plan.imports.iter_mut().filter(by_recipe).for_each(|i| i.by_its_rule = true);
 }
 
+/// What the rule of its own a target has beside the pattern target that makes it needs:
+/// all of it, and what of it is order-only.
+fn of_its_own(rule: &mut Option<crate::plan::OwnRule>) -> [Option<&mut Vec<String>>; 2] {
+    match rule {
+        Some(rule) => [Some(&mut rule.needs), Some(&mut rule.order_only)],
+        None => [None, None],
+    }
+}
+
 /// `plan` with every reference to a parameter replaced by the value this run
 /// gives it (`values`, one for each parameter the plan declares), and every
 /// reference to the directory the build runs in by `dir` ([`Bound::steps`]).
-pub fn bind_parameters(mut bound: Plan, values: &[(String, String)], dir: &Path) -> Result<Plan> {
+pub fn bind_parameters(plan: Plan, values: &[(String, String)], dir: &Path) -> Result<Plan> {
+    let bound = bind_what_targets_say(plan, values, dir)?;
+    // A reference anywhere else has nothing to give it a value.
+    let unbound = parameters_referred_to(&bound)?;
+    if !unbound.is_empty() {
+        bail!(
+            "the plan refers to the parameter(s) {} outside the steps of a target, where no run gives a value",
+            unbound.into_iter().collect::<Vec<_>>().join(", ")
+        );
+    }
+    Ok(bound)
+}
+
+/// Hold to its default each folder a run may name ([`crate::plan::in_a_folder`]) that
+/// `plan` refers to where no run gives a parameter its value, or that the configuration
+/// goes on to assign: what one of owlmake's own engines makes something from, an import or a
+/// mirror among them, is no target's. The plan names such a file itself, and says that it
+/// was written under the default.
+pub fn hold_folders_it_cannot_leave(plan: &mut Plan, dir: &Path) -> Result<()> {
+    let folders: std::collections::BTreeSet<String> = {
+        let needs = |a: &ArtefactPlan| -> Vec<String> {
+            let of_branches = a.branches.iter().flat_map(|b| &b.needs);
+            a.needs.iter().chain(of_branches).cloned().collect()
+        };
+        let targets = plan.artefacts.iter().chain(&plan.prerequisites).chain(&plan.pattern_targets).flat_map(needs);
+        let of_mirrors = plan.imports.iter().flat_map(|i| i.mirror_inputs.iter().chain(&i.mirror_order_only)).cloned();
+        targets.chain(of_mirrors).filter_map(|need| Some(crate::plan::in_a_folder(&need)?.0.to_string())).collect()
+    };
+    if folders.is_empty() {
+        return Ok(());
+    }
+    let defaults: Vec<(String, String)> = plan.parameters.iter().map(|(n, p)| (n.clone(), p.default.clone())).collect();
+    // What a default is refused for is said of the run that has it, and a default that
+    // refers to another is made as a run starts.
+    let Ok(mut bound) = bind_what_targets_say(OwlmakeSpec::from_plan(plan).into_plan(dir), &defaults, dir) else {
+        return Ok(());
+    };
+    bound.parameters.clear();
+    let mut left = parameters_referred_to(&bound)?;
+    left.extend(folders.iter().filter(|name| plan.assigned.contains_key(*name)).cloned());
+    left.retain(|name| folders.contains(name) && plan.parameters.contains_key(name));
+    if left.is_empty() {
+        return Ok(());
+    }
+    let mut value = serde_json::to_value(OwlmakeSpec::from_plan(plan))
+        .context("internal: a plan did not serialize while its folders were held")?;
+    for name in &left {
+        substitute(&mut value, &crate::plan::param_ref(name), &plan.parameters[name].default);
+        value["parameters"][name]["fixed"] = true.into();
+    }
+    let held: OwlmakeSpec =
+        serde_json::from_value(value).context("internal: a plan did not read back while its folders were held")?;
+    *plan = held.into_plan(dir);
+    Ok(())
+}
+
+/// The parameters `plan` refers to anywhere, the directory the build runs in among them.
+fn parameters_referred_to(plan: &Plan) -> Result<std::collections::BTreeSet<String>> {
+    fn refs(v: &serde_json::Value, found: &mut std::collections::BTreeSet<String>) {
+        match v {
+            serde_json::Value::String(s) => {
+                found.extend(crate::plan::param_refs(s).into_iter().map(str::to_string));
+                if s.contains(crate::plan::BUILD_DIR_REF) {
+                    found.insert("CURDIR".to_string());
+                }
+            }
+            serde_json::Value::Array(a) => a.iter().for_each(|v| refs(v, found)),
+            serde_json::Value::Object(o) => o.values().for_each(|v| refs(v, found)),
+            _ => {}
+        }
+    }
+    let value = serde_json::to_value(OwlmakeSpec::from_plan(plan))
+        .context("internal: a plan did not serialize while binding its parameters")?;
+    let mut found = std::collections::BTreeSet::new();
+    refs(&value, &mut found);
+    Ok(found)
+}
+
+/// [`bind_parameters`], for what the targets of the plan, its captures and the variables it
+/// exports say.
+fn bind_what_targets_say(mut bound: Plan, values: &[(String, String)], dir: &Path) -> Result<Plan> {
     use crate::plan::{bind_params, param_refs, BUILD_DIR_REF};
     let parameters = bound.parameters.clone();
     let build_dir = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf()).to_string_lossy().into_owned();
@@ -3224,13 +3332,26 @@ pub fn bind_parameters(mut bound: Plan, values: &[(String, String)], dir: &Path)
         }
         Ok(())
     };
+    let paths = |target: &str, paths: [Option<&mut Vec<String>>; 4], input: &mut Option<String>| -> Result<()> {
+        for path in paths.into_iter().flatten().flatten().chain(input) {
+            *path = run.path(target, path)?;
+        }
+        Ok(())
+    };
     for a in bound.artefacts.iter_mut().chain(bound.prerequisites.iter_mut()).chain(bound.pattern_targets.iter_mut()) {
         a.steps = steps(&a.target, &a.steps)?;
+        let [own, own_order_only] = of_its_own(&mut a.own_rule);
+        paths(&a.target, [Some(&mut a.needs), Some(&mut a.order_only), own, own_order_only], &mut a.input)?;
         of_recipes(&mut a.recipe_variables)?;
         for branch in a.branches.iter_mut() {
             branch.steps = steps(&a.target, &branch.steps)?;
+            let [own, own_order_only] = of_its_own(&mut branch.own_rule);
+            paths(&a.target, [Some(&mut branch.needs), Some(&mut branch.order_only), own, own_order_only], &mut branch.input)?;
             of_recipes(&mut branch.recipe_variables)?;
         }
+    }
+    for goals in std::iter::once(&mut bound.default_targets).chain(bound.default_target_cases.iter_mut().map(|case| &mut case.targets)) {
+        paths("the default build", [Some(goals), None, None, None], &mut None)?;
     }
     for i in bound.imports.iter_mut() {
         i.steps = steps(&i.output, &i.steps)?;
@@ -3254,30 +3375,6 @@ pub fn bind_parameters(mut bound: Plan, values: &[(String, String)], dir: &Path)
     bound.exported_cases.iter_mut().flat_map(|case| case.exported.values_mut().flatten()).try_for_each(exported)?;
     for stop in &mut bound.stops {
         stop.text = line(&stop.text)?;
-    }
-    // A reference anywhere else has nothing to give it a value.
-    let rest = serde_json::to_value(OwlmakeSpec::from_plan(&bound))
-        .context("internal: a plan did not serialize while binding its parameters")?;
-    let mut unbound = std::collections::BTreeSet::new();
-    fn refs(v: &serde_json::Value, found: &mut std::collections::BTreeSet<String>) {
-        match v {
-            serde_json::Value::String(s) => {
-                found.extend(crate::plan::param_refs(s).into_iter().map(str::to_string));
-                if s.contains(crate::plan::BUILD_DIR_REF) {
-                    found.insert("CURDIR".to_string());
-                }
-            }
-            serde_json::Value::Array(a) => a.iter().for_each(|v| refs(v, found)),
-            serde_json::Value::Object(o) => o.values().for_each(|v| refs(v, found)),
-            _ => {}
-        }
-    }
-    refs(&rest, &mut unbound);
-    if !unbound.is_empty() {
-        bail!(
-            "the plan refers to the parameter(s) {} outside the steps of a target, where no run gives a value",
-            unbound.into_iter().collect::<Vec<_>>().join(", ")
-        );
     }
     Ok(bound)
 }
@@ -8098,7 +8195,8 @@ mod format_floor_tests {
         // run of a recipe (`made_with`). An older build refuses the first two keys, and the
         // third where the name is no pattern target's, so the floor stays. So it does for an
         // exported variable that a process has only from a command line (`command_line_only`),
-        // and for a parameter no environment gives a value (`held_in_environment`).
+        // and for a parameter that says what no plan holds of a value a run's environment
+        // gives it (`held_in_environment`: its `value`, or which `processes` have it).
         //
         // A parameter may say what its default is under values a recipe of the build gives
         // other variables (`defaults_given`). A parameter takes no key an older build does not
@@ -8163,7 +8261,7 @@ mod format_floor_tests {
         // (`annotate_expansion_axioms`), which no step stated and a plan refused. 0.5.0
         // passes over both and keeps the whole ontology. As for `netrc`, the floor stays,
         // and the release that ships them is the version to raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "38895df134501dcd";
+        const PLAN_SCHEMA_DIGEST: &str = "52c8fc5eaa92c1b7";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -8392,7 +8490,7 @@ mod round_trip_tests {
                     default: "false".into(),
                     no_pattern: true,
                     command_line_only: true,
-                    held_in_environment: true,
+                    held_in_environment: Some(crate::plan::HeldInEnvironment::Processes),
                     defaults_given: vec![crate::plan::DefaultGiven {
                         assigned: [("TSV".to_string(), "data.tsv".to_string())].into(),
                         default: "{param:SLOW} true".into(),

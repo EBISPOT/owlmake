@@ -1,0 +1,12 @@
+Prefix(ex:=<http://example.org/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/o>
+Declaration(ObjectProperty(ex:p))
+Declaration(ObjectProperty(ex:q))
+Declaration(DataProperty(ex:d))
+DLSafeRule(Body(ClassAtom(ex:A Variable(ex:x)) ObjectPropertyAtom(ex:p Variable(ex:x) Variable(ex:y))) Head(ClassAtom(ex:B Variable(ex:x))))
+DLSafeRule(Body(ObjectPropertyAtom(ex:p Variable(ex:x) Variable(ex:y)) ClassAtom(ex:A Variable(ex:x)) ClassAtom(ex:B Variable(ex:x)) ObjectPropertyAtom(ex:q Variable(ex:y) Variable(ex:z))) Head(ClassAtom(ObjectUnionOf(ex:C ex:D) Variable(ex:x))))
+DLSafeRule(Body(SameIndividualAtom(Variable(ex:x) Variable(ex:y)) DifferentIndividualsAtom(Variable(ex:x) Variable(ex:y)) ClassAtom(ex:A Variable(ex:x)) ObjectPropertyAtom(ex:p Variable(ex:x) Variable(ex:y))) Head(ClassAtom(ex:B Variable(ex:x))))
+DLSafeRule(Body(ClassAtom(ObjectUnionOf(ex:C ex:D) Variable(ex:x)) ClassAtom(ex:B Variable(ex:x))) Head(ClassAtom(ex:A Variable(ex:x)) DataPropertyAtom(ex:d Variable(ex:x) Variable(ex:v))))
+DLSafeRule(Body(DataPropertyAtom(ex:d Variable(ex:x) Variable(ex:v))) Head(ClassAtom(ex:A Variable(ex:x)) ClassAtom(ex:B Variable(ex:x))))
+)

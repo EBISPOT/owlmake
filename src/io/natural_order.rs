@@ -49,6 +49,11 @@ pub fn str_cmp(a: &str, b: &str) -> Ordering {
     a.encode_utf16().cmp(b.encode_utf16())
 }
 
+/// Order by UTF-16 length, then by text.
+pub(crate) fn length_then_text(a: &str, b: &str) -> Ordering {
+    a.encode_utf16().count().cmp(&b.encode_utf16().count()).then_with(|| str_cmp(a, b))
+}
+
 /// Split an IRI into namespace and local name at the start of its longest
 /// NCName suffix. With no such suffix the whole IRI is the namespace.
 pub fn iri_split(iri: &str) -> (&str, &str) {

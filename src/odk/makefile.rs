@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
+mod folders;
 mod included;
 pub(super) use included::including_line;
 
@@ -386,13 +387,17 @@ pub struct OwnVariable {
     /// What the variable holds for every target comes first.
     after_the_builds: bool,
     parts: Vec<Variable>,
-    /// A line for a pattern adds to it.
+    /// A line for a pattern adds to it, and no line of the target's own gives it.
     added_by_a_pattern: bool,
     /// A line for a pattern is the last that gives a part of it.
     of_patterns: bool,
     /// A line that is not marked `override` gives a part of it, which a command line
     /// replaces: where another is marked so, the two come to a value no plan says.
     plain: bool,
+    /// A line for a pattern adds to what the command line of the run this is read for gives:
+    /// what it comes to depends on how many of the targets above this one the pattern fits,
+    /// which no plan says.
+    added_to_the_runs: bool,
     /// What lines for patterns give the target where the run gives the variable, and this,
     /// a default of the target's own, gives nothing.
     otherwise: Option<Box<OwnVariable>>,
@@ -2001,7 +2006,7 @@ impl MakeModel {
                     false => self.list_left_to_a_run(&rest, &targets),
                 };
                 let mut needs = left_to_a_run.unwrap_or_else(|| {
-                    self.expand_words_for(&rest, &|| super::gate::Structural::prerequisites(&targets.join(" ")))
+                    self.expand_needs_for(&rest, &|| super::gate::Structural::prerequisites(&targets.join(" ")))
                 });
                 // A variable among the prerequisites may bring the `;` and the
                 // recipe line after it.
@@ -2029,7 +2034,11 @@ impl MakeModel {
                     true => name,
                     false => self.files_named(&name, &targets.join(" ")),
                 };
-                let all: Vec<String> = prerequisite_words(&needs).into_iter().map(name_written).map(of_the_files).collect();
+                let all: Vec<String> = prerequisite_words(&needs)
+                    .into_iter()
+                    .map(|word| self.path_stated(&name_written(word)))
+                    .map(of_the_files)
+                    .collect();
                 let bar = all.iter().position(|t| t == "|");
                 let (prereqs, order_only) = match bar {
                     Some(i) => (all[..i].to_vec(), all[i + 1..].to_vec()),
@@ -4521,13 +4530,19 @@ impl MakeModel {
     fn own_value(&self, name: &str, autos: &Autos, depth: usize) -> Option<String> {
         let own = self.own.borrow().get(name).cloned()?;
         self.own_read.borrow_mut().insert(name.to_string());
+        if own.added_to_the_runs {
+            self.undecided.borrow_mut().insert(format!(
+                "a line for a pattern adds to `{name}`, which a recipe that has it made gives a value on a make's command line: \
+                 what the two come to depends on what that make made before it"
+            ));
+        }
         let value = self.as_the_lines_give_it(name, &own, autos, depth);
         let otherwise = own.otherwise.as_ref();
         // What the environment comes to is no plan's where the build assigns the variable
         // below the line, or where the lines for patterns give a default too.
         let is_assigned = self.vars.contains_key(name) && !self.defaulted.contains(name);
         if (own.how.yields && is_assigned) || otherwise.is_some_and(|there| there.how.yields || !own.yields_alone()) {
-            self.hold_in_environment(name);
+            self.hold_in_environment(name, crate::plan::HeldInEnvironment::Value);
         }
         // Nor is what a command line comes to where a line for a pattern adds to it.
         if otherwise.is_some_and(|there| there.added_by_a_pattern || there.how.overriding || !self.tells_a_command_line(name)) {
@@ -4562,7 +4577,8 @@ impl MakeModel {
             // What is added to follows a blank only where there is something to follow, which
             // of a variable the configuration leaves to its caller is a case of it.
             let first = own.after_the_builds.then(|| {
-                let value = match self.is_kept_from(name, autos) {
+                let is_kept = self.is_kept_from(name, autos);
+                let value = match is_kept {
                     true => String::new(),
                     false => self.value_of_the_builds(name, autos, depth),
                 };
@@ -4576,8 +4592,9 @@ impl MakeModel {
                     }),
                     false => value,
                 };
-                // What an `override` adds to is what a command line gives, where one does.
-                let value = match own.how.overriding && self.tells_a_command_line(name) {
+                // What an `override` adds to is what a command line gives, where one does and
+                // the target has it.
+                let value = match own.how.overriding && !is_kept && self.tells_a_command_line(name) {
                     true => self.told_by_a_command_line(name, value),
                     false => value,
                 };
@@ -5989,7 +6006,7 @@ impl Autos {
                 last.push(name);
             }
         }
-        autos.set("|", &last.join(" "));
+        autos.set("|", &folders::as_a_recipe_reads(&last.join(" ")));
         if let Some(stem) = stem {
             autos.set("*", &crate::plan::stem_values::given_by_the_stem(stem, target));
         }
@@ -5999,10 +6016,11 @@ impl Autos {
     /// order-only: `$^` has each name once, `$+` every name its rule gives, and `$?` is
     /// the build's to say ([`HeldKind::Newer`]).
     fn set_needs(&mut self, needs: &Needed) {
-        self.set("<", needs.once.first().map_or("", String::as_str));
-        self.set("^", &needs.once.join(" "));
-        self.set("+", &needs.every.join(" "));
-        let newer = if needs.once.is_empty() { String::new() } else { hold(HeldKind::Newer, "$?", &needs.once.join(" ")) };
+        let once = folders::as_a_recipe_reads(&needs.once.join(" "));
+        self.set("<", &folders::as_a_recipe_reads(needs.once.first().map_or("", String::as_str)));
+        self.set("^", &once);
+        self.set("+", &folders::as_a_recipe_reads(&needs.every.join(" ")));
+        let newer = if needs.once.is_empty() { String::new() } else { hold(HeldKind::Newer, "$?", &once) };
         self.set("?", &newer);
     }
     pub fn set(&mut self, k: &str, v: &str) {
@@ -8343,6 +8361,11 @@ impl MakeModel {
                     (StepText::Other, kind) if kind.is_the_runs() && field == "requires" => {
                         out.push_str(&self.capture(held, Quoting::Quoted, captures, target))
                     }
+                    // A file of a folder of the run is stated with the reference, as it is
+                    // among what the target needs.
+                    (StepText::Other, HeldKind::Param) if open == 0 && out.is_empty() && self.is_a_path_stated(held, rest) => {
+                        out.push_str(&self.capture(held, Quoting::Quoted, captures, target))
+                    }
                     (StepText::Other, _) => {
                         let why = || super::gate::Structural::step_path(target, field);
                         out.push_str(&self.settle(&hold(held.kind_settled(), &held.key, &held.command), &why));
@@ -10101,7 +10124,11 @@ impl MakeModel {
             let undefined = self.undefined.contains(name);
             how.yields &= !undefined;
             let says_how = op == "?=" && so_far.contains_key(name);
-            if op == "?=" && !says_how {
+            // One a line above keeps from the targets has no value for the target's lines
+            // below it, and a default among them gives it one, whatever the run does.
+            let is_hidden = !is_pattern(&of) && self.has_a_value_for_all(name) && self.private.contains(name);
+            how.yields &= !is_hidden;
+            if op == "?=" && !says_how && !is_hidden {
                 let has_a_value = self.has_a_value_for_all(name);
                 self.note_a_targets_default(&of, name, how);
                 if !is_pattern(&of) && has_a_value {
@@ -10155,6 +10182,7 @@ impl MakeModel {
         let mut kept: std::collections::BTreeMap<(&str, bool), bool> = Default::default();
         for line in lines {
             if self.command_line_vars.contains(&line.name) && !line.how.overriding && !Self::is_run_input(&line.name) {
+                self.give_what_the_run_does(line, &mut out);
                 continue;
             }
             // One for the names of a pattern gives nothing where the build has the variable.
@@ -10197,6 +10225,7 @@ impl MakeModel {
                 added_by_a_pattern: false,
                 of_patterns: false,
                 plain: false,
+                added_to_the_runs: false,
                 otherwise,
                 how,
             };
@@ -10215,10 +10244,44 @@ impl MakeModel {
             own.how.overriding |= line.how.overriding;
             own.of_patterns = is_pattern(&line.of);
             own.parts.push(line.value.clone());
-            own.added_by_a_pattern |= line.adds && is_pattern(&line.of);
+            // A line of the target's own gives it what a command line gives, once.
+            own.added_by_a_pattern = is_pattern(&line.of) && (own.added_by_a_pattern || line.adds);
             own.plain |= !line.how.overriding;
         }
         out
+    }
+
+    /// Take in `line`, one for the target `own` is of, where the command line gives its
+    /// variable a value. That value is the target's own, in the place of the line's. So a
+    /// line that hides the variable from every target (`x: private V ?= 1`) hides it from
+    /// none that has one, and one that has it exported no more (`x: V ?= 1`) keeps it from
+    /// the processes of none.
+    fn give_what_the_run_does(&self, line: &TargetVariable, own: &mut std::collections::BTreeMap<String, OwnVariable>) {
+        let adds = line.adds && is_pattern(&line.of);
+        let Some(given) = self.vars.get(&line.name).filter(|_| !line.how.yields) else { return };
+        let is_hidden = self.private.contains(&line.name);
+        let is_in_no_process = self.own_defaults.given_alone.contains(&line.name);
+        let new = OwnVariable {
+            after_the_builds: false,
+            parts: vec![given.clone()],
+            added_by_a_pattern: false,
+            of_patterns: is_pattern(&line.of),
+            plain: true,
+            added_to_the_runs: adds && !is_hidden,
+            otherwise: None,
+            how: Given { yields: false, overriding: false, exported: line.how.exported || is_in_no_process, ..line.how },
+        };
+        match own.get_mut(&line.name) {
+            // One marked `override` keeps the variable from the lines below it, among those
+            // for patterns and among the target's own.
+            Some(there) if there.how.overriding && there.of_patterns == new.of_patterns => {}
+            Some(there) if adds => there.added_to_the_runs = true,
+            // The target has it as every target does.
+            None if !(adds || is_hidden || is_in_no_process) => {}
+            _ => {
+                own.insert(line.name.clone(), new);
+            }
+        }
     }
 
     /// Whether the pattern of a line that gives a variable fits `target`. For a
@@ -10290,7 +10353,7 @@ impl MakeModel {
 
     /// The targets a line gives a variable by name.
     pub fn given_variables(&self) -> impl Iterator<Item = &String> {
-        self.target_variables.iter().map(|line| &line.of).filter(|of| !is_pattern(of))
+        self.target_variables.iter().map(|line| &line.of).filter(|of| !is_pattern(of)).chain(&self.own_defaults.named)
     }
 
     /// `value`, a variable's, where a command line can spell it: `None` for one
@@ -10393,7 +10456,7 @@ impl MakeModel {
         let mut needs = crate::plan::Each::of_parameter(name).stand_in(self.next_reading());
         if let Some(order_only) = order_only {
             let why = || super::gate::Structural::prerequisites(target);
-            needs.push_str(&format!(" | {}", self.expand_words_for(order_only, &why)));
+            needs.push_str(&format!(" | {}", self.expand_needs_for(order_only, &why)));
         }
         Some(needs)
     }
@@ -10712,6 +10775,11 @@ impl MakeModel {
         self.vars.contains_key(name) && !self.defaulted.contains(name) && !self.recipe_only.contains(name)
     }
 
+    /// The variables this resolution assigns a value of its own ([`MakeModel::assigns`]).
+    pub(super) fn all_it_assigns(&self) -> std::collections::BTreeSet<String> {
+        self.vars.keys().filter(|name| self.assigns(name)).cloned().collect()
+    }
+
     /// Hold the parameter `name` to its default: part of the plan is decided
     /// under it in a way no case of it records.
     pub fn fix_parameter(&self, name: &str) {
@@ -10761,7 +10829,7 @@ impl MakeModel {
             parameters.entry(name).or_insert(decided);
         }
         let held = self.own_defaults.held_in_environment.borrow().clone();
-        for name in &held {
+        for (name, of_what) in &held {
             let parameter = parameters.entry(name.clone()).or_insert_with(|| match self.vars.contains_key(name) {
                 true => crate::plan::Parameter {
                     default: self.default_of_assigned(name),
@@ -10770,7 +10838,7 @@ impl MakeModel {
                 },
                 false => Default::default(),
             });
-            parameter.held_in_environment = true;
+            parameter.held_in_environment = Some(*of_what);
         }
         parameters
     }
@@ -11418,12 +11486,17 @@ impl MakeModel {
             let may_be_read = |name: &String| {
                 self.reads_from_an_environment(name) || (starts_a_make && (!self.vars.contains_key(name) || self.defaulted.contains(name)))
             };
+            // A target's own value that a command line gives is in its processes, though a line
+            // for the targets has the variable exported no more.
+            let of_a_command_line = |name: &String| {
+                self.command_line_vars.contains(name) || matches!(self.assumed.get(name), Some(crate::plan::Case::Replaced(_)))
+            };
             let stated = |name: &String, own: &OwnVariable| {
                 own.how.exported
                     || exports(name)
                     || (may_be_read(name)
                         && self.exports.get(name) != Some(&false)
-                        && !self.own_defaults.given_alone.contains(name))
+                        && (!self.own_defaults.given_alone.contains(name) || of_a_command_line(name)))
             };
             names.extend(own.iter().filter(|(name, own)| stated(name, own)).map(|(name, _)| name.clone()));
         }

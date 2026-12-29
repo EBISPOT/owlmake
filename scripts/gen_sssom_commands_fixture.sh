@@ -28,7 +28,7 @@ commands="commands-$into.tsv"
 record() {
     local name="${1%%$'\t'*}" command="${1#*$'\t'}" to
     case "$name" in
-        split-*) mkdir "odk-$release/$name" && to="-d odk-$release/$name" ;;
+        split-* | partition-*) mkdir "odk-$release/$name" && to="-d odk-$release/$name" ;;
         *) to="-o odk-$release/$name.tsv" ;;
     esac
     sssom $command $to < /dev/null 2> /tmp/"$name".log || { cat /tmp/"$name".log >&2; return 1; }

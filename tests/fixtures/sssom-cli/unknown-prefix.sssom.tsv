@@ -1,0 +1,10 @@
+#curie_map:
+#  AX: http://example.org/a/
+#mapping_set_id: http://example.org/setb
+#mapping_set_title: b set
+#license: http://example.org/lic
+#predicate_type: owl annotation property
+#subject_source: AX:srcb
+subject_id	predicate_id	object_id	mapping_justification
+AX:1	skos:exactMatch	EX:1	semapv:ManualMappingCuration
+AX:9	skos:closeMatch	EX:9	semapv:ManualMappingCuration

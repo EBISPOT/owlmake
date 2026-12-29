@@ -1,0 +1,23 @@
+format-version: 1.2
+ontology: anatomy
+
+[Term]
+id: EX:1
+name: the one
+
+[Term]
+id: UBERON:0000001
+name: ubi
+
+[Term]
+id: UBERON:0000003
+name: gone
+is_obsolete: true
+
+[Term]
+id: UBERON:0000004
+
+[Typedef]
+id: part_of
+name: part of
+xref: BFO:0000050
