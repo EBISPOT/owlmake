@@ -930,6 +930,28 @@ fn conformance_rejects_bad_justification() {
     assert!(err.contains("mapping_justification"), "{err}");
 }
 
+/// The first version of the schema, which ODK 1.6 has, lacks four of the justifications of
+/// the next: `sssom validate` refuses a set with one of them there, as uPheno's
+/// `make validate_mappings` does, and takes it in the later releases.
+#[test]
+fn a_justification_is_refused_in_the_release_whose_schema_lacks_it() {
+    let releases: [(&[&str], i32); 3] = [
+        (&["__emulate-robot-version=1.9.8", "__emulate-odk-version=1.6.0"], 1),
+        (&["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1"], 0),
+        (&[], 0),
+    ];
+    for term in ["MappingInversion", "StructuralMatching", "InstanceBasedMatching", "BackgroundKnowledgeBasedMatching"] {
+        let set = tmp(&format!("justified-{term}.sssom.tsv"), &SAMPLE.replace("semapv:LexicalMatching", &format!("semapv:{term}")));
+        for (emulated, code) in releases {
+            let (_, err, given) = run(&[emulated, &["sssom", "validate", set.to_str().unwrap()]].concat(), None);
+            assert_eq!(given, code, "{term} under {emulated:?}: {err}");
+        }
+    }
+    let set = tmp("justified.sssom.tsv", SAMPLE);
+    let (_, err, code) = run(&[releases[0].0, &["sssom", "validate", set.to_str().unwrap()]].concat(), None);
+    assert_eq!(code, 0, "{err}");
+}
+
 #[test]
 fn conformance_rejects_bad_entity_type() {
     let bad = CLEAN
