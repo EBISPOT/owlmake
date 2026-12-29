@@ -6551,6 +6551,19 @@ fn an_escape_in_a_quoted_obo_text_is_the_character_it_stands_for() {
     assert_fixture_writes("obo-escapes", &[("convert", "quoted.obo", "quoted.robot.ofn")]);
 }
 
+/// A synonym with a scope of its own states its text under the property the scope names,
+/// as a `property_value:` would: a name of the document, the property of a `[Typedef]`, an
+/// id with a prefix or an IRI. Its type and xrefs annotate that, and the name counts among
+/// the ones that decide what a bare name stands for. As ROBOT 1.9.10 converts
+/// `obo-synonym-scopes`.
+#[test]
+fn a_synonym_scope_that_is_none_of_the_four_names_a_property() {
+    assert_fixture_writes(
+        "obo-synonym-scopes",
+        &[("convert", "scopes.obo", "scopes.robot.ofn"), ("convert", "names.obo", "names.robot.ofn")],
+    );
+}
+
 /// The datatype of an OBO `property_value:` is one of OWL 2's datatype map, given as
 /// `xsd:` and a local name or as an IRI in full. Any other fails the read, and the
 /// message names it. ROBOT 1.9.10 reads and refuses the same ones.
