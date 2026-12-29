@@ -1,0 +1,14 @@
+#curie_map:
+#  UBERON: http://purl.obolibrary.org/obo/UBERON_
+#  BFO: http://purl.obolibrary.org/obo/BFO_
+#  obo: http://purl.obolibrary.org/obo/
+#  mesh: http://id.nlm.nih.gov/mesh/
+#mapping_set_id: http://example.org/m
+#license: http://example.org/lic
+#object_source: http://purl.obolibrary.org/obo/uberon.owl
+subject_id	predicate_id	object_id	object_label	mapping_justification
+mesh:D01	skos:exactMatch	UBERON:0000001	wrong	semapv:ManualMappingCuration
+mesh:D02	skos:exactMatch	UBERON:0000002	none	semapv:ManualMappingCuration
+mesh:D03	skos:exactMatch	UBERON:0000003	old	semapv:ManualMappingCuration
+mesh:D04	skos:exactMatch	UBERON:0000004	kept	semapv:ManualMappingCuration
+UBERON:0000001	skos:exactMatch	BFO:0000050	part	semapv:ManualMappingCuration

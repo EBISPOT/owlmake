@@ -421,7 +421,7 @@ impl FetchLine {
             (Tool::Curl, "-F" | "--form" | "--form-string") => true,
             (Tool::Curl, "-d" | "--data" | "--data-ascii" | "--data-binary" | "--data-raw" | "--data-urlencode") => true,
             (Tool::Wget, "-i" | "--input-file" | "-P" | "--directory-prefix" | "--backups" | "--compression") => true,
-            (Tool::Wget, "--read-timeout") => true,
+            (Tool::Wget, "--read-timeout" | "--header") => true,
             (Tool::Wget, "-c" | "--continue") => false,
             // The limits of a transfer: never what is fetched or where it lands.
             (Tool::Curl, "--retry" | "--retry-delay" | "--retry-max-time" | "--max-time" | "-m" | "--connect-timeout" | "--limit-rate") => true,
@@ -500,8 +500,27 @@ impl FetchLine {
         match option {
             "-o" | "--output" | "-O" | "--output-document" => self.outputs.push(value.to_string()),
             "-X" | "--request" => self.method = Some(value.to_string()),
+            "--header" if self.tool == Tool::Wget => {
+                // None at all takes back the ones ahead of it, and one of a name another has
+                // takes its place.
+                if value.is_empty() {
+                    self.headers.clear();
+                    return Ok(());
+                }
+                let named = |header: &str| header.split_once(':').map(|(name, _)| name.to_ascii_lowercase());
+                match named(value) {
+                    Some(name) if !name.is_empty() && !name.contains(char::is_whitespace) && !value.contains('\n') => {}
+                    _ if is_late(value) => {}
+                    _ => return refused(),
+                }
+                match self.headers.iter_mut().find(|header| named(header) == named(value)) {
+                    Some(header) => *header = value.to_string(),
+                    None => self.headers.push(value.to_string()),
+                }
+            }
             "-H" | "--header" => {
-                if !is_late(value) && header_parts(value).is_none() {
+                // curl takes a header of its own back for one without a value.
+                if !is_late(value) && header_parts(value).is_none_or(|(_, value)| value.is_empty()) {
                     return refused();
                 }
                 self.headers.push(value.to_string());
@@ -1115,6 +1134,27 @@ mod tests {
                 other => panic!("{line}: {other:?}"),
             }
         }
+    }
+
+    /// The headers a wget line has a request hold, as wget 1.21.4 has them: the last of a name,
+    /// none of those ahead of an empty one, and one without a value.
+    #[test]
+    fn a_wget_line_gives_a_request_headers_of_its_own() {
+        let headers = |options: &str| read(&format!("wget {options} http://x/a -O a")).map(|line| line.headers);
+        for (options, held) in [
+            ("--header 'X-One: 1' --header='X-Two:2'", vec!["X-One: 1", "X-Two:2"]),
+            ("--header='X-One: 1' --header='Accept: a' --header='x-one: 2'", vec!["x-one: 2", "Accept: a"]),
+            ("--header='X-One: 1' --header='' --header='X-Two: 2'", vec!["X-Two: 2"]),
+            ("--header=X-One:", vec!["X-One:"]),
+            ("--header=\"Authorization: Bearer $TOKEN\"", vec!["Authorization: Bearer $TOKEN"]),
+        ] {
+            assert_eq!(headers(options).unwrap(), held, "{options}");
+        }
+        for refused in ["nothing", ": x", "a b: x"] {
+            assert_eq!(headers(&format!("--header='{refused}'")).unwrap_err(), [format!("--header {refused}")]);
+        }
+        let step = read("wget --header='accept: text/turtle' http://x/a -O a").unwrap().as_file_op(None);
+        assert!(matches!(step, Some(FileOp::Fetch { headers, .. }) if headers == ["accept: text/turtle"]));
     }
 
     /// Every other shape is read, to run as the command it is, and is no

@@ -1,0 +1,3 @@
+subject_id,predicate_id,object_id,mapping_justification,subject_label
+X:1,skos:exactMatch,Y:1,semapv:LexicalMatching,"a,b"
+X:2,skos:exactMatch,Y:2,semapv:LexicalMatching,a

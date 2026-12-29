@@ -1,0 +1,15 @@
+#curie_map:
+#  X: http://example.org/x_
+#  Y: http://example.org/y_
+#  Z: http://example.org/z_
+#mapping_set_id: https://example.org/cl
+#license: https://example.org/lic
+#mapping_tool: a tool
+subject_id	subject_label	subject_category	predicate_id	object_id	object_label	object_category	mapping_justification	confidence	subject_source
+X:1	one	A	skos:exactMatch	Y:1	uno	B	semapv:LexicalMatching	0.8	X:s
+Y:1	uno	B	skos:exactMatch	Z:1	eins	C	semapv:LexicalMatching	0.7	Y:s
+X:2	two	A	skos:exactMatch	Y:2	dos	B	semapv:LexicalMatching	0.5	X:s
+X:3	three	D	skos:broadMatch	Y:3	tres	C	semapv:LexicalMatching	0.4	X:s
+X:4	four	D	skos:narrowMatch	Y:4	cuatro	B	semapv:LexicalMatching	1	X:s
+X:5	five	A	rdfs:subClassOf	Y:5		A	semapv:LexicalMatching	0.123456	X:s
+Y:2	dos	B	skos:closeMatch	X:6	six	A	semapv:LexicalMatching	0.25	Y:s

@@ -256,20 +256,6 @@ fn load_model(model: Option<Model>, opts: &Opts) -> Result<Model> {
 
 // ─────────────────────────────── prefix maps ────────────────────────────────
 
-/// Expand a CURIE against `prefixes`, falling back to the OBO PURL convention.
-pub(crate) fn expand(prefixes: &BTreeMap<String, String>, curie: &str) -> String {
-    if curie.starts_with("http://") || curie.starts_with("https://") || curie.starts_with("urn:") {
-        return curie.to_string();
-    }
-    if let Some((p, local)) = curie.split_once(':') {
-        if let Some(base) = prefixes.get(p) {
-            return format!("{base}{local}");
-        }
-        return crate::io::obo::expand_id(curie);
-    }
-    curie.to_string()
-}
-
 /// The prefixes every mapping set has without declaring them.
 fn builtin_prefixes() -> impl Iterator<Item = (String, String)> {
     super::BUILTIN_PREFIXES.iter().map(|(name, namespace)| (name.to_string(), namespace.to_string()))
@@ -557,9 +543,9 @@ fn xref_extract(model: Option<Model>, args: &[String]) -> Result<()> {
     let declared = PrefixMap::new(ms.effective_prefixes());
     each_reference(&mut ms, |id| declared.shorten(id));
     ms.prune_curie_map();
-    ms.recompute_columns();
 
-    let tsv = sio::write_table_styled(&ms, '\t', true, false, sio::MetaStyle::Java)?;
+    let as_they_stand = super::typed::write::Options { sort: false, ..Default::default() };
+    let tsv = super::typed::write::table(super::typed::Set::of(&ms), &as_they_stand, Default::default());
     match dest {
         Some(path) => {
             if let Some(parent) = Path::new(path).parent().filter(|p| !p.as_os_str().is_empty()) {
