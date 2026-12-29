@@ -1,0 +1,1 @@
+RES=res more :: exit 2 :: make: *** No rule to make target 'a.cp', needed by 'out.txt'.  Stop.

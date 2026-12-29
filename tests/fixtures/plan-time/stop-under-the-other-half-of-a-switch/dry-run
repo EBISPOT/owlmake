@@ -1,0 +1,2 @@
+exit 0
+echo "true asked: $(cat src.txt)" > out.txt

@@ -1,2 +1,2 @@
-EXTRA=extra.txt :: EXTRA
-env EXTRA=extra.txt :: EXTRA
+EXTRA=extra.txt other.txt :: `EXTRA=extra.txt other.txt` is part of the name of `{param:EXTRA}`
+env EXTRA= :: names nothing

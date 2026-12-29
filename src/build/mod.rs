@@ -5284,7 +5284,7 @@ fn steps_with_files(repo: &Repo, steps: &[Step]) -> Result<Option<Vec<Step>>> {
     fn read_one(repo: &Repo, step: &Step) -> Step {
         // The steps a step holds are each read, and refused, by themselves.
         let (alone, held) = match step {
-            Step::MayFail(steps) => return Step::MayFail(read(repo, steps)),
+            Step::MayFail(steps) => return Step::MayFail(steps.with(read(repo, steps))),
             Step::OrElse { steps, command, requires } => {
                 let alone = Step::OrElse { steps: Vec::new(), command: command.clone(), requires: requires.clone() };
                 (alone, (read(repo, steps), Vec::new()))
@@ -5689,7 +5689,7 @@ fn model_read_by(steps: &[Step]) -> bool {
                     return true;
                 }
             }
-            Step::MayFail(steps) | Step::OrElse { steps, .. } => {
+            Step::MayFail(crate::plan::step::Tolerated { steps, .. }) | Step::OrElse { steps, .. } => {
                 if model_read_by(steps) {
                     return true;
                 }
@@ -7253,7 +7253,7 @@ fn step_writes_target(steps: &[Step], target: &str) -> bool {
     // ontology and it names the target, the target is its own write; a closing
     // write in its place would make the target from the model as it was before
     // the command, when the command fails.
-    if let Some(Step::MayFail(cmd) | Step::OrElse { steps: cmd, .. }) = steps.iter().rev().find(|s| works_on_model(s)) {
+    if let Some(Step::MayFail(crate::plan::step::Tolerated { steps: cmd, .. }) | Step::OrElse { steps: cmd, .. }) = steps.iter().rev().find(|s| works_on_model(s)) {
         if command_writes(cmd, target) {
             return true;
         }
@@ -7346,7 +7346,7 @@ pub(crate) fn works_on_model(step: &Step) -> bool {
     match step {
         Step::Op(_) | Step::Partial { .. } | Step::Boundary { .. } => true,
         Step::OwlmakeCli { name, .. } => takes_an_ontology(name),
-        Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter().any(works_on_model),
+        Step::MayFail(crate::plan::step::Tolerated { steps, .. }) | Step::OrElse { steps, .. } => steps.iter().any(works_on_model),
         Step::Branch { then_steps, else_steps, .. } => then_steps.iter().chain(else_steps).any(works_on_model),
         _ => false,
     }
@@ -8869,7 +8869,7 @@ fn opens_with_a_template(steps: &[Step]) -> bool {
         match step {
             Step::Op(Op::Template { merge, .. }) | Step::Partial { op: Op::Template { merge, .. }, .. } => return !merge,
             Step::Boundary { .. } => return false,
-            Step::MayFail(list) | Step::OrElse { steps: list, .. } if works_on_model(step) => return opens_with_a_template(list),
+            Step::MayFail(crate::plan::step::Tolerated { steps: list, .. }) | Step::OrElse { steps: list, .. } if works_on_model(step) => return opens_with_a_template(list),
             Step::Op(Op::Prefixes { .. }) => {}
             step if works_on_model(step) => return false,
             _ => {}
@@ -10739,6 +10739,7 @@ mod aggregate_tests {
             by_pattern: None,
             always: false,
             terminal: false,
+            not_for: Vec::new(),
             made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),
@@ -10849,6 +10850,7 @@ mod sequence_tests {
             by_pattern: None,
             always: false,
             terminal: false,
+            not_for: Vec::new(),
             made_with: Vec::new(),
             only_for: None,
             own_variables: Default::default(),

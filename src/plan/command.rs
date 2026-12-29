@@ -330,7 +330,7 @@ impl<'a> Lines<'a, '_> {
             Step::Shell { command, .. } => self.line(command.clone(), step),
             Step::MayFail(steps) => {
                 let list = self.list(steps, " && ");
-                self.line(format!("{list} || true"), step);
+                self.line(if steps.marked { list } else { format!("{list} || true") }, step);
             }
             Step::OrElse { steps, command, .. } => {
                 let list = self.list(steps, " && ");
