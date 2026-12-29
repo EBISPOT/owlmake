@@ -826,7 +826,11 @@ fn what_they_do(lines: &[String]) -> Result<Vec<String>, String> {
                 out.extend(make(list(step.get("args"))));
             } else {
                 if let Some(file) = opens.take_if(|_| ontology) {
-                    out.push(format!("opens {}", file.as_str().unwrap()));
+                    // The file, or the file and the catalog it is read by.
+                    out.push(match file.as_str() {
+                        Some(file) => format!("opens {file}"),
+                        None => format!("opens {}", serde_yaml::to_string(&file).unwrap().trim_end().replace('\n', " ")),
+                    });
                 }
                 out.push(serde_yaml::to_string(&step).unwrap().trim_start_matches("---\n").replace('\n', " "));
             }

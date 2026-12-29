@@ -683,8 +683,8 @@ impl Plan {
     /// Take out of the mirrors, in a run that turns their switch off (`off`), each file the
     /// plan has a rule for whose recipe tests the switch itself (`if [ $(MIR) = true ];
     /// then curl …`). The rule stands under either value, and its recipe says what is done:
-    /// it is no file the run has nothing to make by. A run that keeps the group by its name
-    /// leaves the switch alone, and one that has the group made again reaches every member.
+    /// it is no file the run has nothing to make by. A run that has the group made again
+    /// reaches every member.
     ///
     /// Asked of the plan before a run's values are given to its steps.
     pub fn leave_to_their_recipes(&mut self, off: &dyn Fn(&str) -> bool) {

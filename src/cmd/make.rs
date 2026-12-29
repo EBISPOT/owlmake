@@ -1553,7 +1553,17 @@ fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
     let differing = differing_assignments(&plan, &run.all);
     plan.parameters.values_mut().for_each(|parameter| parameter.take_default_given(&differing));
     make_defaults(&mut plan, &run.all)?;
-    let (values, named) = run_parameters(&plan, &run.all)?;
+    let (mut values, named) = run_parameters(&plan, &run.all)?;
+    // An option that turns a switch off, or on, is the switch given that value: a recipe
+    // that tests it (`if [ $(MIR) = true ]`) finds it so too.
+    let switches = plan.switches();
+    for (name, value) in values.iter_mut().filter(|(name, _)| switches.contains(name.as_str()) && !named.contains_key(name)) {
+        let Some(on) = run.option(name) else { continue };
+        let said = on.to_string();
+        if plan.turned_on(name, value) != on && plan.turned_on(name, &said) == on {
+            *value = said;
+        }
+    }
     // Which recipe a target has is settled by the case of each value before
     // the value itself is given to the steps of that recipe.
     let plan = spec::bind_cases(plan, &values, &named);
