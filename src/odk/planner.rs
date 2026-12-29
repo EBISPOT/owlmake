@@ -6517,10 +6517,8 @@ fn reads_merged_mirror(make: &super::makefile::MakeModel, target: &str) -> bool 
 /// The repo's mirror directory, spelled ONE way.
 ///
 /// `./mirror` and `mirror` name the same directory, and the plan has to settle on
-/// one: writing a path rebases it to the plan file's directory and reading rebases
-/// it back, so an un-normalised `MIRRORDIR` gives a repo two names for one target —
-/// one from the build configuration, one from the plan file. A target has a
-/// single name whichever the build reads.
+/// one: a target has a single name, whichever way the build configuration spells its
+/// folder.
 fn mirror_dir(make: &super::makefile::MakeModel) -> String {
     let d = make.expand("$(MIRRORDIR)");
     let d = d.trim();

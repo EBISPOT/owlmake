@@ -125,6 +125,10 @@ fn parse_version(s: &str) -> Option<(u32, u32, u32)> {
 /// file that states every target is a build of the repository's own; and every
 /// file in between means what it says.
 ///
+/// Every path in it is from the directory the build runs in, as a command line of a
+/// step names it: `src/ontology` where the repository has that folder beside the file,
+/// the file's own folder where it has not.
+///
 /// A repository whose build is all its own — one with no standard build to lean
 /// on — says so with `use_builtin_rules: false`. Nothing is then derived: the
 /// file names every target, every path and every switch, and an option of the
@@ -212,10 +216,9 @@ pub struct OwlmakeSpec {
     /// [`version_file`](Self::version_file) it is read from.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub version: String,
-    /// The file the release version is read from, relative to the repo root,
-    /// stated in place of [`version`](Self::version). A run that names no version
-    /// reads it, and a target that stamps the version fails where the file is
-    /// missing or empty.
+    /// The file the release version is read from, stated in place of
+    /// [`version`](Self::version). A run that names no version reads it, and a target
+    /// that stamps the version fails where the file is missing or empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version_file: Option<String>,
     /// The ontology's IRI, which the IRIs of its merged import are made from.
@@ -5322,22 +5325,17 @@ pub fn schema_pretty() -> String {
 }
 
 // ---------------------------------------------------------------------------
-// Path relocation: the file's base vs the build's base
+// Paths: from the directory the build runs in, each spelled one way
 // ---------------------------------------------------------------------------
 //
-// The plan file lives at the repository ROOT, but the build runs in the ONTOLOGY
-// directory (`src/ontology`, where the repo has one) — so every path a rule names
-// is written relative to that, not to the file. Read straight off the page,
-// `../sparql/hgnc_terms.sparql` next to `owlmake.yaml` points outside the repo,
-// and `imports/mondo_import.owl` names a directory that isn't there.
-//
-// So paths are stored relative to the FILE and translated to the execution base
-// on load. The translation is symmetric and total: `save` rebases every path from
-// the ontology dir to the plan's directory, `load` rebases them back.
+// The plan file lives at the repository ROOT, and the build runs in the ONTOLOGY
+// directory (`src/ontology`, where the repo has one). Every path of the file is from
+// the directory the build runs in, whatever holds it: a target, a step's field and a
+// command line name `imports/seed.txt` alike, and none has to be translated to be
+// compared with another.
 
-/// The build's working directory relative to a plan at `plan_path` — `src/ontology`
-/// where the repo has one, the plan's own directory otherwise (nothing to
-/// translate).
+/// The directory a plan at `plan_path` is in, and the one its build runs in —
+/// `src/ontology` where the repo has one, the plan's own directory otherwise.
 fn exec_dir(plan_path: &Path) -> (PathBuf, PathBuf) {
     let file_dir = plan_path
         .parent()
@@ -5361,7 +5359,7 @@ pub(crate) fn plan_file_of(root: &Path) -> String {
 }
 
 /// Resolve `.`/`..` lexically (no filesystem, no symlink semantics), so a path
-/// can be rebased without existing yet.
+/// can be spelled without existing yet.
 pub(crate) fn normalize(p: &Path) -> PathBuf {
     let mut out: Vec<std::ffi::OsString> = Vec::new();
     for c in p.components() {
@@ -5423,45 +5421,34 @@ fn could_be_path(tok: &str) -> bool {
         && (tok.contains('/') || tok.contains(HELD_FILE) || PATH_SUFFIXES.iter().any(|s| tok.ends_with(s)))
 }
 
-/// A token made only of `.` and `..` components — `.`, `..`, `../..`. It cannot
-/// be anything but a directory, and it is the one path shape `could_be_path`
-/// rejects: no separator in `.`, no suffix in either. EFO's `RELEASEDIR = ../..`
-/// rebases to `.` on save, and without this it would not come back, so a
-/// plan-only build would publish the release into the ontology directory instead
-/// of the repository root.
+/// A token made only of `.` and `..` components — `.`, `..`, `../..` (EFO's
+/// `RELEASEDIR`). It cannot be anything but a directory, and it is the one path
+/// shape `could_be_path` rejects: no separator in `.`, no suffix in either.
 fn is_dot_path(tok: &str) -> bool {
     !tok.is_empty() && tok.split('/').all(|c| c == "." || c == "..")
 }
 
-/// Reinterpret `tok` — a path relative to `from` — as a path relative to `to`.
+/// The one spelling of `tok`, a path from `dir`, where it is one.
 ///
-/// This is total and purely lexical. Probing the filesystem here would make the
-/// mapping neither total nor symmetric: a token whose parent directory exists at
-/// save time and not at load time is rewritten once and never rewritten back.
-/// EFO's `.gitignore` lists `build`, `mirror` and `tmp`, so a plan generated
-/// after a build records `src/ontology/build/efo.owl`, and on a fresh clone — the
-/// case owlmake exists for — the executor would resolve that against the
-/// ontology directory and write `src/ontology/src/ontology/build/efo.owl`, exit
-/// code 0. It would also make the plan's own bytes depend on which gitignored
-/// directories happened to be present.
-fn rebase(tok: &str, from: &Path, to: &Path) -> Option<String> {
+/// This is total and purely lexical. Probing the filesystem here would make a plan's
+/// own bytes depend on which directories happen to be there: EFO's `.gitignore` lists
+/// `build`, `mirror` and `tmp`, so a tree has them after a build and a fresh clone,
+/// the case owlmake exists for, does not.
+fn path_spelled(tok: &str, dir: &Path) -> Option<String> {
     if !could_be_path(tok) && !is_dot_path(tok) {
         return None;
     }
     // An ABSOLUTE path names a machine location, not a repo file — the reference
-    // image's `/tools/obo.epm.json` is the case. Expressed relative to the plan
-    // it would encode where the repo happens to sit, so the same tree at two
-    // paths would carry two different plans.
+    // image's `/tools/obo.epm.json` is the case. Expressed from the build directory it
+    // would encode where the repo happens to sit, so the same tree at two paths would
+    // carry two different plans.
     if tok.starts_with('/') {
         return None;
     }
-    let abs = normalize(&from.join(tok));
-    // What is written has to be something the reverse trip turns back into `tok`.
     // A path keeps the trailing `/` that says it is a directory; and one that no
-    // longer LOOKS like a path once rebased — `../../mappings` becoming `mappings`
-    // — is written `./mappings`, or it would be read back as a bare word and left
-    // where the other base put it.
-    let mut out = relative_to(&abs, to).to_string_lossy().into_owned();
+    // longer LOOKS like a path — `imports/../tmp` becoming `tmp` — is written
+    // `./tmp`, so that it is still told from a bare word, the name of a target.
+    let mut out = relative_to(&normalize(&dir.join(tok)), dir).to_string_lossy().into_owned();
     if tok.ends_with('/') && !out.ends_with('/') {
         out.push('/');
     }
@@ -5508,7 +5495,7 @@ fn shell_words(s: &str) -> Vec<&str> {
     out
 }
 
-/// Rebase every path-like token in `s`, leaving the rest of the string byte for
+/// Spell every path-like token in `s` one way, leaving the rest of the string byte for
 /// byte intact: a declared value may name several paths, as a recorded
 /// variable's list does. Tokens are located by splitting on whitespace — a quoted
 /// region is one word however much whitespace is inside it — and stripping the
@@ -5518,9 +5505,8 @@ fn shell_words(s: &str) -> Vec<&str> {
 /// at each position and skipping past what it wrote, and a match must sit on a
 /// token boundary. A sequence of `String::replace` calls cannot do this even
 /// ordered longest-first: that stops a token being rewritten before a longer one
-/// containing it, but not inside the REPLACEMENT the longer one just produced, so
-/// `mondo.obo.tmp.obo mondo.obo` would come out with the first prefixed twice.
-fn rebase_in_string(s: &str, from: &Path, to: &Path) -> String {
+/// containing it, but not inside the REPLACEMENT the longer one just produced.
+fn paths_spelled(s: &str, dir: &Path) -> String {
     const EDGE: [char; 10] = ['\'', '"', '(', ')', ';', ',', '<', '>', '|', '`'];
     let mut subs: Vec<(String, String)> = Vec::new();
     for raw in shell_words(s) {
@@ -5528,7 +5514,7 @@ fn rebase_in_string(s: &str, from: &Path, to: &Path) -> String {
         if tok.is_empty() || subs.iter().any(|(t, _)| t == tok) {
             continue;
         }
-        if let Some(new) = rebase(tok, from, to) {
+        if let Some(new) = path_spelled(tok, dir) {
             if new != tok {
                 subs.push((tok.to_string(), new));
             }
@@ -5569,10 +5555,9 @@ fn rebase_in_string(s: &str, from: &Path, to: &Path) -> String {
 
 /// Keys whose value is arbitrary text a human wrote rather than a path the schema
 /// declares: a shell line, a `Print` message, a tool's argument vector. A path
-/// inside such text can only be guessed at, and rebasing a guess is not undone
-/// by rebasing it back, so the text is written as it runs: in the build's working
-/// directory, exactly as the step executes it. Everything else in the plan is a
-/// declared path field and is rebased on shape alone.
+/// inside such text can only be guessed at, so the text is written as it runs,
+/// exactly as the step executes it. Everything else in the plan is a declared path
+/// field and is spelled one way on shape alone.
 ///
 /// `requires` is here with them: it lists command words of that text, each as
 /// the command spells it, and the spelling says what kind of word it is —
@@ -5584,7 +5569,7 @@ fn rebase_in_string(s: &str, from: &Path, to: &Path) -> String {
 ///
 /// `variables` is deliberately NOT here. A recorded variable's value is a path or
 /// a list of them (`SRC`, `ROBOT`, `MIRRORDIR`, `VQUERIES`) — that is why it is
-/// recorded at all — so it is rebased as every other declared path is.
+/// recorded at all — so it is spelled as every other declared path is.
 fn is_free_text_key(key: &str) -> bool {
     matches!(key, "command" | "message" | "args" | "requires" | "words" | "recipe_variables")
 }
@@ -5614,15 +5599,15 @@ fn is_literal_key(key: &str) -> bool {
     )
 }
 
-/// Walk a serialized plan and rebase every path it declares.
+/// Walk a serialized plan and spell every path it declares one way.
 ///
 /// The walk is key-aware because the plan holds three different kinds of string
 /// — a declared path, free text, a literal — and they cannot be told apart by
-/// looking at one; only a declared path is rebased. Defaulting an unrecognised
-/// key to the path treatment is deliberate: a path field added later is rebased
+/// looking at one; only a declared path is touched. Defaulting an unrecognised
+/// key to the path treatment is deliberate: a path field added later is spelled
 /// without anyone remembering to list it, which is the direction the mistake
 /// should fall.
-fn relocate(value: &mut serde_json::Value, from: &Path, to: &Path) {
+fn spell_paths(value: &mut serde_json::Value, dir: &Path) {
     use crate::plan::listing::{FILE, STEM};
     match value {
         serde_json::Value::String(s) => {
@@ -5630,12 +5615,12 @@ fn relocate(value: &mut serde_json::Value, from: &Path, to: &Path) {
             // The last part of a listed name stands in a path as a name does, and so
             // does what a pattern target computes from its name.
             let text = held(&s.replace(FILE, HELD_FILE).replace(STEM, HELD_STEM));
-            let rebased = rebase_in_string(&text, from, to).replace(HELD_FILE, FILE).replace(HELD_STEM, STEM);
-            *s = spelled_values(&rebased, &reference);
+            let spelled = paths_spelled(&text, dir).replace(HELD_FILE, FILE).replace(HELD_STEM, STEM);
+            *s = spelled_values(&spelled, &reference);
         }
         serde_json::Value::Array(a) => {
             for v in a {
-                relocate(v, from, to);
+                spell_paths(v, dir);
             }
         }
         serde_json::Value::Object(o) => {
@@ -5646,20 +5631,20 @@ fn relocate(value: &mut serde_json::Value, from: &Path, to: &Path) {
             for (k, v) in o.iter_mut() {
                 if states_each && matches!(k.as_str(), "each" | "except") {
                     match v {
-                        serde_json::Value::String(pattern) => *pattern = rebase_pattern(pattern, from, to),
+                        serde_json::Value::String(pattern) => *pattern = pattern_spelled(pattern, dir),
                         serde_json::Value::Array(names) => {
                             for name in names.iter_mut() {
                                 if let serde_json::Value::String(name) = name {
-                                    *name = rebase_pattern(name, from, to);
+                                    *name = pattern_spelled(name, dir);
                                 }
                             }
                         }
                         _ => {}
                     }
                 } else if let ("matching", serde_json::Value::String(pattern)) = (k.as_str(), &mut *v) {
-                    *pattern = rebase_pattern(pattern, from, to);
+                    *pattern = pattern_spelled(pattern, dir);
                 } else if !is_free_text_key(k) && !is_literal_key(k) {
-                    relocate(v, from, to);
+                    spell_paths(v, dir);
                 }
             }
         }
@@ -5668,17 +5653,16 @@ fn relocate(value: &mut serde_json::Value, from: &Path, to: &Path) {
 }
 
 /// What stands for the words `{each:file}` and `{each:stem}` while the path
-/// that holds them is rebased: one character each, part of no path, so that
+/// that holds them is spelled: one character each, part of no path, so that
 /// the path is read as a path. A path with the first in it names a file
 /// ([`could_be_path`]).
 const HELD_FILE: &str = "\u{E010}";
 const HELD_STEM: &str = "\u{E011}";
 
-/// Rebase a pattern, or a name a pattern leaves out: the directory it is
+/// The one spelling of a pattern, or of a name a pattern leaves out: the directory it is
 /// written in is a path, and its last part is kept as it is written. The names a run
-/// gives (`{param:TSV}`) are from the build directory, wherever the file that takes them
-/// is.
-fn rebase_pattern(pattern: &str, from: &Path, to: &Path) -> String {
+/// gives (`{param:TSV}`) are spelled as it gives them.
+fn pattern_spelled(pattern: &str, dir: &Path) -> String {
     if pattern.starts_with('/') || crate::plan::Each::of(pattern, &[]).parameter().is_some() {
         return pattern.to_string();
     }
@@ -5686,11 +5670,11 @@ fn rebase_pattern(pattern: &str, from: &Path, to: &Path) -> String {
         Some(i) => (&pattern[..i], &pattern[i + 1..]),
         None => ("", pattern),
     };
-    let dir = relative_to(&normalize(&from.join(within)), to).to_string_lossy().into_owned();
-    if dir.is_empty() || dir == "." {
+    let folder = relative_to(&normalize(&dir.join(within)), dir).to_string_lossy().into_owned();
+    if folder.is_empty() || folder == "." {
         last.to_string()
     } else {
-        format!("{dir}/{last}")
+        format!("{folder}/{last}")
     }
 }
 
@@ -5699,9 +5683,9 @@ fn rebase_pattern(pattern: &str, from: &Path, to: &Path) -> String {
 /// into a directory and straight back out of it — `./mondo.owl` is
 /// `mondo.owl`, `imports/../mondo.owl` is `mondo.owl`, `../patterns` stays.
 ///
-/// It is the spelling a path has once it has been written to a file and read
-/// back, so a plan resolved from a build configuration and the plan resolved
-/// from the file written from it name every path alike.
+/// It is the spelling a path has once it has been read from a file, so a plan
+/// resolved from a build configuration and the plan resolved from the file written
+/// from it name every path alike.
 ///
 /// Each command line a shell reads ([`StepText::ShellLine`]) is spelled one
 /// way too, with one blank between two words
@@ -5715,7 +5699,7 @@ pub fn spell_one_way(plan: &Plan, dir: &Path) -> Result<Plan> {
     // A pattern is a path too, spelled with the rest: the plan is spelled as
     // a file states it, each pattern once, and read back.
     crate::plan::listing::state(&mut value)?;
-    relocate_document(&mut value, dir, dir);
+    spell_document(&mut value, dir);
     crate::plan::listing::read(&mut value);
     rewrite_texts(&mut value, "", StepText::Other, &mut |text, _, line| {
         if text != StepText::ShellLine {
@@ -5729,10 +5713,9 @@ pub fn spell_one_way(plan: &Plan, dir: &Path) -> Result<Plan> {
     Ok(spelled.into_plan(dir))
 }
 
-/// Rebase the paths of a whole document, leaving the standard-build options as
-/// written. An option is a setting, not a path: a template is named `GWAS.csv`
-/// whichever directory the file is read from.
-fn relocate_document(value: &mut serde_json::Value, from: &Path, to: &Path) {
+/// Spell the paths of a whole document one way, leaving the standard-build options as
+/// written: an option is a setting, not a path.
+fn spell_document(value: &mut serde_json::Value, dir: &Path) {
     let Some(map) = value.as_object_mut() else { return };
     for (key, v) in map.iter_mut() {
         if crate::odk::builtin::is_option(key) && !OwlmakeSpec::is_plan_key(key) {
@@ -5740,14 +5723,14 @@ fn relocate_document(value: &mut serde_json::Value, from: &Path, to: &Path) {
         }
         // A variable's value, the default of one a run may give another among them, is
         // the text the build configuration gives it, which a command line gives in the
-        // same words, and a process a step starts reads in the directory the build runs in.
+        // same words.
         if matches!(
             key.as_str(),
             "assigned" | "parameters" | "recipe_assignments" | "exported" | "exported_cases" | "switch_variables" | "stops"
         ) {
             continue;
         }
-        relocate(v, from, to);
+        spell_paths(v, dir);
     }
 }
 
@@ -5819,13 +5802,9 @@ pub fn load(path: &Path) -> Result<OwlmakeSpec> {
     // What the file states once for several names is one element for each
     // from here on.
     crate::plan::names::read(&mut value);
-    // On disk every declared path is relative to this file; the build runs in the
-    // ontology directory, so translate them to that base before anything reads
-    // them.
-    let (file_dir, exec) = exec_dir(path);
-    if file_dir != exec {
-        relocate_document(&mut value, &file_dir, &exec);
-    }
+    // A file may spell a path several ways (`./mondo.owl`), and everything that reads
+    // the plan compares names.
+    spell_document(&mut value, &exec_dir(path).1);
     crate::plan::listing::read(&mut value);
     let mut spec: OwlmakeSpec = serde_json::from_value(value)
         .with_context(|| format!("interpreting {}", path.display()))?;
@@ -6687,24 +6666,13 @@ fn version_key(v: &str) -> Option<Vec<u64>> {
     v.split('.').map(|c| c.parse::<u64>().ok()).collect()
 }
 
-/// The exact value [`save`] would write for `spec` at `path` — paths rebased to
-/// the plan file's own directory.
-///
-/// Separate from `save` so a plan can be COMPARED with one on disk without
-/// writing it. Comparing the two files' text would answer a different and
-/// wrong question, since formatting and key order are the serializer's, not the
-/// build's; going through this puts both sides in the one canonical form.
-pub fn to_value(spec: &OwlmakeSpec, path: &Path) -> Result<serde_json::Value> {
+/// The value [`save`] writes for `spec`.
+fn to_value(spec: &OwlmakeSpec) -> Result<serde_json::Value> {
     let mut value = serde_json::to_value(spec)?;
-    // What is made from each file a pattern names is stated once, under the
-    // pattern, before its paths are written from the file's directory.
+    // What is made from each file a pattern names is stated once, under the pattern.
     crate::plan::listing::state(&mut value)?;
-    let (file_dir, exec) = exec_dir(path);
-    if file_dir != exec {
-        relocate_document(&mut value, &exec, &file_dir);
-    }
-    // One target made for several names is stated once, last: its texts are
-    // the file's by now, and reading undoes this first.
+    // One target made for several names is stated once, last: reading undoes this
+    // first.
     if let Some(serde_json::Value::Array(targets)) = value.get_mut("targets") {
         crate::plan::names::state(targets, "target");
     }
@@ -6713,10 +6681,7 @@ pub fn to_value(spec: &OwlmakeSpec, path: &Path) -> Result<serde_json::Value> {
 
 /// Serialize a spec to `path`, in the format its extension names.
 pub fn save(spec: &OwlmakeSpec, path: &Path) -> Result<()> {
-    // Declared paths are held relative to the build's working directory; write
-    // them relative to the file, so a reader sitting next to it can resolve them.
-    // `load` translates them straight back. Free text is written as it runs.
-    let value = to_value(spec, path)?;
+    let value = to_value(spec)?;
     let mut text = match PlanFormat::of_path(path) {
         PlanFormat::Json => serde_json::to_string_pretty(&value)?,
         PlanFormat::Yaml => yaml::to_string(&value)?,
@@ -6904,9 +6869,9 @@ mod tests {
     }
 
     /// A fetch's request headers and form survive the plan file. The file a
-    /// form field reads is a path the plan names, written from the plan file's
-    /// directory as every declared path is; a header, a field's name and a
-    /// field's value are text, written as they are.
+    /// form field reads is a path the plan names, from the directory the build runs in
+    /// as every declared path is; a header, a field's name and a field's value are
+    /// text, written as they are.
     #[test]
     fn a_fetch_with_a_form_survives_the_plan_file() {
         use crate::build::recipe::{FileOp, FormField};
@@ -6939,8 +6904,8 @@ mod tests {
         save(&OwlmakeSpec::from_plan(&plan), &path).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         for written in [
-            "dst: src/ontology/tmp/q.ttl",
-            "file: src/ontology/tmp/q.sparql",
+            "dst: tmp/q.ttl",
+            "file: tmp/q.sparql",
             "name: data.ttl",
             "value: g/data.ttl",
             "Accept: text/turtle",
@@ -7202,33 +7167,28 @@ imports:
         }
     }
 
-    /// A path a pattern target makes of a value is written from the file's directory as
-    /// any path is; a value that is the whole of one stands as it is, and so do the
-    /// texts it is computed from, which are the build's own.
+    /// A path a pattern target makes of a value is spelled as any path is; a value that
+    /// is the whole of one stands as it is, and so do the texts it is computed from,
+    /// which are the build's own.
     #[test]
-    fn rebases_a_path_that_holds_a_computed_value() {
-        let (base, onto) = (Path::new("/repo"), Path::new("/repo/src/ontology"));
-        let held = serde_json::json!({
-            "stem_values": [{ "op": "file_name", "of": "tmp/{stem}.owl" }],
+    fn spells_a_path_that_holds_a_computed_value() {
+        let mut held = serde_json::json!({
+            "stem_values": [{ "op": "file_name", "of": "./tmp/{stem}.owl" }],
+            "needs": ["{stem:1}", "./tmp/{stem:1}.owl", "tmp/../tmp/{stem}.owl"],
+        });
+        spell_paths(&mut held, Path::new("/repo/src/ontology"));
+        let spelled = serde_json::json!({
+            "stem_values": [{ "op": "file_name", "of": "./tmp/{stem}.owl" }],
             "needs": ["{stem:1}", "tmp/{stem:1}.owl", "tmp/{stem}.owl"],
         });
-        let mut saved = held.clone();
-        relocate(&mut saved, onto, base);
-        let written = serde_json::json!({
-            "stem_values": [{ "op": "file_name", "of": "tmp/{stem}.owl" }],
-            "needs": ["{stem:1}", "src/ontology/tmp/{stem:1}.owl", "src/ontology/tmp/{stem}.owl"],
-        });
-        assert_eq!(saved, written);
-        relocate(&mut saved, base, onto);
-        assert_eq!(saved, held);
+        assert_eq!(held, spelled);
     }
 
-    /// The spelling a plan gives a path is the spelling the path has after it
-    /// is written to a file and read back, and spelling it again changes
-    /// nothing: so a plan, its file and the plan read from the file agree.
+    /// A path has one spelling, from the directory the build runs in, and spelling it
+    /// again changes nothing: so a plan, its file and the plan read from the file agree.
     #[test]
-    fn a_path_is_spelled_as_writing_and_reading_it_spells_it() {
-        let (file_dir, exec) = (Path::new("repo"), Path::new("repo/src/ontology"));
+    fn a_path_is_spelled_one_way() {
+        let exec = Path::new("repo/src/ontology");
         for (written, spelled) in [
             ("./mondo.owl", "mondo.owl"),
             ("mondo.owl", "mondo.owl"),
@@ -7243,87 +7203,64 @@ imports:
             ("../..", "../.."),
             ("../../docs/terms.md", "../../docs/terms.md"),
         ] {
-            let once = rebase(written, exec, exec).unwrap_or_else(|| written.to_string());
+            let once = path_spelled(written, exec).unwrap_or_else(|| written.to_string());
             assert_eq!(once, spelled, "`{written}`");
-            let again = rebase(&once, exec, exec).unwrap_or_else(|| once.clone());
+            let again = path_spelled(&once, exec).unwrap_or_else(|| once.clone());
             assert_eq!(again, once, "`{written}`, spelled twice");
-            let in_file = rebase(&once, exec, file_dir).unwrap_or_else(|| once.clone());
-            let read_back = rebase(&in_file, file_dir, exec).unwrap_or_else(|| in_file.clone());
-            assert_eq!(read_back, once, "`{written}`, written as `{in_file}` and read back");
         }
     }
 
-    /// A value naming both `X` and `X.tmp.obo` must rebase each exactly once: a
-    /// sequence of `String::replace` calls would rewrite `mondo.obo` inside the
-    /// replacement it had just produced for `mondo.obo.tmp.obo`, doubling the
-    /// prefix.
+    /// A value naming both `../X` and `../X.tmp.obo` has each spelled exactly once: a
+    /// sequence of `String::replace` calls would rewrite the one inside the replacement
+    /// it had just produced for the other.
     #[test]
-    fn rebases_a_token_that_is_a_prefix_of_another_once() {
-        let base = Path::new("/repo");
-        let onto = base.join("src/ontology");
-
-        // save: paths held relative to src/ontology, written relative to the root.
-        let value = "mondo.obo.tmp.obo mondo.obo";
-        let saved = rebase_in_string(value, &onto, base);
-        assert_eq!(saved, "src/ontology/mondo.obo.tmp.obo src/ontology/mondo.obo");
-
-        // load: and straight back, so the round trip is the identity.
-        assert_eq!(rebase_in_string(&saved, base, &onto), value);
-
-        // A quoted region is one word, not three path-shaped fragments.
-        let sed = "sed -i 's/  */ /g' reports/mondo_release_diff.md";
+    fn spells_a_token_that_is_a_prefix_of_another_once() {
+        let onto = Path::new("/repo/src/ontology");
         assert_eq!(
-            rebase_in_string(sed, &onto, base),
-            "sed -i 's/  */ /g' src/ontology/reports/mondo_release_diff.md"
+            paths_spelled("../ontology/../a.obo.tmp.obo ../ontology/../a.obo", onto),
+            "../a.obo.tmp.obo ../a.obo"
+        );
+        // A quoted region is one word, not three path-shaped fragments.
+        assert_eq!(
+            paths_spelled("sed -i 's/  */ /g' ./reports/mondo_release_diff.md", onto),
+            "sed -i 's/  */ /g' reports/mondo_release_diff.md"
         );
     }
 
-    /// What is made for each file a pattern names is written from the file's
-    /// directory with the rest: the pattern and the names it leaves out by
-    /// their directory, and a text made from a name's last part as the path
-    /// it is.
+    /// What is made for each file a pattern names is spelled with the rest: the pattern
+    /// and the names it leaves out by their directory, and a text made from a name's
+    /// last part as the path it is.
     #[test]
-    fn rebases_a_pattern_and_what_is_made_from_its_names() {
-        let base = Path::new("/repo");
-        let onto = base.join("src/ontology");
-        let held = serde_json::json!({
+    fn spells_a_pattern_and_what_is_made_from_its_names() {
+        let mut held = serde_json::json!({
             "needs": [
-                { "each": "../patterns/data/default/*.tsv", "except": ["../patterns/data/default/skip.tsv"], "as": "{each:path}" },
-                { "each": "../patterns/data/default/*.tsv", "as": "../patterns/dosdp-patterns/{each:stem}.yaml" },
+                { "each": "./../patterns/default/*.tsv", "except": ["../ontology/../patterns/default/skip.tsv"], "as": "{each:path}" },
+                { "each": "../patterns/default/*.tsv", "as": "../ontology/../patterns/dosdp-patterns/{each:stem}.yaml" },
+                { "each": "./*.md", "excluding": ["draft"], "as": ["-i", "./tmp/{each:file}"] },
+                { "each": "{param:TSV}", "as": "{each:path}" },
+            ],
+            "input": { "each": "../../docs/./*.md", "first": true, "as": "{each:path}" },
+        });
+        let spelled = serde_json::json!({
+            "needs": [
+                { "each": "../patterns/default/*.tsv", "except": ["../patterns/default/skip.tsv"], "as": "{each:path}" },
+                { "each": "../patterns/default/*.tsv", "as": "../patterns/dosdp-patterns/{each:stem}.yaml" },
                 { "each": "*.md", "excluding": ["draft"], "as": ["-i", "tmp/{each:file}"] },
                 { "each": "{param:TSV}", "as": "{each:path}" },
             ],
             "input": { "each": "../../docs/*.md", "first": true, "as": "{each:path}" },
         });
-        let written = serde_json::json!({
-            "needs": [
-                { "each": "src/patterns/data/default/*.tsv", "except": ["src/patterns/data/default/skip.tsv"], "as": "{each:path}" },
-                { "each": "src/patterns/data/default/*.tsv", "as": "src/patterns/dosdp-patterns/{each:stem}.yaml" },
-                { "each": "src/ontology/*.md", "excluding": ["draft"], "as": ["-i", "src/ontology/tmp/{each:file}"] },
-                { "each": "{param:TSV}", "as": "{each:path}" },
-            ],
-            "input": { "each": "docs/*.md", "first": true, "as": "{each:path}" },
-        });
-        let mut saved = held.clone();
-        relocate(&mut saved, &onto, base);
-        assert_eq!(saved, written);
-        relocate(&mut saved, base, &onto);
-        assert_eq!(saved, held);
+        spell_paths(&mut held, Path::new("/repo/src/ontology"));
+        assert_eq!(held, spelled);
     }
 
-    /// **The plan file is the contract, so every path in it is relative to the
-    /// plan file — and `load` must give back exactly what `save` was handed.**
+    /// **Every path in the plan file is from the directory the build runs in — and
+    /// `load` must give back exactly what `save` was handed.**
     ///
-    /// This is the only test in this module that goes through `save`/`load`, and so
-    /// the only one here that exercises `relocate`: `plan_survives_a_spec_round_trip`
-    /// goes `from_plan(…).into_plan(…)` in memory and never touches either. Two
-    /// failures it guards against. A target under a directory that does not exist
-    /// yet, left un-rebased, makes a plan generated after a build and used on a
-    /// fresh clone — where `build/` is gitignored — build into
-    /// `src/ontology/src/ontology/build/…` and exit 0; and `../..`, which is EFO's
-    /// `RELEASEDIR`, saved as `.` and not coming back, makes a plan-only build
-    /// publish the release into the ontology directory instead of the repository
-    /// root.
+    /// `plan_survives_a_spec_round_trip` goes `from_plan(…).into_plan(…)` in memory and
+    /// touches neither. A path that did not come back would build into another folder
+    /// and exit 0, and `../..`, which is EFO's `RELEASEDIR`, would publish the release
+    /// into the ontology directory instead of the repository root.
     ///
     /// The fixture names, deliberately: a target under a directory that does NOT
     /// exist, `../..` as a copy destination, a bare filename, a path outside the
@@ -7459,19 +7396,21 @@ imports:
         let path = base.join("owlmake.yaml");
         save(&OwlmakeSpec::from_plan(&plan), &path).unwrap();
 
-        // On disk, every path is spelled relative to the plan file.
+        // On disk, a path is what a command of the build calls it.
         let text = std::fs::read_to_string(&path).unwrap();
         for want in [
-            "src/ontology/build/tiny.owl",
-            "src/ontology/tiny-edit.owl",
-            "src/ontology/components/c.owl",
-            "src/ontology/catalog-v001.xml",
-            "src/ontology/imports/x_terms.txt",
-            "src/ontology/exclude.txt",
+            "target: build/tiny.owl",
+            "input: tiny-edit.owl",
+            "needs: [tiny-edit.owl, components/c.owl]",
+            "catalog_file: catalog-v001.xml",
+            "[imports/x_terms.txt]",
+            "[exclude.txt]",
+            "dst: \"../..\"",
             "oboInOwl:source=ZFIN curators/2020",
         ] {
-            assert!(text.contains(want), "`{want}` is not spelled relative to the plan:\n{text}");
+            assert!(text.contains(want), "`{want}` is not in the file:\n{text}");
         }
+        assert!(!text.contains("src/ontology/build"), "a path is not from the build's directory:\n{text}");
         // …and a phony target and an IRI are left exactly alone.
         assert!(text.contains("phony: [release]"), "a phony target was mangled:\n{text}");
         assert!(text.contains("http://example.org/tiny.owl"), "an IRI was mangled:\n{text}");
@@ -7520,15 +7459,12 @@ imports:
     /// A command, a message and a tool's argument vector are written as they run,
     /// in the build's working directory, and come back byte for byte.
     ///
-    /// Only a declared path can be rebased exactly. A path inside free text can
-    /// only be guessed at, and the reverse guess does not undo it: UBERON's
-    /// normalisation recipe names `../../src/ontology/imports/caro_import.owl`,
-    /// which climbs out of the ontology directory and back in, and
-    /// `src/ontology/imports/fbbt_import.owl`, which from the ontology directory
-    /// names a file that is not there. Rebased to the plan file and back, both
-    /// read `imports/…`: the first spelled differently, the second naming another
-    /// file. Nor may what is written depend on what is on disk: EFO's qc steps name
-    /// `build/efo.owl`, and `build/` exists only once the ontology has built.
+    /// Only a declared path is spelled one way: a path inside free text can only be
+    /// guessed at. UBERON's normalisation recipe names
+    /// `../../src/ontology/imports/caro_import.owl`, which climbs out of the ontology
+    /// directory and back in, and stands as it is. Nor may what is written depend on
+    /// what is on disk: EFO's qc steps name `build/efo.owl`, and `build/` exists only
+    /// once the ontology has built.
     /// A rule that makes a file for each of several names is one target for
     /// each in a plan, and the file states them once: the names, and the
     /// target made for one. Reading the file gives the targets back, in the
@@ -8555,7 +8491,12 @@ mod format_floor_tests {
         //
         // The text that describes the `tdb` of a `query` says that the document is asked as
         // a dataset holds it. The key is what it was, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "d170fc6b3b4f450a";
+        //
+        // Every path is from the directory the build runs in, as the commands of the file
+        // name it. An older build takes it for one from the file's own directory, and finds
+        // no file where the build runs in `src/ontology`. As for `netrc`, the floor stays,
+        // and the release that ships it is the version to raise it to.
+        const PLAN_SCHEMA_DIGEST: &str = "e08d2f166019115f";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

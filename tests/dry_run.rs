@@ -168,7 +168,7 @@ fn each_pattern_product_is_said_by_its_own_name() {
     assert!(!stated.contains("\ntargets:"), "{stated}");
     for need in ["reports/definitions.owl", "tmp/alpha.ofn", "pattern.owl"] {
         let own = format!(
-            "targets:\n- target: src/ontology/own.txt\n  needs: [src/ontology/{need}]\n  steps:\n  \
+            "targets:\n- target: own.txt\n  needs: [{need}]\n  steps:\n  \
              - {{op: shell, command: touch own.txt}}\n"
         );
         write(&file, &format!("{stated}{own}"));
@@ -189,15 +189,15 @@ fn with_imports(name: &str, merged: bool, entries: &str) -> PathBuf {
     write(&ont.join("x-edit.ofn"), EMPTY);
     write(&ont.join("terms/a.txt"), "http://example.org/a/A_1\n");
     write(&ont.join("terms/c.txt"), "http://example.org/c/C_1\n");
-    let merging = "ontology_iri: http://example.org/x.owl\nuse_base_merging: true\nmerged_import: src/ontology/imports/merged_import.owl\n\
+    let merging = "ontology_iri: http://example.org/x.owl\nuse_base_merging: true\nmerged_import: imports/merged_import.owl\n\
                    exclude_iri_patterns: [\"<http://example.org/BAD_*>\"]\n";
     write(
         &root.join("owlmake.yaml"),
         &format!(
-            "use_builtin_rules: false\nid: x\nversion: '1'\nedit_file: src/ontology/x-edit.ofn\n{}imports:\n{entries}\
+            "use_builtin_rules: false\nid: x\nversion: '1'\nedit_file: x-edit.ofn\n{}imports:\n{entries}\
              refresh_groups:\n\
-             - {{name: mirrors, flag: MIR, targets: [src/ontology/mirror/a.owl], default: keep}}\n\
-             - {{name: imports, flag: IMP, targets: [src/ontology/imports/{}], default: keep}}\n",
+             - {{name: mirrors, flag: MIR, targets: [mirror/a.owl], default: keep}}\n\
+             - {{name: imports, flag: IMP, targets: [imports/{}], default: keep}}\n",
             if merged { merging } else { "" },
             if merged { "merged_import.owl" } else { "a_import.owl" },
         ),
@@ -211,9 +211,9 @@ fn with_imports(name: &str, merged: bool, entries: &str) -> PathBuf {
 /// needs it after that, and is said once.
 #[test]
 fn a_mirror_and_the_module_cut_from_it_are_said_once_and_in_order() {
-    let module = "  output: src/ontology/imports/a_import.owl\n\
+    let module = "  output: imports/a_import.owl\n\
                   \x20 steps:\n\
-                  \x20 - {op: extract, method: BOT, term_files: [src/ontology/terms/a.txt]}\n\
+                  \x20 - {op: extract, method: BOT, term_files: [terms/a.txt]}\n\
                   \x20 - {op: annotate, ontology_iri: 'http://example.org/x/imports/a_import.owl'}\n";
     let ont = with_imports("download", false, &format!("- id: a\n  source: http://example.org/a.owl\n{module}"));
     let extract = "robot extract --input mirror/a.owl --method BOT --term-file terms/a.txt annotate \
@@ -227,7 +227,7 @@ fn a_mirror_and_the_module_cut_from_it_are_said_once_and_in_order() {
     assert_eq!(dry_run(&ont, &["imports/a_import.owl"]), extract);
 
     let recipe = "  mirror_steps:\n\
-                  \x20 - {op: fetch, url: 'http://example.org/a.owl', dst: src/ontology/tmp/a-download.owl, create_dirs: true}\n\
+                  \x20 - {op: fetch, url: 'http://example.org/a.owl', dst: tmp/a-download.owl, create_dirs: true}\n\
                   \x20 - {op: remove-terms, axioms: [external], base_iri: ['http://example.org/a/']}\n";
     let ont = with_imports("staged", false, &format!("- id: a\n  source: http://example.org/a.owl\n{module}{recipe}"));
     assert_eq!(
@@ -249,8 +249,8 @@ fn a_mirror_and_the_module_cut_from_it_are_said_once_and_in_order() {
 fn the_merged_import_is_said_as_what_makes_it() {
     let entry = |id: &str, product: &str| {
         format!(
-            "- id: {id}\n  source: http://example.org/{id}.owl\n  output: src/ontology/imports/{id}_import.owl\n\
-             \x20 steps: [{{op: extract, method: BOT, term_files: [src/ontology/terms/{id}.txt]}}]\n\
+            "- id: {id}\n  source: http://example.org/{id}.owl\n  output: imports/{id}_import.owl\n\
+             \x20 steps: [{{op: extract, method: BOT, term_files: [terms/{id}.txt]}}]\n\
              \x20 product: {{id: {id}, {product}}}\n"
         )
     };
@@ -297,17 +297,17 @@ fn a_dry_run_says_what_is_left_to_do() {
         "use_builtin_rules: false\n\
          id: x\n\
          version: '1'\n\
-         edit_file: src/ontology/x-edit.ofn\n\
-         default_targets: [src/ontology/x.owl, src/ontology/x.obo]\n\
+         edit_file: x-edit.ofn\n\
+         default_targets: [x.owl, x.obo]\n\
          targets:\n\
-         - target: src/ontology/x.owl\n\
-         \x20 input: src/ontology/x-edit.ofn\n\
-         \x20 needs: [src/ontology/x-edit.ofn]\n\
+         - target: x.owl\n\
+         \x20 input: x-edit.ofn\n\
+         \x20 needs: [x-edit.ofn]\n\
          \x20 steps: [{op: reason, reasoner: ELK}]\n\
          \x20 artefact: true\n\
-         - target: src/ontology/x.obo\n\
-         \x20 input: src/ontology/x.owl\n\
-         \x20 needs: [src/ontology/x.owl]\n\
+         - target: x.obo\n\
+         \x20 input: x.owl\n\
+         \x20 needs: [x.owl]\n\
          \x20 steps: [{op: convert, format: obo, check: false}]\n\
          \x20 artefact: true\n",
     );
@@ -341,12 +341,12 @@ fn a_dry_run_leaves_nothing_in_the_output_directory() {
         "use_builtin_rules: false\n\
          id: x\n\
          version: '1'\n\
-         edit_file: src/ontology/x-edit.ofn\n\
-         default_targets: [src/ontology/x.owl]\n\
+         edit_file: x-edit.ofn\n\
+         default_targets: [x.owl]\n\
          targets:\n\
-         - target: src/ontology/x.owl\n\
-         \x20 input: src/ontology/x-edit.ofn\n\
-         \x20 needs: [src/ontology/x-edit.ofn]\n\
+         - target: x.owl\n\
+         \x20 input: x-edit.ofn\n\
+         \x20 needs: [x-edit.ofn]\n\
          \x20 steps: [{op: convert}]\n\
          \x20 when: [imports]\n\
          \x20 artefact: true\n",
@@ -447,19 +447,19 @@ fn a_target_made_by_a_make_that_is_not_gone_into_is_taken_for_made() {
 fn a_stage_file_a_recipe_removes_is_said_to_go_once() {
     let steps = |last: &str| {
         format!(
-            "- id: a\n  source: http://example.org/a.owl\n  output: src/ontology/imports/a_import.owl\n  steps:\n\
-             \x20 - {{op: extract, method: BOT, term_files: [src/ontology/terms/a.txt]}}\n\
-             \x20 - {{op: write, output: src/ontology/imports/a_import.owl.tmp.owl}}\n\
+            "- id: a\n  source: http://example.org/a.owl\n  output: imports/a_import.owl\n  steps:\n\
+             \x20 - {{op: extract, method: BOT, term_files: [terms/a.txt]}}\n\
+             \x20 - {{op: write, output: imports/a_import.owl.tmp.owl}}\n\
              \x20 - {{op: annotate, ontology_iri: 'http://example.org/x/imports/a_import.owl'}}\n\
-             \x20 - {{op: write, output: src/ontology/imports/a_import.owl}}\n{last}"
+             \x20 - {{op: write, output: imports/a_import.owl}}\n{last}"
         )
     };
-    let removes = "  - {op: remove-file, paths: [src/ontology/imports/a_import.owl.tmp.owl], force: true}\n";
+    let removes = "  - {op: remove-file, paths: [imports/a_import.owl.tmp.owl], force: true}\n";
     for (last, says) in [(removes, "rm -f imports/a_import.owl.tmp.owl"), ("", "rm imports/a_import.owl.tmp.owl")] {
         let ont = with_imports("stage-removed", false, &steps(last));
         let plan = ont.parent().unwrap().parent().unwrap().join("owlmake.yaml");
         let stated = std::fs::read_to_string(&plan).unwrap();
-        write(&plan, &format!("{stated}transient_targets: [src/ontology/imports/a_import.owl.tmp.owl]\n"));
+        write(&plan, &format!("{stated}transient_targets: [imports/a_import.owl.tmp.owl]\n"));
         write(&ont.join("mirror/a.owl"), EMPTY);
         let said = dry_run(&ont, &["imports/a_import.owl"]);
         let removed: Vec<&str> = said.lines().filter(|line| line.starts_with("rm ")).collect();

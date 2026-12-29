@@ -469,7 +469,7 @@ build from the plan alone has none.
 
 A rule may wait for one of those files, or for the ODK yaml (`x.txt: Makefile`), to be
 carried out again when the build changes. The plan states its own file there
-(`needs: [owlmake.yaml]`), since the plan is the configuration once it is written.
+(`needs: [../../owlmake.yaml]`), since the plan is the configuration once it is written.
 
 There is no exception: ingest starts no process, and it does not read which
 files a pattern names either. Where the plan's SHAPE depends on which files
@@ -544,6 +544,10 @@ build resolves: reading the file gives one target for each name before anything
 else reads it, and the plan holds every one. The file is written one field to a
 line, with a list of plain values in brackets and a short step of plain values
 in braces (`spec::yaml`).
+
+Every path of the file is from the directory the build runs in (`src/ontology`),
+as the commands the file holds name it: a target is `imports/ro_import.owl` in
+`target`, in `needs` and in a step's command alike.
 
 There is ONE kind of file. Anything else it states — a `version`, an
 `ontology_iri`, `default_targets`, the output conventions it emulates — overrides

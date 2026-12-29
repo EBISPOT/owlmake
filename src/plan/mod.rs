@@ -2139,9 +2139,8 @@ pub struct Plan {
     /// names no version when that file gives none: a target that refers to the
     /// version then fails.
     pub version: String,
-    /// The repo file the release version is read from, relative to the repo root
-    /// (EFO's `src/ontology/version.txt`), when the build configuration takes it
-    /// from one rather than pinning it.
+    /// The file the release version is read from (EFO's `version.txt`), when the build
+    /// configuration takes it from one rather than pinning it.
     ///
     /// The plan names the file and holds nothing it said: bumping it is ordinary
     /// curation, so a run that names no version reads the file when it starts. A

@@ -973,7 +973,7 @@ fn an_edited_import_pipeline_is_what_a_rebuild_runs() {
         "the product's recorded filter step carries the rule's `--trim true`",
     );
     assert!(
-        plan_text.contains("target: src/ontology/imports/x_import.owl"),
+        plan_text.contains("target: imports/x_import.owl"),
         "the plan also replays the Makefile rule for the module — the shadowing this test is about:\n{plan_text}"
     );
 
@@ -1016,7 +1016,7 @@ fn an_edited_import_pipeline_is_what_a_rebuild_runs() {
     for line in plan_text.lines() {
         if line.starts_with("- target: ") {
             let t = &line["- target: ".len()..];
-            skipping = t.starts_with("src/ontology/imports/x_") && !t.ends_with("_terms.txt");
+            skipping = t.starts_with("imports/x_") && !t.ends_with("_terms.txt");
         } else if !line.starts_with(' ') && !line.starts_with('-') {
             skipping = false;
         }
@@ -1026,7 +1026,7 @@ fn an_edited_import_pipeline_is_what_a_rebuild_runs() {
         }
     }
     assert!(
-        !kept.contains("target: src/ontology/imports/x_import.owl") && kept.contains("- id: x\n"),
+        !kept.contains("target: imports/x_import.owl") && kept.contains("- id: x\n"),
         "the replayed module rules should be gone and the product kept:\n{kept}"
     );
     std::fs::write(&plan_file, kept).unwrap();
@@ -1131,30 +1131,30 @@ fn a_cached_custom_module_is_kept_whole_by_the_merged_import() {
              version: '1'\n\
              ontology_iri: http://example.org/x.owl\n\
              use_base_merging: true\n\
-             merged_import: src/ontology/imports/merged_import.owl\n\
+             merged_import: imports/merged_import.owl\n\
              merged_import_iri: http://example.org/x/imports/merged_import.owl\n\
-             edit_file: src/ontology/x-edit.ofn\n\
-             catalog_file: src/ontology/catalog-v001.xml\n\
+             edit_file: x-edit.ofn\n\
+             catalog_file: catalog-v001.xml\n\
              imports:\n\
              - id: a\n\
              \x20 source: file://{mirror}\n\
-             \x20 output: src/ontology/imports/a_import.owl\n\
+             \x20 output: imports/a_import.owl\n\
              \x20 steps:\n\
              \x20 - op: extract\n\
              \x20   method: BOT\n\
              \x20   term_files:\n\
-             \x20   - src/ontology/iri_dependencies/a_terms.txt\n\
+             \x20   - iri_dependencies/a_terms.txt\n\
              \x20 product:\n\
              \x20   id: a\n\
              \x20   mirror_from: file://{mirror}\n\
              - id: c\n\
              \x20 source: file://{root}/nowhere/c.owl\n\
-             \x20 output: src/ontology/imports/c_import.owl\n\
+             \x20 output: imports/c_import.owl\n\
              \x20 steps:\n\
              \x20 - op: extract\n\
              \x20   method: BOT\n\
              \x20   term_files:\n\
-             \x20   - src/ontology/iri_dependencies/c_terms.txt\n\
+             \x20   - iri_dependencies/c_terms.txt\n\
              \x20 product:\n\
              \x20   id: c\n\
              \x20   mirror_type: custom\n\
@@ -1162,12 +1162,12 @@ fn a_cached_custom_module_is_kept_whole_by_the_merged_import() {
              - name: mirrors\n\
              \x20 flag: MIR\n\
              \x20 targets:\n\
-             \x20 - src/ontology/mirror/a.owl\n\
+             \x20 - mirror/a.owl\n\
              \x20 default: keep\n\
              - name: imports\n\
              \x20 flag: IMP\n\
              \x20 targets:\n\
-             \x20 - src/ontology/imports/merged_import.owl\n\
+             \x20 - imports/merged_import.owl\n\
              \x20 default: keep\n",
             mirror = mirror.display(),
             root = root.display(),
@@ -1239,25 +1239,25 @@ fn the_merged_import_makes_a_seed_list_before_it_reads_it() {
              version: '1'\n\
              ontology_iri: http://example.org/x.owl\n\
              use_base_merging: true\n\
-             merged_import: src/ontology/imports/merged_import.owl\n\
+             merged_import: imports/merged_import.owl\n\
              merged_import_iri: http://example.org/x/imports/merged_import.owl\n\
-             edit_file: src/ontology/x-edit.ofn\n\
-             catalog_file: src/ontology/catalog-v001.xml\n\
+             edit_file: x-edit.ofn\n\
+             catalog_file: catalog-v001.xml\n\
              imports:\n\
              - id: a\n\
              \x20 source: file://{mirror}\n\
-             \x20 output: src/ontology/imports/a_import.owl\n\
+             \x20 output: imports/a_import.owl\n\
              \x20 steps:\n\
              \x20 - op: extract\n\
              \x20   method: BOT\n\
              \x20   term_files:\n\
-             \x20   - src/ontology/imports/a_terms.txt\n\
+             \x20   - imports/a_terms.txt\n\
              \x20 product:\n\
              \x20   id: a\n\
              \x20   mirror_from: file://{mirror}\n\
              targets:\n\
-             - target: src/ontology/imports/a_terms.txt\n\
-             \x20 needs: [src/ontology/iri_dependencies/a_terms.txt, src/ontology/iri_dependencies/relations.txt]\n\
+             - target: imports/a_terms.txt\n\
+             \x20 needs: [iri_dependencies/a_terms.txt, iri_dependencies/relations.txt]\n\
              \x20 steps:\n\
              \x20 - op: shell\n\
              \x20   command: cat iri_dependencies/a_terms.txt iri_dependencies/relations.txt | sort | uniq > imports/a_terms.txt\n\
@@ -1265,12 +1265,12 @@ fn the_merged_import_makes_a_seed_list_before_it_reads_it() {
              - name: mirrors\n\
              \x20 flag: MIR\n\
              \x20 targets:\n\
-             \x20 - src/ontology/mirror/a.owl\n\
+             \x20 - mirror/a.owl\n\
              \x20 default: keep\n\
              - name: imports\n\
              \x20 flag: IMP\n\
              \x20 targets:\n\
-             \x20 - src/ontology/imports/merged_import.owl\n\
+             \x20 - imports/merged_import.owl\n\
              \x20 default: keep\n",
             mirror = mirror.display(),
         ),
@@ -1686,17 +1686,17 @@ fn a_merged_import_stops_at_a_term_list_that_is_not_there() {
              version: '1'\n\
              ontology_iri: http://example.org/x.owl\n\
              use_base_merging: true\n\
-             merged_import: src/ontology/imports/merged_import.owl\n\
-             edit_file: src/ontology/x-edit.ofn\n\
+             merged_import: imports/merged_import.owl\n\
+             edit_file: x-edit.ofn\n\
              imports:\n\
              - id: a\n\
              \x20 source: file://{mirror}\n\
-             \x20 output: src/ontology/imports/a_import.owl\n\
+             \x20 output: imports/a_import.owl\n\
              \x20 steps:\n\
              \x20 - op: extract\n\
              \x20   method: BOT\n\
              \x20   term_files:\n\
-             \x20   - src/ontology/imports/a_terms.txt\n\
+             \x20   - imports/a_terms.txt\n\
              \x20 product:\n\
              \x20   id: a\n\
              \x20   mirror_from: file://{mirror}\n",
@@ -1767,21 +1767,21 @@ fn a_sharded_merged_import_is_one_document_per_source_behind_an_index() {
              version: '1'\n\
              ontology_iri: http://example.org/x.owl\n\
              use_base_merging: true\n\
-             merged_import: src/ontology/imports/merged_import.owl\n\
+             merged_import: imports/merged_import.owl\n\
              merged_import_iri: http://example.org/x/imports/merged_import.owl\n\
-             merged_import_shards: src/ontology/imports/merged\n\
+             merged_import_shards: imports/merged\n\
              merged_import_shard_bytes: 150\n\
-             edit_file: src/ontology/x-edit.ofn\n\
-             catalog_file: src/ontology/catalog-v001.xml\n\
+             edit_file: x-edit.ofn\n\
+             catalog_file: catalog-v001.xml\n\
              imports:\n\
              - id: a\n\
              \x20 source: file://{mirror}\n\
-             \x20 output: src/ontology/imports/a_import.owl\n\
+             \x20 output: imports/a_import.owl\n\
              \x20 steps:\n\
              \x20 - op: extract\n\
              \x20   method: BOT\n\
              \x20   term_files:\n\
-             \x20   - src/ontology/iri_dependencies/a_terms.txt\n\
+             \x20   - iri_dependencies/a_terms.txt\n\
              \x20 product:\n\
              \x20   id: a\n\
              \x20   mirror_from: file://{mirror}\n\
@@ -1789,12 +1789,12 @@ fn a_sharded_merged_import_is_one_document_per_source_behind_an_index() {
              - name: mirrors\n\
              \x20 flag: MIR\n\
              \x20 targets:\n\
-             \x20 - src/ontology/mirror/a.owl\n\
+             \x20 - mirror/a.owl\n\
              \x20 default: keep\n\
              - name: imports\n\
              \x20 flag: IMP\n\
              \x20 targets:\n\
-             \x20 - src/ontology/imports/merged_import.owl\n\
+             \x20 - imports/merged_import.owl\n\
              \x20 default: keep\n",
             mirror = mirror.display(),
         ),
@@ -2778,7 +2778,7 @@ fn a_plan_only_repo_reads_what_its_files_hold_when_it_runs() {
         "the address the file held when the plan was written is in the plan:\n{plan_text}"
     );
     assert!(
-        plan_text.contains("version_file: src/ontology/version.txt") && !plan_text.contains("1.2.3"),
+        plan_text.contains("version_file: version.txt") && !plan_text.contains("1.2.3"),
         "the plan names the file the release is stamped from, and nothing of what it holds:\n{plan_text}"
     );
     assert!(
@@ -2787,7 +2787,7 @@ fn a_plan_only_repo_reads_what_its_files_hold_when_it_runs() {
         "what the version file holds is the release version, referred to as one:\n{plan_text}"
     );
     assert!(
-        plan_text.contains("mirror_inputs: [src/ontology/up_version.txt]"),
+        plan_text.contains("mirror_inputs: [up_version.txt]"),
         "the file the mirror's rule is made from dates the mirror:\n{plan_text}"
     );
     let check = plan_text.split("- target: ").find(|t| t.starts_with("check_up\n")).expect("check_up is a target");
@@ -5790,7 +5790,7 @@ fn a_default_goal_inside_the_release_builds_that_goal_alone() {
     assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
     let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
     assert!(
-        plan.contains("default_targets: [src/ontology/prep.owl]\n"),
+        plan.contains("default_targets: [prep.owl]\n"),
         "the plan does not record the default goal:\n{plan}"
     );
 
@@ -6750,12 +6750,12 @@ fn a_plan_only_repo_runs_the_queries_a_folder_holds() {
     assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
     let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
     for stated in [
-        "    - each: src/sparql/tags/*-tags.sparql\n      as: {query: \"{each:path}\", output: \"src/ontology/tmp/{each:stem}.ttl\"}\n",
-        "    input: {each: \"src/sparql/tags/*-tags.sparql\", first: true, as: \"src/ontology/tmp/{each:stem}.ttl\"}\n",
+        "    - each: ../sparql/tags/*-tags.sparql\n      as: {query: \"{each:path}\", output: \"tmp/{each:stem}.ttl\"}\n",
+        "    input: {each: \"../sparql/tags/*-tags.sparql\", first: true, as: \"tmp/{each:stem}.ttl\"}\n",
         "    - {each: \"../sparql/qc/qc-*.sparql\", except: [../sparql/qc/qc-skip.sparql], as: \"{each:path}\"}\n",
         // A target made for each file opens over its own file, not the first
         // of them all.
-        "    - {op: boundary, input: \"src/ontology/tmp/{each:stem}.part.ttl\"}\n",
+        "    - {op: boundary, input: \"tmp/{each:stem}.part.ttl\"}\n",
     ] {
         assert!(plan.contains(stated), "the plan does not state\n{stated}\n{plan}");
     }
@@ -6900,7 +6900,7 @@ fn a_default_goal_that_reaches_the_release_through_a_group_is_the_release() {
     let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
     assert!(
         plan.contains(
-            "default_targets: [qc, src/ontology/slim.owl, all_things]\n"
+            "default_targets: [qc, slim.owl, all_things]\n"
         ),
         "the plan does not list the release where the goal reaches it:\n{plan}"
     );
@@ -7431,12 +7431,12 @@ fn a_plan_only_repo_builds_a_mirror_a_sparql_endpoint_answers() {
     let plan_text = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
     let ttl = plan_text
         .split("- target: ")
-        .find(|t| t.starts_with("src/ontology/tmp/q_sub.ttl\n"))
+        .find(|t| t.starts_with("tmp/q_sub.ttl\n"))
         .unwrap_or_else(|| panic!("the file the mirror merges is not a target of the plan:\n{plan_text}"));
     let endpoint = format!("ENDPOINT: {{default: http://127.0.0.1:{port}/sparql/,");
     assert!(plan_text.contains(&endpoint), "the address a run may give is not the endpoint's:\n{plan_text}");
     for expected in [
-        "  needs: [src/ontology/tmp/q_sub.sparql]\n",
+        "  needs: [tmp/q_sub.sparql]\n",
         "op: fetch",
         "url: '{param:ENDPOINT}'",
         "accept:text/turtle",
@@ -7449,7 +7449,7 @@ fn a_plan_only_repo_builds_a_mirror_a_sparql_endpoint_answers() {
     }
     assert!(!ttl.contains("CONSTRUCT"), "the plan holds the query the file held when it was written:\n{ttl}");
     assert!(
-        plan_text.contains("- target: src/ontology/tmp/q_sub.sparql\n"),
+        plan_text.contains("- target: tmp/q_sub.sparql\n"),
         "the query file is not a target of the plan:\n{plan_text}"
     );
 
@@ -8671,12 +8671,12 @@ fn a_module_without_a_rule_of_its_own_follows_its_mirror() {
         let _ = std::fs::remove_dir_all(&root);
         write(
             &root.join("owlmake.yaml"),
-            "use_builtin_rules: false\nid: x\nversion: '{today}'\nedit_file: src/ontology/x-edit.owl\n\
-             default_targets: [src/ontology/imports/a_import.owl]\nimports:\n- id: a\n\
-             \u{20} source: <custom mirror script>\n\u{20} output: src/ontology/imports/a_import.owl\n\u{20} steps:\n\
-             \u{20} - {op: copy-file, src: [src/ontology/mirror/a.owl], dst: src/ontology/imports/a_import.owl}\n\
-             \u{20} product: {id: a, mirror_type: custom}\n\u{20} mirror_inputs: [src/ontology/pin]\n\u{20} mirror_steps:\n\
-             \u{20} - {op: copy-file, src: [src/ontology/pin], dst: src/ontology/mirror/a.owl}\n",
+            "use_builtin_rules: false\nid: x\nversion: '{today}'\nedit_file: x-edit.owl\n\
+             default_targets: [imports/a_import.owl]\nimports:\n- id: a\n\
+             \u{20} source: <custom mirror script>\n\u{20} output: imports/a_import.owl\n\u{20} steps:\n\
+             \u{20} - {op: copy-file, src: [mirror/a.owl], dst: imports/a_import.owl}\n\
+             \u{20} product: {id: a, mirror_type: custom}\n\u{20} mirror_inputs: [pin]\n\u{20} mirror_steps:\n\
+             \u{20} - {op: copy-file, src: [pin], dst: mirror/a.owl}\n",
         );
         for (seconds, file) in (1..=4).rev().zip(oldest_first) {
             write(&ont.join(file), &holds(file.rsplit('/').next().unwrap()));
@@ -10449,8 +10449,8 @@ fn what_a_release_artefact_is_made_from_is_built_and_not_released() {
     let entry = |name: &str| {
         plan.split("\n- ").find(|t| t.contains(&format!("target: {name}\n"))).unwrap_or_else(|| panic!("no {name}:\n{plan}"))
     };
-    assert!(entry("src/ontology/{each:name}.owl").contains("artefact: true"), "the products are not marked:\n{plan}");
-    assert!(!entry("src/ontology/prep.owl").contains("artefact: true"), "`prep.owl` is marked as released:\n{plan}");
+    assert!(entry("'{each:name}.owl'").contains("artefact: true"), "the products are not marked:\n{plan}");
+    assert!(!entry("prep.owl").contains("artefact: true"), "`prep.owl` is marked as released:\n{plan}");
 
     let release = |how: &str| {
         for dir in [&ont, &root] {
@@ -10652,7 +10652,7 @@ fn a_release_directory_owlmake_cannot_write_is_refused_by_name() {
     let (ok, said) = om(&["--plan-only", "--regenerate"]);
     assert!(ok, "the build did not plan:\n{said}");
     let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
-    let simple = plan.split("- target: ").find(|t| t.starts_with("src/ontology/tiny-simple.owl\n")).unwrap();
+    let simple = plan.split("- target: ").find(|t| t.starts_with("tiny-simple.owl\n")).unwrap();
     assert!(
         simple.contains("op: copy-file") && !simple.contains("op: reason"),
         "the product is not planned as its recipe says:\n{plan}"
@@ -11979,9 +11979,9 @@ fn a_release_artefact_named_with_the_version_is_made_by_that_name() {
     write(
         &root.join("owlmake.yaml"),
         "id: tiny\nrelease_artefacts: [base]\nexport_formats: [owl]\ntargets:\n\
-         - {target: all_assets, needs: [\"src/ontology/tiny_table_{version}.csv\"], extends: true}\n\
-         - target: src/ontology/tiny_table_{version}.csv\n  input: src/ontology/tiny-base.owl\n  \
-         needs: [src/ontology/tiny-base.owl]\n  steps:\n  \
+         - {target: all_assets, needs: [\"tiny_table_{version}.csv\"], extends: true}\n\
+         - target: tiny_table_{version}.csv\n  input: tiny-base.owl\n  \
+         needs: [tiny-base.owl]\n  steps:\n  \
          - {op: owlmake-cli, command: export, args: [--input, tiny-base.owl, --header, ID, --export, \"tiny_table_{version}.csv\"]}\n  \
          artefact: true\n",
     );
@@ -12147,7 +12147,7 @@ fn a_target_called_as_an_artefact_is_in_short_is_that_target() {
         assert!(out.status.success(), "{goal}:\n{}", String::from_utf8_lossy(&out.stderr));
     };
     let options = "id: tiny\nrelease_artefacts: [base]\nexport_formats: [owl, json]\n";
-    let own = "targets:\n- target: json\n  steps:\n  - {op: print, message: own, dst: src/ontology/out.txt}\n";
+    let own = "targets:\n- target: json\n  steps:\n  - {op: print, message: own, dst: out.txt}\n";
     write(&root.join("owlmake.yaml"), &format!("{options}{own}"));
     om("json");
     assert_eq!(std::fs::read_to_string(ont.join("out.txt")).unwrap(), "own\n");

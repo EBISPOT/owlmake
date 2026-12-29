@@ -2820,11 +2820,9 @@ fn run_target_recipe_planned(repo: &Repo, target: &str) -> Result<()> {
 }
 
 /// Whether the per-run memo already holds `target`, allowing for the two SPELLINGS
-/// the same file has: the plan names paths relative to the plan file
-/// (`src/ontology/hp.owl`) while a recipe names them relative to the build
-/// directory (`hp.owl`). Matching the strings verbatim would make the QC phase's
-/// `hp.owl` and the artefact phase's `src/ontology/hp.owl` different keys, so the
-/// recipe would run twice — putting `hp.owl` NEWER than the `hp.obo` that
+/// the same file has: from the repository's root (`src/ontology/hp.owl`), and from the
+/// build directory, as the plan has it (`hp.owl`). Matching the strings verbatim would
+/// make the two different keys, so the recipe would run twice — putting `hp.owl` NEWER than the `hp.obo` that
 /// `test_obo` wrote, so the release rule replaces the file the release ships.
 ///
 /// Suffix equality rather than file-name equality, so `subsets/hp.obo` and `hp.obo`
@@ -4643,7 +4641,7 @@ fn is_shell_step(s: &crate::plan::step::Step) -> bool {
 /// Point a command's plan-named paths at where the build actually published them.
 ///
 /// A release artefact is written to the OUTPUT directory, so the location the
-/// plan names for it — `src/ontology/oba-base.owl` — no longer holds the file by
+/// plan names for it — `oba-base.owl` — no longer holds the file by
 /// the time a later target reads it. That is what `Repo::target_file` is for, and
 /// a model-threading step already gets it; a recorded command line did not, so
 /// `check_rdfxml_%: %` — a check whose whole recipe is `check-rdfxml <the
