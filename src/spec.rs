@@ -8241,7 +8241,7 @@ mod format_floor_tests {
         // An older build ignores the key, and its `om make -n` says what that make would do
         // as well, as it does with the file it writes itself. It builds the same, so the floor
         // stays.
-        const PLAN_SCHEMA_DIGEST: &str = "5933ce3ae28ee5ab";
+        const PLAN_SCHEMA_DIGEST: &str = "817f8ba2531027fd";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
