@@ -1320,10 +1320,11 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
     let make = &*make;
     let (mut tested, mut handed, mut stated) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
     // The recipe of a target made of the names a run gives is given them, where nothing
-    // else of the configuration reads the variable.
+    // else of the configuration reads the variable, nor the planner itself.
     let not_taken = lists_not_taken(make);
     for (target, list) in make.lists_left() {
-        match not_taken.contains(target) || !named.contains_key(list) {
+        let is_read = !named.contains_key(list) || READ_FOR_THE_PLAN.contains(&list.as_str());
+        match is_read || not_taken.contains(target) {
             true => stated.insert(list.clone()),
             false => handed.insert(list.clone()),
         };
