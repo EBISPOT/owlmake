@@ -1,0 +1,102 @@
+Prefix(:=<http://example.org/root#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/root>
+
+Declaration(Class(<http://example.org/t#C240>))
+Declaration(Class(<http://example.org/t#C241>))
+Declaration(Class(<http://example.org/t#C242>))
+Declaration(Class(<http://example.org/t#C243>))
+Declaration(Class(<http://example.org/t#C244>))
+Declaration(Class(<http://example.org/t#C245>))
+Declaration(Class(<http://example.org/t#C86>))
+Declaration(Class(<http://example.org/t#C87>))
+Declaration(Class(<http://example.org/t#C88>))
+Declaration(Class(<http://example.org/t#C89>))
+Declaration(Class(<http://example.org/t#C90>))
+Declaration(Class(<http://example.org/t#C91>))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/t#C240> (upsilon chi zeta)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C240> "gamma rho upsilon")
+AnnotationAssertion(rdfs:label <http://example.org/t#C240> "upsilon chi zeta")
+SubClassOf(<http://example.org/t#C240> owl:Thing)
+
+# Class: <http://example.org/t#C241> (gamma sigma theta)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C241> "eta alpha rho")
+AnnotationAssertion(rdfs:label <http://example.org/t#C241> "gamma sigma theta")
+SubClassOf(<http://example.org/t#C241> owl:Thing)
+
+# Class: <http://example.org/t#C242> (eta xi nu)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C242> "eta xi nu")
+AnnotationAssertion(rdfs:label <http://example.org/t#C242> "nu zeta lambda")
+SubClassOf(<http://example.org/t#C242> owl:Thing)
+
+# Class: <http://example.org/t#C243> (omega beta gamma)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C243> "beta iota sigma")
+AnnotationAssertion(rdfs:label <http://example.org/t#C243> "omega beta gamma")
+SubClassOf(<http://example.org/t#C243> owl:Thing)
+
+# Class: <http://example.org/t#C244> (sigma phi chi)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C244> "alpha kappa epsilon")
+AnnotationAssertion(rdfs:label <http://example.org/t#C244> "sigma phi chi")
+SubClassOf(<http://example.org/t#C244> owl:Thing)
+
+# Class: <http://example.org/t#C245> (omega delta chi)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C245> "mu sigma zeta")
+AnnotationAssertion(rdfs:label <http://example.org/t#C245> "omega delta chi")
+SubClassOf(<http://example.org/t#C245> owl:Thing)
+
+# Class: <http://example.org/t#C86> (phi epsilon kappa)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C86> "nu upsilon epsilon")
+AnnotationAssertion(rdfs:label <http://example.org/t#C86> "phi epsilon kappa")
+SubClassOf(<http://example.org/t#C86> owl:Thing)
+
+# Class: <http://example.org/t#C87> (chi rho lambda)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C87> "chi rho lambda")
+AnnotationAssertion(rdfs:label <http://example.org/t#C87> "gamma psi nu")
+SubClassOf(<http://example.org/t#C87> owl:Thing)
+
+# Class: <http://example.org/t#C88> (nu psi omega)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C88> "nu psi omega")
+AnnotationAssertion(rdfs:label <http://example.org/t#C88> "theta phi lambda")
+SubClassOf(<http://example.org/t#C88> owl:Thing)
+
+# Class: <http://example.org/t#C89> (sigma nu lambda)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C89> "chi theta lambda")
+AnnotationAssertion(rdfs:label <http://example.org/t#C89> "sigma nu lambda")
+SubClassOf(<http://example.org/t#C89> owl:Thing)
+
+# Class: <http://example.org/t#C90> (xi tau pi)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C90> "omega delta gamma")
+AnnotationAssertion(rdfs:label <http://example.org/t#C90> "xi tau pi")
+SubClassOf(<http://example.org/t#C90> owl:Thing)
+
+# Class: <http://example.org/t#C91> (xi zeta kappa)
+
+AnnotationAssertion(rdfs:label <http://example.org/t#C91> "mu gamma sigma")
+AnnotationAssertion(rdfs:label <http://example.org/t#C91> "xi zeta kappa")
+SubClassOf(<http://example.org/t#C91> owl:Thing)
+
+
+)

@@ -1,0 +1,11 @@
+Prefix(:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Ontology(<http://example.org/everything.owl>
+Declaration(Class(:entity))
+Declaration(Class(:finger))
+Declaration(Class(:hand))
+Declaration(Class(:unused))
+Declaration(ObjectProperty(:part_of))
+SubClassOf(owl:Thing :entity)
+SubClassOf(:finger ObjectSomeValuesFrom(:part_of :hand))
+)

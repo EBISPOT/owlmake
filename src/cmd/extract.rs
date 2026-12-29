@@ -221,16 +221,14 @@ fn subset_module(
         status!("extract: subset — materializing {} relation(s)", relations.len());
     }
     let source_anns = property_annotation_axioms(&model);
-    // No object sharing created while BUILDING the module survives into it. Two
-    // steps here make one expression stand for several classes: `materialize`
-    // builds one `∃R.D` per (property, filler) and asserts it for every subclass
-    // that gets it, and `--preserve-structure` re-links several classes through
-    // one source expression. Both are real sharing in the model they were made
-    // in — a `materialize` STEP writes exactly that — and neither is sharing
-    // here, because a subset module is rebuilt from the axioms the filter keeps
-    // and each retained restriction is an object of its own again.
+    // No object sharing created while BUILDING the module survives into it.
+    // `materialize` builds one `∃R.D` per (property, filler) and asserts it for
+    // every subclass that gets it. That is real sharing in the model it is made
+    // in — a `materialize` STEP writes exactly that — and it is none here, because
+    // a subset module is rebuilt from the axioms the filter keeps and each
+    // retained restriction is an object of its own again.
     //
-    // Carrying either in leaves the module short of blank nodes: MONDO's
+    // Carrying it in leaves the module short of blank nodes: MONDO's
     // `subsets/mondo-rare.owl` carries 363 more than the shared count, and
     // `uberon`'s `subsets/cumbo.owl` three classes bridged through one removed
     // ancestor spend one node instead of three. The offset renders as swapped
@@ -249,21 +247,27 @@ fn subset_module(
         use horned_owl::model::{Build, ClassExpression as CE, Component, MutableOntology, ObjectPropertyExpression as OPE, SubClassOf};
         const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
         const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
+        const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
         // The graph follows a union to what every member of it is below; the reduce,
         // which classifies as `elk` does, follows none.
         let reasoner = crate::ubergraph::edges::classify(&model, true);
-        // A class that only a declaration names is no part of the graph, so a
-        // reflexive property does not link it to itself.
+        // A class that only a declaration names is no part of the graph, though a
+        // reflexive property links every class to itself, and every class is below one
+        // that is the same as `owl:Thing`. As nothing is linked to `owl:Thing`, nothing
+        // is linked to such a one.
+        let everything: HashSet<String> = reasoner.top_equivalents().into_iter().collect();
         let mut links = reasoner.materialize_all(&relations);
-        if links.iter().any(|(c, _, d)| c == d) {
-            let stated = crate::cmd::objects::classes_in_axioms(&model);
-            links.retain(|(c, _, d)| c != d || stated.contains(c));
-        }
+        let of_every_class = !everything.is_empty() || links.iter().any(|(c, _, d)| c == d);
+        let held = of_every_class.then(|| crate::reason::whelk::held_classes(&model));
+        let is_held = |c: &String| held.as_ref().is_none_or(|held| held.contains(c));
+        links.retain(|(c, _, _)| is_held(c));
+        links.extend(reasoner.materialize_individuals(&relations));
+        links.retain(|(_, r, d)| r == RDF_TYPE || !everything.contains(d));
         let mut m = model;
         crate::cmd::set_imports_apart(&mut m);
         m.imports_apart = None;
         let b: Build<crate::model::Str> = Build::new();
-        for (c, r, d) in links.into_iter().chain(reasoner.materialize_individuals(&relations)) {
+        for (c, r, d) in links {
             m.ont.insert(Component::SubClassOf(SubClassOf {
                 sub: CE::Class(b.class(c)),
                 sup: CE::ObjectSomeValuesFrom {
@@ -275,7 +279,7 @@ fn subset_module(
         // Nothing is written to be below a class that contradicts itself.
         let impossible: HashSet<String> = reasoner.unsatisfiable().into_iter().collect();
         for (sub, sup) in reasoner.all_subsumptions() {
-            if impossible.contains(&sup) {
+            if impossible.contains(&sup) || !is_held(&sub) {
                 continue;
             }
             if sub == OWL_THING || sup == OWL_THING || sub == OWL_NOTHING || sup == OWL_NOTHING {
@@ -288,9 +292,17 @@ fn subset_module(
         }
         m
     };
+    // What the module says of its classes and properties is in the graph: nothing is
+    // stated anew across a term it leaves out.
     let terms: Vec<String> = seed.iter().cloned().collect();
-    let mut filtered =
-        crate::cmd::filter::filter(materialized, &terms, &[], &["annotations".to_string()], Some(true))?;
+    let whole = crate::cmd::remove::TermOptions {
+        signature: Some(true.into()),
+        trim: Some(true.into()),
+        preserve_structure: Some(false.into()),
+        ..Default::default()
+    };
+    let annotated = ["annotations".to_string()];
+    let mut filtered = crate::cmd::filter::filter_with(materialized, &terms, &[], &annotated, &[], &[], &whole)?;
     // Property annotations: every annotation axiom the SOURCE ontology has on an
     // object, annotation or data property still in the result's signature. The
     // filter drops them — its seed is the term list, and a property like
