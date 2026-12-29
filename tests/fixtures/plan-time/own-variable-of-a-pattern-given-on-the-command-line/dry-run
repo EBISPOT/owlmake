@@ -1,0 +1,5 @@
+exit 0
+echo "a run" > a.txt
+cat a.txt > out.md
+echo "run" >> out.md
+echo "b run" > b.txt

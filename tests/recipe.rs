@@ -6031,6 +6031,34 @@ fn a_parameter_on_the_command_line_reaches_every_command_a_step_spawns() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A run may give the release version, or the day, a value with a blank in it. A line a shell
+/// reads has it as it is, and so has a message that is the same whether or not a shell parts
+/// its words. A target that takes it as one word, the name of a file, fails and says so.
+#[test]
+fn a_version_with_a_blank_is_one_word_of_no_step() {
+    let root = workdir("version-with-a-blank");
+    let targets = "- target: said.txt\n  steps:\n  - {op: shell, command: 'echo \"[{version}]\" > said.txt'}\n  \
+                   - {op: print, message: 'of {version}.', dst: said.txt, append: true}\n\
+                   - target: copy.txt\n  steps:\n  - {op: append, src: ['of-{version}.txt'], dst: copy.txt, overwrite: true}\n\
+                   - target: day.txt\n  steps:\n  - {op: append, src: ['of-{today}.txt'], dst: day.txt, overwrite: true}\n";
+    std::fs::write(root.join("of-2.txt"), "two\n").unwrap();
+    let (ok, err) = make_own_plan(&root, targets, &["said.txt", "VERSION=2 "]);
+    assert!(ok, "{err}");
+    assert_eq!(std::fs::read_to_string(root.join("said.txt")).unwrap(), "[2 ]\nof 2 .\n");
+    for (goal, given, says) in [
+        ("copy.txt", "VERSION=2 ", "takes the release version as one word, and `VERSION=2 ` holds a blank"),
+        ("copy.txt", "VERSION=2 3", "takes the release version as one word, and `VERSION=2 3` holds a blank"),
+        ("day.txt", "TODAY=2 ", "takes the day as one word"),
+    ] {
+        let (ok, err) = make_own_plan(&root, targets, &[goal, given]);
+        assert!(!ok && err.contains(says), "{goal} under `{given}`:\n{err}");
+        assert!(!root.join(goal).exists(), "{goal} under `{given}` was made");
+    }
+    let (ok, err) = make_own_plan(&root, targets, &["copy.txt", "VERSION=2"]);
+    assert!(ok, "{err}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A program called `robot` is owlmake's ontology command, and one called
 /// `owltools` is owlmake's `owltools`, however a step reaches one: named by a
 /// path as a command word, handed to a script by an assignment ahead of its

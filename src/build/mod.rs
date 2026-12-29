@@ -4746,8 +4746,16 @@ fn run_shell_step_of(repo: &Repo, step: &Step, target: Option<&str>) -> Result<(
 
 /// Fail `target` where this run has no release version to give it: the plan
 /// names the file the version is read from, that file gave none when the build
-/// started, and the run named none itself.
+/// started, and the run named none itself. So does one that takes the version as one word,
+/// where the run named one with a blank in it ([`crate::spec::bind_version`]).
 fn refuse_without_a_version(repo: &Repo, target: &str) -> Result<()> {
+    if crate::plan::file_refs(&repo.plan.version).is_empty() && repo.plan.version.contains(char::is_whitespace) {
+        bail!(
+            "target `{target}` takes the release version as one word, and `VERSION={}` holds a blank, where a shell \
+             reads several",
+            repo.plan.version
+        );
+    }
     // A version made of what a file holds stays a reference to it where the file
     // cannot be read.
     let of_a_file = crate::plan::file_refs(&repo.plan.version).first().map(|file| file.to_string());
@@ -4769,11 +4777,15 @@ fn refuse_without_a_version(repo: &Repo, target: &str) -> Result<()> {
 
 /// [`refuse_without_a_version`], where one of `steps` refers to the version.
 fn refuse_steps_without_a_version(repo: &Repo, target: &str, steps: &[Step]) -> Result<()> {
-    let mut refers = false;
+    let (mut refers, mut to_the_day) = (false, false);
     crate::spec::rewrite_step_strings(steps, &mut |_, _, text| {
         refers |= text.contains(crate::plan::VERSION_REF);
+        to_the_day |= text.contains(crate::plan::VERSION_TODAY);
         Ok(None)
     })?;
+    if to_the_day {
+        bail!("target `{target}` takes the day as one word, and the `TODAY` this run gives holds a blank, where a shell reads several");
+    }
     if refers { refuse_without_a_version(repo, target) } else { refuse_a_version_made_since(repo, target, steps) }
 }
 

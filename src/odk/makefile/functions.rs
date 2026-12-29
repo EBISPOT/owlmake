@@ -232,9 +232,13 @@ impl MakeModel {
 
     /// `$(error TEXT)`: the recipe that reads it is not run, and its target fails with
     /// `text`. A line of the configuration that comes to one stops the build, and nothing
-    /// below the line is read ([`MakeModel::stops`]).
+    /// below the line is read ([`MakeModel::stops`]). One that a value read for no target
+    /// comes to, or a line that is only looked at, stops nothing ([`MakeModel::value_alone`],
+    /// [`MakeModel::line_words`]).
     pub(super) fn stop(&self, text: &str, autos: &Autos) -> String {
+        let alone = self.stops_alone.borrow_mut().as_mut().map(|stops| drop(stops.get_or_insert_with(|| text.trim().to_string())));
         match autos.target() {
+            _ if alone.is_some() => {}
             Some(_) => {
                 self.stops_with.borrow_mut().get_or_insert_with(|| super::shown(text).trim().to_string());
             }
