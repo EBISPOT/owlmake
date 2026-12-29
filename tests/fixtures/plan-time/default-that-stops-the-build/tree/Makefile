@@ -2,14 +2,14 @@
 X ?= $(error set X to one of $(ONES))
 ONES = a b
 
-ifeq ($(MIR),true)
-SAID = on
-endif
-
 out.txt: other.txt
+	$(MAKE) part.txt || echo stopped > $@
+	$(MAKE) part.txt p.md X=a
+	cat part.txt p.md $< >> $@
+
+part.txt:
 	mkdir -p made
-	echo "$(X) $(SAID)" > $@
-	cat $< >> $@
+	echo "$(X)" > $@
 
 other.txt:
 	echo other > $@

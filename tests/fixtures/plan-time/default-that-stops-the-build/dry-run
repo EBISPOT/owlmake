@@ -1,6 +1,8 @@
 exit 0
 echo other > other.txt
+make part.txt || echo stopped > out.txt
+make part.txt p.md X=a
 mkdir -p made
-echo "a " > out.txt
-cat other.txt >> out.txt
+echo "a" > part.txt
 echo "p a" > p.md
+cat part.txt p.md other.txt >> out.txt
