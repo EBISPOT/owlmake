@@ -252,7 +252,9 @@ pub struct OwlmakeSpec {
     /// Import products feeding the release. Each entry is the whole of how that
     /// import is obtained and cut: with the standard build it replaces the
     /// standard import of its id, and must be a product of `import_group`; a
-    /// build of the repository's own lists every import here.
+    /// build of the repository's own lists every import here. A file may state an
+    /// import in parts: the entries of one `id` are one import, and each of its fields
+    /// is in one of them ([`written`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub imports: Vec<ImportSpec>,
     /// The single merged-import file, when base-merging is on. The standard build
@@ -5231,8 +5233,9 @@ pub fn schema_value() -> serde_json::Value {
             },
             "as": {
                 "description": format!(
-                    "The element made for one name: `{}` is the name.",
-                    crate::plan::names::NAME
+                    "The element made for one name: `{}` is the name, and `{}` the name in capitals.",
+                    crate::plan::names::NAME,
+                    crate::plan::names::IN_CAPITALS
                 )
             }
         }
@@ -6753,6 +6756,14 @@ mod tests {
              use_builtin_rules: false\n\
              id: x\n\
              version: 1a\n\
+             imports:\n\
+             - each: [ro, cl]\n\
+             \x20 as:\n\
+             \x20   id: '{{each:name}}'\n\
+             \x20   output: imports/{{each:name}}_import.owl\n\
+             \x20   steps: [{{op: remove-terms, axioms: [external], base_iri: [\"http://purl.obolibrary.org/obo/{{each:NAME}}_\"]}}]\n\
+             - {{id: ro, source: http://purl.obolibrary.org/obo/ro/releases/2025/ro-base.owl}}\n\
+             - {{id: cl, source: ../cl.owl, mirror_inputs: [cl_version.txt]}}\n\
              targets:\n\
              - {{target: a.owl, needs: [a.txt, b.txt]}}\n\
              - {{target: a.tsv, input: b.txt, needs: [a.txt, b.txt]}}\n\
@@ -6788,6 +6799,19 @@ mod tests {
                 { "target": "b.owl", "needs": ["a.txt"] },
             ])
         );
+        let import = |id: &str, prefix: &str, source: &str| {
+            let of_prefix = [format!("http://purl.obolibrary.org/obo/{prefix}_")];
+            serde_json::json!({
+                "id": id,
+                "source": source,
+                "output": format!("imports/{id}_import.owl"),
+                "steps": [{ "op": "remove-terms", "axioms": ["external"], "base_iri": of_prefix }],
+            })
+        };
+        let mut cl = import("cl", "CL", "../cl.owl");
+        cl["mirror_inputs"] = serde_json::json!(["cl_version.txt"]);
+        let ro = import("ro", "RO", "http://purl.obolibrary.org/obo/ro/releases/2025/ro-base.owl");
+        assert_eq!(held["imports"], serde_json::json!([ro, cl]));
         save(&spec, &path).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
         std::fs::remove_file(&path).unwrap();
@@ -7659,7 +7683,7 @@ imports:
         let path = base.join("owlmake.yaml");
         save(&spec, &path).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains("  product: {id: cl, mirror_type: custom}\n"), "{text}");
+        assert!(text.contains("{id: cl, product: {id: cl, mirror_type: custom}}\n"), "{text}");
         for unsaid in ["mirror_from", "make_base", "use_base"] {
             assert!(!text.contains(unsaid), "`{unsaid}` says nothing of either import:\n{text}");
         }
@@ -8436,6 +8460,10 @@ mod format_floor_tests {
         // `netrc`, the floor stays, and the release that ships it is the version to raise
         // it to.
         //
+        // The entries of `imports` that have one `id` are one import, and `{each:NAME}` is
+        // a name in capitals. An older build takes each entry for an import of its own and
+        // the words for a text, and says nothing of either, so it is the same here.
+        //
         // A `reason`'s `reasoner` may say, besides its name, that every superclass is
         // asserted and not the direct ones alone, and which file a module of the
         // unsatisfiable classes is written to. An older build takes a text there and
@@ -8666,7 +8694,7 @@ mod format_floor_tests {
         // name it. An older build takes it for one from the file's own directory, and finds
         // no file where the build runs in `src/ontology`. As for `netrc`, the floor stays,
         // and the release that ships it is the version to raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "0416515ae7c57ff7";
+        const PLAN_SCHEMA_DIGEST: &str = "9c3f0cce6df7a2c6";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

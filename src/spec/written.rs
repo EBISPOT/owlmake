@@ -12,6 +12,11 @@
 //! a list of its own: what stands in a list of steps is either steps or lines of them,
 //! and never both.
 //!
+//! An import may be stated in parts. The entries of `imports` that have one `id` are one
+//! import, each of its fields is in one of them, and the imports are in the order their
+//! ids are first named in. So what all of them have alike is stated once, for all their
+//! names, and what some have alike once for those.
+//!
 //! [`state`] writes a document that way and [`read`] is its inverse.
 
 use anyhow::{bail, Result};
@@ -29,6 +34,9 @@ const NEXT_LINE: &str = "next-line";
 
 /// Write the recipes of `document` as a plan file has them.
 pub fn state(document: &mut Value) {
+    if let Some(imports) = document.get_mut("imports").and_then(Value::as_array_mut) {
+        in_parts(imports);
+    }
     let stated = each_list_of_steps(document, &mut |steps| {
         steps.iter_mut().for_each(|step| each_step(step, &mut as_a_line));
         let ends_a_line = |step: &Value| step.get("op").is_some_and(|op| op == NEXT_LINE);
@@ -50,6 +58,9 @@ pub fn state(document: &mut Value) {
 
 /// Give a document what [`state`] leaves out of it or writes in another way.
 pub fn read(document: &mut Value) -> Result<()> {
+    if let Some(imports) = document.get_mut("imports").and_then(Value::as_array_mut) {
+        put_together(imports)?;
+    }
     each_rule(document, &mut |rule| match rule.get("input") {
         Some(Value::Null) => drop(rule.shift_remove("input")),
         Some(_) => {}
@@ -82,6 +93,59 @@ pub fn read(document: &mut Value) -> Result<()> {
         steps.iter_mut().for_each(|step| each_step(step, &mut as_a_step));
         Ok(())
     })
+}
+
+/// State the imports in parts, where that is shorter: first the fields all of them have
+/// alike, for every id in order, and then the others.
+fn in_parts(imports: &mut Vec<Value>) {
+    // The part of every import that has the fields `held`, alike ones stated once.
+    let parts = |held: &dyn Fn(&str) -> bool| {
+        let part = |import: &Value| {
+            let fields = import.as_object()?.iter().filter(|(key, _)| *key == "id" || held(key));
+            let part: Map<String, Value> = fields.map(|(key, value)| (key.clone(), value.clone())).collect();
+            (part.len() > 1).then_some(Value::Object(part))
+        };
+        let mut parts: Vec<Value> = imports.iter().filter_map(part).collect();
+        crate::plan::names::state(&mut parts, "id");
+        parts
+    };
+    let Some(first) = imports.first().and_then(Value::as_object) else { return };
+    let of_all = |key: &&String| *key != "id" && imports.iter().all(|import| import.get(*key).is_some());
+    let alike: Vec<&String> = first.keys().filter(of_all).filter(|key| parts(&|held| held == *key).len() == 1).collect();
+    let mut stated = parts(&|key| alike.iter().any(|alike| *alike == key));
+    // Imports whose ids have nothing between them that is one name are left whole.
+    if stated.len() != 1 {
+        return;
+    }
+    stated.extend(parts(&|key| !alike.iter().any(|alike| *alike == key)));
+    let length = |imports: &Vec<Value>| serde_json::to_string(imports).map_or(usize::MAX, |text| text.len());
+    if length(&stated) < length(imports) {
+        *imports = stated;
+    }
+}
+
+/// Make one import of the entries that have one `id`.
+fn put_together(imports: &mut Vec<Value>) -> Result<()> {
+    let mut whole: Vec<Value> = Vec::new();
+    for part in std::mem::take(imports) {
+        let id = part.get("id").and_then(Value::as_str).map(str::to_string);
+        let of_its_id = |import: &&mut Value| id.is_some() && import.get("id").and_then(Value::as_str) == id.as_deref();
+        let import = whole.iter_mut().find(of_its_id).and_then(Value::as_object_mut);
+        let (Some(import), Some(id), Value::Object(fields)) = (import, &id, &part) else {
+            whole.push(part);
+            continue;
+        };
+        for (key, value) in fields.iter().filter(|(key, _)| *key != "id") {
+            if import.insert(key.clone(), value.clone()).is_some() {
+                bail!(
+                    "import `{id}` states its `{key}` twice: the entries of `imports` with one `id` are one import, \
+                     and each of its fields is in one of them"
+                );
+            }
+        }
+    }
+    *imports = whole;
+    Ok(())
 }
 
 /// Hand `to` a step, or the steps made for each file of a pattern.
@@ -183,6 +247,7 @@ mod tests {
         let mut stated = document.clone();
         state(&mut stated);
         let mut back = stated.clone();
+        crate::plan::names::read(&mut back);
         read(&mut back).unwrap();
         assert_eq!(back, document, "written as {stated}");
         stated
@@ -277,6 +342,71 @@ mod tests {
         ] {
             assert_eq!(stated(of(plan)), of(file));
         }
+    }
+
+    #[test]
+    fn what_imports_have_alike_is_stated_once() {
+        let import = |id: &str, url: &str| {
+            json!({
+                "id": id,
+                "source": "<custom mirror script>",
+                "output": format!("imports/{id}_import.owl"),
+                "steps": [{ "op": "extract", "method": "BOT", "term_files": [format!("imports/{id}_terms.txt")] }],
+                "mirror_steps": [{ "op": "fetch", "url": url, "dst": format!("mirror/{id}.owl") }],
+            })
+        };
+        let at = |id: &str| import(id, &format!("http://example.org/{id}.owl"));
+        let mut own = import("hp", "http://example.org/releases/hp-base.owl");
+        own["mirror_inputs"] = json!(["hp_version.txt"]);
+        // The order the imports are merged in is that of the first entry.
+        assert_eq!(
+            stated(json!({ "imports": [at("ro"), own, at("cl")] })),
+            json!({ "imports": [
+                {
+                    "each": ["ro", "hp", "cl"],
+                    "as": {
+                        "id": "{each:name}",
+                        "source": "<custom mirror script>",
+                        "output": "imports/{each:name}_import.owl",
+                        "steps": [
+                            { "op": "extract", "method": "BOT", "term_files": ["imports/{each:name}_terms.txt"] }
+                        ]
+                    }
+                },
+                {
+                    "each": ["ro", "cl"],
+                    "as": {
+                        "id": "{each:name}",
+                        "mirror_steps": [
+                            { "op": "fetch", "url": "http://example.org/{each:name}.owl", "dst": "mirror/{each:name}.owl" }
+                        ]
+                    }
+                },
+                {
+                    "id": "hp",
+                    "mirror_steps": [
+                        { "op": "fetch", "url": "http://example.org/releases/hp-base.owl", "dst": "mirror/hp.owl" }
+                    ],
+                    "mirror_inputs": ["hp_version.txt"]
+                }
+            ] })
+        );
+        // One import, and two that have little alike, are stated whole.
+        for whole in [
+            json!({ "imports": [at("ro")] }),
+            json!({ "imports": [
+                { "id": "ro", "source": "a.owl", "mirror_inputs": ["pin"] }, { "id": "cl", "source": "b.owl" }
+            ] }),
+        ] {
+            assert_eq!(stated(whole.clone()), whole);
+        }
+    }
+
+    #[test]
+    fn an_import_that_states_a_field_twice_is_refused() {
+        let mut document = json!({ "imports": [{ "id": "ro", "output": "a.owl" }, { "id": "ro", "output": "a.owl" }] });
+        let refused = read(&mut document).unwrap_err().to_string();
+        assert!(refused.contains("import `ro` states its `output` twice"), "{refused}");
     }
 
     #[test]

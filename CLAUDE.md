@@ -540,12 +540,19 @@ the names there were on the day it was written.
 Where one rule makes a target for each of several names the repository lists
 itself — a term file for each import — the file states the targets once:
 `each:` the names, `as:` the target made for one, with `{each:name}` where the
-name stands (`plan::names`). That is how the file is written, not something a
-build resolves: reading the file gives one target for each name before anything
-else reads it, and the plan holds every one. What fits on a line of 120 columns
-is written on one, a list in brackets and a map in braces; each target and each
-of several steps opens a line of its own (`spec::yaml`). A step that is a command line
-a shell runs, and says nothing else, is written as the line (`- cut -f1 a.tsv > a.txt`).
+name stands and `{each:NAME}` where it does in capitals (`plan::names`). That is how
+the file is written, not something a build resolves: reading the file gives one
+target for each name before anything else reads it, and the plan holds every one.
+
+Imports are stated so too, and in parts: the entries of `imports` with one `id` are
+one import, and each of its fields is in one of them. What all of them have alike is
+then stated once, for all their names, and what one has of its own beside it. No entry
+overrides another: a field stated twice is refused by name.
+
+What fits on a line of 120 columns is written on one, a list in brackets and a map in
+braces; each target and each of several steps opens a line of its own (`spec::yaml`). A
+step that is a command line a shell runs, and says nothing else, is written as the line
+(`- cut -f1 a.tsv > a.txt`).
 
 Every path of the file is from the directory the build runs in (`src/ontology`),
 as the commands the file holds name it: a target is `imports/ro_import.owl` in
