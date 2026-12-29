@@ -1,0 +1,1 @@
+hpo.qc2	ROBOT_ENV='ROBOT_JAVA_ARGS=-Xmx6G' qc IMP=false PAT=false
