@@ -436,6 +436,10 @@ A `$(info …)` or `$(warning …)` line that holds a command is one of the plan
 take their folder. One that opens a file of them fails its own target by name, since a
 build from the plan alone has none.
 
+A rule may wait for one of those files, or for the ODK yaml (`x.txt: Makefile`), to be
+carried out again when the build changes. The plan states its own file there
+(`needs: [owlmake.yaml]`), since the plan is the configuration once it is written.
+
 There is no exception: ingest starts no process, and it does not read which
 files a pattern names either. Where the plan's SHAPE depends on which files
 there are — a prerequisite list, the input paths of a step, the targets of a
