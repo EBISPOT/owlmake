@@ -456,6 +456,50 @@ fn every_http_request_is_sent_in_one_place() {
     );
 }
 
+/// **One reader.** `sssom transform` and the `sssom:` commands run rules of one language
+/// (SSSOM/T), which `sssom::typed::rules` reads and runs: what a command adds to it is what
+/// its rules make of a mapping (`Making`) and an ontology for them to ask (`Ontology`). A
+/// second reader would take a rule another way, or refuse one the first takes, and what is
+/// mended in one would stay broken in the other. A reader has to know the functions of the
+/// language by their names, so each name of one that no other language here has is written
+/// in one file.
+#[test]
+fn the_rules_of_mapping_sets_are_read_in_one_place() {
+    const HOMES: [(&str, &[&str]); 3] = [
+        ("sssom/typed/rules.rs", &["set_var", "infer_cardinality", "is_duplicate", "has_extension", "fill_justification"]),
+        ("sssom/typed/format.rs", &["list_item", "flatten"]),
+        ("sssom/axioms.rs", &["create_axiom", "annots", "annots_uris"]),
+    ];
+    let src = src_root();
+    let mut files = Vec::new();
+    rust_files(&src, &mut files);
+    let mut met = std::collections::BTreeSet::new();
+    let mut elsewhere = Vec::new();
+    for file in &files {
+        let rel = file.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
+        let text = std::fs::read_to_string(file).unwrap();
+        for (n, line) in text.lines().enumerate() {
+            let code = line.split("//").next().unwrap_or("");
+            for (home, names) in HOMES {
+                for name in names.iter().filter(|name| code.contains(&format!("\"{name}\""))) {
+                    if rel == home {
+                        met.insert(*name);
+                    } else {
+                        elsewhere.push(format!("{rel}:{}: {}", n + 1, code.trim()));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        elsewhere.is_empty(),
+        "a function of the rules of mapping sets is known by name outside the one reader of them:\n  {}",
+        elsewhere.join("\n  ")
+    );
+    let gone: Vec<_> = HOMES.iter().flat_map(|(_, names)| *names).filter(|name| !met.contains(*name)).collect();
+    assert!(gone.is_empty(), "this test looks for functions the reader does not have: {gone:?}");
+}
+
 /// **Run inputs.** A variable of the environment read by a name that is not
 /// written in the source is read by a name something handed over — and the
 /// only names a build may be handed are the parameters its plan declares. So

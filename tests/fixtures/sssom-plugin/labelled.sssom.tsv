@@ -1,0 +1,16 @@
+#curie_map:
+#  EX: http://x.org/EX_
+#  XA: http://x.org/XA_
+#mapping_set_id: http://x.org/set
+#license: http://x.org/l
+subject_id	predicate_id	object_id	mapping_justification
+EX:2	skos:exactMatch	XA:2	semapv:LexicalMatching
+EX:3	skos:exactMatch	XA:3	semapv:LexicalMatching
+EX:4	skos:exactMatch	XA:4	semapv:LexicalMatching
+EX:7	skos:exactMatch	XA:7	semapv:LexicalMatching
+EX:8	skos:exactMatch	XA:8	semapv:LexicalMatching
+EX:9	skos:exactMatch	XA:9	semapv:LexicalMatching
+EX:10	skos:exactMatch	XA:10	semapv:LexicalMatching
+EX:11	skos:exactMatch	XA:11	semapv:LexicalMatching
+EX:14	skos:exactMatch	XA:14	semapv:LexicalMatching
+EX:16	skos:exactMatch	XA:16	semapv:LexicalMatching

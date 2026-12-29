@@ -833,7 +833,7 @@ pub fn run_chain(argv: &[String]) -> Result<()> {
             }
             let produced = match sub.as_str() {
                 "rename" => crate::sssom::owl::rename(pre, &argv[k + 1..end])?,
-                _ => crate::sssom::owl::inject(pre, &argv[k + 1..end])?,
+                _ => crate::sssom::owl::inject(pre, &argv[k + 1..end], true)?,
             };
             return run_clap_chain(&argv[end..], &names, &flags, Some(produced), &leading)
                 .map(|_| ());

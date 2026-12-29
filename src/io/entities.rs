@@ -57,6 +57,30 @@ pub(crate) fn label_subject(ac: &horned_owl::model::AnnotatedComponent<RcStr>) -
 }
 
 /// The label of every entity of `model` that has one (see [`HeldLabel`]).
+pub(crate) fn held_labels(model: &Model) -> HashMap<&str, HeldLabel<'_>> {
+    use horned_owl::model::AnnotationValue;
+    let mut labels: HashMap<&str, HeldLabel> = HashMap::new();
+    for (subject, values) in labels_in_order(model, model.ont.iter()) {
+        let mut found: Option<HeldLabel> = None;
+        for value in values {
+            match value {
+                AnnotationValue::Literal(l) => {
+                    found = Some(HeldLabel::Literal(l.literal().as_str()));
+                    break;
+                }
+                AnnotationValue::IRI(iri) => found = Some(HeldLabel::Iri(iri.as_ref())),
+                AnnotationValue::AnonymousIndividual(_) => {}
+            }
+        }
+        if let Some(f) = found {
+            labels.insert(subject, f);
+        }
+    }
+    labels
+}
+
+/// The labels of every entity that `axioms`, those of `model` or some of them, give one, in
+/// the order they are held.
 ///
 /// An entity's labels are taken in the iteration order of its own set of
 /// annotation assertions: by the axioms' hashes, not by document order and not
@@ -71,12 +95,15 @@ pub(crate) fn label_subject(ac: &horned_owl::model::AnnotatedComponent<RcStr>) -
 /// at both levels stand in the order the document added them, which it does not
 /// record; the lexically smaller is taken first, so the pick is the same from one
 /// run to the next.
-pub(crate) fn held_labels(model: &Model) -> HashMap<&str, HeldLabel<'_>> {
+pub(crate) fn labels_in_order<'m>(
+    model: &'m Model,
+    axioms: impl Iterator<Item = &'m horned_owl::model::AnnotatedComponent<RcStr>>,
+) -> HashMap<&'m str, Vec<&'m horned_owl::model::AnnotationValue<RcStr>>> {
     use horned_owl::model::{AnnotationSubject, AnnotationValue, Component};
     let mut assertions = 0usize;
     let mut per_subject: HashMap<&str, usize> = HashMap::new();
     let mut candidates: HashMap<&str, Vec<(i32, &AnnotationValue<RcStr>, crate::model::Came)>> = HashMap::new();
-    for ac in model.ont.iter() {
+    for ac in axioms {
         if let Component::AnnotationAssertion(aa) = &ac.component {
             assertions += 1;
             if let AnnotationSubject::IRI(s) = &aa.subject {
@@ -104,8 +131,7 @@ pub(crate) fn held_labels(model: &Model) -> HashMap<&str, HeldLabel<'_>> {
             AnnotationValue::AnonymousIndividual(a) => a.0.to_string(),
         }
     };
-    let mut labels: HashMap<&str, HeldLabel> = HashMap::new();
-    for (subject, mut cands) in candidates {
+    let in_order = candidates.into_iter().map(|(subject, mut cands)| {
         cands.sort_by_key(|c| text(c.1));
         let ordered: Vec<usize> = if cands.len() == 1 {
             vec![0]
@@ -113,22 +139,9 @@ pub(crate) fn held_labels(model: &Model) -> HashMap<&str, HeldLabel<'_>> {
             let hashes: Vec<i32> = cands.iter().map(|c| c.0).collect();
             crate::owlapi_hash::grown_assertion_order(&hashes, |i| cands[i].2, per_subject[subject], assertions)
         };
-        let mut found: Option<HeldLabel> = None;
-        for i in ordered {
-            match cands[i].1 {
-                AnnotationValue::Literal(l) => {
-                    found = Some(HeldLabel::Literal(l.literal().as_str()));
-                    break;
-                }
-                AnnotationValue::IRI(iri) => found = Some(HeldLabel::Iri(iri.as_ref())),
-                AnnotationValue::AnonymousIndividual(_) => {}
-            }
-        }
-        if let Some(f) = found {
-            labels.insert(subject, f);
-        }
-    }
-    labels
+        (subject, ordered.into_iter().map(|i| cands[i].1).collect())
+    });
+    in_order.collect()
 }
 
 /// The node ID an anonymous individual is written with: its label, after `_:`.

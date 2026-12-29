@@ -3,8 +3,8 @@
 //!
 //! - `sssom:xref-extract` — harvest `oboInOwl:hasDbXref` annotations into a SSSOM
 //!   mapping set, written to `--mapping-file`.
-//! - `sssom:inject` — generate OWL axioms from a mapping set, either by
-//!   interpreting a SSSOM/T ruleset (the transformation language) or, with
+//! - `sssom:inject` — generate OWL axioms from a mapping set, either by a SSSOM/T
+//!   ruleset, which `typed::rules` reads and runs and `axioms` makes axioms by, or, with
 //!   `--direct`, by the standard translation of each mapping; optionally
 //!   dispatching them to per-file bridge ontologies via a dispatch table. With
 //!   `--create` they go into a new ontology rather than the one in flight, and
@@ -18,59 +18,34 @@
 //! preceding chain to obtain the in-flight ontology and hands it here, or on its
 //! own with `-i`/`-I`, in which case this module loads the ontology itself.
 
-use std::cell::OnceCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
-use horned_owl::model::{
-    AnnotatedComponent, Annotation, AnnotationAssertion, AnnotationProperty, AnnotationSubject,
-    AnnotationValue, ClassExpression as CE, Component, Literal, MutableOntology,
-    SubClassOf,
-};
+use horned_owl::model::{AnnotatedComponent, AnnotationSubject, AnnotationValue, Component, Literal, MutableOntology};
 
-use super::filter::{Asked, Filter, Kind, Pattern};
-use super::prefixes::PrefixMap;
-use super::text::{Argument, Text, Value};
-use super::{io as sio, MappingSet};
+use super::axioms::{deprecated, describe_as, labels_for_sets, Annots, Axiom, Axioms, InFlight, ValueKind};
+use super::typed::format::Format;
+use super::typed::rules::{Filter, First, Ontology, Rules};
+use super::typed::{read, write, Mapping, Namespaces, Of, Prefixes, Set};
 use crate::model::{Model, Str};
 
 const OIO: &str = "http://www.geneontology.org/formats/oboInOwl#";
-const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
 const HAS_DBXREF: &str = "http://www.geneontology.org/formats/oboInOwl#hasDbXref";
-const OWL_DEPRECATED: &str = "http://www.w3.org/2002/07/owl#deprecated";
 
 /// Dispatch a chained `sssom:<sub>` command over the in-flight ontology.
 pub fn chain_step(model: Option<Model>, sub: &str, args: &[String]) -> Result<()> {
     match sub {
         "xref-extract" => xref_extract(model, args),
-        "inject" => {
-            let mut m = inject(model, args)?;
-            let opts = parse_opts(args, INJECT_VALUED);
-            // A dispatch table writes its own files and nothing else.
-            if let (Some(o), None) = (opts.one("output"), opts.one("dispatch")) {
-                match opts.one("format") {
-                    Some(f) => crate::io::save_as(&mut m, Path::new(o), crate::io::Format::from_name(f)?)?,
-                    None => crate::io::save(&mut m, Path::new(o))?,
-                }
-            }
-            Ok(())
-        }
-        "rename" => {
-            // Terminal `sssom:rename` with its own `-o`. (When followed by more
-            // chain commands it is handled as a *producing* step in `run_chain`.)
-            let mut m = rename(model, args)?;
-            let opts = parse_opts(args, RENAME_VALUED);
-            if let Some(o) = opts.one("output") {
-                match opts.one("format") {
-                    Some(f) => crate::io::save_as(&mut m, Path::new(o), crate::io::Format::from_name(f)?)?,
-                    None => crate::io::save(&mut m, Path::new(o))?,
-                }
-            }
-            Ok(())
-        }
+        "inject" => inject(model, args, false).map(|_| ()),
+        "rename" => rename(model, args).map(|_| ()),
         other => bail!("sssom:{other} is not supported in a ROBOT chain"),
     }
+}
+
+/// Write the ontology a command leaves to its `-o`, where it has one.
+fn save_output(model: &mut Model, opts: &Opts) -> Result<()> {
+    crate::cmd::maybe_save(model, opts.one("output").map(Path::new), opts.one("format"))
 }
 
 const RENAME_VALUED: &[(&str, &[&str])] = &[
@@ -100,15 +75,15 @@ pub fn rename(model: Option<Model>, args: &[String]) -> Result<Model> {
     let predicates: Vec<String> = match named {
         [] => vec!["http://purl.obolibrary.org/obo/IAO_0100001".to_string()],
         named => {
-            let prefixes = PrefixMap::new(rule_prefixes(&m));
-            named.iter().map(|p| prefixes.expand(p).unwrap_or_else(|_| p.clone())).collect()
+            let prefixes = rule_prefixes(&m);
+            named.iter().map(|p| prefixes.expand(p, &mut BTreeSet::new())).collect()
         }
     };
     let with_labels = opts.has("l") || opts.has("labels");
     let (mut renamed, mut labels) = (crate::cmd::rename::JavaMap::default(), HashMap::new());
     for f in opts.many("sssom") {
         for mapping in read_set(f, None)?.mappings {
-            let slot = |name: &str| mapping.get(name).filter(|v| !v.is_empty()).cloned();
+            let slot = |name: &str| mapping.text(name).filter(|v| !v.is_empty()).map(str::to_string);
             let (Some(subject), Some(object)) = (slot("subject_id"), slot("object_id")) else { continue };
             if any || slot("predicate_id").is_some_and(|p| predicates.contains(&p)) {
                 if let Some(label) = slot("object_label").filter(|_| with_labels) {
@@ -118,7 +93,10 @@ pub fn rename(model: Option<Model>, args: &[String]) -> Result<Model> {
             }
         }
     }
+    // What is renamed is the ontology's own, as `rename` has it: its imports say what they said.
+    crate::cmd::set_imports_apart(&mut m);
     crate::cmd::rename::rename_full(&mut m, &renamed, &labels, true)?;
+    save_output(&mut m, &opts)?;
     Ok(m)
 }
 
@@ -256,68 +234,17 @@ fn load_model(model: Option<Model>, opts: &Opts) -> Result<Model> {
 
 // ─────────────────────────────── prefix maps ────────────────────────────────
 
-/// The prefixes every mapping set has without declaring them.
-fn builtin_prefixes() -> impl Iterator<Item = (String, String)> {
-    super::BUILTIN_PREFIXES.iter().map(|(name, namespace)| (name.to_string(), namespace.to_string()))
+/// The prefixes every mapping set has without declaring them, and in front of them the ones a
+/// CURIE on the command line is read with.
+fn rule_prefixes(model: &Model) -> Prefixes {
+    let mut prefixes = Prefixes::builtin();
+    prefixes.extend(&model.context.entries().into_iter().collect());
+    prefixes
 }
 
-/// Those, and in front of them the ones a CURIE on the command line is read with.
-fn rule_prefixes(model: &Model) -> Vec<(String, String)> {
-    builtin_prefixes().chain(model.context.entries()).collect()
-}
-
-/// The mapping set in a file, with each entity it refers to by its IRI, and each
-/// mapping's metadata as the version the set declares has it.
-fn read_set(file: &str, metadata: Option<&Path>) -> Result<MappingSet> {
-    let path = Path::new(file);
-    // A set is a table whatever its file is called, unless the name says another format.
-    let named = path.extension().and_then(|e| e.to_str()).filter(|e| matches!(*e, "csv" | "json"));
-    let mut set = sio::read_path(path, Some(named.unwrap_or("tsv")), metadata)
-        .with_context(|| format!("reading mapping set {file}"))?;
-    refer_by_iri(&mut set).with_context(|| format!("reading mapping set {file}"))?;
-    leave_out_newer_slots(&mut set);
-    Ok(set)
-}
-
-/// Write each entity `set` refers to by its IRI. A set whose CURIEs have a prefix that it
-/// does not declare is refused.
-fn refer_by_iri(set: &mut MappingSet) -> Result<()> {
-    let prefixes = PrefixMap::new(set.effective_prefixes());
-    let mut undeclared = std::collections::BTreeSet::new();
-    each_reference(set, |id| {
-        prefixes.expand(id).unwrap_or_else(|prefix| {
-            undeclared.insert(prefix);
-            id.to_string()
-        })
-    });
-    if !undeclared.is_empty() {
-        bail!("prefixes that are not declared: {}", undeclared.into_iter().collect::<Vec<_>>().join(", "));
-    }
-    Ok(())
-}
-
-/// Put `written` in the place of each reference to an entity, in the mappings of `set`
-/// and in what it says of itself.
-fn each_reference(set: &mut MappingSet, mut written: impl FnMut(&str) -> String) {
-    for (slot, cell) in set.mappings.iter_mut().flat_map(|m| m.iter_mut()) {
-        if super::is_entity_reference(slot) && !cell.is_empty() {
-            let references: Vec<String> = slot_values(slot, cell).iter().map(|id| written(id)).collect();
-            *cell = references.join("|");
-        }
-    }
-    for (_, value) in set.metadata.iter_mut().filter(|(slot, _)| super::is_entity_reference(slot)) {
-        match value {
-            serde_yaml::Value::String(id) => *id = written(id),
-            serde_yaml::Value::Sequence(ids) => {
-                for id in ids {
-                    if let serde_yaml::Value::String(id) = id {
-                        *id = written(id);
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
+/// The mapping set in a file, whose header is in `metadata` where that is given.
+fn read_set(file: &str, metadata: Option<&str>) -> Result<Set> {
+    read::file(file, metadata, &read::Options::default())
 }
 
 // ───────────────────────────────── xref-extract ─────────────────────────────
@@ -366,28 +293,6 @@ fn treat_xrefs_predicates(model: &Model) -> BTreeMap<String, String> {
         }
     }
     map
-}
-
-/// Map IRI → first `rdfs:label`, and the set of entities carrying `owl:deprecated true`,
-/// as `axioms` say.
-fn labels_and_obsoletes<'a>(
-    axioms: impl Iterator<Item = &'a AnnotatedComponent<Str>>,
-) -> (HashMap<String, String>, HashSet<String>) {
-    let mut labels = HashMap::new();
-    let mut obsolete = HashSet::new();
-    for ac in axioms {
-        let Component::AnnotationAssertion(aa) = &ac.component else { continue };
-        let AnnotationSubject::IRI(s) = &aa.subject else { continue };
-        let prop = aa.ann.ap.0.as_ref();
-        if prop == RDFS_LABEL {
-            if let AnnotationValue::Literal(l) = &aa.ann.av {
-                labels.entry(s.as_ref().to_string()).or_insert_with(|| lit_text(l));
-            }
-        } else if prop == OWL_DEPRECATED && crate::model::asserts_deprecated(&aa.ann.av) {
-            obsolete.insert(s.as_ref().to_string());
-        }
-    }
-    (labels, obsolete)
 }
 
 fn ontology_iri(model: &Model) -> Option<String> {
@@ -440,30 +345,32 @@ fn xref_extract(model: Option<Model>, args: &[String]) -> Result<()> {
 
     // The set the mappings go into: the one in the file, whole (`--append`) or without
     // its mappings (`--replace`), the one a metadata file describes, or a new one.
-    let metadata = opts.one("metadata").map(Path::new);
-    let mut ms = if opts.has("append") || opts.has("replace") {
+    let metadata = opts.one("metadata");
+    let mut set = if opts.has("append") || opts.has("replace") {
         let file = dest.context("sssom:xref-extract: --append and --replace name the set by --mapping-file")?;
-        let mut set = read_set(file, metadata)?;
+        // It is a table, whatever its name.
+        let table = read::Options { format: Some(read::Format::Tsv), ..Default::default() };
+        let mut set = read::file(file, metadata, &table)?;
         if opts.has("replace") {
             set.mappings.clear();
         }
+        // How many mappings an entity has is another number with those that come to them.
+        for mapping in &mut set.mappings {
+            mapping.set("mapping_cardinality", None);
+        }
         set
     } else if let Some(metadata) = metadata {
-        let text = std::fs::read_to_string(metadata).with_context(|| format!("reading {}", metadata.display()))?;
-        let mut set = sio::read_metadata(&text).with_context(|| format!("reading {}", metadata.display()))?;
-        refer_by_iri(&mut set).with_context(|| format!("reading {}", metadata.display()))?;
-        set
+        read::header(metadata, &read::Options { checked: read::Checked::Nothing, ..Default::default() })?
     } else {
-        MappingSet::new()
+        Set::default()
     };
     if opts.has("add-pubdate") {
-        ms.metadata.insert("publication_date".into(), serde_yaml::Value::String(crate::plan::today()));
-        ms.dates.insert("publication_date".into());
+        set.set_text("publication_date", &crate::plan::today());
     }
 
     // The prefixes the command line has, and those of the set the mappings go into.
-    let mut prefixes: BTreeMap<String, String> = model.context.entries().into_iter().collect();
-    prefixes.extend(ms.curie_map.clone());
+    let mut prefixes: Prefixes = model.context.entries().into_iter().collect();
+    prefixes.extend(&set.prefixes);
 
     // prefix → predicate map from treat-xrefs-as-* plus --map-prefix-to-predicate.
     //
@@ -489,17 +396,10 @@ fn xref_extract(model: Option<Model>, args: &[String]) -> Result<()> {
         of_unknown_prefixes: opts.has("permissive"),
     };
     let found = xref_mappings(&model, &prefixes, &pred_map, which);
-    // The rows stand in the order of their IRIs, which is why every `skos:` predicate
-    // (`http://…`) precedes `semapv:crossSpeciesExactMatch` (`https://…`), and why one
-    // `--map-prefix-to-predicate` gives by a CURIE follows both. A row with no label
-    // stands where the label `null` would.
-    ms.mappings.extend(found.mappings);
-    ms.mappings.sort_by_cached_key(|m| {
-        let cell = |slot: &str| m.get(slot).cloned();
-        let label = cell("subject_label").unwrap_or_else(|| "null".to_string());
-        (cell("subject_id"), label, cell("predicate_id"), cell("object_id"), cell("mapping_justification"))
-    });
-    ms.mappings.dedup();
+    // Each is there once, whether the set had it or the ontology says it twice.
+    set.mappings.extend(found.mappings);
+    set.mappings.sort_by(Mapping::order);
+    set.mappings.dedup();
 
     // `mapping_cardinality` is what `--drop-duplicates` decides by, so it is
     // computed only when that option is given — and then it stays on the rows it
@@ -512,8 +412,9 @@ fn xref_extract(model: Option<Model>, args: &[String]) -> Result<()> {
     // UBERON:0006376 xrefs both `EMAPA:29671` and `MA:0002628`, so it is `1:n` —
     // and stays `1:n` on the one row that survives.
     if opts.has("drop-duplicates") {
-        ms.set_mapping_cardinality();
-        drop_duplicates(&mut ms);
+        let all: Vec<usize> = (0..set.mappings.len()).collect();
+        Set::fill_cardinality(&mut set.mappings, &all, &[]);
+        set.mappings.retain(|mapping| !matches!(mapping.text("mapping_cardinality"), Some("n:1" | "n:n")));
         if verbose {
             report_dropped_duplicates(&found.identities);
         }
@@ -522,30 +423,23 @@ fn xref_extract(model: Option<Model>, args: &[String]) -> Result<()> {
     // Set-level metadata: what the command line says, else what the set already does,
     // else what the ontology says about itself.
     if let Some(id) = opts.one("set_id") {
-        ms.metadata.insert("mapping_set_id".into(), serde_yaml::Value::String(id.to_string()));
-    } else if let (Some(s), false) = (&ontology_iri(&model), ms.metadata.contains_key("mapping_set_id")) {
-        let stem = s.strip_suffix(".owl").unwrap_or(s);
-        ms.metadata.insert(
-            "mapping_set_id".into(),
-            serde_yaml::Value::String(format!("{stem}/mappings.sssom.tsv")),
-        );
+        set.set_text("mapping_set_id", id);
+    } else if let (Some(iri), None) = (ontology_iri(&model), set.text("mapping_set_id")) {
+        set.set_text("mapping_set_id", &format!("{}/mappings.sssom.tsv", iri.strip_suffix(".owl").unwrap_or(&iri)));
     }
-    let of_ontology = || ontology_annotation_iri(&model, "http://purl.org/dc/terms/license");
     if let Some(license) = opts.one("set_license") {
-        ms.metadata.insert("license".into(), serde_yaml::Value::String(license.to_string()));
-    } else if let (false, Some(license)) = (ms.metadata.contains_key("license"), of_ontology()) {
-        ms.metadata.insert("license".into(), serde_yaml::Value::String(license));
+        set.set_text("license", license);
+    } else if set.text("license").is_none() {
+        if let Some(license) = ontology_annotation_iri(&model, "http://purl.org/dc/terms/license") {
+            set.set_text("license", &license);
+        }
     }
 
-    // A table names its terms by CURIEs. curie_map: the prefixes of what is written, so
-    // one whose every cross-reference was dropped as a duplicate is not declared.
-    ms.curie_map.extend(found.prefixes);
-    let declared = PrefixMap::new(ms.effective_prefixes());
-    each_reference(&mut ms, |id| declared.shorten(id));
-    ms.prune_curie_map();
-
-    let as_they_stand = super::typed::write::Options { sort: false, ..Default::default() };
-    let tsv = super::typed::write::table(super::typed::Set::of(&ms), &as_they_stand, Default::default());
+    // A table names its terms by CURIEs, and declares the prefixes of what is written: one
+    // whose every cross-reference was dropped as a duplicate is not declared.
+    set.prefixes.extend(&found.prefixes);
+    let extracted = set.mappings.len();
+    let tsv = write::table(set, &write::Options::default(), Default::default());
     match dest {
         Some(path) => {
             if let Some(parent) = Path::new(path).parent().filter(|p| !p.as_os_str().is_empty()) {
@@ -555,7 +449,7 @@ fn xref_extract(model: Option<Model>, args: &[String]) -> Result<()> {
         }
         None => print!("{tsv}"),
     }
-    eprintln!("sssom:xref-extract: extracted {} mapping(s)", ms.mappings.len());
+    eprintln!("sssom:xref-extract: extracted {extracted} mapping(s)");
     if verbose {
         let ms_elapsed = started.elapsed().as_millis() as f64 / 1000.0;
         let mut secs = format!("{ms_elapsed}");
@@ -570,8 +464,8 @@ fn xref_extract(model: Option<Model>, args: &[String]) -> Result<()> {
 /// The hash of an extracted mapping as a record of its forty-nine fields, of
 /// which an extracted mapping sets six: a null field counts 43, a set one its
 /// string hash, folded in field order with 59.
-fn mapping_record_hash(m: &super::Mapping) -> i32 {
-    let hash = |slot: &str| m.get(slot).map(|cell| crate::owlapi_hash::java_string_hash(cell));
+fn mapping_record_hash(m: &Mapping) -> i32 {
+    let hash = |slot: &str| m.text(slot).map(crate::owlapi_hash::java_string_hash);
     let mut fields: [Option<i32>; 49] = [None; 49];
     fields[3] = hash("subject_id");
     fields[4] = hash("subject_label");
@@ -634,9 +528,9 @@ struct Extracted {
 struct Found {
     /// Each with its entities by their IRIs, but for a predicate the command line gives
     /// and a cross-reference of an unknown prefix, which are as they are written.
-    mappings: Vec<super::Mapping>,
+    mappings: Vec<Mapping>,
     /// The prefixes their subjects, predicates and objects have.
-    prefixes: BTreeMap<String, String>,
+    prefixes: Prefixes,
     /// What identifies each to the warnings: its hash as a record of the mapping's fields,
     /// and its subject and object identifiers.
     identities: Vec<(i32, String, String)>,
@@ -658,11 +552,11 @@ struct Found {
 /// prefixes CL never cross-references.
 fn xref_mappings(
     model: &Model,
-    prefixes: &BTreeMap<String, String>,
+    prefixes: &Prefixes,
     pred_map: &BTreeMap<String, String>,
     which: Extracted,
 ) -> Found {
-    let (labels, obsolete) = labels_and_obsoletes(model.ont.iter());
+    let (labels, obsolete) = (labels_for_sets(model), deprecated(model.ont.iter()));
     let root = |ac: &AnnotatedComponent<Str>| !model.imported_components.contains(ac);
     let classes: HashSet<String> = model
         .ont
@@ -674,9 +568,9 @@ fn xref_mappings(
         })
         .collect();
 
-    let by_length = PrefixMap::new(prefixes.clone());
+    let by_length = Namespaces::of(prefixes);
     let source_iri = ontology_iri(model);
-    let mut found = Found { mappings: Vec::new(), prefixes: BTreeMap::new(), identities: Vec::new() };
+    let mut found = Found { mappings: Vec::new(), prefixes: Prefixes::default(), identities: Vec::new() };
 
     for ac in model.ont.iter() {
         if !root(ac) {
@@ -704,59 +598,28 @@ fn xref_mappings(
         let subject = by_length.split(&subject_iri);
         let named = [Some(prefix), subject.map(|(prefix, _)| prefix), which.all.then_some("oboInOwl")];
         for prefix in named.into_iter().flatten() {
-            if let Some((prefix, namespace)) = prefixes.get_key_value(prefix) {
-                found.prefixes.insert(prefix.clone(), namespace.clone());
+            if let Some(namespace) = prefixes.get(prefix) {
+                found.prefixes.set(prefix, namespace);
             }
         }
-        let mut m = super::Mapping::new();
-        m.insert("subject_id".into(), subject_iri.clone());
-        if let Some(l) = labels.get(&subject_iri) {
-            m.insert("subject_label".into(), l.clone());
+        let mut m = Mapping::default();
+        m.set_text("subject_id", &subject_iri);
+        if let Some(label) = labels.get(subject_iri.as_str()) {
+            m.set_text("subject_label", label);
         }
-        m.insert("predicate_id".into(), predicate);
-        m.insert("object_id".into(), object);
-        m.insert("mapping_justification".into(), "https://w3id.org/semapv/vocab/UnspecifiedMatching".into());
+        m.set_text("predicate_id", &predicate);
+        m.set_text("object_id", &object);
+        m.set_text("mapping_justification", "https://w3id.org/semapv/vocab/UnspecifiedMatching");
         // Every row's subject comes from this ontology; the writer condenses the
         // shared value into the set's `subject_source`, so a set with no rows
         // states none.
-        if let Some(s) = &source_iri {
-            m.insert("subject_source".into(), s.clone());
+        if let Some(source) = &source_iri {
+            m.set_text("subject_source", source);
         }
         found.identities.push((mapping_record_hash(&m), by_length.shorten(&subject_iri), xref.clone()));
         found.mappings.push(m);
     }
     found
-}
-
-/// `--drop-duplicates`: drop mappings whose cardinality is many-to-one or
-/// many-to-many (keep 1:1 and 1:n).
-fn drop_duplicates(ms: &mut MappingSet) {
-    // subject → #distinct objects, object → #distinct subjects.
-    let mut by_subj: HashMap<&str, HashSet<&str>> = HashMap::new();
-    let mut by_obj: HashMap<&str, HashSet<&str>> = HashMap::new();
-    for m in &ms.mappings {
-        let (Some(s), Some(o)) = (m.get("subject_id"), m.get("object_id")) else { continue };
-        by_subj.entry(s).or_default().insert(o);
-        by_obj.entry(o).or_default().insert(s);
-    }
-    let drop: Vec<bool> = ms
-        .mappings
-        .iter()
-        .map(|m| {
-            let (Some(s), Some(o)) = (m.get("subject_id"), m.get("object_id")) else {
-                return false;
-            };
-            // object mapped by many subjects → many-to-one / many-to-many: drop.
-            by_obj.get(o.as_str()).map(|set| set.len() > 1).unwrap_or(false)
-                && by_subj.get(s.as_str()).map(|_| true).unwrap_or(false)
-        })
-        .collect();
-    let mut i = 0;
-    ms.mappings.retain(|_| {
-        let keep = !drop[i];
-        i += 1;
-        keep
-    });
 }
 
 // ───────────────────────────── SSSOM/T inject ───────────────────────────────
@@ -800,8 +663,9 @@ const INJECT_FLAGS: &[&str] = &[
 
 /// Apply `sssom:inject` and return the ontology it leaves in flight: the input
 /// with the generated axioms in it, or without them under `--no-merge`. A bridge
-/// file and dispatched files are written on the way; the caller writes `-o`.
-pub fn inject(model: Option<Model>, args: &[String]) -> Result<Model> {
+/// file, dispatched files and the output are written on the way. Where no command
+/// follows (`goes_on`) and it has no output, the axioms go nowhere but those files.
+pub fn inject(model: Option<Model>, args: &[String], goes_on: bool) -> Result<Model> {
     refuse_unknown_options("sssom:inject", args, INJECT_VALUED, INJECT_FLAGS)?;
     let opts = parse_opts(args, INJECT_VALUED);
     // `--create`: the axioms go into an ontology of their own, which starts with
@@ -816,67 +680,61 @@ pub fn inject(model: Option<Model>, args: &[String]) -> Result<Model> {
         load_model(model, &opts)?
     };
 
-    // Load and concatenate the mapping sets.
+    // The mapping sets as one: what the first says of itself is what the mappings of them all
+    // are then a set of, and the prefixes of another are for its own CURIEs.
     let direct = opts.has("direct");
-    let mut ms = MappingSet::new();
-    let mut parts = Vec::new();
-    for f in opts.many("sssom") {
-        parts.push(read_set(f, opts.one("sssom_metadata").map(Path::new))?);
-    }
+    let mut sets = opts.many("sssom").iter().map(|file| read_set(file, opts.one("sssom_metadata"))).collect::<Result<Vec<_>>>()?;
     if opts.has("extract") {
-        parts.push(cross_references(&model));
+        sets.push(cross_references(&model));
     }
-    if parts.is_empty() {
-        bail!("sssom:inject: no mapping set: give one with --sssom, or --extract");
-    }
-    // What the first set declares and says of itself is what the mappings of them all are
-    // then a set of; the prefixes of another are for its own CURIEs.
-    let declared_by_set = parts[0].curie_map.clone();
-    for (at, mut part) in parts.into_iter().enumerate() {
-        // What a set says of all its mappings, each of them says.
-        part.propagate();
-        if at == 0 {
-            ms.metadata = part.metadata;
-        }
-        ms.mappings.extend(part.mappings);
-    }
+    let mut sets = sets.into_iter();
+    let mut set = sets.next().context("sssom:inject: no mapping set: give one with --sssom, or --extract")?;
+    set.mappings.extend(sets.flat_map(|other| other.mappings));
 
     // The prefixes the rules are read by, and shorten an IRI with: the ones every set
     // has, those of the command line's prefix map, the first set's where asked for, and
     // the ruleset's own, a later one of a name in place of an earlier.
-    let mut prefixes = match opts.has("no-default-prefixes") {
-        true => builtin_prefixes().collect(),
-        false => rule_prefixes(&model),
-    };
+    let mut prefixes = if opts.has("no-default-prefixes") { Prefixes::builtin() } else { rule_prefixes(&model) };
     if opts.has("use-input-prefix-map") {
-        prefixes.extend(declared_by_set);
+        prefixes.extend(&set.prefixes);
     }
-    let mut ruleset = match opts.one("ruleset") {
-        Some(path) => {
-            if let Some(reasoner) = opts.one("reasoner") {
-                crate::cmd::reason::ReasonerKind::parse(reasoner)?;
-            }
-            let text = std::fs::read_to_string(path).with_context(|| format!("reading ruleset {path}"))?;
-            parse_ruleset(&text, prefixes).with_context(|| format!("the ruleset {path}"))?
+    let ontology = InFlight::new(&model);
+    let mut rules = Rules::new(&prefixes, Some(&ontology as &dyn Ontology));
+    if let Some(path) = opts.one("ruleset") {
+        if let Some(reasoner) = opts.one("reasoner") {
+            crate::cmd::reason::ReasonerKind::parse(reasoner)?;
         }
-        None => Ruleset { prefixes: PrefixMap::new(prefixes), ..Ruleset::default() },
-    };
-    let mut rules = option_rules(&opts, &ruleset.prefixes)?;
-    rules.append(&mut ruleset.rules);
+        let text = std::fs::read_to_string(path).with_context(|| format!("reading ruleset {path}"))?;
+        rules.read(&text).with_context(|| format!("the ruleset {path}"))?;
+    }
+    rules.begin_with(option_rules(&opts, &rules, &ontology)?);
     // A run of the rules of some tags leaves out every other, and the options' too; one
     // without the rules of some tags is asked for where no such run is.
     let (include, exclude) = (opts.many("include"), opts.many("exclude"));
-    rules.retain(|rule| match include.is_empty() {
-        true => !rule.tags.iter().any(|t| exclude.contains(t)),
-        false => rule.tags.iter().any(|t| include.contains(t)),
+    rules.retain(|tags| match include.is_empty() {
+        true => !tags.iter().any(|t| exclude.contains(t)),
+        false => tags.iter().any(|t| include.contains(t)),
     });
 
-    ms.set_mapping_cardinality();
-    let names = Names::new(&model, &ms, &ruleset);
-    // Run the rules (the engine borrows the model; drop it before reusing `model`).
-    let mut out = Engine::new(&model, &ruleset.prefixes, &names, &ruleset.defaults).run(&mut ms, &rules)?;
+    let all: Vec<usize> = (0..set.mappings.len()).collect();
+    Set::fill_cardinality(&mut set.mappings, &all, &[]);
+    // The axioms by the tag of their rule, those of a rule with none under the empty one.
+    let mut out: BTreeMap<String, Vec<AnnotatedComponent<Str>>> = BTreeMap::new();
+    let axioms = Axioms::new(&ontology, &rules);
+    rules.run(std::mem::take(&mut set.mappings), |axiom, tags, mappings, at| {
+        let made = axioms.of(axiom, &mappings[at])?;
+        match tags {
+            [] => out.entry(String::new()).or_default().extend(made),
+            tags => {
+                for tag in tags {
+                    out.entry(tag.clone()).or_default().extend(made.iter().cloned());
+                }
+            }
+        }
+        Ok(())
+    })?;
     if opts.has("error-on-unshortenable-iris") {
-        let iris = ruleset.prefixes.unshortened();
+        let iris = rules.names().namespaces.unshortened();
         if !iris.is_empty() {
             bail!("{} IRI(s) that no declared prefix shortens: {}", iris.len(), iris.join(", "));
         }
@@ -905,20 +763,8 @@ pub fn inject(model: Option<Model>, args: &[String]) -> Result<Model> {
                 viri: None,
             }));
         }
-        match opts.one("bridge_format") {
-            Some(f) => crate::io::save_as(&mut m, Path::new(bridge), crate::io::Format::from_name(f)?),
-            None => crate::io::save(&mut m, Path::new(bridge)),
-        }
-        .with_context(|| format!("writing bridge {bridge}"))?;
-    }
-
-    // `--no-merge`: the generated axioms do NOT go into the in-flight ontology.
-    // With it, a `-o` writes the input back unchanged; without it, `-o` writes the
-    // input plus the axioms.
-    if opts.has("no-merge") {
-        for (_, axs) in out.iter_mut() {
-            axs.clear();
-        }
+        let format = opts.one("bridge_format").map(crate::io::Format::from_name).transpose()?;
+        write_bridge(&mut m, Path::new(bridge), format, &model)?;
     }
 
     if let Some(dispatch) = opts.one("dispatch") {
@@ -932,7 +778,16 @@ pub fn inject(model: Option<Model>, args: &[String]) -> Result<Model> {
             .one("version")
             .map(str::to_string)
             .unwrap_or_else(crate::plan::today);
-        write_dispatched(&names, &mut out, &table, &dir, &version)?;
+        write_dispatched(&axioms, &out, &table, &dir, &version, &model)?;
+    }
+    // `--no-merge`: the generated axioms do NOT go into the in-flight ontology.
+    // With it, a `-o` writes the input back unchanged; without it, `-o` writes the
+    // input plus the axioms.
+    if opts.has("no-merge") {
+        out.clear();
+    }
+    drop((axioms, rules));
+    if !goes_on && opts.one("output").is_none() {
         return Ok(model);
     }
     // The generated axioms go INTO the ontology in flight: what comes out is the
@@ -952,772 +807,84 @@ pub fn inject(model: Option<Model>, args: &[String]) -> Result<Model> {
     // A mapping set exported as an ontology is that set: its id is the ontology's
     // IRI and what it says of itself annotates the ontology.
     if generated && direct && opts.has("create") {
-        describe_as(&ms, &mut m);
+        describe_as(&set, &mut m);
     }
+    save_output(&mut m, &opts)?;
     Ok(m)
 }
 
 /// The rules the options of `sssom:inject` stand for, in the order they run: all of them
-/// before the ruleset's.
-fn option_rules(opts: &Opts, prefixes: &PrefixMap) -> Result<Vec<Rule>> {
-    let slot = |written: &str| Argument::parse(written, prefixes);
-    let mut rules = Vec::new();
-    let mut add = |filter: Filter, action: Action| rules.push(Rule { tags: Vec::new(), filter, counts: false, action });
-    let except = |filter: Filter| Filter::Not(Box::new(filter));
+/// before the ruleset's, and read by the same prefixes.
+fn option_rules<'a>(
+    opts: &Opts,
+    rules: &Rules<'a, Axiom<'a>>,
+    ontology: &'a InFlight<'a>,
+) -> Result<Vec<(Filter<'a>, First<Axiom<'a>>)>> {
+    let names = rules.names();
+    let entity = |written: &str, option: &str| {
+        let mut undeclared = BTreeSet::new();
+        let iri = names.prefixes.expand(written, &mut undeclared);
+        match undeclared.first() {
+            _ if !written.contains(':') => bail!("{option}: `{written}` is no CURIE"),
+            Some(prefix) => bail!("{option}: Undeclared prefix: {prefix}"),
+            None => Ok(iri),
+        }
+    };
+    let slot = |name: &str| Of::Mapping.slot(name).map(|(at, _)| at).expect("a mapping has the slot");
+    let mut first = Vec::new();
     if opts.has("invert") {
-        add(Filter::Always, Action::Invert);
+        first.push((Filter::All, First::Invert));
     }
     for (option, name) in [("only_subject_in", "subject_id"), ("only_object_in", "object_id")] {
         if let Some(prefix) = opts.one(option) {
-            let namespace = prefixes.entity(prefix).with_context(|| format!("--{}", option.replace('_', "-")))?;
-            add(except(Filter::Is { slot: name, pattern: Pattern::Prefix(namespace) }), Action::Stop);
+            let text = entity(prefix, &format!("--{}", option.replace('_', "-")))?;
+            first.push((Filter::Text { slot: slot(name), text, begins: true }.not(), First::Stop));
         }
     }
     // A side is there if the ontology has a class of its IRI that is not deprecated.
     for (option, name) in [("check-subject", "%{subject_id}"), ("check-object", "%{object_id}")] {
         if opts.has(option) {
-            let class = Argument::Iri("http://www.w3.org/2002/07/owl#Class".to_string());
-            let is_class = Filter::IsA { entity: slot(name)?, parent: class, kind: None };
-            add(except(is_class.and(Filter::Exists(slot(name)?))), Action::Stop);
+            let side = || Format::parse(name, names);
+            let class = Format::parse("http://www.w3.org/2002/07/owl#Class", names)?;
+            let is_class = Filter::IsA { entity: side()?, parent: class, among: None, ontology };
+            first.push((is_class.and(Filter::Exists(side()?, ontology)).not(), First::Stop));
         }
     }
-    let of = |subject: &str, object: &str| Filter::Cardinality(subject.to_string(), object.to_string());
     if opts.has("drop-duplicate-subjects") {
-        add(of("*", "n"), Action::Stop);
+        first.push((Filter::Cardinality(vec!["1:n", "n:n"]), First::Stop));
     }
     if opts.has("drop-duplicate-objects") {
-        add(of("n", "*"), Action::Stop);
+        first.push((Filter::Cardinality(vec!["n:1", "n:n"]), First::Stop));
     }
     if let Some(given) = opts.one("cross_species") {
         let (taxon, label) = given.split_once(',').map_or((given, None), |(taxon, label)| (taxon, Some(label)));
-        let is_cross_species = Filter::Is {
-            slot: "predicate_id",
-            pattern: Pattern::Text("https://w3id.org/semapv/vocab/crossSpeciesExactMatch".to_string()),
-        };
-        let taxon = prefixes.entity(taxon).context("--cross-species")?;
-        add(is_cross_species, Action::CrossSpecies { taxon, label: label.map(str::to_string) });
+        let text = "https://w3id.org/semapv/vocab/crossSpeciesExactMatch".to_string();
+        let is_cross_species = Filter::Text { slot: slot("predicate_id"), text, begins: false };
+        let taxon = entity(taxon, "--cross-species")?;
+        first.push((is_cross_species, First::Make(Axiom::CrossSpecies { taxon, label: label.map(str::to_string) })));
     }
     if opts.has("direct") {
-        add(Filter::Always, Action::Direct);
+        first.push((Filter::All, First::Make(Axiom::Direct(Annots::of_direct()))));
     }
     if opts.has("hasdbxref") {
-        let annotate = Action::Annotate {
-            entity: slot("%{subject_id}")?,
-            prop: Argument::Iri(HAS_DBXREF.to_string()),
-            value: slot("%{object_id|short}")?,
+        let annotate = Axiom::Annotation {
+            entity: Format::parse("%{subject_id}", names)?,
+            property: Format::parse(HAS_DBXREF, names)?,
+            value: Format::parse("%{object_id|short}", names)?,
             kind: ValueKind::Text,
             annots: Annots::default(),
         };
-        add(Filter::Always, annotate);
+        first.push((Filter::All, First::Make(annotate)));
     }
-    Ok(rules)
+    Ok(first)
 }
 
 /// The mappings that the ontology's own cross-references are, as
 /// `sssom:xref-extract` finds them with none of its options.
-fn cross_references(model: &Model) -> MappingSet {
-    let prefixes: BTreeMap<String, String> = model.context.entries().into_iter().collect();
+fn cross_references(model: &Model) -> Set {
+    let prefixes: Prefixes = model.context.entries().into_iter().collect();
     let found = xref_mappings(model, &prefixes, &treat_xrefs_predicates(model), Extracted::default());
-    MappingSet { curie_map: found.prefixes, mappings: found.mappings, ..MappingSet::new() }
-}
-
-// ─────────────────────── the direct translation of a mapping ───────────────────
-
-/// Predicates a mapping asserts as an annotation on its subject, whatever the
-/// ontology in flight says of them.
-const ANNOTATION_PREDICATES: &[&str] = &[
-    "http://www.geneontology.org/formats/oboInOwl#hasDbXref",
-    "http://www.w3.org/2000/01/rdf-schema#seeAlso",
-    "http://www.w3.org/2004/02/skos/core#exactMatch",
-    "http://www.w3.org/2004/02/skos/core#closeMatch",
-    "http://www.w3.org/2004/02/skos/core#relatedMatch",
-    "http://www.w3.org/2004/02/skos/core#narrowMatch",
-    "http://www.w3.org/2004/02/skos/core#broadMatch",
-    "https://w3id.org/semapv/vocab/crossSpeciesExactMatch",
-    "https://w3id.org/semapv/vocab/crossSpeciesCloseMatch",
-    "https://w3id.org/semapv/vocab/crossSpeciesNarrowMatch",
-    "https://w3id.org/semapv/vocab/crossSpeciesBroadMatch",
-];
-
-/// The namespaces the slot properties are written in.
-const SLOT_PROPERTY_PREFIXES: [(&str, &str); 6] = [
-    ("sssom", "https://w3id.org/sssom/"),
-    ("dcterms", "http://purl.org/dc/terms/"),
-    ("pav", "http://purl.org/pav/"),
-    ("prov", "http://www.w3.org/ns/prov#"),
-    ("rdfs", "http://www.w3.org/2000/01/rdf-schema#"),
-    ("owl", "http://www.w3.org/2002/07/owl#"),
-];
-
-/// Leave out of a set the slots that the version it declares does not have, 1.0 if it
-/// declares none: `predicate_type` in a set that does not say it is 1.1 decides nothing.
-fn leave_out_newer_slots(set: &mut MappingSet) {
-    use super::conformance::{SET_SLOTS_ADDED_1_1, SLOTS_ADDED_1_1, SSSOM_VERSION_1_1};
-    let declared = set.metadata.get("sssom_version").map(super::value_to_cell);
-    if declared.as_deref() == Some(SSSOM_VERSION_1_1) {
-        return;
-    }
-    for slot in SLOTS_ADDED_1_1 {
-        set.metadata.remove(*slot);
-        for m in &mut set.mappings {
-            m.remove(*slot);
-        }
-    }
-    for slot in SET_SLOTS_ADDED_1_1 {
-        set.metadata.remove(*slot);
-    }
-}
-
-/// What an enumerated slot value is the name of.
-fn enumerated_iri(value: &str) -> Option<&'static str> {
-    Some(match value {
-        "owl class" => "http://www.w3.org/2002/07/owl#Class",
-        "owl object property" => "http://www.w3.org/2002/07/owl#ObjectProperty",
-        "owl data property" => "http://www.w3.org/2002/07/owl#DatatypeProperty",
-        "owl annotation property" => "http://www.w3.org/2002/07/owl#AnnotationProperty",
-        "owl named individual" => "http://www.w3.org/2002/07/owl#NamedIndividual",
-        "skos concept" => "http://www.w3.org/2004/02/skos/core#Concept",
-        "rdfs resource" => "http://www.w3.org/2000/01/rdf-schema#Resource",
-        "rdfs class" => "http://www.w3.org/2000/01/rdf-schema#Class",
-        "rdfs literal" => "http://www.w3.org/2000/01/rdf-schema#Literal",
-        "rdfs datatype" => "http://www.w3.org/2000/01/rdf-schema#Datatype",
-        "rdf property" => "http://www.w3.org/1999/02/22-rdf-syntax-ns#Property",
-        "composed entity expression" => "https://w3id.org/sssom/ComposedEntityExpression",
-        "Not" => "https://w3id.org/sssom/NegatedPredicate",
-        _ => return None,
-    })
-}
-
-/// The annotation property a slot is written with.
-fn slot_property(slot: &str) -> String {
-    let curie = super::slot_predicate(slot);
-    match curie.split_once(':') {
-        Some((p, local)) => match SLOT_PROPERTY_PREFIXES.iter().find(|(prefix, _)| *prefix == p) {
-            Some((_, ns)) => format!("{ns}{local}"),
-            None => curie,
-        },
-        None => curie,
-    }
-}
-
-/// The values a mapping's cell holds: one, or for a multivalued slot those between its `|`s.
-fn slot_values(slot: &str, cell: &str) -> Vec<String> {
-    if super::MULTIVALUED_SLOTS.contains(&slot) {
-        cell.split('|').map(|v| v.trim().to_string()).collect()
-    } else {
-        vec![cell.to_string()]
-    }
-}
-
-/// A slot's value(s) as annotations: an entity reference is an IRI, a URI an
-/// `xsd:anyURI`, a number an `xsd:double`, a date an `xsd:date`, anything else a
-/// plain literal. A multivalued slot gives one annotation per value.
-fn slot_annotations(slot: &str, values: &[String]) -> Vec<Annotation<Str>> {
-    let build = horned_owl::model::Build::new();
-    let property = build.annotation_property(slot_property(slot));
-    let typed = |literal: String, datatype: &str| Literal::Datatype {
-        literal,
-        datatype_iri: build.iri(format!("http://www.w3.org/2001/XMLSchema#{datatype}")),
-    };
-    values
-        .iter()
-        .filter(|v| !v.is_empty())
-        .map(|v| {
-            let enumerated = matches!(slot, "subject_type" | "object_type" | "predicate_type" | "predicate_modifier");
-            let av = if let Some(iri) = enumerated.then(|| enumerated_iri(v)).flatten() {
-                AnnotationValue::IRI(build.iri(iri))
-            } else if super::is_entity_reference(slot) {
-                AnnotationValue::IRI(build.iri(v.as_str()))
-            } else if super::URI_SLOTS.contains(&slot) {
-                AnnotationValue::Literal(typed(v.clone(), "anyURI"))
-            } else if super::NUMERIC_SLOTS.contains(&slot) {
-                let text = v.parse::<f64>().map(crate::java_number::double_to_string).unwrap_or_else(|_| v.clone());
-                AnnotationValue::Literal(typed(text, "double"))
-            } else if matches!(slot, "mapping_date" | "publication_date" | "review_date") {
-                AnnotationValue::Literal(typed(v.clone(), "date"))
-            } else {
-                AnnotationValue::Literal(Literal::Simple { literal: v.clone() })
-            };
-            Annotation { ann: Default::default(), ap: property.clone(), av }
-        })
-        .collect()
-}
-
-/// A mapping as the axiom the standard says it is, annotated with the mapping's
-/// metadata.
-///
-/// What kind of axiom follows from the predicate: what the mapping says its
-/// `predicate_type` is; else `owl:equivalentClass`, `rdfs:subClassOf`, their two
-/// counterparts for properties and the [`ANNOTATION_PREDICATES`]; else what the ontology in
-/// flight has the predicate as. An annotation property asserts `predicate(subject,
-/// object)`, and so does a predicate that is none of these; an object property between two
-/// classes says `subject ⊑ predicate some object`.
-///
-/// An `owl:equivalentClass` mapping states the object equivalent to ITSELF, not to
-/// the subject, in the plugin ODK runs (sssom-java 1.10.0). That says nothing, and
-/// no file the plugin writes carries it; what is left is that the object is
-/// declared a class. The one trace this does not reproduce is in the functional
-/// syntax written in the same run, which heads an empty section with the class's
-/// name: a comment and three blank lines.
-fn direct_axiom(m: &super::Mapping, ontology: &Ontology) -> Option<AnnotatedComponent<Str>> {
-    use crate::sig::kind;
-    use horned_owl::model::{
-        EquivalentDataProperties, EquivalentObjectProperties, ObjectPropertyExpression as OPE,
-        SubAnnotationPropertyOf, SubDataPropertyOf, SubObjectPropertyExpression, SubObjectPropertyOf,
-    };
-    let build = horned_owl::model::Build::new();
-    let field = |slot: &str| m.get(slot).filter(|v| !v.is_empty());
-    let (subject, predicate, object) = (field("subject_id")?, field("predicate_id")?, field("object_id")?);
-    let asserts = || {
-        Component::AnnotationAssertion(AnnotationAssertion {
-            subject: AnnotationSubject::IRI(build.iri(subject.as_str())),
-            ann: Annotation {
-                ann: Default::default(),
-                ap: build.annotation_property(predicate.as_str()),
-                av: AnnotationValue::IRI(build.iri(object.as_str())),
-            },
-        })
-    };
-    let relates = || {
-        Component::SubClassOf(SubClassOf {
-            sub: CE::Class(build.class(subject.as_str())),
-            sup: CE::ObjectSomeValuesFrom {
-                ope: OPE::ObjectProperty(build.object_property(predicate.as_str())),
-                bce: Box::new(CE::Class(build.class(object.as_str()))),
-            },
-        })
-    };
-    // What a side is: what the mapping says, else what the ontology has it as.
-    const PROPERTIES: [(&str, u8); 3] = [
-        ("owl object property", kind::OBJECT_PROPERTY),
-        ("owl annotation property", kind::ANNOTATION_PROPERTY),
-        ("owl data property", kind::DATA_PROPERTY),
-    ];
-    let stated = |slot: &str| field(slot).map(String::as_str);
-    let property = |slot: &str, iri: &str| match stated(slot) {
-        Some(stated) => PROPERTIES.iter().find(|(name, _)| *name == stated).map(|(_, kind)| *kind),
-        None => PROPERTIES.iter().find(|(_, kind)| ontology.is(iri, *kind)).map(|(_, kind)| *kind),
-    };
-    let is_class = |slot: &str, iri: &str| match stated(slot) {
-        Some(stated) => matches!(stated, "owl class" | "rdfs class" | "rdfs resource"),
-        None => ontology.is(iri, kind::CLASS),
-    };
-    // The kind of property both sides are, where they are one.
-    let of_properties = || {
-        let subject = property("subject_type", subject)?;
-        (property("object_type", object) == Some(subject)).then_some(subject)
-    };
-    let object_property = |iri: &str| OPE::ObjectProperty(build.object_property(iri));
-    let by_vocabulary = match predicate.as_str() {
-        "http://www.w3.org/2002/07/owl#equivalentClass" => {
-            Some(Component::DeclareClass(horned_owl::model::DeclareClass(build.class(object.as_str()))))
-        }
-        "http://www.w3.org/2000/01/rdf-schema#subClassOf" => Some(Component::SubClassOf(SubClassOf {
-            sub: CE::Class(build.class(subject.as_str())),
-            sup: CE::Class(build.class(object.as_str())),
-        })),
-        "http://www.w3.org/2002/07/owl#equivalentProperty" => match of_properties() {
-            Some(kind::OBJECT_PROPERTY) => Some(Component::EquivalentObjectProperties(EquivalentObjectProperties(
-                [subject, object].map(|iri| object_property(iri)).to_vec(),
-            ))),
-            Some(kind::DATA_PROPERTY) => Some(Component::EquivalentDataProperties(EquivalentDataProperties(
-                [subject, object].map(|iri| build.data_property(iri.as_str())).to_vec(),
-            ))),
-            _ => None,
-        },
-        "http://www.w3.org/2000/01/rdf-schema#subPropertyOf" => match of_properties() {
-            Some(kind::OBJECT_PROPERTY) => Some(Component::SubObjectPropertyOf(SubObjectPropertyOf {
-                sub: SubObjectPropertyExpression::ObjectPropertyExpression(object_property(subject)),
-                sup: object_property(object),
-            })),
-            Some(kind::DATA_PROPERTY) => Some(Component::SubDataPropertyOf(SubDataPropertyOf {
-                sub: build.data_property(subject.as_str()),
-                sup: build.data_property(object.as_str()),
-            })),
-            Some(kind::ANNOTATION_PROPERTY) => Some(Component::SubAnnotationPropertyOf(SubAnnotationPropertyOf {
-                sub: build.annotation_property(subject.as_str()),
-                sup: build.annotation_property(object.as_str()),
-            })),
-            _ => None,
-        },
-        iri if ANNOTATION_PREDICATES.contains(&iri) => Some(asserts()),
-        _ => None,
-    };
-    let component = match (stated("predicate_type"), by_vocabulary) {
-        (Some("owl annotation property"), _) => asserts(),
-        (Some("owl object property"), _) => relates(),
-        (_, Some(axiom)) => axiom,
-        _ if ontology.is(predicate, kind::ANNOTATION_PROPERTY) => asserts(),
-        _ if ontology.is(predicate, kind::OBJECT_PROPERTY)
-            && is_class("subject_type", subject)
-            && is_class("object_type", object) =>
-        {
-            relates()
-        }
-        _ => asserts(),
-    };
-    let mut axiom = AnnotatedComponent::from(component);
-    // A declaration is not a statement the mapping's metadata could be about.
-    if !matches!(axiom.component, Component::DeclareClass(_)) {
-        for slot in super::SLOT_ORDER {
-            if matches!(*slot, "subject_id" | "predicate_id" | "object_id" | "mapping_cardinality") {
-                continue;
-            }
-            let Some(cell) = field(slot) else { continue };
-            axiom.ann.extend(slot_annotations(slot, &slot_values(slot, cell)));
-        }
-    }
-    Some(axiom)
-}
-
-/// Make `m` the mapping set as an ontology: the set's id is its IRI, and
-/// everything else the set says of itself annotates it.
-fn describe_as(ms: &MappingSet, m: &mut Model) {
-    let build = horned_owl::model::Build::new();
-    for (slot, value) in &ms.metadata {
-        // The version is how the set is to be read, not something it says.
-        if matches!(slot.as_str(), "mapping_set_id" | "curie_map" | "extension_definitions" | "sssom_version") {
-            continue;
-        }
-        let values: Vec<String> = match value {
-            serde_yaml::Value::Sequence(items) => items
-                .iter()
-                .filter_map(|v| v.as_str().map(str::to_string).or_else(|| serde_yaml::to_string(v).ok()))
-                .map(|v| v.trim().to_string())
-                .collect(),
-            serde_yaml::Value::String(v) => vec![v.clone()],
-            other => serde_yaml::to_string(other).map(|v| vec![v.trim().to_string()]).unwrap_or_default(),
-        };
-        for ann in slot_annotations(slot, &values) {
-            m.ont.insert(Component::OntologyAnnotation(horned_owl::model::OntologyAnnotation(ann)));
-        }
-    }
-    if let Some(id) = ms.metadata.get("mapping_set_id").and_then(|v| v.as_str()) {
-        m.ont.insert(Component::OntologyID(horned_owl::model::OntologyID {
-            iri: Some(build.iri(id)),
-            viri: None,
-        }));
-    }
-}
-
-// ───────────────────────── SSSOM/T ruleset model ────────────────────────────
-
-#[derive(Debug)]
-enum Action {
-    /// Leave the mapping out from here on.
-    Stop,
-    Invert,
-    SetVar { name: String, value: Argument },
-    /// `annotate(entity, prop, value, /type="…")`: the entity annotated.
-    Annotate { entity: Argument, prop: Argument, value: Argument, kind: ValueKind, annots: Annots },
-    /// `create_axiom("…")`: an axiom in the Manchester syntax.
-    CreateAxiom { text: Text, annots: Annots },
-    /// `--direct`: the axiom the standard says a mapping is.
-    Direct,
-    /// `--cross-species TAXON,LABEL`: the subject is the object where it is part of a
-    /// member of the taxon, and is told from the object's own name by the label.
-    CrossSpecies { taxon: String, label: Option<String> },
-}
-
-/// What the value of an annotation is.
-#[derive(Debug, Clone)]
-enum ValueKind {
-    Text,
-    Iri,
-    Datatype(String),
-}
-
-/// What of a mapping annotates the axiom a rule makes of it.
-#[derive(Debug, Clone, Default)]
-struct Annots {
-    /// The slots `/annots="slot,…"` names: `metadata` for all but the three a mapping
-    /// is made of, `mapping` for those three, `all` for every one, and a name after a
-    /// `-` for one that is left out.
-    slots: Vec<&'static str>,
-    /// Whether each is annotated by the property of its own name in SSSOM's namespace,
-    /// `/annots_uris="direct"`, and not by the one the standard gives it.
-    by_name: bool,
-}
-
-/// One action, with everything that says which mappings it is for: a rule inside another
-/// has the tags of both, and is for the mappings both are for when it runs.
-#[derive(Debug)]
-struct Rule {
-    tags: Vec<String>,
-    filter: Filter,
-    /// Whether mappings are counted anew for it, if any have gone or been turned round
-    /// since they were.
-    counts: bool,
-    action: Action,
-}
-
-#[derive(Debug, Default)]
-struct Ruleset {
-    prefixes: PrefixMap,
-    rules: Vec<Rule>,
-    /// The variables a header-level `set_var(name, value)` sets for every mapping, in the
-    /// order the ruleset sets them; the first of a name is its value. They are DEFAULTS: a
-    /// rule may set the same name to something else.
-    defaults: Vec<(String, Argument)>,
-    /// The entities a `declare(…)` names, each with the kind it gives them.
-    declared: Vec<(String, String)>,
-}
-
-// ───────────────────────── SSSOM/T ruleset parser ───────────────────────────
-
-/// A statement of a ruleset: the text of it, and what stands in the braces that end it.
-struct Statement<'a> {
-    text: &'a str,
-    block: Option<&'a str>,
-}
-
-/// Read a ruleset, whose own prefixes join `prefixes`. What it holds that is no rule, and
-/// what owlmake has no rule for, is refused by name: a rule left out would be a build that
-/// makes fewer axioms and does not say so.
-fn parse_ruleset(text: &str, mut prefixes: Vec<(String, String)>) -> Result<Ruleset> {
-    let text = without_comments(text);
-    let (declarations, statements): (Vec<Statement>, Vec<Statement>) =
-        statements(&text).into_iter().partition(|s| s.text.starts_with("prefix "));
-    for declaration in declarations {
-        let Some((name, namespace)) = declaration.text["prefix ".len()..].split_once(':') else {
-            bail!("`{}`: a prefix is declared as `prefix NAME: <IRI>`", declaration.text);
-        };
-        let namespace = namespace.trim().trim_start_matches('<').trim_end_matches('>').trim();
-        prefixes.push((name.trim().to_string(), namespace.to_string()));
-    }
-    let mut ruleset = Ruleset { prefixes: PrefixMap::new(prefixes), ..Ruleset::default() };
-    for statement in statements {
-        if !read_directive(statement.text, &mut ruleset)? {
-            read_rule(&statement, None, &ruleset.prefixes, &mut ruleset.rules)?;
-        }
-    }
-    Ok(ruleset)
-}
-
-/// `text` with the comment of each line left out. A `#` in an `<IRI>` or in a string is
-/// text: `prefix oboInOwl: <http://www.geneontology.org/formats/oboInOwl#>` has one.
-fn without_comments(text: &str) -> String {
-    let mut cleaned = String::with_capacity(text.len());
-    for line in text.lines() {
-        let mut in_iri = false;
-        let mut cut = 0;
-        while let Some(&c) = line.as_bytes().get(cut) {
-            match c {
-                b'"' | b'\'' if !in_iri => {
-                    cut = past_string(line.as_bytes(), cut);
-                    continue;
-                }
-                b'<' => in_iri = true,
-                b'>' => in_iri = false,
-                b'#' if !in_iri => break,
-                _ => {}
-            }
-            cut += 1;
-        }
-        cleaned.push_str(&line[..cut]);
-        cleaned.push('\n');
-    }
-    cleaned
-}
-
-/// The statements of a ruleset, or of a block in one. A statement ends at a `;` or with
-/// the `{…}` it has, and the declaration of a prefix ends with its line.
-fn statements(text: &str) -> Vec<Statement<'_>> {
-    let bytes = text.as_bytes();
-    let mut found = Vec::new();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i].is_ascii_whitespace() || bytes[i] == b';' {
-            i += 1;
-            continue;
-        }
-        let start = i;
-        if text[start..].starts_with("prefix ") {
-            i += text[start..].find('\n').unwrap_or(text.len() - start);
-            found.push(Statement { text: text[start..i].trim().trim_end_matches(';').trim_end(), block: None });
-            continue;
-        }
-        let mut block = None;
-        while i < bytes.len() && bytes[i] != b';' {
-            match bytes[i] {
-                b'"' | b'\'' => {
-                    i = past_string(bytes, i);
-                    continue;
-                }
-                // The braces of `%{slot}` are a placeholder's.
-                b'%' if bytes.get(i + 1) == Some(&b'{') => i = past_braces(bytes, i + 1),
-                b'{' => {
-                    let end = past_braces(bytes, i);
-                    block = Some((i, end));
-                    i = end;
-                    break;
-                }
-                _ => i += 1,
-            }
-        }
-        found.push(match block {
-            Some((open, end)) => {
-                Statement { text: text[start..open].trim_end(), block: Some(&text[open + 1..(end - 1).max(open + 1)]) }
-            }
-            None => Statement { text: text[start..i].trim_end(), block: None },
-        });
-    }
-    found
-}
-
-/// Past the `}` that closes the `{` at `start`.
-fn past_braces(bytes: &[u8], start: usize) -> usize {
-    let (mut i, mut depth) = (start, 0);
-    while i < bytes.len() {
-        match bytes[i] {
-            b'"' | b'\'' => {
-                i = past_string(bytes, i);
-                continue;
-            }
-            b'{' => depth += 1,
-            b'}' => depth -= 1,
-            _ => {}
-        }
-        i += 1;
-        if depth == 0 {
-            break;
-        }
-    }
-    i
-}
-
-/// Take a statement that says something of the whole ruleset into it: `declare(entity, …,
-/// /type="…")`, entities its axioms may name although the ontology does not declare them,
-/// and `set_var(name, value)`, a variable every mapping has. `false` if it is neither.
-///
-/// UBERON's bridge ruleset opens with `set_var("TAXREL", BFO:0000050)` and then narrows it
-/// to `BFO:0000066` for the two mappings whose object is a life-stage class.
-fn read_directive(statement: &str, ruleset: &mut Ruleset) -> Result<bool> {
-    if let Some(args) = call_args(statement, "declare") {
-        let (entities, options): (Vec<_>, Vec<_>) =
-            split_top_commas(&args).into_iter().partition(|a| !a.trim_start().starts_with('/'));
-        let kind = option_of(&options, "type").unwrap_or("class".to_string());
-        if !["class", "object_property", "data_property", "individual", "datatype", "annotation_property"]
-            .contains(&kind.as_str())
-        {
-            bail!("`{statement}`: `{kind}` is no type of entity");
-        }
-        for entity in entities {
-            ruleset.declared.push((kind.clone(), ruleset.prefixes.entity(entity.trim())?));
-        }
-        return Ok(true);
-    }
-    if let Some(args) = call_args(statement, "set_var").map(|args| split_top_commas(&args)).filter(|a| a.len() == 2) {
-        ruleset.defaults.push((unquote(&args[0]), Argument::parse(&args[1], &ruleset.prefixes)?));
-        return Ok(true);
-    }
-    Ok(false)
-}
-
-/// Take a rule, `[tag] FILTER -> ACTION`, into `rules`: one for each action it has.
-///
-/// A rule may have a block in place of its action, `FILTER -> { ACTION; ACTION; }` or
-/// `FILTER { RULE RULE }`. Each statement in it is a rule too, or an action with no filter
-/// of its own, and has the tags and the filter of the rule `around` it. UBERON's bridges
-/// are almost entirely this form: every taxon-specific rule pairs an `EquivalentTo:` with a
-/// `SubClassOf:` inside one block.
-fn read_rule(
-    statement: &Statement,
-    around: Option<(&[String], &Filter)>,
-    prefixes: &PrefixMap,
-    rules: &mut Vec<Rule>,
-) -> Result<()> {
-    let (own_tags, rest) = parse_tags(statement.text);
-    let (filter, action) = match (statement.block, rest.split_once("->")) {
-        (Some(_), _) => (rest.trim().strip_suffix("->").unwrap_or(rest).trim(), ""),
-        (None, Some((filter, action))) => (filter.trim(), action.trim()),
-        (None, None) if around.is_some() => ("", rest.trim()),
-        (None, None) => bail!("`{}` is no rule: a rule is a filter, `->` and an action", statement.text),
-    };
-    let own = Filter::parse(filter, prefixes)?;
-    let (tags, filter) = match around {
-        Some((tags, filter)) => ([tags, &own_tags].concat(), filter.clone().and(own)),
-        None => (own_tags, own),
-    };
-    match statement.block {
-        Some(block) => {
-            for inside in statements(block) {
-                read_rule(&inside, Some((&tags, &filter)), prefixes, rules)?;
-            }
-        }
-        None => {
-            let counts = filter.asks_cardinality();
-            rules.push(Rule { tags, filter, counts, action: parse_action(action, prefixes)? });
-        }
-    }
-    Ok(())
-}
-
-/// Strip leading `[tag]` markers, returning the tags and the remainder.
-fn parse_tags(s: &str) -> (Vec<String>, &str) {
-    let mut tags = Vec::new();
-    let mut s = s.trim_start();
-    while let Some(rest) = s.strip_prefix('[') {
-        if let Some(end) = rest.find(']') {
-            tags.push(rest[..end].trim().to_string());
-            s = rest[end + 1..].trim_start();
-        } else {
-            break;
-        }
-    }
-    (tags, s)
-}
-
-fn parse_action(s: &str, prefixes: &PrefixMap) -> Result<Action> {
-    let s = s.trim();
-    match s {
-        "stop()" => return Ok(Action::Stop),
-        "invert()" => return Ok(Action::Invert),
-        _ => {}
-    }
-    let argument = |written: &str| Argument::parse(written, prefixes);
-    if let Some(args) = call_args(s, "set_var") {
-        let a = split_top_commas(&args);
-        if a.len() == 2 {
-            return Ok(Action::SetVar { name: unquote(&a[0]), value: argument(&a[1])? });
-        }
-    }
-    if let Some(args) = call_args(s, "annotate") {
-        let a = split_top_commas(&args);
-        // Three positional arguments; anything further is a `/keyword="value"`.
-        if a.len() >= 3 && are_options(&a[3..], &["annots", "annots_uris", "type"]) {
-            let kind = match option_of(&a[3..], "type") {
-                None => ValueKind::Text,
-                Some(kind) if kind.eq_ignore_ascii_case("iri") => ValueKind::Iri,
-                Some(datatype) => ValueKind::Datatype(prefixes.entity(&datatype)?),
-            };
-            return Ok(Action::Annotate {
-                entity: argument(&a[0])?,
-                prop: argument(&a[1])?,
-                value: argument(&a[2])?,
-                kind,
-                annots: annots(&a[3..]),
-            });
-        }
-    }
-    if let Some(args) = call_args(s, "create_axiom") {
-        let a = split_top_commas(&args);
-        if are_options(&a[1..], &["annots", "annots_uris"]) {
-            return Ok(Action::CreateAxiom { text: Text::parse(&unquote(&a[0]))?, annots: annots(&a[1..]) });
-        }
-    }
-    // An action the engine cannot map is an ERROR, not a rule that quietly does
-    // nothing: the rule would match its mappings and make no axiom of them.
-    bail!(
-        "unsupported SSSOM/T action `{s}`: owlmake implements stop(), invert(), \
-         set_var(), annotate() and create_axiom(). A rule it cannot map would \
-         silently generate nothing, so it is refused rather than skipped."
-    )
-}
-
-/// If `s` is `name( … )`, return the inner argument text.
-pub(super) fn call_args(s: &str, name: &str) -> Option<String> {
-    let s = s.trim();
-    let rest = s.strip_prefix(name)?.trim_start();
-    let rest = rest.strip_prefix('(')?;
-    let rest = rest.strip_suffix(')')?;
-    Some(rest.to_string())
-}
-
-/// Whether each of `args` is one of the options `names`, written `/name="value"`.
-fn are_options(args: &[String], names: &[&str]) -> bool {
-    let name = |a: &String| Some(a.trim().strip_prefix('/')?.split_once('=')?.0.trim().to_string());
-    args.iter().all(|a| name(a).is_some_and(|name| names.contains(&name.as_str())))
-}
-
-/// The value the arguments `args` give the option `name`, written `/name="value"`.
-pub(super) fn option_of(args: &[String], name: &str) -> Option<String> {
-    args.iter().find_map(|a| {
-        let (option, value) = a.trim().strip_prefix('/')?.split_once('=')?;
-        (option.trim() == name).then(|| unquote(value))
-    })
-}
-
-/// What the options of a function that makes an axiom say annotates it.
-fn annots(options: &[String]) -> Annots {
-    let list = option_of(options, "annots").unwrap_or_default();
-    let mapping = ["subject_id", "predicate_id", "object_id"];
-    let named = |name: &str| -> Vec<&'static str> {
-        let every = super::SLOT_ORDER.iter().copied();
-        match name.to_ascii_lowercase().as_str() {
-            "all" => every.collect(),
-            "mapping" => mapping.to_vec(),
-            "metadata" => every.filter(|slot| !mapping.contains(slot)).collect(),
-            _ => every.filter(|slot| *slot == name).collect(),
-        }
-    };
-    let (mut slots, mut left_out) = (Vec::new(), Vec::new());
-    for name in list.split(',').map(str::trim) {
-        match name.strip_prefix('-') {
-            Some(name) => left_out.extend(named(name)),
-            None => slots.extend(named(name)),
-        }
-    }
-    slots.retain(|slot| !left_out.contains(slot));
-    Annots { slots, by_name: option_of(options, "annots_uris").as_deref() == Some("direct") }
-}
-
-/// Where the quoted text that begins at `start` ends: the index after the quote that
-/// closes it. A quote after a backslash is a character of the text.
-pub(super) fn past_string(text: &[u8], start: usize) -> usize {
-    let mut i = start + 1;
-    while i < text.len() {
-        match text[i] {
-            b'\\' => i += 1,
-            c if c == text[start] => return i + 1,
-            _ => {}
-        }
-        i += 1;
-    }
-    text.len()
-}
-
-/// The text an argument stands for: what is in its quotes, where a backslash before a
-/// quote or a backslash stands for that character, or an argument in none as it is.
-pub(super) fn unquote(s: &str) -> String {
-    let s = s.trim();
-    let quoted = |quote: char| s.strip_prefix(quote).and_then(|x| x.strip_suffix(quote));
-    let Some(inner) = quoted('"').or_else(|| quoted('\'')) else { return s.to_string() };
-    let mut out = String::with_capacity(inner.len());
-    let mut chars = inner.chars().peekable();
-    while let Some(c) = chars.next() {
-        match chars.peek() {
-            Some(&d @ ('"' | '\'' | '\\')) if c == '\\' => {
-                out.push(d);
-                chars.next();
-            }
-            _ => out.push(c),
-        }
-    }
-    out
-}
-
-pub(super) fn split_top_commas(s: &str) -> Vec<String> {
-    let bytes = s.as_bytes();
-    let (mut out, mut depth, mut start, mut i) = (Vec::new(), 0i32, 0, 0);
-    while i < bytes.len() {
-        match bytes[i] {
-            b'"' | b'\'' => {
-                i = past_string(bytes, i);
-                continue;
-            }
-            b'(' | b'{' => depth += 1,
-            b')' | b'}' => depth -= 1,
-            b',' if depth == 0 => {
-                out.push(s[start..i].to_string());
-                start = i + 1;
-            }
-            _ => {}
-        }
-        i += 1;
-    }
-    out.push(s[start..].to_string());
-    out
+    Set { prefixes: found.prefixes, mappings: found.mappings, ..Set::default() }
 }
 
 // ───────────────────────── dispatch table parser ────────────────────────────
@@ -1772,491 +939,30 @@ fn parse_dispatch(text: &str) -> DispatchTable {
     table
 }
 
-// ───────────────────────────── the engine ───────────────────────────────────
-
-struct Engine<'a> {
-    prefixes: &'a PrefixMap,
-    names: &'a Names<'a>,
-    ontology: Ontology<'a>,
-    /// The variables that are set, each with the mappings it has the value for: the first
-    /// of a name that is for a mapping gives it its value.
-    variables: Vec<(String, Filter, &'a Argument)>,
-    build: horned_owl::model::Build<Str>,
-}
-
-/// What rules make: axioms by the tag of the rule, those of a rule with none under the
-/// empty one.
-type Generated = BTreeMap<String, Vec<AnnotatedComponent<Str>>>;
-
-impl<'a> Engine<'a> {
-    fn new(
-        model: &'a Model,
-        prefixes: &'a PrefixMap,
-        names: &'a Names<'a>,
-        defaults: &'a [(String, Argument)],
-    ) -> Self {
-        Engine {
-            prefixes,
-            names,
-            ontology: Ontology::new(model),
-            variables: defaults.iter().map(|(name, value)| (name.clone(), Filter::Always, value)).collect(),
-            build: horned_owl::model::Build::new(),
-        }
+/// Write a bridge that mappings injected into `model` make. Where its syntax names entities in
+/// comments, they have the labels `model` gives them.
+fn write_bridge(bridge: &mut Model, path: &Path, format: Option<crate::io::Format>, model: &Model) -> Result<()> {
+    if format.or(crate::io::Format::from_path(path).ok()) == Some(crate::io::Format::Functional) {
+        crate::cmd::stand_beside(bridge, model);
     }
-
-    /// Run each rule over every mapping the rules before it have left, and give the axioms
-    /// they make. `ms` is left with what the last of them leaves.
-    ///
-    /// A mapping's cardinality is of the mappings that are left when a rule asks for it.
-    fn run(mut self, ms: &mut MappingSet, rules: &'a [Rule]) -> Result<Generated> {
-        let mut out = Generated::new();
-        let mut recount = true;
-        for rule in rules {
-            if rule.counts && recount {
-                ms.set_mapping_cardinality();
-                recount = false;
-            }
-            match &rule.action {
-                Action::Stop => {
-                    let before = ms.mappings.len();
-                    ms.mappings.retain(|m| !rule.filter.holds(m, &self));
-                    recount |= ms.mappings.len() < before;
-                }
-                Action::Invert => {
-                    let before = std::mem::take(&mut ms.mappings);
-                    for mut m in before {
-                        if rule.filter.holds(&m, &self) {
-                            recount = true;
-                            if !invert(&mut m) {
-                                continue;
-                            }
-                        }
-                        ms.mappings.push(m);
-                    }
-                }
-                Action::SetVar { name, value } => {
-                    self.variables.insert(0, (name.clone(), rule.filter.clone(), value));
-                }
-                action => {
-                    for m in &ms.mappings {
-                        if rule.filter.holds(m, &self) {
-                            let axioms = self.axioms(action, m)?;
-                            match rule.tags.is_empty() {
-                                true => out.entry(String::new()).or_default().extend(axioms),
-                                false => {
-                                    for tag in &rule.tags {
-                                        out.entry(tag.clone()).or_default().extend(axioms.iter().cloned());
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        Ok(out)
+    match format {
+        Some(format) => crate::io::save_as(bridge, path, format),
+        None => crate::io::save(bridge, path),
     }
-
-    /// The axioms a rule makes of a mapping.
-    fn axioms(&self, action: &Action, m: &super::Mapping) -> Result<Vec<AnnotatedComponent<Str>>> {
-        let side = |slot: &str| m.get(slot).map(String::as_str).unwrap_or_default();
-        Ok(match action {
-            Action::Stop | Action::Invert | Action::SetVar { .. } => Vec::new(),
-            Action::Direct => direct_axiom(m, &self.ontology).into_iter().collect(),
-            Action::Annotate { entity, prop, value, kind, annots } => {
-                let value = self.argument(value, m);
-                let value = match kind {
-                    ValueKind::Text => AnnotationValue::Literal(Literal::Simple { literal: value }),
-                    ValueKind::Iri => AnnotationValue::IRI(self.build.iri(value)),
-                    ValueKind::Datatype(iri) => AnnotationValue::Literal(Literal::Datatype {
-                        literal: value,
-                        datatype_iri: self.build.iri(iri.as_str()),
-                    }),
-                };
-                let mut axiom = self.annotation(&self.argument(entity, m), &self.argument(prop, m), value);
-                axiom.ann = annotations(annots, m);
-                vec![axiom]
-            }
-            Action::CreateAxiom { text, annots } => {
-                let text = text.fill(|name| self.value_of(name, m), self.prefixes, true);
-                let component = manchester_axiom(&self.build, self.names, &text)?;
-                vec![AnnotatedComponent { component, ann: annotations(annots, m) }]
-            }
-            Action::CrossSpecies { taxon, label } => {
-                let class = |iri: &str| CE::Class(self.build.class(iri));
-                let part_of = self.build.object_property("http://purl.obolibrary.org/obo/BFO_0000050");
-                let in_taxon = CE::ObjectSomeValuesFrom {
-                    ope: horned_owl::model::ObjectPropertyExpression::ObjectProperty(part_of),
-                    bce: Box::new(class(taxon)),
-                };
-                let axiom = horned_owl::model::EquivalentClasses(vec![
-                    class(side("subject_id")),
-                    CE::ObjectIntersectionOf(vec![class(side("object_id")), in_taxon]),
-                ]);
-                let mut axioms = vec![Component::EquivalentClasses(axiom).into()];
-                // A subject the set gives no label has none to tell from its namesakes.
-                if let (Some(label), false) = (label, side("subject_label").is_empty()) {
-                    let literal = format!("{} ({label})", side("subject_label"));
-                    let value = AnnotationValue::Literal(Literal::Simple { literal });
-                    axioms.push(self.annotation(side("subject_id"), "http://purl.obolibrary.org/obo/IAO_0000589", value));
-                }
-                axioms
-            }
-        })
-    }
-
-    fn annotation(&self, subject: &str, property: &str, value: AnnotationValue<Str>) -> AnnotatedComponent<Str> {
-        Component::AnnotationAssertion(AnnotationAssertion {
-            subject: AnnotationSubject::IRI(self.build.iri(subject)),
-            ann: Annotation { ann: Default::default(), ap: AnnotationProperty(self.build.iri(property)), av: value },
-        })
-        .into()
-    }
-
-    /// What a placeholder of this name stands for in a mapping: a variable, a slot, or
-    /// nothing where it is neither.
-    ///
-    /// A variable set under a filter has its value for the mappings the filter holds of
-    /// where the variable is READ. UBERON's bridges turn on this:
-    /// `is_a(%{object_id}, UBERON:0000105) -> set_var("TAXREL", BFO:0000066)` stands above
-    /// the `invert()` that puts UBERON on the object side, and is for the mappings that
-    /// have it there when `%TAXREL` is used.
-    fn value_of(&self, name: &str, m: &super::Mapping) -> Option<Value> {
-        let mut variables = self.variables.iter().filter(|(n, ..)| n == name).peekable();
-        if variables.peek().is_some() {
-            let value = variables.find(|(_, filter, _)| filter.holds(m, self));
-            return Some(Value::One(value.map(|(_, _, value)| self.argument(value, m)).unwrap_or_default()));
-        }
-        let cell = m.get(name).filter(|cell| !cell.is_empty());
-        // The label of a side is the set's, else the ontology's.
-        if let Some(side) = name.strip_suffix("_label").filter(|side| matches!(*side, "subject" | "object")) {
-            let of_entity = || m.get(&format!("{side}_id")).and_then(|iri| self.ontology.label(iri));
-            let label = cell.cloned().or_else(of_entity).unwrap_or_else(|| format!("Unknown {side}"));
-            return Some(Value::One(label));
-        }
-        const WITHOUT_COLUMN: [&str; 7] = [
-            "cardinality_scope", "derived_from", "mapping_tool_id", "predicate_type", "record_id", "review_date",
-            "reviewer_agreement",
-        ];
-        match cell {
-            Some(cell) if super::is_multivalued(name) => Some(Value::Many(slot_values(name, cell))),
-            Some(cell) if super::NUMERIC_SLOTS.contains(&name) => {
-                Some(Value::One(cell.parse().map_or_else(|_| cell.clone(), crate::java_number::double_to_string)))
-            }
-            Some(cell) => Some(Value::One(cell.clone())),
-            None if super::MAPPING_COLUMN_ORDER.contains(&name) || WITHOUT_COLUMN.contains(&name) => {
-                Some(Value::One(String::new()))
-            }
-            None => None,
-        }
-    }
-}
-
-impl Asked for Engine<'_> {
-    fn exists(&self, iri: &str) -> bool {
-        self.ontology.kinds().contains_key(iri) && !self.ontology.deprecated().contains(iri)
-    }
-
-    fn is_a(&self, iri: &str, parent: &str, kind: Option<Kind>) -> bool {
-        self.ontology.is_a(iri, parent, kind)
-    }
-
-    fn argument(&self, argument: &Argument, m: &super::Mapping) -> String {
-        match argument {
-            Argument::Iri(iri) => iri.clone(),
-            Argument::Text(text) => text.fill(|name| self.value_of(name, m), self.prefixes, false),
-        }
-    }
-}
-
-/// What rules ask of the ontology, each part of it worked out when it is first asked for.
-struct Ontology<'a> {
-    model: &'a Model,
-    /// Each entity of the ontology's own axioms, and the kinds of entity it is.
-    kinds: OnceCell<HashMap<String, u8>>,
-    labelled: OnceCell<(HashMap<String, String>, HashSet<String>)>,
-    /// The classes, and the properties, that each one stands below.
-    above_class: OnceCell<HashMap<String, HashSet<String>>>,
-    above_property: OnceCell<HashMap<String, HashSet<String>>>,
-}
-
-impl<'a> Ontology<'a> {
-    fn new(model: &'a Model) -> Self {
-        Ontology {
-            model,
-            kinds: OnceCell::new(),
-            labelled: OnceCell::new(),
-            above_class: OnceCell::new(),
-            above_property: OnceCell::new(),
-        }
-    }
-
-    fn own_axioms(&self) -> impl Iterator<Item = &AnnotatedComponent<Str>> {
-        self.model.ont.iter().filter(|ac| !self.model.imported_components.contains(ac))
-    }
-
-    fn kinds(&self) -> &HashMap<String, u8> {
-        self.kinds.get_or_init(|| {
-            let mut kinds = HashMap::new();
-            for (kind, iri) in self.own_axioms().flat_map(|ac| crate::sig::typed_signature(&ac.component)) {
-                *kinds.entry(iri).or_default() |= kind;
-            }
-            kinds
-        })
-    }
-
-    fn is(&self, iri: &str, kind: u8) -> bool {
-        self.kinds().get(iri).is_some_and(|kinds| kinds & kind != 0)
-    }
-
-    fn label(&self, iri: &str) -> Option<String> {
-        self.labelled.get_or_init(|| labels_and_obsoletes(self.own_axioms())).0.get(iri).cloned()
-    }
-
-    fn deprecated(&self) -> &HashSet<String> {
-        &self.labelled.get_or_init(|| labels_and_obsoletes(self.own_axioms())).1
-    }
-
-    /// Whether an entity is `parent` or stands below it. One that is equivalent to
-    /// `parent` stands beside it, not below. Below a name of the OWL vocabulary is every
-    /// entity of the kind it names.
-    fn is_a(&self, iri: &str, parent: &str, kind: Option<Kind>) -> bool {
-        use crate::sig::kind::{ANNOTATION_PROPERTY, CLASS, DATA_PROPERTY, OBJECT_PROPERTY};
-        let named = match parent.strip_prefix("http://www.w3.org/2002/07/owl#") {
-            Some("Class" | "Thing") => Some(CLASS),
-            Some("ObjectProperty" | "topObjectProperty") => Some(OBJECT_PROPERTY),
-            Some("DataProperty" | "topDataProperty") => Some(DATA_PROPERTY),
-            Some("AnnotationProperty") => Some(ANNOTATION_PROPERTY),
-            _ => None,
-        };
-        if let Some(named) = named {
-            return self.is(iri, named);
-        }
-        let is_property = || self.is(iri, OBJECT_PROPERTY | DATA_PROPERTY);
-        let above = match kind.unwrap_or_else(|| if is_property() { Kind::Property } else { Kind::Class }) {
-            Kind::Class => self.above_class.get_or_init(|| {
-                let mut above: HashMap<String, HashSet<String>> = HashMap::new();
-                for (sub, sup) in crate::reason::el::Reasoner::classify(self.model).all_subsumptions() {
-                    above.entry(sub).or_default().insert(sup);
-                }
-                above
-            }),
-            Kind::Property => self.above_property.get_or_init(|| properties_above(self.model)),
-        };
-        let stands_below = |sub: &str, sup: &str| above.get(sub).is_some_and(|above| above.contains(sup));
-        iri == parent || (stands_below(iri, parent) && !stands_below(parent, iri))
-    }
-}
-
-/// The properties each property stands below, by the axioms that say so.
-fn properties_above(model: &Model) -> HashMap<String, HashSet<String>> {
-    use horned_owl::model::{ObjectPropertyExpression as OPE, SubObjectPropertyExpression as SOPE};
-    let mut told: HashMap<String, Vec<String>> = HashMap::new();
-    let mut tell = |sub: &str, sup: &str| told.entry(sub.to_string()).or_default().push(sup.to_string());
-    for ac in model.ont.iter() {
-        match &ac.component {
-            Component::SubObjectPropertyOf(axiom) => {
-                if let (SOPE::ObjectPropertyExpression(OPE::ObjectProperty(sub)), OPE::ObjectProperty(sup)) =
-                    (&axiom.sub, &axiom.sup)
-                {
-                    tell(sub.0.as_ref(), sup.0.as_ref());
-                }
-            }
-            Component::SubDataPropertyOf(axiom) => tell(axiom.sub.0.as_ref(), axiom.sup.0.as_ref()),
-            Component::EquivalentObjectProperties(axiom) => {
-                for one in &axiom.0 {
-                    for other in &axiom.0 {
-                        if let (OPE::ObjectProperty(one), OPE::ObjectProperty(other)) = (one, other) {
-                            tell(one.0.as_ref(), other.0.as_ref());
-                        }
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut above = HashMap::new();
-    for property in told.keys() {
-        let mut reached = HashSet::new();
-        let mut next = vec![property.clone()];
-        while let Some(property) = next.pop() {
-            for sup in told.get(&property).into_iter().flatten() {
-                if reached.insert(sup.clone()) {
-                    next.push(sup.clone());
-                }
-            }
-        }
-        above.insert(property.clone(), reached);
-    }
-    above
-}
-
-/// The annotations `annots` says the axiom made of a mapping has.
-fn annotations(annots: &Annots, m: &super::Mapping) -> std::collections::BTreeSet<Annotation<Str>> {
-    let build = horned_owl::model::Build::new();
-    let mut out = std::collections::BTreeSet::new();
-    for slot in &annots.slots {
-        let Some(cell) = m.get(*slot) else { continue };
-        for mut ann in slot_annotations(slot, &slot_values(slot, cell)) {
-            if annots.by_name {
-                ann.ap = build.annotation_property(format!("https://w3id.org/sssom/{slot}"));
-            }
-            out.insert(ann);
-        }
-    }
-    out
-}
-
-/// Turn a mapping round: each side has what the other had, the predicate is the one that
-/// says the same from there, and so is the cardinality. `false` for a mapping whose
-/// predicate has no such counterpart: there is no mapping the other way.
-fn invert(m: &mut super::Mapping) -> bool {
-    const SKOS: &str = "http://www.w3.org/2004/02/skos/core#";
-    const SEMAPV: &str = "https://w3id.org/semapv/vocab/";
-    let predicate = m.get("predicate_id").cloned().unwrap_or_default();
-    let turned = |name: &'static str| -> Option<&'static str> {
-        Some(match name {
-            "narrowMatch" => "broadMatch",
-            "broadMatch" => "narrowMatch",
-            "crossSpeciesNarrowMatch" => "crossSpeciesBroadMatch",
-            "crossSpeciesBroadMatch" => "crossSpeciesNarrowMatch",
-            same => same,
-        })
-    };
-    let inverse = [
-        (SKOS, ["exactMatch", "narrowMatch", "broadMatch", "relatedMatch", "closeMatch"].as_slice()),
-        (
-            SEMAPV,
-            &["crossSpeciesExactMatch", "crossSpeciesNarrowMatch", "crossSpeciesBroadMatch", "crossSpeciesCloseMatch"],
-        ),
-        ("http://www.w3.org/2002/07/owl#", &["sameAs", "equivalentClass", "equivalentProperty"]),
-        ("http://www.w3.org/2000/01/rdf-schema#", &["seeAlso"]),
-        (OIO, &["hasDbXref"]),
-    ]
-    .into_iter()
-    .find_map(|(namespace, names)| {
-        let name = predicate.strip_prefix(namespace)?;
-        let name = names.iter().find(|n| **n == name)?;
-        Some(format!("{namespace}{}", turned(name)?))
-    });
-    let Some(inverse) = inverse else { return false };
-    m.insert("predicate_id".to_string(), inverse);
-    if let Some((subject, object)) = m.get("mapping_cardinality").and_then(|c| c.split_once(':')) {
-        let turned = format!("{object}:{subject}");
-        m.insert("mapping_cardinality".to_string(), turned);
-    }
-    for of in ["id", "label", "category", "source", "source_version", "type", "match_field", "preprocessing"] {
-        let (subject, object) = (format!("subject_{of}"), format!("object_{of}"));
-        let (was_subject, was_object) = (m.remove(&subject), m.remove(&object));
-        m.extend(was_subject.map(|cell| (object, cell)));
-        m.extend(was_object.map(|cell| (subject, cell)));
-    }
-    true
-}
-
-/// The entities the axioms of a ruleset may name: those the ontology and what it
-/// imports declare, those the ruleset declares, and the two sides of each mapping. A
-/// name is a CURIE, or an IRI in angle brackets or in none.
-struct Names<'a> {
-    prefixes: &'a PrefixMap,
-    known: crate::cmd::select::Entities,
-}
-
-impl<'a> Names<'a> {
-    fn new(model: &Model, ms: &MappingSet, ruleset: &'a Ruleset) -> Self {
-        let mut names = Names { prefixes: &ruleset.prefixes, known: crate::cmd::select::entities(model) };
-        for entity in model.imports_closure.iter().flat_map(|closure| &closure.declared) {
-            if let Some((kind, iri)) = entity.split_once('\0') {
-                names.add(kind, iri.to_string());
-            }
-        }
-        for (kind, iri) in &ruleset.declared {
-            names.add(kind, iri.clone());
-        }
-        for m in &ms.mappings {
-            for side in ["subject", "object"] {
-                let kind = m.get(&format!("{side}_type")).map_or("", String::as_str);
-                if let Some(iri) = m.get(&format!("{side}_id")) {
-                    names.add(kind, iri.clone());
-                }
-            }
-        }
-        names
-    }
-
-    /// Add an entity of the kind `kind` names: as an imports closure, a `declare(…)`
-    /// or a mapping's `subject_type` says it. One of no kind is a class.
-    fn add(&mut self, kind: &str, iri: String) {
-        let known = &mut self.known;
-        let names = match kind {
-            "op" | "object_property" | "owl object property" => &mut known.object_properties,
-            "dp" | "data_property" | "owl data property" => &mut known.data_properties,
-            "ap" | "annotation_property" | "owl annotation property" => &mut known.annotation_properties,
-            "ni" | "individual" | "owl named individual" => &mut known.individuals,
-            "dt" | "datatype" | "rdfs datatype" => &mut known.datatypes,
-            "rdfs literal" | "rdf property" | "composed entity expression" => return,
-            _ => &mut known.classes,
-        };
-        names.insert(iri);
-    }
-
-    fn iri(&self, name: &str) -> String {
-        match name.strip_prefix('<').and_then(|n| n.strip_suffix('>')) {
-            Some(iri) => iri.to_string(),
-            None => self.prefixes.expand(name).unwrap_or_else(|_| name.to_string()),
-        }
-    }
-
-    fn of(&self, known: &HashSet<String>, name: &str) -> Option<String> {
-        Some(self.iri(name)).filter(|iri| known.contains(iri))
-    }
-}
-
-impl crate::io::manchester_parse::Lookup for Names<'_> {
-    fn class(&self, name: &str, _create: bool) -> Option<String> {
-        const BUILTIN: [&str; 2] = ["http://www.w3.org/2002/07/owl#Thing", "http://www.w3.org/2002/07/owl#Nothing"];
-        self.of(&self.known.classes, name).or_else(|| Some(self.iri(name)).filter(|iri| BUILTIN.contains(&iri.as_str())))
-    }
-    fn object_property(&self, name: &str) -> Option<String> {
-        self.of(&self.known.object_properties, name)
-    }
-    fn data_property(&self, name: &str) -> Option<String> {
-        self.of(&self.known.data_properties, name)
-    }
-    fn datatype(&self, name: &str) -> Option<String> {
-        let builtin = |iri: &String| {
-            iri.starts_with("http://www.w3.org/2001/XMLSchema#") || iri == "http://www.w3.org/2000/01/rdf-schema#Literal"
-        };
-        self.of(&self.known.datatypes, name).or_else(|| Some(self.iri(name)).filter(builtin))
-    }
-    fn individual(&self, name: &str) -> Option<String> {
-        self.of(&self.known.individuals, name)
-    }
-}
-
-/// The axiom `text` is in the Manchester syntax, of the entities `names` knows.
-fn manchester_axiom(build: &horned_owl::model::Build<Str>, names: &Names, text: &str) -> Result<Component<Str>> {
-    crate::io::manchester_parse::parse_axiom(build, text, names).map_err(|e| {
-        let may_name = if e.starts_with("could not resolve") {
-            ": an axiom names what the ontology declares, what the ruleset does with declare(), and the subject \
-             and object of a mapping"
-        } else {
-            ""
-        };
-        anyhow::anyhow!("axiom `{text}`: {e}{may_name}")
-    })
+    .with_context(|| format!("writing bridge {}", path.display()))
 }
 
 fn write_dispatched(
-    names: &Names,
-    out: &mut BTreeMap<String, Vec<AnnotatedComponent<Str>>>,
+    axioms: &Axioms,
+    out: &BTreeMap<String, Vec<AnnotatedComponent<Str>>>,
     table: &DispatchTable,
     dir: &Path,
     version: &str,
+    model: &Model,
 ) -> Result<()> {
     let build = horned_owl::model::Build::new();
-    for (tag, axs) in out.iter_mut() {
-        if tag.is_empty() {
+    for (tag, axs) in out {
+        if tag.is_empty() || axs.is_empty() {
             continue;
         }
         let Some(entry) = table.entries.get(tag) else { continue };
@@ -2268,13 +974,13 @@ fn write_dispatched(
         // that mentions two namespaces.
         m.new_document_format();
         m.plain_literals_typed = true;
-        for ax in axs.drain(..) {
-            m.ont.insert(ax);
+        for ax in axs {
+            m.ont.insert(ax.clone());
         }
         // `add-axiom: <Manchester>` entries (e.g. the taxon-constraint axiom that
         // makes a species bridge sound).
         for spec in &entry.add_axioms {
-            m.ont.insert(manchester_axiom(&build, names, spec)?);
+            m.ont.insert(axioms.written(spec)?);
         }
         // The dc-* directives are the bridge's own ontology annotations, under
         // `http://purl.org/dc/terms/`. They are the bridge's title, description and
@@ -2323,8 +1029,7 @@ fn write_dispatched(
         // A bridge names only the prefixes its own axioms use. Carrying the whole
         // input's prefix map over writes ninety `xmlns:` declarations into a file
         // that mentions four namespaces.
-        crate::io::save(&mut m, &dir.join(file))
-            .with_context(|| format!("writing bridge {file}"))?;
+        write_bridge(&mut m, &dir.join(file), None, model)?;
     }
     Ok(())
 }

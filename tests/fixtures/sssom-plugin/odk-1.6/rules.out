@@ -1,0 +1,1025 @@
+==> 1 <==
+Prefix(:=<http://x.org/o.owl#>)
+Prefix(ex:=<http://x.org/EX_>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x.org/o.owl>
+
+Declaration(Class(obo:UBERON_1))
+Declaration(Class(<http://x.org/EX_1>))
+Declaration(Class(<http://x.org/EX_2>))
+Declaration(Class(<http://x.org/EX_3>))
+Declaration(Class(<http://x.org/EX_33>))
+Declaration(Class(<http://x.org/EX_4>))
+Declaration(Class(<http://x.org/EX_5>))
+Declaration(Class(<http://x.org/EX_6>))
+Declaration(ObjectProperty(ex:over))
+Declaration(ObjectProperty(ex:part_of))
+Declaration(DataProperty(ex:dp))
+Declaration(DataProperty(ex:dq))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: ex:part_of (part of)
+
+AnnotationAssertion(rdfs:label ex:part_of "part of")
+SubObjectPropertyOf(ex:part_of ex:over)
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: ex:dp (ex:dp)
+
+SubDataPropertyOf(ex:dp ex:dq)
+
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:UBERON_1 (u one)
+
+AnnotationAssertion(rdfs:label obo:UBERON_1 "u one")
+
+# Class: <http://x.org/EX_1> (one)
+
+AnnotationAssertion(rdfs:label <http://x.org/EX_1> "one")
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_2>)
+
+# Class: <http://x.org/EX_2> (<http://x.org/EX_2>)
+
+AnnotationAssertion(owl:deprecated <http://x.org/EX_2> "true"^^xsd:boolean)
+SubClassOf(<http://x.org/EX_2> <http://x.org/EX_3>)
+
+# Class: <http://x.org/EX_3> (<http://x.org/EX_3>)
+
+EquivalentClasses(<http://x.org/EX_3> <http://x.org/EX_33>)
+
+# Class: <http://x.org/EX_4> (four)
+
+AnnotationAssertion(rdfs:label <http://x.org/EX_4> "four")
+SubClassOf(<http://x.org/EX_4> ObjectSomeValuesFrom(ex:part_of <http://x.org/EX_6>))
+
+
+)
+==> 2 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "skos:exactMatch XA:part_of 1:1 part of / Unknown object")
+AnnotationAssertion(oio:p obo:UBERON_1 "owl:sameAs XA:12 n:1 u one / Unknown object")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "oboInOwl:hasDbXref XA:10 1:n one / Unknown object")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "skos:exactMatch XA:1 n:n one / Unknown object")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "skos:broadMatch XA:2 1:n two / xa two")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "skos:narrowMatch XA:1 n:n two / Unknown object")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "owl:equivalentClass XA:8 1:n Unknown subject / Unknown object")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "rdfs:subClassOf XA:7 1:n three / Unknown object")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "semapv:crossSpeciesNarrowMatch XA:11 1:n four / Unknown object")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "skos:exactMatch XA:12 n:n four / Unknown object")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "EX:rel XA:9 1:1 Unknown subject / Unknown object")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "skos:narrower XA:13 1:1 Unknown subject / Unknown object")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "skos:relatedMatch EX:3 1:1 five / Unknown object")
+==> 3 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/XA_1> "skos:broadMatch EX:2 n:n Unknown subject / two")
+AnnotationAssertion(oio:p <http://x.org/XA_1> "skos:exactMatch EX:1 n:n Unknown subject / one")
+AnnotationAssertion(oio:p <http://x.org/XA_11> "semapv:crossSpeciesBroadMatch EX:4 n:1 Unknown subject / four")
+AnnotationAssertion(oio:p <http://x.org/XA_12> "skos:exactMatch EX:4 n:n Unknown subject / four")
+AnnotationAssertion(oio:p <http://x.org/XA_2> "skos:narrowMatch EX:2 n:1 xa two / two")
+AnnotationAssertion(oio:p <http://x.org/XA_8> "owl:equivalentClass EX:3 n:1 Unknown subject / Unknown object")
+AnnotationAssertion(oio:p <http://x.org/XA_part_of> "skos:exactMatch EX:part_of 1:1 Unknown subject / part of")
+==> 4 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "XA:part_of 1:1")
+AnnotationAssertion(oio:p obo:UBERON_1 "XA:12 n:1")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "XA:1 n:n")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "XA:2 1:n")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "XA:7 1:n")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "XA:8 1:n")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "XA:11 1:n")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "XA:12 n:n")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "XA:9 1:1")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "XA:13 1:1")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "EX:3 1:1")
+==> 5 <==
+Declaration(AnnotationProperty(oio:n))
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "XA:part_of 1:1")
+AnnotationAssertion(oio:p obo:UBERON_1 "XA:12 n:1")
+AnnotationAssertion(oio:n <http://x.org/EX_2> "n")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "XA:1 1:n")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "XA:2 1:n")
+AnnotationAssertion(oio:n <http://x.org/EX_3> "n")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "XA:7 1:n")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "XA:8 1:n")
+AnnotationAssertion(oio:n <http://x.org/EX_4> "n")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "XA:11 1:n")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "XA:12 n:n")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "XA:9 1:1")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "XA:13 1:1")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "EX:3 1:1")
+==> 6 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "exists")
+AnnotationAssertion(oio:p obo:UBERON_1 "exists")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "exists")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "exists")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "exists")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "exists")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "exists")
+==> 7 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/EX_1> "isa3")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "isa3")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "isa3")
+==> 8 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "over")
+==> 9 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "over")
+==> 10 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p obo:UBERON_1 "thing")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "thing")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "thing")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "thing")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "thing")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "thing")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "thing")
+==> 11 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "XA:1")
+==> 12 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:10")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "XA:1")
+==> 13 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:10")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "XA:1")
+==> 14 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p obo:UBERON_1 "XA:12")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "EX:3")
+==> 15 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/XA_5> "EX:3")
+==> 16 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:1")
+==> 17 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "XA:2")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "XA:7")
+==> 18 <==
+==> 19 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "XA:part_of")
+AnnotationAssertion(oio:p obo:UBERON_1 "XA:12")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:10")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "XA:8")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "XA:11")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "XA:12")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "XA:9")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "XA:13")
+==> 20 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "XA:part_of")
+AnnotationAssertion(oio:p obo:UBERON_1 "XA:12")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:10")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "XA:2")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "XA:7")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "XA:8")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "XA:11")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "XA:12")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "XA:9")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "XA:13")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "EX:3")
+==> 21 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:1")
+==> 22 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:1 hello")
+==> 23 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "XA:2")
+==> 24 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:1 [https://orcid.org/1, https://orcid.org/2]")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "XA:2 [https://orcid.org/2]")
+==> 25 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "XA:part_of")
+AnnotationAssertion(oio:p obo:UBERON_1 "XA:12")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:10")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "XA:7")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "XA:8")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "XA:11")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "XA:12")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "XA:9")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "XA:13")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "EX:3")
+==> 26 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:1 0.9")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "XA:1 0.5")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "XA:2 0.5")
+==> 27 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:1")
+==> 28 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "XA:2")
+==> 29 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "XA:part_of")
+AnnotationAssertion(oio:p obo:UBERON_1 "XA:12")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:10")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "XA:7")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "XA:8")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "XA:11")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "XA:12")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "XA:9")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "XA:13")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "EX:3")
+==> 30 <==
+refused
+==> 31 <==
+refused
+==> 32 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p obo:UBERON_1 "XA:12 Not")
+==> 33 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "XA:part_of ")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:1 ")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:10 ")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "XA:1 ")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "XA:2 ")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "XA:7 ")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "XA:8 ")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "XA:11 ")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "XA:12 ")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "XA:9 ")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "XA:13 ")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "EX:3 ")
+==> 34 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:1 semapv:ManualMappingCuration")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "XA:2 semapv:ManualMappingCuration")
+==> 35 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "XA:part_of")
+AnnotationAssertion(oio:p obo:UBERON_1 "XA:12")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:10")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "XA:7")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "XA:8")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "XA:11")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "XA:12")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "XA:9")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "XA:13")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "EX:3")
+==> 36 <==
+==> 37 <==
+refused
+==> 38 <==
+refused
+==> 39 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "XA:part_of %{nonsense}")
+AnnotationAssertion(oio:p obo:UBERON_1 "XA:12 %{nonsense}")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:1 %{nonsense}")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:10 %{nonsense}")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "XA:1 %{nonsense}")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "XA:2 %{nonsense}")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "XA:7 %{nonsense}")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "XA:8 %{nonsense}")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "XA:11 %{nonsense}")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "XA:12 %{nonsense}")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "XA:9 %{nonsense}")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "XA:13 %{nonsense}")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "EX:3 %{nonsense}")
+==> 40 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "a")
+AnnotationAssertion(oio:p obo:UBERON_1 "a")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "a")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "a")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "a")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "a")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "a")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "a")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "a")
+==> 41 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "c")
+AnnotationAssertion(oio:p obo:UBERON_1 "b")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "c")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "c")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "c")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "c")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "c")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "c")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "b")
+==> 42 <==
+Declaration(AnnotationProperty(oio:p))
+Declaration(AnnotationProperty(oio:q))
+AnnotationAssertion(oio:p ex:part_of "a")
+AnnotationAssertion(oio:q ex:part_of "b")
+AnnotationAssertion(oio:p obo:UBERON_1 "a")
+AnnotationAssertion(oio:q obo:UBERON_1 "b")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "a")
+AnnotationAssertion(oio:q <http://x.org/EX_1> "b")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "a")
+AnnotationAssertion(oio:q <http://x.org/EX_2> "b")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "a")
+AnnotationAssertion(oio:q <http://x.org/EX_3> "b")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "a")
+AnnotationAssertion(oio:q <http://x.org/EX_4> "b")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "a")
+AnnotationAssertion(oio:q <http://x.org/EX_5> "b")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "a")
+AnnotationAssertion(oio:q <http://x.org/EX_6> "b")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "a")
+AnnotationAssertion(oio:q <http://x.org/XA_5> "b")
+==> 43 <==
+Declaration(AnnotationProperty(oio:q))
+AnnotationAssertion(oio:q <http://x.org/XA_1> "b")
+AnnotationAssertion(oio:q <http://x.org/XA_11> "b")
+AnnotationAssertion(oio:q <http://x.org/XA_12> "b")
+AnnotationAssertion(oio:q <http://x.org/XA_2> "b")
+AnnotationAssertion(oio:q <http://x.org/XA_8> "b")
+AnnotationAssertion(oio:q <http://x.org/XA_part_of> "b")
+==> 44 <==
+==> 45 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/XA_1> "EX:1")
+AnnotationAssertion(oio:p <http://x.org/XA_1> "EX:2")
+AnnotationAssertion(oio:p <http://x.org/XA_11> "EX:4")
+AnnotationAssertion(oio:p <http://x.org/XA_12> "EX:4")
+AnnotationAssertion(oio:p <http://x.org/XA_2> "EX:2")
+AnnotationAssertion(oio:p <http://x.org/XA_8> "EX:3")
+AnnotationAssertion(oio:p <http://x.org/XA_part_of> "EX:part_of")
+==> 46 <==
+refused
+==> 47 <==
+refused
+==> 48 <==
+refused
+==> 49 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/EX_1> "")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "https://orcid.org/1, https://orcid.org/2")
+==> 50 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/EX_1> "")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "[https://orcid.org/1, https://orcid.org/2]")
+==> 51 <==
+refused
+==> 52 <==
+refused
+==> 53 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/EX_1> "http://x.org/EX_1 and http://x.org/EX_1")
+==> 54 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "XA:part_of 1:1")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "XA:9 1:1")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "XA:13 1:1")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "EX:3 1:1")
+==> 55 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p obo:UBERON_1 "XA:12 n:1")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:1 n:n")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "XA:1 n:n")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "XA:12 n:n")
+==> 56 <==
+==> 57 <==
+refused
+==> 58 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "XA:part_of 1:1")
+AnnotationAssertion(oio:p obo:UBERON_1 "XA:12 1:1")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "XA:9 1:1")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "XA:13 1:1")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "EX:3 1:1")
+==> 59 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "XA:1")
+==> 60 <==
+# Class: <http://x.org/EX_3> (Unknown object)
+AnnotationAssertion(rdfs:label <http://x.org/EX_3> "Unknown object")
+AnnotationAssertion(rdfs:label <http://x.org/XA_1> "Unknown object")
+AnnotationAssertion(rdfs:label <http://x.org/XA_10> "Unknown object")
+AnnotationAssertion(rdfs:label <http://x.org/XA_11> "Unknown object")
+AnnotationAssertion(rdfs:label <http://x.org/XA_12> "Unknown object")
+AnnotationAssertion(rdfs:label <http://x.org/XA_13> "Unknown object")
+AnnotationAssertion(rdfs:label <http://x.org/XA_2> "xa two")
+AnnotationAssertion(rdfs:label <http://x.org/XA_7> "Unknown object")
+AnnotationAssertion(rdfs:label <http://x.org/XA_8> "Unknown object")
+AnnotationAssertion(rdfs:label <http://x.org/XA_9> "Unknown object")
+AnnotationAssertion(rdfs:label <http://x.org/XA_part_of> "Unknown object")
+==> 61 <==
+Declaration(AnnotationProperty(ex:p))
+AnnotationAssertion(ex:p <http://x.org/EX_1> "http://x.org/XA_1")
+AnnotationAssertion(ex:p <http://x.org/EX_1> "http://x.org/XA_10")
+==> 62 <==
+Declaration(AnnotationProperty(ex:p))
+AnnotationAssertion(ex:p <http://x.org/EX_1> "http://x.org/EX_2")
+==> 63 <==
+Declaration(AnnotationProperty(ex:p))
+AnnotationAssertion(ex:p <http://x.org/EX_1> <http://x.org/XA_1>)
+AnnotationAssertion(ex:p <http://x.org/EX_1> <http://x.org/XA_10>)
+==> 64 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/EX_1> "100% sure %nonsense % %")
+==> 65 <==
+refused
+==> 66 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/EX_1> "///")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "<https://orcid.org/1; https://orcid.org/2>/https://orcid.org/2/[https://orcid.org/1, https://orcid.org/2]/https://orcid.org/1, https://orcid.org/2")
+==> 67 <==
+refused
+==> 68 <==
+refused
+==> 69 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/EX_1> "33")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "33")
+==> 70 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/EX_1> "http://x.org/EX_5 EX:5")
+==> 71 <==
+SubClassOf(<http://x.org/EX_1> <http://x.org/EX_5>)
+==> 72 <==
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(Class(<http://x.org/XA_10>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/author_id>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/confidence>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/mapping_justification>))
+SubClassOf(Annotation(<https://w3id.org/sssom/author_id> <https://orcid.org/1>) Annotation(<https://w3id.org/sssom/author_id> <https://orcid.org/2>) Annotation(<https://w3id.org/sssom/confidence> "0.9"^^xsd:double) Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/ManualMappingCuration>) <http://x.org/EX_1> ObjectSomeValuesFrom(ex:part_of <http://x.org/XA_1>))
+SubClassOf(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) <http://x.org/EX_1> ObjectSomeValuesFrom(ex:part_of <http://x.org/XA_10>))
+==> 73 <==
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(Class(<http://x.org/XA_10>))
+SubClassOf(<http://x.org/EX_1> <http://x.org/XA_1>)
+SubClassOf(<http://x.org/EX_1> <http://x.org/XA_10>)
+==> 74 <==
+Declaration(AnnotationProperty(<http://x.org/q>))
+AnnotationAssertion(<http://x.org/q> <http://x.org/EX_2> "z")
+==> 75 <==
+Declaration(AnnotationProperty(<http://x.org/q>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/comment>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/mapping_cardinality>))
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/comment> "hello") Annotation(<https://w3id.org/sssom/mapping_cardinality> "n:n") <http://x.org/q> <http://x.org/EX_1> "z")
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_cardinality> "1:n") <http://x.org/q> <http://x.org/EX_1> "z")
+==> 76 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "x")
+AnnotationAssertion(oio:p obo:UBERON_1 "x")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "x")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "x")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "x")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "x")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "x")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "x")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "x")
+==> 77 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/EX_1> "http://x.org/EX_1 %{subject} %{mapping_set_id}  /")
+==> 78 <==
+==> 79 <==
+refused
+==> 80 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "x")
+AnnotationAssertion(oio:p obo:UBERON_1 "x")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "x")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "x")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "x")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "x")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "x")
+==> 81 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "XA:1")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "XA:9")
+==> 82 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:10")
+==> 83 <==
+refused
+==> 84 <==
+refused
+==> 85 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "XA:part_of")
+AnnotationAssertion(oio:p obo:UBERON_1 "XA:12")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:10")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "XA:2")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "XA:7")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "XA:8")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "XA:11")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "XA:12")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "XA:9")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "XA:13")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "EX:3")
+==> 86 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p obo:UBERON_1 "XA:12")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:1")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:10")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "XA:1")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "XA:11")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "XA:12")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "XA:13")
+==> 87 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "XA:part_of")
+==> 88 <==
+==> 89 <==
+AnnotationAssertion(rdfs:comment <http://x.org/EX_1> "it's a \"q\"")
+==> 90 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/EX_1> "single one")
+==> 91 <==
+refused
+==> 92 <==
+refused
+==> 93 <==
+refused
+==> 94 <==
+refused
+==> 95 <==
+refused
+==> 96 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "EX:part_of")
+AnnotationAssertion(oio:p obo:UBERON_1 "UBERON:1")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "EX:1")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "EX:2")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "EX:3")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "EX:4")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "EX:5")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "EX:6")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "XA:5")
+==> 97 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "XA:part_ofx 1:1")
+AnnotationAssertion(oio:p obo:UBERON_1 "XA:12x n:1")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:10x 1:n")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "XA:1x n:n")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "XA:1x n:n")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "XA:2x 1:n")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "XA:7x 1:n")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "XA:8x 1:n")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "XA:11x 1:n")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "XA:12x n:n")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "XA:9x 1:1")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "XA:13x 1:1")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "EX:3x 1:1")
+==> 98 <==
+Declaration(Class(ex:part_of))
+Declaration(Class(<http://x.org/XA_1>))
+Declaration(Class(<http://x.org/XA_11>))
+Declaration(Class(<http://x.org/XA_12>))
+Declaration(Class(<http://x.org/XA_13>))
+Declaration(Class(<http://x.org/XA_2>))
+Declaration(Class(<http://x.org/XA_5>))
+Declaration(Class(<http://x.org/XA_7>))
+Declaration(Class(<http://x.org/XA_77>))
+Declaration(Class(<http://x.org/XA_8>))
+Declaration(Class(<http://x.org/XA_9>))
+Declaration(Class(<http://x.org/XA_part_of>))
+SubClassOf(obo:UBERON_1 <http://x.org/XA_12>)
+SubClassOf(<http://x.org/EX_1> <http://x.org/XA_77>)
+SubClassOf(<http://x.org/EX_2> <http://x.org/XA_1>)
+SubClassOf(<http://x.org/EX_2> <http://x.org/XA_2>)
+SubClassOf(<http://x.org/EX_3> <http://x.org/XA_7>)
+SubClassOf(<http://x.org/EX_3> <http://x.org/XA_8>)
+SubClassOf(<http://x.org/EX_4> <http://x.org/XA_11>)
+SubClassOf(<http://x.org/EX_4> <http://x.org/XA_12>)
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+SubClassOf(<http://x.org/EX_5> <http://x.org/XA_9>)
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+SubClassOf(<http://x.org/EX_6> <http://x.org/XA_13>)
+# Class: ex:part_of (part of)
+SubClassOf(ex:part_of <http://x.org/XA_part_of>)
+# Class: <http://x.org/XA_5> (<http://x.org/XA_5>)
+SubClassOf(<http://x.org/XA_5> <http://x.org/EX_3>)
+==> 99 <==
+refused
+==> 100 <==
+refused
+==> 101 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "%{serial} XA:part_of")
+AnnotationAssertion(oio:p obo:UBERON_1 "%{serial} XA:12")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "%{serial} XA:1")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "%{serial} XA:10")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "%{serial} XA:1")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "%{serial} XA:2")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "%{serial} XA:7")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "%{serial} XA:8")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "%{serial} XA:11")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "%{serial} XA:12")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "%{serial} XA:9")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "%{serial} XA:13")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "%{serial} EX:3")
+==> 102 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "%{serial} XA:part_of")
+AnnotationAssertion(oio:p obo:UBERON_1 "%{serial} XA:12")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "%{serial} XA:1")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "%{serial} XA:10")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "%{serial} XA:1")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "%{serial} XA:2")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "%{serial} XA:7")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "%{serial} XA:8")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "%{serial} XA:11")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "%{serial} XA:12")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "%{serial} XA:9")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "%{serial} XA:13")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "%{serial} EX:3")
+==> 103 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "")
+AnnotationAssertion(oio:p obo:UBERON_1 "")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "0.9")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "0.5")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "")
+==> 104 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "<http://x.org/XA_part_of>")
+AnnotationAssertion(oio:p obo:UBERON_1 "<http://x.org/XA_12>")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "<http://x.org/XA_10>")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "<http://x.org/XA_1>")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "<http://x.org/XA_1>")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "<http://x.org/XA_2>")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "<http://x.org/XA_7>")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "<http://x.org/XA_8>")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "<http://x.org/XA_11>")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "<http://x.org/XA_12>")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "<http://x.org/XA_9>")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "<http://x.org/XA_13>")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "<http://x.org/EX_3>")
+==> 105 <==
+refused
+==> 106 <==
+refused
+==> 107 <==
+refused
+==> 108 <==
+refused
+==> 109 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/EX_3> "owl:sameAs")
+AnnotationAssertion(oio:p <http://x.org/XA_1> "owl:sameAs")
+AnnotationAssertion(oio:p <http://x.org/XA_10> "owl:sameAs")
+AnnotationAssertion(oio:p <http://x.org/XA_11> "owl:sameAs")
+AnnotationAssertion(oio:p <http://x.org/XA_12> "owl:sameAs")
+AnnotationAssertion(oio:p <http://x.org/XA_13> "owl:sameAs")
+AnnotationAssertion(oio:p <http://x.org/XA_2> "owl:sameAs")
+AnnotationAssertion(oio:p <http://x.org/XA_7> "owl:sameAs")
+AnnotationAssertion(oio:p <http://x.org/XA_8> "owl:sameAs")
+AnnotationAssertion(oio:p <http://x.org/XA_9> "owl:sameAs")
+AnnotationAssertion(oio:p <http://x.org/XA_part_of> "owl:sameAs")
+==> 110 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/XA_1> "semapv:LexicalMatching")
+AnnotationAssertion(oio:p <http://x.org/XA_1> "semapv:ManualMappingCuration")
+AnnotationAssertion(oio:p <http://x.org/XA_11> "semapv:LexicalMatching")
+AnnotationAssertion(oio:p <http://x.org/XA_12> "semapv:LexicalMatching")
+AnnotationAssertion(oio:p <http://x.org/XA_2> "semapv:ManualMappingCuration")
+AnnotationAssertion(oio:p <http://x.org/XA_8> "semapv:LexicalMatching")
+AnnotationAssertion(oio:p <http://x.org/XA_part_of> "semapv:LexicalMatching")
+==> 111 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "x")
+AnnotationAssertion(oio:p obo:UBERON_1 "x")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "x")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "x")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "x")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "x")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "x")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "x")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "x")
+==> 112 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "[]")
+AnnotationAssertion(oio:p obo:UBERON_1 "[]")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "[]")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "[]")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "[]")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "[]")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "[]")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "[]")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "[]")
+==> 113 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "0.25")
+AnnotationAssertion(oio:p obo:UBERON_1 "0.25")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "0.25")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "0.25")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "0.25")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "0.25")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "0.25")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "0.25")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "0.25")
+==> 114 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "%{hash}")
+AnnotationAssertion(oio:p obo:UBERON_1 "%{hash}")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "%{hash}")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "%{hash}")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "%{hash}")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "%{hash}")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "%{hash}")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "%{hash}")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "%{hash}")
+==> 115 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "%V")
+AnnotationAssertion(oio:p obo:UBERON_1 "%V")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "%V")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "%V")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "%V")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "%V")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "%V")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "%V")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "%V")
+==> 116 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "a a %Vx %V_")
+AnnotationAssertion(oio:p obo:UBERON_1 "a a %Vx %V_")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "a a %Vx %V_")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "a a %Vx %V_")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "a a %Vx %V_")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "a a %Vx %V_")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "a a %Vx %V_")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "a a %Vx %V_")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "a a %Vx %V_")
+==> 117 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/EX_1> "a")
+==> 118 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/EX_1> "one Unknown object")
+==> 119 <==
+refused
+==> 120 <==
+refused
+==> 121 <==
+refused
+==> 122 <==
+refused
+==> 123 <==
+refused
+==> 124 <==
+Declaration(Class(ex:nowhere))
+Declaration(Class(ex:part_of))
+Declaration(Class(<http://x.org/XA_5>))
+SubClassOf(obo:UBERON_1 ex:nowhere)
+SubClassOf(<http://x.org/EX_1> ex:nowhere)
+SubClassOf(<http://x.org/EX_2> ex:nowhere)
+SubClassOf(<http://x.org/EX_3> ex:nowhere)
+SubClassOf(<http://x.org/EX_4> ex:nowhere)
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+SubClassOf(<http://x.org/EX_5> ex:nowhere)
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+SubClassOf(<http://x.org/EX_6> ex:nowhere)
+# Class: ex:part_of (part of)
+SubClassOf(ex:part_of ex:nowhere)
+# Class: <http://x.org/XA_5> (<http://x.org/XA_5>)
+SubClassOf(<http://x.org/XA_5> ex:nowhere)
+==> 125 <==
+==> 126 <==
+==> 127 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "x")
+AnnotationAssertion(oio:p obo:UBERON_1 "x")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "x")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "x")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "x")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "x")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "x")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "x")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "x")
+==> 128 <==
+refused
+==> 129 <==
+refused
+==> 130 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "it's \"x\"")
+AnnotationAssertion(oio:p obo:UBERON_1 "it's \"x\"")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "it's \"x\"")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "it's \"x\"")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "it's \"x\"")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "it's \"x\"")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "it's \"x\"")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "it's \"x\"")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "it's \"x\"")
+==> 131 <==
+Declaration(AnnotationProperty(<http://x.org/p%20q>))
+AnnotationAssertion(<http://x.org/p%20q> ex:part_of "x")
+AnnotationAssertion(<http://x.org/p%20q> obo:UBERON_1 "x")
+AnnotationAssertion(<http://x.org/p%20q> <http://x.org/EX_1> "x")
+AnnotationAssertion(<http://x.org/p%20q> <http://x.org/EX_2> "x")
+AnnotationAssertion(<http://x.org/p%20q> <http://x.org/EX_3> "x")
+AnnotationAssertion(<http://x.org/p%20q> <http://x.org/EX_4> "x")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(<http://x.org/p%20q> <http://x.org/EX_5> "x")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(<http://x.org/p%20q> <http://x.org/EX_6> "x")
+AnnotationAssertion(<http://x.org/p%20q> <http://x.org/XA_5> "x")
+==> 132 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/XA_1> "gone")
+AnnotationAssertion(oio:p <http://x.org/XA_10> "gone")
+AnnotationAssertion(oio:p <http://x.org/XA_11> "gone")
+AnnotationAssertion(oio:p <http://x.org/XA_12> "gone")
+AnnotationAssertion(oio:p <http://x.org/XA_13> "gone")
+AnnotationAssertion(oio:p <http://x.org/XA_2> "gone")
+AnnotationAssertion(oio:p <http://x.org/XA_7> "gone")
+AnnotationAssertion(oio:p <http://x.org/XA_8> "gone")
+AnnotationAssertion(oio:p <http://x.org/XA_9> "gone")
+AnnotationAssertion(oio:p <http://x.org/XA_part_of> "gone")
+==> 133 <==
+==> 134 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/EX_3> "EX:1 is EX:3")
+AnnotationAssertion(oio:p <http://x.org/XA_1> "EX:1 is EX:3")
+AnnotationAssertion(oio:p <http://x.org/XA_10> "EX:1 is EX:3")
+AnnotationAssertion(oio:p <http://x.org/XA_11> "EX:1 is EX:3")
+AnnotationAssertion(oio:p <http://x.org/XA_12> "EX:1 is EX:3")
+AnnotationAssertion(oio:p <http://x.org/XA_13> "EX:1 is EX:3")
+AnnotationAssertion(oio:p <http://x.org/XA_2> "EX:1 is EX:3")
+AnnotationAssertion(oio:p <http://x.org/XA_7> "EX:1 is EX:3")
+AnnotationAssertion(oio:p <http://x.org/XA_8> "EX:1 is EX:3")
+AnnotationAssertion(oio:p <http://x.org/XA_9> "EX:1 is EX:3")
+AnnotationAssertion(oio:p <http://x.org/XA_part_of> "EX:1 is EX:3")
+==> 135 <==
+==> 136 <==
+refused
+==> 137 <==
+refused
+==> 138 <==
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(<http://www.w3.org/2004/02/skos/core#exactMatch>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/author_id>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/comment>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/confidence>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/mapping_date>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/mapping_justification>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/subject_category>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/subject_label>))
+Declaration(Datatype(xsd:date))
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) oio:hasDbXref <http://x.org/EX_1> <http://x.org/XA_10>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/author_id> <https://orcid.org/1>) Annotation(<https://w3id.org/sssom/author_id> <https://orcid.org/2>) Annotation(<https://w3id.org/sssom/comment> "hello") Annotation(<https://w3id.org/sssom/confidence> "0.9"^^xsd:double) Annotation(<https://w3id.org/sssom/mapping_date> "2024-01-02"^^xsd:date) Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/ManualMappingCuration>) Annotation(<https://w3id.org/sssom/subject_category> "c1") Annotation(<https://w3id.org/sssom/subject_label> "one") <http://www.w3.org/2004/02/skos/core#exactMatch> <http://x.org/EX_1> <http://x.org/XA_1>)
+==> 139 <==
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(<http://www.w3.org/2004/02/skos/core#exactMatch>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/confidence>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/mapping_justification>))
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) oio:hasDbXref <http://x.org/EX_1> <http://x.org/XA_10>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/confidence> "0.9"^^xsd:double) Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/ManualMappingCuration>) <http://www.w3.org/2004/02/skos/core#exactMatch> <http://x.org/EX_1> <http://x.org/XA_1>)
+==> 140 <==
+Declaration(AnnotationProperty(oio:hasDbXref))
+Declaration(AnnotationProperty(<http://www.w3.org/2004/02/skos/core#exactMatch>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/author_id>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/comment>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/confidence>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/mapping_cardinality>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/mapping_date>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/mapping_justification>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/object_id>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/predicate_id>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/subject_category>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/subject_id>))
+Declaration(AnnotationProperty(<https://w3id.org/sssom/subject_label>))
+Declaration(Datatype(xsd:date))
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/mapping_cardinality> "1:n") Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/LexicalMatching>) Annotation(<https://w3id.org/sssom/object_id> <http://x.org/XA_10>) Annotation(<https://w3id.org/sssom/predicate_id> oio:hasDbXref) Annotation(<https://w3id.org/sssom/subject_id> <http://x.org/EX_1>) oio:hasDbXref <http://x.org/EX_1> <http://x.org/XA_10>)
+AnnotationAssertion(Annotation(<https://w3id.org/sssom/author_id> <https://orcid.org/1>) Annotation(<https://w3id.org/sssom/author_id> <https://orcid.org/2>) Annotation(<https://w3id.org/sssom/comment> "hello") Annotation(<https://w3id.org/sssom/confidence> "0.9"^^xsd:double) Annotation(<https://w3id.org/sssom/mapping_cardinality> "n:n") Annotation(<https://w3id.org/sssom/mapping_date> "2024-01-02"^^xsd:date) Annotation(<https://w3id.org/sssom/mapping_justification> <https://w3id.org/semapv/vocab/ManualMappingCuration>) Annotation(<https://w3id.org/sssom/object_id> <http://x.org/XA_1>) Annotation(<https://w3id.org/sssom/predicate_id> <http://www.w3.org/2004/02/skos/core#exactMatch>) Annotation(<https://w3id.org/sssom/subject_category> "c1") Annotation(<https://w3id.org/sssom/subject_id> <http://x.org/EX_1>) Annotation(<https://w3id.org/sssom/subject_label> "one") <http://www.w3.org/2004/02/skos/core#exactMatch> <http://x.org/EX_1> <http://x.org/XA_1>)
+==> 141 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p ex:part_of "%{legacy_hash} %{mapping_sameness_id}")
+AnnotationAssertion(oio:p obo:UBERON_1 "%{legacy_hash} %{mapping_sameness_id}")
+AnnotationAssertion(oio:p <http://x.org/EX_1> "%{legacy_hash} %{mapping_sameness_id}")
+AnnotationAssertion(oio:p <http://x.org/EX_2> "%{legacy_hash} %{mapping_sameness_id}")
+AnnotationAssertion(oio:p <http://x.org/EX_3> "%{legacy_hash} %{mapping_sameness_id}")
+AnnotationAssertion(oio:p <http://x.org/EX_4> "%{legacy_hash} %{mapping_sameness_id}")
+# Class: <http://x.org/EX_5> (<http://x.org/EX_5>)
+AnnotationAssertion(oio:p <http://x.org/EX_5> "%{legacy_hash} %{mapping_sameness_id}")
+# Class: <http://x.org/EX_6> (<http://x.org/EX_6>)
+AnnotationAssertion(oio:p <http://x.org/EX_6> "%{legacy_hash} %{mapping_sameness_id}")
+AnnotationAssertion(oio:p <http://x.org/XA_5> "%{legacy_hash} %{mapping_sameness_id}")
+==> 142 <==
+Declaration(AnnotationProperty(oio:p))
+AnnotationAssertion(oio:p <http://x.org/XA_1> "%{derived_from}")
+AnnotationAssertion(oio:p <http://x.org/XA_11> "%{derived_from}")
+AnnotationAssertion(oio:p <http://x.org/XA_12> "%{derived_from}")
+AnnotationAssertion(oio:p <http://x.org/XA_2> "%{derived_from}")
+AnnotationAssertion(oio:p <http://x.org/XA_8> "%{derived_from}")
+AnnotationAssertion(oio:p <http://x.org/XA_part_of> "%{derived_from}")

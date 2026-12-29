@@ -1,10 +1,17 @@
-//! SSSOM/Transform, the language of rules that select and edit mappings.
+//! SSSOM/Transform, the language of rules that select and edit mappings, and make something
+//! of them.
 //!
 //! A rule is a filter and what is done with the mappings it takes: `FILTER -> ACTION;`, or
 //! `FILTER { … }` around rules for some of those. Each rule goes through all the mappings
-//! before the next one does. `invert()`, `assign(…)`, `replace(…)` and `edit(…)` change a mapping for the
-//! rules behind them, `stop()` keeps it from them, and `include()` takes it into the result as
-//! it is then. A set of rules can begin with prefixes and with variables.
+//! before the next one does. `invert()`, `assign(…)`, `replace(…)` and `edit(…)` change a
+//! mapping for the rules behind them, and `stop()` keeps it from them. A set of rules can
+//! begin with prefixes and with variables.
+//!
+//! What a rule makes of a mapping is for whoever runs the rules to say ([`Making`]):
+//! `sssom transform` takes it into its result ([`Include`]), and `sssom:inject` makes an axiom
+//! of it. The rules `sssom:inject` runs also ask of the ontology ([`Ontology`]), as
+//! `exists(…)` and `is_a(…)` do, and a side that a set gives no label has the ontology's. This
+//! is the one reader of the language, and the one place that runs it.
 
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashSet};
@@ -96,9 +103,9 @@ impl Words {
         let mut words = Vec::new();
         let mut rest = text;
         while !rest.is_empty() {
-            // A comment goes to the end of its line, which has to have one.
-            if let Some((_, after)) = rest.strip_prefix('#').and_then(|comment| comment.split_once('\n')) {
-                rest = after;
+            // A comment goes to the end of its line.
+            if let Some(comment) = rest.strip_prefix('#') {
+                rest = comment.split_once('\n').map_or("", |(_, after)| after);
                 continue;
             }
             let named = rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(rest.len());
@@ -184,7 +191,7 @@ fn unquoted(text: &str) -> String {
 // ───────────────────────────────── filters ─────────────────────────────────
 
 /// Which mappings a rule takes.
-pub enum Filter {
+pub enum Filter<'a> {
     All,
     None,
     /// A slot is this text, or begins with it.
@@ -200,17 +207,47 @@ pub enum Filter {
     Cardinality(Vec<&'static str>),
     HasExtension(String),
     /// A mapping before had the same text.
-    Seen(Format, RefCell<HashSet<String>>),
+    Seen(Format<'a>, RefCell<HashSet<String>>),
     /// The confidence, with what reviewers think of it, is above this, or below.
     Confidence { below: bool, than: f64 },
+    /// The ontology has the entity, and it is not a deprecated one.
+    Exists(Format<'a>, &'a dyn Ontology),
+    /// The first entity is the second, or stands below it.
+    IsA { entity: Format<'a>, parent: Format<'a>, among: Option<Among>, ontology: &'a dyn Ontology },
     /// The filter around a rule.
-    Shared(Rc<Filter>),
-    Not(Box<Filter>),
-    Both(Box<Filter>, Box<Filter>),
-    Either(Box<Filter>, Box<Filter>),
+    Shared(Rc<Filter<'a>>),
+    Not(Box<Filter<'a>>),
+    Both(Box<Filter<'a>>, Box<Filter<'a>>),
+    Either(Box<Filter<'a>>, Box<Filter<'a>>),
 }
 
-impl Filter {
+/// What rules ask of an ontology.
+pub trait Ontology {
+    /// Whether it has an entity, and not a deprecated one.
+    fn has(&self, iri: &str) -> bool;
+    /// Whether an entity is `parent` or stands below it.
+    fn is_a(&self, iri: &str, parent: &str, among: Option<Among>) -> bool;
+    /// The label it gives an entity.
+    fn label(&self, iri: &str) -> Option<&str>;
+}
+
+/// Among what an entity is looked for below another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Among {
+    Classes,
+    Properties,
+}
+
+impl<'a> Filter<'a> {
+    /// What this filter does not take.
+    pub fn not(self) -> Filter<'a> {
+        Filter::Not(Box::new(self))
+    }
+
+    pub fn and(self, other: Filter<'a>) -> Filter<'a> {
+        Filter::Both(Box::new(self), Box::new(other))
+    }
+
     pub fn takes(&self, mapping: &Mapping) -> bool {
         match self {
             Filter::All => true,
@@ -253,6 +290,8 @@ impl Filter {
                     both > *than
                 }
             }
+            Filter::Exists(entity, ontology) => ontology.has(&entity.of(mapping)),
+            Filter::IsA { entity, parent, among, ontology } => ontology.is_a(&entity.of(mapping), &parent.of(mapping), *among),
             Filter::Shared(filter) => filter.takes(mapping),
             Filter::Not(filter) => !filter.takes(mapping),
             Filter::Both(one, other) => one.takes(mapping) && other.takes(mapping),
@@ -276,44 +315,115 @@ impl Filter {
 // ───────────────────────────────── actions ─────────────────────────────────
 
 /// What a slot is given.
-enum Edit {
+enum Edit<'a> {
     To(Option<Value>),
     /// What a format makes of the mapping; nothing where the slot cannot have that.
-    Filled(Format),
-    /// Its own text with what a pattern finds replaced.
+    Filled(Format<'a>),
+    /// A pattern, and what stands for each place it is found in.
     Replaced(crate::dosdp::java::Regex, String),
 }
 
-enum Action {
-    Include,
+enum Action<'a, M> {
     Stop,
-    /// Turn the mapping round, by its own inverse predicate or the one a format makes.
-    Invert { predicate: Option<Format>, justify: bool },
-    Edit(Vec<(u8, Edit)>),
+    /// Turn the mapping round, by the predicate of a format or by the inverse of its own, and
+    /// have it say that it was, and from which mapping it was made.
+    Invert { predicate: Option<Format<'a>>, justify: bool, derive: bool },
+    Edit(Vec<(u8, Edit<'a>)>),
     /// Say the cardinality of the mappings, among those alike in these slots.
     InferCardinality(Vec<&'static str>),
     /// Give a variable a value for these mappings.
-    SetVariable(String, String),
+    SetVariable(String, Rc<Format<'a>>),
+    Make(M),
 }
 
-struct Rule {
-    filter: Rc<Filter>,
-    action: Action,
+/// What a rule makes of a mapping, by the functions there are for that.
+pub trait Making<'a>: Sized {
+    /// What a call says, where its function is one of them.
+    fn of(call: &Call, names: &Names<'a>) -> Result<Option<Self>>;
+}
+
+/// Takes the mapping into the result, as it then is: `include()`.
+pub struct Include;
+
+impl<'a> Making<'a> for Include {
+    fn of(call: &Call, _names: &Names<'a>) -> Result<Option<Include>> {
+        Ok(match call.name.as_str() {
+            "include" => {
+                let [] = call.arguments()?;
+                Some(Include)
+            }
+            _ => None,
+        })
+    }
+}
+
+/// A call of a function.
+pub struct Call {
+    pub name: String,
+    pub arguments: Vec<String>,
+    /// The arguments that have a name, `/name="value"`.
+    pub named: Vec<(String, String)>,
+}
+
+impl Call {
+    /// The arguments of a function that takes as many.
+    pub fn arguments<const N: usize>(&self) -> Result<[String; N]> {
+        self.arguments.clone().try_into().map_err(|_| anyhow!("Invalid call for function {}", self.name))
+    }
+
+    /// The argument of this name.
+    pub fn named(&self, name: &str) -> Option<&str> {
+        self.named.iter().rev().find(|(given, _)| given == name).map(|(_, value)| value.as_str())
+    }
+}
+
+struct Rule<'a, M> {
+    /// The tags of the rule, and those of the rules it stands in.
+    tags: Vec<String>,
+    filter: Rc<Filter<'a>>,
+    /// Whether the mappings are counted anew for its filter, where some have gone or changed.
+    counts: bool,
+    action: Action<'a, M>,
 }
 
 /// Rules, with the prefixes and the variables they are written with.
-pub struct Rules {
-    rules: Vec<Rule>,
-    names: Names,
+pub struct Rules<'a, M> {
+    rules: Vec<Rule<'a, M>>,
+    names: Names<'a>,
     /// The prefixes the rules use and nothing declares.
     undeclared: BTreeSet<String>,
+    /// The entities a `declare(…)` names, each behind the kind it is of.
+    declared: Vec<(String, String)>,
 }
 
-impl Rules {
-    pub fn new(prefixes: &Prefixes) -> Rules {
+impl<'a> Rules<'a, Include> {
+    /// The mappings of a set the rules take into the result, in the order they are taken, and
+    /// behind them all the others that are left where those are asked for.
+    pub fn apply(&self, mappings: Vec<Mapping>, all_others: bool) -> Result<Vec<Mapping>> {
+        let mut included = Vec::new();
+        let (mappings, left) = self.run(mappings, |Include, _, _, at| {
+            included.push(at);
+            Ok(())
+        })?;
+        if all_others {
+            included.extend(left);
+        }
+        Ok(included.into_iter().map(|at| mappings[at].clone()).collect())
+    }
+}
+
+/// What a rule that is put ahead of others does.
+pub enum First<M> {
+    Stop,
+    Invert,
+    Make(M),
+}
+
+impl<'a, M: Making<'a>> Rules<'a, M> {
+    pub fn new(prefixes: &Prefixes, ontology: Option<&'a dyn Ontology>) -> Rules<'a, M> {
         let mut known = Prefixes::builtin();
         known.extend(prefixes);
-        Rules { rules: Vec::new(), names: Names::new(known), undeclared: BTreeSet::new() }
+        Rules { rules: Vec::new(), names: Names::new(known, ontology), undeclared: BTreeSet::new(), declared: Vec::new() }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -323,6 +433,34 @@ impl Rules {
     /// The prefixes of the rules, the ones no set has to declare among them.
     pub fn prefixes(&self) -> &Prefixes {
         &self.names.prefixes
+    }
+
+    /// What the names in a format of these rules stand for.
+    pub fn names(&self) -> &Names<'a> {
+        &self.names
+    }
+
+    /// The entities a `declare(…)` names, each behind the kind it is of.
+    pub fn declared(&self) -> &[(String, String)] {
+        &self.declared
+    }
+
+    /// Put rules ahead of these. The mappings are not counted for them.
+    pub fn begin_with(&mut self, rules: Vec<(Filter<'a>, First<M>)>) {
+        let rules = rules.into_iter().map(|(filter, first)| {
+            let action = match first {
+                First::Stop => Action::Stop,
+                First::Invert => Action::Invert { predicate: None, justify: false, derive: false },
+                First::Make(made) => Action::Make(made),
+            };
+            Rule { tags: Vec::new(), filter: Rc::new(filter), counts: false, action }
+        });
+        self.rules.splice(0..0, rules.collect::<Vec<_>>());
+    }
+
+    /// Keep the rules whose tags are such.
+    pub fn retain(&mut self, are: impl Fn(&[String]) -> bool) {
+        self.rules.retain(|rule| are(&rule.tags));
     }
 
     /// Take in the rules of `text`.
@@ -337,26 +475,26 @@ impl Rules {
             self.names.prefixes.set(name.trim_end_matches(':'), &iri[1..iri.len() - 1]);
             words.blanks();
         }
-        self.names = Names { serial: self.names.serial.clone(), variables: self.names.variables.take().into(), ..Names::new(self.names.prefixes.clone()) };
+        self.names = Names {
+            serial: self.names.serial.clone(),
+            variables: self.names.variables.take().into(),
+            ..Names::new(self.names.prefixes.clone(), self.names.ontology)
+        };
         // A line that is a call alone states something ahead of the rules; one that goes on is
         // a rule whose filter begins with a function.
         while matches!(words.peek(), Some((Token::Function, _))) {
             let start = words.at;
-            let (name, arguments, keyed) = self.call(&mut words)?;
+            let call = self.call(&mut words)?;
             words.blanks();
             if !words.take(";") {
                 words.at = start;
                 break;
             }
             words.blanks();
-            if name != "set_var" {
-                bail!("Unrecognised function: {name}");
-            }
-            let [name, value] = exactly(&name, arguments, &keyed)?;
-            self.variable(&name).borrow_mut().push((None, value));
+            self.directive(&call)?;
         }
         while words.peek().is_some() {
-            self.rule(&mut words, None)?;
+            self.rule(&mut words, None, &[])?;
             words.blanks();
         }
         if !self.undeclared.is_empty() {
@@ -365,15 +503,38 @@ impl Rules {
         Ok(())
     }
 
-    fn variable(&self, name: &str) -> super::format::Variable {
-        self.names.variables.borrow_mut().entry(name.to_string()).or_default().clone()
+    /// Take in a call that stands ahead of the rules: a variable all mappings have, or
+    /// entities that the axioms made of them may name although the ontology does not declare
+    /// them.
+    fn directive(&mut self, call: &Call) -> Result<()> {
+        match call.name.as_str() {
+            "set_var" => {
+                let [name, value] = call.arguments()?;
+                self.names.variable(&name).say(None, self.names.value(&value)?);
+            }
+            "declare" if self.names.ontology.is_some() => {
+                let kind = call.named("type").unwrap_or("class");
+                const KINDS: [&str; 6] = ["class", "object_property", "data_property", "individual", "datatype", "annotation_property"];
+                if !KINDS.contains(&kind) {
+                    bail!("declare: `{kind}` is no type of entity");
+                }
+                if call.arguments.is_empty() {
+                    bail!("Invalid call for function {}", call.name);
+                }
+                self.declared.extend(call.arguments.iter().map(|iri| (kind.to_string(), iri.clone())));
+            }
+            name => bail!("Unrecognised function: {name}"),
+        }
+        Ok(())
     }
 
-    /// Read a rule, for the mappings `around` takes where it is given.
-    fn rule(&mut self, words: &mut Words, around: Option<&Rc<Filter>>) -> Result<()> {
+    /// Read a rule, for the mappings `around` takes where it is given; `outer` are the tags of
+    /// the rules it stands in.
+    fn rule(&mut self, words: &mut Words, around: Option<&Rc<Filter<'a>>>, outer: &[String]) -> Result<()> {
+        let mut tags = outer.to_vec();
         if words.take("[") {
             loop {
-                words.of_kind(Token::Tag).ok_or_else(|| words.unexpected("a tag"))?;
+                tags.push(words.of_kind(Token::Tag).ok_or_else(|| words.unexpected("a tag"))?);
                 if !words.take(",") {
                     break;
                 }
@@ -390,11 +551,11 @@ impl Rules {
         if words.take("->") {
             words.blanks();
             if !words.take("{") {
-                return self.action(words, &filter);
+                return self.action(words, &filter, &tags);
             }
             words.blanks();
             loop {
-                self.action(words, &filter)?;
+                self.action(words, &filter, &tags)?;
                 words.blanks();
                 if words.take("}") {
                     return Ok(());
@@ -406,7 +567,7 @@ impl Rules {
         }
         words.blanks();
         loop {
-            self.rule(words, Some(&filter))?;
+            self.rule(words, Some(&filter), &tags)?;
             words.blanks();
             if words.take("}") {
                 return Ok(());
@@ -416,7 +577,7 @@ impl Rules {
 
     /// Filters, each joined with all that stands ahead of it: by the `&&` or the `||` between
     /// them, which have a blank on either side, or as by `&&` where there is a blank alone.
-    fn filters(&mut self, words: &mut Words) -> Result<Filter> {
+    fn filters(&mut self, words: &mut Words) -> Result<Filter<'a>> {
         let mut filter = self.filter(words)?;
         loop {
             let end = words.at;
@@ -435,7 +596,7 @@ impl Rules {
         }
     }
 
-    fn filter(&mut self, words: &mut Words) -> Result<Filter> {
+    fn filter(&mut self, words: &mut Words) -> Result<Filter<'a>> {
         if words.take("!") {
             words.blanks();
             return Ok(Filter::Not(Box::new(self.filter(words)?)));
@@ -451,8 +612,8 @@ impl Rules {
             return Ok(Filter::Denied);
         }
         if let Some((Token::Function, _)) = words.peek() {
-            let (name, arguments, keyed) = self.call(words)?;
-            return self.function(&name, arguments, &keyed);
+            let call = self.call(words)?;
+            return self.function(&call);
         }
         let named = words.peek().filter(|(token, name)| *token == Token::Itself && field(name).is_some()).map(|(_, name)| name.to_string());
         let Some(name) = named else { return Err(words.unexpected("a filter")) };
@@ -472,7 +633,7 @@ impl Rules {
         Ok(filter)
     }
 
-    fn compared(&mut self, words: &mut Words, at: u8, slot: &Slot) -> Result<Filter> {
+    fn compared(&mut self, words: &mut Words, at: u8, slot: &Slot) -> Result<Filter<'a>> {
         use std::cmp::Ordering;
         let how: [(&str, fn(Ordering) -> bool); 5] =
             [("==", Ordering::is_eq), (">=", Ordering::is_ge), ("<=", Ordering::is_le), (">", Ordering::is_gt), ("<", Ordering::is_lt)];
@@ -488,7 +649,7 @@ impl Rules {
         Ok(Filter::Compared { slot: at, to: Value::Number(number.parse()?), how })
     }
 
-    fn equals(&mut self, words: &mut Words, at: u8, slot: &Slot) -> Result<Filter> {
+    fn equals(&mut self, words: &mut Words, at: u8, slot: &Slot) -> Result<Filter<'a>> {
         if slot.kind == Kind::Cardinality {
             if words.of_kind(Token::Empty).is_some() {
                 return Ok(Filter::Empty(at));
@@ -528,12 +689,10 @@ impl Rules {
         })
     }
 
-    /// A call: the name of its function, its arguments, and those that have a name of theirs.
-    #[allow(clippy::type_complexity)]
-    fn call(&mut self, words: &mut Words) -> Result<(String, Vec<String>, Vec<(String, String)>)> {
+    fn call(&mut self, words: &mut Words) -> Result<Call> {
         let name = words.of_kind(Token::Function).ok_or_else(|| words.unexpected("a function"))?;
         let name = name.trim_end_matches('(').to_string();
-        let (mut arguments, mut keyed) = (Vec::new(), Vec::new());
+        let (mut arguments, mut named) = (Vec::new(), Vec::new());
         words.blanks();
         while !words.is(")") {
             let key = words.of_kind(Token::Key).map(|key| key[1..key.len() - 1].to_string());
@@ -547,7 +706,7 @@ impl Rules {
             };
             words.at += 1;
             match key {
-                Some(key) => keyed.push((key, argument)),
+                Some(key) => named.push((key, argument)),
                 None => arguments.push(argument),
             }
             words.blanks();
@@ -558,57 +717,66 @@ impl Rules {
             }
         }
         words.expect(")")?;
-        Ok((name, arguments, keyed))
+        Ok(Call { name, arguments, named })
     }
 
     /// The filter a function is.
-    fn function(&mut self, name: &str, arguments: Vec<String>, keyed: &[(String, String)]) -> Result<Filter> {
-        match name {
-            "is_duplicate" => {
-                let [key] = exactly(name, arguments, keyed)?;
+    fn function(&mut self, call: &Call) -> Result<Filter<'a>> {
+        match (call.name.as_str(), self.names.ontology) {
+            ("is_duplicate", _) => {
+                let [key] = call.arguments()?;
                 Ok(Filter::Seen(Format::parse(&key, &self.names)?, RefCell::default()))
             }
-            "has_extension" => {
-                let [property] = exactly(name, arguments, keyed)?;
+            ("has_extension", _) => {
+                let [property] = call.arguments()?;
                 Ok(Filter::HasExtension(property))
             }
-            "confidence" if Release::current() >= Release::V1_7 => {
-                let [than] = exactly(name, arguments, keyed)?;
+            ("confidence", _) if Release::current() >= Release::V1_7 => {
+                let [than] = call.arguments()?;
                 let below = than.starts_with('<');
                 let number = than.strip_prefix(['<', '>']).unwrap_or(&than);
                 let number = crate::java_number::parse_double(number).ok_or_else(|| anyhow!("Invalid argument for confidence_filter function: {than}"))?;
                 Ok(Filter::Confidence { below, than: number })
             }
-            "uriexpr_contains" => bail!("the filter {name} is not one owlmake has"),
-            _ => bail!("Unrecognised filter: {name}"),
+            ("exists", Some(ontology)) => {
+                let [entity] = call.arguments()?;
+                Ok(Filter::Exists(Format::parse(&entity, &self.names)?, ontology))
+            }
+            ("is_a", Some(ontology)) => {
+                let [entity, parent] = call.arguments()?;
+                let among = match call.named("type") {
+                    None => None,
+                    Some("class") => Some(Among::Classes),
+                    Some("property" | "object_property" | "data_property") => Some(Among::Properties),
+                    Some(kind) => bail!("is_a: `{kind}` is no type of entity"),
+                };
+                let [entity, parent] = [entity, parent].map(|text| Format::parse(&text, &self.names));
+                Ok(Filter::IsA { entity: entity?, parent: parent?, among, ontology })
+            }
+            ("uriexpr_contains", _) => bail!("the filter {} is not one owlmake has", call.name),
+            (name, _) => bail!("Unrecognised filter: {name}"),
         }
     }
 
-    fn action(&mut self, words: &mut Words, filter: &Rc<Filter>) -> Result<()> {
-        let (name, arguments, keyed) = self.call(words)?;
+    fn action(&mut self, words: &mut Words, filter: &Rc<Filter<'a>>, tags: &[String]) -> Result<()> {
+        let call = self.call(words)?;
         words.blanks();
         words.expect(";")?;
+        let (name, arguments) = (call.name.as_str(), &call.arguments);
         let wrong = |e: anyhow::Error| anyhow!("Invalid argument for function {name}: {e}");
-        let action = match name.as_str() {
-            "include" => {
-                let [] = exactly(&name, arguments, &keyed)?;
-                Action::Include
-            }
+        let action = match name {
             "stop" => {
-                let [] = exactly(&name, arguments, &keyed)?;
+                let [] = call.arguments()?;
                 Action::Stop
             }
             "invert" => {
-                let yes = |key: &str| keyed.iter().any(|(name, value)| name == key && ["yes", "true", "on"].contains(&value.to_lowercase().as_str()));
+                let yes = |key: &str| call.named(key).is_some_and(|value| ["yes", "true", "on"].contains(&value.to_lowercase().as_str()));
                 let of_1_7 = Release::current() >= Release::V1_7;
-                if yes("fill_derived_from") && of_1_7 {
-                    bail!("the argument fill_derived_from of invert is not one owlmake has");
-                }
                 if arguments.len() > 1 {
                     bail!("Invalid call for function {name}");
                 }
                 let predicate = arguments.first().map(|predicate| Format::parse(predicate, &self.names)).transpose()?;
-                Action::Invert { predicate, justify: yes("fill_justification") && of_1_7 }
+                Action::Invert { predicate, justify: yes("fill_justification") && of_1_7, derive: yes("fill_derived_from") && of_1_7 }
             }
             "assign" => {
                 if arguments.is_empty() || arguments.len() % 2 != 0 {
@@ -619,7 +787,7 @@ impl Rules {
             }
             "edit" if Release::current() < Release::V1_7 => {
                 let mut edits = Vec::new();
-                for argument in &arguments {
+                for argument in arguments {
                     let (slot, value) = argument.split_once('=').ok_or_else(|| anyhow!("expected \"key=value\" pair, found {argument}")).map_err(wrong)?;
                     edits.push(self.assigned(slot, value, false).map_err(wrong)?);
                 }
@@ -647,18 +815,26 @@ impl Rules {
                 Action::InferCardinality(arguments.iter().filter_map(|name| Of::Mapping.slot(name)).map(|(_, slot)| slot.name).collect())
             }
             "set_var" => {
-                let [name, value] = exactly(&name, arguments, &keyed)?;
-                Action::SetVariable(name, value)
+                let [name, value] = call.arguments()?;
+                // In the rules of `sssom transform` a variable is one from the `set_var` ahead of
+                // them on, and in those of `sssom:inject` also from the first rule that sets it.
+                if self.names.ontology.is_some() {
+                    self.names.variable(&name);
+                }
+                Action::SetVariable(name, self.names.value(&value)?)
             }
             "uriexpr_toext" => bail!("the function {name} is not one owlmake has"),
-            _ => bail!("Unrecognised function: {name}"),
+            _ => match M::of(&call, &self.names)? {
+                Some(made) => Action::Make(made),
+                None => bail!("Unrecognised function: {name}"),
+            },
         };
-        self.rules.push(Rule { filter: filter.clone(), action });
+        self.rules.push(Rule { tags: tags.to_vec(), filter: filter.clone(), counts: filter.needs_cardinality(), action });
         Ok(())
     }
 
     /// What `slot` is given for `value`, which is a format where it may be one.
-    fn assigned(&mut self, slot: &str, value: &str, formatted: bool) -> Result<(u8, Edit)> {
+    fn assigned(&mut self, slot: &str, value: &str, formatted: bool) -> Result<(u8, Edit<'a>)> {
         let (at, slot) = Of::Mapping.slot(slot).ok_or_else(|| anyhow!("Invalid slot name: {slot}"))?;
         if formatted && value.contains("%{") {
             return Ok((at, Edit::Filled(Format::parse(value, &self.names)?)));
@@ -673,18 +849,23 @@ impl Rules {
         Ok((at, Edit::To(Some(given.ok_or_else(|| anyhow!("Invalid value \"{value}\" for slot \"{}\"", slot.name))?))))
     }
 
-    /// The mappings of a set the rules take into the result, in the order they are.
-    pub fn apply(&self, mappings: Vec<Mapping>, all_others: bool) -> Result<Vec<Mapping>> {
+    /// Run the rules over the mappings of a set. `make` is given what a rule makes, the tags of
+    /// the rule, the mappings and the number of the one it makes it of. What is left are the
+    /// mappings, each edit of one a mapping behind them, and the numbers of those that no rule
+    /// has stopped, in the order they have.
+    pub fn run(
+        &self,
+        mut mappings: Vec<Mapping>,
+        mut make: impl FnMut(&M, &[String], &[Mapping], usize) -> Result<()>,
+    ) -> Result<(Vec<Mapping>, Vec<usize>)> {
         // An edit makes a mapping of its own. What a rule says of a mapping later, its
-        // cardinality, it says of one that is in the result already as well.
-        let mut mappings = mappings;
+        // cardinality, it says of one that something was made of already as well.
         let mut current: Vec<usize> = (0..mappings.len()).collect();
-        let mut result = Vec::new();
         let infers = self.rules.iter().any(|rule| matches!(rule.action, Action::InferCardinality(_)));
         // What a set says of its cardinalities is taken for stale.
         let mut stale = !infers;
         for rule in &self.rules {
-            if stale && rule.filter.needs_cardinality() {
+            if stale && rule.counts {
                 Set::fill_cardinality(&mut mappings, &current, &[]);
                 stale = false;
             }
@@ -695,7 +876,7 @@ impl Rules {
                     continue;
                 }
                 Action::SetVariable(name, value) => {
-                    self.variable(name).borrow_mut().insert(0, (Some(rule.filter.clone()), value.clone()));
+                    self.names.variable(name).say(Some(rule.filter.clone()), value.clone());
                     continue;
                 }
                 _ => {}
@@ -707,12 +888,12 @@ impl Rules {
                     continue;
                 }
                 let edited = match &rule.action {
-                    Action::Include => {
-                        result.push(i);
+                    Action::Make(made) => {
+                        make(made, &rule.tags, &mappings, i)?;
                         kept.push(i);
                         continue;
                     }
-                    Action::Invert { predicate, justify } => {
+                    Action::Invert { predicate, justify, derive } => {
                         let mapping = &mappings[i];
                         let predicate = match predicate {
                             Some(format) => Some(format.of(mapping)),
@@ -723,11 +904,19 @@ impl Rules {
                             if *justify {
                                 inverted.set_text("mapping_justification", "https://w3id.org/semapv/vocab/MappingInversion");
                             }
+                            if *derive {
+                                let mut from = match mapping.get("derived_from") {
+                                    Some(Value::List(from)) => from.clone(),
+                                    _ => Vec::new(),
+                                };
+                                from.push(super::hash::sameness(mapping));
+                                inverted.set("derived_from", Some(Value::List(from)));
+                            }
                             inverted
                         })
                     }
                     Action::Edit(edits) => Some(self.edited(&mappings[i], edits)?),
-                    _ => None,
+                    Action::Stop | Action::InferCardinality(_) | Action::SetVariable(..) => None,
                 };
                 let Some(edited) = edited else {
                     stale = !infers;
@@ -741,13 +930,10 @@ impl Rules {
             }
             current = kept;
         }
-        if all_others {
-            result.extend(current);
-        }
-        Ok(result.into_iter().map(|i| mappings[i].clone()).collect())
+        Ok((mappings, current))
     }
 
-    fn edited(&self, mapping: &Mapping, edits: &[(u8, Edit)]) -> Result<Mapping> {
+    fn edited(&self, mapping: &Mapping, edits: &[(u8, Edit<'a>)]) -> Result<Mapping> {
         let mut edited = mapping.clone();
         for (at, edit) in edits {
             let slot = Of::Mapping.at(*at);
@@ -796,9 +982,4 @@ fn given(slot: &Slot, text: &str, prefixes: &Prefixes, undeclared: &mut BTreeSet
         Kind::Modifier => (text == "Not").then(|| Value::Text(text.to_string())),
         Kind::Cardinality => super::CARDINALITIES.contains(&text).then(|| Value::Text(text.to_string())),
     }
-}
-
-/// The arguments of a call that takes as many, and none by name.
-fn exactly<const N: usize>(name: &str, arguments: Vec<String>, _keyed: &[(String, String)]) -> Result<[String; N]> {
-    arguments.try_into().map_err(|_| anyhow!("Invalid call for function {name}"))
 }

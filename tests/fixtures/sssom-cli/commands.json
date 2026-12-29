@@ -292,5 +292,11 @@
   {"name": "line-142", "args": ["sites.sssom.tsv", "-p", "-R", "(subject==EX:*) object==FX:1 -> include()"]},
   {"name": "line-143", "args": ["sites.sssom.tsv", "-p", "-R", "subject==EX:1 object==FX:1 || subject==EX:2 -> include()"]},
   {"name": "line-144", "args": ["sites.sssom.tsv", "-p", "-R", "subject==EX:2 || subject==EX:1 object==FX:1 -> include()"]},
-  {"name": "unknown-name", "args": ["every-column.sssom.tsv", "-a", "-R", "object==* -> assign(\"comment\", \"%{nosuch}\", \"confidence\", \"%{nosuch}\")"]}
+  {"name": "unknown-name", "args": ["every-column.sssom.tsv", "-a", "-R", "object==* -> assign(\"comment\", \"%{nosuch}\", \"confidence\", \"%{nosuch}\")"]},
+  {"name": "identifiers", "args": ["every-column.sssom.tsv", "-a", "-R", "subject==* -> assign(\"comment\", \"%{hash} %{legacy_hash} %{mapping_sameness_id}\")"]},
+  {"name": "identifiers-ext", "args": ["extensions.sssom.tsv", "-a", "--accept-extra-metadata", "UNDEFINED", "-R", "subject==* -> assign(\"comment\", \"%{hash}\")"]},
+  {"name": "identifiers-lists", "args": ["sites.sssom.tsv", "-a", "-R", "subject==* -> assign(\"author_id\", \"EX:b|EX:a\", \"see_also\", \"http://x/b|http://x/a\", \"other\", \"é ☃ 😀\")", "-R", "subject==* -> assign(\"comment\", \"%{hash}\")"]},
+  {"name": "derived-from", "args": ["sites.sssom.tsv", "-a", "-R", "subject==* -> invert(/fill_derived_from=\"yes\")"]},
+  {"name": "bare-names", "args": ["sites.sssom.tsv", "-a", "-R", "set_var(\"V\", \"v\"); subject==* -> assign(\"comment\", \"%V %{V} %Vx %V_ %subject_id %{subject_id|short}\")"]},
+  {"name": "labels-of-several", "args": ["../sssom-plugin/labelled.sssom.tsv", "--update-from-ontology", "../sssom-plugin/labelled.ofn:subject,label"]}
 ]
