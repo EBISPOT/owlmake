@@ -19821,5 +19821,5 @@ fn subset_answers_a_query_by_the_names_it_has() {
             Err(_) => assert!(!out.status.success() && said.contains("Error: subset --query"), "{options}: {said}"),
         }
     }
-    assert_eq!(answered, 12);
+    assert_eq!(answered, 14);
 }
