@@ -1,0 +1,1891 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/o#"
+     xml:base="http://example.org/o"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://example.org/o"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Object Properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/g1 -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/g1"/>
+    <rdf:Description>
+        <owl:inverseOf rdf:resource="http://example.org/g1"/>
+        <owl:equivalentProperty>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/l"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:equivalentProperty>
+    </rdf:Description>
+    
+
+
+    <!-- http://example.org/g2 -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/g2"/>
+    <rdf:Description>
+        <owl:inverseOf rdf:resource="http://example.org/g2"/>
+        <owl:equivalentProperty>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/l"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:equivalentProperty>
+    </rdf:Description>
+    <rdf:Description>
+        <owl:inverseOf rdf:resource="http://example.org/g2"/>
+        <owl:equivalentProperty>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/m"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:equivalentProperty>
+    </rdf:Description>
+    
+
+
+    <!-- http://example.org/k -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/k"/>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/n"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/s4"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/s4"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+            </rdf:Description>
+        </owl:annotatedTarget>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/s2"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/l"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:annotatedTarget>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/l"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/l"/>
+            </rdf:Description>
+        </owl:annotatedTarget>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/s2"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/m"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:annotatedTarget>
+        <rdfs:label>c</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/m"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/m"/>
+            </rdf:Description>
+        </owl:annotatedTarget>
+        <rdfs:label>c</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/s5"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+            </rdf:Description>
+        </owl:annotatedTarget>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/s6"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/l"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:annotatedTarget>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/l"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/l"/>
+            </rdf:Description>
+        </owl:annotatedTarget>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <rdf:Description>
+        <owl:inverseOf rdf:resource="http://example.org/g1"/>
+        <owl:equivalentProperty>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/l"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:equivalentProperty>
+    </rdf:Description>
+    <rdf:Description>
+        <owl:inverseOf rdf:resource="http://example.org/g2"/>
+        <owl:equivalentProperty>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/l"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:equivalentProperty>
+    </rdf:Description>
+    <rdf:Description>
+        <owl:inverseOf rdf:resource="http://example.org/g2"/>
+        <owl:equivalentProperty>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/m"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:equivalentProperty>
+    </rdf:Description>
+    
+
+
+    <!-- http://example.org/l -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/l"/>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/s2"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/l"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:annotatedTarget>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/l"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/l"/>
+            </rdf:Description>
+        </owl:annotatedTarget>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/s6"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/l"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:annotatedTarget>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/l"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/l"/>
+            </rdf:Description>
+        </owl:annotatedTarget>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <rdf:Description>
+        <owl:inverseOf rdf:resource="http://example.org/g1"/>
+        <owl:equivalentProperty>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/l"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:equivalentProperty>
+    </rdf:Description>
+    <rdf:Description>
+        <owl:inverseOf rdf:resource="http://example.org/g2"/>
+        <owl:equivalentProperty>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/l"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:equivalentProperty>
+    </rdf:Description>
+    
+
+
+    <!-- http://example.org/m -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/m"/>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/s2"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/m"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:annotatedTarget>
+        <rdfs:label>c</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/m"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/m"/>
+            </rdf:Description>
+        </owl:annotatedTarget>
+        <rdfs:label>c</rdfs:label>
+    </owl:Axiom>
+    <rdf:Description>
+        <owl:inverseOf rdf:resource="http://example.org/g2"/>
+        <owl:equivalentProperty>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/m"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:equivalentProperty>
+    </rdf:Description>
+    
+
+
+    <!-- http://example.org/n -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/n">
+        <owl:equivalentProperty rdf:resource="http://example.org/s4"/>
+    </owl:ObjectProperty>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/n"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/s4"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/s4"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+            </rdf:Description>
+        </owl:annotatedTarget>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/p -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/p"/>
+    
+
+
+    <!-- http://example.org/q -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/q"/>
+    
+
+
+    <!-- http://example.org/r -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/r"/>
+    
+
+
+    <!-- http://example.org/s1 -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/s1">
+        <owl:equivalentProperty>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/l"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:equivalentProperty>
+        <owl:equivalentProperty>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/m"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:equivalentProperty>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://example.org/s2 -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/s2">
+        <owl:equivalentProperty>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/l"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:equivalentProperty>
+        <owl:equivalentProperty>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/m"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:equivalentProperty>
+    </owl:ObjectProperty>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/s2"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/l"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:annotatedTarget>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/l"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/l"/>
+            </rdf:Description>
+        </owl:annotatedTarget>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/s2"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/m"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:annotatedTarget>
+        <rdfs:label>c</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/m"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/m"/>
+            </rdf:Description>
+        </owl:annotatedTarget>
+        <rdfs:label>c</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/s3 -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/s3">
+        <owl:equivalentProperty>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+            </rdf:Description>
+        </owl:equivalentProperty>
+        <owl:equivalentProperty>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/l"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:equivalentProperty>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://example.org/s4 -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/s4">
+        <owl:equivalentProperty>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+            </rdf:Description>
+        </owl:equivalentProperty>
+        <owl:equivalentProperty>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/l"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:equivalentProperty>
+    </owl:ObjectProperty>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/s4"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+            </rdf:Description>
+        </owl:annotatedTarget>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/n"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/s4"/>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/s5 -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/s5">
+        <owl:equivalentProperty>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+            </rdf:Description>
+        </owl:equivalentProperty>
+        <owl:equivalentProperty>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/l"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:equivalentProperty>
+    </owl:ObjectProperty>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/s5"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+            </rdf:Description>
+        </owl:annotatedTarget>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/s6 -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/s6">
+        <owl:equivalentProperty>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+            </rdf:Description>
+        </owl:equivalentProperty>
+        <owl:equivalentProperty>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/l"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:equivalentProperty>
+    </owl:ObjectProperty>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/s6"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/l"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:annotatedTarget>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/k"/>
+                <owl:equivalentProperty>
+                    <rdf:Description>
+                        <owl:inverseOf rdf:resource="http://example.org/l"/>
+                    </rdf:Description>
+                </owl:equivalentProperty>
+            </rdf:Description>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget>
+            <rdf:Description>
+                <owl:inverseOf rdf:resource="http://example.org/l"/>
+            </rdf:Description>
+        </owl:annotatedTarget>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/X -->
+
+    <owl:Class rdf:about="http://example.org/X"/>
+    
+
+
+    <!-- http://example.org/Y -->
+
+    <owl:Class rdf:about="http://example.org/Y"/>
+    
+
+
+    <!-- http://example.org/a1 -->
+
+    <owl:Class rdf:about="http://example.org/a1">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:equivalentClass>
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/q"/>
+                        <owl:someValuesFrom>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://example.org/p"/>
+                                <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                            </owl:Restriction>
+                        </owl:someValuesFrom>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:equivalentClass>
+    </owl:Class>
+    
+
+
+    <!-- http://example.org/a2 -->
+
+    <owl:Class rdf:about="http://example.org/a2">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:equivalentClass>
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/q"/>
+                        <owl:someValuesFrom>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://example.org/p"/>
+                                <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                            </owl:Restriction>
+                        </owl:someValuesFrom>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:equivalentClass>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/a2"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:annotatedTarget>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/p"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+            </owl:Restriction>
+        </owl:annotatedTarget>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/a3 -->
+
+    <owl:Class rdf:about="http://example.org/a3">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:equivalentClass>
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/q"/>
+                        <owl:someValuesFrom>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://example.org/p"/>
+                                <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                            </owl:Restriction>
+                        </owl:someValuesFrom>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:equivalentClass>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/a3"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/q"/>
+                        <owl:someValuesFrom>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://example.org/p"/>
+                                <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                            </owl:Restriction>
+                        </owl:someValuesFrom>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:annotatedTarget>
+        <rdfs:label>c</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/q"/>
+                        <owl:someValuesFrom>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://example.org/p"/>
+                                <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                            </owl:Restriction>
+                        </owl:someValuesFrom>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/q"/>
+                <owl:someValuesFrom>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                    </owl:Restriction>
+                </owl:someValuesFrom>
+            </owl:Restriction>
+        </owl:annotatedTarget>
+        <rdfs:label>c</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/a4 -->
+
+    <owl:Class rdf:about="http://example.org/a4">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:equivalentClass>
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/q"/>
+                        <owl:someValuesFrom>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://example.org/p"/>
+                                <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                            </owl:Restriction>
+                        </owl:someValuesFrom>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:equivalentClass>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/a4"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:annotatedTarget>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/p"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+            </owl:Restriction>
+        </owl:annotatedTarget>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/a4"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/q"/>
+                        <owl:someValuesFrom>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://example.org/p"/>
+                                <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                            </owl:Restriction>
+                        </owl:someValuesFrom>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:annotatedTarget>
+        <rdfs:label>c</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/q"/>
+                        <owl:someValuesFrom>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://example.org/p"/>
+                                <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                            </owl:Restriction>
+                        </owl:someValuesFrom>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/q"/>
+                <owl:someValuesFrom>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                    </owl:Restriction>
+                </owl:someValuesFrom>
+            </owl:Restriction>
+        </owl:annotatedTarget>
+        <rdfs:label>c</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/b1 -->
+
+    <owl:Class rdf:about="http://example.org/b1">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+            </owl:Class>
+        </owl:equivalentClass>
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/q"/>
+                        <owl:someValuesFrom>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://example.org/p"/>
+                                <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                            </owl:Restriction>
+                        </owl:someValuesFrom>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:equivalentClass>
+    </owl:Class>
+    
+
+
+    <!-- http://example.org/b2 -->
+
+    <owl:Class rdf:about="http://example.org/b2">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+            </owl:Class>
+        </owl:equivalentClass>
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/q"/>
+                        <owl:someValuesFrom>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://example.org/p"/>
+                                <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                            </owl:Restriction>
+                        </owl:someValuesFrom>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:equivalentClass>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/b2"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/q"/>
+                        <owl:someValuesFrom>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://example.org/p"/>
+                                <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                            </owl:Restriction>
+                        </owl:someValuesFrom>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:annotatedTarget>
+        <rdfs:label>c</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/q"/>
+                        <owl:someValuesFrom>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://example.org/p"/>
+                                <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                            </owl:Restriction>
+                        </owl:someValuesFrom>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/q"/>
+                <owl:someValuesFrom>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                    </owl:Restriction>
+                </owl:someValuesFrom>
+            </owl:Restriction>
+        </owl:annotatedTarget>
+        <rdfs:label>c</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/b3 -->
+
+    <owl:Class rdf:about="http://example.org/b3">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+            </owl:Class>
+        </owl:equivalentClass>
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/q"/>
+                        <owl:someValuesFrom>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://example.org/p"/>
+                                <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                            </owl:Restriction>
+                        </owl:someValuesFrom>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:equivalentClass>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/b3"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+            </owl:Class>
+        </owl:annotatedTarget>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/c1 -->
+
+    <owl:Class rdf:about="http://example.org/c1">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                        <owl:equivalentClass>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://example.org/q"/>
+                                <owl:someValuesFrom>
+                                    <owl:Restriction>
+                                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                                    </owl:Restriction>
+                                </owl:someValuesFrom>
+                            </owl:Restriction>
+                        </owl:equivalentClass>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:equivalentClass>
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                        <owl:equivalentClass>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://example.org/r"/>
+                                <owl:allValuesFrom rdf:resource="http://example.org/Y"/>
+                            </owl:Restriction>
+                        </owl:equivalentClass>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:equivalentClass>
+    </owl:Class>
+    
+
+
+    <!-- http://example.org/c2 -->
+
+    <owl:Class rdf:about="http://example.org/c2">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                        <owl:equivalentClass>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://example.org/q"/>
+                                <owl:someValuesFrom>
+                                    <owl:Restriction>
+                                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                                    </owl:Restriction>
+                                </owl:someValuesFrom>
+                            </owl:Restriction>
+                        </owl:equivalentClass>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:equivalentClass>
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                        <owl:equivalentClass>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://example.org/r"/>
+                                <owl:allValuesFrom rdf:resource="http://example.org/Y"/>
+                            </owl:Restriction>
+                        </owl:equivalentClass>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:equivalentClass>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/c2"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                        <owl:equivalentClass>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://example.org/q"/>
+                                <owl:someValuesFrom>
+                                    <owl:Restriction>
+                                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                                    </owl:Restriction>
+                                </owl:someValuesFrom>
+                            </owl:Restriction>
+                        </owl:equivalentClass>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:annotatedTarget>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                        <owl:equivalentClass>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://example.org/q"/>
+                                <owl:someValuesFrom>
+                                    <owl:Restriction>
+                                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                                    </owl:Restriction>
+                                </owl:someValuesFrom>
+                            </owl:Restriction>
+                        </owl:equivalentClass>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/p"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/q"/>
+                        <owl:someValuesFrom>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://example.org/p"/>
+                                <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                            </owl:Restriction>
+                        </owl:someValuesFrom>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Restriction>
+        </owl:annotatedTarget>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/p"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/q"/>
+                        <owl:someValuesFrom>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://example.org/p"/>
+                                <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                            </owl:Restriction>
+                        </owl:someValuesFrom>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Restriction>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/q"/>
+                <owl:someValuesFrom>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                    </owl:Restriction>
+                </owl:someValuesFrom>
+            </owl:Restriction>
+        </owl:annotatedTarget>
+        <rdfs:label>b</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/c3 -->
+
+    <owl:Class rdf:about="http://example.org/c3">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:equivalentClass>
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                        <owl:equivalentClass>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://example.org/q"/>
+                                <owl:someValuesFrom>
+                                    <owl:Restriction>
+                                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                                    </owl:Restriction>
+                                </owl:someValuesFrom>
+                            </owl:Restriction>
+                        </owl:equivalentClass>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:equivalentClass>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/c3"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                        <owl:equivalentClass>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://example.org/q"/>
+                                <owl:someValuesFrom>
+                                    <owl:Restriction>
+                                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                                    </owl:Restriction>
+                                </owl:someValuesFrom>
+                            </owl:Restriction>
+                        </owl:equivalentClass>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:annotatedTarget>
+        <rdfs:label>c</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                        <owl:equivalentClass>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://example.org/q"/>
+                                <owl:someValuesFrom>
+                                    <owl:Restriction>
+                                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                                    </owl:Restriction>
+                                </owl:someValuesFrom>
+                            </owl:Restriction>
+                        </owl:equivalentClass>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/p"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/q"/>
+                        <owl:someValuesFrom>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://example.org/p"/>
+                                <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                            </owl:Restriction>
+                        </owl:someValuesFrom>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Restriction>
+        </owl:annotatedTarget>
+        <rdfs:label>c</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/p"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/q"/>
+                        <owl:someValuesFrom>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://example.org/p"/>
+                                <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                            </owl:Restriction>
+                        </owl:someValuesFrom>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Restriction>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/q"/>
+                <owl:someValuesFrom>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                    </owl:Restriction>
+                </owl:someValuesFrom>
+            </owl:Restriction>
+        </owl:annotatedTarget>
+        <rdfs:label>c</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/d1 -->
+
+    <owl:Class rdf:about="http://example.org/d1">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Class>
+                        <owl:complementOf rdf:resource="http://example.org/Y"/>
+                    </owl:Class>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:equivalentClass>
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Class>
+                        <owl:complementOf rdf:resource="http://example.org/Y"/>
+                        <owl:equivalentClass>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://example.org/p"/>
+                                <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                            </owl:Restriction>
+                        </owl:equivalentClass>
+                    </owl:Class>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:equivalentClass>
+    </owl:Class>
+    
+
+
+    <!-- http://example.org/d2 -->
+
+    <owl:Class rdf:about="http://example.org/d2">
+        <owl:equivalentClass rdf:resource="http://example.org/e2"/>
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:equivalentClass>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/d2"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/e2"/>
+        <rdfs:label>c</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/e2"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:annotatedTarget>
+        <rdfs:label>c</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/p"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+            </owl:Restriction>
+        </owl:annotatedTarget>
+        <rdfs:label>c</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/e2 -->
+
+    <owl:Class rdf:about="http://example.org/e2">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:equivalentClass>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/d2"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://example.org/e2"/>
+        <rdfs:label>c</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/e2"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:annotatedTarget>
+        <rdfs:label>c</rdfs:label>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/p"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/p"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+            </owl:Restriction>
+        </owl:annotatedTarget>
+        <rdfs:label>c</rdfs:label>
+    </owl:Axiom>
+    
+
+
+    <!-- http://example.org/f1 -->
+
+    <owl:Class rdf:about="http://example.org/f1">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+            </owl:Class>
+        </owl:equivalentClass>
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/q"/>
+                        <owl:someValuesFrom>
+                            <owl:Restriction>
+                                <owl:onProperty rdf:resource="http://example.org/p"/>
+                                <owl:someValuesFrom rdf:resource="http://example.org/X"/>
+                            </owl:Restriction>
+                        </owl:someValuesFrom>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:equivalentClass>
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/X"/>
+                    <rdf:Description rdf:about="http://example.org/Y"/>
+                </owl:unionOf>
+                <owl:equivalentClass>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/r"/>
+                        <owl:allValuesFrom rdf:resource="http://example.org/Y"/>
+                    </owl:Restriction>
+                </owl:equivalentClass>
+            </owl:Class>
+        </owl:equivalentClass>
+    </owl:Class>
+    
+
+
+    <!-- http://example.org/z -->
+
+    <owl:Class rdf:about="http://example.org/z">
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/p"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/Y"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://example.org/z"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/p"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/Y"/>
+            </owl:Restriction>
+        </owl:annotatedTarget>
+        <rdfs:label>z</rdfs:label>
+    </owl:Axiom>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.6) https://github.com/owlcs/owlapi -->
+

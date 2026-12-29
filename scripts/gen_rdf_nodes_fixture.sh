@@ -9,7 +9,8 @@
 # Each is converted twice, since ROBOT names the blank nodes of Turtle anew each time and
 # reads some documents by the order of the names; a document it reads two ways has no place
 # here. equal-lists.ttl is what ROBOT writes of annotated axioms of two properties and of
-# two classes that have equal lists. Needs docker, for the ROBOT 1.9.11 of the ODK image.
+# two classes that have equal lists. shared-annotation-nodes.owl is what OWLTools writes of
+# axioms whose annotations are annotated alike. Needs docker, for the ROBOT 1.9.11 of the ODK image.
 #
 # tests/cli.rs holds owlmake to them. literal-definitions.ttl is not among them: ROBOT
 # drops the literals, and literal-definitions.ofn is what owlmake reads.
@@ -24,7 +25,7 @@ export ROBOT_JAVA_ARGS=-Xmx1G
 mkdir -p robot
 for input in named-blocks.ttl named-blocks-xml.owl named-lists.ttl shared-lists.ttl equal-lists.ttl \
              named-definitions.ttl lists-with-an-inverse.ttl copied-inverses.ttl \
-             blocks-without-parts.ttl written-alike.ofn; do
+             blocks-without-parts.ttl shared-annotation-nodes.owl written-alike.ofn; do
   for format in ofn owl ttl; do
     out="robot/${input%.*}.$format"
     robot convert -i "$input" -o "$out"

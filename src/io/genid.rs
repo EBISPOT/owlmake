@@ -529,6 +529,11 @@ pub struct Genids {
     /// `axiom_identity`, the nodes of the `owl:Axiom`s that reify its pairs: each by the
     /// place of the pair's first member among the ordered members.
     pub chain_reif: HashMap<(u64, usize), u64>,
+    /// Each pair of those axioms, annotated or not, that an axiom before it states in the
+    /// same graph, where its object is anonymous: the object is that axiom's node, the first
+    /// of the two, and as the subject of the next pair, where there is one, a node of its
+    /// own, the second.
+    pub chain_stated: HashMap<(u64, usize), (u64, Option<u64>)>,
     /// The general axiom being numbered, by its `axiom_identity`, and how deep
     /// the axioms being translated are nested in it: the axioms it reaches
     /// through anonymous individuals are translated inside it.
@@ -3903,6 +3908,9 @@ impl Genids {
             if fresh_subject {
                 self.record_operands = record;
                 subject_id = self.translate_ce(members[i]);
+                if let Some((_, again)) = self.chain_stated.get_mut(&(axiom, i - 1)) {
+                    *again = subject_id;
+                }
             }
             let subject = self.ce_node(members[i], subject_id);
             self.record_operands = record;
@@ -3913,6 +3921,7 @@ impl Genids {
                 id = match self.eq_sigs.get(&twin) {
                     Some(&id) => {
                         borrowed = true;
+                        self.chain_stated.insert((axiom, i), (id.unwrap_or(0), None));
                         id
                     }
                     None => {
@@ -3955,10 +3964,10 @@ impl Genids {
         let (anns, axiom) = (&ac.ann, axiom_identity(ac));
         let node = |g: &mut Self, ope: &OPE<RcStr>, twin: Option<String>| match ope {
             OPE::InverseObjectProperty(p) => {
-                let stated = twin.as_ref().and_then(|t| g.eq_sigs.get(t).copied().flatten());
+                let stated = twin.as_ref().and_then(|t| g.twins.get(t).copied().flatten());
                 let id = stated.unwrap_or_else(|| g.fresh());
                 if let Some(t) = twin {
-                    g.eq_sigs.insert(t, Some(id));
+                    g.twins.insert(t, Some(id));
                 }
                 g.record_chain_member(owner, format!("NARY\u{1}INV\u{1}{}", p.0.as_ref()), id);
                 Some(id)
@@ -3973,11 +3982,17 @@ impl Genids {
             let fresh_subject = std::mem::take(&mut borrowed);
             if fresh_subject {
                 subject_id = Some(self.fresh());
+                if let Some((_, again)) = self.chain_stated.get_mut(&(axiom, i - 1)) {
+                    *again = subject_id;
+                }
             }
             let subject = self.ope_node(members[i], subject_id.unwrap_or(0));
             let twin = format!("{P_EQUIV_PROPERTY}\u{1}{}\u{1}{}", ope_key(members[i]), ope_key(object));
-            borrowed = self.eq_sigs.contains_key(&twin) && matches!(object, OPE::InverseObjectProperty(_));
+            borrowed = self.twins.contains_key(&twin) && matches!(object, OPE::InverseObjectProperty(_));
             let id = node(self, object, Some(twin));
+            if borrowed {
+                self.chain_stated.insert((axiom, i), (id.unwrap_or(0), None));
+            }
             subject_id = id;
             let object_node = self.ope_node(object, id.unwrap_or(0));
             self.state(&subject, P_EQUIV_PROPERTY, &object_node);
@@ -4385,7 +4400,7 @@ fn first_individual(members: &[Individual<RcStr>]) -> Option<String> {
 
 /// A class expression as the subject of a statement, as a key: its IRI, or
 /// its signature when anonymous (equal subjects compare by structure).
-fn subject_key(ce: &CE<RcStr>) -> String {
+pub(crate) fn subject_key(ce: &CE<RcStr>) -> String {
     match ce {
         CE::Class(c) => c.0.as_ref().to_string(),
         _ => ce_sig(ce),
@@ -4393,7 +4408,7 @@ fn subject_key(ce: &CE<RcStr>) -> String {
 }
 
 /// A property expression as a key: its IRI, or `~` and its IRI for an inverse.
-fn ope_key(ope: &OPE<RcStr>) -> String {
+pub(crate) fn ope_key(ope: &OPE<RcStr>) -> String {
     match ope {
         OPE::ObjectProperty(p) => p.0.as_ref().to_string(),
         OPE::InverseObjectProperty(p) => format!("~{}", p.0.as_ref()),
