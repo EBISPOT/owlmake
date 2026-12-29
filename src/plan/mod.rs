@@ -1588,6 +1588,10 @@ pub struct Parameter {
     /// read a `%` or a `\` of the value itself: a run that gives one with either is refused.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_pattern: bool,
+    /// The value is the name of a file that a target needs beside others, or that a step names
+    /// by itself (`template --template $(TABLE)`): a run gives it one name and no more.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub one_file: bool,
     /// The build configuration assigns the variable itself, and only its
     /// recipes read it, or it is `VERSION` or `TODAY`. What it assigns is the default, and only a command
     /// line gives another value: what the run's environment holds under the

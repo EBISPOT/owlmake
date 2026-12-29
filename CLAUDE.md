@@ -180,6 +180,11 @@ Elsewhere a run that gives several names is refused by name, and the plan is wri
 with the list as the configuration has it: beside another prerequisite, for a
 variable a conditional tests or decides, and for one given a default (`?=`). There a run
 may give one name. One assigned below the rule takes none.
+A variable the configuration assigns the name of one file may stand beside other
+prerequisites too, where the recipe does not ask for all of them (`$^`), and an ontology
+command may name the file by the variable: MONDO's `merge_template: $(MERGE_TEMPLATE)`, with
+`--template $(MERGE_TEMPLATE)`. A run then gives one name and no more, and the plan says so
+(`one_file`).
 
 A command line belongs to the repository: its workflows keep the lines they
 have, with `om make` where `make` stood, so every `NAME=value` on one is taken

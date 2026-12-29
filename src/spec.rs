@@ -8559,8 +8559,9 @@ mod format_floor_tests {
         // floor stays.
         //
         // It may say that it is what a variable is, which a command line may give another
-        // value (`given_by_command_line`). An older build refuses the key, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "d74d5fb796f13438";
+        // value (`given_by_command_line`), and a parameter that its value is the name of one
+        // file (`one_file`). An older build refuses either key, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "4464639287184e84";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

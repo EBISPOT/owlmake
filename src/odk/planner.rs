@@ -1430,18 +1430,30 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
     fn strings(
         step: &Step,
         handed: &dyn Fn(crate::spec::StepText, &str) -> bool,
+        named: &dyn Fn(&str) -> bool,
         landed: &mut dyn FnMut(&str, bool),
     ) {
         let _ = crate::spec::rewrite_step_strings(std::slice::from_ref(step), &mut |position, field, text| {
-            marked(text).for_each(|name| landed(name, handed(position, field)));
+            let is_whole = |name: &str| text.len() == name.len() + 2 * MARK.len_utf8();
+            let is_read = super::makefile::is_a_file_read(position, field);
+            let in_a_line = position == crate::spec::StepText::ShellLine;
+            let is_a_path = |name: &str| ((is_read && is_whole(name)) || in_a_line) && named(name);
+            marked(text).for_each(|name| landed(name, handed(position, field) || is_a_path(name)));
             Ok(None)
         });
     }
     /// Tell `landed` each name marked in `steps`, and whether a run's value
     /// can be handed to the step there, and add to `tests` the test of each
     /// `if` a shell reads. In a line that runs an ontology command only the
-    /// test of an `if` can be handed a value.
-    fn landings(steps: &[Step], ontology: bool, landed: &mut dyn FnMut(&str, bool), tests: &mut Vec<String>) {
+    /// test of an `if` can be handed a value, and the name of a file that is all of a variable
+    /// `names_a_file` says is a list of one: where the command reads it, or a shell the line.
+    fn landings(
+        steps: &[Step],
+        ontology: bool,
+        names_a_file: &dyn Fn(&str) -> bool,
+        landed: &mut dyn FnMut(&str, bool),
+        tests: &mut Vec<String>,
+    ) {
         for step in steps {
             match step {
                 Step::Branch { condition, then_steps, else_steps } => {
@@ -1449,21 +1461,21 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
                         tests.push(raw.clone());
                     }
                     let test = Step::Branch { condition: condition.clone(), then_steps: vec![], else_steps: vec![] };
-                    strings(&test, &|position, _| position == crate::spec::StepText::ShellLine, landed);
-                    landings(then_steps, ontology, landed, tests);
-                    landings(else_steps, ontology, landed, tests);
+                    strings(&test, &|position, _| position == crate::spec::StepText::ShellLine, &|_| false, landed);
+                    landings(then_steps, ontology, names_a_file, landed, tests);
+                    landings(else_steps, ontology, names_a_file, landed, tests);
                 }
-                Step::MayFail(cmd) => landings(cmd, ontology, landed, tests),
+                Step::MayFail(cmd) => landings(cmd, ontology, names_a_file, landed, tests),
                 Step::OrElse { steps, command, requires } => {
-                    landings(steps, ontology, landed, tests);
+                    landings(steps, ontology, names_a_file, landed, tests);
                     let answer = Step::OrElse { steps: vec![], command: command.clone(), requires: requires.clone() };
-                    strings(&answer, &|_, field| !ontology && field != "requires", landed);
+                    strings(&answer, &|_, field| !ontology && field != "requires", &|_| false, landed);
                 }
                 Step::Shell { .. } | Step::Inert(_) if !ontology => {
-                    strings(step, &|_, field| field != "requires", landed);
+                    strings(step, &|_, field| field != "requires", &|_| false, landed);
                 }
-                Step::File(op) if !ontology && as_its_shell_runs_it(op) => strings(step, &|_, _| true, landed),
-                _ => strings(step, &|_, _| false, landed),
+                Step::File(op) if !ontology && as_its_shell_runs_it(op) => strings(step, &|_, _| true, &|_| false, landed),
+                _ => strings(step, &|_, _| false, &|name| ontology && names_a_file(name), landed),
             }
         }
     }
@@ -1542,6 +1554,7 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
             landings(
                 &steps,
                 ontology,
+                &|name| make.names_the_file_of_a_list(name),
                 &mut |name, can| {
                     if let Some(left) = unplaced.get_mut(name) {
                         *left = left.saturating_sub(1);
@@ -1608,11 +1621,10 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
 ///
 /// It can where each line states the names as it does those of any pattern, an ontology
 /// command among them (`template --template $<`). A function
-/// takes none (`$(notdir $^)`), since nothing is known of a name before a run gives it;
-/// nor does a target that
-/// needs more than the names, since a run may give one of the others among them, which
-/// is one prerequisite. So `$+`, which has a name given twice twice, is no way to ask for
-/// them.
+/// takes none (`$(notdir $^)`), since nothing is known of a name before a run gives it.
+/// Nor does a recipe that asks for all a target needs (`$^`) where that is more than the
+/// names, since a run may give one of the others among them, which is one prerequisite. So
+/// `$+`, which has a name given twice twice, is no way to ask for them.
 ///
 /// The recipes are read as they are when a target is planned, so `make` is one that is
 /// asked this and nothing else.
@@ -1622,10 +1634,15 @@ pub(super) fn lists_not_taken(make: &MakeModel) -> std::collections::BTreeSet<St
     let takes = |target: &str, list: &str, rule: &super::makefile::Rule| {
         let _own = make.reading_for(target);
         let autos = Autos::of_rule(target, &Needed::of(&rule.prereqs, target), &rule.order_only, None);
-        // The names as the value a run gives, which a function takes at its default.
+        // The names as the value a run gives, which a function takes at its default. Of a list
+        // among others a recipe asks for no more than the first.
         let mut asked = autos.apart();
-        ["<", "^", "?"].iter().for_each(|automatic| asked.set_to_parameter(automatic, list));
-        asked.set("+", GIVEN_TWICE);
+        let (as_given, others): (&[&str], &[&str]) = match rule.prereqs.len() {
+            1 => (&["<", "^", "?"], &["+"]),
+            _ => (&[], &["^", "?", "+"]),
+        };
+        as_given.iter().for_each(|automatic| asked.set_to_parameter(automatic, list));
+        others.iter().for_each(|automatic| asked.set(automatic, GIVEN_TWICE));
         let as_lines = runs_as_lines(make, &rule.recipe, &autos, target, &robot_prefix);
         let stops = make.recipe_shell().stops_at_a_failure();
         let mut captures = super::makefile::Captures::default();
@@ -1652,7 +1669,7 @@ pub(super) fn lists_not_taken(make: &MakeModel) -> std::collections::BTreeSet<St
         let refused_before = make.uncarried.borrow().clone();
         let unknown_before = make.unknown_functions.borrow().clone();
         let takes_them = make.rules.get(target).is_some_and(|rule| {
-            rule.prereqs.len() == 1 && make.joined_rules(target).is_empty() && takes(target, list, rule)
+            !rule.prereqs.is_empty() && make.joined_rules(target).is_empty() && takes(target, list, rule)
         });
         let is_stated = *make.uncarried.borrow() == refused_before && *make.unknown_functions.borrow() == unknown_before;
         if !(takes_them && is_stated) {
