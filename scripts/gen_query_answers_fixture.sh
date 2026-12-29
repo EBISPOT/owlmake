@@ -5,8 +5,8 @@
 #   scripts/gen_query_answers_fixture.sh
 #
 # - query-parts, over classes.ttl: queries with a part after an OPTIONAL that reads a
-#   variable the OPTIONAL leaves unbound in some rows, with a REDUCED, and with a subquery
-#   on numbers.
+#   variable the OPTIONAL leaves unbound in some rows, with a REDUCED, with a subquery on
+#   numbers, and with aggregates of nothing.
 # - query-sorts, over labels.ttl: an ORDER BY, a MIN and a MAX over values that compare in a
 #   circle: texts with no language and in several, and numbers beside texts.
 # - query-dataset, over document.owl, with `--tdb true`: the order a dataset on disk reads

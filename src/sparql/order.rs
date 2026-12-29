@@ -147,6 +147,11 @@ pub(super) fn grouped(asked: &Asked) -> Result<Option<Grouped>> {
     let keys = keys.len();
     let solutions = GraphPattern::Project { inner: Box::new(solutions.clone()), variables };
     let Some(Ordered { columns, rows }) = ordered(asked, solutions)? else { return Ok(None) };
+    // Without a `GROUP BY` a query has a group where nothing is found too, and a table of
+    // no rows gives none.
+    if rows.is_empty() {
+        return Ok(None);
+    }
     let mut first_reached = HashMap::new();
     for (at, row) in rows.iter().enumerate() {
         let key = row[..keys].iter().map(|t| t.as_ref().map(term_to_tsv).unwrap_or_default()).collect();
