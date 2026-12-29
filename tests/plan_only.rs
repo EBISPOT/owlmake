@@ -9071,6 +9071,34 @@ fn definitions_are_generated_again_after_the_imports_are_refreshed() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A release file that is made from no pattern is made without one: a request for a
+/// mapping set downloads it, and reads neither the edit file nor a pattern table, as GNU
+/// Make has it with the standard rules.
+#[test]
+fn a_release_file_made_from_no_pattern_is_made_without_the_definitions() {
+    let root = scratch("mapping_without_patterns");
+    let ont = root.join("src/ontology");
+    let port = serve("#mapping_set_id: http://x.org/maps\nsubject_id\tpredicate_id\tobject_id\n");
+    pattern_fixture(&root, "http://127.0.0.1:9/uberon.owl");
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    write(
+        &root.join("owlmake.yaml"),
+        &format!(
+            "{plan}use_mappings: true\nsssom_mappingset_group:\n\x20 release_mappings: true\n\x20 products:\n\
+             \x20 - {{id: maps, maintenance: mirror, mirror_from: \"http://127.0.0.1:{port}/maps.sssom.tsv\"}}\n"
+        ),
+    );
+    std::fs::create_dir_all(root.join("src/mappings")).unwrap();
+    let out = bin().args(["make", "../mappings/maps.sssom.tsv", "-C"]).arg(&ont).output().unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{said}");
+    assert!(root.join("src/mappings/maps.sssom.tsv").is_file(), "the mapping set was not made:\n{said}");
+    for unasked in ["src/patterns/definitions.owl", "src/patterns/data/default/part_of_x.ofn", "src/ontology/tmp/cl-preprocess.owl"] {
+        assert!(!root.join(unasked).exists(), "a request for a mapping set wrote `{unasked}`:\n{said}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A target made from the definitions has them brought up to date before its
 /// recipe runs, as it has any other prerequisite. `tmp/pre_seed.txt` is a query
 /// over the merged edit file, and the merge reads `../patterns/definitions.owl`:

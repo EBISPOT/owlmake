@@ -1846,13 +1846,6 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
         }
     }
 
-    // --- Patterns (DOSDP → definitions.owl) --------------------------------
-    // With patterns generated (`PAT=true`, the default) the definitions are brought up
-    // to date with the templates and the tables, so a bare build has a curator's edits
-    // to them. `--patterns cached` (`PAT=false`) takes the committed file. They come
-    // before the imports, whose seed is made from the merged edit file they are part of.
-    patterns::ensure_definitions(repo).with_context(|| "building the pattern definitions")?;
-
     // The modules something this release builds is made from by name
     // ([`named_by`]), in the order the plan lists them, each made where a target that
     // needs it is ([`Release::module`]). A module only the edit file declares is no
@@ -1863,6 +1856,20 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
     let names = |module: &str| named.iter().any(|need| names_one_file(repo, need, module));
     let stated = plan.imports.iter().any(|i| !i.steps.is_empty());
     let merged = plan.merged_import.as_deref().filter(|merged| names(merged));
+
+    // --- Patterns (DOSDP → definitions.owl) --------------------------------
+    // With patterns generated (`PAT=true`, the default) the definitions are brought up
+    // to date with the templates and the tables, so a bare build has a curator's edits
+    // to them. `--patterns cached` (`PAT=false`) takes the committed file. They come
+    // before the imports, whose seed is made from the merged edit file they are part of.
+    // A run whose targets are made from neither has no use of them: a mapping set is
+    // downloaded with no pattern read.
+    let seeds_modules = merged.is_some() || plan.merged_import.is_none() && !stated;
+    let seeds_modules = seeds_modules && matches!(opts.imports_mode, ImportsMode::Fresh);
+    if seeds_modules || plan.dosdp.as_ref().is_some_and(|dosdp| names(&dosdp.output)) {
+        patterns::ensure_definitions(repo).with_context(|| "building the pattern definitions")?;
+    }
+
     let modules = match opts.imports_mode {
         _ if plan.merged_import.is_some() => Vec::new(),
         ImportsMode::Fresh if !stated => {
